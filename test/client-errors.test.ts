@@ -15,11 +15,6 @@ import type { PulsarService } from "../src/service/index.ts";
 import { restoreEnv } from "./helpers.ts";
 import { createHttpRig } from "./http-harness.ts";
 
-/**
- * App load error reports (`POST /api/v1/client-errors`): the schema, the
- * rate limit, the daemon.log line and doctor's note.
- */
-
 const report = (over: Partial<ClientErrorReport> = {}): ClientErrorReport => ({
 	kind: "chunk",
 	build: "abc123def456",

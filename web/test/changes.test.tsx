@@ -1,4 +1,3 @@
-// Must come first: TanStack decides "server or browser" when it loads.
 import "./window-shim.ts";
 import { describe, expect, test } from "bun:test";
 import { hashKey, QueryClient } from "@tanstack/react-query";
@@ -165,7 +164,6 @@ describe("data", () => {
 		expect(sub.changes).toEqual({ agent: "a2", mode: "base" });
 		expect(covered.has(hashKey(keys.changes("a2", "base")))).toBe(true);
 		expect(covered.has(hashKey(keys.changes("a1", "worktree")))).toBe(false);
-		// No viewer: the field is left out.
 		expect("changes" in deriveSubscription([]).sub).toBe(false);
 	});
 

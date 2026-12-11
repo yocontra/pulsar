@@ -1,11 +1,3 @@
-/**
- * Native slash commands for the composer. Managed ACP sessions use the catalog
- * supplied by the provider. Native fallbacks cover the public terminal commands
- * for the recorded version. Runtime flags, plugins and skills can add commands.
- *
- * `dialog`: opens a terminal picker/dialog; offered only with `args`.
- */
-
 export interface BuiltinCommand {
 	name: string;
 	description: string;
@@ -335,7 +327,6 @@ forget-approvals|Clear remembered file and folder permissions
 `,
 );
 
-// Only the read-only lookups below have an equivalent outside the native terminal.
 const ANTIGRAVITY = list(
 	"1.5.25",
 	`
@@ -398,7 +389,6 @@ const BUILTINS: Record<string, BuiltinList> = {
 	omp: OMP,
 };
 
-/** Dotted numeric versions, compared part by part (`2.1.330` < `2.1.331`); null when either is unreadable. */
 export function compareVersions(a: string, b: string): number | null {
 	const parse = (v: string) => {
 		const m = /(\d+(?:\.\d+)*)/.exec(v);
@@ -420,7 +410,6 @@ export interface Builtins {
 	stale: boolean;
 }
 
-/** The built-in commands for a harness; null for a harness with no list. */
 export function builtinsFor(
 	harness: string,
 	installed: string | null,

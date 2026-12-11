@@ -1,11 +1,3 @@
-/**
- * What a permission prompt asks, per tool: Bash as its description then the
- * highlighted command, Edit/Write as a diff, Read as a path, WebFetch as a
- * URL and prompt, MCP tools as JSON. Every view runs under MarkHidden, so
- * control, zero-width and bidi characters stay visible as red tags inside
- * the highlighting. Every input key is shown: the keys a view does not
- * render go to the "Other arguments" list, exactly.
- */
 import { lazy, type ReactNode, Suspense } from "react";
 import { InlineCode, langForPath, MarkHidden } from "../session/highlight.tsx";
 import { Exact, Marked } from "./exact.tsx";
@@ -18,10 +10,8 @@ type Input = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 
 interface View {
-	/** The lead line (Bash's description). */
 	lead?: string | null;
 	body: ReactNode;
-	/** Keys the view shows; the rest are listed exactly. */
 	used: string[];
 }
 
@@ -364,7 +354,6 @@ function viewFor(tool: string, input: Input): View | null {
 	return null;
 }
 
-/** The tool's input: its own view when it has one, then any other keys exactly. */
 export function ToolInput({ tool, input }: { tool: string; input: Input }) {
 	const view = viewFor(tool, input);
 	const rest = Object.entries(input).filter(([k]) => !view?.used.includes(k));

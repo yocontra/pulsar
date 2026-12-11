@@ -9,14 +9,6 @@ import {
 } from "./fixtures.ts";
 import { apiGet, mockPost, mockRealtime, setupPasskey } from "./helpers.ts";
 
-/**
- * Optimistic rendering on a slow, failing network:
- * the mock delays or fails chosen requests (`/__mock/faults`) and echoes
- * sends into the transcript as a harness does. Feedback must be instant,
- * a failure must roll back with Retry, and the echo must never duplicate
- * the bubble, whether it lands before or after the send's response.
- */
-
 interface Rule {
 	method?: string;
 	path: string;
@@ -25,7 +17,6 @@ interface Rule {
 	afterMs?: number;
 	fail?: number;
 	failAfter?: number;
-	/** Wait until `release(name)`; `held(name)` counts the waiting requests. */
 	hold?: string;
 }
 
@@ -36,7 +27,6 @@ async function faults(
 	await mockPost(request, "faults", body);
 }
 
-/** How many requests wait on a `hold` rule now (they are still pending). */
 async function held(request: APIRequestContext, name: string) {
 	return (
 		await apiGet<{ waiting: number }>(
@@ -46,21 +36,18 @@ async function held(request: APIRequestContext, name: string) {
 	).waiting;
 }
 
-/** Lets the requests a `hold` rule keeps waiting go. */
 async function release(request: APIRequestContext, name: string) {
 	await mockPost(request, "release", { hold: name });
 }
 
 test.afterEach(async ({ request, errors }) => {
 	await faults(request);
-	// The browser logs each injected failure; any other console error still fails.
 	const injected =
 		/^Failed to load resource: the server responded with a status of 50[023]/;
 	for (let i = errors.length - 1; i >= 0; i--)
 		if (injected.test(errors[i]!)) errors.splice(i, 1);
 });
 
-/** Opens an agent's session and waits for its transcript. */
 async function openSession(page: Page, id: string) {
 	await page.goto(`/#/a/${encodeURIComponent(id)}`);
 	await expect(page.locator(".session-header h1")).toBeVisible();
@@ -69,10 +56,6 @@ async function openSession(page: Page, id: string) {
 	});
 }
 
-/**
- * The sent messages holding this text (optimistic or echoed): the
- * operator's own bubble, or the app's line for an unproven send.
- */
 const bubbles = (page: Page, text: string) =>
 	page.locator(".ds-turn--user, .ds-turn--peer.is-app", { hasText: text });
 const echoed = (page: Page, text: string) =>
@@ -92,19 +75,15 @@ test.describe("optimistic sends", () => {
 	}) => {
 		const id = await agentId(request, "name=codex@apparish");
 		await openSession(page, id);
-		// The send waits until released, and its echo until released after
-		// it: each state is checked while it holds, with no timing budget.
 		await faults(request, {
 			rules: [{ method: "POST", path: "/send", hold: "send" }],
 			echoHold: "echo",
 		});
 		const text = `slow send ${Date.now()}`;
 		await send(page, text);
-		// "At once": the bubble shows while the request surely is pending.
 		await expect(bubbles(page, text)).toHaveCount(1);
 		await expect(page.locator('[data-send-state="sending"]')).toBeVisible();
 		await expect.poll(() => held(request, "send")).toBe(1);
-		// The box is free for the next message at once.
 		await expect(page.locator(".composer-input")).toHaveValue("");
 		await expect
 			.poll(() =>
@@ -119,12 +98,7 @@ test.describe("optimistic sends", () => {
 				),
 			)
 			.toBe(true);
-		// Reopening the composer while the first POST is pending must not make
-		// the submitted checkpoint editable with a second client id.
 		const other = await agentId(request, "name=apparish-auth");
-		// Let the old session's transcript attach after we return. Both
-		// transcripts share a stream, and a late GET can move the server's
-		// subscription away from the open session.
 		let releaseOther!: () => void;
 		const otherGate = new Promise<void>((resolve) => {
 			releaseOther = resolve;
@@ -154,13 +128,11 @@ test.describe("optimistic sends", () => {
 		await expect(bubbles(page, text)).toHaveCount(1);
 		const nextDraft = "A separate unsent draft";
 		await page.locator(".composer-input").fill(nextDraft);
-		// The response: Sending… ends; the echo is not in yet.
 		await release(request, "send");
 		await expect(page.locator('[data-send-state="sending"]')).toHaveCount(0);
 		await expect.poll(() => held(request, "echo")).toBe(1);
 		await expect(echoed(page, text)).toHaveCount(0);
 		await expect(bubbles(page, text)).toHaveCount(1);
-		// The echo carries the message id: it takes the bubble's place.
 		const otherPage = page.waitForResponse((response) =>
 			response
 				.url()
@@ -175,7 +147,6 @@ test.describe("optimistic sends", () => {
 		).toHaveCount(0);
 		await expect(bubbles(page, text)).toHaveCount(1);
 		await expect(page.locator(".composer-input")).toHaveValue(nextDraft);
-		// One state line, under that bubble: the receipts' state now.
 		const note = bubbles(page, text).locator(".ds-delivery");
 		await expect(note).toHaveText(/^(Sent|Delivered|Read|Replied)/);
 		await expect(page.locator(".ds-delivery")).toHaveCount(1);
@@ -222,7 +193,6 @@ test.describe("optimistic sends", () => {
 	}) => {
 		const id = await agentId(request, "name=codex@apparish");
 		await openSession(page, id);
-		// Handled at once (echo after 100 ms), response held 2.5 s.
 		await faults(request, {
 			rules: [{ method: "POST", path: "/send", afterMs: 2500 }],
 			echoMs: 100,
@@ -230,7 +200,6 @@ test.describe("optimistic sends", () => {
 		const text = `echo first ${Date.now()}`;
 		await send(page, text);
 		await expect(bubbles(page, text)).toHaveCount(1, { timeout: 1000 });
-		// The echo arrives while the send is in flight: still one bubble.
 		await page.waitForTimeout(1200);
 		await expect(bubbles(page, text)).toHaveCount(1);
 		await page.waitForTimeout(2000);
@@ -265,11 +234,8 @@ test.describe("optimistic sends", () => {
 	}) => {
 		const id = await agentId(request, "name=codex@apparish");
 		await openSession(page, id);
-		// The send is handled (and echoed), but its response is lost.
 		await faults(request, {
 			rules: [{ method: "POST", path: "/send", failAfter: 502, count: 1 }],
-			// The echo lands after the failure shows (a fast echo would mark
-			// the bubble sent first).
 			echoMs: 1500,
 		});
 		const text = `lost response ${Date.now()}`;
@@ -280,7 +246,6 @@ test.describe("optimistic sends", () => {
 			.getByRole("button", { name: "Retry" })
 			.click();
 		await page.waitForTimeout(3500);
-		// A second send would echo a second line.
 		await expect(bubbles(page, text)).toHaveCount(1);
 		await expect(page.locator(".ds-send-state")).toHaveCount(0);
 	});
@@ -316,13 +281,11 @@ test.describe("optimistic sends", () => {
 			.locator(".scope .composer-input")
 			.fill("several recipients, slow and failing");
 		await page.keyboard.press("ControlOrMeta+Enter");
-		// The dry run is slow too: the composer says so at once.
 		await expect(page.getByRole("status").filter({ hasText: /…/ })).toBeVisible(
 			{ timeout: 1000 },
 		);
 		const alert = page.locator(".composer .error");
 		await expect(alert).toBeVisible({ timeout: 8000 });
-		// The text is back in the box.
 		await expect(page.locator(".scope .composer-input")).toHaveValue(
 			"several recipients, slow and failing",
 		);
@@ -391,7 +354,6 @@ test.describe("broadcast builder", () => {
 		);
 		const sendBtn = page.locator(".bc-send-btn");
 		await expect(sendBtn).toContainText(/Send to \d+/, { timeout: 15_000 });
-		// The dry run goes through (slowly); the real send fails once.
 		await faults(request, {
 			rules: [
 				{ method: "POST", path: "/send", beforeMs: 800, count: 1 },
@@ -403,7 +365,6 @@ test.describe("broadcast builder", () => {
 		await expect(sendBtn).toContainText(/Checking…|Sending…/, {
 			timeout: 1000,
 		});
-		// A wide send asks first (inline or in a dialog): confirm it.
 		await page
 			.getByRole("alertdialog")
 			.getByRole("button", { name: /^(Confirm send to|Send to) \d+/ })
@@ -483,8 +444,6 @@ test.describe("Stop and navigation", () => {
 		await setupPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(busy.id)}`);
 		await expect(page.locator(".session-header h1")).toHaveText(busy.name);
-		// The stop request waits until the test lets it go: what shows while
-		// it is pending is checked with no timing budget.
 		const stop = `/agents/${busy.id}/stop`;
 		await faults(request, {
 			rules: [{ method: "POST", path: stop, hold: "stop" }],
@@ -497,7 +456,6 @@ test.describe("Stop and navigation", () => {
 		await expect(
 			confirm.getByRole("button", { name: "Stopping…" }),
 		).toBeDisabled();
-		// Not optimistic: the header says Stopping…, never Idle, until the answer.
 		await expect(page.locator(".session-header [aria-live]")).toHaveText(
 			"Stopping…",
 		);
@@ -517,11 +475,7 @@ test.describe("Stop and navigation", () => {
 		const b = await agentId(request, "name=apparish-auth");
 		await openSession(page, a);
 		await openSession(page, b);
-		// Past the query's 1 s staleTime (data/runtime.ts), so going back is
-		// sure to refetch. A lower bound, not a race: waiting longer is fine.
 		await page.waitForTimeout(1100);
-		// The refetch waits until the test lets it go: the cached transcript
-		// must show while it is still pending (no timing budget).
 		await faults(request, {
 			rules: [
 				{ method: "GET", path: `/agents/${a}/transcript`, hold: "refetch" },
@@ -532,7 +486,6 @@ test.describe("Stop and navigation", () => {
 		await expect(page.locator(".ds-turn").first()).toBeVisible();
 		await expect(page.locator(".transcript-skel")).toHaveCount(0);
 		expect(await held(request, "refetch")).toBe(1);
-		// Let it go: the refetch answers and the transcript stays.
 		const refetched = page.waitForResponse((r) =>
 			decodeURIComponent(new URL(r.url()).pathname).endsWith(
 				`/agents/${a}/transcript`,
@@ -561,7 +514,6 @@ test.describe("Stop and navigation", () => {
 			],
 		});
 		await row.hover();
-		// The prefetch is in flight while the pointer rests; it lands in 1.5 s.
 		await page.waitForTimeout(2200);
 		await row.click();
 		await expect(page.locator(".session-header h1")).toBeVisible();

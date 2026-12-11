@@ -17,16 +17,13 @@ describe("setup logo", () => {
 		expect(lines.length).toBe(11);
 		expect(lines.some((l) => l.includes("P U L S A R"))).toBe(true);
 		expect(lines.some((l) => l.includes("9.9.9 · new install"))).toBe(true);
-		// The core and rings are there.
 		expect(lines.join("\n")).toContain("@@@@@");
 		expect(lines.join("\n")).toContain("=========");
-		// Any later time is the same settled frame.
 		expect(logoFrame(99, opts)).toEqual(lines);
 	});
 
 	test("frames are deterministic, start empty, and stay within the width", () => {
 		expect(logoFrame(0.4, opts)).toEqual(logoFrame(0.4, opts));
-		// The wordmark and outer rings have not appeared yet.
 		const first = logoFrame(0, opts).join("\n");
 		expect(first).not.toContain("P U L S A R");
 		expect(first).not.toContain("=========");
@@ -122,10 +119,8 @@ describe("declined offers", () => {
 	});
 
 	test("are saved once and kept by an old state file", () => {
-		// Without setup state there is nowhere to remember it.
 		saveDeclined("passkey");
 		expect(loadState()).toBeNull();
-		// A state file from before `declined` existed.
 		saveState({ version: "1.0.0", installDir: "/x", undo: [] });
 		saveDeclined("passkey");
 		saveDeclined("passkey");

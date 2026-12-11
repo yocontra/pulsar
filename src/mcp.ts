@@ -34,10 +34,8 @@ import type { DeliveredMessage, PublicAgent, Registration } from "./types.ts";
 import { PROTOCOL_VERSION } from "./types.ts";
 import { VERSION } from "./version.ts";
 
-/** This MCP process, for sessions with no pid (see `generationOf`). */
 const PROCESS_GEN = `${process.pid}.${Date.now().toString(36)}`;
 
-/** These providers multiplex tools, so a missing or foreign ID cannot borrow the ACP root. */
 export function assertManagedAcpToolSession(
 	registration: Pick<Registration, "harness" | "sessionId">,
 	meta: ToolMeta,
@@ -61,7 +59,6 @@ export function assertManagedAcpToolSession(
 		);
 }
 
-/** Debug lines, appended in order without blocking (PULSAR_DEBUG only). */
 let debugTail: Promise<void> = Promise.resolve();
 function debug(line: string) {
 	if (!process.env.PULSAR_DEBUG) return;
@@ -71,17 +68,12 @@ function debug(line: string) {
 	);
 }
 
-/**
- * One agent's connection to the daemon. Usually an MCP server serves one
- * agent; OpenCode's shared server serves many, one Session per OpenCode session.
- */
 export class Session implements PulsarToolSession {
 	readonly client = new DaemonClient();
 	me: PublicAgent | null = null;
 	unread: number | null = null;
 	unreadAt = 0;
 	private lastUsed = Date.now();
-	/** Calls still running (a long `wait` or `ask` keeps the session in use). */
 	private inflight = 0;
 	private connecting: Promise<void> | null = null;
 	private closed = false;
@@ -92,9 +84,7 @@ export class Session implements PulsarToolSession {
 		registration: Registration,
 		onMessage: (m: DeliveredMessage, session: Session) => void,
 	) {
-		// This server has the ack/done/nack tools: unacked asks may be redelivered.
 		registration.capabilities ??= ["acks"];
-		// Without a pid (OpenCode), this process's nonce tells a reconnect from a restart.
 		if (!registration.pid)
 			registration.meta = { ...registration.meta, gen: PROCESS_GEN };
 		this.registration = registration;
@@ -107,19 +97,13 @@ export class Session implements PulsarToolSession {
 			}
 			onMessage(d as DeliveredMessage, this);
 		});
-		// Reconnect when the daemon restarts (upgrade, crash), keeping the identity.
 		this.client.onClose(() => {
 			this.me = null;
 			this.unread = null;
-			// The daemon refused this session and closed: no automatic retry (the
-			// next tool call tries again once the backoff allows).
 			if (this.closed || this.refused) return;
 			let delay = 250;
 			const retry = () => {
 				this.ensure().catch((e) => {
-					// The daemon answered with an error (protocol too new, session
-					// claimed, ...): retrying will not help. The next tool call tries
-					// again and reports it.
 					if (e instanceof RpcError) {
 						debug(`reconnect stopped: ${e.code}: ${e.message}`);
 						return;
@@ -133,7 +117,6 @@ export class Session implements PulsarToolSession {
 		});
 	}
 
-	/** Session ids another connection already serves (two Codex threads in one app-server). */
 	private readonly claimed = new Set<string>();
 
 	private async hello(): Promise<void> {
@@ -168,8 +151,6 @@ export class Session implements PulsarToolSession {
 				!reg.sessionId
 			)
 				throw e;
-			// Another session of this process has that id: take the next candidate,
-			// on a fresh connection (the daemon closes one whose hello it refused).
 			this.claimed.add(reg.sessionId);
 			await late.adopt(reg, await late.find(reg, this.claimed));
 			await this.client.connect(true);
@@ -177,7 +158,6 @@ export class Session implements PulsarToolSession {
 		}
 	}
 
-	/** The daemon's last refusal (session claimed, protocol too new), and until when to hold off. */
 	private refused: { error: Error; until: number; delay: number } | null = null;
 
 	ensure(): Promise<void> {
@@ -193,7 +173,6 @@ export class Session implements PulsarToolSession {
 				this.refused = null;
 			} catch (e) {
 				if (e instanceof RpcError) {
-					// Back off: 1 s, 2 s, ... up to a minute between tries.
 					const delay = Math.min((r?.delay ?? 500) * 2, 60_000);
 					this.refused = { error: e, until: Date.now() + delay, delay };
 				}
@@ -205,11 +184,6 @@ export class Session implements PulsarToolSession {
 		return this.connecting;
 	}
 
-	/**
-	 * Some harnesses name the session after starting MCP servers (Codex creates
-	 * its thread later). Once the id appears, say hello again: the daemon moves
-	 * this agent to it, which the harness's push path can reach.
-	 */
 	async adoptSession(sessionId: string) {
 		if (this.registration.sessionId === sessionId) return;
 		this.registration.sessionId = sessionId;
@@ -220,13 +194,11 @@ export class Session implements PulsarToolSession {
 		const reg = this.registration;
 		if (reg.meta?.acp === "1" || reg.meta?.nativeToolContext === "1") return;
 		const ident = identFor(reg.harness);
-		// The process moved to another session (Claude's /resume, /clear).
 		if (reg.sessionId && reg.role === "mcp" && ident?.currentSession) {
 			const now = await ident.currentSession(reg);
 			if (now && now !== reg.sessionId) {
 				debug(`session switched: ${reg.sessionId} -> ${now}`);
 				reg.sessionId = now;
-				// The harness's name and inbox are the new session's.
 				const found = await ident.identify?.({
 					pid: reg.pid,
 					cwd: reg.cwd ?? process.cwd(),
@@ -281,7 +253,6 @@ export class Session implements PulsarToolSession {
 		return this.callInner(false, method, params, timeoutMs);
 	}
 
-	/** No call running and none for `idleMs`. */
 	idle(now: number, idleMs: number): boolean {
 		return this.inflight === 0 && now - this.lastUsed > idleMs;
 	}
@@ -292,12 +263,6 @@ export class Session implements PulsarToolSession {
 	}
 }
 
-/**
- * Turns off V8's optimizing tiers for this process. The MCP server is idle
- * and I/O bound, so optimized code buys nothing, but its code and feedback
- * stay resident: over a long session that is a few MB per agent. Node only
- * (Bun has no V8 flags); never in the extension, whose process is the host's.
- */
 function leanJit() {
 	if (process.versions.bun) return;
 	try {
@@ -306,10 +271,8 @@ function leanJit() {
 	} catch {}
 }
 
-/** Quiet time after the last tool call or message before compacting the heap. */
 const IDLE_GC_MS = 30_000;
 
-/** Runs the stdio MCP server for one agent session (or one per OpenCode session). */
 export async function runMcp() {
 	leanJit();
 	const active = idleCompactor(IDLE_GC_MS);
@@ -329,9 +292,7 @@ export async function runMcp() {
 	const onMessage = (m: DeliveredMessage, session: Session) => {
 		active();
 		server.sendResourceUpdated("pulsar://inbox");
-		// Antigravity shares one transport between a parent and its children.
 		if (baseReg?.harness === "antigravity") return;
-		// Push-capable agents receive the message as a prompt; pull/fyi agents need the notice.
 		if ((m.pushed || session.me?.reach === "push") && m.priority !== "fyi")
 			return;
 		server.sendLog(
@@ -341,7 +302,6 @@ export async function runMcp() {
 		);
 	};
 
-	// Detect caller identity and dial the daemon concurrently while stdio serves initialize/tools/list immediately.
 	const basePromise: Promise<Registration | null> = managed
 		? Promise.resolve(null)
 		: detectRegistration("mcp").then((reg) => {
@@ -366,9 +326,6 @@ export async function runMcp() {
 	basePromise.catch(() => {});
 
 	const perSession = new Map<string, Session>();
-	// OpenCode keeps one MCP process for all its sessions (`toolSessions`). A session that has not
-	// called pulsar for a while lets go of its connection, so finished sessions
-	// leave the list (the scanner still shows ones that are running).
 	const SESSION_IDLE_MS = 20 * 60_000;
 	setInterval(() => {
 		for (const [id, s] of perSession) {
@@ -379,7 +336,6 @@ export async function runMcp() {
 		}
 	}, 60_000).unref();
 
-	/** Sessions being created, so concurrent first calls share one. */
 	const creating = new Map<string, Promise<Session>>();
 
 	const warmScoped = new Map<string, Promise<DaemonClient> | DaemonClient>();
@@ -477,7 +433,6 @@ export async function runMcp() {
 		}
 	}
 
-	/** The session a tool call belongs to. Some harnesses (OpenCode) name it in `_meta`. */
 	async function sessionFor(
 		meta: ToolMeta,
 		args?: unknown,
@@ -705,7 +660,6 @@ export async function runMcp() {
 		},
 	});
 
-	// The harness owns this process: when it closes stdin, exit (the daemon keeps running).
 	const exit = () => {
 		mcpClosing = true;
 		for (const entry of warmScoped.values()) {
@@ -724,6 +678,5 @@ export async function runMcp() {
 	process.stdin.on("end", exit);
 	process.stdin.on("close", exit);
 	server.listen();
-	// Startup leaves garbage too (identity, the handshake).
 	active();
 }

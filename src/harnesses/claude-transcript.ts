@@ -26,12 +26,6 @@ import type {
 	TranscriptEvent,
 } from "../transcripts/types.ts";
 
-/**
- * Claude Code transcript lines (`~/.claude/projects/<slug>/<session>.jsonl`).
- * Only `user`, `assistant` and the compaction marker carry events; every other
- * record type (api-request-blob, attachment, mode, ai-title, last-prompt,
- * queue-operation, …) is skipped.
- */
 export function parseClaude(
 	chunk: string,
 	state: ParseState,
@@ -60,7 +54,6 @@ export function parseClaude(
 				text: str(rec.content) ?? "Conversation compacted",
 			});
 		else if (rec.type === "system" && rec.subtype === "local_command") {
-			// Newer slash-command output: the same tags as a user string.
 			const special = taggedUser(str(rec.content) ?? "", base(uuid));
 			if (special) out.push(...special);
 		} else if (rec.type === "system" && rec.subtype === "informational") {
@@ -94,7 +87,6 @@ function userEvents(
 	const message = obj(rec.message);
 	const origin = obj(rec.origin);
 	const content = message?.content;
-	// Origin first: peer messages are also marked isMeta.
 	if (origin?.kind === "peer") {
 		const team = teamEvents(contentText(content), uuid, base);
 		if (team) return team;
@@ -125,7 +117,6 @@ function userEvents(
 	}
 	if (!Array.isArray(content)) return [];
 	const out: TranscriptEvent[] = [];
-	// Pasted images go on the message's first text event, or on their own.
 	const pasted: FoundImage[] = [];
 	let firstImage = -1;
 	let firstText: TranscriptEvent | undefined;
@@ -136,7 +127,6 @@ function userEvents(
 		const image = partImage(block, ["message", "content", i]);
 		const doc = partDocument(block, ["message", "content", i]);
 		if (doc) {
-			// A PDF the operator pasted: on its own event.
 			const event: TranscriptEvent = {
 				...base(id),
 				role: "user",
@@ -168,7 +158,6 @@ function userEvents(
 			if (!callId) return;
 			const isError =
 				typeof block.is_error === "boolean" ? block.is_error : undefined;
-			// A Read of a PDF: name the document after the file it read.
 			const readPath = obj(state.calls.get(callId)?.input)?.file_path;
 			const events = resultEvents(
 				state,
@@ -208,11 +197,6 @@ function userEvents(
 	return out;
 }
 
-/**
- * Attachments that reach the person: messages delivered while the agent was
- * busy (`queued_command`: yours, other agents', task notifications) and hook
- * messages. The rest (environment, listings, reminders) is context.
- */
 function attachmentEvents(
 	rec: Record<string, unknown>,
 	uuid: string,
@@ -260,7 +244,6 @@ function attachmentEvents(
 	return [event];
 }
 
-/** What the person wrote: reminders dropped, pasted blocks unwrapped. */
 function userText(text: string): string {
 	return stripReminders(text).replace(
 		/<pasted_content\b[^>]*>\n?([\s\S]*?)\n?<\/pasted_content\b[^>]*>/g,
@@ -268,7 +251,6 @@ function userText(text: string): string {
 	);
 }
 
-/** `[Request interrupted by user]` / `… for tool use]`: the person stopped the turn. */
 const INTERRUPTED = /^\s*\[Request interrupted by user/;
 
 function interrupted(base: ReturnType<Base>): TranscriptEvent {
@@ -281,10 +263,6 @@ function interrupted(base: ReturnType<Base>): TranscriptEvent {
 	};
 }
 
-/**
- * A background task or subagent finished: its `<result>` as a notice when it
- * has one, else its `<summary>`, else the text.
- */
 function taskEvent(base: ReturnType<Base>, text: string): TranscriptEvent {
 	const notice = taskNotice(text);
 	if (notice)
@@ -305,7 +283,6 @@ function taskEvent(base: ReturnType<Base>, text: string): TranscriptEvent {
 	};
 }
 
-/** Harness reminders injected into a user message are not what the person wrote. */
 function stripReminders(text: string): string {
 	return text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, "");
 }
@@ -313,11 +290,6 @@ function stripReminders(text: string): string {
 const tag = (name: string, text: string) =>
 	new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1];
 
-/**
- * User strings Claude Code writes in its own markup: slash commands and their
- * output, `!` shell commands and their output, task notifications. Undefined
- * for ordinary text.
- */
 function taggedUser(
 	content: string,
 	base: ReturnType<Base>,
@@ -366,12 +338,10 @@ function taggedUser(
 		return system(out, "shell");
 	}
 	if (head.startsWith("<task-notification>")) return [taskEvent(base, head)];
-	// Harness bookkeeping, not something anyone wrote.
 	if (head.startsWith("<side-sessions-event")) return [];
 	return undefined;
 }
 
-/** Facts Claude Code records beside a tool result (`toolUseResult`). */
 function resultExtra(value: unknown): ToolDetail | undefined {
 	const r = obj(value);
 	if (!r) return undefined;
@@ -402,21 +372,15 @@ function resultExtra(value: unknown): ToolDetail | undefined {
 	return Object.keys(d).length ? d : undefined;
 }
 
-/** An AskUserQuestion answer: one choice, or several joined. */
 function answerText(answer: unknown): string {
 	if (typeof answer === "string") return answer;
 	if (Array.isArray(answer)) return answer.join(", ");
 	return "";
 }
 
-/** A record that is agent-team messages, bare or wrapped as a cross-session message. */
 const TEAM_HEAD =
 	/^(?:Another Claude session sent a message:\s*)?<teammate-message[\s>]/;
 
-/**
- * Agent-team messages as peer events, one per `<teammate-message>`: the first
- * keeps the record's id, the rest add `#t<n>`. Null when the record is not one.
- */
 function teamEvents(
 	text: string,
 	uuid: string,
@@ -438,17 +402,11 @@ function teamEvents(
 const WRAPPED_PEER =
 	/^Another Claude session sent a message:\s*<([a-z-]+)((?:\s+[\w-]+="[^"]*")*)\s*>\n?([\s\S]*?)\n?<\/\1>/;
 
-/**
- * A Claude peer message that Pulsar pushed: `claudeEnvelope` names the
- * sender "<name> via Pulsar". Any other cross-session sender (a plain Claude
- * session) can write text that looks like a frame, so it stays a peer.
- */
 function pulsarPush(text: string, from: string | undefined) {
 	if (!from || !/ via pulsar$/i.test(from)) return null;
 	return parsePush(text);
 }
 
-/** `Another Claude session sent a message:` + `<tag from-name="…">body</tag>`. */
 function wrappedPeer(text: string): { text: string; from?: string } | null {
 	const m = WRAPPED_PEER.exec(text);
 	if (!m) return null;
@@ -476,8 +434,6 @@ function assistantEvents(
 	message.content.forEach((part, i) => {
 		const block = obj(part);
 		if (!block) return;
-		// One block per line sharing message.id: the API block index keys the
-		// block, so a re-written line replaces the earlier one in place.
 		let id = `${uuid}#${i}`;
 		if (messageId && blockIndex !== null) id = `${messageId}#${blockIndex + i}`;
 		else if (messageId && block.type === "tool_use" && str(block.id))

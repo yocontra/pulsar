@@ -113,7 +113,6 @@ export const optNullableStr = (v: unknown): string | null | undefined =>
 export const optStrOrNull = (v: unknown): string | null | undefined =>
 	v === undefined ? undefined : v === null ? null : String(v);
 
-/** A numeric request field clamped to [min, max]; missing or non-numeric input gets the default. */
 export function clampInt(
 	raw: unknown,
 	fallback: number,
@@ -142,7 +141,6 @@ export function toPublic(agent: Agent): PublicAgent {
 	};
 }
 
-/** A stopped session still has its harness in the address Pulsar assigned it. */
 export function storedSenderHarness(id: string) {
 	const local = splitAddress(id)?.localId ?? id;
 	const at = local.indexOf(":");
@@ -151,14 +149,12 @@ export function storedSenderHarness(id: string) {
 	return HARNESSES.find((h) => h.id === prefix)?.id ?? "unknown";
 }
 
-/** A stored message with its sender's public details, as receivers see it. */
 export function delivered(
 	msg: Message,
 	sender: Agent | undefined,
 ): DeliveredMessage {
 	return {
 		...msg,
-		// Agents read this shape (inbox, wait, ask, notifications): no tag look-alikes.
 		body: neutralizeHumanTag(msg.body),
 		from: {
 			id: msg.fromId,
@@ -171,7 +167,6 @@ export function delivered(
 
 export { type Framing, formatPush, type PushMessage } from "../push-frame.ts";
 
-/** Records (or moves) one recipient's receipt for a message. */
 export function writeReceipt(
 	store: Store,
 	messageId: string,
@@ -198,7 +193,6 @@ export function writeReceipt(
 	return r;
 }
 
-/** Queues or holds a reply for an offline agent, enforcing inbound policy and inbox cap. */
 export function writeOfflineReceipt(
 	store: Store,
 	messageId: string,

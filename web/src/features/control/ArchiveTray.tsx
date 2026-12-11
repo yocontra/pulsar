@@ -27,7 +27,6 @@ export async function fetchArchivedAgents() {
 		const res = await api.agents({ archived: "only", limit: 50 });
 		archivedItems.value = res.items;
 	} catch {
-		// Keep existing items on transient failure.
 	} finally {
 		archiveInFlight = false;
 		if (archiveQueued) {

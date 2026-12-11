@@ -54,7 +54,6 @@ describe("serveStatic", () => {
 		writeFileSync(join(root, "_app", "a.1234.js.gz"), gzipSync(js));
 		writeFileSync(join(root, "sw.js"), "self.x = 1;");
 		writeFileSync(join(root, "icon.svg"), "<svg/>");
-		// A sidecar older than its source is ignored.
 		writeFileSync(join(root, "stale.css"), "body{color:red}");
 		writeFileSync(join(root, "stale.css.br"), "not this");
 		utimesSync(join(root, "stale.css.br"), new Date(0), new Date(0));
@@ -85,7 +84,6 @@ describe("serveStatic", () => {
 		expect(plain.headers.Vary).toBe("Accept-Encoding");
 		expect(bytes(plain.body).toString()).toBe(js);
 
-		// One ETag per variant.
 		const tags = new Set([br, gz, plain].map((r) => r.headers.ETag));
 		expect(tags.size).toBe(3);
 	});
@@ -124,11 +122,9 @@ describe("serveStatic", () => {
 		);
 		for (const p of ["/", "/index.html", "/sw.js", "/icon.svg", "/agents/x"])
 			expect((await get(p)).headers["Cache-Control"]).toBe("no-cache");
-		// A missing build asset is a 404, never cached as immutable.
 		const missing = await get("/_app/gone.js");
 		expect(missing.status).toBe(404);
 		expect(missing.headers["Cache-Control"]).toBeUndefined();
-		// The SPA fallback under /_app/ is the HTML, not immutable.
 		expect((await get("/_app/route")).headers["Cache-Control"]).toBe(
 			"no-cache",
 		);

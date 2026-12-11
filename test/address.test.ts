@@ -20,7 +20,6 @@ describe("canonical bus addresses", () => {
 			kind: "agent",
 			target: "codex@pulsar",
 		});
-		// Splits only on the first colon so harness/pool IDs survive intact.
 		expect(parseAddress("agent:studio/claude:sess-123")).toEqual({
 			kind: "agent",
 			target: "studio/claude:sess-123",

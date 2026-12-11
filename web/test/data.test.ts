@@ -1,4 +1,3 @@
-// Must come first: TanStack decides "server or browser" when it loads.
 import "./window-shim.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { focusManager, hashKey, QueryClient } from "@tanstack/react-query";

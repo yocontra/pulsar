@@ -9,19 +9,6 @@ import type {
 	InteractionQuestion,
 } from "./http/wire.ts";
 
-/**
- * Relays pi/omp dialogs to the pulsar app.
- *
- * The extension's `ctx.ui` is the object the host's own tools use too (omp
- * builds one UI context for tools and extensions in TUI mode), so wrapping
- * its methods relays extension dialogs, omp's `ask` form (`formDialog`) and
- * omp's tool approvals (`approve`). Each wrapped call races the local dialog
- * against the app: the first answer wins. An app answer aborts the local
- * dialog through its `signal`; a local answer tells the daemon
- * (`interaction.local`) so the app card shows "Answered on <machine>".
- */
-
-/** What the daemon resolves `interaction.ask` with (src/service/approvals.ts). */
 export interface RelayResult {
 	decision: "allow-once" | "allow-session" | "deny" | "answer";
 	answer: InteractionAnswer | null;
@@ -39,9 +26,7 @@ export interface RelayRequest {
 }
 
 export interface Relay {
-	/** Asks the app; null when nobody can answer there (or the daemon is away). */
 	ask(req: RelayRequest): Promise<RelayResult | null>;
-	/** The local dialog answered first. */
 	local(ref: string): void;
 }
 
@@ -52,11 +37,6 @@ type DialogOptions = { signal?: AbortSignal; timeout?: number } & Record<
 
 type Fn = (...args: unknown[]) => Promise<unknown>;
 
-/**
- * Runs the local dialog and the app side by side; resolves with whichever
- * answers first. `map` turns the app's result into the dialog's own return
- * value (undefined: the app's answer does not fit, keep waiting locally).
- */
 function race<T>(
 	relay: Relay,
 	req: Omit<RelayRequest, "ref">,
@@ -107,10 +87,6 @@ const label = (o: unknown): string =>
 		? o
 		: String((o as { label?: unknown } | null)?.label ?? "");
 
-/**
- * The usual `race` map: a cancel resolves the dialog with `cancelled`, an
- * answer of `kind` with `pick(answer)`; any other answer keeps waiting.
- */
 function answerOf<K extends InteractionAnswer["kind"]>(
 	kind: K,
 	cancelled: unknown,
@@ -125,7 +101,6 @@ function answerOf<K extends InteractionAnswer["kind"]>(
 	};
 }
 
-/** omp's own HTML form parser (`@oh-my-pi/pi-tui`), loaded from the host's install. */
 interface FormKit {
 	parseHtmlForm(html: string): {
 		fields: Array<
@@ -156,7 +131,6 @@ interface FormKit {
 
 const formKitCache = new Map<string, Promise<FormKit | null>>();
 
-/** Finds pi-tui next to the running omp (argv[1] is omp's cli.js). */
 export function loadFormKit(argv1 = process.argv[1]): Promise<FormKit | null> {
 	const key = argv1 ?? "";
 	const existing = formKitCache.get(key);
@@ -197,10 +171,6 @@ const spans = (s: { text: string }[]) =>
 		.join("")
 		.trim();
 
-/**
- * omp's `ask` form as typed questions (never its HTML), plus the way back:
- * the app's answers as the form data omp's dialog would have submitted.
- */
 export function formToQuestions(
 	kit: FormKit,
 	html: string,
@@ -264,17 +234,10 @@ export function formToQuestions(
 }
 
 const wrapped = new WeakSet<object>();
-/** Marks a dialog method this module already wrapped. */
 const RELAYED = Symbol.for("pulsar.relayed");
 
-/**
- * Wraps a host UI context's dialog methods once. Returns false when the
- * object can't be changed (then dialogs stay local only).
- */
 export function relayUi(ui: Record<string, unknown>, relay: Relay): boolean {
 	if (!ui || typeof ui !== "object" || wrapped.has(ui)) return false;
-	// Hosts hand each event a new proxy over one UI object, and the proxy may
-	// wrap methods on every read: mark the object itself (sets go through).
 	if ((ui as { [RELAYED]?: unknown })[RELAYED]) return false;
 	let changed = false;
 	const wrap = (name: string, make: (orig: Fn) => Fn) => {
@@ -362,7 +325,6 @@ export function relayUi(ui: Record<string, unknown>, relay: Relay): boolean {
 	wrap("input", text("input"));
 	wrap("editor", text("editor"));
 
-	// omp's `ask` tool: an HTML form, relayed as typed questions.
 	wrap("formDialog", (orig) => async (html, opts) => {
 		const kit = typeof html === "string" ? await loadFormKit() : null;
 		let form: ReturnType<typeof formToQuestions> = null;
@@ -380,7 +342,6 @@ export function relayUi(ui: Record<string, unknown>, relay: Relay): boolean {
 		);
 	});
 
-	// omp's tool approvals.
 	wrap("approve", (orig) => (prompt, opts) => {
 		const p = (prompt ?? {}) as {
 			full?: string;
@@ -397,7 +358,6 @@ export function relayUi(ui: Record<string, unknown>, relay: Relay): boolean {
 			},
 			opts as DialogOptions,
 			(o) => orig(prompt, o),
-			// No cancel case: anything but an allow denies.
 			(r) => {
 				if (r.decision === "allow-session") return { value: "session" };
 				if (r.decision === "allow-once") return { value: "once" };
@@ -413,7 +373,6 @@ export function relayUi(ui: Record<string, unknown>, relay: Relay): boolean {
 	return changed;
 }
 
-/** omp's plan review choices, as the app shows them (save is not an answer). */
 const PLAN_CHOICES: Record<string, { approves: boolean; feedback?: boolean }> =
 	{
 		execute: { approves: true },
@@ -430,7 +389,6 @@ export interface PlanReviewEvent {
 	options?: { id: string; label: string; disabled?: boolean }[];
 }
 
-/** The app's plan prompt for an omp plan review; null when nothing can be answered. */
 export function planPrompt(e: PlanReviewEvent): InteractionPrompt | null {
 	const choices = (e.options ?? [])
 		.filter((o) => PLAN_CHOICES[o.id] && (!o.disabled || o.id === "refine"))

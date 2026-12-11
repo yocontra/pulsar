@@ -42,10 +42,6 @@ type Item = {
 
 const ICO = "w-6 h-[18px] text-[var(--d-fg-2)] flex-none stroke-[1.75]";
 
-/**
- * Cmd-K: search machines, projects, agents and tags on the server, or run
- * an action. Arrow keys move, Enter opens, Esc closes.
- */
 const Palette = observer(function Palette({
 	onClose,
 }: {
@@ -209,7 +205,6 @@ const Palette = observer(function Palette({
 				go,
 			});
 	}
-	// Commands features registered: all with no query, else those that match.
 	const commandItems: Item[] = matchingCommands(q).map((c) => ({
 		key: `cmd-${c.id}`,
 		group: c.group ?? "Actions",

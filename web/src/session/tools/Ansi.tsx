@@ -1,4 +1,3 @@
-/** Lazy: terminal output with ANSI colors as styled spans (see ansi.ts). */
 import { useMemo } from "react";
 import { ansiClass, parseAnsi } from "./ansi.ts";
 

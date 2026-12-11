@@ -1,12 +1,3 @@
-/**
- * The last screen this device showed (hello, the machine tree and its open
- * branches, needs-you, recently active), kept in localStorage so a revisit
- * paints rows at once, before the network answers (stale-while-revalidate:
- * the live reads replace it as they land). Small and per device: never
- * transcripts, never approval payloads (tool input), never the passkey
- * session; dropped on a wrong-account answer. It only paints: actions
- * always go to the daemon.
- */
 import type { AgentRow, AttentionItem, Hello, TreeNode } from "../api/types.ts";
 import { readJsonStorage, removeStorage, writeStorage } from "./storage.ts";
 
@@ -24,12 +15,10 @@ export interface Snapshot {
 	attention: AttentionItem[];
 	recent: AgentRow[];
 	nodes: TreeNode[];
-	/** By branch id ("" is the top level). */
 	branches: Record<string, SnapshotBranch>;
 }
 
 const KEY = "pulsar.snapshot";
-/** Older than this, a snapshot is not worth painting. */
 const MAX_AGE_MS = 7 * 24 * 3600_000;
 const MAX_BYTES = 200_000;
 
@@ -48,7 +37,6 @@ export function readSnapshot(sort: string, now = Date.now()): Snapshot | null {
 	return s;
 }
 
-/** Only what paints: no approval payloads, no session. */
 export function makeSnapshot(
 	input: Omit<Snapshot, "v" | "at">,
 	now = Date.now(),

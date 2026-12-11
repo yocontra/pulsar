@@ -3,13 +3,6 @@ import { expect, ready, test } from "./fixtures.ts";
 import { isPhone, mockPost, openAgent, topPage } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-/**
- * Plan usage limits in the app (web/src/features/limits): the Usage page's
- * Limits section, the session header note past a threshold, the in-app
- * warning toast, and Settings → "Usage limits" (kept on the node with
- * `PUT /usage/limits`).
- */
-
 const DAY = 86_400_000;
 
 const reading = (o: {

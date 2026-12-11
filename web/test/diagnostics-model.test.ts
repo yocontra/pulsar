@@ -1,8 +1,3 @@
-/**
- * The Diagnostics page's order and fixes (web/src/features/diagnostics/
- * model.ts): problems before notes before passed checks, and which code
- * spans in a fix are commands to copy.
- */
 import { describe, expect, test } from "bun:test";
 import type { DiagCheck } from "../src/api/types.ts";
 import {

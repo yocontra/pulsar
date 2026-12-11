@@ -8,11 +8,6 @@ import type {
 } from "../api/types.ts";
 import { toast } from "../lib/toast.ts";
 
-/**
- * Integrations & fast commit/PR suggestions panel shared by Desktop Settings
- * and Mobile SettingsPage. Credentials stay in `<stateDir()>/llm.json` and
- * `forges.json` (0600) on the daemon host—never inside any project repo.
- */
 export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 	const [status, setStatus] = useState<IntegrationsStatus | null>(null);
 	const [busy, setBusy] = useState(false);

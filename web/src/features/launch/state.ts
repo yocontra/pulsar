@@ -12,15 +12,8 @@ import { live } from "../../data/runtime.ts";
 import { signal } from "../../lib/signals.ts";
 import { hello } from "../../lib/store.ts";
 
-/**
- * The launch feature's data: what a machine offers (folders, harnesses),
- * a repo's branches, and the launches this tab started, kept current from
- * the `launch` events (and `GET /launches/:id` after a reconnect).
- */
-
 const enc = encodeURIComponent;
 
-/** The machine as the routes name it: this one, or another by name. */
 export const isLocal = (machine: string) => {
 	const h = hello.peek();
 	if (!machine || !h) return true;
@@ -32,10 +25,6 @@ export const isLocal = (machine: string) => {
 	);
 };
 
-/**
- * The machine as the routes name it: this one by id (the daemon also takes
- * its name), another by name. `local` stands in before hello arrives.
- */
 const machineKey = (machine: string) =>
 	isLocal(machine)
 		? hello.peek()?.machineId || hello.peek()?.machine || "local"
@@ -46,7 +35,6 @@ const optionsCache = new Map<
 	{ at: number; p: Promise<LaunchOptions> }
 >();
 
-/** Folders and harnesses a machine offers (cached for a minute). */
 export function launchOptions(machine: string): Promise<LaunchOptions> {
 	const key = machineKey(machine);
 	const hit = optionsCache.get(key);
@@ -63,7 +51,6 @@ export function launchRefs(machine: string, cwd: string): Promise<LaunchRefs> {
 	);
 }
 
-/** Launches this tab knows, by id. */
 export const launches = signal<Map<string, LaunchState>>(new Map());
 
 function put(s: LaunchState) {
@@ -79,7 +66,6 @@ function listen() {
 	if (listening) return;
 	listening = true;
 	live.on("launch", put);
-	// After a reconnect, what was missed: read the open launches again.
 	live.subscribeState(() => {
 		if (live.state !== "open") return;
 		for (const s of launches.peek().values())
@@ -90,17 +76,12 @@ function listen() {
 	});
 }
 
-/** A fresh id for one press of Send (a repeat starts nothing new). */
 export function newNonce(): string {
 	const b = new Uint8Array(12);
 	crypto.getRandomValues(b);
 	return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-/**
- * Starts an agent: Prove Human here, or that machine's own passkey check
- * (api.acting). `params` go out exactly as signed.
- */
 async function startLaunch(
 	machine: string,
 	params: LaunchParams,
@@ -144,7 +125,6 @@ function savedAttempt(key: string): LaunchAttempt | null {
 	}
 }
 
-/** Keep one operation's exact request while delivery or its result is uncertain. */
 export function useLaunchAttempt(key: string) {
 	const [attempt, setAttempt] = useState(() => savedAttempt(key));
 	const [id, setId] = useState<string | null>(null);
@@ -175,7 +155,6 @@ export function useLaunchAttempt(key: string) {
 			)
 				.then(({ launch }) => launch)
 				.catch((e: unknown) => {
-					// Older homes can look up a known launch by id only.
 					if (
 						value.id &&
 						e instanceof ApiError &&
@@ -237,7 +216,6 @@ export function useLaunchAttempt(key: string) {
 		}
 	}
 
-	// A saved request is a receipt lookup. Opening a page never submits work.
 	useEffect(() => {
 		if (attempt) void check(attempt);
 	}, []);
@@ -249,7 +227,6 @@ export function useLaunchAttempt(key: string) {
 	return { attempt, launch, busy, missing, error, setError, run, check, clear };
 }
 
-/** Plain words for an error from the launch routes. */
 export function launchError(e: unknown, machine: string): string {
 	if (e instanceof ApiError) {
 		if (e.kind === "offline")
@@ -269,7 +246,6 @@ export const HARNESS_LABEL = Object.fromEntries(
 	launchable.map((h) => [h.id, h.label]),
 ) as Record<LaunchHarness, string>;
 
-/** What a launch is doing, in a few words. */
 export function stepText(s: LaunchState): string {
 	const h = HARNESS_LABEL[s.harness];
 	if (s.reconnecting) return `Reconnecting to ${s.machine}…`;

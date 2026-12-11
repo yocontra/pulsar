@@ -33,8 +33,6 @@ export function setChildMessageRoute(id: string, parent: boolean) {
 	for (const notify of listeners) notify();
 }
 
-/** Both draft writers use the child's exact route. While a preferred parent is
- * loading, hold the draft instead of switching the recipient underneath it. */
 export function useChildMessageRoute(sub: SubagentRow | undefined) {
 	const query = useAgent(sub?.parentId ?? null);
 	const parent = query.data;

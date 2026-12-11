@@ -11,7 +11,6 @@ type KimiPromptBlock =
 			source: { kind: "base64"; media_type: string; data: string };
 	  };
 
-/** Convert verified prompt blocks produced by acpPrompt for the selected KAP agent. */
 function kimiKapContent(content: ContentBlock[]): KimiPromptBlock[] {
 	return content.map((block) => {
 		if (block.type === "text") return { type: "text", text: block.text };

@@ -76,9 +76,7 @@ export const acpTranscript: TranscriptSupport<SessionRef> = {
 					attachDocuments(state, event, documents);
 					events.push(event);
 				}
-			} catch {
-				// An unreadable record must not hide the rest of the transcript.
-			}
+			} catch {}
 		}
 		return events;
 	},

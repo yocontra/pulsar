@@ -17,7 +17,6 @@ export const awaitingProvider = (outcome: string) =>
 export const unconfirmedProvider = (outcome: string) =>
 	outcome.startsWith("Provider did not confirm your answer.");
 
-/** An answered prompt in the conversation: one line where its card was. */
 export function OutcomeLine({
 	outcome,
 	denied,

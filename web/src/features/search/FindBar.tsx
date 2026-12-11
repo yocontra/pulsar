@@ -1,10 +1,3 @@
-/**
- * Find in messages, in a session: a header button (session.header slot) and
- * a find bar over the conversation (top right on desktop, along the top on
- * the phone). The daemon searches the agent's whole indexed transcript
- * (`GET /search/messages?agent=`); Previous / Next step through the matches
- * oldest to newest, loading older pages until the match is on screen.
- */
 import {
 	ChevronDownIcon,
 	ChevronUpIcon,
@@ -32,7 +25,6 @@ export function useFindButton(agent: { id: string; hasTranscript?: boolean }) {
 	const [root, setRoot] = useState<Element | null>(null);
 	const state = find.value;
 	const open = state?.agentId === agent.id;
-	// Leaving the session closes its find bar (reopening the agent starts at its end).
 	useEffect(
 		() => () => {
 			if (find.value?.agentId === agent.id) closeFind();
@@ -41,7 +33,6 @@ export function useFindButton(agent: { id: string; hasTranscript?: boolean }) {
 	);
 	useEffect(() => {
 		if (!open) return;
-		// The session this header belongs to (a phone keeps earlier pages in the DOM).
 		const shell = ref.current?.closest(".d-session, .ion-page");
 		setRoot(
 			ref.current?.closest("section.session") ??
@@ -160,11 +151,9 @@ function Bar({
 	const [jumpError, setJumpError] = useState(false);
 	const bar = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
-	/** The hit to land on, once (the one chosen in search results). */
 	const target = useRef(state.hit);
 	const words = useMemo(() => queryWords(q), [q]);
 	const ok = searchable(q);
-	// The phone's nav bar overlays the conversation: sit just below it.
 	const [top, setTop] = useState<number | null>(null);
 	useEffect(() => {
 		if (!mobile) return;
@@ -240,18 +229,15 @@ function Bar({
 		};
 	}, [q, ok, state.agentId, retry]);
 
-	// Show the current match, then mark the words on screen.
 	const hit = idx >= 0 ? hits[idx] : undefined;
 	useEffect(() => {
 		setJumpError(false);
 		if (!hit) {
-			// No matches (or an error): nothing stays marked.
 			clearHighlight();
 			return;
 		}
 		const ctrl = new AbortController();
 		reveal(root, state.agentId, hit.eventId, ctrl.signal)
-			// Older pages failed to load: as if the match isn't on screen.
 			.catch(() => null)
 			.then((el) => {
 				if (ctrl.signal.aborted) return;

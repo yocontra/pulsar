@@ -1,10 +1,3 @@
-/**
- * The Usage page's "Limits" section: each plan limit a harness reported,
- * with how much is used and when it resets. Codex, Claude Code and
- * OpenCode (OpenCode Go) report a percentage (Claude Code's is from its
- * last `/usage`, so an old one says when it was read); pi and omp only say
- * when a limit is reached, so they show here only then.
- */
 import type { UsageReport } from "../../api/types.ts";
 import { AgentAvatar, harnessName } from "../../ds/index.ts";
 import {

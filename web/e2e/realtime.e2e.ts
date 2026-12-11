@@ -2,15 +2,9 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { mockPost, mockRealtime } from "./helpers.ts";
 
-/**
- * The whole UI is live: a change on the server shows within 1 s, with no
- * reload and no user action (the event stream patches the query cache).
- * The mock's `/__mock/realtime` changes state and pushes it at once.
- */
 const LIVE_MS = 1000;
 const change = mockRealtime;
 
-/** The subscription follows what is mounted (debounced): let it land. */
 const settle = (page: Page) => page.waitForTimeout(800);
 
 async function openApparish(page: Page) {
@@ -24,7 +18,6 @@ async function openApparish(page: Page) {
 }
 
 test.describe("realtime", () => {
-	// The mock serves every project in the run: put its fixtures back.
 	test.afterAll(async ({ request }) => {
 		await change(request, { action: "restore" });
 	});
@@ -66,7 +59,6 @@ test.describe("realtime", () => {
 		await change(request, { action: "status", id, status: "idle" });
 		await openApparish(page);
 		await settle(page);
-		// The sidebar's needs-you count comes from the attention topic.
 		const needCount = async () => {
 			const t = await page
 				.locator(".d-section .ds-needs-badge > [aria-hidden]")
@@ -91,7 +83,6 @@ test.describe("realtime", () => {
 		page,
 		request,
 	}) => {
-		// An agent of its own: no other test shares it.
 		const name = `rt-term-${Date.now().toString(36)}`;
 		const { id } = (await change(request, {
 			action: "add-agent",
@@ -105,12 +96,10 @@ test.describe("realtime", () => {
 		const card = page.locator("[data-terminal-card]");
 		await expect(card).toContainText("Answer in the terminal on studio");
 		await expect(card).toContainText("The app's time to answer ran out.");
-		// The expired prompt's details, exactly as the approval card shows them.
 		await expect(card).toContainText("Clean and rebuild");
 		await expect(card.getByRole("button")).toHaveText(["Copy command"]);
 		await expect(card.getByRole("timer")).toHaveCount(0);
 		await expect(page.locator("#approval")).toHaveCount(0);
-		// Live: the next prompt never reached the app.
 		await settle(page);
 		await change(request, { action: "terminal", id });
 		await expect(card).toContainText("This prompt wasn't sent to the app.", {
@@ -118,7 +107,6 @@ test.describe("realtime", () => {
 		});
 		await expect(card).toContainText("waiting in its terminal");
 		await expect(card.getByRole("button")).toHaveCount(0);
-		// Needs you: its own group, the machine to go to, never "Review".
 		await page.goto("/#/needs");
 		const row = page.locator(".needs-list .d-card-row", { hasText: name });
 		await expect(row).toContainText("Answer in the terminal on studio");
@@ -132,7 +120,6 @@ test.describe("realtime", () => {
 		page,
 		request,
 	}) => {
-		// A new agent of its own (idle since now): no other test shares it.
 		const name = `rt-idle-${Date.now().toString(36)}`;
 		const { id } = await change(request, {
 			action: "add-agent",
@@ -144,7 +131,6 @@ test.describe("realtime", () => {
 		await page.locator(`.tree [data-agent="${id}"]`).click();
 		const head = page.locator(".d-session-head");
 		await expect(head).toContainText("Idle");
-		// Row, header and every other label: a state is never shown with "0s".
 		const zero = /\b(idle|working)( for)? 0s\b/i;
 		await expect(page.locator("body")).not.toHaveText(zero);
 		await expect(head).not.toHaveText(zero);
@@ -198,14 +184,12 @@ test.describe("realtime", () => {
 		await expect(note.getByRole("button", { name: "Retry" })).toHaveCount(0);
 		const reply = `rt-reply-${Date.now().toString(36)}`;
 		await change(request, { action: "receipt", state: "replied", reply });
-		// The sent bubble says so, live.
 		await expect(note).toHaveText("Replied", { timeout: LIVE_MS });
 	});
 });
 
 test("coming back to the tab refetches what is shown", async ({ page }) => {
 	await ready(page);
-	// /hello polls every 10 s; after 1 s it is stale, so focus refetches it.
 	await page.waitForTimeout(1500);
 	let hellos = 0;
 	page.on("request", (r) => {
@@ -229,7 +213,6 @@ test.describe("slow identity lookup (503 identity_unavailable)", () => {
 		await outage(request, { count: 3 });
 		await ready(page);
 		await expect(page.locator("[data-failure]")).toHaveCount(0);
-		// The 503s log "Failed to load resource"; that's the point of this test.
 		errors.splice(
 			0,
 			errors.length,

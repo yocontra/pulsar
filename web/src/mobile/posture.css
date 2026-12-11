@@ -1,5 +1,3 @@
-/* Each pane ends at its physical screen edge in book pose. The two edges
-   can differ on devices with a gap between their viewport segments. */
 @media (horizontal-viewport-segments: 2) {
 	ion-app:has(> .p-workspace) {
 		--workspace-width: env(viewport-segment-right 0 0);
@@ -20,10 +18,6 @@
 	}
 }
 
-/* Give the conversation its own scroll surface above the bend. Use the
-   lower segment’s top edge. Safari can extend its bottom edge beyond the
-   app viewport to include system chrome. When the
-   keyboard reduces the visual viewport, use the existing keyboard dock. */
 @media (vertical-viewport-segments: 2) {
 	html[data-platform="phone"]:not([data-vv])
 		ion-content.p-agent

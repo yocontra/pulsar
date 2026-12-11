@@ -33,7 +33,6 @@ export interface OutgoingPreview extends AcpMediaRef {
 	pathDigest: string;
 }
 
-/** Public transcript rows carry IDs only. Every byte comes from an operator upload issued for this recipient. */
 export class OutgoingPreviews {
 	private readonly store: Store;
 	constructor(store: Store) {

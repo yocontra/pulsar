@@ -1,9 +1,3 @@
-/* Interactive affordances, one place for both apps: the pointer cursor on
-   everything clickable, not-allowed on disabled controls, text on fields.
-   In the base layer, so component classes and Tailwind utilities
-   (`cursor-text`, `disabled:cursor-not-allowed`) still win where they say
-   otherwise. A clickable element without a native role takes
-   `data-clickable` (or a role). */
 @layer base {
 	:where(
 		button,
@@ -51,18 +45,15 @@
 	) {
 		cursor: text;
 	}
-	/* Not :where(): beats Tailwind preflight's `:disabled { cursor: default }`. */
 	:disabled,
 	[aria-disabled="true"],
 	[data-disabled]:not([data-disabled="false"]),
 	label:has(> input:disabled) {
 		cursor: not-allowed;
 	}
-	/* Ionic hosts: their shadow parts inherit the cursor. */
 	:where(ion-button, ion-item.ion-activatable) {
 		cursor: pointer;
 	}
-	/* They draw their control with their own cursor. */
 	:where(ion-button, ion-item.ion-activatable)::part(native) {
 		cursor: pointer;
 	}
@@ -71,8 +62,6 @@
 	}
 }
 
-/* Unlayered on purpose: Ionic's normalize.css (unlayered) sets
-   `button[disabled], html input[disabled] { cursor: default }`. */
 html body :is(button, input, select, textarea):disabled {
 	cursor: not-allowed;
 }

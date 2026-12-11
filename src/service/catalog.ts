@@ -112,7 +112,6 @@ export async function commandsIn(
 	return out;
 }
 
-/** Claude Code's enabled plugins and where each is installed. */
 async function claudePlugins(
 	home: string,
 	cwd: string | null,
@@ -152,7 +151,6 @@ async function claudePlugins(
 	return out;
 }
 
-/** Later entries with a name already listed are dropped (built-ins win). */
 function unique(list: CommandEntry[]): CommandEntry[] {
 	const seen = new Set<string>();
 	return list.filter((c) => {
@@ -189,7 +187,6 @@ export class Catalogs {
 
 	async list(agent: Agent, fresh = false): Promise<Listed> {
 		const nativeExtension = agent.harness === "pi" || agent.harness === "omp";
-		// The OpenCode service can return an empty catalog while it loads a workspace.
 		if (agent.harness === "opencode") {
 			if (agent.meta.subagentOf) {
 				const native = await this.opencode(agent);
@@ -392,7 +389,6 @@ export class Catalogs {
 		}
 		for (const s of listOf(skills)) {
 			if (typeof s.id !== "string" || typeof s.name !== "string") continue;
-			// Skill names can be display labels with spaces. The provider loads by ID.
 			const commandName = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/;
 			let name =
 				commandName.test(s.name) && !actions.has(s.name) ? s.name : s.id;

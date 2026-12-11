@@ -14,10 +14,10 @@ import {
 
 describe("pulsarTool: names by harness", () => {
 	test.each([
-		["mcp__pulsar__send", "send"], // Claude Code
-		["mcp_pulsar_reply", "reply"], // pi
-		["mcp__pulsar_set_identity", "set_identity"], // omp (minted)
-		["pulsar_list_agents", "list_agents"], // OpenCode
+		["mcp__pulsar__send", "send"],
+		["mcp_pulsar_reply", "reply"],
+		["mcp__pulsar_set_identity", "set_identity"],
+		["pulsar_list_agents", "list_agents"],
 		["pulsar__wait", "wait"],
 		["pulsar.inbox", "inbox"],
 		["mcp__pulsar__whoami", "whoami"],

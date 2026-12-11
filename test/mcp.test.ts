@@ -7,7 +7,6 @@ import {
 	test,
 } from "bun:test";
 
-// Each test starts real MCP server processes (about a second each).
 setDefaultTimeout(20_000);
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -30,7 +29,6 @@ import {
 } from "./helpers.ts";
 import { writeClaudeSub } from "./subagent-fixtures.ts";
 
-/** A folder that exists on every platform (no /tmp on Windows). */
 const TMP = tmpdir();
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
@@ -92,7 +90,6 @@ describe("MCP server", () => {
 			"wait",
 		]);
 		expect(a.getInstructions()).toContain("Pulsar connects you");
-		// `list_agents question=` looks up without sending anything.
 		const who = (await a.callTool({
 			name: "list_agents",
 			arguments: { question: "who is editing src/nowhere.ts" },
@@ -170,13 +167,10 @@ describe("MCP server", () => {
 			await pull.callTool({ name: "list_agents", arguments: {} }),
 		);
 		expect(listed).toContain("1 unread Pulsar message");
-		// Not repeated while the count is the same.
 		const again = textOf(
 			await pull.callTool({ name: "list_agents", arguments: {} }),
 		);
 		expect(again).not.toContain("unread Pulsar message");
-		// Reading the inbox, then one new message: the count is 1 again, but
-		// it is news, so the note comes back.
 		await pull.callTool({ name: "inbox", arguments: {} });
 		await sender.callTool({
 			name: "send",

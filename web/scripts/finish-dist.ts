@@ -1,20 +1,3 @@
-/**
- * Post-build step for dist/web, after `astro build`, before check-dist.ts:
- *
- * 1. Build id: a hash of the worker template and the other built files. Written into
- *    index.html (`<meta name="pulsar-build">`) and sw.js, whose cache is
- *    named after it, so one service worker's cache only ever holds one
- *    build's shell.
- * 2. Precache list in sw.js: the shell ("/", boot.js, manifest, icon) and
- *    every JS and CSS file of the build. A page the service worker serves
- *    from its cache (a slow or failing network, a deploy since) then never
- *    needs the server for a chunk of its own build: lazy screens included.
- *    index.html gets a modulepreload for each static import of the entry, so
- *    the browser fetches them with the entry instead of one round trip later.
- * 3. First-load scripts minified.
- * 4. Precompression: `.br` and `.gz` next to every text file of 1 KB or
- *    more where it saves 10%+; src/transport/static.ts serves them.
- */
 import { createHash } from "node:crypto";
 import {
 	mkdirSync,
@@ -27,7 +10,6 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { extname, join, relative as nativeRelative } from "node:path";
 
-/** `relative` with `/` on every platform (URLs, hashes and the checks below use it). */
 const relative = (from: string, to: string) =>
 	nativeRelative(from, to).replaceAll("\\", "/");
 
@@ -54,7 +36,6 @@ const COMPRESSIBLE = new Set([
 	".map",
 ]);
 
-// Runs once per `astro build` output (it rewrites index.html and sw.js).
 const swPath = join(DIST, "sw.js");
 const sw = new Bun.Transpiler({
 	loader: "js",
@@ -67,10 +48,8 @@ if (
 )
 	throw new Error("sw.js is missing the build placeholders");
 
-// A rebuild over an old dist: drop stale sidecars first.
 for (const f of walk(DIST)) if (isSidecar(f)) rmSync(f);
 
-// These classic scripts run before the app module and ship outside its bundler.
 for (const name of ["boot.js", "prefs.js", "preload.js"]) {
 	const path = join(DIST, name);
 	const build = await Bun.build({ entrypoints: [path], minify: true });
@@ -101,9 +80,6 @@ writeFileSync(
 		.replace("</head>", `${preloads}</head>`),
 );
 
-// Precache the app shell, entry, both layout closures, and core offline screens
-// (`UsageView`, `DiagnosticsView`, etc.) so `sw.js` installs ~40 files (~300 KB br)
-// instead of all 400+ Shiki/Mermaid/KaTeX/diagram vendor chunks (which cache lazily on fetch).
 const coreRoots = files.filter((f) =>
 	/_app\/(DesktopApp|PhoneApp|UsagePages|UsagePhone|UsageView|DiagnosticsPages|Screens|data|ios-eager|md-eager)\.[^/]+\.js$/.test(
 		relative(DIST, f),
@@ -230,7 +206,6 @@ await Promise.all(
 	}),
 );
 const kb = (n: number) => `${(n / 1024).toFixed(0)} KB`;
-// What a phone's worker stores and downloads (br) per build.
 const stored = shell.reduce((s, f) => s + statSync(f).size, 0);
 const wire = shell.reduce((s, f) => {
 	try {

@@ -1,6 +1,5 @@
 import { hello } from "../lib/store.ts";
 
-/** The app on another machine of the pool, opened on its Prove Human page (#/prove). */
 export function machineUrl(machine: string): string | null {
 	const url = hello.peek()?.appUrl;
 	if (!url) return null;

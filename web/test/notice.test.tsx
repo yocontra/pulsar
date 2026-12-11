@@ -1,8 +1,3 @@
-/**
- * The agent-team / task notice card (NoticeCard.tsx), rendered to static
- * HTML from the chat-blocks gallery's synthetic Claude log and from
- * hand-built events.
- */
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
@@ -10,8 +5,6 @@ import { galleryEvents } from "../mock/blocks.ts";
 import type { TranscriptEvent } from "../src/api/types.ts";
 import { html as renderHtml } from "./helpers.tsx";
 
-// Streamdown renders only in a browser: here Markdown is its source text in
-// a marked box (the chat's Markdown pipeline is tested elsewhere).
 mock.module("../src/components/ai-elements/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
 		<div className="md">{children}</div>

@@ -1,17 +1,13 @@
 import { basename } from "node:path";
 import type { HarnessIdent } from "./types.ts";
 
-/** Process matching for the harnesses with no session discovery (see claude-ident.ts). */
-
 const exe = (args: string) =>
 	basename(args.split(/\s+/)[0] ?? "").toLowerCase();
 
-/** omp command lines (pi's matcher defers to this one: omp ships pi's packages). */
 export function isOmpProcess(args: string): boolean {
 	return /(^|\/)omp(\s|$)/.test(args) || args.includes("@oh-my-pi/");
 }
 
-/** Internal OMP workers launch tools but have no conversation of their own. */
 export function ompWorkerKind(args: string): "shared" | "helper" | null {
 	const [binary, command] = args.trim().split(/\s+/, 2);
 	if (basename(binary ?? "") !== "omp" || !command?.startsWith("__omp_worker_"))
@@ -19,11 +15,6 @@ export function ompWorkerKind(args: string): "shared" | "helper" | null {
 	return command === "__omp_worker_daemon" ? "shared" : "helper";
 }
 
-/**
- * The pulsar extension runs inside omp, not pi. `argv` is the host's
- * executable path and argv: omp built as one Bun binary runs as
- * `bun /$bunfs/root/omp-<platform>-<arch>`, with `omp` only in its path.
- */
 export function isOmpHost(argv: string): boolean {
 	return /oh-my-pi|(^|\/)omp(-[\w.-]+)?(\s|$)/.test(argv);
 }
@@ -40,7 +31,6 @@ export const piIdent = {
 		);
 	},
 
-	// Push goes through the pulsar extension. pi is its default host.
 	extension: {
 		isHost: (argv: string) => !isOmpHost(argv),
 		idleEvents: ["agent_settled"],
@@ -53,10 +43,8 @@ export const ompIdent = {
 
 	matchProcess: isOmpProcess,
 
-	// Its model calls MCP tools as commands: `mcp__pulsar_send <to> <body>`.
 	cliArgs: true,
 
-	// Push goes through the pulsar extension; omp reports idle with `agent_end`.
 	extension: {
 		isHost: isOmpHost,
 		idleEvents: ["agent_settled", "agent_end"],

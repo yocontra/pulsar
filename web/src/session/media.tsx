@@ -1,10 +1,3 @@
-/**
- * Media in a transcript: image thumbnails that open a lightbox (zoom, pan,
- * pinch, swipe and arrow keys between the conversation's images) and PDF
- * cards that open an in-app viewer. Bytes come from the daemon's transcript
- * image endpoint as blob: URLs (they need the X-Pulsar header), and are
- * checked to be what they claim before anything shows them.
- */
 import {
 	ChevronLeftIcon,
 	ChevronRightIcon,
@@ -28,12 +21,6 @@ import { ImageUnavailable, useApiBlob, useApiImage } from "./streamdown.tsx";
 type Image = NonNullable<TranscriptEvent["images"]>[number];
 type Doc = NonNullable<TranscriptEvent["documents"]>[number];
 
-// ------------------------------------------------------------------ images
-
-/**
- * An image in the conversation: a thumbnail that opens the lightbox on
- * every image in the same conversation, starting at this one.
- */
 export function ImageThumb({ image }: { image: Image }) {
 	const { src, error } = useApiImage(image.url);
 	const [open, setOpen] = useState<{ list: string[]; at: number } | null>(null);
@@ -49,7 +36,6 @@ export function ImageThumb({ image }: { image: Image }) {
 				aria-label="Open image"
 				data-src={src}
 				onClick={() => {
-					// Every loaded image in this conversation, in reading order.
 					const conv = ref.current?.closest(".ds-conv");
 					const list = conv
 						? [...conv.querySelectorAll<HTMLElement>(".ds-thumb[data-src]")]
@@ -59,16 +45,7 @@ export function ImageThumb({ image }: { image: Image }) {
 					setOpen({ list, at: Math.max(0, list.indexOf(src)) });
 				}}
 			>
-				<img
-					src={src}
-					alt="Attachment"
-					className="transcript-image"
-					// Not lazy: the bytes are already in memory (a blob: URL). A lazy
-					// image gets its size only as it scrolls near, which on WebKit can
-					// land inside a ResizeObserver pass (the conversation's
-					// stick-to-bottom) and log "ResizeObserver loop completed with
-					// undelivered notifications".
-				/>
+				<img src={src} alt="Attachment" className="transcript-image" />
 			</button>
 			{open && (
 				<Lightbox
@@ -91,21 +68,13 @@ const clamp = (v: number, lo: number, hi: number) =>
 
 type View = { scale: number; x: number; y: number };
 const fit = (): View => ({ scale: 1, x: 0, y: 0 });
-/** `s` at a new scale; back at 1 the pan resets too. */
 const rescale = (s: View, scale: number): View =>
 	scale === 1 ? { scale, x: 0, y: 0 } : { ...s, scale };
-/** Double tap or double click: zoom in to 2.5×, or back out to fit. */
 const toggleZoom = (s: View): View =>
 	s.scale > 1 ? fit() : { ...s, scale: 2.5 };
-/** The distance between two pointers (for pinch zoom). */
 const spread = (pts: { x: number; y: number }[]) =>
 	Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
 
-/**
- * Full-size images over the page. Desktop: ← → between images, + − 0 to
- * zoom, wheel to zoom, drag to pan, Escape to close. Phone: pinch and
- * double-tap to zoom, drag to pan, swipe sideways between images.
- */
 export function Lightbox({
 	images,
 	start = 0,
@@ -188,14 +157,11 @@ export function Lightbox({
 		if (pointers.current.size > 0) return;
 		gesture.current = null;
 		if (!g) return;
-		// A tap or click on the backdrop around the image closes, as in
-		// every other dialog.
 		if (!g.moved && !g.dist && e.target === e.currentTarget) {
 			onClose();
 			return;
 		}
 		const dx = e.clientX - g.px;
-		// Not zoomed: a sideways swipe moves between images.
 		if (g.scale === 1 && !g.dist && Math.abs(dx) > 60) {
 			go(dx < 0 ? 1 : -1);
 			return;
@@ -301,9 +267,6 @@ export function Lightbox({
 	);
 }
 
-// ------------------------------------------------------------------ PDFs
-
-/** "1.2 MB", "868 bytes". */
 export function size(bytes: number | undefined): string | null {
 	if (bytes === undefined) return null;
 	if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
@@ -311,7 +274,6 @@ export function size(bytes: number | undefined): string | null {
 	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** "PDF · 12 pages · 1.2 MB". */
 export function docFacts(doc: Doc): string {
 	return [
 		"PDF",
@@ -324,7 +286,6 @@ export function docFacts(doc: Doc): string {
 		.join(" · ");
 }
 
-/** A PDF in the conversation: a card that opens the in-app viewer. */
 export function DocumentCard({ doc }: { doc: Doc }) {
 	const [open, setOpen] = useState(false);
 	const name = doc.name || "Document.pdf";
@@ -352,7 +313,6 @@ export function DocumentCard({ doc }: { doc: Doc }) {
 	);
 }
 
-/** Why a PDF can't be shown, where the reason helps. */
 const PDF_WHY: Partial<
 	Record<NonNullable<ReturnType<typeof useApiBlob>["error"]>, string>
 > = {
@@ -360,11 +320,6 @@ const PDF_WHY: Partial<
 	missing: ": the agent's machine no longer has it",
 };
 
-/**
- * The PDF full screen in a frame from a blob: URL (CSP `frame-src blob:`),
- * with Open in a new tab (the browser's own viewer, best on iPhone) and
- * Download. The bytes must come back as application/pdf.
- */
 function PdfViewer({ doc, name }: { doc: Doc; name: string }) {
 	const { src, error } = useApiBlob(doc.url, /^application\/pdf$/);
 	return (
@@ -426,7 +381,6 @@ function PdfViewer({ doc, name }: { doc: Doc; name: string }) {
 	);
 }
 
-/** The images and documents of an event, in order: images first. */
 export function EventMedia({ ev }: { ev: TranscriptEvent }) {
 	const images = ev.images ?? [];
 	const docs = ev.documents ?? [];

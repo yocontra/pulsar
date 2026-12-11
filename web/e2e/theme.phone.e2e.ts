@@ -1,10 +1,3 @@
-/**
- * Appearance on the phone: switching System / Light / Dark in Settings
- * repaints every bar live, with no reload: the top bar under the status bar,
- * the tab bar, the page background and the theme-color meta. Also checks
- * that the real safe-area path is wired (WebKit emulation reports zero
- * insets, so the other tests set --sat/--sab/--sal/--sar directly).
- */
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
 
@@ -31,20 +24,17 @@ async function setInsets(page: Page, ins: Insets) {
 	}, ins);
 }
 
-/** Median luminance (0-255) of what is painted in a screen region. */
 async function painted(
 	page: Page,
 	errors: string[],
 	clip: { x: number; y: number; width: number; height: number },
 ) {
-	// WebKit screenshots inject a stylesheet the CSP refuses.
 	const before = errors.length;
 	const png = await page.screenshot({ clip, scale: "css" });
 	const during = errors.splice(before);
 	errors.push(
 		...during.filter((e) => !/^Refused to apply a stylesheet/.test(e)),
 	);
-	// A Blob needs no URL, so the page's CSP does not apply.
 	return page.evaluate(async (b64) => {
 		const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 		const bmp = await createImageBitmap(new Blob([bytes]));
@@ -60,7 +50,6 @@ async function painted(
 	}, png.toString("base64"));
 }
 
-/** The theme-color that applies now and the body background, as luminance. */
 function chrome(page: Page) {
 	return page.evaluate(() => {
 		const cv = document.createElement("canvas");
@@ -107,8 +96,6 @@ test("every bar follows the Appearance setting live", async ({
 		ok: (l: number) => boolean,
 		scheme: string,
 	) => {
-		// Colors change through CSS variables: no transition to wait for, but
-		// the radio's own state settles on the next frame.
 		await page.evaluate(
 			() => new Promise((r) => requestAnimationFrame(() => r(null))),
 		);
@@ -116,7 +103,6 @@ test("every bar follows the Appearance setting live", async ({
 		expect(ok(c.body), `${what}: page background ${c.body}`).toBe(true);
 		expect(ok(c.meta), `${what}: theme-color ${c.meta}`).toBe(true);
 		expect(c.scheme, `${what}: color-scheme meta`).toBe(scheme);
-		// The status bar strip and the top bar under it.
 		const top = await painted(page, errors, {
 			x: 0,
 			y: 0,
@@ -130,7 +116,6 @@ test("every bar follows the Appearance setting live", async ({
 	};
 
 	await expectAll("system, OS light", isLight, "light dark");
-	// A marker that a reload would drop.
 	await page.evaluate(() => {
 		(window as unknown as { __same: boolean }).__same = true;
 	});
@@ -143,7 +128,6 @@ test("every bar follows the Appearance setting live", async ({
 	await expectAll("Light → System, OS dark", isDark, "light dark");
 	await page.emulateMedia({ colorScheme: "light" });
 	await expectAll("System, OS turns light", isLight, "light dark");
-	// Still the same document: no reload happened along the way.
 	expect(
 		await page.evaluate(
 			() => (window as unknown as { __same?: boolean }).__same,
@@ -157,7 +141,6 @@ test("theme-color changes in the same task as the tap", async ({ page }) => {
 	await page.goto("/#/settings");
 	const group = page.getByRole("radiogroup", { name: "Appearance" });
 	await group.waitFor();
-	// Click and read back in one evaluate: no frame, timer or render between.
 	const read = (name: string) =>
 		page.evaluate((name) => {
 			const radio = [
@@ -207,7 +190,6 @@ test("a pushed page's top bar follows the setting live", async ({
 	await page.goto("/#/settings");
 	const group = page.getByRole("radiogroup", { name: "Appearance" });
 	await group.getByRole("radio", { name: "Dark" }).tap();
-	// Same document: the hash route, not a reload.
 	await page.evaluate((id) => {
 		location.hash = `#/a/${encodeURIComponent(id)}`;
 	}, id);
@@ -231,7 +213,6 @@ test("the real safe-area insets reach every component library", async ({
 		const viewport =
 			document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
 				?.content ?? "";
-		// Every stylesheet rule that sets an inset variable.
 		const sets: Record<string, string[]> = {};
 		const walk = (rules: CSSRuleList) => {
 			for (const r of rules) {
@@ -256,15 +237,12 @@ test("the real safe-area insets reach every component library", async ({
 		return {
 			viewport,
 			sets,
-			// Ionic's and Konsta's variables read the app's, which read env().
 			ion: root.getPropertyValue("--ion-safe-area-bottom").trim(),
 			konsta: k.getPropertyValue("--k-safe-area-bottom").trim(),
 			sab: root.getPropertyValue("--sab").trim(),
 		};
 	});
 	expect(wiring.viewport).toContain("viewport-fit=cover");
-	// Only :root sets them, from env(). (Inside ion-content the side insets
-	// are zeroed on purpose: ion-content pads by them itself.)
 	for (const [v, side] of [
 		["--sat", "top"],
 		["--sab", "bottom"],
@@ -277,7 +255,6 @@ test("the real safe-area insets reach every component library", async ({
 				.filter((x) => /^(:root|html)\|/.test(x)),
 			v,
 		).toEqual([`:root|env(safe-area-inset-${side},0px)`]);
-	// Emulation reports 0: the chain resolves to the same value everywhere.
 	expect(wiring.ion).toBe(wiring.sab);
 	expect(wiring.konsta).toBe(wiring.sab);
 });
@@ -303,13 +280,10 @@ test("landscape: bars clear the side insets and the home indicator", async ({
 		expect(b.right, "tab right of the right inset").toBeLessThanOrEqual(
 			852 - LANDSCAPE.right,
 		);
-		// iOS 26's capsule sits inside the inset, clear of the indicator itself
-		// (5 pt tall, 8 pt from the edge); Material's bar sits above the inset.
 		expect(b.bottom, "tab over the home indicator").toBeLessThanOrEqual(
 			393 - (ios ? 13 : LANDSCAPE.bottom),
 		);
 	}
-	// The settings rows: text inside the side insets.
 	const row = page.getByRole("radio", { name: "Dark" });
 	const r = (await row.boundingBox())!;
 	expect(r.x).toBeGreaterThanOrEqual(LANDSCAPE.left);

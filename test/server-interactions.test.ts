@@ -42,7 +42,6 @@ afterEach(() => {
 	for (const c of cleanups.splice(0).reverse()) c();
 });
 
-// The shape OpenCode 2.2.5's question tool sends (read from a scratch server).
 const FORM = {
 	id: "frm_1",
 	sessionID: "ses_1",
@@ -104,7 +103,6 @@ describe("OpenCode forms", () => {
 		expect(
 			formAnswer(FORM, m.values, { q0: ["Green"], q1: ["S", "M"] }),
 		).toEqual({ q0: "green", q1: ["S", "M"] });
-		// Free text goes as typed.
 		expect(formAnswer(FORM, m.values, { q0: ["teal"], q1: ["S"] })).toEqual({
 			q0: "teal",
 			q1: ["S"],
@@ -150,7 +148,6 @@ async function enroll(service: PulsarService): Promise<SoftAuthenticator> {
 	return auth;
 }
 
-/** A harness server whose pending list the test controls. */
 function fakeServer(
 	initial: ServerPrompt[],
 	replyResult: () => Promise<boolean> = async () => true,
@@ -317,7 +314,6 @@ const PERM2: ServerPrompt = {
 	input: { action: "shell", resources: ["ls"] },
 };
 
-/** Approves `id` from the app with a passkey assertion. */
 async function approve(
 	service: PulsarService,
 	auth: SoftAuthenticator,
@@ -345,7 +341,6 @@ describe("server interactions: prompts shown again", () => {
 		await a.relay.poll("opencode", s.source);
 		const old = a.service.approvals.pendingFor(agentId(a.service))[0]!
 			.requestId;
-		// The daemon died: nothing ended the row, the next one expires it.
 		const b = setup(store);
 		b.service.approvals.expireStale();
 		await b.relay.poll("opencode", s.source);
@@ -361,8 +356,6 @@ describe("server interactions: prompts shown again", () => {
 		const a = setup(store);
 		await enroll(a.service);
 		await a.relay.poll("opencode", fakeServer([PERM]).source);
-		// A second daemon on the same store before the old prompt expired:
-		// its row is still pending, so asking again is refused.
 		const b = setup(store);
 		const s = fakeServer([PERM, PERM2]);
 		await b.relay.poll("opencode", s.source);
@@ -433,7 +426,6 @@ describe("server interactions: prompts shown again", () => {
 				.requestId;
 			await approve(service, auth, first);
 			expect(s.replies).toHaveLength(1);
-			// Every tab is told the answer did not get through.
 			expect(notices).toHaveLength(1);
 			expect(notices[0]!.kind).toBe("reply-failed");
 			expect(notices[0]!.message).toContain(
@@ -507,7 +499,6 @@ describe("Codex (read-only)", () => {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-codex-"));
 		cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 		const file = join(dir, "rollout-thr_big.jsonl");
-		// 50 MB of finished tool calls, then one open question.
 		const chunk = Array.from({ length: 1000 }, (_, i) =>
 			output(`o${i}`).replace('"{}"', JSON.stringify("x".repeat(1000))),
 		).join("\n");
@@ -524,23 +515,17 @@ describe("Codex (read-only)", () => {
 			const before = codexReadStats.bytes;
 			const first = await codexPending(agents, rollout);
 			expect(first.map((p) => p.key)).toEqual(["q1"]);
-			// Only the tail is read, never the whole file.
 			expect(codexReadStats.bytes - before).toBeLessThanOrEqual(256 * 1024);
 			const read = codexReadStats.bytes;
 			for (let i = 0; i < 20; i++)
 				expect((await codexPending(agents, rollout)).map((p) => p.key)).toEqual(
 					["q1"],
 				);
-			// Unchanged: stat only, no bytes read.
 			expect(codexReadStats.bytes).toBe(read);
-			// The answer lands: the file is read again and the prompt ends.
 			appendFileSync(file, `${output("q1")}\n`);
 			expect(await codexPending(agents, rollout)).toEqual([]);
 			expect(codexReadStats.bytes).toBeGreaterThan(read);
 		});
-		// Each tick's JS stays well under the daemon's 200 ms stall threshold,
-		// counted in CPU on this thread: a loaded machine's OS starvation is not
-		// the code blocking the loop.
 		expect(block.cpuMs).toBeLessThan(25);
 	});
 

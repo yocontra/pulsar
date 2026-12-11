@@ -172,7 +172,6 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		});
 		agent.meta.tmux = started.pane;
 
-		// 1. agent.attach_info RPC returns local pane + session metadata
 		const info = (await service.handle(caller, "agent.attach_info", {
 			agent: `agent:${agent.name}`,
 		})) as TerminalAttachInfo;
@@ -185,7 +184,6 @@ describe("Integrated PTY terminals & attach metadata", () => {
 			tmuxSession: "agent-live",
 		});
 
-		// 2. Attach terminal captures + streams output, then detaches WITHOUT killing agent-live pane
 		const verifiedUser = {
 			kind: "human" as const,
 			login: OWNER,
@@ -210,10 +208,8 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		expect(await read).toContain("tmux-attach-ok");
 
 		await service.closeTerminal(verifiedUser, attached.id);
-		// Agent's original pane MUST still be alive!
 		expect(await panePid(started.pane, { socket })).toBeGreaterThan(0);
 
-		// 3. Managed tmux shell session resizes and cleans up its session on close
 		const { terminal: shellTerm } = await service.openTerminal(
 			verifiedUser,
 			agent.id,
@@ -247,7 +243,6 @@ describe("Integrated PTY terminals & attach metadata", () => {
 			"Content-Type": "application/json",
 		};
 
-		// Unproven POST /agents/:id/terminals -> 401 session_required
 		const unauthOpen = await fetch(
 			`${base}/agents/${encodeURIComponent(agent.id)}/terminals`,
 			{
@@ -278,7 +273,6 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		};
 		expect(terminal.id).toMatch(/^term_/);
 
-		// Local write without Prove Human session token -> 401
 		const unauthInput = await fetch(
 			`${base}/terminals/${encodeURIComponent(terminal.id)}/input`,
 			{
@@ -289,7 +283,6 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		);
 		expect(unauthInput.status).toBe(401);
 
-		// Wrong owner principal -> 403 forbidden
 		await expect(
 			service.writeTerminal(
 				{
@@ -303,7 +296,6 @@ describe("Integrated PTY terminals & attach metadata", () => {
 			),
 		).rejects.toMatchObject({ code: "forbidden" });
 
-		// Stream SSE + send HTTP input + resize + delete cleanly
 		const streamRes = await fetch(
 			`${base}/terminals/${encodeURIComponent(terminal.id)}/stream`,
 			{ headers: authed },

@@ -381,7 +381,6 @@ test.describe("desktop", () => {
 		await page.getByRole("button", { name: "Remove machine" }).click();
 		await expect(sentence).not.toContainText("on studio");
 
-		// Everyone confirms in one click with breakdown (no type-the-count).
 		const msg = page.getByLabel("Broadcast message");
 		await sel.fill("*");
 		await msg.fill("hi everyone");
@@ -394,7 +393,6 @@ test.describe("desktop", () => {
 		await expect(allConfirm.getByRole("textbox")).toHaveCount(0);
 		await allConfirm.getByRole("button", { name: "Cancel" }).click();
 
-		// Empty message error + keyboard no-match + reduced motion send.
 		await sel.fill(`project=apparish machine=studio|${other}`);
 		await msg.fill("");
 		await page.getByRole("button", { name: /^Send to \d+/ }).click();

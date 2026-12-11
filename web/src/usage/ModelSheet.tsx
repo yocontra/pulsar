@@ -1,9 +1,3 @@
-/**
- * Sheets over the usage page: one model's trend, cache hit rate, cost per
- * million tokens and its price ("Set price"), and the whole price table.
- * They sit inside the page (the desktop layer keeps focus there; the phone
- * page scrolls under them), close with Esc or the X, and give focus back.
- */
 import { XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
@@ -29,7 +23,6 @@ import {
 } from "./model.ts";
 import { UsageChart } from "./UsageChart.tsx";
 
-/** The frame a sheet renders in: the page's own overlay, or the phone's SheetShell. */
 export type SheetFrame = (p: {
 	title: string;
 	onClose: () => void;
@@ -49,8 +42,6 @@ function Sheet({
 	useEffect(() => {
 		const back = document.activeElement as HTMLElement | null;
 		ref.current?.focus();
-		// Capture on the window: Esc closes the sheet wherever focus is, and
-		// never reaches the page or the shell (which would go back).
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape") return;
 			e.stopImmediatePropagation();
@@ -109,7 +100,6 @@ const FIELDS: { key: keyof PriceFields; label: string }[] = [
 	{ key: "cacheWrite1h", label: "Cache write (1h)" },
 ];
 
-/** Dollars per million tokens for one model; saving re-prices every period. */
 function PriceForm({
 	model,
 	current,

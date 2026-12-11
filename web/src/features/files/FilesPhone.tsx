@@ -1,11 +1,3 @@
-/**
- * The phone's file viewer: one pushed page per folder or file
- * (`#/file/<agent>?path=<path>`), on the phone's PageShell. A folder is a
- * Konsta inset list; a file shows under Copy path / Open in Changes; a
- * secret-looking file waits behind Show. The pieces it shares with the
- * desktop live in FilesPage.tsx.
- */
-
 import { Block, Button, List, ListItem } from "konsta/react";
 import { CopyIcon, FileDiffIcon } from "lucide-react";
 import type { FileContent } from "../../api/types.ts";
@@ -29,7 +21,6 @@ import {
 } from "./FilesPage.tsx";
 import { moveFileFocus } from "./file-keys.ts";
 
-/** Copy path, and Open in Changes when the file has uncommitted changes. */
 function Actions({
 	agentId,
 	agent,
@@ -79,7 +70,6 @@ function Actions({
 	);
 }
 
-/** One folder's entries as an inset list; a row opens a folder or file. */
 function FolderList({ agentId, path }: { agentId: string; path: string }) {
 	const q = useTree(agentId, path);
 	const t = q.data;
@@ -116,7 +106,6 @@ function FolderList({ agentId, path }: { agentId: string; path: string }) {
 	);
 }
 
-/** Show for a file that may hold secrets: read only on this tap. */
 const SecretGate = (onReveal: () => void) => (
 	<Block strong inset className="fv-secret" role="status">
 		<p>

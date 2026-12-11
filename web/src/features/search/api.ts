@@ -1,10 +1,3 @@
-/**
- * Message search over the daemon's `GET /search/messages` (src/service/
- * message-search.ts): the pool's best hits, or one agent's hits oldest first
- * (the find bar). Queries need a word of 3 letters; shorter ones never reach
- * the server.
- */
-
 import { parseQuery } from "../../../../src/search/text.ts";
 import { request } from "../../api/client.ts";
 import type {
@@ -15,12 +8,10 @@ import type {
 
 export type { MessageHit, MessageSearchResponse };
 
-/** True when `q` has a word the server searches for (3 letters or more). */
 export function searchable(q: string): boolean {
 	return parseQuery(q) !== null;
 }
 
-/** The query's words, as the server matched them (for marking text in the page). */
 export function queryWords(q: string): { terms: string[]; prefix: boolean } {
 	const p = parseQuery(q);
 	return p
@@ -49,7 +40,6 @@ export function searchMessages(
 	});
 }
 
-/** Scoped child searches can return earlier pages. Keep the newest 200 unique hits. */
 export async function findSessionMessages(
 	q: string,
 	agent: string,

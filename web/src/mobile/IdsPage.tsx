@@ -1,8 +1,3 @@
-/**
- * A message to an explicit list of agents (`#/ids`, "message non-repliers"):
- * the agents as an inset list with "N agents" as its footer, and the
- * composer docked at the bottom.
- */
 import { Composer } from "../components/Composer.tsx";
 import { useAgents } from "../components/ScopeView.tsx";
 import { num, plural } from "../lib/format.ts";

@@ -20,18 +20,6 @@ import { CodeBlock } from "./CodeBlock.tsx";
 import { dollarGuard } from "./dollars.ts";
 import { FileRef, fileLine, filePath, isFileHref } from "./file-ref.tsx";
 
-/**
- * Streamdown settings for transcript text. Agents write this text, so:
- * - raw HTML is parsed then sanitized (rehype-sanitize: no scripts, no event
- *   handlers, no `javascript:`), never executed;
- * - links only to http(s) and mailto (harden, then externalLinks);
- * - images only from this origin's API (fetched with the X-Pulsar header
- *   into a blob: URL), `data:` or `blob:`, so an agent can't plant tracking
- *   pixels or make the browser request arbitrary URLs.
- * Streamdown's own default harden step allows everything ("*"); this replaces it.
- *
- * Shiki, Mermaid and KaTeX load on first use, each in its own chunk.
- */
 const origin =
 	typeof location === "undefined" ? "http://localhost" : location.origin;
 
@@ -44,8 +32,6 @@ export const rehypePlugins: NonNullable<StreamdownProps["rehypePlugins"]> = [
 		harden,
 		{
 			defaultOrigin: origin,
-			// "*" means any http(s) URL here; mailto passes by protocol. (Prefixes
-			// like "https://" never parse as URLs, so they matched nothing.)
 			allowedLinkPrefixes: ["*"],
 			allowedProtocols: ["https", "http", "mailto"],
 			allowedImagePrefixes: [`${origin}/api/`, "blob:", "data:image/"],
@@ -63,7 +49,6 @@ type HastEl = {
 	children?: HastEl[];
 };
 
-/** Calls `fn` on every `<a href>` in the tree. */
 function eachLink(fn: (a: HastEl, href: string) => void) {
 	const walk = (n: HastEl) => {
 		const href = n.properties?.href;
@@ -74,7 +59,6 @@ function eachLink(fn: (a: HastEl, href: string) => void) {
 	return (tree: HastEl) => walk(tree);
 }
 
-/** Before sanitize (which drops `file:`): a file: URL becomes its plain path. */
 function fileUrls() {
 	return eachLink((a, href) => {
 		if (!/^file:/i.test(href)) return;
@@ -87,11 +71,6 @@ function fileUrls() {
 	});
 }
 
-/**
- * After sanitize, before harden (which would resolve a path against the
- * app's origin): file paths become file references (session/file-ref.tsx),
- * and an in-page `#anchor` becomes text (the app routes by its hash).
- */
 function fileLinks() {
 	return eachLink((a, href) => {
 		if (href.startsWith("#")) {
@@ -106,7 +85,6 @@ function fileLinks() {
 
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
-/** Whether a link may stay a link: http(s) or mailto, after resolving it. */
 export function allowedLink(href: string): boolean {
 	try {
 		return LINK_PROTOCOLS.has(new URL(href, origin).protocol);
@@ -115,11 +93,6 @@ export function allowedLink(href: string): boolean {
 	}
 }
 
-/**
- * Links that survived harden open in a new tab without opener or referrer.
- * Harden always lets some schemes through (irc:, xmpp:): those become
- * text, the way harden shows the links it blocks.
- */
 function externalLinks() {
 	return eachLink((a, href) => {
 		if (!href) return;
@@ -137,8 +110,6 @@ function externalLinks() {
 	});
 }
 
-// ---------------------------------------------------------------- lazy plugins
-
 type Changed = () => void;
 const listeners = new Set<Changed>();
 const notify = () => {
@@ -149,7 +120,6 @@ const subscribe = (fn: Changed) => {
 	return () => listeners.delete(fn);
 };
 
-/** Mermaid: the library (and its diagram chunks) loads when a diagram renders. */
 const MERMAID_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 type MermaidCfg = Parameters<DiagramPlugin["getMermaid"]>[0];
 let mermaidConfig: MermaidCfg = {};
@@ -168,10 +138,7 @@ const mermaid: DiagramPlugin = {
 				reserveCytoscapeSheet();
 				m.initialize({
 					startOnLoad: false,
-					// "base" colored from the Pulsar tokens, so diagrams match the app.
 					theme: "base",
-					// Same font as the scratch element Mermaid measures labels in (see
-					// app.css): its own <style> is blocked by CSP there.
 					fontFamily: MERMAID_FONT,
 					themeVariables: {
 						fontFamily: MERMAID_FONT,
@@ -194,12 +161,6 @@ const mermaid: DiagramPlugin = {
 	},
 };
 
-/**
- * Mermaid's mindmap lays out with cytoscape, which adds a <style> to the
- * page unless an element with its stylesheet id exists (blocked by CSP,
- * and logged). Its one rule is in conversation.css; this marker tells
- * cytoscape the sheet is there.
- */
 const CYTOSCAPE_SHEET = "__________cytoscape_stylesheet";
 function reserveCytoscapeSheet() {
 	if (document.getElementById(CYTOSCAPE_SHEET)) return;
@@ -208,13 +169,6 @@ function reserveCytoscapeSheet() {
 	document.head.append(marker);
 }
 
-/**
- * Mermaid builds a diagram in a scratch <svg id=…> in the page and puts its
- * theme CSS in a <style> there, which `style-src 'self'` refuses (and logs)
- * the moment it lands. The refused sheet never styled the scratch copy, so
- * while a render runs, a <style> bound for that diagram's <svg> stays out of
- * the page and its text goes to cspSafeSvg, which applies it through CSSOM.
- */
 const held = new Map<string, string[]>();
 let insertBefore: typeof Node.prototype.insertBefore | null = null;
 
@@ -250,7 +204,6 @@ function holdStyles(id: string): { rules: string[]; release(): void } {
 	};
 }
 
-/** Mermaid colors read from the live tokens (hex/rgb only; Mermaid can't read var()). */
 function mermaidPalette(): Record<string, string | boolean> {
 	const cs = getComputedStyle(document.documentElement);
 	const t = (n: string, d: string) => cs.getPropertyValue(n).trim() || d;
@@ -291,20 +244,11 @@ function mermaidPalette(): Record<string, string | boolean> {
 	};
 }
 
-/**
- * Mermaid's SVG carries a <style> element (or its rules come held, see
- * holdStyles) and style="" attributes, which
- * `style-src 'self'` blocks once the SVG is inserted. Parse it in an inert
- * document, move both into a constructed stylesheet (CSSOM, allowed by CSP)
- * keyed by data attributes, and return the SVG without inline styles.
- */
 const diagramSheets: CSSStyleSheet[] = [];
 const MAX_SHEETS = 40;
 
-/** Where renameStyles puts a tag's style="" before the SVG is parsed. */
 const RENAMED_STYLE = "data-pulsar-css";
 
-/** style="" → data-pulsar-css="", inside tags only (label text stays as is). */
 function renameStyles(svg: string): string {
 	return svg.replace(/<[a-zA-Z][^>]*>/g, (tag) =>
 		tag.replace(/(\s)style=("[^"]*"|'[^']*')/g, `$1${RENAMED_STYLE}=$2`),
@@ -313,15 +257,10 @@ function renameStyles(svg: string): string {
 
 function cspSafeSvg(svg: string, id: string, heldRules: string[] = []): string {
 	try {
-		// HTML parsing: Mermaid labels hold HTML (<br>) that strict XML rejects.
-		// A DOMParser document is inert, so nothing is applied here; WebKit
-		// still logs a refused style="" in it, so those are renamed first.
 		const doc = new DOMParser().parseFromString(renameStyles(svg), "text/html");
 		const root = doc.body.querySelector("svg");
 		if (!root || !("adoptedStyleSheets" in document)) return svg;
 		const sheet = new CSSStyleSheet();
-		// Mermaid's own <style>: keep only parsed rules scoped to this diagram's
-		// id, so diagram text can't add page-wide CSS (e.g. hide the approval card).
 		const scope = `#${CSS.escape(root.id || id)}`;
 		const styles = Array.from(root.querySelectorAll("style"));
 		for (const css of [
@@ -341,8 +280,6 @@ function cspSafeSvg(svg: string, id: string, heldRules: string[] = []): string {
 			}
 		}
 		for (const st of styles) st.remove();
-		// style="" attributes (renamed, or any renameStyles missed):
-		// declarations only, set through CSSOM.
 		let n = 0;
 		const styled = `[style],[${RENAMED_STYLE}]`;
 		for (const el of [root, ...Array.from(root.querySelectorAll(styled))]) {
@@ -375,7 +312,6 @@ function cspSafeSvg(svg: string, id: string, heldRules: string[] = []): string {
 	}
 }
 
-/** KaTeX: loaded the first time a message contains math. */
 let realMath: MathPlugin | null = null;
 let mathLoading = false;
 const MATH = /\$\$[\s\S]+?\$\$|(^|[^\\$\w])\$[^\s$][^$\n]*\$(?!\w)|\\\(|\\\[/;
@@ -386,7 +322,6 @@ function loadMath() {
 		import("@streamdown/math"),
 		import("katex/dist/katex.min.css"),
 	]).then(([m]) => {
-		// `$x$` as well as `$$…$$`; dollarGuard keeps "$5 and $6" as text.
 		const base = m.createMathPlugin({ singleDollarTextMath: true });
 		realMath = {
 			...base,
@@ -396,10 +331,6 @@ function loadMath() {
 	});
 }
 
-/**
- * Props for every Streamdown in the transcript. Re-renders once KaTeX loads
- * (the first time `text` contains math).
- */
 export function useSafeStreamdown(text: unknown): Partial<StreamdownProps> {
 	const math = useSyncExternalStore(subscribe, () => realMath);
 	if (!math && typeof text === "string" && MATH.test(text)) loadMath();
@@ -408,7 +339,6 @@ export function useSafeStreamdown(text: unknown): Partial<StreamdownProps> {
 			plugins: math ? { mermaid, math } : { mermaid },
 			rehypePlugins,
 			components,
-			// Plain links (see externalLinks), not Streamdown's confirm dialog.
 			linkSafety: { enabled: false },
 			controls: {
 				table: false,
@@ -419,32 +349,18 @@ export function useSafeStreamdown(text: unknown): Partial<StreamdownProps> {
 	);
 }
 
-// ---------------------------------------------------------------- images
-
 export type ApiImage = {
 	src?: string;
 	error?: "missing" | "too-large" | "type" | "failed";
 };
 
-/** The one API route transcript images and documents are served from. */
 export const isTranscriptMedia = (pathname: string) =>
 	/^\/api\/v1\/agents\/[^/]+\/transcript\/images\/[^/]+$/.test(pathname);
 
-/**
- * Same-origin API images need the X-Pulsar header (a bare <img src> gets
- * 403), so fetch them into a blob: URL, revoked on unmount. The response's
- * Content-Type wins over the event's `mediaType`. 404 means the daemon no
- * longer knows the id: the session refetches its newest page.
- */
 export function useApiImage(url: string | undefined): ApiImage {
 	return useApiBlob(url, /^image\/(png|jpeg|gif|webp)$/);
 }
 
-/**
- * `useApiImage` for any allowed type: fetches an API URL into a blob: URL
- * when the response's type matches `allow`. Keep the URL briefly after
- * cleanup so pending image loads and newly opened PDF tabs can finish.
- */
 export function useApiBlob(url: string | undefined, allow: RegExp): ApiImage {
 	const [state, setState] = useState<ApiImage>({});
 	const source = allow.source;
@@ -466,8 +382,6 @@ export function useApiBlob(url: string | undefined, allow: RegExp): ApiImage {
 			setState({ src: abs.href });
 			return;
 		}
-		// Only the transcript media route: agent text must not make the app
-		// fetch other API routes (an event stream never ends).
 		if (!isTranscriptMedia(abs.pathname)) {
 			setState({ error: "failed" });
 			return;
@@ -559,7 +473,6 @@ function MarkdownImage({
 			src={finalSrc}
 			alt={alt ?? ""}
 			className="h-auto max-w-full rounded-md"
-			// Not lazy: blob: or data: bytes already in memory (see ImageThumb).
 		/>
 	);
 }
@@ -591,7 +504,6 @@ export const components: StreamdownProps["components"] = {
 		}
 		return <defaultComponents.pre {...props} />;
 	},
-	// Not an HTML tag: the file references fileLinks makes.
 	...({
 		"file-ref": ({
 			path,

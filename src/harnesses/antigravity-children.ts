@@ -34,7 +34,6 @@ function state(row: Record<string, unknown>): FoundSubagent["state"] {
 	}
 }
 
-/** Antigravity stores the display name next to the agent type in the row's native summary. */
 function childDisplayName(raw: unknown, agentType: string | null) {
 	if (!(raw instanceof Uint8Array) || !agentType) return null;
 	try {
@@ -74,8 +73,6 @@ function rows(
 					? "s.not_fully_idle"
 					: "0 AS not_fully_idle";
 				const killed = columns.has("killed") ? "s.killed" : "0 AS killed";
-				// Workspace tasks can appear in other Antigravity stores. Use only
-				// the native conversation index's explicit parent association.
 				return db
 					.prepare(`
 			WITH RECURSIVE children(id, depth) AS (
@@ -123,7 +120,6 @@ function* descendants(directory: string, root: string, includeNames = false) {
 	}
 }
 
-/** Historical ownership, including children which have already stopped. */
 export function antigravityChildParents(directory: string, root: string) {
 	return new Map(
 		Array.from(descendants(directory, root), ({ key, parent }) => [
@@ -133,7 +129,6 @@ export function antigravityChildParents(directory: string, root: string) {
 	);
 }
 
-/** Only a live descendant explicitly named in the native index is addressable. */
 export function antigravityChildOf(
 	directory: string,
 	root: string,
@@ -162,8 +157,6 @@ export function antigravityChildOf(
 	return false;
 }
 
-/** A child can call an MCP tool before Antigravity commits its first summary.
- * Retry only for a request authenticated by the live bridge. */
 export async function waitForAntigravityChild(
 	root: string,
 	child: string,

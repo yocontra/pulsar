@@ -1,10 +1,3 @@
-/**
- * Appearance: System (default), Light or Dark, per device. public/prefs.js
- * applies the stored choice before first paint; this module owns it after
- * boot. "system" leaves <html> without data-theme, so the CSS follows
- * prefers-color-scheme; "light" / "dark" set <html data-theme>, which every
- * token block honors (styles/tokens.css).
- */
 import { signal } from "./signals.ts";
 import { readStorage, writeStorage } from "./storage.ts";
 
@@ -15,7 +8,6 @@ export const APPEARANCES: readonly [Appearance, string][] = [
 	["dark", "Dark"],
 ];
 
-/** Shared with public/prefs.js. */
 const KEY = "pulsar.appearance";
 const COLORS = {
 	light: { phone: "#eef0f5", desktop: "#eef0f5" },
@@ -38,12 +30,9 @@ function apply(a: Appearance) {
 	)) {
 		const media = m.media || "";
 		const layout = /min-width/.test(media) ? "desktop" : "phone";
-		// System: each meta shows its own scheme's color (its media query picks).
 		const scheme = a === "system" ? (/dark/.test(media) ? "dark" : "light") : a;
 		m.content = COLORS[scheme][layout];
 	}
-	// The document's declared scheme follows too: the CSS sets color-scheme
-	// on :root, but the browser's own chrome may read the meta instead.
 	document
 		.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
 		?.setAttribute("content", a === "system" ? "light dark" : a);
@@ -55,7 +44,6 @@ export function setAppearance(a: Appearance) {
 	apply(a);
 }
 
-// Another tab on this device changed it.
 if (typeof addEventListener === "function")
 	addEventListener("storage", (e) => {
 		if (e.key !== KEY && e.key !== null) return;

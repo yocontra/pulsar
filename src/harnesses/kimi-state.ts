@@ -5,7 +5,6 @@ import { headAsync } from "../util.ts";
 export const KIMI_SESSION =
 	/^session_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const KIMI_CHILD = /^agent-\d{1,10}$/;
-/** Kimi documents Agent.description as the short task title for its UI. */
 export function kimiTaskTitle(value: unknown): string | undefined {
 	if (typeof value !== "string") return;
 	return (
@@ -20,8 +19,6 @@ interface KimiAgent {
 	profileName?: string;
 }
 
-/** Native child IDs repeat between sessions. Trust only the exact root state
- * and its rooted parent chain. Metadata paths are compared, never opened. */
 export async function readKimiAgents(directory: string, sessionId: string) {
 	const result = new Map<string, KimiAgent>();
 	if (!KIMI_SESSION.test(sessionId) || basename(directory) !== sessionId)
@@ -80,8 +77,6 @@ export async function readKimiAgents(directory: string, sessionId: string) {
 			}
 			if (parent === "main" || result.has(parent)) result.set(key, row);
 		}
-	} catch {
-		/* Missing or incomplete state supplies no children. */
-	}
+	} catch {}
 	return result;
 }

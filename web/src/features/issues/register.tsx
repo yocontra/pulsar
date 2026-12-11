@@ -1,9 +1,3 @@
-/**
- * GitHub issue chip in the desktop session header, opening the issue
- * card; on the phone, the sheet the agent menu's "Issue #N" opens. Metadata and a lazy chunk only
- * (this file loads at start); the chunk loads only for an agent with an
- * issue.
- */
 import type { AgentRow } from "../../api/types.ts";
 import { lazy } from "../../lib/lazy.tsx";
 import { registerSlot, type SlotProps } from "../../lib/registry.tsx";

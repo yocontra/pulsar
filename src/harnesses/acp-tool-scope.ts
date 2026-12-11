@@ -4,8 +4,6 @@ import { ANTIGRAVITY_SESSION_ID } from "./antigravity-ident.ts";
 
 export const ACP_TOOL_KEY = "PULSAR_ACP_TOOL_KEY";
 
-/** Bind an invocation to the private MCP transport and the exact tool input
- * both the MCP host and ACP stream report. Tool arguments cannot set this key. */
 export function acpToolProof(
 	key: string,
 	id: unknown,
@@ -29,7 +27,6 @@ export function acpToolProof(
 	return lazyCrypto().createHmac("sha256", key).update(payload).digest("hex");
 }
 
-/** Antigravity sets both UUIDs in MCP request metadata. The model supplies only tool arguments. */
 export function antigravityToolClaim(
 	key: string,
 	root: string,
@@ -58,7 +55,6 @@ export function hostToolClaim(
 	return proof ? { callId, proof } : undefined;
 }
 
-/** Accept only identities attested by the provider stream or private MCP transport. */
 export class AcpToolScopes {
 	private readonly calls = new Map<
 		string,
@@ -127,7 +123,6 @@ export class AcpToolScopes {
 			this.calls.delete(id);
 			return;
 		}
-		// Never evict a live invocation to admit a later one.
 		const now = Date.now();
 		for (const [key, call] of this.calls)
 			if (call.expires <= now) this.calls.delete(key);

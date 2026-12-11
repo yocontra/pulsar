@@ -37,7 +37,6 @@ interface ToolState {
 	permissionScope?: symbol;
 }
 
-/** ACP v1 diff fields describe complete snapshots; compute bounded patches up front. */
 function snapshotChanges(content: ToolCallContent[], limit: number) {
 	const changes: SnapshotChange[] = [];
 	let work = 256 * 1024;
@@ -124,7 +123,6 @@ function completedEdits(
 	return edits;
 }
 
-/** Keep attachments with their call even if the provider sends completion later. */
 export function acpToolMedia(
 	update: Update,
 	writer?: AcpMediaWriter,
@@ -167,7 +165,6 @@ const scopedCallId = (raw: string) =>
 		? raw
 		: `acp-hash:${createHash("sha256").update(raw).digest("hex")}`;
 
-/** ACP updates replace individual fields. A completion can carry only its status. */
 export class AcpToolResults {
 	private readonly pending = new Map<string, ToolState>();
 	private readonly limit: number;

@@ -2,8 +2,6 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { UsageRoots } from "../src/usage/scan.ts";
 
-/** Session-file lines as each harness writes them (only the fields usage reads, plus noise). */
-
 export function claudeLine(o: {
 	id: string;
 	t: number;
@@ -42,7 +40,6 @@ export function claudeLine(o: {
 	});
 }
 
-/** A user line that mentions "usage" in its text (must not count). */
 export function claudeUserLine(t: number): string {
 	return JSON.stringify({
 		type: "user",
@@ -160,12 +157,6 @@ export function rootsIn(dir: string): UsageRoots {
 	};
 }
 
-/**
- * Plan limit lines, shaped like real session files (read-only samples;
- * account details removed).
- */
-
-/** Codex: a `token_count` event with `rate_limits` (resets_at in seconds). */
 export function codexLimitLine(o: {
 	t: number;
 	used: number;
@@ -205,7 +196,6 @@ export function codexLimitLine(o: {
 	});
 }
 
-/** Claude Code: the placeholder reply when the plan's limit is reached. */
 export function claudeLimitLine(o: {
 	t: number;
 	resetsAt: number;
@@ -239,7 +229,6 @@ export function claudeLimitLine(o: {
 	});
 }
 
-/** pi/omp: an assistant error with status 429 and the provider's limit message. */
 export function piLimitLine(o: {
 	t: number;
 	retryMs: number;

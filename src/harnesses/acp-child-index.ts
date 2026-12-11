@@ -95,7 +95,6 @@ export const managedAcpSubagentDriver: Pick<
 	},
 };
 
-/** Add children omitted from ACP announcements, keeping the advertised identity and controls. */
 export async function listAcpAndNativeChildren(
 	agent: Agent,
 	listNative: (agent: Agent) => Promise<FoundSubagent[]>,

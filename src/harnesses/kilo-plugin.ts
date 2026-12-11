@@ -3,8 +3,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { KILO_HOST_EVENTS } from "./kilo-host-events.ts";
 
-/** Kilo imports this private plugin before the model can invoke any tool.
- * Only the provider's plugin holds the signing key. Its shell inherits no key. */
 export async function prepareKiloPlugin(
 	env: NodeJS.ProcessEnv,
 	dir: string,

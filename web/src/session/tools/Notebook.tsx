@@ -1,7 +1,3 @@
-/**
- * Lazy: notebook cells, each with its kind and source: code highlighted,
- * Markdown rendered through the same sanitized Markdown as chat text.
- */
 import { MessageResponse } from "../../components/ai-elements/message.tsx";
 import { CodeBlock } from "../CodeBlock.tsx";
 import type { Cell } from "./notebook.ts";
@@ -13,7 +9,6 @@ export default function NotebookCells({
 }: {
 	cells: Cell[];
 	lang?: string;
-	/** NotebookEdit's `edit_mode`: replace, insert or delete. */
 	mode?: string;
 }) {
 	return (

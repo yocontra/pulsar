@@ -1,4 +1,3 @@
-/** Types only: keep this file and its imports free of runtime and `node:` imports for the browser build. */
 import type { NoticeColor, TranscriptEvent } from "../../transcripts/types.ts";
 import type {
 	DeliveredMessage,
@@ -243,7 +242,6 @@ export interface Hello {
 	firstRun: boolean;
 	session?: UserSessionInfo | null;
 	canSession?: boolean;
-	/** True only when the caller runs on a device without local agents (safe to persist token). */
 	persistSession?: boolean;
 	webBuild?: string;
 }

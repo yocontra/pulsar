@@ -1,8 +1,3 @@
-/**
- * Settings → "Usage limits" on the phone: a switch, the thresholds (an
- * action sheet of presets; a computer can set any) and the help, as rows in
- * the group Settings draws (Konsta, mobile/ui/rows.tsx).
- */
 import { BellRingIcon, GaugeIcon } from "lucide-react";
 import { showActions } from "../../mobile/ui/actions.ts";
 import { LinkRow, NoteRow, RowIcon, ToggleRow } from "../../mobile/ui/rows.tsx";

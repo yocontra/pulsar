@@ -48,7 +48,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 	api.get("/agents/:id", async (c) =>
 		c.json(await svc.agent(who(c), resolveAgentId(c.req.param("id")))),
 	);
-	// Subagents: children of one agent, never in /agents.
 	api.get("/agents/:id/subagents", async (c) => {
 		service.authorize(who(c), "agents");
 		return c.json(
@@ -63,9 +62,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		service.authorize(who(c), "agents");
 		return c.json(await service.subagents.get(c.req.param("id"), who(c)));
 	});
-	// Stop: interrupt the agent's current turn (the session keeps running).
-	// A remote agent's Stop is a relayed ceremony: options from its home
-	// node, then the assertion, which the home node verifies.
 	api.post("/agents/:id/stop/options", async (c) =>
 		c.json(await service.stopOptions(who(c), c.req.param("id"))),
 	);
@@ -75,8 +71,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 			await service.stopAgent(who(c), c.req.param("id"), body.assertion),
 		);
 	});
-	// Attachments: the manifest is the `attachments.upload` act (one
-	// proof for every file); then each file's bytes, streamed.
 	api.post("/agents/:id/attachments", async (c) => {
 		const body = parse(AttachmentsBody, await jsonBody(c));
 		return c.json(
@@ -132,7 +126,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 			),
 		);
 	});
-	// The composer's `@` menu & file viewer (same rule as the transcript).
 	authedGet(ctx, "/agents/:id/files", "transcript.read", (c, id) =>
 		service.files.search(id, parse(Q.files, c.req.query()).q, who(c)),
 	);
@@ -156,9 +149,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		target: (c) => ({ agent: c.req.param("id") }),
 		check: fileWriteParams,
 	});
-	// Acting ops on another machine (attachments, launch, git): its home
-	// node's challenge for this exact act. The op's own route then sends
-	// the assertion, which the home node verifies (src/service/acting.ts).
 	api.post("/acting/options", async (c) => {
 		const body = parse(ActingOptionsBody, await jsonBody(c));
 		return c.json(
@@ -170,7 +160,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 			),
 		);
 	});
-	// Launch: start an agent in tmux on a machine (src/service/launch.ts).
 	const launches = service.launches;
 	api.post("/agents/launch", async (c) => {
 		const body = parse(LaunchBody, await jsonBody(c));
@@ -280,9 +269,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 			}),
 		);
 	});
-	// History newest first; `cursor` from the last page, null once the start is reached.
-	// Subscribe (`session`) before paging; merge by event id. `stream`
-	// subscribes that event stream here, before the page is read.
 	api.get("/agents/:id/transcript", async (c) => {
 		const q = parse(Q.transcript, c.req.query());
 		const id = c.req.param("id");
@@ -293,7 +279,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		}
 		return c.json(await service.transcripts.page(id, q.cursor ?? null, who(c)));
 	});
-	// Image bytes by the `images[].url` of a transcript event. Immutable by id.
 	api.get("/agents/:id/transcript/images/:imageId", async (c) => {
 		const id = c.req.param("id");
 		service.authorize(who(c), "transcript.read", id);
@@ -354,7 +339,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 				const value = rest[key];
 				if (typeof value !== "string" || value.length > 4000)
 					fail("bad_request", `${key} must be a string`);
-				// Only the one field goes on: a remote proof covers exactly it.
 				return { [key]: value };
 			},
 		});
@@ -486,7 +470,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		);
 		return c.json(await service.suggestGit(who(c), id, body));
 	});
-	// The queue strip (src/service/queue.ts).
 	api.get("/agents/:id/queue", async (c) =>
 		c.json(await service.queue.list(who(c), c.req.param("id"))),
 	);

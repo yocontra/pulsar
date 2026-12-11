@@ -3,7 +3,6 @@ import { parseClaude } from "../src/harnesses/claude-transcript.ts";
 import { taskNotice, teammateMessages } from "../src/transcripts/team.ts";
 import { NOTICE_TEXT_CAP, newParseState } from "../src/transcripts/types.ts";
 
-/** Synthetic Claude Code agent-team records: nothing here is real content. */
 const tag = (attrs: string, body: string) =>
 	`<teammate-message ${attrs}>\n${body}\n</teammate-message>`;
 const wrapped = (...m: string[]) =>
@@ -74,7 +73,6 @@ describe("teammate messages", () => {
 			notice: { type: "message", summary: "hi" },
 		});
 		expect(events[1]!.notice?.color).toBeUndefined();
-		// Same ids when the line is parsed again with fresh state.
 		expect(parse(line).map((e) => e.id)).toEqual(events.map((e) => e.id));
 	});
 

@@ -20,11 +20,8 @@ import { autoTags } from "../tags.ts";
 import { PROTOCOL_VERSION, type Registration } from "../types.ts";
 import { VERSION } from "../version.ts";
 
-/** Open connections in all; past it, new ones are refused with `too_many_connections`. */
 export const MAX_CONNECTIONS = 1024;
 
-// Published pi/OMP extensions that dispatch urgent pushes with deliverAs: "steer"
-// but predate capability negotiation. Their session-local inbox tools varied.
 const LEGACY_STEERING_VERSIONS = new Set([
 	"1.0.0",
 	"1.0.1",
@@ -38,12 +35,6 @@ const LEGACY_STEERING_VERSIONS = new Set([
 	"2.1.1",
 ]);
 
-/**
- * The local Unix-socket RPC (newline-delimited JSON): the MCP server, the
- * extension and the CLI. Each connection is one Caller. It starts as the
- * operator (a plain terminal CLI) and becomes an agent when it says hello
- * with that agent's registration.
- */
 export class SocketTransport {
 	private server: Server | null = null;
 	private boundInode: number | null = null;
@@ -56,9 +47,7 @@ export class SocketTransport {
 		this.path = path;
 	}
 
-	/** Binds the socket. Resolves false when another live daemon already owns it. */
 	async listen(): Promise<boolean> {
-		// A named pipe (Windows) is no file: probe it, and there is nothing to unlink.
 		const pipe = isPipe(this.path);
 		const exists =
 			pipe ||
@@ -91,14 +80,11 @@ export class SocketTransport {
 				resolve();
 			});
 		});
-		// A pipe's default ACL gives other users read access only, so they
-		// can't open it to talk; and a second listener can't take the name.
 		if (pipe) return true;
 		this.boundInode = await inodeOf(this.path);
 		try {
 			await chmod(this.path, 0o600);
 		} catch (e) {
-			// Only this user may talk to the daemon; never serve a socket others can open.
 			await this.close();
 			throw new Error(
 				`could not restrict ${this.path} to this user: ${(e as Error).message}`,
@@ -114,7 +100,6 @@ export class SocketTransport {
 		);
 	}
 
-	/** Closing a Unix server unlinks its path, even if another listener replaced it. */
 	async close() {
 		const server = this.server;
 		if (!server) return;
@@ -127,12 +112,6 @@ export class SocketTransport {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	}
 
-	/**
-	 * Lets go without touching the path, which another daemon owns now:
-	 * drops every connection and stops keeping the process alive, but does
-	 * not close the server (closing a Unix-socket server unlinks its path).
-	 * The process is expected to exit.
-	 */
 	abandon() {
 		for (const s of this.sockets) s.destroy();
 		this.server?.unref();
@@ -184,10 +163,6 @@ export class SocketTransport {
 		});
 	}
 
-	/**
-	 * Too many connections: answers the first request with a clear error and
-	 * closes, so the client fails fast instead of waiting on a dead socket.
-	 */
 	private refuse(socket: Socket) {
 		socket.on("error", () => {});
 		const timer = setTimeout(() => socket.destroy(), 2000);
@@ -227,17 +202,10 @@ export class SocketTransport {
 				id: frame.id,
 				error: { code: err.code, message: err.message },
 			});
-			// A refused hello leaves the connection with nothing to do; close it so
-			// a client that retries on a new connection can't pile up descriptors.
 			if (frame.method === "hello") socket.end();
 		}
 	}
 
-	/**
-	 * Decides who this connection is. No registration, or a CLI with no agent
-	 * around it: the operator. A CLI run from an agent's shell: that agent,
-	 * borrowed. An MCP server or extension: its agent, registered.
-	 */
 	private async hello(caller: Caller, p: Record<string, unknown>) {
 		this.service.authorize(caller.principal, "hello");
 		const protocol = Number(p.protocol ?? 0);
@@ -300,7 +268,6 @@ export class SocketTransport {
 			reg.pid &&
 			!reg.sessionId
 		) {
-			// An already-running MCP client may reconnect with only its host PID.
 			const detected = await antigravityProcess(reg.pid);
 			if (detected.sessionId && detected.cwd === reg.cwd)
 				reg = { ...reg, sessionId: detected.sessionId };
@@ -322,8 +289,6 @@ export class SocketTransport {
 			(reg.role === "mcp" || reg.role === "cli") &&
 			process.platform !== "win32"
 		) {
-			// A shared-worker client reconnects with its old PID after daemon
-			// restarts. Inspect only that PID, even when a full scan is unavailable.
 			const processArgs = await exec(
 				"ps",
 				["-ww", "-p", String(reg.pid), "-o", "args="],
@@ -388,8 +353,6 @@ export class SocketTransport {
 		if (caller.closed.aborted)
 			fail("closed", "Connection closed during identification");
 		this.service.setRole(caller, reg?.role ?? "cli");
-		// One live MCP connection owns a session id; a second claimant (two Codex
-		// threads in one app-server) is told to pick another thread.
 		if (reg) this.service.checkClaim(caller, reg);
 		const none = {
 			version: VERSION,
@@ -473,7 +436,6 @@ export class SocketTransport {
 		const child = await this.service.bindNativeChild(caller, reg);
 		if (child) return withAgent(child);
 		if (reg.role === "cli") {
-			// `pulsar send` run by an agent's shell speaks as that agent, never as the operator.
 			if (
 				reg.harness === "cli" ||
 				reg.harness === "unknown" ||

@@ -1,8 +1,3 @@
-/**
- * The git actions' step loop (web/src/features/git/steps.ts): params per
- * step, the confirms, the pause before each later passkey prompt on
- * another machine (and after a refused one), and how a run ends.
- */
 import { describe, expect, test } from "bun:test";
 import type { Step } from "../src/features/git/model.ts";
 import {
@@ -35,7 +30,6 @@ const RESULT: Record<Step, unknown> = {
 	},
 };
 
-/** A fake run: `fail` maps a call number to the error it throws. */
 function harness(
 	over: Partial<StepDeps> = {},
 	fail: Record<number, Error> = {},
@@ -111,7 +105,6 @@ describe("runSteps", () => {
 			{ files: ["a.ts"], message: "m", confirmBusy: true },
 			{ confirmBusy: true },
 		]);
-		// Declined: nothing runs.
 		const no = harness({ working: true, askBusy: async () => false });
 		expect(await runSteps(["push"], undefined, no.deps)).toEqual({
 			kind: "idle",
@@ -181,7 +174,6 @@ describe("runSteps", () => {
 			"pr",
 		]);
 		expect(end).toMatchObject({ text: "Created PR #9" });
-		// On the first step (a tap started it), a refusal ends the run.
 		const first = harness({ remote: true }, { 1: new Refused("cancel") });
 		expect(await runSteps(["push", "pr"], undefined, first.deps)).toEqual({
 			kind: "idle",
@@ -211,7 +203,6 @@ describe("runSteps", () => {
 		expect(h.failures).toEqual(["other"]);
 		expect(h.calls.map((c) => c.step)).toEqual(["commit", "push"]);
 		expect(end).toEqual({ kind: "idle" });
-		// Prove Human cancelled: quiet.
 		const c = harness({}, { 1: new Coded("cancelled") });
 		expect(await runSteps(["push"], undefined, c.deps)).toEqual({
 			kind: "idle",

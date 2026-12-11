@@ -79,20 +79,14 @@ interface Topic {
 	key: string;
 	kind: TopicKind;
 	args: string[];
-	/** Comparison keys of what was last sent, by item id ("" for whole-topic state). */
 	state: Map<string, string> | null;
 	events: TopicEvent[];
-	/** Highest seq pruned from `events`; resume before it needs a snapshot. */
 	floor: number;
-	/** Transcript topics: the tailer subscription, and live events batched for one turn. */
 	off?: (() => void) | null;
 	pending?: TranscriptEvent[];
 	flushing?: boolean;
-	/** Changes topics: the last summary sent. */
 	last?: ChangesSummary | null;
-	/** Remote subagent topics: the home node's last list. */
 	remote?: SubagentRow[];
-	/** Queue topics of a remote agent: the home node's last list, and a reload. */
 	remoteQueue?: QueueItem[];
 	queuePartial?: string | null;
 	reloadQueue?: () => void;
@@ -108,7 +102,6 @@ interface Stream {
 	login: string;
 	sub: Subscription;
 	topics: Set<string>;
-	/** Seq of the snapshot each topic started from on this stream. */
 	since: Map<string, number>;
 	conn: Connection | null;
 	detachedAt: number;
@@ -116,7 +109,6 @@ interface Stream {
 	wake: (() => void) | null;
 }
 
-/** JSON with `lastSeen`/`lastActive` cut to the minute, so scans that only touch presence send nothing. */
 function compareKey(value: unknown): string {
 	return JSON.stringify(value, (k, v) =>
 		(k === "lastSeen" || k === "lastActive") && typeof v === "number"
@@ -129,14 +121,11 @@ function topicKey(kind: TopicKind, ...args: string[]) {
 	return JSON.stringify([kind, ...args]);
 }
 
-/** Topic keys a subscription needs. */
 function topicsOf(sub: Subscription, login: string): string[] {
-	// Every stream hears approvals as they change (no snapshot: `attention` has the pending ones).
 	const keys = [
 		topicKey("attention"),
 		topicKey("approvals"),
 		topicKey("security"),
-		// Finished and failed turns of agents the operator acted on (src/service/turns.ts).
 		topicKey("notify"),
 		topicKey("launches"),
 	];
@@ -164,11 +153,8 @@ function topicsOf(sub: Subscription, login: string): string[] {
 	if (sub.changes)
 		keys.push(topicKey("changes", sub.changes.agent, sub.changes.mode));
 	for (const id of sub.subagents ?? []) keys.push(topicKey("subagents", id));
-	// What waits for an agent, as this login sees it (its own messages are editable).
 	for (const id of sub.queue ?? []) keys.push(topicKey("queue", login, id));
-	// Git status on screen: one worktree watch per agent, shared.
 	for (const id of sub.git ?? []) keys.push(topicKey("git", id));
-	// Receipts are the user's own sends: the topic is per login.
 	for (const id of sub.receipts) keys.push(topicKey("receipts", login, id));
 	return keys;
 }
@@ -191,7 +177,6 @@ export class EventHub {
 	private offBus: (() => void) | null = null;
 	private offApprovals: (() => void) | null = null;
 	private dirty = true;
-	/** The pool's machines and versions, as last announced (`machines`). */
 	private machinesKey = "";
 	private lastSignature = "";
 	private lastMessageWrites = -1;
@@ -339,8 +324,6 @@ export class EventHub {
 			this.streams.set(stream.id, stream);
 		}
 		const body = this.connect(stream);
-		// On a resume, `ready` carries the resume point: with the newest seq,
-		// a drop before the replay below would skip the missed events.
 		this.write(
 			stream,
 			"ready",
@@ -355,7 +338,6 @@ export class EventHub {
 		return body;
 	}
 
-	// Detached streams drop before connected ones (Map order is creation order).
 	private limitStreams(login: string) {
 		const mine = [...this.streams.values()].filter((s) => s.login === login);
 		const excess = mine.length - this.maxStreamsPerLogin + 1;
@@ -416,7 +398,6 @@ export class EventHub {
 			push: (chunk) => {
 				if (closed) return;
 				if (stream.queue.length >= this.queueMax) {
-					// The client is too slow: drop what it has not read and say so.
 					stream.queue = [];
 					stream.queue.push(this.frame(stream, "gap", { reason: "overflow" }));
 				} else stream.queue.push(chunk);
@@ -435,7 +416,6 @@ export class EventHub {
 				stream.conn = null;
 				stream.detachedAt = Date.now();
 				stream.queue = [];
-				// A closed stream stops tailing transcripts nobody else watches.
 				this.gcTopics();
 			}
 		};
@@ -486,7 +466,6 @@ export class EventHub {
 		let topic = this.topics.get(key);
 		if (!topic) {
 			const [kind, ...args] = JSON.parse(key) as [TopicKind, ...string[]];
-			// Nothing before now is in its log: a resume from earlier resyncs.
 			topic = { key, kind, args, state: null, events: [], floor: this.seq };
 			this.topics.set(key, topic);
 			if (kind === "transcript") this.tailTranscript(topic);
@@ -511,7 +490,6 @@ export class EventHub {
 		topic.off = this.service.events.on("pool", load);
 	}
 
-	/** One tailer subscription per watched transcript, shared by every stream. */
 	private tailTranscript(topic: Topic) {
 		const agentId = topic.args[0] ?? "";
 		topic.pending = [];
@@ -628,7 +606,6 @@ export class EventHub {
 		const batch = topic.pending ?? [];
 		topic.pending = [];
 		if (this.topics.get(topic.key) !== topic || batch.length === 0) return;
-		// A block that changed twice in one turn goes out once, as it is now.
 		const byId = new Map<string, TranscriptEvent>();
 		for (const e of batch) {
 			byId.delete(e.id);
@@ -650,7 +627,6 @@ export class EventHub {
 		}
 		if (topic.kind === "git") {
 			stream.since.set(key, ++this.seq);
-			// Its watch may have stopped while the stream was away: read again.
 			if (resuming) this.write(stream, "git", { agentId: topic.args[0] });
 			return;
 		}
@@ -869,7 +845,6 @@ export class EventHub {
 				return items("subagents", { agentId: a }, list);
 			}
 			case "transcript":
-				// Never recomputed: live events arrive from the tailer (see tailTranscript).
 				return whole("transcript", { agent: a, events: [] });
 			case "changes":
 			case "approvals":
@@ -877,7 +852,6 @@ export class EventHub {
 			case "notify":
 			case "launches":
 			case "git":
-				// Never recomputed: events arrive from the service (see publish).
 				return whole(topic.kind, {});
 		}
 	}
@@ -905,12 +879,8 @@ export class EventHub {
 		return parts.join("\u0000");
 	}
 
-	/** The coalescing tick: recompute live topics when anything may have changed. */
 	private tick() {
 		if (this.topics.size === 0) return;
-		// Receipt states move without bus events (an inbox read): recompute the
-		// watched ones when the store's messages or receipts changed; only
-		// changes go out.
 		const writes = this.service.store.messageWrites;
 		if (writes !== this.lastMessageWrites) {
 			this.lastMessageWrites = writes;

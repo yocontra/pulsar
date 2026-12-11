@@ -15,7 +15,6 @@ describe("git identity", () => {
 			g(repo, "commit", "-q", "--allow-empty", "-m", "init");
 			g(repo, "remote", "add", "origin", remote);
 			g(repo, "push", "-q", "origin", "main");
-			// Local branch has a throwaway name; it pushes to fix-1378 on the remote.
 			g(repo, "worktree", "add", "-q", "-b", "wt-k3x9q", wt);
 			g(wt, "push", "-q", "origin", "wt-k3x9q:fix-1378");
 			g(wt, "branch", "--set-upstream-to=origin/fix-1378");
@@ -47,10 +46,8 @@ describe("git identity", () => {
 			g(repo, "worktree", "add", "-q", "-b", "wt-a", wt);
 			expect((await gitInfoAsync(repo)).branch).toBe("main");
 			expect((await gitInfoAsync(wt)).branch).toBe("wt-a");
-			// A branch made without checking it out leaves HEAD alone: still cached.
 			g(repo, "branch", "other");
 			expect((await gitInfoAsync(repo)).branch).toBe("main");
-			// A checkout rewrites HEAD (in the worktree's own git dir, too).
 			await new Promise((r) => setTimeout(r, 20));
 			g(repo, "checkout", "-q", "other");
 			g(wt, "checkout", "-q", "-b", "wt-b");

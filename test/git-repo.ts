@@ -4,7 +4,6 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Temp repos only, never the user's git config. */
 export const GIT_ENV = {
 	...process.env,
 	GIT_CONFIG_GLOBAL: "/dev/null",
@@ -17,7 +16,6 @@ export const GIT_ENV = {
 
 const roots: string[] = [];
 
-/** A fresh temp folder, removed by `cleanupRepos`. */
 export function tmpFolder(): string {
 	const d = mkdtempSync(join(tmpdir(), "pulsar-changes-"));
 	roots.push(d);
@@ -68,7 +66,6 @@ export async function cleanupReposAsync() {
 	}
 }
 
-/** Runs git in a temp repo (no signing, `main` as the first branch). */
 export function g(dir: string, ...args: string[]): string {
 	return execFileSync(
 		"git",
@@ -85,7 +82,6 @@ export function g(dir: string, ...args: string[]): string {
 	);
 }
 
-/** A repo with one commit: a.txt, gone.txt, "old name.txt", .gitignore, bin.dat. */
 export function gitRepo(): string {
 	const d = tmpFolder();
 	g(d, "init", "-q");

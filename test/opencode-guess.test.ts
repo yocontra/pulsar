@@ -1,9 +1,3 @@
-/**
- * An OpenCode session shown only by the folder guess (the latest session in
- * an open TUI's folder) is inbox-only: no send, broadcast or redelivery
- * wakes or resumes it, and the app says "last session". Once that session
- * connects to pulsar itself, it is a normal target.
- */
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { opencode } from "../src/harnesses/opencode.ts";
 import type { Scanned } from "../src/harnesses/types.ts";
@@ -82,7 +76,6 @@ test("a direct send and a broadcast never push into the guess", async () => {
 	await until(() => pushed.includes("ses_live"));
 	await new Promise((r) => setTimeout(r, 100));
 	expect(pushed).not.toContain("ses_guess");
-	// The messages wait in its inbox.
 	expect(env.daemon.service.store.unreadCount("opencode:ses_guess")).toBe(2);
 });
 

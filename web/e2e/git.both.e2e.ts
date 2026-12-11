@@ -20,12 +20,6 @@ import {
 import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-/**
- * Git actions in the session header (desktop split button + dialog) and phone
- * git sheet (web/src/features/git): overview, commit form, PR card with
- * "Ask … to fix", disabled reasons, and acting proof (web/mock/git.ts).
- */
-
 const SELECT: Record<string, string> = {
 	"codex@apparish": "name=codex@apparish branch=feat/billing",
 };

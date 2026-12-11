@@ -77,11 +77,9 @@ const ICON: Record<ToolKind, ReactNode> = {
 	other: <WrenchIcon />,
 };
 
-/** Card bodies load when a card first opens (or is hovered or focused). */
 const loadBody = () => import("./tools/bodies.tsx");
 const ToolBody = lazy(loadBody);
 
-/** A path with its folder quiet and its file name prominent. */
 export function PathText({ path }: { path: string }) {
 	const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
 	return (
@@ -92,7 +90,6 @@ export function PathText({ path }: { path: string }) {
 	);
 }
 
-/** A URL as its host (prominent) and path (quiet). */
 function UrlText({ url }: { url: string }) {
 	try {
 		const u = new URL(url);
@@ -149,7 +146,6 @@ function Target({ line }: { line: ToolLine }) {
 	}
 }
 
-/** "+12 −3" with color; the text stays "+12 -3"-shaped for screen readers. */
 export function DiffStat({
 	added,
 	removed,
@@ -170,11 +166,9 @@ export function DiffStat({
 	);
 }
 
-/** A status fact read on its own ("denied", "timed out after 2 min"): shown as a label. */
 const STATUS_FACT =
 	/^(denied|interrupted|timed out|failed|stopped|in background|running)\b/;
 
-/** Short facts as quiet parts; a failure in red. */
 function Facts({ parts, error }: { parts: string[]; error?: boolean }) {
 	return (
 		<span className={`ds-tool-sum${error ? " is-error" : ""}`}>
@@ -190,14 +184,9 @@ function Facts({ parts, error }: { parts: string[]; error?: boolean }) {
 	);
 }
 
-/** Verbs a daemon summary starts with when it repeats the call ("Ran `x` · exit 0"). */
 const CALL_VERB =
 	/^(Ran|Running|Read|Edited|Wrote|Searched|Fetched|Subagent|Patched|Called|Updated|Asked|Proposed|Loaded|Messaged|Waited|Listed|Found|Viewed|Checked|Stopped|Watched|Created|Deleted|Added|Started|Sent)\b/;
 
-/**
- * Result facts from a summary written without `detail` (older daemons, the
- * mock): the parts after a repeated call line, minus "exit 0".
- */
 function summaryFacts(summary: string, name: string): string[] {
 	const parts = summary.split(" · ").filter(Boolean);
 	if (parts.length && (CALL_VERB.test(parts[0]!) || parts[0] === name))
@@ -205,7 +194,6 @@ function summaryFacts(summary: string, name: string): string[] {
 	return parts.filter((p) => p !== "exit 0" && p !== "error");
 }
 
-/** The images-free text of an event. */
 function textOf(ev: TranscriptEvent | undefined): string {
 	if (!ev) return "";
 	return ev.images?.length || ev.documents?.length
@@ -215,7 +203,6 @@ function textOf(ev: TranscriptEvent | undefined): string {
 
 type State = "running" | "done" | "error" | "denied" | "stopped";
 
-/** What screen readers hear after the verb for each unfinished state. */
 const STATE_SR: Record<Exclude<State, "done">, string> = {
 	running: ", running",
 	denied: ", denied",
@@ -234,14 +221,6 @@ function cardState(
 	return done ? "done" : "running";
 }
 
-/**
- * A tool call as a compact card: icon + verb + target + key result on one
- * line ("Searched the web for "X" · 8 results"), expanding to the view that
- * fits the tool (see tools/bodies.tsx). Edits show a diff (`layout`:
- * "split" on desktop, "unified" on phone).
- *
- * `renderImages` lets the caller draw tool screenshots (they need the API).
- */
 export function ToolCard({
 	item,
 	layout = "unified",
@@ -252,9 +231,7 @@ export function ToolCard({
 	agentCwd,
 }: {
 	item: Extract<Item, { t: "tool" }>;
-	/** The agent's folder: commands show where they ran relative to it. */
 	agentCwd?: string | null;
-	/** The agent's harness: its UI adapter may render this tool its own way. */
 	harness?: string | null;
 	layout?: "split" | "unified";
 	renderImages?: (ev: TranscriptEvent) => ReactNode;
@@ -269,7 +246,6 @@ export function ToolCard({
 	const input = useMemo(() => readableToolInput(rawInput), [rawInput]);
 	const detail = res?.tool?.detail ?? call?.tool?.detail;
 	const isError = !!(res?.tool?.isError ?? call?.tool?.isError);
-	// A live call can arrive again with its result folded in (`done`).
 	const done = !!res || !!call?.tool?.done || call?.tool?.isError !== undefined;
 	const edits =
 		!isError && !detail?.denied && !detail?.interrupted
@@ -295,8 +271,6 @@ export function ToolCard({
 				: call
 					? describeCall(name, input, {
 							protocolKind,
-							// A refused or stopped call didn't run, and a failed edit changed
-							// nothing; a command that exited non-zero still ran.
 							done:
 								done &&
 								!(
@@ -325,7 +299,6 @@ export function ToolCard({
 			edits,
 		],
 	);
-	// A harness's own card, else a card shared by every harness (Pulsar's tools).
 	const custom = harnessUi(harness).toolCards?.[name] ?? pulsarCard(name);
 	const kind = edits?.length ? "edit" : (custom?.kind ?? line.kind);
 	const out = readableToolText(textOf(res));
@@ -373,7 +346,6 @@ export function ToolCard({
 		return editStats(input);
 	}, [call, kind, input, edits]);
 
-	// Key result: worst news first, else what the tool found.
 	const facts = detail
 		? resultFacts(kind, detail, isError)
 		: done && res
@@ -382,7 +354,6 @@ export function ToolCard({
 	const callFacts = line.facts.filter(
 		(f) => !/^[+]\d+ −\d+$/.test(f) && !/^\d+ lines?$/.test(f),
 	);
-	// Result facts the call line already shows; a Read range already says which lines.
 	const resultOnly = facts.filter(
 		(f) =>
 			!callFacts.includes(f) &&

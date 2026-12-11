@@ -1,10 +1,5 @@
 import { readFileSync } from "node:fs";
 import { HARNESSES } from "../../src/harnesses/catalog.ts";
-/**
- * One test per chat-block renderer: each tool body, the card line, system
- * rows, reasoning and the lazy views (ANSI, JSON tree, notebook), rendered
- * to static HTML from the synthetic harness logs in web/mock/blocks.ts.
- */
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
@@ -13,8 +8,6 @@ import { galleryEvents } from "../mock/blocks.ts";
 import { buildItems, type Item } from "../src/session/items.ts";
 import { html, text } from "./helpers.tsx";
 
-// Streamdown renders only in a browser; Markdown is the chat's own (tested
-// elsewhere), so here it is its source text in a marked box.
 mock.module("../src/components/ai-elements/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
 		<div className="md">{children}</div>
@@ -45,7 +38,6 @@ const tools = items.filter((i): i is ToolItem => i.t === "tool");
 const byName = (name: string, nth = 0) =>
 	tools.filter((t) => (t.call ?? t.result)?.tool?.name === name)[nth]!;
 
-/** The expanded body of a tool item, as the card renders it. */
 function body(it: ToolItem) {
 	const name = it.call?.tool?.name ?? it.result?.tool?.name ?? "tool";
 	const res = it.result;
@@ -67,7 +59,6 @@ function body(it: ToolItem) {
 
 const head = (it: ToolItem) => text(html(<ToolCard item={it} />));
 
-/** Per tool: something its body must show (a class or text). */
 const EXPECT: Array<[string, number, RegExp]> = [
 	["Read", 0, /ds-ln[^>]*>1<[\s\S]*getSession/],
 	["Edit", 0, /class="[^"]*diff/],
@@ -157,7 +148,6 @@ describe("chat blocks: the card line", () => {
 		expect(line("mcp__tracker__create_issue")).toMatch(
 			/Called tracker\.create_issue/,
 		);
-		// omp: an MCP call through `write xd://…` is a call, not a file write.
 		expect(line("mcp__issue-desk__label_issue")).toMatch(
 			/Called issue-desk\.label_issue/,
 		);
@@ -203,7 +193,6 @@ describe("chat blocks: rows", () => {
 		expect(h).not.toContain("ds-reason-chev");
 		expect(h).toContain("ds-reason-info");
 		expect(h).toContain("showThinkingSummaries");
-		// Thinking with text stays expandable.
 		expect(html(<ReasoningRow text="a plan" harness="claude" />)).toContain(
 			"ds-reason-chev",
 		);

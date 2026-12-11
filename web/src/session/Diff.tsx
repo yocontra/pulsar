@@ -5,32 +5,22 @@ import { type Lines, LineTokens, useTokens } from "./highlight.tsx";
 
 export type DiffRow = {
 	sign: "+" | "-" | " ";
-	/** 0-based line in `before` (for -/ ) or `after` (for +/ ). */
 	a?: number;
 	b?: number;
 	text: string;
-	/** 1-based line numbers in the file, old and new side (a git patch knows them). */
 	oldLine?: number;
 	newLine?: number;
 };
 
-/** Which side of a diff a line is on: LEFT the old file, RIGHT the new one. */
 export type DiffSide = "LEFT" | "RIGHT";
 
-/**
- * Optional per-line extras (PR review): `gutter` renders at the start of a
- * line (an "add comment" button), `after` below it across the whole diff
- * (a comment thread). Context lines are asked for both sides.
- */
 export interface DiffLineExtras {
-	/** Give unchanged lines a selectable old side in the split view. */
 	bothContextGutters?: boolean;
 	gutter?: (r: DiffRow, side: DiffSide) => ReactNode;
 	after?: (r: DiffRow, side: DiffSide) => ReactNode;
 }
 type Fold = { fold: number; key: string };
 
-/** Unchanged runs longer than this fold into "N unchanged lines". */
 const CONTEXT = 3;
 
 export function diffRows(before: string, after: string) {
@@ -39,7 +29,6 @@ export function diffRows(before: string, after: string) {
 	let b = 0;
 	let added = 0;
 	let removed = 0;
-	// Same line ending on both sides, so an unchanged last line isn't "changed".
 	const nl = (t: string) => (t && !t.endsWith("\n") ? `${t}\n` : t);
 	for (const part of diffLines(nl(before), nl(after))) {
 		const lines = part.value.replace(/\n$/, "").split("\n");
@@ -87,12 +76,6 @@ function tok(r: DiffRow, A: Lines | null, B: Lines | null) {
 	return B?.[r.b!] ?? A?.[r.a!];
 }
 
-/**
- * A highlighted line diff. `layout="split"` (desktop) puts old and new side
- * by side, pairing removed lines with the added lines that replace them;
- * `layout="unified"` (phone) stacks them. Long unchanged runs fold.
- * Classes `.diff .add/.del/.ctx` stay stable for tests.
- */
 export function Diff({
 	before,
 	after,
@@ -122,17 +105,11 @@ export function Diff({
 	);
 }
 
-/** A hunk header between the hunks of a patch ("@@ -12,7 +12,9 @@ fn"). */
 export type DiffHunk = { hunk: string; key: string };
 export type DiffItem = DiffRow | Fold | DiffHunk;
 
 const isHunk = (r: DiffItem): r is DiffHunk => "hunk" in r;
 
-/**
- * The diff renderer behind `Diff`, for rows built elsewhere (a git patch,
- * see changes/patch.ts): `a`/`b` index the old-side and new-side texts
- * that `A` and `B` highlight.
- */
 export function DiffBody({
 	items,
 	A,
@@ -149,7 +126,6 @@ export function DiffBody({
 	layout?: "split" | "unified";
 	className?: string;
 	onExpand?: () => void;
-	/** Show the file's line numbers (rows with `oldLine` / `newLine`). */
 	numbers?: boolean;
 	extras?: DiffLineExtras;
 }) {
@@ -169,7 +145,6 @@ export function DiffBody({
 				{n ?? ""}
 			</span>
 		) : null;
-	// A pure addition (a new file) has nothing to put on the left.
 	const split =
 		layout === "split" &&
 		items.some((r) => !isFold(r) && !isHunk(r) && r.sign !== "+");
@@ -235,7 +210,6 @@ export function DiffBody({
 			</div>
 		);
 
-	// Split: walk hunks; pair the k-th removed line with the k-th added line.
 	type Cell = DiffRow | null;
 	const pairs: ([Cell, Cell] | Fold | DiffHunk)[] = [];
 	for (let i = 0; i < items.length; ) {
@@ -271,7 +245,6 @@ export function DiffBody({
 			c.sign === " " ? (side === "a" ? A?.[c.a!] : B?.[c.b!]) : tok(c, A, B);
 		return (
 			<span key={key} className={`ds-diff-cell ${cls}`}>
-				{/* A context line takes comments on its new side only. */}
 				{c.sign === " " && side === "a" && !extras?.bothContextGutters
 					? null
 					: extras?.gutter?.(c, side === "a" ? "LEFT" : "RIGHT")}
@@ -285,7 +258,6 @@ export function DiffBody({
 			</span>
 		);
 	};
-	// A pair's threads: the old side's under its line, then the new side's.
 	const splitBelow = ([l, r]: [Cell, Cell], i: number) => {
 		if (!extras?.after) return null;
 		const parts = [

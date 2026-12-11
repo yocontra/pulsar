@@ -9,14 +9,7 @@ import { piAgentDir } from "./pi-paths.ts";
 import { TtlMissCache } from "./shared.ts";
 import type { HarnessDriver, SessionRef } from "./types.ts";
 
-/**
- * Session folder names a pi-style harness may use for a working folder:
- * pi's `--<abs path with / as ->--`, and omp's home-relative `-<path under ~>`
- * (omp uses the `--…--` form only outside the home folder).
- */
 export function sessionFolderNames(cwd: string, home = homedir()): string[] {
-	// `/` or `\` becomes `-`; other characters a folder name may not keep are tried
-	// as `-` too (an unverified encoding costs one missed readdir).
 	const forms = (p: string) => {
 		const plain = p.replace(/^[\\/]+/, "").replace(/[\\/]/g, "-");
 		const strict = plain.replace(/[^A-Za-z0-9_.-]/g, "-");
@@ -31,7 +24,6 @@ export function sessionFolderNames(cwd: string, home = homedir()): string[] {
 	return [...new Set(names)];
 }
 
-/** Lists the files a process has open (`lsof`); [] when it can't tell. */
 export type OpenFiles = (pid: number) => Promise<string[]>;
 
 const lsofOpenFiles: OpenFiles = async (pid) => {
@@ -41,17 +33,14 @@ const lsofOpenFiles: OpenFiles = async (pid) => {
 		maxBuffer: 4 * 1024 * 1024,
 		lane: "background",
 	});
-	// lsof exits 1 when it could not read some descriptors: use what it listed.
 	return r.stdout
 		.split("\n")
 		.filter((l) => l.startsWith("n/"))
 		.map((l) => l.slice(1));
 };
 
-/** How processes' open files are listed (tests replace `fn`; never the real lsof there). */
 export const openFilesSource: { fn: OpenFiles } = { fn: lsofOpenFiles };
 
-/** A process's open files, briefly (a watcher's tick must not run lsof each time). */
 const PID_CACHE_MS = 5000;
 const openByPid = new TtlMissCache<
 	number,
@@ -68,11 +57,9 @@ function cachedOpenFiles(pid: number, openFiles: OpenFiles): Promise<string[]> {
 }
 
 function primarySessionFile(path: string, root: string) {
-	// A file one level deeper belongs to a subagent.
 	return path.endsWith(".jsonl") && dirname(dirname(path)) === root;
 }
 
-/** The most recently updated primary session file open in a pi or omp process. */
 export async function openSessionFile(
 	dir: ".omp" | ".pi",
 	pid: number,
@@ -96,11 +83,6 @@ export async function openSessionFile(
 	return file;
 }
 
-/**
- * The host session id of a pi-style agent. The extension registers by pid
- * (no `sessionId`) and reports the session as `resumeKey`
- * (`<harness>:<session id>`), which follows new, resumed and forked sessions.
- */
 export function hostSessionId(agent: SessionRef): string | null {
 	if (agent.sessionId) return agent.sessionId;
 	const key = agent.meta?.resumeKey;
@@ -110,18 +92,12 @@ export function hostSessionId(agent: SessionRef): string | null {
 		: null;
 }
 
-/** Session files found by id, so a miss in the cwd folders walks every folder once. */
 const byId = new BoundedMap<string, string>(1000);
 
 async function isFile(path: string): Promise<boolean> {
 	return (await stat(path).catch(() => null))?.isFile() ?? false;
 }
 
-/**
- * The file named for `sessionId` (`<time>_<id>.jsonl`) under
- * `~/<dir>/agent/sessions/`: the cwd's folders first, then every folder
- * (the agent may have moved to another folder since the session began).
- */
 export async function piSessionFileById(
 	dir: ".omp" | ".pi",
 	cwd: string | null,
@@ -163,11 +139,6 @@ export async function piSessionFileById(
 	return found;
 }
 
-/**
- * pi-style session file for a folder under `~/<dir>/agent/sessions/<folder>/`:
- * the one named for `sessionId` (`<time>_<id>.jsonl`) when given and found,
- * else the newest. Shared by the pi and omp drivers.
- */
 export async function piSessionFile(
 	dir: ".omp" | ".pi",
 	cwd: string | null,
@@ -192,14 +163,11 @@ export async function piSessionFile(
 				const t = (await stat(join(folder, f))).mtimeMs;
 				if (!newest || t > newest.t) newest = { file: join(folder, f), t };
 			}
-		} catch {
-			// This naming scheme isn't used for this folder.
-		}
+		} catch {}
 	}
 	return newest?.file ?? null;
 }
 
-/** The pi and omp folders, and whether the harness pads line 1 (omp). */
 const PI_STYLE = { pi: ".pi", omp: ".omp" } as const;
 
 const sessionUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -229,9 +197,6 @@ async function nativeJournal(file: string, id: string) {
 	return null;
 }
 
-/** A legacy OMP extension can report its previous session after /resume.
- * Only a primary journal held by this PID or named by the current extension
- * establishes the durable ID used for archives and redelivery. */
 export async function activeOmpKey(
 	pid: number,
 	extensionFile?: string,
@@ -267,7 +232,6 @@ export async function activeOmpKey(
 		: null;
 }
 
-/** Resolve a full session ID in this harness's active profile before passing a file to the CLI. */
 export function piStyleResume(
 	harness: keyof typeof PI_STYLE,
 ): Pick<HarnessDriver, "readSession" | "nativeResume"> {
@@ -293,13 +257,6 @@ export function piStyleResume(
 	};
 }
 
-/**
- * A pi-style agent's transcript, in this harness's folder or the other
- * pi-style one (an omp session an older extension registered as pi):
- * Use the sole primary log held by a PID-keyed process before consulting its
- * resume key. With a durable session ID, look up that ID first. Legacy
- * transcript callers can fall back to the latest file in the working folder.
- */
 export async function locatePiStyle(
 	harness: keyof typeof PI_STYLE,
 	agent: SessionRef,
@@ -321,8 +278,6 @@ export async function locatePiStyle(
 	});
 	const id = hostSessionId(agent);
 	if (!agent.sessionId && agent.pid) {
-		// Extension resume keys can survive a switch. A sole held primary log
-		// identifies the current conversation of a PID-keyed agent directly.
 		const paths = new Set(await cachedOpenFiles(agent.pid, openFiles));
 		const seen = new Set<string>();
 		const held = harnesses.flatMap((h) => {
@@ -366,10 +321,6 @@ export async function locatePiStyle(
 	return file ? source(harness, file, true) : null;
 }
 
-/**
- * A pi-style agent's session log: the end of its session file, found as
- * `locatePiStyle` finds it ("" when none).
- */
 export async function piSessionLog(
 	harness: keyof typeof PI_STYLE,
 	agent: SessionRef,

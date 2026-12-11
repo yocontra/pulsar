@@ -1,7 +1,3 @@
-/**
- * Dictation into the composer's draft (src/features/voice/dictation.ts),
- * with a fake recognizer and a fake text field.
- */
 import { describe, expect, test } from "bun:test";
 import {
 	Dictation,
@@ -47,7 +43,6 @@ class FakeRecognition implements Recognition {
 	abort() {
 		this.calls.push("abort");
 	}
-	/** The recognizer's results so far, one transcript each. */
 	say(...pieces: string[]) {
 		this.onresult?.({ results: pieces.map((t) => [{ transcript: t }]) });
 	}
@@ -197,7 +192,6 @@ describe("dictation", () => {
 		expect(field.value).toBe("");
 		expect(d.state).toBe("idle");
 		expect(r.calls).toEqual(["start", "abort"]);
-		// Cancel after that has nothing to put back.
 		d.cancel();
 		expect(field.value).toBe("");
 	});

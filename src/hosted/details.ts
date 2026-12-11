@@ -52,7 +52,6 @@ export function unavailableHostedDetail(
 	return { ...source, state: "unavailable", reason };
 }
 
-/** The relay may only return the detail that the operator requested. */
 export function cleanHostedDetail(
 	source: Source,
 	value: unknown,

@@ -62,11 +62,9 @@ test("the work travels as one patch: unpushed commits, edits, untracked and bina
 	expect(w!.excluded).toEqual([".env"]);
 	expect(w!.files).toBe(3);
 	expect(w!.uncommittedPatch + w!.commitsPatch).not.toContain("TOKEN=secret");
-	// The agent's own index is untouched and nothing was staged.
 	expect(readFileSync(join(src, ".git", "index"))).toEqual(indexBefore);
 	expect(git(src, "status", "--porcelain")).toContain("?? new.txt");
 
-	// Applies in a clean clone at the merge base.
 	const dst = tmp();
 	git(dst, "clone", "-q", origin, ".");
 	const patches = tmp();
@@ -130,7 +128,6 @@ test("a committed secret stays out of commits.patch, and a changed tracked secre
 	expect(w!.uncommittedPatch).not.toContain("_authToken");
 	expect(w!.files).toBe(1);
 
-	// The receiver keeps its own .npmrc: the patch does not delete it.
 	const dst = tmp();
 	git(dst, "clone", "-q", origin, ".");
 	const patches = tmp();
@@ -150,7 +147,6 @@ test("a git failure is reported as a failure, not as no repository", async () =>
 	writeFileSync(join(src, "a.txt"), "one\n");
 	git(src, "add", ".");
 	git(src, "commit", "-q", "-m", "base");
-	// A corrupt HEAD tree makes read-tree fail.
 	const tree = git(src, "rev-parse", "HEAD^{tree}").trim();
 	rmSync(join(src, ".git", "objects", tree.slice(0, 2), tree.slice(2)));
 	const w = await workPatch(src);

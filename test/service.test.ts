@@ -36,7 +36,6 @@ import {
 
 type SendResult = { message: Message; receipts: Receipt[] };
 
-/** A caller with no transport: events are collected, `close()` aborts it. */
 function fakeCaller(principal: Principal = { kind: "terminal" }) {
 	const controller = new AbortController();
 	const events: Array<{ event: string; data: unknown }> = [];
@@ -96,7 +95,6 @@ describe("authorize matrix", () => {
 		"wake_result",
 		"control_result",
 	]);
-	// What the tailnet user may do: read the pool, send, and approve with a passkey.
 	const userOps = new Set<Op>([
 		"approve",
 		"passkeys.register",
@@ -159,13 +157,9 @@ describe("authorize matrix", () => {
 		"hitl.get",
 		"guardrails.list",
 	]);
-	// Acting ops (attachments, launch, git): the human operator only, with a session.
 	const acting = new Set<Op>(ACTING_OPS);
-	// What a linked pulsar node may do: exactly the federation ops.
 	const fedOps = new Set<Op>(FED_OPS);
-	// No target: an agent's transcript.read names no agent, so it is refused.
 	const expected = (kind: Principal["kind"], op: Op): string | null => {
-		// Only the user approves (with a passkey); agents never.
 		if ((op === "approve" || op === "hosted") && kind !== "human")
 			return "forbidden";
 		if ((acting.has(op) || op === "acting.options") && kind !== "human")
@@ -174,20 +168,15 @@ describe("authorize matrix", () => {
 		if (fedOps.has(op)) return "forbidden";
 		if (kind === "human") {
 			if (!userOps.has(op)) return "forbidden";
-			// Stop and passkey removal need a passkey session.
 			return op === "stop" || op === "passkeys.remove" || acting.has(op)
 				? "session_required"
 				: null;
 		}
-		// An agent never stops the daemon (that frees its port).
 		if (
 			(op === "transcript.read" || op === "stop" || op === "shutdown") &&
 			kind === "agent"
 		)
 			return "forbidden";
-		// Agents never register a passkey or subscribe to pushes (the app's,
-		// with WebAuthn). Pool changes and passkey removal pass here: the
-		// service asks the person first (test/presence.test.ts).
 		if (
 			kind === "agent" &&
 			(op === "passkeys.register" || op === "push.subscribe")
@@ -387,11 +376,9 @@ describe("Caller-scoped waiters", () => {
 			role: "mcp",
 			sessionId: "pull-1",
 		});
-		// The agent's own MCP connection keeps it live.
 		const main = fakeCaller();
 		service.attach(main.caller);
 		service.registerAgent(main.caller, reg);
-		// A CLI from its shell borrows the identity and blocks on a wait.
 		const shell = fakeCaller();
 		service.attach(shell.caller);
 		service.borrowAgent(shell.caller, { ...reg, role: "cli" });
@@ -564,7 +551,6 @@ describe("set_identity", () => {
 			name: "api-fixer",
 			inbound: "refuse",
 		});
-		// The scan runs while the call waits on the folder check.
 		service.registry.upsert({
 			harness: "cursor",
 			sessionId: "race-1",
@@ -712,7 +698,6 @@ describe("machine tag", () => {
 			"machine:testbox",
 		]);
 		expect(r.agent.tags).toContain("role:reviewer");
-		// Auto-tags are not saved as the agent's own.
 		expect(daemon.store.loadIdentity(a.agent.id)?.tags).toEqual([
 			"role:reviewer",
 		]);

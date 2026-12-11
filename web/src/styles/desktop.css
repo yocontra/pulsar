@@ -1,5 +1,3 @@
-/* Pulsar desktop shell (wide windows with a fine primary pointer). */
-
 @media (min-width: 1024px) and (pointer: fine) {
 	html {
 		font-size: 16px;
@@ -77,7 +75,6 @@
 	flex: none;
 }
 
-/* ---------------------------------------------------------------- sidebar */
 .d-side {
 	position: relative;
 	display: flex;
@@ -375,7 +372,6 @@
 	}
 }
 
-/* ---------------------------------------------------------------- skeleton */
 .d-skel {
 	display: block;
 	border-radius: 5px;
@@ -400,7 +396,6 @@
 	}
 }
 
-/* ---------------------------------------------------------------- main */
 .d-main {
 	display: flex;
 	flex-direction: column;
@@ -633,7 +628,6 @@ select.d-input {
 	}
 }
 
-/* ---------------------------------------------------------------- sidebar chrome */
 .d-brand {
 	display: flex;
 	align-items: center;
@@ -792,7 +786,6 @@ svg + .d-input {
 	background: var(--d-needs);
 }
 
-/* ---------------------------------------------------------------- pages */
 .d-scroll {
 	flex: 1;
 	min-height: 0;
@@ -1176,7 +1169,6 @@ button.d-kpi-card {
 	}
 }
 
-/* ---------------------------------------------------------------- layers */
 .d-overlay {
 	position: fixed;
 	inset: 0;
@@ -1236,7 +1228,6 @@ button.d-kpi-card {
 	}
 }
 
-/* ---------------------------------------------------------------- controls */
 .d-check {
 	appearance: none;
 	flex: none;
@@ -1262,7 +1253,6 @@ button.d-kpi-card {
 	}
 }
 
-/* ---------------------------------------------------------------- settings */
 .d-set-desc {
 	margin: 0 0 12px;
 	color: var(--d-fg-2);
@@ -1350,7 +1340,6 @@ button.d-kpi-card {
 	}
 }
 
-/* ---------------------------------------------------------------- session */
 .d-saved-children {
 	flex: none;
 	max-height: 35vh;
@@ -1642,7 +1631,6 @@ button.d-kpi-card {
 	font-weight: 600;
 }
 
-/* ---------------------------------------------------------------- context menu */
 .d-menu {
 	position: fixed;
 	z-index: 50;
@@ -1693,7 +1681,6 @@ button.d-kpi-card {
 	background: var(--d-line);
 }
 
-/* ---------------------------------------------------------------- toast */
 @media (min-width: 1024px) and (pointer: fine) {
 	.toast {
 		left: calc(50% + var(--d-side-w, 296px) / 2);
@@ -1730,7 +1717,6 @@ button.d-kpi-card {
 	}
 }
 
-/* ---------------------------------------------------------------- receipts */
 .r-name {
 	font-weight: 550;
 	color: var(--d-fg, inherit);
@@ -1838,7 +1824,6 @@ button.d-kpi-card {
 	overflow-wrap: anywhere;
 }
 
-/* ------------------------------------------------- compact session header */
 .d-session-head {
 	container: sh / inline-size;
 }

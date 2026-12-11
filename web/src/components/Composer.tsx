@@ -45,7 +45,6 @@ export type Target =
 			ids: string[];
 			label: string;
 			workspaceAgent?: string;
-			/** Parent-scoped uploads, reserved for the exact child in ids[0]. */
 			forwardAttachmentParent?: string;
 			commandAgent?: Pick<
 				AgentRow,
@@ -53,11 +52,6 @@ export type Target =
 			> & { controlsRevision?: string };
 	  };
 
-/**
- * Who a composer writes to: a change drops the dry run and errors. Callers
- * also key each composer by its agent or node, so a draft or a late send
- * result never carries over to the next one.
- */
 function targetKey(t: Target): string {
 	if (t.kind === "agent") return `agent:${t.agent.id}`;
 	if (t.kind === "ids") return `ids:${t.ids.join(",")}`;
@@ -89,36 +83,20 @@ import {
 } from "./composer/PriorityPicker.tsx";
 import { Receipts } from "./composer/Receipts.tsx";
 
-// Helpers re-exported below from ./composer/ConfirmDialog.tsx.
-
 interface ComposerProps {
 	target: Target;
 	defaultPriority?: Priority;
 	placeholder?: string;
 	describedBy?: string;
-	/** Header line ("To: apparish-auth @ studio"). */
 	showTo?: boolean;
 	onSent?: (r: SendResult, req: SendRequest) => void;
 	autofocus?: boolean;
-	/** Keep the receipts of the last send under the composer. */
 	inlineReceipts?: boolean;
-	/** Phone: one row (priority menu, text field, round send button). */
 	compact?: boolean;
-	/** In a sheet: a send in flight keeps the sheet from closing. */
 	inSheet?: boolean;
-	/**
-	 * A subagent that can't take messages: the send goes to its parent,
-	 * naming it (`SendRequest.viaParent`).
-	 */
 	viaParent?: boolean;
-	/** Steering support of a running recipient addressed through a child page. */
 	busySteer?: boolean;
-	/**
-	 * The conversation shows our sent bubble (a live transcript): the bubble
-	 * carries Delivered / Read / Replied, and the composer only failures.
-	 */
 	bubbleReceipts?: boolean;
-	/** Optional controls rendered at the top edge inside the composer dock. */
 	header?: ReactNode;
 }
 
@@ -145,17 +123,14 @@ function ComposerImpl({
 	const [phase, setPhase] = useState<
 		"idle" | "checking" | "confirm" | "sending"
 	>("idle");
-	// Prove Human, when the send asks for it, sits on top with its own X.
 	useInFlight(inSheet && phase === "sending" && !proveAsk.value);
 	const [dry, setDry] = useState<SendResult | null>(null);
 	const [drift, setDrift] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	/** The command that just ran in the agent's session (a note under the box). */
 	const [ran, setRan] = useState<{ command: string; detail?: string } | null>(
 		null,
 	);
 	const [deepLinkNotice, setDeepLinkNotice] = useState(false);
-	/** The send that failed (same client id), for Retry. */
 	const [failed, setFailed] = useState<SendRequest | null>(null);
 	const [last, setLast] = useState<{
 		id: string;
@@ -270,13 +245,6 @@ function ComposerImpl({
 		...(viaParent ? { viaParent: true } : {}),
 	});
 
-	/**
-	 * Sends (or retries `again` with its client id). In the open session the
-	 * message shows at once as a sending bubble (data/mutations.ts) and a
-	 * failure stays on that bubble with
-	 * Retry. Anything else (several recipients, a subagent's parent) shows
-	 * "Sending…" here, and a failure an error with Retry.
-	 */
 	const doSend = async (token?: string, again?: SendRequest) => {
 		const attempt = pending.current;
 		const { revision } = attempt;
@@ -348,11 +316,6 @@ function ComposerImpl({
 		}
 	};
 
-	/**
-	 * A `/name args` line to one agent runs in its session (typed into its
-	 * terminal or through its harness's API): an acting op, so Prove Human
-	 * first. The daemon chooses the delivery method for the command.
-	 */
 	const commandAgent = composerCommandAgent(target, viaParent);
 	const runSlash = async (line: string, fromDraft: boolean) => {
 		if (!commandAgent || phase !== "idle") return;
@@ -413,7 +376,6 @@ function ComposerImpl({
 				: null;
 		if (line && commandAgent) return runSlash(line, true);
 		setRan(null);
-		// The files went to the agent's machine already: the message names them.
 		const files = draft.ready();
 		if (
 			viaParent &&
@@ -440,7 +402,6 @@ function ComposerImpl({
 					}),
 			revision: draft.checkpoint().revision,
 		};
-		// One recipient (an agent, a subagent): no confirmation to show.
 		if (
 			target.kind === "agent" ||
 			(target.kind === "ids" && target.ids.length === 1)
@@ -475,7 +436,6 @@ function ComposerImpl({
 
 	const pendingSubmit = phase === "checking" || phase === "sending";
 
-	// What the toolbar slots (lib/registry.tsx) get.
 	const slot: ComposerSlotProps = {
 		viaParent,
 		runCommand: (line) => void runSlash(line, false),
@@ -489,7 +449,6 @@ function ComposerImpl({
 	const blocked = draft.blocked();
 	const canSend =
 		(hasText || draft.ready().length > 0) && !blocked && phase === "idle";
-	// The agent works and the draft is empty: Stop (composer.right) replaces Send.
 	const stopMode = showsStop(
 		target.kind === "agent" ? target.agent : null,
 		hasText,
@@ -591,8 +550,6 @@ function ComposerImpl({
 							expectReply={expectReply}
 							onExpectReply={setExpectReply}
 						/>
-						{/* Attach and commands: their entries go in the + menu; what
-						    outlives it (file inputs, the sheet) stays mounted here. */}
 						<Slot name="composer.left" {...slot} />
 						{bodyField}
 						<Slot name="composer.right" {...slot} />
@@ -667,9 +624,6 @@ function ComposerImpl({
 					messageId={last.id}
 					total={last.total}
 					expectReply={last.req.expectReply ?? false}
-					// One agent: its bubble shows Delivered / Read / Replied
-					// (session/DeliveryNote.tsx); here only a failure, with Retry.
-					// (No live transcript means no bubble: the line stays.)
 					failuresOnly={bubbleReceipts}
 					onResend={(ids) => resendFollowUp(last.req, ids, setLast)}
 				/>
@@ -678,7 +632,6 @@ function ComposerImpl({
 	);
 }
 
-/** The phone's + button and menu (a phone-only chunk: Konsta's Menu). */
 const ComposerPlus = lazy(
 	() => import("../mobile/ComposerPlus.tsx"),
 	() => (

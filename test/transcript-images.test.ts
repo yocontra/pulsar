@@ -26,11 +26,9 @@ import {
 	claudeUser as tbClaudeUser,
 } from "./transcript-builders.ts";
 
-/** A 1×1 PNG. */
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const PNG_BYTES = Buffer.from(PNG, "base64");
-/** Enough of a JPEG for type sniffing. */
 const JPEG = Buffer.from([
 	0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1,
 ]).toString("base64");
@@ -105,7 +103,6 @@ describe("parsers: images", () => {
 		expect(only.images?.[0]?.mediaType).toBe("image/jpeg");
 		const result = events.find((e) => e.kind === "tool_result")!;
 		expect(result.images?.map((i) => i.id)).toEqual(["u3#0#img0"]);
-		// The re-emitted call carries no images.
 		expect(events.find((e) => e.kind === "tool_call")!.images).toBeUndefined();
 		expect(state.images.get("u3#0#img0")).toEqual({
 			mediaType: "image/png",
@@ -269,7 +266,6 @@ describe("tailer: images", () => {
 		);
 		const got = await tailer.image("claude:one", image.id);
 		expect(got).toEqual({ ok: true, mediaType: "image/png", data: PNG_BYTES });
-		// Another agent has not been shown this image.
 		expect(await tailer.image("claude:two", image.id)).toEqual({
 			ok: false,
 			reason: "not_found",
@@ -335,7 +331,6 @@ describe("tailer: images", () => {
 		expect(image.url).toContain("/transcript/images/r1%23img0");
 		expect((await tailer.image("pi:live", "r1#img0")).ok).toBe(true);
 		off();
-		// Replaced by another file: the remembered location is stale.
 		rmSync(file);
 		write(file, [
 			{
@@ -364,7 +359,6 @@ describe("tailer: images", () => {
 					data: `blob:sha256:${"c".repeat(64)}`,
 					mimeType: "image/png",
 				},
-				// Declared PNG, but the bytes are SVG.
 				{ type: "image", data: SVG, mimeType: "image/png" },
 			]),
 		]);
@@ -441,7 +435,6 @@ describe("tailer: images", () => {
 			mediaType: "application/pdf",
 			data: pdf,
 		});
-		// Declared a PDF, but not one: never served.
 		expect(await tailer.image("claude:pdf", "u1#0#doc1")).toEqual({
 			ok: false,
 			reason: "unsupported",

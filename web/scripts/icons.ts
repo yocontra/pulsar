@@ -1,14 +1,8 @@
-/**
- * Renders the PWA PNG icons from web/public/icon.svg (dev tool; the PNGs are
- * committed). `bun web/scripts/icons.ts` after changing the SVG.
- */
 import { readFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const pub = new URL("../public/", import.meta.url).pathname;
 const svg = readFileSync(`${pub}icon.svg`, "utf8");
-// Full-bleed squares: iOS and Android round the corners themselves.
-// The maskable one keeps the art inside the 80% safe zone.
 const out: [string, number, number][] = [
 	["apple-touch-icon.png", 180, 1],
 	["icon-192.png", 192, 1],

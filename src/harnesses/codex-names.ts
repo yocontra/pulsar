@@ -4,17 +4,7 @@ import { join } from "node:path";
 import type { Agent } from "../types.ts";
 import type { HarnessName } from "./types.ts";
 
-/**
- * Codex thread names: `/rename` and the Codex app append
- * `{"id", "thread_name", "updated_at"}` to `$CODEX_HOME/session_index.jsonl`
- * (the last line for a thread wins). Codex keeps no flag for typed versus
- * generated names, so each counts as the user's. Read incrementally: only
- * the bytes appended since the last read, async, so the daemon never blocks.
- */
-
-/** Most names kept; past it the oldest go (the index has one line per rename). */
 const MAX_NAMES = 5000;
-/** Most bytes read in one go (a first read of a large index takes a few). */
 const CHUNK = 256 * 1024;
 
 export class CodexNameIndex {
@@ -30,7 +20,6 @@ export class CodexNameIndex {
 		this.file = file;
 	}
 
-	/** Reads what was appended; a replaced or shrunk file is read again from the start. */
 	refresh(): Promise<void> {
 		this.reading ??= this.readAppended().finally(() => {
 			this.reading = undefined;
@@ -87,9 +76,7 @@ export class CodexNameIndex {
 				this.names.set(row.id, row.thread_name);
 				if (this.names.size > MAX_NAMES)
 					this.names.delete(this.names.keys().next().value as string);
-			} catch {
-				// A torn or foreign line; the next rename writes a whole one.
-			}
+			} catch {}
 		}
 	}
 
@@ -112,7 +99,6 @@ const index = new CodexNameIndex(() =>
 	),
 );
 
-/** The names Codex gives these agents' threads (agents with no name are left out). */
 export async function searchCodexNames(terms: string[]) {
 	await index.refresh();
 	return index.matches(terms);

@@ -96,14 +96,11 @@ export async function detectPackageManager(
 				)
 					return prefix;
 			}
-		} catch {
-			// Ignore malformed package.json here; handled cleanly by callers.
-		}
+		} catch {}
 	}
 	return "npm";
 }
 
-/** Auto-detects runnable scripts from `package.json`, `Makefile`, and `justfile` with zero repo config files. */
 export async function detectRepoScripts(root: string): Promise<RepoScript[]> {
 	const out: RepoScript[] = [];
 	const seenIds = new Set<string>();
@@ -137,9 +134,7 @@ export async function detectRepoScripts(root: string): Promise<RepoScript[]> {
 					});
 				}
 			}
-		} catch {
-			// Ignore malformed package.json
-		}
+		} catch {}
 	}
 
 	for (const makeName of ["Makefile", "makefile"]) {
@@ -175,7 +170,6 @@ export async function detectRepoScripts(root: string): Promise<RepoScript[]> {
 				/^(alias|set|export|mod|import)\b/.test(trimmed)
 			)
 				continue;
-			// Only unindented recipe headers are runnable recipes.
 			if (/^\s/.test(rawLine)) continue;
 			const match = JUST_RECIPE_RE.exec(trimmed);
 			if (!match) continue;
@@ -194,10 +188,6 @@ export async function detectRepoScripts(root: string): Promise<RepoScript[]> {
 	return out;
 }
 
-/**
- * Executes an auto-detected script by `scriptId` directly (`shell: false`),
- * enforcing a timeout and 64 KB cap per output stream.
- */
 export async function runRepoScript(
 	root: string,
 	scriptId: string,
@@ -228,7 +218,6 @@ export async function runRepoScript(
 	return await runBoundedCommand(root, cmd, args, timeoutMs, maxBytes);
 }
 
-/** Runs an optional setup command configured in Pulsar's SQLite store inside a fresh worktree. */
 export async function runConfiguredSetupCommand(
 	cwd: string,
 	command: string,

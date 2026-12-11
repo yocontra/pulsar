@@ -1,17 +1,3 @@
-/**
- * Slash commands and modes in the composer (lib/registry.tsx slots):
- *
- * - `SlashMenu` (composer.top): typing `/` at the start of the draft opens
- *   the agent's commands and skills; Enter or Tab inserts `/name ` and
- *   leaves the caret for arguments. Under a command line, a note says it
- *   runs in the agent's session, with "Send as text" to send it as a
- *   message instead.
- * - `SlashButton` (composer.left, phone): a sheet of the same list with
- *   search, recent commands first; tap inserts, Run sends a command that
- *   takes no arguments at once.
- * - `ModeChip` (composer.left on desktop, composer.top on the phone): the
- *   agent's mode; tap to switch (Prove Human).
- */
 import {
 	CheckIcon,
 	ChevronDownIcon,
@@ -83,7 +69,6 @@ function Badge({ c }: { c: CommandEntry }) {
 	);
 }
 
-/** The agent's `/` list, loaded once the menu or sheet first needs it. */
 type CommandAgent = Pick<
 	AgentRow,
 	"id" | "harness" | "model" | "capabilities" | "status"
@@ -115,8 +100,6 @@ function useCatalog(agent: CommandAgent | null | undefined, want: boolean) {
 }
 
 const MENU_ID = "composer-slash";
-
-// ------------------------------------------------------------------ menu
 
 function SlashMenuImpl(p: ComposerSlotProps) {
 	const agent = composerCommandAgent(p.target, p.viaParent);
@@ -172,7 +155,6 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 	if (!agent) return null;
 
 	if (!open) {
-		// Under a command line: where it goes, and the way out.
 		const line = commandLine(text);
 		if (!line || p.draft.files.value.length) return null;
 		const asText = p.draft.asText.value;
@@ -291,13 +273,10 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 }
 export const SlashMenu = observer(SlashMenuImpl);
 
-// --------------------------------------------------------- phone sheet
-
 function SlashButtonImpl(p: ComposerSlotProps) {
 	const agent = composerCommandAgent(p.target, p.viaParent);
 	const [open, setOpen] = useState(false);
 	const [mounted, setMounted] = useState(false);
-	// In the composer's + menu; the sheet stays mounted here.
 	useComposerAction(
 		agent
 			? {
@@ -386,8 +365,6 @@ function CommandSheet({
 	);
 }
 
-// -------------------------------------------------------------- mode chip
-
 function useModes(agent: AgentRow | null) {
 	const agentId = agent?.id;
 	const status = agent?.status;
@@ -459,8 +436,6 @@ function ModeChipImpl(p: ComposerSlotProps) {
 		</button>
 	);
 	if (p.compact) return <div className="flex px-0.5 pb-1.5">{chip}</div>;
-	// Docked above the whole composer, like the `/` menu: the toolbar and
-	// the dock clip what overflows them.
 	const root = p.textarea.current?.closest<HTMLElement>(".composer");
 	const docked = (el: ReactNode) => (root ? createPortal(el, root) : el);
 	return (
@@ -552,11 +527,9 @@ function ModeChipImpl(p: ComposerSlotProps) {
 	);
 }
 export const ModeChip = observer(ModeChipImpl);
-/** The chip in the desktop toolbar (composer.left). */
 export const ModeChipDesktop = observer((p: ComposerSlotProps) =>
 	p.compact ? null : <ModeChipImpl {...p} />,
 );
-/** The chip above the phone's one-row composer (composer.top). */
 export const ModeChipPhone = observer((p: ComposerSlotProps) =>
 	p.compact ? <ModeChipImpl {...p} /> : null,
 );

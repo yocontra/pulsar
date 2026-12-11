@@ -6,8 +6,6 @@ import { acpInlineType } from "./acp-content.ts";
 
 const MAX_ENCODED = Math.ceil(DOCUMENT_MAX_BYTES / 3) * 4;
 
-// Some MCP clients serialize Pydantic objects into text before forwarding the
-// result. Match the complete emitted records, including field order and MIME.
 const BLOB_RESOURCE =
 	/^type='resource' resource=BlobResourceContents\(uri=AnyUrl\('([^'\\\r\n]{1,4096})'\), mimeType='([a-z]+\/[a-z0-9.-]+)', meta=None, blob='([A-Za-z0-9+/]+={0,2})'\) annotations=None meta=None(?![\s\S])/;
 const DATA_LINK =
@@ -35,7 +33,6 @@ function mediaBlock(text: string): ContentBlock | null {
 	)
 		return null;
 	const head = Buffer.from(blob.slice(0, 24), "base64");
-	// Check the PDF ending without allocating another document-sized buffer.
 	if (
 		pdf
 			? !isAcpPdf(
@@ -56,7 +53,6 @@ function mediaBlock(text: string): ContentBlock | null {
 	};
 }
 
-/** Restore inline media blocks from known MCP tool results. Never resolves a URI. */
 export function normalizeAcpToolMedia(update: SessionUpdate): SessionUpdate {
 	if (
 		(update.sessionUpdate !== "tool_call" &&

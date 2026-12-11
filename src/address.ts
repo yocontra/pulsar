@@ -1,7 +1,6 @@
 import { fail } from "./rpc.ts";
 import { parseSelector, type Selector } from "./selector.ts";
 
-/** Canonical address prefixes across the Pulsar bus. */
 export const ADDRESS_KINDS = [
 	"agent",
 	"room",
@@ -11,7 +10,6 @@ export const ADDRESS_KINDS = [
 	"schedule",
 ] as const;
 
-/** Reserved names that an agent cannot claim as its own slug/name. */
 export const RESERVED_ADDRESS_NAMES = new Set<string>([
 	"operator",
 	"user",
@@ -24,7 +22,6 @@ export const RESERVED_ADDRESS_NAMES = new Set<string>([
 	"schedule",
 ]);
 
-/** Valid slug for `room:<slug>` and `lane:<slug>`. */
 export const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export type BusAddress =
@@ -49,11 +46,6 @@ function badAddress(message: string): never {
 	fail("bad_request", message);
 }
 
-/**
- * Parses a strict canonical bus address (`<kind>:<target>`, or `operator`).
- * Splits only on the first `:` so colon-bearing agent ids like
- * `agent:studio/claude:abc123` parse cleanly.
- */
 export function parseAddress(raw: string): BusAddress {
 	const text = raw.trim();
 	if (!text) badAddress(`Address is required. ${ADDRESS_USAGE}`);
@@ -106,13 +98,6 @@ export function parseAddress(raw: string): BusAddress {
 	}
 }
 
-/**
- * Parses a `wait` target:
- * - `"message"` (default)
- * - `"idle:agent:<name-or-id>"`
- * - `"reply:<message_id>"`
- * - `"room:<slug>"` / `"lane:<slug>"` / `"lane:<slug>:ready"` / `"lane:<slug>:done"`
- */
 export function parseWaitTarget(raw: string): WaitTarget {
 	const text = raw.trim() || "message";
 	if (text === "message") return { kind: "message" };
@@ -156,42 +141,34 @@ export function parseWaitTarget(raw: string): WaitTarget {
 	);
 }
 
-/** Canonical `agent:<id-or-name>` address. */
 export function agentAddr(idOrName: string): string {
 	return idOrName.startsWith("agent:") ? idOrName : `agent:${idOrName}`;
 }
 
-/** Canonical `room:<slug>` address. */
 export function roomAddr(slug: string): string {
 	return slug.startsWith("room:") ? slug : `room:${slug}`;
 }
 
-/** Canonical `operator` or `operator:<login>` address. */
 export function operatorAddr(login?: string): string {
 	return login ? `operator:${login}` : "operator";
 }
 
-/** Canonical `select:<terms>` address. */
 export function selectAddr(terms: string): string {
 	return terms.startsWith("select:") ? terms : `select:${terms}`;
 }
 
-/** Canonical `lane:<slug>` address. */
 export function laneAddr(slug: string): string {
 	return slug.startsWith("lane:") ? slug : `lane:${slug}`;
 }
 
-/** Canonical `schedule:<id>` address. */
 export function scheduleAddr(id: string): string {
 	return id.startsWith("schedule:") ? id : `schedule:${id}`;
 }
 
-/** Strips a leading `agent:` prefix when displaying or looking up an internal id. */
 export function stripAgentPrefix(raw: string): string {
 	return raw.startsWith("agent:") ? raw.slice(6) : raw;
 }
 
-/** Formats any parsed `BusAddress` back into its canonical string form. */
 export function formatAddress(addr: BusAddress): string {
 	switch (addr.kind) {
 		case "agent":

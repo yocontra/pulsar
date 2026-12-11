@@ -1,5 +1,4 @@
 import { attachedLine, splitAttached } from "./attached-text.ts";
-/** The prompt transport sends verified image bytes only when the session advertises inline input. */
 export function usesInlineImagePrompt(
 	meta: Record<string, string>,
 	extension: boolean,
@@ -7,7 +6,6 @@ export function usesInlineImagePrompt(
 	return (extension || meta.acpChildPrompt === "1") && meta.acpImage === "1";
 }
 
-// Opaque IDs, issued only after an image matches the signed upload manifest.
 export const UPLOAD_IMAGE_ID = /^[A-Za-z0-9_-]{24}$/;
 export const MAX_UPLOAD_IMAGES = 10;
 export function validImageRefs(value: unknown): value is string[] {
@@ -20,7 +18,6 @@ export function validImageRefs(value: unknown): value is string[] {
 	);
 }
 
-/** Issued by the home daemon only, never accepted from a message sender. */
 export interface UploadedImage {
 	path: string;
 	expiresAt: number;
@@ -29,7 +26,6 @@ export interface UploadedImage {
 	sha256: string;
 }
 
-/** Text-only delivery paths must still receive the files named by verified upload IDs. */
 export function withUploadedImagePaths(
 	body: string,
 	images: UploadedImage[],
@@ -51,7 +47,6 @@ export function withUploadedImagePaths(
 		: body;
 }
 
-/** A queue edit can discard existing upload references. Text can never add one. */
 export function retainedImageRefs(
 	refs: string[],
 	oldBody: string,

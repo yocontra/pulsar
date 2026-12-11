@@ -13,7 +13,6 @@ type Opts = Pick<
 > &
 	Partial<VirtualizerOptions<HTMLElement, HTMLElement>>;
 
-/** A small Preact hook around @tanstack/virtual-core. */
 export function useVirtualizer(
 	opts: Opts,
 ): Virtualizer<HTMLElement, HTMLElement> {

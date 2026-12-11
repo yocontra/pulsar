@@ -255,8 +255,6 @@ test("a live OMP child has its own socket, selector, mailbox, and reply identity
 					).toMatchObject({ code: "no_recipients" });
 				}
 				expect(nextChild.pushes).toHaveLength(0);
-				// OMP may overwrite an existing task journal within the same parent.
-				// A cached discovery must not give the old URL the new child's text.
 				writeFileSync(
 					nextChildLog,
 					rec({ type: "title" }) +

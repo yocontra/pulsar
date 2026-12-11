@@ -36,13 +36,6 @@ import type { Registry } from "./registry.ts";
 import { conversationScope } from "./session-history.ts";
 import { defined } from "./util.ts";
 
-/**
- * The pool as the app sees it: lazily expanded trees with rollups, paged
- * agent lists, facet counts and search, all computed here so the browser
- * never holds the whole pool. Remote agents (federation's `PoolView`) come
- * in with their pool address as their id.
- */
-
 export type {
 	AgentRow,
 	AgentSort,
@@ -175,7 +168,6 @@ function facetTerm(key: FacetKey, value: string): string {
 		: value;
 }
 
-/** Why `n` agents can or cannot hear a message, by wake state. */
 export function wakeTotals(rows: Iterable<{ wake: Wake }>) {
 	const totals = Object.fromEntries(WAKES.map((w) => [w, 0])) as Record<
 		Wake,
@@ -232,11 +224,6 @@ export class Views {
 		return val;
 	}
 
-	/**
-	 * What a message at `priority` would do, in the order `Router.deliver`
-	 * decides: refuse/hold policy, a full inbox, `fyi` (never pushed), then
-	 * whether pulsar can push into the session at all.
-	 */
 	wakeOf(
 		agent: Agent,
 		priority: Priority = "normal",
@@ -354,11 +341,6 @@ export class Views {
 		return this.localRow(agent, priority, full);
 	}
 
-	/**
-	 * When the agent entered its shown state, from the time each change
-	 * happened (not when a row was next built): needs-you from the prompt,
-	 * an unreachable machine from its link, else from the status change.
-	 */
 	private stateSince(agent: Agent, state: AgentState): number {
 		if (state === "needs-you")
 			return (
@@ -387,7 +369,6 @@ export class Views {
 
 	rows(priority: Priority = "normal", includeSubagents = false): AgentRow[] {
 		if (this.d.scopedRows) return this.d.scopedRows();
-		// An idle whose settle time passed shows even if its timer has not run yet.
 		this.currentVersion();
 		const rKey = `${priority}:${includeSubagents ? 1 : 0}`;
 		const live = this.d.registry
@@ -458,7 +439,6 @@ export class Views {
 		return [...rows].sort(cmp[sort]);
 	}
 
-	/** `GET /agents`: a page of the match, with its size and machine count. */
 	agents(
 		q: {
 			selector?: string;
@@ -531,7 +511,6 @@ export class Views {
 			addToRollup(rollup, r);
 			machines.add(r.machineId);
 		}
-		// No selector key matches "no project": name the agents instead.
 		const selector =
 			project === null
 				? idTerm(rows)
@@ -551,7 +530,6 @@ export class Views {
 			project,
 			link: null,
 			rollup,
-			// Inside a machine a project holds agents; at the top it holds machines.
 			childCount: within ? rows.length : machines.size,
 			agent: null,
 		};
@@ -573,7 +551,6 @@ export class Views {
 		};
 	}
 
-	/** Every top-level node of a grouping (no paging), sorted; this machine first. */
 	treeNodes(
 		group: TreeGroup,
 		filter?: string,
@@ -587,8 +564,6 @@ export class Views {
 		const local = this.d.machineId();
 		if (group === "machines") {
 			const byMachine = groupBy(rows, (r) => r.machineId);
-			// Pool machines with nothing to show (no agents, asleep before a
-			// snapshot, a version to upgrade) still appear, unfiltered.
 			if (!this.d.scopedRows && filterSelector(filter) === "*")
 				for (const m of this.d.registry.pool?.machines() ?? [])
 					if (!byMachine.has(m.machineId)) byMachine.set(m.machineId, []);
@@ -610,7 +585,6 @@ export class Views {
 		);
 	}
 
-	/** `GET /tree`: top-level nodes with rollups (and `expand`ed branches). */
 	tree(q: {
 		group?: TreeGroup;
 		filter?: string;
@@ -634,8 +608,6 @@ export class Views {
 				for (const id of q.expand.split(",").slice(0, 20)) {
 					if (id !== "default") ids.add(id);
 					else if (group === "machines") {
-						// As the app's first-visit expansion (web/src/lib/store.ts):
-						// this machine, or every machine when the pool is small.
 						const machines = top.items.filter((n) => n.kind === "machine");
 						const agents = machines.reduce(
 							(s, n) => s + (n.rollup?.agents ?? 0),
@@ -661,7 +633,6 @@ export class Views {
 		);
 	}
 
-	/** Every child of a node (no paging), sorted. */
 	childNodes(
 		nodeId: string,
 		filter?: string,
@@ -684,7 +655,6 @@ export class Views {
 				this.agentNode(r),
 			);
 		if (machineId !== undefined) {
-			// machine → projects
 			const machine = rows[0]?.machine ?? null;
 			return sortNodes(
 				[...groupBy(rows, (r) => r.project).entries()].map(([p, list]) =>
@@ -699,7 +669,6 @@ export class Views {
 				noProjectLast,
 			);
 		}
-		// project → machines
 		return sortNodes(
 			[...groupBy(rows, (r) => r.machineId).entries()].map(([mid, list]) => {
 				const node = this.machineNode(mid, list);
@@ -717,7 +686,6 @@ export class Views {
 		);
 	}
 
-	/** `GET /tree/:nodeId/children`. */
 	children(
 		nodeId: string,
 		q: { filter?: string; sort?: TreeSort; cursor?: string; limit?: number },
@@ -746,8 +714,6 @@ export class Views {
 				: this.localRow(a, "normal", full);
 			const needs = agent.needsYou;
 			if (!needs) return [];
-			// A terminal status update can arrive after the hook registered its
-			// prompt. The live request is the authority for the available action.
 			const approval =
 				needs.reason === "approval" || needs.reason === "terminal"
 					? (this.d.approvalFor?.(a.id) ?? null)
@@ -790,7 +756,6 @@ export class Views {
 				},
 			];
 		});
-		// Approvals first (they expire), then questions; newest first within each.
 		items.sort(
 			(a, b) =>
 				Number(b.kind === "approval") - Number(a.kind === "approval") ||
@@ -799,7 +764,6 @@ export class Views {
 		return { items, total: items.length };
 	}
 
-	/** `GET /recent`: the most recently active agents. */
 	recent(limit = 10): { items: AgentRow[] } {
 		return this.cachedQuery(`recent:${limit}`, () => ({
 			items: this.sortRows(this.rows(), "recent").slice(0, limit),
@@ -855,7 +819,6 @@ export class Views {
 		);
 	}
 
-	/** `GET /search`: machines, projects, agents and tags matching `q`, at most `max` each. */
 	search(text: string, max = 5): SearchResponse {
 		const needle = text.trim().toLowerCase();
 		const empty: SearchResponse = {
@@ -939,7 +902,6 @@ function groupBy<T, K>(items: T[], key: (item: T) => K): Map<K, T[]> {
 	return out;
 }
 
-/** "(no project)" sorts last. */
 function noProjectLast(a: TreeNode, b: TreeNode) {
 	return Number(a.project === null) - Number(b.project === null);
 }
@@ -951,7 +913,6 @@ const AGENT_SORT: Record<TreeSort, AgentSort> = {
 	name: "name",
 };
 
-/** Groups in tree order: `first` (pinned placement), then `sort`, then by label. */
 function sortNodes(
 	nodes: TreeNode[],
 	sort: TreeSort = "name",
@@ -975,12 +936,10 @@ export function filterSelector(filter: string | undefined): string {
 	return /[=~#*\s,]/.test(f) ? f : `~${f}`;
 }
 
-/** One selector term; selectors split on whitespace and commas. */
 function term(key: string, value: string): string {
 	return `${key}=${value.replace(/[\s,]+/g, "*")}`;
 }
 
-/** Names agents directly, for groups no selector key describes. */
 function idTerm(rows: AgentRow[]): string {
 	return rows.length ? `id=${rows.map((r) => r.id).join("|")}` : "id=";
 }

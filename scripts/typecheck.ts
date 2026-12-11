@@ -1,7 +1,3 @@
-/**
- * Type-checks the four TypeScript projects at once (one tsc each) instead of
- * one after another. Prints each failing project's errors; exits 1 if any.
- */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";

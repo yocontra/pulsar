@@ -41,7 +41,6 @@ describe("runSetupStep", () => {
 	test("a step set up on an earlier run keeps or repairs itself without asking", async () => {
 		for (const status of ["current", "stale"] as const) {
 			const { step, runs } = stub(status);
-			// Not --yes and no terminal: asking would answer "no" and skip.
 			expect(await runSetupStep(step, ctx(false))).toBe(true);
 			expect(runs).toEqual(["run"]);
 		}

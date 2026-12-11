@@ -62,11 +62,6 @@ export async function loadAcpUsage(session: Session): Promise<AcpUsage | null> {
 	};
 }
 
-/**
- * ACP reports current context and an optional cumulative session amount.
- * Store the snapshot separately from native token history. Context is not
- * billable token usage and a cumulative amount has no per-hour attribution.
- */
 export async function saveAcpUsage(
 	session: Session,
 	update: AcpUsageUpdate,
@@ -91,7 +86,6 @@ export async function saveAcpUsage(
 	return snapshot;
 }
 
-/** Serialize writes, retaining the latest context and explicit cost patch. */
 export class AcpUsageWriter {
 	private readonly session: Session;
 	private readonly observed: () => void;

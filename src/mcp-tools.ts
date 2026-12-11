@@ -19,7 +19,6 @@ import type { PublicAgent } from "./types.ts";
 
 export type { PulsarToolSession, ToolMeta };
 
-/** The tools line of the instructions; harness extensions replace it. */
 export const PULSAR_TOOLS_LINE =
 	"Tools: list_agents, inspect_agent, send, respond, wait, inbox, set_identity, manage_agent, lane, schedule.";
 
@@ -34,7 +33,6 @@ export const PULSAR_TOOL_INSTRUCTIONS = `Pulsar connects you to the other AI age
 - lane coordinates SQLite task DAGs & workflows; schedule manages cron/heartbeats.
 - Use wait or send await_reply=true (no sleep loops). See pulsar & pulsar-swarm skills.`;
 
-/** Register the same Pulsar tools over stdio MCP or a host-native transport. */
 export function registerPulsarTools(
 	register: (tool: Tool) => void,
 	sessionFor: (
@@ -44,12 +42,7 @@ export function registerPulsarTools(
 	) => Promise<PulsarToolSession>,
 	active: () => void = () => {},
 ) {
-	/** The unread count each session was last told, so the note is not repeated. */
 	const told = new Map<string, number>();
-	/**
-	 * Appends a short note when messages are waiting, so pull-only harnesses
-	 * notice them; only when the count changed since the last note.
-	 */
 	async function withInboxNote(s: PulsarToolSession, body: string) {
 		try {
 			let unread: number;
@@ -82,11 +75,6 @@ export function registerPulsarTools(
 		return text(body);
 	}
 
-	/**
-	 * Blocks for a reply to `id`. The daemon keeps waiters in memory, so when
-	 * it restarts mid-wait the call is made again with the time left; it
-	 * answers at once if the reply arrived meanwhile.
-	 */
 	async function waitReply(
 		s: PulsarToolSession,
 		id: string,
@@ -108,7 +96,6 @@ export function registerPulsarTools(
 		}
 	}
 
-	/** Registers a tool whose handler runs for the calling session; errors become text. */
 	function tool<A>(
 		name: string,
 		def: {
@@ -116,9 +103,7 @@ export function registerPulsarTools(
 			description: string;
 			input: ReturnType<typeof $.object>;
 			readOnly?: boolean;
-			/** An old name: still callable, left out of tools/list. */
 			hidden?: boolean;
-			/** Arguments a command-style call gives in order (see `Tool.positional`). */
 			positional?: string[];
 		},
 		run: (s: PulsarToolSession, args: A) => Promise<ReturnType<typeof text>>,

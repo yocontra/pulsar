@@ -31,7 +31,6 @@ import {
 import { StatCache } from "./shared.ts";
 import type { HarnessDriver, Scanned } from "./types.ts";
 
-/** A session's messages from its local server, newest first; [] when unavailable. */
 async function opencodeMessages(sessionId: string): Promise<unknown[]> {
 	const table = await processSnapshot();
 	if (!opencodeServiceRunning(table)) return [];
@@ -52,7 +51,6 @@ interface SessionInfo {
 	time?: { created?: number; updated?: number };
 }
 
-/** OpenCode subcommands that are not a TUI session. */
 const NOT_TUI = new Set([
 	"attach",
 	"service",
@@ -80,11 +78,6 @@ const NOT_TUI = new Set([
 	"-h",
 ]);
 
-/**
- * OpenCode TUI processes that use the shared service: `opencode`,
- * `opencode <folder>`. A client with an explicit server or a private
- * standalone server does not prove that it uses the background service.
- */
 export function opencodeTuis(table: Map<number, ProcessInfo>): ProcessInfo[] {
 	return [...table.values()].filter((p) => isOpenCodeTui(p.args));
 }
@@ -103,7 +96,6 @@ export function isOpenCodeTui(args: string): boolean {
 	);
 }
 
-/** Working folders of processes, by pid (a process keeps its folder: cached). */
 const cwdCache = new Map<number, string | null>();
 async function processCwds(
 	pids: number[],
@@ -116,11 +108,9 @@ async function processCwds(
 		want.forEach((pid, i) => {
 			if (read[i]) cwdCache.set(pid, read[i]);
 		});
-		// Not readable in /proc (another user, a hardened /proc): ask lsof.
 		want = want.filter((_, i) => !read[i]);
 	}
 	if (want.length > 0) {
-		// `-a -d cwd`: only the cwd entry of each process; exits 1 when one is gone.
 		const args = ["-a", "-d", "cwd", "-Fpn", "-p", want.join(",")];
 		const r = await execLsof(args, { timeoutMs: 4000 });
 		let pid = 0;
@@ -128,7 +118,6 @@ async function processCwds(
 			if (line.startsWith("p")) pid = Number(line.slice(1));
 			else if (line.startsWith("n") && pid) cwdCache.set(pid, line.slice(1));
 		}
-		// Unreadable now is asked again next scan, not cached as "none".
 	}
 	if (cwdCache.size > 500) {
 		for (const pid of cwdCache.keys())
@@ -140,8 +129,6 @@ async function processCwds(
 const dirOf = (info: SessionInfo | null) =>
 	info?.location?.directory ?? info?.directory ?? null;
 
-/** A launch argument alone becomes stale after a tab switch. Require the live
- * TUI's original ID to agree with its project's single tab as well. */
 function requestedTab(args: string): string | null {
 	const argv = args.split(/\s+/);
 	const flag = argv.findIndex((arg) => arg === "--session" || arg === "-s");
@@ -178,21 +165,13 @@ async function soleTabs(): Promise<Map<string, string>> {
 	}
 }
 
-/**
- * OpenCode sessions, from its shared server: every root session running
- * now and explicit TUI sessions whose single native workspace tab matches the
- * requested session ID. Other idle TUIs can supply a folder guess (marked
- * `meta.sessionFrom = "folder"`) when their folder has no active session.
- */
 export async function scanOpencode(): Promise<Scanned[]> {
 	const table = await processSnapshot();
-	// `opencode api` starts a service when none runs; only look when one already does.
 	if (!opencodeServiceRunning(table)) return [];
 	const active = await opencodeGet<Record<string, { type?: string }>>(
 		table,
 		"/api/session/active",
 	);
-	// Unreadable is not "no sessions": that would mark every session gone.
 	if (!active || typeof active !== "object")
 		throw new Error("opencode: session list unreadable");
 	const out: Scanned[] = [];
@@ -211,7 +190,6 @@ export async function scanOpencode(): Promise<Scanned[]> {
 		cwd: dirOf(info),
 		status,
 		model: info?.model?.id ?? null,
-		// OpenCode titles a session itself; a rename replaces the title.
 		meta: {
 			...(info?.title
 				? {
@@ -232,7 +210,6 @@ export async function scanOpencode(): Promise<Scanned[]> {
 		taken.add(id);
 		const dir = dirOf(info);
 		if (dir) busyDirs.add(dir);
-		// Named by the service itself: a real target again (not a folder guess).
 		out.push(
 			scanned(id, info, state?.type === "running" ? "busy" : "idle", {
 				sessionFrom: "active",
@@ -321,7 +298,6 @@ function hasOpenCodeTarget(agent: Agent): boolean {
 	);
 }
 
-/** A scan-backed idle target can lose its pane or its tab before the next scan. */
 async function stillOwnsTab(
 	agent: Agent,
 	table: Awaited<ReturnType<typeof processSnapshot>>,
@@ -365,8 +341,6 @@ export const opencode: HarnessDriver = {
 		reply: opencodeReply,
 	},
 
-	// Child sessions. `session.prompt` on a child's own id lands in that
-	// session and starts its turn (verified live with OpenCode 2.2.5).
 	subagents: {
 		list: listOpencodeSubagents,
 		archive: (agent, key) =>
@@ -376,7 +350,6 @@ export const opencode: HarnessDriver = {
 	},
 
 	push: {
-		// Never wake/resume folder guesses: messages wait in inbox until read.
 		canPush: hasOpenCodeTarget,
 		canSteer: hasOpenCodeTarget,
 		async deliver(agent, text, priority) {
@@ -464,7 +437,6 @@ export const opencode: HarnessDriver = {
 		return { result: interrupted ? "interrupted" : "not-running", via };
 	},
 
-	/** The model of the session's newest assistant message. */
 	async model(agent) {
 		if (!agent.sessionId) return null;
 		for (const m of (await opencodeMessages(agent.sessionId)) as Array<{
@@ -499,7 +471,6 @@ export const opencode: HarnessDriver = {
 			const file = opencodeConfig();
 			const cfg = readJsonc(file);
 			const mcp = getPath(cfg, ["mcp"]) as Record<string, unknown> | undefined;
-			// OpenCode 2 nests servers under mcp.servers; older configs put them right under mcp.
 			const path =
 				!mcp || "servers" in mcp
 					? ["mcp", "servers", "pulsar"]

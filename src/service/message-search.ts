@@ -107,7 +107,6 @@ const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
 export class MessageSearch {
 	readonly index: MessageIndex;
-	/** `PULSAR_NO_SEARCH`: nothing is indexed and every search finds nothing. */
 	readonly off: boolean;
 	private readonly transcripts: Transcripts;
 	private readonly archivedId?: (id: string) => Promise<string | undefined>;
@@ -157,7 +156,6 @@ export class MessageSearch {
 		this.now = deps.now ?? Date.now;
 	}
 
-	/** The index rows for a batch of events (cursor: the page that held them). */
 	docsFrom(
 		agentId: string,
 		events: TranscriptEvent[],
@@ -166,11 +164,9 @@ export class MessageSearch {
 	): Doc[] {
 		const docs: Doc[] = [];
 		for (const e of events) {
-			// A missing or bad time fails this too.
 			if (e.sidechain || !(e.ts >= cutoff)) continue;
 			const picked = pick(e);
 			if (!picked) continue;
-			// Redact before the cut, so a secret across the cap still matches.
 			const text = this.redact(picked.text.slice(0, TEXT_CAP + 1024))
 				.slice(0, TEXT_CAP)
 				.trim();
@@ -192,18 +188,11 @@ export class MessageSearch {
 		const agent = this.registry.find(id);
 		return agent && agent.status !== "gone" ? agent : undefined;
 	}
-	/** The tailer's live feed: this machine's agents only. */
 	tap = (agentId: string, events: TranscriptEvent[]) => {
 		if (this.off || agentId.includes("/") || !this.liveAgent(agentId)) return;
 		this.index.upsert(this.polledDocs(agentId, events, null));
 	};
 
-	/**
-	 * One backfill pass over this machine's agents. A log file is read from
-	 * its end back to where the last pass stopped (the first time: at most
-	 * `FIRST_PASS_PAGES` pages), so a restart resumes instead of starting
-	 * over. A file that shrank or moved is indexed again from scratch.
-	 */
 	async backfill(): Promise<number> {
 		let n = 0;
 		for (const agent of this.registry.all()) {
@@ -218,7 +207,6 @@ export class MessageSearch {
 		return n;
 	}
 
-	/** Writes a page's rows a few at a time, yielding between (FTS5 inserts add up). */
 	private async write(docs: Doc[]) {
 		for (let i = 0; i < docs.length; i += WRITE_CHUNK) {
 			this.index.upsert(docs.slice(i, i + WRITE_CHUNK));
@@ -231,7 +219,6 @@ export class MessageSearch {
 		events: TranscriptEvent[],
 		cursor: string | null,
 	) {
-		// A batch can contain more than one revision of a provider event.
 		const latest = [...new Map(events.map((e) => [e.id, e])).values()];
 		const docs = this.docsFrom(id, latest, cursor),
 			publicIds = new Set(docs.map((d) => d.eventId));
@@ -263,8 +250,6 @@ export class MessageSearch {
 		const stored = this.index.pollProgress(id);
 		const progress: PollProgress = stored ?? { covered: null, scan: null };
 		let read = latest.events.length;
-		// Finish the saved window first, even if the newest page has moved.
-		// The next pass fills the gap from that newer head to this window.
 		if (!progress.scan || cursor === null) {
 			const covered = progress.covered;
 			if (
@@ -288,8 +273,6 @@ export class MessageSearch {
 			};
 		}
 		const scan = progress.scan;
-		// On a small append the previous head is still visible, but its oldest events
-		// may have moved one page back. Refresh that adjacent page's deep links once.
 		const bridgeAdjacent =
 			!!progress.covered &&
 			scan.cursor === cursor &&
@@ -303,7 +286,6 @@ export class MessageSearch {
 				page = await this.transcripts.page(id, at);
 			} catch (e) {
 				if (e instanceof RpcError && e.code === "bad_cursor") {
-					// Retry from a changed head. An unchanged invalid cursor cannot make progress.
 					this.index.savePollProgress(id, {
 						covered: scan.head.older === head.older ? scan.head : null,
 						scan: null,
@@ -332,7 +314,6 @@ export class MessageSearch {
 				progress.scan = null;
 				break;
 			}
-			// Brent's cycle detector persists across passes, with constant space.
 			if (++scan.cycleLength === scan.cyclePower) {
 				scan.cycleAnchor = next;
 				scan.cyclePower *= 2;
@@ -345,7 +326,6 @@ export class MessageSearch {
 		return read;
 	}
 
-	/** Indexes what is new in one agent's transcript; returns events read. */
 	async backfillAgent(agentId: string): Promise<number> {
 		if (this.off || !this.liveAgent(agentId)) return 0;
 		const src = await this.transcripts.source(agentId);
@@ -368,13 +348,10 @@ export class MessageSearch {
 		if (state && state.top === src.size) return 0;
 		const top = state?.top ?? 0;
 		const cutoff = this.now() - RETENTION_MS;
-		// Explicit cursors only: a page asked for by byte offset is the same
-		// page later (the log only grows), so a hit can open it again.
 		let cursor = String(src.size);
 		let read = 0;
 		for (let pages = 1; ; pages++) {
 			const page = await this.transcripts.page(agentId, cursor);
-			// Not readable now: keep where we were, so the next pass reads it all.
 			if (!page.available || !this.liveAgent(agentId)) return read;
 			read += page.events.length;
 			await this.write(this.docsFrom(agentId, page.events, cursor));
@@ -390,16 +367,10 @@ export class MessageSearch {
 		return read;
 	}
 
-	/** Forgets events past retention. */
 	prune(): Promise<number> {
 		return this.index.prune(this.now() - RETENTION_MS);
 	}
 
-	/**
-	 * This machine's hits for `q`, best first (at most `PER_AGENT` per agent).
-	 * With `agentId`: that agent's hits only, oldest first, up to
-	 * `AGENT_HITS` (the find bar steps through them in reading order).
-	 */
 	local(q: string, opts: { agentId?: string; limit?: number } = {}): LocalHits {
 		const query = parseQuery(q);
 		if (!query || this.off) return { hits: [] };
@@ -433,7 +404,6 @@ export class MessageSearch {
 		return { hits };
 	}
 
-	/** Search exact child and archived transcript pages on demand. Redacted pages are cached outside the index. */
 	async scopedLocal(
 		q: string,
 		agentId: string,
@@ -465,7 +435,6 @@ export class MessageSearch {
 		}
 		range.signal?.throwIfAborted();
 		const source = await this.transcripts.source(sourceId, true);
-		// Search native history immediately, including older pages still being indexed.
 		if (live && source?.kind !== "poll") {
 			if (continuation) fail("bad_cursor", "Invalid live search cursor");
 			return this.local(q, { agentId, limit });
@@ -591,7 +560,6 @@ export class MessageSearch {
 		return JSON.stringify([principalLabel(as), q]);
 	}
 
-	/** Read a bounded range of verified local archives without indexing their contents. */
 	async saved(
 		q: string,
 		as: Principal,
@@ -644,7 +612,6 @@ export class MessageSearch {
 								includeOlder: true,
 							},
 						);
-						// Page every hit from the searched segment before moving the cursor.
 						hits.push(...found.hits);
 						if (found.nextCursor) {
 							position.current = before;
@@ -793,7 +760,6 @@ export class MessageSearch {
 					const theirs: LocalHits & { legacyRange?: true } = await pool
 						.searchAgentMessages(agent, q, limit, as, opts.cursor)
 						.catch((e: unknown) => {
-							// Older homes may reject a saved ID that left their live registry.
 							if (
 								e instanceof RpcError &&
 								(e.code === "unsupported" ||
@@ -914,7 +880,6 @@ function readPosition(token: string, scope: string): SearchPosition {
 const clamp = (n: number, max: number) =>
 	Math.max(1, Math.min(Math.floor(n) || 1, max));
 
-/** What of an event the index keeps, and as whose words (null: nothing). */
 export function pick(
 	e: TranscriptEvent,
 ): { role: DocRole; text: string } | null {
@@ -932,7 +897,6 @@ export function pick(
 			? { role: "peer", text: e.text }
 			: null;
 	if (e.kind !== "text") return null;
-	// A team or task notice is never the operator's own words.
 	if (e.notice) return { role: "peer", text: e.text };
 	if (e.role === "user") return { role: "user", text: e.text };
 	if (e.role === "assistant") return { role: "agent", text: e.text };
@@ -974,7 +938,6 @@ const ROLES: ReadonlySet<string> = new Set([
 	"system",
 ]);
 
-/** A peer's hit, checked field by field, its agent id made a pool address. */
 function cleanHit(
 	raw: unknown,
 	machineId: string,

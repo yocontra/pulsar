@@ -17,7 +17,6 @@ import {
 import { readScreen } from "./screens.ts";
 import type { DeliveryResult, InterruptOutcome } from "./types.ts";
 
-/** This CLI must own both the conversation and the pane's root process. */
 export async function antigravityPane(agent: Agent, opts: TmuxOptions = {}) {
 	if (
 		!agent.pid ||
@@ -100,7 +99,6 @@ export function interruptAntigravity(
 	});
 }
 
-/** The TUI inserts visual line breaks at words or at the last column. */
 export function matchesAntigravityDraft(
 	draft: string | undefined,
 	original: string,
@@ -148,7 +146,6 @@ function submitAntigravityInput(
 		const via = "tmux";
 		const pane = await antigravityPane(agent, opts);
 		const state = pane ? await screen(pane, opts) : null;
-		// Control bytes can change terminal state even inside a paste.
 		if (
 			!pane ||
 			!agent.pid ||
@@ -193,7 +190,6 @@ function submitAntigravityInput(
 					via,
 					detail: "The terminal did not confirm Enter.",
 				};
-			// Some slash commands replace the composer with a native picker.
 			if (kind === "command")
 				return {
 					ok: true,

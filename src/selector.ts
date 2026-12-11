@@ -1,19 +1,5 @@
 import type { PublicAgent } from "./types.ts";
 
-/**
- * A selector picks agents.
- *
- * - `*` matches every live agent (the machine-wide bus).
- * - `key=value` terms are ANDed. Known keys match fields (`harness`, `project`,
- *   `branch`, `machine`, `status`, `name`, `id`); `activity` matches words in the agent's
- *   activity text; `model` matches part of the model id (`model=fable`); any other key matches the tag `key:value` (so `pr=1402`
- *   matches the tag `pr:1402`, and `issue=1378` the tag `issue:1378` that an
- *   agent sets or pulsar detects, src/service/issues.ts). A value may end in `*` for a prefix match.
- *   `key=a|b` matches either value (OR within one key).
- * - `~text` (or `#1378`, or `q=text`) matches text anywhere in the agent's name,
- *   branch, project, tags or activity: "find whoever is on 1378".
- * - A single bare word matches an agent name or id exactly, or a bare tag.
- */
 export type Term = { key: string; value: string };
 
 export type Selector =
@@ -92,7 +78,6 @@ function contains(haystack: Array<string | null | undefined>, needle: string) {
 	return haystack.some((h) => h?.toLowerCase().includes(n));
 }
 
-/** `key=a|b`: the term matches when any alternative does. */
 function termMatches(agent: PublicAgent, term: Term): boolean {
 	if (term.key !== "tag" && term.value.includes("|")) {
 		const alternatives = term.value.split("|").filter(Boolean);
@@ -121,12 +106,10 @@ function singleTermMatches(agent: PublicAgent, { key, value }: Term): boolean {
 		);
 	}
 	if (key === "activity") return contains([agent.activity], value);
-	// `model=fable` matches claude-fable-5-2; `model=gpt-5*` works as a prefix too.
 	if (key === "model")
 		return value.endsWith("*")
 			? valueMatches(agent.model, value)
 			: contains([agent.model], value);
-	// A record without the field (from a 1.x daemon) still matches its `machine:` tag.
 	if (key === "machine" && agent.machine == null)
 		return tagMatches(agent.tags, `machine:${value}`);
 	if (FIELD_KEYS.has(key)) {
@@ -151,11 +134,6 @@ export function matches(agent: PublicAgent, selector: Selector): boolean {
 	}
 }
 
-/**
- * The selector without its terms on `key` (facet counts for a key ignore
- * that key's own filter, so other values stay visible). A bare-name
- * selector counts as a `tag` term here.
- */
 export function withoutKey(selector: Selector, key: string): Selector {
 	if (selector.kind === "all") return selector;
 	if (selector.kind === "name")

@@ -1,9 +1,3 @@
-/**
- * The one-line head of a Pulsar tool call's card: "Sent to [reviewer]
- * Urgent · delivered to 1", "Replied to [builder]", "Waited for a
- * message · timed out after 5 min". Plain chips only: the head is the
- * card's toggle button, so links live in the expanded body (PulsarBody).
- */
 import {
 	CircleUserRoundIcon,
 	ClockIcon,
@@ -25,7 +19,6 @@ import { AgentAvatar } from "../../components/ui/agent-avatar.tsx";
 import type { ToolCard, ToolHeadProps } from "../../harnesses/types.ts";
 import { useKnownMessage } from "./pulsar-messages.ts";
 
-/** A chip for an agent (avatar + name) or a group or tag (plain words). */
 export function Chip({ chip }: { chip: LineChip }) {
 	return (
 		<span
@@ -71,7 +64,6 @@ export function PulsarHead({
 		line.answers && line.verb.startsWith("Repl")
 			? `${line.verb} to`
 			: line.verb;
-	// Tags read as a list; one agent or group reads as the object.
 	const shown = chips.slice(0, line.text ? 3 : 2);
 	const more = chips.length - shown.length;
 	return (
@@ -114,7 +106,6 @@ export function PulsarHead({
 						))}
 					</span>
 				) : line.error ? (
-					// The reason shows once, in full, in the body.
 					<span className="ds-tool-sum is-error" title={line.error}>
 						<span>Failed</span>
 					</span>
@@ -153,7 +144,6 @@ const ICONS: Record<PulsarTool, ReactNode> = {
 
 const cards = new Map<PulsarTool, ToolCard>();
 
-/** The bespoke card for a Pulsar MCP call in any harness; undefined for other tools. */
 export function pulsarCard(name: string): ToolCard | undefined {
 	const tool = pulsarTool(name);
 	if (!tool) return undefined;

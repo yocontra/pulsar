@@ -170,7 +170,6 @@ describe("parsers", () => {
 			[1000, 600, 50],
 			[2500, 2000, 80],
 		]);
-		// Codex repeats a token_count with unchanged totals.
 		lines.push(lines[3]!);
 		const s: FileState = {};
 		const recs = lines.map((l) => parseLine("codex", l, s)).filter(Boolean);
@@ -397,8 +396,6 @@ describe("scanner", () => {
 		expect(totals()).toEqual(corrected);
 		await usage.scanner.scan();
 		expect(totals()).toEqual(corrected);
-		// Some exporters roll both models into the top-level counters. The
-		// exact iteration ledger still bills each model once.
 		row.message.id = "msg_aggregate";
 		row.message.usage.input_tokens = 310;
 		row.message.usage.output_tokens = 49;
@@ -416,7 +413,6 @@ describe("scanner", () => {
 		]);
 		await usage.scanner.scan();
 		expect(totals()).toMatchObject({ input: 70, records: 3 });
-		// Replaced by a shorter file: one old message and one new one.
 		write(a, [
 			claudeLine({ id: "msg_1", t: T, input: 10 }),
 			claudeLine({ id: "msg_4", t: T, input: 80 }),
@@ -427,13 +423,11 @@ describe("scanner", () => {
 			.prepare("SELECT offset, size FROM usage_files WHERE path = ?")
 			.get(a) as { offset: number; size: number };
 		expect(row.offset).toBe(row.size);
-		// Nothing new: nothing added.
 		await usage.scanner.scan();
 		expect(totals()).toMatchObject({ input: 150, records: 4 });
 	});
 
 	test("a scan stopped after a partial commit resumes with no line skipped or counted twice", async () => {
-		// Lines of mixed length, some longer than a read chunk.
 		const lines: string[] = [];
 		for (let i = 0; i < 60; i++)
 			lines.push(
@@ -460,7 +454,6 @@ describe("scanner", () => {
 			output: (59 * 60) / 2 + 280,
 			records: 100,
 		};
-		// Small chunks and commits; the scan dies after its third commit.
 		let commits = 0;
 		const crashing = new Usage(store, {
 			roots: () => rootsIn(dir),
@@ -480,7 +473,6 @@ describe("scanner", () => {
 			size: number;
 		}[];
 		expect(sizes.some((r) => r.size === -1)).toBe(true);
-		// The next scan (small chunks again) picks up where the commit left off.
 		const resumed = new Usage(store, {
 			roots: () => rootsIn(dir),
 			tuning: { chunkBytes: 256, commitBytes: 1024 },
@@ -499,7 +491,6 @@ describe("scanner", () => {
 
 	test("duplicate message ids count once: in one file, across scans and across files", async () => {
 		const a = claudeFile("s-a");
-		// Claude writes one line per content block, same id and usage.
 		write(a, [
 			claudeLine({ id: "msg_1", t: T, input: 10, output: 5, block: "a" }),
 			claudeLine({ id: "msg_1", t: T, input: 10, output: 5, block: "b" }),
@@ -507,12 +498,10 @@ describe("scanner", () => {
 		]);
 		await usage.scanner.scan();
 		expect(totals()).toMatchObject({ input: 10, output: 5, records: 1 });
-		// The next block of the same message lands after the scan.
 		append(
 			a,
 			`${claudeLine({ id: "msg_1", t: T, input: 10, output: 5, block: "c" })}\n`,
 		);
-		// A resumed session copies the old line into a new file.
 		write(claudeFile("s-b"), [
 			claudeLine({ id: "msg_1", t: T, input: 10, output: 5 }),
 			claudeLine({ id: "msg_2", t: T, input: 1, output: 2 }),
@@ -667,7 +656,7 @@ describe("aggregation", () => {
 		const hourly = usage.local("24h", 0);
 		expect(hourly.rows.map((r) => r.input)).toEqual([3, 4]);
 		expect(hourly.rows[0]!.t % HOUR).toBe(0);
-		const tz = 330; // UTC+5:30
+		const tz = 330;
 		const daily = usage.local("7d", tz);
 		for (const r of daily.rows)
 			expect((r.t + tz * 60_000) % (24 * HOUR)).toBe(0);
@@ -695,7 +684,6 @@ describe("prices", () => {
 		expect(priceFor("claude-opus-4-8", table)?.input).toBe(5);
 		expect(priceFor("claude-sonnet-5-5", table)?.cacheRead).toBe(0.1);
 		expect(priceFor("acme-coder-9", table)).toBeNull();
-		// A prefix only matches at a dash: claude-opus-5 is not claude-opus-50.
 		expect(priceFor("claude-opus-50", table)).toBeNull();
 	});
 

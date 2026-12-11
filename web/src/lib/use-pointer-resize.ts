@@ -13,7 +13,6 @@ interface UsePointerResizeOptions {
 	onReset: () => void;
 }
 
-/** Shared pointer-drag + keyboard resize props for separator handles. */
 export function usePointerResize({
 	orientation,
 	value,

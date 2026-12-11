@@ -10,12 +10,6 @@ import {
 	restoreMock,
 } from "./helpers.ts";
 
-/**
- * Slash commands and modes in the composer (web/src/features/slash): the
- * `/` menu, phone `+ → Skills & Commands` sheet, a command line running in
- * the agent's session (an acting op), "Send as text", and the mode chip.
- */
-
 const ran = (request: APIRequestContext) =>
 	apiGet<Array<{ agent: string; line: string }>>(
 		request,

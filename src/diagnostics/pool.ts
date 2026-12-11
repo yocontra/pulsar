@@ -6,17 +6,8 @@ import { VERSION } from "../version.ts";
 import { versionSkew } from "./checks.ts";
 import type { LocalDiagnosticsRunner } from "./local.ts";
 
-/*
- * `GET /diagnostics` lists the pool at once (no doctor runs); the app then
- * asks each machine with `GET /diagnostics/:machineId`, in parallel, and
- * shows each report as it arrives. Each report is made by that machine's
- * own daemon. A machine that is away keeps the version from its last
- * hello, so an old one is still flagged for upgrade.
- */
-
 type Self = { id: string; name: string };
 
-/** Every machine's version as this node knows it now: this one's and each peer's hello. */
 function known(self: Self, pool: PoolDiagnostics | null) {
 	return [
 		{ name: self.name, version: VERSION as string | null },
@@ -69,7 +60,6 @@ export async function machineDiagnostics(
 	fresh: boolean,
 ): Promise<MachineDiagnostics> {
 	let row: Omit<MachineDiagnostics, "upgrade" | "pending">;
-	// By id or name: the app sends ids, the CLI and people use names.
 	if (machineId === self.id || machineId === self.name) {
 		const r = await local.read(fresh).then(
 			(report) => ({ report, error: null }),

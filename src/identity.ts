@@ -10,23 +10,17 @@ import {
 import { autoTags, envTags } from "./tags.ts";
 import type { Harness, Registration } from "./types.ts";
 
-/** PULSAR_HARNESS when it names a known harness; anything else falls back to detection. */
 function forcedHarness(): Harness | undefined {
 	const value = process.env.PULSAR_HARNESS;
 	if (!value) return undefined;
 	const known = harnessIds();
 	if (known.includes(value)) return value;
-	// stderr only: stdout carries the MCP protocol.
 	console.error(
 		`pulsar: ignoring unknown PULSAR_HARNESS "${value}" (expected one of ${known.join(", ")})`,
 	);
 	return undefined;
 }
 
-/**
- * Works out who this MCP server (or extension) is serving: the harness, its
- * session id and folder. Runs once at start.
- */
 export async function detectRegistration(
 	role: Registration["role"],
 ): Promise<Registration> {

@@ -1,8 +1,3 @@
-/**
- * Lazy: a JSON value as a collapsible tree. Objects and arrays below the
- * first level start folded; long arrays show their first items. Every value
- * is a text node.
- */
 import { useState } from "react";
 
 const MAX_ITEMS = 50;
@@ -43,7 +38,6 @@ function Node({
 	value: unknown;
 	depth: number;
 }) {
-	// Before any early return: a hook must run on every render of a node.
 	const [all, setAll] = useState(false);
 	const label =
 		name !== undefined ? (

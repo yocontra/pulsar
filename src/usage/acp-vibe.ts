@@ -27,8 +27,6 @@ function counters(
 		: { input: i, output: o, cached: c, total: t };
 }
 
-/** Each native stats snapshot reports the latest response delta, rather than
- * the whole prompt total. Reconcile each scoped event before summing a turn. */
 function reconcileSteeredStats(
 	value: unknown,
 	before: Counters,
@@ -78,9 +76,6 @@ interface Flight {
 	steering: Map<string, boolean>;
 }
 
-/** The verified Vibe 3.1.5 snapshots report cumulative input inclusive of
- * cache reads. The prompt response carries the same counters. Only count a
- * witnessed, isolated difference across one native turn. */
 export class VibeAcpUsage {
 	private baseline: Counters | null = null;
 	private flight?: Flight;
@@ -126,7 +121,6 @@ export class VibeAcpUsage {
 		}
 	}
 
-	/** Native Vibe echoes the exact client input ID for accepted steering. */
 	expectSteer(id: string) {
 		const flight = this.flight;
 		flight?.steering.set(id, false);
@@ -156,8 +150,6 @@ export class VibeAcpUsage {
 				row.totalTokens,
 			);
 		if (!flight || !after) return null;
-		// A valid response is a baseline for a later prompt, even when the first
-		// one followed an unavailable baseline or the provider reset its counters.
 		if (!flight.ambiguous) this.baseline = after;
 		if (flight.ambiguous || [...flight.steering.values()].includes(false))
 			return null;

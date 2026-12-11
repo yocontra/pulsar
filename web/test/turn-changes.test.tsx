@@ -31,14 +31,12 @@ const CWD = "/work/demo";
 const summaries = (events: TranscriptEvent[], busy = false, cwd = CWD) =>
 	turnSummaries(toMessages(buildItems(events)), cwd, busy);
 
-/** "status path +a −r" per file, for compact assertions. */
 const rows = (c: Changes | null | undefined) =>
 	c?.files.map(
 		(f) =>
 			`${f.status} ${f.path} +${f.added} -${f.removed}${f.from ? ` from ${f.from}` : ""}`,
 	);
 
-/** The gallery section of one harness (web/mock/blocks.ts). */
 function section(prefix: string): TranscriptEvent[] {
 	return galleryEvents().filter((e) => e.id.startsWith(`${prefix}:`));
 }
@@ -56,7 +54,6 @@ describe("turn changes: harness gallery", () => {
 		]);
 		expect([t.added, t.removed]).toEqual([16, 3]);
 		expect(t.files.some((f) => f.path.includes("missing"))).toBe(false);
-		// MultiEdit: one hunk per edit, labelled.
 		const token = t.files[1]!;
 		expect(
 			token.items.filter((i) => "hunk" in i).map((i) => "hunk" in i && i.hunk),
@@ -106,7 +103,6 @@ describe("turn changes: transcript fixtures", () => {
 				readFileSync(join(dir, harness, f), "utf8"),
 				newParseState({ atStart: true, cwd: CWD }),
 			);
-			// The live tail re-sends a call with its result folded in: keep the last.
 			const byId = new Map(events.map((e) => [e.id, e]));
 			return summaries([...byId.values()]);
 		});
@@ -122,8 +118,6 @@ describe("turn changes: transcript fixtures", () => {
 		expect(all(parse(harness, fn))).toEqual(want);
 	});
 });
-
-// ------------------------------------------------------------------ synthetic
 
 let seq = 0;
 const user = (text = "go"): TranscriptEvent => ({
@@ -148,7 +142,6 @@ const system = (): TranscriptEvent => ({
 	text: "Conversation compacted",
 	subtype: "compacted",
 });
-/** A call and its result. */
 function call(
 	name: string,
 	input: unknown,
@@ -241,7 +234,6 @@ describe("turn changes: rules", () => {
 			["modified a.ts +1 -1", "written b.ts +1 -0"],
 			["modified a.ts +1 -1"],
 		]);
-		// The summary sits on the turn's last assistant message.
 		const messages = toMessages(buildItems(events));
 		const lastOfFirst = messages.filter((m) => m.kind === "assistant")[1]!;
 		expect(turns.has(lastOfFirst.id)).toBe(true);
@@ -341,7 +333,6 @@ describe("turn changes: rules", () => {
 			...call("Task", { description: "fix", prompt: "fix it" }),
 		];
 		const taskId = events[1]!.tool!.callId;
-		// Subagent events run between the Task call and its result.
 		const result = events.pop()!;
 		events.push(
 			...call(
@@ -374,7 +365,6 @@ describe("turn changes: rules", () => {
 			CWD,
 		);
 		expect(rows(t)).toEqual(["modified a.ts +1 -0", "added b.ts +1 -0"]);
-		// "Wrote b.ts" says neither.
 		const w = turnChanges(
 			buildItems(
 				call(
@@ -427,7 +417,6 @@ describe("turn changes: the file viewer link", () => {
 		const off = registerPage({ name: "file", desktop: () => null });
 		try {
 			expect(link()).toContain('aria-label="Open src/a.ts"');
-			// Outside the agent's folder: the viewer can't open it.
 			expect(link("/etc/hosts")).toBe("");
 		} finally {
 			off();

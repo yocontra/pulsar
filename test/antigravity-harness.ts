@@ -6,23 +6,19 @@ import { createInterface } from "node:readline";
 
 const CLI = join(import.meta.dir, "../src/cli.ts");
 
-/** Encodes a non-negative integer as a protobuf base-128 varint byte array. */
 export function varint(n: number): number[] {
 	return n < 128 ? [n] : [(n & 127) | 128, ...varint(Math.floor(n / 128))];
 }
 
-/** Encodes a protobuf varint field (`wireType = 0`). */
 export function pbNum(id: number, n: number): number[] {
 	return [...varint(id * 8), ...varint(n)];
 }
 
-/** Encodes a length-delimited protobuf field (`wireType = 2`) as `number[]`. */
 export function pbField(id: number, v: string | number[]): number[] {
 	const bytes = typeof v === "string" ? [...Buffer.from(v)] : v;
 	return [...varint(id * 8 + 2), ...varint(bytes.length), ...bytes];
 }
 
-/** Encodes a length-delimited protobuf field (`wireType = 2`) as a `Buffer`. */
 export function pbBytes(key: number, val: string | Buffer): Buffer {
 	const bytes = Buffer.from(val);
 	return Buffer.concat([
@@ -31,7 +27,6 @@ export function pbBytes(key: number, val: string | Buffer): Buffer {
 	]);
 }
 
-/** Creates an executable fake `agentapi` script that records calls to `WAKE_FIXTURE_CALLS`. */
 export function writeFakeAgentapi(
 	dir: string,
 	filename = "agentapi-fixture.js",
@@ -61,14 +56,12 @@ if (operation === "get-conversation-metadata") {
 	return helper;
 }
 
-/** Ensures the Antigravity presence directory exists and returns `<sessionId>.lock`. */
 export function agyLockPath(home: string, sessionId: string) {
 	const dir = join(home, ".gemini", "antigravity-cli", "presence");
 	mkdirSync(dir, { recursive: true });
 	return join(dir, `${sessionId}.lock`);
 }
 
-/** Spawns a minimal `agy`-named child holding open `lockFile` (and optional `openRead`), with optional interactive hook bridge. */
 export async function spawnAgyLockHolder(
 	cwd: string,
 	lockFile: string,
@@ -148,7 +141,6 @@ export async function spawnAgyLockHolder(
 	};
 }
 
-/** Runs `cli hook antigravity-session` wrapped so `antigravityParent()` stops before outer `agy`. */
 export async function runAgyHook(opts: {
 	env: NodeJS.ProcessEnv;
 	payload: Record<string, unknown>;

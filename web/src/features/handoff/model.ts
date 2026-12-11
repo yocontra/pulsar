@@ -16,7 +16,6 @@ export function conversation(id: string, event?: string) {
 	};
 }
 
-/** Keep selected diff text out of the URL and out of durable storage. */
 const quoteKey = (id: string) => `pulsar:handoff-quote:${id}`;
 
 const sess = () => {

@@ -1,12 +1,6 @@
 import type { TranscriptEvent, TranscriptPush } from "../api/types.ts";
 import type { Item } from "./items.ts";
 
-/**
- * TranscriptEvent[] → chat-shaped messages for the AI Elements components
- * (no `ai` SDK): consecutive assistant events (text, reasoning, tools,
- * subagent tasks) form one assistant message; user, peer and system events
- * are their own messages.
- */
 export type ChatMessage =
 	| { kind: "user"; id: string; ev: TranscriptEvent }
 	| { kind: "peer"; id: string; ev: TranscriptEvent }
@@ -54,7 +48,6 @@ function tsOf(it: Item): number {
 	}
 }
 
-/** Plain text of an assistant message, for the copy action. */
 export function messageText(
 	m: Extract<ChatMessage, { kind: "assistant" }>,
 ): string {
@@ -64,21 +57,13 @@ export function messageText(
 		.join("\n\n");
 }
 
-/** The label of an unverified send from the Pulsar app. */
 export const APP_SENDER = "From the Pulsar app (not verified)";
 
-/** "codex@apparish · m_7a1" → { agent, machine? } for "from X @ machine". */
 export function peerFrom(from: string | undefined): string {
 	if (!from) return "Another agent";
 	return from.split(" · ")[0] ?? from;
 }
 
-/**
- * Who wrote a user turn. A message the operator sent through Pulsar (proven
- * with a passkey) is theirs: "Ada Lovelace", "via Pulsar on studio", with
- * the Pulsar message id. "you via pulsar (studio)" → { name: "You", via:
- * "via Pulsar · studio" }.
- */
 export function userAuthor(
 	from: string | undefined,
 	pulsar?: TranscriptPush,

@@ -1,4 +1,3 @@
-/** Prove Human's choice between signing in and registering (prove/flow.ts). */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { hasPasskey, rememberPasskey } from "../src/approval/passkey.ts";
 import { prove } from "../src/prove/flow.ts";
@@ -48,7 +47,6 @@ describe("prove", () => {
 		const first = steps(notAllowed());
 		await expect(prove(true, first)).rejects.toThrow("not allowed");
 		expect(hasPasskey()).toBe(false);
-		// The next try registers a new passkey.
 		const next = steps();
 		await prove(true, next);
 		expect(next.calls).toEqual(["register"]);

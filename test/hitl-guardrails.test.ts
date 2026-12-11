@@ -68,7 +68,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		expect(guardrails.evaluate("git push --force origin feat")?.action).toBe(
 			"confirm",
 		);
-		// deny overrides both confirm and allow rules
 		expect(guardrails.evaluate("git push --force origin main")?.action).toBe(
 			"deny",
 		);
@@ -128,7 +127,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			.all() as Array<{ op: string; detail: string }>;
 		expect(auditDeny.length).toBe(1);
 
-		// Confirm rule creates approval with guardrail metadata and NO sessionRules even though suggestions exist
 		const pendingPromise = service.approvals.request(caller, {
 			sessionId: agent.sessionId!,
 			promptId: "p2",
@@ -194,7 +192,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			registration({ sessionId: "hitl-2", name: "other-agent" }),
 		);
 
-		// Reject secret requests sent to non-operator targets
 		await expect(
 			service.mailbox.send(agent, {
 				to: `agent:${peer.id}`,
@@ -206,7 +203,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			}),
 		).rejects.toThrow(/only be sent to operator/i);
 
-		// Proactive HITL choices request works with no prior human message
 		const choicesSend = await service.mailbox.send(agent, {
 			to: "operator",
 			body: "Which storage mode?",
@@ -233,7 +229,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		const attn1 = service.app.attention(human);
 		expect(attn1.items.some((i) => i.hitl?.kind === "choices")).toBe(true);
 
-		// Answer choices HITL request via acting op and verify reply unblocks waiter
 		const choicesHitl = service.hitl.list({ status: "pending" })[0]!;
 		const waitChoices = service.mailbox.wait(caller, agent, {
 			for: `reply:${choicesSend.message.id}`,
@@ -249,7 +244,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		expect(resolvedChoices.event).toBe("reply");
 		expect(resolvedChoices.message?.body).toContain("SQLite WAL");
 
-		// Proactive secret request + passkey-gated release to 0600 file
 		const secretSend = await service.mailbox.send(agent, {
 			to: "operator",
 			body: "Need sandbox secret",
@@ -283,13 +277,11 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			expect(statSync(released.path).mode & 0o777).toBe(0o600);
 		}
 
-		// Reply woken for agent contains file path and NEVER the plaintext secret
 		const waitRes = await waitSecret;
 		expect(waitRes.event).toBe("reply");
 		expect(waitRes.message?.body).toContain(released.path);
 		expect(waitRes.message?.body).not.toContain(SECRET_VAL);
 
-		// SQLite database must contain ZERO copies of the secret plaintext
 		const allMessages = JSON.stringify(
 			store.db.prepare("SELECT body, payload_json FROM messages").all(),
 		);
@@ -305,7 +297,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		expect(allHitl).not.toContain(SECRET_VAL);
 		expect(allAudit).not.toContain(SECRET_VAL);
 
-		// Stopping service cleans up ephemeral secret files
 		service.stop();
 		await Bun.sleep(25);
 		expect(existsSync(released.path)).toBe(false);
@@ -377,7 +368,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		});
 		const visualReq = service.hitl.list({ status: "pending" })[0]!;
 
-		// Same-origin visual frame request succeeds without X-Pulsar and carries sandbox CSP
 		const visualRes = await fetch(
 			`${base}/api/v1/hitl/${encodeURIComponent(visualReq.id)}/visual`,
 			{ headers: { "Sec-Fetch-Site": "same-origin", Origin: base } },
@@ -388,7 +378,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		);
 		expect(await visualRes.text()).toContain("<strong>A</strong>");
 
-		// Unauthenticated mutations return 401
 		expect(
 			(
 				await req("/settings/guardrails", {
@@ -416,7 +405,6 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			).status,
 		).toBe(401);
 
-		// Authenticate via WebAuthn SoftAuthenticator -> 200 and zero plaintext in audit
 		const auth = new SoftAuthenticator({ origin: base, rpId: "localhost" });
 		const regOpts = (await (
 			await req("/passkeys/register/options", {

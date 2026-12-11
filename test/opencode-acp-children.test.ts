@@ -144,8 +144,6 @@ test("OpenCode binds only announced descendants, keeps private transcripts separ
 				state: "idle",
 				acpCancel: false,
 			});
-			// The provider can accept, return or lose a handoff. Only an explicit
-			// no-running-turn reply allows Pulsar to offer the message again.
 			const outcomes: unknown[][] = [];
 			const sendUrgent = (id: string, text: string) =>
 				oc.prompt(

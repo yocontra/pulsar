@@ -11,11 +11,6 @@ import type { PulsarService } from "../src/service/index.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 
-/**
- * The TLS server speaks HTTP/2 (and HTTP/1.1 by ALPN): one connection
- * carries the app's requests and its event stream. A self-signed
- * certificate for `localhost`, on loopback (`testing.loopbackTls`).
- */
 let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let dir: string;
 let service: PulsarService;
@@ -197,7 +192,6 @@ describe("HTTP/2 on the TLS server", () => {
 		while (!text.includes("event: ready") && Date.now() - start < 5000)
 			await new Promise((ok) => setTimeout(ok, 20));
 		expect(text).toContain("event: ready");
-		// The stream holds no connection slot: a request on the same session answers.
 		expect((await get(s, "/api/v1/attention")).status).toBe(200);
 		s.close();
 	});

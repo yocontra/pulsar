@@ -1,15 +1,3 @@
-/*
- * Konsta UI (the phone's components) on Pulsar's tokens. Konsta's theme.css
- * is imported piece by piece without its colors.css: that derives fixed
- * Material palettes from one hex at build time (~4 KB gzipped, three
- * variants). Here every Konsta color reads a --ds-* token instead, so
- * light, dark and the forced themes follow tokens.css. Konsta's light and
- * dark slots read the same token, which already switches with the theme.
- *
- * Konsta's `dark` variant is replaced by Pulsar's (tw-config.css: data-theme
- * or the system scheme, imported after this file), and KonstaProvider
- * always passes `dark`. Phone only: mobile/ui/konsta.css imports it.
- */
 @import "../../../node_modules/konsta/styles/base.css";
 @import "../../../node_modules/konsta/styles/glass.css";
 @import "../../../node_modules/konsta/styles/touch-ripple.css";
@@ -19,9 +7,6 @@
 @import "../../../node_modules/konsta/styles/hairlines.css";
 @import "../../../node_modules/konsta/styles/safe-areas.css";
 
-/* Konsta's class names, for the components the phone uses only (its own
-   theme.css scans every component: ~9 KB gzipped more CSS). Add
-   a component here when the phone starts using it. */
 @source "../../../node_modules/konsta/{shared/classes,shared/colors,react/components}/{Actions,ActionsButton,ActionsGroup,ActionsLabel,Badge,Block,BlockFooter,BlockHeader,BlockTitle,Button,Card,Chip,Fab,Glass,Icon,Link,List,ListButton,ListGroup,ListItem,MenuList,MenuListItem,Popover,Preloader,Searchbar,Segmented,SegmentedButton,Tabbar,TabbarLink,Toggle,Toolbar,ToolbarPane}{,Classes,Colors}.js";
 
 @theme inline {
@@ -29,13 +14,9 @@
 	--color-ios-primary-tint: var(--ds-primary-hover);
 	--color-ios-primary-shade: var(--ds-primary-hover);
 	--color-ios-hover-highlight: rgba(255, 255, 255, 0.4);
-	/* Glass a little denser than Konsta's (0.75 / 0.5): labels over busy
-	   lists stay legible, in dark especially. */
 	--color-ios-light-glass: rgba(247, 248, 251, 0.88);
 	--color-ios-dark-glass: rgba(20, 24, 36, 0.86);
 
-	/* iOS: the page is the sunken background (= theme-color); groups and
-	   cards are surfaces on it. */
 	--color-ios-light-surface: var(--ds-bg-sunken);
 	--color-ios-dark-surface: var(--ds-bg-sunken);
 	--color-ios-light-surface-1: var(--ds-surface);
@@ -52,7 +33,6 @@
 	--color-ios-dark-surface-variant: var(--ds-surface-3);
 
 	--color-md-light-primary: var(--ds-primary);
-	/* Material 3's dark primary is the light tint, with dark text on it. */
 	--color-md-dark-primary: var(--ds-link);
 	--color-md-light-on-primary: var(--ds-on-primary);
 	--color-md-dark-on-primary: var(--ds-bg);
@@ -92,13 +72,11 @@
 	--color-md-dark-surface-5: var(--ds-surface-3);
 }
 
-/* Konsta's glass FAB shadows read the primary color as a variable. */
 :root {
 	--color-primary: var(--ds-primary);
 	--k-hairline-color: var(--ds-hairline);
 }
 
-/* Reduce Transparency: glass becomes a plain surface. */
 @media (prefers-reduced-transparency: reduce) {
 	.k-glass {
 		background-color: var(--ds-surface) !important;

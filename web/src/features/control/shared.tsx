@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { errorText } from "../../api/client.ts";
 import "./control.css";
 
-/** Abort-safe async loader with error and reload state. */
 export function useAsyncLoad<T>(
 	fetcher: (signal?: AbortSignal) => Promise<T>,
 	deps: readonly unknown[],
@@ -39,7 +38,6 @@ export function useAsyncLoad<T>(
 	return { data, loading, error, reload: () => load() };
 }
 
-/** Control button with a spinning state while an async action runs. */
 export function BusyButton({
 	busy,
 	busyLabel,
@@ -81,7 +79,6 @@ export function BusyButton({
 	);
 }
 
-/** Shared switch row for control settings & fork modals. */
 export const CTRL_CARD =
 	"flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-muted border border-border";
 export const CTRL_PROFILE_CARD =

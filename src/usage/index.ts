@@ -53,9 +53,7 @@ const PERIOD_MS: Record<UsagePeriod, number> = {
 	"30d": 30 * DAY,
 	"90d": 90 * DAY,
 };
-/** The `meta` key holding the operator's price edits. */
 const PRICES_KEY = "usage.prices";
-/** Harnesses whose session files are read (agents of others have no usage). */
 const USAGE_HARNESSES = new Set([
 	...Object.keys(usageSources),
 	"antigravity",
@@ -64,30 +62,23 @@ const USAGE_HARNESSES = new Set([
 	"kimi",
 ]);
 
-/** One machine's usage, unpriced: what a peer sends (`act: usage.rows`). */
 export interface LocalUsage {
 	rows: (UsageTokens & { harness: string; model: string; t: number })[];
 	sessions: { harness: string; count: number }[];
 	scannedAt: number | null;
-	/** Plan limits this machine's harnesses reported (absent from older nodes). */
 	limits?: LimitState[];
 }
 
-/** One agent's usage on its home node, unpriced (`act: usage.agent`). */
 export interface LocalAgentUsage {
 	period?: AgentUsage["period"];
 	tokens: UsageTokens;
-	/** Tokens per model, so the asking node prices them. */
 	models: (UsageTokens & { model: string })[];
 	context: { used: number; window: number | null } | null;
 	model: string | null;
-	/** Optional cumulative ACP amount in USD. */
 	reportedCost?: NonNullable<AcpUsage["cost"]>;
-	/** Its harness's plan limits on its machine. */
 	limits?: LimitState[];
 }
 
-/** What federation gives the usage page: each peer's answer or why not. */
 export interface PoolUsage {
 	usage(
 		period: UsagePeriod,
@@ -170,7 +161,6 @@ function contextTotals(
 	);
 }
 
-/** Clean numbers from a peer (never trust a frame's shape). */
 function cleanTokens(v: unknown): UsageTokens {
 	const o = (v ?? {}) as Record<string, unknown>;
 	const n = (k: string) => {
@@ -210,7 +200,6 @@ function cleanTokens(v: unknown): UsageTokens {
 
 const text = (v: unknown, max = 200) => String(v ?? "").slice(0, max);
 
-/** A peer's `usage.rows` answer, checked. */
 export function cleanLocalUsage(v: unknown): LocalUsage | null {
 	const o = v as Partial<LocalUsage> | null;
 	if (!o || !Array.isArray(o.rows) || !Array.isArray(o.sessions)) return null;
@@ -230,7 +219,6 @@ export function cleanLocalUsage(v: unknown): LocalUsage | null {
 	};
 }
 
-/** A peer's `usage.agent` answer, checked. */
 export function cleanAgentUsage(v: unknown): LocalAgentUsage {
 	const o = (v ?? {}) as Partial<LocalAgentUsage>;
 	const c = o.context as LocalAgentUsage["context"] | undefined;
@@ -278,22 +266,14 @@ export function cleanAgentUsage(v: unknown): LocalAgentUsage {
 }
 
 export interface UsageOptions {
-	/** Session folders to read (tests point them at fixtures). */
 	roots?: () => UsageRoots;
-	/** Read sizes and a commit hook (tests). */
 	tuning?: ScanTuning;
 }
 
-/**
- * Token usage and its API estimate: this node's scanner, the price table
- * (defaults plus the operator's edits, kept in `meta`), and pool reports
- * that sum every machine's tokens and price them here.
- */
 export class Usage {
 	private readonly store: Store;
 	readonly scanner: UsageScanner;
 	readonly limits: Limits;
-	/** Each peer's limits from its last answer (warnings cover the pool). */
 	private readonly peerLimits = new Map<string, LimitState[]>();
 
 	constructor(store: Store, opts: UsageOptions = {}) {
@@ -302,9 +282,6 @@ export class Usage {
 		this.limits = new Limits(store);
 	}
 
-	// --- Limits ---
-
-	/** Remembers what peers said about their limits. */
 	private notePeers(
 		answers: { machineId: string; usage: LocalUsage | null }[],
 	) {
@@ -312,7 +289,6 @@ export class Usage {
 			if (a.usage?.limits) this.peerLimits.set(a.machineId, a.usage.limits);
 	}
 
-	/** `GET /usage/limits`: this machine's readings, the peers' last ones, and the settings. */
 	limitsView(self: string, now = Date.now()): UsageLimits {
 		const limits: UsageLimits["limits"] = this.limits
 			.local(now)
@@ -322,11 +298,6 @@ export class Usage {
 		return { limits, settings: this.limits.settings() };
 	}
 
-	/**
-	 * Asks the peers for their limits (a small `usage.rows` read), then
-	 * returns the warnings due for the whole pool. A peer that does not
-	 * answer keeps its last readings.
-	 */
 	async limitWarnings(
 		pool: PoolUsage | null,
 		now = Date.now(),
@@ -336,8 +307,6 @@ export class Usage {
 		for (const l of this.peerLimits.values()) all.push(...l);
 		return this.limits.check(all, now);
 	}
-
-	// --- Prices ---
 
 	private custom(): Record<string, Price | null> {
 		return (
@@ -360,10 +329,6 @@ export class Usage {
 			.sort((a, b) => a.model.localeCompare(b.model));
 	}
 
-	/**
-	 * Sets a model's price (dollars per million tokens), or with null drops
-	 * the operator's edit (a default comes back).
-	 */
 	setPrice(model: string, price: Partial<Price> | null): UsagePrice[] {
 		const key = normalizeModel(model);
 		if (!key || key.length > 200)
@@ -387,12 +352,6 @@ export class Usage {
 		return this.prices();
 	}
 
-	// --- This machine ---
-
-	/**
-	 * This machine's tokens in the period: per hour for 24h, per local day
-	 * (`tzMinutes` east of UTC) otherwise, by harness and model.
-	 */
 	local(period: UsagePeriod, tzMinutes: number, now = Date.now()): LocalUsage {
 		const tz = Number.isFinite(tzMinutes)
 			? Math.max(-840, Math.min(840, Math.trunc(tzMinutes)))
@@ -434,7 +393,6 @@ WHERE hour >= ? GROUP BY harness`,
 		};
 	}
 
-	/** Latest model recorded by the session's usage source. */
 	sessionModel(harness: string, sessionId: string | null): string | null {
 		if (!sessionId || !USAGE_HARNESSES.has(harness)) return null;
 		const row = this.store.db
@@ -447,7 +405,6 @@ WHERE hour >= ? GROUP BY harness`,
 		return typeof row?.model === "string" ? row.model : null;
 	}
 
-	/** One local agent's session: tokens per model and its latest context. */
 	async localAgent(agent: Agent): Promise<LocalAgentUsage> {
 		const none: LocalAgentUsage = {
 			tokens: ZERO,
@@ -493,7 +450,6 @@ WHERE hour >= ? GROUP BY harness`,
 			}
 		}
 		if (!sessionId) return none;
-		// Each Kimi child has its own hourly rows; global totals already include them.
 		const family = harness === "kimi" && KIMI_SESSION.test(sessionId);
 		const rows = this.store.db
 			.prepare(
@@ -516,7 +472,6 @@ FROM usage_hourly WHERE harness = ? AND ${family ? "(session = ? OR session GLOB
 			longContext: context.get(JSON.stringify([0, harness, r.model])),
 			model: String(r.model),
 		}));
-		// The session's own file (not a subagent's): the newest line read.
 		const file = this.store.db
 			.prepare(
 				`SELECT model, context_used, context_window FROM usage_files
@@ -548,9 +503,6 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 		};
 	}
 
-	// --- Priced, for the app ---
-
-	/** Dollars for tokens of one model; null when the model has no price. */
 	private pricer() {
 		const table = priceTable(this.custom());
 		const cache = new Map<string, Price | null>();
@@ -576,11 +528,6 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 		};
 	}
 
-	/**
-	 * The pool's usage: this machine's rows and every peer's (asked in
-	 * parallel), priced with this node's table. A peer that does not answer
-	 * is listed with its error; the rest still count.
-	 */
 	async report(
 		period: UsagePeriod,
 		tzMinutes: number,
@@ -634,7 +581,6 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 		};
 	}
 
-	/** An agent's usage, priced here (a remote one's tokens come from its home node). */
 	priceAgent(address: string, u: LocalAgentUsage): AgentUsage {
 		const price = this.pricer();
 		const localId = splitAddress(address)?.localId ?? address;
@@ -698,7 +644,6 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 	}
 }
 
-/** The period's start and bucket size. */
 export function range(
 	period: UsagePeriod,
 	now: number,
@@ -709,7 +654,6 @@ export function range(
 			from: Math.floor((now - DAY) / HOUR) * HOUR + HOUR,
 			bucket: "hour",
 		};
-	// Whole local days: today and the N-1 before it.
 	const off = tzMinutes * 60_000;
 	const today = Math.floor((now + off) / DAY) * DAY - off;
 	return { from: today - (PERIOD_MS[period] - DAY), bucket: "day" };

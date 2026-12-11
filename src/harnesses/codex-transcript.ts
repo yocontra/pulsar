@@ -15,11 +15,9 @@ import {
 import type { ParseState, TranscriptEvent } from "../transcripts/types.ts";
 import { codexSpawnRecipient } from "./codex-spawn.ts";
 
-/** Instructions and environment Codex injects as user messages. */
 const INJECTED =
 	/^\s*(?:# AGENTS\.md instructions|<environment_context>|<user_instructions>|<INSTRUCTIONS>|<permissions instructions>)/;
 
-/** A short stable hash, for records that carry no id of their own. */
 function hash(text: string): string {
 	let h = 0x811c9dc5;
 	for (let i = 0; i < text.length; i++) {
@@ -29,12 +27,6 @@ function hash(text: string): string {
 	return (h >>> 0).toString(36);
 }
 
-/**
- * Codex rollout lines (`{timestamp, ordinal, type, payload}`). Events come
- * from `response_item`s; `turn_context` only tells later items their model.
- * Forked rollouts copy their parent's items with the fork's `timestamp`, so
- * the item's own `create_time` wins when present.
- */
 export function parseCodex(
 	chunk: string,
 	state: ParseState,
@@ -87,11 +79,8 @@ export function parseCodex(
 			case "message": {
 				if (payload.role === "user") {
 					const text = contentText(payload.content);
-					// Child rollouts can begin directly with a real task or peer message.
 					if (INJECTED.test(text) || !text.trim()) break;
-					// Pulsar pushes arrive as queued prompts: read the frame back.
 					const push = parsePush(text);
-					// A `[pulsar]` frame we can't read is still a peer's, never the operator's.
 					const event: TranscriptEvent = push
 						? pushEvent({ id, ts }, push)
 						: text.startsWith("[pulsar] ")
@@ -115,7 +104,6 @@ export function parseCodex(
 							text,
 						});
 				}
-				// developer and system messages are instructions, not conversation.
 				break;
 			}
 			case "reasoning": {
@@ -128,7 +116,6 @@ export function parseCodex(
 					role: "assistant",
 					kind: "thinking",
 					text,
-					// Encrypted reasoning without a summary: only that it thought.
 					...(text ? {} : { subtype: "hidden" as const }),
 				});
 				break;
@@ -147,7 +134,6 @@ export function parseCodex(
 				break;
 			}
 			case "web_search_call": {
-				// Searches run on the server: the call is its own result.
 				const action = obj(payload.action) ?? {};
 				const searchId = callId ?? id;
 				const call = callEvent(
@@ -172,7 +158,6 @@ export function parseCodex(
 			case "custom_tool_call": {
 				const name = str(payload.name);
 				if (!name || !callId) break;
-				// Already shown from its McpToolCall item.
 				if (seenCalls(state).has(callId)) break;
 				seenCalls(state).add(callId);
 				const input =
@@ -186,7 +171,6 @@ export function parseCodex(
 					callId,
 					input,
 				);
-				// A code-mode wait only polls an existing cell. Show it when it returns useful output.
 				if (!cellWait(name, input)) out.push(call);
 				break;
 			}
@@ -237,7 +221,6 @@ function cellWait(name: string, input: unknown): boolean {
 	);
 }
 
-/** Code mode wraps a cell's output, which can itself be an empty terminal poll. */
 function emptyCellOutput(text: string): boolean {
 	const output = text
 		.replace(
@@ -257,7 +240,6 @@ function emptyCellOutput(text: string): boolean {
 	);
 }
 
-/** How many call ids to remember for deduping (a long session holds thousands). */
 const SEEN_MAX = 2000;
 
 function idSet(state: ParseState, key: string): Set<string> {
@@ -270,17 +252,9 @@ function idSet(state: ParseState, key: string): Set<string> {
 	return s;
 }
 
-/** Call ids already emitted as a call. */
 const seenCalls = (state: ParseState) => idSet(state, "seenCalls");
-/** Call ids whose result was already emitted. */
 const seenResults = (state: ParseState) => idSet(state, "seenResults");
 
-/**
- * An MCP tool call. Codex records these only as `event_msg` /
- * `item_completed` items (`{type: "McpToolCall", id, server, tool,
- * arguments, status, result}`), not as `response_item`s: shown as a call
- * named `mcp__<server>__<tool>` with its result, like Claude's.
- */
 function mcpCall(
 	state: ParseState,
 	rec: Record<string, unknown>,
@@ -329,11 +303,9 @@ function mcpCall(
 		done.at(-1),
 		contentImages(result?.content, ["payload", "item", "result", "content"]),
 	);
-	// The call comes back with its result folded in (same id): keep that one.
 	return done.length > 1 || !call ? done : [call, ...done];
 }
 
-/** A tool output: plain text, `{output, metadata: {exit_code}}` JSON, or content parts. */
 function codexOutput(output: unknown): { text: string; isError?: boolean } {
 	const parsed = parseArgs(output);
 	if (Array.isArray(parsed)) return { text: contentText(parsed) };
@@ -348,7 +320,6 @@ function codexOutput(output: unknown): { text: string; isError?: boolean } {
 	return { text: typeof output === "string" ? output : contentText(output) };
 }
 
-/** Images in a tool output: content parts, inline or as a JSON-encoded string. */
 function outputImages(output: unknown) {
 	if (Array.isArray(output))
 		return contentImages(output, ["payload", "output"]);

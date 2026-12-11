@@ -7,7 +7,6 @@ const SEG_COLORS = {
 	strongHighlightBgMaterial: "bg-[var(--p-seg-on)]",
 };
 
-/** Konsta strong segmented control styled on Pulsar's tokens. */
 export function PhoneSegmented<T extends string>({
 	label,
 	role = "radiogroup",

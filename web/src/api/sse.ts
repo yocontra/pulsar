@@ -4,10 +4,6 @@ export interface SseFrame {
 	data: string;
 }
 
-/**
- * Decodes an HTTP `text/event-stream` response body into parsed SSE frames
- * (`id`, `event`, `data`), normalizing CRLF line endings.
- */
 export async function readSseStream(
 	body: ReadableStream<Uint8Array>,
 	handlers: {

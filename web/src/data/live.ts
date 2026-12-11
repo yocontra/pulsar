@@ -1,9 +1,3 @@
-/**
- * One event stream per tab drives the query cache. Events patch cached data
- * in place (setQueryData) or invalidate exact keys; the subscription is
- * derived from the mounted queries (topics.ts) and sent debounced. Plain TS
- * with injected dependencies: no DOM access at import.
- */
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 import type {
 	AgentRow,
@@ -32,18 +26,15 @@ import { deriveSubscription, type Mounted, subscriptionKey } from "./topics.ts";
 
 export type StreamState = "connecting" | "open" | "retrying" | "closed";
 
-/** Opens the event stream (client.ts `openEvents`, or a fake in tests). */
 export type Transport = (handlers: {
 	onEvent: (e: ServerEvent) => void;
 	onState: (s: "open" | "retrying" | "closed") => void;
 }) => { close: () => void };
 
-/** An approval as the last `approval` event showed it, with when it came. */
 export interface ApprovalSeen {
 	approval: Approval;
 	at: number;
 }
-/** How long an ended approval keeps its card (showing the outcome). */
 export const OUTCOME_MS = 60_000;
 
 type Listeners = {
@@ -69,9 +60,7 @@ export interface LiveOptions {
 	client: QueryClient;
 	transport: Transport;
 	subscribe: (streamId: string, sub: Subscription) => Promise<boolean>;
-	/** Debounce for subscription changes (ms). */
 	debounceMs?: number;
-	/** Batches transcript events (one animation frame in the browser). */
 	frame?: (fn: () => void) => void;
 	now?: () => number;
 	setTimeout?: (fn: () => void, ms: number) => unknown;
@@ -87,7 +76,6 @@ export class LiveSync {
 	private conn: { close: () => void } | null = null;
 	private mounted = new Map<string, Mounted>();
 	private seq = 0;
-	/** What the last acknowledged PUT covered (query hashes). */
 	private acked = new Set<string>();
 	private ackedKey = "";
 	private ackedSession: Subscription["session"] = null;
@@ -123,7 +111,6 @@ export class LiveSync {
 	private transcriptBatch = new Map<string, TranscriptEvent[]>();
 	private frameQueued = false;
 	private unwatch: (() => void) | null = null;
-	/** Bumped when the stream state or coverage changes. */
 	version = 0;
 
 	constructor(o: LiveOptions) {
@@ -139,7 +126,6 @@ export class LiveSync {
 				o.clearTimeout ??
 				((t) => clearTimeout(t as ReturnType<typeof setTimeout>)),
 		};
-		// Mounted queries (with observers) decide the subscription.
 		for (const q of this.client.getQueryCache().getAll()) this.track(q);
 		this.unwatch = this.client.getQueryCache().subscribe((e) => {
 			if (
@@ -152,9 +138,6 @@ export class LiveSync {
 		});
 	}
 
-	// -------------------------------------------------------- lifecycle
-
-	/** Opens the stream (again); no-op while one is open. */
 	start() {
 		if (this.conn) return;
 		this.setState("connecting");
@@ -170,7 +153,6 @@ export class LiveSync {
 		});
 	}
 
-	/** Closes the stream (a hidden tab); `start()` resumes with Last-Event-ID. */
 	stop() {
 		const c = this.conn;
 		this.conn = null;
@@ -190,7 +172,6 @@ export class LiveSync {
 		return this.state === "open";
 	}
 
-	/** Whether the stream keeps this query live (otherwise it polls). */
 	isCovered(queryHash: string): boolean {
 		return this.state === "open" && this.acked.has(queryHash);
 	}
@@ -233,7 +214,6 @@ export class LiveSync {
 		}
 	}
 
-	/** A transcript page can change the server's session independently of PUT. */
 	async followedTranscript(streamId: string, agentId: string): Promise<void> {
 		if (this.streamId !== streamId) return;
 		const { sub } = this.current();
@@ -244,7 +224,6 @@ export class LiveSync {
 			return;
 		this.clearAck();
 		await this.flush();
-		// Events may have landed while the server followed the old session.
 		if (
 			sub.session &&
 			sub.session !== agentId &&
@@ -256,11 +235,8 @@ export class LiveSync {
 			});
 	}
 
-	// -------------------------------------------------------- subscription
-
 	private track(q: Query) {
 		const hash = q.queryHash;
-		// Mounted and enabled: a disabled observer (no id yet) asks for nothing.
 		if (q.isActive()) {
 			if (!this.mounted.has(hash))
 				this.mounted.set(hash, { key: q.queryKey, seq: ++this.seq });
@@ -272,7 +248,6 @@ export class LiveSync {
 		if (this.mounted.delete(hash)) this.scheduleSubscription();
 	}
 
-	/** The subscription the mounted queries ask for now. */
 	current() {
 		return deriveSubscription([...this.mounted.values()]);
 	}
@@ -285,19 +260,12 @@ export class LiveSync {
 		}, this.opts.debounceMs);
 	}
 
-	/**
-	 * Sends the subscription now (skipping the debounce). A transcript query
-	 * calls this before fetching its first page, so no live event falls
-	 * between the two.
-	 */
 	async flush(): Promise<void> {
 		this.opts.clearTimeout(this.subTimer);
 		const id = this.streamId;
 		if (!id) return;
 		const pending = this.inflight;
 		if (pending?.id === id) {
-			// PUT replaces the whole server subscription. An older request must
-			// finish before the next one can change the same stream.
 			await pending.done;
 			if (this.streamId !== id) return;
 			if (
@@ -309,7 +277,6 @@ export class LiveSync {
 		}
 		const { sub, covered } = this.current();
 		const key = subscriptionKey(sub);
-		// Coverage can grow without a new PUT (a second query on a covered topic).
 		if (key === this.ackedKey) {
 			this.setAcked(covered);
 			return;
@@ -343,8 +310,6 @@ export class LiveSync {
 		this.acked = covered;
 		this.changed();
 	}
-
-	// -------------------------------------------------------- events
 
 	onEvent(e: ServerEvent) {
 		const c = this.client;
@@ -411,7 +376,6 @@ export class LiveSync {
 				this.emit("query", e.data);
 				break;
 			case "attention": {
-				// A pending GET can still return the list from before this event.
 				void c.cancelQueries({ queryKey: keys.attention(), exact: true });
 				const list: AttentionList = {
 					items: e.data.items,
@@ -430,7 +394,6 @@ export class LiveSync {
 				c.setQueryData(keys.approval(a.requestId), a);
 				const now = this.opts.now();
 				c.setQueryData<ApprovalSeen[]>(keys.approvals(), (prev = []) => [
-					// Keep it small: drop what no card shows any more.
 					...prev.filter(
 						(s) =>
 							s.approval.requestId !== a.requestId &&
@@ -474,19 +437,14 @@ export class LiveSync {
 				this.emit("notify", e.data);
 				break;
 			case "launch":
-				// A launch from the app moved on (features/launch).
 				this.emit("launch", e.data);
 				break;
 			case "limit":
-				// A plan usage limit passed a threshold (features/limits); the
-				// Usage page and limit chips show the new reading.
 				void c.invalidateQueries({ queryKey: ["usage"] });
 				void c.invalidateQueries({ queryKey: ["usageLimits"] });
 				this.emit("limit", e.data);
 				break;
 			case "usage":
-				// New session lines on this machine: token counts, context and
-				// limit readings.
 				void c.invalidateQueries({ queryKey: ["usage"] });
 				void c.invalidateQueries({ queryKey: ["agentUsage"] });
 				void c.invalidateQueries({ queryKey: ["usageLimits"] });
@@ -496,7 +454,6 @@ export class LiveSync {
 				this.emit("git", e.data);
 				break;
 			case "machines":
-				// A machine joined, left or changed version (features/diagnostics).
 				this.emit("machines", e.data);
 				break;
 			case "room":
@@ -519,7 +476,6 @@ export class LiveSync {
 				this.emit("security", e.data);
 				break;
 			case "gap":
-				// Replay is gone: re-page that transcript, or refetch everything shown.
 				if (e.data.topic === "transcript") {
 					if (e.data.agent)
 						void c.invalidateQueries({
@@ -543,7 +499,6 @@ export class LiveSync {
 		}
 	}
 
-	/** Replaces an agent's row in every cached read that shows it. */
 	patchAgent(row: AgentRow, skip?: string) {
 		patchAgentRows(this.client, row, skip);
 	}
@@ -557,7 +512,6 @@ export class LiveSync {
 		this.opts.frame(() => this.flushTranscripts());
 	}
 
-	/** Applies queued transcript events (once per frame). */
 	flushTranscripts() {
 		this.frameQueued = false;
 		const batches = this.transcriptBatch;
@@ -569,7 +523,6 @@ export class LiveSync {
 					d ? applyTranscriptLive(d, events) : d,
 				);
 			this.emit("transcript", { agentId, events });
-			// The daemon marks dropped events with a gap line: re-page.
 			if (events.some((e) => e.kind === "system" && e.text === "gap"))
 				void this.client.invalidateQueries({ queryKey: key });
 		}
@@ -578,11 +531,6 @@ export class LiveSync {
 
 export const queryHash = (key: readonly unknown[]) => hashKey(key);
 
-/**
- * An agent's git state moved: re-read its git status, PR card, PR review
- * and issue card (only the mounted ones fetch; review file patches are
- * keyed by the PR head and stay).
- */
 export function invalidateGit(c: QueryClient, agentId: string) {
 	for (const queryKey of [
 		["git", "status", agentId],
@@ -593,7 +541,6 @@ export function invalidateGit(c: QueryClient, agentId: string) {
 	void c.invalidateQueries({ queryKey: ["issue", agentId] });
 }
 
-/** Replaces an agent's row in every cached read that shows it. */
 export function patchAgentRows(c: QueryClient, row: AgentRow, skip?: string) {
 	if (c.getQueryData(keys.agent(row.id)) !== undefined)
 		c.setQueryData(keys.agent(row.id), row);

@@ -145,8 +145,6 @@ export class KimiKapControls {
 		path: string,
 		config?: Record<string, string | boolean>,
 	) {
-		// KAP 1.0.0 exposes POST only. An empty body returns the effective
-		// profile without changing configuration or starting a model turn.
 		const result = await this.client.request<{
 			session?: { id?: string };
 			agent?: Profile;
@@ -205,8 +203,6 @@ export class KimiKapControls {
 				description: clean(row.description, 300) || `Run ${name}.`,
 				input: { hint: "[arguments]" },
 			};
-			// KAP already applies the session's discovery precedence. A duplicate
-			// name in the response does not authorise opening either path here.
 			if (!named.has(name)) named.set(name, { name, command });
 		}
 		return [...named.values()];

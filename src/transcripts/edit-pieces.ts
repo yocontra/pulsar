@@ -13,7 +13,6 @@ import {
 	toolSucceeded,
 } from "./types.ts";
 
-/** `written`: a whole-file write with no word on whether the file was new. */
 export type TurnFileStatus =
 	| "added"
 	| "modified"
@@ -21,12 +20,10 @@ export type TurnFileStatus =
 	| "deleted"
 	| "moved";
 
-/** One file's part of one call. */
 export interface Piece {
 	path: string;
 	status: TurnFileStatus;
 	moveTo?: string;
-	/** Header over this piece's rows ("Edit 2 of 3", a patch's `@@` line). */
 	hunks: { label: string; rows: Row[] }[];
 }
 type Row = { sign: "+" | "-" | " "; text: string };
@@ -63,10 +60,8 @@ function diffRows(before: string, after: string): Row[] {
 const OLD = ["old_string", "oldText", "old_str", "oldString"];
 const NEW = ["new_string", "newText", "new_str", "newString"];
 
-/** A non-file target: omp's `proc://` job input and `xd://` devices. */
 const notAFile = (path: string) => /^(proc|xd):\/\//i.test(path);
 
-/** What one call changed, file by file (before checking it applied). */
 export function pieces(
 	name: string,
 	input: unknown,
@@ -99,7 +94,6 @@ export function pieces(
 			const hunks: Piece["hunks"] = [];
 			for (const line of f.lines) {
 				if (line.startsWith("@@")) {
-					// A bare `@@` says nothing: label only `@@ fn` context lines.
 					hunks.push({ label: line.trim() === "@@" ? "" : line, rows: [] });
 					continue;
 				}
@@ -126,7 +120,6 @@ export function pieces(
 	if (!path || notAFile(path)) return [];
 	if (kind === "edit") {
 		const cmd = str(a.command);
-		// str_replace_editor: one tool, several commands.
 		if (cmd === "view" || cmd === "undo_edit") return [];
 		if (cmd === "create")
 			return [
@@ -160,7 +153,6 @@ export function pieces(
 		];
 	}
 	if (kind === "write") {
-		// Claude says which: "File created successfully" / "has been updated".
 		const r = result ?? "";
 		const status: TurnFileStatus = /updated|overwr/i.test(r)
 			? "modified"
@@ -199,7 +191,6 @@ export function pieces(
 	return [];
 }
 
-/** Calls that can change files. */
 export function isFileEdit(
 	name: string | undefined,
 	protocolKind?: string,
@@ -209,10 +200,6 @@ export function isFileEdit(
 	return k === "edit" || k === "patch" || k === "write" || k === "notebook";
 }
 
-/**
- * Did the call change anything: it finished (a result, or the call re-sent
- * as done) and wasn't refused, stopped or failed.
- */
 export function applied(call: TranscriptEvent, result?: TranscriptEvent) {
 	const t = call.tool;
 	if (!t || (!result && !t.done)) return false;

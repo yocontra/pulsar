@@ -5,7 +5,6 @@ import type { CommandEntry, CommandSource } from "../http/wire.ts";
 
 const MAX_FILE = 64 * 1024;
 
-/** A SKILL.md or command file's front matter: flat `key: value` pairs. */
 export function frontmatter(text: string): Record<string, string> {
 	const out: Record<string, string> = {};
 	if (!text.startsWith("---")) return out;
@@ -22,7 +21,6 @@ export function frontmatter(text: string): Record<string, string> {
 			value === "|" ||
 			/^[>|][-+]?$/.test(value)
 		) {
-			// A block value: the indented lines under the key.
 			const block: string[] = [];
 			while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1]!))
 				block.push(lines[++i]!.trim());
@@ -34,7 +32,6 @@ export function frontmatter(text: string): Record<string, string> {
 	return out;
 }
 
-/** The first sentence-ish line of a description, for one menu row. */
 export function oneLine(s: string | undefined): string {
 	const t = (s ?? "").replace(/\s+/g, " ").trim();
 	return t.length > 200 ? `${t.slice(0, 197)}…` : t;
@@ -68,7 +65,6 @@ export async function entries(dir: string): Promise<Dirent[]> {
 	}
 }
 
-/** Every `<dir>/<name>/SKILL.md`, as menu entries. */
 export async function skillFilesIn(
 	dir: string,
 	source: CommandSource,
@@ -92,7 +88,6 @@ export async function skillFile(
 	const text = await readText(path);
 	if (text === null) return null;
 	const fm = frontmatter(text);
-	// A skill the person never invokes by name stays out of the menu.
 	if (fm["user-invocable"] === "false") return null;
 	const own =
 		fm.name && /^[\w:.-]{1,128}$/.test(fm.name)
@@ -112,7 +107,6 @@ export async function skillFile(
 	};
 }
 
-/** The folders from `cwd` up to its repo root (or home), nearest first. */
 export async function projectDirs(
 	cwd: string,
 	home: string,
@@ -133,7 +127,6 @@ export async function projectDirs(
 }
 
 export async function readJson(path: string): Promise<unknown> {
-	// Plugin indexes and settings must fit in full, unlike Markdown headers.
 	const text = await readText(path, 4 * 1024 * 1024);
 	if (text === null) return null;
 	try {

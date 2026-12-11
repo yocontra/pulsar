@@ -58,15 +58,6 @@ import {
 } from "./state.ts";
 import "./launch.css";
 
-/**
- * A new agent, as a draft in the session view (no wizard): the headline
- * picks the project and machine, the composer's controls the harness and
- * workspace (current checkout or a new worktree from a base branch), and
- * Send starts it with the first message. While it starts, the steps show
- * in place; once it is up, its real session replaces the draft.
- */
-
-/** Short `~` form of a path on that machine. */
 function tilde(path: string, home: string | undefined) {
 	return home && (path === home || path.startsWith(`${home}/`))
 		? `~${path.slice(home.length)}`
@@ -78,7 +69,6 @@ const looksLikePath = (q: string) =>
 
 const baseName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
-/** Seconds since `since`, ticking. */
 function useElapsed(since: number | null) {
 	const [now, setNow] = useState(Date.now());
 	useEffect(() => {
@@ -376,7 +366,6 @@ function DraftImpl({
 	const { launch, error, setError } = run;
 	const elapsed = useElapsed(launch ? launch.startedAt : null);
 
-	// Persist unsaved draft fields across viewport resizes/remounts.
 	const persistDraft = () => {
 		if (run.attempt) return;
 		writeJsonStorage(
@@ -401,7 +390,6 @@ function DraftImpl({
 		persistDraft();
 	}, [form]);
 
-	// Load saved role-based launch profiles.
 	useEffect(() => {
 		const ac = new AbortController();
 		request<{ items: AgentProfile[] }>("/profiles", { signal: ac.signal })
@@ -412,7 +400,6 @@ function DraftImpl({
 		return () => ac.abort();
 	}, []);
 
-	// Detect `.env*` files when creating a worktree.
 	useEffect(() => {
 		if (workspace !== "worktree" || !cwd) {
 			setEnvFiles(null);
@@ -436,7 +423,6 @@ function DraftImpl({
 		return () => ac.abort();
 	}, [workspace, cwd, machine]);
 
-	// Older daemons only expose machines through agent facets.
 	useEffect(() => {
 		if (h?.workers) {
 			setMachines(h.workers);
@@ -452,7 +438,6 @@ function DraftImpl({
 		};
 	}, [h?.workers]);
 
-	// What the machine offers; a project from the link picks its folder.
 	useEffect(() => {
 		let live = true;
 		setOpts(null);
@@ -470,7 +455,6 @@ function DraftImpl({
 		};
 	}, [machine]);
 
-	// Branches, once a worktree is wanted.
 	useEffect(() => {
 		if (workspace !== "worktree" || !cwd) return;
 		let live = true;
@@ -492,7 +476,6 @@ function DraftImpl({
 		};
 	}, [workspace, cwd, machine]);
 
-	// A completed launch replaces the draft with its session.
 	useEffect(() => {
 		if (!launch) return;
 		if (launch.step === "done" && launch.agentId) {
@@ -552,7 +535,6 @@ function DraftImpl({
 		value: x.id,
 		label: x.label,
 		icon: <HarnessGlyph harness={x.id} size={14} />,
-		// Marked only once that machine's login shell answered.
 		...(x.mode
 			? { sub: x.mode === "acp" ? "Managed ACP" : "Native terminal" }
 			: x.installed || opts?.checked === false
@@ -1088,9 +1070,7 @@ function DraftImpl({
 								if (handoff && params.handoff) {
 									try {
 										saveHandoff(params.handoff, { ...handoff, body });
-									} catch {
-										// The current draft remains editable.
-									}
+									} catch {}
 								}
 							}}
 						/>

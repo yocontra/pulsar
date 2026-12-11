@@ -11,7 +11,6 @@ import type { Registry } from "./registry.ts";
 
 export interface PresenceOptions {
 	native: PresenceProvider | null;
-	/** Last-resort terminal typed-word gate when no native/app prompt is available. */
 	terminal?: EnrollGate | null;
 	approvals: Approvals;
 	registry: Registry;
@@ -44,7 +43,6 @@ type Raced =
 
 const proofs = new WeakMap<Confirmed, { used: boolean }>();
 
-/** True once for a `Confirmed` issued by this module for `op`; consumes it. */
 export function spendConfirmed(c: unknown, op: string): boolean {
 	if (!c || typeof c !== "object") return false;
 	const state = proofs.get(c as Confirmed);
@@ -55,7 +53,6 @@ export function spendConfirmed(c: unknown, op: string): boolean {
 
 export class Presence {
 	private busy = false;
-	/** The running check's abort (the daemon stopping takes its prompt down). */
 	private active: AbortController | null = null;
 	private denials: number[] = [];
 	private readonly o: PresenceOptions;
@@ -74,7 +71,6 @@ export class Presence {
 		return this.o.native;
 	}
 
-	/** Who asked, as the prompt names them (from the daemon's registry, never the request). */
 	private requester(caller: Caller): { agent: Agent; label: string } {
 		const p = caller.principal;
 		if (p.kind === "agent") {
@@ -94,7 +90,6 @@ export class Presence {
 		return this.denials;
 	}
 
-	/** Wait before the next check: none after the first denial, then 15 s, 30 s, 60 s… */
 	private backoffMs(): number {
 		const recent = this.recentDenials();
 		const last = recent.at(-1);
@@ -168,9 +163,6 @@ export class Presence {
 			this.denials = [];
 			return ok;
 		} catch (e) {
-			// Every prompt that ended without a yes counts toward the backoff:
-			// a no, a timeout, or the caller hanging up. Otherwise an agent
-			// could ask, hang up and ask again without limit.
 			const c = (e as RpcError).code;
 			if (c === "denied" || c === "timeout" || c === "cancelled")
 				this.denials.push(this.now());
@@ -408,7 +400,6 @@ export class Presence {
 		o: { reason: string; signal: AbortSignal; timeoutMs: number },
 	): Promise<Raced> {
 		return new Promise<Raced>((done) => {
-			// A guard past the card's own expiry, for a prompt that never returns.
 			const timer = setTimeout(
 				() => done({ none: "timeout" }),
 				o.timeoutMs + 1000,
@@ -428,8 +419,6 @@ export class Presence {
 					if (r && r.decision === "answer" && a?.kind === "confirm")
 						resolve({
 							granted: a.confirmed === true,
-							// The app: a passkey signature for this card, or (on this
-							// machine) the browser's passkey session bound to it.
 							method:
 								nativeWon ??
 								(this.o.approvals.decidedMethod(card.id) === "passkey session"
@@ -449,7 +438,6 @@ export class Presence {
 								granted: n === "granted",
 								method: native.method,
 							});
-						// Lost the compare-and-set: the card's answer resolves the race.
 						if (
 							this.o.approvals.endPresence(
 								card.id,
@@ -460,7 +448,6 @@ export class Presence {
 							nativeWon = native.method;
 						return;
 					}
-					// No answer from the prompt: the card (if any) still decides.
 					if (!card)
 						resolve({
 							none: o.signal.aborted

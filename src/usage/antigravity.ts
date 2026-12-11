@@ -2,7 +2,6 @@ import type { Store } from "../store.ts";
 import type { FileState, UsageRecord } from "./parse.ts";
 import { upsertUsageFile, withTransaction } from "./shared.ts";
 
-/** Native history is mutable. Replace its contribution atomically, including shared responses in copied conversations. */
 export function replaceAntigravityUsage(
 	store: Store,
 	file: { session: string; path: string; size: number; mtime: number },
@@ -35,7 +34,6 @@ export function replaceAntigravityUsage(
 			);
 			latest = Math.max(latest ?? 0, r.t);
 		}
-		// A negative offset distinguishes a complete native snapshot from older append cursors.
 		upsertUsageFile(
 			db,
 			{ ...file, harness: "antigravity", offset: -1, state, lastAt: latest },

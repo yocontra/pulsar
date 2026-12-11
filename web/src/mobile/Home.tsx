@@ -1,7 +1,3 @@
-/**
- * The Agents tab shares its search and machine tree with the wide workspace.
- * When the tree moves to the sidebar, Home shows recent sessions in its place.
- */
 import {
 	BellDotIcon,
 	ChevronRightIcon,
@@ -45,7 +41,6 @@ import {
 } from "../lib/store.ts";
 import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
 
-// Menus and the stop flow load on first use.
 const actions = () => import("./actions.ts");
 const agentMenu = (a: import("../api/types.ts").AgentRow) =>
 	void actions().then((m) => m.agentMenu(a));
@@ -71,8 +66,6 @@ import { TabShell } from "./ui/PageShell.tsx";
 
 const HOME_TITLE = "Agents";
 
-/* ------------------------------------------------------------ rows */
-
 const inGroup = (r?: Row) => !!r && r.t !== "section";
 
 function sectionLabel(r: Extract<Row, { t: "section" }>) {
@@ -93,7 +86,6 @@ const SectionRow = memo(function SectionRow({
 	);
 });
 
-/** Wraps a row's cell in swipe actions once the lazy Ionic chunk is in. */
 function Swipe({
 	lz,
 	start,
@@ -282,11 +274,6 @@ function groupLabel(n: TreeNode, open: boolean, needs: number) {
 	return parts.join(", ");
 }
 
-/**
- * Load the next page of machines when its "more" row scrolls near. The row
- * drops this ref while a page loads and takes it again after, so each page
- * gets a fresh observer (the row itself stays mounted).
- */
 function autoLoad(el: HTMLDivElement | null) {
 	if (!el) return;
 	const io = new IntersectionObserver(
@@ -453,13 +440,9 @@ const ArchivedMobileSection = lazy(() =>
 	})),
 );
 
-/* ------------------------------------------------------------ list */
-
-/** Home's tree leaves needs-you to its summary row (NeedsSummary). */
 const treeRows = (rows: Row[]) =>
 	rows.filter((r) => r.t !== "attn" && r.key !== "s-needs");
 
-// Scroll after React has committed the selected row, once per Recent tap.
 let scrollToRecent: string | undefined;
 function revealRow(row: HTMLDivElement | null) {
 	if (!row) return;
@@ -513,7 +496,6 @@ function HomeListImpl({ selectedAgent }: { selectedAgent?: string }) {
 }
 export const HomeList = observer(HomeListImpl);
 
-/** The list's footer: how big the pool is. */
 function PoolFooterImpl() {
 	const top = branches.get("");
 	const agents = (top?.ids ?? []).reduce(
@@ -534,11 +516,8 @@ function PoolFooterImpl() {
 }
 const PoolFooter = observer(PoolFooterImpl);
 
-/* ------------------------------------------------------------ needs */
-
 function ActivitySummaryImpl() {
 	const n = attention.value.length;
-	// While searching, the list is the results.
 	const catchUp = hello.value?.features.includes("catch-up");
 	if ((!n && !catchUp) || (!splitTouch.value && filter.value.trim()))
 		return null;
@@ -596,11 +575,8 @@ function ActivitySummaryImpl() {
 }
 const ActivitySummary = observer(ActivitySummaryImpl);
 
-/* ------------------------------------------------------------ page */
-
 type Hint = "install" | null;
 
-/** True in the Home Screen app (iOS 27 reports only navigator.standalone). */
 function standalone() {
 	return (
 		matchMedia("(display-mode: standalone)").matches ||
@@ -608,10 +584,6 @@ function standalone() {
 	);
 }
 
-/**
- * Which tip Home shows: "install" in an iPhone or iPad Safari tab until it
- * is dismissed; none in the Home Screen app.
- */
 function pickHint(): Hint {
 	try {
 		if (!/iPhone|iPad/.test(navigator.userAgent) || standalone()) return null;
@@ -654,11 +626,6 @@ function InstallHint() {
 	);
 }
 
-/**
- * Shown only when the live connection isn't normal (signal, not noise).
- * Reads the store's mirror of the stream state, not the data layer's
- * useConnection, so the data chunk stays off the first route.
- */
 function useOnline() {
 	const [on, setOn] = useState(() => navigator.onLine);
 	useEffect(() => {
@@ -695,8 +662,6 @@ function ConnectionBannerImpl() {
 }
 const ConnectionBanner = observer(ConnectionBannerImpl);
 
-// Konsta's Searchbar is ~3 KB: it loads after the first paint, over a
-// plain input of the same size.
 const loadSearch = () => import("./SearchField.tsx");
 const KonstaSearch = lazy(loadSearch);
 
@@ -724,20 +689,11 @@ function PlainSearch({ id, placeholder, value, onText }: SearchInputProps) {
 	);
 }
 
-/**
- * What the search field holds, before it becomes the filter (250 ms later).
- * Outside the component: Home can remount the field right after the first
- * paint, and text typed before that was lost.
- */
 const searchText = signal(filter.peek());
 const setSearchText = (v: string) => {
 	searchText.value = v;
 };
 
-/**
- * The one search field: filters the tree as you type, and message search
- * (the home.search slot) lists matching messages under it.
- */
 function SearchFieldImpl() {
 	const text = searchText.value;
 	useEffect(() => {
@@ -781,7 +737,6 @@ const ActiveFleetRail = lazy(() =>
 
 const CompactHomeList = observer(function CompactHomeList() {
 	const top = branches.get("");
-	// Branch mutations notify through treeVersion.
 	const loading =
 		treeVersion.value < 0 ||
 		!hello.value ||

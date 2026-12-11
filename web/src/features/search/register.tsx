@@ -1,8 +1,3 @@
-/**
- * Message search: Cmd-K's "In messages" group, the find bar in a session
- * (session.header slot), Home's "In messages" section on the phone
- * (home.search slot) and its search page (`#/search`, "See all" there). Metadata and lazy chunks only.
- */
 import { SearchIcon } from "lucide-react";
 import { createElement, lazy, Suspense } from "react";
 import {
@@ -34,12 +29,6 @@ registerPaletteProvider({
 const LazyFindDesktop = lazy(() => import("./FindBar.tsx"));
 const LazyFindPhone = lazy(() => import("./FindBarPhone.tsx"));
 
-/**
- * The Find button as it looks before its chunk loads: same markup and size,
- * inert, so the header's other actions don't move when the real one lands
- * (a tooltip or click aimed at them would miss). The phone uses the bare
- * `ion-button` element, which PhoneApp has already defined.
- */
 function FindPlaceholder({ mobile }: { mobile: boolean }) {
 	if (mobile)
 		return (
@@ -82,8 +71,6 @@ registerSlot("session.header", { id: "search.find", component: Find });
 registerSlot("archive.header", { id: "search.find", component: Find });
 registerSlot("subagent.header", { id: "search.find", component: Find });
 
-// The phone searches messages from Home's search field (its "In messages"
-// section); the desktop has Cmd-K.
 const LazyHome = lazy(() => import("./HomeResults.tsx"));
 registerSlot("home.search", {
 	id: "search.messages",

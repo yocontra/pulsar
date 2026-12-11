@@ -12,7 +12,6 @@ import type { Agent } from "../types.ts";
 
 type Turn = { index: number; timestamp: string };
 
-/** The indexed user-step number and the provider timestamp distinguish turns even after a rewind. */
 export function nativeUserTurn(
 	session: string,
 	directory = antigravityConversations(),
@@ -32,7 +31,6 @@ export function nativeUserTurn(
 				!(row.header instanceof Uint8Array)
 			)
 				return null;
-			// Field 1 of step metadata is its timestamp, before any variable-length metadata.
 			const raw = row.header;
 			if (raw[0] !== 10 || !raw[1] || raw[1] > 24 || raw[1] + 2 > raw.length)
 				return null;
@@ -100,7 +98,6 @@ export class NativeHookStops {
 
 	private restore() {
 		if (this.loaded) return;
-		// The daemon constructor runs before it acquires the serving lock.
 		this.loaded = true;
 		try {
 			const entries: unknown = JSON.parse(
@@ -111,13 +108,10 @@ export class NativeHookStops {
 			for (const row of entries.slice(0, MAX_PENDING)) {
 				if (validPending(row, now)) this.pending.set(pendingId(row), row);
 			}
-		} catch {
-			// Unreadable local state cannot identify a pending turn.
-		}
+		} catch {}
 	}
 
 	private write(id: string, value?: Pending) {
-		// Persist before changing this process's view or acknowledging a Stop.
 		const now = Date.now();
 		const next = [...this.pending.entries()]
 			.filter(([key, p]) => key !== id && p.expires > now)
@@ -155,7 +149,6 @@ export class NativeHookStops {
 				via,
 				detail: "Antigravity could not verify the current turn.",
 			};
-		// Check again after reading process identity: never bind a pending click to another turn.
 		const current = nativeUserTurn(session);
 		if (
 			!current ||

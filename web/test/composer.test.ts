@@ -1,4 +1,3 @@
-/** Composer helpers that talk to /send. */
 import { describe, expect, test } from "bun:test";
 import type { SendRequest, SendResult } from "../src/api/types.ts";
 import { confirmTier, sendConfirmed } from "../src/components/Composer.tsx";
@@ -18,7 +17,6 @@ describe("sendConfirmed", () => {
 		);
 		expect(r.messageId).toBe("m2");
 		expect(seen).toHaveLength(2);
-		// The daemon answers a repeated id with the first result: no delivery.
 		for (const s of seen) expect(s.clientId).toBeUndefined();
 		expect(seen[1]!.resolveToken).toBe("t");
 	});

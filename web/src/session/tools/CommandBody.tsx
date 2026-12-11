@@ -20,13 +20,6 @@ import {
 } from "./bodies.tsx";
 import { CommandBlock } from "./CommandBlock.tsx";
 
-/**
- * Every harness's shell call as commands: what ran (Bash, highlighted),
- * where (the call's workdir, else the folder the log recorded, else the
- * agent's), why (the agent's description), and what came back. A Codex
- * script shows each `tools.exec_command` it makes, then the script itself
- * under "Show script". Calls with no command fall back to the plain views.
- */
 export function CommandBody(p: BodyProps) {
 	const run = useMemo(() => commandRun(p.name, p.input), [p.name, p.input]);
 	if (!run)
@@ -68,7 +61,6 @@ function RetryDraft({
 		action?: { command?: unknown };
 	} | null;
 	const source = fields?.command ?? fields?.cmd ?? fields?.action?.command;
-	// The displayed shell line joins argv for readability. A retry needs the original boundaries.
 	const command =
 		run.script?.code ??
 		(Array.isArray(source)
@@ -136,7 +128,6 @@ function ScriptRun({ run, p }: { run: CommandRun; p: BodyProps }) {
 	const [open, setOpen] = useState(false);
 	const res = useMemo(() => scriptResult(p.output), [p.output]);
 	const shells = run.steps.filter(isShell).length;
-	// One exec_command result per command: each shows under its command.
 	const perStep = res.parts?.length === shells ? res.parts : undefined;
 	let k = 0;
 	return (

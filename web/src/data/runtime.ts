@@ -1,8 +1,3 @@
-/**
- * The app's single QueryClient and event stream, and the browser wiring:
- * hidden tabs pause polling and close the stream after 10 s, coming back
- * resumes it (Last-Event-ID) and refetches; going online refetches.
- */
 import {
 	focusManager,
 	onlineManager,
@@ -17,13 +12,11 @@ export function createQueryClient() {
 	return new QueryClient({
 		defaultOptions: {
 			queries: {
-				// Stale-while-revalidate: cached data shows while a refetch runs.
 				staleTime: 1000,
 				gcTime: 5 * 60_000,
 				refetchOnWindowFocus: true,
 				refetchOnReconnect: true,
 				refetchIntervalInBackground: false,
-				// A 4xx is an answer; retry only what may pass on a second try.
 				retry: (n, err) =>
 					n < 1 && !(err instanceof ApiError && err.kind === "http"),
 				retryDelay: 500,
@@ -45,7 +38,6 @@ export const live = new LiveSync({
 			: setTimeout(fn, 16),
 });
 
-/** Live transcript events for one agent (transcriptDef's `watch`). */
 export const watchTranscript = (
 	agentId: string,
 	fn: (events: TranscriptEvent[]) => void,
@@ -58,7 +50,6 @@ export const followedTranscript = (streamId: string, agentId: string) => {
 	void live.followedTranscript(streamId, agentId);
 };
 
-/** Loads an agent's row and transcript ahead of opening it (prefetch.ts). */
 export const prefetchAgent = createPrefetcher(
 	queryClient,
 	() => live.flush(),
@@ -67,15 +58,12 @@ export const prefetchAgent = createPrefetcher(
 	followedTranscript,
 );
 
-/** How long a hidden tab keeps its stream open. */
 const HIDDEN_CLOSE_MS = 10_000;
 let started = false;
 
-/** Opens the stream and wires visibility/online handling (once). */
 export function startLive(stream = true) {
 	if (started) return;
 	started = true;
-	// Subscribes the client to focus and online changes (the provider would).
 	queryClient.mount();
 	if (!stream) return;
 	live.start();
@@ -87,7 +75,6 @@ export function startLive(stream = true) {
 		if (document.hidden) {
 			hideTimer = setTimeout(() => live.stop(), HIDDEN_CLOSE_MS);
 		} else if (live.state === "closed") {
-			// Resume with Last-Event-ID; the focus refetch covers the rest.
 			live.start();
 		}
 	});

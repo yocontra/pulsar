@@ -74,7 +74,6 @@ export function outboxTick(ctx: FedOutboxCtx) {
 				);
 		}
 	}
-	// Every peer with something due: the oldest rows may all be a sleeper's.
 	for (const machineId of store.outboxDuePeers(now)) flushSafe(ctx, machineId);
 }
 
@@ -319,7 +318,6 @@ function parseSender(
 	}
 }
 
-/** Who sent an outbox message queued before senders were stored. */
 function storedSender(ctx: FedOutboxCtx, message: Message): FedSender {
 	if (message.fromId.startsWith("user:"))
 		return {
@@ -337,7 +335,6 @@ function storedSender(ctx: FedOutboxCtx, message: Message): FedSender {
 	};
 }
 
-/** Receipts still `queued` for a message say why it waits. */
 export function markWaiting(
 	ctx: FedOutboxCtx,
 	peer: Peer,
@@ -387,7 +384,6 @@ function writeRemoteReceipt(
 		ctx.service.deliveries.settle(messageId, receipt);
 }
 
-/** Receipts a peer reported for one of this node's messages. */
 export function applyReceipts(
 	ctx: FedOutboxCtx,
 	peer: Peer,
@@ -395,7 +391,6 @@ export function applyReceipts(
 	raw: unknown,
 ) {
 	if (!Array.isArray(raw)) return;
-	// Only recipients this message was sent to on that machine.
 	const sentTo = ctx.service.store.receiptIdsWithPrefix(
 		messageId,
 		`${peer.machineId}/`,
@@ -441,9 +436,7 @@ export function readyReceipt(
 	);
 }
 
-/** Sends changed receipts of delivered copies back to their senders. */
 export async function receiptTick(ctx: FedOutboxCtx) {
-	// One pass at a time: a slow peer must not get a copy of the batch per tick.
 	if (ctx.stopped || ctx.stateRef.sendingReceipts) return;
 	ctx.stateRef.sendingReceipts = true;
 	try {
@@ -501,14 +494,11 @@ export async function sendReceipts(ctx: FedOutboxCtx) {
 					(frames) => ctx.post(peer, frames),
 					(id, sig) => ctx.service.store.trackSig(id, sig),
 				);
-			} catch {
-				// Sent again on the next tick.
-			}
+			} catch {}
 		}),
 	);
 }
 
-/** What changed in a message's receipts, for the tracking signature. */
 export function receiptSig(receipts: Receipt[]): string {
 	return JSON.stringify(
 		receipts.map((r) => [r.agentId, r.state, r.detail, r.attempt ?? 1]),

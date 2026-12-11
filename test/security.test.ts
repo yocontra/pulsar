@@ -1,8 +1,3 @@
-/**
- * Regression tests for the 2.0 security review (http/service/web share):
- * message reads scoped to the caller, no takeover of a live agent, rate
- * limits that new identities don't reset.
- */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Caller, Principal, PulsarService } from "../src/service/index.ts";
 import { LIMITS } from "../src/service/limits.ts";
@@ -57,7 +52,6 @@ describe("message reads are scoped to the caller", () => {
 		await service.handle(op.c, "tail", {});
 		await send(b.c, "agent:carol", "secret between bob and carol");
 		await send(b.c, "agent:alice", "hi alice");
-		// Tail frames carry {message, recipients}; deliveries are plain messages.
 		const msgs = (evs: typeof a.events) =>
 			evs
 				.map((e) => e.data as { message?: Message; recipients?: string[] })
@@ -125,7 +119,6 @@ describe("message reads are scoped to the caller", () => {
 			messageId: mine.message.id,
 		})) as { messages: Message[] };
 		expect(ok.messages.map((m) => m.body)).toEqual(["for alice"]);
-		// The sender reads its own thread; the operator reads any.
 		await service.handle(b.c, "history", { messageId: theirs.message.id });
 		await service.handle(caller().c, "history", {
 			messageId: theirs.message.id,
@@ -148,8 +141,6 @@ describe("a live agent can't be taken over", () => {
 	});
 
 	test("the same process reconnecting its extension replaces the old connection", () => {
-		// A client that opens a new connection per retry (pulsar 1.x extensions)
-		// must not be refused: refusal made it retry forever and flood the daemon.
 		const first = agent({
 			name: "pi1",
 			sessionId: null,
@@ -265,9 +256,7 @@ describe("passkey sessions", () => {
 		expect(
 			sessions.check(phone.token, "someone@else.com", "n-iphone"),
 		).toBeNull();
-		// L4: the token works only from the node that started it.
 		expect(sessions.check(phone.token, login, "n-laptop")).toBeNull();
-		// ...and a sign-in asked from one node can't be finished from another.
 		const o = await sessions.options(login, rp, "iPhone", "n-iphone");
 		await expect(
 			sessions.verify(
@@ -277,7 +266,6 @@ describe("passkey sessions", () => {
 				{ node: "laptop", nodeId: "n-laptop", pulsarNode: false },
 			),
 		).rejects.toMatchObject({ code: "bad_assertion" });
-		// Tokens are stored only as hashes.
 		expect(JSON.stringify(store.metaByPrefix("session:"))).not.toContain(
 			phone.token,
 		);
@@ -321,7 +309,6 @@ describe("passkeys.any (asked on every relay poll)", () => {
 		expect(passkeys.any()).toBe(true);
 		passkeys.remove(info.id);
 		expect(passkeys.any()).toBe(false);
-		// A change made around this class shows within the TTL.
 		store.add({ id: "x", login, rpId: "localhost" } as never);
 		expect(passkeys.any()).toBe(false);
 		now += 31_000;

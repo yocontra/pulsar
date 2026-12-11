@@ -26,7 +26,6 @@ export const omp: HarnessDriver = {
 	activity: piStyleActivity,
 	model: piStyleModel,
 
-	// omp pads line 1 (the session title) and rewrites it in place: never read it.
 	transcript: {
 		locate: (agent) => locatePiStyle("omp", agent),
 		parse: parsePi,
@@ -66,7 +65,6 @@ export const omp: HarnessDriver = {
 				describe: `omp install ${ctx.installDir.replace(homedir(), "~")} (extension: push delivery, skill)`,
 				apply: () => runCli("omp", ["install", ctx.installDir]),
 				undo: cliUndo("omp", ["plugin", "uninstall", "pulsar"]),
-				// omp keeps plugins next to the default profile's agent folder.
 				check: () =>
 					!(process.env.OMP_PROFILE ?? process.env.PI_PROFILE)?.trim() &&
 					ompPluginIsCurrent(

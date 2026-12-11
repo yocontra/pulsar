@@ -74,9 +74,7 @@ export function HostedTaskDetail({
 
 	function load() {
 		setRequested(machine);
-		void queryClient.fetchQuery(detailQuery(machine)).catch(() => {
-			// The observer renders request errors with the listing metadata.
-		});
+		void queryClient.fetchQuery(detailQuery(machine)).catch(() => {});
 	}
 
 	return (

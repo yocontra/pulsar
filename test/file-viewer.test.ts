@@ -7,14 +7,6 @@ import type { PulsarService } from "../src/service/index.ts";
 import { cleanupRepos, gitRepo, tmpFolder } from "./git-repo.ts";
 import { createHttpRig } from "./http-harness.ts";
 
-/**
- * The file viewer's reads (src/service/files.ts `tree`, `read`, `image`)
- * and their routes: folders as git lists them (ignored files left out,
- * ignored folders read from disk), any file in the agent's folder but
- * never in `.git` or through a link out, size caps, binary and image
- * detection, and image bytes served as inert content.
- */
-
 const PNG = Buffer.concat([
 	Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 	Buffer.alloc(64, 7),
@@ -227,7 +219,6 @@ describe("content", () => {
 		const hidden = await read(".env.local");
 		expect(hidden).toMatchObject({ available: true, kind: "sensitive" });
 		expect(hidden.text).toBeUndefined();
-		// Through a link with an innocent name, too.
 		expect((await read("settings.txt")).kind).toBe("sensitive");
 		expect((await read(".env.example")).kind).toBe("text");
 		const res = await api(

@@ -1,16 +1,9 @@
-/**
- * A git unified diff → the rows `DiffBody` renders (session/Diff.tsx), with
- * a hunk header between hunks. Row `a` / `b` index the old-side and
- * new-side texts (`before` / `after`: every hunk's lines, in order), which
- * the highlighter tokenizes once each.
- */
 import type { DiffItem, DiffRow } from "../session/Diff.tsx";
 
 export interface ParsedPatch {
 	items: DiffItem[];
 	before: string;
 	after: string;
-	/** What the header says beyond the lines: "Renamed from x", "Mode 100644 → 100755". */
 	notes: string[];
 	added: number;
 	removed: number;
@@ -27,7 +20,6 @@ export function parsePatch(patch: string): ParsedPatch {
 	let hunks = 0;
 	let inHunk = false;
 	let oldMode = "";
-	// The file's line numbers, from each hunk header ("@@ -12,7 +12,9 @@").
 	let oldLine = 0;
 	let newLine = 0;
 	const lines = patch.split("\n");
@@ -91,7 +83,6 @@ export function parsePatch(patch: string): ParsedPatch {
 			before.push(text);
 			after.push(text);
 		}
-		// "\ No newline at end of file": nothing to show.
 	}
 	return {
 		items,

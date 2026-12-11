@@ -2,14 +2,6 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockPost, mockRealtime } from "./helpers.ts";
 
-/**
- * Opening an agent whose transcript the daemon has not found yet (a session
- * file not written, a lookup that missed, a slow home node) shows loading,
- * never "no transcript", and the transcript as soon as it is found. Only a
- * harness that keeps none says so. The mock holds a transcript back with
- * `/__mock/realtime` `transcript-missing`.
- */
-
 async function setup(page: Page, waitMs: number, pollMs = 100) {
 	await page.addInitScript(
 		([wait, poll]) => {

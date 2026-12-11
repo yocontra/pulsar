@@ -57,8 +57,6 @@ const STALE_SWEEP_MS = 10 * 60_000;
 export const DONE_KEEP_MS = 24 * 60 * 60_000;
 type ChildDriver = Pick<HarnessDriver, "label" | "subagents" | "transcript">;
 
-// Current Antigravity versions report native child tools on the ACP root.
-// Prefer protocol announcements when a provider supplies both representations.
 const antigravityManagedChildren: ChildDriver = {
 	label: "Antigravity",
 	subagents: {
@@ -301,7 +299,6 @@ function childRow(
 	return row;
 }
 
-/** Add historical spawn links without changing the live list or its controls. */
 export async function historicalSubagentRows(
 	agent: Agent,
 	found: FoundSubagent[],
@@ -380,7 +377,6 @@ export class Subagents {
 		this.resolveArchive = deps.resolveArchive ?? (async () => undefined);
 	}
 
-	/** The local agent that can have subagents, or undefined. */
 	private registeredParent(parentId: string): Agent | undefined {
 		let agent = this.registry.get(parentId);
 		if (!agent && ompRootId(parentId)) {
@@ -434,12 +430,6 @@ export class Subagents {
 		return this.entries.get(agentId)?.listed ?? [];
 	}
 
-	/**
-	 * Lists a local agent's subagents now (one at a time per agent). Asked
-	 * while a listing runs, it lists once more after it, since that one may
-	 * have read the folder before the change the caller knows about; callers
-	 * that ask meanwhile share that one follow-up.
-	 */
 	refresh(parentId: string): Promise<void> {
 		const agent = this.parent(parentId);
 		if (!agent) return Promise.resolve();
@@ -488,7 +478,6 @@ export class Subagents {
 		return run;
 	}
 
-	/** A parent that is gone or whose process died: none of its subagents can be alive. */
 	private dead(agent: Agent): boolean {
 		return (
 			agent.status === "gone" ||
@@ -585,8 +574,6 @@ export class Subagents {
 				direct?.name,
 			);
 		});
-		// Resolve native child targets only after publishing their current rows.
-		// Stop and the UI must use the same verified child connection or session.
 		for (const [index, row] of e.rows.entries()) {
 			if (
 				row.parentMessageRecipient &&
@@ -726,8 +713,6 @@ export class Subagents {
 			const e = this.entries.get(agent.id);
 			const running = (e?.counts?.running ?? 0) > 0;
 			const since = now - (e?.listedAt ?? 0);
-			// Idle ends (a teammate leaves its team, a thread goes quiet) with
-			// no file change; finished ones age out of the list.
 			const due =
 				!!e &&
 				((e.live > 0 && since >= LIVE_SWEEP_MS) ||
@@ -745,15 +730,11 @@ export class Subagents {
 				}
 				continue;
 			}
-			// API-backed parents have no folder stamp. Populate their sidebar
-			// counts even if nobody opens their transcript or child list.
 			const watched = !!e?.watchedAt && now - e.watchedAt < WATCH_MS;
 			const active = agent.status === "busy" || (e?.live ?? 0) > 0 || watched;
 			if (!e?.listedAt || since >= (active ? API_SWEEP_MS : STALE_SWEEP_MS))
 				await this.refresh(agent.id);
 		}
-		// Parents that left: drop them (they come back listed if they return).
-		// Parents still known but gone: their subagents are all done.
 		for (const [id, e] of this.entries) {
 			const agent = this.registry.get(id);
 			if (!agent) this.entries.delete(id);
@@ -768,7 +749,6 @@ export class Subagents {
 
 	async refreshWaitTarget(name: string, sender: Agent) {
 		name = this.registry.localWaitId(name);
-		// A direct id can be known to the caller before our first scheduled scan.
 		let id: string | undefined;
 		if (!/[=*,]/.test(name) && isLocalSubagentId(name)) id = name;
 		else if (this.entries.size && !isAddress(name)) {
@@ -904,7 +884,6 @@ export class Subagents {
 		return hit ? this.archivedRow(hit.parent, hit.sub) : undefined;
 	}
 
-	/** The transcript tailer can see archived children without registering them. */
 	transcriptAgent(id: string): Agent | undefined {
 		const live = this.agentFor(id);
 		if (live) return live;
@@ -914,10 +893,6 @@ export class Subagents {
 			: undefined;
 	}
 
-	/**
-	 * `GET /agents/:id/subagents`: a local agent's (listed now unless fresh),
-	 * or a remote one's from its home node.
-	 */
 	async list(
 		agentId: string,
 		as?: Principal,
@@ -956,10 +931,6 @@ export class Subagents {
 		};
 	}
 
-	/**
-	 * `GET /subagents/:id`: one subagent, local (listed when needed) or
-	 * remote (look up its exact key on the home node).
-	 */
 	async get(id: string, as?: Principal): Promise<SubagentRow> {
 		const parts = splitSubagentId(id);
 		if (parts && !isLocalSubagentId(id)) {
@@ -976,7 +947,6 @@ export class Subagents {
 		fail("not_found", `no subagent ${id}`);
 	}
 
-	/** Only the home can grant attachments for this verified child/parent pair. */
 	async attachmentForwardScope(
 		parentId: string,
 		childId: string,
@@ -996,8 +966,6 @@ export class Subagents {
 				(row.piResumeSessionId ?? null) !== expectedSession)
 		)
 			return;
-		// A pi plugin record key and an SDK session UUID are separate identities.
-		// A stored upload must not follow a re-bound plugin key.
 		return JSON.stringify(
 			row.piResumeSessionId
 				? [parentId, childId, row.piResumeSessionId]
@@ -1054,7 +1022,6 @@ export class Subagents {
 				: undefined;
 	}
 
-	/** Only the primary session's own, currently discovered child file can bind. */
 	async ompChild(
 		pid: number,
 		key: string,
@@ -1093,16 +1060,11 @@ export class Subagents {
 		return this.agentFor(id);
 	}
 
-	/**
-	 * A local subagent as an `Agent`-shaped record, for the transcript tailer
-	 * and for direct delivery. Never added to the registry.
-	 */
 	agentFor(id: string): Agent | undefined {
 		const hit = this.found(id);
 		return hit ? this.record(id, hit.parent, hit.sub) : undefined;
 	}
 
-	/** An ACP connection can relay interactions only for its announced children. */
 	async acpChildForSession(
 		parent: Agent,
 		sessionId: string,
@@ -1216,7 +1178,6 @@ export class Subagents {
 		return out;
 	}
 
-	/** Native-discovered child addresses, without registering presence or touching disk. */
 	addressable(): Agent[] {
 		const targets: Agent[] = [];
 		const sessions = new Set<string>();
@@ -1253,7 +1214,6 @@ export class Subagents {
 			return this.record(id, hit.parent, hit.sub);
 	}
 
-	/** Native server prompts follow ownership even when a child has no input route. */
 	serverPromptChildren(harness: string): { child: Agent; parent: Agent }[] {
 		if (harness !== "codex" && harness !== "opencode") return [];
 		const out: { child: Agent; parent: Agent }[] = [];
@@ -1270,7 +1230,6 @@ export class Subagents {
 		return out;
 	}
 
-	/** Standalone scan IDs that are already represented by their parent/child relationship. */
 	nativeAliases(): Set<string> {
 		const ids = new Set<string>();
 		for (const [parentId, entry] of this.entries) {
@@ -1343,8 +1302,6 @@ export class Subagents {
 	async resolveCommandTarget(id: string): Promise<Agent | undefined> {
 		const target = await this.resolveLocalTarget(id);
 		if (!target) return;
-		// OpenCode's child tree supplies the native session and its immediate
-		// parent. A separate MCP or extension connection cannot replace them.
 		const native = this.agentFor(id);
 		if (
 			native?.harness === "opencode" &&
@@ -1358,11 +1315,6 @@ export class Subagents {
 			: undefined;
 	}
 
-	/**
-	 * Who a direct send to this subagent goes to: the local record (driver
-	 * `push` with its own session id), or a remote one the pool hands to its
-	 * home node. Undefined when it is not direct or not found.
-	 */
 	deliveryTarget(row: SubagentRow): Agent | undefined {
 		if (row.archived || row.messaging.mode !== "direct" || row.state === "done")
 			return undefined;
@@ -1391,13 +1343,11 @@ export class Subagents {
 		};
 	}
 
-	/** The parent of a local subagent record made by `agentFor`. */
 	parentOf(agent: Agent): Agent | undefined {
 		const id = agent.meta.subagentOf;
 		return id ? this.registry.get(id) : undefined;
 	}
 
-	/** Where a local subagent's transcript is (the tailer's resolver). */
 	async transcript(agent: Agent): Promise<ResolvedTranscript | null> {
 		let hit = this.found(agent.id) ?? (await this.readArchivedChild(agent.id));
 		if (
@@ -1421,13 +1371,11 @@ export class Subagents {
 				parse: own.parse,
 				cwd: sub.cwd ?? parent.cwd,
 			};
-		// A native pi child may use only its verified SDK session file.
 		if (
 			(parent.harness === "pi" || parent.harness === "omp") &&
 			parent.meta.acp !== "1"
 		)
 			return null;
-		// Codex threads, OpenCode sessions: the harness's own transcript of that session.
 		if (!sub.sessionId || !driver?.transcript) return null;
 		const source = await driver.transcript.locate({
 			harness: parent.harness,

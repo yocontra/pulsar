@@ -80,7 +80,6 @@ export class Lookup {
 				(row) =>
 					(!opts.sharedOnly || row.shared === true) && !isGhostUnknown(row),
 			);
-		// `localOnly`: this machine's agents (what federation serves to peers).
 		const rows = opts.localOnly
 			? matched.filter((r) => !r.id.includes("/"))
 			: matched;
@@ -125,8 +124,6 @@ export class Lookup {
 		);
 	}
 
-	/** Each home node verifies the Git identity of its own linked worktrees.
-	 * An older peer can still supply same-path evidence via transcript reads. */
 	async overlaps(
 		project: string,
 		machine: string | undefined,
@@ -321,7 +318,6 @@ export class Lookup {
 		} catch {
 			return null;
 		}
-		// The child has its own row. Its sidechain in a parent log is not a second author.
 		const work = workFrom(
 			row.id.includes("/sub:") ? events : events.filter((e) => !e.sidechain),
 			row.cwd,

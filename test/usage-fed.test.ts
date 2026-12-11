@@ -24,12 +24,6 @@ import {
 	write,
 } from "./usage-fixtures.ts";
 
-/**
- * Usage across the pool on an in-process fake tailnet: the viewer sums its
- * own tokens and the home node's (asked as the user), prices them with its
- * own table, and reads a remote agent's usage through its home node.
- */
-
 setDefaultTimeout(20_000);
 
 const THREAD = "01a1f571-f1a7-7a12-a14d-b85976acaa63";

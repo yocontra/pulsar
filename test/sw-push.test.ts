@@ -3,13 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 
-/**
- * web/public/sw.js push and click handlers, run in a fake service worker
- * scope: the daemon's text when the payload has it (generic copy from older
- * daemons), one per agent (tag), quiet unless the setting asks for sound,
- * and a tap opens the screen it names.
- */
-
 const SOURCE = readFileSync(
 	join(import.meta.dir, "..", "web", "public", "sw.js"),
 	"utf8",

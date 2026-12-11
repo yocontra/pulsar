@@ -40,7 +40,6 @@ for await (const line of lines) {
 		case "session/prompt":
 			if (!whisper) original = id;
 			else {
-				// Confirm the retained input while this next prompt still has no output.
 				await writeFile(
 					join(process.cwd(), "tasks/12345/ui_messages.jsonl"),
 					JSON.stringify({

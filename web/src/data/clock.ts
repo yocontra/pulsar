@@ -1,8 +1,3 @@
-/**
- * One shared clock for relative times ("4m", "Idle 40m"): ticks once a
- * second while the page is visible; no refetch. A module of its own (no
- * TanStack) so initial routes can tick without loading the query layer.
- */
 import { useSyncExternalStore } from "react";
 
 let now = Date.now();
@@ -28,7 +23,6 @@ function tickSubscribe(fn: () => void) {
 	};
 }
 
-/** The current time, ticking once a second from one shared clock (relative times; no refetch). */
 export function useNow(): number {
 	return useSyncExternalStore(
 		tickSubscribe,

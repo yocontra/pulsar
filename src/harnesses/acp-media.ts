@@ -30,7 +30,6 @@ export type { AcpMediaRef } from "../transcripts/acp-images.ts";
 const MAX_FILES = 256;
 const MAX_MEDIA_BYTES = 32 * 1024 * 1024;
 
-/** Each archive owns its own bytes. Provider strings never name a local file. */
 export class AcpMediaWriter {
 	private readonly directory: string;
 	private bytes = 0;
@@ -113,9 +112,7 @@ export class AcpMediaWriter {
 					);
 					if (name) ref.name = name;
 				}
-			} catch {
-				/* The document is usable without a display filename. */
-			}
+			} catch {}
 		}
 		return ref;
 	}

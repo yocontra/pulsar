@@ -1,10 +1,8 @@
 import type { HarnessUi } from "./types.ts";
 
-/** Gemini. */
 export const gemini: HarnessUi = {
 	id: "gemini",
 	name: "Gemini",
-	// Mark: Simple Icons 16.36.0 (CC0), icons/googlegemini.svg.
 	icon: {
 		viewBox: "0 0 24 24",
 		paths: [

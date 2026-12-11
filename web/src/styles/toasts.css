@@ -1,5 +1,3 @@
-/* Sonner's toasts in our tokens (src/lib/toast.ts). Light and dark both come
-   from the --ds-* tokens, so the toaster stays on Sonner's light theme. */
 .p-toast-overlay {
 	position: fixed;
 	z-index: 999999999;
@@ -36,7 +34,6 @@
 	[data-description] {
 	color: var(--ds-text-3);
 }
-/* Status colors on the icon only: success, info, warning, error. */
 [data-sonner-toaster] [data-sonner-toast][data-type="success"] [data-icon] {
 	color: var(--ds-success);
 }

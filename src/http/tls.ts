@@ -3,31 +3,20 @@ import { readFileSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import * as tls from "node:tls";
 
-/**
- * A certificate the operator brings (`pulsar mesh on --cert --key [--ca]`):
- * for a self-hosted control server (Headscale), where `tailscale cert`
- * cannot work, or a company PKI. Pulsar reads the files where they are, so
- * a renewer (step-ca, certbot, a cron job) that replaces them is picked up.
- */
 export interface TlsFiles {
-	/** PEM: the leaf certificate first, then any intermediates. */
 	cert: string;
-	/** PEM private key for the leaf. */
 	key: string;
-	/** PEM root (or roots) that issued it, when not a public CA. */
 	ca?: string;
 }
 
 const PEM_CERT =
 	/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
 
-/** Every certificate in a PEM text, in order. */
 export function pemCertificates(text: string): string[] {
 	return text.match(PEM_CERT) ?? [];
 }
 
 const SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
-/** Apple refuses TLS server certificates valid longer than this (support.apple.com/103769). */
 const APPLE_MAX_DAYS = 825;
 const DAY = 86_400_000;
 
@@ -38,17 +27,12 @@ function publicRootCerts(): X509Certificate[] {
 }
 
 export interface CertReport {
-	/** No problem: the app can serve it (see `untrusted` for other nodes). */
 	ok: boolean;
 	problems: string[];
 	notes: string[];
-	/** Why Pulsar on other nodes would not trust it (no `ca`, not a public CA). */
 	untrusted?: string;
-	/** Days until the leaf expires (negative once expired). */
 	days?: number;
-	/** The leaf's issuer, for messages. */
 	issuer?: string;
-	/** The chain ends at a root Node's bundled store (a public CA) trusts. */
 	publicCa?: boolean;
 }
 
@@ -74,12 +58,6 @@ function cn(dn: string): string {
 	return /(?:^|\n)CN=([^\n]+)/.exec(dn)?.[1] ?? dn.replace(/\n/g, ", ");
 }
 
-/**
- * Checks a brought certificate for `dnsName`: files readable, key matches,
- * hostname, validity, chain order, a root that issued it (the `ca` file, a
- * public CA, or NODE_EXTRA_CA_CERTS), server-auth usage, the private key's
- * file mode, and Apple's limits. Read-only.
- */
 export function inspectCert(
 	files: TlsFiles,
 	dnsName: string,
@@ -118,7 +96,6 @@ export function inspectCert(
 		if (process.platform !== "win32") {
 			// sync-ok: as above
 			const mode = statSync(files.key).mode;
-			// World-readable is refused; group-readable (a renewer's group) is noted.
 			if ((mode & 0o007) !== 0)
 				problems.push(
 					`${files.key} is readable by every user: chmod 600 ${files.key}`,
@@ -164,7 +141,6 @@ export function inspectCert(
 			break;
 		}
 
-	// Which root vouches for the chain's last certificate.
 	const last = chain[chain.length - 1]!;
 	let caRoots: X509Certificate[] = [];
 	if (files.ca) {
@@ -206,12 +182,6 @@ export function inspectCert(
 	});
 }
 
-/**
- * Makes this process trust `ca` (PEM roots) for outgoing TLS (federation
- * requests, setup's and doctor's probes), on top of the public CAs. False
- * when this Node has no `tls.setDefaultCACertificates` (older releases):
- * then NODE_EXTRA_CA_CERTS must name the root.
- */
 export function trustCa(caFile: string): boolean {
 	const t = tls as typeof tls & {
 		setDefaultCACertificates?: (certs: string[]) => void;
@@ -224,10 +194,6 @@ export function trustCa(caFile: string): boolean {
 	return true;
 }
 
-/**
- * Calls `onChange` when the certificate or key file changes (polled: a
- * renewer usually replaces the file by renaming, which a file watch loses).
- */
 export function watchTlsFiles(
 	files: Pick<TlsFiles, "cert" | "key">,
 	onChange: () => void,

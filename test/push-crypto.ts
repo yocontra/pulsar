@@ -1,8 +1,6 @@
 import { expect } from "bun:test";
 import { createDecipheriv, createECDH, createHmac } from "node:crypto";
 
-/** A browser's side of Web Push in tests: its keys and RFC 8291 decryption. */
-
 function hkdf(salt: Buffer, ikm: Buffer, info: Buffer, len: number) {
 	const prk = createHmac("sha256", salt).update(ikm).digest();
 	return createHmac("sha256", prk)
@@ -11,7 +9,6 @@ function hkdf(salt: Buffer, ikm: Buffer, info: Buffer, len: number) {
 		.subarray(0, len);
 }
 
-/** Decrypts one aes128gcm record the way the browser does. */
 export function decrypt(body: Buffer, uaPrivate: Buffer, auth: Buffer): Buffer {
 	const salt = body.subarray(0, 16);
 	const idlen = body[20]!;
@@ -39,7 +36,6 @@ export function decrypt(body: Buffer, uaPrivate: Buffer, auth: Buffer): Buffer {
 	return plain.subarray(0, plain.length - 1);
 }
 
-/** A browser's push subscription keys (and the private half to decrypt). */
 export function browser() {
 	const ecdh = createECDH("prime256v1");
 	ecdh.generateKeys();

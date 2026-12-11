@@ -1,7 +1,6 @@
 import { lazyBody } from "./lazy.ts";
 import type { HarnessUi } from "./types.ts";
 
-/** Claude Code. */
 export const claude: HarnessUi = {
 	id: "claude",
 	title(approval) {
@@ -10,7 +9,6 @@ export const claude: HarnessUi = {
 		return null;
 	},
 	name: "Claude Code",
-	// Mark: Simple Icons 16.36.0 (CC0), icons/claude.svg.
 	icon: {
 		viewBox: "0 0 24 24",
 		paths: [

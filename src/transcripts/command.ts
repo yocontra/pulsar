@@ -1,9 +1,3 @@
-/**
- * Shell commands as people read them, for every harness: normalized `CommandRun`
- * for Claude Bash, Codex exec_command / local_shell / code-mode scripts,
- * OpenCode, and pi/omp. Pure: no I/O, no DOM, never evaluates scripts.
- */
-
 import { rec, trimStr as str } from "./shared.ts";
 
 export interface ShellStep {
@@ -24,7 +18,6 @@ export interface CommandRun {
 	script?: { code: string; lang: "typescript" };
 }
 
-/** A shell call's command line: `command`/`cmd`, a string or an argv array. */
 export function shellCommand(input: unknown): string {
 	const a = rec(input);
 	const action = rec(a.action);
@@ -38,7 +31,6 @@ export function shellCommand(input: unknown): string {
 	return typeof cmd === "string" ? cmd : "";
 }
 
-/** A shell or script call as a `CommandRun`, or null when the call names no command. */
 export function commandRun(name: string, input: unknown): CommandRun | null {
 	if (typeof input === "string") {
 		if (name !== "exec") return null;
@@ -88,10 +80,6 @@ function skipComment(src: string, i: number): number | null {
 	return null;
 }
 
-/**
- * Every `tools.exec_command(…)` call in a script, in source order, resolving
- * simple `const NAME = "…"` declarations and skipping comments/strings.
- */
 export function execCalls(script: string): CommandStep[] {
 	const src = script.slice(0, SCRIPT_MAX);
 	const out: CommandStep[] = [];
@@ -368,7 +356,6 @@ export interface ScriptResult {
 	wallMs?: number;
 }
 
-/** Codex code-mode output with exec_command results unwrapped. */
 export function scriptResult(text: string): ScriptResult {
 	const head =
 		/^Script (?:completed|failed)[^\n]*\n(?:Wall time:? ([\d.]+) ?(ms|s)[^\n]*\n)?(?:Output:\n?)?/.exec(
@@ -416,7 +403,6 @@ function execResult(
 	}
 }
 
-/** Formats a working directory relative to `project` or `~` for display. */
 export function folderLabel(
 	dir: string | undefined | null,
 	project: string | undefined | null,

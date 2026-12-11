@@ -1,7 +1,3 @@
-/**
- * Multi-pane split view and docked terminal drawer state.
- * Persisted per device in localStorage (`pulsar.splits.v1`, `pulsar.termHeight.v1`).
- */
 import type { TerminalMode } from "../api/types.ts";
 import { hrefFor, navigate, type Route, route } from "./router.ts";
 import { batch, signal } from "./signals.ts";
@@ -313,8 +309,6 @@ export function toggleMaximizePane(id: string) {
 	maximizedPaneId.value = maximizedPaneId.peek() === id ? null : id;
 	persistSplits();
 }
-
-// ------------------------------------------------------------ terminal drawer
 
 export function clampTermHeight(h: number): number {
 	return Math.min(TERM_HEIGHT_MAX, Math.max(TERM_HEIGHT_MIN, Math.round(h)));

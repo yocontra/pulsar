@@ -1,7 +1,3 @@
-/**
- * The desktop session header's issue chip: "#1378" opens the issue card in
- * a popover. The sidebar's menu (`showIssue`) opens it too.
- */
 import { CircleDotIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";

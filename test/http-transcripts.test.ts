@@ -17,7 +17,6 @@ const PI = join(
 	"2026-11-10T12-00-00-000Z_0000dddd-1111-4222-8333-444455556666.jsonl",
 );
 
-/** One pi session record: a user message. */
 const line = (id: string, text: string) =>
 	`${JSON.stringify({
 		type: "message",
@@ -53,13 +52,6 @@ async function openEvents(lastEventId?: string) {
 	};
 }
 
-/**
- * Subscribes a stream to an agent's transcript and waits until its watcher
- * is attached. The watcher starts at the end of the file on its first tick,
- * which runs after the PUT returns: a line appended before that tick is
- * history, never a live event. The app pages after subscribing (the page
- * waits for the watcher); a test that appends at once must wait too.
- */
 async function follow(
 	s: { subscribe: (session: string | null) => Promise<Response> },
 	agentId: string,
@@ -155,20 +147,17 @@ describe("live transcripts over SSE", () => {
 		const s = await openEvents();
 		expect((await s.subscribe(agent.id)).status).toBe(200);
 		expect(service.transcripts.tailer.subscribers(agent.id)).toBe(1);
-		// Subscribed first; now the page, then a live append.
 		const page = await api(
 			`/api/v1/agents/${encodeURIComponent(agent.id)}/transcript`,
 		);
 		expect(page.status).toBe(200);
 		appendFileSync(files.get("live-1")!, line("live-a", "hello from the file"));
-		// The hub's coalescing tick is a minute away: this arrives on its own.
 		await until(() => transcripts(s.events, agent.id).length > 0, 2000);
 		const got = transcripts(s.events, agent.id).flatMap(
 			(e) => e.data.events as TranscriptEvent[],
 		);
 		expect(got.map((e) => e.id)).toEqual(["live-a"]);
 		expect(got[0]!.text).toBe("hello from the file");
-		// Two records written together arrive as one batch.
 		const before = transcripts(s.events, agent.id).length;
 		appendFileSync(
 			files.get("live-1")!,
@@ -193,7 +182,6 @@ describe("live transcripts over SSE", () => {
 			`/api/v1/agents/${encodeURIComponent(agent.id)}/transcript?stream=${s.streamId}`,
 		);
 		expect(page.status).toBe(200);
-		// The page call itself attached the stream's watcher.
 		expect(service.transcripts.tailer.subscribers(agent.id)).toBe(1);
 		appendFileSync(files.get("stream-1")!, line("after-page", "right after"));
 		await until(() => transcripts(s.events, agent.id).length > 0, 2000);
@@ -202,7 +190,6 @@ describe("live transcripts over SSE", () => {
 				(e.data.events as TranscriptEvent[]).map((x) => x.id),
 			),
 		).toEqual(["after-page"]);
-		// Another login's or an unknown stream changes nothing (still a page).
 		expect(
 			(
 				await api(
@@ -210,7 +197,6 @@ describe("live transcripts over SSE", () => {
 				)
 			).status,
 		).toBe(200);
-		// A later full subscription keeps or drops it as usual.
 		await s.subscribe(null);
 		expect(service.transcripts.tailer.subscribers(agent.id)).toBe(0);
 		s.close();
@@ -263,11 +249,9 @@ describe("live transcripts over SSE", () => {
 		appendFileSync(files.get("refloor-1")!, line("seen-0", "before"));
 		await until(() => transcripts(phone.events, agent.id).length > 0, 2000);
 		const lastId = transcripts(phone.events, agent.id).at(-1)!.id;
-		// The phone goes to the background; nobody else watches, so the topic goes.
 		phone.close();
 		await until(() => service.transcripts.tailer.subscribers(agent.id) === 0);
 		appendFileSync(files.get("refloor-1")!, line("unseen-1", "while away"));
-		// A desktop opens the same session: the topic is made again, empty.
 		const desk = await openEvents();
 		await follow(desk, agent.id);
 		appendFileSync(files.get("refloor-1")!, line("seen-1", "after"));
@@ -292,14 +276,12 @@ describe("live transcripts over SSE", () => {
 	});
 });
 
-/** A 1×1 PNG. */
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const SVG = Buffer.from(
 	'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
 ).toString("base64");
 
-/** A pi agent whose transcript has a tool result with images. */
 function imageAgent(sessionId: string): Agent {
 	const agent = addAgent(sessionId, false);
 	const file = join(dir, `${sessionId}.jsonl`);
@@ -338,7 +320,6 @@ describe("transcript images", () => {
 	test("an event's image URL serves the bytes with safe headers", async () => {
 		const agent = imageAgent("img-1");
 		const images = await imagesOf(agent);
-		// The SVG block is dropped; the PNG and the mislabeled SVG remain.
 		expect(images.map((i) => [i.id, i.mediaType])).toEqual([
 			["r1#img0", "image/png"],
 			["r1#img1", "image/png"],
@@ -352,7 +333,6 @@ describe("transcript images", () => {
 		expect(res.headers.get("content-disposition")).toBe("inline");
 		expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 		expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
-		// Media bytes are never active content, even opened on their own.
 		expect(res.headers.get("content-security-policy")).toBe(
 			"sandbox; default-src 'none'",
 		);
@@ -365,7 +345,6 @@ describe("transcript images", () => {
 		expect(fake.status).toBe(415);
 		expect(fake.headers.get("cache-control")).toBe("no-store");
 		expect(fake.headers.get("content-type")).toContain("application/json");
-		// The dropped SVG block has no image id to serve.
 		const dropped = await api(images[0]!.url.replace("img0", "img2"));
 		expect(dropped.status).toBe(404);
 	});

@@ -74,7 +74,6 @@ export interface PoolView extends ActingRelay {
 		input: InspectInput,
 		as: Principal,
 	): Promise<RemoteAnswer>;
-	/** One part frame of the files a home node built for `inspect`. */
 	inspectPart?(
 		address: string,
 		token: string,
@@ -82,15 +81,9 @@ export interface PoolView extends ActingRelay {
 		offset: number,
 		as: Principal,
 	): Promise<{ data: string; bytes: number }>;
-	/** Every remote machine this node knows, with how it is reached. */
 	machines(): PoolMachine[];
 	machine(machineId: string): PoolMachine | undefined;
-	/** Bumps whenever anything above changes (live views recompute then). */
 	version(): number;
-	/**
-	 * Hands one message for agents on one peer to the outbox. Returns each
-	 * target's first receipt state and detail ("waiting, studio is offline").
-	 */
 	enqueue(
 		machineId: string,
 		message: Message,
@@ -98,10 +91,6 @@ export interface PoolView extends ActingRelay {
 		fromUser: boolean,
 		targets: Agent[],
 	): Pick<Receipt, "state" | "detail" | "via">;
-	/**
-	 * Asks every reachable peer about its own agents (`act: ask`), as `as`.
-	 * Machines that do not answer in time are left out (`missing`).
-	 */
 	ask(
 		q: AskRequest,
 		as?: Principal,
@@ -109,10 +98,6 @@ export interface PoolView extends ActingRelay {
 		answers: { machineId: string; response: AskResponse }[];
 		missing: string[];
 	}>;
-	/**
-	 * Message search on every reachable peer (`act: search.messages`), as
-	 * `as`; hits name each peer's own agent ids. Absent before message search.
-	 */
 	searchMessages?(
 		q: string,
 		limit: number,
@@ -138,7 +123,6 @@ export interface PoolView extends ActingRelay {
 		as: Principal,
 	): Promise<SavedSessionHit[]>;
 	savedAgent?(address: string, as: Principal): Promise<AgentRow>;
-	/** Message search in one remote agent's transcript, on its home node (ids are pool addresses). */
 	searchAgentMessages?(
 		address: string,
 		q: string,
@@ -150,13 +134,7 @@ export interface PoolView extends ActingRelay {
 		nextCursor?: string;
 		legacyRange?: true;
 	}>;
-	/** Transcripts of remote agents, read through their home node. */
 	readonly transcripts: RemoteTranscripts;
-	/**
-	 * A remote agent's subagents, from its home node (ids are pool
-	 * addresses). Absent before subagents existed; older peers answer
-	 * not_found.
-	 */
 	subagents?(
 		address: string,
 		as?: Principal,
@@ -302,7 +280,6 @@ export function splitSubagentId(
 	return { parentId: id.slice(0, at), key };
 }
 
-/** Local subagent IDs have a `harness:` prefix (no `/`); pool machine IDs are UUIDs without `:`. */
 export function isLocalSubagentId(id: string): boolean {
 	const parts = splitSubagentId(id);
 	return Boolean(
@@ -323,7 +300,6 @@ export function splitAddress(
 	return { machineId: id.slice(0, slash), localId: id.slice(slash + 1) };
 }
 
-/** Chunks carry no authority; they write into uploads verified by the home node's passkey check. */
 export interface RemoteAttachments {
 	forwardLines?(
 		parent: string,

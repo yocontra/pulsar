@@ -52,11 +52,6 @@ export interface HttpRouteContext {
 	resolveAgentId: (id: string) => string;
 }
 
-// img-src: the app shows transcript images as blob: URLs it fetched with X-Pulsar.
-// frame-src: a transcript PDF opens in an in-app frame from such a blob: URL
-// (the app checks the bytes are application/pdf first); nothing else frames.
-// frame-ancestors 'self': WebKit applies this CSP to that blob: document too,
-// so 'none' would refuse it; other origins still can't frame the app.
 export const CSP =
 	"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
@@ -85,8 +80,6 @@ export const STATUS: Record<string, number> = {
 	not_implemented: 501,
 	unreachable: 503,
 	upgrade: 426,
-	// Git actions (src/git-actions.ts): git said no, a guard refused, or the
-	// operator must confirm first (the agent works; the default branch).
 	git_failed: 409,
 	git_refused: 409,
 	confirm_busy: 409,
@@ -171,19 +164,15 @@ export const Q = {
 	}),
 	usage: z.object({
 		period: z.enum(["24h", "7d", "30d", "90d"]).default("7d"),
-		/** Minutes east of UTC, for local days. */
 		tz: z.coerce.number().int().min(-1440).max(1440).default(0),
-		/** Read new session lines first (waits a few seconds at most). */
 		refresh: z.enum(["0", "1"]).optional(),
 	}),
-	/** `refresh=1`: run doctor now on every machine, not a recent report. */
 	diagnostics: z.object({ refresh: z.enum(["0", "1"]).optional() }),
 };
 
 export const PriceNumber = z.number().min(0).max(10_000);
 export const UsagePriceBody = strictObj({
 	model: z.string().min(1).max(200),
-	/** Dollars per million tokens; null drops the edit (back to the default). */
 	price: strictObj({
 		input: PriceNumber,
 		output: PriceNumber,
@@ -195,11 +184,9 @@ export const UsagePriceBody = strictObj({
 
 export const LimitSettingsBody = strictObj({
 	enabled: z.boolean().optional(),
-	/** 1 to 3 whole percents from 1 to 99. */
 	thresholds: z.array(z.number().int().min(1).max(99)).min(1).max(3).optional(),
 });
 
-/** How long `GET /usage?refresh=1` waits for the scan before answering anyway. */
 export const USAGE_REFRESH_WAIT_MS = 8000;
 
 export const SendBody = strictObj({
@@ -249,7 +236,6 @@ export const SubscriptionBody = strictObj({
 		.nullable()
 		.default(null),
 	session: z.string().max(300).nullable().default(null),
-	/** Agents whose subagent list the app shows (an expanded row, a page). */
 	subagents: z.array(z.string().max(300)).max(50).default([]),
 	query: z.string().max(4000).nullable().default(null),
 	results: z
@@ -262,9 +248,7 @@ export const SubscriptionBody = strictObj({
 		.nullable()
 		.default(null),
 	receipts: z.array(z.string().max(100)).max(50).default([]),
-	/** Agents whose queue strip the app shows. */
 	queue: z.array(z.string().max(300)).max(10).default([]),
-	/** Agents whose git status the app shows. */
 	git: z.array(z.string().max(300)).max(20).default([]),
 	changes: z
 		.object({
@@ -275,11 +259,8 @@ export const SubscriptionBody = strictObj({
 		.default(null),
 });
 
-/** `POST /agents/:id/attachments`: the manifest (checked by the handler) and, on another machine, the assertion. */
 export const AttachmentsBody = actingObj({ manifest: z.unknown() });
-/** `POST /api/v1/client-errors`: may come as a beacon, without X-Pulsar. */
 export const CLIENT_ERRORS = "/api/v1/client-errors";
-/** `PUT /api/v1/agents/:id/attachments/:upload/:index`: exempt from the 2 MB JSON limit. */
 export const ATTACHMENT_PUT =
 	/^\/api\/v1\/agents\/.+\/attachments\/[^/]+\/\d+$/;
 export const Decision = z.enum([
@@ -289,14 +270,12 @@ export const Decision = z.enum([
 	"answer",
 ]);
 export const AssertionOnlyBody = actingObj({});
-/** `POST /acting/options`: the home node's challenge for one acting op (src/service/acting.ts). */
 export const ActingOptionsBody = strictObj({
 	op: z.enum(ACTING_OPS),
 	agent: z.string().max(600).optional(),
 	machine: z.string().max(200).optional(),
 	params: z.unknown().optional(),
 });
-/** `POST /agents/launch`: params go to the handler as sent (the challenge signs them). */
 export const LaunchBody = actingObj({
 	machine: z.string().max(200).optional(),
 	params: z.unknown(),
@@ -442,15 +421,12 @@ export const WhyQuery = z.object({
 	sha: z.string().min(4).max(64),
 	repoRoot: optionalText(4096),
 });
-// The answer is checked against its prompt by the approvals service.
 export const Answer = z.record(z.string(), z.unknown()).optional();
 export const ApprovalOptionsBody = strictObj({
 	decision: Decision,
 	note: z.string().max(2000).optional(),
 	answer: Answer,
 });
-// A passkey assertion, or (a prompt on this machine) the request's passkey
-// session plus the input hash and rules the card showed.
 export const DecideBody = ApprovalOptionsBody.extend({
 	assertion: z.record(z.string(), z.unknown()).optional(),
 	inputHash: z.string().max(128).optional(),
@@ -501,7 +477,6 @@ export function parse<T extends z.ZodType>(
 	return r.data;
 }
 
-/** Routes that change what the user is told or who is signed in need a passkey session. */
 export function requireSession(c: Context<Env>) {
 	if (!c.get("session"))
 		fail(

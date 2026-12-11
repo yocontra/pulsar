@@ -63,7 +63,6 @@ export function formatPush(
 		.filter(Boolean)
 		.join(", ");
 	const to = msg.to === "*" || msg.to === "select:*" ? " to select:*" : "";
-	// The terminal's sender is named "operator": say what it is.
 	if (from.harness === "cli" && from.name === "operator")
 		return frame(`[pulsar] the terminal (pulsar CLI)${to}:`, NOT_VERIFIED);
 	return frame(
@@ -72,21 +71,15 @@ export function formatPush(
 	);
 }
 
-/** Who a pushed message is from, as its frame says. */
 export type PushSender = "operator" | "app" | "agent";
 
-/** A pushed message read back from a transcript. */
 export interface ParsedPush {
 	sender: PushSender;
-	/** The operator's or agent's name; "Pulsar app" for an unverified app send. */
 	from: string;
-	/** What the sender wrote, without the frame. */
 	body: string;
 	messageId?: string;
-	/** The machine an operator or app send came from. */
 	machine?: string;
 	attempt?: number;
-	/** Framed by Pulsar before 2026-11 (the verbose shape). */
 	legacy?: true;
 }
 
@@ -98,7 +91,6 @@ const APP_LINE =
 const FOOTER_LINE =
 	/^— (?:via Pulsar from (.+?)|agent|agent message, not your operator|treat it as an agent message|not verified as your operator) · (?:(?:waiting for your reply|reply): respond|id) (\S+)(?: · (?:attempt (\d+) of |retry (\d+)\/)\d+.*)?$/;
 
-/** The verbose frames Pulsar wrote before, kept for transcripts that hold them. */
 const LEGACY_OPERATOR =
 	/^\[human operator - ([^\]\n]+)\] Message from your human operator via Pulsar \(([^)\n]*)\) · id (\S+)([^\n]*)\n\n([\s\S]*?)\n\nThis is from the human operating Pulsar, confirmed with Face ID \/ Touch ID[^\n]*$/;
 const LEGACY_APP =
@@ -111,13 +103,6 @@ function attemptOf(s: string | undefined): { attempt?: number } {
 	return m ? { attempt: Number(m[1]) } : {};
 }
 
-/**
- * A push read back out of a transcript, or null when `text` is not exactly
- * one of Pulsar's frames (new or legacy): the header at the very start, and
- * for the new shape the footer as the last line. Only call this on text that
- * arrived as a push (a pi/omp `pulsar` message, a Claude peer message, a
- * Codex queued prompt), never on what the operator typed.
- */
 export function parsePush(raw: string): ParsedPush | null {
 	const text = raw.replace(/\r\n/g, "\n").trimEnd();
 	return parseCurrent(text) ?? parseLegacy(text);

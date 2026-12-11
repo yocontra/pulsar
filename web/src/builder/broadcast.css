@@ -1,5 +1,3 @@
-/* Broadcast (builder/Builder.tsx): sentence, audience map, composer, results. */
-
 .bc-sentence {
 	margin: 0;
 	font: var(--ds-weight-semibold) 24px / 1.5 var(--ds-font-display);

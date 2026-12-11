@@ -1,7 +1,3 @@
-/**
- * Composer attachments, the `@` file menu and Stop (attach.tsx, one lazy
- * chunk loaded with the first composer).
- */
 import { lazy } from "../../lib/lazy.tsx";
 import { registerSlot } from "../../lib/registry.tsx";
 

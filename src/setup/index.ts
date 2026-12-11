@@ -50,7 +50,6 @@ function hasExistingInstall(): boolean {
 	}
 }
 
-/** The package root (holds package.json, dist/, skills/), found by walking up. */
 function packageRoot(): string {
 	let dir = dirname(fileURLToPath(import.meta.url));
 	for (let i = 0; i < 5; i++) {
@@ -88,7 +87,6 @@ async function uninstall(yes: boolean, dryRun: boolean): Promise<number> {
 	console.log(`  - remove ${tilde(installRoot())}`);
 	if (dryRun) return 0;
 	const run = async () => {
-		// Before the install folder goes: the service runs from it.
 		if (service) {
 			try {
 				await removeService(serviceEnv());
@@ -203,7 +201,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 	const wanted = values.client
 		?.flatMap((c) => c.split(","))
 		.map((c) => c.trim().toLowerCase())
-		// `--client none`: configure no agents (a server: only the `pulsar` command).
 		.filter((c) => c && c !== "none");
 	const unknown = wanted?.filter((w) => !CLIENTS.some((c) => c.id === w));
 	if (unknown?.length) {
@@ -216,7 +213,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 	const selected = wanted
 		? CLIENTS.filter((c) => wanted.includes(c.id))
 		: detected;
-	// The mesh is asked about at the end; `--mesh` turns it on (or refreshes it) without asking.
 	const meshWasOn = meshIsOn();
 	const meshPlanned = !!values.mesh;
 
@@ -225,9 +221,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	let source: string | null = null;
 	try {
 		source = packageRoot();
-	} catch {
-		// Reported when the build is copied.
-	}
+	} catch {}
 	const buildCurrent =
 		source !== null && buildIsCurrent(source, installRoot(), VERSION);
 	const installDir = join(installRoot(), "current");
@@ -240,13 +234,11 @@ export async function runSetup(argv: string[]): Promise<number> {
 		cli: join(installDir, "dist", "cli.js"),
 		skillsRoot: join(installDir, "skills"),
 		...(source ? { skillsOrigin: join(source, "skills") } : {}),
-		// Read from the build being installed: the stable copy is replaced later.
 		skills: skillNames(join(source ?? installDir, "skills")),
 		mcp: !values["no-mcp"],
 		skillsDir,
 	};
 	const actions: Action[] = selected.flatMap((c) => c.plan(ctx));
-	// The `pulsar` command every hint names, from the stable copy.
 	const shim = shimPath();
 	actions.push({
 		client: "pulsar",
@@ -256,7 +248,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 		undo: { type: "shim", path: shim },
 		check: () => shimIsCurrent(ctx.node, ctx.cli),
 	});
-	// `pulsar mesh on` runs the approvals step itself.
 	const steps = (meshPlanned ? [] : SETUP_STEPS).filter(
 		(s) =>
 			!s.skipped?.(
@@ -273,13 +264,11 @@ export async function runSetup(argv: string[]): Promise<number> {
 		: [];
 	const dropHook = dropHooks.length > 0;
 	if (skillsDir) {
-		// An older `--skills-dir <dir>/pulsar` names the skill's own folder.
 		const dir = skillsDir.endsWith("/pulsar") ? dirname(skillsDir) : skillsDir;
 		for (const name of ctx.skills)
 			actions.push(skillAction("skills", dir, name, ctx));
 	}
 
-	// Read-only checks: on an existing install, show only what needs changing.
 	const paths = { node: ctx.node, cli: ctx.cli };
 	const statuses = new Map<string, StepStatus>();
 	for (const step of steps)
@@ -292,29 +281,22 @@ export async function runSetup(argv: string[]): Promise<number> {
 		(buildCurrent ? 1 : 0) +
 		(actions.length - pending.length) +
 		steps.filter((s) => statuses.get(s.id) === "current").length;
-	// Repairs: out of date, but set up by an earlier run. Anything else is new.
 	const isRepair = (a: Action) =>
 		existing && !!a.check && recorded.has(JSON.stringify(a.undo));
 	const staleSteps = steps.filter((s) => statuses.get(s.id) === "stale");
 	const newSteps = steps.filter((s) => statuses.get(s.id) === null);
 	const nothingToDo =
 		existing && buildCurrent && pending.length === 0 && !dropHook;
-	// Set up earlier but out of date: repaired without asking.
 	const repairs = staleSteps.length;
-	// Only new things need a yes; repairs of an existing install go ahead on a
-	// terminal (without one, an agent ran it: it still needs --yes).
 	const needsYes =
 		!existing ||
 		pending.some((a) => !isRepair(a)) ||
 		dropHook ||
 		newSteps.length > 0;
 	const askMesh = !existing && !meshWasOn && !meshPlanned && !values.yes;
-	// Anything to do at all: a step that is new (the approvals hook once the
-	// mesh is on) counts too, though no action is pending.
 	const quiet = nothingToDo && !repairs && newSteps.length === 0;
 	const verbose = !!values["dry-run"] || !!values.verbose;
 
-	// The header: the animated logo on every run in a terminal that can show it.
 	const subtitle = `${
 		previous && previous.version !== VERSION
 			? `${previous.version} → ${VERSION}`
@@ -340,9 +322,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		}`,
 	);
 
-	// The plan: one row per agent.
 	const plan: Row[] = [];
-	// The build is the `pulsar` row's first item.
 	const withBuild = (client: string, text: string) =>
 		client === "pulsar" && !buildCurrent
 			? text
@@ -386,7 +366,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 			client: "mesh",
 			text: "ask whether to turn on the agent mesh",
 		});
-	// One width for the plan and the result rows, so they line up.
 	const width = Math.max(
 		0,
 		...plan.map((r) => r.client.length + 2),
@@ -397,7 +376,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 		for (const line of rows(plan, width)) console.log(line);
 	}
 	if (verbose && (pending.length || !buildCurrent)) {
-		// The audit view: every file and command.
 		console.log("");
 		if (!buildCurrent)
 			console.log(
@@ -433,7 +411,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 		console.log(s.dim("\n--dry-run: nothing changed."));
 		return 0;
 	}
-	// The questions, all up front: the rest runs without stopping.
 	const tty = !!process.stdin.isTTY;
 	let approved = !!values.yes;
 	let skipNew = false;
@@ -447,7 +424,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 			if (await confirm("\nApply?")) approved = true;
 			else if (!nothingToDo) return 1;
 			else {
-				// Only a new step was offered: skip it, keep the rest.
 				skipNew = true;
 				console.log(
 					s.inlineCode(s.dim("Skipped · `--no-approvals` stops the offer")),
@@ -455,7 +431,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 			}
 		}
 	}
-	// The mesh, asked now but run last: it ends with the app's QR code.
 	const wantMesh =
 		meshPlanned ||
 		(askMesh &&
@@ -498,7 +473,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 		const errors: string[] = [];
 		for (const a of list) {
 			try {
-				// Re-check because an updated build can change check().
 				if (!isCurrent(a)) a.apply();
 				state.undo.push({ client: a.client, undo: a.undo });
 			} catch (e) {
@@ -528,7 +502,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 			);
 		}
 	}
-	// Keep undo entries from earlier runs for clients not touched this time.
 	const removed = new Set(dropHooks.map((item) => JSON.stringify(item.undo)));
 	for (const old of previous?.undo ?? []) {
 		if (!removed.has(JSON.stringify(old)))
@@ -546,14 +519,11 @@ export async function runSetup(argv: string[]): Promise<number> {
 	stepCtx.width = width;
 	for (const step of steps) {
 		if (skipNew && statuses.get(step.id) === null) continue;
-		// Answered on an earlier run (installed): keep or repair it, never ask again.
 		if (!(await runSetupStep(step, stepCtx, statuses.get(step.id)))) failures++;
 	}
-	// Steps may have recorded undo entries.
 	saveState(state);
 
 	await restartOutdatedDaemon(buildChanged);
-	// Only what needs attention: the full list is `pulsar doctor`.
 	const { runDoctor } = await import("./doctor.ts");
 	await runDoctor({ quiet: true, problemsOnly: true });
 	console.log(
@@ -569,7 +539,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 	}
 	for (const fn of outro) await fn();
 	if (!wantMesh) {
-		// A re-run with nothing to change: the summary above says it all.
 		if (!quiet && !skipNew) {
 			console.log(
 				`${s.bold("Next")}  ${s.inlineCode('`pulsar ls`, or ask any agent to "list agents with pulsar"')}`,
@@ -585,7 +554,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 	const { meshOn } = await import("./mesh-cli.ts");
 	const mesh = await meshOn({
 		...meshOpts,
-		// The approvals hooks only when this run configures the client.
 		claude: selected.some((c) => c.id === "claude"),
 		antigravity: selected.some((c) => c.id === "antigravity"),
 		confirmed: true,
@@ -593,7 +561,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 	return failures || mesh ? 1 : 0;
 }
 
-/** Resolves once process `pid` has exited, or after `ms`. */
 async function waitForExit(pid: number | undefined, ms: number) {
 	if (!pid) return;
 	const deadline = Date.now() + ms;
@@ -607,7 +574,6 @@ async function waitForExit(pid: number | undefined, ms: number) {
 	}
 }
 
-/** Moves the daemon or service to this build when outdated or unhealthy. */
 async function restartOutdatedDaemon(buildChanged: boolean) {
 	const {
 		installService,
@@ -617,7 +583,6 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 		serviceNeedsRepair,
 	} = await import("./service.ts");
 	if (serviceInstalled()) {
-		// Already restarted on this version in this process.
 		if (serviceInstalledThisRun()) return;
 		const env = serviceEnv();
 		const repair = await serviceNeedsRepair(env);
@@ -645,12 +610,9 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 			return s;
 		});
 		if (!status) return;
-		// Start the new daemon (from `current`) as soon as the old one is gone:
-		// while it still holds its lock, no client starts another.
 		await waitForExit(status.pid, 10_000);
 		let error: unknown;
 		for (let attempt = 0; attempt < 2; attempt++) {
-			// A daemon started moments ago (by any client) blocks a new start for SPAWN_GAP_MS.
 			if (attempt) await new Promise((r) => setTimeout(r, SPAWN_GAP_MS));
 			const fresh = new DaemonClient();
 			try {

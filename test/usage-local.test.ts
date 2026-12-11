@@ -29,7 +29,6 @@ import { rootsIn, write } from "./usage-fixtures.ts";
 const HOUR = 3_600_000;
 const T = Math.floor((Date.now() - 2 * HOUR) / HOUR) * HOUR + 60_000;
 
-/** Shaped like omp's real models.yml (no keys; ids with `:` and `/`). */
 const OMP_YAML = `providers:
     ollama:
         api: openai-responses
@@ -126,7 +125,6 @@ describe("local providers", () => {
 			ollama: "https://ollama.example.com",
 		});
 		expect(isLocalProvider("splash", "local/heretic-pure", ps)).toBe(true);
-		// A remote Ollama is not local despite the name.
 		expect(isLocalProvider("ollama", "qwen3.8:27b", ps)).toBe(false);
 	});
 
@@ -230,9 +228,7 @@ describe("local prices", () => {
 			cacheWrite5m: 0,
 			cacheWrite1h: 0,
 		});
-		// A tagged id a hosted API also sells still costs 0.
 		expect(priceFor(tagLocal("gpt-6.2-sol"), table)?.input).toBe(0);
-		// A name alone is not detection.
 		expect(priceFor("local/heretic-pure", table)).toBeNull();
 		expect(priceFor("qwen3.8:27b", table)).toBeNull();
 	});
@@ -264,7 +260,6 @@ describe("scanner", () => {
 			piLine("ollama", "qwen3.8:27b", T, "a3"),
 			piLine("opencode-go", "deepseek-v4.1-flash", T, "a4"),
 		]);
-		// pi has no config: Ollama counts by name.
 		write(join(dir, "pi", "sessions", "-work", "1_b.jsonl"), [
 			piLine("ollama", "gemma4:12b", T, "b1"),
 			piLine("hosted", "shared-model", T, "b2"),
@@ -427,10 +422,8 @@ VALUES (?, ?, ?, '/w', 's', ?, 0, 0, 0, 0, 1)`,
 				input: 105,
 				records: 2,
 			},
-			// pi's config (none here) does not vouch for it.
 			{ harness: "pi", model: "local/heretic-pure", input: 11, records: 1 },
 		]);
-		// Once only: a later untagged row stays as stored.
 		ins.run(hour + HOUR, "omp", "local/heretic-pure", 1);
 		await usage.scanner.scan();
 		const again = store.db

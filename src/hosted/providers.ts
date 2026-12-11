@@ -85,7 +85,6 @@ async function cliEnvironment(): Promise<NodeJS.ProcessEnv> {
 }
 
 async function runCli(bin: string, args: string[], stdin?: string) {
-	// Codex Cloud can write account metadata to error.log in its working directory.
 	const cwd = await mkdtemp(join(tmpdir(), "pulsar-hosted-"));
 	try {
 		return await exec(bin, args, {
@@ -109,7 +108,6 @@ class CursorHttpError extends Error {
 	}
 }
 
-// These responses reject the operation before creating an agent or run.
 const CURSOR_REJECTION_CODES = new Set([400, 401, 403, 404, 409, 422, 429]);
 
 async function readCursor(
@@ -211,7 +209,6 @@ async function cursorWithLatestRun(
 				cursorRepositories(object(run.git)?.branches, "repoUrl"),
 		};
 	} catch {
-		// The agent stays visible if this run cannot be read.
 		return task;
 	}
 }
@@ -533,9 +530,7 @@ export async function readHosted(
 				}),
 			};
 		}
-	} catch {
-		// Provider errors can include local paths, credentials or response bodies.
-	}
+	} catch {}
 	return { state: "unavailable", detail: "read-failed" };
 }
 

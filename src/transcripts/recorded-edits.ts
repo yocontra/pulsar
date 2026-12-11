@@ -1,7 +1,6 @@
 import { rec as record } from "./shared.ts";
 import type { RecordedEdit } from "./types.ts";
 
-/** Result metadata crosses the transcript wire on the call and its result. Never copy snapshots. */
 const MAX_FILES = 32;
 const MAX_BYTES = 32_768;
 const MAX_ROWS = 512;
@@ -32,8 +31,6 @@ function unified(lines: string[]) {
 	return `${lines.slice(start).join("\n")}\n`;
 }
 
-/** OMP numbers context and removals from the old file, and additions from the new one.
- * Only the first pipe separates metadata; all later pipes are source text. */
 function numbered(lines: string[]) {
 	let old = 1,
 		next = 1,
@@ -108,8 +105,6 @@ export function recordedEdits(
 					? f.diff
 					: undefined;
 		if (raw === undefined) continue;
-		// Native pi omits details.path. Its patch headers contain the exact path
-		// even when a transcript page starts after the original tool call.
 		const pair =
 			/^--- ([^\t\r\n]+)(?:\t[^\n]*)?\r?\n\+\+\+ ([^\t\r\n]+)(?:\t[^\n]*)?\r?\n/.exec(
 				raw.slice(0, 8300),

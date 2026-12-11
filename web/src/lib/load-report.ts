@@ -1,9 +1,3 @@
-/**
- * App load error reports (web/public/boot.js sends them to the daemon,
- * `POST /api/v1/client-errors`): what failed to load, for `pulsar doctor`
- * and the failure screens' "Copy details".
- */
-
 export type LoadErrorKind =
 	| "boot"
 	| "chunk"
@@ -13,7 +7,6 @@ export type LoadErrorKind =
 	| "sw-install"
 	| "sw-activate";
 
-/** The report as boot.js made it (src/diagnostics/client-errors.ts). */
 export interface LoadReport {
 	kind: LoadErrorKind;
 	build: string;
@@ -24,22 +17,17 @@ export interface LoadReport {
 
 declare global {
 	interface Window {
-		/** public/boot.js: report a load error (deduped, rate limited); settles when sent. */
 		__pulsarReport?: (
 			kind: LoadErrorKind,
 			err: unknown,
 			urls?: string[],
 		) => Promise<unknown>;
-		/** public/boot.js: the last report sent. */
 		__pulsarLastLoadError?: LoadReport;
-		/** public/boot.js: "CHUNK-TypeError · UsageView.x.js". */
 		__pulsarLoadCode?: (r: LoadReport) => string;
-		/** public/boot.js: the last report as text to paste. */
 		__pulsarLoadDetails?: () => string;
 	}
 }
 
-/** Report a load error to the daemon; settles when sent (never rejects). */
 export function reportLoad(
 	kind: LoadErrorKind,
 	err: unknown,
@@ -52,7 +40,6 @@ export function reportLoad(
 	}
 }
 
-/** The last report's short code and its text to paste, or null. */
 export function lastLoadReport(): { code: string; details: string } | null {
 	try {
 		const r = window.__pulsarLastLoadError;

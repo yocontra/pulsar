@@ -128,11 +128,9 @@ const FED_INTERVALS: FederationIntervals = {
 	peerSendsPerMinute: 600,
 };
 
-/** A `/fed` stream this node serves, and who it was opened for. */
 interface ServedStream {
 	who: Identity;
 	machineId: string;
-	/** Opened with the user role (approvals, transcripts, changes). */
 	asOwner: boolean;
 	team: boolean;
 	end: () => void;
@@ -157,7 +155,6 @@ const MAX_STREAMS_PER_PEER = 4;
 const MAX_TRANSCRIPTS_PER_PEER = 16;
 const ACTS_PER_MINUTE = 600;
 
-/** A request body as text, or null once it passes `max` bytes (read as it streams, never whole). */
 async function readCapped(req: Request, max: number): Promise<string | null> {
 	if (Number(req.headers.get("content-length") ?? 0) > max) return null;
 	if (!req.body) return "";
@@ -208,7 +205,6 @@ function sseResponse(body: ReadableStream<Uint8Array>): Response {
 
 const ACTING_RUN_TIMEOUT_MS = 180_000;
 
-/** Pool link manager, message outbox, action relay, and `/fed/v1` HTTP handler. */
 export class Federation implements PoolView {
 	readonly state = new PoolState();
 	readonly feed: LocalFeed;
@@ -427,8 +423,6 @@ export class Federation implements PoolView {
 		this.service.attachPool(null);
 	}
 
-	// --- PoolView ---
-
 	sharedSessionUrl(address: string): string | null {
 		const target = splitAddress(address);
 		const peer = target && this.state.peers.get(target.machineId);
@@ -490,7 +484,6 @@ export class Federation implements PoolView {
 		return this.state.fedAgent(address)?.subagents ?? null;
 	}
 
-	/** A remote agent's subagents, from its home node, as the original user. */
 	async subagents(
 		address: string,
 		as?: Principal,
@@ -510,7 +503,6 @@ export class Federation implements PoolView {
 		return cleanSubagentList(r.list, machineId, localId);
 	}
 
-	/** A local subagent that takes messages directly, as a delivery target. */
 	private async subagentTarget(id: string): Promise<Agent | undefined> {
 		return this.service.subagents.resolveLocalTarget(id);
 	}
@@ -522,7 +514,6 @@ export class Federation implements PoolView {
 			: !id.includes("/") && !!this.service.registry.get(id);
 	}
 
-	/** A local agent, or a local subagent id (the transcript code finds it or says not_found). */
 	private knows(id: string): boolean {
 		return Boolean(this.service.registry.get(id)) || isLocalSubagentId(id);
 	}
@@ -575,7 +566,6 @@ export class Federation implements PoolView {
 		);
 	}
 
-	/** Search each reachable home directly. Bound concurrent requests and the full search. */
 	async searchSavedSessions(
 		query: string,
 		as: Principal,
@@ -659,7 +649,6 @@ export class Federation implements PoolView {
 		};
 	}
 
-	/** Ask the home machine to compare its own verified Git worktrees. */
 	async projectOverlaps(
 		machineId: string,
 		project: string,
@@ -740,7 +729,6 @@ export class Federation implements PoolView {
 		}
 	}
 
-	/** Archive searches are explicit and stay on each archive's home machine. */
 	async searchSavedMessages(
 		q: string,
 		as: Principal,
@@ -815,7 +803,6 @@ export class Federation implements PoolView {
 					agents: r.agents.slice(0, limit),
 				});
 			} catch (error) {
-				// An expired cursor cannot be continued on the home machine.
 				results.set(
 					machineId,
 					error instanceof RpcError && error.code === "bad_cursor"
@@ -839,7 +826,6 @@ export class Federation implements PoolView {
 		);
 	}
 
-	/** Message search on every reachable peer, each over its own agents. */
 	searchMessages(q: string, limit: number, as?: Principal) {
 		return this.fanOutPeers(
 			{ op: "search.messages", q, limit },
@@ -853,7 +839,6 @@ export class Federation implements PoolView {
 		);
 	}
 
-	/** Message search in one remote agent's transcript, on its home node. */
 	async searchAgentMessages(
 		address: string,
 		q: string,
@@ -914,7 +899,6 @@ export class Federation implements PoolView {
 			);
 	}
 
-	/** Relayed Stop, step 1: the agent's home node issues a challenge for this Stop. */
 	async stopOptions(address: string, as: Principal): Promise<unknown> {
 		this.requireStopHuman(as);
 		return (await this.actAgent(address, { op: "stop.options" }, as)).options;
@@ -965,7 +949,6 @@ export class Federation implements PoolView {
 		act: RelayedAct & { assertion: unknown },
 		as: Principal,
 	) {
-		// Git/gh ops can take minutes; ACTING_RUN_TIMEOUT_MS avoids false "unreachable".
 		return (
 			await this.relayAct(
 				machineId,
@@ -1055,7 +1038,6 @@ export class Federation implements PoolView {
 		return path !== null ? r.patch : r.review;
 	}
 
-	/** Remote agents' queues, read and changed on their home node (src/service/queue.ts). */
 	readonly queue: RemoteQueue = {
 		list: async (address, as) => {
 			const { machineId } = parseAddress(address);
@@ -1072,7 +1054,6 @@ export class Federation implements PoolView {
 		},
 	};
 
-	/** A linked machine's id, by id or name. */
 	machineIdOf(machine: string): string | null {
 		if (this.state.peers.has(machine)) return machine;
 		for (const p of this.state.peers.values())
@@ -1189,9 +1170,6 @@ export class Federation implements PoolView {
 		return `waiting, ${peer.name} is offline`;
 	}
 
-	// --- Requests to peers ---
-
-	/** One request to a peer's `/fed/v1`, with the protocol header and a timeout. */
 	request(
 		node: TailnetNode,
 		path: string,
@@ -1230,7 +1208,6 @@ export class Federation implements PoolView {
 		});
 	}
 
-	/** Posts up frames to a linked peer; one result per frame. */
 	async post(
 		peer: Peer,
 		frames: UpFrame[],
@@ -1264,7 +1241,6 @@ export class Federation implements PoolView {
 		return body.results as FrameResult[];
 	}
 
-	/** A forwarded action for a remote agent's home node. */
 	async act(
 		address: string,
 		action: FedAction,
@@ -1279,7 +1255,6 @@ export class Federation implements PoolView {
 				"unreachable",
 				this.state.machine(peer).reason ?? `${peer.name} is offline`,
 			);
-		// The true originator travels with the action; the home node applies it.
 		const principal: FedOrigin =
 			as?.kind === "human"
 				? {
@@ -1308,9 +1283,6 @@ export class Federation implements PoolView {
 		return r;
 	}
 
-	// --- Discovery ---
-
-	/** Reads the tailnet and probes pool nodes that are new, back, or due. */
 	discover(): Promise<void> {
 		if (this.discovering) return this.discovering;
 		this.discovering = this.discoverOnce().finally(() => {
@@ -1424,7 +1396,6 @@ export class Federation implements PoolView {
 			await Promise.all(probes.slice(i, i + 32).map((n) => this.probe(n)));
 	}
 
-	/** Asks a node who it is (`/fed/v1/hello`); links it when the protocols overlap. */
 	probe(node: TailnetNode, hint?: number): Promise<Peer | null> {
 		if (this.stopped) return Promise.resolve(null);
 		const running = this.probing.get(node.nodeId);
@@ -1465,7 +1436,6 @@ export class Federation implements PoolView {
 		hint?: number,
 	): Promise<Peer | null> {
 		let hello: FedHello | null = null;
-		// Order: last bound port, our port, default port, caller hint last.
 		const ports = [
 			...new Set(
 				[node.port, this.port, DEFAULT_FED_PORT, hint].filter(
@@ -1523,10 +1493,8 @@ export class Federation implements PoolView {
 			if (known) this.state.remove(known);
 			return null;
 		}
-		// Tailscale name is authoritative, not the peer's hello string.
 		hello = { ...hello, name: node.name };
 		if (this.peerConflict(node, hello)) return null;
-		// Reinstalled node drops its old binding and notifies the user.
 		const previous =
 			this.state.byNode.get(node.nodeId) ??
 			this.service.store.peers().find((p) => p.node === node.nodeId)?.machineId;
@@ -1635,7 +1603,6 @@ export class Federation implements PoolView {
 		return false;
 	}
 
-	/** Relying party for a relayed WebAuthn ceremony using Tailscale-verified origin. */
 	rpFor(link: Peer): { rpId: string; origins: string[] } {
 		const port = link.node.port ?? DEFAULT_FED_PORT;
 		return {
@@ -1669,7 +1636,6 @@ export class Federation implements PoolView {
 		);
 	}
 
-	/** Drops a peer and its stored binding. */
 	private forgetBinding(machineId: string) {
 		this.state.remove(machineId);
 		try {
@@ -1677,7 +1643,6 @@ export class Federation implements PoolView {
 		} catch {}
 	}
 
-	/** The peer answered (or called): it is linked; anything queued for it goes now. */
 	private heard(peer: Peer) {
 		peer.lastHeard = Date.now();
 		peer.failures = 0;
@@ -1696,7 +1661,6 @@ export class Federation implements PoolView {
 		if (peer.agents.size && this.teamPeer(peer.node))
 			this.state.clearAgents(peer);
 		if (!this.state.setLink(peer, link)) return;
-		// Receipts of what waits for it now say why.
 		for (const e of this.service.store.outboxFor(peer.machineId))
 			markWaiting(this.outboxCtx, peer, e.messageId, e.targetIds);
 	}
@@ -1706,8 +1670,6 @@ export class Federation implements PoolView {
 		if (peer.failures >= this.iv.missed)
 			this.down(peer, peer.node.online ? "daemon-down" : "asleep");
 	}
-
-	// --- Heartbeats, digests and registry streams ---
 
 	private tick() {
 		if (this.stopped) return;
@@ -1731,7 +1693,6 @@ export class Federation implements PoolView {
 		}
 	}
 
-	/** One gossip exchange: our digest up, theirs back; a stale copy pulls. */
 	private async heartbeat(peer: Peer) {
 		peer.beating = true;
 		peer.nextHeartbeat = Date.now() + jitter(this.iv.heartbeatMs);
@@ -1750,7 +1711,6 @@ export class Federation implements PoolView {
 		}
 	}
 
-	/** A peer's digest: pull its agents when our copy is behind. */
 	private gossip(peer: Peer, digest: Digest | undefined) {
 		if (!digest || digest.machineId !== peer.machineId) return;
 		peer.digest = digest;
@@ -1758,10 +1718,8 @@ export class Federation implements PoolView {
 			this.openStream(peer);
 	}
 
-	/** Opens the registry stream from a peer (snapshot or replayed deltas, then live deltas). */
 	openStream(peer: Peer) {
 		if (peer.stream || peer.link !== "tailnet" || this.stopped) return;
-		// A gap timer or a late heartbeat can hold a peer the pool since removed.
 		if (this.state.peers.get(peer.machineId) !== peer) return;
 		const ac = new AbortController();
 		peer.stream = ac;
@@ -1793,9 +1751,6 @@ export class Federation implements PoolView {
 			} finally {
 				if (peer.stream === ac) {
 					peer.stream = null;
-					// The peer ended it (a restart, a deploy): compare digests soon
-					// rather than a whole heartbeat later; jittered so a pool-wide
-					// restart does not stampede.
 					if (!ac.signal.aborted)
 						peer.nextHeartbeat = Math.min(
 							peer.nextHeartbeat,
@@ -1815,7 +1770,6 @@ export class Federation implements PoolView {
 			return;
 		}
 		if (this.teamPeer(peer.node)) {
-			// A team peer can publish its own shared agents. Approval and child events are private-pool features.
 			for (const field of ["agents", "upserts"]) {
 				const rows = frame[field];
 				if (Array.isArray(rows))
@@ -1842,11 +1796,9 @@ export class Federation implements PoolView {
 				Array.isArray(frame.removes) ? frame.removes : [],
 			);
 			if (r === false) {
-				// A gap (missed deltas, or the peer restarted): start over from a snapshot.
 				ac.abort();
 				peer.stream = null;
 				peer.bootId = null;
-				// Backs off when gaps repeat, so a peer can't force snapshot storms.
 				const n = (this.gaps.get(peer.machineId) ?? 0) + 1;
 				this.gaps.set(peer.machineId, n);
 				const t = setTimeout(
@@ -1865,8 +1817,6 @@ export class Federation implements PoolView {
 		peer.lastDelta = Date.now();
 		this.heard(peer);
 	}
-
-	// --- Outbox ---
 
 	private readonly outboxState: {
 		sendingReceipts: boolean;
@@ -1936,13 +1886,6 @@ export class Federation implements PoolView {
 		return receiptTick(this.outboxCtx);
 	}
 
-	// --- Serving /fed/v1 ---
-
-	/**
-	 * Serves one `/fed/v1` request. `who` is the connection's tailnet
-	 * identity (whois on the remote address); only nodes of the pool owner
-	 * and allowed tagged nodes get past it, as a `peer` principal.
-	 */
 	async handle(req: Request, who: Identity | null): Promise<Response> {
 		const url = new URL(req.url);
 		const path = url.pathname;
@@ -1999,7 +1942,6 @@ export class Federation implements PoolView {
 			machineId: peer.machineId,
 			node: who.node,
 		};
-		// User capability comes strictly from tailnet whois, never from frames.
 		const userCapable = isOwner(who, owner, this.ownerId);
 
 		try {
@@ -2064,7 +2006,6 @@ export class Federation implements PoolView {
 		return refuse(404, "unsupported", `this node does not serve ${path}`);
 	}
 
-	/** The peer behind an identity: known by node id, else probed now. */
 	private async peerFor(who: Identity, port?: number): Promise<Peer | null> {
 		const known = this.state.byNode.get(who.nodeId);
 		if (known) return this.state.peers.get(known) ?? null;
@@ -2072,8 +2013,6 @@ export class Federation implements PoolView {
 		const node = st?.peers.find((n) => n.nodeId === who.nodeId);
 		if (!node || !st || (!this.personalPeer(node) && !this.teamPeer(node)))
 			return null;
-		// One inline probe per node per 10 s: an admitted node with no pulsar
-		// answering can't make every request run `tailscale status` and probes.
 		const last = this.inlineProbes.get(node.nodeId) ?? 0;
 		if (Date.now() - last < 10_000) return null;
 		this.inlineProbes.set(node.nodeId, Date.now());
@@ -2082,7 +2021,6 @@ export class Federation implements PoolView {
 		return peer?.version != null ? peer : null;
 	}
 
-	/** Counts a peer's open streams; refuses one over `cap` (a peer can't hold this node's sockets). */
 	private holdStream(key: string, cap: number): () => void {
 		const n = this.openStreams.get(key) ?? 0;
 		if (n >= cap)
@@ -2098,7 +2036,6 @@ export class Federation implements PoolView {
 		};
 	}
 
-	/** Tracks a served stream until it closes; `recheckServed` may end it first. */
 	private serve(
 		who: Identity,
 		machineId: string,
@@ -2117,11 +2054,6 @@ export class Federation implements PoolView {
 		return () => this.served.delete(s);
 	}
 
-	/**
-	 * Ends the served streams whose caller the pool no longer admits (denied,
-	 * forgotten, removed) or that lost the user role they were opened with:
-	 * membership is checked when a stream opens, and a stream can live for hours.
-	 */
 	private recheckServed() {
 		const owner = this.owner;
 		for (const s of [...this.served]) {
@@ -2180,11 +2112,6 @@ export class Federation implements PoolView {
 		return { user, agent };
 	}
 
-	/**
-	 * The agent feed. A caller that can't act as the user (an allowed tagged
-	 * node) gets it without approvals: prompts carry exact tool input, which
-	 * is the user's alone, like transcripts.
-	 */
 	private streamResponse(
 		since: string | null,
 		machineId: string,
@@ -2230,7 +2157,6 @@ export class Federation implements PoolView {
 		);
 	}
 
-	/** Authorizes a user-capable stream caller and returns `{ user, agent }` plus optional mode. */
 	private async serveUserAgentSse(
 		q: URLSearchParams,
 		machineId: string,
@@ -2326,13 +2252,6 @@ export class Federation implements PoolView {
 		);
 	}
 
-	/**
-	 * The originator of a forwarded action, as a principal here: the user
-	 * (re-checked: the pool owner), the person at the forwarding node's
-	 * terminal (operator), or an agent there (an agent principal no local
-	 * agent shares: it may ask, never read another agent's transcript, stop
-	 * others, or approve).
-	 */
 	private origin(
 		peer: Principal,
 		as: Partial<FedOrigin> | undefined,
@@ -2344,11 +2263,6 @@ export class Federation implements PoolView {
 		return this.forwardedUser({ login: as?.login, node: as?.node });
 	}
 
-	/**
-	 * The user a peer forwards, checked here (the pool owner's login). Never
-	 * verified: no frame confers user authority. What needs it (approve,
-	 * Stop) carries a WebAuthn assertion this node verifies itself.
-	 */
 	private forwardedUser(as: { login: unknown; node: unknown }): Principal {
 		if (typeof as.login !== "string" || typeof as.node !== "string")
 			throw new RpcError("bad_request", "a forwarded action names its user");
@@ -2405,8 +2319,6 @@ export class Federation implements PoolView {
 				}
 				case "act":
 					authorize(principal, "fed.act");
-					// Only the owner's own nodes act for anyone; an allowed
-					// tagged node shares its agents and messages, nothing more.
 					if (!userCapable)
 						return fail(
 							"forbidden",
@@ -2440,7 +2352,6 @@ export class Federation implements PoolView {
 	}
 
 	private checkRate(key: string, cap: number, now: number) {
-		// Bounded: windows that emptied are dropped once the map grows.
 		if (this.rate.size > 10_000)
 			for (const [k, v] of this.rate)
 				if (!v.some((t) => now - t < INTERVALS.rateWindowMs))
@@ -2456,12 +2367,6 @@ export class Federation implements PoolView {
 		this.rate.set(key, log);
 		return true;
 	}
-
-	/**
-	 * A message from a peer for some of this node's agents. Stored under the
-	 * same id (a redelivery changes nothing and is not pushed again), checked
-	 * against inbound policy and rate limits, then delivered locally.
-	 */
 
 	private _receiveCtx?: FedReceiveCtx;
 	private get receiveCtx(): FedReceiveCtx {
@@ -2491,7 +2396,6 @@ export class Federation implements PoolView {
 		return receiveFrame(this.receiveCtx, peer, f, userCapable);
 	}
 
-	/** A user action a peer forwarded, re-authorized here as that user. */
 	private async perform(
 		peer: Principal,
 		link: Peer,
@@ -2519,7 +2423,6 @@ export class Federation implements PoolView {
 			}
 			throw e;
 		} finally {
-			// Audit every forwarded action with its actual outcome.
 			this.audit(
 				`${principalLabel(peer)} for ${principalLabel(user)}`,
 				`fed.${clean(String(action?.op ?? "?"), 40)}`,

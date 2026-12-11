@@ -1,18 +1,4 @@
-/*
- * Pulsar design tokens: the one source for color, type, space, radius,
- * depth and motion. Every other stylesheet (app.css, ios.css, the Ionic
- * theme, the shadcn variables in globals.css) reads these.
- *
- * Theme: follows the system; `<html data-theme="light|dark">` forces one.
- * Platform: desktop values by default; `[data-platform="phone"]` (or the
- * `.ds-phone` class on any subtree) switches to the iOS type scale.
- *
- * Naming: --ds-<group>-<role>. Colors are semantic (text, surface, status),
- * never literal (no --ds-blue-500 in components).
- */
-
 :root {
-	/* ---------------------------------------------------------- type */
 	--ds-font-sans:
 		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI",
 		Roboto, "Helvetica Neue", sans-serif;
@@ -23,7 +9,6 @@
 		ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas,
 		"Liberation Mono", monospace;
 
-	/* Desktop scale (px): body 14/20, prose 15/23, code 13/20. Never < 12. */
 	--ds-text-caption: 12px;
 	--ds-text-caption-lh: 16px;
 	--ds-text-footnote: 12.5px;
@@ -49,7 +34,6 @@
 	--ds-tracking-title: -0.024em;
 	--ds-tracking-kicker: 0.06em;
 
-	/* ---------------------------------------------------------- space (4 pt grid) */
 	--ds-space-1: 4px;
 	--ds-space-2: 8px;
 	--ds-space-3: 12px;
@@ -58,10 +42,9 @@
 	--ds-space-6: 24px;
 	--ds-space-8: 32px;
 	--ds-gutter: 24px;
-	--ds-measure: 760px; /* conversation column */
-	--ds-hit: 28px; /* min control height (desktop) */
+	--ds-measure: 760px;
+	--ds-hit: 28px;
 
-	/* ---------------------------------------------------------- radius */
 	--ds-radius-xs: 4px;
 	--ds-radius-sm: 6px;
 	--ds-radius-md: 8px;
@@ -70,13 +53,11 @@
 	--ds-radius-bubble: 18px;
 	--ds-radius-full: 999px;
 
-	/* ---------------------------------------------------------- motion */
 	--ds-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 	--ds-dur-fast: 120ms;
 	--ds-dur: 180ms;
 	--ds-dur-slow: 320ms;
 
-	/* ---------------------------------------------------------- color: light (Observatory Mineral Alabaster) */
 	color-scheme: light dark;
 
 	--ds-bg: #f7f8fb;
@@ -87,33 +68,27 @@
 	--ds-surface-hover: rgba(15, 23, 48, 0.045);
 	--ds-surface-active: rgba(15, 23, 48, 0.085);
 	--ds-surface-selected: #e4e8f3;
-	/* Secondary controls (buttons that aren't the primary action): a tinted
-	   fill and a border, so they read as buttons on every surface, white
-	   cards and dialogs included, not as text. */
 	--ds-control: rgba(15, 23, 48, 0.055);
 	--ds-control-hover: rgba(15, 23, 48, 0.1);
 	--ds-control-border: rgba(15, 23, 48, 0.15);
-	/* A switch's off track: 3:1 against every surface it sits on (WCAG 1.4.11). */
 	--ds-switch-off: #7d859c;
 	--ds-overlay: rgba(10, 14, 28, 0.36);
 
 	--ds-text: #101526;
 	--ds-text-2: #434c66;
 	--ds-text-3: #58627d;
-	--ds-text-4: #939cb3; /* decorative / disabled only */
+	--ds-text-4: #939cb3;
 
 	--ds-border: rgba(15, 23, 48, 0.095);
 	--ds-border-strong: rgba(15, 23, 48, 0.17);
 	--ds-hairline: rgba(15, 23, 48, 0.075);
 
-	/* Brand: Pulsar amber-orange (the icon core). Brand moments + "needs you". */
 	--ds-accent: #d96d0b;
 	--ds-accent-hover: #c25d06;
 	--ds-accent-text: #9e4704;
 	--ds-accent-soft: #fef1e1;
 	--ds-on-accent: #ffffff;
 
-	/* Action / links: orbital cerulean. */
 	--ds-primary: #1f58c7;
 	--ds-primary-hover: #1949a8;
 	--ds-primary-soft: #e6eefc;
@@ -124,7 +99,6 @@
 		0 0 0 2px var(--ds-bg),
 		0 0 0 4px color-mix(in srgb, var(--ds-focus) 70%, transparent);
 
-	/* Status: always paired with a shape and a word. */
 	--ds-busy: #1f64d6;
 	--ds-busy-soft: #e6f0fe;
 	--ds-busy-text: #1b53b5;
@@ -145,8 +119,6 @@
 	--ds-peer: #6d46d9;
 	--ds-peer-text: #5b32bf;
 	--ds-peer-soft: #f0edfe;
-	/* Subagent colors (lib/agent-color.ts): Claude Code's teammate names,
-	   each at least 3:1 against every surface. */
 	--ds-agent-red: #d93036;
 	--ds-agent-blue: #2f6fe4;
 	--ds-agent-green: #218a4c;
@@ -156,11 +128,9 @@
 	--ds-agent-pink: #c7348f;
 	--ds-agent-cyan: #00849a;
 
-	/* Conversation */
 	--ds-bubble-user: #e8ecf5;
 	--ds-bubble-user-text: var(--ds-text);
 
-	/* Code + terminal */
 	--ds-code-bg: #f2f4f9;
 	--ds-code-border: rgba(15, 23, 48, 0.1);
 	--ds-code-head: #e8ecf4;
@@ -170,14 +140,12 @@
 	--ds-term-text: #e4e9f5;
 	--ds-term-dim: #8c97b3;
 
-	/* Diff */
 	--ds-diff-add-bg: #e6f6ec;
 	--ds-diff-add-text: #136332;
 	--ds-diff-del-bg: #fdeced;
 	--ds-diff-del-text: #9e1c1c;
 	--ds-diff-gutter: #8c95ad;
 
-	/* Syntax (Shiki "pulsar-light" uses the same values) */
 	--ds-syn-fg: #1a2138;
 	--ds-syn-comment: #5a637a;
 	--ds-syn-keyword: #8f2499;
@@ -189,7 +157,6 @@
 	--ds-syn-variable: #b3211b;
 	--ds-syn-punct: #4a536b;
 
-	/* Depth */
 	--ds-chassis: #e3e7f0;
 	--ds-shadow-xs: 0 1px 1px rgba(12, 18, 38, 0.04);
 	--ds-shadow-sm:
@@ -203,11 +170,9 @@
 	--ds-material: rgba(247, 248, 251, 0.84);
 	--ds-material-filter: saturate(180%) blur(20px);
 
-	/* Skeleton */
 	--ds-skeleton: rgba(15, 23, 48, 0.07);
 	--ds-skeleton-shine: rgba(255, 255, 255, 0.65);
 
-	/* Harness marks: tinted square fill + glyph color */
 	--ds-h-claude-bg: #f6e3d9;
 	--ds-h-claude-fg: #b5502b;
 	--ds-h-codex-bg: #e7ebf3;
@@ -228,9 +193,6 @@
 	--ds-h-other-fg: #434c66;
 }
 
-/* ---------------------------------------------------------- color: dark (Observatory Obsidian-Indigo)
-   Designed, not inverted: surfaces step up in lightness, borders are cool
-   low-alpha hairlines, saturated colors are lifted for contrast on dark. */
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
 		--ds-bg: #0e111a;
@@ -350,8 +312,6 @@
 	}
 }
 
-/* Forced dark: same values as the media block above. Kept in sync by the
-   unit test "tokens: forced dark matches system dark". */
 :root[data-theme="dark"] {
 	color-scheme: dark;
 	--ds-bg: #0e111a;
@@ -473,29 +433,26 @@
 	color-scheme: light;
 }
 
-/* ---------------------------------------------------------- phone scale
-   iOS text styles at the default Dynamic Type size, in rem so they follow
-   the operator's text size (the phone root is `font: -apple-system-body`). */
 [data-platform="phone"],
 .ds-phone,
 .ds-scroller--phone,
 .ds-approval--phone {
-	--ds-text-caption: 0.706rem; /* 12 */
+	--ds-text-caption: 0.706rem;
 	--ds-text-caption-lh: 1rem;
-	--ds-text-footnote: 0.765rem; /* 13 */
+	--ds-text-footnote: 0.765rem;
 	--ds-text-footnote-lh: 1.06rem;
-	--ds-text-secondary: 0.882rem; /* 15 */
+	--ds-text-secondary: 0.882rem;
 	--ds-text-secondary-lh: 1.18rem;
-	--ds-text-body: 1rem; /* 17 */
+	--ds-text-body: 1rem;
 	--ds-text-body-lh: 1.3rem;
 	--ds-text-prose: 1rem;
 	--ds-text-prose-lh: 1.47;
-	--ds-text-code: 0.794rem; /* 13.5 */
+	--ds-text-code: 0.794rem;
 	--ds-text-code-lh: 1.2rem;
 	--ds-text-headline: 1rem;
-	--ds-text-title3: 1.176rem; /* 20 */
-	--ds-text-title2: 1.294rem; /* 22 */
-	--ds-text-title1: 1.647rem; /* 28 */
+	--ds-text-title3: 1.176rem;
+	--ds-text-title2: 1.294rem;
+	--ds-text-title1: 1.647rem;
 	--ds-gutter: 16px;
 	--ds-hit: 44px;
 	--ds-radius-lg: 12px;

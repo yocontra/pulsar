@@ -16,10 +16,6 @@ export interface ControlContext {
 
 	isIdle?(): boolean;
 	abort?(): void;
-	/**
-	 * omp: its session modes (plan, vibe, goal, loop), from outside the TUI.
-	 * `set` answers `{ok, error?}` (`busy`, `conflict`, `disabled`, ...).
-	 */
 	sessionModes?: {
 		getState?(): Record<string, unknown> | null | undefined;
 		set?(req: { mode: "plan" | "vibe"; action: "enter" | "exit" }):
@@ -38,13 +34,7 @@ export interface ControlApi {
 	getThinkingLevel?(): string | undefined;
 	setThinkingLevel?(level: string): void;
 
-	/**
-	 * pi: runs input as if typed (extension commands, prompt templates,
-	 * `/skill:name`) when `expandPromptTemplates` is set and the session is
-	 * idle. omp's never runs commands.
-	 */
 	sendUserMessage?(text: string, options?: Record<string, unknown>): unknown;
-	/** pi and omp: extension commands, prompt templates and skills. */
 	getCommands?(): Array<{
 		name?: string;
 		description?: string;
@@ -61,7 +51,6 @@ function modelKey(model: SessionModel) {
 function effortChoices(model: SessionModel, harness: string): string[] {
 	if (!model.reasoning) return [];
 	if (harness === "omp") return ["off", ...(model.thinking?.efforts ?? [])];
-	// Pi maps unavailable levels to null and opts models into xhigh and max.
 	return ["off", "minimal", "low", "medium", "high", "xhigh", "max"].filter(
 		(level) => {
 			const mapped = model.thinkingLevelMap?.[level];
@@ -130,11 +119,6 @@ export function extensionCommands(
 	];
 }
 
-/**
- * The extension's answer to a `control` request from the daemon
- * (src/service/controls.ts): its commands, omp's session modes, or a command
- * line to run while idle. OMP exposes installed skills by file path.
- */
 export async function answerControl(
 	req: { kind?: string; mode?: string; line?: string },
 	host: {
@@ -313,8 +297,6 @@ export async function answerControl(
 				expandPromptTemplates: true,
 			});
 		}
-		// Some host APIs resolve after the whole model turn. Report receipt once
-		// the session becomes busy, without timing out a long skill invocation.
 		if (
 			submission &&
 			typeof (submission as PromiseLike<unknown>).then === "function" &&
@@ -354,7 +336,6 @@ export async function answerControl(
 	return { result: "unsupported", detail: "unknown request" };
 }
 
-/** Use the host context bound to this extension connection when Stop arrives. */
 export function registerExtensionControls(
 	client: Pick<DaemonClient, "on" | "call">,
 	harness: string,
@@ -385,8 +366,6 @@ export function registerExtensionControls(
 			.catch(() => {});
 	});
 
-	// Modes and slash commands from the app (src/service/controls.ts). The
-	// daemon asks; this answers once with `control_result`.
 	client.on("control", (data) => {
 		const req = data as {
 			requestId: string;

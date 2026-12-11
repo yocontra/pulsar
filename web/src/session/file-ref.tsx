@@ -1,11 +1,3 @@
-/**
- * File paths an agent writes as markdown links (`[compare](/Users/…/x.html)`,
- * `[x](./src/a.ts)`, `file:///…`). They are not web pages: a plain link would
- * resolve against the app's origin and navigate the app to a bogus URL. They
- * render as a file reference instead: a click opens the file in the Changes
- * view when the agent changed it, else in the file viewer when it is inside
- * the agent's folder (features/files), else copies the path.
- */
 import { createContext, type ReactNode, useContext } from "react";
 import type { ChangesSummary } from "../api/types.ts";
 import { keys } from "../data/keys.ts";
@@ -14,21 +6,17 @@ import { fileRoute, insideFolder } from "../lib/file-links.ts";
 import { navigate } from "../lib/router.ts";
 import { toast } from "../lib/toast.ts";
 
-/** The agent whose transcript is on screen (its folder resolves relative paths). */
 export const FileRefAgent = createContext<{
 	id?: string;
 	cwd?: string | null;
 } | null>(null);
 
-/** Whether a link target is a file path (absolute, relative or file:), not a web URL. */
 export function isFileHref(href: string): boolean {
 	if (/^file:/i.test(href)) return true;
-	// A scheme (https:, mailto:, javascript:…) or a protocol-relative URL is not a path.
 	if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//")) return false;
 	return href !== "" && !href.startsWith("#") && !href.startsWith("?");
 }
 
-/** The path a file link names: file: URLs decoded, a `#L10` or `?x` suffix dropped. */
 export function filePath(href: string): string {
 	if (/^file:/i.test(href)) {
 		try {
@@ -45,14 +33,12 @@ export function filePath(href: string): string {
 	}
 }
 
-/** A source-line fragment. For a range, start at its first line. */
 export function fileLine(href: string): number | undefined {
 	const match = /#L([1-9]\d*)(?:-L?[1-9]\d*)?$/i.exec(href);
 	const line = match && Number(match[1]);
 	return line && Number.isSafeInteger(line) ? line : undefined;
 }
 
-/** An absolute path: relative ones resolve against the agent's folder. */
 export function resolvePath(path: string, cwd: string | null | undefined) {
 	if (path.startsWith("/") || path.startsWith("~") || !cwd) return path;
 	const parts = cwd.replace(/\/+$/, "").split("/");
@@ -64,7 +50,6 @@ export function resolvePath(path: string, cwd: string | null | undefined) {
 	return parts.join("/") || "/";
 }
 
-/** The path relative to the agent's worktree when the Changes view lists it. */
 export function changedFile(
 	path: string,
 	summary: Pick<ChangesSummary, "root" | "files"> | undefined,

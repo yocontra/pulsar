@@ -39,7 +39,6 @@ import { Toasts } from "./Toasts.tsx";
 import { Tree } from "./Tree.tsx";
 import { DesktopRow } from "./TreeDesktop.tsx";
 
-// The session view with a skeleton of its header while the chunk loads.
 const SessionDesktop = lazy<{
 	id: string;
 	approval?: boolean;
@@ -53,8 +52,6 @@ const SessionDesktop = lazy<{
 	),
 );
 
-// A prompt with no conversation (the operator's), as a dialog over Home.
-// It rides in the session chunk: no extra file, nothing in the first load.
 const PromptDialog = lazy<{ id: string }>(
 	() =>
 		import("./desktop/SessionDesktop.tsx").then((m) => ({
@@ -63,12 +60,10 @@ const PromptDialog = lazy<{ id: string }>(
 	() => <Home />,
 );
 
-// A subagent's transcript (`#/s/<id>`), under its parent agent.
 const SubagentDesktop = lazy<{
 	id: string;
 	changes?: { file: string | null; cursor?: string };
 }>(
-	// In the session chunk (it shares the conversation and composer).
 	() =>
 		import("./desktop/SessionDesktop.tsx").then((m) => ({
 			default: m.SubagentDesktop,
@@ -123,7 +118,6 @@ function MainPaneImpl({ r }: { r: Route }) {
 		case "needs":
 			return <NeedsList mobile={false} />;
 		case "page": {
-			// A feature's page (lib/registry.tsx); Home when it has no desktop view.
 			const Page = pageFor(r)?.desktop;
 			return Page ? <Page {...pageProps(r)} /> : <Home />;
 		}
@@ -132,7 +126,6 @@ function MainPaneImpl({ r }: { r: Route }) {
 	}
 }
 
-/** Live / reconnecting / offline, as a dot and a word in the sidebar footer. */
 function ConnectionImpl() {
 	const s = streamState.value;
 	const live = s === "open";
@@ -200,7 +193,6 @@ function FilterBoxImpl() {
 	);
 }
 
-/** Keys kept while the shortcuts load (a burst of typing, not a backlog). */
 const EARLY_KEYS = 20;
 
 function DesktopImpl() {
@@ -212,9 +204,6 @@ function DesktopImpl() {
 		y: number;
 		node: TreeNode;
 	} | null>(null);
-	// Shortcuts and the context menu load right after first paint. The tree
-	// can paint (from the last-screen snapshot) before they do: keys pressed
-	// meanwhile are kept and handled once the shortcuts are in, not lost.
 	useEffect(() => {
 		let off: (() => void) | undefined;
 		let live = true;

@@ -6,7 +6,6 @@ import {
 	type TranscriptEvent,
 } from "../src/transcripts/types.ts";
 
-// Synthetic omp session lines: invented servers, tools and values.
 const TS = "2026-11-10T13:00:00.000Z";
 let n = 0;
 const line = (message: Record<string, unknown>) =>
@@ -54,7 +53,6 @@ function parse(...lines: string[]) {
 	const state = newParseState({ atStart: true, cwd: "/work/demo" });
 	return parsePi(`${lines.join("\n")}\n`, state);
 }
-/** The last version of each call (a result re-emits its call in place). */
 function calls(events: TranscriptEvent[]) {
 	const out = new Map<string, TranscriptEvent>();
 	for (const e of events) if (e.kind === "tool_call") out.set(e.id, e);
@@ -77,7 +75,6 @@ describe("omp xd:// device writes", () => {
 			),
 		);
 		const first = events.find((e) => e.kind === "tool_call")!;
-		// While it runs, the device name stays whole: the split isn't known yet.
 		expect(first.tool?.name).toBe("mcp__demo_mail_mark_done");
 		expect(first.tool?.input).toEqual(args);
 		const [done] = calls(events);
@@ -116,7 +113,6 @@ describe("omp xd:// device writes", () => {
 		);
 		const [a, b] = calls(events);
 		expect(a!.tool?.name).toBe("mcp__my_db_tools__run_query");
-		// Still running, but an earlier result told where the server ends.
 		expect(b!.tool?.name).toBe("mcp__my_db_tools__run_query");
 		expect(b!.tool?.done).toBeUndefined();
 		expect(b!.tool?.summary).toStartWith("Called my_db_tools.run_query");

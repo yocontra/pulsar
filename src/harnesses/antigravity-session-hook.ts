@@ -21,13 +21,6 @@ type HookOutput = {
 };
 type HookMessage = { id: string; text: string };
 
-/**
- * Antigravity reads one JSON object from stdout before it invokes the model.
- * `PreToolUse` is different: agy 1.5.25 treats `{}` (no `decision`) as a deny,
- * and `"allow"` would skip the user's own permission rules. Empty stdout fails
- * open into the normal permission flow, so that hook writes nothing (`null`)
- * unless the operator asked to stop.
- */
 export async function antigravitySessionHook(
 	raw: string,
 	write: (result: HookOutput | null) => Promise<void>,
@@ -38,7 +31,6 @@ export async function antigravitySessionHook(
 	let messages: HookMessage[] = [];
 	let afterInvocation = false;
 	let pre = false;
-	// Unknown until stdin parses; unparsed input must never print `{}`.
 	let preTool = true;
 	let continueTurn = false;
 	let terminate = false;
@@ -50,7 +42,6 @@ export async function antigravitySessionHook(
 		pre = input.hookEventName === "PreInvocation";
 		preTool = input?.hookEventName === "PreToolUse";
 		const end = input.hookEventName === "Stop";
-		// Protojson omits default proto3 values (`0`, `false`, `""`).
 		const invocationNum =
 			pre && input.invocationNum === undefined ? 0 : input.invocationNum;
 		const executionNum =
@@ -176,9 +167,7 @@ export async function antigravitySessionHook(
 				}
 			}
 		}
-	} catch {
-		// A missing daemon or an unidentified session must never block the host.
-	}
+	} catch {}
 	try {
 		await write(
 			preTool

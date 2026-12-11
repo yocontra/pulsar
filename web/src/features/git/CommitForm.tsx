@@ -1,9 +1,3 @@
-/**
- * The commit form (desktop dialog and phone sheet): the branch, the files
- * with Edit to leave some out, a required message ("Draft from changes"
- * fills one from the files, no AI), and Commit / Commit on new branch. On
- * the default branch, Commit asks first.
- */
 import { GitBranchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { post } from "../../api/client.ts";

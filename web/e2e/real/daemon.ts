@@ -56,12 +56,8 @@ const projectDir = join(
 mkdirSync(projectDir, { recursive: true });
 const transcript = join(projectDir, `${SESSION}.jsonl`);
 copyFileSync(FIXTURE, transcript);
-// A finished subagent of fixer's session, as Claude Code writes it: its
-// own log and a meta file.
 const subagents = join(projectDir, SESSION, "subagents");
 mkdirSync(subagents, { recursive: true });
-// It finished minutes ago: subagents that finished more than a day ago are
-// not listed (DONE_KEEP_MS).
 const subAt = new Date(Date.now() - 5 * 60_000).toISOString();
 const subRecord = (o: object) =>
 	`${JSON.stringify({ isSidechain: true, agentId: "a0demo0subagent", timestamp: subAt, ...o })}\n`;
@@ -92,7 +88,6 @@ writeFileSync(
 	}),
 );
 
-// Imported after the env is set: paths resolve from PULSAR_HOME and HOME.
 const { Daemon } = await import("../../../src/daemon.ts");
 const { DaemonClient } = await import("../../../src/client.ts");
 const { socketPath } = await import("../../../src/paths.ts");
@@ -106,7 +101,6 @@ const daemon = new Daemon({
 	scan: false,
 	machine: "studio",
 	remote: { mode: "dev", login: LOGIN, port: PORT },
-	// Never a real Touch ID prompt from the test daemon (docs/presence.md).
 	presence: { native: null },
 });
 if (!(await daemon.start())) throw new Error("daemon did not start");
@@ -159,9 +153,7 @@ const reviewer = await agent({
 	role: "extension",
 	capabilities: ["steer"],
 });
-/** The text of each push the reviewer got, by message id (`GET /push?id=`). */
 const pushTexts = new Map<string, string>();
-/** Every body the reviewer was pushed, in order (`GET /pushes?body=`). */
 const pushBodies: string[] = [];
 reviewer.client.on("push", (d) => {
 	const { message, text } = d as { message: DeliveredMessage; text: string };
@@ -172,7 +164,6 @@ reviewer.client.on("push", (d) => {
 		body: `reviewer got: ${message.body}`,
 	});
 });
-// A fake pi host behind the extension protocol: busy until interrupted.
 let reviewerBusy = true;
 await reviewer.client.call("set_status", { status: "busy" });
 reviewer.client.on("interrupt", (d) => {
@@ -182,7 +173,6 @@ reviewer.client.on("interrupt", (d) => {
 	void reviewer.client.call("interrupt_result", { requestId, result });
 	void reviewer.client.call("set_status", { status: "idle" });
 });
-// A worktree with uncommitted work (the diff viewer), in the temp root.
 const repo = join(root, "repo");
 mkdirSync(join(repo, "src"), { recursive: true });
 const git = (...args: string[]) =>
@@ -214,8 +204,6 @@ const others = [
 	await agent({ name: "api-2", project: "api" }),
 	await agent({ name: "api-3", project: "api", harness: "codex" }),
 ];
-// Benchmarks only (web/scripts/listperf.ts): a long Claude session copied
-// from PULSAR_REAL_BIG_TRANSCRIPT, to time opening a big chat.
 const bigLog = process.env.PULSAR_REAL_BIG_TRANSCRIPT;
 const bigchat = bigLog
 	? await (async () => {
@@ -242,7 +230,6 @@ await fixer.client.call("set_status", { status: "busy" });
 await fixer.client.call("set_identity", {
 	activity: "fixing the refresh race",
 });
-// The big chat waits on the user too, so both layouts list it on the home screen.
 if (bigchat)
 	daemon.service.registry.setNeedsYou(bigchat.id, {
 		reason: "asked",
@@ -254,7 +241,6 @@ daemon.service.registry.setNeedsYou(others[0]!.id, {
 });
 
 let n = 0;
-/** Appends one assistant record to the fixer's transcript (a live event). */
 function append(text: string) {
 	n++;
 	const record = {
@@ -274,7 +260,6 @@ function append(text: string) {
 	return record.uuid;
 }
 
-/** Appends a Read of a PDF and a tool screenshot to the fixer's transcript. */
 function appendMedia() {
 	n++;
 	const ts = new Date().toISOString();
@@ -350,13 +335,6 @@ function appendMedia() {
 	);
 }
 
-/**
- * `POST /presence?login=…[&as=terminal]`: a fresh connection runs `pulsar
- * pool owner <login>` (a presence check: the app's confirm card,
- * docs/presence.md), as a new agent "asker" or as a terminal (no agent).
- * `GET /presence` reports how it ended. `DELETE /presence` hangs up, which
- * takes a pending card down, so one test's card never leaks into the next.
- */
 let presence: {
 	state: "pending" | "done" | "error";
 	result: unknown;
@@ -408,9 +386,6 @@ let archiveFixture: Awaited<ReturnType<typeof agent>> | undefined;
 
 const control = createServer(async (req, res) => {
 	const url = new URL(req.url ?? "/", "http://x");
-	// Which daemon this is (e2e/infra.ts): the worker's token, and the
-	// machine id this fresh state folder got, which the app port's /hello
-	// must report. A port another worker's daemon holds fails loudly.
 	if (url.pathname === "/e2e-identity") {
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end(
@@ -520,7 +495,6 @@ const control = createServer(async (req, res) => {
 		return;
 	}
 	if (url.pathname === "/pushes") {
-		// How many pushes carrying this text the reviewer got (a send sent once).
 		const body = url.searchParams.get("body") ?? "";
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end(
@@ -531,8 +505,6 @@ const control = createServer(async (req, res) => {
 		return;
 	}
 	if (url.pathname === "/push") {
-		// The exact text the daemon pushed; with `replay`, also written to the
-		// fixer's transcript as Claude records a Pulsar push (a peer message).
 		const id = url.searchParams.get("id") ?? "";
 		const text = pushTexts.get(id) ?? null;
 		if (text && req.method === "POST") {
@@ -635,7 +607,6 @@ const control = createServer(async (req, res) => {
 	}
 	res.writeHead(404).end();
 });
-// Listening before the ready line below (the e2e worker waits for it).
 await new Promise<void>((ok) =>
 	control.listen(
 		Number(process.env.PULSAR_REAL_CONTROL_PORT ?? PORT + 1),
@@ -643,10 +614,6 @@ await new Promise<void>((ok) =>
 		ok,
 	),
 );
-// TLS too (the TLS e2e and the benchmark): the same daemon behind HTTPS with
-// a throwaway self-signed certificate for localhost, HTTP/2 like a real
-// node's server (PULSAR_REAL_TLS_H1=1: HTTP/1.1 only, the baseline).
-// PULSAR_REAL_TLS_HOSTS adds Host values (a latency proxy's port).
 const tlsPort = Number(process.env.PULSAR_REAL_TLS_PORT ?? 0);
 let tlsApp: InstanceType<typeof HttpTransport> | null = null;
 if (tlsPort) {
@@ -696,7 +663,6 @@ console.log(
 	`real daemon: app http://127.0.0.1:${PORT}/ control :${PORT + 1}${tlsPort ? ` tls https://localhost:${tlsPort}/` : ""}`,
 );
 
-// Once, whichever comes first: a signal or the worker's pipe closing.
 let stopping: Promise<void> | null = null;
 const stop = () =>
 	(stopping ??= (async () => {
@@ -711,8 +677,6 @@ const stop = () =>
 	})());
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
-// Started by an e2e worker (web/e2e/infra.ts): stdin is a pipe from it, and
-// it closes when the worker ends, even if the worker was killed.
 if (process.env.PULSAR_E2E_PIPE === "1") {
 	process.stdin.on("close", stop);
 	process.stdin.on("end", stop);

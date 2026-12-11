@@ -1,11 +1,3 @@
-/**
- * Reads and the action runner for the git actions. One runner per agent
- * header: it walks the steps of an action (commit → push → PR), each its
- * own acting op with its own proof, and reports progress in place. On
- * another machine every step needs a passkey check; when the browser
- * refuses a prompt that no tap started (iOS), the runner pauses and the
- * operator taps to confirm the next step.
- */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
@@ -23,11 +15,6 @@ import {
 const gitKey = (id: string) => ["git", "status", id] as const;
 const prKey = (id: string) => ["git", "pr", id] as const;
 
-/**
- * The worktree's git status while the header shows: kept live by `git`
- * notices (data/live.ts); it polls only while the stream does not cover it
- * (reconnecting, or an agent on another machine).
- */
 export function useGitStatus(agentId: string) {
 	const covered = useCovered(gitKey(agentId));
 	return useQuery(
@@ -35,7 +22,6 @@ export function useGitStatus(agentId: string) {
 			queryKey: gitKey(agentId),
 			queryFn: () => api.gitStatus(agentId),
 			enabled: !!agentId,
-			// Stops on an error (the agent left; an older daemon): no failing poll.
 			refetchInterval: (q) => (covered || q.state.error ? false : 15_000),
 			staleTime: 5_000,
 			retry: false,
@@ -44,11 +30,6 @@ export function useGitStatus(agentId: string) {
 	);
 }
 
-/**
- * The PR card's details, only while it is open. Read again on `git`
- * notices (a push, a new PR); CI checks and reviews happen on GitHub,
- * which sends no notice, so it also polls slowly.
- */
 export function usePrDetails(agentId: string, open: boolean) {
 	return useQuery(
 		{
@@ -63,7 +44,6 @@ export function usePrDetails(agentId: string, open: boolean) {
 	);
 }
 
-/** Re-read what a git action changed. */
 export function refreshGit(agentId: string) {
 	for (const key of [
 		gitKey(agentId),
@@ -109,7 +89,6 @@ function classify(e: unknown): Failure {
 export function useGitRunner(agent: AgentRow, status: GitStatus | undefined) {
 	const [phase, setPhase] = useState<Phase>({ kind: "idle" });
 	const [confirm, setConfirm] = useState<Confirm | null>(null);
-	/** Steps to run after the commit dialog (open while set). */
 	const [commitThen, setCommitThen] = useState<Step[] | null>(null);
 	const resume = useRef<(() => void) | null>(null);
 	const live = useRef(true);
@@ -138,7 +117,6 @@ export function useGitRunner(agent: AgentRow, status: GitStatus | undefined) {
 
 	const cancelPaused = useRef<(() => void) | null>(null);
 
-	/** Runs steps in order; the commit's params come from the dialog. */
 	async function run(steps: Step[], commit?: CommitChoice) {
 		const end = await runSteps(steps, commit, {
 			remote: agent.id.includes("/"),
@@ -188,13 +166,11 @@ export function useGitRunner(agent: AgentRow, status: GitStatus | undefined) {
 		phase,
 		confirm,
 		commitThen,
-		/** Starts an action: the commit dialog first when it commits. */
 		start(steps: Step[]) {
 			if (phase.kind === "running" || phase.kind === "paused") return;
 			if (steps[0] === "commit") setCommitThen(steps.slice(1));
 			else void run(steps);
 		},
-		/** The commit dialog's Commit. */
 		commit(choice: CommitChoice) {
 			const then = commitThen ?? [];
 			setCommitThen(null);
@@ -203,7 +179,6 @@ export function useGitRunner(agent: AgentRow, status: GitStatus | undefined) {
 		closeCommit() {
 			setCommitThen(null);
 		},
-		/** The paused step's tap. */
 		resume() {
 			resume.current?.();
 		},
@@ -214,10 +189,6 @@ export function useGitRunner(agent: AgentRow, status: GitStatus | undefined) {
 	};
 }
 
-/**
- * iOS and Safari want a tap for each passkey prompt; other browsers run
- * the next step at once (and still pause if the prompt is refused).
- */
 function needsTap(): boolean {
 	const ua = navigator.userAgent;
 	return (

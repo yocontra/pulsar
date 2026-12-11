@@ -1,6 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
 
-/** Dismiss on Escape while `open`. */
 export function useEscapeDismiss(
 	open: boolean,
 	onDismiss: () => void,
@@ -20,7 +19,6 @@ export function useEscapeDismiss(
 	}, [open]);
 }
 
-/** Dismiss a floating menu on click, window blur, or Escape. */
 export function useMenuDismiss(open: boolean, onDismiss: () => void) {
 	const cb = useRef(onDismiss);
 	cb.current = onDismiss;
@@ -41,7 +39,6 @@ export function useMenuDismiss(open: boolean, onDismiss: () => void) {
 	}, [open]);
 }
 
-/** Dismiss a popover on outside mousedown or Escape. */
 export function usePopoverDismiss(
 	open: boolean,
 	refs: readonly RefObject<HTMLElement | null>[],

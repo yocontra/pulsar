@@ -19,7 +19,6 @@ type PromptInputProps = Omit<ComponentProps<"form">, "onSubmit"> & {
 	onSubmit: (text: string) => void;
 };
 
-// A file dropped outside an attachment target must not navigate away from the draft.
 function keepFileDropInForm(event: DragEvent<HTMLFormElement>) {
 	if (event.dataTransfer.types.includes("Files")) event.preventDefault();
 }

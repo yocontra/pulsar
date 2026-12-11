@@ -19,13 +19,6 @@ import {
 	DEFAULT_VERIFIED as VERIFIED,
 } from "./http-harness.ts";
 
-/**
- * PR review (src/pr-review.ts, src/service/pr-review.ts) against a temp
- * repo whose `origin` reads as a GitHub repo, with a fake `gh` on PATH
- * that records every argv.
- */
-
-// Each gh call is a process (the fake gh): slow on a busy machine.
 setDefaultTimeout(30_000);
 
 const gh = setupFakeGh();
@@ -35,7 +28,6 @@ const HEAD = "a".repeat(40);
 const THREAD = "PRRT_kwDOAbc123";
 const OTHER = "PRRT_kwDOOther9";
 
-/** A pushed feature branch `name` in a repo that reads as github.com/acme/demo. */
 async function branch(name: string) {
 	const bare = tmpFolder();
 	g(bare, "init", "-q", "--bare");
@@ -167,7 +159,6 @@ afterAll(() => cleanupRepos());
 
 describe("parsing", () => {
 	test("files: binary, too large, renamed; a patch over 512 KB is dropped", () => {
-		// No patch and no lines: binary, empty or renamed; GitHub doesn't say.
 		expect(
 			fileOf({ filename: "x.png", status: "added", changes: 0 }),
 		).toMatchObject({ patch: null, file: { binary: false, tooLarge: false } });
@@ -286,7 +277,6 @@ describe("read", () => {
 		});
 		expect((await prReviewFile("a", d, "big.json")).tooLarge).toBe(true);
 		expect(await code(prReviewFile("a", d, "../etc/passwd"))).toBe("not_found");
-		// The GraphQL read sends the repo as raw fields, the number as an integer.
 		const q = gh.calls().find((c) => c[1] === "graphql")!;
 		expect(q.slice(4)).toEqual([
 			"-f",
@@ -328,7 +318,6 @@ describe("read", () => {
 		expect(
 			pages.map((c) => c.find((x) => x.startsWith("after=")) ?? null),
 		).toEqual([null, "after=c100", "after=c200"]);
-		// More than five pages: the first 500, and the flag.
 		gh.set(
 			state("rv-threads", {
 				threads: Array.from({ length: 520 }, (_, i) => thread(i)),
@@ -337,7 +326,6 @@ describe("read", () => {
 		r = await prReview("a", d, true);
 		expect(r.threads.length).toBe(500);
 		expect(r.threadsTruncated).toBe(true);
-		// A thread with more comments than one page.
 		gh.set(state("rv-threads", { threads: [thread(1, 120)] }));
 		r = await prReview("a", d, true);
 		expect(r.threads[0]!.moreComments).toBe(119);
@@ -397,7 +385,6 @@ describe("service and routes", () => {
 				{ agent: a.id },
 				params,
 			);
-		// A body that looks like gh's @file syntax stays text (-f, not -F).
 		await run("git.comment", {
 			number: 12,
 			head: HEAD,
@@ -521,8 +508,6 @@ describe("service and routes", () => {
 			),
 		).toBe("That thread is not on this PR.");
 		expect(gh.state().posted ?? []).toEqual([]);
-		// New commits after the page read the PR: the refusal drops the cached
-		// read, so the reload shows the new head at once (not after the TTL).
 		expect((await service.prReview.review(a.id)).head).toBe(HEAD);
 		const moved = state("rv-refuse");
 		const NEW = "d".repeat(40);

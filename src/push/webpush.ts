@@ -8,16 +8,8 @@ import {
 	sign,
 } from "node:crypto";
 
-/**
- * Web Push with no dependencies: VAPID (RFC 8292) to identify this node to
- * the push service, and `aes128gcm` message encryption (RFC 8291, RFC 8188)
- * so the push service can't read the payload.
- */
-
 export interface VapidKeys {
-	/** Uncompressed P-256 point, base64url (the browser's `applicationServerKey`). */
 	publicKey: string;
-	/** The private key as a JWK (`d`, `x`, `y`). */
 	privateJwk: { kty: "EC"; crv: "P-256"; d: string; x: string; y: string };
 }
 
@@ -39,7 +31,6 @@ export function generateVapidKeys(): VapidKeys {
 	};
 }
 
-/** The `Authorization` header value for one push service origin. */
 export function vapidAuthorization(
 	keys: VapidKeys,
 	endpoint: string,
@@ -53,7 +44,6 @@ export function vapidAuthorization(
 		Buffer.from(
 			JSON.stringify({
 				aud: new URL(endpoint).origin,
-				// Push services accept at most 24 h.
 				exp: Math.floor(now / 1000) + 12 * 3600,
 				sub: subject,
 			}),
@@ -75,11 +65,6 @@ function hkdf(salt: Buffer, ikm: Buffer, info: Buffer, length: number) {
 		.subarray(0, length);
 }
 
-/**
- * Encrypts `payload` for one subscription: the request body for
- * `Content-Encoding: aes128gcm` (one record). `salt` and `asKey` are for
- * tests; both are random by default.
- */
 export function encryptPayload(
 	sub: Subscription,
 	payload: Uint8Array,
@@ -104,7 +89,6 @@ export function encryptPayload(
 	const cek = hkdf(salt, ikm, Buffer.from("Content-Encoding: aes128gcm\0"), 16);
 	const nonce = hkdf(salt, ikm, Buffer.from("Content-Encoding: nonce\0"), 12);
 	const cipher = createCipheriv("aes-128-gcm", cek, nonce);
-	// One record: the payload, then the last-record delimiter (no padding).
 	const body = Buffer.concat([
 		cipher.update(Buffer.concat([Buffer.from(payload), Buffer.from([2])])),
 		cipher.final(),
@@ -121,7 +105,6 @@ export function encryptPayload(
 	]);
 }
 
-/** Push services pulsar sends to (no other hosts: a subscription can't make the daemon fetch arbitrary URLs). */
 const PUSH_HOSTS = [
 	/(^|\.)push\.apple\.com$/,
 	/^fcm\.googleapis\.com$/,

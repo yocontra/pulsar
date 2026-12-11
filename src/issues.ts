@@ -16,7 +16,6 @@ export function issueFromBranch(
 			branch,
 		);
 	if (keyword) return asNumber(keyword[1]);
-	// A leading number (optionally after one `owner/` folder), not a date.
 	const lead = /^(?:[\w.-]+\/)?(\d{1,6})[-_](?!\d)/.exec(branch);
 	return lead ? asNumber(lead[1]) : null;
 }
@@ -60,7 +59,6 @@ export function issueFromText(
 			if (n && n !== skip) return n;
 		}
 	}
-	// Not inside a URL (`/pull/12#issuecomment`), a word or an HTML entity.
 	const hash = /(^|[\s([,;:])#(\d{1,7})\b(?![\w-])/g;
 	for (let m = hash.exec(body); m; m = hash.exec(body)) {
 		const n = asNumber(m[2]);
@@ -69,20 +67,11 @@ export function issueFromText(
 	return null;
 }
 
-// ------------------------------------------------------------ git / gh
-
 const GH_TIMEOUT_MS = 20_000;
-/** An issue card stays this long (the app polls while it is open). */
 export const ISSUE_TTL_MS = 60_000;
-/** A PR's closing references stay this long (background detection). */
 const PR_REFS_TTL_MS = 10 * 60_000;
-/** Longest body excerpt the card carries. */
 export const BODY_MAX = 4000;
 
-/**
- * The GitHub repo a folder's issues live in: `upstream` when it is a GitHub
- * repo (a fork), else the remote the branch pushes to, else `origin`.
- */
 export async function issueRepo(cwd: string): Promise<string | null> {
 	const hit = repos.get(cwd);
 	if (hit && Date.now() - hit.at < REPO_TTL_MS) return hit.slug;
@@ -91,7 +80,6 @@ export async function issueRepo(cwd: string): Promise<string | null> {
 	return slug;
 }
 
-/** Each folder's issue repo, re-read after `REPO_TTL_MS` (remotes rarely change). */
 const repos = new Map<string, { at: number; slug: string | null }>();
 const REPO_TTL_MS = 5 * 60_000;
 
@@ -114,7 +102,6 @@ async function readIssueRepo(cwd: string): Promise<string | null> {
 	return githubSlug(await read(["remote", "get-url", remote]));
 }
 
-/** How a failed `gh issue view` reads. */
 function issueFailure(r: {
 	code: string;
 	message: string;
@@ -122,7 +109,6 @@ function issueFailure(r: {
 }): NonNullable<IssueDetails["reason"]> {
 	if (r.code === "spawn") return "gh_missing";
 	const text = `${r.stderr}\n${r.message}`;
-	// Not found first: its text names the number ("…with the number of 401.").
 	if (/could not resolve to an issue|not found|no issue/i.test(text))
 		return "not_found";
 	if (
@@ -138,7 +124,6 @@ const httpsUrl = (u: unknown): string | null =>
 const str = (v: unknown, max: number): string =>
 	typeof v === "string" ? v.slice(0, max) : "";
 
-/** The body cut to `BODY_MAX`, at a paragraph or line break when one is near. */
 export function excerpt(body: string): { body: string; truncated: boolean } {
 	if (body.length <= BODY_MAX) return { body, truncated: false };
 	const cut = body.slice(0, BODY_MAX);
@@ -149,7 +134,6 @@ export function excerpt(body: string): { body: string; truncated: boolean } {
 	};
 }
 
-/** gh's JSON, kept to the card's fields, checked and bounded. */
 export function toIssue(raw: Record<string, unknown>): IssueInfo {
 	const state = String(raw.state ?? "").toUpperCase();
 	const reason = String(raw.stateReason ?? "").toUpperCase();
@@ -195,10 +179,6 @@ const cards = new Map<
 	{ at: number; out: Pick<IssueDetails, "issue" | "reason" | "message"> }
 >();
 
-/**
- * One issue's card, read with `gh issue view` in the agent's folder against
- * its repo (`--repo`). Cached for `ISSUE_TTL_MS` per repo and number.
- */
 export async function readIssue(
 	cwd: string,
 	n: number,
@@ -219,7 +199,6 @@ export async function readIssue(
 	if (r.ok) {
 		try {
 			const issue = toIssue(JSON.parse(r.stdout) as Record<string, unknown>);
-			// gh can answer a PR's number with the PR: that is not an issue.
 			out = issue.url?.includes("/pull/")
 				? {
 						issue: null,
@@ -248,11 +227,6 @@ export async function readIssue(
 
 const prRefs = new Map<string, { at: number; n: number | null }>();
 
-/**
- * The issue a PR closes: GitHub's own closing references first (keywords
- * and links), else a closing keyword in its body. Null when gh cannot say.
- * Background work: cached for minutes per repo and PR.
- */
 export async function issueFromPr(
 	cwd: string,
 	pr: number,
@@ -300,14 +274,11 @@ export async function issueFromPr(
 		} catch {
 			return null;
 		}
-		// Only gh's real answer is kept: a failure (timeout, logged out,
-		// network) is asked again on the next run.
 		prRefs.set(key, { at: Date.now(), n });
 	}
 	return n;
 }
 
-/** Forget cached gh reads (tests). */
 export function forgetIssues() {
 	repos.clear();
 	cards.clear();

@@ -3,7 +3,6 @@ import { Layer } from "../components/desktop/Layer.tsx";
 import { observer } from "../lib/signals.ts";
 import { hello } from "../lib/store.ts";
 
-/** "Open on phone": the app URL as a QR code, drawn as SVG vnodes (no innerHTML). */
 function QrModalImpl({ onClose }: { onClose: () => void }) {
 	const url = hello.value?.appUrl ?? location.origin;
 	const qr = encode(url, { ecc: "M", border: 2 });

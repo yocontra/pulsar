@@ -7,7 +7,6 @@ import {
 	readOpencode,
 } from "../src/harnesses/screens.ts";
 
-/** Captures of the installed CLIs (`capture-pane -p -e -J`), recorded in a private tmux server. */
 const pane = (name: string) =>
 	readFileSync(join(import.meta.dir, "fixtures", "panes", name), "utf8");
 
@@ -43,7 +42,6 @@ describe("Claude Code 2.1.330 screen", () => {
 	});
 
 	test("an open slash menu: the input holds the typed command", () => {
-		// The menu's own `❯` row is indented; the input line is the one read.
 		expect(readClaude(pane("claude-2.1.330-slash-menu.ansi"))).toMatchObject({
 			recognized: true,
 			input: "draft",

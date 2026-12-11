@@ -1,8 +1,3 @@
-/**
- * The usage page's numbers, from one `GET /usage` report: filters, totals,
- * per-harness shares, chart series and the Model/Day breakdowns. Pure, so
- * the page and its tests share it.
- */
 import {
 	billableTokens,
 	cacheWrites,
@@ -21,7 +16,6 @@ export {
 	processed,
 } from "../../../src/usage/prices.ts";
 
-/** A local model's cost in the breakdown: why it is $0. */
 export const LOCAL_LABEL = "Local · $0";
 
 import type {
@@ -84,9 +78,7 @@ export function usageSourceLabel(metric: Metric, rows: UsageRow[]) {
 }
 
 export interface Filters {
-	/** A machine id, or null for every machine. */
 	machine: string | null;
-	/** A harness id, or null for every harness. */
 	harness: string | null;
 }
 
@@ -128,9 +120,7 @@ export function filterRows(rows: UsageRow[], f: Filters): UsageRow[] {
 
 export interface Totals {
 	tokens: UsageTokens;
-	/** Priced rows only. */
 	cost: number;
-	/** Model responses with no price (left out of `cost`). */
 	unpricedRecords: number;
 	unpricedModels: string[];
 	sessions: number;
@@ -175,7 +165,6 @@ export interface Group {
 	key: string;
 	tokens: UsageTokens;
 	cost: number;
-	/** Share of the whole for the metric (0..1). */
 	share: number;
 }
 
@@ -212,7 +201,6 @@ export const byHarness = (rows: UsageRow[], metric: Metric) =>
 export const byModel = (rows: UsageRow[], metric: Metric) =>
 	groupBy(rows, (r) => r.model, metric);
 
-/** One bucket per hour (24h) or local day, oldest first, with nothing missing. */
 export function buckets(report: UsageReport): number[] {
 	const step = report.bucket === "hour" ? HOUR : DAY;
 	const out: number[] = [];
@@ -226,7 +214,6 @@ export interface Series {
 	points: number[];
 }
 
-/** The chart: one series per `key(row)` over every bucket. */
 export function series(
 	report: UsageReport,
 	rows: UsageRow[],
@@ -255,7 +242,6 @@ export function series(
 	return { buckets: bs, series: list };
 }
 
-/** Rows per bucket, newest first (the Day breakdown). */
 export function byBucket(rows: UsageRow[], metric: Metric) {
 	return groupBy(rows, (r) => String(r.t), metric).sort(
 		(a, b) => Number(b.key) - Number(a.key),
@@ -270,7 +256,6 @@ export function priceOf(model: string, prices: UsagePrice[], harness?: string) {
 	return priceFor(model, priceTableOf(prices), harness) as UsagePrice | null;
 }
 
-/** Cost by token kind (priced rows), for the share bar. */
 export function costByType(rows: UsageRow[], prices: UsagePrice[]) {
 	const table = priceTableOf(prices);
 	const out = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
@@ -294,7 +279,6 @@ export function costByType(rows: UsageRow[], prices: UsagePrice[]) {
 	return out;
 }
 
-/** What cache reads saved against paying full input price for them. */
 export function cacheSavings(rows: UsageRow[], prices: UsagePrice[]) {
 	const table = priceTableOf(prices);
 	let saved = 0;
@@ -314,13 +298,10 @@ export function cacheSavings(rows: UsageRow[], prices: UsagePrice[]) {
 	return Math.max(0, saved);
 }
 
-/** Cached share of all input (0..1). */
 export function cacheHitRate(t: UsageTokens) {
 	const input = t.input + t.cacheRead + cacheWrites(t);
 	return input > 0 ? t.cacheRead / input : 0;
 }
-
-// --- Formatting ---
 
 export function money(n: number): string {
 	if (n === 0) return "$0";
@@ -355,7 +336,6 @@ export function bucketLabel(t: number, bucket: "hour" | "day"): string {
 		: d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-/** Minutes east of UTC, as `GET /usage?tz=` takes it. */
 export const localTz = () => -new Date().getTimezoneOffset();
 
 export const PERIODS: { value: UsagePeriod; label: string }[] = [

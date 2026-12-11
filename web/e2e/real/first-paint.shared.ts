@@ -2,7 +2,6 @@ import type { APIRequestContext, Page, Route } from "@playwright/test";
 import { expect } from "../fixtures.ts";
 import { realHello } from "./helpers.ts";
 
-/** Holds every API request until `release()`. */
 async function holdApi(page: Page) {
 	const held: Route[] = [];
 	let open = false;
@@ -19,14 +18,6 @@ async function holdApi(page: Page) {
 	};
 }
 
-/**
- * Visit, then revisit with every API request held: the last screen
- * (src/lib/snapshot.ts) paints at once, and the live answers replace it,
- * dropping a row that is no longer there. Needs-you paints from the
- * snapshot too: the desktop's card row for the agent that asked
- * (docs-writer), the phone's one-line summary ("N need you") with the
- * snapshot's count.
- */
 export async function revisitPaintsFromSnapshot(
 	page: Page,
 	request: APIRequestContext,
@@ -36,11 +27,9 @@ export async function revisitPaintsFromSnapshot(
 	const machine = page.locator(`[data-node="m:${h.machineId}"]`);
 	await page.goto("/");
 	await expect(machine).toBeVisible();
-	// The snapshot is written a second after the screen settles.
 	await expect
 		.poll(() => page.evaluate(() => localStorage.getItem("pulsar.snapshot")))
 		.not.toBeNull();
-	// A machine that has since left the pool, only in the snapshot.
 	await page.evaluate(() => {
 		const s = JSON.parse(localStorage.getItem("pulsar.snapshot")!);
 		const top = s.nodes.find(
@@ -66,13 +55,10 @@ export async function revisitPaintsFromSnapshot(
 	expect(asked.map((a) => a.agent.name)).toContain("docs-writer");
 	const api = await holdApi(page);
 	await page.reload();
-	// Rows paint from the snapshot while every API request is held.
 	await expect(machine).toBeVisible();
 	await expect(page.locator('[data-node="m:gone"]')).toBeVisible();
 	if (phone) {
 		const n = asked.length;
-		// Ionic moves the row's aria-label onto its native button (in the
-		// shadow root): that button is what a screen reader names.
 		await expect(
 			page.getByTestId("needs-summary").getByRole("button", {
 				name: `${n} ${n === 1 ? "needs" : "need"} you`,
@@ -87,7 +73,6 @@ export async function revisitPaintsFromSnapshot(
 				.first(),
 		).toBeVisible();
 	expect(api.count()).toBeGreaterThan(0);
-	// The network answers: live rows replace the snapshot's.
 	await api.release();
 	await expect(page.locator('[data-node="m:gone"]')).toHaveCount(0);
 	await expect(machine).toBeVisible();

@@ -4,17 +4,12 @@ import { useAsksFaceId } from "../approval/faceid.ts";
 import { btn } from "./buttons.ts";
 import type { InteractionRendererProps, PromptOf } from "./types.ts";
 
-// The transcript's Markdown renderer (sanitized; never the agent's HTML).
 const Markdown = lazy(() =>
 	import("../components/ai-elements/message.tsx").then((m) => ({
 		default: m.MessageResponse,
 	})),
 );
 
-/**
- * Plan approval: the plan as Markdown, then the harness's choices.
- * A choice that takes feedback (Keep planning, Refine) opens a note first.
- */
 export function PlanReview({
 	approval,
 	prompt,

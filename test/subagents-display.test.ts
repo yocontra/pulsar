@@ -11,12 +11,6 @@ import {
 	visibleSubagents,
 } from "../web/src/lib/subagents.ts";
 
-/**
- * "Show finished subagents" (web/src/lib/subagents.ts): off by default, the
- * sidebar and the phone's agent page list only running subagents,
- * and the disclosure counts what it lists.
- */
-
 const NOW = 1_800_000_000_000;
 
 function row(

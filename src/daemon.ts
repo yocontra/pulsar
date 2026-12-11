@@ -67,17 +67,12 @@ export class Daemon {
 		this.store = new Store(opts.db ?? dbPath());
 		this.service = new PulsarService({
 			store: this.store,
-			// PULSAR_NO_SCAN=1: no harness scanners (tests and test kits, so a
-			// throwaway daemon never finds and messages your real sessions).
 			scan: opts.scan ?? process.env.PULSAR_NO_SCAN !== "1",
-			// PULSAR_NO_SEARCH=1: keep no copy of transcript text (and delete it).
 			search: {
 				off: /^(1|true|yes)$/i.test(process.env.PULSAR_NO_SEARCH ?? ""),
 			},
 			serviceMode: opts.serviceMode ?? false,
-			// Doctor shows whether the app is served, or why not and when the next try is.
 			appStatus: () => this.appStatus(),
-			// `pulsar stop`: close the socket and drop the lock before exiting.
 			onShutdown: () =>
 				setTimeout(
 					() =>
@@ -91,7 +86,6 @@ export class Daemon {
 				appServed: () => this.http !== null && !this.stopping,
 				...opts.approvals,
 			},
-			// The display copy of the pool settings, for doctor and setup.
 			pool: { mirror: poolConfigPath() },
 			...(opts.delivery ? { delivery: opts.delivery } : {}),
 			...(opts.presence ? { presence: opts.presence } : {}),
@@ -115,13 +109,10 @@ export class Daemon {
 		this.retryMs = opts.appRetryMs ?? appRetryMs;
 	}
 
-	/** Binds the socket. Resolves false when another live daemon already owns it. */
 	async start(): Promise<boolean> {
-		// The database holds message and transcript text: this user only.
 		await this.store.secure();
 		if (!this.remoteGiven)
 			this.remote = remoteConfig(process.env, await readSettingsAsync());
-		// The socket's folder: made (and for a short path in /tmp, checked) first.
 		if (this.transport.path === socketPath()) await checkedSocketPath();
 		else await ensureDir(dirname(this.transport.path));
 		if (!(await this.lock.owns()) && !(await this.lock.acquire())) return false;
@@ -132,8 +123,6 @@ export class Daemon {
 			if (!listening) await this.lock.release();
 		}
 		if (!listening) return false;
-		// Exit when the lock or the socket stop being ours: another daemon
-		// took over, and this one must not keep scanning and pushing unseen.
 		let checking = false;
 		this.watch = setInterval(async () => {
 			if (this.stopping || checking) return;
@@ -157,17 +146,10 @@ export class Daemon {
 		return true;
 	}
 
-	/** Whether the app is served, or why not and when the next try is. */
 	appStatus(): AppStatus {
 		return this.app;
 	}
 
-	/**
-	 * Tries to serve the app unless it is served or a try is in flight. A
-	 * failure never takes the daemon down: it is logged and tried again
-	 * (`appRetryMs`), in every mode. At login, after a restart or with
-	 * Tailscale logged out, the daemon often starts before Tailscale is up.
-	 */
 	private serveApp(): void {
 		if (this.stopping || this.remote.mode === "off") return;
 		if (this.http || this.httpStarting) return;
@@ -225,9 +207,7 @@ export class Daemon {
 		}
 	}
 
-	/** Tailscale moved this node to other addresses: listen on the new ones. */
 	private async listenAgain(ips: string[]): Promise<void> {
-		// Off the caller's stack (the pool's status poll, which closing stops).
 		await Promise.resolve();
 		const http = this.http;
 		if (this.stopping || !http || this.httpStarting) return;
@@ -236,7 +216,6 @@ export class Daemon {
 		);
 		this.http = null;
 		this.app = { state: "starting" };
-		// Hold off other tries until the old listener is closed.
 		this.httpStarting = http
 			.close()
 			.catch((e) => daemonLog(`app: close failed: ${(e as Error).message}`))
@@ -246,7 +225,6 @@ export class Daemon {
 			});
 	}
 
-	/** `orphaned`: another daemon owns the socket now; leave its files alone. */
 	stop(opts: { orphaned?: boolean } = {}): Promise<void> {
 		this.stopping ??= Promise.resolve().then(() => this.shutdown(opts));
 		return this.stopping;
@@ -265,17 +243,11 @@ export class Daemon {
 		this.store.close();
 	}
 
-	/**
-	 * True once nothing has used the daemon for a while; the CLI exits then.
-	 * Never while the app is on (served, or waiting for Tailscale): the app
-	 * may be open on a phone with no local connection at all.
-	 */
 	idleTooLong(now = Date.now()) {
 		if (this.remote.mode !== "off") return false;
 		return this.service.idleTooLong(now);
 	}
 
-	/** Live agents. */
 	live(): Agent[] {
 		return this.service.registry.live();
 	}

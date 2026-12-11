@@ -50,6 +50,6 @@ if (typeof window !== "undefined")
 			selected = undefined;
 			void saveRead(item)
 				.then(() => queryClient.invalidateQueries({ queryKey: ["catch-up"] }))
-				.catch(() => {}); // The server keeps it unread on failure.
+				.catch(() => {});
 		}
 	});

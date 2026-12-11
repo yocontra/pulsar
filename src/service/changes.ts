@@ -40,7 +40,6 @@ export class Changes {
 	private readonly machineId: string | undefined;
 	private windows?: ChildHistoryWindows;
 	private readonly child: ChangesOptions["child"];
-	/** Only summary metadata is cached. A file request checks the current transcript. */
 	private readonly childSummaries = new Map<
 		string,
 		{ revision: string; summary: ChangesSummary; until: number }
@@ -231,7 +230,6 @@ export class Changes {
 		let historyIncomplete = false;
 		if (!hasChanges && summary.available) {
 			hasChanges = summary.total > 0;
-			// A clean worktree may already have committed its changes.
 			if (!hasChanges && mode === "worktree" && (summary.base?.ahead ?? 0) > 0)
 				hasChanges = (await readChanges(cwd, "base", lane)).summary.total > 0;
 			if (!hasChanges && this.transcript && summary.root) {
@@ -257,7 +255,6 @@ export class Changes {
 		};
 	}
 
-	/** One file's diff; not_found unless the current summary lists the path. */
 	async file(
 		agentId: string,
 		mode: ChangesMode,
@@ -289,16 +286,10 @@ export class Changes {
 		return diff;
 	}
 
-	/**
-	 * Live summaries while someone watches: re-read after the agent's
-	 * activity (debounced) and on a slow poll; `fn` gets the first summary,
-	 * then each one whose stamp moved. Returns the unsubscribe function.
-	 */
 	watch(
 		agentId: string,
 		mode: ChangesMode,
 		fn: (s: ChangesSummary) => void,
-		/** `pollMs`: this watch's re-read with no activity (default: the service's). */
 		opts: { pollMs?: number } = {},
 	): () => void {
 		const child = this.homeChild(agentId);
@@ -326,7 +317,6 @@ export class Changes {
 					fn(s);
 				}
 			} catch {
-				// The agent left: the viewer keeps its last answer.
 			} finally {
 				running = false;
 				if (again && !stopped) {
@@ -345,9 +335,7 @@ export class Changes {
 					debounce = setTimeout(() => void run(), this.debounceMs);
 					debounce.unref?.();
 				}) ?? null;
-		} catch {
-			// No transcript to follow: the poll alone keeps it live.
-		}
+		} catch {}
 		void run();
 		return () => {
 			stopped = true;

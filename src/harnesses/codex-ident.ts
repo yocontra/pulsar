@@ -8,8 +8,6 @@ import { BoundedMap, headAsync, parseJsonSafe } from "../util.ts";
 import { CODEX_THREAD_ID } from "./codex-spawn.ts";
 import type { HarnessIdent } from "./types.ts";
 
-/** Codex process matching and thread discovery (see claude-ident.ts for why apart). */
-
 export { CODEX_THREAD_ID } from "./codex-spawn.ts";
 
 export function codexToolThreadId(meta: Record<string, unknown> | undefined) {
@@ -19,13 +17,6 @@ export function codexToolThreadId(meta: Record<string, unknown> | undefined) {
 		: null;
 }
 
-/**
- * Codex threads a codex process is writing, best guess first. Codex does not
- * tell MCP servers their thread id, but it holds each thread's
- * `rollout-<time>-<thread uuid>.jsonl` open. The app-server daemon serves many
- * threads from one process, so candidates whose recorded cwd matches come
- * first, newest first; the daemon refuses a thread another session claimed.
- */
 async function codexThreadIds(
 	pid: number,
 	cwd: string | null,
@@ -76,15 +67,12 @@ async function codexThreadIds(
 		.map((c) => c.id);
 }
 
-/** Each Codex thread's folder, recorded by `codexThreadIds` from its rollout. */
 const codexThreadCwds = new BoundedMap<string, string>(500);
 
-/** The folder a Codex thread works in, from its rollout (not the MCP server's own folder). */
 function codexThreadCwd(threadId: string): string | null {
 	return codexThreadCwds.get(threadId) ?? null;
 }
 
-/** The best Codex thread guess for a process, skipping ones already claimed. */
 async function codexThreadId(
 	pid: number,
 	cwd: string | null,
@@ -95,7 +83,6 @@ async function codexThreadId(
 	);
 }
 
-/** Points a Codex registration at its thread: id, the thread's folder, and its git tags. */
 async function adoptCodexThread(reg: Registration, threadId: string | null) {
 	reg.sessionId = threadId;
 	const cwd = threadId ? codexThreadCwd(threadId) : null;
@@ -125,8 +112,6 @@ export const codexIdent = {
 			env.CODEX_THREAD_ID ??
 			env.CODEX_SESSION_ID ??
 			(pid ? await codexThreadId(pid, cwd) : null);
-		// Under the app-server, this process's folder is not the thread's: use the
-		// rollout's, and claim no folder until the thread is known.
 		const appServer = pid
 			? /\bapp-server\b/.test((await processTable()).get(pid)?.args ?? "")
 			: false;
@@ -134,7 +119,6 @@ export const codexIdent = {
 		return appServer ? { sessionId: id, cwd: null } : { sessionId: id };
 	},
 
-	// Codex creates its thread (and rollout file) after starting MCP servers.
 	lateSession: {
 		find: async (reg, exclude) =>
 			reg.pid ? codexThreadId(reg.pid, reg.cwd, exclude) : null,

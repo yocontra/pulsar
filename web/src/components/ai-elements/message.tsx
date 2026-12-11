@@ -8,7 +8,6 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 export const MessageResponse = memo(
 	({ className, ...props }: MessageResponseProps) => {
-		// pulsar: hardened link/image policy; Shiki, Mermaid and KaTeX load on demand.
 		const safe = useSafeStreamdown(props.children);
 		return (
 			<Streamdown

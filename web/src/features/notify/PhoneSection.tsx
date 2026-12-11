@@ -1,8 +1,3 @@
-/**
- * Settings → "Agent activity" on the phone: rows in the group Settings
- * draws (Konsta, mobile/ui/rows.tsx). The mode opens an action sheet; the
- * in-app note is a switch. State is shared with the desktop (Section.tsx).
- */
 import {
 	BellRingIcon,
 	EyeIcon,

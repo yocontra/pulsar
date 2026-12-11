@@ -1,8 +1,3 @@
-/**
- * The broadcast builder's model of a selector: facet chips (AND across keys,
- * `key=a|b` within one), free-text `~terms`, and raw terms the chips can't
- * show. `serialize(parse(s))` round-trips any selector the daemon accepts.
- */
 export interface Query {
 	chips: { key: string; values: string[] }[];
 	text: string[];
@@ -48,7 +43,6 @@ export function parse(input: string): { query: Query; error: string | null } {
 		}
 		const chip = q.chips.find((c) => c.key === key);
 		if (chip) {
-			// Two terms for one key are ANDed by the daemon; keep them apart.
 			q.raw.push(part);
 		} else q.chips.push({ key, values });
 	}
@@ -83,7 +77,6 @@ export function has(q: Query, key: string, value: string) {
 	return !!q.chips.find((c) => c.key === key)?.values.includes(value);
 }
 
-/** Add free input from the "+ add filter" box: `key=value` or `~text`. */
 export function addTerm(q: Query, term: string): Query {
 	const { query } = parse(term);
 	let next = {

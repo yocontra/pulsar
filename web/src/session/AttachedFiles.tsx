@@ -1,11 +1,6 @@
 import { FileIcon } from "lucide-react";
 import { type AttachedRef, attachedPreviews } from "../lib/attachments.ts";
 
-/**
- * The files a message names (`Attached:` lines): a thumbnail for an image
- * this tab attached, else a chip with the name, type and size. The path is
- * on the agent's machine; the title shows it.
- */
 export function AttachedFiles({ files }: { files: AttachedRef[] }) {
 	return (
 		<ul

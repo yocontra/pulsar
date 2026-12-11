@@ -1,8 +1,3 @@
-// pulsar app service worker: caches the static shell only. API responses
-// (/api/*) are never cached or intercepted, so stale agent data or
-// transcripts never live in the cache. It also shows Web Push notifications:
-// the push says only "approval pending" with an opaque id; tapping it opens
-// that approval (details come from this node's API, never from the push).
 const CACHE = "pulsar-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
 
@@ -34,7 +29,6 @@ self.addEventListener("fetch", (event) => {
 	if (req.method !== "GET" || url.origin !== location.origin) return;
 	if (url.pathname.startsWith("/api/")) return;
 
-	// Navigations: network first, the cached shell when offline.
 	if (req.mode === "navigate") {
 		event.respondWith(
 			fetch(req)
@@ -50,7 +44,6 @@ self.addEventListener("fetch", (event) => {
 		return;
 	}
 
-	// Hashed build assets are immutable: cache first.
 	if (url.pathname.startsWith("/_app/")) {
 		event.respondWith(
 			caches.match(req).then(
@@ -74,7 +67,6 @@ self.addEventListener("push", (event) => {
 		data = event.data ? event.data.json() : {};
 	} catch {}
 	if (data.kind === "security") {
-		// A passkey or enrollment change: the app's settings say what happened.
 		event.waitUntil(
 			self.registration.showNotification("Pulsar security notice", {
 				body: "A passkey or enrollment change on one of your machines. Open Pulsar to check.",

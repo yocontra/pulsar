@@ -1,9 +1,3 @@
-/**
- * Under the operator’s sent bubbles: "Delivered",
- * "Read", "Replied", or a red "Not delivered" with Retry. Reads the
- * message's receipts live. Loaded lazily by Transcript.tsx (it uses the
- * data layer, which the renderer itself must not import).
- */
 import { useState } from "react";
 import { receiptLabel } from "../../../src/receipt-label.ts";
 import { sendConfirmed } from "../components/Composer.tsx";
@@ -47,14 +41,12 @@ export function DeliveryNote({
 	const [retryError, setRetryError] = useState("");
 	const mine = sentHere(messageId);
 	const { data: r } = useLive(defs.receipts(messageId), { enabled: mine });
-	// Accepted, receipts not loaded yet: the first step.
 	if (!r)
 		return mine && latest ? (
 			<p className="ds-delivery" aria-live="polite" data-state="sent">
 				Sent
 			</p>
 		) : null;
-	// A broadcast reaches many: its bubble keeps quiet (the results say it).
 	if (r.total !== 1) return null;
 	const one = r.items[0];
 	if (!one) return null;

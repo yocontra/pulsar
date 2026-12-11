@@ -11,7 +11,6 @@ import { socketPathFor } from "../src/paths.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
 
-// Both daemon instances, plus the standalone host, have the same name and cwd.
 test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
 	"native discovery keeps its own and standalone processes and excludes another Pulsar instance",
 	async () => {

@@ -1,8 +1,3 @@
-/**
- * Subagent colors (lib/agent-color.ts): stable, the harness's color wins,
- * the same name resolves the same way from a list row, a card's call and a
- * teammate message, and every palette token is readable on every surface.
- */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,8 +29,6 @@ describe("agentColor", () => {
 	});
 
 	test("stable: pinned values, and case and spacing do not change it", () => {
-		// Pinned so a change to the hash (every subagent's color moving) is
-		// a decision, not an accident.
 		expect(hashedColor("Reviewer ")).toBe(hashedColor("reviewer"));
 		expect(hashedColor("Find  other refresh callers")).toBe(
 			hashedColor("find other refresh callers"),
@@ -67,7 +60,6 @@ describe("resolveColor", () => {
 	];
 
 	test("a card finds its row by the call that started it", () => {
-		// A teammate's Agent card is titled by its description, not its name.
 		expect(
 			resolveColor({ rows }, { name: "Parse tags", callId: "toolu_1" }),
 		).toBe("blue");
@@ -120,7 +112,6 @@ describe("palette contrast", () => {
 		join(import.meta.dir, "../src/styles/tokens.css"),
 		"utf8",
 	);
-	/** The first `--name: #hex` in a block of tokens.css. */
 	const block = (start: string) => {
 		const i = css.indexOf(start);
 		expect(i).toBeGreaterThanOrEqual(0);

@@ -23,7 +23,6 @@ test("loading SQLite preserves application warning handlers", () => {
 	expect(run.status).toBe(0);
 });
 
-/** The 1.x schema, frozen here: what every existing install has on disk. */
 const SCHEMA_1X = `
 PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS messages (
@@ -211,7 +210,6 @@ describe("migrations", () => {
 			activity: "fixing login",
 			inbound: "hold",
 		});
-		// New columns: received_at backfilled from created_at, no origin.
 		expect(
 			store.db
 				.prepare(
@@ -302,7 +300,6 @@ describe("migrations", () => {
 	test("ensure steps repair a database that skipped them (any merge order)", () => {
 		const path = tempDb();
 		const first = new Store(path);
-		// As if the version moved past step 3 before step 3 existed (merge order).
 		first.db.exec("DROP TABLE fed_tracking");
 		first.db.exec("ALTER TABLE outbox DROP COLUMN sender");
 		first.close();
@@ -314,7 +311,6 @@ describe("migrations", () => {
 		expect(cols).toContain("sender");
 		expect(again.tracked(Date.now())).toEqual([]);
 		again.close();
-		// Idempotent: a third open changes nothing.
 		new Store(path).close();
 	});
 
@@ -543,7 +539,6 @@ describe("file modes", () => {
 			} finally {
 				store.db.close();
 			}
-			// Closing checkpoints and removes the WAL; the next open makes it anew.
 			rmSync(`${path}-wal`, { force: true });
 			rmSync(`${path}-shm`, { force: true });
 			const again = new Store(path);

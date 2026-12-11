@@ -283,7 +283,6 @@ export async function auditViewport(
 	const suffix = opts.scheme ? `-${opts.scheme}` : "";
 	await page.screenshot({ path: `${shotsDir}/${name}${suffix}.png` });
 	if (!errors) return;
-	// WebKit screenshots inject Playwright's stylesheet, which CSP refuses.
 	let drop =
 		errors.filter((e) => /^Refused to apply a stylesheet/.test(e)).length -
 		before;

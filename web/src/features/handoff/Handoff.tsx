@@ -70,7 +70,6 @@ function HandoffReview({
 	);
 	const limits = useLimits().data?.limits ?? [];
 	const now = Date.now();
-	// A harness is out while a reached limit has not reset (on that machine, when known).
 	const limited = (agent: (typeof targets)[number]) =>
 		limits.some(
 			(l) =>
@@ -79,7 +78,6 @@ function HandoffReview({
 				l.reached &&
 				(l.resetsAt === null || l.resetsAt > now),
 		);
-	// The source's own folder first, then a harness with no reached limit, then another harness.
 	const rank = (agent: (typeof targets)[number]) =>
 		Number(sameWorkspace(source, agent)) * 4 +
 		Number(!limited(agent)) * 2 +
@@ -140,7 +138,6 @@ function HandoffReview({
 	}, [result, receiptState, source.id, event]);
 
 	function clearAttempt(id: string) {
-		// A response from a page we left can arrive after we started a new handoff.
 		if (readAttempt(attemptKey)?.id === id)
 			sessionStorage.removeItem(attemptKey);
 		setAttempt((current) => (current?.id === id ? null : current));

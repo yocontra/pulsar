@@ -1,7 +1,3 @@
-/**
- * The queue strip: messages not yet in the agent's conversation, above the
- * composer's text field (Queue.tsx, one lazy chunk).
- */
 import { lazy } from "../../lib/lazy.tsx";
 import { registerSlot } from "../../lib/registry.tsx";
 

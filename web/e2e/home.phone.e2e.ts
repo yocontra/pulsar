@@ -1,9 +1,3 @@
-/**
- * The Agents tab (mobile/Home.tsx) on iOS and Android: New agent is the
- * header's "+" on iOS and a floating button above the bottom navigation on
- * Android; the one-line needs summary opens Needs You; the search field is
- * Konsta's once it loads; the pool footer counts the machines.
- */
 import type { Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 
@@ -34,14 +28,12 @@ test.describe("agents tab", () => {
 		const add = page.getByRole("button", { name: "New agent" });
 		await expect(add).toHaveCount(1);
 		await expect(add).toBeVisible();
-		// The match can be the native button in ion-button's shadow root.
 		const inHeader = await add.evaluate((el) => {
 			const host = (el.getRootNode() as ShadowRoot).host ?? el;
 			return !!host.closest("ion-header");
 		});
 		expect(inHeader).toBe(!md);
 		if (md) {
-			// Above the bottom navigation, clear of it, at the right edge.
 			const [fab, bar] = await Promise.all([
 				add.boundingBox(),
 				page.getByTestId("tabbar").boundingBox(),
@@ -50,7 +42,6 @@ test.describe("agents tab", () => {
 			const vw = page.viewportSize()!.width;
 			expect(vw - (fab!.x + fab!.width)).toBeGreaterThanOrEqual(12);
 			expect(fab!.width).toBeGreaterThanOrEqual(48);
-			// It stays put while the list scrolls.
 			const y = fab!.y;
 			await page
 				.locator("ion-nav > .ion-page:last-child ion-content")
@@ -78,11 +69,9 @@ test.describe("agents tab", () => {
 		const catchUp = group.getByRole("button", { name: "Catch up" });
 		await expect(catchUp).toBeVisible();
 		await expect(sum).toBeVisible();
-		// The row's native button (Ionic moves aria-label onto it) is named.
 		await expect(
 			sum.getByRole("button", { name: /^\d+ (needs|need) you$/ }),
 		).toBeVisible();
-		// One row, not the list of approvals.
 		await expect(page.locator(".p-home ion-item.p-attn")).toHaveCount(0);
 		const field = page.getByLabel("Search agents and messages");
 		await field.fill("studio");
@@ -114,7 +103,6 @@ test.describe("agents tab", () => {
 		await expect(
 			page.locator('[data-node="m:studio/p:apparish"]'),
 		).toBeVisible();
-		// The pool footer gives way to the results while searching.
 		await expect(page.getByTestId("pool-footer")).toHaveCount(0);
 		await field.fill("");
 		await expect(page.getByTestId("pool-footer")).toContainText(/machines?$/);
@@ -149,9 +137,6 @@ test.describe("agents tab", () => {
 	test("a tap before the lazy Ionic module loads has its ripple (no error)", async ({
 		page,
 	}) => {
-		// Hold the lazy Ionic chunk: only the first route's code is in. The
-		// fixture fails the test on any page error (Ionic's tap effect threw
-		// "addRipple is not a function" on Android here).
 		await page.route(/\/ionic-lazy\./, () => new Promise(() => {}));
 		await page.goto("/");
 		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
@@ -171,10 +156,6 @@ test.describe("agents tab", () => {
 		page,
 		request,
 	}) => {
-		// Without nav.animation, IonNav imports its transition on each animated
-		// push or swipe; a navigation that cancels that import throws
-		// "Importing a module script failed." The push waits for the lazy
-		// module, so IonNav has its transition from the first push on.
 		const id = await agentId(request, "name=codex@apparish");
 		await page.goto("/");
 		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();

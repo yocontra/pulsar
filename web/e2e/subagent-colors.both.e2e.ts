@@ -3,14 +3,6 @@ import { expect, test } from "./fixtures.ts";
 import { isPhone, openAgent } from "./helpers.ts";
 import { openContainingWorkGroups } from "./work-groups.ts";
 
-/**
- * One color per subagent, everywhere its name shows (lib/agent-color.ts).
- * chat-blocks (web/mock/subagents.ts, web/mock/blocks.ts) led a team:
- * parser (blue, Claude's color) and docs (green) wrote to it, it messaged
- * reviewer (no color: hashed from the name), and its Agent card started
- * "Find other refresh callers".
- */
-
 const SHOW = "pulsar.showFinishedSubagents";
 
 const paint = (dot: Locator) =>

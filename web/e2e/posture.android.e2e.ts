@@ -24,8 +24,6 @@ test("folding a conversation keeps its draft and places both panes outside the h
 		["vertical", 401, "continuous"],
 	] as const) {
 		const maskLength = 24;
-		// Set the emulated screen bounds with the feature. Playwright's
-		// Pixel screen otherwise has different dimensions from its viewport.
 		await cdp.send("Emulation.setDeviceMetricsOverride", {
 			...viewport,
 			screenWidth: viewport.width,

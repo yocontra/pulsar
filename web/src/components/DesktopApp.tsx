@@ -16,12 +16,10 @@ import {
 import Desktop from "./DesktopLayout.tsx";
 import { ShellSkeleton } from "./desktop/ShellSkeleton.tsx";
 
-/** The desktop app: its layout plus loading, failure, first run and modals. */
 function DesktopAppImpl() {
 	const f = failure.value;
 	const h = hello.value;
 	if (f) return <FailureScreen kind={f.kind} detail={f.detail} />;
-	// A skeleton of the shell (same boxes as the loaded layout) until hello.
 	if (!h) return <ShellSkeleton />;
 	return (
 		<>

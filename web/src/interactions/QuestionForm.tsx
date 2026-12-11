@@ -13,17 +13,11 @@ interface Pick {
 
 const empty: Pick = { labels: [], other: "", otherOn: false };
 
-/** The answer list for one question: picked labels, then the free text. */
 function answerOf(q: InteractionQuestion, p: Pick): string[] {
 	const other = p.otherOn || q.options.length === 0 ? p.other.trim() : "";
 	return [...p.labels, ...(other ? [other] : [])];
 }
 
-/**
- * A multiple-choice question card (Claude's AskUserQuestion, OpenCode's
- * `question`, omp's `ask` form): one block per question with its chip,
- * options as radios or checkboxes with descriptions, and "Other" free text.
- */
 export function QuestionForm({
 	approval,
 	prompt,

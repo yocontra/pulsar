@@ -2,26 +2,17 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, scrollConversationUp, test } from "./fixtures.ts";
 import { mockRealtime, openAgent } from "./helpers.ts";
 
-/**
- * Where the conversation keeps the operator as it changes (scroll anchoring
- * plus use-stick-to-bottom): at the end, a new reply follows; scrolled up,
- * neither a new reply below nor earlier messages above move what they read.
- */
-
 const scroller = (page: Page) => page.locator(".ds-scroller > div").first();
 
-/** Pixels between the bottom of the scroller and the end of the conversation. */
 const fromEnd = (page: Page) =>
 	scroller(page).evaluate((s) => s.scrollHeight - s.scrollTop - s.clientHeight);
 
 const say = (request: APIRequestContext, id: string, text: string) =>
 	mockRealtime(request, { action: "transcript", id, text });
 
-/** A reply long enough to change the conversation's height by several lines. */
 const reply = (tag: string) =>
 	`${tag}: ${"A reply that wraps over several lines so the conversation grows. ".repeat(6)}`;
 
-/** The turns whose top is on screen (at most 6), marked with where it is. */
 async function onScreen(page: Page): Promise<number[]> {
 	return scroller(page).evaluate((s) => {
 		const box = s.getBoundingClientRect();
@@ -39,7 +30,6 @@ async function onScreen(page: Page): Promise<number[]> {
 	});
 }
 
-/** How far the reader's place moved since onScreen marked it. */
 const moved = (page: Page) =>
 	scroller(page).evaluate((s) => {
 		const mark = s.querySelector("[data-e2e-mark]");
@@ -60,7 +50,6 @@ async function open(
 	await expect(
 		page.locator(".transcript .ds-conv > :visible").first(),
 	).toBeVisible();
-	// Settled at the end: images, code and diagrams in view have their size.
 	if (atEnd) await expect.poll(() => fromEnd(page)).toBeLessThan(2);
 	await page.waitForTimeout(800);
 	if (atEnd) await expect.poll(() => fromEnd(page)).toBeLessThan(2);
@@ -102,7 +91,6 @@ test("scrolled up, content that grows above leaves the reader in place", async (
 	await scrollConversationUp(scroller(page), 1200);
 	await page.waitForTimeout(400);
 	await onScreen(page);
-	// A turn above the screen grows (as a turn's changes or an image load).
 	await scroller(page).evaluate(async (s) => {
 		const box = s.getBoundingClientRect();
 		const above = Array.from(
@@ -121,8 +109,6 @@ test('"Load earlier messages" keeps the reader\'s place', async ({
 	page,
 	request,
 }) => {
-	// Not waiting for the end: this session's inline approval can leave
-	// the phone short of it, which is not what this test is about.
 	await open(page, request, "name=apparish-auth", false);
 	const earlier = page.locator(".load-earlier");
 	await scrollConversationUp(scroller(page), "top");

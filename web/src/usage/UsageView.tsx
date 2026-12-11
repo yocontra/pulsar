@@ -1,9 +1,3 @@
-/**
- * The desktop usage page body (the phone has its own, UsagePhone.tsx):
- * filters (machine, harness), period and Cost/Tokens toggles, the total
- * with its per-harness rows, the chart, totals, cost by type and the
- * Model/Day breakdown. Numbers come from one `GET /usage` report.
- */
 import { InfoIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { UsagePeriod, UsageReport, UsageRow } from "../api/types.ts";
@@ -134,7 +128,6 @@ export function UsageView() {
 	const { prefs, update, filters, setFilters, model, prices, setPrices, q } =
 		page;
 
-	// Keys: C / T switch the metric, mod+shift+1..4 the period.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (isTyping(e.target) || model || prices) return;
@@ -431,7 +424,6 @@ export function MachineErrors({ errors }: { errors: UsageReport["machines"] }) {
 		>
 			{errors.map((m) => (
 				<li key={m.id}>
-					{/* The daemon's reasons often name the machine ("mbp-b is asleep"). */}
 					{m.error?.startsWith(m.name) ? m.error : `${m.name}: ${m.error}`}
 				</li>
 			))}
@@ -576,7 +568,6 @@ export function TypeShares({
 	);
 }
 
-/** Shaped like the page, so nothing jumps when the report lands. */
 export function UsageSkeleton() {
 	return (
 		<div className={USAGE_BODY} aria-busy="true">
@@ -608,7 +599,6 @@ export function UsageSkeleton() {
 	);
 }
 
-/** The desktop's main pane; the shell's Esc goes back (a sheet closes first). */
 export function UsageDesktop() {
 	return (
 		<main className="ds-page" aria-label="Usage">

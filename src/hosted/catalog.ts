@@ -48,7 +48,6 @@ export class HostedCatalog {
 			}))
 			.then((read): HostedObservation => {
 				const now = Date.now();
-				// A write can invalidate this request while its provider is replying.
 				const current = this.cache.get(provider)?.result === result;
 				if (current)
 					this.cache.set(provider, { expires: now + CACHE_MS, result });

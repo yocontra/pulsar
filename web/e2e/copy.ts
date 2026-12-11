@@ -1,11 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
 
-/**
- * Copy mistakes a person would notice, in what a screen shows (salvaged
- * from pool-ui-polish). Shared by the phone, desktop and conversation tests:
- * `await expectCleanCopy(page, "home", "#app")`.
- */
 export const COPY_MISTAKES: [RegExp, string][] = [
 	[
 		/(?<![\d,.])1 (machines|agents|projects|passkeys|browsers|matches|replies|non-repliers|offline machines|need you|steps|lines|files)\b/,
@@ -27,11 +22,6 @@ export const COPY_MISTAKES: [RegExp, string][] = [
 	],
 ];
 
-/**
- * The rendered text of every element matching `root` (spaces between
- * elements, as a person reads it). Point it at app copy, not at text agents
- * wrote: agent output may legitimately hold "..." or "null".
- */
 export async function screenText(page: Page, root = "body") {
 	const parts = await page.locator(root).evaluateAll((els) =>
 		els.map(

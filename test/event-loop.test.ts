@@ -25,29 +25,10 @@ import {
 	until,
 } from "./helpers.ts";
 
-/**
- * The daemon must never block its event loop on a child process. On a busy
- * Mac every `ps`/`git`/`lsof` can take seconds; a synchronous one stalls
- * every socket and HTTPS request for that long. Here each of those binaries
- * sleeps 2 s before running the real one, and the daemon must keep answering
- * fast while its scans and refreshes run them.
- */
-
-// Under the daemon's child-process timeouts, so the calls succeed slowly.
 const SLOW_SECONDS = 2;
-// PULSAR_LOOP_SOAK_MS=60000 turns this into a soak.
 const WINDOW_MS = Number(process.env.PULSAR_LOOP_SOAK_MS) || 9000;
-/**
- * The lag budget, over what the OS alone costs a nearly idle process (the
- * probe measures its own loop). A blocked loop costs seconds. The soak holds
- * the daemon to 50 ms; the default run, part of `bun run check` on machines
- * whose load can be 20x their cores, allows for process starts (fork/exec
- * blocks the loop, 100 ms and more under such load).
- */
 const LAG_BUDGET_MS = process.env.PULSAR_LOOP_SOAK_MS ? 50 : 200;
 
-// Every synchronous child-process or fs call the daemon (src/) made after it
-// started, with its stack. The test's own fs calls are not counted.
 const sourceDir = join(import.meta.dir, "../src/");
 const syncCalls: string[] = [];
 let recording = false;
@@ -98,7 +79,6 @@ const home = join(root, "home");
 for (const d of [bin, marks, join(claudeDir, "sessions"), repo, home])
 	mkdirSync(d, { recursive: true });
 
-/** A binary that records the call, sleeps, then runs the real one. */
 function slowBinary(name: string, body: string) {
 	const path = join(bin, name);
 	writeFileSync(
@@ -110,9 +90,6 @@ function slowBinary(name: string, body: string) {
 const realBin = (name: string) => Bun.which(name) ?? `/usr/bin/${name}`;
 for (const name of ["git", "lsof", "tmux"])
 	slowBinary(name, `exec "${realBin(name)}" "$@"`);
-// The full process list also shows OpenCode's shared server, so its scanner
-// runs (against the fake `opencode` below). Only in this list: a real process
-// would make every daemon on the machine see an OpenCode server.
 slowBinary(
 	"ps",
 	`case "$*" in *-axo*) "${realBin("ps")}" "$@"; echo "99999 1 opencode-fake serve --service"; exit 0;; esac\nexec "${realBin("ps")}" "$@"`,
@@ -147,7 +124,6 @@ let daemon: Daemon;
 let port: number;
 
 beforeAll(async () => {
-	// A real repository, so the scan's git lookups run git.
 	const git = realBin("git");
 	original.execFileSync(git, ["init", "-q", "-b", "main", repo]);
 	writeFileSync(
@@ -164,9 +140,7 @@ beforeAll(async () => {
 	process.env.PULSAR_PS = join(bin, "ps");
 	process.env.CLAUDE_CONFIG_DIR = claudeDir;
 	process.env.PULSAR_HOME = home;
-	// Never the operator's OpenCode service.json (the scanner would read it).
 	process.env.XDG_STATE_HOME = join(home, "xdg-state");
-	// …nor its database (the scanner reads OpenCode Go hard stops there).
 	process.env.XDG_DATA_HOME = join(home, "xdg-data");
 	port = await freePort();
 	daemon = new Daemon({
@@ -177,7 +151,6 @@ beforeAll(async () => {
 		remote: { mode: "dev", login: "me@example.com", port },
 	});
 	expect(await daemon.start()).toBe(true);
-	// The app's server starts in the background.
 	await until(
 		() =>
 			fetch(`http://127.0.0.1:${port}/api/v1/hello`).then(
@@ -211,8 +184,6 @@ describe("daemon event loop under slow child processes", () => {
 			const lag = monitorEventLoopDelay({ resolution: 10 });
 			lag.enable();
 			const before = { ps: hits("ps"), git: hits("git") };
-			// Requests come from another process, timed from when each was due,
-			// so a blocked loop shows its whole stall.
 			const probe = spawn(
 				process.execPath,
 				[
@@ -229,9 +200,6 @@ describe("daemon event loop under slow child processes", () => {
 			const probeDone = new Promise<number | null>((r) =>
 				probe.on("exit", (code) => r(code)),
 			);
-			// What the timers do, all at once: scans, git, PR and model refreshes, and a
-			// set_identity that moves an agent (a git lookup on the request path).
-			// They start once the probe runs.
 			await new Promise((r) => setTimeout(r, 500));
 			const jobs = Promise.all([
 				daemon.service.registry.refreshGit(),
@@ -270,14 +238,11 @@ describe("daemon event loop under slow child processes", () => {
 				lastStall: daemon.service.lag.stats().lastStall,
 			};
 			console.log(`event-loop under slow binaries: ${JSON.stringify(report)}`);
-			// The slow binaries ran inside the window (otherwise this proves nothing).
 			expect(report.psCalls + report.gitCalls).toBeGreaterThan(0);
 			expect(report.samples).toBeGreaterThan(20);
 			expect(hits("opencode")).toBeGreaterThan(0);
 			expect(report.socketP50).toBeLessThan(100);
 			expect(report.httpP50).toBeLessThan(100);
-			// A blocked loop stalls for the whole slow call (2 s and more, 30 s
-			// before this fix); OS scheduling on a loaded machine stays under it.
 			expect(report.socketMax).toBeLessThan(SLOW_SECONDS * 1000);
 			expect(report.httpMax).toBeLessThan(SLOW_SECONDS * 1000);
 			expect(report.lagP99).toBeLessThan(report.controlLagP99 + LAG_BUDGET_MS);

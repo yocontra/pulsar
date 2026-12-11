@@ -55,7 +55,6 @@ describe("the pulsar command (shim)", () => {
 				: {}),
 		});
 		expect(JSON.parse(out)).toEqual(["ls", "a b"]);
-		// Idempotent, and removable.
 		writeShim(process.execPath, cli, home);
 		removeShim(path);
 		expect(() => statSync(path)).toThrow();

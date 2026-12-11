@@ -8,11 +8,6 @@ import { queryClient } from "../data/runtime.ts";
 import { navigate } from "../lib/router.ts";
 import { SubagentDot } from "./subagent-colors.tsx";
 
-/**
- * In a parent's transcript, a subagent card's way to the subagent's own
- * page: found by its provider identity or the Task call that started it.
- * Renders nothing until the parent's subagent list names that call.
- */
 export function SubagentLink({
 	agentId,
 	parentSubId,

@@ -1,11 +1,3 @@
-/**
- * What an agent's turn changed, from the file-editing tool calls the
- * transcript already holds (Claude Edit/MultiEdit/Write/NotebookEdit, Codex
- * and OpenCode apply_patch, pi/omp/OpenCode edit and write): the files with
- * their +/− and each file's hunks in call order. Not a net diff: an edit
- * carries only its snippets, so a file's diff is its edits one after the
- * other. Pure: no React, no DOM.
- */
 import {
 	applied,
 	isFileEdit,
@@ -26,16 +18,12 @@ import type { Item } from "./items.ts";
 import type { ChatMessage } from "./messages.ts";
 
 export interface TurnFile {
-	/** The absolute path when the folder is known, else as the tool gave it. */
 	key: string;
-	/** The path shown: relative to the agent's folder when inside it. */
 	path: string;
-	/** The path it moved from (apply_patch `Move to`). */
 	from?: string;
 	status: TurnFileStatus;
 	added: number;
 	removed: number;
-	/** Rows for `DiffBody`: `a`/`b` index `before`/`after`. */
 	items: DiffItem[];
 	before: string;
 	after: string;
@@ -47,7 +35,6 @@ export interface TurnChanges {
 	removed: number;
 }
 
-// A history re-renders on every live event: compute each call's pieces once.
 const cache = new WeakMap<TranscriptEvent, Piece[]>();
 
 function callPieces(call: TranscriptEvent, result?: TranscriptEvent): Piece[] {
@@ -76,7 +63,6 @@ function relative(path: string, cwd: string | null | undefined): string {
 	return path;
 }
 
-/** Edit calls in these parts, subagents' own edits included, in order. */
 function editCalls(parts: Item[], out: Extract<Item, { t: "tool" }>[] = []) {
 	for (const p of parts) {
 		if (p.t === "tool") {
@@ -97,14 +83,11 @@ function editCalls(parts: Item[], out: Extract<Item, { t: "tool" }>[] = []) {
 	return out;
 }
 
-// The same applied calls give the same object, so an open summary doesn't
-// re-render while later turns stream. Keyed by the turn's first applied call.
 const turns = new WeakMap<
 	TranscriptEvent,
 	{ sig: string; value: TurnChanges }
 >();
 
-/** The files these parts (one turn's) changed, or null when none. */
 export function turnChanges(
 	parts: Item[],
 	cwd?: string | null,
@@ -151,12 +134,9 @@ function build(
 				};
 				files.set(key, entry);
 			} else if (piece.status === "deleted") entry.file.status = "deleted";
-			else if (entry.file.status === "deleted")
-				// Deleted, then written again in the same turn.
-				entry.file.status = "modified";
+			else if (entry.file.status === "deleted") entry.file.status = "modified";
 			entry.hunks.push(...piece.hunks);
 			if (piece.moveTo) {
-				// The file lives on under its new name.
 				const to = absolute(piece.moveTo, base);
 				files.delete(key);
 				key = to;
@@ -229,12 +209,6 @@ function build(
 	return { files: out, added, removed };
 }
 
-/**
- * Each finished turn's changes, keyed by the id of the turn's last assistant
- * message (where the summary shows). A turn runs from one user or peer
- * message to the next; system rows inside it don't end it. While `busy`, the
- * last turn is still going and gets no summary yet.
- */
 export function turnSummaries(
 	messages: ChatMessage[],
 	cwd?: string | null,

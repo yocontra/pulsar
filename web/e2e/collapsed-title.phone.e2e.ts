@@ -1,12 +1,3 @@
-/**
- * The collapsed large title (on Android, Material's bar title): scrolled down, the page's small title in the top
- * bar never sits under a toolbar button, on every page whose large title
- * condenses. Tab roots show no title (TabShell; tabs.phone.e2e.ts). At 320, 375 and 430 px, at
- * the default text size and at larger iOS text sizes (the phone root follows
- * -apple-system-body: 17 px, larger with Dynamic Type), with the buttons the
- * page has, with more end buttons than it has today, and with a long title
- * (it ends in an ellipsis).
- */
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 
@@ -39,11 +30,9 @@ const SCREENS: Screen[] = [
 	},
 ];
 
-/** The visible page's top bar (the header outside its content). */
 const BAR =
 	".ion-page:not(.ion-page-hidden) > ion-header:not(.header-collapse-condense) ion-toolbar";
 
-/** Scrolls the page until its large title has collapsed into the bar. */
 async function collapse(page: Page) {
 	await page.evaluate(async () => {
 		const c = [
@@ -52,7 +41,6 @@ async function collapse(page: Page) {
 			>(".ion-page:not(.ion-page-hidden) ion-content"),
 		].find((e) => e.checkVisibility())!;
 		const el = await c.getScrollElement();
-		// Room to scroll the large title out, even on a short page.
 		const pad = document.createElement("div");
 		pad.style.height = "2000px";
 		pad.dataset.pad = "";
@@ -70,7 +58,6 @@ async function collapse(page: Page) {
 	await expect
 		.poll(() => title.evaluate((t) => getComputedStyle(t).opacity))
 		.toBe("1");
-	// Ionic fades the small title in.
 	await expect
 		.poll(() =>
 			title.evaluate((t) => {
@@ -81,7 +68,6 @@ async function collapse(page: Page) {
 		.toBe("1");
 }
 
-/** Adds end buttons, as more features register header actions. */
 function addEndButtons(page: Page, n: number) {
 	return page.evaluate(
 		([bar, n]) => {
@@ -108,7 +94,6 @@ function addEndButtons(page: Page, n: number) {
 	);
 }
 
-/** The small title's glyphs and every button's box, as painted. */
 function measure(page: Page, text?: string) {
 	return page.evaluate(
 		([bar, text]) => {
@@ -165,7 +150,6 @@ function measure(page: Page, text?: string) {
 				box,
 				shown: box.right - box.left,
 				natural: glyphs.right - glyphs.left,
-				/** Room between the button groups. */
 				free: endEdge - startEdge,
 				startEdge,
 				endEdge,
@@ -185,7 +169,6 @@ function measure(page: Page, text?: string) {
 type M = Awaited<ReturnType<typeof measure>>;
 
 function expectClear(m: M, what: string) {
-	// Hidden only when the buttons leave no room for it.
 	if (m.free > 48)
 		expect(
 			m.shown,
@@ -193,7 +176,6 @@ function expectClear(m: M, what: string) {
 		).toBeGreaterThan(20);
 	expect(m.box.left, what).toBeGreaterThanOrEqual(m.barLeft);
 	expect(m.box.right, what).toBeLessThanOrEqual(m.barRight);
-	// No glyph painted (the buttons fill the bar): nothing to overlap.
 	if (m.shown < 1) return;
 	for (const b of m.buttons) {
 		const overlaps =
@@ -223,15 +205,12 @@ for (const w of [320, 375, 430])
 				await collapse(page);
 				const m = await measure(page);
 				expectClear(m, what);
-				// The short title shows whole when the buttons leave the room...
 				if (m.free > m.natural + 16)
 					expect(
 						m.truncated,
 						`${what}: title truncated ${JSON.stringify({ ...m, buttons: undefined })}`,
 					).toBe(false);
-				// ...and centered when it has the room, as on iOS.
 				const dump = JSON.stringify({ ...m, buttons: undefined });
-				// (Material's title sits at the start, as on Android.)
 				const ios = await page.evaluate(() =>
 					document.documentElement.classList.contains("ios"),
 				);
@@ -244,11 +223,9 @@ for (const w of [320, 375, 430])
 						Math.abs(m.center - m.barCenter),
 						`${what}: title off center ${dump}`,
 					).toBeLessThan(2);
-				// More header actions than today: the title still clears them.
 				await addEndButtons(page, 2);
 				await page.waitForTimeout(100);
 				expectClear(await measure(page), `${what}, 2 more buttons`);
-				// A long title ends in an ellipsis between the buttons.
 				const long = await measure(page, LONG);
 				await page.waitForTimeout(100);
 				const l = await measure(page, LONG);
@@ -270,8 +247,6 @@ test("before and after shot of a collapsed bar", async ({
 	await textSize(page, 17);
 	await SCREENS[0]?.open(page);
 	await collapse(page);
-	// WebKit screenshots inject Playwright's own stylesheet, which the app's
-	// CSP refuses: drop exactly those reports, made during the shot.
 	const box = (await page.locator(BAR).first().boundingBox())!;
 	const before = errors.length;
 	await page.screenshot({

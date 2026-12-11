@@ -1,11 +1,3 @@
-/**
- * Typed hooks for every server read. Each one is a TanStack query on the
- * app's single client (passed explicitly, so no provider is needed) and
- * stays live: the event stream patches it while it covers the topic;
- * otherwise (stream down, topic without push) it polls. Polling pauses
- * while the tab is hidden; focus, reconnect and stream gaps refetch.
- * Refetches keep showing the previous data (no empty flashes).
- */
 import {
 	hashKey,
 	keepPreviousData,
@@ -50,9 +42,6 @@ import {
 
 export { keys, live, queryClient };
 
-// ------------------------------------------------------------ plumbing
-
-/** Whether the stream keeps this key live right now. */
 export function useCovered(queryKey: readonly unknown[]): boolean {
 	const hash = hashKey(queryKey);
 	return useSyncExternalStore(
@@ -62,17 +51,11 @@ export function useCovered(queryKey: readonly unknown[]): boolean {
 	);
 }
 
-/** A live query from a definition; `enabled: false` waits (e.g. no id yet). */
 export function useLive<T>(
 	def: LiveDef<T>,
 	opts: {
 		enabled?: boolean;
 		keepPrevious?: boolean;
-		/**
-		 * Fetch again every `def.poll` while this holds, even when the event
-		 * stream covers the key (data the stream never fills in, such as a
-		 * transcript not found yet).
-		 */
 		pollWhile?: (data: T | undefined) => boolean;
 	} = {},
 ): UseQueryResult<T> {
@@ -97,7 +80,6 @@ export function useLive<T>(
 
 type ConnectionState = "live" | "reconnecting" | "offline";
 
-/** For the chrome's indicator: the stream is live, reconnecting, or the network is gone. */
 export function useConnection(): ConnectionState {
 	return useSyncExternalStore(
 		(fn) => {
@@ -123,7 +105,6 @@ function connectionState(
 	return online ? "reconnecting" : "offline";
 }
 
-/** Runs `fn` for each live event of a type (transcript batches, gaps, approvals…). */
 export function useLiveEvent<K extends Parameters<typeof live.on>[0]>(
 	type: K,
 	fn: Parameters<typeof live.on<K>>[1],
@@ -138,9 +119,6 @@ export function useLiveEvent<K extends Parameters<typeof live.on>[0]>(
 	);
 }
 
-// ------------------------------------------------------------ reads
-
-/** The tree's top level for a grouping/filter/sort, plus paging. */
 export function useTree(p: {
 	group: TreeGroup;
 	filter: string;
@@ -155,10 +133,6 @@ export function useTree(p: {
 	return { ...q, fetchMore };
 }
 
-/**
- * A cursor-paged list of agents for a selector. The first page stays live
- * over the stream (one `results` slot: the newest mounted list wins).
- */
 export function useAgents(p: {
 	selector: string;
 	sort?: AgentSort;
@@ -195,16 +169,13 @@ export function useAgents(p: {
 	};
 }
 
-/** One agent's row (the session header); patched from every list that shows it. */
 export const useAgent = (id: string | null) =>
 	useLive<AgentRow>(defs.agent(id ?? ""), {
 		enabled: id !== null,
 	});
 
-/** Who waits on the operator: approvals first, newest first. */
 const useAttention = () => useLive(defs.attention());
 
-/** The needs-you items and their count (the badge). */
 function useNeedsYou(): { items: AttentionItem[]; count: number } {
 	const { data } = useAttention();
 	return useMemo(
@@ -216,11 +187,9 @@ function useNeedsYou(): { items: AttentionItem[]; count: number } {
 export const useSearch = (q: string) =>
 	useLive(defs.search(q), { enabled: q.trim() !== "", keepPrevious: true });
 
-/** Receipts for one sent message; they stream in while mounted. */
 export const useReceipts = (messageId: string | null) =>
 	useLive(defs.receipts(messageId ?? ""), { enabled: messageId !== null });
 
-/** Approvals as `approval` events showed them (with when each arrived). */
 function useApprovals(): ApprovalSeen[] {
 	const { data } = useQuery(
 		{
@@ -235,10 +204,6 @@ function useApprovals(): ApprovalSeen[] {
 	return data;
 }
 
-/**
- * The approval card for an agent: its pending prompt, or for a minute after
- * it ended, the outcome.
- */
 export function useApprovalItem(
 	agentId: string,
 	knownAgent?: (id: string) => AgentRow | null,
@@ -268,15 +233,7 @@ function approvalItemFrom(
 	);
 }
 
-/**
- * An agent's transcript: the newest page plus any older pages loaded, with
- * live events merged by id (replace in place, append new). A gap re-pages.
- */
-export function useTranscript(
-	agentId: string | null,
-	/** No transcript will come (a finished subagent with no log): stop asking. */
-	settled = false,
-) {
+export function useTranscript(agentId: string | null, settled = false) {
 	const def = transcriptDef(
 		queryClient,
 		agentId ?? "",
@@ -285,8 +242,6 @@ export function useTranscript(
 		() => live.streamId,
 		followedTranscript,
 	);
-	// Not found yet (a session file not written, a lookup that missed): the
-	// stream sends events only once the daemon finds it, so ask again.
 	const q = useLive<TranscriptData>(def, {
 		enabled: agentId !== null,
 		...(settled ? {} : { pollWhile: transcriptPending }),
@@ -309,14 +264,12 @@ export function useTranscript(
 }
 const EMPTY_EVENTS: TranscriptEvent[] = [];
 
-/** An agent's subagents, live while mounted; `enabled: false` waits. */
 export function useSubagents(agentId: string | null, enabled = true) {
 	return useLive(defs.subagents(agentId ?? ""), {
 		enabled: enabled && agentId !== null,
 	});
 }
 
-/** One subagent (its page): name, state, parent, where messages go. */
 export const useSubagent = (id: string | null) =>
 	useLive(defs.subagent(id ?? ""), { enabled: id !== null });
 

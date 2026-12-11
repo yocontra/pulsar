@@ -6,12 +6,6 @@ import {
 	sign,
 } from "node:crypto";
 
-/**
- * A software platform authenticator for tests: makes WebAuthn registration
- * and assertion responses (P-256, "none" attestation) the way a browser hands
- * them to `@simplewebauthn/server`.
- */
-
 type Cbor = number | string | Uint8Array | Map<number | string, Cbor>;
 
 function head(major: number, n: number): Buffer {
@@ -48,7 +42,6 @@ const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest();
 export interface AuthenticatorOptions {
 	origin: string;
 	rpId: string;
-	/** Clear to fake an authenticator without Face ID / Touch ID. */
 	userVerified?: boolean;
 }
 
@@ -70,7 +63,6 @@ export class SoftAuthenticator {
 	}
 
 	private flags(attested: boolean) {
-		// UP (0x01), UV (0x04), AT (0x40)
 		return (
 			0x01 |
 			(this.opts.userVerified === false ? 0 : 0x04) |
@@ -89,7 +81,6 @@ export class SoftAuthenticator {
 		);
 	}
 
-	/** Answers `navigator.credentials.create` for these options. */
 	register(options: { challenge: string }) {
 		const jwk = this.pub.export({ format: "jwk" });
 		const cose = new Map<number, Cbor>([
@@ -134,7 +125,6 @@ export class SoftAuthenticator {
 		};
 	}
 
-	/** Answers `navigator.credentials.get` for these options. */
 	assert(options: { challenge: string }, over: { origin?: string } = {}) {
 		this.counter++;
 		const counter = Buffer.alloc(4);

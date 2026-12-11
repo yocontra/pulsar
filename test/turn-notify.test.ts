@@ -49,8 +49,6 @@ describe("the error that ended a failed turn, per harness", () => {
 describe("failed turns, per harness", () => {
 	test("Claude: a synthetic API error ends the turn; a retry that answered does not", () => {
 		expect(claudeTurnFailed(fixture("claude-failed.jsonl"))).toBe(true);
-		// The last main-thread reply is a normal one (a failing tool call and a
-		// sidechain's API error don't count).
 		expect(claudeTurnFailed(fixture("claude-retried.jsonl"))).toBe(false);
 	});
 
@@ -59,7 +57,6 @@ describe("failed turns, per harness", () => {
 		expect(codexTurnFailed(fixture("codex-error-event.jsonl"))).toBe(true);
 		expect(codexTurnFailed(fixture("codex-finished.jsonl"))).toBe(false);
 		const lines = fixture("codex-finished.jsonl").split("\n");
-		// Ending at the clean task_complete (before the operator's stop).
 		expect(codexTurnFailed(lines.slice(0, 3).join("\n"))).toBe(false);
 	});
 
@@ -102,7 +99,6 @@ describe("migration", () => {
 					"INSERT INTO push_subscriptions (endpoint, p256dh, auth, login, created_at) VALUES ('https://web.push.apple.com/old', 'k', 'a', 'me', 1)",
 				)
 				.run();
-			// As an older pulsar left it: no `turns` column.
 			store.db.exec("ALTER TABLE push_subscriptions DROP COLUMN turns");
 			store.close();
 			store = new Store(file);
@@ -412,8 +408,6 @@ describe("turn rules", () => {
 		expect(feed.coverage).toEqual({ recovering: 1, unavailable: [] });
 		expect(feed.list("owner")).toEqual([]);
 
-		// The same stable conversation is reachable after the process closed.
-		// The next pass resumes the stored cursor and joins the split turn.
 		const restarted = new CatchUp(service.store, () => now);
 		expect(restarted.coverage.recovering).toBe(1);
 		await restarted.seed([], offline, user);
@@ -559,7 +553,6 @@ describe("turn rules", () => {
 		const before = Date.now();
 		service.registry.setStatus(a, "idle");
 		await until(() => turns.length === 1, 2000);
-		// Held for the settle time (30 ms), then the grace (40 ms).
 		expect(Date.now() - before).toBeGreaterThanOrEqual(65);
 		expect(turns[0]).toMatchObject({ agentId: a.id, kind: "finished" });
 		expect(service.turns.lastTurn(a.id)).toEqual({
@@ -573,11 +566,10 @@ describe("turn rules", () => {
 		const a = pi("s1");
 		service.registry.setStatus(a, "busy");
 		service.registry.setStatus(a, "idle");
-		await until(() => a.status === "idle", 2000); // shown idle (30 ms hold)
-		service.registry.setStatus(a, "busy"); // well inside the grace
+		await until(() => a.status === "idle", 2000);
+		service.registry.setStatus(a, "busy");
 		await sleep(1100);
 		expect(turns).toEqual([]);
-		// Status lost is not a finished turn.
 		service.registry.setStatus(a, "unknown");
 		await sleep(150);
 		expect(turns).toEqual([]);
@@ -634,7 +626,6 @@ describe("notifications follow interest", () => {
 		await until(() => turns.length === 2, 2000);
 		await sleep(10);
 		expect(notices.map((n) => n.agentId)).toEqual([mine.id]);
-		// The same turn announced again (a snapshot replay) notifies once.
 		service.events.emit(
 			"agent:turn",
 			turns.find((t) => t.agentId === mine.id)!,
@@ -683,13 +674,11 @@ describe("turn pushes", () => {
 				commandApprovals: false,
 			});
 		}
-		// A fresh subscription receives failures and skips routine completions.
 		const fresh = browser();
 		service.push.subscribe(user, {
 			endpoint: "https://web.push.apple.com/fresh",
 			keys: fresh.keys,
 		});
-		// The "turned on" security notice (at most one a minute) goes first.
 		await until(() => sent.length >= 1, 2000);
 		await sleep(30);
 		sent.length = 0;
@@ -713,8 +702,6 @@ describe("turn pushes", () => {
 				} catch {}
 			throw new Error("no subscription decrypts this push");
 		});
-		// An opaque token, the same for every push about this agent (the topic
-		// and the tag); older apps resolve it (GET /push/turns/:ref).
 		const ref = (payloads[0] as { ref: string }).ref;
 		expect(ref).toMatch(/^[\w-]{22}$/);
 		expect(sent[0]!.headers.Topic).toBe(ref);
@@ -797,10 +784,8 @@ describe("the app's stream", () => {
 			new TextDecoder().decode((await reader.read()).value);
 		const first = await next();
 		const streamId = /"streamId":"([^"]+)"/.exec(first)![1]!;
-		// A hover prefetch follows the transcript (`?stream=`): not an open.
 		hub.watchSession(streamId, "me@x", a.id);
 		expect(service.interest.has(a.id)).toBe(false);
-		// The app's own subscription (PUT /subscriptions) with the agent open.
 		hub.setSubscription(
 			streamId,
 			"me@x",

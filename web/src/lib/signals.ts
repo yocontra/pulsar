@@ -1,10 +1,5 @@
 import { type FC, useLayoutEffect, useReducer, useRef } from "react";
 
-/**
- * A tiny signals store for React (the app used @preact/signals before).
- * `signal.value` reads are tracked while an `observer` component renders,
- * and the component re-renders when any signal it read changes.
- */
 type Listener = () => void;
 
 interface Source {
@@ -29,7 +24,6 @@ function notify(listeners: Set<Listener>) {
 	for (const l of [...listeners]) l();
 }
 
-/** Batch multiple signal writes so listeners/observers flush once at the end. */
 export function batch<T>(fn: () => T): T {
 	batchDepth++;
 	try {
@@ -157,7 +151,6 @@ function track<T>(fn: () => T): { result: T; deps: Set<Source> } {
 	}
 }
 
-/** Run `fn` now and again (batched in a microtask) whenever a signal it read changes. */
 export function effect(fn: () => void): () => void {
 	let unsubs: (() => void)[] = [];
 	let queued = false;
@@ -182,7 +175,6 @@ export function effect(fn: () => void): () => void {
 	};
 }
 
-/** Re-render a component when the signals it read during render change. */
 export function observer<P extends object>(
 	Component: (props: P) => React.ReactNode,
 ): FC<P> {

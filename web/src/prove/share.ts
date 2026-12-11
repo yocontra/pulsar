@@ -1,19 +1,3 @@
-/**
- * Prove Human once per browser session: the open tabs of this app (same
- * origin, so the same machine's app) share one passkey-session token over a
- * BroadcastChannel. The token never touches storage for this: a channel is
- * memory-to-memory inside the browser, only between pages of this origin,
- * which could already read each other's memory through the same scripts.
- *
- * - A tab that opens (or reloads) asks; a tab holding a token answers, and
- *   the new tab adopts it. `ready` settles at the first answer, or after
- *   `waitMs` when no tab answers, so a gated action waits for it before
- *   opening Prove Human.
- * - Proving in any tab hands the token to every other tab.
- * - Signing out, or a token the daemon no longer knows, drops that token in
- *   every tab that holds it (only that token: a newer one stays).
- */
-
 export interface ChannelLike {
 	postMessage(message: unknown): void;
 	onmessage: ((e: { data: unknown }) => void) | null;
@@ -26,9 +10,7 @@ type Msg =
 	| { t: "drop"; token: string };
 
 export interface TokenShare {
-	/** Settles once another tab answered, or nobody did within `waitMs`. */
 	ready: Promise<void>;
-	/** This tab proved (`next`) or dropped `prev` (`next` null): tell the others. */
 	announce(next: string | null, prev: string | null): void;
 	close(): void;
 }
@@ -48,9 +30,7 @@ function isMsg(d: unknown): d is Msg {
 }
 
 export function shareToken(opts: {
-	/** The token this tab holds now. */
 	get(): string | null;
-	/** Take `token` from another tab (null: drop ours), without announcing it. */
 	adopt(token: string | null): void;
 	channel?: ChannelLike | null;
 	waitMs?: number;

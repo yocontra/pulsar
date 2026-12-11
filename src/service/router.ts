@@ -16,7 +16,6 @@ import type { Sessions } from "./sessions.ts";
 import { formatPush, type PushMessage, writeReceipt } from "./util.ts";
 import type { Waiters } from "./waiters.ts";
 
-/** Stored per recipient because Send now promotes only that recipient's delivery. */
 export const URGENT_HANDOFF = "sent with urgent priority";
 export const NATIVE_STEER = "pulsar-native-steer";
 export const NEXT_TURN = "pulsar-next-turn";
@@ -32,10 +31,6 @@ type Continuation = {
 	ids: Set<string>;
 };
 
-/**
- * Local delivery: inbound policy, inbox cap, waiting `ask`/`wait` calls, live
- * connections, and the push path (extension connection or harness driver).
- */
 export class Router {
 	private readonly store: Store;
 	private readonly previews: OutgoingPreviews;
@@ -43,7 +38,6 @@ export class Router {
 	private readonly sessions: Sessions;
 	private readonly waiters: Waiters;
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
-	/** Set by the service: a tracked message reached a session. */
 	onHandoff: (message: Message, agent: Agent, receipt: Receipt) => void =
 		() => {};
 	onTerminalReceipt: (receipt: Receipt) => void = () => {};
@@ -66,7 +60,6 @@ export class Router {
 		}
 	>();
 
-	/** Replies belong to the specific relay connection that received the request. */
 	wakeResult(caller: Caller, params: Record<string, unknown>) {
 		const request = this.wakeRequests.get(String(params.requestId));
 		if (!request || request.caller !== caller) return { ok: false };
@@ -250,8 +243,6 @@ export class Router {
 	): Promise<Receipt> {
 		if (this.store.deliveryRevoked(message.id, target.id))
 			return this.store.receipt(message.id, target.id)!;
-		// Remember now whether the user sent this with a passkey session: a
-		// held or queued copy is pushed later, when the sender object differs.
 		this.registry.noteMessageFraming(message.id, sender);
 		if (isRemote(target))
 			fail("internal", `${target.id} is not on this machine`);
@@ -277,14 +268,11 @@ export class Router {
 		this.receipt(message.id, target, "queued", null, null);
 		const msg = this.registry.deliveredTo(message, target, sender);
 
-		// A reply that an `ask` is blocked on goes to that call only. Pushing it
-		// too would start a second prompt in the asker's session and interrupt it.
 		if (this.waiters.takeReply(target.id, msg, conversationScope(target))) {
 			this.store.markRead(target.id, [message.id], Date.now());
 			return this.receipt(message.id, target, "read", "ask", null);
 		}
 
-		// Live pulsar connections hear about every message (MCP notifications, waiters).
 		const live =
 			message.priority !== "fyi" && target.reach === "push"
 				? { ...msg, pushed: true }
@@ -304,11 +292,6 @@ export class Router {
 		return r;
 	}
 
-	/**
-	 * Hands a message for agents on other machines to the pool's outbox, one
-	 * batch per home machine. Each target gets a `queued` receipt now; its
-	 * home node's receipts replace it as they arrive.
-	 */
 	deliverRemote(message: Message, sender: Agent, targets: Agent[]): Receipt[] {
 		if (targets.length === 0) return [];
 		const pool = this.registry.pool;
@@ -320,7 +303,6 @@ export class Router {
 			if (list) list.push(t);
 			else byMachine.set(id, [t]);
 		}
-		// Any user sender (verified or not) goes as the user; the frame says which.
 		const fromUser = this.registry.userFraming(sender) !== null;
 		const receipts: Receipt[] = [];
 		for (const [machineId, list] of byMachine) {
@@ -339,7 +321,6 @@ export class Router {
 		const current = isLocalSubagentId(target.id)
 			? await this.resolveSubagent(target.id)
 			: target;
-		// A child refresh can yield while a hook or inbox claims this attempt.
 		const receipt = this.store.receipt(message.id, target.id);
 		if (receipt && receipt.state !== "queued" && receipt.state !== "held")
 			return receipt;
@@ -427,7 +408,6 @@ export class Router {
 		if (status === "idle") void this.releaseNextTurn(agent);
 	}
 
-	/** Deliver only the messages Pulsar retained for this turn boundary. */
 	async releaseNextTurn(agent: Agent) {
 		const agentId = agent.id;
 		if (this.releasingNextTurn.has(agentId)) return;
@@ -472,7 +452,6 @@ export class Router {
 					current,
 				);
 				this.handedOff(message, current, result);
-				// This connection will report the end of the new turn.
 				if (current.meta.acp === "1" && result.state === "sent") break;
 			}
 		} catch (error) {
@@ -509,7 +488,6 @@ export class Router {
 		);
 	}
 
-	/** The first invocation of a new turn resets the previous Stop execution number. */
 	canSkipNativeHook(agentId: string, startsTurn: boolean) {
 		return (
 			!(startsTurn && this.nativeContinuations.has(agentId)) &&
@@ -517,7 +495,6 @@ export class Router {
 		);
 	}
 
-	/** Reserve only eligible messages and only until the host's following hook. */
 	planNativeContinuation(target: Agent, birth: string, execution: number) {
 		if (
 			target.inbound !== "accept" ||
@@ -535,7 +512,6 @@ export class Router {
 			execution <= prior.execution
 		)
 			return false;
-		// A newly starting push may not yet have written its receipt.
 		for (const key of this.pushing.keys()) {
 			if (JSON.parse(key)[0] === target.id) return false;
 		}
@@ -565,7 +541,6 @@ export class Router {
 		return true;
 	}
 
-	/** A failed native turn must not wake itself with its previously staged input. */
 	retainNativeNextTurn(target: Agent) {
 		this.nativeContinuations.delete(target.id);
 		for (const message of this.store.unread(target.id, LIMITS.inboxCap)) {
@@ -590,7 +565,6 @@ export class Router {
 		return receipt?.state === "queued" && receipt.via === NEXT_TURN;
 	}
 
-	/** Handoff only unread input. A claim prevents a concurrent inbox read or push from duplicating it. */
 	takeForHook(
 		caller: Caller,
 		target: Agent,
@@ -722,7 +696,6 @@ export class Router {
 				},
 				text,
 			});
-			// The extension acks once the message is in the conversation.
 			return this.receipt(message.id, target, "sent", "extension", detail);
 		}
 		const relay = this.registry.wakeRelay(target);
@@ -784,12 +757,10 @@ export class Router {
 		);
 	}
 
-	/** True when a message can be pushed into the agent's session now (extension or harness driver). */
 	canPush(target: Agent): boolean {
 		return this.registry.reachOf(target) === "push";
 	}
 
-	/** Recovery can yield while the operator switches chats or changes inbound policy. */
 	private acceptingRecipient(
 		agentId: string,
 		scope: ReturnType<typeof conversationScope>,
@@ -805,7 +776,6 @@ export class Router {
 			: undefined;
 	}
 
-	/** Pushes what arrived while the session had no pulsar connection. */
 	async flushQueued(agent: Agent, maxAttempts?: number) {
 		const scope = conversationScope(agent);
 		for (const queued of this.store.unread(
@@ -829,7 +799,6 @@ export class Router {
 			)
 				continue;
 			const sender = this.registry.senderOf(msg);
-			// A redelivery that waited in the inbox keeps its attempt number.
 			const attempt = receipt.attempt ?? 1;
 			const push: PushMessage =
 				attempt > 1 && maxAttempts ? { ...msg, attempt, maxAttempts } : msg;
@@ -838,7 +807,6 @@ export class Router {
 		if (!this.registry.closed) await this.releaseNextTurn(agent);
 	}
 
-	/** Releases held messages once the agent accepts again. */
 	async releaseHeld(agent: Agent) {
 		const scope = conversationScope(agent);
 		for (const msg of this.store.held(agent.id, scope)) {
@@ -857,7 +825,6 @@ export class Router {
 	}
 }
 
-/** The attempt fields a redelivery's push carries. */
 function attemptOf(m: PushMessage) {
 	return m.attempt && m.attempt > 1
 		? { attempt: m.attempt, maxAttempts: m.maxAttempts }

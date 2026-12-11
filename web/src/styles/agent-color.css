@@ -1,8 +1,3 @@
-/*
- * A subagent's color (lib/agent-color.ts): `data-agent-color="<name>"` sets
- * `--agent` from the themed `--ds-agent-*` tokens; `.ds-agent-mark` draws it
- * as the dot next to the subagent's name, in lists and in the chat.
- */
 [data-agent-color="red"] {
 	--agent: var(--ds-agent-red);
 }
@@ -36,7 +31,6 @@
 	background: var(--agent, var(--ds-peer));
 	vertical-align: middle;
 }
-/* Inline before a name (a card's title, a list row's name, a page title). */
 :where(.ds-tool-main, .p-sa-name, .p-nav-title h1) > .ds-agent-mark {
 	margin-right: 6px;
 	position: relative;

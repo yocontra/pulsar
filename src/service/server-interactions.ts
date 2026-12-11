@@ -13,9 +13,7 @@ type ChildBinding = { child: Agent; parent: Agent };
 
 export const SERVER_PROMPT_TIMEOUT_MS = 86_400_000;
 
-/** Relays prompts a harness keeps on its own server (OpenCode) into interactions while answerable. */
 export class ServerInteractions {
-	/** Per open prompt: aborted when it leaves the harness's list (answered there). */
 	private open = new Map<
 		string,
 		{ gone: AbortController; signature: string }
@@ -31,13 +29,11 @@ export class ServerInteractions {
 		registry: Registry;
 		approvals: Approvals;
 		children?: (harness: string) => ChildBinding[];
-		/** How long a card waits (tests shorten it). */
 		timeoutMs?: number;
 	}) {
 		this.o = o;
 	}
 
-	/** One poll of one harness; never throws. */
 	async poll(harness: string, source: Source): Promise<void> {
 		if (!this.o.approvals.canAnswer()) return;
 		const children = new Map<string, ChildBinding | null>();
@@ -65,7 +61,7 @@ export class ServerInteractions {
 					agents.push(owner.child);
 			pending = await source.pending(agents);
 		} catch {
-			return; // unreadable now: keep what is open
+			return;
 		}
 		const seen = new Set<string>();
 		for (const p of pending) {
@@ -82,7 +78,6 @@ export class ServerInteractions {
 			prior?.gone.abort();
 			const gone = new AbortController();
 			this.open.set(key, { gone, signature });
-			// Forgets the prompt, so a later poll relays it again if it still waits.
 			const drop = () => {
 				if (this.open.get(key)?.gone === gone) this.open.delete(key);
 			};
@@ -147,14 +142,11 @@ export class ServerInteractions {
 							},
 				);
 			} catch {
-				// Refused (asked twice) or the agent is gone: try again next poll.
 				drop();
 				continue;
 			}
 			void asked
 				.then((result) => {
-					// The card timed out or the provider closed the prompt. A
-					// later poll can open a fresh card if it is still pending.
 					if (!result) drop();
 				})
 				.catch(drop);
@@ -162,13 +154,10 @@ export class ServerInteractions {
 		for (const [key, { gone }] of this.open)
 			if (key.startsWith(`${harness}:`) && !seen.has(key)) {
 				this.open.delete(key);
-				// Answered in the harness (or by the app, already settled): ends
-				// a still-pending interaction as answered locally.
 				gone.abort(NATIVE_PROMPT_CLOSED);
 			}
 	}
 
-	/** The session's agent; listed now when no scanner or connection did. */
 	private agentFor(harness: string, p: ServerPrompt): Agent {
 		const id = this.o.registry.agentId(harness, p.sessionId, null);
 		return (

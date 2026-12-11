@@ -1,8 +1,3 @@
-/**
- * What the permission card and the interaction card share: the passkey
- * signing flow with its states, and the pieces of the phone sheet that look
- * the same for both.
- */
 import {
 	CircleCheckIcon,
 	CircleMinusIcon,
@@ -39,34 +34,23 @@ import {
 	support,
 } from "./passkey.ts";
 
-/** Seconds left until `until`, ticking once a second. */
 function useSecondsLeft(until: number) {
 	const now = useNow();
 	return Math.max(0, Math.round((until - now) / 1000));
 }
 
-/**
- * One relayed prompt's card state: passkey support, the signing phase, the
- * outcome (also when another device or the agent's own screen answers
- * first) and the seconds left. `sign` signs one answer with the passkey and
- * sends it; `done` names the outcome when the daemon reports none.
- */
 export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 	const [sup, setSup] = useState<Support | null>(null);
 	const [phase, setPhase] = useState<"idle" | "prove" | "sign" | "send">(
 		"idle",
 	);
-	// Closing the card mid-ceremony would drop the answer. ("prove" waits on
-	// Prove Human, which sits on top with its own X.)
 	useInFlight(phase === "sign" || phase === "send");
 	const [result, setResult] = useState({
 		text: ap.outcome ?? null,
 		state: ap.state,
 	});
-	/** The answer being sent, for "Allowing…" / "Denying…" / "Answering…". */
 	const [deciding, setDeciding] = useState<ApprovalDecision | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	/** The prompt is on a machine that doesn't know this device yet. */
 	const [elsewhere, setElsewhere] = useState(false);
 	const s = useSecondsLeft(ap.expiresAt);
 	const ref = useRef<HTMLElement>(null);
@@ -98,9 +82,6 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 	): Promise<void> => {
 		setError(null);
 		setDeciding(decision);
-		// "sign" shows only when a passkey check really runs (another machine's prompt).
-		// Never optimistic: the first answer wins, so the card says "Allowing…"
-		// until the daemon says who won (data/mutations.ts decideConfirmed).
 		setPhase("send");
 		try {
 			const { decide } = await import("../data/index.ts");
@@ -130,7 +111,6 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 				return;
 			}
 			if (err instanceof NeedsProof && !proved) {
-				// No passkey here yet: Prove Human makes one, then this answer goes on.
 				setPhase("prove");
 				const r = await proveHuman("approve");
 				setPhase("idle");
@@ -158,7 +138,6 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 					});
 				else setError(err.message);
 			} else if (proved)
-				// Some browsers need a fresh tap for a second Face ID in a row.
 				setError("You're proven. Tap your answer again to sign it.");
 			else if (err instanceof Error && err.name !== "NotAllowedError")
 				setError(err.message);
@@ -190,7 +169,6 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 	};
 }
 
-/** The phone sheet's header: the countdown, the title and Close. */
 export function MobileSheetHead({
 	title,
 	s,
@@ -225,7 +203,6 @@ export function MobileSheetHead({
 	);
 }
 
-/** The phone sheet's answered state: the outcome (the X closes it). */
 export function MobileOutcome({
 	outcome,
 	denied,
@@ -252,7 +229,6 @@ export function MobileOutcome({
 	);
 }
 
-/** "m:ss", or "h:mm:ss" from an hour up. */
 export function formatClock(s: number): string {
 	const m = Math.floor(s / 60);
 	return m >= 60
@@ -260,7 +236,6 @@ export function formatClock(s: number): string {
 		: `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Shared passkey/error/elsewhere notes for ApprovalCard and InteractionCard. */
 export function PromptFeedback({
 	sup,
 	canSign,
@@ -325,7 +300,6 @@ export function PromptFeedback({
 	);
 }
 
-/** The prompt is another machine's: where to prove first. */
 export function ElsewhereNote({
 	machine,
 	className,

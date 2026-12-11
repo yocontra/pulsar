@@ -1,24 +1,3 @@
-/*
- * The phone primitives (mobile/ui/): the tab bar and the pages under it.
- */
-/* ------------------------------------------------------------ tab bar
-   TabBar.tsx on Konsta's Tabbar, sized in px: a native bar's icons and
-   labels are fixed system metrics, not body text (the phone's root font
-   follows -apple-system-body, so Konsta's rem sizes grow with it).
-
-   iOS 26 Liquid Glass, measured on Apple's iOS 26 press images: a 62 pt
-   capsule, concentric with the screen corners, 25 pt from the sides and
-   the bottom edge (it sits inside the home indicator's inset; at least
-   14 pt up, so the 21 pt landscape inset keeps it clear of the indicator,
-   which is 5 pt tall and 8 pt from the edge), 27 pt
-   symbols (lucide's glyph fills 22 of them), 10 pt semibold labels, the
-   selected item on a glass pill inset 4 pt.
-
-   Material 3 navigation bar: 80 dp, a 64x32 active indicator 12 dp from
-   the top, 24 dp icons, 4 dp gap, 12 sp medium labels.
-
-   --p-tabbar-clear is the bar's top above the screen's bottom edge: what a
-   tab root's content and the toasts clear. */
 html.k-ios {
 	--p-tabbar-h: 62px;
 	--p-tabbar-bottom: max(calc(var(--sab) - 9px), 14px);
@@ -29,8 +8,6 @@ html.k-material {
 	--p-tabbar-clear: calc(var(--p-tabbar-h) + var(--sab));
 }
 
-/* A tab's root page scrolls its last row clear of the tab bar (on top of
-   the page's own bottom padding). */
 html.p-tabs ion-nav > .ion-page:last-child > ion-content::part(scroll) {
 	padding-bottom: calc(
 		var(--padding-bottom, 0px) +
@@ -53,13 +30,10 @@ html.p-tabs ion-nav > .ion-page:last-child > ion-content::part(scroll) {
 	pointer-events: none;
 }
 
-/* iOS: the capsule. */
 html.k-ios .p-tabbar {
 	padding: 0 calc(25px + var(--sar)) var(--p-tabbar-bottom)
 		calc(25px + var(--sal));
 }
-/* The scroll-edge fade behind the capsule: smooth opaque-to-transparent
-   gradient into the sunken page color so list text never bleeds under tabs. */
 html.k-ios .p-tabbar > div:not(:has(.k-toolbar-pane)) {
 	height: calc(var(--p-tabbar-clear) + 28px);
 	background: linear-gradient(
@@ -75,7 +49,6 @@ html.k-ios .p-tabbar > div:has(> .k-toolbar-pane) {
 	height: var(--p-tabbar-h);
 	gap: 0;
 }
-/* Each item spans the capsule's height: a hit area of at least 62x70. */
 html.k-ios .p-tabbar .k-toolbar-pane > .k-link {
 	padding-inline: 2px;
 	gap: 0;
@@ -94,13 +67,10 @@ html.k-ios .p-tabbar .k-tabbar-link-icon + span {
 	font-weight: 600;
 	letter-spacing: 0.1px;
 }
-/* The selected item's pill (Konsta's highlight). */
 html.k-ios .p-tabbar .k-toolbar-pane > span > span {
 	inset: 4px;
 }
 
-/* Material 3: the navigation bar. Full width; in landscape its items stay
-   clear of the display cutout's side. */
 html.k-material .p-tabbar {
 	padding-inline: var(--sal) var(--sar);
 }
@@ -128,8 +98,6 @@ html.k-material .p-tabbar .k-tabbar-link-icon + span {
 	letter-spacing: 0.5px;
 }
 
-/* The count: a capsule at the icon's top right, sized in px. iOS 26: 18 pt,
-   12 pt semibold. Material 3's large badge: 16 dp, 11 sp. */
 .p-tabbar .k-badge {
 	min-width: 18px;
 	height: 18px;
@@ -149,11 +117,6 @@ html.k-material .p-tabbar .k-badge {
 	inset-inline-end: -8px;
 }
 
-/* ------------------------------------------------------------ tab roots
-   TabShell: no title (the tab bar says where you are). Controls sit in one
-   slim row under the status bar; with none, the content starts under the
-   status bar, behind a scrim of the page color (= theme-color, so the
-   status bar shows no seam). */
 ion-header.p-tab-bar ion-toolbar {
 	--padding-start: 0;
 	--padding-end: 0;
@@ -166,7 +129,6 @@ html.ios ion-header.p-tab-bar ion-toolbar {
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
-	/* The enclosing page toolbar already clears both display edges. */
 	padding-inline: 16px;
 }
 .p-tab-row-main {
@@ -179,8 +141,6 @@ html.ios ion-header.p-tab-bar ion-toolbar {
 ion-content.p-tab-bare::part(scroll) {
 	padding-top: calc(var(--padding-top, 0px) + var(--sat));
 }
-/* The tab root's name, for screen readers only (no negative margin: it
-   stays inside the page's box). */
 .p-tab-title {
 	position: absolute;
 	width: 1px;
@@ -198,10 +158,6 @@ ion-content.p-tab-bare::part(scroll) {
 	pointer-events: none;
 }
 
-/* ------------------------------------------------------------ toasts
-   The one toaster (sonner, styles/toasts.css) on the phone: above the tab
-   bar on a tab's root and below the header in conversations. Bottom
-   notifications follow the keyboard. Sonner sets its offset inline (CSSOM), hence !important. */
 html[data-platform="phone"] {
 	--p-toast-bottom: 88px;
 }
@@ -215,7 +171,6 @@ html[data-platform="phone"] [data-sonner-toaster] {
 	) !important;
 }
 
-/* iOS: a rounded glass card. */
 html.k-ios [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
 	border-radius: 18px;
 	background: var(--ds-material);
@@ -224,7 +179,6 @@ html.k-ios [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
 	font-size: var(--ds-text-secondary);
 }
 
-/* Material 3: a snackbar on the inverse surface, 4 px corners, no border. */
 html.k-material [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
 	border: 0;
 	border-radius: 4px;
@@ -249,16 +203,12 @@ html.k-material
 	text-transform: none;
 }
 
-/* ------------------------------------------------------------ actions
-   Konsta Actions (ui/ActionsSheet.tsx) above Ionic's sheets (z 20000+). */
 .p-actions-layer {
 	position: fixed;
 	inset: 0;
 	z-index: 30000;
 }
 
-/* ------------------------------------------------------------ top bar
-   The header covers content that scrolls behind the safe area and toolbar. */
 html.ios ion-header.p-bar {
 	background: var(--ds-bg-sunken);
 }
@@ -270,7 +220,6 @@ html.ios ion-header.p-bar ion-buttons[slot="end"] {
 	margin-inline-end: 12px;
 }
 
-/* Android: Material's top app bar on the page surface. */
 html.md ion-header.p-bar ion-toolbar {
 	--background: var(--ds-bg-sunken);
 	--min-height: 64px;
@@ -284,7 +233,6 @@ html.md ion-header.p-bar ion-title {
 html.md ion-header.p-bar {
 	box-shadow: none;
 }
-/* A title with a subtitle (PageShell `subtitle`) sits at the start too. */
 html.md ion-header.p-bar .p-nav-title {
 	align-items: flex-start;
 	text-align: start;
@@ -293,14 +241,10 @@ html.md ion-header.p-bar.header-md::after {
 	display: none;
 }
 
-/* The page under a PageShell: the sunken background (= theme-color). */
 ion-content.p-page {
 	--background: var(--ds-bg-sunken);
 }
 
-/* Android: Ionic's Material mode has no condensing large title, and hides
-   the condense header with it. Pages not yet on PageShell keep what else
-   that header holds (Home's search field); only the large title goes. */
 html.md ion-header.header-collapse-condense {
 	display: block;
 }
@@ -310,11 +254,6 @@ html.md
 	display: none;
 }
 
-/* ------------------------------------------------------------ sheets
-   SheetShell (ui/SheetShell.tsx): a fixed header, the body scrolls, an
-   optional footer stays under it. iOS: a grouped sheet (inset lists on the
-   sunken background), the title centered. Android: Material 3's bottom
-   sheet, 28 px top corners, a drag handle, the title at the start. */
 ion-modal.p-sheet {
 	--border-radius: 24px;
 }
@@ -340,10 +279,6 @@ html.md ion-modal.p-sheet .p-sheet-content {
 	height: 100%;
 	min-height: 0;
 }
-/* ------------------------------------------------------------ segmented
-   Konsta's strong segmented control on Pulsar's tokens (UsagePhone and
-   others pass colors={…} with these): the selected segment is a raised
-   surface, the labels are body text in both themes. */
 :root {
 	--p-seg-on: light-dark(var(--ds-surface), rgba(255, 250, 240, 0.2));
 }
@@ -376,8 +311,6 @@ html.md ion-modal.p-sheet .p-sheet-content {
 	display: flex;
 	align-items: center;
 }
-/* Back inside a sheet: the tint's "Back" on iOS, Material's arrow icon
-   button on Android. */
 .p-sheet-back {
 	min-height: 44px;
 	padding: 0 4px;
@@ -443,7 +376,6 @@ html.md .p-sheet-start:empty {
 	padding-inline: var(--sal) var(--sar);
 	padding-bottom: calc(16px + var(--sab));
 }
-/* A footer (confirm bar) pads for the home indicator instead. */
 .p-sheet-body:not(:last-child) {
 	padding-bottom: 16px;
 }
@@ -456,7 +388,6 @@ html.md .p-sheet-start:empty {
 	border-top: 1px solid var(--ds-border);
 	background: var(--ds-surface);
 }
-/* The sheet's own block padding (Konsta Blocks, forms): side gutters. */
 .p-sheet-pad {
 	display: grid;
 	gap: 12px;
@@ -464,10 +395,6 @@ html.md .p-sheet-start:empty {
 	padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
 }
 
-/* Buttons the shared forms draw on the phone (.m-btn: the commit, review
-   and ask forms, the PR card, the Prove Human sheet), in sheets and the
-   pages built on them (.p-kit), match Konsta's: an iOS capsule, or a
-   Material 3 filled / tonal button. */
 :is(.p-sheet, .p-kit) .m-btn {
 	border-radius: 999px;
 }
@@ -486,8 +413,6 @@ html.md :is(.p-sheet, .p-kit) .m-btn:is(.gray, .tinted) {
 	background: color-mix(in srgb, var(--ds-primary) 14%, var(--ds-surface));
 	color: var(--ds-text);
 }
-/* Tinted (Ask to fix): the link color, a step toward the label so it
-   keeps AA on its tint in both themes. */
 :is(.p-sheet, .p-kit) .m-btn.tinted,
 html.md :is(.p-sheet, .p-kit) .m-btn.tinted {
 	color: color-mix(in srgb, var(--ds-link) 78%, var(--ds-text));
@@ -502,12 +427,6 @@ html.md :is(.p-sheet, .p-kit) .m-btn.small {
 	padding: 0 14px;
 }
 
-/* ------------------------------------------------------------ Prove Human
-   The phone's Prove Human sheet (prove/ProveSheet.tsx: its own backdrop
-   and focus trap, outside KonstaProvider) in the platform's sheet shape.
-   iOS: a grouped sheet, 24 px corners, the title centered over capsule
-   buttons. Android: Material 3's bottom sheet, 28 px corners, a drag
-   handle, the title at the start. The desktop dialog is untouched. */
 html.k-ios .prove-backdrop.mobile .prove-sheet {
 	gap: 14px;
 	padding-top: 20px;
@@ -554,16 +473,11 @@ html.k-material .prove-backdrop.mobile .prove-sheet .prove-link {
 	font-weight: 500;
 }
 
-/* Konsta link rows drawn as <button> (linkComponent="button"): the row's
-   full width, text at the start, like its <a> rows. */
 .k-list li > button {
 	width: 100%;
 	text-align: start;
 }
 
-/* Konsta's tonal buttons put the tint on a 15% tint: under AA in light.
-   Ours are gray with the label color (iOS), or Material's secondary
-   container. */
 .p-tonal {
 	background: color-mix(in srgb, var(--ds-text) 9%, transparent);
 	color: var(--ds-text);
@@ -575,11 +489,6 @@ html.md .p-tonal {
 	color: var(--ds-text-3);
 }
 
-/* ------------------------------------------------------------ list rows
-   Settings-style rows (ui/rows.tsx) and the tab pages built from them
-   (Needs You, Settings, Diagnostics, status screens). */
-
-/* A link row is a <button>: full width, text from the start. */
 .p-li-button {
 	width: 100%;
 	text-align: start;
@@ -590,9 +499,6 @@ button.p-li-button:disabled,
 	cursor: default;
 }
 
-/* The icon tile: Konsta's media slot gives the gap. iOS: a colored tile
-   (theme.css .p-set-icon); Android: a plain icon in the secondary text
-   color, as Material's settings lists draw it. */
 .k-list-item .p-set-icon,
 .k-list-item .p-step {
 	margin: 0;
@@ -614,7 +520,6 @@ html.k-material .k-list-item .p-set-icon svg {
 	height: 22px;
 }
 
-/* Help or error text inside a group, and dimmed values. */
 .p-li-note {
 	display: block;
 	font-size: 0.8125rem;
@@ -633,7 +538,6 @@ html.k-material .k-list-item .p-set-icon svg {
 	font-size: inherit;
 }
 
-/* Needs You: Home's needs row fills the title; the chevron follows. */
 .p-attn-wrap {
 	align-items: flex-start;
 }
@@ -641,20 +545,15 @@ html.k-material .k-list-item .p-set-icon svg {
 	flex: 1;
 	min-width: 0;
 }
-/* Mail style: the time ends the title's line, the chevron right after it
-   on the same line (not centred on the two-line row). Konsta's chevron is
-   14 px tall. */
 .p-attn-wrap > svg {
 	align-self: flex-start;
 	margin-top: calc((var(--p-body-lh) - 14px) / 2);
 }
-/* Konsta's row gives the vertical padding (the row's own is for IonItem). */
 .p-attn .p-row.is-needs {
 	min-height: 0;
 	padding-block: 0;
 }
 
-/* Status screens. */
 .p-status-btn {
 	width: 100%;
 	max-width: 22rem;
@@ -666,17 +565,10 @@ html.k-material .k-list-item .p-set-icon svg {
 	line-height: var(--p-sub-lh);
 }
 
-/* ------------------------------------------------------------ menus
-   ui/Menu.tsx (Konsta Popover + MenuList). Above Ionic's sheets; labels
-   take the item's color, not Ionic's link tint. */
-/* A zero-size stacking layer: the fixed backdrop and popover inside it sit
-   over Ionic's sheets (z 20000+) without blocking taps when closed. */
 .p-menu-layer {
 	position: relative;
 	z-index: 30000;
 }
-/* Room for an icon and a label like "Open Pull Request #1402" on one line
-   (Konsta's 15rem wraps it). */
 .p-menu {
 	width: min(17.5rem, calc(100vw - 32px));
 }
@@ -687,7 +579,6 @@ html.k-material .k-list-item .p-set-icon svg {
 .p-menu .p-menu-danger a {
 	color: var(--ds-danger-text);
 }
-/* Material 3 menu: flat 48 px rows edge to edge, not separate pills. */
 html.k-material .p-menu .k-list-item {
 	min-height: 48px;
 	margin-inline: 0;
@@ -698,8 +589,6 @@ html.k-material .p-menu > div {
 	padding-block: 8px;
 }
 
-/* One Ionic stack owns the detail pane at every touch width. Only the
-   workspace navigation mounts and unmounts when the window changes size. */
 ion-app:has(> .p-workspace) {
 	--workspace-width: calc(var(--sal) + clamp(200px, 32%, 308px));
 }
@@ -712,8 +601,6 @@ ion-app:has(> .p-workspace) > ion-nav {
 	--ion-safe-area-left: 0px;
 }
 .p-workspace {
-	/* The sidebar clears the screen edge. Ionic and Konsta lists inside it
-	   end at the divider and need only their normal content margins. */
 	--k-safe-area-left: 0px;
 	--k-safe-area-right: 0px;
 	--ion-safe-area-left: 0px;
@@ -856,8 +743,6 @@ ion-app:has(> .p-workspace) > ion-nav {
 	max-block-size: 70%;
 }
 @media (max-width: 800px) {
-	/* The row already names its status for assistive technology. Keep the
-	   status glyph beside the name when its label would crowd out the agent. */
 	.p-workspace .ds-status-text,
 	.p-workspace .is-needs .p-trail {
 		display: none;

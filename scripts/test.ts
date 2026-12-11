@@ -1,17 +1,3 @@
-/**
- * Runs the bun test files in parallel: one `bun test <file>` process per
- * file, PULSAR_TEST_JOBS at a time (default: every core on CI, half of them
- * locally). `bun test` alone runs the files one after another in one process.
- *
- * Each file gets its own process, so files share no module state, env or
- * timers (under `bun test` they share one process); tests make
- * their own temp PULSAR_HOME and ports (test/helpers.ts).
- * Slow files start first, by the times of the last run (gitignored cache).
- * A failing file prints its whole output; the exit code is 1 if any failed.
- *
- *   bun scripts/test.ts                 # every test file
- *   bun scripts/test.ts test/http       # files whose path contains a filter
- */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -50,9 +36,7 @@ let times: Record<string, number> = {};
 try {
 	times = JSON.parse(readFileSync(CACHE, "utf8"));
 } catch {}
-// Unknown files first (they may be slow), then the slowest known ones.
 const weight = (f: string) => times[f] ?? 1e9 + statSync(join(ROOT, f)).size;
-// Measure daemon latency without competing with the test runner's other daemons.
 const latencyTest = "test/event-loop.test.ts";
 const queue = files
 	.filter((file) => file !== latencyTest)

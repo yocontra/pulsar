@@ -1,9 +1,3 @@
-/**
- * The desktop session's body: the conversation, and the changes panel
- * beside it when open (lazy: its code loads on first open). The panel is
- * resizable from its left edge (drag, arrow keys, double-click to reset);
- * ⌘\ toggles it. Open state and width persist per device.
- */
 import { FileDiffIcon } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { observer } from "../lib/signals.ts";
@@ -80,7 +74,6 @@ function ChangesSplitImpl({
 	open: boolean;
 	canToggle: boolean;
 	setOpen: (open: boolean) => void;
-	/** The file the route names. */
 	file?: string | null;
 	children: React.ReactNode;
 }) {
@@ -125,7 +118,6 @@ function ChangesSplitImpl({
 }
 export const ChangesSplit = observer(ChangesSplitImpl);
 
-/** The session header's toggle, with the number of changed files. */
 export function ChangesToggle({
 	open,
 	count: n,

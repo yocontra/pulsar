@@ -12,12 +12,6 @@ import type { Store } from "../src/store.ts";
 import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
-/**
- * Prove Human over HTTP: any device of the operator's (a known Tailscale
- * identity) registers a passkey directly, user verification required; the
- * session it gets tags sends `[human operator - <name>]`.
- */
-
 const PHONE: Identity = {
 	login: OWNER,
 	node: "iphone",
@@ -34,7 +28,6 @@ const MAC: Identity = {
 const PC: Identity = { ...PHONE, node: "desk", nodeId: "nPC", os: "windows" };
 const STRANGER: Identity = { ...PHONE, login: "eve@example.com", nodeId: "nE" };
 
-/** The device the next request comes from. */
 let current: Identity = PHONE;
 let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let store: Store;
@@ -56,7 +49,6 @@ async function api<T = Record<string, unknown>>(
 	return rig.json<T>(path, {
 		method,
 		headers: {
-			// Identity is looked up once per connection: a new one per device.
 			Connection: "close",
 			Origin: origin,
 			...(token ? { Authorization: `Bearer ${token}` } : {}),

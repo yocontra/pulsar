@@ -22,8 +22,6 @@ interface Candidate {
 	text: string;
 }
 
-/** User events retain provider images as adjacent paragraphs. An ambiguous split
- * user turn must keep its provider replay, including any existing attachments. */
 function replayCandidates(lines: string[]) {
 	const frames = new Map<string, Candidate | null>();
 	const tools = new Map<string, { line: number; event: TranscriptEvent }>();
@@ -78,9 +76,6 @@ function replayCandidates(lines: string[]) {
 	};
 }
 
-/** Recover only on a complete managed load with no existing Pulsar archive.
- * Both sides must uniquely identify the same full user envelope in the same
- * native conversation. Publish updates to the private stage in source order. */
 export async function restoreAntigravityReplayMedia(
 	session: string,
 	stage: string,

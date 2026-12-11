@@ -1,12 +1,10 @@
 import { execText } from "./exec.ts";
 import { remoteWebUrl } from "./repo-url.ts";
 
-/** One git call for the daemon's PR refresh: async, bounded, null on failure. */
 function git(cwd: string, args: string[]): Promise<string | null> {
 	return execText("git", ["-C", cwd, ...args], { timeoutMs: 4000 });
 }
 
-/** `owner/repo` from a GitHub remote URL (https, ssh or scp form); null for other hosts. */
 export function githubSlug(url: string | null): string | null {
 	if (!url) return null;
 	const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(
@@ -15,7 +13,6 @@ export function githubSlug(url: string | null): string | null {
 	return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }
 
-/** The URL of the remote a folder pushes to: the branch's push remote, else `origin`. */
 async function pushRemoteUrl(cwd: string): Promise<string | null> {
 	const branch = await git(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]);
 	const remote =
@@ -25,7 +22,6 @@ async function pushRemoteUrl(cwd: string): Promise<string | null> {
 	return git(cwd, ["remote", "get-url", "--push", remote]);
 }
 
-/** The repo a folder pushes to: its GitHub slug (for PR lookup) and its web page (any host). */
 export async function repoOf(
 	cwd: string,
 ): Promise<{ slug: string | null; url: string | null }> {
@@ -33,16 +29,10 @@ export async function repoOf(
 	return { slug: githubSlug(remote), url: remoteWebUrl(remote) };
 }
 
-/** The GitHub repo a folder pushes to: the branch's push remote, else `origin`. */
 export async function repoSlug(cwd: string): Promise<string | null> {
 	return githubSlug(await pushRemoteUrl(cwd));
 }
 
-/**
- * The PR whose head is the folder's branch, from PR refs already in the local
- * repo (`refs/pull/<n>/head`, or `refs/remotes/<remote>/pr/<n>` when fetched).
- * Matches by commit, so it works whatever the local branch is called.
- */
 export async function prFromRefs(cwd: string): Promise<number | null> {
 	const tip = await git(cwd, ["rev-parse", "-q", "--verify", "HEAD"]);
 	if (!tip) return null;
@@ -64,11 +54,6 @@ export async function prFromRefs(cwd: string): Promise<number | null> {
 	return null;
 }
 
-/**
- * The PR an agent's session log points at, in the agent's own repo: Claude
- * Code's `pr-link` records first (authoritative), then the last PR URL that
- * appears (`gh pr create` output, a push, a link the agent opened).
- */
 export function prFromText(text: string, slug: string | null): number | null {
 	if (!text || !slug) return null;
 	const esc = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

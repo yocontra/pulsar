@@ -15,7 +15,5 @@ export function taskUrl(
 		const u = new URL(url);
 		if (u.origin === providers[provider].origin && !u.username && !u.password)
 			return `${u.origin}${u.pathname}`;
-	} catch {
-		// Ignore unrecognized links supplied by the provider or a peer.
-	}
+	} catch {}
 }

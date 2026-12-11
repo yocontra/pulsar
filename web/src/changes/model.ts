@@ -1,4 +1,3 @@
-/** Labels and helpers shared by the desktop panel and the phone pages. */
 import type { ChangeStatus, ChangesSummary } from "../api/types.ts";
 
 export const STATUS_LETTER: Record<ChangeStatus, string> = {
@@ -23,7 +22,6 @@ export const STATUS_LABEL: Record<ChangeStatus, string> = {
 	untracked: "New, untracked",
 };
 
-/** "src/a/b.ts" → { dir: "src/a/", name: "b.ts" }. */
 export function splitPath(path: string): { dir: string; name: string } {
 	const i = path.lastIndexOf("/");
 	return i < 0
@@ -31,7 +29,6 @@ export function splitPath(path: string): { dir: string; name: string } {
 		: { dir: path.slice(0, i + 1), name: path.slice(i + 1) };
 }
 
-/** Why there is nothing to show, in a sentence. */
 export function unavailableText(s: ChangesSummary): string {
 	switch (s.reason) {
 		case "no_cwd":

@@ -19,7 +19,6 @@ import { parseAddress, RemoteSseWatch } from "./shared.ts";
 
 const IMAGE_SET = new Set<string>(IMAGE_TYPES);
 
-/** Image and document URLs point at this node's API with the agent's pool address. */
 function rewrite(
 	address: string,
 	events: TranscriptEvent[],
@@ -112,7 +111,6 @@ export class RemoteTranscriptReader implements RemoteTranscripts {
 					if (event === "sessionNotice") {
 						if (entry.ac.signal.aborted || !entry.fns.size) return;
 						try {
-							// Bind to the watch's authenticated peer and target; the payload supplies only display text.
 							const notice = sessionNotice(address, JSON.parse(data));
 							if (notice) this.onNotice?.(notice);
 						} catch {}

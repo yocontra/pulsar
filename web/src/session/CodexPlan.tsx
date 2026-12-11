@@ -6,7 +6,6 @@ import { toast } from "../lib/toast.ts";
 
 type Proposal = NonNullable<AgentModes["codexPlan"]>;
 
-/** Reload after a turn, mode change, or native prompt comes and goes. */
 export function useCodexPlan(
 	agent: AgentRow | null,
 	lastEventId: string | undefined,

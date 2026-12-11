@@ -1,8 +1,3 @@
-/**
- * The `/` menu's list and an agent's modes, read from the daemon
- * (`GET /agents/:id/commands`, `/modes`) and kept briefly; switching a mode
- * (an acting op: Prove Human first).
- */
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
 import type {
 	AgentModes,
@@ -33,9 +28,7 @@ export function catalogFor(
 	const forget = () => {
 		if (catalogs.get(agentId)?.p === p) catalogs.delete(agentId);
 	};
-	// A starting or reconnecting harness may advertise its commands later.
 	void p.then((c) => {
-		// A provider can change the available effort levels when its model changes.
 		if (
 			c.harness === "opencode" ||
 			!c.runnable ||
@@ -46,8 +39,6 @@ export function catalogFor(
 	}, forget);
 	return p;
 }
-
-// ---- recent commands (this device only) ----
 
 const RECENT_KEY = "pulsar.slash.recent";
 const RECENT_MAX = 8;
@@ -64,9 +55,6 @@ export function noteRecent(harness: string, name: string) {
 	writeJsonStorage(RECENT_KEY, all);
 }
 
-// ---- running and switching ----
-
-/** Switches the agent's mode; a toast says what happened. */
 export async function switchMode(
 	agent: AgentRow,
 	mode: string,
@@ -91,7 +79,6 @@ export async function switchMode(
 	}
 }
 
-/** Toggles daemon-level YOLO auto-approve; a toast says what happened. */
 export async function toggleYolo(
 	agent: AgentRow,
 	enabled: boolean,
@@ -115,7 +102,6 @@ export async function toggleYolo(
 	}
 }
 
-/** The phone's mode picker: an action sheet of the agent's modes. */
 export async function chooseMode(agent: AgentRow) {
 	let m: AgentModes;
 	try {

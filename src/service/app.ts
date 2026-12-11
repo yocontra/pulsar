@@ -43,13 +43,11 @@ import { type Views, wakeTotals } from "./views.ts";
 
 export type UserSendInput = SendRequest;
 
-/** How long a real send's `clientId` answers a retry with the first result. */
 const CLIENT_ID_TTL_MS = 10 * 60_000;
 const MAX_CLIENT_IDS = 2000;
 export type DryRunResult = DryRun;
 export type SendResult = SendDone;
 
-/** What this daemon serves. */
 const FEATURES: Feature[] = [
 	"session-sharing",
 	"catch-up",
@@ -87,7 +85,6 @@ interface ResolveToken {
 const PREVIEW = 20;
 const RECEIPTS_INLINE = 50;
 
-/** Accept bare UI selectors like `"project=api"` by normalizing to `select:...`. */
 function normalizeSendTarget(to: string): string {
 	const trimmed = to.trim();
 	if (!trimmed) return to;
@@ -123,12 +120,9 @@ export class AppApi {
 		refs: string[],
 		session?: string,
 	) => Promise<string[]>;
-	/** Features the service adds when they are on (message search). */
 	extraFeatures: () => Feature[] = () => [];
 	private tokens = new Map<string, ResolveToken>();
-	/** Real sends by `<login> <clientId>`, for idempotent retries. */
 	private sent = new Map<string, { at: number; result: Promise<SendResult> }>();
-	/** The operator sent from the app to these agents (notification interest). */
 	onOperatorSend: (agentIds: string[]) => void = () => {};
 
 	constructor(deps: {
@@ -153,7 +147,6 @@ export class AppApi {
 		this.machine = deps.machine;
 	}
 
-	/** `GET /hello`, less `appUrl` (the transport knows its own URL). */
 	hello(p: Principal): Omit<Hello, "appUrl"> {
 		authorize(p, "hello");
 		const { id, name } = this.machine();
@@ -184,7 +177,6 @@ export class AppApi {
 		};
 	}
 
-	/** A conversation stays readable after its process exits. */
 	async agent(p: Principal, id: string): Promise<AgentRow> {
 		authorize(p, "agents");
 		const current = () =>
@@ -368,21 +360,12 @@ export class AppApi {
 		return this.views.search(q);
 	}
 
-	/**
-	 * A send from the human operator: tagged `[human operator - <name>]` with
-	 * a passkey session, else framed "not verified as your operator".
-	 * `dryRun` predicts receipts and returns a resolve token; a real send over
-	 * `LIMITS.confirmAbove` recipients needs one, and is refused (409) when the
-	 * match drifted by more than `LIMITS.maxDrift` since the dry run.
-	 */
 	async send(
 		p: Principal,
 		input: UserSendInput,
 	): Promise<DryRunResult | SendResult> {
 		authorize(p, "send");
 		if (input.clientId && !input.dryRun && p.kind === "human") {
-			// Checked before the resolve token: a retry reuses a token the first
-			// attempt already took. In flight or done, the same send answers.
 			const key = `${p.login} ${input.clientId}`;
 			const now = Date.now();
 			for (const [k, v] of this.sent)
@@ -393,7 +376,6 @@ export class AppApi {
 			const result = this.sendOnce(p, input) as Promise<SendResult>;
 			this.sent.set(key, { at: now, result });
 			trimMap(this.sent, MAX_CLIENT_IDS);
-			// A refused send is not remembered: a retry tries again.
 			result.catch(() => {
 				if (this.sent.get(key)?.result === result) this.sent.delete(key);
 			});
@@ -510,7 +492,6 @@ export class AppApi {
 				);
 			body = withUploadedImagePaths(body, images);
 		} else if (input.imageRefs && !body.trim()) {
-			// The receiving node owns the upload and adds its local paths.
 			body =
 				input.imageRefs.length === 1 ? "Attached image." : "Attached images.";
 		}
@@ -571,12 +552,6 @@ export class AppApi {
 		};
 	}
 
-	/**
-	 * A send naming subagents: a subagent whose harness takes messages
-	 * directly gets it in its own session; one that can't is refused unless
-	 * `viaParent` (one subagent only), which sends to its parent with the
-	 * subagent named in the body. Never claims a delivery that can't happen.
-	 */
 	private async subagentTargets(
 		p: Extract<Principal, { kind: "human" }>,
 		ids: string[],
@@ -717,7 +692,6 @@ export class AppApi {
 		};
 	}
 
-	/** One use per token. */
 	private takeToken(id: string): ResolveToken | null {
 		const token = this.tokens.get(id);
 		this.tokens.delete(id);
@@ -728,7 +702,6 @@ export class AppApi {
 		const now = Date.now();
 		for (const [id, t] of this.tokens)
 			if (t.expiresAt <= now) this.tokens.delete(id);
-		// Oldest first (Map order); a flood of dry runs only drops old tokens.
 		trimMap(this.tokens, LIMITS.maxResolveTokens - 1);
 	}
 
@@ -755,7 +728,6 @@ export class AppApi {
 		});
 	}
 
-	/** `GET /messages/:id/receipts`: a page of one of the user's sends, with replies. */
 	receipts(
 		p: Principal,
 		messageId: string,
@@ -763,7 +735,6 @@ export class AppApi {
 	): Omit<ReceiptsPage, "nextCursor"> {
 		authorize(p, "receipts");
 		const message = this.store.getMessage(messageId);
-		// Only the user's own sends; anything else reads as missing.
 		if (
 			!message ||
 			(p.kind === "human" && message.fromId !== `user:${p.login}`)

@@ -286,7 +286,6 @@ export class Registry {
 		return this.remoteCache?.byId.get(id);
 	}
 
-	/** A delivery's legacy standalone ID and canonical child address denote one session. */
 	legacySubagentTarget(id: string): Agent | undefined {
 		const a = splitAddress(id);
 		return this.nativeSubagentTarget(
@@ -294,7 +293,6 @@ export class Registry {
 		);
 	}
 
-	/** An obsolete standalone child ID cannot bypass an unavailable child route. */
 	deliveryAgent(id: string): Agent | undefined {
 		const address = splitAddress(id);
 		const local =
@@ -353,7 +351,6 @@ export class Registry {
 		{ at: number; status: AgentStatus; timer: ReturnType<typeof setTimeout> }
 	>();
 
-	/** Hold idle/unknown readings for a busy agent until `idleSettleMs` passes so mid-turn pauses don't flap. */
 	private holdIdle(agent: Agent, status: AgentStatus, at: number): boolean {
 		const settle = this.idleSettleMs;
 		if (agent.status !== "busy" || settle <= 0 || this.closed) {
@@ -547,7 +544,6 @@ export class Registry {
 		{ status: "idle" | "busy"; at: number }
 	>();
 
-	/** Only a verified hook writes this fallback. An empty probe may ask whether to verify. */
 	needsNativeTurnStatus(agent: Agent, signal: unknown): boolean {
 		if (signal !== "idle" && signal !== "busy") return false;
 		const saved = this.nativeTurnStatus.get(agent);
@@ -573,7 +569,6 @@ export class Registry {
 			this.applyLiveStatus(agent, signal, at);
 	}
 
-	/** A shared parent process is never a child Stop target. */
 	nativeStopRoot(agent: Agent) {
 		const parent = agent.meta.subagentOf
 			? this.get(agent.meta.subagentOf)
@@ -596,7 +591,6 @@ export class Registry {
 		return parent;
 	}
 
-	/** A native OMP child's own extension has a session-bound control handler. */
 	hasNativeChildCommands(agent: Agent | undefined): boolean {
 		if (
 			(agent?.harness !== "omp" && agent?.harness !== "pi") ||
@@ -646,10 +640,6 @@ export class Registry {
 		return !!driver?.interrupt && !!driver.canInterrupt?.(agent);
 	}
 
-	/**
-	 * An agent as selectors and views see it: public fields plus the virtual
-	 * `needs:you` tag while it waits on the user.
-	 */
 	view(agent: Agent): PublicAgent {
 		const cacheKey = `${this.stateVersion}:${this.store.viewVersion}`;
 		const cached = this.viewCache.get(agent);
@@ -752,7 +742,6 @@ export class Registry {
 							skills: activeExt && agent.meta.acpSkills === "1",
 							approvals: activeExt,
 							questions: activeExt && agent.meta.acpQuestions === "1",
-							// Uploads are delivered as local file paths in an ordinary prompt.
 							attachments: activeExt,
 							usage: agent.meta.acpUsage === "1",
 						}
@@ -790,13 +779,10 @@ export class Registry {
 		return [...this.agents.values()];
 	}
 
-	/** Give sessions time to reconnect or publish a title before releasing old claims. */
 	private initialNamesUntil = Date.now() + FORMER_NAME_MS;
 
 	uniqueName(wanted: string, selfId: string, provisional = false): string {
-		// No agent name may look like the `[human operator]` tag.
 		wanted = neutralizeHumanTag(wanted);
-		// "operator" is the human at the terminal; no agent may take it.
 		const base = RESERVED_NAMES.has(wanted.toLowerCase())
 			? `${wanted}-agent`
 			: wanted;
@@ -811,7 +797,6 @@ export class Registry {
 			const owner = this.store.nameOwner(candidate);
 			return !owner || owner === selfId;
 		};
-		// Previous schemas only recorded the displayed name, including its numeric suffix.
 		const suffix = prior?.name.startsWith(`${base}-`)
 			? prior.name.slice(base.length + 1)
 			: "";
@@ -826,8 +811,6 @@ export class Registry {
 		}
 		let name = base;
 		for (let i = 2; !available(name); i++) name = `${base}-${i}`;
-		// The first scan can precede a title or self identity from the harness.
-		// Keep its established name reserved until the provider reports a title.
 		if (!provisional || !prior || prior.name.includes("@"))
 			this.store.assignName(selfId, base, name);
 		return name;
@@ -845,7 +828,6 @@ export class Registry {
 		return pulsarNameFor(meta);
 	}
 
-	// Older daemons saved every name; defaults (`<harness>@...`) and harness names don't count as self-chosen.
 	private savedSelfName(saved: string | null, fromHarness: string | null) {
 		if (!saved || saved.includes("@")) return false;
 		return !fromHarness || saved.replace(/-\d+$/, "") !== fromHarness;
@@ -876,7 +858,6 @@ export class Registry {
 		const text = raw.trim().slice(0, 200);
 		const before = harnessNameOf(agent.meta)?.raw;
 		if (!text) {
-			// The session lost its name (pi/omp `/new`): back to the default.
 			if (!before) return;
 			delete agent.meta[NAME_KEY];
 			delete agent.meta[NAME_SOURCE_KEY];
@@ -911,7 +892,6 @@ export class Registry {
 		this.emitAgent(agent);
 	}
 
-	/** Local agent IDs never contain `/` so registrations cannot spoof pool addresses. */
 	agentId(harness: string, sessionId: string | null, pid: number | null) {
 		const h = harness.replaceAll("/", "%2F");
 		if (sessionId) return `${h}:${sessionId.replaceAll("/", "%2F")}`;
@@ -1079,14 +1059,7 @@ export class Registry {
 		return pushFor(agent) ? "push" : "pull";
 	}
 
-	/** Socket bound by this daemon. Direct service fixtures have no daemon scope. */
 	discoverySocket?: string;
-
-	/**
-	 * Applies one scan. Git info for every folder is read first (async,
-	 * cached), then the whole scan is applied in one synchronous step, so an
-	 * agent is never named or tagged before its project is known.
-	 */
 
 	private async applyScan(
 		found: Scanned[],
@@ -1133,7 +1106,6 @@ export class Registry {
 		if (this.closed) return;
 		const seen = new Set<string>();
 		for (const s of found) {
-			// An unreadable log cannot establish a conversation switch.
 			if (
 				s.harness === "antigravity" &&
 				s.pid &&
@@ -1151,8 +1123,6 @@ export class Registry {
 				if (prior) {
 					seen.add(prior.id);
 					prior.lastSeen = Date.now();
-					// This scan cannot read the session's dialog: a terminal wait it
-					// cannot confirm must not outlive the dialog.
 					this.unconfirmedTerminalWait(prior);
 					continue;
 				}
@@ -1175,20 +1145,13 @@ export class Registry {
 			if (s.waitingFor !== undefined)
 				this.applyTerminalWait(agent, s.waitingFor);
 		}
-		// One process runs one session: a session of a scanned pid that the scan
-		// no longer shows is one its process left (Claude's /resume, /clear),
-		// still held by a pulsar connection made before the switch.
 		const byPid = new Map<number, Agent | null>();
 		if (tracksPid)
 			for (const id of seen) {
 				const a = this.agents.get(id);
 				if (a?.pid) byPid.set(a.pid, byPid.has(a.pid) ? null : a);
 			}
-		// Sessions a scanner owns that vanished: gone, unless a pulsar connection
-		// still serves them (an OpenCode session that finished its run is idle).
-		// One that appeared while this scan ran is not judged by it.
 		for (const agent of this.agents.values()) {
-			// Native scanners enumerate host sessions; child lifecycle comes from the child adapter.
 			if (isLocalSubagentId(agent.id)) continue;
 			const detected = byPid.get(agent.pid ?? provenMcpHosts.get(agent) ?? 0);
 			if (
@@ -1215,7 +1178,6 @@ export class Registry {
 			const current = agent.pid ? byPid.get(agent.pid) : undefined;
 			if (current === null) continue;
 			if (partial && !current) {
-				// A partial scan keeps the session, but not a wait it did not see.
 				this.unconfirmedTerminalWait(agent);
 				continue;
 			}
@@ -1226,13 +1188,10 @@ export class Registry {
 				current.meta.processStart &&
 				agent.meta.processStart !== current.meta.processStart
 			) {
-				// The OS reused the PID. Its new owner must never inherit live mail.
 				if (!this.sessions.forAgent(agent.id).length) this.markGone(agent);
 				continue;
 			}
 			if (current) {
-				// A prompt still pending for that id (its approval card, its
-				// needs-you) keeps it until answered; the next scan folds it in.
 				if (!this.needs.has(agent.id)) {
 					const rekey =
 						agent.pid &&
@@ -1263,13 +1222,6 @@ export class Registry {
 		}
 	}
 
-	/**
-	 * A scan that could not read the session's dialog (its log was unreadable,
-	 * or a partial scan did not return it). One such scan keeps the terminal
-	 * wait, so a dialog that is still open does not blink out; two in a row
-	 * clear it (never a relayed prompt), so a wait cannot outlive its dialog
-	 * on a working agent.
-	 */
 	private unconfirmedTerminalWait(agent: Agent) {
 		if (this.needs.get(agent.id)?.reason !== "terminal") {
 			this.terminalUnconfirmed.delete(agent.id);
@@ -1285,19 +1237,9 @@ export class Registry {
 		this.clearNeedsYou(agent.id);
 	}
 
-	/**
-	 * A session waiting on a dialog in its own terminal shows as needs-you
-	 * (reason `terminal`) until the dialog closes. A relayed prompt (reason
-	 * `approval`, which the approvals service owns) or a question is left
-	 * as it is; once it clears, the next scan shows the terminal wait if
-	 * the dialog is still open (an approval that timed out in the app).
-	 */
 	private applyTerminalWait(agent: Agent, waitingFor: Scanned["waitingFor"]) {
 		this.terminalUnconfirmed.delete(agent.id);
 		const current = this.needs.get(agent.id);
-		// A wait shows once two scans in a row saw it: a relayed prompt's hook
-		// connects a moment after the dialog opens, and must not flash a
-		// terminal card first.
 		const seen = this.terminalSeen.get(agent.id);
 		if (waitingFor) this.terminalSeen.set(agent.id, waitingFor);
 		else this.terminalSeen.delete(agent.id);
@@ -1311,8 +1253,6 @@ export class Registry {
 			if (current?.reason === "terminal") this.clearNeedsYou(agent.id);
 			return;
 		}
-		// The dialog is a prompt relayed under another id of the same process
-		// (a hook's session id): that card already says so.
 		const relayed =
 			!!agent.pid &&
 			[...this.needs.entries()].some(
@@ -1386,7 +1326,6 @@ export class Registry {
 		if (was !== "gone") this.emitStatus(old, was, old.lastSeen);
 		this.events.emit("agent", { action: "gone", agent: toPublic(old) });
 		this.events.emit("agent", { action: "update", agent: toPublic(current) });
-		// A wait for the old session to finish ends now if the process is idle.
 		if (current.status === "idle") this.waiters.resolveIdle(current);
 	}
 
@@ -1407,7 +1346,6 @@ export class Registry {
 		this.noteStatus(agent, was);
 		agent.lastSeen = Date.now();
 		this.emitAgent(agent, "gone");
-		// A child transport can close while its provider continues running the task.
 		if (!isLocalSubagentId(agent.id)) this.waiters.resolveGone(agent);
 		this.onSessionClosed?.(agent);
 		this.onGone?.(agent);
@@ -1437,12 +1375,7 @@ export class Registry {
 		if (changed) this.events.emit("git", { agentId: agent.id });
 	}
 
-	/**
-	 * Adds the auto-tags that do not come from git: `model:<id>` and
-	 * `machine:<name>`; drops any `needs:` tag a registration claimed.
-	 */
 	private finishTags(agent: Agent) {
-		// `needs:` is never stored: the needs-you hook projects it (see `view`).
 		const base = agent.tags.filter(
 			(t) => !t.startsWith("model:") && !reservedTag(t),
 		);
@@ -1467,14 +1400,7 @@ export class Registry {
 		this.bumpVersion();
 	}
 
-	/**
-	 * Tags each agent with the PR it works on, offline: PR refs in the local repo
-	 * that point at its branch, else the last PR of its repo named in its own
-	 * session log (Claude's pr-link records, `gh pr create` output, PR URLs).
-	 * Only the tag pulsar added is replaced; `pr:` tags an agent set stay.
-	 */
 	async refreshPrs() {
-		// Per folder, not per agent: the repo (slug, web page) and the PR its HEAD is on.
 		const byCwd = new Map<
 			string,
 			Promise<[{ slug: string | null; url: string | null }, number | null]>
@@ -1514,7 +1440,6 @@ export class Registry {
 				this.events.emit("git", { agentId: agent.id });
 			}
 		}
-		// Forget folders no live agent works in any more.
 		for (const cwd of this.repoUrls.keys())
 			if (!byCwd.has(cwd)) this.repoUrls.delete(cwd);
 	}
@@ -1532,10 +1457,6 @@ export class Registry {
 		if (agent.status !== "gone") this.emitAgent(agent);
 	}
 
-	/**
-	 * The repo page a (re)registered agent starts with: its folder's, as the
-	 * last `refreshPrs` read it, else what the agent had. Absent until known.
-	 */
 	private repoUrlFor(
 		cwd: string | null,
 		existing: Agent | undefined,
@@ -1686,7 +1607,6 @@ export class Registry {
 			: this.localShared(agent) > 0;
 	}
 
-	/** Children act with the access of the session that controls them. */
 	sharedActor(agent: Agent): boolean {
 		if (this.isShared(agent) || (!isRemote(agent) && this.markedShared(agent)))
 			return true;
@@ -1866,10 +1786,6 @@ export class Registry {
 			: reachable;
 	}
 
-	/**
-	 * Narrows a bare-name `to`: an exact live name or id wins, then a name
-	 * the agent had until a recent rename, then every prefix match.
-	 */
 	private byName(value: string, targets: Agent[], sender: Agent): Agent[] {
 		const owner = this.store.nameOwner(value);
 		if (owner && !targets.some((a) => a.id === owner && a.name === value))
@@ -1908,7 +1824,6 @@ export class Registry {
 		};
 	}
 
-	/** The human at the terminal, as a sender. */
 	operator(): Agent {
 		return (
 			this.agents.get(OPERATOR_ID) ??
@@ -1922,11 +1837,6 @@ export class Registry {
 		);
 	}
 
-	/**
-	 * A stored message's sender for a push: who sent it, or, when it has left
-	 * the registry, a stand-in with the stored id and name (harness unknown).
-	 * Never the operator: that frames the message as the terminal's.
-	 */
 	senderOf(msg: { fromId: string; fromName: string }): Agent {
 		return (
 			this.from(msg.fromId, msg.fromName) ?? {
@@ -1942,7 +1852,6 @@ export class Registry {
 		);
 	}
 
-	/** The recipient's copy omits the directory identity of a personal sender. Routing keeps the original. */
 	messageFor<T extends Message>(
 		message: T,
 		recipient: Agent,
@@ -2021,20 +1930,10 @@ export class Registry {
 	}
 
 	userFraming(agent: Agent): "verified" | "unverified" | null {
-		// Only sender objects this registry made for the user (local or a
-		// peer's `remoteUser`); nothing an agent registers can be one.
 		if (this.users.get(agent.id) !== agent) return null;
 		return agent.meta.verified === "1" ? "verified" : "unverified";
 	}
 
-	/**
-	 * Messages sent by the user with a passkey session. The user's sender
-	 * object is replaced on every send, so a message that waits (held, or
-	 * queued for a session without pulsar) must carry its own flag: it is
-	 * recorded here when the message is first delivered and read when it is
-	 * pushed. In memory only: after a restart a waiting user message is
-	 * framed as unverified, never the other way round.
-	 */
 	private verifiedMessages = new Set<string>();
 
 	noteMessageFraming(messageId: string, sender: Agent) {
@@ -2046,7 +1945,6 @@ export class Registry {
 		}
 	}
 
-	/** An edit by an unproven caller: the message is pushed as unverified from now on. */
 	unverifyMessage(messageId: string) {
 		this.verifiedMessages.delete(messageId);
 	}
@@ -2077,7 +1975,6 @@ export class Registry {
 		if (parts.localId.startsWith(USER_PREFIX)) {
 			const machine = this.pool.machine(parts.machineId);
 			if (!machine) return undefined;
-			// The sender as it arrived (its node).
 			const seen = this.users.get(id);
 			if (seen) return seen;
 			return this.remoteUser(
@@ -2124,13 +2021,11 @@ export class Registry {
 	}
 
 	detach(caller: Caller, role: Registration["role"] | null) {
-		// A CLI call made from inside an agent borrows its identity; it never owns presence.
 		const id = agentIdOf(caller.principal);
 		if (!id || role === "cli") return;
 		const agent = this.agents.get(id);
 		if (!agent) return;
 		if (this.sessions.forAgent(agent.id).length === 0) {
-			// A scanner may still see the session by its pid; otherwise it is gone.
 			if (
 				!agent.pid ||
 				!pidAlive(agent.pid) ||
@@ -2149,7 +2044,6 @@ export class Registry {
 			this.events.emit("agent", { action: "update", agent: toPublic(agent) });
 	}
 
-	/** Marks a local live/gone agent as handed off to `toId`. */
 	markHandedOff(source: Agent, toId: string) {
 		if (isRemote(source)) return;
 		source.meta.handedOffTo = toId;
@@ -2162,8 +2056,6 @@ export class Registry {
 		if (typeof p.name === "string" && p.name.trim()) me.meta.nameFrom = "self";
 		if (typeof p.name === "string" && p.name.trim())
 			me.name = this.uniqueName(slug(p.name.trim()) || me.name, me.id);
-		// `machine:` and `needs:` are pulsar's: an agent can neither claim another
-		// machine nor say it needs the user, and cannot drop either.
 		const add = (Array.isArray(p.tagsAdd) ? p.tagsAdd : [])
 			.map(String)
 			.map((t) => t.trim())
@@ -2174,17 +2066,12 @@ export class Registry {
 				.filter((t) => !reservedTag(t)),
 		);
 		me.tags = [...new Set([...me.tags.filter((t) => !remove.has(t)), ...add])];
-		// An agent that moved to another folder or worktree says so; git tags
-		// follow. (The service drops a `cwd` that does not exist first.)
 		if (typeof p.cwd === "string" && p.cwd.startsWith("/")) {
 			const cwd = p.cwd;
 			me.cwd = cwd;
-			// Never a git call on the request path: the cached answer now (the
-			// service warms it first), the fresh one when it arrives.
 			const cached = cachedGitInfo(cwd);
 			if (cached) this.applyGit(me, cached);
 			void gitInfoAsync(cwd, { lane: "user" }).then((git) => {
-				// The record now (a scan may have replaced `me`).
 				const now = this.agents.get(me.id);
 				if (now?.cwd === cwd && now.status !== "gone") this.applyGit(now, git);
 			});
@@ -2208,9 +2095,7 @@ export class Registry {
 		this.store.saveIdentity(
 			me.id,
 			{
-				// Only a chosen name is kept: a harness or default name is re-derived.
 				name: me.meta.nameFrom === "self" ? me.name : null,
-				// The PR and issue tags pulsar detected are re-detected, not saved as the agent's own.
 				tags: me.tags.filter(
 					(t) =>
 						!isAutoTag(t) &&
@@ -2239,11 +2124,6 @@ export class Registry {
 		if (status === "idle" && was !== "idle") this.waiters.resolveIdle(agent);
 	}
 
-	/**
-	 * Applies a driver's status reading (`liveStatus`): a change is dated
-	 * from when it happened (`since`, e.g. a rollout's turn event), not when
-	 * it was read, and announced. A gone or deleted agent is left alone.
-	 */
 	applyLiveStatus(agent: Agent, status: "busy" | "idle", since: number) {
 		if (this.agents.get(agent.id) !== agent || agent.status === "gone") return;
 		const at = Math.min(since, Date.now());
@@ -2251,7 +2131,6 @@ export class Registry {
 		else if (this.holdIdle(agent, status, at)) return;
 		const was = agent.status;
 		if (was === status) {
-			// A turn that ended and a new one that began between two readings.
 			if (at > this.statusSince(agent)) {
 				this.statusAt.set(agent.id, at);
 				this.emitAgent(agent);
@@ -2268,7 +2147,6 @@ export class Registry {
 	}
 }
 
-/** The status as shown: `unknown` reads as idle. */
 const shown = (s: AgentStatus | undefined) => (s === "unknown" ? "idle" : s);
 
 function idleSettleDefault(): number {
@@ -2278,7 +2156,6 @@ function idleSettleDefault(): number {
 		: 4000;
 }
 
-/** Status tracing for debugging busy/idle (PULSAR_DEBUG_STATUS=1). */
 function traceStatus(line: string) {
 	if (process.env.PULSAR_DEBUG_STATUS === "1") daemonLog(`status: ${line}`);
 }

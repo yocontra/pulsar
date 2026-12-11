@@ -1,9 +1,5 @@
 import { useRef } from "react";
 
-/**
- * Long-press (and right-click) handlers for a row: fires after 450 ms
- * without moving, then eats the click that the lift would send.
- */
 export function useLongPress(fire: () => void) {
 	const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const at = useRef<{ x: number; y: number } | null>(null);

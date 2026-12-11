@@ -6,18 +6,8 @@ import {
 	type TranscriptNotice,
 } from "./types.ts";
 
-/**
- * Claude Code agent-team messages: `<teammate-message teammate_id="…"
- * color="…" summary="…">body</teammate-message>`, one or more per record,
- * either bare (in a teammate's own log) or after `Another Claude session sent
- * a message:`. The body is plain text or a protocol object such as
- * `{"type":"idle_notification","from":…,"result":…}`. Everything here is data:
- * parsed with JSON.parse, bounded, and shown through the chat's sanitized
- * Markdown, never executed.
- */
 export interface TeamMessage {
 	from?: string;
-	/** The readable body: Markdown, at most `NOTICE_TEXT_CAP` characters. */
 	text: string;
 	notice: TranscriptNotice;
 }
@@ -25,7 +15,6 @@ export interface TeamMessage {
 const TEAMMATE =
 	/<teammate-message((?:\s+[\w-]+="[^"]*")*)\s*>\n?([\s\S]*?)\n?<\/teammate-message>/g;
 
-/** Every teammate message in `text`, in order; null when there is none. */
 export function teammateMessages(text: string): TeamMessage[] | null {
 	if (!text.includes("<teammate-message")) return null;
 	const out: TeamMessage[] = [];
@@ -38,7 +27,6 @@ export function teammateMessages(text: string): TeamMessage[] | null {
 	return out.length ? out : null;
 }
 
-/** One message from its tag attributes and body. */
 function teammateMessage(
 	attrs: Record<string, string>,
 	body: string,
@@ -64,7 +52,6 @@ function teammateMessage(
 	return { ...(from ? { from } : {}), text: bodyOf(json), notice };
 }
 
-/** A JSON object with a well-formed string `type`, else null (plain text). */
 function protocolObject(body: string): Record<string, unknown> | null {
 	const t = body.trim();
 	if (!t.startsWith("{") || !t.endsWith("}")) return null;
@@ -79,7 +66,6 @@ function protocolObject(body: string): Record<string, unknown> | null {
 	return token(json.type) ? json : null;
 }
 
-/** Fields that hold a protocol message's readable text, in order. */
 const BODY_FIELDS = [
 	"result",
 	"content",
@@ -94,7 +80,6 @@ const BODY_FIELDS = [
 ] as const;
 
 function bodyOf(json: Record<string, unknown>): string {
-	// A teammate that failed after reporting: its result, then why.
 	const result = str(json.result);
 	const failure = str(json.failureReason);
 	if (result && failure && result.trim() !== failure.trim())
@@ -103,8 +88,6 @@ function bodyOf(json: Record<string, unknown>): string {
 		const v = json[k];
 		if (typeof v === "string" && v.trim()) return cap(v);
 	}
-	// An idle notice with nothing to say is a quiet row; any other object
-	// with no text field shows its fields as JSON.
 	if (json.type === "idle_notification") return "";
 	const rest = Object.fromEntries(
 		Object.entries(json).filter(([k]) => k !== "type"),
@@ -123,7 +106,6 @@ function statusOf(
 	return token(json.idleReason) ?? token(json.status);
 }
 
-/** A task notification (`<task-notification>`) that carries a `<result>`. */
 export function taskNotice(
 	markup: string,
 ): { text: string; notice: TranscriptNotice } | null {
@@ -140,7 +122,6 @@ export function taskNotice(
 const tagText = (text: string, tag: string) =>
 	new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text)?.[1];
 
-/** `[a-z][a-z0-9_]*`, at most 40 characters, else undefined. */
 function token(v: unknown): string | undefined {
 	if (typeof v !== "string") return undefined;
 	const t = v.trim().toLowerCase();
@@ -151,7 +132,6 @@ function noticeColor(v: string | undefined): NoticeColor | undefined {
 	return NOTICE_COLORS.find((c) => c === v);
 }
 
-/** One line, at most `max` characters. */
 function line(v: unknown, max = 200): string | undefined {
 	const s = str(v)?.replace(/\s+/g, " ").trim();
 	if (!s) return undefined;

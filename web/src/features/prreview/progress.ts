@@ -124,7 +124,6 @@ export function reviewTargets(
 	};
 }
 
-/** Draft text remains available even if GitHub removes its file or thread. */
 export function useUnanchoredDrafts(r: GitPrReview) {
 	const prefix = `${noteKey(r, []).slice(0, -1)},`;
 	const event = noteKey(r, []);

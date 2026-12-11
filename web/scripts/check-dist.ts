@@ -1,22 +1,6 @@
-/**
- * Post-build checks for dist/web:
- * - CSP: no inline <script>, <style>, style= or on*= attributes in any HTML
- *   (the daemon serves `script-src 'self'` and `default-src 'self'`).
- * - Budget, per layout: the initial route's JS (boot.js, entry + static
- *   imports + that layout's app chunk) gzipped (the .gz sidecars
- *   finish-dist.ts writes, which the daemon serves): the phone (Ionic shell,
- *   with its mode's Ionic styles) ≤ 183 KB, the desktop ≤ 130 KB.
- * - Package: dist/web ≤ 9 MB and ≤ 432 files unpacked, not counting the
- *   precompressed .br/.gz sidecars, which have their own ≤ 4 MB budget
- *   (Shiki languages and KaTeX fonts are trimmed in astro.config.mjs;
- *   Mermaid loads lazily).
- * - Service worker: sw.js and index.html carry the same build id.
- * Prints every chunk's gzipped size.
- */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative as nativeRelative } from "node:path";
 
-/** `relative` with `/` on every platform (URLs, hashes and the checks below use it). */
 const relative = (from: string, to: string) =>
 	nativeRelative(from, to).replaceAll("\\", "/");
 
@@ -30,24 +14,11 @@ import {
 	walk,
 } from "./dist-graph.ts";
 
-/** Initial JS per layout chunk (`_app/<name>.<hash>.js`), gzipped. */
 const BUDGETS: Record<string, number> = {
-	// Raised from 170 for Konsta UI's runtime on the first screen (the tab
-	// bar; tailwind-merge with it, ~15 KB), then lowered from 185 at 180.8:
-	// Home's search field is Konsta's, loaded after the first paint, not
-	// Ionic's IonSearchbar, and Konsta's shared runtime is one chunk
-	// (astro.config.mjs "konsta"), not split by lazy pages. Briefly 185
-	// while a stale nested tailwind-merge copy put 2 KB more in some
-	// checkouts' konsta chunk (astro.config.mjs resolve.dedupe fixes it);
-	// lowered to 183 at 180.5 once the dead phone CSS and Ionic wrappers
-	// were gone (181.2 with modes and subagent colors). Headroom ~2 KB.
-	// M1 Observatory control UI + signals batch/computed memoization measured 183.8 KB.
 	PhoneApp: 185 * 1024,
 	DesktopApp: 130 * 1024,
 };
-// All of dist/web, uncompressed (measured ~9.18 MB with M8 lazy chunks & styles).
 const PACKAGE_BYTES = 9.3 * 1024 * 1024;
-// Measured ~432 unpacked files with lazy WelcomeCard, keybindings, voice, and deeplink chunks.
 const PACKAGE_FILES = 445;
 const SIDECAR_BYTES = 4.2 * 1024 * 1024;
 const problems: string[] = [];
@@ -73,10 +44,6 @@ for (const file of files.filter((f) => f.endsWith(".html"))) {
 	if (/javascript:/i.test(html)) problems.push(`${rel}: javascript: URL`);
 }
 
-// Initial route: module scripts and modulepreloads in index.html, plus their
-// static imports, plus the layout the device loads right away (one each).
-// boot.js (the classic boot guard), prefs.js (Appearance, sidebar width) and
-// preload.js (the first API reads) load first on every route too.
 const entry = closure([
 	...entryScripts(),
 	join(DIST, "boot.js"),
@@ -96,8 +63,6 @@ for (const name of Object.keys(BUDGETS)) {
 		continue;
 	}
 	const c = new Set([...entry, ...closure([chunk])]);
-	// The phone's Ionic styles for its mode load with its chunk
-	// (components/App.tsx): count iOS's, report Android's beside it.
 	if (name === "PhoneApp") {
 		const reg = (mode: string) =>
 			js.find((f) => relative(DIST, f).startsWith(`_app/${mode}-eager.`));
@@ -136,8 +101,6 @@ for (const f of files.filter((f) => f.endsWith(".css")))
 	);
 for (const r of results) console.log(r);
 
-// The Ionic CSP fix (astro.config.mjs) must have reached the Stencil runtime:
-// an unpatched registerStyle would put <style> tags in <head>.
 for (const f of js)
 	if (/\w\(\w,\w,!!\(1&\w\.i\)\)/.test(readFileSync(f, "utf8")))
 		problems.push(
@@ -178,9 +141,6 @@ for (const f of files)
 	if (/\.(woff|ttf)$/.test(f))
 		problems.push(`${relative(DIST, f)}: only woff2 fonts ship`);
 
-// Heavy libraries must stay out of the initial route.
-// Vite lists lazy assets in a preload manifest. Only executable library code
-// or a dependency in the static closure counts toward the initial route.
 const initialSrc = [...initial]
 	.map((f) =>
 		readFileSync(f, "utf8").replace(/["_']_app\/[\w.-]+\.(?:js|css)["']/g, ""),

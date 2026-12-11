@@ -17,8 +17,6 @@ import { parseClaude } from "./claude-transcript.ts";
 import { oneLine, subagentRow } from "./shared.ts";
 import type { FoundSubagent, SubagentTranscript } from "./types.ts";
 
-/** Claude Code subagent & teammate discovery and transcripts. */
-
 export function claudeSessionDir(
 	cwd: string | null,
 	sessionId: string | null,
@@ -33,16 +31,11 @@ function subagentsDir(agent: Pick<Agent, "cwd" | "sessionId">) {
 	return dir ? join(dir, "subagents") : null;
 }
 
-/** Agent ids Claude writes: `a` + hex. Anything else never reaches a path. */
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** A task with no write for this long and no `finished` mark is taken as done. */
 export const TASK_QUIET_MS = 10 * 60_000;
-/** A live teammate with no write for this long is idle (waiting for work). */
 export const TEAMMATE_QUIET_MS = 60_000;
-/** A teammate log that started this long before its member joined is an older one. */
 const JOIN_SLACK_MS = 60_000;
-/** How much of a log's end is read for its last timestamp (resume records can be ~50 KB). */
 const TAIL_STEPS = [16 * 1024, 128 * 1024];
 
 interface Meta {
@@ -63,20 +56,16 @@ interface Cached {
 	metaMtime: number;
 	meta: Meta;
 	startedAt: number;
-	/** The log's size and mtime when `lastAt` was read. */
 	logSize: number;
 	logMtime: number;
-	/** The last record's timestamp (ms): when it last worked. */
 	lastAt: number;
 	endedTurn: boolean;
 	model: string | null;
 }
 
-/** Each subagent's meta and start time, kept while its meta file is unchanged. */
 const CACHE_MAX = 4000;
 const cache = new BoundedMap<string, Cached>(CACHE_MAX);
 
-/** Bytes read from meta and log files (tests check unchanged files are not re-read). */
 export const claudeSubagentReads = { bytes: 0 };
 
 const text = (v: unknown, max: number): string | null =>
@@ -117,13 +106,10 @@ function readMeta(raw: string): Meta | null {
 	};
 }
 
-/** Team names that may reach a path. */
 const KEY_TEAM = /^[A-Za-z0-9._-]{1,128}$/;
 
-/** The last top-level `timestamp` among the complete lines of a log's tail. */
 export function lastTimestamp(tail: string, whole: boolean): number | null {
 	const lines = tail.split("\n");
-	// The first line is cut unless the tail is the whole file.
 	const from = whole ? 0 : 1;
 	for (let i = lines.length - 1; i >= from; i--) {
 		const line = lines[i]!;
@@ -138,8 +124,6 @@ export function lastTimestamp(tail: string, whole: boolean): number | null {
 	return null;
 }
 
-/** Only an assistant end_turn at the tip of this child's own transcript proves idle.
- * A later user/tool record, an incomplete line, or a different branch invalidates it. */
 function endedTurn(tail: string, whole: boolean, key: string): boolean {
 	if (!tail.endsWith("\n")) return false;
 	const end = tail.trimEnd();
@@ -158,8 +142,6 @@ function endedTurn(tail: string, whole: boolean, key: string): boolean {
 	}
 }
 
-/** Read only provider-owned assistant metadata. Tool and user payloads can name
- * other models, including those requested for nested agents. */
 function assistantModel(
 	tail: string,
 	whole: boolean,
@@ -214,14 +196,11 @@ async function readLastActivity(
 interface Team {
 	mtime: number;
 	lead: string | null;
-	/** Member name → joinedAt (0 when unknown). */
 	members: Map<string, number>;
 }
 
-/** Team configs, kept while their mtime is unchanged. */
 const teams = new BoundedMap<string, Team>(500);
 
-/** A team's config, or null when it is gone (or unreadable). */
 async function readTeam(name: string): Promise<Team | null> {
 	const file = join(configDir(), "teams", name, "config.json");
 	const st = await stat(file).catch(() => null);
@@ -244,7 +223,6 @@ async function readTeam(name: string): Promise<Team | null> {
 		if (v && typeof v === "object" && !Array.isArray(v))
 			c = v as Record<string, unknown>;
 	} catch {
-		// Mid-write: keep the last good copy if there is one.
 		return hit ?? null;
 	}
 	const members = new Map<string, number>();
@@ -263,7 +241,6 @@ async function readTeam(name: string): Promise<Team | null> {
 	return team;
 }
 
-/** The first record's timestamp (ms), or null. */
 function firstTimestamp(head: string): number | null {
 	const nl = head.indexOf("\n");
 	const line = nl < 0 ? head : head.slice(0, nl);
@@ -272,7 +249,6 @@ function firstTimestamp(head: string): number | null {
 	return Number.isFinite(t) ? t : null;
 }
 
-/** The subagents folder's mtime: changes when a subagent starts. */
 export async function claudeSubagentStamp(
 	agent: Agent,
 ): Promise<string | null> {
@@ -323,7 +299,6 @@ export async function listClaudeSubagents(
 					parsedMeta = null;
 				}
 				if (!parsedMeta) {
-					// Transient mid-write or read failure: keep prior metadata and retry on next poll.
 					nextMetaMtime = hit?.metaMtime ?? -1;
 				}
 			} else {
@@ -350,7 +325,6 @@ export async function listClaudeSubagents(
 			cache.set(file, hit);
 		}
 		if (hit.logSize !== log.size || hit.logMtime !== log.mtimeMs) {
-			// No timestamp in reach (one huge last record): the write time.
 			const previousModel = log.size >= hit.logSize ? hit.model : null;
 			const activity = await readLastActivity(
 				file,
@@ -367,7 +341,6 @@ export async function listClaudeSubagents(
 		rows.push({ key, file, hit });
 	}
 
-	// Live teammates: the newest log of each member of a team this session leads.
 	const live = new Set<string>();
 	if (!parentGone) {
 		const newest = new Map<string, { file: string; startedAt: number }>();
@@ -444,11 +417,6 @@ export async function listClaudeSubagents(
 	return out;
 }
 
-/**
- * A subagent's own log, read with the session parser. Every record there is
- * the subagent's own, so the sidechain mark (which folds events under the
- * parent's Task call) is dropped.
- */
 export async function claudeSubagentTranscript(
 	_agent: Agent,
 	sub: FoundSubagent,

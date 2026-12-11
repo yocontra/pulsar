@@ -1,7 +1,3 @@
-/**
- * Sample transcript images for the mock: small PNGs generated in memory
- * (a "screenshot" of a test run and a chart), so no binary fixtures.
- */
 import { deflateSync } from "node:zlib";
 
 const CRC_TABLE = (() => {
@@ -66,7 +62,6 @@ function png(
 	return out;
 }
 
-/** A terminal-ish "screenshot": dark background with green and grey bars. */
 export const SCREENSHOT = png(320, 180, (x, y) => {
 	if (y < 18) return [58, 58, 64];
 	const line = Math.floor((y - 24) / 14);
@@ -75,7 +70,6 @@ export const SCREENSHOT = png(320, 180, (x, y) => {
 	return [24, 24, 28];
 });
 
-/** A bar chart. */
 export const CHART = png(320, 180, (x, y) => {
 	const bars = [60, 110, 85, 140, 120, 160];
 	const i = Math.floor((x - 20) / 48);

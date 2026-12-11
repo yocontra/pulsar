@@ -1,17 +1,11 @@
 import type { TranscriptEvent } from "../api/types.ts";
 
-/** Pages may come newest-first; the transcript renders oldest-first. */
 export function chronological(events: TranscriptEvent[]): TranscriptEvent[] {
 	if (events.length > 1 && events[0]!.ts > events[events.length - 1]!.ts)
 		return [...events].reverse();
 	return events;
 }
 
-/**
- * Merge a history page (the newest page, or an older one) into what we hold.
- * History never overwrites: live events are newer (a tool call re-sent with
- * its result folded in), so only ids we don't hold are added.
- */
 export function mergeHistory(
 	held: TranscriptEvent[],
 	page: TranscriptEvent[],
@@ -20,8 +14,6 @@ export function mergeHistory(
 	if (ordered.length === 0) return held;
 	const byId = new Map(held.map((e) => [e.id, e]));
 	const inPage = new Set(ordered.map((e) => e.id));
-	// Held events before the page: everything held ahead of the first event the
-	// page shares with us, or (no overlap) everything older than the page.
 	const firstShared = held.findIndex((e) => inPage.has(e.id));
 	const pageStart = ordered[0]!.ts;
 	const before: TranscriptEvent[] = [];
@@ -34,7 +26,6 @@ export function mergeHistory(
 	return [...before, ...ordered.map((e) => byId.get(e.id) ?? e), ...after];
 }
 
-/** Live events replace what we hold by id, and append new ones. */
 export function mergeLive(
 	held: TranscriptEvent[],
 	live: TranscriptEvent[],
@@ -73,10 +64,6 @@ export type Item =
 	  }
 	| { t: "side"; key: string; children: Item[]; steps: number };
 
-/**
- * Turn raw events into display items: tool calls paired with results by
- * `callId`, subagent (sidechain) events folded under their Task call.
- */
 export function buildItems(events: TranscriptEvent[]): Item[] {
 	const out: Item[] = [];
 	const tools = new Map<string, Extract<Item, { t: "tool" | "task" }>>();
@@ -144,7 +131,6 @@ export function buildItems(events: TranscriptEvent[]): Item[] {
 	return out;
 }
 
-/** Claude's Task/Agent calls run a subagent whose steps fold under the call. */
 function isSubagent(name: string | undefined): boolean {
 	const n = name?.toLowerCase();
 	return n === "task" || n === "agent";
@@ -154,7 +140,6 @@ function str(v: unknown): string {
 	return typeof v === "string" ? v : "";
 }
 
-/** The before/after text of an Edit or Write call, or null for other tools. */
 export function editTexts(
 	name: string,
 	input: Record<string, unknown> | undefined,

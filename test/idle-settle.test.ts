@@ -26,7 +26,6 @@ function service(settleMs = SETTLE) {
 		svc,
 		agent,
 		updates,
-		/** The agent as a row shows it. */
 		row: () => svc.app.views.row(svc.registry.get(agent.id) ?? agent),
 		close: rig.close,
 	};
@@ -42,7 +41,6 @@ describe("idle shows only once it has held for the settle time", () => {
 		try {
 			at(0);
 			svc.registry.setStatus(agent, "busy");
-			// A pause between two loops of one turn.
 			at(10_000);
 			svc.registry.setStatus(agent, "idle");
 			expect(agent.status).toBe("busy");
@@ -51,7 +49,6 @@ describe("idle shows only once it has held for the settle time", () => {
 			svc.registry.setStatus(agent, "busy");
 			at(60_000);
 			expect(row().state).toBe("busy");
-			// Busy since the turn began, not since the flap.
 			expect(row().stateSince).toBe(T0);
 			expect(updates).not.toContain("idle");
 		} finally {
@@ -66,7 +63,6 @@ describe("idle shows only once it has held for the settle time", () => {
 			svc.registry.setStatus(agent, "busy");
 			at(10_000);
 			svc.registry.setStatus(agent, "idle");
-			// Repeated readings keep the first time.
 			at(12_000);
 			svc.registry.setStatus(agent, "idle");
 			at(10_000 + SETTLE - 1);
@@ -84,7 +80,6 @@ describe("idle shows only once it has held for the settle time", () => {
 		try {
 			at(0);
 			svc.registry.setStatus(agent, "idle");
-			// Idle from unknown (nothing to flap from) shows at once too.
 			expect(row().state).toBe("idle");
 			at(5000);
 			svc.registry.setStatus(agent, "busy");
@@ -136,7 +131,6 @@ describe("idle shows only once it has held for the settle time", () => {
 			svc.registry.applyLiveStatus(agent, "busy", T0 + 3000);
 			at(20_000);
 			expect(row().state).toBe("busy");
-			// A turn that ended long before it was read shows at once.
 			svc.registry.applyLiveStatus(agent, "idle", T0 + 10_000);
 			expect(row().state).toBe("idle");
 			expect(row().stateSince).toBe(T0 + 10_000);

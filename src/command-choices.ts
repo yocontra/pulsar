@@ -1,7 +1,5 @@
 type Choice = { value: string; label: string };
 
-// Catalogs cross the daemon socket. Leave room within a frame for the
-// remaining commands. A model past the display limit can still be typed.
 export function boundedArgumentChoices(
 	choices: Iterable<Choice>,
 	current?: string,
@@ -31,7 +29,6 @@ export function boundedCatalog<T>(
 	return result;
 }
 
-/** Commands share a socket frame with model and effort selectors. */
 export function boundedCommands<T>(entries: Iterable<T>): T[] {
 	return boundedCatalog(entries, undefined, 512 * 1024);
 }

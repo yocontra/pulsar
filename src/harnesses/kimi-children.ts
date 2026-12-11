@@ -45,8 +45,6 @@ async function sessionDir(agent: Agent) {
 	return found;
 }
 
-/** Kimi appends a Read instruction for each upload to the model input. Its
- * origin receipt identifies the generated text without changing user prose. */
 function promptText(input: unknown, origin: unknown): string {
 	const receipts = obj(origin)?.attachments;
 	if (!Array.isArray(input) || !Array.isArray(receipts))

@@ -1,7 +1,3 @@
-/**
- * Query definitions shared by the hooks and the store bridge: key, fetcher
- * and how often to poll when the stream does not keep the read live.
- */
 import type { QueryClient } from "@tanstack/react-query";
 import { api, dropStaleSession, setSessionPersist } from "../api/client.ts";
 import type {
@@ -28,27 +24,19 @@ import {
 	type TranscriptData,
 } from "./patch.ts";
 
-/** Polling when the stream is down or a read has no push (ms). */
 export const POLL_MS = 2000;
 
 export interface LiveDef<T> {
 	queryKey: readonly unknown[];
 	queryFn: (ctx: { signal: AbortSignal }) => Promise<T>;
-	/** Poll interval when not covered by the stream; false: never poll. */
 	poll: number | false;
 	staleTime?: number;
 }
 
-/** Tree pages: refetches keep at least as many rows as are loaded. */
 const TREE_PAGE = 100;
 const TREE_MAX = 500;
 
 let treeExpand: string | null = null;
-/**
- * The next top-level tree fetch also asks for these branches' children
- * (once): `default` on a device's first visit, so the branches the app opens
- * by default paint with the top level. public/preload.js asks the same.
- */
 export function expandNextTree(expand: string | null) {
 	treeExpand = expand;
 }
@@ -59,16 +47,12 @@ export interface Count {
 	totals: Record<Wake, number>;
 }
 
-/** What /hello says about this browser's passkey session; returns `h`. */
 export function applyHello(h: Hello): Hello {
-	// A token the daemon no longer knows (expired, revoked): drop it, so the
-	// next action opens Prove Human instead of sending unverified.
 	dropStaleSession(h);
 	setSessionPersist(h.persistSession === true);
 	return h;
 }
 
-/** Refresh the visible rows in server order, including pages loaded during this read. */
 async function treeWindow(
 	client: QueryClient,
 	key: readonly unknown[],
@@ -102,7 +86,6 @@ export const defs = {
 	hello: (): LiveDef<Hello> => ({
 		queryKey: keys.hello(),
 		queryFn: async () => applyHello(await api.hello()),
-		// Invalidated via bootId on SSE `ready` (bridge.ts).
 		poll: false,
 	}),
 	attention: (): LiveDef<AttentionList> => ({
@@ -234,21 +217,14 @@ export const defs = {
 	}),
 };
 
-/**
- * The newest transcript page, merged into what we hold (older pages and
- * live events stay; the page refreshes the rest, see applyTranscriptPage). Subscribes first (`flush`), so live events that land
- * between the subscription and the page merge in by id.
- */
 export function transcriptDef(
 	client: QueryClient,
 	agentId: string,
 	flush: () => Promise<void>,
-	/** Calls back with live events for this agent; returns off. */
 	watch?: (
 		agentId: string,
 		fn: (events: TranscriptEvent[]) => void,
 	) => () => void,
-	/** The open event stream's id, if any (the page then subscribes it). */
 	stream?: () => string | null,
 	followed?: (streamId: string, agentId: string) => void,
 ): LiveDef<TranscriptData> {
@@ -262,10 +238,6 @@ export function transcriptDef(
 				for (const event of events) touched.set(event.id, event);
 			});
 			try {
-				// The daemon follows the transcript for this stream before it reads
-				// the page (`?stream=`), so the page need not wait for the
-				// subscription's round trip: both go out at once. No stream yet:
-				// the page alone (the stream's ready re-subscribes).
 				const subscribed = flush();
 				const page = api.transcript(agentId, null, id);
 				if (id) void subscribed.catch(() => {});
@@ -276,7 +248,6 @@ export function transcriptDef(
 					false,
 					new Set(touched.keys()),
 				);
-				// Before the first page there may be no query data to patch.
 				return touched.size
 					? applyTranscriptLive(merged, [...touched.values()])
 					: merged;
@@ -285,12 +256,10 @@ export function transcriptDef(
 				if (id) followed?.(id, agentId);
 			}
 		},
-		// An end-to-end test may ask sooner (`__pulsarE2E.transcriptPollMs`).
 		poll: e2eNumber("transcriptPollMs") ?? POLL_MS,
 	};
 }
 
-/** Fetches the next page of a tree branch ("" is the top level) into the cache. */
 export async function fetchMoreTree(
 	client: QueryClient,
 	queryKey: readonly unknown[],
@@ -324,10 +293,6 @@ export async function fetchMoreTree(
 	});
 }
 
-/**
- * Fetches the previous (older) transcript page into the cache; resolves
- * with how many events it added (0: none, or no older page).
- */
 export async function fetchEarlierTranscript(
 	client: QueryClient,
 	agentId: string,

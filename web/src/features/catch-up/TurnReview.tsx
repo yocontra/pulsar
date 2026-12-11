@@ -18,7 +18,6 @@ import { openHandoff } from "../handoff/model.ts";
 import { openResult, returnToQueue, saveRead } from "./navigation.ts";
 import { TurnEvidence } from "./TurnEvidence.tsx";
 
-/** Diff excerpts can contain several edits at different revisions of the same file. */
 function QuoteEdit({ file, item }: { file: TurnFile; item: CatchUpItem }) {
 	const [open, setOpen] = useState(false);
 	if (!file.items.some((row) => "sign" in row)) return null;

@@ -73,12 +73,10 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		}
 	};
 
-	// Security headers on everything, refusals and errors included.
 	app.use("*", async (c, next) => {
 		await next();
 		const h = c.res.headers;
 		const csp = h.get("Content-Security-Policy");
-		// A route's own sandbox CSP (transcript media / visual preview) is stricter: keep it.
 		if (!csp?.startsWith("sandbox")) h.set("Content-Security-Policy", CSP);
 		h.set("X-Content-Type-Options", "nosniff");
 		h.set("Referrer-Policy", "no-referrer");
@@ -93,9 +91,7 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		else if (!h.has("Cache-Control")) h.set("Cache-Control", "no-cache");
 	});
 
-	// Host, Origin and fetch-site: the browser-side checks.
 	app.use("*", async (c, next) => {
-		// HTTP/2 names the host in :authority (no Host header).
 		const incoming = c.env?.incoming;
 		const host = (
 			c.req.header("host") ??
@@ -112,9 +108,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		await next();
 	});
 
-	// Federation: pool nodes (the owner's, or allowed tagged nodes) as peers.
-	// The handler checks the connection's identity itself; a tagged node
-	// never gets past the owner check below.
 	app.all("/fed/*", async (c) => {
 		const fed = deps.getFed();
 		if (!fed)
@@ -129,7 +122,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		return fed.handle(c.req.raw, id.who);
 	});
 
-	// Identity: the connection's Tailscale identity must be the pool owner.
 	app.use("*", async (c, next) => {
 		const id = await identity(c);
 		if ("retry" in id) return id.retry;
@@ -170,7 +162,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 			"teamApp",
 			!owner && !sharedPath && !proofPath && path !== "/api/v1/hello",
 		);
-		// A passkey session (Authorization: Bearer) marks the user as present.
 		const bearer = /^Bearer\s+(\S+)$/i.exec(
 			c.req.header("authorization") ?? "",
 		)?.[1];
@@ -191,7 +182,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		await next();
 	});
 
-	// API: CORS for allowed origins, then the custom-header check.
 	app.use("/api/*", async (c, next) => {
 		const origin = c.req.header("origin");
 		if (c.req.method === "OPTIONS") {
@@ -214,8 +204,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 						(path === "/api/v1/events" ||
 							path === "/api/v1/qr" ||
 							/^\/api\/v1\/hitl\/[^/]+\/visual$/.test(path))))) ||
-			// An app load error sent by `navigator.sendBeacon`, which can't
-			// add headers; same-origin only (pages can't forge that header).
 			(c.req.method === "POST" && sameOrigin && path === CLIENT_ERRORS);
 		if (c.req.header("x-pulsar") !== "1" && !exempt)
 			return refuse(
@@ -239,7 +227,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 				413,
 			),
 	});
-	// An attachment's bytes stream with their own limit (src/service/attachments.ts).
 	app.use("/api/*", (c, next) =>
 		c.req.method === "PUT" && ATTACHMENT_PUT.test(c.req.path)
 			? next()
@@ -247,7 +234,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 	);
 
 	app.onError((err, c) => {
-		// Internal errors keep their details in the daemon log, not the response.
 		if (!(err instanceof RpcError))
 			deps.onWarn(`http ${c.req.method} ${c.req.path}: ${err.message}`);
 		const e =

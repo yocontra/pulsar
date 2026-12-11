@@ -88,7 +88,6 @@ export interface SseWatchSpec<T> {
 	) => Promise<boolean | undefined> | boolean | undefined;
 }
 
-/** Shared ref-counted SSE watcher per key for remote peer streams. */
 export class RemoteSseWatch<T> {
 	private readonly watches = new Map<string, WatchEntry<T>>();
 

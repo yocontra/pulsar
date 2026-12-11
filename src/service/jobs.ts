@@ -2,8 +2,6 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { daemonLog } from "../log.ts";
 import { type GcStats, LagProbe, type StallCause } from "./lag-probe.ts";
 
-/** Self-rescheduling background job runner with load-based backoff. */
-
 export interface JobOptions {
 	runNow?: boolean;
 	maxIntervalMs?: number;
@@ -66,8 +64,6 @@ export class Jobs {
 				const result = fn();
 				const syncMs = performance.now() - start;
 				if (syncMs > SYNC_WARN_MS) {
-					// Wall time without CPU is the OS (a loaded machine, a blocking
-					// call), not this job's JS: say which, as the stall lines do.
 					const used = process.cpuUsage(cpu);
 					const cpuMs = Math.round((used.user + used.system) / 1000);
 					const why =
@@ -99,7 +95,6 @@ export class Jobs {
 		else schedule(intervalMs);
 	}
 
-	/** Jobs running right now (the suspects when the loop stalls). */
 	running(): string[] {
 		return [...this.states.values()]
 			.filter((s) => s.running)
@@ -126,17 +121,13 @@ export class Jobs {
 	}
 }
 
-/** Sampling interval of the event-loop delay histogram. */
 const RESOLUTION_MS = 20;
 
 export interface LagStats {
-	/** Event-loop delay percentiles since the daemon started, in ms. */
 	p50: number;
 	p99: number;
 	max: number;
-	/** Stalls over the warning threshold, and the latest one. */
 	stalls: number;
-	/** Stalls by cause: JS ran, GC ran, or the process barely had the CPU. */
 	causes: { busy: number; gc: number; starved: number };
 	lastStall: {
 		at: string;
@@ -144,14 +135,9 @@ export interface LagStats {
 		culprit: string;
 		cause?: StallCause;
 	} | null;
-	/** Garbage collection since start (Node). */
 	gc?: GcStats;
 }
 
-/**
- * Watches event-loop lag. A stall over `warnMs` is logged with its suspects:
- * the jobs running at the time. `pulsar status` and doctor show the numbers.
- */
 export class LagMonitor {
 	private readonly histogram = monitorEventLoopDelay({
 		resolution: RESOLUTION_MS,
@@ -207,7 +193,6 @@ export class LagMonitor {
 			this.probe.tick();
 			stall.cause = cause;
 			this.causes[cause.kind]++;
-			// At most one line every 10 s: a stuck machine must not flood the log.
 			if (Date.now() - this.lastWarnAt < 10_000) return;
 			this.lastWarnAt = Date.now();
 			const why =
@@ -222,7 +207,6 @@ export class LagMonitor {
 	}
 
 	stats(): LagStats {
-		// Node counts the sampling interval in each delay; Bun reports only the excess.
 		const base = process.versions.bun ? 0 : RESOLUTION_MS;
 		const ms = (ns: number) =>
 			Math.max(0, Math.round((ns / 1e6 - base) * 10) / 10);

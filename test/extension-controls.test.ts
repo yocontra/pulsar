@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { answerControl } from "../src/extension.ts";
 
-/**
- * The pulsar extension's side of modes and slash commands
- * (src/extension.ts `answerControl`), on fake pi / omp hosts.
- */
-
 describe("extension control requests", () => {
 	test("commands: pi.getCommands(), with each one's file", async () => {
 		const r = await answerControl(
@@ -215,7 +210,6 @@ describe("extension control requests", () => {
 		expect(
 			await answerControl({ kind: "mode.set", mode: "plan" }, host),
 		).toEqual({ result: "ok", mode: "plan" });
-		// Already there: no call.
 		expect(
 			await answerControl({ kind: "mode.set", mode: "plan" }, host),
 		).toEqual({ result: "ok", mode: "plan" });

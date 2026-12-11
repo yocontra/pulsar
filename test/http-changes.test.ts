@@ -56,7 +56,6 @@ beforeAll(async () => {
 					return path ? { source: { kind: "file", path }, parse } : null;
 				},
 			},
-			// No poll in these tests: only agent activity re-reads the worktree.
 			changes: { pollMs: 600_000, debounceMs: 20 },
 		},
 		http: { hub: { coalesceMs: 60_000 } },
@@ -239,7 +238,6 @@ describe("the changes SSE topic", () => {
 		await until(() => changes().length === 1, 5000);
 		expect(changes()[0]!.data.files).toEqual([]);
 
-		// The agent edits a file; its transcript moves; the viewer hears it.
 		appendFileSync(join(repo, "a.txt"), "edited\n");
 		const t = new Date(Date.now() + 5000);
 		utimesSync(join(repo, "a.txt"), t, t);
@@ -257,7 +255,6 @@ describe("the changes SSE topic", () => {
 		expect(last.files.map((f) => f.path)).toEqual(["a.txt"]);
 		expect(last.stamp).not.toBe(changes()[0]!.data.stamp);
 
-		// A second stream on the same topic gets the last summary at once.
 		const other = await openEvents();
 		await other.subscribe({ agent: agent.id, mode: "worktree" });
 		await until(
@@ -271,7 +268,6 @@ describe("the changes SSE topic", () => {
 		);
 		other.close();
 
-		// Unsubscribed: no more reads.
 		await sse.subscribe(null);
 		const n = changes().length;
 		appendFileSync(join(repo, "a.txt"), "more\n");

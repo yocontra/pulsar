@@ -3,24 +3,6 @@ import { request } from "node:http";
 import { homedir } from "node:os";
 import { posix } from "node:path";
 
-/**
- * tailscaled's LocalAPI, asked directly instead of through the `tailscale`
- * CLI. A CLI run costs a process (and on macOS the app binary's startup): 0.7
- * to 1 s on a loaded Mac, against 10 to 80 ms for the same whois over the
- * LocalAPI. Where pulsar finds it follows tailscale's own CLI
- * (safesocket_darwin.go, safesocket_unix.go):
- *
- * - macOS standalone app ("macsys"): `/Library/Tailscale/ipnport` is a
- *   symlink to the TCP port on 127.0.0.1; `/Library/Tailscale/sameuserproof-<port>`
- *   holds the token (readable by the admin group).
- * - macOS App Store app: a file `sameuserproof-<port>-<token>` in the app's
- *   group container (`~/Library/Group Containers/io.tailscale.ipn.macos`).
- * - tailscaled (Linux, the open-source macOS daemon): a unix socket.
- *
- * The token goes in HTTP Basic auth (empty user) and never into a log.
- * Anything unexpected (no endpoint, refused, 401/403, a bad answer) is a
- * failure the caller answers by falling back to the CLI.
- */
 export type LocalApiEndpoint =
 	| { kind: "tcp"; port: number; token: string }
 	| { kind: "unix"; path: string };
@@ -60,7 +42,6 @@ function port(s: string | null | undefined): number | null {
 	return n > 0 && n < 65536 ? n : null;
 }
 
-/** Where this machine's LocalAPI is, or null (the caller uses the CLI). */
 export async function discoverLocalApi(
 	opts: { platform?: NodeJS.Platform; home?: string; fs?: LocalApiFs } = {},
 ): Promise<LocalApiEndpoint | null> {
@@ -100,7 +81,6 @@ export interface LocalApiResponse {
 	body: string;
 }
 
-/** One GET to the LocalAPI; rejects on a connection error or timeout. */
 export function localApiGet(
 	ep: LocalApiEndpoint,
 	path: string,
@@ -118,7 +98,6 @@ export function localApiGet(
 					: { socketPath: ep.path }),
 				path,
 				method: "GET",
-				// tailscaled's CSRF guard for LocalAPI calls.
 				headers: { Host: "local-tailscaled.sock", "Sec-Tailscale": "localapi" },
 				timeout: timeoutMs,
 				agent: false,

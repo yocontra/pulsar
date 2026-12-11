@@ -144,7 +144,6 @@ function hasPidHeader(headText: string, pid: number): boolean {
 	return false;
 }
 
-// Retain only parsed provenance and public settings, resuming at the last complete record.
 export async function readAntigravitySettings(
 	log: string,
 	session: string,
@@ -245,7 +244,6 @@ function resolveRootTarget(agent: Agent, allowSubagent: boolean) {
 	return ANTIGRAVITY_SESSION_ID.test(sessionId) ? { pid, sessionId } : null;
 }
 
-/** Native launch flags and settings are preferences; this is the running CLI's own record. */
 export async function recordedAntigravitySettings(
 	agent: Agent,
 	opts: { allowSubagent?: boolean } = {},
@@ -278,7 +276,6 @@ export async function recordedAntigravitySettings(
 	if (!fds.ok) return null;
 	const { presence } = antigravityFiles(fds.stdout, dir);
 	if (presence.length !== 1 || presence[0] !== target.sessionId) return null;
-	// Prefer stdio logs first when multiple logs share FDs.
 	for (const candidate of antigravityLogCandidates(fds.stdout, dir)) {
 		const owners = await execLsof(
 			["-n", "-P", "-w", "-t", candidate],

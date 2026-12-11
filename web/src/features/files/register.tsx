@@ -1,9 +1,3 @@
-/**
- * The file viewer: its page (`#/file/<agent>?path=<path>`) and the desktop
- * session header's Files button. Metadata and lazy chunks only (this file
- * is in the first load). Path links in transcripts open it too
- * (session/file-ref.tsx).
- */
 import { FolderTreeIcon } from "lucide-react";
 import { createElement } from "react";
 import { fileRoute } from "../../lib/file-links.ts";

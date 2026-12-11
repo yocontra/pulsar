@@ -16,25 +16,15 @@ import {
 import { apiGet, H, mockRealtime, setupPasskey } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
-/**
- * Interactions answered from the app, on the
- * desktop (dialog) and the phone (sheet): every kind, the passkey gate,
- * and first answer wins against the agent's own screen and another device.
- * Runs in the `interactions-desktop` and `interactions-phone` projects.
- */
-
 const change = mockRealtime;
 
-/** Opens the agent's interaction card, inline in its conversation. */
 async function open(page: Page, agent: string): Promise<Locator> {
 	await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(agent)}`);
 	const card = page.locator(".prompt-inline .interaction-card");
-	// The card waits on the attention list and two lazy chunks: slow machines.
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	return card;
 }
 
-/** The answer's options request, made again (another device answering late). */
 async function lateOptions(
 	request: APIRequestContext,
 	requestId: string,
@@ -240,12 +230,10 @@ test.describe("interactions", () => {
 			.getByLabel("Other answer: Which environments get it first?")
 			.fill("canary");
 		await send.click();
-		// Not proven in this tab yet: one check, then the answer goes with the session.
 		await proveInSheet(page);
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/Answered: OAuth · staging, canary by You · passkey session on /,
 		);
-		// Another device answering after: refused with the outcome.
 		const late = await lateOptions(request, requestId!, {
 			kind: "question",
 			answers: {
@@ -315,7 +303,6 @@ test.describe("interactions", () => {
 		let card = await open(page, id);
 		await expect(card).toContainText("Deploy where?");
 		await card.getByRole("button", { name: /^staging/ }).click();
-		// Proven once here: the confirm and the input below ask nothing more.
 		await proveInSheet(page);
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			"Picked: staging by You",
@@ -521,7 +508,6 @@ test.describe("interactions", () => {
 		await change(request, { action: "interaction", id, kind: "confirm" });
 		const card = await open(page, id);
 		await card.getByRole("button", { name: /^Yes( · Face ID)?$/ }).click();
-		// Nothing is answered before the person is proven.
 		await expect(page.locator(".prompt-outcome")).toHaveCount(0);
 		await proveInSheet(page);
 		await expect(page.locator(".prompt-outcome")).toContainText("Confirmed by");

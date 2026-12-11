@@ -7,7 +7,6 @@ import {
 	type SubagentColorScope,
 } from "./subagent-colors.tsx";
 
-/** A subagent's dot, from its parent's subagent list (the data layer). */
 export function ListedDot({
 	agentId,
 	scope,

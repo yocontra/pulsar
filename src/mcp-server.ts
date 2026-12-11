@@ -21,7 +21,6 @@ const LOG_LEVELS = [
 ] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-/** A JSON Schema property: the subset pulsar's tools use. */
 export interface Prop {
 	type: "string" | "boolean" | "integer" | "array";
 	description?: string;
@@ -81,10 +80,6 @@ function typeName(v: unknown): string {
 	return typeof v;
 }
 
-/**
- * Every problem with `args` against `s`, one per line in property order
- * (as zod reported them), or null when they fit. `args` must be an object.
- */
 export function validateToolInput(
 	s: InputSchema,
 	args: Record<string, unknown>,
@@ -159,16 +154,8 @@ export interface Tool {
 	description: string;
 	inputSchema: InputSchema;
 	annotations?: { readOnlyHint?: boolean };
-	/** Callable but left out of tools/list (an old name kept for cached tool lists). */
 	hidden?: boolean;
-	/**
-	 * The arguments a command-line call gives without a flag, in order
-	 * (`send <to> <body>`). Listed as required, in this order, for clients
-	 * that turn tools into commands (see `cliArgs`); `validate` still uses
-	 * the schema's own `required`.
-	 */
 	positional?: string[];
-	/** Runs with arguments already checked against inputSchema. */
 	handler: (
 		args: never,
 		meta: Record<string, unknown> | undefined,
@@ -200,7 +187,6 @@ class RpcFailure extends Error {
 	}
 }
 
-/** A bad `params` field, as the SDK's zod schema reported it (-32603). */
 function paramsError(field: string, expected: string, v: unknown) {
 	return new RpcFailure(
 		-32603,
@@ -219,10 +205,8 @@ function paramsError(field: string, expected: string, v: unknown) {
 	);
 }
 
-/** MCP clients (`clientInfo.name`) that call tools as commands with positionals. */
 const CLI_CLIENTS = /^omp\b/;
 
-/** Lines longer than this are dropped (the SDK's stdio limit was 10 MB too). */
 const MAX_LINE = 10 * 1024 * 1024;
 
 export class McpStdioServer {
@@ -231,11 +215,6 @@ export class McpStdioServer {
 	private logLevel: LogLevel | null = null;
 	private readonly info: { name: string; version: string };
 	private readonly instructions: string;
-	/**
-	 * The client turns tools into shell-like commands (omp): only required
-	 * scalar arguments become positionals, in `required` order, so tools/list
-	 * shows each tool's `positional` arguments as required, first.
-	 */
 	cliArgs = false;
 
 	constructor(info: { name: string; version: string }, instructions: string) {
@@ -251,10 +230,7 @@ export class McpStdioServer {
 		this.resources.set(r.uri, r);
 	}
 
-	/** Reads requests from stdin and answers on stdout until stdin ends. */
 	listen(input: NodeJS.ReadableStream = process.stdin) {
-		// Only each new chunk is searched for newlines; a line over MAX_LINE is
-		// dropped whole.
 		let parts: string[] = [];
 		let pending = 0;
 		let overflow = false;
@@ -269,7 +245,6 @@ export class McpStdioServer {
 				if (!overflow && pending + tail.length <= MAX_LINE) {
 					const line = parts.length ? parts.join("") + tail : tail;
 					if (line.trim()) {
-						// Clients that try length framing first can retry the standard MCP transport.
 						if (
 							framing === "unknown" &&
 							/^Content-Length:\s*\d+\s*$/i.test(line)
@@ -326,7 +301,6 @@ export class McpStdioServer {
 		this.notify("notifications/message", { level, logger, data });
 	}
 
-	/** Requests in flight; a cancelled one gets no response (as the spec asks). */
 	private readonly inFlight = new Map<Id, { cancelled: boolean }>();
 
 	private onLine(line: string) {
@@ -336,8 +310,6 @@ export class McpStdioServer {
 		} catch {
 			return;
 		}
-		// Like the SDK: only JSON-RPC 2.0 objects (no batches); responses and
-		// junk are ignored, since this server sends no requests.
 		if (
 			!msg ||
 			typeof msg !== "object" ||
@@ -450,7 +422,6 @@ export class McpStdioServer {
 					],
 				};
 			}
-			// Updates go out for every resource anyway; nothing to record.
 			case "resources/subscribe":
 			case "resources/unsubscribe":
 				return {};
@@ -466,7 +437,6 @@ export class McpStdioServer {
 		}
 	}
 
-	/** The schema tools/list shows: with positionals required first for a `cliArgs` client. */
 	private listedSchema(t: Tool): InputSchema {
 		if (!this.cliArgs || !t.positional?.length) return t.inputSchema;
 		const rest = (t.inputSchema.required ?? []).filter(
@@ -476,7 +446,6 @@ export class McpStdioServer {
 	}
 
 	private async callTool(params: Record<string, unknown>): Promise<ToolResult> {
-		// Malformed params are a JSON-RPC error, worded as the SDK's zod check was.
 		if (typeof params.name !== "string")
 			throw paramsError("name", "string", params.name);
 		const raw = params.arguments;

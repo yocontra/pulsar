@@ -27,8 +27,6 @@ export async function qwenProject(
 	return { canonical, directory: join(root, "projects", project) };
 }
 
-/** A signal alone is not a receipt. Qwen can drop the drained input in a
- * UserPromptSubmit hook, or cancel it before it enters the model history. */
 export class QwenSteeringInput {
 	private claimed = false;
 	private finished = false;
@@ -103,7 +101,6 @@ export class QwenSteeringInput {
 		)
 			return { items: [] };
 		this.claimed = true;
-		// The native writer can buffer several updates before flushing.
 		this.timer = setInterval(() => this.check(), 200);
 		this.timer.unref?.();
 		return {
@@ -169,9 +166,7 @@ export class QwenSteeringInput {
 					continue;
 				this.resolve("recorded");
 				return;
-			} catch {
-				/* Ignore malformed journal records. */
-			}
+			} catch {}
 		}
 		this.offset += start;
 	}

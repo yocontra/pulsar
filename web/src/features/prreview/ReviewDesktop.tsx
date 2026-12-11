@@ -1,9 +1,3 @@
-/**
- * The desktop PR review page (`#/pr/<agent>`): the PR's head line, a
- * "Submit review" popover, and tabs Summary / Files / Checks. Files lists
- * the changed files on the left and every file's diff on the right, with
- * review threads at their lines and a comment button on each line.
- */
 import { ArrowLeftIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";

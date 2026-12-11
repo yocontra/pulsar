@@ -91,7 +91,6 @@ exit 1
 			env: {
 				...process.env,
 				PATH: `${home}${delimiter}${process.env.PATH}`,
-				// Starting Dirac from another managed tool must also isolate it.
 				PULSAR_ACP_IDENTITY: join(home, "unrelated-session.json"),
 			},
 			stdin: "pipe",

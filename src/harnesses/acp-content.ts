@@ -10,7 +10,6 @@ export function acpInlineType(value: unknown): MediaType | undefined {
 	return IMAGE_TYPES.find((type) => type === mime);
 }
 
-/** Only inline bytes are eligible. External URIs never supply file content. */
 export function acpInlineMedia(
 	block: ContentBlock,
 ): { encoded: string; mediaType: MediaType } | undefined {
@@ -39,7 +38,6 @@ export function acpInlineMedia(
 		return { encoded: block.uri.slice(header[0].length), mediaType };
 }
 
-/** The safe text for a recognized inline attachment. */
 function mediaLabel(block: ContentBlock) {
 	const media = acpInlineMedia(block);
 	return media
@@ -49,7 +47,6 @@ function mediaLabel(block: ContentBlock) {
 		: undefined;
 }
 
-/** Text shown for ACP content in messages, peer traffic and tool results. */
 export function acpContentText(block: ContentBlock): string {
 	switch (block.type) {
 		case "text":
@@ -78,13 +75,11 @@ export function acpContentText(block: ContentBlock): string {
 	}
 }
 
-/** Text chunks join verbatim. Each attachment occupies its own paragraph. */
 export function acpMessageChunk(block: ContentBlock): string {
 	const text = acpContentText(block);
 	return block.type === "text" || !text ? text : `\n\n${text}\n\n`;
 }
 
-/** Slice end inside `text` at `offset + capacity` without splitting a surrogate pair. */
 export function nextChunkEnd(text: string, offset: number, capacity: number) {
 	const end = Math.min(text.length, offset + capacity);
 	return end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1] ?? "")
@@ -92,7 +87,6 @@ export function nextChunkEnd(text: string, offset: number, capacity: number) {
 		: end;
 }
 
-/** Keep the same visible content in replay without buffering encoded media. */
 export function acpTranscriptUpdate(
 	update: SessionUpdate,
 	retainMedia?: (encoded: string) => boolean,

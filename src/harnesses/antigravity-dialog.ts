@@ -14,7 +14,6 @@ function label(value: number | Uint8Array | undefined) {
 		.slice(0, 180);
 }
 
-/** Native step 132 stores the actual dialog separately from the model's proposed tool call. */
 function dialog(payload: Uint8Array, idx: number) {
 	const step = message(payload);
 	if (step.get(1) !== 132 || step.get(4) !== 9) return null;
@@ -61,8 +60,6 @@ export function antigravityTerminalWait(
 					?.cascade_id !== session
 			)
 				return null;
-			// Read the bounded tail of the current model invocation. A previous turn
-			// may retain an abandoned tool step when a user rewinds or cancels.
 			const rows = db
 				.prepare(`SELECT idx, step_type, status,
 			CASE WHEN step_type=132 AND status=9 AND step_format=0 AND length(step_payload)<=65536
@@ -78,7 +75,6 @@ export function antigravityTerminalWait(
 			return null;
 		});
 	} catch {
-		/* An older, unavailable or incomplete database supplies no dialog. */
 		return null;
 	}
 }

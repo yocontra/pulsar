@@ -5,7 +5,6 @@ import type {
 } from "../src/federation/tailnet.ts";
 import type { Identity, IdentityProvider } from "../src/http/identity.ts";
 
-/** What serves a node's pulsar: a Hono app (the HTTP transport's) or a simulated peer. */
 export interface FakeApp {
 	fetch(req: Request, env?: unknown): Response | Promise<Response>;
 }
@@ -13,9 +12,7 @@ export interface FakeApp {
 export interface FakeNode extends TailnetNode {
 	ip: string;
 	app: FakeApp | null;
-	/** The real port in the Host header the app expects. */
 	port: number;
-	/** The port its pulsar serves on in this fake tailnet. */
 	tsPort: number;
 }
 
@@ -28,22 +25,13 @@ function pairKey(a: string, b: string) {
 	return [a, b].sort().join("|");
 }
 
-/**
- * An in-process tailnet. Each node has its own address (in 127.64.x: the
- * test transports are plain HTTP, which identifies loopback callers only); a request from
- * node A to node B runs B's app in-process with A's address as the remote
- * address, so B's `identity` (a fake `whois`) names A exactly as Tailscale
- * would. Links can be cut (open streams error at once) and healed.
- */
 export class FakeTailnet {
 	readonly nodes = new Map<string, FakeNode>();
 	private partitions = new Set<string>();
 	private dropNext = new Set<string>();
 	private live = new Set<Live>();
 	private port = 30_000;
-	/** Requests made. */
 	requests = 0;
-	/** `deliver` frames sent (messages handed to a peer). */
 	deliveries = 0;
 
 	add(
@@ -100,12 +88,10 @@ export class FakeTailnet {
 		this.partitions.delete(pairKey(a, b));
 	}
 
-	/** The next request from `a` to `b` runs on `b`, but `a` never sees the answer. */
 	dropNextResponse(a: string, b: string) {
 		this.dropNext.add(`${a}>${b}`);
 	}
 
-	/** `whois` by remote address. */
 	readonly identity: IdentityProvider = {
 		identify: async (addr: string): Promise<Identity | null> => {
 			for (const n of this.nodes.values())
@@ -135,7 +121,6 @@ export class FakeTailnet {
 		};
 	}
 
-	/** The tailnet as one node sees it. */
 	view(name: string): Tailnet {
 		return {
 			status: async (): Promise<TailnetStatus | null> => {
@@ -155,7 +140,6 @@ export class FakeTailnet {
 		};
 	}
 
-	/** A request from one node (a peer daemon, or the user's browser there) to another's pulsar. */
 	async request(
 		from: string,
 		to: string,
@@ -190,7 +174,6 @@ export class FakeTailnet {
 			outgoing: {},
 		};
 		const app = dst.app;
-		// Like fetch: an aborted signal (a timeout) rejects at once.
 		const signal = init.signal;
 		const res = await new Promise<Response>((resolve, reject) => {
 			const onAbort = () =>
@@ -220,7 +203,6 @@ export class FakeTailnet {
 			!(res.headers.get("content-type") ?? "").includes("event-stream")
 		)
 			return res;
-		// A stream: cut it when the link drops.
 		const reader = res.body.getReader();
 		let ctl: ReadableStreamDefaultController<Uint8Array> | null = null;
 		const entry: Live = {

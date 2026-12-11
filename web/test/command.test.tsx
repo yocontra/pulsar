@@ -1,8 +1,3 @@
-/**
- * The shared command card (tools/CommandBody.tsx, tools/CommandBlock.tsx)
- * for each harness's shell tools, from the chat-blocks gallery's synthetic
- * logs and hand-built calls.
- */
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -94,12 +89,10 @@ describe("command card", () => {
 		expect(t).toContain("in packages/net/");
 		expect(t).toContain("git -C /work/demo status --short");
 		expect(t).toContain("4 pass");
-		// The loop's command can't be read statically: shown as TypeScript.
 		expect(h).toContain('data-lang="typescript"');
 		expect(t).toContain("Script call");
 		expect(t).toContain("Show script");
 		expect(t).toContain("2.1 s");
-		// The script itself stays folded until asked for.
 		expect(t).not.toContain("text(JSON.stringify(a))");
 	});
 

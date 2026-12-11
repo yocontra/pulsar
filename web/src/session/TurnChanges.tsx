@@ -1,9 +1,3 @@
-/**
- * The end-of-turn summary: "Changed 3 files +42 −7", which opens to the
- * files with their +/−. A file opens its own diff; "Show all diffs" opens
- * every file's diff, one after the other (the turn's combined diff). Built
- * from the turn's edit calls (turn-changes.ts), so nothing is fetched.
- */
 import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
 import { lazy, memo, type ReactNode, Suspense, useState } from "react";
 import { plural } from "../lib/format.ts";
@@ -12,7 +6,6 @@ import { langForPath, useTokens } from "./highlight.tsx";
 import type { TurnChanges as Changes, TurnFile } from "./turn-changes.ts";
 import "./turn-changes.css";
 
-// Reads the page registry and the router, which the renderer itself must not load.
 const OpenFile = lazy(() =>
 	import("./TurnFileLink.tsx").then((m) => ({ default: m.TurnFileLink })),
 );
@@ -41,7 +34,6 @@ function Stat({ added, removed }: { added: number; removed: number }) {
 	);
 }
 
-/** Rows drawn before "Show N more lines" (a long Write is all additions). */
 const ROWS = 400;
 
 function FileDiffView({
@@ -99,7 +91,6 @@ export const TurnChanges = memo(function TurnChanges({
 }: {
 	changes: Changes;
 	layout: "split" | "unified";
-	/** Set in the app: each file links to the file viewer when there is one. */
 	agentId?: string;
 	initiallyOpen?: boolean;
 	fileActions?: (file: TurnFile) => ReactNode;

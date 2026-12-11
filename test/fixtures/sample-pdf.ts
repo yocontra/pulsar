@@ -1,4 +1,3 @@
-/** A two-page PDF with a line of text on each page (synthetic). */
 export const SAMPLE_PDF = (() => {
 	const pageStream = (page: number) => {
 		const text = `BT /F1 24 Tf 40 220 Td (Refresh flow, page ${page}) Tj ET\n`;

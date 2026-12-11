@@ -1,6 +1,5 @@
 import { showToast } from "./store.ts";
 
-/** A copy button can show its own success state. Menus pass a toast message. */
 export async function copyText(
 	text: string,
 	success?: string,

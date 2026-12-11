@@ -1,8 +1,3 @@
-/**
- * A prompt only the agent's terminal can answer: a read-only card with the
- * machine to go to, why the app can't answer, and the prompt's details when
- * the app had it. Never an action that looks like an answer.
- */
 import { describe, expect, test } from "bun:test";
 import type { AgentRow, AttentionItem } from "../src/api/types.ts";
 import TerminalCard from "../src/approval/TerminalCard.tsx";
@@ -55,14 +50,11 @@ describe("terminal card", () => {
 		expect(h).toContain("The app&#x27;s time to answer ran out.");
 		expect(h).toContain("Vacuum the db");
 		expect(h).toContain("psql");
-		// Hidden characters stay marked in the read-only view too.
 		expect(h).toContain('class="mk mk-ctl">&lt;U+200B&gt;');
 		expect(h).toContain("asks to run");
 		expect(h).toContain("Copy command");
-		// The session rule is an answer the terminal offers, not this card.
 		expect(h).not.toContain("Bash(psql *)");
 		noAnswer(h);
-		// One button only: Copy command.
 		expect(h.match(/<button/g)?.length).toBe(1);
 	});
 

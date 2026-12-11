@@ -1,8 +1,3 @@
-/**
- * The open action sheet (ui/actions.ts) as Konsta Actions: the iOS sheet of
- * grouped buttons with Cancel apart, or Material's bottom sheet. Above
- * Ionic's own sheets, so a sheet's menu shows over it.
- */
 import {
 	Actions,
 	ActionsButton,
@@ -17,7 +12,6 @@ const DANGER = {
 	textMaterial: "text-[var(--ds-danger)]",
 };
 
-/** Konsta's slide-out time (Actions: 300 ms on iOS, 400 on Material). */
 const OUT_MS = 400;
 
 export default function ActionsSheet({ req }: { req: ActionsRequest }) {

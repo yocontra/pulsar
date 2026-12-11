@@ -1,6 +1,4 @@
 import { ACP_PROVIDERS } from "./acp-catalog.ts";
-// Data shared by the daemon, the per-session MCP process and the browser.
-// Keep this module free of filesystem, process and UI imports.
 export interface McpConfig {
 	file: string;
 	directory: string;

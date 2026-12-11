@@ -36,7 +36,6 @@ export function kimiKapSendHint(
 	return `${legacyHint(ticket, sendOnly)} For priority or reply tracking, use pulsar send --actor-ticket ${ticket} --priority normal --expect-reply 'recipient-agent-id' 'message'. Choose normal, urgent, or fyi. Omit --expect-reply for a one-way send.${replyHint(ticket)}${next ? ` To fetch only the next page, use Bash with pulsar agent-${next.kind} ${ticket} --after ${next.after}.` : ""}`;
 }
 
-/** The display copy of a user input. Keep the provider turn intact for verification. */
 export function kimiKapVisibleText(text: string): string {
 	const index = text.lastIndexOf(START);
 	if (index < 0 || (index > 0 && text[index - 1] !== "\n")) return text;
@@ -55,7 +54,6 @@ export function kimiKapVisibleText(text: string): string {
 	return text.slice(0, index).replace(/\n+$/, "");
 }
 
-/** The generated ticket in a native Pulsar command is private. */
 export function kimiKapVisibleCommand(command: string): string {
 	return command.replace(
 		new RegExp(

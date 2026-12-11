@@ -14,9 +14,6 @@ import {
 } from "../lib/subagents.ts";
 import type { Row } from "./treeRows.ts";
 
-/** Desktop subagent disclosure and its indented transcript links. */
-
-/** Left padding, as TreeDesktop's `indent` (kept here to avoid a cycle). */
 const indent = (depth: number) => 4 + depth * 18;
 
 export { STATE_WORD, subagentStateText };

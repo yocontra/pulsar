@@ -2,12 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "../paths.ts";
 
-/**
- * `pool.json` in the state folder: a display copy of the pool settings
- * (names only) that the daemon writes after each `pulsar mesh` change, for
- * `pulsar doctor` and setup. The daemon never reads it back: membership lives
- * in its store (`PoolMembers`), keyed by Tailscale node id.
- */
 export interface PoolConfig {
 	allow: string[];
 	deny: string[];
@@ -31,7 +25,6 @@ function names(v: unknown): string[] {
 		: [];
 }
 
-/** Reads the display copy; empty when there is none. */
 export function readPoolConfig(path = poolConfigPath()): PoolConfig {
 	try {
 		// sync-ok: CLI only (doctor, mesh checks); the daemon never reads it back

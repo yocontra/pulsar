@@ -113,7 +113,6 @@ export default function HitlCard({
 				{ id: req.id },
 				{ body: { value } },
 			);
-			// Clear sensitive input immediately on release.
 			setSecretVal("");
 			setOverride(res.request);
 			void toast(`Released ${payload.name} (0600 file)`, { tone: "success" });

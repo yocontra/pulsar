@@ -10,7 +10,6 @@ export function qwenUsageDir() {
 		process.env.QWEN_RUNTIME_DIR ||
 		process.env.QWEN_HOME ||
 		join(home, ".qwen");
-	// A workspace-relative runtime directory has no single daemon-wide path.
 	if (root === "~") return join(home, "usage");
 	if (root.startsWith("~/")) return join(home, root.slice(2), "usage");
 	return isAbsolute(root) ? join(root, "usage") : null;
@@ -18,7 +17,6 @@ export function qwenUsageDir() {
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/** One API response from Qwen Code's schema-v1 monthly token ledger. */
 export function qwenUsageLine(line: string): UsageRecord | null {
 	const row = obj(parseJsonSafe(line));
 	if (row?.schemaVersion !== 1) return null;
@@ -49,12 +47,9 @@ export function qwenUsageLine(line: string): UsageRecord | null {
 		thoughts === null
 	)
 		return null;
-	// Qwen adapters differ on whether completion counters include reasoning.
-	// Reconcile using the reported grand total and discard inconsistent rows.
 	const output = total - input;
 	if (output < candidates || output > candidates + thoughts) return null;
 	const remainder = input - cacheRead;
-	// Anthropic cache creation is folded into input and absent from this ledger.
 	const unknownSplit = authType === "anthropic" || authType === "unknown";
 	return {
 		t,

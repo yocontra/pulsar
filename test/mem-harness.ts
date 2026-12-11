@@ -1,16 +1,3 @@
-/**
- * Memory measurement for pulsar's processes: the MCP server, the hook, the
- * pi/omp extension (inside a stand-in host) and the daemon. Used by
- * `scripts/mem-report.ts` and `test/memory.test.ts`.
- *
- * Everything runs from the built `dist/` in a throwaway HOME and
- * PULSAR_HOME, with scanners off. Only processes started here are killed.
- *
- * Numbers: `footprint` is macOS's phys_footprint (what Activity Monitor
- * calls Memory; RSS on Linux), the honest per-process cost. `heap` comes
- * from a probe preloaded into the child: on SIGUSR2 it runs a full GC and
- * writes `process.memoryUsage()` to a file.
- */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
 	existsSync,
@@ -27,7 +14,6 @@ import { daemonRuntimeFlags } from "../src/lazy.ts";
 import { socketPathFor } from "../src/paths.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
-/** The build under test; PULSAR_MEM_DIST points at another (e.g. an older build to compare). */
 const DIST = process.env.PULSAR_MEM_DIST ?? join(ROOT, "dist");
 export const CLI = join(DIST, "cli.js");
 export const EXTENSION = join(DIST, "extension.js");
@@ -35,7 +21,6 @@ export const EXTENSION = join(DIST, "extension.js");
 export type Runtime = "node" | "bun";
 
 const binaries = new Map<Runtime, string>();
-/** The runtime's real binary (version-manager shims need the real HOME). */
 export function runtimeBinary(runtime: Runtime): string {
 	let bin = binaries.get(runtime);
 	if (!bin && runtime === "node" && process.env.PULSAR_MEM_NODE)
@@ -52,9 +37,7 @@ export function runtimeBinary(runtime: Runtime): string {
 }
 
 export interface Usage {
-	/** phys_footprint (macOS) or RSS (Linux), bytes. */
 	footprint: number;
-	/** V8/JSC heap in use after a full GC, bytes. */
 	heapUsed: number;
 	heapTotal: number;
 	external: number;
@@ -64,7 +47,6 @@ export interface Usage {
 export const MB = 1024 * 1024;
 export const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
 
-/** phys_footprint on macOS (`footprint`), RSS from /proc elsewhere. */
 export function footprint(pid: number): number {
 	if (process.platform === "darwin") {
 		const out = execFileSync(
@@ -96,7 +78,6 @@ if (out) {
 }
 `;
 
-/** A private HOME + PULSAR_HOME and the env a child runs with. */
 export class Sandbox {
 	readonly dir = mkdtempSync(join(tmpdir(), "pulsar-mem-"));
 	readonly home = join(this.dir, "home");
@@ -130,7 +111,6 @@ export class Sandbox {
 		};
 	}
 
-	/** Spawns `runtime` with the probe preloaded. */
 	spawn(
 		runtime: Runtime,
 		args: string[],
@@ -161,7 +141,6 @@ export class Sandbox {
 		return child;
 	}
 
-	/** Footprint now, and the heap after a full GC (via the probe). */
 	async usage(child: ChildProcess): Promise<Usage> {
 		const pid = child.pid as number;
 		const file = join(this.dir, `probe-${pid}.json`);
@@ -173,7 +152,6 @@ export class Sandbox {
 			await sleep(20);
 		}
 		const mem = JSON.parse(readFileSync(file, "utf8")) as NodeJS.MemoryUsage;
-		// After the GC, so freed pages are not counted.
 		await sleep(100);
 		return {
 			footprint: footprint(pid),
@@ -184,10 +162,6 @@ export class Sandbox {
 		};
 	}
 
-	/**
-	 * Usage once V8 has handed freed pages back: it unmaps them lazily, tens
-	 * of seconds after a GC. Polls until the footprint stops falling.
-	 */
 	async settled(child: ChildProcess, maxMs = 90_000): Promise<Usage> {
 		const u = await this.usage(child);
 		const pid = child.pid as number;
@@ -202,7 +176,6 @@ export class Sandbox {
 		return { ...u, footprint: last };
 	}
 
-	/** A socket that accepts connections and never answers (a hung daemon). */
 	async silentSocket(path: string): Promise<void> {
 		const server = createServer((s) => s.resume());
 		this.servers.add(server);
@@ -219,10 +192,6 @@ export class Sandbox {
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Starts a child whose probe file is keyed by its pid: the pid is known only
- * after spawn, so the probe path uses a placeholder the probe resolves.
- */
 function spawnProbed(
 	box: Sandbox,
 	runtime: Runtime,
@@ -239,25 +208,21 @@ function spawnProbed(
 	});
 }
 
-// The probe expands PID itself.
 const PROBE_PID = `
 const tpl = process.env.PULSAR_MEM_PROBE;
 if (tpl) process.env.PULSAR_MEM_PROBE = tpl.replace("PID", String(process.pid));
 `;
 
-/** Rewrites the probe so it resolves the PID placeholder first. */
 export function installProbe(box: Sandbox) {
 	writeFileSync(box.probe, PROBE_PID + PROBE);
 }
 
-/** Starts the built daemon and waits for its socket. */
 export async function startDaemon(
 	box: Sandbox,
 	runtime: Runtime,
 	flags: string[] = [],
 ): Promise<ChildProcess> {
 	installProbe(box);
-	// The flags clients and the service start it with (src/lazy.ts).
 	const child = spawnProbed(box, runtime, [CLI, "daemon"], {
 		flags: [
 			...(runtime === "node" ? daemonRuntimeFlags("node") : []),
@@ -274,7 +239,6 @@ export async function startDaemon(
 	return child;
 }
 
-/** Minimal newline JSON-RPC over the MCP child's stdio. */
 export class StdioRpc {
 	private nextId = 1;
 	private buf = "";
@@ -350,7 +314,6 @@ export class StdioRpc {
 	}
 }
 
-/** Starts the built MCP server and completes the MCP handshake. */
 export async function startMcp(
 	box: Sandbox,
 	runtime: Runtime,
@@ -362,7 +325,6 @@ export async function startMcp(
 		flags: opts.flags,
 		probe: opts.probe,
 		env: {
-			// Pull-only: test messages can never be pushed into a real session.
 			PULSAR_HARNESS: "copilot",
 			PULSAR_SESSION_ID: opts.session ?? "mem-session",
 		},
@@ -381,10 +343,6 @@ const HOOK_INPUT = JSON.stringify({
 	tool_input: { command: "true" },
 });
 
-/**
- * The hook blocked on a daemon that never answers (its steady state while a
- * prompt is open), plus how long it takes to exit on input it ignores.
- */
 export async function measureHook(
 	runtime: Runtime,
 ): Promise<{ usage: Usage; plain: number; exitMs: number }> {
@@ -392,8 +350,6 @@ export async function measureHook(
 	try {
 		installProbe(box);
 		await box.silentSocket(socketPathFor(box.state));
-		// Startup cost: input it ignores, so it exits right after imports
-		// (median of 5: the machine may be busy).
 		const times: number[] = [];
 		for (let i = 0; i < 5; i++) {
 			const t0 = performance.now();
@@ -434,10 +390,6 @@ for (const h of handlers.get("session_start") ?? []) await h({}, {});
 setInterval(() => {}, 1 << 30);
 `;
 
-/**
- * The extension's cost inside a host: a stand-in host process with and
- * without the extension loaded and connected.
- */
 export async function measureExtension(
 	box: Sandbox,
 	runtime: Runtime,

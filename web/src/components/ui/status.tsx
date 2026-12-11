@@ -13,11 +13,6 @@ export type { AgentState } from "../../../../src/http/wire.ts";
 import type { AgentState } from "../../../../src/http/wire.ts";
 export type Tone = AgentState | "failed" | "done";
 
-/**
- * Status shape + color, never color alone: busy is a filled dot that pulses
- * when `live`, idle a ring, needs you a triangle, offline a slashed ring,
- * failed a cross, done a check.
- */
 export function StatusDot({
 	state,
 	live,
@@ -25,7 +20,6 @@ export function StatusDot({
 	className,
 }: {
 	state: Tone;
-	/** Pulse (busy only; off with reduced motion). */
 	live?: boolean;
 	label?: string;
 	className?: string;
@@ -103,10 +97,6 @@ export function StatusDot({
 	);
 }
 
-/**
- * A status as a quiet pill: shape + word ("Working", "Idle 40m",
- * "Needs you"). `variant="plain"` drops the fill for dense rows.
- */
 export function StatusBadge({
 	state,
 	children,
@@ -116,12 +106,10 @@ export function StatusBadge({
 	title,
 }: {
 	state: Tone;
-	/** The words. Use STATUS_LABEL[state] (+ a duration) from lib/format. */
 	children: React.ReactNode;
 	live?: boolean;
 	variant?: "soft" | "plain";
 	className?: string;
-	/** Hover text: what a short label means ("Idle since Nov 22, 4:56 PM"). */
 	title?: string;
 }) {
 	return (
@@ -140,10 +128,6 @@ export function StatusBadge({
 	);
 }
 
-/**
- * The amber "needs you" count (approvals + questions waiting). Renders
- * nothing at 0. `label` is read by VoiceOver ("2 need you").
- */
 export function NeedsBadge({
 	count,
 	label,
@@ -162,7 +146,6 @@ export function NeedsBadge({
 	);
 }
 
-/** A neutral count capsule (sidebar sections, facet chips). */
 export function CountBadge({
 	count,
 	className,
@@ -180,11 +163,6 @@ export function CountBadge({
 	);
 }
 
-/**
- * An agent's status in words, ready for a row or header: "Working" (live
- * pulse), "Idle 40m", "Needs you" / "Waiting for approval", "Offline".
- * Pass `now` from a shared clock so the duration ticks.
- */
 export function AgentStatus({
 	state,
 	since: ts,
@@ -196,19 +174,12 @@ export function AgentStatus({
 	short = false,
 }: {
 	state: AgentState;
-	/** When the agent entered this state (ms); adds "40m" to Idle. */
 	since?: number;
-	/** `needsYou.reason`: "approval" reads "Waiting for approval", "terminal" "Waiting in the terminal". */
 	needsReason?: string;
-	/**
-	 * Idle as "Idle · last session": the folder's latest session of an open
-	 * OpenCode TUI, a guess (it only gets messages in its inbox).
-	 */
 	lastSession?: boolean;
 	now?: number;
 	variant?: "soft" | "plain";
 	className?: string;
-	/** Short words for a narrow title bar ("Needs approval"). */
 	short?: boolean;
 }) {
 	const words =

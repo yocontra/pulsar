@@ -16,12 +16,6 @@ import {
 } from "../lib/subagents.ts";
 import { IonToolbar } from "./ionic.ts";
 
-/**
- * The phone agent page's Subagents section: collapsed to a count line by
- * default (the conversation stays first); open, one row per subagent.
- * Finished ones are listed only with "Show idle and finished subagents" (Settings).
- * Tapping one pushes its page.
- */
 function SubagentsSectionImpl({
 	agentId,
 	archived,
@@ -46,7 +40,6 @@ function SubagentsSectionImpl({
 				show,
 			)
 		: "Subagents";
-	// Its own toolbar row in the page header: none at all when nothing is listed.
 	return (
 		<IonToolbar className="p-subs-bar">
 			<section

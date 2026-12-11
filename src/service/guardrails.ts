@@ -9,8 +9,6 @@ import type {
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 
-/** Command deny/confirm/allow guardrails evaluated in priority order: deny -> confirm -> allow. */
-
 const SHELL_TOOLS = new Set([
 	"bash",
 	"sh",
@@ -33,7 +31,6 @@ export interface CommandRuleInput {
 	enabled?: boolean;
 }
 
-/** Extract shell command text from a harness tool approval payload, or null. */
 function directCommandText(
 	tool: string,
 	input: Record<string, unknown>,
@@ -154,7 +151,6 @@ function matchesRule(rule: CommandRule, command: string): boolean {
 	if (rule.match === "regex") {
 		return cachedRegex(pat)?.test(cmd) ?? false;
 	}
-	// prefix: exact command, prefix ending with path/flag sep, or followed by whitespace.
 	const lcCmd = cmd.toLowerCase();
 	const lcPat = pat.toLowerCase();
 	if (lcCmd === lcPat) return true;
@@ -221,12 +217,6 @@ export class GuardrailsService {
 		return removed;
 	}
 
-	/**
-	 * Evaluates enabled rules with strict priority:
-	 * 1) deny rules always win
-	 * 2) confirm rules require explicit single-use confirmation
-	 * 3) allow rules match explicitly permitted prefixes/patterns
-	 */
 	evaluate(command: string): GuardrailHit | null {
 		const trimmed = command.trim();
 		if (!trimmed) return null;

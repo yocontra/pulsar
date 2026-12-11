@@ -1,10 +1,3 @@
-/**
- * Desktop git actions in the session header: "+N −M", the PR chip (its
- * card in a popover) and a split button: the quick action for this
- * worktree, and a menu with Commit / Push / Create PR. A disabled control
- * says why on hover. While an action runs, its progress replaces the
- * button (spinner, step, timer).
- */
 import {
 	ChevronDownIcon,
 	GitCommitHorizontalIcon,
@@ -46,7 +39,6 @@ function Tip({ text, children }: { text: string | null; children: ReactNode }) {
 	);
 }
 
-/** "+N −M" with a per-file breakdown on hover. */
 function ChangesStat({ agentId }: { agentId: string }) {
 	const peek = useChangesPeek(agentId).data;
 	if (!peek || !canShowChanges(peek) || peek.total === 0) return null;
@@ -153,7 +145,6 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 		if (!menuEnabled) setMenuOpen(false);
 	}, [menuEnabled]);
 	if (!can("git")) return null;
-	// Nothing to show for a folder that isn't a repo (or no folder).
 	if (!status || (!status.available && status.reason !== "git_failed"))
 		return null;
 	const quick = quickAction(status, agent.machine);
@@ -189,7 +180,6 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 									title={status.pr ? "View PR" : quick.label}
 								>
 									<GitPullRequestIcon aria-hidden="true" />
-									{/* The PR chip beside it shows the number and state. */}
 									<span className="d-btn-label">
 										{status.pr ? "View PR" : quick.label}
 									</span>

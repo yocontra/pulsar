@@ -1,7 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** The agent settings and session root chosen by a pi-family CLI. */
 export function piAgentDir(harness: "pi" | "omp", home = homedir()) {
 	if (harness === "pi")
 		return process.env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent");

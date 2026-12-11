@@ -7,10 +7,8 @@ import {
 } from "../../../../src/transcripts/pulsar.ts";
 import type { TranscriptEvent } from "../../api/types.ts";
 
-/** A Pulsar message this transcript holds: who sent it and what it said. */
 export interface KnownMessage {
 	from: string;
-	/** Sent by the human operator: named, never linked as an agent. */
 	operator?: boolean;
 	harness?: string;
 	text: string;
@@ -20,11 +18,6 @@ export type KnownMessages = ReadonlyMap<string, KnownMessage>;
 
 const EMPTY: KnownMessages = new Map();
 
-/**
- * Pulsar messages by id, from the transcript: pushed into the conversation
- * (`[pulsar]` frames) or read with inbox and wait. A respond card names the
- * sender and quotes the message it answers from these.
- */
 export const PulsarMessages = createContext<KnownMessages>(EMPTY);
 
 export const useKnownMessage = (id: string | undefined) => {
@@ -32,7 +25,6 @@ export const useKnownMessage = (id: string | undefined) => {
 	return id ? all.get(id) : undefined;
 };
 
-/** "codex@apparish · m_7a1" → "codex@apparish". */
 const fromName = (from: string | undefined) =>
 	(from ?? "").split(" · ")[0]?.trim() || "Another agent";
 

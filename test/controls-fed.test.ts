@@ -15,14 +15,6 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { restoreEnv, until } from "./helpers.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
-/**
- * Modes and slash commands of an agent on another machine: the relay reads
- * them through the home node (`controls.read`), and running a command is
- * an acting op the home node verifies itself (one passkey assertion for
- * exactly that line). The home agent is a pi session whose extension
- * answers `control` requests.
- */
-
 setDefaultTimeout(20_000);
 
 const {
@@ -37,9 +29,6 @@ const {
 } = createFedHarness("controls-fed");
 const startNode = (name: string) =>
 	startFedNode(name, {
-		// Never the machine's own: the real ports run the installed
-		// `pi --version` and read ~/.pi. Under load that process alone took
-		// longer than the federation's 2 s request timeout below.
 		service: (dir) => ({
 			controls: {
 				catalog: {
@@ -235,7 +224,6 @@ describe("modes and slash commands of an agent on another machine", () => {
 	test("a command runs only with the home node's proof for exactly that line", async () => {
 		asked.length = 0;
 		const params = { line: "/deploy now" };
-		// No proof: refused, nothing reaches the session.
 		await expect(
 			relay.service.acting.run(
 				USER,
@@ -252,7 +240,6 @@ describe("modes and slash commands of an agent on another machine", () => {
 			params,
 		)) as { challenge: string };
 		const assertion = phone.assert(options, { origin: originOf("relay") });
-		// A proof for one line does not run another.
 		await expect(
 			relay.service.acting.run(
 				USER,

@@ -33,31 +33,23 @@ export interface MeshDoctorDeps {
 	run: CommandRunner;
 	fetch: typeof fetch;
 	service: ServiceEnv;
-	/** The app is on (`pulsar mesh on`): mesh problems count as failures. */
 	remoteOn: boolean;
 	port: number;
 	certDir?: string;
 	now?: number;
-	/** The running daemon's pool (its federation's links), when it runs. */
 	pool?: () => Promise<PoolMachine[] | null>;
-	/** Whether the running daemon serves the app (absent from older daemons). */
 	app?: () => Promise<AppStatus | null>;
-	/** Tagged nodes `pulsar mesh allow` let in. */
 	allowed?: string[];
-	/** The operator's own certificate (the `tls` setting), when set. */
 	tls?: TlsFiles | null;
-	/** The `rpId` setting, when set. */
 	rpId?: string;
 }
 
-/** Where checks go; `fix` is what to do about a problem (src/diagnostics/checks.ts). */
 export interface Report {
 	ok: (msg: string) => void;
 	bad: (msg: string, fix?: string) => void;
 	note: (msg: string, fix?: string) => void;
 }
 
-/** What the mesh checks read, besides the checks (the app's machine facts). */
 export interface MeshFacts {
 	tailscale: {
 		state: string;
@@ -65,14 +57,9 @@ export interface MeshFacts {
 		dnsName: string | null;
 		magicDns: boolean | null;
 	};
-	/** Days until the node certificate (Tailscale's or the operator's own) expires. */
 	certDays: number | null;
 }
 
-/**
- * The addresses something listens on for `port`, from `lsof -F n`
- * (`n100.1.2.3:7337`, `n[fd7a::1]:7337`, `n*:7337`).
- */
 export function parseLsofListen(out: string): string[] {
 	const addrs = new Set<string>();
 	for (const line of out.split("\n")) {
@@ -93,13 +80,11 @@ async function listening(
 	for (const bin of ["lsof", "/usr/sbin/lsof", "/usr/bin/lsof"]) {
 		const r = await run(bin, args);
 		if (r.missing) continue;
-		// lsof exits 1 when nothing matches.
 		return parseLsofListen(r.stdout);
 	}
 	return null;
 }
 
-/** The `tailscale cert` file pulsar keeps: present, valid, key private. */
 function tailscaleCertCheck(
 	dnsName: string,
 	deps: Pick<MeshDoctorDeps, "certDir">,
@@ -139,12 +124,6 @@ function tailscaleCertCheck(
 	}
 }
 
-/**
- * `pulsar doctor`'s mesh checks: Tailscale, MagicDNS, HTTPS certificates, the
- * node certificate, the app setting, the background service, what listens on
- * the app port, and the other devices. Read-only: never fetches a
- * certificate or starts anything.
- */
 export async function meshChecks(
 	deps: MeshDoctorDeps,
 	out: Report,
@@ -180,7 +159,6 @@ export async function meshChecks(
 		if (rp && "bad" in rp) bad(rp.bad);
 		else if (rp) note(rp.note);
 		if (deps.tls) {
-			// The operator's own certificate (a self-hosted control server, or a company PKI).
 			certOk(deps.tls, ts.self.dnsName, { ok, bad, warn: note }, now);
 			facts.certDays =
 				inspectCert(deps.tls, ts.self.dnsName, { now }).days ?? null;
@@ -224,7 +202,6 @@ export async function meshChecks(
 				`see ${env.stateDir.replace(env.home, "~")}/service.log`,
 			);
 		else ok(`background service running (pid ${svc.pid ?? "?"})`);
-		// Runtime flags (V8 options) may sit between node and the CLI.
 		const [node, ...rest] = svc.args;
 		const cli = rest.find((a) => !a.startsWith("-"));
 		if (!node || !existsSync(node))
@@ -284,12 +261,6 @@ export async function meshChecks(
 	return facts;
 }
 
-/**
- * Why the daemon does not serve the app yet, and that it keeps trying; null
- * unless it is retrying. Tailscale not up yet (at login, after a restart, a
- * logged-out node) is said as such. `short`: without the error and the
- * count (doctor shows those once, in the daemon group).
- */
 export function appWaitingLine(
 	app: AppStatus,
 	now = Date.now(),

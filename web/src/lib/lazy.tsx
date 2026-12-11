@@ -7,23 +7,12 @@ import { offlineCopy, reachable, reloadApp } from "./reach.ts";
 
 declare global {
 	interface Window {
-		/**
-		 * public/boot.js: for a chunk error, true when reloading (once a
-		 * minute), "offline" when the daemon is unreachable (it reloads once
-		 * the daemon answers).
-		 */
 		__pulsarRecover?: (reason: unknown) => Promise<Recovery>;
 	}
 }
 
 type Recovery = boolean | "offline";
 
-/**
- * A chunk that did not download (an older build's file gone after a
- * deploy, a network blip): reload into the build the server runs now, once
- * a minute (public/boot.js). "offline" when the daemon is unreachable (off
- * Tailscale): no reload until it answers; false when nothing is coming.
- */
 export async function recoverChunk(err: unknown): Promise<Recovery> {
 	try {
 		return (await window.__pulsarRecover?.(err)) ?? false;
@@ -32,23 +21,11 @@ export async function recoverChunk(err: unknown): Promise<Recovery> {
 	}
 }
 
-/** Shown in place of a chunk that failed because the daemon is unreachable. */
 const OFFLINE = new Error();
 
-/**
- * Code-split a component (React.lazy without a Suspense boundary). A chunk
- * that fails to load reloads the app once by itself (recoverChunk); only
- * when that was already spent does the screen show a Retry (a full reload:
- * browsers may cache a failed dynamic import).
- */
 export function lazy<P extends object>(
 	load: () => Promise<{ default: ComponentType<P> }>,
-	/** Shown while the chunk loads (default: a busy placeholder). */
 	fallback?: () => JSX.Element,
-	/**
-	 * A layer (dialog, sheet, menu): a failure shows over the app and can be
-	 * closed (the layer's onClose), not in the page's flow.
-	 */
 	opts?: { layer?: boolean },
 ): ComponentType<P> & { preload: () => Promise<unknown> } {
 	let C: ComponentType<P> | null = null;
@@ -68,8 +45,6 @@ export function lazy<P extends object>(
 	function Lazy(props: P): JSX.Element {
 		const [error, setError] = useState<unknown>(null);
 		const [, set] = useState(0);
-		// A preload can finish between this render and the effect. If this
-		// render showed the fallback, subscribe even to a settled promise.
 		const Loaded = C;
 		useEffect(() => {
 			if (Loaded) return;
@@ -77,10 +52,7 @@ export function lazy<P extends object>(
 			preload().then(
 				() => live && set((n) => n + 1),
 				async (err: unknown) => {
-					// Tell the daemon first: a reload waits for the report (or
-					// queues it while the daemon is unreachable).
 					void reportLoad("chunk", err);
-					// A reload is coming: keep the loading state until it does.
 					const r = await recoverChunk(err);
 					if (live && r !== true)
 						setError(r === "offline" ? OFFLINE : (err ?? "failed"));
@@ -112,11 +84,6 @@ export function lazy<P extends object>(
 	return Lazy;
 }
 
-/**
- * A chunk that didn't download: the brand mark, one line, Retry (a full
- * reload), and the error behind a disclosure. Styled by the index
- * stylesheet only (app.css, ios.css): it must render when an app chunk failed.
- */
 function LoadFailed({
 	error,
 	layer,
@@ -129,14 +96,10 @@ function LoadFailed({
 	const [closed, setClosed] = useState(false);
 	const [report, setReport] = useState(lastLoadReport);
 	const [copied, setCopied] = useState(false);
-	// The daemon unreachable (off Tailscale): say so, not "didn't load".
-	// The app's offline screen shows too when its chunk is at hand
-	// (lib/store.ts); public/boot.js reloads once the daemon answers.
 	const off = error === OFFLINE;
 	useEffect(() => {
 		if (off) return;
 		let live = true;
-		// The same report as the failure's (deduped): its code once sent.
 		void reportLoad("chunk", error).then(
 			() => live && setReport(lastLoadReport()),
 		);
@@ -146,7 +109,6 @@ function LoadFailed({
 	}, [error, off]);
 	if (closed) return <span hidden />;
 	const message = error instanceof Error ? error.message : String(error ?? "");
-	// The phone speaks iOS: title-case buttons.
 	const phone = !matchMedia(DESKTOP_LAYOUT).matches;
 	const c = off
 		? offlineCopy(phone)
@@ -171,7 +133,6 @@ function LoadFailed({
 				{phone ? "Try Again" : "Retry"}
 			</button>
 			{layer && (
-				// The standard X in the corner, like every dialog and sheet.
 				<CloseX
 					className="st-close"
 					onClick={() => (onClose ? onClose() : setClosed(true))}

@@ -1,10 +1,3 @@
-/**
- * The Diagnostics page body on the desktop: a summary of every machine,
- * then each machine's `pulsar doctor` report with problems and notes
- * first (each with its fix and a command to copy), the checks that passed
- * folded into one row, and the machine's facts. The phone's layout is
- * PhoneView.tsx; both use parts.tsx.
- */
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import {

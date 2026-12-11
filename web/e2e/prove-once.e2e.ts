@@ -10,18 +10,8 @@ import {
 } from "./fixtures.ts";
 import { apiGet, mockRealtime } from "./helpers.ts";
 
-/**
- * Prove Human once per session (SECURITY.md, docs/app.md): one passkey
- * check, then sends, Stop, permission prompts and questions on
- * this machine go on with no second ceremony; every open tab shares it; a
- * reload keeps it only where the token may persist (the installed phone app)
- * or while another tab holds it. Runs in `prove-once-desktop` and
- * `prove-once-phone`.
- */
-
 const phone = () => test.info().project.name.endsWith("phone");
 
-/** Counts every WebAuthn ceremony this page starts (`get` and `create`). */
 async function countCeremonies(context: BrowserContext) {
 	await context.addInitScript(() => {
 		const w = window as unknown as { __ceremonies: number };
@@ -50,17 +40,13 @@ const realtime = mockRealtime;
 
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Prove Human" });
 
-/** Goes home without reloading the page. */
 async function home(page: Page) {
 	await page.evaluate(() => {
 		location.hash = "#/";
 	});
 }
 
-/** The nav's Prove Human item says whether this tab is proven. */
 async function expectProven(page: Page, yes: boolean) {
-	// The desktop sidebar or the phone's Settings, by hash: a full
-	// navigation would be a reload.
 	await home(page);
 	if (phone()) await page.getByTestId("tab-settings").click();
 	await expect(
@@ -71,7 +57,6 @@ async function expectProven(page: Page, yes: boolean) {
 	);
 }
 
-/** Answers apparish-auth's pending permission prompt with Allow once. */
 async function allowOnce(page: Page, authId: string) {
 	await page.goto(
 		`${localhostBase()}/#/approval/${encodeURIComponent(authId)}`,
@@ -98,8 +83,6 @@ test.describe("Prove Human once", () => {
 		request,
 	}) => {
 		const authId = await agentId(request, "name=apparish-auth");
-		// 1. A permission prompt, unproven: Prove Human opens inline, one
-		// passkey check makes the passkey and the session, the answer goes on.
 		await allowOnce(page, authId);
 		await expect(sheet(page)).toContainText("To answer this prompt");
 		await sheet(page)
@@ -111,7 +94,6 @@ test.describe("Prove Human once", () => {
 		);
 		expect(await ceremonies(page)).toBe(1);
 
-		// 2. Another prompt (an omp confirm dialog): no check.
 		const ompId = await agentId(request, "name=omp@apparish");
 		await realtime(request, {
 			action: "interaction",
@@ -122,7 +104,6 @@ test.describe("Prove Human once", () => {
 			`${localhostBase()}/#/approval/${encodeURIComponent(ompId)}`,
 		);
 		const confirm = page.locator('.interaction-card[data-kind="confirm"]');
-		// Proven, and the prompt is local: the button promises no Face ID.
 		await expect(
 			confirm.getByRole("button", { name: "Yes", exact: true }),
 		).toBeVisible();
@@ -132,7 +113,6 @@ test.describe("Prove Human once", () => {
 		);
 		await expect(sheet(page)).toHaveCount(0);
 
-		// 3. A question (an interaction): answered with the session.
 		await realtime(request, {
 			action: "interaction",
 			id: authId,
@@ -154,7 +134,6 @@ test.describe("Prove Human once", () => {
 		await expect(sheet(page)).toHaveCount(0);
 
 		if (!phone()) {
-			// 4. Send as the operator: no Prove Human, receipts follow.
 			await home(page);
 			await page.locator('[data-node="m:studio/p:apparish"] .chev').click();
 			await page
@@ -169,7 +148,6 @@ test.describe("Prove Human once", () => {
 			);
 			await expect(sheet(page)).toHaveCount(0);
 
-			// 5. Stop a busy agent on this machine: no Prove Human.
 			const busy = (
 				await apiGet<AgentsPage>(
 					request,
@@ -187,7 +165,6 @@ test.describe("Prove Human once", () => {
 			await expect(sheet(page)).toHaveCount(0);
 		}
 
-		// One WebAuthn ceremony in all.
 		expect(await ceremonies(page)).toBe(1);
 		await expectProven(page, true);
 	});
@@ -204,10 +181,8 @@ test.describe("Prove Human once", () => {
 			.click();
 		await expect(sheet(page)).toHaveCount(0);
 
-		// A second tab of the same machine's app is proven at once.
 		const second = await context.newPage();
 		await second.goto(`${localhostBase()}/`);
-		// The same browser's Face ID (the cards check for one).
 		await addAuthenticator(second, context);
 		await expectProven(second, true);
 		await realtime(request, { action: "restore" });
@@ -218,7 +193,6 @@ test.describe("Prove Human once", () => {
 		await expect(sheet(second)).toHaveCount(0);
 		expect(await ceremonies(second)).toBe(0);
 
-		// Sign out in the second tab: the first tab is signed out too.
 		await home(second);
 		if (phone()) await second.getByTestId("tab-settings").click();
 		await second
@@ -245,7 +219,6 @@ test.describe("Prove Human once", () => {
 			.click();
 		await expect(sheet(page)).toHaveCount(0);
 
-		// Another tab holds the token: a reload takes it back from there.
 		const other = await context.newPage();
 		await other.goto(`${localhostBase()}/`);
 		await expectProven(other, true);
@@ -253,8 +226,6 @@ test.describe("Prove Human once", () => {
 		await expectProven(page, true);
 		await other.close();
 
-		// Alone: a reload in a browser tab (desktop or phone) forgets it, so
-		// the next gated action asks again.
 		await page.reload();
 		await expectProven(page, false);
 		expect(
@@ -268,11 +239,9 @@ test.describe("Prove Human once", () => {
 		request,
 	}) => {
 		test.skip(!phone(), "the installed app is a phone's");
-		// Running from the home screen: (display-mode: standalone).
 		await context.addInitScript(() => {
 			const mm = window.matchMedia.bind(window);
 			window.matchMedia = (q: string) =>
-				// A query that always matches stands in (a real MediaQueryList).
 				mm(q === "(display-mode: standalone)" ? "(min-width: 0px)" : q);
 		});
 		await page.reload();
@@ -282,11 +251,8 @@ test.describe("Prove Human once", () => {
 			.getByRole("button", { name: /^Prove with/ })
 			.click();
 		await expect(sheet(page)).toHaveCount(0);
-		// Restore first: its live update must not land while the sheet opens.
 		await realtime(request, { action: "restore" });
 		await page.reload();
-		// Straight to the prompt (a home → sheet hop mid-transition can drop
-		// the phone's sheet): answered with the kept session, no check.
 		await allowOnce(page, authId);
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/Allowed once by You · passkey session/,

@@ -12,7 +12,6 @@ test("wide Home opens a recent session beside the agent tree", async ({
 	const { items } = (await response.json()) as {
 		items: { id: string; name: string; machineId: string }[];
 	};
-	// Hold the initial ordering while the mock emits activity updates.
 	await page.route("**/api/v1/recent", (route) => route.fulfill({ response }));
 	const session = items[0]!;
 	await page.setViewportSize({ width: 951, height: 669 });

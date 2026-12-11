@@ -1,18 +1,3 @@
-/**
- * Load-path benchmark: how long the app takes to show the machine tree and
- * agent rows, on a real throwaway daemon (web/e2e/real/daemon.ts: temp HOME
- * and PULSAR_HOME, scanners off, fake agents) behind a latency proxy.
- *
- *   bun web/scripts/listperf.ts [--rtt 150] [--runs 3] [--out file.json]
- *
- * Profiles: desktop Chromium and WebKit "iPhone 13 Mini"; cold (fresh
- * context) and warm (a reload in the same context: HTTP cache, service
- * worker, localStorage); with and without 4x CPU throttling (Chromium, CDP).
- * The proxy delays every chunk by RTT/2 each way (TCP-level, so connection
- * setup pays the RTT too); it works for WebKit, which has no CDP throttling.
- * Marks come from the page itself (performance.now() when the first row
- * appears) and requests from Resource Timing, all relative to navigation.
- */
 import { writeFileSync } from "node:fs";
 import {
 	arg,
@@ -32,7 +17,6 @@ const RTT = Number(arg("rtt", "150"));
 const RUNS = Number(arg("runs", "3"));
 const OUT = arg("out", "");
 const ONLY = arg("only", "");
-// --tls: the daemon's HTTPS server (HTTP/2; --h1: HTTP/1.1 only).
 const TLS = process.argv.includes("--tls");
 const H1 = process.argv.includes("--h1");
 const TLS_PORT = DAEMON_PORT + 2;
@@ -87,8 +71,6 @@ async function measure(
 	});
 	const out: Run[] = [];
 	for (const visit of ["cold", "warm"] as const) {
-		// Warm: a new page in the same context (HTTP cache, the service
-		// worker the cold visit installed, localStorage).
 		const page = await context.newPage();
 		if (cpu > 1 && profile === "desktop") {
 			const cdp = await context.newCDPSession(page);
@@ -115,10 +97,8 @@ async function measure(
 				{ timeout: 5000 },
 			)
 			.catch(() => {});
-		// Let late requests (children, stream) land in Resource Timing.
 		await page.waitForTimeout(300);
 		if (visit === "cold") {
-			// The last-screen snapshot is written a second after the screen settles.
 			await page
 				.waitForFunction(
 					() => localStorage.getItem("pulsar.snapshot"),
@@ -126,7 +106,6 @@ async function measure(
 					{ timeout: 5000 },
 				)
 				.catch(() => {});
-			// The service worker installs (precache) before the warm visit.
 			await waitForSwActive(page);
 		}
 		const r = await page.evaluate(() => {
@@ -203,7 +182,6 @@ for (const [k, rs] of groups) {
 		`${p!.padEnd(16)} ${v!.padEnd(5)} ${m("shell").padStart(6)} ${m("tree").padStart(6)} ${m("children").padStart(9)} ${m("agent").padStart(6)}`,
 	);
 }
-// One waterfall per group (the last run): what started when.
 for (const [k, rs] of groups) {
 	const r = rs[rs.length - 1]!;
 	printWaterfall(

@@ -1,12 +1,6 @@
 import { expect, ready, test } from "./fixtures.ts";
 import { isPhone } from "./helpers.ts";
 
-/**
- * Toasts (src/lib/toast.ts) render under the production CSP: Sonner's own
- * <style> is stripped at build time and its stylesheet loads as a file, so
- * the toast is styled and the console stays clean (the `errors` fixture
- * fails the test on any CSP violation).
- */
 test("a toast overlays the page without shifting it and its action works", async ({
 	page,
 }) => {

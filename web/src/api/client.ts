@@ -116,7 +116,6 @@ export class ApiError extends Error {
 	}
 }
 
-/** Extracts a readable error message from an API or runtime error. */
 export function errorText(
 	err: unknown,
 	fallback = "Something went wrong.",
@@ -134,21 +133,9 @@ function query(params: Record<string, string | number | null | undefined>) {
 	return s ? `?${s}` : "";
 }
 
-/**
- * The passkey session's bearer token (Face ID / Touch ID once per lifetime).
- * In memory by default. Kept in localStorage (so a reload keeps it) only on
- * the installed app (home-screen PWA) on a phone or tablet (iOS, iPadOS,
- * Android) that runs no pulsar (`/hello` says `persistSession`), never in
- * a browser tab and never on a desktop: on a computer, agents
- * may run without pulsar, and a token on disk is readable by them. The
- * daemon also refuses the token from any other tailnet node. Cookies would
- * not help: they are not scoped by port either. The daemon stores only the
- * token's hash and can revoke it.
- */
 const TOKEN_KEY = "pulsar.session";
 let persist = false;
 let sessionToken: string | null = (() => {
-	// A token an older version left on a desktop's disk goes now.
 	if (!mayPersist()) {
 		removeStorage(TOKEN_KEY);
 		return null;
@@ -157,7 +144,6 @@ let sessionToken: string | null = (() => {
 })();
 proven.value = Boolean(sessionToken);
 
-/** The installed app (home-screen PWA) on a phone or tablet: the only place a token may persist. */
 function mayPersist(): boolean {
 	try {
 		return mobilePlatform() && installedApp();
@@ -166,7 +152,6 @@ function mayPersist(): boolean {
 	}
 }
 
-/** Running as an installed app (home-screen PWA), not in a browser tab. */
 export function installedApp(
 	w: {
 		matchMedia?: (q: string) => { matches: boolean };
@@ -179,7 +164,6 @@ export function installedApp(
 	);
 }
 
-/** iOS, iPadOS (which says "Macintosh", with touch) or Android. */
 export function mobilePlatform(
 	nav:
 		| { userAgent: string; maxTouchPoints?: number }
@@ -191,7 +175,6 @@ export function mobilePlatform(
 	return /\bMacintosh\b/.test(ua) && (nav.maxTouchPoints ?? 0) > 1;
 }
 
-/** Holds `token` (null: none) in memory, and on disk only where `persist` allows. */
 function holdToken(token: string | null) {
 	sessionToken = token;
 	proven.value = Boolean(token);
@@ -200,17 +183,11 @@ function holdToken(token: string | null) {
 
 const peerListeners = new Set<() => void>();
 
-/** Runs `fn` when another tab hands this one a token or drops it. */
 export function onPeerSession(fn: () => void): () => void {
 	peerListeners.add(fn);
 	return () => peerListeners.delete(fn);
 }
 
-/**
- * This browser's open tabs of the app share one session (memory to memory,
- * see `prove/share.ts`): proving in one proves them all, and a tab opened or
- * reloaded while another is open is proven at once.
- */
 const shared = shareToken({
 	get: () => sessionToken,
 	adopt: (token) => {
@@ -219,36 +196,25 @@ const shared = shareToken({
 	},
 });
 
-/** The one place this tab's token changes; every other open tab follows. */
 export function setSessionToken(token: string | null) {
 	const prev = sessionToken;
 	holdToken(token);
 	if (token !== prev) shared.announce(token, prev);
 }
 
-/** Waits (briefly) for another tab's token, so a fresh tab doesn't ask again. */
 export async function sessionReady(): Promise<void> {
 	if (!sessionToken) await shared.ready;
 }
 
-/** From /hello: may the token outlive a reload here? Never on a desktop. */
 export function setSessionPersist(v: boolean) {
 	v = v && mayPersist();
 	persist = v;
-	// A machine with agents: never leave a token on its disk.
 	if (!v) removeStorage(TOKEN_KEY);
 	else if (sessionToken) writeStorage(TOKEN_KEY, sessionToken);
 }
 
-/** The session token each /hello response was asked with. */
 const helloToken = new WeakMap<Hello, string | null>();
 
-/**
- * Drops the token when the daemon no longer knows it (expired, revoked), so
- * the next action opens Prove Human instead of sending unverified. Only when
- * this /hello carried the token we hold now: an answer to a request sent
- * before proving finished says nothing about the new token.
- */
 export function dropStaleSession(h: Hello) {
 	if (!h.session && sessionToken && helloToken.get(h) === sessionToken)
 		setSessionToken(null);
@@ -258,7 +224,6 @@ export function hasSessionToken() {
 	return Boolean(sessionToken);
 }
 
-/** Headers for authenticated API requests and SSE streams. */
 export function authHeaders(
 	extra?: Record<string, string>,
 ): Record<string, string> {
@@ -269,10 +234,6 @@ export function authHeaders(
 	};
 }
 
-/**
- * How long to wait before trying again after a 503 (`Retry-After` in
- * seconds, else `fallback`), capped at `cap` ms.
- */
 export function retryAfterMs(
 	res: { headers: Headers },
 	fallback: number,
@@ -282,7 +243,6 @@ export function retryAfterMs(
 	return Number.isFinite(v) && v > 0 ? Math.min(v * 1000, cap) : fallback;
 }
 
-/** Quiet retries of a 503 `identity_unavailable` (a slow Tailscale lookup). */
 const IDENTITY_RETRIES = 3;
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -294,13 +254,6 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 		});
 	});
 
-/**
- * What a failed response means for the app. 403 is the wrong-account screen
- * only for `not_owner` (or an old daemon's 403 without a code); any other
- * 403 (`bad_origin`) is a plain error. A 503 `identity_unavailable` that
- * outlived its retries is a plain error too: the reads poll again, and the
- * screen never says "Wrong Tailscale account" for a slow lookup.
- */
 export function failureKind(
 	status: number,
 	body: ApiErrorBody | null,
@@ -313,7 +266,6 @@ export function failureKind(
 	return "http";
 }
 
-/** How long a response public/preload.js started stays usable. */
 const PRELOAD_MS = 10_000;
 
 type Preloaded = {
@@ -322,10 +274,6 @@ type Preloaded = {
 	token: string | null;
 };
 
-/**
- * The response public/preload.js started for exactly this path, once: only
- * with the session token this request would send, and while fresh.
- */
 export function takePreload(
 	path: string,
 	token: string | null,
@@ -339,7 +287,6 @@ export function takePreload(
 	return p.token === token && now - p.at < PRELOAD_MS ? p.res : null;
 }
 
-/** A request to the daemon's API (`/api/v1<path>`) with this tab's session. */
 export async function request<T>(
 	path: string,
 	init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
@@ -348,9 +295,7 @@ export async function request<T>(
 		let res: Response;
 		const preloaded =
 			attempt === 0 && !init.method && init.body === undefined && !init.signal
-				? // A page asked with `?stream=` takes the plain preloaded page (a
-					// link opened before the stream: its subscription runs alongside).
-					takePreload(path.replace(/\?stream=[^&]*$/, ""), sessionToken)
+				? takePreload(path.replace(/\?stream=[^&]*$/, ""), sessionToken)
 				: null;
 		try {
 			const hit = preloaded ? await preloaded : null;
@@ -412,7 +357,6 @@ export const api = {
 		sort?: TreeSort;
 		cursor?: string | null;
 		limit?: number;
-		/** Branches to include (`default`: the first-visit expansion). */
 		expand?: string | null;
 	}) => request<TreePage>(`/tree${query(p)}`),
 	children: (
@@ -427,7 +371,6 @@ export const api = {
 	attention: () => request<AttentionList>("/attention"),
 	recent: () => request<{ items: AgentRow[] }>("/recent"),
 	agent: (id: string) => request<AgentRow>(`/agents/${enc(id)}`),
-	/** An agent's subagents (never in `/agents`). */
 	subagents: (agentId: string, includeOlder = false) =>
 		request<SubagentList>(
 			`/agents/${enc(agentId)}/subagents${includeOlder ? "?includeOlder=1" : ""}`,
@@ -453,16 +396,8 @@ export const api = {
 		),
 	search: (q: string, signal?: AbortSignal) =>
 		request<SearchResponse>(`/search${query({ q })}`, { signal }),
-	/**
-	 * Dry run or send. A 409 (`confirm`, `drift`, `stale_token`) carries a
-	 * fresh dry run: it comes back as a result with `reconfirm` set, so the
-	 * caller shows the confirmation and resends with the new token.
-	 */
 	send: async (body: SendRequest): Promise<SendResult> => {
 		try {
-			// A real send goes out as the human operator only with a passkey
-			// session: unproven, Prove Human opens first. The operator may send
-			// without proof (framed as unverified) or cancel the send.
 			const prove = async () => {
 				const r = await proveHuman("send", { allowSkip: !sharedAccess });
 				if (r === "cancelled") throw new SendCancelled();
@@ -480,7 +415,6 @@ export const api = {
 			try {
 				return await postSend();
 			} catch (e) {
-				// The proof expired or was revoked: prove again, then send.
 				if (!(e instanceof ApiError) || e.code !== "session_required") throw e;
 				setSessionToken(null);
 				await prove();
@@ -500,13 +434,8 @@ export const api = {
 			throw err;
 		}
 	},
-	/** Messages not yet in an agent's conversation (the queue strip). */
 	queue: (agentId: string) =>
 		request<QueueList>(`/agents/${enc(agentId)}/queue`),
-	/**
-	 * Withdraw, send now or edit one queued message. Someone else's message
-	 * needs `assertion` on another machine (see `acting`).
-	 */
 	queueAct: (
 		agentId: string,
 		messageId: string,
@@ -521,7 +450,6 @@ export const api = {
 		request<ReceiptsPage>(
 			`/messages/${enc(messageId)}/receipts${query({ cursor })}`,
 		),
-	/** With `stream`, the daemon subscribes that event stream to the transcript first. */
 	transcript: (
 		agentId: string,
 		cursor?: string | null,
@@ -532,35 +460,26 @@ export const api = {
 			`/agents/${enc(agentId)}/transcript${query({ cursor, stream })}`,
 			{ signal },
 		),
-	/** What the agent's git worktree has dirty (the diff viewer). */
 	changes: (agentId: string, mode: ChangesMode, cursor?: string) =>
 		request<ChangesSummary>(
 			`/agents/${enc(agentId)}/changes${query({ mode, cursor })}`,
 		),
-	/** The pool's token usage, priced on this node. */
 	usage: (p: { period: UsagePeriod; tz: number }) =>
 		request<UsageReport>(`/usage${query({ period: p.period, tz: p.tz })}`),
-	/** One agent's tokens, cost and context. */
 	agentUsage: (agentId: string) =>
 		request<AgentUsage>(`/agents/${enc(agentId)}/usage`),
-	/** Every machine in the pool, at once; each report comes from `machineDiagnostics`. */
 	diagnostics: () => request<DiagnosticsReport>("/diagnostics"),
-	/** One machine's `pulsar doctor` report; `refresh` runs doctor again now. */
 	machineDiagnostics: (machineId: string, refresh = false) =>
 		request<MachineDiagnostics>(
 			`/diagnostics/${enc(machineId)}${query({ refresh: refresh ? 1 : null })}`,
 		),
-	/** Plan usage limits (every machine's last readings) and when to warn. */
 	usageLimits: () => request<UsageLimits>("/usage/limits"),
-	/** Turn limit warnings on or off, or set their thresholds. */
 	setUsageLimits: (change: Partial<LimitSettings>) =>
 		put<UsageLimits>("/usage/limits", change),
-	/** Set a model's price (dollars per million tokens), or null to drop the edit. */
 	setUsagePrice: (
 		model: string,
 		price: Omit<UsagePrice, "model" | "source"> | null,
 	) => put<{ prices: UsagePrice[] }>("/usage/prices", { model, price }),
-	/** One changed file's unified diff. */
 	changeFile: (
 		agentId: string,
 		mode: ChangesMode,
@@ -570,27 +489,18 @@ export const api = {
 		request<FileDiff>(
 			`/agents/${enc(agentId)}/changes/file${query({ mode, path, cursor })}`,
 		),
-	/** What the git actions need about the agent's worktree (features/git). */
 	gitStatus: (agentId: string) =>
 		request<GitStatus>(`/agents/${enc(agentId)}/git/status`),
-	/** The branch's PR for review: files, threads, checks (features/prreview). */
 	gitReview: (agentId: string) =>
 		request<GitPrReview>(`/agents/${enc(agentId)}/git/review`),
-	/** One file's patch at the PR's head. */
 	gitReviewFile: (agentId: string, path: string) =>
 		request<GitReviewPatch>(
 			`/agents/${enc(agentId)}/git/review/file${query({ path })}`,
 		),
-	/** The branch's PR with checks and review comments. */
 	gitPr: (agentId: string) =>
 		request<GitPrDetails>(`/agents/${enc(agentId)}/git/pr`),
-	/** The GitHub issue the agent works on (src/service/issues.ts). */
 	issue: (agentId: string) =>
 		request<IssueDetails>(`/agents/${enc(agentId)}/issue`),
-	/**
-	 * Commit, push or PR: acting ops (Prove Human here; a remote agent's
-	 * machine checks one passkey assertion for exactly these params).
-	 */
 	gitAct: <T>(
 		agentId: string,
 		what:
@@ -610,11 +520,6 @@ export const api = {
 			`/agents/${enc(agentId)}/git/${what}`,
 			params,
 		),
-	/**
-	 * Opens an upload of files for an agent (the `attachments.upload` act;
-	 * call through `api.acting`, which passes the assertion for another
-	 * machine). Then `uploadAttachment` per file.
-	 */
 	attachments: (
 		agentId: string,
 		manifest: AttachmentManifest,
@@ -624,7 +529,6 @@ export const api = {
 			manifest,
 			...(assertion !== undefined ? { assertion } : {}),
 		}),
-	/** An agent's modes and the current one (src/service/controls.ts). */
 	modes: (agentId: string, signal?: AbortSignal) =>
 		request<AgentModes>(`/agents/${enc(agentId)}/modes`, { signal }),
 	implementCodexPlan: (agentId: string, planId: string) =>
@@ -635,14 +539,8 @@ export const api = {
 			{ planId },
 			{ reason: "control" },
 		),
-	/** The composer's `/` menu: commands and skills for one agent. */
 	commands: (agentId: string, signal?: AbortSignal) =>
 		request<CommandCatalog>(`/agents/${enc(agentId)}/commands`, { signal }),
-	/**
-	 * Switch an agent's mode, or run one `/name args` line in its session:
-	 * acting ops (Prove Human here; a remote agent's machine checks one
-	 * passkey assertion for exactly this mode or line).
-	 */
 	setMode: (agentId: string, mode: string) =>
 		api.actPost<ControlResult>(
 			"agents.mode",
@@ -669,30 +567,25 @@ export const api = {
 			{ line },
 			{ reason: "control" },
 		),
-	/** The composer's `@` menu: files in the agent's folder. */
 	files: (agentId: string, q: string, signal?: AbortSignal) =>
 		request<FileSearch>(`/agents/${enc(agentId)}/files${query({ q })}`, {
 			signal,
 		}),
-	/** The file viewer: one folder of the agent's folder ("" for its top). */
 	fileTree: (agentId: string, path: string, signal?: AbortSignal) =>
 		request<FileTree>(
 			`/agents/${enc(agentId)}/files/tree${query({ path: path || null })}`,
 			{ signal },
 		),
-	/** The file viewer: one file's text, or what kind of file it is. */
 	fileContent: (
 		agentId: string,
 		path: string,
 		signal?: AbortSignal,
-		/** Show a secret-looking file (the operator tapped Show). */
 		reveal = false,
 	) =>
 		request<FileContent>(
 			`/agents/${enc(agentId)}/files/content${query({ path, reveal: reveal ? 1 : null })}`,
 			{ signal },
 		),
-	/** An image file's bytes, for a blob: URL (they need this tab's headers). */
 	fileImage: async (agentId: string, path: string, signal?: AbortSignal) => {
 		const res = await fetch(
 			`${API_BASE}/agents/${enc(agentId)}/files/content${query({ path, raw: 1 })}`,
@@ -707,12 +600,6 @@ export const api = {
 			throw new ApiError(failureKind(res.status, null), res.status, null);
 		return res.blob();
 	},
-	/**
-	 * Interrupt/stop an agent; only when `/hello` lists the `stop` feature. A
-	 * local agent uses this node's passkey session. An agent on another
-	 * machine is a relayed ceremony: its home node issues the challenge, the
-	 * passkey signs here, and the home node verifies it (one Face ID per Stop).
-	 */
 	stop: async (agentId: string) => {
 		if (!agentId.split("/sub:", 1)[0]?.includes("/"))
 			return withSession(
@@ -731,7 +618,6 @@ export const api = {
 		target: { agent?: string; machine?: string },
 		params: unknown,
 		send: (assertion?: unknown) => Promise<T>,
-		/** What the Prove Human sheet says it is for. */
 		reason: ProveReason = "act",
 	): Promise<T> => {
 		const remote = target.agent
@@ -773,7 +659,6 @@ export const api = {
 		),
 	approval: (requestId: string) =>
 		request<Approval>(`/approvals/${enc(requestId)}`),
-	/** Passkey request options whose challenge covers this prompt and this answer. */
 	approvalOptions: (
 		requestId: string,
 		decision: ApprovalDecision,
@@ -785,11 +670,6 @@ export const api = {
 			...(note ? { note } : {}),
 			...(answer ? { answer } : {}),
 		}),
-	/**
-	 * Decide an approval: with a passkey assertion, or (a prompt on this
-	 * machine) with this browser's passkey session plus the card's input hash
-	 * and listed rules. Only with the `approvals` feature.
-	 */
 	decide: (requestId: string, body: DecideRequest) =>
 		post<DecideResponse>(`/approvals/${enc(requestId)}/decide`, body),
 	passkeyRegisterOptions: (body: PasskeyRegisterOptionsRequest) =>
@@ -808,13 +688,11 @@ export const api = {
 	revokeSession: (id: string) =>
 		post<{ ok: boolean }>(`/sessions/${enc(id)}/revoke`, {}),
 	pushKey: () => request<PushKey>("/push/key"),
-	/** Notifications on or off take a passkey session (Prove Human first). */
 	pushSubscribe: (sub: PushSubscribeRequest) =>
 		withSession(
 			() => post<{ ok: boolean }>("/push/subscribe", sub),
 			"notifications",
 		),
-	/** This browser's finish/fail settings, kept with its subscription (read when none given). */
 	pushSettings: (body: PushSettingsRequest) =>
 		post<PushSettings>("/push/settings", body),
 	pushUnsubscribe: (endpoint: string) =>
@@ -822,12 +700,10 @@ export const api = {
 			() => post<{ ok: boolean }>("/push/unsubscribe", { endpoint }),
 			"notifications",
 		),
-	/** Also starts this browser's session: registering took Face ID / Touch ID. */
 	passkeyRegisterVerify: (response: Record<string, unknown>) =>
 		post<PasskeyRegisterResponse>("/passkeys/register/verify", { response }),
 	subscribe: (streamId: string, sub: Subscription) =>
 		put<{ ok: boolean }>(`/subscriptions/${enc(streamId)}?ifOpen=1`, sub),
-	/** Open an interactive PTY terminal (attach or shell) for an agent. */
 	openTerminal: (agentId: string, params: TerminalOpenParams = {}) => {
 		const body = {
 			mode: (params.mode ?? "shell") as TerminalMode,
@@ -918,12 +794,6 @@ export const api = {
 		}>("/rooms/advisor", body),
 };
 
-/**
- * Makes sure this browser holds a passkey session: unproven, the Prove
- * Human sheet opens (Face ID / Touch ID; a first passkey is made there), and
- * the caller carries on once it's done. Throws `ProveCancelled` when the
- * operator closes the sheet.
- */
 export async function ensureSession(
 	reason: ProveReason = "manual",
 ): Promise<true> {
@@ -934,7 +804,6 @@ export async function ensureSession(
 	return true;
 }
 
-/** The operator closed Prove Human: the action that needed it does not happen. */
 export class ProveCancelled extends Error {
 	constructor() {
 		super("Not proven: nothing was done.");
@@ -942,10 +811,8 @@ export class ProveCancelled extends Error {
 	}
 }
 
-/** The operator cancelled a send at Prove Human. */
 export class SendCancelled extends ProveCancelled {}
 
-/** Ops that change something on an agent's machine (src/service/authorize.ts ACTING_OPS). */
 export type { ActingOp };
 
 async function authenticatePasskey(
@@ -984,10 +851,6 @@ export function attachmentProgress(
 	});
 }
 
-/**
- * One attached file's bytes into an open upload (`PUT`, streamed; XHR for
- * upload progress). Rejects with an ApiError like `request`.
- */
 export function uploadAttachment(
 	agentId: string,
 	upload: string,
@@ -1035,7 +898,6 @@ export function uploadAttachment(
 	});
 }
 
-/** Runs `fn` with a passkey session; asks again once if the daemon says it expired. */
 export async function withSession<T>(
 	fn: () => Promise<T>,
 	reason: ProveReason = "manual",
@@ -1051,20 +913,10 @@ export async function withSession<T>(
 	}
 }
 
-/** Survives reconnects and hidden-tab closes, so the stream resumes with Last-Event-ID. */
 let lastId: string | null = null;
 
-/**
- * The daemon writes at least a keepalive every 15 s: a stream silent this
- * long is half-open (a sleeping laptop, a dropped tailnet path) and is
- * reopened instead of showing "Live" forever.
- */
 export const EVENTS_STALL_MS = 45_000;
 
-/**
- * One SSE stream per tab. EventSource can't send the `X-Pulsar` header, so
- * this reads `text/event-stream` from fetch and resumes with `Last-Event-ID`.
- */
 export function openEvents(
 	handlers: {
 		onEvent: (e: ServerEvent) => void;
@@ -1102,8 +954,6 @@ export function openEvents(
 				signal: ctrl.signal,
 			});
 			if (!res.ok || !res.body) {
-				// A slow identity lookup (503 `identity_unavailable`) or a restart:
-				// retry quietly ("Reconnecting…"), when the daemon says to.
 				if (res.status === 503) retry = retryAfterMs(res, retry);
 				throw new Error(`events ${res.status}`);
 			}
@@ -1143,7 +993,6 @@ export function openEvents(
 	};
 }
 
-/** A dry run, a send, or a 409's fresh dry run, for the composer and builder. */
 export function normalizeSend(r: SendResponse): SendResult {
 	if (r.dryRun)
 		return {

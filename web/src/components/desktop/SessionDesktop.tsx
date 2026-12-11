@@ -55,12 +55,6 @@ const TerminalDrawer = lazyChunk<{
 	nonce: number;
 }>(() => import("../../features/terminal/TerminalDrawer.tsx"));
 
-/**
- * The desktop agent screen: its own chrome (header with live status and
- * Stop) around the shared conversation (with any prompt card inline) and
- * composer (session/SessionView.tsx, which the phone wraps in its own
- * chrome). Route `#/a/<id>`, or `#/approval/<id>` with the prompt card focused.
- */
 function SessionDesktopImpl({
 	id,
 	approval,
@@ -68,15 +62,12 @@ function SessionDesktopImpl({
 }: {
 	id: string;
 	approval?: boolean;
-	/** `#/changes/<id>`: the changes panel open (on this file). */
 	changes?: { file: string | null };
 }) {
 	const agent = useAgent(id).data ?? findAgent(id);
 	const panel = useChangesPanel(id, !!changes);
 	const savedChildren =
 		agent?.archived && subagentsLabel(agent.subagents, true);
-	// `#/approval/<id>` (Needs You, a push, a badge): the conversation, with
-	// its inline prompt card in view and focused.
 	const att = useApprovalItem(id);
 	const pending = att?.approval?.state === "pending";
 	useEffect(() => {
@@ -204,7 +195,6 @@ function DesktopConversation({
 	const canCheckpoints = Boolean(
 		agent && !agent.archived && !id.includes("/sub:") && agent.cwd,
 	);
-	// Stable: the transcript memoizes on it.
 	const messageActions = useCallback(
 		(m: MessageAction) => {
 			return m.kind === "assistant" ? (
@@ -258,7 +248,6 @@ function DesktopConversation({
 		const el = localRootRef.current;
 		if (!el) return;
 		const onCtx = (e: MouseEvent) => {
-			// Leave the browser's menu for selected text and links.
 			if (
 				window.getSelection()?.toString() ||
 				(e.target as HTMLElement).closest("a")
@@ -323,7 +312,6 @@ function DesktopConversation({
 
 export default observer(SessionDesktopImpl);
 
-/** The subagent page lives in this chunk too (DesktopLayout loads it from here). */
 export const SubagentDesktop = observer(function SubagentDesktop({
 	id,
 	changes,
@@ -357,5 +345,4 @@ export const SubagentDesktop = observer(function SubagentDesktop({
 		</DesktopConversation>
 	);
 });
-/** The operator's prompts (no conversation): see PromptDialog.tsx. */
 export { PromptDialog } from "./PromptDialog.tsx";

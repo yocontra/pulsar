@@ -16,7 +16,6 @@ const realRpc: Rpc = (calls) => codexRpc(calls, { experimental: true });
 
 const submits = new Map<string, Promise<DeliveryResult>>();
 
-/** Put the message in Codex's queue, then ask it to atomically start that item if idle. */
 export async function wakeCodexQueue(
 	threadId: string | null,
 	text: string,
@@ -109,8 +108,6 @@ async function submit(
 		);
 		item = result?.queuedSubmission;
 	} catch (error) {
-		// These refusals occur before the server adds anything. A lost reply
-		// or an internal error needs positive evidence before we can retry.
 		if (
 			error instanceof CodexRpcError &&
 			[-32600, -32601, -32602].includes(error.code)
@@ -138,8 +135,6 @@ async function submit(
 			}
 		);
 	}
-	// Historically the CLI's --resume resumed a saved root after queueing.
-	// Use the same exact ID, with no settings or history overrides.
 	const resume: [string, unknown][] = unloaded
 		? [["thread/resume", { threadId, excludeTurns: true }]]
 		: [];
@@ -164,12 +159,9 @@ async function submit(
 			| undefined;
 		if (result?.turn?.id && result.turn.status === "inProgress") return started;
 	} catch {}
-	// The app server can start the head automatically, including on resume.
-	// Confirm exact consumption if the explicit start misses it.
 	return (await consumed()) ?? queued;
 }
 
-/** Read only. Absence of the exact provider ID is never grounds to resend it. */
 export async function codexInputPosition(
 	{ threadId, inputId }: ProviderDelivery,
 	rpc: Rpc = realRpc,
@@ -188,8 +180,6 @@ export async function codexInputPosition(
 					.findIndex((item) => item.clientId === inputId) ?? -1;
 			if (at >= 0) return at;
 		}
-	} catch {
-		// A reconnect or an unavailable app server supplies no evidence.
-	}
+	} catch {}
 	return -1;
 }

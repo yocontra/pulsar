@@ -67,7 +67,6 @@ function response(row: Json) {
 	};
 }
 
-/** Independently tracked provider responses, not the last response in each ACP prompt. */
 export async function scanGooseUsage(
 	store: Store,
 	path: string,
@@ -85,8 +84,6 @@ export async function scanGooseUsage(
 	const source = openReadOnlyDb(path);
 	let stored = 0;
 	try {
-		// The maximum row ID fixes the scope of this pass without keeping a long
-		// read transaction on the writer's WAL. Goose appends AUTOINCREMENT rows.
 		const max =
 			count(
 				source.prepare("SELECT MAX(id) AS id FROM usage_ledger").get()?.id,
@@ -100,8 +97,6 @@ export async function scanGooseUsage(
 				AND u.cost_source IS NOT 'carried_forward'
 			ORDER BY u.id LIMIT ${WINDOW_BATCH}`);
 		if (replaced) {
-			// Goose can reuse a session ID in a different database. Rebuild
-			// the configured source instead of mixing unrelated sessions.
 			withTransaction(store, (db) => {
 				db.exec("DELETE FROM usage_hourly WHERE harness='goose'");
 				store.metaSet(cursorKey, `${identity}0`);

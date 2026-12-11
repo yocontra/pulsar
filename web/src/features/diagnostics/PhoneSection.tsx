@@ -1,4 +1,3 @@
-/** Settings → "Diagnostics" on the phone: a row that opens the page. */
 import { StethoscopeIcon } from "lucide-react";
 import { navigate } from "../../lib/router.ts";
 import { LinkRow, RowIcon } from "../../mobile/ui/rows.tsx";

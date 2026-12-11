@@ -62,14 +62,11 @@ import type {
 	Scanned,
 } from "./types.ts";
 
-/** The tmux pane id (`%9`) in a session record's `tmux` field. */
 function tmuxPane(rec: ClaudeSessionRecord | null): string | null {
 	const m = /(%\d+)$/.exec(rec?.tmux ?? "");
 	return m && isPane(m[1]) ? m[1] : null;
 }
 
-/** An Escape key can stop only the exact conversation running as the pane's
- * root process. A parent shell can change its foreground job between checks. */
 async function ownedClaudePane(pid: number, session: string) {
 	const rec = await readClaudeSessionAsync(pid);
 	const pane = tmuxPane(rec);
@@ -88,8 +85,6 @@ function canInterruptClaude(agent: Agent) {
 	const hit = stopPanes.get(pid);
 	if (hit?.session === sessionId && Date.now() - hit.at < 5000)
 		return hit.owned;
-	// Refresh a known pane without briefly hiding the control. Dispatch verifies
-	// both the session file and tmux again before it sends a key.
 	const entry = {
 		session: sessionId,
 		at: Date.now(),
@@ -107,8 +102,6 @@ function canInterruptClaude(agent: Agent) {
 	return entry.owned;
 }
 
-/** Observe Claude's own acknowledgement. Watch the directory because the CLI
- * can replace the record instead of updating it in place. */
 async function claudeReturnedIdle(pid: number, sessionId: string) {
 	const idle = async () => {
 		const rec = await readClaudeSessionAsync(pid);
@@ -129,7 +122,6 @@ async function claudeReturnedIdle(pid: number, sessionId: string) {
 				return true;
 		}
 	} catch {
-		// Some filesystems coalesce notifications; check the final record below.
 	} finally {
 		controller.abort();
 		clearTimeout(timer);
@@ -170,16 +162,10 @@ async function interruptClaude(agent: Agent): Promise<InterruptOutcome> {
 	return { result: "interrupted", via };
 }
 
-/**
- * A Claude Code session id as Claude writes it (a UUID): letters, digits
- * and dashes only. A registering client chooses the id, so anything else
- * (`../`, a slash) never reaches a file path.
- */
 export function isClaudeSessionId(id: string): boolean {
 	return /^[A-Za-z0-9-]{1,128}$/.test(id);
 }
 
-/** Claude Code transcript: ~/.claude/projects/<cwd with non-alphanumerics as ->/<session>.jsonl. */
 function claudeTranscriptPath(
 	cwd: string | null,
 	sessionId: string,
@@ -196,7 +182,6 @@ function claudeTranscriptPath(
 const movedTranscripts = new BoundedMap<string, string>(1000);
 const movedMisses = new TtlMissCache<string, true>(5000, 1000);
 
-/** Finds a Claude transcript even if the session moved cwd after startup. */
 export async function claudeTranscript(
 	cwd: string | null,
 	sessionId: string,
@@ -270,7 +255,6 @@ async function delegatedActive(
 	);
 }
 
-/** Every live Claude Code session with an inbox socket (no blocking reads: it runs in the daemon). */
 async function scanClaude(): Promise<Scanned[]> {
 	let files: string[] = [];
 	try {
@@ -318,7 +302,6 @@ async function scanClaude(): Promise<Scanned[]> {
 
 const peerTokenCache = new BoundedMap<string, string | null>(1000);
 
-/** Reads the inbox token a Claude session publishes for peers. */
 async function claudePeerToken(
 	pid: number,
 	socketFile: string,
@@ -340,12 +323,6 @@ async function claudePeerToken(
 	}
 }
 
-/**
- * Claude's cross-session envelope, so the receiver shows who sent it. Only the
- * sender's name is stated. pulsar never states a permission mode (`from-mode`):
- * that is the receiver's safety check, and setup asks the user to allow pulsar
- * through it with Claude's own `crossSessionInbound` setting instead.
- */
 export function claudeEnvelope(fromName: string, body: string): string {
 	const name = `${fromName} via Pulsar`.replace(/["<>\n\r]/g, "").slice(0, 120);
 	const safe = body.replace(
@@ -359,14 +336,7 @@ const claudeJson = () =>
 	join(process.env.CLAUDE_CONFIG_DIR || homedir(), ".claude.json");
 const claudeSettings = () => join(configDir(), "settings.json");
 
-/** What marks pulsar's PermissionRequest hook in Claude's settings. */
 const APPROVAL_HOOK_MARKER = " hook claude-permission";
-/**
- * Claude's own hook timeout: a day. The command passes it on (`--timeout`),
- * so the daemon keeps a prompt answerable in the app until a minute before
- * Claude gives up on the hook (approvalDeadlineMs). Claude shows its own
- * prompt while the hook runs, so a long wait never holds the terminal up.
- */
 export const APPROVAL_HOOK_TIMEOUT_S = 86_400;
 
 const shellQuote = (s: string) =>
@@ -486,7 +456,6 @@ export function approvalHookIsCurrent(
 	}
 }
 
-/** Removes pulsar's PermissionRequest hook; true when there was one. */
 export function removeApprovalHook(): boolean {
 	if (!installedApprovalHook()) return false;
 	removeHook(claudeSettings(), "PermissionRequest", APPROVAL_HOOK_MARKER);
@@ -511,14 +480,12 @@ function findApprovalHook(): { command: string; timeout?: unknown } | null {
 	return null;
 }
 
-/** The installed hook's timeout in seconds (Claude's default 60 when unset), or null. */
 export function installedApprovalHookTimeout(): number | null {
 	const hook = findApprovalHook();
 	if (!hook) return null;
 	return typeof hook.timeout === "number" ? hook.timeout : 60;
 }
 
-/** pulsar's PermissionRequest hook command in ~/.claude/settings.json, if installed. */
 export function installedApprovalHook(): string | null {
 	return findApprovalHook()?.command ?? null;
 }
@@ -585,7 +552,6 @@ export const claude: HarnessDriver = {
 			if (!socketFile) return changed;
 			const tokenKey = `${pid}:${socketFile}`;
 			const token = await claudePeerToken(pid, socketFile);
-			// `next` lands between tool calls; `later` waits for the turn to end and wakes an idle session.
 			const claudePriority = priority === "urgent" ? "next" : "later";
 			const lines = [
 				...(token ? [JSON.stringify({ type: "auth", token })] : []),
@@ -623,9 +589,7 @@ export const claude: HarnessDriver = {
 					socket.write(`${lines.join("\n")}\n`, (error) => {
 						if (error) return failed(error.message);
 						socket.setTimeout(0);
-						// Yield one poll turn so in-process/local readers receive the frame.
 						setTimeout(() => done({ ok: true, via }), 5);
-						// Give the receiver time to read before closing on macOS.
 						setTimeout(() => {
 							if (!socket.destroyed) socket.end();
 						}, 150).unref();
@@ -635,8 +599,6 @@ export const claude: HarnessDriver = {
 		},
 	},
 
-	// The main log marks subagent records as sidechains (folded under the
-	// Task call); each subagent's own log is `subagents.transcript`.
 	transcript: {
 		async locate(agent) {
 			const file = agent.sessionId
@@ -696,7 +658,6 @@ export const claude: HarnessDriver = {
 									"user",
 								]);
 							},
-							// `claude mcp add-json --scope user` writes ~/.claude.json's mcpServers.
 							check: () => {
 								const entry = getPath(readJsonc(claudeJson(), true), [
 									"mcpServers",

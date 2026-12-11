@@ -1,10 +1,6 @@
 import type { AgentColor } from "../../lib/agent-color.ts";
 import { cx } from "../../lib/cx.ts";
 
-/**
- * A subagent's color as a dot next to its name (lib/agent-color.ts):
- * decorative, the name says who it is. Nothing without a color.
- */
 export function AgentMark({
 	color,
 	className,

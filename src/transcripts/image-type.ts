@@ -1,6 +1,5 @@
 import type { ImageType } from "./types.ts";
 
-/** The image type the bytes start with, if allowed. */
 export function sniffImage(data: Uint8Array): ImageType | null {
 	const at = (i: number, ...bytes: number[]) =>
 		bytes.every((b, j) => data[i + j] === b);

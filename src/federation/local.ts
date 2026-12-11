@@ -4,7 +4,6 @@ import type { PulsarService } from "../service/index.ts";
 import { LIMITS } from "../service/limits.ts";
 import type { Digest, FedAgent } from "./protocol.ts";
 
-/** Decided prompts stay in the record this long, so other nodes show the outcome. */
 const RECENT_APPROVALS_MS = 120_000;
 
 export interface Delta {
@@ -17,7 +16,6 @@ function key(a: FedAgent): string {
 	return JSON.stringify({ ...a, lastSeen: Math.floor(a.lastSeen / 60_000) });
 }
 
-/** This node's own live agents as a snapshot + numbered delta stream. */
 export class LocalFeed {
 	readonly bootId = randomBytes(8).toString("hex");
 	private seq = 0;
@@ -116,7 +114,6 @@ export class LocalFeed {
 			});
 	}
 
-	/** Diffs the registry; publishes a delta when anything changed. */
 	tick(): Delta | null {
 		const next = new Map<string, { agent: FedAgent; key: string }>();
 		for (const agent of this.record())
@@ -147,7 +144,6 @@ export class LocalFeed {
 		};
 	}
 
-	/** Deltas after `seq`, or null when the log no longer reaches back that far. */
 	since(bootId: string, seq: number): Delta[] | null {
 		if (bootId !== this.bootId || seq > this.seq) return null;
 		if (seq === this.seq) return [];
@@ -165,7 +161,6 @@ export class LocalFeed {
 		};
 	}
 
-	/** Live deltas; returns the unsubscribe function. */
 	listen(fn: (d: Delta) => void): () => void {
 		this.listeners.add(fn);
 		return () => {

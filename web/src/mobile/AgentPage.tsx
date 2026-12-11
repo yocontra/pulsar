@@ -1,11 +1,3 @@
-/**
- * An agent: its conversation, the composer in a floating dock, and a bar
- * with the agent's name and live status (AgentBar). The bar's actions:
- * git, Find, Changes and More; at 400 px or less Find moves into More (the
- * title gets the room), and at 360 px or less git does too. A prompt waiting on it shows inline in the
- * conversation; the banner brings it into view.
- */
-
 import {
 	ArrowUpRightIcon,
 	BookMarkedIcon,
@@ -62,14 +54,9 @@ import { SubagentsSection } from "./SubagentsSection.tsx";
 import { Menu, type MenuItem } from "./ui/Menu.tsx";
 import { useMessageMenu } from "./use-message-menu.ts";
 
-/**
- * The bar gives its title the room: at 400 px or less Find moves into More,
- * and at 360 px or less git does too. Changes stays in the bar when available.
- */
 const NARROW_FIND = "(max-width: 400px)";
 const NARROW_GIT = "(max-width: 360px)";
 
-/** The ••• menu's icons: one per action, the + menu's size. */
 const ACTION_ICON: Record<ActionId, LucideIcon> = {
 	files: FolderIcon,
 	pr: GitPullRequestIcon,
@@ -106,7 +93,6 @@ function lineageText(lineage: NonNullable<AgentRow["lineage"]>): string {
 	}
 }
 
-/** The ••• button and its menu (a Konsta popover anchored to it). */
 const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 	const [open, setOpen] = useState(false);
 	const [usageId, setUsageId] = useState<string | null>(null);
@@ -233,18 +219,14 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 	);
 });
 
-/** Isolated clock observer so the 15 s tick doesn't re-render the whole page. */
 const ApprovalBanner = observer(function ApprovalBanner({
 	id,
 }: {
 	id: string;
 }) {
 	const att = approvalItem(id);
-	// An expired prompt no longer waits on the app: its card says so, and
-	// the banner goes (the shared clock ticks every 15 s).
 	const pending =
 		att?.approval?.state === "pending" && att.approval.expiresAt > now.value;
-	// A deep link (`#/approval/<id>`, a push): the card in view and focused.
 	const deep = route.value.view === "approval" && route.value.id === id;
 	useEffect(() => {
 		if (deep && pending) focusPrompt(id, route.peek());
@@ -367,10 +349,6 @@ function AgentPageImpl({ id }: { id: string }) {
 	);
 }
 
-/**
- * The banner's second line: the tool an approval runs, or what a question
- * or dialog asks (never its tool name, `AskUserQuestion` or `ui.confirm`).
- */
 function bannerDetail(ap: Approval): string {
 	const p = ap.prompt;
 	if (!p) return ap.tool;
@@ -382,5 +360,4 @@ function bannerDetail(ap: Approval): string {
 
 export default observer(AgentPageImpl);
 
-/** The subagent page lives in this chunk too (pages.tsx loads it from here). */
 export { default as SubagentPage } from "./SubagentPage.tsx";

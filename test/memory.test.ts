@@ -1,18 +1,3 @@
-/**
- * Memory regression test (opt in, slow):
- *
- *   bun run build && PULSAR_MEM_TEST=1 bun test test/memory.test.ts
- *
- * - the built MCP server starts under a footprint and heap budget, and a
- *   long session (thousands of tool calls and incoming messages) does not
- *   grow its heap;
- * - the built daemon, with agents connecting, messaging, following and
- *   leaving round after round, returns to the same heap;
- * - a node linked to a peer whose agents and prompts churn keeps a flat heap.
- *
- * Everything runs in a throwaway HOME (see test/mem-harness.ts). Budgets
- * have headroom for a busy machine; growth bounds are what catch leaks.
- */
 import {
 	afterAll,
 	beforeAll,
@@ -48,15 +33,10 @@ const RUN = process.env.PULSAR_MEM_TEST === "1";
 const BUILT = existsSync(CLI);
 setDefaultTimeout(600_000);
 
-/** Fresh process under Node, and memory added above an idle Bun runtime.
- * On macOS Bun 1.4.4 uses 11.6 MiB idle. The v2.0 and current servers add
- * 11–12.5 MiB after initialization and tools/list, before the idle GC.
- */
 const NODE_MCP_FOOTPRINT = 21 * MB;
 const BUN_MCP_OVERHEAD = 13 * MB;
 const MCP_HEAP = 7 * MB;
 
-/** Point all in-process clients at the same daemon for the whole scenario. */
 function localSandbox() {
 	const box = new Sandbox();
 	const previous = process.env.PULSAR_HOME;
@@ -70,7 +50,6 @@ function localSandbox() {
 	};
 }
 
-/** A client of the sandbox daemon, registered as a pi agent. */
 async function agentClient(box: Sandbox, sessionId: string) {
 	const client = new DaemonClient();
 	await client.connect(false);
@@ -91,7 +70,6 @@ async function agentClient(box: Sandbox, sessionId: string) {
 	return { client, agent: r.agent };
 }
 
-/** A client of the sandbox daemon as the operator (may read any transcript). */
 async function operatorClient() {
 	const client = new DaemonClient();
 	await client.connect(false);
@@ -192,7 +170,6 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 		const { box, close } = localSandbox();
 		try {
 			const daemon = await startDaemon(box, "node");
-			// pi transcripts for the sandbox folder (cwd = HOME): ~/.pi/agent/sessions/-/
 			const sessions = join(box.home, ".pi", "agent", "sessions", "-");
 			mkdirSync(sessions, { recursive: true });
 			const line = (id: string, text: string) =>
@@ -225,7 +202,6 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 							priority: "fyi",
 						});
 					await c.client.call("tail");
-					// A viewer (the operator) follows each transcript.
 					const page = await viewer
 						.call<{ events: unknown[] } | null>("transcript.read", {
 							agent: c.agent.id,
@@ -234,7 +210,6 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 						.catch(() => null);
 					if (page?.events.length) followed++;
 				}
-				// The followed transcripts grow while they are watched.
 				for (let k = 1; k <= 10; k++)
 					for (const [n, id] of ids.entries())
 						appendFileSync(files[n]!, line(`${id}-${k}`, "z".repeat(2000)));
@@ -246,7 +221,6 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 				viewer.close();
 			};
 			for (let r = 0; r < 10; r++) await round();
-			// Past the grace period, so departed agents are gone from the registry.
 			await sleep(70_000);
 			const warm = await box.settled(daemon);
 			for (let r = 0; r < 50; r++) await round();
@@ -255,7 +229,6 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 			log(
 				`daemon heap ${mb(warm.heapUsed)} → ${mb(after.heapUsed)}, footprint ${mb(warm.footprint)} → ${mb(after.footprint)} (${session} sessions, ${followed} transcripts followed)`,
 			);
-			// Most follows found a transcript (the soak exercises the tailer).
 			expect(followed).toBeGreaterThan(session / 2);
 			expect(after.heapUsed - warm.heapUsed).toBeLessThan(2 * MB);
 			expect(after.footprint - warm.footprint).toBeLessThan(6 * MB);
@@ -265,7 +238,6 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 	});
 });
 
-/** A peer that speaks /fed/v1 from memory; its agents and prompts churn. */
 class ChurnPeer {
 	readonly machineId = "churn-peer";
 	readonly name = "peer";
@@ -320,7 +292,6 @@ class ChurnPeer {
 		}
 	}
 
-	/** Five agents leave, five new ones (each with a prompt) arrive. */
 	churn() {
 		const removes = [...this.agents.keys()].slice(0, 5);
 		for (const id of removes) this.agents.delete(id);
@@ -393,7 +364,6 @@ class ChurnPeer {
 						if (fn) this.listeners.delete(fn);
 					};
 				});
-				// Wrapped, so a restart can end the response from this side.
 				const reader = stream.getReader();
 				let ctl: ReadableStreamDefaultController<Uint8Array> | null = null;
 				const close = () => {

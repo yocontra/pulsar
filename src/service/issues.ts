@@ -20,8 +20,6 @@ import {
 import type { PoolView } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 
-/** GitHub & forge issue detection (`issue:<n>` tags, branch, PR, or first message) and card details. */
-
 const HEAD_BYTES = 256 * 1024;
 
 interface IssueOpsOptions {
@@ -43,14 +41,12 @@ export function firstOperatorText(events: TranscriptEvent[]): string | null {
 
 export class IssueOps {
 	private o: IssueOpsOptions;
-	/** First operator message per agent session (it never changes once seen). */
 	private first = new Map<string, string>();
 
 	constructor(o: IssueOpsOptions) {
 		this.o = o;
 	}
 
-	/** The issue tags an agent set itself (not the one pulsar detected). */
 	private own(agent: Agent): number | null {
 		for (const t of agent.tags) {
 			if (!t.startsWith("issue:") || t === `issue:${agent.meta.autoIssue}`)
@@ -81,7 +77,6 @@ export class IssueOps {
 		const r = await this.o.resolve(agent);
 		if (r?.source.kind !== "file") return null;
 		let head = await headAsync(r.source.path, HEAD_BYTES);
-		// Only whole lines; a header line (pi/omp) parses like any other.
 		const nl = head.lastIndexOf("\n");
 		head = nl >= 0 ? head.slice(0, nl + 1) : "";
 		if (!head) return null;
@@ -96,7 +91,6 @@ export class IssueOps {
 		return text;
 	}
 
-	/** Detects each live local agent's issue and tags it (a background job). */
 	async refresh() {
 		const reg = this.o.registry;
 		const live = new Set<string>();
@@ -128,7 +122,6 @@ export class IssueOps {
 			if (!live.has(key.split("\0")[0]!)) this.first.delete(key);
 	}
 
-	/** The issue card for an agent: read where the agent runs. */
 	async details(id: string, as?: Principal): Promise<IssueDetails> {
 		const agent = this.o.registry.get(id);
 		if (!agent) {
@@ -150,7 +143,6 @@ export class IssueOps {
 				throw e;
 			}
 		}
-		// The number (or external Linear/Jira key) comes from the agent's tags, branch, or first message.
 		const keyTag = agent.tags.find((t) =>
 			/^issue:[A-Z][A-Z0-9]{1,7}-\d{1,6}$/.test(t),
 		);

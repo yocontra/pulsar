@@ -4,9 +4,6 @@ import { platformCommandAsync } from "../win-command.ts";
 
 const MAX_RESPONSE = 8 * 1024 * 1024;
 
-// The official server deliberately outlives a closed stdin. Keep its direct
-// process handle in a small supervisor so even a killed bridge closes its
-// own server. The helper takes the executable as argv, never as source.
 const SUPERVISOR = String.raw`
 const { execFile, spawn } = require("node:child_process");
 const launch = JSON.parse(process.argv[1]);
@@ -81,7 +78,6 @@ export class KimiKapError extends Error {
 	}
 }
 
-/** A private local KAP process. The per-process token never leaves this client. */
 export class KimiKapClient {
 	readonly closed: Promise<void>;
 	readonly pid: number;

@@ -116,7 +116,6 @@ test.describe("real daemon @real", () => {
 		await expect(
 			page.locator(".tree [data-agent]", { hasText: "fixer" }),
 		).toBeVisible();
-		// The agent that asked the user shows under Needs you.
 		await expect(
 			page.getByRole("button", {
 				name: /Which README section should the lock note go in\?.*docs-writer on studio/,
@@ -138,7 +137,6 @@ test.describe("real daemon @real", () => {
 		await expect(
 			page.locator(".tool-images img.transcript-image").last(),
 		).toHaveAttribute("src", /^blob:/);
-		// The daemon serves the PDF as a PDF, never as active content.
 		const page1 = await request.get(
 			`/api/v1/agents/${encodeURIComponent(fixer)}/transcript`,
 			{
@@ -154,7 +152,6 @@ test.describe("real daemon @real", () => {
 		expect(bytes.headers()["x-content-type-options"]).toBe("nosniff");
 		expect(bytes.headers()["content-security-policy"]).toContain("sandbox");
 		expect((await bytes.body()).subarray(0, 5).toString()).toBe("%PDF-");
-		// The card opens the in-app viewer (under the app's real CSP).
 		await doc.click();
 		await expect(page.locator('.ds-pdf iframe[src^="blob:"]')).toBeVisible();
 		await page.keyboard.press("Escape");
@@ -172,7 +169,6 @@ test.describe("real daemon @real", () => {
 		await expect(page.locator(".transcript")).toContainText(
 			"Fix the token refresh race",
 		);
-		// A Claude session outside tmux can't be interrupted: no Stop.
 		await expect(page.getByRole("button", { name: /^Stop/ })).toHaveCount(0);
 		const marker = `live line ${Date.now()}`;
 		const r = await request.post(
@@ -196,14 +192,12 @@ test.describe("real daemon @real", () => {
 		expect(list.items).toMatchObject([
 			{ id: sub, name: "Find refresh callers", state: "done" },
 		]);
-		// Not an agent.
 		const all = await apiGet<{ items: { id: string }[] }>(
 			request,
 			"/api/v1/agents?limit=200",
 		);
 		expect(all.items.some((a) => a.id.includes("/sub:"))).toBe(false);
 
-		// It is finished: the sidebar lists it only with "Show finished subagents".
 		await page.addInitScript(() =>
 			localStorage.setItem("pulsar.showFinishedSubagents", "1"),
 		);
@@ -265,7 +259,6 @@ test.describe("real daemon @real", () => {
 		await expect(panel.locator(".ds-diff-row.add")).toContainText(
 			"export const locked = true;",
 		);
-		// The agent edits a file: the open diff follows, no reload.
 		const marker = `edited ${Date.now()}`;
 		const r = await request.post(
 			`${CONTROL}/edit?path=${encodeURIComponent("src/lock.ts")}&text=${encodeURIComponent(marker)}`,
@@ -275,7 +268,6 @@ test.describe("real daemon @real", () => {
 			marker,
 			{ timeout: 10_000 },
 		);
-		// The server refuses paths git does not list.
 		const bad = await request.get(
 			`/api/v1/agents/${encodeURIComponent(differ)}/changes/file?path=${encodeURIComponent("../state/pulsar.db")}`,
 			{ headers: H },
@@ -295,7 +287,6 @@ test.describe("real daemon @real", () => {
 		await page.getByRole("radio", { name: "Send now" }).click();
 		await page.locator(".composer-input").fill(text);
 		await page.keyboard.press("ControlOrMeta+Enter");
-		// pi keeps no transcript (no bubble): its receipt line stays.
 		await expect(page.locator(".receipt-line")).toContainText(
 			`reviewer got: ${text}`,
 			{ timeout: 10_000 },
@@ -340,7 +331,6 @@ test.describe("real daemon @real", () => {
 		await page.goto(`/#/a/${encodeURIComponent(reviewer)}`);
 		await expect(page.locator(".session-header h1")).toHaveText("reviewer");
 		const text = `send this once ${Date.now()}`;
-		// The daemon gets the first send, but its response never arrives.
 		const seen: { clientId?: string; id?: string }[] = [];
 		await page.route("**/api/v1/send", async (route) => {
 			const req = route.request().postDataJSON() as { clientId?: string };
@@ -350,7 +340,6 @@ test.describe("real daemon @real", () => {
 			if (seen.length === 1) await route.abort("failed");
 			else await route.fulfill({ response: res });
 		});
-		// The reviewer is busy: interrupt, so the push goes now.
 		await page.getByRole("radio", { name: "Send now" }).click();
 		await page.locator(".composer-input").fill(text);
 		await page.keyboard.press("ControlOrMeta+Enter");
@@ -363,7 +352,6 @@ test.describe("real daemon @real", () => {
 				).json()) as { count: number }
 			).count;
 		await expect.poll(count).toBe(1);
-		// The bubble (or, without a transcript, the composer) offers Retry.
 		await page.getByRole("button", { name: "Retry" }).first().click();
 		await expect.poll(() => seen.length).toBe(2);
 		expect(seen[1]!.clientId).toBe(seen[0]!.clientId);
@@ -371,7 +359,6 @@ test.describe("real daemon @real", () => {
 		await page.waitForTimeout(1500);
 		expect(await count()).toBe(1);
 		await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
-		// The aborted request logs a console error; that one was on purpose.
 		for (let i = errors.length - 1; i >= 0; i--)
 			if (/net::ERR_FAILED/.test(errors[i]!)) errors.splice(i, 1);
 	});
@@ -418,7 +405,6 @@ test.describe("real daemon @real", () => {
 					).count,
 			)
 			.toBe(1);
-		// Another client id is another send.
 		expect((await send()).ok()).toBe(true);
 		await expect
 			.poll(
@@ -444,11 +430,9 @@ test.describe("real daemon @real", () => {
 		await open(page, request, LOCAL);
 		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
 		await expect(page.locator(".session-header h1")).toHaveText("reviewer");
-		// Prove first (the sidebar's Prove Human), so the send is the operator's.
 		const nav = page.getByRole("button", { name: /^Prove Human: / }).first();
 		if (/Not proven/.test((await nav.getAttribute("aria-label")) ?? "")) {
 			await nav.click();
-			// From the nav the sheet stays open on "Proven as …": close it.
 			const sheet = page.getByRole("dialog", { name: "Prove Human" });
 			await sheet.getByRole("button", { name: /^Prove with/ }).click();
 			await expect(sheet.getByRole("status")).toContainText("Proven as");
@@ -478,7 +462,6 @@ test.describe("real daemon @real", () => {
 				`^\\[human operator - [^\\]\\n]+\\] ${body}\n— via Pulsar from \\S+ · (waiting for your reply|reply): respond ${id}$`,
 			),
 		);
-		// The same text in a Claude transcript: the operator's own turn.
 		await request.post(`${CONTROL}/push?id=${id}`);
 		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(fixer)}`);
 		const turn = page.locator(`[data-pulsar-id="${id}"]`);
@@ -499,7 +482,6 @@ test.describe("real daemon @real", () => {
 		context,
 	}) => {
 		const { reviewer } = await agents(request);
-		// Stop needs a passkey session (Face ID / Touch ID once).
 		await passkey(page, request, context);
 		await open(page, request, LOCAL);
 		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
@@ -507,7 +489,6 @@ test.describe("real daemon @real", () => {
 		await page.keyboard.press("ControlOrMeta+.");
 		const confirm = page.getByRole("alertdialog", { name: "Confirm stop" });
 		await confirm.getByRole("button", { name: "Stop this turn" }).click();
-		// Not proven yet: Prove Human opens (one tap), then the Stop goes on.
 		await proveInSheet(page);
 		await expect(page.locator(".toast")).toHaveText("Stopped reviewer's turn");
 		await page.getByRole("button", { name: "Stop", exact: true }).click();
@@ -531,7 +512,6 @@ test.describe("real daemon @real", () => {
 		await expect(page.locator(".bc-card")).toHaveCount(1);
 		await page.getByLabel("Broadcast message").fill("api freeze in 10 min");
 		await page.getByRole("button", { name: /^Send to 3/ }).click();
-		// A small send asks once to confirm the recipients.
 		await page.getByRole("button", { name: "Confirm send to 3" }).click();
 		await expect(
 			page.getByRole("dialog", { name: "Broadcast results" }),
@@ -554,8 +534,6 @@ test.describe("real daemon @real", () => {
 		expect(index.headers()["content-security-policy"]).toContain(
 			"script-src 'self'",
 		);
-		// The entry module only imports the app chunk (a few bytes, below the
-		// 1 KB precompression floor); check the largest build script instead.
 		const dir = resolve(import.meta.dirname, "../../../dist/web/_app");
 		const [name] = readdirSync(dir)
 			.filter((f) => f.endsWith(".js"))

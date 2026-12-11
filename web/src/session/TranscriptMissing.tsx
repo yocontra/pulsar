@@ -5,7 +5,6 @@ import type { TranscriptMissing } from "../data/patch.ts";
 import { e2eNumber } from "../lib/e2e.ts";
 import { TranscriptSkeleton } from "./ConversationView.tsx";
 
-/** Initial load failed. A background refresh keeps the last readable conversation. */
 export function ConversationLoadError({
 	error,
 	machine,
@@ -38,24 +37,10 @@ export function ConversationLoadError({
 	);
 }
 
-/**
- * How long a transcript not found yet shows as loading before the notice
- * says why. A new session's log is usually written within a second or two.
- */
 export const TRANSCRIPT_WAIT_MS = 6000;
 
-/** The wait; an end-to-end test may set it (`__pulsarE2E.transcriptWaitMs`). */
 const waitMs = () => e2eNumber("transcriptWaitMs") ?? TRANSCRIPT_WAIT_MS;
 
-/**
- * What a conversation shows while it has no events and no transcript was
- * found (`missing`):
- * - `unsupported`: the harness keeps none Pulsar can read. Said plainly.
- * - `not_found`, `no_session`: the transcript may still come (a log not
- *   written yet, a session not started). Loading at first; after
- *   `TRANSCRIPT_WAIT_MS`, the reason with Retry. The page keeps asking
- *   meanwhile (data/hooks.ts `useTranscript`), so it shows once found.
- */
 export function TranscriptMissingNotice({
 	missing,
 	harness,

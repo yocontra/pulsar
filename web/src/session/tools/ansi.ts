@@ -1,13 +1,5 @@
-/**
- * ANSI escape codes in tool output → styled spans. Only SGR colors and
- * weights survive (16 colors, bold, dim, italic, underline); every other
- * escape (cursor moves, OSC titles and links, 256/true colors) is dropped.
- * Text stays text: the renderer puts it in React text nodes, never HTML.
- */
-
 export interface AnsiSpan {
 	text: string;
-	/** 0–15: the 16 terminal colors. */
 	fg?: number;
 	bg?: number;
 	bold?: boolean;
@@ -18,20 +10,16 @@ export interface AnsiSpan {
 
 const E = "\u001b";
 const BEL = "\u0007";
-/** Any escape sequence: CSI (colors, cursor moves), OSC (titles, links), or a two-byte one. */
 const ANY_ESCAPE = new RegExp(
 	`${E}(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^${BEL}${E}]*(?:${BEL}|${E}\\\\)|[@-Z\\\\-_])`,
 	"g",
 );
-/** Select Graphic Rendition: colors and weights. */
 const SGR = new RegExp(`${E}\\[([0-9;]*)m`, "g");
 
-/** True when the text holds an escape code worth parsing. */
 export function hasAnsi(text: string): boolean {
 	return text.includes(E);
 }
 
-/** A line as the terminal left it: only what follows its last carriage return. */
 function settle(text: string): string {
 	return text
 		.split("\n")
@@ -42,7 +30,6 @@ function settle(text: string): string {
 		.join("\n");
 }
 
-/** The text without escape codes (for copying and for plain renderers). */
 export function stripAnsi(text: string): string {
 	return settle(text.replace(ANY_ESCAPE, ""));
 }
@@ -77,7 +64,6 @@ export function parseAnsi(input: string): AnsiSpan[] {
 			else if (c >= 100 && c <= 107) style = { ...style, bg: c - 100 + 8 };
 			else if (c === 49) style = { ...style, bg: undefined };
 			else if (c === 38 || c === 48) {
-				// 256-color (5;n) and true color (2;r;g;b): keep only the 16 basic colors.
 				const mode = codes[i + 1];
 				const n = codes[i + 2];
 				if (mode === 5 && n !== undefined && n < 16)
@@ -90,7 +76,6 @@ export function parseAnsi(input: string): AnsiSpan[] {
 	return out;
 }
 
-/** The classes for one span: `ansi-fg-1 ansi-b`… */
 export function ansiClass(s: AnsiSpan): string {
 	const c: string[] = [];
 	if (s.fg !== undefined) c.push(`ansi-fg-${s.fg}`);

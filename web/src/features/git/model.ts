@@ -1,8 +1,3 @@
-/**
- * What the git actions offer for a worktree, and why something is off:
- * pure functions over the daemon's GitStatus (src/git-actions.ts), shared
- * by the desktop split button and the phone sheet.
- */
 import type { AgentRow, ChangedFile, GitStatus } from "../../api/types.ts";
 import { slugify } from "../../lib/format.ts";
 
@@ -10,11 +5,8 @@ export type Step = "commit" | "push" | "pr";
 
 export interface QuickAction {
 	label: string;
-	/** What it runs, in order; empty: a link (`View PR`) or nothing. */
 	steps: Step[];
-	/** Why it can't run now (shown in a tooltip / under the button). */
 	disabled?: string;
-	/** Opens the PR instead of running steps. */
 	href?: string;
 }
 
@@ -22,11 +14,9 @@ const PR_OPEN = new Set(["open", "draft"]);
 
 export const prOpen = (s: GitStatus) => !!s.pr && PR_OPEN.has(s.pr.state);
 
-/** A link from GitHub's data, only when it is https (null otherwise). */
 export const httpsOnly = (u: string | null | undefined) =>
 	u && /^https:\/\/\S+$/.test(u) ? u : null;
 
-/** Why nothing at all can run here, or null. */
 export function blocked(s: GitStatus | undefined): string | null {
 	if (!s) return "Reading the worktree…";
 	if (!s.available)
@@ -51,11 +41,9 @@ export function commitReason(s: GitStatus | undefined): string | null {
 	return null;
 }
 
-/** Commits to push exist (or the branch was never pushed). */
 export const needsPush = (s: GitStatus) =>
 	!!s.pushTo && !!s.head && (!tracking(s) || s.ahead > 0);
 
-/** The upstream is where a push goes (`pushTo`) and its branch exists. */
 export const tracking = (s: GitStatus) =>
 	!!s.pushTo && s.upstream === s.pushTo && !s.upstreamGone;
 
@@ -73,7 +61,6 @@ export function pushReason(s: GitStatus | undefined): string | null {
 	return null;
 }
 
-/** Why a PR can't be opened, ignoring whether the branch is pushed yet. */
 export function prBaseReason(
 	s: GitStatus | undefined,
 	machine: string | undefined,
@@ -103,7 +90,6 @@ export function prReason(
 	return null;
 }
 
-/** The split button's primary action for this worktree. */
 export function quickAction(
 	s: GitStatus | undefined,
 	machine: string | undefined,
@@ -112,10 +98,8 @@ export function quickAction(
 	if (b) return { label: "Commit", steps: [], disabled: b };
 	const g = s!;
 	const canPr = !prBaseReason(g, machine) && !prOpen(g);
-	// A push after the commit can work: a remote, and not behind it.
 	const pushable = !!g.remote && !(g.upstream && g.behind > 0);
 	if (g.dirty > 0) {
-		// Detached: the commit dialog asks for a new branch first.
 		if (!g.branch) return { label: "Commit", steps: ["commit"] };
 		if (pushable && canPr)
 			return { label: "Commit, push & PR", steps: ["commit", "push", "pr"] };
@@ -149,7 +133,6 @@ export function quickAction(
 	};
 }
 
-/** The agent is mid-turn: committing under it needs a confirm. */
 export const working = (a: AgentRow) =>
 	a.state === "busy" || a.state === "needs-you";
 
@@ -168,7 +151,6 @@ const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const dir = (p: string) =>
 	p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
 
-/** The folder all paths share ("" when none). */
 function commonDir(paths: string[]): string {
 	if (paths.length === 0) return "";
 	let d = dir(paths[0]!);
@@ -177,10 +159,6 @@ function commonDir(paths: string[]): string {
 	return d;
 }
 
-/**
- * A commit message drafted from the chosen files (no AI): a subject from
- * what changed and where, then one line per file.
- */
 export function draftMessage(files: ChangedFile[]): string {
 	if (files.length === 0) return "";
 	const verbs = new Set(files.map((f) => VERB[f.status] ?? "Update"));
@@ -209,13 +187,11 @@ export function draftMessage(files: ChangedFile[]): string {
 	return `${subject}\n\n${lines.join("\n")}`;
 }
 
-/** A branch name from the commit message's subject: `pulsar/fix-the-thing`. */
 export function branchFrom(message: string, fallback: string): string {
 	const slug = slugify(message.split("\n")[0] ?? "", { maxLen: 40 });
 	return `pulsar/${slug || fallback.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 }
 
-/** The text sent by "Ask {agent} to fix": failing checks and review comments. */
 export function fixRequest(d: {
 	pr: { number: number; url: string } | null;
 	checks: { name: string; state: string; url: string | null }[];

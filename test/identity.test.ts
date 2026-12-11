@@ -42,11 +42,6 @@ import { checkBindAddress } from "../src/transport/http.ts";
 import type { AppStatus } from "../src/types.ts";
 import { restoreEnv } from "./helpers.ts";
 
-/**
- * Hand-written from Tailscale's documented `status --json` / `whois --json`
- * shapes and the R0 notes (DNSName has a trailing dot, Peer and CertDomains
- * can be null). Not recorded from a live tailscaled.
- */
 function fixture(name: string): unknown {
 	return JSON.parse(
 		readFileSync(join(import.meta.dir, "fixtures", "tailscale", name), "utf8"),
@@ -161,7 +156,6 @@ describe("TailscaleIdentity", () => {
 			login: "me@example.com",
 		});
 		await id.identify("::ffff:100.90.80.70", 50000);
-		// A new connection (new port) from the same node: no new process.
 		await id.identify("100.90.80.70", 50001);
 		expect(r.calls).toEqual([["whois", "--json", "100.90.80.70"]]);
 		await new TailscaleIdentity({ run: r.run }).identify(
@@ -189,13 +183,11 @@ describe("TailscaleIdentity", () => {
 			login: "me@example.com",
 		});
 		await new Promise((r) => setTimeout(r, 5));
-		// Expired, but known: served at once while a whois runs in the background.
 		expect(await id.identify("100.90.80.70", 2)).toMatchObject({
 			login: "me@example.com",
 		});
 		await new Promise((r) => setTimeout(r, 5));
 		expect(calls).toBe(2);
-		// The re-check finds no node at that address: the entry is dropped.
 		answer = { ok: false, stdout: "", stderr: "no match for IP:port" };
 		release!();
 		await new Promise((r) => setTimeout(r, 5));
@@ -224,12 +216,9 @@ describe("TailscaleIdentity", () => {
 				(v) => v,
 				(e: Error) => e,
 			);
-		// 200 connections from one node share a single whois.
 		const same = Array.from({ length: 200 }, (_, i) =>
 			settle(id.identify("100.90.80.70", 1000 + i)),
 		);
-		// Distinct addresses: 2 run, 3 wait, the rest are refused at once
-		// (unavailable: the client retries, it is not told it is someone else).
 		const many = Array.from({ length: 10 }, (_, i) =>
 			settle(id.identify(`100.90.80.${i + 1}`, 5)),
 		);
@@ -269,7 +258,6 @@ describe("TailscaleIdentity", () => {
 		expect(await id.identify("127.0.0.1", 1)).toBeNull();
 		expect(await id.identify("192.168.1.4", 1)).toBeNull();
 		expect(r.calls.length).toBe(asked);
-		// whois knows no one at that address: a definite answer, at once.
 		const nobody = runner({
 			whois: { ok: false, stdout: "", stderr: "no match for IP:port" },
 		});
@@ -477,8 +465,6 @@ describe("bind addresses", () => {
 });
 
 describe("TailscaleIdentity with a slow tailscale CLI", () => {
-	// A fake `tailscale` first on PATH: it counts its runs, sleeps, then
-	// answers whois from the fixture (or fails the first N runs).
 	function fakeTailscale(opts: { sleep: number; failFirst?: number }) {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-ts-"));
 		const count = join(dir, "count");
@@ -584,7 +570,6 @@ describe("TailscaleIdentity persisted cache", () => {
 			await first.save();
 			if (process.platform !== "win32")
 				expect(statSync(file).mode & 0o777).toBe(0o600);
-			// A restart: whois now hangs, yet the known address answers from the file.
 			let release: (r: RunResult) => void = () => {};
 			const calls: string[][] = [];
 			const second = new TailscaleIdentity({
@@ -596,11 +581,9 @@ describe("TailscaleIdentity persisted cache", () => {
 					});
 				},
 			});
-			// Every field comes back, the user id (the owner check) included.
 			expect(await second.identify("100.90.80.70", 2)).toEqual(
 				(await first.identify("100.90.80.70", 1))!,
 			);
-			// …and the loaded entry is re-checked on first use, though it is fresh.
 			expect(calls).toEqual([["whois", "--json", "100.90.80.70"]]);
 			release(ok);
 		} finally {
@@ -618,7 +601,6 @@ describe("TailscaleIdentity persisted cache", () => {
 			const fresh = await first.identify("100.90.80.70", 1);
 			expect(fresh?.userId).toBe("1234567890");
 			await first.save();
-			// After a restart whois hangs; the answer from the file must match the fresh one.
 			const second = new TailscaleIdentity({
 				file,
 				run: () => new Promise(() => {}),
@@ -640,10 +622,8 @@ describe("TailscaleIdentity persisted cache", () => {
 				whois: { ok: false, stdout: "", stderr: "no match for IP:port" },
 			});
 			const id = new TailscaleIdentity({ run: nobody.run, file });
-			// The first answer is the cached one (the residual: one whois long)…
 			expect(await id.identify("100.90.80.70", 1)).toMatchObject(me);
 			await settle();
-			// …the re-check said no match: the next connection is refused, the file forgets it.
 			expect(await id.identify("100.90.80.70", 2)).toBeNull();
 			await id.save();
 			expect(JSON.parse(readFileSync(file, "utf8")).entries).toEqual([]);
@@ -663,7 +643,6 @@ describe("TailscaleIdentity persisted cache", () => {
 				run: runner({ whois: ok }).run,
 				file,
 			});
-			// Served from the file while whois checks it again: not confirmed.
 			expect(await id.identify("100.90.80.70", 1)).toMatchObject(me);
 			expect(id.confirmed("100.90.80.70")).toBe(false);
 			await settle();
@@ -774,7 +753,6 @@ describe("whois over the LocalAPI", () => {
 		expect((await run(["whois", "--json", "100.90.80.70:1"])).ok).toBe(true);
 		expect(discovered).toBe(2);
 		expect(cli.calls.length).toBe(1);
-		// No LocalAPI at all: straight to the CLI.
 		const none = localApiRunner({ fallback: cli.run, discover: () => null });
 		expect((await none(["whois", "--json", "100.90.80.70:1"])).ok).toBe(true);
 		expect(cli.calls.length).toBe(2);
@@ -823,7 +801,6 @@ describe("whois over the LocalAPI", () => {
 				}),
 			}),
 		).toEqual({ kind: "tcp", port: 61577, token: "2ae2ec9e" });
-		// An empty token file or a bad port is no endpoint.
 		expect(
 			await discoverLocalApi({
 				platform: "darwin",

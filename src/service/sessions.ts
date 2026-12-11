@@ -1,16 +1,13 @@
 import { agentIdOf, type Caller, type Role } from "./caller.ts";
 
-/** Replaced extension connections one agent keeps open (see `retire`). */
 export const MAX_RETIRED = 4;
 
-/** Callers attached to the service, indexed by bound agent id. */
 export class Sessions {
 	private readonly nativeHosts = new WeakMap<Caller, string>();
 	private readonly capabilities = new WeakMap<Caller, readonly string[]>();
 	private roles = new Map<Caller, Role | null>();
 	private byAgent = new Map<string, Set<Caller>>();
 	private agentOf = new Map<Caller, string>();
-	/** Old extension connections a same-process reconnect replaced, oldest first. */
 	private retired = new Map<string, Caller[]>();
 	private _version = 0;
 
@@ -50,7 +47,6 @@ export class Sessions {
 		}
 	}
 
-	/** Re-files a caller under its current principal's agent (after hello). */
 	bind(
 		caller: Caller,
 		capabilities: readonly string[] = [],
@@ -133,12 +129,6 @@ export class Sessions {
 		return this.forAgent(agentId).find((c) => this.role(c) === "wake");
 	}
 
-	/**
-	 * An agent's old extension connection, replaced by a newer one from the
-	 * same process: it stays open (a 1.x client may still read from it) as an
-	 * mcp connection, but an agent keeps at most MAX_RETIRED of them. Returns
-	 * the ones past that, oldest first, for the caller to close.
-	 */
 	retire(agentId: string, caller: Caller): Caller[] {
 		this.setRole(caller, "mcp");
 		const list = [...(this.retired.get(agentId) ?? []), caller];

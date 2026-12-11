@@ -28,7 +28,6 @@ group("broadcast audience in words", () => {
 		);
 		const q = parse("machine=a machine=b").query;
 		const { tokens } = describe(q, label);
-		// A second term for one key is ANDed by the daemon: shown as written.
 		expect(tokens.map((t) => t.value)).toEqual(["a", "machine=b"]);
 		expect(tokens[1]!.code).toBe(true);
 	});

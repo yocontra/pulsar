@@ -7,7 +7,6 @@ import { JumpToLatest } from "./ConversationView.tsx";
 const NONE: ReadonlySet<string> = new Set();
 const WINDOW = 300;
 
-/** Keep parent and child transcript windows anchored while loading, searching and streaming. */
 export function useTranscriptWindow(
 	id: string,
 	t: ReturnType<typeof useTranscript>,
@@ -78,8 +77,6 @@ export function useTranscriptWindow(
 		};
 	}, [anchor, id, anchorRetry]);
 	const [start, setStart] = useState(() => Math.max(0, events.length - WINDOW));
-	// Text a live event replaced in place is still streaming; it settles
-	// once no update has come for a moment.
 	const [streaming, setStreaming] = useState<ReadonlySet<string>>(NONE);
 	const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const atEnd = useRef(true);
@@ -87,7 +84,6 @@ export function useTranscriptWindow(
 	const [earlierState, setEarlierState] = useState<
 		"idle" | "loading" | "error"
 	>("idle");
-	/** Ids shown at the last render: a live event with one of them grew. */
 	const known = useRef<ReadonlySet<string>>(NONE);
 	known.current = useMemo(() => new Set(events.map((e) => e.id)), [events]);
 
@@ -95,7 +91,6 @@ export function useTranscriptWindow(
 		atEnd.current = true;
 		setStart(Math.max(0, events.length - WINDOW));
 		setStreaming(NONE);
-		// An image 404 means the daemon dropped the id: refetch, at most every 10 s.
 		let lastStale = 0;
 		const stale = () => {
 			if (Date.now() - lastStale < 10_000) return;
@@ -108,12 +103,9 @@ export function useTranscriptWindow(
 			clearTimeout(settle.current);
 		};
 	}, [id]);
-	// Following the end: the window moves with new events.
 	useEffect(() => {
 		if (atEnd.current) setStart(Math.max(0, events.length - WINDOW));
 	}, [events.length]);
-	// Find in messages (features/search) asks to show one event: move the
-	// window to it once the transcript holds it.
 	const [show, setShow] = useState<string | null>(null);
 	useEffect(() => {
 		const on = (e: Event) => {
@@ -152,9 +144,6 @@ export function useTranscriptWindow(
 		settle.current = setTimeout(() => setStreaming(NONE), 1500);
 	});
 
-	// "Load earlier" keeps the operator's place: the message at the top of
-	// the screen stays where it was while earlier ones land above it. (Scroll
-	// anchoring can't: the button sits at scroll offset 0, where none applies.)
 	const keep = useRef<{
 		marks: { el: Element; top: number }[];
 		sc: HTMLElement;
@@ -181,8 +170,6 @@ export function useTranscriptWindow(
 		const sc = e.currentTarget.closest<HTMLElement>(".ds-scroller > div");
 		let observer: ResizeObserver | undefined;
 		if (sc) {
-			// The turns whose top is on screen. The first turn may be replaced
-			// (earlier events can join it, which changes its key); others stay.
 			const box = sc.getBoundingClientRect();
 			const marks = Array.from(sc.querySelectorAll(".ds-conv > *"))
 				.map((el) => ({ el, top: el.getBoundingClientRect().top }))
@@ -192,7 +179,6 @@ export function useTranscriptWindow(
 			keep.current = anchor;
 			const conv = sc.querySelector(".ds-conv");
 			if (anchor && conv && typeof ResizeObserver !== "undefined") {
-				// WebKit lacks CSS overflow-anchor: re-anchor if earlier blocks settle after render.
 				observer = new ResizeObserver(() => {
 					if (keep.current === anchor) adjustPlace();
 				});
@@ -209,8 +195,6 @@ export function useTranscriptWindow(
 			setEarlierState("error");
 		} finally {
 			earlierInFlight.current = false;
-			// Content above settles over a few frames (code, images): hold the
-			// place until then.
 			const anchor = keep.current;
 			if (!anchor) {
 				observer?.disconnect();
@@ -293,11 +277,6 @@ export function useTranscriptWindow(
 	};
 }
 
-/**
- * stick-to-bottom follows new events while the reader is at the bottom. When
- * they have scrolled up (or loaded earlier events), keep the render window
- * where it is and offer a way back.
- */
 function FollowTracker({
 	atEnd,
 	behind,

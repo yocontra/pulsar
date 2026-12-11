@@ -265,8 +265,6 @@ test("native mode reads admin_controls_manager, conversation_manager, subagent s
 			`Propagating selected model override to backend: label="${label}"`,
 		);
 
-	// 1. admin_controls_manager persists across conversation_manager root switches,
-	// and subsequent server.go update streams for subagents do not clobber state.
 	const log =
 		resolver +
 		start +
@@ -298,7 +296,6 @@ test("native mode reads admin_controls_manager, conversation_manager, subagent s
 		effort: "high",
 	});
 
-	// 2. childIds suppresses subagent server.go stream switches even without conversation_manager.go.
 	expect(
 		antigravitySettingsFromLog(
 			start +
@@ -316,7 +313,6 @@ test("native mode reads admin_controls_manager, conversation_manager, subagent s
 		effort: "low",
 	});
 
-	// 3. overrides.go and session.go --dangerously-skip-permissions force mode = "auto".
 	expect(
 		antigravitySettingsFromLog(
 			start +
@@ -342,7 +338,6 @@ test("native mode reads admin_controls_manager, conversation_manager, subagent s
 		)?.mode,
 	).toBe("auto");
 
-	// 4. readAntigravitySettings handles resolver preamble before PID header and >8 MB logs.
 	const directory = await mkdtemp(join(tmpdir(), "pulsar-ag-large-"));
 	try {
 		const file = join(directory, "cli-large.log");

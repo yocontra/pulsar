@@ -27,12 +27,10 @@ import type {
 	Receipt,
 } from "./types.ts";
 
-/** "5s ago", "3m ago", "2h ago", "4d ago". */
 export function ago(ms: number, now = Date.now()): string {
 	return `${span(ms, now)} ago`;
 }
 
-/** Compact duration without "ago": "5s", "3m", "2h", "4d". */
 function span(ms: number, now: number): string {
 	const s = Math.max(0, Math.round((now - ms) / 1000));
 	if (s < 60) return `${s}s`;
@@ -342,10 +340,6 @@ export function receiptsText(
 		.join("\n");
 }
 
-/**
- * Compact send outcome for MCP agents: lists each recipient up to 4, and
- * summarizes larger broadcasts while listing only failed/stuck recipients.
- */
 export function agentSendText(
 	id: string,
 	receipts: readonly Receipt[],
@@ -357,7 +351,6 @@ export function agentSendText(
 	return `Sent ${id} to ${receipts.length} agents (${summary})${bad.length ? `:\n${receiptsText(bad)}` : "."}`;
 }
 
-/** A lookup answer: ranked agents with why they match. */
 export function askText(r: AskResponse, s: Style = plainStyle): string {
 	if (!r.matches.length)
 		return s.dim(
@@ -387,7 +380,6 @@ export type WaitAnswer = {
 	receipt?: Receipt;
 };
 
-/** Terminal reply waits have the same meaning in the shell and MCP tools. */
 export function terminalReplyText(
 	id: string,
 	answer: WaitAnswer,

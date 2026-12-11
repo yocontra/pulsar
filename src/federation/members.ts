@@ -5,7 +5,6 @@ import type { TailnetNode } from "./tailnet.ts";
 
 const OWNER_KEY = "pool_owner";
 
-/** Tailnet pool admission list (daemon-owned, stored in SQLite, mirrored read-only for diagnostics). */
 export function isOwner(
 	who: { login?: string | null; userId?: string | null },
 	owner: string,
@@ -73,7 +72,6 @@ export class PoolMembers {
 		return this.entry(nodeId)?.verdict === "deny";
 	}
 
-	/** Discovery admission; with `ownerId` also verifies `userId` to prevent login collisions. */
 	admits(
 		node: Pick<TailnetNode, "nodeId" | "login" | "tags"> & {
 			userId?: string | null;
@@ -87,7 +85,6 @@ export class PoolMembers {
 		return owned || this.allowed(node.nodeId, node.login);
 	}
 
-	/** Connection-level `/fed` admission from tailnet `whois`. */
 	admitsCaller(
 		who: Identity,
 		owner: string,

@@ -25,17 +25,14 @@ export function pageTitle(r: Route): string {
 			if (r.name === "flightdeck") return "Flight Deck";
 			return TABS.find((t) => hrefFor(t.route) === hrefFor(r))?.label ?? "";
 		default:
-			// A tab's root page (Usage).
 			return TABS.find((t) => hrefFor(t.route) === hrefFor(r))?.label ?? "";
 	}
 }
 
-/** The back button's label for a page: the title of the page below it. */
 export function backTitle(r: Route): string {
 	const pages = pagesOf(stack.value);
 	const i = pages.findIndex((p) => hrefFor(p) === hrefFor(r));
 	const prev = i > 0 ? pages[i - 1] : pages[pages.length - 2];
 	const t = prev ? pageTitle(prev) : "Back";
-	// iOS shortens long back titles to "Back".
 	return t.length > 12 ? "Back" : t;
 }

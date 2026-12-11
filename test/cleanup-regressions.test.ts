@@ -37,11 +37,9 @@ describe("cleanup regression guards", () => {
 			["a", 1],
 			["b", 2],
 		]);
-		// Refreshing an existing key does not grow past capacity
 		map.set("a", 10);
 		expect(map.size).toBe(2);
 		expect(map.get("a")).toBe(10);
-		// Adding a third key evicts the oldest entry
 		map.set("c", 3);
 		expect(map.size).toBe(2);
 		expect(map.has("b")).toBe(false);
@@ -89,7 +87,6 @@ describe("cleanup regression guards", () => {
 		now += 1000;
 		const cancelled = lanes.cancel("t-cancel");
 		expect(cancelled.status).toBe("cancelled");
-		// Repeating cancel on an already-cancelled non-done task stays idempotent
 		expect(lanes.cancel("t-cancel").status).toBe("cancelled");
 	});
 

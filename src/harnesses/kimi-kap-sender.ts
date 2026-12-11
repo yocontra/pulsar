@@ -77,7 +77,6 @@ function actionLabel(command: ActorCommand) {
 	return command.kind ? "Read" : "Send";
 }
 
-/** The command must consist solely of the helper and its literal arguments. */
 function commandMatches(
 	command: unknown,
 	ticket: string,
@@ -317,7 +316,6 @@ export class KimiKapSender {
 					)
 				)
 					continue;
-				// Consume before the first await. A racing refresh or replay cannot send twice.
 				this.tickets.delete(key);
 				const result = await this.commit({
 					rootId,

@@ -71,7 +71,6 @@ export interface RoomPostInput {
 	wake?: boolean;
 }
 
-/** Persistent multi-agent rooms, Swarm Boards, and read-only Committee / Advisor rooms. */
 export class RoomService {
 	private readonly d: BusDeps;
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;

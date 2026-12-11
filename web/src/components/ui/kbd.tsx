@@ -4,7 +4,6 @@ const APPLE =
 	typeof navigator !== "undefined" &&
 	/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-/** Key name → [Apple glyph, other platforms, spoken name]. */
 const KEYS: Record<string, [string, string, string]> = {
 	mod: ["⌘", "Ctrl", APPLE ? "Command" : "Control"],
 	cmd: ["⌘", "Ctrl", APPLE ? "Command" : "Control"],
@@ -31,29 +30,19 @@ const KEYS: Record<string, [string, string, string]> = {
 	"?": ["?", "?", "Question mark"],
 };
 
-/** How one key reads and is spoken on this platform. */
 export function keyLabel(k: string): { glyph: string; spoken: string } {
 	const hit = KEYS[k.toLowerCase()] ?? KEYS[k];
 	if (!hit) return { glyph: k.length === 1 ? k.toUpperCase() : k, spoken: k };
 	return { glyph: APPLE ? hit[0] : hit[1], spoken: hit[2] };
 }
 
-/** A shortcut as plain text: "⌘⇧B" on Apple platforms, "Ctrl+Shift+B" elsewhere. */
 export function keyCombo(keys: string[]) {
 	return keys.map((k) => keyLabel(k).glyph).join(APPLE ? "" : "+");
 }
 
-/** A hover title with its shortcut: "Broadcast (⌘⇧B)". */
 export const withKeys = (label: string, keys: string[]) =>
 	`${label} (${keyCombo(keys)})`;
 
-/**
- * A keyboard shortcut: <Kbd keys={["mod", "shift", "B"]} /> renders one chip,
- * ⌘⇧B on Apple platforms and Ctrl+Shift+B elsewhere. Hidden on touch-only
- * devices (styles/ds.css). A hint next to a labelled control is decorative
- * (hidden from screen readers); pass `spoken` where the shortcut is the
- * content (the shortcuts list) and it reads "Command Shift B".
- */
 export function Kbd({
 	keys,
 	className,

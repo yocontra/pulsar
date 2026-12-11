@@ -235,7 +235,6 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			draft.getByRole("textbox", { name: "First message" }),
 		).toHaveValue(/#1378: Token refresh races with logout/);
 
-		// Multi-forge issue picker in Draft
 		await page.setViewportSize(VIEWPORTS.desktop);
 		await page.goto(`${localhostBase()}/#/new`);
 		await draft.getByRole("button", { name: /From issue/ }).click();

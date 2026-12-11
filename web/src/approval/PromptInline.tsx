@@ -1,10 +1,3 @@
-/**
- * A prompt in the conversation: the permission, question, plan or dialog
- * card with its actions, at the tool call that raised it (or pinned after
- * the last turn while that call isn't loaded). Once answered here, in the
- * terminal or elsewhere, it collapses to one outcome line. Asked to focus
- * (approval/focus.ts), it scrolls into view and focuses its first control.
- */
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { AttentionItem } from "../api/types.ts";
 import { route } from "../lib/router.ts";
@@ -35,12 +28,9 @@ function PromptInlineImpl({
 	useEffect(() => {
 		if (!want || want.handled) return;
 		let tries = 0;
-		// The card's chunk may still be loading: wait for its first control.
 		const go = () => {
 			const el = ref.current;
 			if (!el || want.handled || want.route !== route.peek()) return;
-			// The card's own controls first (an answer, Allow): a code block's
-			// copy button in a plan is not where focus belongs.
 			const enabled =
 				"button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
 			const first = el.querySelector<HTMLElement>(
@@ -48,13 +38,8 @@ function PromptInlineImpl({
 			);
 			if (first || tries > 20) {
 				want.handled = true;
-				// Its end (the buttons) in view, above the floating "Jump to
-				// latest" lane (scroll-margin-bottom in conversation.css).
 				el.scrollIntoView({ block: "end" });
-				// No enabled control (this device can't answer): the card itself.
 				(first ?? el).focus({ preventScroll: true });
-				// Parts load after this (a diff, highlighting) and grow the card:
-				// keep its end in view while it settles, unless the person scrolls.
 				let last = el.getBoundingClientRect().height;
 				grow = new ResizeObserver(() => {
 					const h = el.getBoundingClientRect().height;
@@ -83,7 +68,6 @@ function PromptInlineImpl({
 		};
 	}, [want]);
 
-	// Tell the page whether the card is on screen (the phone's banner).
 	const agentId = targetAgentId;
 	const pending = ap ? ap.state === "pending" : hitl?.status === "pending";
 	useEffect(() => {
@@ -128,7 +112,6 @@ function PromptInlineImpl({
 
 export const PromptInline = observer(PromptInlineImpl);
 
-/** Same JSON, whatever the key order. */
 function canonical(v: unknown): string {
 	if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
 	if (v && typeof v === "object")
@@ -142,12 +125,6 @@ function canonical(v: unknown): string {
 	return JSON.stringify(v) ?? "null";
 }
 
-/**
- * The transcript's call that raised this prompt: the latest call of the
- * same tool with exactly this input. Null when it isn't loaded (pin the
- * card after the last turn) or the prompt has no tool input (an extension
- * dialog).
- */
 export function promptCallId(
 	events: readonly {
 		kind: string;

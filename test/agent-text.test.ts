@@ -18,10 +18,8 @@ describe("what agents read stays short", () => {
 		);
 		const visible = tools.filter((t) => !t.hidden);
 		const chars = visible.reduce((n, t) => n + (t.description?.length ?? 0), 0);
-		// About 2.9K before the trim; every tool is read on every session.
 		expect(chars).toBeLessThan(2000);
 		expect(PULSAR_TOOL_INSTRUCTIONS.length).toBeLessThan(1500);
-		// Harness extensions swap this line out: it must be there verbatim.
 		expect(PULSAR_TOOL_INSTRUCTIONS).toContain(PULSAR_TOOLS_LINE);
 	});
 });

@@ -1,9 +1,3 @@
-/**
- * In-app note when a plan usage limit passes a warning threshold or is
- * reached (the daemon's `limit` event, once per window per threshold).
- * Follows the "In-app notifications" switch; OS notifications come from
- * Web Push (sw.js).
- */
 import { GaugeIcon } from "lucide-react";
 import { createElement } from "react";
 import type { ServerEvents } from "../../api/types.ts";
@@ -14,7 +8,6 @@ import { toast } from "../../lib/toast.ts";
 import { inApp } from "../notify/prefs.ts";
 import { limitsKey, resetText, warningText } from "./model.ts";
 
-/** Handles one `limit` event (exported for tests). */
 export function onLimit(w: ServerEvents["limit"]) {
 	void queryClient.invalidateQueries({ queryKey: limitsKey });
 	void queryClient.invalidateQueries({ queryKey: ["agentUsage"] });

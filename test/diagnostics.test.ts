@@ -35,20 +35,8 @@ import { which } from "../src/setup/files.ts";
 import { shimStatus, writeShim } from "../src/setup/shim.ts";
 import { VERSION } from "../src/version.ts";
 
-/**
- * Diagnostics (`GET /diagnostics`): doctor's checks as data, what a report
- * may say once it leaves its machine (redacted, then checked and bounded),
- * version skew, the daemon's runner, and the pool's reader (offline and old
- * machines). The federated read itself: test/diagnostics-fed.test.ts.
- */
-
 const HOME = "/Users/alice";
 
-/*
- * Credential-shaped values for the redaction tests, made at run time so no
- * key-shaped string sits in the source (secret scanners would flag it).
- * All fake.
- */
 const j = (...parts: string[]) => parts.join("");
 const FAKE = {
 	tailscale: ["tskey", "auth", j("kXXXX", "CNTRL"), "0".repeat(16)].join("-"),
@@ -128,14 +116,12 @@ describe("structured checks", () => {
 	test("run under the service, the `pulsar` command is checked against the login shell's PATH", () => {
 		const home = mkdtempSync(join(tmpdir(), "pulsar-diag-shim-"));
 		try {
-			// A shim setup wrote, pointing at files that exist.
 			const node = join(home, "node");
 			const cli = join(home, "cli.js");
 			writeFileSync(node, "");
 			writeFileSync(cli, "");
 			writeShim(node, cli, home);
 			const bin = join(home, ".local", "bin");
-			// launchd's PATH: no ~/.local/bin.
 			const servicePath = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(
 				delimiter,
 			);
@@ -143,21 +129,17 @@ describe("structured checks", () => {
 				delimiter,
 			);
 
-			// The bug: checked against the service's PATH, a false problem.
 			expect(shimStatus(home, servicePath)).toMatchObject({
 				ok: false,
 				message: expect.stringContaining("is not on PATH here"),
 			});
-			// Doctor's child (--json) checks the login shell's PATH instead.
 			const path = commandPath(true, shellPath, servicePath);
 			expect(path).toBe(shellPath);
 			expect(shimStatus(home, path!)).toEqual({
 				ok: true,
 				message: `\`pulsar\` command: ${join("~", ".local", "bin", process.platform === "win32" ? "pulsar.cmd" : "pulsar")}`,
 			});
-			// In a terminal, this process's PATH, as before.
 			expect(commandPath(false, null, servicePath)).toBe(servicePath);
-			// Under the service with no login shell PATH: not checked (null), never failed.
 			expect(commandPath(true, null, servicePath)).toBeNull();
 		} finally {
 			rmSync(home, { recursive: true, force: true });
@@ -167,7 +149,6 @@ describe("structured checks", () => {
 	test("run under the service, harnesses are found on the login shell's PATH", () => {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-diag-bin-"));
 		try {
-			// A harness installed only in a folder the service's PATH lacks.
 			const bin = join(dir, ".local", "bin");
 			mkdirSync(bin, { recursive: true });
 			writeFileSync(join(bin, "fakeharness"), "#!/bin/sh\n", { mode: 0o755 });
@@ -182,14 +163,11 @@ describe("structured checks", () => {
 						detect: (p?: string) => !!which("fakeharness", p),
 					},
 				];
-				// The bug: on the service's PATH it isn't found at all.
 				expect(detectHarnesses(clients, false, null).detected).toEqual([]);
-				// Doctor's child (--json) looks on the login shell's PATH.
 				expect(detectHarnesses(clients, true, shellPath)).toEqual({
 					detected: clients,
 					partial: false,
 				});
-				// No login shell PATH: what the service's PATH finds, flagged as partial.
 				expect(detectHarnesses(clients, true, null)).toEqual({
 					detected: [],
 					partial: true,
@@ -252,17 +230,14 @@ describe("redaction", () => {
 		])
 			expect(out).not.toContain(secret);
 		expect(out).toContain("[redacted]");
-		// Redacting again (the receiving node does) changes nothing.
 		expect(planted.map((x) => redact(redact(x, HOME), HOME)).join("\n")).toBe(
 			out,
 		);
-		// Paths stay whole, however long.
 		for (const path of [
 			"service runs /usr/local/lib/node_modules/pulsar/dist/cli.js, not the current install",
 			"the hook runs /opt/pulsar/versions/2.0.0-abcdefabcdef/lib/node_modules_cache_dir_x/cli.js",
 		])
 			expect(redact(path, HOME)).toBe(path);
-		// Ordinary text stays readable.
 		expect(redact("node certificate valid for 89 days", HOME)).toBe(
 			"node certificate valid for 89 days",
 		);
@@ -270,7 +245,6 @@ describe("redaction", () => {
 
 	test("each credential shape is redacted on its own", () => {
 		const cases: [string, string, string][] = [
-			// [name, text, the part that must not survive]
 			["JWT", `session ${FAKE.jwt} rejected`, FAKE.jwt.slice(0, 20)],
 			["AWS key", `aws said ${FAKE.aws} is invalid`, FAKE.aws],
 			["npm token", `npm ${FAKE.npm} expired`, FAKE.npm.slice(0, 10)],
@@ -425,7 +399,6 @@ describe("the daemon's runner", () => {
 		expect(runs).toBe(1);
 		expect(ra).toBe(rb);
 		expect(ra).toMatchObject({
-			// The running daemon's version, not the child's.
 			version: VERSION,
 			uptimeS: 61,
 			agents: 4,
@@ -434,7 +407,6 @@ describe("the daemon's runner", () => {
 			checkedAt: now,
 		});
 		expect(ra.checks[0]!.text).toBe("node binary ~/n is missing");
-		// A recent report is shown again; `fresh` or an old one runs doctor again.
 		now += 5000;
 		await runner.read();
 		expect(runs).toBe(1);
@@ -477,12 +449,10 @@ describe("the daemon's runner", () => {
 			now: () => now,
 		});
 		await expect(runner.read()).rejects.toThrow("doctor did not answer: boom");
-		// Asked again soon: the same failure, no new doctor.
 		now += 1000;
 		await expect(runner.read()).rejects.toThrow("boom");
 		await expect(runner.read(true)).rejects.toThrow("boom");
 		expect(runs).toBe(1);
-		// Fresh after 3 s runs again; plain reads wait out FRESH_MS.
 		now += MIN_FRESH_MS;
 		await expect(runner.read(true)).rejects.toThrow("boom");
 		expect(runs).toBe(2);
@@ -520,7 +490,6 @@ function report(o: Partial<LocalDiagnostics> = {}): LocalDiagnostics {
 }
 
 describe("the pool's reader", () => {
-	/** A federation with three peers: one answers, one is too old, one is asleep. */
 	function fakeFed(
 		answer: (machineId: string) => Promise<Record<string, unknown>>,
 	) {
@@ -574,7 +543,6 @@ describe("the pool's reader", () => {
 		});
 		const self = { id: "m-self", name: "laptop" };
 		const pool = new RemoteDiagnostics(fed);
-		// The list comes at once: nothing is asked yet.
 		const list = diagnosticsList(self, pool);
 		expect(asked).toEqual([]);
 		expect(
@@ -602,7 +570,6 @@ describe("the pool's reader", () => {
 		const [mine, studio, mbp, box] = await Promise.all(
 			["m-self", "m-new", "m-old", "m-off"].map(one),
 		);
-		// Only reachable peers are asked, with `fresh` passed on.
 		expect(asked).toEqual([
 			["m-new/", { op: "diag.read", fresh: true }],
 			["m-old/", { op: "diag.read", fresh: true }],
@@ -632,7 +599,6 @@ describe("the pool's reader", () => {
 			pending: false,
 		});
 		await expect(one("m-nope")).rejects.toThrow("no such machine");
-		// A machine by name too: this one, and a peer (asked at its id).
 		expect(await one("laptop")).toMatchObject({
 			self: true,
 			machineId: "m-self",

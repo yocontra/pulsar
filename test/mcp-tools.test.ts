@@ -1,9 +1,3 @@
-/**
- * The consolidated MCP tools (list_agents, send, respond, wait, inbox,
- * set_identity): `respond` drives the same delivery states as the 1.x
- * ack/done/nack/reply tools, `send await_reply` is `ask`, and the 1.x names
- * still work as hidden aliases.
- */
 import {
 	afterAll,
 	beforeAll,
@@ -25,10 +19,8 @@ import { PROTOCOL_VERSION } from "../src/types.ts";
 import { agentClient, registration, startDaemon, until } from "./helpers.ts";
 import { runtimeBinary } from "./mem-harness.ts";
 
-/** A folder that exists on every platform (no /tmp on Windows). */
 const TMP = tmpdir();
 
-/** The real node (a version-manager shim needs the real HOME). */
 const NODE = runtimeBinary("node");
 
 setDefaultTimeout(30_000);
@@ -81,7 +73,6 @@ async function mcp(sessionId: string, harness = "codex") {
 	return { client, call, id, rawId: id.replace(/^agent:/, "") };
 }
 
-/** A fake agent that asks the MCP agent things and reads the receipts. */
 async function asker() {
 	const a = await agentClient(
 		registration({ sessionId: `asker-${peers.length}` }),
@@ -151,13 +142,11 @@ describe("inspect_agent", () => {
 		const target = await asker();
 		const me = `agent:${target.agent.id}`;
 		expect(client.getInstructions()).toContain("inspect_agent");
-		// Each agent's id is in its line, ready for inspect_agent.
 		const list = await call("list_agents");
 		expect(list.text).toContain(` · id=${me}`);
 		const tool = await call("inspect_agent", { target: me });
 		expect(tool.err).toBe(false);
 		expect(tool.text).toContain(`inspect_agent ${me} with view=turns`);
-		// Async: this test process also runs the daemon the CLI talks to.
 		const run = await promisify(execFile)(NODE, [cli, "inspect", me], {
 			encoding: "utf8",
 			env: {
@@ -171,8 +160,6 @@ describe("inspect_agent", () => {
 		expect(run.stdout.split("\nMore:")[0]!.trim()).toBe(
 			tool.text.split("\nMore:")[0]!.trim(),
 		);
-		// `pulsar handoff` prints the same instructions as view=instructions,
-		// and --to <agent> sends them.
 		const env = {
 			...(process.env as Record<string, string>),
 			HOME: home,
@@ -222,14 +209,12 @@ describe("command-style harnesses (omp)", () => {
 		expect(required("list_agents")).toEqual(["selector"]);
 		expect(required("send")).toEqual(["to", "body"]);
 		expect(required("respond")).toEqual(["message_id", "state", "text"]);
-		// Bare inbox stays valid (omp refuses a missing required argument).
 		expect(required("inbox")).toBeUndefined();
 		const r = await call("list_agents", { selector: "agent:iphone-13-mini" });
 		expect(r.err).toBe(false);
 		expect(r.text).toContain('No live agents match "agent:iphone-13-mini"');
 		const bare = await call("list_agents", { selector: "iphone-13-mini" });
 		expect(bare.err).toBe(true);
-		// Calls without the listed-as-required arguments still work.
 		expect((await call("list_agents")).err).toBe(false);
 	});
 
@@ -327,7 +312,6 @@ describe("respond", () => {
 		const r3 = await b.call("respond", { message_id: id, state: "maybe" });
 		expect(r3.err).toBe(true);
 		expect(r3.text).toContain("Invalid option");
-		// Nothing changed the receipt.
 		expect((await a.receipt(id)).state).not.toBe("replied");
 	});
 

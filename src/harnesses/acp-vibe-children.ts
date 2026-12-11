@@ -5,8 +5,6 @@ import type { AcpChildren } from "./acp-children.ts";
 
 import { VIBE_CHILD_ID, vibeAgentPath } from "./vibe-child-address.ts";
 
-/** Only the successful spawn effect carries a child identity. The public title,
- * requested agent name and task description can be identical for siblings. */
 export function vibeSpawnId(update: SessionUpdate) {
 	if (
 		update.sessionUpdate !== "tool_call_update" ||

@@ -4,12 +4,6 @@ import { agentId, expect, test } from "./fixtures.ts";
 import { isPhone, mockRealtime, restoreMock, topPage } from "./helpers.ts";
 import { contrastFailures, expectPointerCursors } from "./ui-audit.ts";
 
-/**
- * Changes panel (desktop) and changes pages (phone) (web/src/changes):
- * dirty worktree, clean worktree, incomplete history, live updates,
- * review progress, placeholders, and line-review quoting.
- */
-
 const panel = (page: Page) =>
 	page.getByRole("complementary", { name: "Changes" });
 

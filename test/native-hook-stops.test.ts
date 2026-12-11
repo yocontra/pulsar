@@ -82,7 +82,6 @@ test("a native hook Stop is consumed once, by the selected conversation and user
 			expect(stops.shouldDenyTool(child, pid, null)).toBe(false);
 			expect(stops.shouldDenyTool(root, pid, birth)).toBe(false);
 			expect(stops.shouldDenyTool(child, pid, birth)).toBe(true);
-			// PreToolUse deny must keep the pending stop until invocation termination consumes it.
 			expect(stops.has(child.id)).toBe(true);
 			expect(stops.consume(child, pid, null, "post", 1, 0)).toBe(false);
 			expect(stops.consume(root, pid, birth, "post", 1, 0)).toBe(false);

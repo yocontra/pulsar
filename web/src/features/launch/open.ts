@@ -9,7 +9,6 @@ export interface DraftSeed {
 
 const SEED_PREFIX = "pulsar:draft-seed:";
 
-/** Reads and clears a one-time seed payload written by `openDraft`. */
 export function consumeDraftSeed(seed: string | undefined): DraftSeed | null {
 	if (!seed) return null;
 	try {
@@ -22,7 +21,6 @@ export function consumeDraftSeed(seed: string | undefined): DraftSeed | null {
 	}
 }
 
-/** Opens the new-agent draft (optionally on a machine, in a project, with a worktree/prompt seed). */
 export function openDraft(
 	p: {
 		machine?: string;

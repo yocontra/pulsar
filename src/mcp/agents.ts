@@ -27,7 +27,6 @@ import { type McpToolCtx, type PulsarToolSession, text } from "./shared.ts";
 
 export function registerAgentReadTools(ctx: McpToolCtx) {
 	const { withInboxNote, tool } = ctx;
-	/** `who`: answers from the registry and session logs; wakes nobody. */
 	async function lookup(
 		s: PulsarToolSession,
 		question: string,
@@ -219,7 +218,6 @@ export function registerAgentSessionTools(ctx: McpToolCtx) {
 	const { waitReply, tool } = ctx;
 
 	function formatIdentity(a: PublicAgent, unread: number) {
-		// Only what is set, and the defaults (accept, push) left out.
 		const explicitActivity = a.activitySource === "tool" ? null : a.activity;
 		const liveDoing = a.activitySource === "tool" ? a.activity : null;
 		const fields: [string, string | null | undefined][] = [
@@ -243,7 +241,6 @@ export function registerAgentSessionTools(ctx: McpToolCtx) {
 		);
 	}
 
-	/** Your identity: name, id, tags, unread count. */
 	async function identity(s: PulsarToolSession) {
 		const r = await s.call<{ agent: PublicAgent; unread: number }>("whoami");
 		s.me = r.agent;

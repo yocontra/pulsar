@@ -3,23 +3,12 @@ import { agentId, expect, test } from "./fixtures.ts";
 import { mockRealtime, restoreMock } from "./helpers.ts";
 import { expandWorkGroupsForLayout } from "./work-groups.ts";
 
-/**
- * The phone conversation never scrolls sideways (iPhone mini and narrower):
- * wide content (code, tables, diagrams, math, diffs) scrolls or fits in its own box
- * and text, links and paths wrap. A tool card's head shrinks its verb and
- * facts instead of pushing its chevron out of the card.
- */
-
 const WIDTHS = [375, 320];
 
 test.afterAll(async ({ request }) => {
 	await restoreMock(request);
 });
 
-/**
- * Long unbroken text in every place Markdown puts it, plus wide blocks;
- * `tag` sets one run's lines apart (they stay in the worker's mock).
- */
 const wide = (tag: string) =>
 	[
 		"https://example.com/a/really/long/url/that/keeps/going/without/any/break/points/at/all?with=query&params=thatarealsolong#and-a-fragment",
@@ -44,11 +33,6 @@ const wide = (tag: string) =>
 		"> /var/folders/xy/abcdefghijklmnopqrstuvwxyz0123456789/T/some-temp-file-name.log",
 	].join("\n");
 
-/**
- * Diagrams and display math as the newest turn of an idle agent: on screen
- * with no scrolling (web/e2e/diagrams.ios.e2e.ts does the same), wider
- * than a phone column on their own. `tag` sets one run's reply apart.
- */
 const diagrams = (tag: string) =>
 	[
 		`Diagrams ${tag}:`,
@@ -67,7 +51,6 @@ const diagrams = (tag: string) =>
 		"$$\\sum_{k=0}^{r} 2^k \\cdot 50\\,\\text{ms} + \\sum_{k=0}^{r} 3^k \\cdot 70\\,\\text{ms} + \\sum_{k=0}^{r} 5^k \\cdot 90\\,\\text{ms} + \\sum_{k=0}^{r} 7^k \\cdot 110\\,\\text{ms}$$",
 	].join("\n");
 
-/** Measures every rendered descendant, including offscreen rows. */
 async function sidewaysOverflow(page: Page) {
 	return page.evaluate(() => {
 		const found = new Set<string>();
@@ -108,7 +91,6 @@ async function sidewaysOverflow(page: Page) {
 	});
 }
 
-/** Expand all cards without scrolling and re-laying out the gallery per card. */
 async function openAll(page: Page) {
 	const conv = page.locator(".ds-conv").first();
 	const closed = conv.locator(
@@ -176,7 +158,6 @@ for (const width of WIDTHS) {
 			page,
 			request,
 		}) => {
-			// A new Claude fixture has a readable transcript and no prior wide turns.
 			const { id } = await mockRealtime(request, {
 				action: "add-agent",
 				name: `overflow-diagrams-${width}`,
@@ -205,7 +186,6 @@ for (const width of WIDTHS) {
 			page,
 			request,
 		}) => {
-			// An agent no other spec reads: these lines stay in this worker's mock.
 			const id = await agentId(request, "name=claude@tundra");
 			const tag = `wide${width}x${Date.now().toString(36)}`;
 			for (const extra of [
@@ -228,7 +208,6 @@ for (const width of WIDTHS) {
 			await expect(
 				conv.getByText(`${tag}_Supercalifragilisticexpialidocious`),
 			).toHaveCount(3);
-			// The composer, with a long unbroken draft.
 			const composer = page.getByPlaceholder("Message");
 			await composer.tap();
 			await expect(composer).toBeFocused();

@@ -1,8 +1,3 @@
-/**
- * Message ids this tab sent, so a sent bubble shows its delivery state only
- * for our own fresh sends (an old or foreign message's receipts may be gone).
- * Kept per tab in sessionStorage; at most the last 50.
- */
 import { signal } from "./signals.ts";
 
 const KEY = "pulsar.sentHere";

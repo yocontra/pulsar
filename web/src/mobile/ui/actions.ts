@@ -1,15 +1,8 @@
-/**
- * Action sheets (Konsta Actions): long-press menus and confirms. The
- * imperative `showActions` takes the options Ionic's actionSheetController
- * took, so call sites only swap the call. ActionsHost (PhoneApp) renders the
- * open sheet; its Konsta chunk loads with the first sheet.
- */
 import { holdOverlayBack } from "../../lib/router.ts";
 import { signal } from "../../lib/signals.ts";
 
 export interface ActionButton {
 	text: string;
-	/** "destructive" is red; "cancel" sits apart and closes the sheet. */
 	role?: "destructive" | "cancel";
 	handler?: () => void;
 	disabled?: boolean;
@@ -26,12 +19,10 @@ export interface ActionsRequest extends ActionsOptions {
 	done: () => void;
 }
 
-/** The open action sheet, if any (ActionsHost renders it). */
 export const actionsRequest = signal<ActionsRequest | null>(null);
 
 let next = 0;
 
-/** Show an action sheet; resolves once it is dismissed. */
 export function showActions(opts: ActionsOptions): Promise<void> {
 	const previous = actionsRequest.peek();
 	return new Promise((resolve) => {

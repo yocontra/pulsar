@@ -53,7 +53,6 @@ afterAll(() => {
 });
 
 describe("Claude envelope", () => {
-	/** Pushes `body` from `fromName` through the Claude driver; returns the envelope it sent. */
 	async function envelope(fromName: string, body: string): Promise<string> {
 		const dir = tempDir("pulsar-claude-");
 		const previous = process.env.CLAUDE_CONFIG_DIR;
@@ -402,7 +401,6 @@ describe("offline PR detection", () => {
 			slug: "yocontra/pulsar",
 			url: "https://github.com/yocontra/pulsar",
 		});
-		// The branch's push remote wins over origin, credentials never show.
 		run(
 			"remote",
 			"add",
@@ -462,10 +460,8 @@ describe("the registry's repo URL", () => {
 			expect(svc.registry.view(a).repoUrl).toBe("https://github.com/o/r");
 			expect(updates).toEqual(["https://github.com/o/r"]);
 			expect(svc.registry.view(b).repoUrl).toBeNull();
-			// Nothing changed: no second update.
 			await svc.registry.refreshPrs();
 			expect(updates).toHaveLength(1);
-			// A re-register replaces the record; the URL stays.
 			expect(reg("s1", withRemote).repoUrl).toBe("https://github.com/o/r");
 		} finally {
 			svc.stop();
@@ -711,7 +707,6 @@ describe("socket path", () => {
 				expect(socketPath()).toBe(sock);
 				expect(sock).not.toStartWith(deep);
 				expect(Buffer.byteLength(sock)).toBeLessThanOrEqual(MAX_SOCKET_PATH);
-				// Same state folder, same path; another folder, another path.
 				expect(socketPath()).toBe(sock);
 				expect(statSync(join(sock, "..")).mode & 0o777).toBe(0o700);
 				await ensureStateDir();

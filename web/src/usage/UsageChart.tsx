@@ -6,7 +6,6 @@ const W = 600;
 const H = 224;
 const PAD_TOP = 8;
 
-/** A series' color: the harness's own token, else a neutral one. */
 export function seriesColor(key: string): string {
 	const k = harnessKey(key);
 	return k === "other"
@@ -14,11 +13,6 @@ export function seriesColor(key: string): string {
 		: `var(--ds-h-${k}-fg, var(--ds-text-3))`;
 }
 
-/**
- * Stacked-free area chart in plain SVG: one translucent area and a 2px line
- * per series, light gridlines, and a tooltip that follows the pointer to the
- * nearest bucket. Labels are HTML so they stay crisp at any width.
- */
 export function UsageChart({
 	buckets,
 	series,
@@ -30,7 +24,6 @@ export function UsageChart({
 }: {
 	buckets: number[];
 	series: Series[];
-	/** The accessible name ("Daily cost"). */
 	label: string;
 	format: (n: number) => string;
 	bucketLabel: (t: number) => string;
@@ -168,8 +161,6 @@ export function UsageChart({
 					i % labelEvery === 0 ? (
 						<span
 							key={t}
-							// The end labels stay inside the chart: the first starts at
-							// its tick, the last ends at its tick.
 							className={
 								n > 1 && i === 0
 									? "is-first"
@@ -188,7 +179,6 @@ export function UsageChart({
 	);
 }
 
-/** A round top for the axis (1, 2 or 5 times a power of ten). */
 function niceMax(v: number): number {
 	if (v <= 0) return 0;
 	const p = 10 ** Math.floor(Math.log10(v));

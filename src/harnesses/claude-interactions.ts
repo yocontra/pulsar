@@ -6,18 +6,6 @@ import type {
 import { cleanPrompt } from "../service/interactions.ts";
 import type { HookDecision } from "./types.ts";
 
-/**
- * Claude Code's interactive tools, relayed through the PermissionRequest hook.
- * Verified with Claude Code 2.1.327 in tmux:
- *
- * - AskUserQuestion: `allow` with `updatedInput: {...input, answers}`, where
- *   `answers` maps each question's text to the picked label, labels joined
- *   with ", " for multi-select, or the typed text for "Other".
- * - ExitPlanMode: `allow` must carry `updatedInput` (the input as it came) or
- *   the plan dialog stays open; `deny` with a message keeps Claude planning
- *   and the model reads the message.
- */
-
 const PLAN_CHOICES: PlanChoice[] = [
 	{ id: "approve", label: "Approve plan", approves: true },
 	{
@@ -38,13 +26,10 @@ export function classifyClaude(
 			kind: "question",
 			questions: qs.map((q) => {
 				const x = (q ?? {}) as Record<string, unknown>;
-				// Claude keys answers by the question text; its card always offers free text.
 				return { ...x, id: x.question, allowOther: true };
 			}),
 		});
 	}
-	// Outside auto and plan mode Claude asks first ("Enter plan mode?"), and
-	// like the other interactive tools a bare allow leaves its dialog open.
 	if (tool === "EnterPlanMode")
 		return cleanPrompt({
 			kind: "confirm",
@@ -90,6 +75,5 @@ export function decideClaude(
 				: "Keep planning: the user did not approve the plan in the Pulsar app.",
 		};
 	}
-	// Cancel, a declined confirm, or an answer that does not fit the prompt.
 	return { behavior: "deny", message: DECLINED };
 }

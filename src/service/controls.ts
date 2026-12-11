@@ -65,8 +65,6 @@ import { readRecordedMode } from "./recorded-mode.ts";
 import type { Sessions } from "./sessions.ts";
 import { defined } from "./util.ts";
 
-/** Agent modes and slash commands from the app (`AgentModes`, `CommandCatalog`, `ControlResult`). */
-
 export interface ControlPorts {
 	pane(agent: Agent): Promise<string | null>;
 	capture(pane: string): Promise<string | null>;
@@ -87,9 +85,6 @@ export const realControlPorts: ControlPorts = {
 	async pane(agent) {
 		if (agent.harness === "antigravity") return antigravityPane(agent);
 		const pane = await paneOf(agent);
-		// Typed keys go only to the agent's own terminal: never to a pane
-		// whose process chain runs another agent first (a session started
-		// from inside another agent's tool call inherits its tmux pane).
 		return pane && agent.pid && (await paneOwnedBy(pane, agent.pid))
 			? pane
 			: null;
@@ -127,7 +122,6 @@ export const realControlPorts: ControlPorts = {
 	},
 };
 
-/** Up the agent's process tree from it to the pane's own process: no other harness on the way. */
 export async function paneOwnedBy(pane: string, pid: number): Promise<boolean> {
 	const root = await panePid(pane);
 	if (!root) return false;
@@ -137,11 +131,6 @@ export async function paneOwnedBy(pane: string, pid: number): Promise<boolean> {
 	return ownsPane(pid, root, (p) => table.get(p), driverForProcess);
 }
 
-/**
- * The walk `paneOwnedBy` makes, on a process table: true when `root` is up
- * the chain from `pid` with no other agent between them. The direct parent
- * may be the same harness (a launcher that execs the real binary).
- */
 export function ownsPane(
 	pid: number,
 	root: number,
@@ -165,7 +154,6 @@ const plan: ModeOption = {
 	hint: "Researches and plans; changes nothing",
 };
 
-/** Each harness's modes. Claude Code's order is its Shift+Tab cycle. */
 export const MODES: Record<string, ModeOption[]> = {
 	claude: [
 		{ id: "default", label: "Manual", hint: "Asks before edits and commands" },
@@ -192,11 +180,6 @@ export const MODES: Record<string, ModeOption[]> = {
 	omp: [{ id: "default", label: "Default" }, plan],
 };
 
-/**
- * The reasoning effort Codex's own Shift+Tab applies for a mode: the
- * operator's config (`plan_mode_reasoning_effort` for Plan,
- * `model_reasoning_effort` otherwise), else the mode preset's.
- */
 export function codexModeEffort(
 	mode: string,
 	presets:
@@ -253,7 +236,6 @@ export function parseCommand(
 	line: string,
 ): { name: string; args: string } | null {
 	if (typeof line !== "string" || line.length > 4000) return null;
-	// One line, printable: no newline submits early, no escape drives the TUI.
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting them is the point.
 	if (/[\x00-\x1f\x7f]/.test(line)) return null;
 	const m = /^\/([A-Za-z0-9][A-Za-z0-9:_.-]{0,127})(?: +(.*))?$/.exec(line);
@@ -602,7 +584,6 @@ export class Controls {
 		);
 	}
 
-	/** Whether commands can run for this agent at all, and why not. */
 	private async commandPath(
 		agent: Agent,
 	): Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -941,7 +922,6 @@ export class Controls {
 		return ctrl("failed", via, `Did not reach ${target}.`, mode);
 	}
 
-	/** Reads the screen until `done` holds or SETTLE_MS passes; the last screen read. */
 	private async until(
 		pane: string,
 		harness: string,
@@ -1002,7 +982,6 @@ export class Controls {
 		} catch (e) {
 			return ctrl("failed", via, (e as Error).message);
 		}
-		// Read it back from the terminal when there is one.
 		const pane = await this.ports.pane(agent);
 		if (pane) {
 			const s = await this.until(pane, "codex", (x) => x.mode === target);
@@ -1089,8 +1068,6 @@ export class Controls {
 		}
 
 		if (agent.harness === "pi" || agent.harness === "omp") {
-			// A native child can stay listed as running between host turns.
-			// Its exact extension checks isIdle immediately before the action.
 			if (!agent.meta.subagentOf && agent.status === "busy")
 				return ctrl(
 					"busy",
@@ -1102,7 +1079,6 @@ export class Controls {
 				const { commands } = await this.catalogs.list(agent);
 				const entry = commands.find((c) => c.name === cmd.name);
 				if (entry?.source === "agent" && entry.argumentChoices?.length) {
-					// Preserve the native picker and shorthand model aliases inside tmux.
 					if (
 						pane &&
 						(!cmd.args || (cmd.name === "model" && !cmd.args.includes("/")))
@@ -1178,7 +1154,6 @@ export class Controls {
 		}
 		let typed = line;
 		if (agent.harness === "codex") {
-			// Codex runs skills as `$name` mentions, not slash commands.
 			const list = await this.catalogs.list(agent);
 			const entry = list.commands.find((c) => c.name === cmd.name);
 			if (entry?.skill) typed = `$${cmd.name}${cmd.args ? ` ${cmd.args}` : ""}`;
@@ -1191,7 +1166,6 @@ export class Controls {
 		return this.type(agent, pane, typed);
 	}
 
-	/** Types `line` into an empty input box, checks it arrived, presses Enter. */
 	private async type(
 		agent: Agent,
 		pane: string,
@@ -1215,8 +1189,6 @@ export class Controls {
 			);
 		const sent = await this.ports.text(pane, line);
 		if (!sent.ok) return ctrl("failed", via, sent.error);
-		// The line must be in the input box before Enter sends it (compared
-		// as plain text: the TUI may colour the name, wrap a long line).
 		const flat = (t: string) => stripAnsi(t).replace(/\s+/g, "");
 		const want = flat(line).slice(0, 80);
 		let shown: Screen | null = null;
@@ -1231,7 +1203,6 @@ export class Controls {
 			shown = null;
 		}
 		if (!shown?.recognized || shown.input !== "draft") {
-			// Take back what was typed, so the box is as it was.
 			await this.ports.keys(pane, Array(line.length).fill("BSpace"));
 			return ctrl(
 				"failed",
@@ -1243,7 +1214,6 @@ export class Controls {
 		return enter.ok ? ctrl("ok", via) : ctrl("failed", via, enter.error);
 	}
 
-	/** OpenCode: server commands and skills through its API; null when the TUI must run it. */
 	private async opencodeSession(agent: Agent) {
 		if (!agent.sessionId || agent.status === "gone") return null;
 		const response = await this.ports.opencode(
@@ -1314,8 +1284,6 @@ export class Controls {
 				: await this.ports.opencode("POST", `${session}/prompt`, {
 						...(agent.meta.subagentOf
 							? {
-									// Explicit native skill attachments expand immediately. Let the
-									// child's own tool enforce its agent and session permissions.
 									text: `Use the OpenCode skill tool with id ${JSON.stringify(action.id)}.${cmd.args ? `\n\n${cmd.args}` : ""}`,
 								}
 							: {
@@ -1381,11 +1349,9 @@ export class Controls {
 		});
 	}
 
-	/** `control_result {requestId, ...}` from an extension. */
 	answer(agentId: string, p: Record<string, unknown>) {
 		const id = String(p.requestId ?? "");
 		const waiting = this.pending.get(id);
-		// Only the agent that was asked may answer.
 		if (!waiting || waiting.agentId !== agentId) return { ok: false };
 		this.pending.delete(id);
 		waiting.resolve(p);

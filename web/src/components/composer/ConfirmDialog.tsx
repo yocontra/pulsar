@@ -10,11 +10,6 @@ import { Layer } from "../desktop/Layer.tsx";
 
 export type Tier = "direct" | "inline" | "dialog";
 
-/**
- * Confirmation tiers: one recipient sends at once, a few on one machine
- * confirm inline, anything wider (everyone, 250+) in the dialog with the
- * breakdown. One click: no type-the-count friction.
- */
 export function tierFor(
 	total: number,
 	machines: number,
@@ -26,11 +21,6 @@ export function tierFor(
 	return "dialog";
 }
 
-/**
- * The confirmation a dry run (or a 409 from /send) shows. A reconfirm
- * always asks, even for one recipient: the text is out of the box, and
- * without a confirmation it would be lost unsent.
- */
 export function confirmTier(
 	dry: SendResult,
 	drift: boolean,
@@ -40,12 +30,6 @@ export function confirmTier(
 	return drift && tier === "direct" ? "inline" : tier;
 }
 
-/**
- * Send that was already confirmed by the operator (retry failed, message
- * non-repliers): when the daemon answers 409 `confirm`, resend with its token.
- * A new send, so it drops the first send's client id (the daemon answers a
- * repeated id with the first result and delivers nothing).
- */
 export async function sendConfirmed(
 	req: SendRequest,
 	send: (r: SendRequest) => Promise<SendResult> = (r) => api.send(r),
@@ -73,7 +57,6 @@ export function resendFollowUp(
 	});
 }
 
-/** Dry-run `/send` preflight shared by Composer and Broadcast Builder. */
 export async function preflightSend(opts: {
 	req: SendRequest;
 	everyone: boolean;
@@ -128,7 +111,6 @@ export function DeepLinkBanner({
 	);
 }
 
-/** Why the daemon asked to confirm again (a 409 from /send). */
 export function reconfirmText(r: SendResult) {
 	if (r.reconfirm === "stale_token")
 		return `The confirmation expired. Check the recipients again: ${plural(r.total, "agent")}.`;

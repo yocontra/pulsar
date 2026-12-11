@@ -1,8 +1,3 @@
-/**
- * The phone's issue sheet. No top-bar button (the bar is full): the agent
- * menu's "Issue #N" (`showIssue`, from the ••• button or a long-press)
- * opens it. Rendered in the agent header's slot, it shows nothing else.
- */
 import { useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
@@ -15,7 +10,6 @@ type Props = { agent: AgentRow; mobile: boolean; number: string };
 
 function IssuePhone({ agent, number }: Props) {
 	const [open, setOpen] = useState(false);
-	// Mounted from the first open until it has animated out.
 	const [mounted, setMounted] = useState(false);
 	const show = () => {
 		setMounted(true);

@@ -1,8 +1,3 @@
-/**
- * The app's time to answer follows the hook's real timeout (`--timeout`,
- * written by `pulsar setup`), and a prompt left to the terminal after it
- * ran out is shown read-only with the prompt it was.
- */
 import { afterEach, describe, expect, test } from "bun:test";
 import { giveUpMs, hookTimeoutArg } from "../src/hook.ts";
 import {
@@ -67,15 +62,11 @@ describe("the app's deadline follows the hook's timeout", () => {
 	test("a minute under Claude's hook timeout, however long it is", () => {
 		expect(approvalDeadlineMs(3600, APPROVAL_TIMEOUT_MS)).toBe(3_540_000);
 		expect(approvalDeadlineMs(600, APPROVAL_TIMEOUT_MS)).toBe(540_000);
-		// Short timeouts keep a tenth in hand.
 		expect(approvalDeadlineMs(60, APPROVAL_TIMEOUT_MS)).toBe(54_000);
-		// A day (what setup installs): no hour cap.
 		expect(approvalDeadlineMs(86_400, APPROVAL_TIMEOUT_MS)).toBe(86_340_000);
-		// Past what a Node timer holds: the longest one.
 		expect(approvalDeadlineMs(30 * 86_400, APPROVAL_TIMEOUT_MS)).toBe(
 			2 ** 31 - 1,
 		);
-		// A hook that doesn't say: the old 540 s.
 		expect(approvalDeadlineMs(null, APPROVAL_TIMEOUT_MS)).toBe(540_000);
 	});
 
@@ -102,7 +93,6 @@ describe("the app's deadline follows the hook's timeout", () => {
 			elapsedMs: 600_000,
 		});
 		expect(again.ap.expiresAt - again.ap.createdAt).toBe(2_940_000);
-		// A day's hook asked again an hour in.
 		const day = ask(service, agent.id, {
 			...BASH,
 			promptId: "turn-2",
@@ -138,7 +128,6 @@ describe("the app's deadline follows the hook's timeout", () => {
 		const ended = service.approvals.get(a.ap.requestId)!;
 		expect(ended.state).toBe("expired");
 		expect(ended.outcome).toMatch(/^Closed: Pulsar restarted · /);
-		// A terminal wait right after is not blamed on the app's time running out.
 		expect(service.approvals.expiredBefore(agent, Date.now())).toBeNull();
 	});
 
@@ -242,7 +231,6 @@ describe("a terminal wait after the app's time ran out", () => {
 		const late = setup({ timeoutMs: 20, now: () => now });
 		const b = ask(late.service, late.agent.id, BASH);
 		expect(await b.decision).toBeNull();
-		// The wait began ten minutes after the prompt expired: another dialog.
 		now += 600_000;
 		expect(late.service.approvals.expiredBefore(late.agent, now)).toBeNull();
 		expect(

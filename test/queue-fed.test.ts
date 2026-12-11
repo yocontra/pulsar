@@ -11,13 +11,6 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { errorCodeOf as code, until } from "./helpers.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
-/**
- * The queue strip across the pool: a remote agent's queue is listed from
- * its home node plus this node's outbox; the operator's own messages are
- * withdrawn and edited there as a send is, anyone else's only with the home
- * node's own passkey check.
- */
-
 setDefaultTimeout(20_000);
 
 const {
@@ -37,13 +30,11 @@ const startNode = (name: string) =>
 
 let home: Node;
 let relay: Node;
-/** An MCP-only session on the home node: messages wait in its inbox. */
 let inboxId: string;
 let codexId: string;
 let phone: SoftAuthenticator;
 const address = () => `${home.service.machineId}/${inboxId}`;
 
-/** The operator sends from the relay's app to the remote agent. */
 async function sendFromRelay(body: string): Promise<Message> {
 	const r = (await relay.service.app.send(USER, {
 		ids: [address()],
@@ -93,13 +84,11 @@ describe("a remote agent's queue", () => {
 			body: "first",
 		});
 		expect(home.store.getMessage(m.id)?.body).toBe("first");
-		// This node's copy follows, so its history shows what was sent.
 		expect(relay.store.getMessage(m.id)?.body).toBe("first");
 
 		const r = await relay.service.queue.act(USER, address(), m.id, "withdraw");
 		expect(r.receipt?.state).toBe("withdrawn");
 		expect(home.store.receipt(m.id, inboxId)?.state).toBe("withdrawn");
-		// The receipt comes back to the sender's node.
 		await until(
 			() => relay.store.receipt(m.id, address())?.state === "withdrawn",
 			5000,
@@ -122,7 +111,6 @@ describe("a remote agent's queue", () => {
 			(i) => i.messageId === id,
 		)!;
 		expect(item).toMatchObject({ mine: false, canEdit: false });
-		// No proof: the home node refuses.
 		expect(
 			await code(relay.service.queue.act(USER, address(), id, "withdraw")),
 		).toBe("forbidden");
@@ -132,7 +120,6 @@ describe("a remote agent's queue", () => {
 			),
 		).toBe("forbidden");
 		expect(home.store.receipt(id, inboxId)?.state).toBe("queued");
-		// The home node's challenge for exactly this op and message, signed on the relay's app.
 		const options = (await relay.service.acting.options(
 			USER,
 			"queue.withdraw",
@@ -204,7 +191,6 @@ describe("a remote agent's queue", () => {
 				5000,
 			);
 			const m = await sendFromRelay("racing the flush");
-			// What a flush does while its post to the peer is in flight.
 			relay.store.outboxMarkSending(peer, [m.id], true);
 			expect(
 				await code(relay.service.queue.act(USER, address(), m.id, "withdraw")),
@@ -221,7 +207,6 @@ describe("a remote agent's queue", () => {
 			]);
 			expect(relay.store.getMessage(m.id)?.body).toBe("racing the flush");
 			expect(relay.store.receipt(m.id, address())?.state).not.toBe("withdrawn");
-			// The answer came back as a retry: it waits again and can be withdrawn.
 			relay.store.outboxMarkSending(peer, [m.id], false);
 			const r = await relay.service.queue.act(
 				USER,

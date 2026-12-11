@@ -11,8 +11,6 @@ const buttonVariants = cva(
 				default: "bg-primary text-primary-foreground hover:bg-primary/90",
 				destructive:
 					"bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40",
-				// Tinted fill + border (tokens.css --ds-control*): reads as a
-				// button on white cards and dialogs, not as text.
 				outline:
 					"border border-(--ds-control-border) bg-(--ds-control) hover:bg-(--ds-control-hover)",
 				secondary:

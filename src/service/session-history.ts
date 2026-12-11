@@ -21,7 +21,6 @@ type Binding = Pick<
 	| "meta"
 >;
 
-/** A pi-style process can host several conversations over its lifetime. */
 export function archiveAddress(agent: Agent): string | null {
 	if (agent.sessionId && !agent.sessionId.startsWith("pid:")) return agent.id;
 	const key = agent.meta.resumeKey;
@@ -36,7 +35,6 @@ export function archiveAddress(agent: Agent): string | null {
 	return key;
 }
 
-/** Native pi and OMP address the process, which can switch host conversations. */
 export function conversationScope(agent: Agent): string | null | undefined {
 	if (
 		(agent.harness === "pi" || agent.harness === "omp") &&
@@ -56,7 +54,6 @@ export function inConversation(
 	return scope === undefined || resumeKey == null || resumeKey === scope;
 }
 
-/** Transcript references for links opened on this machine. Never used for delivery. */
 export class SessionHistory {
 	constructor(store: Store, machine: string) {
 		this.store = store;
@@ -113,8 +110,6 @@ export class SessionHistory {
 		});
 	}
 
-	/** Repair an old process snapshot only after its running extension proved
-	 * that its reported key identifies a different conversation. */
 	async repairOmpClaim(key: string, current: Agent) {
 		if (!key.startsWith("omp:")) return;
 		const saved = this.get(key);
@@ -136,7 +131,6 @@ export class SessionHistory {
 			return;
 		const id = key.slice(4);
 		const native = await driverFor("omp")?.readSession?.(id);
-		// A concurrent verified capture wins. Leave the provider's journal alone.
 		const removed = this.store.run(
 			`DELETE FROM session_history WHERE id=? AND json_extract(binding,'$.meta.resumeKey')=? AND json_extract(binding,'$.meta.ompVerifiedKey') IS NULL`,
 			key,
@@ -169,9 +163,7 @@ export class SessionHistory {
 						if (session)
 							this.saveNative(key, driver.id, id, { ...session, name });
 					}
-				} catch {
-					/* The provider may have no local index. */
-				}
+				} catch {}
 			}),
 		);
 	}
@@ -231,7 +223,6 @@ export class SessionHistory {
 		return this.get(id);
 	}
 
-	/** Import a pre-existing native conversation only if the driver verifies its exact ID. */
 	async recover(id: string) {
 		const key = this.localId(id);
 		if (key.includes("/") || key.length > 512) return;

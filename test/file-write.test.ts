@@ -149,7 +149,6 @@ describe("HTTP /agents/:id/files/write", () => {
 		const readBody = (await readRes.json()) as FileContent;
 		expect(readBody.hash).toMatch(/^[a-f0-9]{64}$/);
 
-		// Unauthenticated write is refused with 401 session_required.
 		const unauth = await fetch(
 			`${base}/api/v1/agents/${encodeURIComponent(agentId)}/files/write`,
 			{
@@ -164,7 +163,6 @@ describe("HTTP /agents/:id/files/write", () => {
 		);
 		expect(unauth.status).toBe(401);
 
-		// Authenticated write with matching hash succeeds.
 		const okRes = await fetch(
 			`${base}/api/v1/agents/${encodeURIComponent(agentId)}/files/write`,
 			{
@@ -185,7 +183,6 @@ describe("HTTP /agents/:id/files/write", () => {
 		const saved = (await okRes.json()) as FileWriteResult;
 		expect(saved.hash).toBe(sha("export const v = 11;\n"));
 
-		// Reusing stale hash fails with 409 conflict.
 		const conflict = await fetch(
 			`${base}/api/v1/agents/${encodeURIComponent(agentId)}/files/write`,
 			{
@@ -204,7 +201,6 @@ describe("HTTP /agents/:id/files/write", () => {
 		);
 		expect(conflict.status).toBe(409);
 
-		// force: true overwrites cleanly.
 		const forced = await fetch(
 			`${base}/api/v1/agents/${encodeURIComponent(agentId)}/files/write`,
 			{

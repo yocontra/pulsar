@@ -30,9 +30,6 @@ export async function runDaemon(opts: { service?: boolean } = {}) {
 	const service = opts.service ?? false;
 	await ensureStateDir();
 	const socket = await checkedSocketPath();
-	// The service claims the machine before it takes the lock, and holds the
-	// claim while it runs: an on-demand start (a client found no socket)
-	// steps aside instead of racing it for the lock.
 	const claim = serviceClaim(socket);
 	if (service) await claim.acquire();
 	const leave = async (code: number): Promise<never> => {
@@ -47,8 +44,6 @@ export async function runDaemon(opts: { service?: boolean } = {}) {
 	}
 	if (!service && (await deferToService())) await exit(0);
 	if (!service && (await handOffToNewer())) await exit(0);
-	// The lock first, before anything opens the database: concurrent starts
-	// (several clients finding no daemon at once) leave exactly one.
 	const lock = new DaemonLock(socket);
 	let locked = await lock.acquire();
 	if (!locked && service)
@@ -60,7 +55,6 @@ export async function runDaemon(opts: { service?: boolean } = {}) {
 	if (!locked) await exit(0);
 	const daemon = new Daemon({ serviceMode: service, lock });
 	let started = await daemon.start();
-	// An older daemon that takes no lock (pulsar 1.x) may still hold the socket.
 	if (!started && service)
 		started = await serviceTakeOver(
 			() => daemon.start(),
@@ -76,21 +70,14 @@ export async function runDaemon(opts: { service?: boolean } = {}) {
 		await daemon.stop();
 		await leave(code);
 	};
-	// Lost the socket to another daemon (it already stopped serving): exit.
-	// A service exits with an error, so launchd/systemd start it again and
-	// it takes the socket back (or yields to another service).
 	daemon.onOrphan = () => {
 		log("daemon exiting: another daemon owns the socket");
 		void leave(service ? 1 : 0);
 	};
 	process.on("SIGTERM", () => void stop("SIGTERM"));
 	process.on("SIGINT", () => void stop("SIGINT"));
-	// A build activation SIGHUPs the daemon. Stop cleanly; a service exits
-	// nonzero so launchd/systemd start the new build instead of leaving the
-	// old code serving (KeepAlive{SuccessfulExit:false}).
 	process.on("SIGHUP", () => void stop("SIGHUP", service ? 1 : 0));
 	process.on("uncaughtException", (e) => {
-		// State may be half-changed; exit so the next client starts a fresh daemon.
 		log(`uncaught: ${e.stack ?? e.message}`);
 		void daemon.stop().finally(() => leave(1));
 	});
@@ -99,21 +86,14 @@ export async function runDaemon(opts: { service?: boolean } = {}) {
 		setInterval(() => {
 			if (daemon.idleTooLong()) void stop("idle");
 		}, 60_000).unref();
-		// The service manager refused to start the service (or it stopped):
-		// keep asking. Once it runs, the service takes the socket from this one.
 		retryService();
 	}
-	// Hand back heap pages that bursts grew (V8 keeps them otherwise).
-	// Started, not run to completion: a blocking full GC on a loaded machine
-	// stalled every request for hundreds of ms.
 	setInterval(() => fullGc(false, false), GC_EVERY_MS).unref();
 	await new Promise(() => {});
 }
 
-/** How often an on-demand daemon asks the service manager to start the service. */
 const SERVICE_RETRY_MS = 60_000;
 
-/** While setup's service is installed, asks launchd/systemd to start it now and then. */
 function retryService() {
 	let lastWhy: string | null = null;
 	setInterval(async () => {
@@ -128,12 +108,6 @@ function retryService() {
 	}, SERVICE_RETRY_MS).unref();
 }
 
-/**
- * When setup installed the always-on service for this state folder, an
- * on-demand start (a client found no daemon) starts the service instead, so
- * there is never a second daemon. Falls back to on-demand when the service
- * manager refuses.
- */
 async function deferToService(): Promise<boolean> {
 	if (!(await serviceInstalledAsync())) return false;
 	const { serviceEnv, startService } = await import("./setup/service.ts");
@@ -148,10 +122,6 @@ async function deferToService(): Promise<boolean> {
 	return false;
 }
 
-/**
- * Logs a line that a burst of clients may repeat (each a new process): once
- * a minute at most, with how many more there were, counted in a stamp file.
- */
 async function logBurst(line: string) {
 	const stamp = `${socketFileBase(await checkedSocketPath())}.defer`;
 	const now = Date.now();
@@ -175,17 +145,8 @@ async function logBurst(line: string) {
 	);
 }
 
-/** How long the service keeps trying to take the socket before it exits to be restarted. */
 const TAKEOVER_MS = 60_000;
 
-/**
- * The service found the lock or socket taken: takes it over, or leaves.
- * Another service (it refuses `shutdown`) keeps it: exit 0, so launchd/
- * systemd (restart on failure only) leave it alone. An on-demand daemon that
- * never lets go (clients keep starting new ones): exit 1, so the service
- * manager starts the service again; never exit 0, which leaves the machine
- * with no service at all.
- */
 async function serviceTakeOver(
 	claim: () => Promise<boolean>,
 	holder: () => Promise<number | null>,
@@ -205,11 +166,6 @@ async function serviceTakeOver(
 	return leave(1);
 }
 
-/**
- * Asks the daemon on the socket to stop (an on-demand daemon does; a
- * service refuses) and claims the lock or socket once it lets go. Asks
- * again whenever another daemon takes its place.
- */
 export async function takeOver(
 	claim: () => Promise<boolean>,
 	holder: () => Promise<number | null>,
@@ -227,7 +183,6 @@ export async function takeOver(
 			busy = asked;
 			log(`daemon ${VERSION} (service): socket busy: ${asked}`);
 		}
-		// Claim as soon as it lets go; ask again when a new daemon took its place.
 		const until = Math.min(deadline, Date.now() + 5_000);
 		while (Date.now() < until) {
 			await new Promise((r) => setTimeout(r, pollMs));
@@ -239,7 +194,6 @@ export async function takeOver(
 	return "failed";
 }
 
-/** "stopped", "refused" (a service), or why the socket did not answer. */
 async function askToStop(): Promise<string> {
 	const { DaemonClient } = await import("./client.ts");
 	const { PROTOCOL_VERSION } = await import("./types.ts");
@@ -263,7 +217,6 @@ async function askToStop(): Promise<string> {
 	}
 }
 
-/** When setup installed a newer version than this copy, start that daemon instead. */
 async function handOffToNewer(): Promise<boolean> {
 	const installed = currentCli();
 	try {
@@ -272,8 +225,6 @@ async function handOffToNewer(): Promise<boolean> {
 		return false;
 	}
 	try {
-		// Compare folders, not files: in the split build this code sits in a
-		// chunk next to cli.js, not in cli.js itself.
 		if (
 			(await realpath(dirname(installed))) ===
 			(await realpath(dirname(fileURLToPath(import.meta.url))))

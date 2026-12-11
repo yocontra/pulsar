@@ -51,7 +51,6 @@ export class RemoteGitBase<T extends RemoteGitOptions = RemoteGitOptions> {
 		this.o = o;
 	}
 
-	/** Removes the acting handlers (tests that stand in their own). */
 	off() {
 		for (const f of this.offs.splice(0)) f();
 	}
@@ -64,7 +63,6 @@ export class RemoteGitBase<T extends RemoteGitOptions = RemoteGitOptions> {
 		return a;
 	}
 
-	/** A remote agent's address (another machine), or null for a local one. */
 	protected remote(id: string): string | null {
 		if (splitSubagentId(id)) fail("unsupported", "Child changes are read-only");
 		if (this.o.registry.get(id) || id === OPERATOR_ID) return null;

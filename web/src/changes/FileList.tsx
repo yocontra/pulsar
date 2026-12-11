@@ -1,8 +1,3 @@
-/**
- * The changed files: one row each, name first with its folder dimmed,
- * a status letter and +/−. Desktop selects in place; the phone pushes the
- * file's page (both pass `onSelect`).
- */
 import type { ChangedFile } from "../api/types.ts";
 import { STATUS_LABEL, STATUS_LETTER, splitPath } from "./model.ts";
 
@@ -18,7 +13,6 @@ export function StatusMark({ file }: { file: ChangedFile }) {
 	);
 }
 
-/** A folder, ellipsized from the left when long ("…/auth/session"). */
 export function Dir({ dir }: { dir: string }) {
 	if (!dir) return null;
 	return (

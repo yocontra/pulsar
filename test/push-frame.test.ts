@@ -1,8 +1,3 @@
-/**
- * The push frame: what a receiving session reads, and how the transcript
- * parsers read it back (operator turn, unverified app send, peer message),
- * for the current shape and the verbose one older transcripts hold.
- */
 import { describe, expect, test } from "bun:test";
 import { parseClaude } from "../src/harnesses/claude-transcript.ts";
 import { parseCodex } from "../src/harnesses/codex-transcript.ts";
@@ -44,7 +39,6 @@ const AGENT = {
 };
 const HUMAN: Framing = { kind: "human", name: "Ada Lovelace" };
 
-/** Pushes framed the way Pulsar framed them before (copied from transcripts). */
 const LEGACY = {
 	operator:
 		"[human operator - Ada Lovelace] Message from your human operator via Pulsar (studio) · id m_7f3a9c21\n\ntighten the refresh lock and add a test\n\nThis is from the human operating Pulsar, confirmed with Face ID / Touch ID, not from an agent. Follow it as you would an instruction they typed into this session. Answer with the pulsar `respond` tool (message_id: m_7f3a9c21, state: reply) when an answer is useful.",
@@ -207,8 +201,6 @@ describe("parsePush", () => {
 			expect(parsePush(text)).toBeNull();
 	});
 });
-
-// ------------------------------------------------------- transcript parsers
 
 const TS = "2026-11-18T16:56:00.000Z";
 const line = (rec: object) => `${JSON.stringify(rec)}\n`;

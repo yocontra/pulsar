@@ -14,16 +14,8 @@ import { VERSION } from "../src/version.ts";
 import { createFedHarness, type FedNode } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 
-/**
- * Diagnostics across the pool on an in-process fake tailnet: the viewer
- * runs its own doctor and asks the home node for its report (`diag.read`,
- * as the user); the home node redacts its report before it leaves.
- * Doctor itself is faked (its checks: test/diagnostics.test.ts).
- */
-
 setDefaultTimeout(20_000);
 
-/** The runners' clock: tests move it past the fresh-run throttle. */
 let clock = 1_000_000;
 const {
 	tailnet,
@@ -35,11 +27,9 @@ const {
 
 interface Node extends FedNode {
 	runs: number;
-	/** The next doctor run fails with this stderr. */
 	fail: string | null;
 }
 
-/** What each node's fake doctor prints: a problem naming its home folder and a token. */
 function doctorJson(name: string) {
 	return JSON.stringify({
 		version: VERSION,
@@ -198,7 +188,6 @@ describe("diagnostics across the pool", () => {
 		const before = home.runs;
 		await api<MachineDiagnostics>("viewer", path);
 		expect(home.runs).toBe(before);
-		// Fresh, but within 3 s of the last run: the same report.
 		await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
 		expect(home.runs).toBe(before);
 		clock += 4000;

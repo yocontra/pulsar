@@ -261,7 +261,6 @@ describe("AgentControl & manage_agent", () => {
 					runner: "bun",
 				});
 
-				// Control policy PUT requires Prove Human session.
 				const unverifiedPut = await rig.api("/settings/control-policy", {
 					method: "PUT",
 					body: JSON.stringify({ policy: "auto-owned" }),

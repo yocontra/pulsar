@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto";
 import { CODEX_THREAD_ID } from "./codex-ident.ts";
 
-/**
- * codex-acp scopes the ACP child session ID to its root, then Pulsar hashes
- * that ID for its public row key. Native collaboration tools take the thread
- * UUID. Require both bindings, including for receipts received from a peer.
- */
 export function codexChildRecipient(
 	parentId: string,
 	key: string,

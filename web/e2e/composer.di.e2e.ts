@@ -9,12 +9,6 @@ import {
 	plusMenu,
 } from "./helpers.ts";
 
-/**
- * Composer attachments, the `@` file menu and Stop (features/composer):
- * pick, paste and drop files, tiles with progress and Retry, the bubble's
- * chips, `@` mentions as chips, and Stop in place of Send.
- */
-
 test("the composer waits for IME composition to finish before keyboard submit", async ({
 	page,
 	request,

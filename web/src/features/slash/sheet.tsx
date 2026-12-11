@@ -1,10 +1,3 @@
-/**
- * The phone's command sheet (Konsta in a SheetShell): a search field pinned
- * under the header, then grouped lists (Recent, Commands, Skills), or one
- * list by best match while searching. The list is the sheet's one scroller.
- * Tap a row to put `/name ` in the composer; Run sends a command that takes
- * no arguments at once.
- */
 import { ListItem, Searchbar } from "konsta/react";
 import { useRef, useState } from "react";
 import type { CommandCatalog, CommandEntry } from "../../api/types.ts";
@@ -32,7 +25,6 @@ function Row({
 	onRun: (c: CommandEntry) => void;
 }) {
 	const terminal = needsTerminal(c);
-	// Nothing to type after it: one tap runs it.
 	const direct = runnable && runsInOneTap(c);
 	return (
 		<ListItem
@@ -90,7 +82,6 @@ export function CommandSheetView(p: {
 	const [limit, setLimit] = useState(batch);
 	const visible = p.items.slice(0, limit);
 	const rest = visible.filter((c) => !p.recent.includes(c));
-	// No query: grouped. A query: one list, best match first.
 	const groups: Array<[string, CommandEntry[]]> = p.q
 		? [["Best matches", visible]]
 		: [
@@ -134,7 +125,6 @@ export function CommandSheetView(p: {
 							setLimit(batch);
 							p.onQuery("");
 						}}
-						// Typing wants the whole height (the keyboard takes the bottom).
 						onFocus={() =>
 							void modal.current?.setCurrentBreakpoint(1).catch(() => {})
 						}

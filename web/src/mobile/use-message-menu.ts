@@ -6,9 +6,6 @@ import { can } from "../lib/store.ts";
 import { messageAt } from "../session/message-action.ts";
 import { showActions } from "./ui/actions.ts";
 
-/**
- * Long-press a rendered transcript turn to open its message actions.
- */
 export function useMessageMenu(id: string, onCheckpoints?: () => void) {
 	const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(t.current), []);

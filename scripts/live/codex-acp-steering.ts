@@ -1,8 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { codexRolloutAsync } from "../../src/harnesses/codex.ts";
 
-/** Hold the initial model call until Pulsar receives the in-turn handoff receipt.
- * A harmless plan tool gives Codex a second inference within the same turn. */
 export function steeringFixture() {
 	const start = "PULSAR_STEERING_ORIGINAL";
 	const urgent = "PULSAR_STEERING_URGENT";

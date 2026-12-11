@@ -1,9 +1,3 @@
-/**
- * Ask, without waking anyone: parse a question into what it is about, pull
- * the files an agent touched out of its transcript events, and rank agents
- * with evidence. Pure (types only), shared by the daemon and the app's mock.
- */
-
 import { ago } from "../format.ts";
 import type {
 	AgentRow,
@@ -16,20 +10,15 @@ import { toolKind } from "../transcripts/describe.ts";
 import { applied } from "../transcripts/edit-pieces.ts";
 import { shortPath } from "../transcripts/summary.ts";
 
-/** One file an agent changed, from a tool call in its transcript. */
 export interface Touch {
 	event?: string;
-	/** Absolute when the agent's folder is known, else as the tool gave it. */
 	path: string;
 	at: number;
-	/** "Edited", "Wrote", "Patched", "Deleted". */
 	verb: string;
 }
 
-/** What the index knows about one agent's recent work. */
 export interface AgentWork {
 	touches: Touch[];
-	/** The newest assistant text, cut to one paragraph. */
 	lastText: string | null;
 	lastTextAt: number | null;
 }
@@ -81,7 +70,6 @@ function resolvePath(path: string, cwd: string | null): string {
 	return prefix + out.join("/");
 }
 
-/** Files named in an `apply_patch` envelope (`*** Update File: x`). */
 export function patchFiles(patch: string): { path: string; verb: string }[] {
 	const out: { path: string; verb: string }[] = [];
 	for (const line of patch.split("\n")) {
@@ -98,7 +86,6 @@ export function patchFiles(patch: string): { path: string; verb: string }[] {
 	return out;
 }
 
-/** The files a tool call changed (empty for reads, searches and the rest). */
 export function callTouches(
 	name: string,
 	input: unknown,
@@ -123,7 +110,6 @@ export function callTouches(
 		found = patchFiles(patch);
 		if (!found.length && path) found = [{ path, verb: "Patched" }];
 	} else if (SHELL_TOOLS.has(lower)) {
-		// Codex runs `apply_patch` through its shell tool too.
 		const cmd =
 			args.command ?? args.cmd ?? (typeof input === "string" ? input : "");
 		const text = Array.isArray(cmd) ? cmd.join("\n") : (str(cmd) ?? "");
@@ -136,7 +122,6 @@ export function callTouches(
 	return found.map((f) => ({ ...f, path: resolvePath(f.path, cwd) }));
 }
 
-/** Files confirmed by the tool's completion or its paired result. */
 export function confirmedTouches(
 	e: TranscriptEvent,
 	result: TranscriptEvent | undefined,
@@ -169,7 +154,6 @@ export function confirmedTouches(
 		: callTouches(name, e.tool.input, dir);
 }
 
-/** Touches and the newest assistant text from a run of transcript events. */
 export function workFrom(
 	events: TranscriptEvent[],
 	cwd: string | null,
@@ -225,11 +209,6 @@ const STOP = new Set(
 	),
 );
 
-/**
- * What a question is about. Paths (anything with a slash or a file
- * extension), `#123` / "PR 123" / "issue 123", branches, projects, machines
- * and agent names the pool knows, and idle/busy.
- */
 export function parseQuestion(question: string, rows: AgentRow[]): AskIntent {
 	const q = question.trim();
 	const words = q.split(/[\s,?!;:()"'`]+/).filter(Boolean);
@@ -280,18 +259,11 @@ export function parseQuestion(question: string, rows: AgentRow[]): AskIntent {
 	return intent;
 }
 
-/** True when `path` is the asked path or ends with it at a `/` boundary. */
 function pathMatches(path: string, asked: string): boolean {
 	const a = asked.replace(/^\/+/, "");
 	return path === asked || path.endsWith(`/${a}`) || path === a;
 }
 
-/**
- * Ranks agents for a parsed question. `work` returns what the index knows
- * about an agent (null when it was not read). Agents with no evidence are
- * left out, except that a question naming only a project, machine or state
- * lists who is there.
- */
 export function rank(
 	question: string,
 	intent: AskIntent,
@@ -347,7 +319,6 @@ export function rank(
 					evidence.push(
 						`${t.verb} ${shortPath(t.path, r.cwd)} ${ago(t.at, now)}`,
 					);
-					// Recent edits rank first.
 					score += 100 + Math.max(0, 50 - (now - t.at) / 60_000);
 					strongMatch = true;
 				}
@@ -396,7 +367,6 @@ export function rank(
 			const hay =
 				`${r.branch ?? ""} ${r.activity ?? ""} ${r.tags.join(" ")}`.toLowerCase();
 			if (hay.includes(word)) {
-				// Name the field that matched: activity, branch, else the tag.
 				const tag = r.tags.find((t) => t.toLowerCase().includes(word));
 				evidence.push(
 					r.activity?.toLowerCase().includes(word)
@@ -436,8 +406,6 @@ export function rank(
 				strongMatch,
 			});
 	}
-	// When a question pairs a branch name with content words ("windows parity")
-	// and at least one agent matched those words, drop agents that only shared the branch.
 	const hasStrong =
 		intent.branches.length > 0 &&
 		intent.words.length > 0 &&
@@ -457,7 +425,6 @@ export function rank(
 	};
 }
 
-/** An answer without evidence quoted from transcripts ("last said: …"). */
 export function withoutTranscriptText(r: AskResponse): AskResponse {
 	return {
 		...r,

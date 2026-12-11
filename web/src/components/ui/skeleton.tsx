@@ -1,11 +1,5 @@
 import { cx as cn } from "../../lib/cx.ts";
 
-/**
- * Skeleton primitives. Build a skeleton from the real row's layout (same
- * paddings, same line heights) and swap these in for the text and avatar,
- * so nothing moves when the data lands. A line takes the height of one
- * line of text at the current font size (`1lh`) with the bar centered.
- */
 export function Skeleton({
 	className,
 	...props
@@ -20,7 +14,6 @@ export function Skeleton({
 	);
 }
 
-/** One line of text, `w` in tenths of the line's width (1-10) or a CSS width class. */
 export function SkeletonText({
 	w = 7,
 	className,
@@ -35,7 +28,6 @@ export function SkeletonText({
 	);
 }
 
-/** Avatar / icon placeholder with the avatar's size and radius. */
 export function SkeletonAvatar({
 	size = "md",
 	round,
@@ -58,7 +50,6 @@ export function SkeletonAvatar({
 	);
 }
 
-/** Wraps a skeleton region: one live region for VoiceOver, shimmer on children. */
 export function SkeletonGroup({
 	label = "Loading",
 	className,

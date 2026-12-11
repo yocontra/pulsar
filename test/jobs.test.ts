@@ -30,12 +30,9 @@ describe("background jobs", () => {
 			},
 			{ runNow: true },
 		);
-		// However late a loaded machine runs the timers, a second run comes.
 		await until(() => starts.length >= 2, 10_000, "a second run");
 		jobs.stop();
 		expect(maxActive).toBe(1);
-		// 100 ms runs, then 4x that before the next (timers fire late under
-		// load, never early): one wait of 400 ms or more, not 20 ms intervals.
 		const s = jobs.stats()[0]!;
 		expect(s.nextMs).toBeGreaterThanOrEqual(400);
 		expect(starts[1]! - ends[0]!).toBeGreaterThanOrEqual(400 - 1);
@@ -44,8 +41,6 @@ describe("background jobs", () => {
 	test("a job that blocks before its first await is named in the log", async () => {
 		const lines: string[] = [];
 		const jobs = new Jobs((l) => lines.push(l));
-		// 250 ms of CPU, however long a loaded machine makes that take: over
-		// the 200 ms warning either way.
 		jobs.every("hog", 10_000, () => burnCpu(250), { runNow: true });
 		jobs.stop();
 		const m = lines
@@ -55,11 +50,7 @@ describe("background jobs", () => {
 			);
 		expect(m).not.toBeNull();
 		const [, wallMs, starved, cpuMs] = m!;
-		// The CPU it spent is reported: this job's JS, not something else.
 		expect(Number(cpuMs)).toBeGreaterThanOrEqual(240);
-		// "starved" only when the OS, not the job, held the time: on an idle
-		// machine never; at load 150 the job may get under a third of the wall.
-		// (Both are rounded in the log: skip the check right at the boundary.)
 		if (Math.abs(Number(cpuMs) - Number(wallMs) * 0.3) > 2)
 			expect(Boolean(starved)).toBe(Number(cpuMs) < Number(wallMs) * 0.3);
 	}, 30_000);
@@ -100,8 +91,6 @@ describe("event-loop lag monitor", () => {
 		expect(s.stalls).toBeGreaterThanOrEqual(1);
 		expect(s.lastStall?.culprit).toBe("scan:claude");
 		expect(s.max).toBeGreaterThanOrEqual(300);
-		// A busy loop is JS work (on a machine so loaded that the OS took the
-		// CPU away meanwhile, starvation); never GC.
 		expect(["busy", "starved"]).toContain(s.lastStall?.cause?.kind ?? "");
 		expect(lines[0]).toMatch(
 			/event loop: blocked \d+ ms \(running: scan:claude; (busy|starved): \d+ ms of CPU/,
@@ -145,7 +134,6 @@ describe("stall profile", () => {
 				frame(4, "old"),
 			],
 			endTime: 0,
-			// 300 ms of "old", then 200 ms parseJson and 100 ms GC (5 ms samples).
 			samples: [
 				...Array(60).fill(4),
 				...Array(40).fill(2),

@@ -15,13 +15,6 @@ import type { Store } from "../store.ts";
 import { writeFileAtomic } from "../util.ts";
 import { clampInt, defined } from "./util.ts";
 
-/**
- * Universal structured HITL requests (`choices`, sandboxed `visual`, and
- * passkey-gated `secret` release to 0600 TTL files). Strictly async FS calls
- * to satisfy `test/sync-guard.test.ts`; plaintext secret values are NEVER
- * written to SQLite, logs, or SSE events.
- */
-
 const MAX_VISUAL_BYTES = 128 * 1024;
 const MIN_SECRET_TTL = 30;
 const MAX_SECRET_TTL = 900;
@@ -233,10 +226,6 @@ export class HitlService {
 		return updated;
 	}
 
-	/**
-	 * Renders a self-contained HTML document for `/api/v1/hitl/:id/visual`
-	 * served with a strict `sandbox allow-scripts; default-src 'none'` CSP.
-	 */
 	renderVisualHtml(req: HitlRequestInfo): string {
 		if (req.payload.kind !== "visual")
 			fail("bad_request", `HITL request ${req.id} is not a visual payload.`);
@@ -280,10 +269,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 </html>`;
 	}
 
-	/**
-	 * Writes a secret value strictly to `<stateDir()>/secrets/` with 0600 permissions
-	 * and schedules automatic deletion after `ttlSec`. Never persists value in SQLite.
-	 */
 	async releaseSecretToFile(
 		_secretName: string,
 		value: string,
@@ -311,7 +296,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 		return { path: target, expiresAt };
 	}
 
-	/** Removes stale ephemeral secret files on daemon startup. */
 	async sweepExpired(maxAgeMs = MAX_SECRET_TTL * 1000): Promise<void> {
 		const dir = secretsDir();
 		let entries: string[];

@@ -9,8 +9,6 @@ import type {
 } from "../http/wire.ts";
 import { fail } from "../rpc.ts";
 
-/** Prompts needing the operator, validated identically for hooks, extensions, peers, and app answers. */
-
 export const KINDS: readonly InteractionKind[] = [
 	"permission",
 	"question",
@@ -38,7 +36,6 @@ function option(raw: unknown): InteractionOption | null {
 	return description ? { label, description } : { label };
 }
 
-/** The well-formed items of a list, after capping it at `max`; not a list gives none. */
 function items<T>(
 	raw: unknown,
 	max: number,
@@ -67,7 +64,6 @@ function question(raw: unknown, i: number): InteractionQuestion | null {
 		...(header ? { header } : {}),
 		multiSelect: q.multiSelect === true,
 		options: opts,
-		// No options: free text is the only way to answer.
 		allowOther: opts.length === 0 || q.allowOther !== false,
 		...(q.multiline === true ? { multiline: true } : {}),
 		...(q.secret === true ? { secret: true } : {}),
@@ -88,7 +84,6 @@ function choice(raw: unknown): PlanChoice | null {
 	};
 }
 
-/** A prompt, checked (or null when malformed). Strings are capped, never rewritten. */
 export function cleanPrompt(raw: unknown): InteractionPrompt | null {
 	if (!raw || typeof raw !== "object") return null;
 	const p = raw as Record<string, unknown>;
@@ -96,7 +91,6 @@ export function cleanPrompt(raw: unknown): InteractionPrompt | null {
 		case "question": {
 			const qs = items(p.questions, MAX_QUESTIONS, question);
 			if (!qs.length) return null;
-			// Answers are keyed by id: two questions may not share one.
 			if (new Set(qs.map((q) => q.id)).size !== qs.length) return null;
 			const title = str(p.title, 300);
 			return { kind: "question", ...(title ? { title } : {}), questions: qs };
@@ -150,7 +144,6 @@ function bad(m: string): never {
 	fail("bad_request", m);
 }
 
-/** Answer checked against the prompt; throws `bad_request`. */
 export function cleanAnswer(
 	raw: unknown,
 	prompt: InteractionPrompt,
@@ -167,7 +160,6 @@ export function cleanAnswer(
 			const answers: Record<string, string[]> = {};
 			for (const q of prompt.questions) {
 				const v = (given as Record<string, unknown>)[q.id];
-				// A missing answer becomes [undefined], which the filter drops.
 				const list = (Array.isArray(v) ? v : [v])
 					.map((x) => str(x, MAX_TEXT))
 					.filter((x): x is string => x !== null && x.length > 0);
@@ -261,7 +253,6 @@ export function answerLabel(
 	}
 }
 
-/** True when an answer lets the agent go ahead (for the allowed/denied state). */
 export function answerApproves(
 	answer: InteractionAnswer,
 	prompt: InteractionPrompt | null,
@@ -276,13 +267,8 @@ export function answerApproves(
 	return true;
 }
 
-/** Shown in place of a secret answer (a password field). */
 export const SECRET = "••••••";
 
-/**
- * The answer as it is stored, shown in the app and shared with the pool:
- * secret fields (passwords) replaced. The agent still gets the real answer.
- */
 export function redactAnswer(
 	answer: InteractionAnswer,
 	prompt: InteractionPrompt | null,

@@ -1,8 +1,3 @@
-/**
- * Parallel build script: clears `dist/`, then runs the server bundle build,
- * SDK type declaration emit, and Astro static web build concurrently because
- * their outputs are disjoint (`dist/*.js`, `dist/types/`, and `dist/web/`).
- */
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";

@@ -25,7 +25,6 @@ type Child = {
 	active?: { ack: () => void; text: string; frame: boolean };
 };
 
-/** The private ACP connection names the root, immediate parent and child on every notification. */
 export class AcpAddressedChildren {
 	private readonly sessions = new Map<string, Child>();
 	private readonly root: string;
@@ -68,7 +67,6 @@ export class AcpAddressedChildren {
 			() => {},
 		);
 	}
-	/** Goose keeps its completed foreground delegates attached to the owning process. */
 	registerResident(parent: string, id: string, title: string) {
 		if (
 			this.sessions.has(id) ||
@@ -150,7 +148,6 @@ export class AcpAddressedChildren {
 		)
 			return;
 		const update = p.update as SessionUpdate;
-		// Only the provider's status notification establishes ownership.
 		if (
 			[
 				"agent_message_chunk",
@@ -165,7 +162,6 @@ export class AcpAddressedChildren {
 		)
 			this.children.update(id, normalizeAcpToolMedia(update), () => {});
 	}
-	/** Only addressed prompts use ordinary ACP notifications. Autonomous work uses the child stream. */
 	directUpdate(session: string, update: SessionUpdate) {
 		const child = this.sessions.get(session);
 		if (!child) return false;
@@ -328,15 +324,11 @@ export class AcpAddressedChildren {
 				receipt(false, true);
 				return;
 			}
-			// The provider explicitly returned unconsumed input. If the idle
-			// update already arrived, submit the prepared content below.
 			if (child.active || child.state !== "idle") {
 				receipt(false, false, true);
 				return;
 			}
 		}
-		// Native transcripts retain ordinary user prompts. Only replace the exact
-		// Pulsar frame with the corresponding attributed delivery event.
 		const frame =
 			this.nativeTranscript && parsePush(text)?.messageId === messageId;
 

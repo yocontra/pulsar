@@ -25,7 +25,6 @@ function counts(v: unknown) {
 	return { input, output, cacheRead: read, cacheWriteUnspecified: write };
 }
 
-/** Attribute a ledger entry to its exact completed model step, not the last model in the turn. */
 export function kimiUsageLine(
 	line: string,
 	state: FileState,

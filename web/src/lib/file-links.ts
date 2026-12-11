@@ -1,13 +1,5 @@
-/**
- * The file viewer's route (features/files) and where a path sits in an
- * agent's folder. Pure.
- */
 import type { Route } from "./hash.ts";
 
-/**
- * The file viewer's route: `#/file/<agentId>?path=<rel>&line=<n>`, `path`
- * relative to the agent's folder ("" or none: its top).
- */
 export function fileRoute(agentId: string, path: string, line?: number): Route {
 	const params = {
 		...(path ? { path } : {}),
@@ -21,10 +13,6 @@ export function fileRoute(agentId: string, path: string, line?: number): Route {
 	};
 }
 
-/**
- * A path relative to the agent's folder (`cwd`, absolute or `~/…`), "" for
- * the folder itself; null when the path is outside it or no folder is known.
- */
 export function insideFolder(
 	path: string,
 	cwd: string | null | undefined,
@@ -39,7 +27,6 @@ export function insideFolder(
 		: null;
 }
 
-/** `/a/./b/../c` → `/a/c` (also under `~/`); null for a relative path. */
 function normalize(p: string): string | null {
 	const tilde = p === "~" || p.startsWith("~/");
 	if (!tilde && !p.startsWith("/")) return null;

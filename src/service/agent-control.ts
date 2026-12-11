@@ -1,5 +1,3 @@
-/** Unified agent lifecycle control (`manage_agent`): policy gating, spawn/fork/handoff/stop/mode/resume/archive/unarchive. */
-
 import { randomUUID } from "node:crypto";
 import { parseAddress } from "../address.ts";
 import type {

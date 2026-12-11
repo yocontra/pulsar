@@ -1,8 +1,3 @@
-/**
- * Settings → "Agent activity": when an agent you started, messaged or opened
- * finishes its turn or stops with an error. One select and one switch, on
- * desktop (rows in the settings card); the phone's rows are PhoneSection.tsx.
- */
 import { useEffect, useState } from "react";
 import { ProveCancelled } from "../../api/client.ts";
 import { observer } from "../../lib/signals.ts";
@@ -31,7 +26,6 @@ export const PREVIEWS_HELP =
 export const IN_APP_HELP =
 	"A short note in the corner when an agent finishes while Pulsar is open on another screen.";
 
-/** Settings state shared by both layouts. */
 export function useAgentActivity() {
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -43,7 +37,6 @@ export function useAgentActivity() {
 		setBusy(true);
 		try {
 			if (wantsNotifications(m) && !subscribed.value) {
-				// Notifications need this browser subscribed (Prove Human opens here).
 				const state = can("push") ? await pushState() : "unsupported";
 				const now = state === "off" ? await enablePush() : state;
 				if (now !== "on") {

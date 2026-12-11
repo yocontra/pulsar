@@ -37,7 +37,6 @@ const isLogPath = (path: string, logDir: string) =>
 	posix.dirname(path) === logDir &&
 	/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path));
 
-/** lsof can report several open history databases. Only bind an unambiguous one. */
 export function antigravityFiles(output: string, directory: string) {
 	const dir = norm(directory);
 	const root = posix.dirname(dir);
@@ -55,7 +54,6 @@ export function antigravityFiles(output: string, directory: string) {
 		const folder = posix.dirname(path);
 		const store = posix.dirname(folder);
 		const base = posix.basename(folder);
-		// A conversation database or presence lock scopes the process to its native store.
 		if (
 			store.endsWith("/.gemini/antigravity-cli") &&
 			((base === "presence" &&
@@ -91,7 +89,6 @@ export function antigravityFiles(output: string, directory: string) {
 	};
 }
 
-/** Prioritizes FD 1/2 stdio logs ahead of higher-FD logs opened later. */
 export function antigravityLogCandidates(
 	output: string,
 	directory: string,
@@ -135,7 +132,6 @@ export async function antigravityProcess(
 		(res.timedOut || res.overflow || (!res.ok && res.code !== 1))
 	)
 		return { cwd: null, sessionId: null };
-	// lsof uses canonical paths even when HOME points through a symlink.
 	return antigravitySession(
 		res.stdout,
 		await canonicalDirectory(),
@@ -154,7 +150,6 @@ export async function antigravitySession(
 	);
 	if (foreignStore && !sessions.length && !presence.length)
 		return { cwd, sessionId: null, foreignStore };
-	// The CLI holds the active conversation's lock even when reading a child DB.
 	if (presence.length)
 		return { cwd, sessionId: presence.length === 1 ? presence[0]! : null };
 	if (requirePresence) return { cwd, sessionId: null };
@@ -177,7 +172,6 @@ export async function antigravitySession(
 			if (parents.length > 1) return { cwd, sessionId: null };
 			return { cwd, sessionId: sessions.includes(hint) ? hint : null };
 		}
-		// Idle CLI sessions can close every DB while keeping their own log open.
 		return { cwd, sessionId: (await isDbFile(directory, hint)) ? hint : null };
 	}
 	return { cwd, sessionId: sessions.length === 1 ? sessions[0]! : null };
@@ -197,14 +191,12 @@ export function antigravityActiveConversation(log: string) {
 const NON_INTERACTIVE =
 	/^(?:acp|agentapi|agents?|changelog|help|install|mcp|mic-serve|models|plugins?|remote-control|update|--help|-h|--version)$/;
 
-/** Only interactive and print sessions own a native conversation. */
 export function nativeAntigravityProcess(args: string) {
 	if (!antigravityIdent.matchProcess(args)) return false;
 	const first = args.trim().split(/\s+/, 2)[1];
 	return !first || !NON_INTERACTIVE.test(first);
 }
 
-/** Verify an already-addressed host without enumerating unrelated processes. */
 export async function nativeAntigravityPid(pid: number, run = exec) {
 	if (
 		!Number.isSafeInteger(pid) ||
@@ -225,7 +217,6 @@ type NativeProcess = ProcessInfo & {
 	presence?: { sessionId: string; birth: string };
 };
 
-/** Fall back to exact lock owners when the shared argv snapshot is unavailable. */
 export async function nativeAntigravityProcesses(
 	snapshot = freshProcessSnapshot,
 	run = exec,
@@ -274,7 +265,6 @@ export async function nativeAntigravityProcesses(
 			const pid = Number(m[1]);
 			const owner = owners?.get(pid);
 			const birth = m[4] ? m[3]!.replace(/\s+/g, " ") : null;
-			// Reject reused PIDs (ps timestamps have 1-second precision).
 			const startedAt = birth ? Date.parse(`${birth} UTC`) : NaN;
 			if (owner && !(startedAt < Math.floor(owner.observedAt / 1000) * 1000))
 				return [];
@@ -358,7 +348,6 @@ export async function antigravityPresenceOwners(
 	return look([]);
 }
 
-/** Only exact files selected from the native presence directory are eligible. */
 export function parseAntigravityPresenceOwners(
 	output: string,
 	files: readonly string[],
@@ -487,7 +476,6 @@ export const antigravityIdent: HarnessIdent = {
 	},
 };
 
-/** A legacy MCP registered without a host PID. Its generation names the MCP client. */
 export function legacyMcpGeneration(generation: string | undefined) {
 	const m = /^(\d{1,9})\.([0-9a-z]{6,12})$/.exec(generation ?? "");
 	const pid = Number(m?.[1]);

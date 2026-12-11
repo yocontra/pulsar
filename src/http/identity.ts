@@ -75,18 +75,10 @@ function str(v: unknown): string | null {
 	return typeof v === "string" && v ? v : null;
 }
 
-/** `studio.tail1234.ts.net.` → `studio.tail1234.ts.net`. */
 function stripDot(name: string) {
 	return name.replace(/\.$/, "");
 }
 
-/**
- * The identity in `tailscale whois --json <addr>:<port>` output:
- * `{ Node: { ID, StableID, Name, ComputedName, Tags, Hostinfo: { OS } }, UserProfile: { ID, LoginName, DisplayName } }`.
- * The same on Headscale (its users' LoginName is the email, else the bare
- * user name). A node with tags is always `tagged-devices`, whatever user
- * the control server names. Null when the shape is missing a login or a node.
- */
 export function parseWhois(
 	json: unknown,
 	domain?: string | null,
@@ -146,23 +138,14 @@ export function parseWhois(
 }
 
 export interface TailscaleSelf {
-	/** MagicDNS name without the trailing dot: `studio.tail1234.ts.net`. */
 	dnsName: string;
-	/** Short name: `studio`. */
 	name: string;
-	/** This node's Tailscale addresses (100.x and fd7a:…). */
 	ips: string[];
 	ownerLogin: string | null;
 	ownerId: string | null;
-	/** Names `tailscale cert` can issue for (empty when HTTPS certs are off). */
 	certDomains: string[];
 }
 
-/**
- * This node in `tailscale status --json` output:
- * `{ BackendState, Self: { DNSName, HostName, TailscaleIPs, UserID }, User: { [id]: { LoginName } }, CertDomains }`.
- * Null unless the backend is running and the node has a DNS name.
- */
 export function parseStatusSelf(json: unknown): TailscaleSelf | null {
 	if (!json || typeof json !== "object") return null;
 	const s = json as {
@@ -212,11 +195,9 @@ export interface RunResult {
 	ok: boolean;
 	stdout: string;
 	stderr: string;
-	/** No Tailscale CLI was found. */
 	missing?: boolean;
 }
 
-/** Runs the Tailscale CLI (PATH, else the macOS app's binary). Never throws. */
 export type TailscaleRunner = (
 	args: string[],
 	timeoutMs?: number,
@@ -285,12 +266,6 @@ export const runTailscale: TailscaleRunner = async (args, timeoutMs = 3000) => {
 	return last;
 };
 
-/**
- * `tailscale whois` over tailscaled's LocalAPI (src/http/localapi.ts), the
- * rest of the CLI as is. A whois the LocalAPI cannot answer (none found,
- * refused, a rotated token, an error) looks the endpoint up again once,
- * then runs the CLI. A 404 is tailscaled's definite "no match".
- */
 export function localApiRunner(
 	opts: {
 		fallback?: TailscaleRunner;
@@ -371,8 +346,6 @@ export class TailscaleIdentity implements IdentityProvider {
 			file?: string | null;
 		} = {},
 	) {
-		// A Tailscale address keeps its node: re-asking every 30 s cost a whois per
-		// client under load; 5 min still notices a reassigned address soon.
 		this.domain = opts.domain ?? null;
 		this.ttlMs = opts.ttlMs ?? 300_000;
 		this.run = opts.run ?? runTailscale;
@@ -399,18 +372,12 @@ export class TailscaleIdentity implements IdentityProvider {
 		const key = normalizeAddr(addr);
 		const now = Date.now();
 		const hit = this.cache.get(key);
-		// An entry from the persisted file is re-checked on first use, however fresh.
 		if (hit?.verified && now - hit.at < this.ttlMs) return hit.value;
-		// One lookup per address at a time; every connection from it waits on it.
 		const pending = this.inflight.get(key);
-		// A recently known address answers at once while a fresh whois runs:
-		// a whois can take seconds on a loaded machine, and an address keeps
-		// its node. Past STALE_MS (or with no answer yet) the caller waits.
 		if (hit && now - hit.at < STALE_MS) {
 			if (!pending) {
 				const p = this.lookup(key)
 					.then((v) => {
-						// The address no longer matches that node: forget it now.
 						if (!v && this.cache.delete(key)) this.scheduleSave();
 						return v;
 					})
@@ -459,7 +426,6 @@ export class TailscaleIdentity implements IdentityProvider {
 		}
 	}
 
-	/** One whois, in a bounded number of slots; past the queue, unavailable. */
 	private async whois(addr: string, timeoutMs: number): Promise<RunResult> {
 		while (this.running >= this.maxConcurrent) {
 			if (this.queue.length >= this.maxQueued)
@@ -483,7 +449,6 @@ export class TailscaleIdentity implements IdentityProvider {
 			if (now - v.at >= Math.max(this.ttlMs, STALE_MS)) this.cache.delete(k);
 	}
 
-	/** Reads the persisted cache; a missing, corrupt or foreign file is ignored. */
 	private async load(file: string) {
 		let data: unknown;
 		try {
@@ -501,7 +466,6 @@ export class TailscaleIdentity implements IdentityProvider {
 				value?: unknown;
 			};
 			if (typeof addr !== "string" || !isTailscaleAddr(addr)) continue;
-			// Kept only within STALE_MS of the lookup (a clock that went back: dropped).
 			if (typeof at !== "number" || now - at >= STALE_MS || at > now + 60_000)
 				continue;
 			const v = value as Partial<Identity> | null;
@@ -535,7 +499,6 @@ export class TailscaleIdentity implements IdentityProvider {
 		this.saveTimer.unref?.();
 	}
 
-	/** Writes the cache now (atomic, mode 0600). Never throws. */
 	async save(): Promise<void> {
 		const file = this.file;
 		if (!file) return;

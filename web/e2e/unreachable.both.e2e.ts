@@ -1,11 +1,3 @@
-/**
- * The daemon unreachable under an open app (the phone off Tailscale): the
- * shell and its loaded chunks keep running, every request to the machine
- * fails. A screen whose chunk did not load, or an event stream that can't
- * reconnect, says "Can't reach studio" (never "Importing a module script
- * failed"), waits without reloading, and comes back by itself into the
- * same screen once the machine answers.
- */
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockPost, topPage } from "./helpers.ts";

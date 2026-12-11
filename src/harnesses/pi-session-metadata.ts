@@ -8,7 +8,6 @@ const TAIL_BYTES = 64 * 1024;
 const MISS_RETRY_MS = 60_000;
 
 function lastAction(tail: string): string | null {
-	// A partial line at either end is not an activity record.
 	for (let end = tail.lastIndexOf("\n"); end > 0; ) {
 		const start = tail.lastIndexOf("\n", end - 1);
 		const row = jsonLines(tail.slice(start + 1, end))[0];
@@ -56,8 +55,6 @@ async function readSessionMetadata(
 		undefined,
 		true,
 	);
-	// Several sessions can share a working directory. Never project another
-	// session's activity when identity could only be guessed from that folder.
 	if (source?.kind !== "file" || source.guess) return;
 	const info = await statAsync(source.path);
 	if (!info) return;
@@ -68,8 +65,6 @@ async function readSessionMetadata(
 	)
 		return previous;
 	const tail = await tailAsync(source.path, TAIL_BYTES);
-	// Keep a known action when a long or incomplete new record fills the
-	// tail. Clear it if the file was replaced, truncated or changed session.
 	const label =
 		lastAction(tail) ??
 		(previous?.path === source.path && info.size >= previous.size

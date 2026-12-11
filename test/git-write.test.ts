@@ -13,11 +13,6 @@ import { delimiter, join } from "node:path";
 import { runGh, runGit, safeGitEnv, worktreeRoot } from "../src/git-write.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 
-/**
- * The git runner for operator actions (src/git-write.ts), on temp repos
- * only: never the user's git config (GIT_CONFIG_GLOBAL=/dev/null).
- */
-
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 const ID = {
@@ -31,7 +26,6 @@ afterAll(cleanupRepos);
 
 const shPath = (p: string) => p.replaceAll("\\", "/");
 
-/** An executable script in a temp folder. */
 function script(dir: string, name: string, body: string): string {
 	const p = join(dir, name);
 	writeFileSync(p, `#!/bin/sh\n${body}\n`);
@@ -49,7 +43,6 @@ describe("worktree check", () => {
 		expect(await worktreeRoot("relative/path")).toBeNull();
 		expect(await worktreeRoot(join(repo, "missing"))).toBeNull();
 		expect(await worktreeRoot(tmpFolder())).toBeNull();
-		// A bare repo has no worktree.
 		const bare = tmpFolder();
 		g(bare, "init", "-q", "--bare");
 		expect(await worktreeRoot(bare)).toBeNull();
@@ -84,11 +77,9 @@ describe("writes", () => {
 	test("commit selected files; paths are literal", async () => {
 		const repo = gitRepo();
 		writeFileSync(join(repo, "a.txt"), "changed\n");
-		// A glob that matches a.txt, and a name Windows allows too (`*` it does not).
 		writeFileSync(join(repo, "[a].txt"), "a file named like a glob\n");
 		const add = await runGit(repo, ["add", "--", "[a].txt"]);
 		expect(add.ok).toBe(true);
-		// Only the file literally named `[a].txt` was staged, not a.txt.
 		const staged = await runGit(repo, ["diff", "--cached", "--name-only"]);
 		expect(staged.ok && staged.stdout.trim()).toBe("[a].txt");
 		const c = await runGit(
@@ -141,7 +132,6 @@ describe("writes", () => {
 	test("a hook past the timeout stops, with its children, and leaves no lock", async () => {
 		const repo = gitRepo();
 		const held = join(tmpFolder(), "held");
-		// Notes that git holds the index lock while the hook runs, then hangs.
 		script(
 			join(repo, ".git", "hooks"),
 			"pre-commit",
@@ -149,7 +139,6 @@ describe("writes", () => {
 		);
 		writeFileSync(join(repo, "a.txt"), "slow\n");
 		const t0 = Date.now();
-		// A commit of named files (what the app sends) takes the index lock.
 		const r = await runGit(
 			repo,
 			[
@@ -166,12 +155,10 @@ describe("writes", () => {
 		);
 		expect(r).toMatchObject({ ok: false, code: "timeout" });
 		expect(readFileSync(held, "utf8").trim()).toBe("yes");
-		// The hook's `sleep` held git's output open: it was stopped too.
 		expect(Date.now() - t0).toBeLessThan(15_000);
 		if (process.platform === "win32")
 			rmSync(join(repo, ".git", "index.lock"), { force: true });
 		else expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
-		// The worktree takes the next write.
 		const next = await runGit(repo, ["reset", "-q"]);
 		expect(next.ok).toBe(true);
 	}, 20_000);
@@ -182,7 +169,6 @@ describe("writes", () => {
 		const root = realpathSync(repo);
 		const dir = tmpFolder();
 		const log = join(dir, "order");
-		// A competing write fails immediately if it enters an occupied hook.
 		const hook = script(
 			dir,
 			"write",
@@ -193,7 +179,6 @@ git status --porcelain
 echo "end $1" >> '${shPath(log)}'
 rmdir '${shPath(dir)}/busy'`,
 		);
-		// With the root known, all three calls enter the queue in request order.
 		const runs = ["1", "2", "3"].map((id) =>
 			runGit(repo, ["-c", `alias.write=!${shPath(hook)}`, "write", id], {
 				root,
@@ -229,10 +214,8 @@ describe("no prompts", () => {
 		});
 		expect(env.GIT_DIR).toBeUndefined();
 		expect(env.GIT_INDEX_FILE).toBeUndefined();
-		// Writes take locks; reads next to a working agent don't.
 		expect(env.GIT_OPTIONAL_LOCKS).toBeUndefined();
 		expect(safeGitEnv("read").GIT_OPTIONAL_LOCKS).toBe("0");
-		// The askpass program exists here and answers nothing, failing.
 		const askpass = env.GIT_ASKPASS!;
 		expect(existsSync(askpass)).toBe(true);
 		let failed = false;
@@ -254,7 +237,6 @@ describe("no prompts", () => {
 			`echo "$@" > '${shPath(seen)}'; exit 255`,
 		);
 		g(repo, "remote", "add", "origin", "git@example.invalid:o/r.git");
-		// core.sshCommand set by the operator: kept, with batch mode added.
 		g(repo, "config", "core.sshCommand", `${shPath(fakeSsh)} -o Foo=bar`);
 		const r = await runGit(repo, ["push", "origin", "main"], {
 			timeoutMs: 20_000,

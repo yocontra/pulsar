@@ -3,7 +3,6 @@ import type { PaletteResult } from "../../lib/registry.tsx";
 import { openDraft } from "./open.ts";
 import { launchOptions } from "./state.ts";
 
-/** Cmd-K "New agent in…": this machine's projects matching the query. */
 export async function searchProjects(
 	q: string,
 	signal: AbortSignal,

@@ -2,14 +2,6 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, proveInSheet, test } from "../fixtures.ts";
 import { REAL_CONTROL, REAL_LOCAL, realPasskey } from "./helpers.ts";
 
-/**
- * Presence checks (docs/presence.md) through the real daemon and the built
- * app: an agent runs a pool change over its socket, the daemon opens a
- * confirm card in Needs You, and the operator answers it with a passkey
- * (virtual authenticator). The test daemon has no OS prompt
- * (PULSAR_NATIVE_PRESENCE=off), so the app is the only way to confirm.
- */
-
 type Presence = {
 	agent: string;
 	state?: "pending" | "done" | "error";
@@ -29,7 +21,6 @@ async function presence(
 	return (await r.json()) as Presence;
 }
 
-/** The agent's inline prompt card (in its conversation). */
 async function inlineCard(page: Page, agent: string): Promise<Locator> {
 	await page.goto(`${REAL_LOCAL}/#/approval/${encodeURIComponent(agent)}`);
 	const card = page.locator(".prompt-inline .interaction-card");
@@ -37,21 +28,14 @@ async function inlineCard(page: Page, agent: string): Promise<Locator> {
 	return card;
 }
 
-/**
- * Answers Yes or No. The labels may end in "· Face ID" only when a ceremony
- * will run, so match the role and the start of the name. An unproven browser
- * opens Prove Human first (one Face ID per session), then the answer goes on.
- */
 async function answer(page: Page, card: Locator, yes: boolean) {
 	await card.getByRole("button", { name: yes ? /^Yes\b/ : /^No\b/ }).click();
 	const sheet = page.getByRole("dialog", { name: "Prove Human" });
-	// Either Prove Human opens (an unproven browser) or the card is answered.
 	await expect(sheet.or(page.locator(".prompt-outcome"))).toBeVisible();
 	if (await sheet.isVisible()) await proveInSheet(page);
 }
 
 test.describe("presence checks @real", () => {
-	// A failed test hangs up its request, so its card never leaks into the next.
 	test.afterEach(async ({ request }) => {
 		await request.delete(`${REAL_CONTROL}/presence`);
 	});
@@ -73,7 +57,6 @@ test.describe("presence checks @real", () => {
 		expect((await presence(request)).state).toBe("pending");
 		await answer(page, card, true);
 		await expect.poll(async () => (await presence(request)).state).toBe("done");
-		// Bound to this card's action and text, answered with the proven session.
 		expect((await presence(request)).result).toMatchObject({
 			method: "passkey session",
 		});

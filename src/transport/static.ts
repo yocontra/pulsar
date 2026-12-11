@@ -2,24 +2,6 @@ import { createHash } from "node:crypto";
 import { readFile, stat as statFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 
-/**
- * The built app's static files (dist/web), shared by the daemon
- * (src/transport/http.ts) and the e2e mock (web/mock/server.ts).
- *
- * - Precompressed `.br` / `.gz` siblings (web/scripts/finish-dist.ts) are
- *   served by Accept-Encoding, with `Vary: Accept-Encoding`. A sibling older
- *   than its source is ignored.
- * - A strong ETag per variant (content hash outside `/_app/`); `If-None-Match` answers 304.
- * - Hashed build assets (`/_app/`) are immutable for a year; everything else
- *   (HTML, sw.js, boot.js, the manifest) is `no-cache` and revalidates.
- * - App routes (no extension) get `index.html`.
- * - A hashed build asset missing from `root` comes from `previous` (older
- *   installed builds, newest first) when one has it: a page that still runs
- *   an older build (an open tab, a shell the service worker served from its
- *   cache) can still load its own lazy chunks after a deploy. Only `/_app/`
- *   files: HTML, sw.js and boot.js always come from `root`.
- */
-
 const MIME: Record<string, string> = {
 	".html": "text/html; charset=utf-8",
 	".js": "text/javascript; charset=utf-8",
@@ -50,11 +32,6 @@ export type StaticResponse = {
 	body: Uint8Array<ArrayBuffer> | string | null;
 };
 
-/**
- * The best of `available` that `accept` (an Accept-Encoding header) allows:
- * highest q wins, br before gzip on a tie; `*` covers unlisted codings;
- * q=0 refuses. Null means identity.
- */
 export function negotiate(
 	accept: string | undefined,
 	available: readonly Encoding[],
@@ -104,7 +81,6 @@ const text = (status: number, body: string): StaticResponse => ({
 	body,
 });
 
-/** The first older build that has `rel`: [its root, the file]. */
 async function fromPrevious(
 	previous: readonly string[],
 	rel: string,
@@ -118,13 +94,11 @@ async function fromPrevious(
 	return null;
 }
 
-/** `rel` (a decoded URL path) under `base`; null when it escapes `base`. */
 function under(base: string, rel: string): string | null {
 	const file = resolve(base, normalize(`.${rel}`));
 	return file === base || file.startsWith(base + sep) ? file : null;
 }
 
-/** A hashed build asset: a file under `/_app/`, never HTML. */
 const isBuildAsset = (rel: string) =>
 	rel.startsWith("/_app/") &&
 	extname(rel) !== "" &&
@@ -230,12 +204,10 @@ function respondStatic(
 	return { status: 200, headers, body: variant.body };
 }
 
-/** Serves `path` (the URL path, still percent-encoded) from `root`. */
 export async function serveStatic(
 	root: string,
 	path: string,
 	req: { acceptEncoding?: string; ifNoneMatch?: string } = {},
-	/** Older builds' roots, newest first: see the file comment. */
 	previous: readonly string[] = [],
 ): Promise<StaticResponse> {
 	let rel: string;

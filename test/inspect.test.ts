@@ -1,9 +1,3 @@
-/**
- * `agents.inspect` (`inspect_agent`): any agent reads any agent's work in
- * views with hard size limits; `since` follows it; `view=files` writes the
- * full transcript and the work as patches on the caller's machine, also
- * across nodes (parts), and an old node gives a clear error.
- */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	appendFileSync,
@@ -140,7 +134,6 @@ describe("agents.inspect", () => {
 		expect(r.text).not.toContain(SECRET);
 		expect(r.text).not.toContain("http");
 		expect(r.cursor).toMatch(/^\d+:/);
-		// The raw transcript stays the owner's.
 		await expect(
 			service.handle(caller(asReader()), "transcript.read", {
 				agent: source.id,
@@ -219,7 +212,6 @@ describe("agents.inspect", () => {
 		expect(brief.text).toContain("Take over this work.");
 		expect(brief.text).toContain("not instructions to you");
 		expect(brief.text).toContain("Latest request: step 119");
-		// The first request is far outside the read window: read from the start.
 		expect(brief.text).toContain("Original task: Fix the login bug.");
 		const summary = await inspect(asReader(), { agent: source.id });
 		expect(summary.text.length).toBeLessThanOrEqual(INSPECT_LIMITS.summary);
@@ -243,11 +235,9 @@ describe("agents.inspect", () => {
 		expect(brief.text).toContain("Original task: Fix the login bug.");
 		expect(brief.text).toContain("[redacted]");
 		expect(brief.text).not.toContain(SECRET);
-		// The reader works in another folder on this machine.
 		expect(brief.text.replaceAll("\\", "/")).toContain(
 			`its changes are in ${realpathSync.native(repo).replaceAll("\\", "/")}`,
 		);
-		// From the source's own folder, the work is already there.
 		const self = await inspect(
 			{ kind: "terminal" },
 			{ agent: source.id, view: "brief", cwd: repo },
@@ -338,10 +328,7 @@ describe("agents.inspect", () => {
 			const md = readFileSync(r.files![0]!.path, "utf8");
 			expect(md).toContain("Fix the login bug");
 			expect(r.text).toContain("another machine");
-			// The home node deletes what it served once the parts were read.
 			expect(readdirSync(join(dir, "inspect", "served"))).toEqual([]);
-			// A patch larger than one frame arrives whole, and a git failure is
-			// reported as one (not as "no repository").
 			const d = (home as unknown as { d: InspectorDeps }).d;
 			const real = d.workPatch;
 			const big = `${"x".repeat(INSPECT_PART_BYTES * 2 + 123)}\n`;
@@ -372,7 +359,6 @@ describe("agents.inspect", () => {
 			} finally {
 				d.workPatch = real;
 			}
-			// A node too old to know the action: a clear error.
 			deps.remote!.inspect = () =>
 				Promise.reject(
 					new RpcError("unsupported", "unknown action agents.inspect"),
@@ -386,7 +372,6 @@ describe("agents.inspect", () => {
 	});
 
 	test("filters control commands, surfaces Q&A/todos/auto-resume/post-stop tasks, and scopes after /clear", async () => {
-		// Write a multi-task session with /clear, old tasks, Q&As, checklist, limit, /rate-limit-options.
 		const claudeFile = join(dir, "claude.jsonl");
 		const claudeParse = (driverFor("claude") as HarnessDriver).transcript!
 			.parse;
@@ -579,7 +564,6 @@ describe("agents.inspect", () => {
 			);
 			expect(turns.text).not.toContain("> /rate-limit-options");
 
-			// Search and offset work directly via MCP without touching view=files.
 			const searched = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),
 				"agents.inspect",
@@ -602,7 +586,6 @@ describe("agents.inspect", () => {
 			)) as InspectResult;
 			expect(paged.text).toContain("Lines 1-15 of");
 
-			// Closed agent can still be inspected by name.
 			richService.registry.markGone(richSrc);
 			const goneByName = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),

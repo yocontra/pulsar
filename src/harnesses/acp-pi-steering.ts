@@ -24,7 +24,6 @@ interface Host {
 	): unknown;
 }
 
-/** A private socket owned by one managed bridge. It never registers a second agent. */
 export class PiAcpSteering {
 	private socket?: Socket;
 	private hostSession?: string;
@@ -145,7 +144,6 @@ export class PiAcpSteering {
 		});
 	}
 
-	/** The ACP turn can settle before Pi's event arrives on the private socket. */
 	turnSettled() {
 		this.pending?.("retained");
 	}
@@ -156,7 +154,6 @@ export class PiAcpSteering {
 	}
 }
 
-/** Returns false for a Pi process independently started inside a managed tool. */
 export async function bindPiAcpHost(
 	host: Host,
 	path: string,
@@ -242,8 +239,6 @@ export async function bindPiAcpHost(
 		}
 		pending = request.text;
 		try {
-			// Pi checks the custom-message queue synchronously. Its user-message
-			// path awaits input handlers and can instead start a new run afterward.
 			host.sendMessage(
 				{ customType: "pulsar", content: request.text, display: true },
 				{ deliverAs: "steer", triggerTurn: true },

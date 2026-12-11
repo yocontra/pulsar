@@ -8,13 +8,6 @@ import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 import { until } from "./helpers.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
-/**
- * Git actions on an agent of another machine: the relay reads its status
- * and PR through the home node, and commit / push / PR run on the home
- * node only with an assertion the home node verifies for exactly those
- * params (src/service/acting.ts), through the relay's HTTP routes.
- */
-
 setDefaultTimeout(30_000);
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
@@ -69,14 +62,12 @@ afterAll(async () => {
 	cleanupRepos();
 });
 
-/** The phone using the relay's app. */
 const api = (path: string, body?: unknown) =>
 	rawApi("relay", path, {
 		method: body === undefined ? "GET" : "POST",
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 
-/** Options for one act from the home node (via the relay), signed on the relay's origin. */
 async function signed(op: string, params: unknown) {
 	const res = await api("/acting/options", { op, agent: address, params });
 	expect(res.status).toBe(200);
@@ -106,7 +97,6 @@ test("status and PR reads come from the home node", async () => {
 test("commit, push, PR: one proof each, for exactly its params", async () => {
 	gh.set({ prs: {}, next: 5 });
 	const params = { files: ["a.txt"], message: "Relayed" };
-	// Signed for other params: refused, nothing committed.
 	let assertion = await signed("git.commit", { ...params, message: "Other" });
 	let res = await api(`/agents/${enc(address)}/git/commit`, {
 		...params,
@@ -114,7 +104,6 @@ test("commit, push, PR: one proof each, for exactly its params", async () => {
 	});
 	expect(res.status).toBe(403);
 	expect(g(repo, "log", "-1", "--format=%s").trim()).toBe("init");
-	// No assertion at all.
 	res = await api(`/agents/${enc(address)}/git/commit`, params);
 	expect(res.status).toBe(401);
 
@@ -128,7 +117,6 @@ test("commit, push, PR: one proof each, for exactly its params", async () => {
 		branch: "feat",
 		subject: "Relayed",
 	});
-	// Spent: the same assertion again is refused.
 	res = await api(`/agents/${enc(address)}/git/commit`, {
 		...params,
 		assertion,
@@ -165,7 +153,6 @@ test("commit, push, PR: one proof each, for exactly its params", async () => {
 });
 
 test("the home node's refusal comes back with its message", async () => {
-	// Nothing to commit now: the home node refuses with git's guard text.
 	const params = { files: ["a.txt"], message: "Again" };
 	const res = await api(`/agents/${enc(address)}/git/commit`, {
 		...params,
@@ -243,7 +230,6 @@ test("PR review: reads from the home node; a resolve needs a proof for exactly i
 	).toBe(404);
 
 	const params = { number: 5, thread, resolved: true };
-	// Signed for the other direction: refused.
 	let res = await api(`/agents/${enc(address)}/git/resolve`, {
 		...params,
 		assertion: await signed("git.resolve", { ...params, resolved: false }),

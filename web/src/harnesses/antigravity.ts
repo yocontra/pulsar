@@ -1,7 +1,6 @@
 import { lazyBody } from "./lazy.ts";
 import type { HarnessUi } from "./types.ts";
 
-/** Google Antigravity. */
 export const antigravity: HarnessUi = {
 	id: "antigravity",
 	title(approval) {

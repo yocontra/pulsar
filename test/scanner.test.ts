@@ -14,7 +14,6 @@ import {
 	until,
 } from "./helpers.ts";
 
-// A fake Claude config dir: one "live" session record pointing at this test process.
 const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-claude-"));
 const sessions = join(claudeDir, "sessions");
 mkdirSync(sessions);

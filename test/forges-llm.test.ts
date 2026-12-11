@@ -120,7 +120,6 @@ describe("mergeBranchOrPr and linked worktree cleanup", () => {
 			removeWorktree: false,
 		});
 		expect(merged.ok).toBe(true);
-		// Branch stays intact when its linked worktree is retained (git keeps it checked out).
 		expect(merged.branchDeleted).toBe(false);
 		expect(merged.worktreeRemoved).toBe(false);
 		expect(existsSync(wt)).toBe(true);

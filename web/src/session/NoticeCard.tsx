@@ -9,13 +9,6 @@ import { clock, fullDate } from "../lib/format.ts";
 import { peerFrom } from "./messages.ts";
 import { SubagentColors } from "./subagent-colors.tsx";
 
-/**
- * A Claude Code agent-team message or a background task's result (an event
- * with `notice`): the sender with its teammate color, what happened ("Idle",
- * "Finished", "Plan for approval"), the summary as a title, and the body as
- * Markdown, clamped past ~8 lines. An idle notice with nothing to say is one
- * quiet line.
- */
 export function NoticeCard({
 	ev,
 	ref,
@@ -23,7 +16,6 @@ export function NoticeCard({
 }: {
 	ref?: Ref<HTMLDivElement>;
 	ev: TranscriptEvent & { notice: TranscriptNotice };
-	/** The platform's message actions (copy, reply), when this is a turn. */
 	actions?: ReactNode;
 }) {
 	const n = ev.notice;
@@ -33,7 +25,6 @@ export function NoticeCard({
 	const label = noticeLabel(n, !!text);
 	const tone = noticeTone(n);
 	const [open, setOpen] = useState(false);
-	// The sender's color, the same as on its subagent row and cards.
 	const senders = useContext(SubagentColors).senders;
 	const color = task
 		? null
@@ -95,7 +86,6 @@ export function NoticeCard({
 				className="ds-peer-body ds-notice-card"
 				data-agent-color={color ?? undefined}
 			>
-				{/* Kept for search and tests: "from lead". */}
 				<span className="sr-only">from {name}</span>
 				{n.summary && <div className="ds-notice-title">{n.summary}</div>}
 				<div className={`ds-notice-body${long && !open ? " is-clamped" : ""}`}>
@@ -117,12 +107,10 @@ export function NoticeCard({
 	);
 }
 
-/** More than ~8 lines of text: clamp it behind "Show more". */
 export function isLong(text: string): boolean {
 	return text.split("\n").length > 8 || text.length > 720;
 }
 
-/** What happened, in words: "Finished", "Plan for approval", … */
 export function noticeLabel(
 	n: TranscriptNotice,
 	hasText: boolean,

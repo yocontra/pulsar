@@ -21,13 +21,9 @@ import {
 } from "./shared.ts";
 import type { FoundSubagent, SubagentTranscript } from "./types.ts";
 
-/** Subagents of omp, Codex and OpenCode. Claude Code's are in claude-subagents.ts. */
-
 export const IDLE_MAX_MS = 30 * 60_000;
 export const OMP_QUIET_MS = 10 * 60_000;
 const SUBAGENT_KEY = /^[A-Za-z0-9._-]{1,100}$/;
-
-// --- omp ---------------------------------------------------------------
 
 interface OmpCached {
 	ino: number;
@@ -219,8 +215,6 @@ export async function ompSubagentTranscript(
 	};
 }
 
-// --- Codex -------------------------------------------------------------
-
 interface CodexThread {
 	source?: {
 		subAgent?: {
@@ -361,8 +355,6 @@ export async function listCodexSubagents(
 			delete row.codexTaskAddress;
 	return out;
 }
-
-// --- OpenCode ----------------------------------------------------------
 
 interface OpencodeSession {
 	id?: string;

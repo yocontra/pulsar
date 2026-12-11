@@ -284,7 +284,6 @@ describe("interactions through the hook", () => {
 		const item = service.app.views.attention().items[0]!;
 		expect(item.approval?.kind).toBe("question");
 		expect(item.approval?.prompt?.kind).toBe("question");
-		// A permission decision does not fit a question.
 		expect(
 			await code(service.approvals.options(user, rp, a.id, "allow-once")),
 		).toBe("bad_request");
@@ -565,13 +564,10 @@ describe("review follow-ups", () => {
 			kind: "question" as const,
 			answers: { user: ["ada"], token: [SECRET] },
 		};
-		// The app's copy (the decide response and a later read).
 		expect(r.approval.answer).toEqual(redacted);
 		expect(service.approvals.get(id)?.answer).toEqual(redacted);
-		// The pool's copy (what this node shares with other nodes).
 		const pool = service.approvals.recentFor(agent.id, 60_000);
 		expect(pool.find((a) => a.requestId === id)?.answer).toEqual(redacted);
-		// Stored: the row, the audit log, and the events every tab gets.
 		const row = service.store.db
 			.prepare("SELECT * FROM approvals WHERE id = ?")
 			.get(id);
@@ -579,7 +575,6 @@ describe("review follow-ups", () => {
 		for (const copy of [r.approval, pool, row, audit, events])
 			expect(JSON.stringify(copy)).not.toContain("hunter2");
 		expect(JSON.stringify(row)).toContain("ada");
-		// The agent still gets the real value.
 		expect((await result)?.answer).toEqual(real);
 	});
 

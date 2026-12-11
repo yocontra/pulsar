@@ -1,4 +1,3 @@
-/** When an open app reloads into the build its daemon serves (data/update.ts). */
 import { describe, expect, test } from "bun:test";
 import {
 	sendsPending,
@@ -98,7 +97,6 @@ describe("decide", () => {
 	test("after one reload for a build, a mismatch shows the toast only", () => {
 		expect(decide({ ...base, tried: "bbb" })).toBe("toast");
 		expect(decide({ ...base, tried: "bbb", busy: true })).toBe("toast");
-		// A later build gets its own automatic reload.
 		expect(decide({ ...base, tried: "bbb", served: "ccc" })).toBe("reload");
 	});
 });

@@ -15,8 +15,6 @@ type StatusListener = (
 	title?: string,
 ) => void;
 
-/** Only the original provider plugin can answer the challenge. Stdio MCP and
- * provider shells cannot publish events into this connection. */
 export class KiloEvents {
 	private readonly key: string;
 	private readonly path: string;

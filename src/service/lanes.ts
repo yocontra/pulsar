@@ -40,10 +40,6 @@ const normalizeFilePath = (p: string) =>
 const clampLeaseSec = (sec = DEFAULT_LEASE_SEC) =>
 	Math.min(Math.max(Math.round(sec), MIN_LEASE_SEC), MAX_LEASE_SEC);
 
-/**
- * Finds active (pending/claimed) tasks with overlapping owned files that lack
- * any dependency path enforcing sequential execution.
- */
 export function detectParallelFileOverlaps(tasks: LaneTaskInfo[]): string[] {
 	const active = tasks.filter(
 		(t) =>
@@ -145,7 +141,6 @@ export class LanesService {
 		return clean;
 	}
 
-	/** Summarizes readiness & terminal completion (excluding cancelled tasks). */
 	laneWaitState(slug: string): { readyCount: number; terminal: boolean } {
 		const clean = slug.trim().toLowerCase();
 		const tasks = this.store.listLaneTasks(clean);
@@ -167,7 +162,6 @@ export class LanesService {
 		return { readyCount, terminal: pending === 0 && claimed === 0 };
 	}
 
-	/** Auto-requeues or fails tasks held by an agent that disconnected/died. */
 	reclaimOwner(
 		ownerId: string,
 		reason = "disconnected / gone",
@@ -192,7 +186,6 @@ export class LanesService {
 		return reclaimed;
 	}
 
-	/** Checks claimed leases against live agent state and reclaims dead owners. */
 	reclaimDeadOwners(laneSlug?: string, now = this.now()) {
 		if (!this.opts.isOwnerAlive) return [];
 		const claimed = this.store.listClaimedLaneTasks(laneSlug);

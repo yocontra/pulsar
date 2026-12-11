@@ -38,8 +38,6 @@ test("same-version setup keeps running code intact and only switches complete bu
 		await installBuild(source, root, "1.0.0");
 		expect(currentBuild(root)).toBe(first);
 		writeFileSync(cli, "second build");
-		// A socket cannot be copied. Even after cli.js was staged, the active
-		// tree must remain complete and the staging directory must be removed.
 		await new Promise<void>((done) =>
 			server.listen(join(dist, "socket"), done),
 		);
@@ -82,7 +80,6 @@ test("a state directory removed between uses is recreated with private permissio
 		rmSync(dir, { recursive: true });
 		await Promise.all([ensureDir(dir), ensureDir(dir)]);
 		expect(existsSync(dir)).toBe(true);
-		// Windows has no POSIX modes.
 		if (process.platform !== "win32")
 			expect(statSync(dir).mode & 0o777).toBe(0o700);
 	} finally {
@@ -117,7 +114,6 @@ test("setup preserves files and links next to installed versions", async () => {
 		expect(existsSync(join(root, "3.0.0-notes"))).toBe(true);
 		expect(readFileSync(join(root, "2.0.0"), "utf8")).toBe("release notes");
 		expect(readlinkSync(join(root, "1.0.0-local"))).toBe(source);
-		// Genuine newer builds displace the old version. Unrelated old folders survive.
 		for (let i = 0; i < KEEP_BUILDS; i++) {
 			const dist = join(root, `4.0.${i}`, "dist");
 			mkdirSync(dist, { recursive: true });
@@ -145,12 +141,10 @@ test("buildIsCurrent is read-only and matches what installBuild would do", async
 		expect(existsSync(root)).toBe(false);
 		expect((await installBuild(source, root, "1.0.0")).changed).toBe(true);
 		expect(buildIsCurrent(source, root, "1.0.0")).toBe(true);
-		// Files a build doesn't copy don't count.
 		writeFileSync(join(source, "node_modules", "x.js"), "x");
 		expect(buildIsCurrent(source, root, "1.0.0")).toBe(true);
 		expect((await installBuild(source, root, "1.0.0")).changed).toBe(false);
 		expect(buildIsCurrent(source, root, "1.1.0")).toBe(false);
-		// A damaged copy is not current, and installBuild repairs it.
 		const target = join(root, currentBuild(root));
 		writeFileSync(join(target, "dist", "cli.js"), "damaged");
 		expect(buildIsCurrent(source, root, "1.0.0")).toBe(false);

@@ -1,7 +1,3 @@
-/**
- * Daemon state that used to grow with uptime stays bounded: each test drives
- * churn through one structure and checks it returns to a floor.
- */
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -79,19 +75,15 @@ describe("remote prompt routes", () => {
 		const peer = peerOf(state);
 		let seq = 1;
 		state.snapshot(peer, "boot", seq, []);
-		// A thousand prompts come and go on one agent.
 		for (let i = 0; i < 1000; i++)
 			state.delta(peer, "boot", ++seq, [rec("x1", [prompt(`q${i}`)])], []);
 		expect(routes(state)).toBe(1);
 		expect(state.approvalRecord("mb/q999")).not.toBeNull();
-		// The agent leaves.
 		state.delta(peer, "boot", ++seq, [], ["x1"]);
 		expect(routes(state)).toBe(0);
-		// A snapshot without the agent forgets its prompts too.
 		state.delta(peer, "boot", ++seq, [rec("x2", [prompt("a")])], []);
 		state.snapshot(peer, "boot", ++seq, []);
 		expect(routes(state)).toBe(0);
-		// So does removing the peer.
 		state.delta(peer, "boot", ++seq, [rec("x3", [prompt("b")])], []);
 		expect(routes(state)).toBe(1);
 		state.remove("mb");
@@ -140,7 +132,6 @@ describe("sseStream", () => {
 		);
 		const body = "x".repeat(1024);
 		let sent = 0;
-		// Nobody reads: the queue fills, then the stream gives up.
 		while (send!("e", body) && sent < 10_000) sent++;
 		expect(sent).toBeLessThan(100);
 		expect(stopped).toBe(true);
@@ -176,11 +167,9 @@ describe("send-rate log", () => {
 		try {
 			const t0 = Date.now();
 			setSystemTime(new Date(t0));
-			// 1500 one-off senders (each with its own pid), all within a minute.
 			for (let i = 0; i < 1500; i++)
 				mailbox.recordSend({ id: `a${i}`, pid: 10_000 + i } as Agent, false);
 			expect(mailbox.sendLog.size).toBeGreaterThan(1500);
-			// Two minutes on, one more send sweeps everyone who went quiet.
 			setSystemTime(new Date(t0 + 120_000));
 			mailbox.recordSend({ id: "late", pid: 1 } as Agent, false);
 			expect(mailbox.sendLog.size).toBe(3);
@@ -212,7 +201,6 @@ describe("fullGc", () => {
 				script,
 			]);
 			expect(r.exitCode).toBe(0);
-			// 200k small objects are several MB; most of it must be gone.
 			expect(Number(r.stdout.toString())).toBeGreaterThan(4 * 1024 * 1024);
 		});
 });
@@ -254,9 +242,6 @@ describe("transcripts", () => {
 			const events: TranscriptEvent[] = [];
 			tailer.subscribe("p", (batch) => events.push(...batch));
 			await tailer.ready("p");
-			// 2.5 chunks of lines (few enough not to overflow the subscriber's
-			// queue), a line longer than a chunk (an inline image: read), one
-			// longer than any line may be (skipped), then one more.
 			const body = "z".repeat(40_000);
 			const count = Math.ceil((MAX_READ * 2.5) / 40_100);
 			let text = "";

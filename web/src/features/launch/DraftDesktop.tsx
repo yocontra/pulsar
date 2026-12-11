@@ -1,7 +1,6 @@
 import type { PageProps } from "../../lib/registry.tsx";
 import { Draft } from "./Draft.tsx";
 
-/** `#/new?machine=&project=&cwd=` on the desktop: the draft in the session pane. */
 export default function DraftDesktop({ params }: PageProps) {
 	return (
 		<div className="d-session ld-desktop">

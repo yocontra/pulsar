@@ -41,7 +41,6 @@ import {
 } from "../src/setup/service.ts";
 import type { AppStatus } from "../src/types.ts";
 
-/** A fake machine: HOME, state and install folders in a temp dir; every command stubbed. */
 function fakeEnv(
 	platform: NodeJS.Platform = "darwin",
 	handler: (cmd: string, args: string[]) => CommandResult = () => ({
@@ -101,7 +100,6 @@ describe("service files", () => {
 		expect(plist).toContain(join(env.stateDir, "service.log"));
 		expect(plist).toContain("/Applications/Tailscale.app/Contents/MacOS");
 		expect(plist).toContain("<key>PULSAR_HOME</key>");
-		// Only pulsar/XDG variables and PATH, never the whole environment.
 		expect(plist).not.toContain("ignored");
 	});
 
@@ -118,7 +116,6 @@ describe("service files", () => {
 			"daemon",
 			"--service",
 		]);
-		// Bun takes no V8 flags.
 		env.node = "/opt/bun/bin/bun";
 		expect(unitArgs(systemdUnit(env))).toEqual([
 			"/opt/bun/bin/bun",
@@ -183,7 +180,6 @@ describe("service install", () => {
 				stderr: "",
 			};
 		});
-		// Nothing installed here: nothing to repair.
 		expect(await serviceNeedsRepair(env)).toBeNull();
 		const { file } = await installService(env);
 		expect(await serviceNeedsRepair(env)).toBeNull();
@@ -191,7 +187,6 @@ describe("service install", () => {
 		expect(await serviceNeedsRepair(env)).toBe("stopped");
 		state = "gone";
 		expect(await serviceNeedsRepair(env)).toBe("stopped");
-		// launchd could not be asked: never guess.
 		state = "error";
 		expect(await serviceNeedsRepair(env)).toBeNull();
 		state = "running";
@@ -199,7 +194,6 @@ describe("service install", () => {
 		expect(await serviceNeedsRepair(env)).toBe("outdated");
 		rmSync(file);
 		expect(await serviceNeedsRepair(env)).toBe("missing");
-		// Reinstalling repairs it.
 		await installService(env);
 		expect(await serviceNeedsRepair(env)).toBeNull();
 	});
@@ -288,7 +282,6 @@ describe("service install", () => {
 
 	test("only the service recorded in this state folder is touched", async () => {
 		const { env, calls } = fakeEnv("darwin");
-		// A plist from another install (the user's real one, say) without our record.
 		mkdirSync(join(env.home, "Library", "LaunchAgents"), { recursive: true });
 		const file = join(
 			env.home,
@@ -359,7 +352,6 @@ function status(over: Record<string, unknown> = {}) {
 	};
 }
 
-/** A Tailscale CLI that answers from a list of `status` states, one per call. */
 function fakeTailscale(
 	states: Array<RunResult | Record<string, unknown>>,
 	cert: (args: string[]) => RunResult = (args) => {
@@ -373,7 +365,6 @@ function fakeTailscale(
 	const run: TailscaleRunner = async (args) => {
 		calls.push(args);
 		if (args[0] === "cert") return cert(args);
-		// No prefs: the control server is told from the MagicDNS suffix.
 		if (args[0] === "debug") return { ok: false, stdout: "", stderr: "" };
 		const s = states[Math.min(i++, states.length - 1)]!;
 		if ("ok" in s && typeof s.ok === "boolean") return s as RunResult;
@@ -383,7 +374,6 @@ function fakeTailscale(
 }
 
 const helloFetch = (async (url: string | URL | Request) => {
-	// Peers answer the federation hello (what the daemon's discovery reads).
 	if (
 		String(url).startsWith("https://laptop.") &&
 		String(url).includes("/fed/v1/hello")
@@ -513,7 +503,6 @@ describe("pulsar mesh on", () => {
 		expect(m.remote()).toBe(true);
 		expect(r.service?.change).toBe("installed");
 		expect(m.calls.some((c) => c.startsWith("launchctl bootstrap"))).toBe(true);
-		// The pool: same-user peers (probed), the tagged node, not the other user.
 		expect(out).toContain("laptop (macOS): Pulsar 2.0.0");
 		expect(out).toContain("iphone (iOS): offline");
 		expect(out).toContain("pulsar mesh allow box");
@@ -521,7 +510,6 @@ describe("pulsar mesh on", () => {
 		expect(out).toContain("lid closed");
 		expect(out).toContain("✓ app on port 7337 (Pulsar 2.0.0)");
 		expect(out).not.toContain("✓ app on (port");
-		// The URL and QR code come at the very end of setup, from meshOutro.
 		expect(out).not.toContain("Open the app");
 		const end: string[] = [];
 		await meshOutro(r.url!, (l) => end.push(l));
@@ -703,7 +691,6 @@ describe("pulsar doctor: mesh checks", () => {
 			],
 			{ stdio: "ignore" },
 		);
-		// `tailscale cert` writes the key 0600; openssl follows the umask.
 		chmodSync(key, 0o600);
 		return { cert, key };
 	}
@@ -783,7 +770,6 @@ describe("pulsar doctor: mesh checks", () => {
 			"· iphone (iOS): offline",
 			"✓ laptop (macOS): Pulsar 2.0.0",
 		]);
-		// The app's machine facts come from the same run.
 		expect(lastFacts).toEqual({
 			tailscale: {
 				state: "running",
@@ -865,7 +851,6 @@ describe("pulsar doctor: mesh checks", () => {
 				/^✗ nothing listens on port 7337: the daemon is waiting for Tailscale \(next try in 1[45] s\)$/,
 			),
 		);
-		// An older daemon (no app state): the plain line.
 		expect(await doctor({ certDays: 90, lsof: "p1\n" })).toContain(
 			"✗ nothing listens on port 7337",
 		);
@@ -883,7 +868,6 @@ describe("pulsar doctor: mesh checks", () => {
 describe("pulsar mesh on, on Headscale", () => {
 	const HS = "studio.mesh.corp.example";
 	const FIX = join(import.meta.dir, "fixtures", "headscale");
-	/** Inside the fixture certificate's validity. */
 	const NOW = Date.parse("2027-01-15T00:00:00Z");
 	const hsStatus = () =>
 		status({

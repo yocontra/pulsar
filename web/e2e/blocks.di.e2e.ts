@@ -7,14 +7,6 @@ import { expect, test } from "./fixtures.ts";
 import { isPhone, openAgent } from "./helpers.ts";
 import { openContainingWorkGroups, openWorkGroups } from "./work-groups.ts";
 
-/**
- * The chat-blocks gallery (fixture=blocks): every block the harness parsers
- * produce from synthetic Claude, Codex and omp logs (web/mock/blocks.ts),
- * rendered with every card open, in light and dark.
- *
- * With PULSAR_BLOCK_SHOTS=<dir>, also saves one screenshot per block and a
- * manifest.json there (for the design review).
- */
 const shots = process.env.PULSAR_BLOCK_SHOTS;
 
 async function openAll(page: Page) {

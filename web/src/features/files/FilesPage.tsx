@@ -1,11 +1,3 @@
-/**
- * The file viewer (`#/file/<agent>?path=<path>&line=<n>`): read-only files of
- * an agent's folder. Desktop: the main pane, a folder tree beside the open
- * file. Phone: a pushed page per folder or file. Text is highlighted (no
- * highlighting past 256 KB), images are shown, other files are described.
- * "Copy path" copies the full path; "Open in Changes" shows when the file
- * has uncommitted changes.
- */
 import { useQuery } from "@tanstack/react-query";
 import {
 	ChevronRightIcon,
@@ -33,18 +25,8 @@ import { FileReader } from "./FileReader.tsx";
 import { moveFileFocus } from "./file-keys.ts";
 import "./files.css";
 
-/**
- * Fallback re-read of the open folder and file (ms). `git` notices cover
- * what git sees (tracked and untracked files); ignored files (build output)
- * send none.
- */
 const POLL_MS = 30_000;
 
-/**
- * Keeps the open folder and file live: the agent's git status is watched
- * (its `git` subscription), and each `git` notice for the agent re-reads
- * what is shown.
- */
 function useLiveFiles(agentId: string) {
 	useGitStatus(agentId);
 	useLiveEvent("git", (e) => {
@@ -76,14 +58,12 @@ const useContent = (agentId: string, path: string, reveal: boolean) =>
 			enabled: !!path,
 			staleTime: 5_000,
 			refetchInterval: POLL_MS,
-			// A shown secret is not kept once its page closes.
 			...(reveal ? { gcTime: 0 } : {}),
 			retry: false,
 		},
 		queryClient,
 	);
 
-/** What the route names: the agent, the path, and the line to show. */
 export function useTarget({ arg, params }: PageProps) {
 	const agentId = arg;
 	const path = (params.path ?? "").replace(/^\/+|\/+$/g, "");
@@ -94,14 +74,11 @@ export function useTarget({ arg, params }: PageProps) {
 	const child = useSubagent(childId).data;
 	const agent = childId ? child : parent;
 	useLiveFiles(!childId && parent && !parent.archived ? agentId : "");
-	// Show for a secret-looking file: this file only, until the page changes.
 	const [shown, setShown] = useState<string | null>(null);
 	const key = `${agentId}\u0000${path}`;
 	const content = useContent(agentId, path, shown === key);
 	const reveal = () => setShown(key);
-	// Leaving the file hides it again (the desktop page stays mounted).
 	useEffect(() => () => setShown(null), [key]);
-	// A path that is a folder: list it.
 	const isDir =
 		!path ||
 		(content.data?.available === false && content.data.reason === "not_file");
@@ -143,7 +120,6 @@ export function fullPath(
 	return `${cwd.replace(/\/+$/, "")}/${path}`;
 }
 
-/** Copies a path and says so. */
 export async function copyPath(path: string): Promise<void> {
 	try {
 		await navigator.clipboard.writeText(path);
@@ -170,9 +146,6 @@ export function unavailableText(reason: string | undefined): string {
 	}
 }
 
-// ------------------------------------------------------------------ pieces
-
-/** The path as links: the agent's folder name, then each folder. */
 export function Breadcrumb({
 	agentId,
 	agent,
@@ -256,7 +229,6 @@ export function CloseFileViewer({ agentId }: { agentId: string }) {
 	);
 }
 
-/** Copy path, and Open in Changes when the file has uncommitted changes. */
 function Actions({
 	agentId,
 	agent,
@@ -300,7 +272,6 @@ function Actions({
 	);
 }
 
-/** Shared empty/loading/error view for folder trees (desktop + phone). */
 export function FolderPlaceholder({
 	isError,
 	tree,
@@ -337,7 +308,6 @@ export function FolderPlaceholder({
 	return null;
 }
 
-/** One folder's entries; a click opens a folder or file. */
 function FolderList({
 	agentId,
 	path,
@@ -387,7 +357,6 @@ export const EntryIcon = ({ e }: { e: FileEntry }) =>
 		<FileIcon aria-hidden="true" className="fv-icon" />
 	);
 
-/** An image file's bytes as a blob: URL (they need this tab's headers). */
 function MediaView({
 	agentId,
 	path,
@@ -462,7 +431,6 @@ function MediaView({
 	);
 }
 
-/** The open file: text, image, or what it is. */
 export function FileBody({
 	agentId,
 	path,
@@ -478,7 +446,6 @@ export function FileBody({
 	content: FileContent | undefined;
 	isError: boolean;
 	onReveal: () => void;
-	/** The phone's own Show gate (Konsta), in place of the desktop's. */
 	secret?: (onReveal: () => void) => ReactNode;
 }) {
 	if (isError)
@@ -565,11 +532,6 @@ export function FileBody({
 	);
 }
 
-/** The desktop's folder tree: folders open in place, files open on the right. */
-/**
- * A folder's entries plus the step toward the open path when the listing
- * leaves it out (git ignores it, and an agent linked to it).
- */
 function withOnPath(
 	entries: FileEntry[],
 	folder: string,
@@ -676,9 +638,6 @@ function TreeRow({
 	);
 }
 
-// ------------------------------------------------------------------ pages
-
-/** The desktop's main pane; the shell's Esc goes back. */
 export function FilesDesktop(props: PageProps) {
 	const { agentId, path, line, agent, content, isDir, reveal } =
 		useTarget(props);

@@ -137,12 +137,10 @@ export function acpSteeringProtocol(
 	if (steering?.supported !== true) return undefined;
 	if (info?.name === "omp" && versionAtLeast(info.version, [19, 1, 1]))
 		return "omp";
-	// Require a verified version because earlier adapters can start a detached turn.
 	const min = info?.name ? HOST_OWNED_MIN[info.name] : undefined;
 	return min && versionAtLeast(info?.version, min) ? "host-owned" : undefined;
 }
 
-/** Standard ACP errors that explicitly refuse a prompt before a turn starts. */
 export function refusedPrompt(error: unknown, sessionId: string) {
 	if (!error || typeof error !== "object") return false;
 	const { code, data } = error as {
@@ -155,7 +153,6 @@ export function refusedPrompt(error: unknown, sessionId: string) {
 	);
 }
 
-/** Goose rejects a stale run before queuing the message. */
 export function gooseRunRejected(error: unknown, run: string) {
 	if (!error || typeof error !== "object") return false;
 	const { code, data } = error as { code?: unknown; data?: unknown };
@@ -280,7 +277,6 @@ export async function steerDirac(
 			} catch {
 				finishDiracWhisper(host, "uncertain");
 			}
-			// `received` stays until finishDiracWhisper completes.
 			return true;
 		},
 	});
@@ -382,7 +378,6 @@ export async function steerQwen(
 					}
 				}
 			} catch {
-				/* Regular prompt still owns input that was never drained. */
 			} finally {
 				if (host.qwenInput?.item === item) host.qwenInput = undefined;
 				await item?.close();
@@ -411,7 +406,6 @@ export async function steerQwen(
 	});
 }
 
-/** Reserve the receipt before Pi sees an input that could outlive this turn. */
 export async function steerPi(
 	host: AcpSteerHost,
 	index: number,
@@ -547,7 +541,6 @@ export async function steerProtocol(
 	});
 }
 
-/** Antigravity documents concurrent prompts as steering. */
 export async function steerAntigravity(
 	host: AcpSteerHost,
 	index: number,

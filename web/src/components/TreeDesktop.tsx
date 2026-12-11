@@ -39,16 +39,8 @@ import {
 import { SubagentsToggle, SubagentTreeRow } from "./SubagentRows.tsx";
 import { openNode, openRow, type RowViewProps } from "./Tree.tsx";
 
-/**
- * Desktop sidebar rows. Signal, not noise: group rows show only an amber
- * needs-you count, and a machine's reachability when it isn't normal. Agent
- * rows show the harness, the name, one line of activity and a status word.
- */
-
-/** Left padding for a row at `depth`: each level steps 18 px. */
 export const indent = (depth: number) => 4 + depth * 18;
 
-/** Machine reachability, only when it isn't normal. */
 export function reachText(n: TreeNode): string | null {
 	if (n.kind !== "machine") return null;
 	switch (n.link) {
@@ -63,7 +55,6 @@ export function reachText(n: TreeNode): string | null {
 	}
 }
 
-/** One line for a needs-you item: "Wants to run Bash", or the question. */
 export function needsLine(i: AttentionItem) {
 	const type = attentionType(i);
 	if (type === "terminal") return terminalTitle(i.agent.machine);
@@ -73,7 +64,6 @@ export function needsLine(i: AttentionItem) {
 	return i.agent.needsYou?.detail ?? "Waiting for your approval";
 }
 
-/** The agent's state for screen readers: "busy", "idle 4m", "needs approval". */
 function a11yState(a: AgentRow) {
 	switch (a.state) {
 		case "needs-you":
@@ -138,7 +128,6 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 				)
 			: null;
 
-	// Relative times tick from the shared clock (no refetch).
 	const now = useNow();
 	const cls = focused ? " focused" : "";
 	let content: React.ReactNode = null;
@@ -326,7 +315,6 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 
 const SKELETON_WIDTHS = [0.42, 0.3, 0.5, 0.36, 0.46, 0.28, 0.4, 0.34];
 
-/** A loading row with the same box as a group row. */
 export function SkeletonRow({
 	depth,
 	width = 0.55,
@@ -412,8 +400,6 @@ function NodeRowImpl({
 							<AgentStatus
 								state={a.state}
 								since={a.stateSince}
-								// The short "Needs you" fits the narrow sidebar; line 2
-								// says what for ("Wants to run Bash").
 								variant={a.state === "needs-you" ? "soft" : "plain"}
 								className="d-row-status"
 							/>

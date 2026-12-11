@@ -13,7 +13,6 @@ export function kapSendSocket(instance: string) {
 		: join(tmpdir(), `pks-${instance}`, "send");
 }
 
-/** Prepare only. No operator connection, tool identity, or inbox access. */
 export function stageKapSend(
 	ticket: string,
 	to: string,

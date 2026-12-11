@@ -1,9 +1,3 @@
-/**
- * The approval card's safety view and layout, rendered to static HTML:
- * hidden characters stay visible as markers inside highlighted code, every
- * input key is shown, the project name replaces the full path, and a
- * question shows its header and each option's description.
- */
 import { describe, expect, test } from "bun:test";
 import type { Approval } from "../src/api/types.ts";
 import {
@@ -39,10 +33,8 @@ describe("approval card", () => {
 		expect(h.indexOf("Clean and rebuild")).toBeLessThan(h.indexOf("rm -rf"));
 		expect(h).toContain('class="mk mk-ctl">&lt;U+202E&gt;');
 		expect(h).toContain('class="mk mk-ctl">&lt;U+200B&gt;');
-		// The raw characters never reach the page.
 		expect(h).not.toContain("‮");
 		expect(h).not.toContain("​");
-		// A key the Bash view doesn't render is still listed exactly.
 		expect(h).toContain("timeout");
 		expect(h).toContain("120000");
 	});

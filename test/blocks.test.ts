@@ -18,7 +18,6 @@ import {
 	ompLog,
 } from "../web/mock/blocks.ts";
 
-/** The synthetic per-harness logs behind the chat-blocks gallery. */
 const events = galleryEvents();
 const call = (name: string, nth = 0) =>
 	events.filter((e) => e.kind === "tool_call" && e.tool?.name === name)[nth];

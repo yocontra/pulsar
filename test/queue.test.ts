@@ -1,8 +1,3 @@
-/**
- * The queue strip (src/service/queue.ts): which messages to an agent are
- * not in its conversation yet, and withdraw / send now / edit with the
- * right state changes, receipts and authority.
- */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,9 +8,7 @@ import type { Message, Registration } from "../src/types.ts";
 import { createServiceRig } from "./http-harness.ts";
 
 const LOGIN = "me@example.com";
-/** The operator in the app without a passkey session. */
 const USER: Principal = { kind: "human", login: LOGIN, node: "iphone" };
-/** The operator with a passkey session (Prove Human). */
 const VERIFIED: Principal = { ...USER, verified: true };
 
 function setup(path = ":memory:") {
@@ -33,7 +26,6 @@ function setup(path = ":memory:") {
 			close: c.close,
 		};
 	};
-	/** A send from the operator in the app (as POST /send). */
 	const userSend = async (
 		to: string,
 		body: string,
@@ -63,7 +55,6 @@ describe("what the queue lists", () => {
 	test("inbox-only messages wait for the next turn; a session that has one is not listed", async () => {
 		const t = setup();
 		try {
-			// An MCP-only pi session: no push path, so messages wait in its inbox.
 			const inbox = t.connect("mcp");
 			const m = await t.userSend(inbox.agent.id, "hello there");
 			const items = await t.list(inbox.agent.id);
@@ -80,7 +71,6 @@ describe("what the queue lists", () => {
 			});
 			expect(items[0]!.why.promote).toContain("inbox");
 
-			// An extension session that is idle: the message is pushed and in its conversation.
 			const ext = t.connect("extension");
 			await t.userSend(ext.agent.id, "straight in");
 			expect(ext.pushes).toHaveLength(1);
@@ -212,10 +202,8 @@ describe("what the queue lists", () => {
 			await expect(
 				t.service.queue.act(USER, ext.agent.id, item!.messageId, "withdraw"),
 			).rejects.toMatchObject({ code: "conflict" });
-			// Urgent ones land between tool calls: not listed.
 			await t.userSend(ext.agent.id, "now", USER, "urgent");
 			expect(await t.list(ext.agent.id)).toHaveLength(1);
-			// The extension confirmed it is in the conversation: gone from the queue.
 			t.service.mailbox.ack(agent, item!.messageId, "extension");
 			expect(await t.list(ext.agent.id)).toEqual([]);
 		} finally {
@@ -278,7 +266,6 @@ describe("what the queue lists", () => {
 					USER,
 					"urgent",
 				);
-				// Native Codex confirms queue submission with its own transport name.
 				if (via === "codex-queue") {
 					const receipt = t.store.receipt(message.id, agent.id)!;
 					t.store.setReceipt({ ...receipt, via });
@@ -470,11 +457,9 @@ describe("withdraw", () => {
 			expect(await t.list(inbox.agent.id)).toEqual([]);
 			const agent = t.service.registry.get(inbox.agent.id)!;
 			expect(t.service.mailbox.inbox(agent, true, 10).messages).toEqual([]);
-			// A second withdraw finds nothing waiting.
 			await expect(
 				t.service.queue.act(USER, inbox.agent.id, m.id, "withdraw"),
 			).rejects.toMatchObject({ code: "conflict" });
-			// Audited.
 			expect(t.store.auditLog(10).some((a) => a.op === "queue.withdraw")).toBe(
 				true,
 			);
@@ -503,12 +488,10 @@ describe("withdraw", () => {
 				sent.message.id,
 				5000,
 			);
-			// Without a passkey session: refused, nothing changes.
 			await expect(
 				t.service.queue.act(USER, inbox.agent.id, sent.message.id, "withdraw"),
 			).rejects.toMatchObject({ code: "session_required" });
 			expect(await t.list(inbox.agent.id)).toHaveLength(1);
-			// With one: withdrawn.
 			const r = await t.service.queue.act(
 				VERIFIED,
 				inbox.agent.id,
@@ -517,7 +500,6 @@ describe("withdraw", () => {
 			);
 			expect(r.receipt?.state).toBe("withdrawn");
 			expect(await waiting).toMatchObject({ event: "withdrawn" });
-			// The asker hears why: a notice from pulsar in its inbox.
 			await new Promise((r) => setTimeout(r, 0));
 			const notes = t.service.mailbox.inbox(sender, false, 10).messages;
 			expect(
@@ -605,7 +587,6 @@ describe("edit", () => {
 			const agent = t.service.registry.get(inbox.agent.id)!;
 			const read = t.service.mailbox.inbox(agent, true, 10).messages;
 			expect(read.map((x) => x.body)).toEqual(["first draft"]);
-			// Read now: no longer editable.
 			await expect(
 				t.service.queue.act(USER, inbox.agent.id, m.id, "edit", {
 					body: "again",
@@ -658,7 +639,6 @@ describe("edit", () => {
 				priority: "normal",
 				dryRun: false,
 			})) as { message: Message };
-			// b's extension took it: the message is no longer editable for a.
 			const [item] = await t.list(a.agent.id);
 			expect(item).toMatchObject({ canEdit: false, canWithdraw: true });
 			await expect(

@@ -26,7 +26,6 @@ const FIELD_ALIASES: Record<string, Record<string, string>> = {
 	send_message: { Recipient: "recipient", Message: "message" },
 };
 
-// Convert agy's built-in tool arguments to the fields the shared transcript UI reads.
 export function antigravityToolInput(name: string, input: unknown) {
 	const args = obj(input);
 	if (!args) return input;
@@ -99,7 +98,6 @@ function nativeTool(descriptor: WireFields) {
 	return { name, input: antigravityToolInput(name, input) };
 }
 
-/** The structured receipt from Antigravity's native invoke_subagent tool. */
 export function antigravitySpawnedChild(output: string): string | undefined {
 	const r =
 		/^(?:(?:Created|Completed) At: [\dT:.Z+-]{20,40}\n)*Created the following subagent:\n(\{.*?\n\})(?:\n|$)/s.exec(
@@ -112,7 +110,6 @@ export function antigravitySpawnedChild(output: string): string | undefined {
 	} catch {}
 }
 
-/** Public tool steps, task notices and errors in a native conversation. */
 export function antigravityStepEvents(
 	type: number,
 	root: WireFields,

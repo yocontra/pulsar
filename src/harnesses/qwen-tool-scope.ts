@@ -30,8 +30,6 @@ function systemFile() {
 			: "/etc/qwen-code/settings.json";
 }
 
-/** The stock PreToolUse HTTP hook runs in the provider and identifies its actor.
- * No provider shell or tool receives its bearer credential. */
 export class QwenToolScopes {
 	private readonly key: string;
 	private readonly bearer = randomBytes(32).toString("hex");
@@ -51,7 +49,6 @@ export class QwenToolScopes {
 		}
 	>();
 	private actors = new Map<string, Actor>();
-	// A reused native spawn ID cannot identify a unique child, even after a stop.
 	private seenStarts = new Map<string, boolean>();
 	private verified(actor: string): boolean {
 		if (actor === this.root) return true;
@@ -75,8 +72,6 @@ export class QwenToolScopes {
 		this.key = key;
 	}
 	async start(env: NodeJS.ProcessEnv) {
-		// System settings outrank project/user settings. Never replace an operator's
-		// configured administrative policy. An unreadable file also counts as present.
 		if (
 			env.QWEN_CODE_SYSTEM_SETTINGS_PATH ||
 			(await lstat(systemFile()).then(
@@ -123,7 +118,6 @@ export class QwenToolScopes {
 			}),
 			{ mode: 0o600, flag: "wx" },
 		);
-		// Qwen normally resolves system defaults beside its system settings.
 		env.QWEN_CODE_SYSTEM_DEFAULTS_PATH ||= join(
 			dirname(systemFile()),
 			"system-defaults.json",
@@ -201,7 +195,6 @@ export class QwenToolScopes {
 		await writeFile(this.settings, "{}", { mode: 0o600 });
 	}
 	async bind(root: string, children: AcpChildren) {
-		// Qwen has loaded its settings. Leave the original empty system scope on disk.
 		await this.retireBootstrap();
 		this.root = root;
 		this.children = children;

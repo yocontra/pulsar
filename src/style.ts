@@ -2,16 +2,10 @@ import { stripVTControlCharacters, styleText } from "node:util";
 
 type TextFormat = Parameters<typeof styleText>[0];
 
-/** Minimal stream shape inspected for TTY support. */
 export interface ColorStream {
 	isTTY?: boolean;
 }
 
-/**
- * Returns true when ANSI styling should be emitted on `stream`.
- * Honors `NO_COLOR` (non-empty disables even when `FORCE_COLOR` is set),
- * `FORCE_COLOR` (`0`/`false` disables, any other non-empty enables), and `TERM=dumb`.
- */
 export function colorEnabled(
 	stream: ColorStream = process.stdout,
 	env: NodeJS.ProcessEnv = process.env,
@@ -25,7 +19,6 @@ export function colorEnabled(
 	return Boolean(stream?.isTTY);
 }
 
-/** Removes VT/ANSI escape sequences for visible-width checks and plain comparisons. */
 export const stripAnsi = stripVTControlCharacters;
 
 export interface Style {
@@ -116,7 +109,6 @@ function statusFormat(state: string): TextFormat {
 	return "dim";
 }
 
-/** Creates a dynamic or static `Style` formatter backed by `node:util` `styleText`. */
 export function createStyle(enabled: boolean | (() => boolean)): Style {
 	const on = () => (typeof enabled === "function" ? enabled() : enabled);
 	const apply = (fmt: TextFormat) => (text: string) => paint(on(), fmt, text);
@@ -201,11 +193,8 @@ export function createStyle(enabled: boolean | (() => boolean)): Style {
 	};
 }
 
-/** Always unstyled formatter for tests, MCP responses, and plain pipes. */
 export const plainStyle = createStyle(false);
 
-/** Stdout-aware CLI formatter (`NO_COLOR`/`FORCE_COLOR`/`TERM=dumb`/TTY). */
 export const style = createStyle(() => colorEnabled(process.stdout));
 
-/** Stderr-aware CLI formatter (`NO_COLOR`/`FORCE_COLOR`/`TERM=dumb`/TTY). */
 export const errStyle = createStyle(() => colorEnabled(process.stderr));

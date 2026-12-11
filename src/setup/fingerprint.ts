@@ -2,10 +2,6 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 
-/**
- * A hash of a folder's tree: names, executable bits, file and link contents.
- * `names` limits it to those top-level entries (the ones a build copies).
- */
 export function dirFingerprint(dir: string, names?: readonly string[]) {
 	const hash = createHash("sha256");
 	function visit(rel: string) {

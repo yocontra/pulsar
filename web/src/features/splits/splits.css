@@ -1,5 +1,3 @@
-/* Split workspace & integrated PTY terminal (loaded lazily). */
-
 .d-resizing-row,
 .d-resizing-row * {
 	cursor: row-resize !important;

@@ -15,11 +15,6 @@ import type { Action, SetupContext } from "../src/setup/actions.ts";
 import { loadJsonc } from "../src/setup/jsonc.ts";
 import type { Agent } from "../src/types.ts";
 
-// Contract every driver in DRIVERS must meet. Nothing here applies a setup
-// action, runs a scan, delivers a message or calls a harness CLI.
-
-// Drivers read their configs under $HOME when they plan; give them an empty one
-// for this file only (bun runs every test file in one process).
 let realHome: string | undefined;
 let fakeHome: string;
 beforeAll(() => {
@@ -113,7 +108,6 @@ function expectWellFormed(action: Action, id: string) {
 		default:
 			throw new Error(`unknown undo ${JSON.stringify(u)}`);
 	}
-	// Undo records are saved to setup.json, so they must survive JSON.
 	expect(JSON.parse(JSON.stringify(u))).toEqual(u);
 }
 
@@ -198,7 +192,6 @@ describe.each(DRIVERS.map((d) => [d.id, d] as const))("driver %s", (id, d) => {
 			expect(Array.isArray(actions)).toBe(true);
 			for (const a of actions) expectWellFormed(a, id);
 		}
-		// With MCP and per-harness skills on, every harness gets at least one change.
 		expect(d.setup.plan(ctx()).length).toBeGreaterThan(0);
 	});
 });

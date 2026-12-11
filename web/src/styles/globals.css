@@ -1,6 +1,3 @@
-/* Layer order: the phone's Ionic element CSS (mobile/ionic.css) sits above
-   Tailwind's preflight and below utilities, so Konsta's utility classes
-   style the elements Ionic's normalize also touches. */
 @layer theme, base, ionic, components, utilities;
 @import "tailwindcss";
 @import "./tokens.css";
@@ -13,8 +10,6 @@
 @import "./subagents.css";
 @import "./pulsar-card.css";
 @import "./tw-config.css";
-/* The phone primitives use Konsta's classes: the phone's own sheet
-   (mobile/ui/konsta.css) compiles them. */
 @source not "../mobile/ui";
 
 @layer base {

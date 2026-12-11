@@ -931,7 +931,6 @@ async function runLifecycle(
 	}
 }
 
-/** Keep only a bounded partial line even when stdin is a pipe. */
 function readPromptLines(line: (text: string) => void): () => void {
 	let frags: Buffer[] = [];
 	let bytes = 0;

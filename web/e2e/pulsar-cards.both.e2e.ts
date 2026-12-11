@@ -3,7 +3,6 @@ import { agentId, expect, test } from "./fixtures.ts";
 import { expectElementFits, openAgent } from "./helpers.ts";
 import { openWorkGroups } from "./work-groups.ts";
 
-/** Open a card: a tap while the list still renders can miss, so tap until it opens. */
 async function openCard(card: Locator) {
 	await expect(async () => {
 		if (!(await card.locator(".ds-pulsar").count()))
@@ -12,11 +11,6 @@ async function openCard(card: Locator) {
 	}).toPass({ timeout: 15_000 });
 }
 
-/**
- * Pulsar's own MCP calls in the chat-blocks gallery (web/mock/pulsar-blocks.ts)
- * render with their bespoke card: a plain-words head with agent chips, a
- * body with the message and reply, raw JSON only under "Show details".
- */
 test("Lost handoffs and withdrawals have distinct receipts", async ({
 	page,
 	request,

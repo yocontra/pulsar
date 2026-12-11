@@ -4,12 +4,6 @@ import type { ServiceEvents } from "../src/service/events.ts";
 import type { AgentStatus } from "../src/types.ts";
 import { createServiceRig } from "./http-harness.ts";
 
-/**
- * `agent:status {from, to, at}` on the service bus: one event per change of
- * the shown status (busy / idle / gone; `unknown` shows as idle), from every
- * path that changes it.
- */
-
 const T0 = Date.parse("2026-11-18T05:00:00Z");
 const at = (ms: number) => setSystemTime(new Date(T0 + ms));
 afterEach(() => setSystemTime());
@@ -36,7 +30,6 @@ function service(settleMs = 0) {
 		svc,
 		events,
 		upsert,
-		/** Just `from -> to`, for short assertions. */
 		moves: () => events.map((e) => `${e.from}->${e.to}`),
 		close: rig.close,
 	};
@@ -125,10 +118,8 @@ describe("agent:status", () => {
 		try {
 			at(0);
 			t.upsert("idle");
-			// A scan's reading (upsert with a status).
 			const agent = t.upsert("busy");
 			expect(t.moves()).toEqual(["idle->busy"]);
-			// Gone from the scan, still connected to pulsar: idle, silently before.
 			const caller: Caller = {
 				principal: { kind: "agent", agentId: agent.id },
 				closed: new AbortController().signal,
@@ -142,7 +133,6 @@ describe("agent:status", () => {
 				}
 			).applyScan([], new Set(["omp"]), T0 + 5000);
 			expect(t.moves()).toEqual(["idle->busy", "busy->idle"]);
-			// Gone from the scan and no connection: gone.
 			t.svc.sessions.remove(caller);
 			at(6000);
 			await (
@@ -151,7 +141,6 @@ describe("agent:status", () => {
 				}
 			).applyScan([], new Set(["omp"]), T0 + 6000);
 			expect(t.moves().at(-1)).toBe("idle->gone");
-			// It comes back.
 			t.upsert("idle");
 			expect(t.moves().at(-1)).toBe("gone->idle");
 		} finally {
@@ -176,9 +165,7 @@ describe("agent:status", () => {
 				from: "idle",
 				to: "gone",
 			});
-			// The pane it ran in carries over to the session that took its process.
 			expect(t.svc.registry.get(current.id)!.meta.tmux).toBe("%7");
-			// And the app sees it on the row.
 			expect(t.svc.app.views.row(t.svc.registry.get(current.id)!).tmux).toBe(
 				"%7",
 			);

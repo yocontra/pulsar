@@ -10,13 +10,6 @@ import {
 } from "../lib/agent-color.ts";
 import { peerFrom } from "./messages.ts";
 
-/**
- * Subagent colors in a parent's conversation (lib/agent-color.ts): the
- * colors its teammate messages carried, and the parent whose subagent list
- * to read (set only when it has subagents, so a transcript without any, or
- * a test with no query client, never asks for the list). The list reader
- * (ListedDot.tsx) loads lazily: this renderer must not load the data layer.
- */
 export interface SubagentColorScope {
 	agentId: string | null;
 	parentSubId?: string;
@@ -32,7 +25,6 @@ export const SubagentColors = createContext<SubagentColorScope>({
 	senders: EMPTY,
 });
 
-/** The color each teammate message's sender carried, by `nameKey`. */
 export function sendersOf(
 	events: readonly TranscriptEvent[],
 ): ReadonlyMap<string, AgentColor> {
@@ -46,14 +38,9 @@ export function sendersOf(
 	return out ?? EMPTY;
 }
 
-/** What to mark: a subagent's name, the call that started it. */
 export interface DotProps {
 	name?: string | null;
 	callId?: string | null;
-	/**
-	 * Mark only a name that is one of this parent's subagents or a teammate
-	 * that wrote to it (a message's `to` may be anyone: `*`, a lead).
-	 */
 	knownOnly?: boolean;
 	className?: string;
 }
@@ -66,7 +53,6 @@ const ListedParticipant = lazy(() =>
 	import("./ListedDot.tsx").then((m) => ({ default: m.ListedParticipant })),
 );
 
-/** Resolve sender and recipient names within the current conversation tree. */
 export function MessageParticipant({
 	address,
 	senderName,
@@ -109,7 +95,6 @@ export function MessageParticipant({
 	);
 }
 
-/** The dot next to a subagent's name in its parent's conversation. */
 export function SubagentDot(p: DotProps) {
 	const scope = useContext(SubagentColors);
 	const bare = (

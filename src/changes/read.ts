@@ -70,15 +70,11 @@ const sha1 = (...parts: string[]) => {
 	return h.digest("hex").slice(0, 16);
 };
 
-// --------------------------------------------------------------- parsing
-
 export interface StatusEntry {
 	path: string;
 	oldPath?: string;
-	/** Porcelain v2 XY ("M.", ".M", "??"). */
 	xy: string;
 	kind: "changed" | "renamed" | "unmerged" | "untracked";
-	/** The whole record, for cache keys. */
 	raw: string;
 }
 
@@ -122,7 +118,6 @@ export function parseStatus(out: string): StatusInfo {
 		}
 		const type = f[0];
 		if (type === "1") {
-			// 1 XY sub mH mI mW hH hI path
 			const parts = f.split(" ");
 			info.entries.push({
 				path: parts.slice(8).join(" "),
@@ -131,7 +126,6 @@ export function parseStatus(out: string): StatusInfo {
 				raw: f,
 			});
 		} else if (type === "2") {
-			// 2 XY sub mH mI mW hH hI Xscore path \0 origPath
 			const parts = f.split(" ");
 			const oldPath = fields[++i] ?? "";
 			info.entries.push({
@@ -142,7 +136,6 @@ export function parseStatus(out: string): StatusInfo {
 				raw: `${f}\u0000${oldPath}`,
 			});
 		} else if (type === "u") {
-			// u XY sub m1 m2 m3 mW h1 h2 h3 path
 			const parts = f.split(" ");
 			info.entries.push({
 				path: parts.slice(10).join(" "),
@@ -183,7 +176,6 @@ const LETTER: Record<string, ChangeStatus> = {
 	U: "conflicted",
 };
 
-/** Parses `git diff -z --name-status`. */
 export function parseNameStatus(out: string): NameStatus[] {
 	const f = out.split("\u0000");
 	const list: NameStatus[] = [];
@@ -207,7 +199,6 @@ export interface NumStat {
 	binary: boolean;
 }
 
-/** Parses `git diff -z --numstat` (renames: `a\tr\t\0old\0new\0`). */
 export function parseNumstat(out: string): NumStat[] {
 	const f = out.split("\u0000");
 	const list: NumStat[] = [];
@@ -218,7 +209,7 @@ export function parseNumstat(out: string): NumStat[] {
 		if (!m) continue;
 		let path = m[3]!;
 		if (path === "") {
-			i++; // old path
+			i++;
 			path = f[i++] ?? "";
 		}
 		const binary = m[1] === "-" && m[2] === "-";
@@ -232,14 +223,11 @@ export function parseNumstat(out: string): NumStat[] {
 	return list;
 }
 
-// ------------------------------------------------------------ the repo
-
 export interface Repo {
 	root: string;
 	gitDir: string;
 }
 
-/** The worktree a folder belongs to; null outside a repo (or a bare one). */
 export async function findRepo(
 	cwd: string,
 	lane: Lane,
@@ -259,7 +247,6 @@ interface BaseInfo {
 	sha: string;
 }
 
-/** The default branch to compare with: origin's HEAD, else main / master. */
 export async function findBase(
 	root: string,
 	lane: Lane,
@@ -345,7 +332,6 @@ async function compareBase(
 
 const emptyTrees = new BoundedMap<string, string>(500);
 
-/** The empty tree's id (for a repo with no commits; differs in SHA-256 repos). */
 async function emptyTree(root: string, lane: Lane): Promise<string> {
 	const hit = emptyTrees.get(root);
 	if (hit) return hit;
@@ -359,14 +345,6 @@ async function emptyTree(root: string, lane: Lane): Promise<string> {
 	return id;
 }
 
-// ------------------------------------------------------- untracked files
-
-/**
- * A path from git, inside the repo: relative, no `..` or empty segments,
- * and its folder (symbolic links resolved) still under the repo's root.
- * Returns the absolute path of the entry itself (never resolved: it may be
- * a link), or null.
- */
 export async function insideRepo(
 	root: string,
 	path: string,
@@ -389,7 +367,6 @@ interface Untracked {
 	symlink: boolean;
 	binary: boolean;
 	tooLarge: boolean;
-	/** Lines for a text file or a link (its target); null otherwise. */
 	text: string | null;
 	mode: string;
 }
@@ -411,7 +388,6 @@ async function untrackedEntry(
 	}
 }
 
-/** Debits the shared byte budget before its first read, in Git's file order. */
 async function readUntracked(
 	entry: UntrackedEntry | null,
 	budget?: { left: number },
@@ -465,7 +441,6 @@ function lineCount(text: string): number {
 	return text.endsWith("\n") ? n : n + 1;
 }
 
-/** A unified diff for a new file, as git would print it. */
 export function newFilePatch(path: string, text: string, mode: string): string {
 	const head = `diff --git a/${path} b/${path}\nnew file mode ${mode}\n`;
 	if (!text) return head;
@@ -480,25 +455,19 @@ export function newFilePatch(path: string, text: string, mode: string): string {
 	);
 }
 
-// --------------------------------------------------------------- summaries
-
 interface Known extends ChangedFile {}
 
 interface Cached {
 	digest: string;
-	/** When this summary was last confirmed current (ms). */
 	at: number;
 	summary: Omit<ChangesSummary, "agent">;
-	/** Every changed file (up to MAX_KNOWN), by path. */
 	known: Map<string, Known>;
-	/** The ref the diffs compare with (HEAD, the empty tree, the merge base). */
 	ref: string | null;
 }
 
 const cache = new Map<string, Cached>();
 const pending = new Map<string, Promise<Cached>>();
 
-/** Cached summaries (for tests and memory bounds). */
 export function cachedSummaries(): number {
 	return cache.size;
 }
@@ -543,15 +512,10 @@ async function statStamp(abs: string): Promise<string> {
 	}
 }
 
-/**
- * A folder's worktree changes. `lane`: "user" for a viewer's request,
- * "background" for live refreshes.
- */
 export async function readChanges(
 	cwd: string,
 	mode: ChangesMode,
 	lane: Lane,
-	/** Reuse a summary confirmed this recently (file diffs: Expand all asks for many). */
 	maxAgeMs = 0,
 ): Promise<{ summary: Omit<ChangesSummary, "agent">; cached?: Cached }> {
 	const repo = await findRepo(cwd, lane);
@@ -615,7 +579,6 @@ async function summarize(
 		base: cmp,
 	};
 
-	// Unchanged status, file stamps, HEAD and base: the last answer stands.
 	const listed = status.entries.slice(0, MAX_KNOWN);
 	const stamps = await Promise.all(
 		listed.map((e) => statStamp(join(root, e.path))),
@@ -684,7 +647,6 @@ async function summarize(
 			binary: c?.binary ?? false,
 			added: c?.added ?? null,
 			removed: c?.removed ?? null,
-			// HEAD too: in base mode a new commit changes a diff the status never shows.
 			key: sha1(
 				ref,
 				head ?? "",
@@ -700,8 +662,6 @@ async function summarize(
 		.filter((e) => e.kind === "untracked")
 		.slice(0, MAX_KNOWN - known.size);
 	const visible = Math.max(0, MAX_FILES - known.size);
-	// Bound open descriptors and transient buffers while keeping the count budget
-	// independent of filesystem completion order.
 	const batchSize = 8;
 	for (let start = 0; start < untracked.length; start += batchSize) {
 		const batch = untracked.slice(start, start + batchSize);
@@ -731,12 +691,7 @@ async function summarize(
 	const all = [...known.values()].sort((a, b) =>
 		a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
 	);
-	const total =
-		all.length +
-		Math.max(
-			0,
-			status.entries.length - MAX_KNOWN,
-		); /* entries past the known cap */
+	const total = all.length + Math.max(0, status.entries.length - MAX_KNOWN);
 	let added = 0;
 	let removed = 0;
 	for (const f of all) {

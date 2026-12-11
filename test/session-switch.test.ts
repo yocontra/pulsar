@@ -1,9 +1,3 @@
-/**
- * One live process is one agent. Claude Code can switch the session a
- * process runs (/resume, /clear, a session switch) while the MCP server it
- * started keeps the session id it registered with: the old session must not
- * stay listed as a second, idle agent for the same process.
- */
 import {
 	afterAll,
 	afterEach,
@@ -37,7 +31,6 @@ const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-switch-"));
 mkdirSync(join(claudeDir, "sessions"));
 const previousConfig = process.env.CLAUDE_CONFIG_DIR;
 
-/** Claude's record for this test process: it runs `sessionId` now. */
 function record(sessionId: string, status = "idle", name = "lead-session") {
 	writeFileSync(
 		join(claudeDir, "sessions", `${process.pid}.json`),
@@ -72,13 +65,11 @@ afterAll(async () => {
 
 const registry = () => env.daemon.service.registry;
 const scan = () => registry().runScan("claude", claude.scan!);
-/** Live Claude agents of this process. */
 const forPid = () =>
 	registry()
 		.live()
 		.filter((a) => a.harness === "claude" && a.pid === process.pid);
 
-/** The MCP server Claude started before the switch: registered as `sessionId`. */
 async function staleMcp(sessionId: string) {
 	const c = await agentClient(
 		registration({
@@ -101,7 +92,6 @@ describe("a Claude process that switched sessions", () => {
 			name: "bench-demo",
 			activity: "an old conversation",
 		});
-		// A wait the stale connection had blocked before the switch.
 		const waiting = stale.client.call<{
 			event: string;
 			message?: DeliveredMessage;
@@ -114,12 +104,10 @@ describe("a Claude process that switched sessions", () => {
 		expect(registry().get("claude:sess-a1")).toBeUndefined();
 		const me = await stale.client.call<{ agent: PublicAgent }>("whoami");
 		expect(me.agent.id).toBe("claude:sess-b1");
-		// The old conversation's identity stays behind.
 		expect(me.agent.name).toBe("lead-session");
 		expect(me.agent.activity).toBeNull();
 		expect(registry().get("claude:sess-b1")?.registered).toBe(true);
 
-		// Messages to the current session reach the moved wait.
 		const op = await operator();
 		closers.push(op);
 		await op.call("send", {
@@ -161,7 +149,6 @@ describe("a Claude process that switched sessions", () => {
 		closers.push({ close: () => s.close() });
 		await s.call("whoami");
 		expect(s.me?.id).toBe("claude:sess-a3");
-		// /clear: the process now runs another session.
 		record("sess-b3", "idle", "fresh-session");
 		await s.call("whoami");
 		expect(s.me?.id).toBe("claude:sess-b3");
@@ -243,7 +230,6 @@ describe("a Claude process that switched sessions", () => {
 					waitingFor: "dialog open",
 				}),
 			);
-		// A subagent still writes its log while /config is open: busy.
 		const subagents = join(
 			claudeDir,
 			"projects",
@@ -257,7 +243,6 @@ describe("a Claude process that switched sessions", () => {
 		dialog();
 		await scan();
 		expect(registry().get("claude:sess-c1")?.status).toBe("busy");
-		// Quiet for over a minute: nothing runs; the session sits at a dialog.
 		const old = (Date.now() - 2 * 60_000) / 1000;
 		utimesSync(log, old, old);
 		await scan();
@@ -325,17 +310,13 @@ describe("a Claude process that switched sessions", () => {
 		expect(card()).toBeUndefined();
 		await open();
 		expect(card()?.kind).toBe("terminal");
-		// One unreadable scan keeps an open dialog's card, and the next
-		// readable scan keeps it without waiting two scans again.
 		await pidOnly();
 		expect(card()?.kind).toBe("terminal");
 		await open();
 		expect(card()?.kind).toBe("terminal");
-		// Two unreadable scans in a row clear it.
 		await pidOnly();
 		await pidOnly();
 		expect(card()).toBeUndefined();
-		// The same for a partial scan that does not return the session.
 		await open();
 		await open();
 		expect(card()?.kind).toBe("terminal");
@@ -344,7 +325,6 @@ describe("a Claude process that switched sessions", () => {
 		await report([], true);
 		expect(registry().get(id)?.status).not.toBe("gone");
 		expect(card()).toBeUndefined();
-		// A relayed prompt is never cleared by unconfirmed scans.
 		registry().setNeedsYou(id, { reason: "approval", detail: "Bash" });
 		await pidOnly();
 		await report([], true);
@@ -365,10 +345,8 @@ describe("a Claude process that switched sessions", () => {
 				}),
 			);
 		const needs = () => registry().needsYou("claude:sess-d1");
-		// A permission prompt nobody relayed (the hook timed out or is not installed).
 		waiting("permission prompt");
 		await scan();
-		// One scan isn't enough: a relayed prompt's hook may still be connecting.
 		expect(needs()).toBeNull();
 		await scan();
 		expect(needs()).toMatchObject({
@@ -379,18 +357,15 @@ describe("a Claude process that switched sessions", () => {
 			registry().get("claude:sess-d1")!,
 		);
 		expect(view.state).toBe("needs-you");
-		// The approvals service relays a prompt: it owns needs-you now.
 		registry().setNeedsYou("claude:sess-d1", {
 			reason: "approval",
 			detail: "Approve Bash: ls",
 		});
 		await scan();
 		expect(needs()?.reason).toBe("approval");
-		// The app's answer timed out, the terminal still asks: back to terminal.
 		registry().setNeedsYou("claude:sess-d1", null);
 		await scan();
 		expect(needs()?.reason).toBe("terminal");
-		// Answered in the terminal: cleared.
 		record("sess-d1", "busy");
 		await scan();
 		expect(needs()).toBeNull();

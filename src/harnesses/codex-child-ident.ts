@@ -59,7 +59,6 @@ export function codexRolloutIdentity(
 	}
 }
 
-/** The calling thread's own durable metadata. Never guess a lineage by cwd or PID. */
 export async function codexThreadIdentity(
 	threadId: string,
 ): Promise<CodexThreadIdentity | null> {

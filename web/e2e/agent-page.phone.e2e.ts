@@ -1,12 +1,3 @@
-/**
- * The phone agent page's bar and dock (mobile/AgentPage.tsx, AgentBar.tsx),
- * on iOS (`ios`) and Android (`android`): the actions (git, Find, Changes,
- * More) in the top toolbar; at 400 px or
- * less Find is in More, and at 360 px or less git too; the title never
- * runs under the actions, and on a 375 px iPhone a name like
- * "apparish-auth" and "Needs approval" show whole; the composer floats in a dock above the home
- * indicator and the keyboard.
- */
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
 import { mockPost } from "./helpers.ts";
@@ -32,7 +23,6 @@ async function open(page: Page, id: string, width?: number) {
 	await expect(changes(page)).toBeVisible();
 }
 
-/** The title ends before the actions, and the actions end on screen. */
 async function fits(page: Page) {
 	const width = page.viewportSize()!.width;
 	const h1 = (await bar(page).locator("h1").boundingBox())!;
@@ -41,10 +31,6 @@ async function fits(page: Page) {
 	expect(act.x + act.width).toBeLessThanOrEqual(width);
 }
 
-/**
- * The shown actions, left to right. By role: Ionic moves an ion-button's
- * aria-label into its shadow button once it upgrades.
- */
 async function shownActions(page: Page): Promise<string[]> {
 	const all = [
 		["Git", git(page)],
@@ -54,7 +40,6 @@ async function shownActions(page: Page): Promise<string[]> {
 	] as const;
 	const shown: [string, number][] = [];
 	for (const [name, loc] of all) {
-		// A lazy button can swap for its loaded self between two reads.
 		const box = (await loc.isVisible()) ? await loc.boundingBox() : null;
 		if (box) shown.push([name, box.x]);
 	}
@@ -76,7 +61,6 @@ test.describe("agent page bar", () => {
 			.poll(() => shownActions(page))
 			.toEqual(["Git", "Find", "Changes", "More"]);
 		if (md) {
-			// Material: the back arrow alone, no previous title, no capsule.
 			const back = bar(page).locator(".p-back");
 			await expect(back).toHaveClass(/is-md/);
 			await expect(back).toHaveText("");
@@ -87,7 +71,6 @@ test.describe("agent page bar", () => {
 				"background-color",
 				"rgba(0, 0, 0, 0)",
 			);
-		// The title ends before the actions start.
 		const h1 = await bar(page).locator("h1").boundingBox();
 		const act = await actions(page).boundingBox();
 		expect(h1!.x + h1!.width).toBeLessThanOrEqual(act!.x + 1);
@@ -104,13 +87,11 @@ test.describe("agent page bar", () => {
 			await expect(git(page)).toBeHidden();
 			await expect(find(page)).toBeHidden();
 			await expect.poll(() => shownActions(page)).toEqual(["Changes", "More"]);
-			// The title still fits before the actions.
 			const h1 = await bar(page).locator("h1").boundingBox();
 			const act = await actions(page).boundingBox();
 			expect(h1!.x + h1!.width).toBeLessThanOrEqual(act!.x + 1);
 			expect(act!.x + act!.width).toBeLessThanOrEqual(width);
 
-			// More → Find in Messages opens the find bar.
 			await more(page).click();
 			const menu = page.getByRole("menu");
 			await expect(menu.getByRole("menuitem", { name: "Git" })).toBeVisible();
@@ -120,7 +101,6 @@ test.describe("agent page bar", () => {
 			).toBeVisible();
 			await page.keyboard.press("Escape");
 
-			// More → Git opens the git sheet.
 			await more(page).click();
 			await page
 				.getByRole("menu")
@@ -175,7 +155,6 @@ test.describe("agent page bar", () => {
 		page,
 		request,
 	}) => {
-		// An iPhone's body text is 17 px (macOS WebKit reports 13).
 		await page.addInitScript(() => {
 			const set = () =>
 				document.documentElement.style.setProperty("font-size", "17px");
@@ -240,7 +219,6 @@ test("every More item has an icon, like the + menu's", async ({
 	request,
 }) => {
 	const id = await agentId(request, "name=apparish-auth");
-	// 320 px: git and Find are in More too.
 	await open(page, id, 320);
 	await more(page).click();
 	const menu = page.getByRole("menu", { name: "apparish-auth actions" });
@@ -253,7 +231,6 @@ test("every More item has an icon, like the + menu's", async ({
 	);
 	const sizes = await items.evaluateAll((els) =>
 		els.map((el) => {
-			// Computed, not the box: the popover scales in.
 			const svg = el.querySelector("svg");
 			const cs = svg && getComputedStyle(svg);
 			return cs ? `${cs.width}x${cs.height}` : "none";
@@ -261,7 +238,6 @@ test("every More item has an icon, like the + menu's", async ({
 	);
 	await page.keyboard.press("Escape");
 	await page.mouse.click(5, 300);
-	// The + menu's icons, for the size.
 	await page
 		.locator(".p-agent .m-composer")
 		.last()
@@ -297,10 +273,8 @@ test.describe("composer dock", () => {
 		);
 		expect(radius).toBeGreaterThanOrEqual(20);
 		let box = (await dock.boundingBox())!;
-		// Inset from the sides, and clear of the home indicator.
 		expect(box.x).toBeGreaterThanOrEqual(6);
 		expect(vh - (box.y + box.height)).toBeGreaterThanOrEqual(34);
-		// A 300 px keyboard: the dock sits on it.
 		await page.evaluate(() =>
 			document.documentElement.style.setProperty("--kb", "300px"),
 		);
@@ -325,13 +299,9 @@ test.describe("composer dock", () => {
 			SAT,
 		);
 		const field = page.locator(".p-agent .m-composer textarea").last();
-		// A tap focuses the field (main.tsx focuses it itself, without
-		// Safari's scroll to it), and nothing scrolls.
 		if (info.project.name === "ios") await field.tap();
 		else await field.focus();
 		await expect(field).toBeFocused();
-		/** The keyboard as iOS reports it: the visual viewport `h` px tall,
-		 *  moved down `pan` px. The layout viewport stays as it was. */
 		const keyboard = (h: number | null, pan: number) =>
 			page.evaluate(
 				([h, pan]) => {
@@ -350,7 +320,6 @@ test.describe("composer dock", () => {
 				},
 				[h, pan] as const,
 			);
-		// Where things show on the screen: the visual viewport's coordinates.
 		const onScreen = () =>
 			page.evaluate(() => {
 				const vv = window.visualViewport!;
@@ -377,8 +346,6 @@ test.describe("composer dock", () => {
 				};
 			});
 		const vh = page.viewportSize()!.height;
-		// iOS 27 Safari, measured: a 339 px keyboard, no pan once the field is
-		// focused without the scroll; and the pan iOS adds when it scrolls.
 		for (const pan of [0, 220]) {
 			await keyboard(vh - 300, pan);
 			await expect
@@ -391,15 +358,12 @@ test.describe("composer dock", () => {
 				`pan ${pan}: title under the status bar`,
 			).toBeGreaterThanOrEqual(SAT);
 			if (s.backTop !== null) expect(s.backTop).toBeGreaterThanOrEqual(SAT - 1);
-			// The dock sits on the keyboard (an 8 px gap at most 20).
 			expect(s.dockBottom, `pan ${pan}: dock on the keyboard`).toBeGreaterThan(
 				s.vvHeight - 20,
 			);
-			// The document never scrolled.
 			expect(s.scrollTop).toBe(0);
 			expect(s.scrollY).toBe(0);
 		}
-		// The keyboard goes: everything back in place.
 		await keyboard(null, 0);
 		await expect
 			.poll(() =>

@@ -13,14 +13,6 @@ import { createFedHarness, type FedNode } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 import { browser, decrypt } from "./push-crypto.ts";
 
-/**
- * Finish/fail notifications across machines: the phone's subscription is on
- * node A (the node that served its app); the agent runs on node B. B decides
- * the turn and shares it in its agent feed; A notifies because the operator
- * messaged that agent through A. No app stream is open on either node (the
- * phone is asleep).
- */
-
 setDefaultTimeout(20_000);
 
 const {
@@ -38,7 +30,6 @@ interface Node extends FedNode {
 	sent: Array<{ headers: Record<string, string>; body: Uint8Array }>;
 }
 
-/** Session logs on B by agent name (a failed turn reads one). */
 const logs = new Map<string, string>();
 const FAILED_LOG = join(
 	import.meta.dir,
@@ -91,17 +82,15 @@ beforeAll(async () => {
 	closers.push(x.close, y.close);
 	await discoverAll();
 	await until(() => a.service.registry.remoteAgents().length === 2, 5000);
-	// The phone subscribed on A (the app A served).
 	a.service.push.subscribe(USER, {
 		endpoint: "https://web.push.apple.com/phone",
 		keys: phone.keys,
 	});
-	// Its app sent the device's choice: "Notifications only".
 	a.service.push.settings(USER, {
 		endpoint: "https://web.push.apple.com/phone",
 		turns: "notify",
 	});
-	await until(() => a.sent.length >= 1, 2000); // "notifications turned on"
+	await until(() => a.sent.length >= 1, 2000);
 	await new Promise((r) => setTimeout(r, 30));
 	a.sent.length = 0;
 });
@@ -119,7 +108,6 @@ describe("finish and fail notifications across machines", () => {
 		const target = addressOn(a, "builder");
 		const bystander = addressOn(a, "bystander");
 		expect(target).toContain("/");
-		// The operator messages the agent from A's app.
 		const res = await rawApi("a", "/send", {
 			method: "POST",
 			body: JSON.stringify({ ids: [target], body: "ship it" }),
@@ -128,7 +116,6 @@ describe("finish and fail notifications across machines", () => {
 		expect(a.service.interest.has(target)).toBe(true);
 		expect(a.service.interest.has(bystander)).toBe(false);
 
-		// Both agents on B work, then end their turns.
 		const home = (name: string) =>
 			b.service.registry.live().find((x) => x.name === name)!;
 		for (const name of ["builder", "bystander"]) {
@@ -137,13 +124,11 @@ describe("finish and fail notifications across machines", () => {
 		}
 		await until(() => a.sent.length >= 1, 5000);
 		await new Promise((r) => setTimeout(r, 300));
-		// One push, for the agent the operator cares about; B has no subscription.
 		expect(a.sent).toHaveLength(1);
 		expect(b.sent).toHaveLength(0);
 		const payload = JSON.parse(
 			decrypt(Buffer.from(a.sent[0]!.body), phone.priv, phone.auth).toString(),
 		) as PushPayload & { ref: string };
-		// The agent's name and machine (a pool), and a link to it through A.
 		expect(payload).toMatchObject({
 			kind: "finished",
 			title: "builder on b finished",
@@ -151,7 +136,6 @@ describe("finish and fail notifications across machines", () => {
 			url: `/#/a/${encodeURIComponent(target)}`,
 		});
 		expect(a.sent[0]!.headers.Topic).toBe(payload.ref);
-		// Tapping it on the phone opens the agent on B, through A.
 		const opened = await rawApi(
 			"a",
 			`/push/turns/${(payload as { ref: string }).ref}`,
@@ -165,7 +149,6 @@ describe("finish and fail notifications across machines", () => {
 		const builder = b.service.registry
 			.live()
 			.find((x) => x.name === "builder")!;
-		// The turn ends with an API error in the agent's own log on B.
 		logs.set("builder", FAILED_LOG);
 		b.service.registry.setStatus(builder, "busy");
 		b.service.registry.setStatus(builder, "idle");
@@ -173,7 +156,6 @@ describe("finish and fail notifications across machines", () => {
 		const payload = JSON.parse(
 			decrypt(Buffer.from(a.sent[0]!.body), phone.priv, phone.auth).toString(),
 		) as PushPayload;
-		// B read the error from its log; A says it in plain words.
 		expect(payload).toMatchObject({
 			kind: "failed",
 			title: "builder on b stopped with an error",
@@ -186,7 +168,6 @@ describe("finish and fail notifications across machines", () => {
 			),
 		).toEqual({ agentId: target });
 		expect(a.sent[0]!.headers.Topic).toBe((payload as { ref: string }).ref);
-		// B's feed publishes again (any change): the same turn stays one push.
 		b.service.registry.setStatus(builder, "busy");
 		await new Promise((r) => setTimeout(r, 200));
 		b.service.registry.setStatus(builder, "gone");

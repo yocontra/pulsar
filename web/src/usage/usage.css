@@ -1,4 +1,3 @@
-/* Usage desktop + shared chart/breakdown styles. */
 @container usage (max-width: 640px) {
 	.usage-controls .usage-seg[aria-label="Period"],
 	.usage-title,

@@ -1,5 +1,3 @@
-/* New agent draft (features/launch): pickers, composer controls, start steps. */
-
 .ld-body,
 .ld-composer {
 	position: relative;
@@ -99,7 +97,6 @@
 	right: 0;
 }
 
-/* Phone: a picker is a page of its own. */
 .lp-page {
 	position: fixed;
 	inset: 0;

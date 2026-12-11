@@ -5,7 +5,6 @@ export function ompRootId(id: string | null | undefined): string | null {
 	return id && root.test(id) ? id : null;
 }
 
-/** The journal ID is exact and the colon cannot occur in a legacy task key. */
 export function ompChildKey(sessionId: string): string {
 	return `omp-child:${sessionId}`;
 }

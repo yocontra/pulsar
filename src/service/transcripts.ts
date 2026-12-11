@@ -77,9 +77,7 @@ export class Transcripts {
 		attempt: number,
 	) => void;
 	private readonly lookup: (agentId: string) => Agent | undefined;
-	/** Agents on other machines (pool addresses), read through their home node. */
 	remote: RemoteTranscripts | null = null;
-	/** True when an id belongs to another machine: the local lookup misses and it is a pool address. */
 	private readonly isHomeAddress: (id: string) => boolean;
 	private remoteId(agentId: string): boolean {
 		return (
@@ -90,9 +88,7 @@ export class Transcripts {
 			!this.lookup(agentId)
 		);
 	}
-	/** Finds a local subagent its parent has not listed yet (set by the service). */
 	private readonly ensure: (agentId: string) => Promise<unknown>;
-	/** Why an agent with no transcript found has none. */
 	private readonly missing: (agent: Agent) => TranscriptMissing;
 
 	constructor(
@@ -102,7 +98,6 @@ export class Transcripts {
 			previews?: OutgoingPreviews;
 			onInput?: (agentId: string, messageId: string, attempt: number) => void;
 			resolveMs?: number;
-			/** Why an agent has no transcript; the driver's answer by default. */
 			missing?: (agent: Agent) => TranscriptMissing;
 			resolve?: (
 				agent: Agent,
@@ -117,7 +112,6 @@ export class Transcripts {
 		this.isHomeAddress = opts.isHomeAddress ?? (() => false);
 		this.ensure = opts.ensure ?? (async () => {});
 		const resolve = opts.resolve ?? driverTranscript;
-		// A custom resolver (tests, subagents) knows no harness: not found yet.
 		this.missing =
 			opts.missing ?? (opts.resolve ? () => "not_found" : driverMissing);
 		this.tailer = new TranscriptTailer({
@@ -132,8 +126,6 @@ export class Transcripts {
 
 	private events(agentId: string, events: TranscriptEvent[]) {
 		const agent = this.lookup(agentId);
-		// The managed bridge journals outgoing prompts before the provider accepts them.
-		// Its own acknowledgments are authoritative for parent and child delivery.
 		if (agent && agent.meta.acp !== "1" && agent.meta.acpChild !== "1") {
 			for (const event of events)
 				if (
@@ -155,11 +147,6 @@ export class Transcripts {
 		return agent;
 	}
 
-	/**
-	 * A cheap fingerprint of an agent's transcript, for caches: size and mtime
-	 * of a log file, or a 30-second bucket for harness APIs. Null when it has
-	 * none.
-	 */
 	async stamp(agentId: string): Promise<string | null> {
 		const r = await this.tailer.resolve(agentId);
 		if (!r) return null;
@@ -173,10 +160,6 @@ export class Transcripts {
 		}
 	}
 
-	/**
-	 * Where a local agent's transcript is: a log file and its size, or a
-	 * harness API. Null when it has none (the search backfill's view).
-	 */
 	async source(
 		agentId: string,
 		discover = false,
@@ -209,7 +192,6 @@ export class Transcripts {
 		}
 	}
 
-	/** One page of history (newest first; pass `cursor` for the page before). */
 	async page(
 		agentId: string,
 		cursor?: string | null,
@@ -217,7 +199,6 @@ export class Transcripts {
 	): Promise<TranscriptPageResult> {
 		if (this.remoteId(agentId))
 			return this.remote!.page(agentId, cursor ?? null, as);
-		// The operator (a presence check from a terminal) has no transcript.
 		if (agentId === OPERATOR_ID)
 			return {
 				events: [],
@@ -227,8 +208,6 @@ export class Transcripts {
 			};
 		if (!this.lookup(agentId)) await this.ensure(agentId);
 		const agent = this.agent(agentId);
-		// Subscribe first, then page: a live watcher's offset is set first, so
-		// nothing falls between the page and the stream.
 		await this.tailer.ready(agentId);
 		let page: TranscriptPage | null;
 		try {
@@ -251,11 +230,6 @@ export class Transcripts {
 				};
 	}
 
-	/**
-	 * The bytes of an image an event of this agent named (`images[].id`).
-	 * not_found for an id this daemon has not parsed (or no longer
-	 * remembers): re-read the page and use the new URL.
-	 */
 	async image(
 		agentId: string,
 		imageId: string,
@@ -281,13 +255,11 @@ export class Transcripts {
 		fail("not_found", `no image ${imageId}`);
 	}
 
-	/** Live events for an agent; returns the unsubscribe function. */
 	subscribe(agentId: string, fn: TranscriptListener): () => void {
 		if (this.remoteId(agentId)) return this.remote!.subscribe(agentId, fn);
 		const listener: TranscriptListener = (events) =>
 			fn(this.events(this.lookup(agentId)?.id ?? agentId, events));
 		if (!this.lookup(agentId)) {
-			// Resolve a saved conversation or discover a child before following it.
 			let off: (() => void) | null = null;
 			let closed = false;
 			void this.ensure(agentId)
@@ -295,9 +267,7 @@ export class Transcripts {
 					if (!closed && this.lookup(agentId))
 						off = this.tailer.subscribe(agentId, listener);
 				})
-				.catch(() => {
-					/* The transcript page reports lookup errors. */
-				});
+				.catch(() => {});
 			return () => {
 				closed = true;
 				off?.();
@@ -307,7 +277,6 @@ export class Transcripts {
 		return this.tailer.subscribe(agentId, listener);
 	}
 
-	/** Resolves once a local agent's live watcher is attached. */
 	ready(agentId: string): Promise<void> {
 		return this.tailer.ready(agentId);
 	}

@@ -1,12 +1,9 @@
-/** Notebook cells from a NotebookEdit call or a Read of an .ipynb file. */
-
 export interface Cell {
 	id?: string;
 	type: "code" | "markdown" | "raw";
 	source: string;
 }
 
-/** Claude's Read of a notebook: `<cell id="…">source</cell id="…">` blocks. */
 export function readCells(text: string): Cell[] {
 	const out: Cell[] = [];
 	for (const m of text.matchAll(
@@ -18,7 +15,6 @@ export function readCells(text: string): Cell[] {
 			source: (m[3] ?? "").replace(/^\n|\n$/g, ""),
 		});
 	if (out.length) return out;
-	// A whole .ipynb as JSON.
 	try {
 		const nb = JSON.parse(text) as { cells?: unknown[] };
 		for (const c of nb.cells ?? []) {
@@ -40,8 +36,6 @@ export function readCells(text: string): Cell[] {
 					: (cell.source ?? ""),
 			});
 		}
-	} catch {
-		// Not a notebook.
-	}
+	} catch {}
 	return out;
 }

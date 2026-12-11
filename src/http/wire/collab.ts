@@ -254,8 +254,6 @@ export interface WorkflowRunInfo {
 	triggeredBy: string | null;
 }
 
-// Universal HITL & Command Guardrails
-
 export type HitlKind = "choices" | "visual" | "secret";
 
 export interface HitlChoiceOption {
@@ -299,7 +297,6 @@ export type HitlStatus = "pending" | "answered" | "dismissed" | "expired";
 export interface HitlAnswer {
 	text?: string;
 	choiceIds?: string[];
-	/** Metadata only — plaintext secret values are NEVER persisted in SQLite. */
 	secretReleased?: {
 		name: string;
 		path: string;

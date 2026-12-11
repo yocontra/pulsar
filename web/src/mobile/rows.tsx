@@ -1,11 +1,3 @@
-/**
- * Home list rows. Each row renders the same boxes (data-sk) whether it is
- * loaded or a skeleton, so skeletons match the loaded layout to the pixel.
- *
- * Signal, not noise: machine and project rows show no rollup counts and no
- * busy dots, only an amber "needs you" badge when someone waits, and a
- * machine's reachability when it isn't normal.
- */
 import {
 	ChevronRightIcon,
 	ClipboardListIcon,
@@ -33,11 +25,8 @@ import { activityLine, age, heldFor, num, rollupOf } from "../lib/format.ts";
 import { observer } from "../lib/signals.ts";
 import { now } from "./clock.ts";
 
-/* ------------------------------------------------------------ shell */
-
 type Kind = "agent" | "group" | "needs" | "plain";
 
-/** One row's layout. `sk` swaps text for placeholder bars of the same size. */
 export const RowShell = memo(function RowShell({
 	kind,
 	depth = 0,
@@ -75,7 +64,6 @@ export const RowShell = memo(function RowShell({
 			)}
 			<span className="p-text">
 				{two ? (
-					// Mail style: time and status share the title's line and baseline.
 					<span className="p-line1">
 						{titleBox}
 						{trailBox}
@@ -94,7 +82,6 @@ export const RowShell = memo(function RowShell({
 	);
 });
 
-/** A skeleton bar: `w` percent of its line (or px when > 100). */
 export function Bar({ w }: { w: number }) {
 	return (
 		<span
@@ -105,9 +92,6 @@ export function Bar({ w }: { w: number }) {
 	);
 }
 
-/* ------------------------------------------------------------ avatar */
-
-/** The agent's harness mark (ds AgentAvatar at list size, 40 pt). */
 export const Avatar = memo(function Avatar({ harness }: { harness: string }) {
 	return (
 		<AgentAvatar harness={harness} size="list" label={harnessName(harness)} />
@@ -116,9 +100,6 @@ export const Avatar = memo(function Avatar({ harness }: { harness: string }) {
 
 export { harnessName };
 
-/* ------------------------------------------------------------ status */
-
-/** A short human status for an agent row's trailing edge (ds AgentStatus). */
 export const AgentStatus = memo(
 	observer(function AgentStatus({
 		a,
@@ -127,7 +108,6 @@ export const AgentStatus = memo(
 	}: {
 		a: AgentRow;
 		reason?: boolean;
-		/** Short words, for the agent page's title bar. */
 		short?: boolean;
 	}) {
 		return (
@@ -161,7 +141,6 @@ export function statusText(a: AgentRow): string {
 	}
 }
 
-/** Reachability words, only when it isn't normal. */
 export function linkWord(link: Link | null): string | null {
 	switch (link) {
 		case "asleep":
@@ -190,9 +169,6 @@ export const NeedsBadge = memo(function NeedsBadge({
 	);
 });
 
-/* ------------------------------------------------------------ rows */
-
-/** The row's second line, after the issue the agent works on (features/issues). */
 function IssueSub({ a, text }: { a: AgentRow; text: string }) {
 	const issue = issueOf(a);
 	if (!issue) return text;
@@ -264,7 +240,6 @@ export const GroupRowView = memo(function GroupRowView({
 	);
 });
 
-/** An approval's request in one safe line: invisible characters as markers. */
 export function requestLine(item: AttentionItem): ReactNode {
 	const ap = item.approval;
 	if (!ap) return item.title;

@@ -39,7 +39,6 @@ describe("workspace detection", () => {
 		if (process.platform !== "win32") {
 			symlinkSync(target, join(root, ".env.test"));
 		}
-		// > 256 KB
 		writeFileSync(
 			join(root, ".env.development"),
 			`BIG=${"x".repeat(260 * 1024)}\n`,

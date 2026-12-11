@@ -12,8 +12,6 @@ export function taskStatusTitle(notice: TranscriptNotice) {
 	}
 }
 
-/** The title shown on a system row. A job's expandable body can contain raw
- * terminal output, and an interrupt record may contain provider diagnostics. */
 export function visibleSystemTitle(event: TranscriptEvent): string | undefined {
 	if (
 		event.kind !== "system" ||

@@ -7,8 +7,6 @@ export const VIBE_CHILD_RESTORE_METHOD = "_pulsar/vibe/restore_children";
 export const VIBE_STEER_METHOD = "_pulsar/vibe/steer";
 export const VIBE_STEER_CAPABILITY = "pulsar.vibe.activeSteer";
 
-// Keep the vendor's normal boot and ACP lifecycle. Only the pinned Python
-// distribution has the in-process owner and turn contracts used here.
 const launcher = `
 import os
 import runpy
@@ -190,7 +188,6 @@ if __name__ == "__main__":
     sys.exit(main())
 `;
 
-/** Recognize the stock pip/uv console script without executing shell wrappers. */
 export async function vibeSteeringCommand(
 	command: string,
 	args: string[],
@@ -207,7 +204,6 @@ export async function vibeSteeringCommand(
 		} catch {
 			continue;
 		}
-		// Inspect only the same first executable that spawn would use.
 		const file = await open(
 			candidate,
 			constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),

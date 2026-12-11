@@ -68,7 +68,6 @@ const WAKES = new Set<Wake>([
 	"queued",
 ]);
 
-/** Peer string cleaned of control chars; never used for approval tool input. */
 const text = (v: unknown, max: number): string | null =>
 	typeof v === "string" ? clean(v, max) : null;
 
@@ -374,7 +373,7 @@ function toAgent(peer: Peer, f: FedAgent): Agent {
 		project: f.project,
 		branch: f.branch,
 		...(f.repoUrl && { repoUrl: f.repoUrl }),
-		machine: peer.name, // Never trust a peer's claimed machine name.
+		machine: peer.name,
 		tags: [
 			...f.tags.filter((t) => !t.startsWith("machine:")),
 			`machine:${peer.name}`,
@@ -405,7 +404,6 @@ function ago(ms: number): string {
 	return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
 
-/** Live peer & remote-agent registry cache; `version()` bumps on every change. */
 export class PoolState {
 	readonly peers = new Map<string, Peer>();
 	readonly byNode = new Map<string, string>();
@@ -599,7 +597,6 @@ export class PoolState {
 		if (!f) return;
 		const prev = previousSnapshot?.get(f.id) ?? peer.fed.get(f.id);
 		previousSnapshot?.delete(f.id);
-		// An agent beyond the local cache limit still exists on the peer.
 		if (!peer.fed.has(f.id) && peer.fed.size >= MAX_AGENTS_PER_PEER) {
 			this.forgetApprovals(peer.machineId, prev);
 			return;
@@ -689,7 +686,6 @@ export class PoolState {
 		return children;
 	}
 
-	/** A remote prompt with pool-address ids, the way this node shows it. */
 	private qualify(machineId: string, x: Approval): Approval {
 		return {
 			...x,
@@ -698,7 +694,6 @@ export class PoolState {
 		};
 	}
 
-	/** The shared record of a remote prompt (home-node ids) and its machine. */
 	approvalRecord(id: string): { machineId: string; a: Approval } | null {
 		const address = this.approvalAgent.get(id);
 		if (!address) return null;
@@ -714,7 +709,6 @@ export class PoolState {
 		return r ? this.qualify(r.machineId, r.a) : null;
 	}
 
-	/** A remote agent's pending prompts, oldest first. */
 	pendingApprovals(address: string): Approval[] {
 		const machineId = address.slice(0, address.indexOf("/"));
 		return (this.addresses.get(address)?.approvals ?? [])
@@ -763,12 +757,10 @@ export class PoolState {
 		return reason ? { ...base, reason } : base;
 	}
 
-	/** This node's name, for "upgrade pulsar on <this machine>". */
 	selfName = "this machine";
 	selfProtocol: [number, number] = [1, 1];
 }
 
-/** Which side has to upgrade: the one with the older protocol. */
 export function upgradeReason(
 	peer: Peer,
 	selfName: string,

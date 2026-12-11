@@ -80,7 +80,6 @@ const enroll = async (service: PulsarService, label = "iPhone") => {
 	return auth;
 };
 
-/** Answers a pending confirm card in the app, signed with `auth`. */
 async function answer(
 	service: PulsarService,
 	auth: SoftAuthenticator,
@@ -143,7 +142,6 @@ describe("native prompt outcomes", () => {
 		expect(nativeProvider("win32", {})?.method).toBe("Windows Hello");
 		expect(nativeProvider("linux", {})?.method).toBe("polkit");
 		expect(nativeProvider("freebsd", {})).toBeNull();
-		// Tests run with it off (test/preload.ts), so no test shows a real prompt.
 		expect(process.env.PULSAR_NATIVE_PRESENCE).toBe("off");
 	});
 });
@@ -192,7 +190,6 @@ describe("presence checks (native prompt)", () => {
 			timeoutMs: 50,
 		});
 		const c = fakeCaller({ kind: "agent", agentId: agent.id });
-		// The fake hangs until aborted; the check aborts it when it gives up.
 		expect(await code(service.presence.confirm(c.caller, action))).toBe(
 			"timeout",
 		);
@@ -236,7 +233,6 @@ describe("presence checks (native prompt)", () => {
 		expect(await code(service.presence.confirm(d.caller, action))).toBe(
 			"denied",
 		);
-		// A hang-up and a no: the next prompt waits.
 		expect(await code(service.presence.confirm(d.caller, action))).toBe(
 			"rate_limited",
 		);
@@ -297,7 +293,6 @@ describe("a client can't forge the check", () => {
 		});
 		expect(native.shown.length).toBe(1);
 		expect(service.approvals.passkeys.list().length).toBe(1);
-		// `pool.confirm` (the old typed word) is gone.
 		await expect(
 			service.handle(c.caller, "pool.confirm", { ticket: "x", word: "x" }),
 		).rejects.toMatchObject({ code: "unknown_method" });
@@ -329,7 +324,6 @@ describe("a client can't forge the check", () => {
 			...action,
 			op: "pool.forget",
 		});
-		// A proof for another op can't remove a passkey.
 		expect(
 			await code(
 				Promise.resolve().then(() =>
@@ -361,14 +355,12 @@ describe("presence checks (the app)", () => {
 			title: `Confirm: remove passkey 'MacBook' (${target.id.slice(0, 8)})`,
 			message: `Asked by agent ${agent.name} (claude) on studio. Confirm only if you started this.`,
 		});
-		// Needs You shows it.
 		const item = service.app.views.attention().items[0]!;
 		expect(item).toMatchObject({
 			kind: "approval",
 			title: `Confirm: remove passkey 'MacBook' (${target.id.slice(0, 8)})`,
 		});
 		expect(item.approval?.requestId).toBe(card.requestId);
-		// The CLI heard where to confirm.
 		expect(c.events[0]).toMatchObject({
 			event: "presence",
 			data: { methods: ["the Pulsar app"] },
@@ -640,7 +632,6 @@ describe("the last resort: a word on the terminal (no system prompt, no app)", (
 			});
 		}
 		expect(await code(p)).toBe("denied");
-		// An agent's request never falls back to the word, and says what to do.
 		const msg = (p: Promise<unknown>) =>
 			p.then(
 				() => "",
@@ -654,7 +645,6 @@ describe("the last resort: a word on the terminal (no system prompt, no app)", (
 		);
 		expect(agentMsg).toContain("pulsar mesh on --prove");
 		expect(agentMsg).toContain("run the command yourself in a terminal");
-		// A terminal process with no terminal (the `!` prefix, a pipe): refused, with why.
 		const noTty = await msg(
 			service.presence.confirm(c.caller, { ...action, pid: 1234 }),
 		);

@@ -53,8 +53,6 @@ export class LagProbe {
 	async start() {
 		if (process.versions.bun) return;
 		this.watchGc();
-		// The CPU profile is opt-in: starting and stopping V8's profiler blocks
-		// the loop itself (hundreds of ms on a loaded machine).
 		if (process.env.PULSAR_LAG_PROFILE !== "1") return;
 		try {
 			const { Session } = await import("node:inspector/promises");
@@ -107,7 +105,6 @@ export class LagProbe {
 		return r.profile;
 	}
 
-	/** Profiles the next WATCH_MS; a later stall in that window reads it. */
 	private async watch() {
 		if (!this.post) return;
 		if (this.watchEnd) clearTimeout(this.watchEnd);
@@ -119,13 +116,11 @@ export class LagProbe {
 		this.watchEnd.unref?.();
 	}
 
-	/** Called on every lag-monitor tick: the CPU baseline for the next stall. */
 	tick() {
 		this.cpu = process.cpuUsage();
 		this.cpuAt = performance.now();
 	}
 
-	/** What the last `ms` of wall time (just ended) were made of. */
 	async explain(ms: number): Promise<StallCause> {
 		const now = performance.now();
 		const used = process.cpuUsage(this.cpu);
@@ -162,7 +157,6 @@ export class LagProbe {
 	}
 }
 
-/** Self time per frame over the profile's last `windowMs`, top five. */
 export function topFrames(profile: Profile, windowMs: number): string[] {
 	const samples = profile.samples ?? [];
 	const deltas = profile.timeDeltas ?? [];
@@ -176,13 +170,12 @@ export function topFrames(profile: Profile, windowMs: number): string[] {
 		if (!f?.url) return "";
 		return ` (${f.url.replace(/^.*\//, "")}:${f.lineNumber + 1})`;
 	};
-	/** A frame's label; a native or Node-internal one names our JS function that called it. */
 	const label = (id: number): string | null => {
 		const n = byId.get(id);
 		const f = n?.callFrame;
 		if (!f) return null;
 		const name = f.functionName || "(anonymous)";
-		if (name === "(idle)") return null; // waiting, not blocking
+		if (name === "(idle)") return null;
 		const own = (u: string) => !!u && !u.startsWith("node:");
 		const special = !f.url && name.startsWith("(");
 		if (own(f.url) || special) return `${name}${where(n)}`;
@@ -193,7 +186,6 @@ export function topFrames(profile: Profile, windowMs: number): string[] {
 		}
 		return name;
 	};
-	// Walk back from the end until the window is covered.
 	const self = new Map<number, number>();
 	let covered = 0;
 	for (let i = samples.length - 1; i >= 0 && covered < windowMs * 1000; i--) {

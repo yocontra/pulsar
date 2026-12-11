@@ -3,11 +3,6 @@ import { agentId, expect, test } from "./fixtures.ts";
 import { apiGet, copies, isPhone, recordCopies, topPage } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-/**
- * The file viewer (web/src/features/files) and the file references that
- * open it (web/src/session/file-ref.tsx).
- */
-
 const fileUrl = (id: string, path: string) =>
 	new RegExp(
 		`#/file/${encodeURIComponent(id)}\\?path=${encodeURIComponent(path).replace(/[.]/g, "\\.")}$`,

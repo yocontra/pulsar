@@ -1,4 +1,3 @@
-// Exercise both turns and negotiated controls through the production managed bridge.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { resolve } from "node:path";
@@ -78,8 +77,6 @@ export async function checkCodexAcp(
 		};
 		await send(text.first, text.reply);
 		await send(text.followup, text.resumedReply);
-		// The loopback model emits this second reply only if it saw the first prompt,
-		// its own first reply and the next user prompt in the same conversation.
 		const catalog = await service.controls.commands(agent.id, user);
 		console.log(
 			"Codex ACP commands:",
@@ -104,7 +101,6 @@ export async function checkCodexAcp(
 						`/${name} ${value}`,
 						user,
 					);
-					// The last transcript event can arrive before the provider settles the turn.
 					if (result.result === "busy") return false;
 					if (result.result !== "ok")
 						throw Error(`/${name} selection failed: ${JSON.stringify(result)}`);

@@ -1,6 +1,5 @@
 import type { KeyboardEvent } from "react";
 
-/** Arrow keys complement Tab and the buttons' native Enter and Space. */
 export function moveFileFocus(
 	e: KeyboardEvent,
 	selector: string,

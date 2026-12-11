@@ -1,8 +1,3 @@
-/**
- * Settings → "Prove Human" on the phone, the first row: whether this device
- * is proven (a green or amber shield and the status), and a tap opens the
- * sheet.
- */
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { observer } from "../lib/signals.ts";
 import { LinkRow, RowIcon } from "../mobile/ui/rows.tsx";

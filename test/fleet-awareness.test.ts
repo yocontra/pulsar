@@ -78,12 +78,10 @@ describe("Rolling summaries, Inspector checkpoints view & Fleet awareness", () =
 			recordedAt: Date.now(),
 		});
 
-		// rollingSummary appears on PublicAgent view
 		expect(service.publicAgent(a1.agent).rollingSummary).toBe(
 			"Implementing lock-free checkpoints",
 		);
 
-		// inspect_agent view=checkpoints includes saved checkpoint + attributed commit
 		const inspected = await service.inspector.inspect(
 			{ kind: "human", login: "me@example.com", node: "laptop" },
 			a1.agent.id,
@@ -93,7 +91,6 @@ describe("Rolling summaries, Inspector checkpoints view & Fleet awareness", () =
 		expect(inspected.text).toContain("after tests");
 		expect(inspected.text).toContain("deadbeef");
 
-		// HTTP GET /fleet
 		const fleetRes = await fetch(`http://127.0.0.1:${http.port}/api/v1/fleet`, {
 			headers: {
 				Origin: `http://127.0.0.1:${http.port}`,
@@ -122,7 +119,6 @@ describe("Rolling summaries, Inspector checkpoints view & Fleet awareness", () =
 		expect(Array.isArray(fleetJson.overlaps)).toBe(true);
 		expect(fleetJson.limits).toBeTruthy();
 
-		// MCP tools: list_agents view=fleet | overlaps | limits + default agents view
 		const tools = new Map<string, Tool>();
 		const session: PulsarToolSession = {
 			me: service.publicAgent(a2.agent),

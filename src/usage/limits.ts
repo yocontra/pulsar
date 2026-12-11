@@ -1,24 +1,3 @@
-/**
- * Plan usage limits, as the harnesses write them in their session files.
- *
- * - Codex: every `token_count` event carries `rate_limits` with each
- *   window's `used_percent`, length and reset time. The only harness that
- *   reports a percentage.
- * - Claude Code: in session files only the hard stop. When the plan's limit
- *   is reached it writes a placeholder assistant line with
- *   `apiError: "usage_limit_reached"` and `quotaLimits` (`status:
- *   "rejected"`, `resetsAt`, `rateLimitType`). Percentages come from its
- *   cached `/usage` answer (src/usage/limit-sources.ts).
- * - OpenCode: the OpenCode Go hard stop from its database, and OpenCode
- *   Go's percentages from its local server (src/usage/limit-sources.ts).
- * - pi and omp: only the hard stop, as an assistant error with status 429,
- *   "usage limit" in the message and `retry-after-ms`. The message text
- *   (it can hold an account URL) is never kept.
- *
- * Each node keeps the latest reading per harness, account and window in
- * `meta` (written with the scanner's offsets), shows them on the Usage
- * page, and warns once per window per threshold (`check`).
- */
 import type { LimitSettings, LimitState, LimitWarning } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
@@ -29,7 +8,6 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-/** Pre-filter markers: a line without one has no limit reading. */
 export const LIMIT_MARKERS: Record<UsageHarness, string[]> = {
 	claude: ['"usage_limit_reached"', '"quotaLimits"'],
 	codex: ['"rate_limits"'],
@@ -37,7 +15,6 @@ export const LIMIT_MARKERS: Record<UsageHarness, string[]> = {
 	omp: ['"errorStatus":429'],
 };
 
-/** "Weekly", "5-hour": a window's name from its length in minutes. */
 export function windowLabel(minutes: number | null): string {
 	if (!minutes) return "Usage";
 	if (minutes === 7 * 24 * 60) return "Weekly";
@@ -47,7 +24,6 @@ export function windowLabel(minutes: number | null): string {
 	return `${minutes}-minute`;
 }
 
-/** Claude Code's `rateLimitType` ("five_hour", "seven_day_opus", …). */
 export function claudeWindow(type: string): {
 	minutes: number | null;
 	label: string;
@@ -66,10 +42,6 @@ export function claudeWindow(type: string): {
 	return { minutes: null, label: type.replace(/_/g, " ") || "Usage" };
 }
 
-/**
- * The limit readings in one parsed session line (empty for most lines).
- * `line` is the raw text, for the cheap marker check.
- */
 export function limitsOf(
 	harness: UsageHarness,
 	d: Json,
@@ -105,7 +77,6 @@ function codexLimits(d: Json): LimitState[] {
 		if (!w || used === null) continue;
 		const minutes = fin(w.window_minutes);
 		const resetsAt = fin(w.resets_at);
-		// Older builds sent seconds until the reset instead.
 		const resetsIn = fin(w.resets_in_seconds);
 		const pct = Math.max(0, Math.min(100, used));
 		out.push({
@@ -125,7 +96,6 @@ function codexLimits(d: Json): LimitState[] {
 			plan,
 		});
 	}
-	// Codex names which limit stopped it; the fullest window is that one.
 	if (reachedType && out.length) {
 		const top = out.reduce((a, b) =>
 			(b.usedPercent ?? 0) > (a.usedPercent ?? 0) ? b : a,
@@ -140,7 +110,6 @@ function claudeLimit(d: Json): LimitState[] {
 	const q =
 		obj(d.quotaLimits) ?? obj(obj(d.apiErrorParams)?.rate_limit_info) ?? null;
 	const at = time(d.timestamp);
-	// A plain 429 (busy servers) is not the plan's limit: it needs the reason.
 	if (
 		at === null ||
 		!(d.apiError === "usage_limit_reached" || q?.status === "rejected")
@@ -190,12 +159,10 @@ function piLimit(harness: UsageHarness, d: Json): LimitState[] {
 	];
 }
 
-/** Harness, account and window: one tracked limit. */
 export const limitKey = (
 	s: Pick<LimitState, "harness" | "account" | "window">,
 ) => `${s.harness}\0${s.account}\0${s.window}`;
 
-/** Keeps the newer reading of each limit in `into`. */
 export function mergeLimits(
 	into: Map<string, LimitState>,
 	states: Iterable<LimitState>,
@@ -207,9 +174,7 @@ export function mergeLimits(
 	}
 }
 
-/** A reading without a reset time is shown this long. */
 const NO_RESET_MS = DAY;
-/** Only a reading this recent warns (old session files replay on a new database). */
 const WARN_RECENT_MS = 6 * HOUR;
 function freshness(s: LimitState): number {
 	return s.harness === "claude" && (s.cached || !s.reached)
@@ -217,15 +182,12 @@ function freshness(s: LimitState): number {
 		: WARN_RECENT_MS;
 }
 
-/** Codex's reset time moves by a second between events: same window within this. */
 const SAME_WINDOW_MS = 30 * MIN;
 
-/** Still current: its window has not reset. */
 export function current(s: LimitState, now: number): boolean {
 	return s.resetsAt !== null ? s.resetsAt > now : now - s.at < NO_RESET_MS;
 }
 
-/** Peer limit readings, sanitized. */
 export function cleanLimits(v: unknown): LimitState[] {
 	if (!Array.isArray(v)) return [];
 	const text = (x: unknown, max: number) => String(x ?? "").slice(0, max);
@@ -268,11 +230,9 @@ interface Warned {
 	at: number;
 }
 
-/** Key for a model answer in `saveLimits`. */
 export const answeredKey = (harness: string, account: string) =>
 	`${harness}\0${account}`;
 
-/** Saves a commit's readings and newest model answers inside the scanner transaction. */
 export function saveLimits(
 	store: Store,
 	states: Iterable<LimitState>,
@@ -314,14 +274,12 @@ function readAnswered(store: Store): Record<string, number> {
 const readStates = (store: Store): LimitState[] =>
 	cleanLimits(metaJson<unknown>(store, STATE_KEY, []));
 
-/** Local limit readings, thresholds, and persisted warning state. */
 export class Limits {
 	private readonly store: Store;
 	constructor(store: Store) {
 		this.store = store;
 	}
 
-	/** Current readings, newest first, filtering out cleared hard stops. */
 	local(now = Date.now()): LimitState[] {
 		const ok = readAnswered(this.store);
 		return readStates(this.store)
@@ -337,7 +295,6 @@ export class Limits {
 			.sort((a, b) => b.at - a.at);
 	}
 
-	/** Current readings for one harness (excluding stale cached percentages). */
 	forHarness(harness: string, now = Date.now()): LimitState[] {
 		return this.local(now).filter(
 			(s) =>
@@ -377,7 +334,6 @@ export class Limits {
 		return Array.isArray(v) ? (v as Warned[]) : [];
 	}
 
-	/** Warnings due once per window per crossed threshold or reached limit. */
 	check(states: LimitState[], now = Date.now()): LimitWarning[] {
 		const settings = this.settings();
 		const saved = this.warned();

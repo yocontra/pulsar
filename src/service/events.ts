@@ -12,7 +12,6 @@ import { daemonLog } from "../log.ts";
 import type { AgentStatus, Message, PublicAgent } from "../types.ts";
 import type { NeedsYou } from "./registry.ts";
 
-/** Everything the service announces. */
 export interface ServiceEvents {
 	sessionNotice: ServerEvents["sessionNotice"];
 	sessionRekey: ServerEvents["sessionRekey"];

@@ -73,8 +73,6 @@ export function registerSharedTeamRoutes(opts: {
 			fail("not_found", "No such shared session");
 		return agent;
 	};
-	// The normal app reads the same tree and session shapes for a teammate.
-	// This router has no fallback to the owner's routes.
 	const teamLive = () =>
 		service.registry
 			.live(true)

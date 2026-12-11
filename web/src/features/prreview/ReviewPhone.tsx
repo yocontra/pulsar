@@ -1,9 +1,3 @@
-/**
- * The phone's PR review pages: the PR (`#/pr/<agent>`) with tabs Summary /
- * Files / Checks, and one file (`#/pr/<agent>?f=<path>`), pushed on top,
- * with its threads and a comment button on each line. "Review" in the top
- * bar opens the review form in a sheet.
- */
 import { Button } from "konsta/react";
 import { useState } from "react";
 import type { AgentRow, GitPrReview } from "../../api/types.ts";
@@ -119,11 +113,9 @@ function Overview({
 		<div className="prv-phone">
 			<PrHead r={r} />
 			<UnanchoredDrafts r={r} />
-			{/* In the page, not the top bar (it has no room for more buttons). */}
 			<Button large rounded onClick={onReview}>
 				Submit review
 			</Button>
-			{/* Same look as Usage's segmented controls (ui.css .p-seg). */}
 			<PhoneSegmented
 				label="Review"
 				role="tablist"

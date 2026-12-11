@@ -11,12 +11,6 @@ import { isPhone, mockPost, setupPasskey } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-/**
- * The queue strip above the composer (web/src/features/queue): messages
- * not yet in the agent's conversation, with state, age and Cancel / Send
- * now / Edit (web/mock/queue.ts).
- */
-
 const QUEUED_AGENT = "codex@apparish";
 const strip = (page: Page) => page.getByTestId("queue-strip");
 const row = (page: Page, text: string) =>

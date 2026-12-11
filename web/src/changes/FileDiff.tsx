@@ -1,8 +1,3 @@
-/**
- * One file's diff: fetched by the summary entry's key, rendered with the
- * transcript's diff renderer (session/Diff.tsx) and highlighter. Binary,
- * too-large and gone files get a placeholder instead.
- */
 import { useMemo, useState } from "react";
 import { ApiError } from "../api/client.ts";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
@@ -127,7 +122,6 @@ export function FileDiff({
 	mode: ChangesMode;
 	file: ChangedFile;
 	layout: "split" | "unified";
-	/** False until the file scrolls into view (Expand all). */
 	enabled?: boolean;
 }) {
 	const q = useChangeFile(agentId, mode, file, enabled);

@@ -21,7 +21,6 @@ function identity(agent: Agent, birth = agent.meta.processStart) {
 	return JSON.stringify([agent.sessionId, agent.pid, birth]);
 }
 
-/** A live invocation is the only source of proof. Config can revoke it. */
 export class NativeHookProofs {
 	private observed = new WeakSet<Agent>();
 	private recovered = new Set<string>();
@@ -113,9 +112,7 @@ export class NativeHookProofs {
 					for (const key of sessions.slice(0, MAX_PROOFS))
 						if (typeof key === "string" && key.length <= 200)
 							recovered.add(key);
-			} catch {
-				// An invalid record cannot restore a capability.
-			}
+			} catch {}
 		}
 		if (!recovered.size && saved) this.store.metaDelete(STORE_KEY);
 		this.changed(() => {

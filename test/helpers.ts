@@ -20,17 +20,11 @@ import type {
 } from "../src/types.ts";
 import { PROTOCOL_VERSION } from "../src/types.ts";
 
-/** Sets an env var back to a saved value, deleting it when it was unset. */
 export function restoreEnv(name: string, value: string | undefined) {
 	if (value === undefined) delete process.env[name];
 	else process.env[name] = value;
 }
 
-/**
- * A daemon on a private socket and database, with harness scanners off.
- * PULSAR_HOME points at it until `cleanup` restores the old value and removes
- * the directory; stop the daemon first.
- */
 export async function startDaemon(opts: DaemonOptions = {}) {
 	const home = mkdtempSync(join(tmpdir(), "pulsar-test-"));
 	const previous = process.env.PULSAR_HOME;
@@ -61,7 +55,6 @@ export function registration(over: Partial<Registration> = {}): Registration {
 	return {
 		harness: "pi",
 		sessionId: null,
-		// Fake pids: the test agents are kept alive by their connections.
 		pid: null,
 		cwd: "/tmp/apparish",
 		project: "apparish",
@@ -75,7 +68,6 @@ export function registration(over: Partial<Registration> = {}): Registration {
 	};
 }
 
-/** Connects a fake agent. Extension-role agents receive pushes as `push` events. */
 export async function agentClient(reg: Registration) {
 	const client = new DaemonClient();
 	await client.connect(false);
@@ -102,11 +94,6 @@ export async function operator() {
 	return client;
 }
 
-/**
- * One round trip on `client`. The daemon handles a connection's frames in
- * order, so a `wait` sent before this is registered once it resolves, and any
- * event the daemon wrote to this connection earlier has been dispatched.
- */
 export async function roundTrip(client: DaemonClient) {
 	await client.call("status");
 }
@@ -124,7 +111,6 @@ export async function until(
 	throw new Error("condition not met in time");
 }
 
-/** Newest modification time of any file under `dir` (ms). */
 function newestMtime(dir: string): number {
 	let newest = 0;
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -137,12 +123,6 @@ function newestMtime(dir: string): number {
 	return newest;
 }
 
-/**
- * Tests that run the built CLI (`dist/cli.js`) must not run an old build: a
- * checkout that moved since the last `bun run build` would test old code.
- * Rebuilds the CLI bundle (not the web app) when it is missing or older than
- * any source file. Returns the CLI path.
- */
 export function builtCli(): string {
 	const root = join(import.meta.dir, "..");
 	const cli = join(root, "dist", "cli.js");
@@ -173,11 +153,6 @@ export function builtCli(): string {
 const WIN_STRIP_ENV =
 	/^(?:PATH|HOME|USERPROFILE|PULSAR_.*|XDG_.*|CLAUDE_.*|CODEX_.*|ANTIGRAVITY_.*|PI_.*|OMP_.*|OPENCODE_.*|CURSOR_.*|DIRAC_.*|KIMI_.*|QWEN_.*|VIBE_.*|GH_.*|GIT_.*|NODE_EXTRA_CA_CERTS|NO_COLOR|TZ|LC_.*|LANG)$/i;
 
-/**
- * A minimal environment for a child pulsar: on Windows, keep the host's
- * system/runtime environment (TEMP, SystemRoot, PSModulePath, etc.) while
- * stripping Pulsar/harness test variables so child tools run normally.
- */
 export function childEnv(
 	env: Record<string, string>,
 	pathDirs: string[] = [],
@@ -195,10 +170,6 @@ export function childEnv(
 	return { ...out, ...env };
 }
 
-/**
- * Awaits a rejecting promise directly (bun:test's `.rejects` matcher can
- * stall Windows named-pipe / stdio reads in Bun 1.4.x).
- */
 export async function rejectionOf(p: Promise<unknown>): Promise<Error> {
 	try {
 		await p;
@@ -208,7 +179,6 @@ export async function rejectionOf(p: Promise<unknown>): Promise<Error> {
 	throw new Error("expected promise to reject, but it resolved");
 }
 
-/** Resolves to `resolved` (default `"ok"`) if `p` succeeds, else its `.code` or error message. */
 export async function errorCodeOf<T extends string | null = string>(
 	p: Promise<unknown>,
 	resolved: T = "ok" as T,
@@ -224,7 +194,6 @@ export async function errorCodeOf<T extends string | null = string>(
 	}
 }
 
-/** Runs `fn` with a fresh temporary directory that is always removed afterwards. */
 export async function withTempDir<T>(
 	prefix: string,
 	fn: (dir: string) => T | Promise<T>,
@@ -237,7 +206,6 @@ export async function withTempDir<T>(
 	}
 }
 
-/** Runs `fn` with temporary `process.env` overrides, restoring prior values afterwards. */
 export async function withEnv<T>(
 	vars: Record<string, string | undefined>,
 	fn: () => T | Promise<T>,
@@ -254,7 +222,6 @@ export async function withEnv<T>(
 	}
 }
 
-/** Starts a test daemon, runs `fn`, then stops the daemon and cleans up. */
 export async function withDaemon<T>(
 	optsOrFn:
 		| DaemonOptions
@@ -272,7 +239,6 @@ export async function withDaemon<T>(
 	}
 }
 
-/** Writes an executable fake binary script in `dir` and returns its path. */
 export function writeFakeBin(dir: string, name: string, body: string): string {
 	const path = join(dir, name);
 	writeFileSync(path, body);

@@ -12,7 +12,6 @@ const hostedTask = z.object({
 	id: hostedId,
 	title: z.string().max(500),
 	status: z.string().max(80),
-	/** Cursor follow-up is available after a verified terminal run on this agent. */
 	canFollowUp: z.boolean().optional(),
 	context: z.string().max(500).nullable(),
 	url: z.string().max(2048).nullable(),

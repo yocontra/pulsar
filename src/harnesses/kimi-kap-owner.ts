@@ -7,8 +7,6 @@ import { platformCommandAsync } from "../win-command.ts";
 import { acpTranscriptPath } from "./acp-transcript.ts";
 import { KIMI_SESSION } from "./kimi-state.ts";
 
-/** Only the stock Kimi invocations qualified against the KAP owner can switch.
- * A supplied ACP command or any already-opened session retains its owner. */
 export async function newKimiKapOwner(
 	command: readonly string[],
 	cwd: string,
@@ -40,8 +38,6 @@ export async function newKimiKapOwner(
 	);
 }
 
-/** Child shells may have a different global Pulsar version. Expose this
- * owner's executable in its private environment without changing any install. */
 export async function kimiKapPath(
 	directory: string,
 	original: string | undefined,

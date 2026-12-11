@@ -6,11 +6,6 @@ import { errStyle, style } from "./style.ts";
 const USAGE =
 	"usage: pulsar mesh list | pulsar mesh allow|deny|forget <node> | pulsar mesh owner <login>";
 
-/**
- * `pulsar mesh list|allow|deny|forget|owner …`: shows or changes who may be in the pool. Anyone may run a
- * change, agents too; the daemon asks the person to confirm it (Touch ID on
- * this Mac, or a passkey in the app) and applies it only then.
- */
 export async function poolCommand(
 	client: DaemonClient,
 	args: string[],
@@ -26,7 +21,6 @@ export async function poolCommand(
 		const deny = r.entries.filter((e) => e.verdict === "deny");
 		const line = (e: PoolMemberRow) =>
 			`${style.bold(e.name)} ${style.dim(`(node ${e.nodeId})`)}`;
-		// Empty lists are left out: nodes of your own Tailscale user join on their own.
 		const rows: string[][] = [
 			[
 				style.key("machines"),

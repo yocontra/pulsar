@@ -13,11 +13,6 @@ import {
 } from "../src/tmux.ts";
 import type { Agent } from "../src/types.ts";
 
-/**
- * src/tmux.ts against a private tmux server (`tmux -L <name>` in a temp
- * TMUX_TMPDIR, no config file): never the user's tmux. Skipped without tmux.
- */
-
 const HAS_TMUX = Boolean(Bun.which("tmux"));
 const SOCKET = `pulsar-test-${process.pid}`;
 const dir = mkdtempSync(join(tmpdir(), "pulsar-tmux-"));
@@ -32,7 +27,6 @@ function tmux(...args: string[]): string {
 	});
 }
 
-/** Waits (no polling) until the pane's reader took one more line. */
 function took(): Promise<void> {
 	return new Promise((resolve, reject) =>
 		execFile(
@@ -44,7 +38,6 @@ function took(): Promise<void> {
 	);
 }
 
-/** The lines the pane's reader got, in order. */
 const got = () => readFileSync(out, "utf8").split("\n").slice(0, -1);
 
 const agent = (over: Partial<Agent>): Agent =>
@@ -72,7 +65,6 @@ beforeAll(() => {
 		"120",
 		"-y",
 		"20",
-		// Reads lines, writes each to a file, then signals `took`.
 		`while IFS= read -r l; do printf '%s\\n' "$l" >> '${out}'; tmux -L ${SOCKET} wait-for -S took; done`,
 	);
 	pane = tmux("display-message", "-p", "-t", "t", "#{pane_id}").trim();
@@ -89,7 +81,6 @@ afterAll(() => {
 describe.skipIf(!HAS_TMUX)("tmux helpers (private server)", () => {
 	test("text is typed literally; keys are pressed", async () => {
 		expect(isPane(pane)).toBe(true);
-		// A trailing `;` (tmux's separator), a leading `-`, a key name as text.
 		for (const text of ["-n Enter", " a;b;", ";", "héllo ✓\\"])
 			expect(await sendKeys(pane, { text }, opts)).toEqual({ ok: true });
 		expect(await sendKeys(pane, { keys: ["Enter"] }, opts)).toEqual({
@@ -97,7 +88,6 @@ describe.skipIf(!HAS_TMUX)("tmux helpers (private server)", () => {
 		});
 		await took();
 		expect(got()).toEqual(["-n Enter a;b;;héllo ✓\\"]);
-		// The terminal echoed it too.
 		expect(await capture(pane, opts)).toContain("-n Enter a;b;;héllo ✓\\");
 	});
 
@@ -186,9 +176,7 @@ describe.skipIf(!HAS_TMUX)("tmux helpers (private server)", () => {
 describe("paneOf", () => {
 	test("agent.meta.tmux first, then the harness", async () => {
 		expect(await paneOf(agent({ meta: { tmux: "%12" } }))).toBe("%12");
-		// Not a pane id: ignored.
 		expect(await paneOf(agent({ meta: { tmux: "work:1" } }))).toBeNull();
-		// A harness that does not know (pi), and Claude without a process.
 		expect(await paneOf(agent({}))).toBeNull();
 		expect(
 			await paneOf(agent({ harness: "claude", id: "claude:x", pid: null })),

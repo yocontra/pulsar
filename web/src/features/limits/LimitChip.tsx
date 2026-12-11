@@ -1,9 +1,3 @@
-/**
- * The session header's limit note: shown only when the agent's harness is
- * past a warning threshold on its machine ("Weekly limit: 88%") or has hit
- * its limit. Opens the Usage page. With `handoff` (the agent is not working
- * and the operator can send), a reached limit also offers a handoff.
- */
 import { GaugeIcon } from "lucide-react";
 import { harnessName } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";

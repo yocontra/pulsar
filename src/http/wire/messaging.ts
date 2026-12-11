@@ -91,7 +91,6 @@ export interface SendRequest {
 	dryRun?: boolean;
 	resolveToken?: string;
 	viaParent?: boolean;
-	/** Idempotency token for operator retries within 10 minutes (ignored on dryRun). */
 	clientId?: string;
 }
 

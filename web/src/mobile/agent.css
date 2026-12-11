@@ -1,11 +1,3 @@
-/*
- * The agent and subagent pages (AgentPage, SubagentPage, AgentBar): the
- * top bar, its actions, and the composer in a floating dock. Loaded with
- * the agent page's chunk.
- */
-
-/* ------------------------------------------------------------ top bar
-   PageShell's bar (ui/ui.css .p-bar) over the conversation's background. */
 html.ios ion-header.p-agent-header {
 	background: var(--p-plain);
 	box-shadow: 0 0.5px 0 var(--p-sep);
@@ -22,8 +14,6 @@ html.md ion-header.p-agent-header ion-toolbar:first-of-type {
 html.md ion-header.p-agent-header {
 	box-shadow: 0 1px 0 var(--p-sep);
 }
-/* A child can have a long back label and several actions. Keep room for
-   its name at larger text sizes and wrap the actions as a group if needed. */
 html.ios .p-sub-header:not(.p-changes-header) .p-back span {
 	max-inline-size: min(7.5rem, 45vw);
 }
@@ -37,7 +27,6 @@ html.ios .p-sub-header:not(.p-changes-header) ion-buttons[slot="end"] {
 	margin-inline-start: auto;
 }
 
-/* Material: the title row starts after the back arrow (16 dp gap). */
 html.md .p-agent-header ion-title {
 	margin-inline-start: 0;
 	padding-inline: 4px 8px;
@@ -48,7 +37,6 @@ html.md .p-agent-header .p-nav-title h1 {
 	font-weight: 500;
 }
 
-/* iOS uses compact targets so the agent title keeps room on narrow phones. */
 .p-agent-actions {
 	display: flex;
 	align-items: center;
@@ -73,9 +61,6 @@ html.md .p-agent-actions ion-button {
 	--border-radius: 50%;
 }
 
-/* The title gets the room: at 400 px or less Find is in More, at 360 px or
-   less git too (AgentPage's NARROW_FIND / NARROW_GIT). Their components stay
-   mounted (sheets, find bar). */
 @media (max-width: 400px) {
 	.p-agent-header .p-agent-actions .p-find-btn:not(.is-archive),
 	.p-sub-header .p-agent-actions ion-button[aria-label="Files"] {
@@ -88,7 +73,6 @@ html.md .p-agent-actions ion-button {
 	}
 }
 
-/* The Subagents row's chevrons (SubagentsSection). */
 .p-sa-chev {
 	width: 16px;
 	flex: none;
@@ -110,12 +94,6 @@ html.md .p-agent-actions ion-button {
 	padding-left: 64px;
 }
 
-/* ------------------------------------------------------------ composer dock
-   The shared Composer (components/Composer.tsx, .m-composer) floats in a
-   rounded dock above the home indicator and rides up with the keyboard
-   (--kb). Uses a crisp --ds-surface without heavy blur/saturate filters so
-   scrolling stays responsive. Only these pages: broadcast and node sheets
-   keep their bar. */
 .p-agent .m-composer {
 	margin: 4px calc(10px + var(--sar))
 		max(calc(var(--sab) + 4px), calc(var(--kb, 0px) + 8px), 10px)
@@ -128,8 +106,6 @@ html.md .p-agent-actions ion-button {
 		inset 0 0 0 1px var(--ds-border-strong),
 		var(--ds-shadow-md);
 }
-/* Seamless dock: the outer capsule frames the whole composer, so inner
-   inputs and accessory buttons stay clean without competing grey circles. */
 .p-agent .m-composer .m-prompt {
 	gap: 2px;
 }
@@ -206,12 +182,6 @@ html.md .p-agent .m-composer {
 	}
 }
 
-/* ------------------------------------------------------------ under glass
-   Both iOS and Material position .p-agent-body edge-to-edge inside
-   IonContent so .ds-column and .m-composer apply --sal/--sar once. On iOS,
-   the conversation scrolls under the bar and the dock; useUnderGlass
-   (AgentBar.tsx) measures --p-agent-top and --p-dock-h. The subagent
-   page's note sits over its composer, so its dock stays in the flow. */
 .p-agent .p-agent-body {
 	position: absolute;
 	inset: 0;
@@ -242,7 +212,6 @@ html.ios .p-agent .session.mobile:not(.subagent) > .m-composer {
 	bottom: 0;
 	z-index: 3;
 }
-/* Keep the home indicator legible over a scrolling conversation. */
 html.ios .p-agent .session.mobile:not(.subagent)::after {
 	content: "";
 	position: absolute;

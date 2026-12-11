@@ -1,13 +1,6 @@
-/**
- * The Needs You and Settings tabs, the Diagnostics page and the status
- * screens on Konsta (mobile/NeedsPage.tsx, SettingsPage.tsx, StatusScreens.tsx,
- * features/diagnostics/PhonePage.tsx), on iOS (WebKit) and Android
- * (Chromium, Material).
- */
 import { expect, ready, test } from "./fixtures.ts";
 import { topPage as top } from "./helpers.ts";
 
-/** Chromium logs each request the test aborts on purpose. */
 function dropNetErrors(errors: string[]) {
 	for (let i = errors.length - 1; i >= 0; i--)
 		if (/^Failed to load resource: net::/.test(errors[i] ?? ""))
@@ -18,7 +11,6 @@ test.describe("tab pages", () => {
 	test("Needs You: groups as inset lists; a row opens the approval", async ({
 		page,
 	}) => {
-		// An approval opens on its agent's page (or its own sheet, sessionless).
 		await ready(page);
 		await page.getByTestId("tab-needs").tap();
 		const needs = page.getByTestId("needs");
@@ -26,7 +18,6 @@ test.describe("tab pages", () => {
 		await expect(approvals.locator(".k-list")).toBeVisible();
 		const row = approvals.locator(".p-attn").first();
 		await expect(row).toHaveAttribute("data-agent", /.+/);
-		// The row is a button; its text is Home's needs row.
 		await expect(row.getByRole("button")).toBeVisible();
 		await expect(row.locator(".p-row.is-needs .p-title")).not.toBeEmpty();
 		const id = await row.getAttribute("data-agent");
@@ -82,14 +73,9 @@ test.describe("tab pages", () => {
 			await expect(rows.first()).toBeVisible();
 			for (const i of [0, 1, 2]) {
 				const where = `${width} px, ${font} px text, row ${i}`;
-				// All in one go: the list is live, and a needs item that lands
-				// between two reads moves every row down by one (a row's height
-				// apart, in a run under load).
 				const m = await rows.nth(i).evaluate((row) => {
 					const box = (sel: string) =>
 						row.querySelector(sel)!.getBoundingClientRect();
-					// The y of an element's first text baseline (as ui-audit's
-					// baselineY): a zero-size inline-block in front of the text.
 					const baseline = (sel: string) => {
 						const el = row.querySelector(sel)!;
 						const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
@@ -124,13 +110,10 @@ test.describe("tab pages", () => {
 						lineHeight: line.height,
 					};
 				});
-				// Same line and baseline as the agent's name.
 				expect(m.baselines, where).toBeLessThanOrEqual(1);
-				// Right-aligned, ending before the chevron, on one line.
 				expect(m.timeEnd, where).toBeLessThanOrEqual(m.chevronX);
 				expect(m.chevronX - m.timeEnd, where).toBeLessThan(24);
 				expect(m.timeHeight, where).toBeLessThan(m.lineHeight + 1);
-				// The chevron sits on that line, not centred on the row.
 				expect(Math.abs(m.chevronMid - m.lineMid), where).toBeLessThanOrEqual(
 					2,
 				);
@@ -175,8 +158,6 @@ test.describe("tab pages", () => {
 		await expect(s.getByRole("region", { name: "Appearance" })).toContainText(
 			info.project.name === "android" ? "your phone's" : "your iPhone's",
 		);
-		// A switch row: the row's text names the checkbox; a tap on the row
-		// flips it, and the setting stays on this device.
 		const sub = s.getByRole("checkbox", {
 			name: "Show Idle and Finished Subagents",
 		});
@@ -189,7 +170,6 @@ test.describe("tab pages", () => {
 				.getByTestId("settings")
 				.getByRole("checkbox", { name: "Show Idle and Finished Subagents" }),
 		).toBeChecked();
-		// No CSP report from Konsta's rows and switches: the errors fixture.
 	});
 
 	test("Settings: an off switch shows 3:1 against its row, light and dark", async ({
@@ -210,7 +190,6 @@ test.describe("tab pages", () => {
 				const cv = document.createElement("canvas");
 				cv.width = cv.height = 1;
 				const cx = cv.getContext("2d")!;
-				// A CSS color as 0-255 RGBA (the canvas resolves any syntax).
 				const rgba = (c: string) => {
 					cx.clearRect(0, 0, 1, 1);
 					cx.fillStyle = c;
@@ -221,7 +200,6 @@ test.describe("tab pages", () => {
 					const a = top[3]! / 255;
 					return [0, 1, 2].map((i) => top[i]! * a + under[i]! * (1 - a));
 				};
-				// What the switch sits on: every background up to the page.
 				const behind = (from: Element | null): number[] => {
 					const layers: number[][] = [];
 					for (let n = from; n; n = n.parentElement) {
@@ -242,7 +220,6 @@ test.describe("tab pages", () => {
 				};
 				const toggle = el.querySelector(".k-toggle")!;
 				const surface = behind(toggle.parentElement);
-				// iOS: the off track (Konsta's second span). Material: the outline.
 				const edge = material
 					? rgba(getComputedStyle(toggle).borderTopColor)
 					: rgba(
@@ -271,7 +248,6 @@ test.describe("tab pages", () => {
 		await expect(d.getByTestId("diagnostics")).toBeVisible();
 		await expect(d.locator("ion-title").first()).toHaveText("Diagnostics");
 		await expect(d.locator(".diag-machine").first()).toBeVisible();
-		// A pushed page covers the tab bar.
 		await expect(page.getByTestId("tabbar")).not.toBeInViewport();
 		await d.locator(".p-back").first().tap();
 		await expect(page).toHaveURL(/#\/settings$/);
@@ -284,7 +260,6 @@ test.describe("tab pages", () => {
 		await page.route("**/api/v1/**", (r) => r.abort("internetdisconnected"));
 		await page.goto("/");
 		const f = page.locator("[data-failure=offline]");
-		// No visit before: no machine name yet.
 		await expect(f.getByRole("alert")).toContainText(
 			"Can't Reach Your Machines",
 		);

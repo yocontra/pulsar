@@ -1,9 +1,3 @@
-/**
- * Notices that keep the app live with no refresh control: `usage` after a
- * scan stores new session lines, `git` after the periodic git or PR read
- * sees a change (every stream) or a watched worktree moves (a `git`
- * subscription), and `machines` when the pool's machines change.
- */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,10 +48,6 @@ afterEach(async () => {
 	await cleanupReposAsync();
 });
 
-/**
- * Counts the worktree summaries the service has read (a watch's first one
- * is its baseline).
- */
 function summaries() {
 	const changes = service.changes;
 	const read = changes.summary.bind(changes);
@@ -70,7 +60,6 @@ function summaries() {
 	return n;
 }
 
-/** A stream's text as it arrives; `ready` already read. */
 async function stream(lastEventId: string | null = null) {
 	const reader = hub.open(OWNER, lastEventId).getReader();
 	const dec = new TextDecoder();
@@ -91,7 +80,6 @@ async function stream(lastEventId: string | null = null) {
 	};
 	return {
 		streamId,
-		/** Waits until the text holds `s` (or fails after `ms`). */
 		async waitFor(s: string, ms = 3000) {
 			const end = Date.now() + ms;
 			while (!text.includes(s)) {
@@ -103,7 +91,6 @@ async function stream(lastEventId: string | null = null) {
 				]);
 			}
 		},
-		/** What arrived within `ms`. */
 		async drain(ms: number) {
 			const end = Date.now() + ms;
 			while (Date.now() < end)
@@ -116,7 +103,6 @@ async function stream(lastEventId: string | null = null) {
 		clear() {
 			text = "";
 		},
-		/** The last event id seen (for a resume). */
 		lastId: () => lastId,
 		cancel: () => reader.cancel(),
 	};
@@ -230,11 +216,9 @@ describe("usage", () => {
 		expect(usage).toHaveLength(1);
 		await s.waitFor("event: usage");
 		s.clear();
-		// Nothing new: no notice.
 		await service.usage.scanner.scan();
 		expect(usage).toHaveLength(1);
 		expect(await s.drain(150)).not.toContain("event: usage");
-		// The file grows: one more.
 		appendFileSync(file, `${claudeLine({ id: "m2", t: Date.now() })}\n`);
 		await service.usage.scanner.scan();
 		expect(usage).toHaveLength(2);
@@ -280,18 +264,15 @@ describe("git", () => {
 		const n = summaries();
 		const s = await stream();
 		hub.setSubscription(s.streamId, OWNER, { ...NONE, git: [a.id] });
-		// The first summary is the baseline: no notice.
 		await until(() => n.reads >= 1, 5000);
 		expect(await s.drain(150)).not.toContain("event: git");
 		appendFileSync(join(d, "a.txt"), "four\n");
 		await s.waitFor("event: git");
 		await s.waitFor(`"agentId":"${a.id}"`);
 		s.clear();
-		// A new untracked file counts too.
 		appendFileSync(join(d, "new.txt"), "x\n");
 		await s.waitFor("event: git");
 		s.clear();
-		// Unsubscribed: the watch stops, and nothing more comes.
 		hub.setSubscription(s.streamId, OWNER, NONE);
 		appendFileSync(join(d, "a.txt"), "five\n");
 		expect(await s.drain(300)).not.toContain("event: git");
@@ -308,7 +289,6 @@ describe("git", () => {
 		await s.drain(100);
 		const last = s.lastId();
 		expect(last).not.toBeNull();
-		// The tab goes away: no connected stream wants the watch, so it stops.
 		await s.cancel();
 		await until(
 			() =>
@@ -321,7 +301,6 @@ describe("git", () => {
 				].some((t) => t.kind === "git"),
 		);
 		appendFileSync(join(d, "a.txt"), "four\n");
-		// It comes back: a `git` notice, though the watch saw nothing meanwhile.
 		const back = await stream(last);
 		await back.waitFor("event: git");
 		await back.waitFor(`"agentId":"${a.id}"`);
@@ -366,10 +345,8 @@ describe("machines", () => {
 
 	test("a pool change sends `machines` only when the machines or their versions changed", async () => {
 		const s = await stream();
-		// A pool event with the same machines: nothing.
 		service.events.emit("pool", { machineId: null });
 		expect(await s.drain(100)).not.toContain("event: machines");
-		// A new machine name (this one renamed): announced once.
 		service.registry.setMachine("studio-2");
 		service.events.emit("pool", { machineId: null });
 		await until(async () => (await s.drain(20)).includes("event: machines"));

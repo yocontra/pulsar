@@ -141,7 +141,6 @@ describe("YOLO runtime auto-approve", () => {
 		expect(emitted.length).toBe(countBefore);
 		expect(service.approvals.pendingFor(acpAgent.id)).toEqual([]);
 
-		// Questions and plans MUST still open a Needs You card.
 		const qPromise = service.approvals.ask(caller, {
 			ref: "q1",
 			kind: "question",
@@ -181,7 +180,6 @@ describe("YOLO runtime auto-approve", () => {
 		});
 		expect(service.approvals.pendingFor(acpAgent.id)).toHaveLength(2);
 
-		// Turning YOLO off restores normal permission cards.
 		expect(service.approvals.setYolo(acpAgent.id, false, user)).toEqual({
 			agentId: acpAgent.id,
 			yolo: false,
@@ -270,7 +268,6 @@ describe("YOLO runtime auto-approve", () => {
 		});
 		expect(hookAllow).toEqual({ behavior: "allow" });
 
-		// AskUserQuestion classifies as an interactive prompt (`prompt !== null`), so YOLO never bypasses it.
 		const questionReq = await service.approvals.request(caller, {
 			sessionId: "claude-1",
 			promptId: "p-ask",
@@ -288,7 +285,6 @@ describe("YOLO runtime auto-approve", () => {
 			cwd: "/repo",
 			transcriptPath: null,
 		});
-		// With answerable() === false, falls through to terminal instead of auto-allowing.
 		expect(questionReq).toBeNull();
 	});
 
@@ -377,7 +373,6 @@ describe("YOLO runtime auto-approve", () => {
 
 		expect(await pRoot).toEqual({ behavior: "allow" });
 		expect(await pSub).toEqual({ behavior: "allow" });
-		// Confirm guardrail & question remain pending.
 		expect(service.approvals.pendingFor(claudeAgent.id)).toHaveLength(2);
 		expect(service.approvals.pendingFor(subAgent.id)).toEqual([]);
 
@@ -408,7 +403,6 @@ describe("YOLO runtime auto-approve", () => {
 		const hookCaller = makeCaller(claudeAgent.id);
 		cleanups.push(acpCaller.close, hookCaller.close);
 
-		// Deny beats YOLO in ask() even with ACP nested arguments.
 		const acpDeny = await service.approvals.ask(acpCaller.caller, {
 			ref: "g-deny",
 			kind: "permission",
@@ -420,7 +414,6 @@ describe("YOLO runtime auto-approve", () => {
 		});
 		expect(acpDeny).toMatchObject({ decision: "deny" });
 
-		// Confirm beats YOLO in ask() and opens a Needs You card.
 		const acpConfirm = service.approvals.ask(acpCaller.caller, {
 			ref: "g-confirm",
 			kind: "permission",
@@ -432,7 +425,6 @@ describe("YOLO runtime auto-approve", () => {
 		});
 		expect(service.approvals.pendingFor(acpAgent.id)).toHaveLength(1);
 
-		// Deny & confirm also beat YOLO in request().
 		const reqDeny = await service.approvals.request(hookCaller.caller, {
 			sessionId: "claude-1",
 			promptId: "g-req-deny",
@@ -533,7 +525,6 @@ describe("YOLO runtime auto-approve", () => {
 		});
 		const token = ses.body.token;
 
-		// Turning ON without Prove Human session is refused (401/403).
 		const unverifiedOn = await call(
 			`/agents/${encodeURIComponent(agent.id)}/yolo`,
 			{
@@ -542,7 +533,6 @@ describe("YOLO runtime auto-approve", () => {
 		);
 		expect(unverifiedOn.status).toBe(401);
 
-		// Turning ON with Prove Human succeeds and updates /modes.
 		const onRes = await call<YoloResult>(
 			`/agents/${encodeURIComponent(agent.id)}/yolo`,
 			{ enabled: true },
@@ -561,7 +551,6 @@ describe("YOLO runtime auto-approve", () => {
 		expect(modesOn.body.yolo).toBe(true);
 		expect(modesOn.body.canYolo).toBe(true);
 
-		// Turning OFF locally works in 1 tap WITHOUT passkey session.
 		const offRes = await call<YoloResult>(
 			`/agents/${encodeURIComponent(agent.id)}/yolo`,
 			{ enabled: false },
@@ -575,7 +564,6 @@ describe("YOLO runtime auto-approve", () => {
 		expect(modesOff.body.yolo).toBeUndefined();
 		expect(modesOff.body.canYolo).toBe(true);
 
-		// Agents cannot toggle YOLO via daemon RPC (`agent.yolo`).
 		const cliReg = await agentClient(
 			registration({
 				harness: "claude",
@@ -593,7 +581,6 @@ describe("YOLO runtime auto-approve", () => {
 			}),
 		).rejects.toThrow("agents cannot toggle YOLO auto-approve");
 
-		// Terminal operator CAN query and toggle YOLO via daemon RPC.
 		const op = await operator();
 		cleanups.push(() => op.close());
 		const termStatus = await op.call<YoloResult>("agent.yolo", {

@@ -44,7 +44,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		const repo = initTempRepo();
 		dirs.push(repo);
 
-		// Stage a separate file in the user's real .git/index to prove lock-free isolation.
 		writeFileSync(join(repo, "staged.txt"), "keep-staged\n");
 		runGitSync(repo, ["add", "staged.txt"]);
 		const indexPath = join(repo, ".git", "index");
@@ -60,7 +59,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 			cwd: repo,
 		});
 
-		// Turn 1 edits
 		writeFileSync(join(repo, "alpha.txt"), "v2\n");
 		writeFileSync(join(repo, "beta.txt"), "new-file\n");
 
@@ -82,14 +80,12 @@ describe("Lock-free checkpoints & commit attribution", () => {
 			cp1!.commitSha,
 		);
 
-		// Dedupe returns existing checkpoint when tree & HEAD match.
 		const cp1Dup = await checkpoints.createCheckpoint(agent, {
 			dedupe: true,
 			strict: true,
 		});
 		expect(cp1Dup!.id).toBe(cp1!.id);
 
-		// Turn 2 mutates files further.
 		writeFileSync(join(repo, "alpha.txt"), "v3\n");
 		rmSync(join(repo, "beta.txt"));
 		writeFileSync(join(repo, "extra.txt"), "should-be-removed\n");
@@ -102,7 +98,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		expect(readFileSync(join(repo, "beta.txt"), "utf8")).toBe("new-file\n");
 		expect(existsSync(join(repo, "extra.txt"))).toBe(false);
 
-		// Restore pre-restore backup to undo the rewind.
 		await checkpoints.restoreCheckpoint(agent, rewound.backupCheckpoint!.id);
 		expect(readFileSync(join(repo, "alpha.txt"), "utf8")).toBe("v3\n");
 		expect(existsSync(join(repo, "beta.txt"))).toBe(false);
@@ -110,7 +105,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 			"should-be-removed\n",
 		);
 
-		// Applying checkpoint to a linked worktree restores exact cp1 contents there.
 		const wt = join(mkdtempSync(join(tmpdir(), "pulsar-wt-")), "forked");
 		dirs.push(wt);
 		runGitSync(repo, ["worktree", "add", "-q", "-b", "cp-fork", wt, "HEAD"]);
@@ -168,7 +162,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		});
 		expect(viaService.attribution?.sha).toBe(headSha);
 
-		// Explicit short-SHA commit expands to full SHA and avoids duplicate rows.
 		writeFileSync(join(repo, "ui.ts"), "export const v = 1;\n");
 		runGitSync(repo, ["add", "ui.ts"]);
 		runGitSync(repo, ["commit", "-q", "-m", "Ship UI toggle"]);
@@ -240,7 +233,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		});
 		store.setLineage(child.agent.id, parent.agent.id, "spawn");
 
-		// Passkey setup for confirming destructive restore
 		const auth = await enrollPasskey({
 			origin: ORIGIN,
 			rpId: RP.rpId,
@@ -248,7 +240,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 			owner: OWNER,
 		});
 
-		// checkpoint on owned child succeeds via policy
 		writeFileSync(join(repo, "alpha.txt"), "child-edit\n");
 		const cpRes = await control.execute(parent.caller, {
 			action: "checkpoint",
@@ -259,7 +250,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		expect(cpRes.approvedBy).toBe("policy");
 		expect(cpRes.checkpoint?.label).toBe("owned-save");
 
-		// fork from checkpoint passes checkpointRef
 		const forkRes = await control.execute(parent.caller, {
 			action: "fork",
 			target: `agent:${child.agent.name}`,
@@ -268,7 +258,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		expect(forkRes.ok).toBe(true);
 		expect(launched[0]?.params.checkpointRef).toBe(cpRes.checkpoint!.id);
 
-		// restore on owned child MUST escalate to confirm even under auto-owned!
 		writeFileSync(join(repo, "alpha.txt"), "dirty-after-save\n");
 		const restorePromise = control.execute(parent.caller, {
 			action: "restore",
@@ -342,7 +331,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		expect(restoreRes.status).toBe(200);
 		expect(readFileSync(join(repo, "alpha.txt"), "utf8")).toBe("http-cp-1\n");
 
-		// Attributed commit query via /git/why
 		writeFileSync(join(repo, "gamma.txt"), "x\n");
 		runGitSync(repo, ["add", "gamma.txt"]);
 		runGitSync(repo, ["commit", "-q", "-m", "Commit via HTTP test"]);

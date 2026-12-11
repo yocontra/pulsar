@@ -79,7 +79,6 @@ export class Turns {
 				const first = this.seen.values().next().value;
 				if (first !== undefined) this.seen.delete(first);
 			}
-			// The same title and body as the push (src/service/push-copy.ts).
 			const { title, body } = turnNotice(
 				t.kind,
 				t.agentId,
@@ -110,7 +109,6 @@ export class Turns {
 		this.pending.clear();
 	}
 
-	/** A local agent's last ended turn (its feed record). */
 	lastTurn(agentId: string): TurnRecord | undefined {
 		return this.last.get(agentId);
 	}
@@ -122,7 +120,6 @@ export class Turns {
 		this.pending.delete(agentId);
 	}
 
-	/** A provider child can settle without registering a push address. */
 	childEnded(agent: Agent, at = Date.now()) {
 		if (this.off) this.schedule(agent.id, at, agent.status === "gone");
 	}
@@ -156,7 +153,6 @@ export class Turns {
 		const conversation = catchUpConversation(agent);
 		const { failed, summary } = await this.outcome(agent);
 		const kind: TurnKind = failed ? "failed" : "finished";
-		// Status, ownership and the scheduled turn can change while the source is read.
 		const now = this.agent(agentId);
 		if (
 			!this.off ||
@@ -184,10 +180,6 @@ export class Turns {
 		this.o.events.emit("agent:turn", { agentId, ...record });
 	}
 
-	/**
-	 * How the turn ended, from the end of the agent's log: whether the
-	 * harness ended it with an error, and what it did (src/service/turn-summary.ts).
-	 */
 	private async outcome(
 		agent: Agent,
 	): Promise<{ failed: boolean; summary?: TurnSummary }> {
@@ -220,7 +212,6 @@ export class Turns {
 				newParseState({ cwd: t.cwd ?? agent.cwd ?? null }),
 			);
 			const summary = summarizeTurn(events, failed);
-			// The log's own error record says it best (the parsers skip it).
 			const error = failed ? turnError(tail) : null;
 			if (error) summary.error = clip(clean(error), SUMMARY_MAX);
 			return Object.keys(summary).length ? { failed, summary } : { failed };
@@ -230,7 +221,6 @@ export class Turns {
 	}
 }
 
-/** The last `TAIL_BYTES` of a file, from its first whole line. */
 async function tailOf(path: string): Promise<string> {
 	const fh = await open(path, "r");
 	try {

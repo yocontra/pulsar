@@ -13,16 +13,8 @@ import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { mockPost } from "./helpers.ts";
 
-/**
- * Builds and deploys as the app sees them: staged copies of dist/web standing
- * in for another build, and the mock pointed at one (src/transport/static.ts
- * serves them as the daemon does). Importing this resets the mock and drops
- * the staged copies after each test.
- */
-
 export const DIST = resolve(import.meta.dirname, "../../dist/web");
 
-/** The built app's build id and entry script. */
 export function current() {
 	const html = readFileSync(join(DIST, "index.html"), "utf8");
 	return {
@@ -31,7 +23,6 @@ export function current() {
 	};
 }
 
-/** Point the mock at another dist folder and/or hold its HTML responses. */
 export async function serve(
 	request: APIRequestContext,
 	body: {
@@ -51,18 +42,11 @@ test.afterEach(async ({ request }) => {
 		rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * A copy of dist/web standing in for another build: a new build id and
- * every JS and CSS file under a new name, as a real rebuild would hash them
- * (a file whose content changes must change its name too). `legacySw` swaps
- * in the pulsar-shell-v2 worker that phones still run.
- */
 export function stageBuild(opts: { legacySw?: boolean } = {}) {
 	const root = mkdtempSync(join(tmpdir(), "pulsar-build-"));
 	staged.push(root);
 	cpSync(DIST, root, { recursive: true });
 	const list = () => readdirSync(root, { recursive: true, encoding: "utf8" });
-	// The copy serves uncompressed: no sidecar can go stale.
 	for (const f of list()) if (/\.(br|gz)$/.test(f)) rmSync(join(root, f));
 	const { build: old, entry } = current();
 	const build = `${old.slice(0, 6)}${Math.random().toString(16).slice(2, 8)}`;
@@ -92,7 +76,6 @@ export function stageBuild(opts: { legacySw?: boolean } = {}) {
 			join(root, "sw.js"),
 		);
 	const oldEntry = entry.replace(/\.js$/, ".old.js");
-	// Nothing in the copy may still point at the current build's files.
 	const html = readFileSync(join(root, "index.html"), "utf8");
 	expect(html).toContain(oldEntry);
 	expect(html).toContain(build);

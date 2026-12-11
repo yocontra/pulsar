@@ -174,7 +174,6 @@ export function childChangesTest(phoneOverride?: boolean) {
 			/src\/auth\/refresh\.ts \(Recorded edit 1, after, excerpt line 1\)/,
 		);
 		await expect(draft).toHaveValue(/return childResult;/);
-		// A direct link uses the same child and ignores the parent's saved comparison mode.
 		await page.goto(`/#/changes/${address}?f=${encodeURIComponent(file)}`);
 		await expect(page.locator(".cv-diff:visible")).toContainText(
 			"return childResult;",

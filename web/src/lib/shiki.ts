@@ -1,12 +1,3 @@
-/**
- * The `shiki` the app bundles (astro.config.mjs aliases the bare `shiki`
- * import here). Same exports as shiki's full bundle, but with only common
- * languages, the app's own CSS-variable theme ("pulsar") and the two GitHub themes: the full bundle ships a lazy chunk
- * for each of 300+ grammars and 60+ themes, which made dist/web ~16 MB.
- * Any other fence language renders as plain text. The JavaScript regex
- * engine is the default (Oniguruma needs WebAssembly, i.e. CSP
- * 'wasm-unsafe-eval').
- */
 import {
 	type BundledLanguageInfo,
 	type BundledThemeInfo,
@@ -27,7 +18,6 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
 		aliases: ["ts", "cts", "mts"],
 		import: () => import("@shikijs/langs/typescript"),
 	},
-	// The TSX grammar covers JSX; its own grammar would add ~0.18 MB.
 	{
 		id: "tsx",
 		name: "TSX",
@@ -38,7 +28,6 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
 		id: "javascript",
 		name: "JavaScript",
 		aliases: ["js", "cjs", "mjs"],
-		// Shared with the HTML grammar, which embeds it.
 		import: () => import("@shikijs/langs/javascript"),
 	},
 	{
@@ -142,7 +131,6 @@ export const bundledLanguages = {
 };
 
 export const bundledThemesInfo: BundledThemeInfo[] = [
-	// The app's own theme: colors are CSS variables (see shiki-theme.ts).
 	{
 		id: "pulsar",
 		displayName: "Pulsar",
@@ -169,7 +157,7 @@ export const bundledThemesInfo: BundledThemeInfo[] = [
 export const bundledThemes: Record<string, DynamicImportThemeRegistration> =
 	Object.fromEntries(bundledThemesInfo.map((t) => [t.id, t.import]));
 
-export const createHighlighter = /* @__PURE__ */ createBundledHighlighter({
+export const createHighlighter = createBundledHighlighter({
 	langs: bundledLanguages,
 	themes: bundledThemes,
 	engine: () => createJavaScriptRegexEngine({ forgiving: true }),
@@ -183,6 +171,6 @@ export const {
 	codeToTokensWithThemes,
 	getSingletonHighlighter,
 	getLastGrammarState,
-} = /* @__PURE__ */ createSingletonShorthands(createHighlighter, {
+} = createSingletonShorthands(createHighlighter, {
 	guessEmbeddedLanguages,
 });

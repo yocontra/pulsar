@@ -174,7 +174,6 @@ function backgroundResult(
 	return backgroundJob({ id, ts: toMs(rec.timestamp) }, summary, outcome, body);
 }
 
-/** pi / omp session lines. */
 export function parsePi(chunk: string, state: ParseState): TranscriptEvent[] {
 	const out: TranscriptEvent[] = [];
 	for (const rec of jsonLines(chunk)) {

@@ -10,7 +10,6 @@ import type {
 import { RpcError } from "../rpc.ts";
 import { ATTACH_LIMITS } from "../service/attachments.ts";
 import type { Principal } from "../service/caller.ts";
-// The viewer's own caps, so a peer can't send more.
 import { IMAGE_MAX, TEXT_MAX, TREE_MAX } from "../service/files.ts";
 import type { RemoteAttachments } from "../service/pool.ts";
 import { UPLOAD_IMAGE_ID } from "../upload-images.ts";
@@ -155,10 +154,6 @@ export class RemoteFilesRelay {
 	}
 }
 
-/**
- * Attachments and the `@` file list of agents on other machines: forwarded
- * actions (`act` frames, carrying the user) to the agent's home node.
- */
 export class RemoteAttachmentsRelay
 	extends RemoteFilesRelay
 	implements RemoteAttachments
@@ -286,7 +281,6 @@ export class RemoteAttachmentsRelay
 
 const localId = (address: string) => parseAddress(address).localId;
 
-/** Checks the offset and saved-file metadata from the home node. */
 function progressOf(reply: Record<string, unknown>): AttachmentProgress {
 	const received = reply.received;
 	const file = savedFile(reply.file);
@@ -305,7 +299,6 @@ function progressOf(reply: Record<string, unknown>): AttachmentProgress {
 	return { received, file };
 }
 
-/** A saved file as the home node reported it, checked for shape. */
 function savedFile(v: unknown): AttachmentSaved | null {
 	if (!v || typeof v !== "object") return null;
 	const f = v as Record<string, unknown>;

@@ -21,10 +21,6 @@ import { platformCommand } from "../win-command-sync.ts";
 export type JsoncParser = typeof import("jsonc-parser/lib/esm/main.js");
 let jsonc: JsoncParser | null = null;
 
-/**
- * Absolute path of a command on PATH (this process's, or `path`), or null
- * (setup's harness detection).
- */
 export function which(
 	cmd: string,
 	path = process.env.PATH ?? "",
@@ -45,20 +41,16 @@ export function which(
 			try {
 				if (!win) accessSync(full, constants.X_OK);
 				if (statSync(full).isFile()) return full;
-			} catch {
-				// Try the next candidate.
-			}
+			} catch {}
 		}
 	}
 	return null;
 }
 
-/** True when a path exists (setup's harness detection). */
 export function exists(path: string): boolean {
 	return existsSync(path);
 }
 
-/** A folder's entries; [] when it is missing (setup). */
 export function listDir(path: string): string[] {
 	try {
 		return readdirSync(path);
@@ -67,11 +59,6 @@ export function listDir(path: string): string[] {
 	}
 }
 
-/**
- * Hands this module the JSONC parser (see `loadJsonc` in jsonc.ts). Harness
- * drivers import this module, so it never imports the parser itself: the MCP
- * server, daemon and extension load the drivers but never edit configs.
- */
 export function useJsonc(parser: JsoncParser) {
 	jsonc = parser;
 }
@@ -86,7 +73,6 @@ const FORMAT: ModificationOptions = {
 };
 const backedUp = new Set<string>();
 
-/** Copies a file to `<file>.bak-pulsar-<timestamp>` once per run, before the first change. */
 function backup(file: string): string | null {
 	if (!existsSync(file) || backedUp.has(file)) return null;
 	const stamp = new Date()
@@ -116,7 +102,6 @@ export function readJsonc(file: string, strict = false): unknown {
 	return value;
 }
 
-/** Reads a nested value, e.g. getPath(obj, ["mcpServers", "pulsar"]). */
 export function getPath(value: unknown, path: JSONPath): unknown {
 	let current = value;
 	for (const key of path) {
@@ -126,7 +111,6 @@ export function getPath(value: unknown, path: JSONPath): unknown {
 	return current;
 }
 
-/** Sets (or with `undefined`, removes) one key in a JSON/JSONC file, keeping comments and layout. */
 export function editJson(file: string, path: JSONPath, value: unknown) {
 	const { applyEdits, modify, parse } = parser();
 	const text = existsSync(file) ? readFileSync(file, "utf8") : "{}\n";
@@ -137,7 +121,6 @@ export function editJson(file: string, path: JSONPath, value: unknown) {
 		return;
 	let next = applyEdits(text, modify(text, path, value, FORMAT));
 	if (value === undefined) {
-		// Removing our key can leave an empty parent we created ({"mcpServers": {}}); drop it too.
 		for (let depth = path.length - 1; depth > 0; depth--) {
 			const parentPath = path.slice(0, depth);
 			const parent = getPath(
@@ -159,9 +142,7 @@ export function editJson(file: string, path: JSONPath, value: unknown) {
 	writeFileSync(file, next);
 }
 
-/** Runs a harness CLI. Throws with its stderr on failure. */
 export function runCli(cmd: string, args: string[], env = process.env): string {
-	// Windows: npm installs harness CLIs as .cmd shims.
 	const run = platformCommand(cmd, args, { env });
 	return execFileSync(run.cmd, run.args, {
 		env,
@@ -186,7 +167,6 @@ export function tryCli(
 	}
 }
 
-/** The raw `key = value` pairs of one [section] in a TOML file (read-only). */
 export function tomlSection(
 	file: string,
 	section: string,
@@ -204,7 +184,6 @@ export function tomlSection(
 	return out;
 }
 
-/** Sets `key = value` (value is raw TOML) inside one [section] of a TOML file. */
 export function setTomlKey(
 	file: string,
 	section: string,

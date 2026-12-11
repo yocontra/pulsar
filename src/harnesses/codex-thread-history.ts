@@ -3,7 +3,6 @@ import { newParseState, type TranscriptPage } from "../transcripts/types.ts";
 import { codexRpc } from "./codex-rpc.ts";
 import { parseCodex } from "./codex-transcript.ts";
 
-/** Codex returns full contents for adds/deletes and unified hunks for updates. */
 function patchInput(changes: unknown): string | null {
 	if (!Array.isArray(changes)) return null;
 	const lines: string[] = [];
@@ -35,7 +34,6 @@ function patchInput(changes: unknown): string | null {
 		: null;
 }
 
-/** Convert public app-server history to the same records used by the rollout parser. */
 function records(item: Record<string, unknown>, timestamp: number) {
 	const id = str(item.id);
 	if (!id) return [];

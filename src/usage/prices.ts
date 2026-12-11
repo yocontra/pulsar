@@ -1,5 +1,3 @@
-/** Model prices (USD per million tokens) for the usage API estimate. */
-
 export const ACP_UNATTRIBUTED_MODEL = "Unattributed ACP usage";
 
 export interface Price {
@@ -44,12 +42,9 @@ function group(models: string[], price: Price): [string, Price][] {
 	return models.map((m) => [m, price]);
 }
 
-/** Default standing API prices (Nov 2026); unpriced models stay null. */
 export const DEFAULT_PRICES: Record<string, Price> = Object.fromEntries([
-	// Google Gemini Enterprise (Antigravity)
 	["antigravity:claude-opus-5-5", listed(4, 0.2, 20, 5, 8)],
 	["antigravity:claude-sonnet-5-5", listed(2, 0.2, 10, 2.5, 4)],
-	// Anthropic
 	...group(["claude-fable-5-2", "claude-mythos-5-2"], anthropic(8, 40, 0.2)),
 	...group(["claude-fable-5-1", "claude-mythos-5-1"], anthropic(10, 50, 0.25)),
 	["claude-fable-5", anthropic(10, 50)],
@@ -63,7 +58,6 @@ export const DEFAULT_PRICES: Record<string, Price> = Object.fromEntries([
 	["claude-sonnet-4-6", anthropic(3, 15)],
 	["claude-haiku-5-5", anthropic(0.1, 0.5)],
 	["claude-haiku-4-5", anthropic(1, 5)],
-	// OpenAI
 	["gpt-6.2-astra", listed(8, 0.4, 40, 10, 20)],
 	...group(["gpt-6.2-sol", "gpt-6.1-sol"], listed(2, 0.1, 10, 2.5, 5)),
 	["gpt-6.1-terra", listed(1, 0.05, 5, 1.25, 2.5)],
@@ -89,11 +83,9 @@ export const DEFAULT_PRICES: Record<string, Price> = Object.fromEntries([
 	...group(["gpt-5.1-codex", "gpt-5-codex"], listed(1.07, 0.107, 8.5)),
 	["gpt-5.1-codex-max", listed(1.25, 0.125, 10)],
 	["gpt-5.1-codex-mini", listed(0.25, 0.025, 2)],
-	// DeepSeek
 	...group(["deepseek-flash", "deepseek-v4.1-flash"], listed(0.15, 0.003, 0.6)),
 	["deepseek-v4-pro", listed(0.66, 0.022, 1.98)],
 	["deepseek-v4-flash-0731", listed(0.13, null, 0.26)],
-	// Google Gemini API
 	["gemini-4-neon", listed(3, 0.15, 15)],
 	...group(["gemini-4-carbon", "gemini-4-argon"], listed(4, 0.2, 20)),
 	["gemini-4-hydrogen", listed(1.5, 0.075, 7.5)],
@@ -102,7 +94,6 @@ export const DEFAULT_PRICES: Record<string, Price> = Object.fromEntries([
 	["gemini-3.1-flash-lite", listed(0.25, 0.025, 1.5)],
 	["gemini-3.1-pro-preview", listed(2, 0.2, 12)],
 	["gemini-3-flash-preview", listed(0.5, 0.05, 3)],
-	// xAI
 	...group(["grok-4.7", "grok-4.6"], listed(2, 0.5, 6)),
 	["grok-4.5", listed(2, 0.3, 6)],
 	...group(
@@ -115,7 +106,6 @@ export const DEFAULT_PRICES: Record<string, Price> = Object.fromEntries([
 		listed(1.25, 0.2, 2.5),
 	),
 	["grok-build-0.1", listed(1, 0.2, 2)],
-	// Open-weight & other (OpenCode Zen)
 	["gemini-3.5-flash", listed(1.5, 0.15, 9)],
 	["glm-5.3", listed(1.4, 0.26, 4.4)],
 	["glm-5.3-flash", listed(0.15, 0.03, 0.5)],
@@ -134,23 +124,16 @@ export const DEFAULT_PRICES: Record<string, Price> = Object.fromEntries([
 	["qwen3.5-plus", listed(0.2, 0.02, 1.2, 0.25)],
 ]);
 
-/**
- * Appended to the model id of a record a local model answered (see
- * src/usage/local.ts), like Claude's `[1m]`. Kept here so the web app
- * can read it without the scanner's file access.
- */
 export const LOCAL_TAG = "[local]";
 
 export const isLocalModel = (model: string) => model.endsWith(LOCAL_TAG);
 
-/** The model id without the local tag, for display. */
 export const modelName = (model: string) =>
 	isLocalModel(model) ? model.slice(0, -LOCAL_TAG.length) : model;
 
 export const tagLocal = (model: string) =>
 	isLocalModel(model) ? model : `${model}${LOCAL_TAG}`;
 
-/** What a local model's tokens cost. */
 export const LOCAL_PRICE: Price = {
 	input: 0,
 	output: 0,
@@ -159,7 +142,6 @@ export const LOCAL_PRICE: Price = {
 	cacheWrite1h: 0,
 };
 
-/** Price fields, for validating an edit. */
 export const PRICE_FIELDS = [
 	"input",
 	"output",
@@ -168,11 +150,6 @@ export const PRICE_FIELDS = [
 	"cacheWrite1h",
 ] as const;
 
-/**
- * Model ids as harnesses write them: a provider prefix (`anthropic/…`,
- * `openai/…`, `opencode-go/…`, `anthropic.…` on Bedrock), a date suffix
- * (`-20260101`, `@20260101`, `-2026-01-01`), `-latest`, or a `[1m]` tag.
- */
 export function normalizeModel(model: string): string {
 	let m = model.trim().toLowerCase();
 	m = m.replace(/\[[^\]]*\]$/, "");
@@ -187,18 +164,8 @@ export function normalizeModel(model: string): string {
 	return m;
 }
 
-/** What may follow a table key in a model id it covers: version numbers or a date. */
 const VERSION_TAIL = /^\d+(?:[-.]\d+)*$/;
 
-/**
- * The price for a model: the table key that is the model id, or else the
- * longest key the id extends with a version number or date
- * (`claude-opus-4` covers `claude-opus-4-8`, `deepseek-v4.1-flash` covers
- * `deepseek-v4.1-flash-1017`). A variant name after the key never matches,
- * so `gpt-5` does not price `gpt-5-mini` or `gpt-5-search-api`. Custom
- * entries win over defaults with the same key. A local model's tokens
- * cost nothing. Null when nothing matches (unpriced).
- */
 export function priceFor(
 	model: string,
 	table: ReadonlyMap<string, Price | null>,
@@ -222,7 +189,6 @@ export function priceFor(
 	return best?.price ?? null;
 }
 
-/** Defaults overlaid with the operator's edits (a custom null removes a default). */
 export function priceTable(
 	custom: Record<string, Price | null>,
 ): Map<string, Price | null> {
@@ -241,9 +207,6 @@ export interface TokenCounts {
 	output: number;
 }
 
-/** Anthropic applies the fivefold Haiku 5.5 rate to the entire request
- * above 100K input tokens, including cache reads and writes.
- * https://platform.claude.com/docs/en/about-claude/pricing */
 export function hasHaikuContextTier(model: string): boolean {
 	return /^(?:anthropic\/)?claude-haiku-5-5(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2}|-latest)?(?:\[1m\])?$/i.test(
 		model,
@@ -253,11 +216,9 @@ export function hasHaikuContextTier(model: string): boolean {
 export const cacheWrites = (t: TokenCounts) =>
 	t.cacheWrite5m + t.cacheWrite1h + (t.cacheWriteUnspecified ?? 0);
 
-/** Every token the models read or wrote. */
 export const processed = (t: TokenCounts) =>
 	t.input + (t.inputUnspecified ?? 0) + t.cacheRead + cacheWrites(t) + t.output;
 
-/** Dollars for some tokens at a price. */
 export function costOf(t: TokenCounts, p: Price): number {
 	const cost = tokenCosts(t, p);
 	return cost.input + cost.output + cost.cacheRead + cost.cacheWrite;
@@ -274,7 +235,6 @@ export function tokenCosts(t: TokenCounts, p: Price) {
 	};
 }
 
-/** Adds the long-context billing weight without changing the recorded token counts. */
 export function billableTokens(
 	t: TokenCounts & { longContext?: TokenCounts },
 	harness: string,

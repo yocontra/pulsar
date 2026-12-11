@@ -47,7 +47,6 @@ function editedWorktree(
 		kind !== "notebook"
 	)
 		return false;
-	// Some versions of the editor tool handle read-only "view" too.
 	if (obj(tool.input)?.command === "view") return false;
 	const paths = tool.detail?.edits
 		? tool.detail.edits.flatMap((e) => [e.path, e.oldPath ?? ""])
@@ -61,8 +60,6 @@ function editedWorktree(
 		if (!path || /^[a-z][\w+.-]*:\/\//i.test(path)) return false;
 		const base = tool.cwd && tool.cwd !== cwd ? tool.cwd : canonicalCwd;
 		const target = resolve(base, path);
-		// Git reports the canonical worktree root, while tool paths can use the
-		// original working folder's alias (for example /var on macOS).
 		const normalized = target.startsWith(`${cwd}${sep}`)
 			? resolve(canonicalCwd, relative(cwd, target))
 			: target;
@@ -75,8 +72,6 @@ function editedWorktree(
 	});
 }
 
-/** Native database transcripts can put a result and its call on adjacent pages.
- * Walk backwards and carry just the outcome while looking for its call. */
 async function polledHistory(
 	source: Extract<TranscriptSource, { kind: "poll" }>,
 	cwd: string,
@@ -111,7 +106,6 @@ async function polledHistory(
 	return null;
 }
 
-/** Check the exact transcript for recent changes in this Git worktree. */
 export async function hasHistoricalEdits(
 	transcript: ResolvedTranscript | null,
 	cwd: string,
@@ -144,8 +138,6 @@ export async function hasHistoricalEdits(
 			.toString("utf8")
 			.split("\n")) {
 			if (!line) continue;
-			// pi/OMP edit results can include large before/after snapshots alongside
-			// a small edit patch. The enclosing history read is already bounded.
 			if (
 				line.length > RECORD_BYTES &&
 				!(
@@ -163,9 +155,7 @@ export async function hasHistoricalEdits(
 						.some((event) => editedWorktree(event, cwd, root, canonicalCwd))
 				)
 					return true;
-			} catch {
-				// A damaged record must not hide earlier or later edits.
-			}
+			} catch {}
 		}
 		return incomplete ? null : false;
 	} finally {

@@ -35,7 +35,6 @@ import { defined } from "./util.ts";
 
 export type QueueAction = RemoteQueueAct["action"];
 
-/** Receipt states a message can still be withdrawn or edited in. */
 const WAITING = new Set(["queued", "held"]);
 
 const WHY = {
@@ -60,11 +59,9 @@ export class Queue {
 		id: string,
 		as: Principal,
 	) => Promise<Agent | undefined>;
-	/** When each local agent's current busy stretch began (from `agent:status`). */
 	private busySince = new Map<string, number>();
 	private readonly events: EventBus;
 	private off: (() => void) | null = null;
-	/** Before the first status change seen, a busy agent counts as busy since this. */
 	private readonly started = Date.now();
 
 	constructor(deps: {
@@ -91,7 +88,6 @@ export class Queue {
 			);
 	}
 
-	/** Follows turns (busy since when) on the event bus; `stop` lets go. */
 	start() {
 		if (this.off) return;
 		this.off = this.events.on("agent:status", ({ agentId, to, at }) => {
@@ -150,7 +146,6 @@ export class Queue {
 		const agent = await this.target(agentId, p);
 		if (!agent) fail("not_found", `no agent ${agentId}`);
 		if (action === "edit") checkBody(opts.body);
-		// This node's outbox: the message has not left for the agent's machine.
 		const parts = isRemote(agent) ? splitAddress(agent.id) : null;
 		if (parts && this.store.outboxIsSending(parts.machineId, messageId))
 			fail("conflict", "It already left for that machine");
@@ -204,7 +199,6 @@ export class Queue {
 		return { ok: true, receipt };
 	}
 
-	/** Home-node handler for relayed own-message queue actions from a peer. */
 	async relayed(
 		user: Principal,
 		agentId: string,
@@ -223,14 +217,12 @@ export class Queue {
 			);
 		if (req.action === "edit") checkBody(req.body);
 		authorize(user, "send");
-		// A forwarded edit carries no proof: the message goes out unverified.
 		return this.apply(user, agentId, req.messageId, req.action, {
 			body: req.body,
 			verified: false,
 		});
 	}
 
-	/** One local agent's queue, as `p` sees it. */
 	local(p: Principal, agent: Agent): QueueItem[] {
 		const items: QueueItem[] = [];
 		const pushable = this.canPromote(agent);
@@ -280,7 +272,6 @@ export class Queue {
 		return items;
 	}
 
-	/** What waits in this node's outbox for a remote agent. */
 	outbox(p: Principal, agent: Agent): QueueItem[] {
 		const parts = splitAddress(agent.id);
 		if (!parts) return [];
@@ -389,7 +380,6 @@ export class Queue {
 		}
 	}
 
-	/** An action on a message in this node's outbox for a remote agent. */
 	private applyOutbox(
 		user: Principal,
 		agent: Agent,
@@ -438,7 +428,6 @@ export class Queue {
 		}
 	}
 
-	/** True while a harness-held message waits for the current turn to end. */
 	private waitsForIdle(agent: Agent, message: Message, r: Receipt): boolean {
 		if (
 			agent.status !== "busy" ||
@@ -550,7 +539,6 @@ export class Queue {
 	}
 }
 
-/** The operator sent it from the app: `user:<login>` here, `<machine>/user:<login>` from a peer. */
 export function isMine(p: Principal, m: Pick<Message, "fromId">): boolean {
 	if (p.kind !== "human") return false;
 	const id = `user:${p.login}`;

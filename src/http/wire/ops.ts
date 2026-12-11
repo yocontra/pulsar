@@ -221,13 +221,10 @@ export interface AgentModes {
 	canSwitch: boolean;
 	reason?: string;
 	note?: string;
-	/** Daemon-level YOLO auto-approve is active for this session and its subagents. */
 	yolo?: boolean;
-	/** Pulsar can intercept and auto-approve permissions for this session. */
 	canYolo?: boolean;
 }
 
-/** `POST /agents/:id/yolo` response. */
 export interface YoloResult {
 	agentId: string;
 	yolo: boolean;

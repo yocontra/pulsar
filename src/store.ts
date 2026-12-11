@@ -114,12 +114,7 @@ const ensureCols = (
 		if (afterSql) db.exec(afterSql);
 	});
 
-/**
- * Migrations by `PRAGMA user_version`: entry i takes the schema from version
- * i + 1 to i + 2. Additive only (new tables, new columns with defaults).
- */
 export const MIGRATIONS: MigrationStep[] = [
-	// 2: machine id, message origin, and the tables the pool uses.
 	`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ALTER TABLE messages ADD COLUMN origin_machine TEXT DEFAULT NULL;
 ALTER TABLE messages ADD COLUMN received_at INTEGER NOT NULL DEFAULT 0;
@@ -152,7 +147,6 @@ CREATE TABLE IF NOT EXISTS audit (
 	op TEXT NOT NULL, target TEXT, detail TEXT, ok INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);`,
-	// 3: federation state surviving restart + pool members.
 	ensure((db) => {
 		ensureCol(db, "outbox", "sender");
 		ensureCol(db, "peers", "port", "INTEGER DEFAULT NULL");
@@ -165,7 +159,6 @@ CREATE TABLE IF NOT EXISTS pool_members (
 	node_id TEXT PRIMARY KEY, name TEXT NOT NULL, login TEXT, verdict TEXT NOT NULL, at INTEGER NOT NULL
 );`);
 	}),
-	// 4: approval context + Web Push subscriptions.
 	ensure((db) => {
 		addCols(db, "approvals", [
 			"harness",
@@ -190,12 +183,10 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 			"INTEGER NOT NULL DEFAULT 0",
 		);
 	}),
-	// 5: hot reads for full inboxes and replies.
 	ensureSql(
 		`CREATE INDEX IF NOT EXISTS receipts_queued ON receipts(agent_id) WHERE state = 'queued';
 CREATE INDEX IF NOT EXISTS messages_reply_to ON messages(reply_to);`,
 	),
-	// 6: durable delivery bookkeeping.
 	ensure((db) => {
 		ensureCol(db, "messages", "tracked", "INTEGER NOT NULL DEFAULT 0");
 		addCols(db, "receipts", [
@@ -211,9 +202,7 @@ CREATE INDEX IF NOT EXISTS messages_reply_to ON messages(reply_to);`,
 CREATE INDEX IF NOT EXISTS receipts_resume ON receipts(resume_key) WHERE resume_key IS NOT NULL;`,
 		);
 	}),
-	// 7: interactions on relayed prompts.
 	ensureCols("approvals", ["kind", "prompt", "answer", "source"]),
-	// 8: token usage tables.
 	ensureSql(`CREATE TABLE IF NOT EXISTS usage_hourly (
 	hour INTEGER NOT NULL, harness TEXT NOT NULL, model TEXT NOT NULL, project TEXT NOT NULL, session TEXT NOT NULL,
 	input INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, cache_write_5m INTEGER NOT NULL DEFAULT 0,
@@ -228,7 +217,6 @@ CREATE TABLE IF NOT EXISTS usage_files (
 );
 CREATE INDEX IF NOT EXISTS usage_files_session ON usage_files(harness, session);
 CREATE TABLE IF NOT EXISTS usage_seen (key INTEGER PRIMARY KEY, at INTEGER NOT NULL);`),
-	// 9: push notification preferences and recent agent interest.
 	ensure((db) => {
 		addCols(db, "push_subscriptions", [
 			"turns",
@@ -239,7 +227,6 @@ CREATE TABLE IF NOT EXISTS usage_seen (key INTEGER PRIMARY KEY, at INTEGER NOT N
 			"CREATE TABLE IF NOT EXISTS agent_interest (agent_id TEXT PRIMARY KEY, at INTEGER NOT NULL);",
 		);
 	}),
-	// 10: message search tables.
 	ensureSql(`CREATE TABLE IF NOT EXISTS search_docs (
 	id INTEGER PRIMARY KEY, agent_id TEXT NOT NULL, event_id TEXT NOT NULL, ts INTEGER NOT NULL,
 	role TEXT NOT NULL, sender TEXT, text TEXT NOT NULL, cursor TEXT, UNIQUE (agent_id, event_id)
@@ -248,31 +235,25 @@ CREATE INDEX IF NOT EXISTS search_docs_ts ON search_docs(ts);
 CREATE TABLE IF NOT EXISTS search_state (
 	agent_id TEXT PRIMARY KEY, path TEXT, top INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
 );`),
-	// 11: device that proved an app decision.
 	ensureCols("approvals", ["decided_on"]),
-	// 12: session history.
 	ensureSql(
 		"CREATE TABLE IF NOT EXISTS session_history (id TEXT PRIMARY KEY, binding TEXT NOT NULL)",
 	),
-	// 13: native response usage.
 	ensureSql(`CREATE TABLE IF NOT EXISTS usage_native_responses (
 	session TEXT NOT NULL, response TEXT NOT NULL, at INTEGER NOT NULL, model TEXT NOT NULL,
 	input INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, output INTEGER NOT NULL,
 	PRIMARY KEY(session,response)
 );
 CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response,at,session);`),
-	// 14: claude adjusted usage.
 	ensureSql(
 		"CREATE TABLE IF NOT EXISTS usage_claude_adjusted (key INTEGER PRIMARY KEY, at INTEGER NOT NULL)",
 	),
-	// 15: uploaded images and message refs.
 	ensure((db) => {
 		ensureCol(db, "messages", "image_refs", "TEXT");
 		db.exec(
 			"CREATE TABLE IF NOT EXISTS uploaded_images (id TEXT PRIMARY KEY, login TEXT NOT NULL, agent TEXT NOT NULL, path TEXT NOT NULL, mime_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, expires INTEGER NOT NULL)",
 		);
 	}),
-	// 16: archive links retain short names.
 	ensure((db) => {
 		if (hasColumn(db, "agent_names", "agent_id")) return;
 		db.exec(`CREATE TABLE agent_names (agent_id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, base TEXT);
@@ -286,7 +267,6 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 			) WHERE name IS NOT NULL AND instr(id,'/') = 0
 			ORDER BY seen DESC, id;`);
 	}),
-	// 17: clean up pi/OMP resume-key aliases from schema 16.
 	`CREATE TEMP TABLE imported_name_aliases AS
 	SELECT a.agent_id, a.name FROM agent_names a
 	WHERE a.base IS NULL AND (
@@ -305,15 +285,12 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 		AND NOT EXISTS (SELECT 1 FROM agent_names b WHERE b.agent_id!=a.agent_id AND (b.base=a.base OR b.name=a.base))
 		AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.agent_id=a.agent_id AND i.name IS NOT NULL AND instr(i.name,'@')=0);
 	DROP TABLE imported_name_aliases;`,
-	// 18: unspecified cache write tokens.
 	ensureCols("usage_hourly", [
 		["cache_write_unspecified", "INTEGER NOT NULL DEFAULT 0"],
 	]),
-	// 19: unspecified input tokens.
 	ensureCols("usage_hourly", [
 		["input_unspecified", "INTEGER NOT NULL DEFAULT 0"],
 	]),
-	// 20: context tier request receipts.
 	`CREATE TABLE IF NOT EXISTS usage_context_requests (
 		key INTEGER NOT NULL, ordinal INTEGER NOT NULL, hour INTEGER NOT NULL,
 		harness TEXT NOT NULL, model TEXT NOT NULL, session TEXT NOT NULL,
@@ -327,7 +304,6 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 	WHERE harness='claude' AND json_valid(state) AND session IN (
 		SELECT session FROM usage_hourly WHERE harness='claude' AND model LIKE '%haiku-5-5%'
 	);`,
-	// 21: outgoing previews and media budget.
 	`CREATE TABLE IF NOT EXISTS outgoing_previews (
 		agent TEXT NOT NULL, message_id TEXT NOT NULL, upload TEXT NOT NULL, ref TEXT NOT NULL,
 		published INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(agent, message_id, upload)
@@ -344,9 +320,7 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 		END;`,
 			)
 			.join(""),
-	// 22: search_state poll column.
 	ensureCols("search_state", [["poll", "TEXT"]]),
-	// 23: provider delivery tracking columns.
 	ensureCols(
 		"receipts",
 		[
@@ -356,17 +330,14 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 		],
 		"CREATE INDEX IF NOT EXISTS receipt_provider_checks ON receipts(provider_check_at) WHERE provider_check_at IS NOT NULL AND state IN ('sent','unknown');",
 	),
-	// 24: normalize unknown delivery state.
 	`UPDATE receipts SET state = 'unknown', due_at = NULL WHERE state IN ('nacked','failed','refused') AND (
 	  detail LIKE 'Delivery unknown:%'
 	  OR detail LIKE 'Dirac did not confirm the whisper. Delivery is unknown.%'
 	  OR detail = 'Pi could no longer confirm the message; delivery is unknown'
 	);`,
-	// 25: command approval push preference.
 	ensureCols("push_subscriptions", [
 		["command_approvals", "INTEGER NOT NULL DEFAULT 0"],
 	]),
-	// 26: queued_action column.
 	ensure((db) => {
 		if (hasColumn(db, "receipts", "queued_action")) return;
 		db.exec(`ALTER TABLE receipts ADD COLUMN queued_action TEXT NOT NULL DEFAULT 'wait';
@@ -375,7 +346,6 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 				detail LIKE 'push failed%' OR detail LIKE 'declined for now%' OR detail LIKE 'redelivering after%'
 			);`);
 	}),
-	// 27: session sharing and reply proof columns.
 	ensure((db) => {
 		ensureCol(db, "approvals", "conversation_key", "TEXT");
 		addCols(db, "messages", [
@@ -389,14 +359,11 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 			["proof_required", "INTEGER NOT NULL DEFAULT 0"],
 		]);
 	}),
-	// 28: session sharing state.
 	`CREATE TABLE IF NOT EXISTS session_sharing (
 		session TEXT PRIMARY KEY, operator TEXT NOT NULL, shared INTEGER NOT NULL,
 		revision INTEGER NOT NULL
 	);`,
-	// 29: ordered_done receipt column.
 	ensureCols("receipts", [["ordered_done", "INTEGER NOT NULL DEFAULT 0"]]),
-	// 30: Agent lineage, soft-archive, profiles, and project prefs.
 	ensureSql(`CREATE TABLE IF NOT EXISTS agent_lineage (
 	agent_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL
 );
@@ -413,10 +380,8 @@ CREATE TABLE IF NOT EXISTS project_prefs (
 	root TEXT PRIMARY KEY, default_profile_id TEXT, copy_env INTEGER NOT NULL DEFAULT 1,
 	setup_cmd TEXT, updated_at INTEGER NOT NULL
 );`),
-	// 31: hot indexes for message creation ordering and sender lookups.
 	ensureSql(`CREATE INDEX IF NOT EXISTS messages_created ON messages(created_at);
 CREATE INDEX IF NOT EXISTS messages_from ON messages(from_id, created_at);`),
-	// 32: turn checkpoints, commit attributions, and rolling agent summaries.
 	ensureSql(`CREATE TABLE IF NOT EXISTS turn_checkpoints (
 	id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, cwd TEXT NOT NULL,
 	repo_root TEXT NOT NULL, turn_id TEXT, event_id TEXT, label TEXT, ref TEXT NOT NULL UNIQUE,
@@ -434,7 +399,6 @@ CREATE INDEX IF NOT EXISTS commit_attributions_repo ON commit_attributions(repo_
 CREATE TABLE IF NOT EXISTS agent_summaries (
 	agent_id TEXT PRIMARY KEY, summary TEXT NOT NULL, turn_id TEXT, updated_at INTEGER NOT NULL
 );`),
-	// 33: multi-agent bus rooms, swarm board members, and room messages.
 	ensureSql(`CREATE TABLE IF NOT EXISTS rooms (
 	slug TEXT PRIMARY KEY, title TEXT NOT NULL, goal TEXT, kind TEXT NOT NULL DEFAULT 'room',
 	created_by TEXT NOT NULL, created_by_name TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
@@ -453,7 +417,6 @@ CREATE TABLE IF NOT EXISTS room_messages (
 	reply_to TEXT, pinned INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS room_messages_slug_seq ON room_messages(room_slug, seq);`),
-	// 34: Bus task lanes, cron & heartbeat schedules, and workflow run logs.
 	ensure((db) => {
 		ensureCol(db, "messages", "payload_json", "TEXT");
 		db.exec(`CREATE TABLE IF NOT EXISTS lanes (
@@ -488,7 +451,6 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 );
 CREATE INDEX IF NOT EXISTS workflow_runs_at ON workflow_runs(started_at DESC);`);
 	}),
-	// 35 (M7): Universal HITL payloads & command deny/confirm guardrails.
 	ensureSql(`CREATE TABLE IF NOT EXISTS hitl_requests (
 	id TEXT PRIMARY KEY, message_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL,
 	kind TEXT NOT NULL, title TEXT, body TEXT NOT NULL, payload_json TEXT NOT NULL,
@@ -502,7 +464,6 @@ CREATE TABLE IF NOT EXISTS command_rules (
 	created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS command_rules_enabled ON command_rules(enabled, created_at);`),
-	// 36: remove any pre-existing orphaned child rows left before foreign_keys = ON.
 	ensureSql(`DELETE FROM room_members WHERE room_slug NOT IN (SELECT slug FROM rooms);
 DELETE FROM room_messages WHERE room_slug NOT IN (SELECT slug FROM rooms);
 DELETE FROM lane_tasks WHERE lane_slug NOT IN (SELECT slug FROM lanes);

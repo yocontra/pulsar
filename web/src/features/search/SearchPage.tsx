@@ -1,9 +1,3 @@
-/**
- * The phone's message search (`#/search`, "See all" from Home's "In
- * messages"): transcript messages that match, across the pool, with the
- * same snippets as Cmd-K on the desktop. Tapping one opens its session at
- * that message, with the find bar on top.
- */
 import { Searchbar } from "konsta/react";
 import { MessageSquareTextIcon } from "lucide-react";
 import { useEffect, useState } from "react";

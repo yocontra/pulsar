@@ -1,29 +1,14 @@
 import { slug } from "../git.ts";
 
-/**
- * Session names the harness itself gives (docs/adapters.md, "Names"). A
- * driver, scan or extension puts the raw name in agent meta under
- * `harnessName` (Claude's older wire key `claudeName` still counts) and
- * where it came from under `harnessNameSource`: `user` for a rename
- * (`/rename`, `/name`), `auto` for a title the harness made up.
- */
-
 export type NameSource = "user" | "auto";
 
 export const NAME_KEY = "harnessName";
 export const NAME_SOURCE_KEY = "harnessNameSource";
 
-/** Longest name a harness title turns into (cut at a word boundary). */
 const MAX_NAME = 40;
 
-/** Titles a harness shows before it has a real one. */
-const PLACEHOLDERS = [
-	/^new session\b/i, // OpenCode: "New session - 2026-11-18T…"
-	/^child session\b/i, // OpenCode subagent sessions
-	/^untitled\b/i,
-];
+const PLACEHOLDERS = [/^new session\b/i, /^child session\b/i, /^untitled\b/i];
 
-/** Words a cut name should not end on. */
 const DANGLING = new Set([
 	"a",
 	"an",
@@ -43,7 +28,6 @@ const DANGLING = new Set([
 	"with",
 ]);
 
-/** The raw harness name in agent meta, if any. */
 export function harnessNameOf(
 	meta: Record<string, string> | undefined,
 ): { raw: string; source: NameSource } | null {
@@ -53,10 +37,6 @@ export function harnessNameOf(
 	return { raw, source };
 }
 
-/**
- * The pulsar name an agent's meta gives, or null. Claude's names are
- * already short slugs and are taken as they are (only slugged), as before.
- */
 export function pulsarNameFor(
 	meta: Record<string, string> | undefined,
 ): string | null {
@@ -70,14 +50,6 @@ export function pulsarNameFor(
 	return claude ? slug(claude) || claude : null;
 }
 
-/**
- * The pulsar name for a harness session name: a slug of at most 40
- * characters. A longer one is cut at a word boundary, and not left on a
- * dangling "and" or "the". omp's generated titles look like
- * `🐝 SWARM: Swarm-review first program`; for generated titles the
- * upper-case category goes. Placeholders and names with no letters or
- * digits give null (the agent keeps its other name).
- */
 export function nameFromHarness(
 	raw: string,
 	source: NameSource = "user",

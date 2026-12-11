@@ -1,8 +1,3 @@
-/**
- * The phone's message results: the search (debounced, cancelled when the
- * query changes) and the rows, shared by Home's "In messages" section
- * (HomeResults.tsx) and the search page (SearchPage.tsx).
- */
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircleIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -37,7 +32,6 @@ export type Result =
 			continuationFailed: boolean;
 	  };
 
-/** The pool's message hits for `q` (idle under 3 letters or when `off`). */
 export function useMessageSearch(
 	q: string,
 	off: boolean,
@@ -153,7 +147,6 @@ export function SearchRetry({
 	);
 }
 
-/** Shared loading / error / partial / empty states for message search lists. */
 export function SearchMessageStatus({
 	result,
 	emptyLabel = "No messages match",
@@ -251,7 +244,6 @@ export function SessionMatches({
 	);
 }
 
-/** One hit: the agent's mark, its name and when, then the snippet. Opens its session at the match. */
 export function HitRow({
 	hit,
 	res,

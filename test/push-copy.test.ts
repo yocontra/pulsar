@@ -19,8 +19,6 @@ import {
 import { summarizeTurn } from "../src/service/turn-summary.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
 
-/** Synthetic data only: names, paths and tokens here are made up. */
-
 const who: Who = { name: "auth-fix", project: "webshop", machine: null };
 const REF = "AbCdEfGhIjKlMnOpQrStUv";
 const TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";

@@ -1,5 +1,3 @@
-/** Browser-pure helpers shared across `src/transcripts/`. Never import `node:*`. */
-
 export function obj(value: unknown): Record<string, unknown> | null {
 	return value && typeof value === "object" && !Array.isArray(value)
 		? (value as Record<string, unknown>)

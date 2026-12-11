@@ -37,7 +37,6 @@ function watchOn(f: FakeCodex) {
 }
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
-/** Waits (a few seconds at most) for the fake's frames to arrive. */
 const until = (ok: () => boolean) => baseUntil(ok, 2000, 5);
 
 const exec = (threadId: string, itemId: string, command = "rm -rf build") => ({
@@ -63,18 +62,15 @@ describe("Codex prompts answered from the app (app-server client)", () => {
 		const w = watchOn(f);
 		expect(await w.sync([T1, T2])).toBe(true);
 		expect(w.covers(T1)).toBe(true);
-		// T2 isn't loaded in the daemon (a --no-daemon TUI): never resumed.
 		expect(w.covers(T2)).toBe(false);
 		const resumes = f.calls.filter((c) => c.method === "thread/resume");
 		expect(resumes.map((c) => c.params)).toEqual([
 			{ threadId: T1, excludeTurns: true },
 		]);
-		// Asks for the experimental question requests.
 		expect(f.inits()[0]).toMatchObject({
 			clientInfo: { name: "pulsar" },
 			capabilities: { experimentalApi: true },
 		});
-		// Synced again: no second resume.
 		await w.sync([T1, T2]);
 		expect(f.calls.filter((c) => c.method === "thread/resume")).toHaveLength(1);
 	});
@@ -250,7 +246,6 @@ describe("Codex prompts answered from the app (app-server client)", () => {
 		});
 		await until(() => w.prompts(T1).length === 2);
 		const ps = w.prompts(T1);
-		// Shown, read-only; the dynamic tool call isn't shown at all.
 		expect(ps.map((p) => [p.tool, p.readOnly])).toEqual([
 			["permissions", true],
 			["exec", true],
@@ -271,15 +266,12 @@ describe("Codex prompts answered from the app (app-server client)", () => {
 		const key = w.prompts(T1)[0]!.key;
 		f.dropClients();
 		while (w.connected) await tick(5);
-		// Still shown (no flicker while reconnecting)...
 		expect(w.covers(T1)).toBe(true);
 		expect(w.prompts(T1).map((p) => p.key)).toEqual([key]);
-		// ...but not answerable until replayed on the new connection.
 		expect(await w.reply({ ...w.prompts(T1)[0]!, sessionId: T1 }, ALLOW)).toBe(
 			false,
 		);
 		await w.sync([T1]);
-		// The replay comes with the resume (maybe in a later chunk).
 		await until(() => w.connected);
 		await tick(50);
 		const [p] = w.prompts(T1);
@@ -400,7 +392,6 @@ describe("the Codex driver's prompts", () => {
 		cleanups.push(() => f.close());
 		f.loaded.add(T1);
 		f.request("item/commandExecution/requestApproval", exec(T1, "call_d"));
-		// T1's rollout: the delivered call, and one the app-server never sends.
 		const day = join(home, "sessions", "2026", "11", "21");
 		mkdirSync(day, { recursive: true });
 		const approval = (call_id: string, command: string[]) =>
@@ -427,7 +418,6 @@ describe("the Codex driver's prompts", () => {
 		expect(ps).toHaveLength(1);
 		expect(ps[0]).toMatchObject({ sessionId: T1, tool: "exec" });
 		expect(ps[0]!.readOnly).toBeUndefined();
-		// Ten seconds on, the undelivered call shows read-only (never missing).
 		setSystemTime(new Date(Date.now() + 11_000));
 		cleanups.push(() => setSystemTime());
 		const later = await source.pending([agent(T1), agent(T2)]);

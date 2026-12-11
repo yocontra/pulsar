@@ -12,7 +12,6 @@ export function kiloLineage(path: unknown): path is string[] {
 	);
 }
 
-/** The plugin signs the exact input after Kilo resolves its tool and session. */
 export function kiloToolClaim(
 	key: string,
 	root: string,
@@ -35,7 +34,6 @@ export function kiloToolClaim(
 		acpToolProof(key, id, tool, { args, issued, path }) !== proof
 	)
 		return;
-	// Preserve the original single-use nonce, even if the MCP call is replayed.
 	const callId = `${path.at(-1)}_${issued.toString(36)}_${id}`;
 	const scopeProof = acpToolProof(key, callId, tool, {
 		root: JSON.stringify(path),

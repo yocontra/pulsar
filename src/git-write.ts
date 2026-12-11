@@ -39,7 +39,6 @@ export const GIT_SAFE_CONFIG = [
 	"core.fsmonitor=false",
 ];
 
-/** Variables that would point git at another repo, index or object store. */
 const REPO_VARS = [
 	"GIT_DIR",
 	"GIT_WORK_TREE",
@@ -51,7 +50,6 @@ const REPO_VARS = [
 	"GIT_PREFIX",
 ];
 
-/** A program that prints nothing and fails: every askpass prompt says no. */
 const NO_ASKPASS =
 	process.platform === "darwin"
 		? "/usr/bin/false"
@@ -65,12 +63,6 @@ const NO_ASKPASS =
 				)
 			: "/bin/false";
 
-/**
- * The environment for git and gh in a worktree: the daemon's own, without
- * variables that redirect git, and with every prompt off. `sshCommand`: the
- * ssh command to run in batch mode (the operator's GIT_SSH_COMMAND or
- * core.sshCommand, else `ssh`).
- */
 export function safeGitEnv(
 	mode: "write" | "read" = "write",
 	sshCommand = process.env.GIT_SSH_COMMAND || "ssh",
@@ -91,7 +83,6 @@ export function safeGitEnv(
 		GIT_PAGER: "cat",
 		PAGER: "cat",
 		GIT_LITERAL_PATHSPECS: "1",
-		// gh: no prompts, no update check, plain output.
 		GH_PROMPT_DISABLED: "1",
 		GH_NO_UPDATE_NOTIFIER: "1",
 		GH_SPINNER_DISABLED: "1",
@@ -103,11 +94,6 @@ export function safeGitEnv(
 	return env;
 }
 
-/**
- * The top folder of the worktree that holds `cwd` (real path), or null when
- * `cwd` is not absolute or not inside a git worktree (a bare repo, a plain
- * folder, missing).
- */
 export async function worktreeRoot(cwd: string): Promise<string | null> {
 	if (!isAbsolute(cwd)) return null;
 	let dir: string;
@@ -137,7 +123,6 @@ export async function worktreeRoot(cwd: string): Promise<string | null> {
 	}
 }
 
-/** Runs `git <args>` in the worktree that holds `cwd`. Never throws. */
 export function runGit(
 	cwd: string,
 	args: string[],
@@ -146,7 +131,6 @@ export function runGit(
 	return run("git", cwd, args, opts);
 }
 
-/** Runs `gh <args>` in the worktree that holds `cwd`, with the same safe env. Never throws. */
 export function runGh(
 	cwd: string,
 	args: string[],
@@ -155,7 +139,6 @@ export function runGh(
 	return run("gh", cwd, args, opts);
 }
 
-/** Runs `glab <args>` in the worktree that holds `cwd`, with the same safe env. Never throws. */
 export function runGlab(
 	cwd: string,
 	args: string[],
@@ -164,7 +147,6 @@ export function runGlab(
 	return run("glab", cwd, args, opts);
 }
 
-/** The write running (or last queued) per worktree root. */
 const queues = new Map<string, Promise<unknown>>();
 
 async function run(
@@ -200,7 +182,6 @@ async function run(
 				lane: opts.lane ?? "user",
 				timeoutMs,
 				maxBuffer: opts.maxBuffer ?? 16 * 1024 * 1024,
-				// git removes its locks on SIGTERM; its hooks and ssh stop with it.
 				killSignal: "SIGTERM",
 				group: true,
 			},
@@ -208,7 +189,6 @@ async function run(
 		return result(cmd, root, r, timeoutMs);
 	};
 	if (mode === "read") return go();
-	// One write per worktree at a time: a second waits for the first.
 	const prev = queues.get(root) ?? Promise.resolve();
 	const next = prev.then(go, go);
 	queues.set(root, next);
@@ -219,7 +199,6 @@ async function run(
 	}
 }
 
-/** A git config value in the worktree, or null. */
 async function configured(root: string, key: string): Promise<string | null> {
 	const r = await exec(
 		"git",
@@ -253,7 +232,6 @@ function result(
 	if (r.overflow) return fail("overflow", `${cmd} wrote too much output`);
 	if (r.code === null && /ENOENT|not found/i.test(r.error ?? ""))
 		return fail("spawn", `${cmd} is not installed on this machine`);
-	// git's own last "fatal:"/"error:" line, else the last line it wrote.
 	const lines = stderr
 		.split("\n")
 		.map((l) => l.trim())

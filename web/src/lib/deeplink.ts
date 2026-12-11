@@ -127,10 +127,6 @@ export function stripDeepLinkUrl(urlHref: string): string {
 	return `${u.pathname}${u.search}${u.hash}`;
 }
 
-/**
- * Safely prefills an operator draft from URL deep-link parameters (`?prompt=...`).
- * Never auto-sends, never auto-launches, and strips URL parameters after staging.
- */
 export function consumeUrlDeepLink(): boolean {
 	if (typeof location === "undefined") return false;
 	const parsed = parsePromptDeepLink(location.search, location.hash);
@@ -182,7 +178,6 @@ export function consumeUrlDeepLink(): boolean {
 	return true;
 }
 
-/** Reads and consumes a staged prompt deep link matching this composer/builder target. */
 export function takePendingDeepLink(match: {
 	keys?: string[];
 	agentId?: string | null;
@@ -209,7 +204,6 @@ export function takePendingDeepLink(match: {
 	}
 }
 
-/** Applies any staged deep link matching `match` immediately and on future events. */
 export function subscribeDeepLink(
 	match: Parameters<typeof takePendingDeepLink>[0],
 	onPrompt: (prompt: string) => void,

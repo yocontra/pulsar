@@ -20,7 +20,6 @@ function varint(bytes: Uint8Array, offset: number) {
 
 type Slice = { at: number; length: number };
 
-/** Seek over prompt and history fields. Only token and model metadata leave the source DB. */
 function generation(db: DatabaseSync, idx: number, size: number) {
 	const query = db.prepare(
 		"SELECT substr(data,?,?) AS part FROM gen_metadata WHERE idx=?",
@@ -50,7 +49,6 @@ function generation(db: DatabaseSync, idx: number, size: number) {
 				if (keys.includes(field)) found.set(field, { at, length: len.value });
 				at += len.value;
 			} else if (wire === 0) {
-				// Only the byte length matters when skipping uint64s.
 				let i = tag.offset;
 				while (i < header.length && header[i]! >= 128) i++;
 				if (i === header.length) throw new Error("Invalid generation scalar");
@@ -122,12 +120,10 @@ export function antigravityModel(
 			return null;
 		});
 	} catch {
-		/* A session may have no completed calls. */
 		return null;
 	}
 }
 
-/** Read one provider response per generation. A single response can produce many steps. */
 export function antigravityUsage(path: string, session: string) {
 	return withReadOnlyDbAsync(path, async (db) => {
 		db.exec("BEGIN");
@@ -182,9 +178,7 @@ export function antigravityUsage(path: string, session: string) {
 				};
 				if (rec.input || rec.output || rec.cacheRead || rec.cacheWrite5m)
 					records.push(rec);
-			} catch {
-				/* Ignore a malformed generation without dropping its neighbors. */
-			}
+			} catch {}
 		}
 		return { records, state };
 	});

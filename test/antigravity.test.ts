@@ -430,7 +430,6 @@ test.skipIf(process.platform === "win32")(
 			expect(
 				(await antigravityImagesByEnvelope(second, candidates, dir)).size,
 			).toBe(0);
-			// Never associate a replay frame if another turn repeats its ID, even without media.
 			insert.run(3, 14, 0, payload(14, envelope));
 			expect(
 				(await antigravityImagesByEnvelope(first, candidates, dir)).size,
@@ -575,7 +574,6 @@ test("Antigravity scan adopts a proved MCP process and leaves managed ACP regist
 		);
 		expect(daemon.service.registry.get(managed.agent.id)?.status).toBe("busy");
 		const switched = "af53a6d5-ed67-4901-a54e-c9d1941999d5";
-		// The next scan starts after the canonical registration.
 		daemon.service.registry.get(id)!.createdAt = Date.now() - 1;
 		await daemon.service.registry.runScan("antigravity", {
 			intervalMs: 20_000,
@@ -784,8 +782,6 @@ test("native attention follows the selected session's pending terminal dialog", 
 		db.prepare("UPDATE trajectory_meta SET cascade_id=?").run(first);
 		db.exec("INSERT INTO steps VALUES(4,15,3,0,NULL)");
 		expect(antigravityTerminalWait(first, dir)).toBeNull();
-		// A dialog stays visible next to parallel tool calls in any state: a
-		// sibling that finished first does not answer the dialog.
 		db.exec("DELETE FROM steps");
 		insert.run(
 			10,
@@ -807,7 +803,6 @@ test("native attention follows the selected session's pending terminal dialog", 
 				commands: ["printf parallel"],
 			});
 		}
-		// Once answered, the step leaves WAITING and the dialog is gone.
 		db.exec("UPDATE steps SET status=2 WHERE idx=10");
 		expect(antigravityTerminalWait(first, dir)).toBeNull();
 	} finally {
@@ -831,14 +826,12 @@ test("antigravitySession resolves root DB when log hints at a verified subagent 
 		writeFileSync(oldLog, logLine(first));
 		writeFileSync(newLog, logLine(second));
 
-		// Higher FD (f7) newer log still wins over f1 older log.
 		const files = antigravityFiles(
 			`fcwd\nn/work\nf1\nn${oldLog}\nf7\nn${newLog}\nf8\nn${conversations}/${first}.db`,
 			conversations,
 		);
 		expect(files.log).toBe(newLog);
 
-		// Link `second` as a child of `first` in conversation_summaries.db.
 		const sumDb = new DatabaseSync(join(dir, "conversation_summaries.db"));
 		sumDb.exec(
 			"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, title TEXT, last_modified_time INTEGER, status TEXT, killed INTEGER)",
@@ -853,7 +846,6 @@ test("antigravitySession resolves root DB when log hints at a verified subagent 
 		writeFileSync(join(conversations, `${first}.db`), "");
 		writeFileSync(join(conversations, `${second}.db`), "");
 
-		// Even with only root DB open and subagent hint in log, resolves back to root.
 		expect(
 			(
 				await antigravitySession(
@@ -863,7 +855,6 @@ test("antigravitySession resolves root DB when log hints at a verified subagent 
 			).sessionId,
 		).toBe(first);
 
-		// Even when both root and child DBs are open and log tracks child, resolves to root.
 		expect(
 			(
 				await antigravitySession(

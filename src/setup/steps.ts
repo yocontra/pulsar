@@ -3,63 +3,33 @@ import { meshIsOn } from "../http/config.ts";
 import { style } from "../style.ts";
 import type { SetupContext, Undo } from "./actions.ts";
 
-/** What a setup step gets from `pulsar setup` (or `pulsar mesh on`). */
 export interface StepContext {
-	/** `--yes`: no questions; a fix that needs the user fails instead of waiting. */
 	yes: boolean;
 	log: (line: string) => void;
-	/** Waits for Enter after a fix; false with `--yes`, without a terminal, or on `q`. */
 	waitEnter: (prompt: string) => Promise<boolean>;
-	/** Runs `fn` at the very end, after the summary and doctor (the mesh ends with the QR code). */
 	atEnd: (fn: () => Promise<void> | void) => void;
-	/** Records how to undo a change, so `pulsar setup --uninstall` takes it back. */
 	recordUndo: (client: string, undo: Undo) => void;
-	/** Where the stable copy lives and which node runs it (for hook commands). */
 	paths: Pick<SetupContext, "node" | "cli">;
-	/** The client column's width, so step rows line up with setup's rows. */
 	width?: number;
 }
 
 function stepLabel(id: string, ctx: Pick<StepContext, "width">): string {
 	if (ctx.width === undefined) return style.harness(id);
-	// The pad, plus one space: with the caller's own space, the 2-space gap `rows` uses.
 	return `${style.harness(id)}${" ".repeat(Math.max(0, ctx.width - id.length - 2) + 1)}`;
 }
 
-/**
- * One section of `pulsar setup` after the agent configs: it asks once
- * (`question`; `--yes` accepts), then runs. Add a step by appending to
- * `SETUP_STEPS`.
- */
 export interface SetupStep {
 	id: string;
-	/** A few words for the plan row, e.g. "approvals hook". */
 	summary: string;
-	/** The full change, for `--dry-run` and `--verbose`. */
 	describe: string;
 	question: string;
-	/**
-	 * True when the step doesn't apply: the user turned it off (a flag or an
-	 * env variable), or the client it is for isn't selected (`selected`: ids).
-	 */
 	skipped?: (flags: Record<string, unknown>, selected: string[]) => boolean;
-	/**
-	 * Read-only: "current" when an earlier run already set it up as this build
-	 * would, "stale" when it is set up but out of date. Either way the earlier
-	 * answer stands: the step runs (keeps or repairs it) without asking again.
-	 * Null when it isn't set up: the step asks.
-	 */
 	status?: (paths: StepContext["paths"]) => Promise<StepStatus>;
-	/** Resolves false when the step could not finish. */
 	run: (ctx: StepContext) => Promise<boolean>;
 }
 
 export type StepStatus = "current" | "stale" | null;
 
-/**
- * Runs one step: asks first only when it isn't set up yet (and not `--yes`),
- * so an existing install never gets the same question twice. False on failure.
- */
 export async function runSetupStep(
 	step: SetupStep,
 	ctx: StepContext,
@@ -82,7 +52,6 @@ export async function runSetupStep(
 	}
 }
 
-/** A step's `status`, where a failure to read it counts as not set up. */
 export async function stepStatus(
 	step: SetupStep,
 	ctx: Pick<StepContext, "paths">,
@@ -113,7 +82,6 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 		},
 		run: async (ctx) => {
 			const hooks = await spec.load();
-			// Already as this build would write it: nothing to say.
 			if (hooks.isCurrent(ctx.paths)) {
 				ctx.recordUndo(spec.client, hooks.undo());
 				return true;
@@ -131,7 +99,6 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 			const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
 				"./passkey-hint.ts"
 			);
-			// Unknown (no daemon yet) counts as none: setup offers a code at the end.
 			if (!(await localPasskeyCount()))
 				ctx.log(`  ${style.sym.warn} ${style.dim(NO_LOCAL_PASSKEY)}`);
 			return true;
@@ -139,32 +106,17 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 	};
 }
 
-/**
- * Claude Code permission prompts relayed to the app (approvals). Only in the
- * mesh: the app is where they are answered, so setup runs it only when the
- * mesh is on, and `pulsar mesh on` runs it too. `--no-approvals` skips it
- * and removes an earlier hook; `pulsar mesh off` and `--uninstall` remove it.
- */
 export const claudeApprovalsStep: SetupStep = approvalsStep(APPROVAL_HOOKS[0]!);
 
-/**
- * Google Antigravity permission prompts relayed to the app (approvals) via `PreToolUse`.
- * Only in the mesh: `--no-approvals` skips it and removes an earlier hook.
- */
 export const antigravityApprovalsStep: SetupStep = approvalsStep(
 	APPROVAL_HOOKS[1]!,
 );
 
-/**
- * The steps `pulsar setup` runs, in order, after configuring the agents. The
- * mesh is not one of them: setup asks about it at the end (`pulsar mesh on`).
- */
 export const SETUP_STEPS: SetupStep[] = [
 	claudeApprovalsStep,
 	antigravityApprovalsStep,
 ];
 
-/** Asks a yes/no question at the terminal; Enter gives `byDefault`. */
 export async function confirm(
 	question: string,
 	byDefault = true,

@@ -1,8 +1,3 @@
-/**
- * A subagent, pushed from its parent's page: the parent's name as the back
- * title, the subagent's name and state in the bar, its transcript and the
- * composer below (session/SubagentView.tsx).
- */
 import { EllipsisIcon, FolderTreeIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type { SubagentRow } from "../api/types.ts";

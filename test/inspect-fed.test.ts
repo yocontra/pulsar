@@ -10,13 +10,6 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 import { until } from "./helpers.ts";
 
-/**
- * `inspect_agent` across machines: an agent on one node reads an agent on
- * another node through its home node, and `view=files` brings the full
- * transcript and a patch that applies in a clean clone onto the caller's
- * machine, in parts.
- */
-
 setDefaultTimeout(30_000);
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";

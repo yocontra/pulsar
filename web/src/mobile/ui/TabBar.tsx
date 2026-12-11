@@ -1,10 +1,3 @@
-/**
- * The phone's tab bar (tabs.ts): a floating glass capsule on iOS, a
- * Material 3 bottom navigation bar on Android (Konsta's Tabbar follows the
- * theme). It shows on a tab's root page only; pushed pages cover it. Its
- * metrics are px (mobile/ui/ui.css), as a native bar's are: they don't
- * grow with the body text.
- */
 import { Icon, Tabbar, TabbarLink, ToolbarPane } from "konsta/react";
 import {
 	ChartColumnIcon,
@@ -126,8 +119,6 @@ function WorkspaceImpl() {
 
 const Workspace = observer(WorkspaceImpl);
 
-// AA in both themes: the link tint (lighter than the fill in dark), body
-// text when unselected, and the needs badge's own text color.
 const LINK = {
 	textIos: "text-[var(--ds-text)]",
 	textActiveIos: "text-[var(--ds-link)]",
@@ -142,13 +133,11 @@ function TabBarImpl() {
 	const shown = !expanded && atTabRoot.value;
 	const active = activeTab.value;
 	const needs = attention.value.length;
-	// Konsta places the active tab's highlight after mounting: no slide in.
 	const [settled, setSettled] = useState(false);
 	useEffect(() => {
 		const t = setTimeout(() => setSettled(true), 100);
 		return () => clearTimeout(t);
 	}, []);
-	// Tab roots pad their content for the bar (mobile/ui/ui.css).
 	useEffect(() => {
 		document.documentElement.classList.toggle("p-tabs", shown);
 	}, [shown]);

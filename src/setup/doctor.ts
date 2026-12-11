@@ -31,15 +31,10 @@ interface Status {
 	protocol: number;
 	pid: number;
 	agents: number;
-	/** Absent on older daemons. */
 	eventLoop?: LagStats;
-	/** Claude sessions on a hook without `--timeout`; absent on older daemons. */
 	oldHookSessions?: { name: string; pid: number | null }[];
-	/** Run by launchd/systemd; absent on older daemons. */
 	service?: boolean;
-	/** Whether it serves the app; absent on older daemons. */
 	app?: AppStatus;
-	/** App load errors devices reported lately; absent on older daemons. */
 	clientErrors?: ClientErrorSummary;
 }
 
@@ -55,7 +50,6 @@ async function latestVersion(): Promise<string | null> {
 	}
 }
 
-/** Daemon's PATH vs login shell's PATH (`json` runs under the service). */
 export function commandPath(
 	json: boolean,
 	shellPath: string | null,
@@ -64,7 +58,6 @@ export function commandPath(
 	return json ? shellPath : envPath;
 }
 
-/** Detected harnesses (`partial` when login shell PATH couldn't be read). */
 export function detectHarnesses<C extends { detect(path?: string): boolean }>(
 	clients: readonly C[],
 	json: boolean,
@@ -78,13 +71,11 @@ export function detectHarnesses<C extends { detect(path?: string): boolean }>(
 	};
 }
 
-/** A harness's `--version`: its first version number, else its first line. */
 export function parseVersion(out: string): string | null {
 	const m = out.match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/);
 	return m ? m[0] : out.split("\n")[0]?.trim().slice(0, 60) || null;
 }
 
-/** `PULSAR_BIN:<command>:<path>` and `PULSAR_PATH:<PATH>` lines from a shell's output. */
 export function parseBinLines(stdout: string): {
 	bins: Map<string, string>;
 	path: string | null;
@@ -96,10 +87,6 @@ export function parseBinLines(stdout: string): {
 	return { bins, path: path || null };
 }
 
-/**
- * Where a login shell finds each command: the operator's PATH, which the
- * daemon's service PATH is not. Null when the shell fails.
- */
 async function loginShellPaths(
 	bins: string[],
 ): Promise<ReturnType<typeof parseBinLines> | null> {
@@ -109,7 +96,6 @@ async function loginShellPaths(
 	} catch {}
 	shell ||= process.env.SHELL;
 	if (!shell || !isAbsolute(shell)) shell = "/bin/sh";
-	// Fixed command names only (driver ids), never input.
 	const script = `for c in ${bins.join(" ")}; do p=$(command -v "$c" 2>/dev/null) && printf '\\nPULSAR_BIN:%s:%s\\n' "$c" "$p"; done; printf '\\nPULSAR_PATH:%s\\n' "$PATH"; exit 0`;
 	const r = await exec(shell, ["-lic", script], {
 		timeoutMs: 15_000,
@@ -123,7 +109,6 @@ async function harnessVersion(
 	shellPath: string | null,
 ): Promise<string | null> {
 	if (!path) return null;
-	// With the login shell's PATH: a wrapper script may need its tools.
 	const r = await exec(path, ["--version"], {
 		timeoutMs: 4000,
 		...(shellPath ? { env: { ...process.env, PATH: shellPath } } : {}),
@@ -144,7 +129,6 @@ function missingHookBins(commands: string[]): string[] {
 	return [...out];
 }
 
-/** Checks daemon and harness integrations; with `json`, writes `DoctorJson` and skips npm. */
 export async function runDoctor(
 	opts: {
 		quiet?: boolean;
@@ -186,7 +170,6 @@ export async function runDoctor(
 	return checks.problems ? 1 : 0;
 }
 
-/** The one list of doctor checks (the CLI and the app both show it). */
 async function doctorChecks(
 	checks: CheckList,
 	opts: { quiet?: boolean; meshOnly?: boolean; json?: boolean },
@@ -202,7 +185,6 @@ async function doctorChecks(
 		}
 	};
 	if (opts.meshOnly) {
-		// Read-only: no daemon is started.
 		await mesh();
 		return facts;
 	}
@@ -218,7 +200,6 @@ async function doctorChecks(
 					: s.service
 						? ", background service"
 						: ", on demand";
-			// A healthy event loop is part of the daemon line; a stalling one gets its own.
 			const loop =
 				s.eventLoop && !s.eventLoop.lastStall
 					? `, event loop p99 ${s.eventLoop.p99} ms`
@@ -266,8 +247,6 @@ async function doctorChecks(
 	}
 
 	checks.group = "harnesses";
-	// For the app (the CLI never asked): the PATH the operator's commands
-	// run with (the service's own PATH is not it), and harness versions.
 	const paths = opts.json
 		? await loginShellPaths([
 				...new Set([
@@ -315,7 +294,6 @@ async function doctorChecks(
 			})),
 		);
 	}
-	// One line for every configured agent, not one each.
 	if (configuredLabels.length)
 		ok(`agents configured: ${configuredLabels.join(", ")}`);
 	const acpChecks = await Promise.all(
@@ -333,7 +311,6 @@ async function doctorChecks(
 			`ACP: ${acp.map(({ provider, version }) => `${provider.id}${version ? ` ${version}` : ""}`).join(", ")} (start with \`pulsar acp <name>\`)`,
 		);
 	facts.harnesses = await Promise.all(found);
-	// The `/` menu's built-in commands are a static list per CLI version.
 	const { builtinsFor } = await import("../harnesses/builtins.ts");
 	for (const h of facts.harnesses) {
 		const list = builtinsFor(h.id, h.version);
@@ -345,7 +322,6 @@ async function doctorChecks(
 	}
 
 	if (CLIENTS.some((c) => c.id === "opencode" && c.detect())) {
-		// The daemon runs `opencode api`; its PATH may find an old OpenCode first.
 		const { staleOpencodeOnPath, OPENCODE_HOME_BIN } = await import(
 			"../harnesses/opencode-api.ts"
 		);
@@ -518,9 +494,7 @@ async function doctorChecks(
 		const { BRING_CERT_HINT, ENABLE_HTTPS_HINT, runTailscale, tailscaleSelf } =
 			await import("../http/identity.ts");
 		const self = await tailscaleSelf();
-		// The operator's own certificate replaces `tailscale cert` (the mesh checks inspect it).
 		const ownCert = tlsSetting(readSettings()) !== null;
-		// The mesh checks below report the reason when the local CLI cannot read status.
 		if (!self)
 			note("remote access: could not verify this device’s Tailscale identity");
 		else if (!self.ownerLogin)
@@ -545,7 +519,6 @@ async function doctorChecks(
 		);
 	if (remote.mode !== "off") await mesh();
 	else if (!opts.quiet) {
-		// Setup (quiet) prints its own line about the mesh at the end.
 		const { MESH_OFF_HINT } = await import("./mesh-cli.ts");
 		checks.group = "mesh";
 		note(MESH_OFF_HINT);
@@ -555,7 +528,6 @@ async function doctorChecks(
 	if (!existsSync(process.execPath))
 		bad(`node binary ${process.execPath} is missing`, "re-run `pulsar setup`");
 
-	// The daemon's report asks npm for nothing (the app compares the pool's versions).
 	if (!opts.quiet && !opts.json) {
 		const latest = await latestVersion();
 		if (latest && newer(latest, VERSION))
@@ -609,7 +581,6 @@ async function runMeshChecks(checks: CheckList): Promise<MeshFacts | null> {
 			tls: tlsSetting(settings),
 			...(settings.rpId ? { rpId: settings.rpId } : {}),
 			allowed: (await import("../federation/config.ts")).readPoolConfig().allow,
-			// The daemon's own view of each peer's link (its federation).
 			pool: () => queryDaemonStatus((s) => s.pool),
 			app: () => queryDaemonStatus((s) => s.app),
 		},

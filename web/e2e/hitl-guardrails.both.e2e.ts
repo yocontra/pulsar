@@ -62,7 +62,6 @@ test.describe("HITL cards & command guardrails", () => {
 			await setupPasskey(page, request, context);
 		}
 
-		// 1. Choices HITL card
 		await page.goto(
 			`${localhostBase()}/#/a/${encodeURIComponent(choices.agentId)}`,
 		);
@@ -102,7 +101,6 @@ test.describe("HITL cards & command guardrails", () => {
 				: { choiceIds: ["postgres"], text: "Needs read replicas" },
 		});
 
-		// 2. Sandboxed Visual HITL card
 		await page.goto(
 			`${localhostBase()}/#/a/${encodeURIComponent(visual.agentId)}`,
 		);
@@ -128,7 +126,6 @@ test.describe("HITL cards & command guardrails", () => {
 			});
 		}
 
-		// 3. Passkey-gated Secret release HITL card
 		await page.goto(
 			`${localhostBase()}/#/a/${encodeURIComponent(secret.agentId)}`,
 		);

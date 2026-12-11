@@ -26,7 +26,6 @@ describe("default price table", () => {
 				expect(Number.isFinite(v)).toBe(true);
 				expect(v).toBeGreaterThanOrEqual(0);
 			}
-			// A missing write price would make cache writes free.
 			expect(p.cacheWrite5m, key).toBeGreaterThan(0);
 			expect(p.cacheWrite1h, key).toBeGreaterThan(0);
 		}
@@ -49,7 +48,6 @@ describe("model id matching", () => {
 		expect(price("gpt-5.4-mini")?.input).toBe(0.75);
 		expect(price("gpt-5.5-pro")?.input).toBe(30);
 		expect(price("gpt-6-luna")?.input).toBe(0.1);
-		// Variants with no listed price stay unpriced.
 		expect(price("gpt-5-search-api")).toBeNull();
 		expect(price("gpt-5.5-cyber-preview")).toBeNull();
 		expect(price("gpt-6-luna-decision")).toBeNull();
@@ -71,7 +69,6 @@ describe("model id matching", () => {
 		expect(price("opencode-go/deepseek-v4.1-flash")?.output).toBe(0.6);
 		expect(price("deepseek-v4.1-flash-1017")?.cacheRead).toBe(0.003);
 		expect(price("deepseek-v4-pro")?.output).toBe(1.98);
-		// Venice's retired snapshot has its own price; Zen's free tier has none.
 		expect(price("deepseek-v4-flash-0731")?.input).toBe(0.13);
 		expect(price("deepseek-v4-flash-0731")?.cacheRead).toBe(0.13);
 		expect(price("deepseek-v4-flash")).toBeNull();
@@ -150,7 +147,6 @@ describe("model id matching", () => {
 
 describe("cost", () => {
 	test("Codex-shaped tokens at the GPT-6.2 Sol price", () => {
-		// Cached reads, a cache write (Codex reports it as 5m), output with reasoning.
 		const c = costOf(
 			{
 				input: 2 * M,

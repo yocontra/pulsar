@@ -86,11 +86,9 @@ function inlineMedia<T extends MediaType>(
 	});
 }
 
-// UserInput.media (19.9) contains inline MIME (1) and bytes (2); never read provider paths.
 const agyImages = (payload: Uint8Array | number | undefined) =>
 	inlineMedia(payload, 9, rasterType);
 
-/** Only a successful named tool's public ToolResult (140.2.4) supplies media. */
 function agyToolMedia(root: WireFields): Array<{
 	bytes: Uint8Array;
 	mediaType: MediaType;
@@ -234,7 +232,6 @@ async function withExactAntigravityDb<T>(
 	}
 }
 
-/** Step metadata carries the call descriptor without reading binary tool results. */
 function* toolResultDescriptors(
 	db: DatabaseSync,
 	budget: { rows: number; bytes: number },
@@ -261,7 +258,6 @@ function* toolResultDescriptors(
 	}
 }
 
-/** Recover the native invoke receipt omitted from managed ACP tool results. */
 export async function antigravitySpawnCalls(
 	root: string,
 	expected: ReadonlyMap<string, string>,
@@ -282,8 +278,6 @@ export async function antigravitySpawnCalls(
 		groups.set(parent, children);
 	}
 
-	// Bound the whole request, including nested conversations. Scan complete
-	// descriptors for each parent so a duplicate invocation cannot claim a link.
 	const budget = { rows: 4096, bytes: 8 * 1024 * 1024 };
 	let databases = 0;
 	for (const [parent, children] of groups) {
@@ -418,7 +412,6 @@ type EnvelopeImages = {
 	images: Array<{ data: Buffer; mediaType: ImageType }>;
 };
 
-/** Match complete Pulsar frames against user steps in the same native session. */
 export async function antigravityImagesByEnvelope(
 	session: string,
 	messageIds: ReadonlySet<string>,
@@ -434,7 +427,6 @@ export async function antigravityImagesByEnvelope(
 		join(directory, `${session}.db`),
 		none,
 		(db) => {
-			// Check the entire supported user history fits before reading rows.
 			const bound = db
 				.prepare(`SELECT count(*) AS rows, sum(bytes) AS bytes,
 			max(bytes) AS largest FROM (
@@ -492,7 +484,6 @@ interface ToolMediaMatch {
 	media: Array<{ data: Buffer; mediaType: MediaType; name?: string }>;
 }
 
-/** Find exact native tool calls without reading every tool's result bytes. */
 export async function antigravityToolMediaByCall(
 	session: string,
 	callIds: ReadonlySet<string>,
@@ -583,8 +574,6 @@ export function antigravitySource(path: string, sessionId: string) {
 			const signature = `${db}|${wal ?? ""}`;
 			if (signature === lastSignature) return null;
 			const page = antigravityPage(path, sessionId, null, PAGE_SIZE, true);
-			// Use the stamps taken before the read so a concurrent commit is
-			// still detected on the next poll.
 			lastSignature = signature;
 			return page;
 		},

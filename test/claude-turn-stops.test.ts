@@ -63,7 +63,6 @@ test("Claude Stop binds the pending request to its parent session, native proces
 			continue: false,
 			hookSpecificOutput: { permissionDecision: "deny" },
 		});
-		// Parallel tools of the stopped turn must also stop.
 		expect(await hook("PostToolUse", first)).toMatchObject({ continue: false });
 		expect(svc.registry.canStop(a)).toBe(false);
 		await hook("UserPromptSubmit", second);

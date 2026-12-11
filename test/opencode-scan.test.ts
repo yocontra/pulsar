@@ -1,9 +1,3 @@
-/**
- * OpenCode's scanner: running sessions from the shared service, idle TUI
- * sessions found by folder, and `opencode api` run from the service's own
- * executable (the daemon's PATH may find an old `opencode` with no `api`).
- * Fake `ps`, `lsof` and service: never the operator's OpenCode.
- */
 import {
 	afterAll,
 	beforeAll,
@@ -77,8 +71,6 @@ echo "p${TUI_IDLE}"; echo "fcwd"; echo "n/work/idle"
 echo "p${TUI_BUSY}"; echo "fcwd"; echo "n/work/busy"
 `,
 );
-// An OpenCode first on PATH with no `api` command; its `--version` says
-// what the file `path-version` holds (nothing: it prints a banner).
 const pathVersion = join(dir, "path-version");
 stub(
 	join(bin, "opencode"),
@@ -118,7 +110,6 @@ const LISTS: Record<string, unknown[]> = {
 };
 const ACTIVE = { ses_busy: { type: "running" }, ses_kid: { type: "running" } };
 
-/** What the service answers for a path; used by the HTTP stub and the CLI stub. */
 function answer(path: string, prompt?: { id: string }): unknown {
 	const url = new URL(path, "http://x");
 	if (url.pathname === "/api/session/active") return { data: ACTIVE };
@@ -247,7 +238,6 @@ describe("OpenCode scan", () => {
 				sessionFrom: "folder",
 			},
 		});
-		// Straight from the service: no `opencode` process.
 		expect(httpHits).toBeGreaterThan(0);
 		expect(existsSync(cliLog)).toBe(false);
 	});
@@ -317,7 +307,6 @@ describe("OpenCode scan", () => {
 
 	test("an unreadable session list throws (never 'no sessions')", async () => {
 		password = "changed";
-		// PATH's old opencode only: the service's executable is not known.
 		const file = join(stateDir, "opencode", "service.json");
 		const keep = readFileSync(file, "utf8");
 		writeFileSync(file, "{}");
@@ -415,7 +404,6 @@ describe("which `opencode` runs `opencode api` without the service's pid", () =>
 		process.env.HOME = home;
 		try {
 			const table = await processSnapshot(0);
-			// The version cache keys on the executable's mtime: touch it per change.
 			const touch = (s: number) => {
 				const t = new Date(Date.now() + s * 1000);
 				utimesSync(join(bin, "opencode"), t, t);

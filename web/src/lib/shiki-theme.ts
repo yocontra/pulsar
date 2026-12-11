@@ -1,9 +1,3 @@
-/**
- * "pulsar": one Shiki theme for both color schemes. Its colors are CSS
- * variables (`--ds-syn-*` in styles/tokens.css), so the code palette follows
- * light, dark and forced themes with no re-highlighting, and always matches
- * the app's own palette.
- */
 const v = (name: string) => `var(--ds-syn-${name})`;
 
 export const pulsarTheme = {
@@ -77,7 +71,6 @@ export const pulsarTheme = {
 				"support.function",
 				"meta.function-call entity.name.function",
 				"variable.function",
-				// shell: the command word (`git`, `bun`, `ls`)
 				"entity.name.command",
 				"support.function.builtin.shell",
 				"entity.name.function.call.shell",

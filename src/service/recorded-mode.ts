@@ -59,7 +59,6 @@ async function latestMode(
 ): Promise<string | null> {
 	let pieces: Buffer[] = [];
 	let length = 0;
-	// A partial final record is still being written. Start at the last newline.
 	let complete = false;
 	for (let end = size; end > 0; ) {
 		const start = Math.max(0, end - CHUNK);
@@ -115,7 +114,6 @@ async function tailFingerprint(
 	return bytesRead === len ? buf : buf.subarray(0, bytesRead);
 }
 
-/** Read the most recent host-authored mode without retaining large tool records. */
 export async function readRecordedMode(
 	harness: string,
 	path: string,
@@ -132,8 +130,6 @@ export async function readRecordedMode(
 		const hit = cache.get(key);
 		if (hit?.version === version && hit.tail.equals(tail)) return hit.mode;
 		const mode = await latestMode(file, harness, before.size, sessionId);
-		// An append after this snapshot is safe. Drop the cache if the file
-		// changed while it was read so the next request sees the new rows.
 		const after = await file.stat();
 		if (revision(after) === version) {
 			cache.delete(key);

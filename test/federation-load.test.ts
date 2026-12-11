@@ -1,12 +1,3 @@
-/**
- * Load test (opt in: `PULSAR_LOAD_TEST=1 bun test test/federation-load.test.ts`).
- *
- * One real node (service, HTTP transport, federation) linked to 299
- * simulated peers of 30 agents each (8,970 remote agents). The peers speak
- * `/fed/v1` (hello, digest, stream, deliver) in-process through the fake
- * tailnet; they are not full daemons, so this measures one node's view of a
- * 300-node pool, not 300 meshes. Prints timings.
- */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { Federation } from "../src/federation/index.ts";
@@ -36,7 +27,6 @@ const HARNESSES = ["claude", "codex", "pi", "omp"];
 
 setDefaultTimeout(120_000);
 
-/** A peer that speaks the protocol from memory. */
 class SimPeer {
 	readonly machineId = `sim-${randomBytes(4).toString("hex")}`;
 	bootId = randomBytes(4).toString("hex");
@@ -83,7 +73,6 @@ class SimPeer {
 		};
 	}
 
-	/** Every agent flips busy/idle: one delta. */
 	churn() {
 		const upserts: FedAgent[] = [];
 		for (const a of this.agents.values()) {
@@ -101,7 +90,6 @@ class SimPeer {
 			});
 	}
 
-	/** A restart: a new boot, open streams end. */
 	restart() {
 		this.bootId = randomBytes(4).toString("hex");
 		this.seq = 1;

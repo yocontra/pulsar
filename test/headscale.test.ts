@@ -1,9 +1,3 @@
-/**
- * A self-hosted control server (Headscale): control-plane detection, names
- * and RP ids under any base domain, whois and status as Headscale shapes
- * them (samples from the live rig, scripts/live/headscale.sh), the
- * operator's own certificate, and the owner bound by user id.
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
 	chmodSync,
@@ -46,7 +40,6 @@ const FIX = join(import.meta.dir, "fixtures", "headscale");
 const sample = (f: string) =>
 	JSON.parse(readFileSync(join(FIX, f), "utf8")) as unknown;
 const DNS = "studio.mesh.corp.example";
-/** Inside every fixture certificate's validity (issued 2026-11-19). */
 const NOW = Date.parse("2027-01-15T00:00:00Z");
 
 const run =
@@ -108,7 +101,6 @@ describe("control plane detection", () => {
 		expect(ts.magicDns).toBe(true);
 		expect(ts.self.dnsName).toBe("pulsar-hs-a.mesh.corp.example");
 		expect(ts.self.ownerLogin).toBe("ada");
-		// Headscale never offers `tailscale cert` names.
 		expect(ts.self.certDomains).toEqual([]);
 		expect(ts.peers.map((p) => [p.name, p.sameUser, p.tagged])).toEqual([
 			["pulsar-hs-b", true, false],
@@ -174,7 +166,6 @@ describe("Headscale status and whois", () => {
 		const tagged = parseWhois(sample("whois-tagged.json"))!;
 		expect(tagged.login).toBe("tagged-devices");
 		expect(tagged.displayName).toBeUndefined();
-		// Tags win even if a control server named a user for the node.
 		const odd = structuredClone(sample("whois-tagged.json")) as {
 			UserProfile: { LoginName: string; DisplayName: string };
 		};
@@ -199,7 +190,6 @@ describe("Headscale status and whois", () => {
 	test("ownership needs the user id too, when known", () => {
 		expect(isOwner({ login: "ada", userId: "1" }, "ada", "1")).toBe(true);
 		expect(isOwner({ login: "ADA", userId: "1" }, "ada", "1")).toBe(true);
-		// Another user with the same name (a local user and an OIDC one).
 		expect(isOwner({ login: "ada", userId: "7" }, "ada", "1")).toBe(false);
 		expect(isOwner({ login: "ada" }, "ada", "1")).toBe(false);
 		expect(isOwner({ login: "ada", userId: "7" }, "ada", null)).toBe(true);
@@ -314,7 +304,6 @@ describe("the operator's own certificate", () => {
 			DNS,
 			{ now: NOW, env: {} },
 		);
-		// The intermediate is in the chain itself, so it vouches only for itself.
 		expect(wrong.ok).toBe(true);
 		const missing = inspectCert(
 			{ ...files("node"), ca: join(dir, "none.pem") },
@@ -341,7 +330,6 @@ describe("the operator's own certificate", () => {
 					env: {},
 				}).problems.join(),
 			).toContain("chmod 600");
-			// Group-readable (a renewer's group): allowed, with a note.
 			chmodSync(loose, 0o640);
 			const group = inspectCert({ ...files("node"), key: loose }, DNS, {
 				now: NOW,
@@ -403,7 +391,6 @@ describe("setup and doctor wording on Headscale", () => {
 		expect(rpIdCheck("studio.internal")).toEqual({
 			note: expect.stringContaining("public suffix or one label"),
 		});
-		// An invalid setting stops the app: doctor reports it as a problem.
 		expect(rpIdCheck("studio.mesh.corp.example", "example")).toEqual({
 			bad: expect.stringContaining("public suffix"),
 		});
@@ -449,7 +436,6 @@ describe("Host, Origin and RP id with a custom base domain", () => {
 			webRoot: null,
 			...(rpId ? { rpId } : {}),
 		});
-		// What listen() sets once bound (binding a Tailscale address needs a tailnet).
 		const raw = t as unknown as { boundPort: number; computeOrigins(): void };
 		raw.boundPort = 7337;
 		raw.computeOrigins();
@@ -465,7 +451,6 @@ describe("Host, Origin and RP id with a custom base domain", () => {
 				headers: { "X-Pulsar": "1", ...headers },
 			});
 		const good = await get({ Host: "pulsar-hs-a.mesh.corp.example:7337" });
-		// Past the Host check; no connection identity in this harness.
 		expect(good.status).toBe(403);
 		const ts = await get({ Host: "pulsar-hs-a.tail1234.ts.net:7337" });
 		expect(ts.status).toBe(421);
@@ -514,7 +499,6 @@ describe("the app refuses a same-login user with another id", () => {
 				((await other.json()) as { error: { code: string } }).error.code,
 			).toBe("not_owner");
 			userId = "1";
-			// A new connection: identity is kept per connection.
 			const mine = await rig.api("/api/v1/agents?limit=1", {
 				headers: { Connection: "close" },
 			});

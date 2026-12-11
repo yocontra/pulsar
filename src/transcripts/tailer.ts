@@ -21,7 +21,6 @@ export { sniffImage } from "./image-type.ts";
 
 export type ParseFn = (chunk: string, state: ParseState) => TranscriptEvent[];
 
-/** A session's transcript as the tailer needs it. */
 export interface ResolvedTranscript {
 	source: TranscriptSource;
 	parse: ParseFn;
@@ -29,7 +28,6 @@ export interface ResolvedTranscript {
 	turnFailed?: (tail: string) => boolean;
 }
 
-/** A folder scan can guess another session's file while this one is open. */
 const selectSource = (
 	current: ResolvedTranscript | null | undefined,
 	next: ResolvedTranscript | null,
@@ -170,7 +168,6 @@ function lines(buf: Buffer, base: number): Line[] {
 	return out;
 }
 
-/** Keeps the first position of each id with its last value. */
 export function dedupe(events: TranscriptEvent[]): TranscriptEvent[] {
 	const index = new Map<string, number>();
 	const out: TranscriptEvent[] = [];
@@ -324,7 +321,6 @@ async function decodeImage(
 
 let gapSeq = 0;
 
-/** The marker that tells a viewer events were dropped: re-page from history. */
 export function gapEvent(): TranscriptEvent {
 	return {
 		id: `gap:${Date.now().toString(36)}:${++gapSeq}`,
@@ -691,7 +687,6 @@ export class TranscriptTailer {
 		return this.watchers.get(agentId)?.subs.size ?? 0;
 	}
 
-	/** Resolve pages, attachments and search metadata against the same session as live events. */
 	async resolve(agentId: string): Promise<ResolvedTranscript | null> {
 		return selectSource(
 			this.watchers.get(agentId)?.source,
@@ -699,7 +694,6 @@ export class TranscriptTailer {
 		);
 	}
 
-	/** One page of history, newest page first. Null when the agent has no transcript. */
 	async read(
 		agentId: string,
 		cursor?: string | null,
@@ -723,7 +717,6 @@ export class TranscriptTailer {
 		);
 	}
 
-	/** Decodes an indexed image or document from its original transcript line. */
 	async image(agentId: string, imageId: string): Promise<ImageResult> {
 		const missing: ImageResult = { ok: false, reason: "not_found" };
 		const resolved = await this.resolve(agentId);
@@ -817,7 +810,6 @@ export class TranscriptTailer {
 		}
 	}
 
-	/** Streams live events for an agent; returns the unsubscribe function. */
 	subscribe(agentId: string, fn: TranscriptListener): () => void {
 		let watcher = this.watchers.get(agentId);
 		if (!watcher) {
@@ -844,7 +836,6 @@ export class TranscriptTailer {
 		};
 	}
 
-	/** Checks every watcher now instead of waiting for the poll; resolves when read. */
 	async poke(agentId?: string): Promise<void> {
 		const ticks: Promise<void>[] = [];
 		for (const [id, w] of this.watchers)
@@ -852,12 +843,10 @@ export class TranscriptTailer {
 		await Promise.all(ticks);
 	}
 
-	/** Resolves once an agent's watcher is attached (its live offset set). */
 	async ready(agentId: string): Promise<void> {
 		await this.watchers.get(agentId)?.ready;
 	}
 
-	/** Stops every watcher. */
 	close() {
 		for (const w of this.watchers.values()) w.close();
 		this.watchers.clear();

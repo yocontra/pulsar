@@ -1,13 +1,3 @@
-/**
- * What a push notification says: title, body, tag and the screen a tap
- * opens. Pure functions, unit tested (test/push-copy.test.ts).
- *
- * Bodies show on the lock screen. Approval notices use fixed copy for the
- * action. Other previews go through `clean` and are cut at a word boundary.
- *
- * With previews off (a subscription's "Show previews on the lock screen"),
- * `generic` gives the same notice without names or text.
- */
 import { Lexer, type Token } from "marked";
 import type {
 	Approval,
@@ -24,32 +14,23 @@ import type { Agent } from "../types.ts";
 
 export const TITLE_MAX = 40;
 export const BODY_MAX = 120;
-/** Longest summary or error text a turn record keeps (the pool feed carries it). */
 export const SUMMARY_MAX = 200;
 
 export interface Notice {
 	title: string;
 	body: string;
-	/** One notification per tag: a newer one replaces it. */
 	tag: string;
-	/** The app route a tap opens (`/#/…`). */
 	url: string;
 }
 
-/** Who a notice is about. */
 export interface Who {
 	name: string;
 	project: string | null;
-	/** Shown only when the pool has more than one machine. */
 	machine: string | null;
 }
 
-// ------------------------------------------------------------------ text
-
-/** Control, format (bidi, zero-width) characters; newlines stay for the markdown rules. */
 const INVISIBLE = /(?!\n)[\p{Cc}\p{Cf}]/gu;
 
-/** Read visible text from Markdown, including nested lists, links and tables. */
 function visibleText(token: Token): string {
 	switch (token.type) {
 		case "list":
@@ -76,12 +57,10 @@ function visibleText(token: Token): string {
 			? ` ${text} `
 			: text;
 	}
-	// Redaction can consume the closing backtick of a credential assignment.
 	if (token.type === "text") return token.text.replace(/`/g, "");
 	return "text" in token ? token.text : "";
 }
 
-/** Redact before parsing or clipping so a partial credential never reaches the preview. */
 export function clean(text: string): string {
 	const redacted = redactSecrets(text.replace(/\r\n/g, "\n")).replace(
 		INVISIBLE,
@@ -94,30 +73,25 @@ export function clean(text: string): string {
 		.trim();
 }
 
-/** `text` cut to `max` characters at a word boundary, with an ellipsis. */
 export function clip(text: string, max: number): string {
 	const t = text.trim();
 	if (t.length <= max) return t;
 	if (max <= 1) return "…";
 	const room = t.slice(0, max - 1);
-	// A word that ends right at the cut stays whole.
 	const space = t[max - 1] === " " ? room.length : room.lastIndexOf(" ");
 	const cut = space >= Math.floor(max * 0.5) ? room.slice(0, space) : room;
 	return `${cut.replace(/[\s.,;:!?…-]+$/, "")}…`;
 }
 
-/** The first sentence of cleaned text; a closing "!" becomes ".". */
 export function firstSentence(text: string): string {
 	const m = /^(.+?[.!?])(?=\s+["'(`A-Z0-9]|\s*$)/.exec(text);
 	const s = (m ? m[1]! : text).trim();
 	return s.replace(/!+$/, ".");
 }
 
-/** Openers that say nothing on their own ("Done.", "All set."). */
 const FILLER =
 	/^(?:done|all (?:set|done)|finished|complete[d]?|ok(?:ay)?|great|perfect|got it|sure)\b[\s\w]{0,8}[.!]?$/i;
 
-/** The first sentence that says something: a filler opener is skipped. */
 export function gist(text: string): string {
 	let rest = text.trim();
 	for (let i = 0; i < 3 && rest; i++) {
@@ -131,7 +105,6 @@ export function gist(text: string): string {
 	return firstSentence(text);
 }
 
-/** "45 s", "4 min", "1 h 5 min", "3 days 2 h". */
 export function duration(ms: number): string {
 	const s = Math.max(1, Math.round(ms / 1000));
 	if (s < 60) return `${s} s`;
@@ -147,7 +120,6 @@ export function duration(ms: number): string {
 	return rest ? `${h} h ${rest} min` : `${h} h`;
 }
 
-/** "api-fix finished": the name is cut so the verb always shows. */
 function title(who: Who, what: string): string {
 	const name = who.machine ? `${who.name} on ${who.machine}` : who.name;
 	const room = TITLE_MAX - what.length - 1;
@@ -158,7 +130,6 @@ function title(who: Who, what: string): string {
 	return `${fit} ${what}`;
 }
 
-/** The parts joined with " · ", the first one cut so the rest fit. */
 function body(main: string, ...rest: Array<string | null | undefined>): string {
 	const tail = rest.filter((p): p is string => !!p).join(" · ");
 	if (!main) return clip(tail, BODY_MAX);
@@ -168,7 +139,6 @@ function body(main: string, ...rest: Array<string | null | undefined>): string {
 	return `${clip(main, room)} · ${tail}`;
 }
 
-/** The project, unless the agent's name already says it. */
 function where(who: Who): string | null {
 	if (!who.project) return null;
 	return who.name.toLowerCase().includes(who.project.toLowerCase())
@@ -176,14 +146,11 @@ function where(who: Who): string | null {
 		: who.project;
 }
 
-/** The few registry reads `whoOf` needs. */
 export interface WhoSource {
 	find(id: string): Agent | undefined;
-	/** Set when this machine is in a pool with others. */
 	readonly pool: unknown;
 }
 
-/** Who an agent is, for a notice ("An agent" when it is gone). */
 export function whoOf(registry: WhoSource, agentId: string): Who {
 	const a = registry.find(agentId);
 	const name = clip(clean(a?.name ?? ""), TITLE_MAX) || "An agent";
@@ -196,10 +163,7 @@ export function whoOf(registry: WhoSource, agentId: string): Who {
 const agentUrl = (agentId: string) => `/#/a/${encodeURIComponent(agentId)}`;
 const approvalUrl = (agentId: string) =>
 	`/#/approval/${encodeURIComponent(agentId)}`;
-/** One notification per agent: a prompt, then its finish, replace each other. */
 export const agentTag = (ref: string) => `agent:${ref}`;
-
-// ------------------------------------------------------------- approvals
 
 const APPROVAL_TITLES = {
 	permission: "Approval needed",
@@ -210,7 +174,6 @@ const APPROVAL_TITLES = {
 	input: "Input needed",
 };
 
-/** Keep all free-form approval text and session titles inside the app. */
 export function approvalNotice(
 	a: Approval,
 	ref: string,
@@ -233,9 +196,6 @@ export function approvalNotice(
 	};
 }
 
-// ----------------------------------------------------------------- turns
-
-/** Harness errors in plain words; anything else, its first sentence. */
 export function plainError(raw: string): string {
 	const t = clean(raw);
 	const code = /\b(?:API Error|status)[: ]+(\d{3})\b/i.exec(t)?.[1];
@@ -267,7 +227,6 @@ export function plainError(raw: string): string {
 	return /[.?]$/.test(cap) ? cap : `${cap}.`;
 }
 
-/** An agent finished its turn, or stopped with an error. */
 export function turnNotice(
 	kind: TurnKind,
 	agentId: string,
@@ -307,9 +266,6 @@ export function turnNotice(
 	};
 }
 
-// ---------------------------------------------------------------- limits
-
-/** "2 h 10 min" from now; the daemon's clock zone is not the phone's. */
 function untilReset(at: number | null, now: number): string | null {
 	if (at === null || at <= now) return null;
 	return duration(Math.max(60_000, at - now));
@@ -318,7 +274,6 @@ function untilReset(at: number | null, now: number): string | null {
 const inline = (label: string) =>
 	label === "Usage" ? "usage" : label.charAt(0).toLowerCase() + label.slice(1);
 
-/** A plan usage limit passed a threshold or was reached. */
 export function limitNotice(
 	w: LimitWarning,
 	harness: string,
@@ -348,8 +303,6 @@ export function limitNotice(
 	};
 }
 
-// -------------------------------------------------------------- security
-
 const SECURITY_TITLES: Record<SecurityNotice["kind"], string> = {
 	"passkey-added": "New passkey added",
 	"passkey-removed": "Passkey removed",
@@ -362,7 +315,6 @@ const SECURITY_TITLES: Record<SecurityNotice["kind"], string> = {
 	guardrail: "A command guardrail blocked a tool",
 };
 
-/** A passkey, enrollment or pool change; the body is the notice's own line. */
 export function securityNotice(n: SecurityNotice): Notice {
 	return {
 		title: SECURITY_TITLES[n.kind] ?? "Security notice",
@@ -375,9 +327,6 @@ export function securityNotice(n: SecurityNotice): Notice {
 	};
 }
 
-// --------------------------------------------------------------- generic
-
-/** The same notice without names or text (previews off). */
 export function generic(
 	kind: "approval" | "question" | TurnKind | "limit" | "security",
 	n: Notice,

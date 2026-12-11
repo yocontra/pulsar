@@ -1,20 +1,3 @@
-/**
- * MCP protocol conformance of `pulsar mcp`.
- *
- * 1. Differential: a scripted JSON-RPC session (every method, every tool with
- *    good and bad arguments, batches, junk lines, out-of-order requests,
- *    cancellation, large lines, server notifications) is compared with what
- *    the SDK-based server (pulsar before ddfb7b4..) answered, recorded in
- *    test/fixtures/mcp-baseline.json. Re-record from an old build with
- *
- *      PULSAR_MCP_BASELINE=/path/to/old/dist PULSAR_MCP_RECORD=1 \
- *        bun test test/mcp-conformance.test.ts
- *
- *    Deliberate differences are listed in INTENDED with the reason.
- * 2. The real SDK client: connect, negotiate, list and call every tool,
- *    instructions, ping, cancellation, `_meta` (progress token, OpenCode
- *    session), stdin EOF.
- */
 import {
 	afterAll,
 	beforeAll,
@@ -37,7 +20,6 @@ import {
 } from "./helpers.ts";
 import { runtimeBinary } from "./mem-harness.ts";
 
-/** The real node (a version-manager shim needs the real HOME, which servers here don't get). */
 const NODE = runtimeBinary("node");
 
 setDefaultTimeout(120_000);
@@ -68,8 +50,6 @@ afterAll(async () => {
 function serverEnv(harness: string, session: string) {
 	return {
 		...(process.env as Record<string, string>),
-		// A private HOME: the server must not read a real session's records
-		// (it may run under a real Claude Code, which it finds as its parent).
 		HOME: home,
 		CLAUDE_CONFIG_DIR: join(home, ".claude"),
 		PULSAR_HOME: home,
@@ -81,7 +61,6 @@ function serverEnv(harness: string, session: string) {
 
 type Msg = Record<string, unknown> & { id?: unknown; method?: string };
 
-/** The server over raw stdio: every message it writes, in order. */
 class Raw {
 	readonly child: ChildProcess;
 	readonly seen: Msg[] = [];
@@ -108,7 +87,6 @@ class Raw {
 	write(line: string) {
 		this.child.stdin?.write(`${line}\n`);
 	}
-	/** Waits for responses to `ids` (or `ms` when none are expected). */
 	async waitFor(ids: unknown[], ms = 1500): Promise<void> {
 		const end = Date.now() + (ids.length ? 30_000 : ms);
 		while (Date.now() < end) {
@@ -142,12 +120,10 @@ const call = (id: unknown, name: string, args?: unknown, extra = {}) =>
 		...extra,
 	});
 
-/** One step: lines to send, ids whose responses to record, how long to wait otherwise. */
 interface Step {
 	name: string;
 	lines: string[];
 	expect: unknown[];
-	/** Records nothing but which ids answered, in arrival order. */
 	orderOnly?: boolean;
 	ms?: number;
 }
@@ -245,7 +221,6 @@ function script(selfId: string): Step[] {
 			req(id, "logging/setLevel", { level: "debug" }),
 		),
 		s("string id", () => req("abc", "ping"), { expect: ["abc"] }),
-		// Good calls.
 		s("identity", (id) => call(id, "set_identity", {})),
 		s("identity without arguments", (id) => call(id, "set_identity")),
 		s("identity with extra arguments", (id) =>
@@ -293,7 +268,6 @@ function script(selfId: string): Step[] {
 				timeout_seconds: 5,
 			}),
 		),
-		// Bad calls.
 		...BAD_ARGS.map(([tool, args]) =>
 			s(`bad ${tool} ${JSON.stringify(args) ?? "(no arguments)"}`, (id) =>
 				call(id, tool, args),
@@ -302,7 +276,6 @@ function script(selfId: string): Step[] {
 		s("tools/call without name", (id) =>
 			req(id, "tools/call", { arguments: {} }),
 		),
-		// Robustness.
 		{
 			name: "junk lines are ignored",
 			lines: [
@@ -350,13 +323,11 @@ function script(selfId: string): Step[] {
 	];
 }
 
-/** Strips what differs from run to run: paths, machine, ids, times. */
 function normalize(v: unknown, selfId: string): unknown {
 	const text = JSON.stringify(v)
 		.replaceAll(home, "<home>")
 		.replaceAll(selfId, "<self>")
 		.replace(/machine:[^,"\\]+/g, "machine:<m>")
-		// "(<id>) studio/work [idle]": the machine before the project.
 		.replace(/\) [a-z0-9][a-z0-9._-]*\/(?=\S+ \[)/g, ") <m>/")
 		.replace(/\bm_[A-Za-z0-9_-]+/g, "<msg>")
 		.replace(/\b\d+(\.\d+)?\s?(ms|s|m|h|d)\b/g, "<t>");
@@ -370,7 +341,6 @@ async function runScript(): Promise<Record<string, unknown>> {
 	);
 	const out: Record<string, unknown> = {};
 	try {
-		// The server registers itself at start; learn its id first.
 		raw.write(
 			req(0, "initialize", {
 				protocolVersion: "2025-06-18",
@@ -386,7 +356,6 @@ async function runScript(): Promise<Record<string, unknown>> {
 		const selfId = /\(([^)]+)\)/.exec(who.result.content[0]!.text)![1]!;
 		raw.seen.length = 0;
 		const notifications = async () => {
-			// Server notifications: an incoming message, then with logging at error.
 			const from = raw.seen.length;
 			await peer.call("send", { to: selfId, body: "incoming one" });
 			await Bun.sleep(800);
@@ -402,7 +371,6 @@ async function runScript(): Promise<Record<string, unknown>> {
 			);
 		};
 		for (const step of script(selfId)) {
-			// Before the long line: the SDK server stopped reading after it.
 			if (step.name === "line over 10 MB") await notifications();
 			const from = raw.seen.length;
 			for (const line of step.lines) raw.write(line);
@@ -419,10 +387,6 @@ async function runScript(): Promise<Record<string, unknown>> {
 	return out;
 }
 
-/**
- * Where the new server deliberately answers differently, and why. Each
- * entry rewrites the recorded baseline step.
- */
 type Recorded = Array<Record<string, unknown>>;
 const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {};
 
@@ -441,7 +405,6 @@ describe("differential: same answers as the SDK server", () => {
 			>;
 			for (const [k, fix] of Object.entries(INTENDED))
 				want[k] = fix(want[k] as Recorded, got[k] as Recorded);
-			// Key order inside messages is not part of the protocol.
 			const sorted = (x: unknown): unknown =>
 				Array.isArray(x)
 					? x.map(sorted)
@@ -558,7 +521,6 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			);
 			setTimeout(() => ac.abort("stop"), 200);
 			await expect(pending).rejects.toThrow();
-			// Still serving, and a progress token in _meta is accepted.
 			const r = (await c.callTool(
 				{ name: "set_identity", arguments: {} },
 				undefined,

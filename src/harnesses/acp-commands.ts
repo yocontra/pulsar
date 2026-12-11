@@ -14,7 +14,6 @@ type Command = {
 const SKILL_REFRESH_MS = 5000;
 const RETIRED_SKILLS_LIMIT = 500;
 
-/** ACP commands are authoritative except for Antigravity's native skill catalog. */
 export class AcpCommandCatalog {
 	private skills: LocalSkill[] = [];
 	private knownAntigravitySkills = new Map<string, Set<string>>();
@@ -56,8 +55,6 @@ export class AcpCommandCatalog {
 	private async installedSkills(): Promise<LocalSkill[]> {
 		const { harness, cwd, home = homedir() } = this.options;
 		if (harness === "antigravity") return antigravityCommands(cwd, home);
-		// Dirac advertises enabled skills as ordinary slash commands and strips
-		// their section. Match only skills from its supported discovery roots.
 		const dirac = harness === "dirac";
 		const directories = dirac ? [cwd] : await projectDirs(cwd, home);
 		const prefixes = dirac
@@ -77,7 +74,6 @@ export class AcpCommandCatalog {
 	}
 
 	list(advertised: CommandEntry[]): Map<string, Command> {
-		// Keep withdrawn files recognizable while the provider still lists them.
 		if (
 			this.knownAntigravitySkills.size >
 			this.skills.length + advertised.length + RETIRED_SKILLS_LIMIT
@@ -113,8 +109,6 @@ export class AcpCommandCatalog {
 					continue;
 				}
 			}
-			// Vibe identifies skills by their argument hint. Kilo uses a
-			// suffix for collisions and otherwise advertises a bare name.
 			const skill =
 				(this.options.harness === "mistral-vibe" &&
 					entry.args === "instructions for the skill") ||
@@ -130,7 +124,6 @@ export class AcpCommandCatalog {
 				entry: skill ? { ...entry, skill: true } : entry,
 			});
 		}
-		// Other providers decide which installed skills can be invoked.
 		if (this.options.harness !== "antigravity") return entries;
 		for (const { path, ...skill } of this.skills) {
 			const qualified = `skill:${skill.name}`;
@@ -139,7 +132,6 @@ export class AcpCommandCatalog {
 				entries.get(skill.name)?.revalidateSkill
 			)
 				continue;
-			// Keep a distinct entry if a provider command uses the same name.
 			const name = entries.has(skill.name) ? qualified : skill.name;
 			if (name.length > 128 || entries.has(name)) continue;
 			entries.set(name, {

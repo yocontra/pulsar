@@ -42,16 +42,9 @@ import { StatCache, TtlMissCache } from "./shared.ts";
 import type { HarnessDriver, ServerPrompt } from "./types.ts";
 
 const codexFiles = new BoundedMap<string, string>(500);
-/** Threads with no rollout found: folders are walked again only after `codexMissRetry.ms`. */
 const codexMisses = new TtlMissCache<string, number>(60_000, 1000);
-/**
- * Shorter than the app's wait before it says a transcript is missing
- * (web/src/session/TranscriptMissing.tsx): a new thread's rollout shows
- * before that. Tests shorten it.
- */
 export const codexMissRetry = { ms: 2000 };
 
-/** Codex rollout: `rollout-…-<thread>.jsonl` in the last month of ~/.codex/sessions. */
 export async function codexRolloutAsync(
 	threadId: string,
 ): Promise<string | null> {
@@ -117,14 +110,12 @@ async function latestTurn(threadId: string) {
 	return (await recentTurns(threadId, 1))[0];
 }
 
-/** Whether the thread's latest turn still runs, from the app-server; null when it can't tell. */
 async function codexTurnRuns(threadId: string): Promise<boolean | null> {
 	if (!(await codexControlReady())) return null;
 	const status = (await latestTurn(threadId))?.status;
 	return status ? status === "inProgress" : null;
 }
 
-/** Null means Codex has not accepted a steer, so normal queue delivery is safe. */
 async function steerCodexTurn(threadId: string, text: string, child = false) {
 	if (!(await codexControlReady())) return null;
 	if (child) {
@@ -173,8 +164,6 @@ async function steerCodexTurn(threadId: string, text: string, child = false) {
 					detail: "Codex did not confirm steering the active turn.",
 				};
 	} catch (error) {
-		// Only retry via the queue after a definitive refusal. A lost response
-		// may mean the original turn already received the message.
 		if (
 			error instanceof CodexRpcError &&
 			(error.code === -32601 ||
@@ -192,21 +181,16 @@ async function steerCodexTurn(threadId: string, text: string, child = false) {
 	}
 }
 
-/** The model each rollout named last, kept while the file is unchanged. */
 const modelCache = new StatCache<string | null>(1000);
 
 let watch: CodexWatch | null = null;
-/** Rollout prompts of answerable threads the app-server hasn't sent: first seen. */
 const orphans = new Map<string, number>();
-/** How long such a prompt waits for the app-server before its read-only card shows. */
 const ORPHAN_MS = 10_000;
-/** The daemon's one client on Codex's app-server (made on first use). */
 const codexWatch = () => {
 	watch ??= new CodexWatch();
 	return watch;
 };
 
-/** Older threads can fall outside the recent rollout search. Use the native thread index. */
 function indexedRollout(id: string): string | null {
 	try {
 		return withReadOnlyDb(join(codexHome(), "state_5.sqlite"), (db) => {
@@ -304,8 +288,6 @@ export const codex: HarnessDriver = {
 		},
 	},
 
-	// The TUI's turns run in the shared app-server daemon (unless started in
-	// embedded mode, which has no control socket to reach).
 	canInterrupt(agent) {
 		return (
 			agent.harness === codex.id && !!agent.sessionId && codexControlAvailable()
@@ -325,13 +307,10 @@ export const codex: HarnessDriver = {
 			await codexRpc([["turn/interrupt", { threadId, turnId }]]);
 		} catch (e) {
 			const msg = (e as Error).message;
-			// The provider refuses an interrupt if a different turn is already active.
 			if (/no active turn|expected active turn/.test(msg))
 				return { result: "not-running", via };
 			return { result: "unsupported", via, detail: msg };
 		}
-		// The RPC replies when the target aborts or finishes naturally. Confirm
-		// that exact turn, which may no longer be latest if the queue advanced.
 		const turns = await recentTurns(threadId, 8).catch(() => []);
 		const status = turns.find((turn) => turn.id === turnId)?.status;
 		if (status === "interrupted") return { result: "interrupted", via };
@@ -349,7 +328,6 @@ export const codex: HarnessDriver = {
 		};
 	},
 
-	/** The model in the thread's latest turn context (long rollouts state it near the start). */
 	async model(agent) {
 		const file = agent.sessionId
 			? await codexRolloutAsync(agent.sessionId)
@@ -377,12 +355,10 @@ export const codex: HarnessDriver = {
 		turnFailed: codexTurnFailed,
 	},
 
-	// Spawned threads; their transcript is the thread's own (`transcript.locate`).
 	subagents: {
 		list: listCodexSubagents,
 		interruptBySession: true,
 		async transcript(parent, sub) {
-			// The server can return archived rollout paths outside the recent file search.
 			const id = sub.sessionId;
 			if (!id || !CODEX_THREAD_ID.test(id)) return null;
 			const file =
@@ -411,11 +387,8 @@ export const codex: HarnessDriver = {
 		},
 	},
 
-	// Threads in the app-server daemon: answered from the app (codex-watch.ts).
-	// Others (`--no-daemon`): read from the rollout, answered in the terminal.
 	serverInteractions: {
 		intervalMs: 2000,
-		// App-server daemon threads answer from app; `--no-daemon` reads rollout.
 		async pending(agents) {
 			const live = agents.filter((a) => a.sessionId && a.status !== "gone");
 			await codexWatch()
@@ -495,7 +468,6 @@ export const codex: HarnessDriver = {
 									ctx.cli,
 									"mcp",
 								]);
-								// pulsar's tools only message other agents: approve them, and let send await_reply / wait block past 60s.
 								const toml = join(codexHome(), "config.toml");
 								setTomlKey(
 									toml,

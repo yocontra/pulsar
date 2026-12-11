@@ -2,17 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, proveInSheet, test } from "./fixtures.ts";
 import { setupPasskey } from "./helpers.ts";
 
-/**
- * The web side of acting ops (api.acting, src/service/acting.ts): an agent
- * here goes through Prove Human and the passkey session; one on another
- * machine through that machine's challenge for exactly this op, target and
- * params, with one passkey check and no session. The mock's stand-in op
- * (`/__mock/acting`) checks them like the daemon.
- */
-
 type Out = { ok?: boolean; code?: string; message?: string };
 
-/** Runs api.acting for a stand-in op; `sent` overrides the params the op's request carries. */
 function act(
 	page: Page,
 	target: { agent?: string; machine?: string },
@@ -62,19 +53,15 @@ test("acting ops: Prove Human here, the home node's challenge elsewhere", async 
 	});
 	await setupPasskey(page, request, context);
 
-	// Another machine: one passkey check over that machine's challenge.
 	const remote = { agent: "m-other/pi:fixer" };
 	expect(await act(page, remote, { message: "fix" })).toEqual({
 		ok: true,
 		op: "git.commit",
 	} as Out);
-	// (Params that differ from the signed ones are refused: test/acting.test.ts.)
-	// A machine op elsewhere.
 	expect((await act(page, { machine: "m-other" }, { cwd: "/w" })).ok).toBe(
 		true,
 	);
 
-	// This machine: Prove Human once, then the session carries the op.
 	const local = act(page, { agent: "pi:fixer" }, { message: "here" });
 	await proveInSheet(page);
 	expect((await local).ok).toBe(true);

@@ -1,11 +1,3 @@
-/**
- * Lock-free Git turn checkpoints, file rewind, and SQLite commit attribution (`git why`).
- *
- * Uses temporary `GIT_INDEX_FILE` paths in `os.tmpdir()` and `GIT_CONFIG_GLOBAL=/dev/null`
- * so capturing or rewinding checkpoints never contends with `.git/index.lock` or modifies
- * user `.git/index` / repository working files beyond explicit restores.
- */
-
 import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -158,7 +150,6 @@ export class CheckpointService {
 		this.store = store;
 	}
 
-	/** Records an agent's current HEAD before a turn starts mutating the repo. */
 	async observeBusy(agent: Agent): Promise<void> {
 		if (!agent.cwd || agent.meta.subagentOf) return;
 		if (this.lastHeadByAgent.has(agent.id)) return;
@@ -168,7 +159,6 @@ export class CheckpointService {
 		if (head) this.lastHeadByAgent.set(agent.id, `${repoRoot}\0${head}`);
 	}
 
-	/** Creates a lock-free Git checkpoint ref + SQLite row. Returns null when not in a Git repo (unless strict). */
 	async createCheckpoint(
 		agent: Agent,
 		opts: {
@@ -274,7 +264,6 @@ export class CheckpointService {
 		}
 	}
 
-	/** Rewinds tracked/untracked workspace files to `idOrRef`, saving an automatic safety backup first. */
 	async restoreCheckpoint(
 		agent: Agent,
 		idOrRef: string,
@@ -298,7 +287,6 @@ export class CheckpointService {
 				"bad_request",
 				`Checkpoint belongs to repo "${target.repoRoot}", not "${repoRoot ?? agent.cwd}".`,
 			);
-		// Always save a reversible backup snapshot before modifying working files.
 		const backupCheckpoint = await this.createCheckpoint(agent, {
 			label: `pre-restore backup (before ${target.id})`,
 			dedupe: false,
@@ -324,7 +312,6 @@ export class CheckpointService {
 		return { checkpoint: target, backupCheckpoint, filesRestored };
 	}
 
-	/** Applies a checkpoint tree snapshot into any clean target worktree folder (used by fork from checkpoint). */
 	async applyCheckpointToWorktree(
 		worktreePath: string,
 		idOrRef: string,
@@ -370,7 +357,6 @@ export class CheckpointService {
 					.map((l) => l.trim())
 					.filter(Boolean).length;
 			}
-			// Files present now that did not exist in targetTree must be removed.
 			const added = await git(
 				repoRoot,
 				[
@@ -417,7 +403,6 @@ export class CheckpointService {
 		return total;
 	}
 
-	/** Attributes any commits made since `prevHead` by an agent turn. */
 	async syncCommitAttributions(
 		agent: Agent,
 		opts: { turnId?: string; eventId?: string; summary?: string } = {},
@@ -471,7 +456,6 @@ export class CheckpointService {
 		return recorded;
 	}
 
-	/** Immediately attributes a commit SHA triggered via `GitOps.commit`. */
 	async recordExplicitCommit(
 		agent: Agent,
 		sha: string,

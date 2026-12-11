@@ -1,14 +1,8 @@
-/**
- * "Prove Human" in the app's navigation: the desktop sidebar item (the
- * phone's Settings row is ProvePhoneRow.tsx). It shows whether this device
- * is proven; a tap opens the sheet.
- */
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { observer } from "../lib/signals.ts";
 import { hello } from "../lib/store.ts";
 import { proveHuman, proven } from "./state.ts";
 
-/** "Proven as Ada · until 6:40 PM", or "Not proven". */
 export function proveStatus(): { ok: boolean; text: string } {
 	const h = hello.value;
 	const session = h?.session;
@@ -33,7 +27,6 @@ function DesktopItemImpl() {
 			aria-label={`Prove Human: ${s.text}`}
 			onClick={() => void proveHuman("manual")}
 		>
-			{/* The state is the shield (and the label): no "Proven" text. */}
 			{s.ok ? (
 				<ShieldCheckIcon aria-hidden="true" />
 			) : (

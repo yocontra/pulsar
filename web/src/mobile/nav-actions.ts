@@ -1,4 +1,3 @@
-/** Navigation helpers shared by rows (kept small: Home's first route loads it). */
 import type { AgentRow, AttentionItem, TreeNode } from "../api/types.ts";
 import { openAttention } from "../approval/focus.ts";
 import { navigate } from "../lib/router.ts";

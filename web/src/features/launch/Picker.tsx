@@ -12,21 +12,13 @@ import { isMaterial } from "../../mobile/platform.ts";
 export interface PickerOption {
 	value: string;
 	label: string;
-	/** A second line or trailing detail (a path, "not found"). */
 	sub?: string;
-	/** A small tag after the label (a machine name). */
 	badge?: string;
 	disabled?: boolean;
-	/** Why it is disabled (tooltip). */
 	why?: string;
 	icon?: ReactNode;
 }
 
-/**
- * A button that opens a searchable list (desktop: a popover under it;
- * phone: a full-screen page with a back button). `extra` adds rows under
- * the list for the current query ("Use this path").
- */
 export function Picker({
 	label,
 	value,
@@ -44,20 +36,15 @@ export function Picker({
 	disabledWhy,
 	testId,
 }: {
-	/** What it picks ("Project"): the button's name and the page title. */
 	label: string;
 	value: string | null;
 	options: PickerOption[];
 	onChange: (value: string) => void;
-	/** The button's text (default: the chosen option's label, else `label`). */
 	display?: string;
-	/** Placeholder of the search box; no search box without it. */
 	search?: string;
 	empty?: string;
-	/** The list is loading ("Loading branches…"). */
 	loading?: string | null;
 	mobile: boolean;
-	/** `hero`: inline in the headline; `chip`: a toolbar control. */
 	variant?: "hero" | "chip";
 	icon?: ReactNode;
 	extra?: (
@@ -225,7 +212,6 @@ export function Picker({
 			</button>
 			{open &&
 				(mobile ? (
-					// Over the whole app (Ionic's header and content), like a pushed page.
 					createPortal(
 						<div className="lp-page" role="dialog" aria-label={label}>
 							<header className="lp-page-head grid grid-cols-[1fr_auto_1fr] items-center h-11">

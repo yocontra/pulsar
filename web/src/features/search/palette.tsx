@@ -1,8 +1,3 @@
-/**
- * Cmd-K's "In messages" group: transcript messages that match the query,
- * across the pool. Choosing one opens its session at that message, with the
- * find bar prefilled.
- */
 import { AgentAvatar } from "../../ds/index.ts";
 import { ago } from "../../lib/format.ts";
 import type { PaletteResult, PaletteSearch } from "../../lib/registry.tsx";

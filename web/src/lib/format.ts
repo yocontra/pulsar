@@ -6,7 +6,6 @@ import type {
 	Wake,
 } from "../api/types.ts";
 
-/** Session activity, or useful context when the harness has supplied none. */
 export function activityLine(
 	agent: Pick<
 		AgentRow,
@@ -36,33 +35,21 @@ const nf = new Intl.NumberFormat();
 export const num = (n: number) => nf.format(n);
 
 const pr = new Intl.PluralRules("en");
-/** The noun for a count: "machine" for 1, "machines" otherwise. */
 export function noun(n: number, one: string, many = `${one}s`) {
 	return pr.select(n) === "one" ? one : many;
 }
-/** "1 machine", "2,841 agents", "0 agents". Every count shown to people goes through this. */
 export function plural(n: number, one: string, many = `${one}s`) {
 	return `${num(n)} ${noun(n, one, many)}`;
 }
-/** "1 needs you", "3 need you". */
 export const needYou = (n: number) =>
 	`${num(n)} ${n === 1 ? "needs" : "need"} you`;
 
-/**
- * A server- or agent-produced phrase shown on its own (a receipt detail, a
- * machine's reason, an error): first letter capitalized, the rest as written.
- */
 export const sentence = (s: string) =>
 	s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 
-/** Compact count for badges: 7, 99, "99+". */
 export const badgeCount = (n: number, max = 99) =>
 	n > max ? `${max}+` : num(n);
 
-/**
- * Relative time for metadata: "now", "12s ago", "4 min ago", "3 h ago",
- * "yesterday", "Mon", "Mar 4". Ticks from the caller's clock (pass `now`).
- */
 export function ago(ts: number, now = Date.now()) {
 	const s = Math.max(0, Math.round((now - ts) / 1000));
 	if (s < 5) return "now";
@@ -87,17 +74,12 @@ const fullFmt = new Intl.DateTimeFormat([], {
 	dateStyle: "medium",
 	timeStyle: "short",
 });
-/**
- * The full local date and time, for the `title` of a relative or short time
- * ("4m", "3 h ago", "04:56 PM"): "Nov 22, 2026, 4:56 PM". "" for no time.
- */
 export function fullDate(ts: number | string | null | undefined) {
 	if (ts == null || ts === "") return "";
 	const t = typeof ts === "string" ? Date.parse(ts) : ts;
 	return Number.isFinite(t) ? fullFmt.format(t) : "";
 }
 
-/** A duration for people: "0.4 s", "3.1 s", "48 s", "4 min", "1 h 20 min". */
 export function duration(ms: number) {
 	if (ms < 10_000) return `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 	const s = Math.round(ms / 1000);
@@ -109,18 +91,12 @@ export function duration(ms: number) {
 	return rest ? `${h} h ${rest} min` : `${h} h`;
 }
 
-/** A short state duration for rows: "40s", "12m", "3h", "2d". */
 export const since = (ts: number, now = Date.now()) => age(ts, now);
 
-/**
- * How long a state has held, for a status label: null under a minute (the
- * label is the bare state, never "Idle 0s"), then "1m", "3h", "2d".
- */
 export function heldFor(ts: number | null | undefined, now = Date.now()) {
 	return ts && now - ts >= 60_000 ? age(ts, now) : null;
 }
 
-/** A state with how long it has held: "Idle", "Idle 2m", "Done 3h". */
 export function stateLabel(
 	word: string,
 	ts: number | null | undefined,
@@ -130,7 +106,6 @@ export function stateLabel(
 	return held ? `${word} ${held}` : word;
 }
 
-/** "12s", "4m", "3h", "2d". */
 export function age(ts: number, now = Date.now()) {
 	const s = Math.max(0, Math.round((now - ts) / 1000));
 	if (s < 60) return `${s}s`;
@@ -141,7 +116,6 @@ export function age(ts: number, now = Date.now()) {
 	return `${Math.round(h / 24)}d`;
 }
 
-/** "04:12" timer. */
 export function timer(since: number, now = Date.now()) {
 	const s = Math.max(0, Math.floor((now - since) / 1000));
 	const h = Math.floor(s / 3600);
@@ -159,7 +133,6 @@ export function clock(ts: number) {
 	});
 }
 
-/** "fable-5.2" from "claude-fable-5-2"; "gpt-5.5" stays. */
 export function shortModel(model: string | null) {
 	if (!model) return "";
 	const m = model.replace(/^claude-/, "");
@@ -190,7 +163,6 @@ export const WAKE_LABEL: Record<Wake, string> = {
 	queued: "Queued",
 };
 
-/** A wake mark adjusted for priority: "Don't wake" never wakes anyone. */
 export function wakeFor(a: Pick<AgentRow, "wake">, priority: string): Wake {
 	return a.wake === "wakes" && priority === "fyi" ? "inbox-only" : a.wake;
 }
@@ -213,7 +185,6 @@ export const RECEIPT_WORDS: Record<ReceiptState, string> = {
 	withdrawn: "Withdrawn",
 };
 
-/** The value of an agent's `key:value` tag (`pr`, `worktree`), or null. */
 export function tagValue(tags: string[], key: string): string | null {
 	const t = tags.find((t) => t.startsWith(`${key}:`));
 	return t ? t.slice(key.length + 1) : null;
@@ -228,12 +199,10 @@ const NO_ROLLUP: Rollup = {
 	lastActive: null,
 };
 
-/** A node's rollup; agent nodes have none. */
 export function rollupOf(n: { rollup: Rollup | null }): Rollup {
 	return n.rollup ?? NO_ROLLUP;
 }
 
-/** Agents by how a message would reach them. */
 export function wakeTotals(rows: { wake: Wake }[]): Record<Wake, number> {
 	const t: Record<Wake, number> = {
 		wakes: 0,
@@ -246,7 +215,6 @@ export function wakeTotals(rows: { wake: Wake }[]): Record<Wake, number> {
 	return t;
 }
 
-/** Status as a label for people: "Working", "Idle", "Needs you", "Offline". */
 export const STATUS_LABEL: Record<AgentRow["state"], string> = {
 	"needs-you": "Needs you",
 	unknown: "Status unknown",
@@ -255,7 +223,6 @@ export const STATUS_LABEL: Record<AgentRow["state"], string> = {
 	offline: "Offline",
 };
 
-/** The provider may have accepted Stop but still be finishing a model or tool call. */
 export function stopResultText(name: string, outcome: StopResult) {
 	switch (outcome.result) {
 		case "pending":
@@ -271,7 +238,6 @@ export function stopResultText(name: string, outcome: StopResult) {
 	}
 }
 
-/** Normalizes a free-form title into a URL/branch-safe slug. */
 export function slugify(
 	raw: string,
 	opts?: { maxLen?: number; allowUnderscore?: boolean },

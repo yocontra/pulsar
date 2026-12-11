@@ -3,8 +3,6 @@ import { open, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-/** Dirac 0.6.3 looks for slash commands anywhere after whitespace in user
- * steering. Keep such input on the existing regular-prompt path. */
 export function diracWhisperText(text: string) {
 	return !/(^|\s)\/[a-zA-Z0-9_.:@-]+(?=\s|$)/.test(text);
 }
@@ -59,8 +57,6 @@ export async function diracTaskJournal(
 	}
 }
 
-/** The vendor's sent notification names its own transcript row, not the
- * caller's ID. Correlate it to the exact envelope in this session's task. */
 export async function diracWhisperReceipt(
 	journal: string,
 	text: string,
@@ -86,9 +82,7 @@ export async function diracWhisperReceipt(
 					if (match) return false;
 					match = message.id;
 				}
-			} catch {
-				/* A bounded tail can start inside a record. */
-			}
+			} catch {}
 		}
 		return match ?? false;
 	} catch {

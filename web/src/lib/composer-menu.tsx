@@ -1,8 +1,3 @@
-/**
- * The phone composer's + menu: composer parts (attach, commands) add their
- * entries here and stay mounted for what must outlive the menu (file
- * inputs, sheets). The menu itself is mobile/ComposerPlus.tsx.
- */
 import {
 	createContext,
 	type ReactNode,
@@ -18,7 +13,6 @@ export interface ComposerAction {
 	id: string;
 	label: string;
 	icon?: ReactNode;
-	/** Lower first. */
 	order?: number;
 	disabled?: boolean;
 	run: () => void;
@@ -31,7 +25,6 @@ interface Api {
 
 const Ctx = createContext<Api | null>(null);
 
-/** The + menu's entries, and the provider value that fills them. */
 export function useComposerActions(): [ComposerAction[], Api] {
 	const [map, setMap] = useState<Map<string, ComposerAction>>(new Map());
 	const set = useCallback((a: ComposerAction) => {
@@ -63,15 +56,10 @@ export function ComposerActionsProvider({
 	return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/**
- * Add an entry to the + menu while mounted (phone composer only: no-op
- * without a provider). `run` may change every render; the entry stays.
- */
 export function useComposerAction(a: ComposerAction | null) {
 	const api = useContext(Ctx);
 	const run = useRef(a?.run);
 	run.current = a?.run;
-	// A new element each render: read at set time, never a dependency.
 	const icon = useRef(a?.icon);
 	icon.current = a?.icon;
 	const id = a?.id;

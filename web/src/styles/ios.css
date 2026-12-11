@@ -1,11 +1,4 @@
-/*
- * The compact and touch layouts: iOS look and feel. Tokens and rules are in
- * web/DESIGN.md. Every rule here is either inside the phone media query or
- * uses an `m-` class that only the phone layout renders.
- */
-
 :root {
-	/* Safe areas, through variables so screenshots can emulate a notch. */
 	--sat: env(safe-area-inset-top, 0px);
 	--sab: env(safe-area-inset-bottom, 0px);
 	--sal: env(safe-area-inset-left, 0px);
@@ -27,9 +20,6 @@
 
 @media (max-width: 1023px), (pointer: coarse) {
 	:root {
-		/* The page: the same --ds-bg-sunken the phone app paints, from the boot
-		   shell on. iOS samples the top edge for the Home Screen app's status
-		   bar at first paint, so a different shell color stays as a seam. */
 		--m-bg: var(--ds-bg-sunken);
 		--m-cell: var(--ds-surface);
 		--m-cell-2: var(--ds-surface-2);
@@ -63,7 +53,6 @@
 		--m-nav: calc(var(--sat) + 44px);
 		--m-gutter: 16px;
 
-		/* The shared palette, in Observatory colors, for shared components on the phone. */
 		--bg: var(--m-bg);
 		--bg-2: var(--m-cell);
 		--bg-3: var(--m-cell-2);
@@ -96,8 +85,6 @@
 	}
 }
 
-/* ------------------------------------------------------------------ base */
-
 .ios-status-bar {
 	display: none;
 }
@@ -122,8 +109,6 @@
 		font-feature-settings: "kern";
 	}
 
-	/* A fixed body at first paint makes iOS keep the launch status-bar
-	   color after a theme switch. Keep Ionic's viewport size and overflow. */
 	html[data-ios-standalone] body {
 		position: absolute;
 	}
@@ -131,9 +116,6 @@
 		transform: none;
 	}
 
-	/* The installed iOS app samples fixed chrome at the viewport edge.
-	   Keep an opaque edge even when iOS places the status bar above the
-	   viewport and reports a zero inset. It occupies no layout space. */
 	html[data-ios-standalone] .ios-status-bar {
 		display: block;
 		position: fixed;
@@ -180,7 +162,6 @@
 	}
 }
 
-/* Dynamic Type: the root follows the iOS text-size setting (17px default). */
 @supports (font: -apple-system-body) {
 	@media (pointer: coarse) {
 		html {
@@ -191,15 +172,11 @@
 	}
 }
 
-/* -------------------------------------------------------- stack and layers */
-
 @keyframes m-push-in {
 	from {
 		transform: translate3d(100%, 0, 0);
 	}
 }
-
-/* ---------------------------------------------------------------- nav bar */
 
 .m-text-btn:active {
 	opacity: 0.35;
@@ -224,9 +201,6 @@
 	color: var(--m-label-3);
 }
 
-/* ------------------------------------------------------------ controls */
-
-/* Buttons: filled, tinted, plain, destructive. */
 .m-btn {
 	display: inline-flex;
 	align-items: center;
@@ -286,8 +260,6 @@
 	width: 100%;
 }
 
-/* --------------------------------------------------------------- sheets */
-
 .m-sheet-scroll {
 	flex: 1;
 	min-height: 0;
@@ -316,8 +288,6 @@
 	font-weight: 600;
 }
 
-/* --------------------------------------------------------------- session */
-
 .session.mobile {
 	position: absolute;
 	inset: 0;
@@ -326,7 +296,6 @@
 	height: auto;
 	background: var(--m-plain);
 	font-size: 1rem;
-	/* The nav bar overlays the conversation (see conversation.css). */
 	--ds-conv-inset-top: var(--m-nav);
 }
 
@@ -357,14 +326,11 @@
 	font-size: 0.765rem;
 }
 
-/* Code blocks: readable on narrow phone screens. */
 .session.mobile pre {
 	font-size: 0.706rem;
 	line-height: 1.55;
 }
 
-/* The Markdown table scrolls in its wrapper; the table itself stays a table
-   (display: block shrank it inside its frame). */
 .session.mobile table {
 	font-size: 0.882rem;
 }
@@ -385,8 +351,6 @@
 .session.mobile .banner.error {
 	background: var(--m-red-soft);
 }
-
-/* --------------------------------------------------------------- composer */
 
 .m-composer {
 	position: relative;
@@ -435,7 +399,6 @@
 	border: var(--hair) solid var(--m-sep);
 	border-radius: 18px;
 	background: var(--m-plain);
-	/* A smaller input makes iOS zoom the entire conversation on focus. */
 	font-size: max(16px, 1rem);
 	line-height: 1.3;
 	color: var(--m-label);
@@ -459,7 +422,6 @@
 	z-index: 1;
 	flex: none;
 	align-self: flex-end;
-	/* Over the field's right end, 3px in: the 8px gap + 30px + 3px. */
 	margin: 0 3px 3px -41px;
 	width: 30px;
 	height: 30px;
@@ -474,7 +436,6 @@
 		opacity 0.2s ease;
 }
 
-/* Beats the shadcn button's own colors (white in dark mode). */
 .m-send:disabled,
 .m-prompt .m-send:disabled {
 	background: var(--m-fill);
@@ -540,8 +501,6 @@
 	font-weight: 600;
 }
 
-/* -------------------------------------------------------------- approval */
-
 .m-approval {
 	display: flex;
 	flex-direction: column;
@@ -564,7 +523,6 @@
 	padding: 4px 10px;
 	border-radius: 14px;
 	background: var(--m-fill-3);
-	/* Secondary text on a fill: the AA secondary (iOS's grey is 4:1 here). */
 	color: var(--ds-text-2, var(--m-label-2));
 	font-size: 0.765rem;
 	font-weight: 600;
@@ -633,8 +591,6 @@
 	animation: m-pulse 1.4s ease-in-out infinite;
 }
 
-/* While the Face ID step shows its glyph, the buttons below drop theirs:
-   one Face ID mark on screen, not two stacked. */
 .m-approval:has(.m-faceid) .m-btn > .faceid-mark {
 	display: none;
 }
@@ -692,8 +648,6 @@
 	color: var(--m-label);
 }
 
-/* --------------------------------------------------------------- builder */
-
 .m-builder {
 	position: relative;
 	display: flex;
@@ -721,8 +675,6 @@
 	margin: 0;
 }
 
-/* Scrolling body: everything between the header and the compose dock. */
-
 .m-builder .facet-name {
 	font-size: 0.765rem;
 	font-weight: 400;
@@ -731,7 +683,6 @@
 	color: var(--m-label-2);
 }
 
-/* Facet values: one row of chips that scrolls sideways. */
 .m-builder .facet-values {
 	display: flex;
 	flex-wrap: nowrap;
@@ -789,7 +740,6 @@
 	}
 }
 
-/* iOS segmented control for the shared priority picker on the phone. */
 @media (max-width: 1023px), (pointer: coarse) {
 	.seg[aria-label="Priority"] {
 		display: grid;
@@ -827,7 +777,6 @@
 		border-left: 0;
 	}
 
-	/* Checkboxes in shared forms read as iOS switches. */
 	.check input[type="checkbox"] {
 		-webkit-appearance: none;
 		appearance: none;
@@ -837,7 +786,6 @@
 		height: 31px;
 		margin: 0;
 		border-radius: 16px;
-		/* Off: 3:1 against the cell, like the Konsta switches (ui/rows.tsx). */
 		background: var(--ds-switch-off);
 		transition: background 0.25s ease;
 	}
@@ -866,7 +814,6 @@
 	}
 }
 
-/* Facet picker: a pushed page inside the sheet, iOS selection list. */
 .m-builder .facet-picker {
 	position: absolute;
 	inset: 0;
@@ -1110,9 +1057,6 @@
 		color: #fff;
 	}
 
-	/* ------------------------------------------- needs you, empty, failure */
-
-	/* Failure and first-run: full screen, centered, calm. */
 	.failure,
 	.first-run {
 		justify-content: flex-start;
@@ -1124,8 +1068,6 @@
 		color: var(--m-label);
 		overflow-y: auto;
 	}
-
-	/* ------------------------------------------------------------ scope sheet */
 
 	.m-scope {
 		display: flex;
@@ -1181,7 +1123,6 @@
 			calc(var(--m-gutter) + var(--sal));
 	}
 
-	/* The selector reads as the section header of the recipients. */
 	.m-scope .selector-line {
 		margin: 4px calc(var(--m-gutter) + var(--sar)) 0
 			calc(var(--m-gutter) + var(--sal));
@@ -1300,11 +1241,6 @@
 		bottom: 0;
 	}
 
-	/* ----------------------------------------- state screens (app.css .st) */
-
-	/* Boot shell, boot error, a chunk that didn't load: the same pattern as on
-	   desktop, in iOS type and colors. Only looks here; never set display on
-	   these, so [hidden] keeps working. */
 	.st {
 		gap: 8px;
 		padding: calc(var(--sat) + 24px) calc(var(--m-gutter) + var(--sar))
@@ -1331,7 +1267,6 @@
 		background: var(--m-bg);
 	}
 
-	/* In a page: under where the bar would be, centered in what's left. */
 	.st-fail {
 		height: 100%;
 		min-height: 0;
@@ -1430,7 +1365,6 @@
 		}
 	}
 
-	/* The iOS 8-spoke activity indicator. */
 	.loading::after,
 	.st-spin {
 		width: 18px;
@@ -1471,8 +1405,6 @@
 	}
 }
 
-/* Bars without backdrop blur (older engines, Low Power, some WebViews):
-   near-opaque, so content under them never reads through. */
 @supports not (
 		(backdrop-filter: blur(1px)) or
 		(-webkit-backdrop-filter: blur(1px))

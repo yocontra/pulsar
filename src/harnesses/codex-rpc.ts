@@ -4,12 +4,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { lazyCrypto } from "../lazy.ts";
 
-/**
- * A minimal client for the Codex app-server daemon: JSON-RPC 2.0 in
- * WebSocket text frames over its unix control socket (the transport
- * `codex queue` uses). Enough for one short request/response exchange.
- */
-
 export function codexHome(): string {
 	return process.env.CODEX_HOME || join(homedir(), ".codex");
 }
@@ -18,7 +12,6 @@ export function codexControlSocket(): string {
 	return join(codexHome(), "app-server-control", "app-server-control.sock");
 }
 
-/** Whether the app-server's control socket exists (checked without blocking). */
 export async function codexControlReady(): Promise<boolean> {
 	const path = codexControlSocket();
 	const ok = await access(path).then(
@@ -31,11 +24,6 @@ export async function codexControlReady(): Promise<boolean> {
 
 const known = new Map<string, { at: number; ok: boolean }>();
 
-/**
- * The last answer of `codexControlReady`, for `canInterrupt` (it runs for
- * every row shown): a missing or stale one is refreshed in the background,
- * and the row offers Stop once the socket is seen.
- */
 export function codexControlAvailable(): boolean {
 	const hit = known.get(codexControlSocket());
 	if (!hit || Date.now() - hit.at > 5000) {
@@ -53,7 +41,6 @@ export class CodexRpcError extends Error {
 	}
 }
 
-/** One text frame, masked (clients must mask). */
 export function frame(text: string): Buffer {
 	const data = Buffer.from(text);
 	const n = data.length;
@@ -76,7 +63,6 @@ export function frame(text: string): Buffer {
 	return Buffer.concat([head, mask, body]);
 }
 
-/** The upgrade request for the control socket. */
 export function handshake(): string {
 	return (
 		"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
@@ -84,7 +70,6 @@ export function handshake(): string {
 	);
 }
 
-/** The complete text frames at the start of `buf` (server frames are unmasked), and the rest. */
 export function takeFrames(buf: Buffer): { texts: string[]; rest: Buffer } {
 	const texts: string[] = [];
 	for (;;) {
@@ -189,7 +174,6 @@ class PooledCodexClient {
 					"initialize",
 					{
 						clientInfo: { name: "pulsar", version: "1" },
-						// Experimental methods (thread/settings/update) need the opt-in.
 						...(experimental && { capabilities: { experimentalApi: true } }),
 					},
 					connectTimeoutMs,
@@ -302,10 +286,6 @@ function acquireClient(
 	return { client, reused: false };
 }
 
-/**
- * Runs `calls` in order over a pooled WebSocket client to the Codex
- * app-server control socket (reconnecting once if an idle pooled socket closed).
- */
 export async function codexRpc(
 	calls: Array<[method: string, params: unknown]>,
 	opts: { socket?: string; timeoutMs?: number; experimental?: boolean } = {},

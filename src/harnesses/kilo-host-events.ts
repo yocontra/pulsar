@@ -1,5 +1,3 @@
-/** Kilo loads this module inside its plugin host. Project only public native
- * message parts here, so reasoning and provider metadata never enter Pulsar. */
 export const KILO_HOST_EVENTS = String.raw`
 import {createConnection} from "node:net";
 import {createInterface} from "node:readline";

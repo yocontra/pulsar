@@ -1,9 +1,7 @@
-/** Progress in place of a git action's button (desktop and phone). */
 import { LoaderCircleIcon } from "lucide-react";
 import { useNow } from "../../data/clock.ts";
 import { type GitRunner, type Phase, STEP_LABEL } from "./run.ts";
 
-/** Seconds since `since`, ticking. */
 function Elapsed({ since }: { since: number }) {
 	const now = useNow();
 	const s = Math.max(0, Math.floor((now - since) / 1000));
@@ -14,7 +12,6 @@ function Elapsed({ since }: { since: number }) {
 	);
 }
 
-/** Progress in place of the button: running, waiting for a tap, or done. */
 export function Progress({
 	phase,
 	run,

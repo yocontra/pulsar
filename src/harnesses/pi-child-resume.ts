@@ -1,5 +1,3 @@
-/** pi-subagents 0.23 indexes completed Agent records by this full plugin key.
- * The SDK session UUID is separate and identifies the saved conversation. */
 export function piResumeSession(
 	parent: string,
 	key: string,

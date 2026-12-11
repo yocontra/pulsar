@@ -7,7 +7,6 @@ import {
 import { KIMI_CHILD, KIMI_SESSION } from "./kimi-state.ts";
 import { VIBE_CHILD_ID } from "./vibe-child-address.ts";
 
-/** The attached driver uses the UUID as its key. Managed ACP hashes it. */
 function antigravityChildRecipient(
 	parentId: string,
 	key: string,
@@ -34,7 +33,6 @@ function harnessOf(parentId: string) {
 	return parentId.slice(parentId.lastIndexOf("/") + 1).split(":", 1)[0];
 }
 
-/** Validate the provider recipient against the exact child key, including over federation. */
 export function parentMessageRecipient(
 	parentId: string,
 	key: string,
@@ -85,8 +83,6 @@ export function parentMessageRecipient(
 				return recipient;
 			return undefined;
 		case "claude":
-			// Managed Claude's ACP ID is the provider's agent ID; the public
-			// child key is its hash. Native teammate keys use a different route.
 			if (
 				typeof recipient === "string" &&
 				/^[a-f0-9]{17}$/.test(recipient) &&
@@ -96,7 +92,6 @@ export function parentMessageRecipient(
 	}
 }
 
-/** The home node must also verify the upload owner, parent and child. */
 export function parentMessageSupportsAttachments(
 	parentId: string,
 	done: boolean,

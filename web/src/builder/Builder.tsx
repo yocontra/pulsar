@@ -1,19 +1,3 @@
-/**
- * Broadcast: say who, see who, write, send; then watch it land.
- *
- * The audience reads as a sentence ("Send to Claude Code agents in apparish
- * on studio or desk"), each part a token you can edit or remove, with the
- * exact selector one click away. Below it the audience map: one card per
- * machine with its agents as harness avatars, each carrying a wake glyph
- * (wakes now, to the inbox, held), and the counts in words. The composer
- * sits at the bottom with the 3-way priority. After sending, the same map
- * becomes the results board: avatars light up as receipts arrive.
- *
- * Server semantics are unchanged: the selector, the dry run's resolve token
- * at send, the confirmation for big sends (one click), Prove Human through
- * the send path. Lazy-loaded (route chunk).
- */
-
 import { PlusIcon, SearchIcon, SendIcon, XIcon } from "lucide-react";
 import {
 	type ReactNode,
@@ -84,9 +68,7 @@ const FACETS = [
 	"role",
 ] as const;
 const PAGE = 50;
-/** Machine cards on the map; the rest fold into one "more" card. */
 const CARDS = 8;
-/** Avatars per machine card; the rest read "+N". */
 const FACES = 12;
 
 function useDebounced<T>(value: T, ms: number) {
@@ -143,7 +125,6 @@ function groupBy<T>(items: T[], key: (item: T) => string) {
 	return map;
 }
 
-/** Wake glyphs: always a shape and a word (tokens.css rule). */
 const WAKE = {
 	wakes: { word: "Wake now", cls: "g-wake" },
 	"inbox-only": { word: "To inbox", cls: "g-inbox" },
@@ -153,7 +134,6 @@ const WAKE = {
 } as const;
 type WakeKey = keyof typeof WAKE;
 
-/** Receipt glyphs on the results board. */
 const STATE_CLS: Record<string, string> = {
 	queued: "g-queued",
 	sent: "g-inbox",
@@ -265,7 +245,6 @@ function BuilderImpl({
 	const debounced = useDebounced(selector, 150);
 	const selectorError = parse(advanced ?? selector).error;
 
-	// Live count and preview window over the stream.
 	useEffect(() => {
 		builderQuery.value = debounced;
 		builderResults.value = {
@@ -288,14 +267,12 @@ function BuilderImpl({
 				setItems(p.items);
 			});
 
-	// The audience's first page: counts, wake totals, avatar samples.
 	useEffect(() => {
 		const ctrl = new AbortController();
 		loadPreview(ctrl.signal).catch(() => {});
 		return () => ctrl.abort();
 	}, [debounced]);
 
-	// A count change from the stream refreshes it.
 	const live = queryCount.value;
 	useEffect(() => {
 		if (
@@ -307,7 +284,6 @@ function BuilderImpl({
 			void loadPreview();
 	}, [live]);
 
-	// Facet counts: each facet counts under the other facets' filters.
 	const fs = useDebounced(facetSearch, 150);
 	useEffect(() => {
 		const ctrl = new AbortController();
@@ -331,7 +307,6 @@ function BuilderImpl({
 	const everyone = isAll(query);
 	const total = preview?.total;
 	const selectorInput = advanced ?? selector;
-	// Keep a revision for this draft. Edits and closing the builder retire its dry run.
 	const revision = useRef(0);
 	useLayoutEffect(() => {
 		setSendState((state) => (state.phase === "sending" ? state : IDLE));
@@ -403,7 +378,6 @@ function BuilderImpl({
 
 	const openPicker = (f: string) => {
 		history.pushState(
-			// `sub`: closing the sheet pops this entry with it.
 			{ ...(history.state ?? {}), picker: f, sub: true },
 			"",
 			location.hash,
@@ -439,7 +413,6 @@ function BuilderImpl({
 		return c;
 	}, [preview?.totals, priority]);
 
-	// Avatars we already know, for the results board (harness by id).
 	const known = useMemo(
 		() => new Map(items.map((a) => [a.id, a] as const)),
 		[items],
@@ -945,7 +918,6 @@ function WakeLegend({ counts }: { counts: Partial<Record<WakeKey, number>> }) {
 	return <LegendList ariaLabel="What happens on send" items={items} />;
 }
 
-/** The audience: one card per machine, agents as avatars with wake glyphs. */
 function AudienceMapImpl({
 	selector,
 	total,
@@ -968,8 +940,6 @@ function AudienceMapImpl({
 	);
 	const shown = values.slice(0, mobile ? values.length : CARDS);
 	const byMachine = groupBy(items, (a) => a.machine ?? "");
-	// Faces for every card: the first page covers the busiest machines; a
-	// small sample fills each card it missed.
 	const [samples, setSamples] = useState<Record<string, AgentRow[]>>({});
 	const missing = shown
 		.filter(
@@ -1049,7 +1019,6 @@ function AudienceMapImpl({
 	);
 }
 
-/** After send: the same map, avatars lighting up as receipts land. */
 function ResultsBoardImpl({
 	messageId,
 	total,
@@ -1114,7 +1083,6 @@ function ResultsBoardImpl({
 	);
 }
 
-/** Who: free text plus the facets, opened from the sentence ("Add", a token). */
 function WhoPanelImpl({
 	focus,
 	mobile,
@@ -1145,7 +1113,6 @@ function WhoPanelImpl({
 	onClose: () => void;
 }) {
 	const ref = useRef<HTMLDivElement>(null);
-	// Desktop: a click outside the panel (and not on the sentence) closes it.
 	useEffect(() => {
 		if (mobile) return;
 		const down = (e: PointerEvent) => {
@@ -1451,7 +1418,6 @@ const AudienceMap = observer(AudienceMapImpl);
 const ResultsBoard = observer(ResultsBoardImpl);
 const WhoPanel = observer(WhoPanelImpl);
 
-/** Distinct values of a facet: those shown plus the rest. */
 function distinctOf(f: Facet): number {
 	return f.values.length + f.more;
 }

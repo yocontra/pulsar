@@ -1,8 +1,3 @@
-/**
- * Plan usage limits: the session header note, the "Usage limits" settings
- * section and the in-app warning toast. The Usage page's section is in the
- * usage chunk (Limits.tsx). Metadata and lazy chunks only (first load).
- */
 import { lazy } from "../../lib/lazy.tsx";
 import {
 	registerSettingsSection,

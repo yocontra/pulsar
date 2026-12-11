@@ -38,10 +38,6 @@ function agent(over: Partial<Agent>): Agent {
 	};
 }
 
-/**
- * A fake Codex app-server: WebSocket (RFC 6455) over a unix socket, JSON-RPC
- * inside text frames, like `codex app-server daemon`.
- */
 const calls: Array<{ method: string; params: unknown }> = [];
 let turnStatus = "inProgress";
 let interruptError: string | null = null;
@@ -95,7 +91,6 @@ beforeAll(async () => {
 				if (msg.id === undefined) continue;
 				const reply = (o: object) =>
 					sock.write(serverFrame(JSON.stringify({ id: msg.id, ...o })));
-				// A notification first: the client must skip it.
 				sock.write(
 					serverFrame(
 						JSON.stringify({ method: "remoteControl/status/changed" }),
@@ -133,7 +128,6 @@ describe("codex interrupt over the app-server socket", () => {
 	test("looks up the running turn, then interrupts it", async () => {
 		calls.length = 0;
 		turnStatus = "inProgress";
-		// Seen in the background (canInterrupt runs per row and never blocks).
 		await until(() => codex.canInterrupt!(agent({})));
 		expect(await codex.interrupt!(agent({}))).toEqual({
 			result: "interrupted",
@@ -187,8 +181,6 @@ describe("claude interrupt (Esc into its tmux pane)", () => {
 			JSON.stringify({ pid, sessionId: "thread-1", ...rec }),
 		);
 
-	// The private tmux fixture owns one pane. A queued fixture record supplies
-	// the native status transition after Escape.
 	const fakeBin = join(dir, "fake-bin");
 	const saved = {
 		PATH: process.env.PATH,
@@ -234,13 +226,11 @@ esac
 	test("in tmux but idle: not-running, no key sent", async () => {
 		record(910002, { status: "idle", tmux: "work:@3.%17" });
 		const a = agent({ harness: "claude", pid: 910002 });
-		// Session and pane ownership are checked in the background.
 		await until(() => claude.canInterrupt!(a));
 		expect((await claude.interrupt!(a)).result).toBe("not-running");
 	});
 
 	test("a pane that is not this session's process is refused", async () => {
-		// %999999 does not exist (or is not this pid): never send the key.
 		record(910003, { status: "busy", tmux: "work:@3.%999999" });
 		const a = agent({ harness: "claude", pid: 910003 });
 		expect(await claude.interrupt!(a)).toMatchObject({
@@ -463,7 +453,6 @@ describe("claude transcript paths", () => {
 			join(project, "0000aaaa-1111-4222-8333-444455556666.jsonl"),
 			"",
 		);
-		// A file a crafted id could point at, outside the project folder.
 		writeFileSync(join(config, "secret.jsonl"), "");
 		const prev = process.env.CLAUDE_CONFIG_DIR;
 		process.env.CLAUDE_CONFIG_DIR = config;

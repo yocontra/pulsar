@@ -45,7 +45,6 @@ test("managed multiplexed MCP requests cannot fall back to the parent identity",
 });
 
 test("a claimed session id moves to the next candidate on a fresh connection", async () => {
-	// Another Codex thread of this process already serves thread-a.
 	const holder = await agentClient(
 		registration({
 			harness: "codex",
@@ -93,13 +92,11 @@ test("an OpenCode session is not swept while a call runs, and a closed one never
 	);
 	const far = Date.now() + 3600_000;
 	const waiting = s.call("wait", { for: "message", timeoutSeconds: 1 });
-	// A long wait is a call in use, however long ago it started.
 	await new Promise((r) => setTimeout(r, 50));
 	expect(s.idle(far, 60_000)).toBe(false);
 	await waiting;
 	expect(s.idle(far, 60_000)).toBe(true);
 	s.close();
-	// What waitReply's retry does after a sweep: it must not come back as an orphan.
 	await expect(s.call("whoami")).rejects.toMatchObject({ code: "closed" });
 	expect(s.client.connected).toBe(false);
 });

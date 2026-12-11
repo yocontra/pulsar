@@ -1,8 +1,3 @@
-/**
- * Settings → "Usage limits": warn when a plan usage limit passes one of the
- * thresholds or is reached. Kept on the node (every device on it shares
- * them). Desktop: rows in the settings card; phone: PhoneSection.tsx.
- */
 import { useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { LimitSettings } from "../../api/types.ts";
@@ -20,7 +15,6 @@ export const THRESHOLD_HELP = "Up to 3 values from 1 to 99, like 80, 95.";
 
 export const show = (t: number[]) => t.map((n) => `${n}%`).join(", ");
 
-/** The phone's choices (a computer can set any). */
 export const PRESETS = [[80, 95], [50, 80, 95], [70, 90], [90]];
 
 export function useSettings() {

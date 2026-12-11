@@ -14,7 +14,6 @@ interface Stored {
 	original?: string;
 }
 
-/** An uncertain provider response stays recorded. Neither a crash nor a retry can submit it again. */
 export class HostedWrites {
 	private readonly store: Pick<Store, "metaGet" | "metaSet" | "metaDelete">;
 	private readonly writer: typeof hostedWriter;
@@ -64,7 +63,6 @@ export class HostedWrites {
 		const existing = existingReceipt();
 		if (existing) return existing;
 		const submit = await this.writer(write.provider);
-		// Another submission can reserve this nonce while credentials are resolved.
 		const concurrent = existingReceipt();
 		if (concurrent) return concurrent;
 		const { nonce: _, ...action } = write;
@@ -101,9 +99,7 @@ export class HostedWrites {
 				if (receipt.state === "accepted") this.accepted?.(write.provider);
 				return receipt;
 			}
-		} catch {
-			// A connection can fail after the provider accepted the request.
-		}
+		} catch {}
 		return unknown;
 	}
 }

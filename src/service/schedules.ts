@@ -13,8 +13,6 @@ import type { Store } from "../store.ts";
 import { nextCronRun, validateCronExpr } from "./cron.ts";
 import { defined } from "./util.ts";
 
-/** Cron schedules & session heartbeats (`schedule:<id>`). */
-
 export interface ScheduleExecutionResult {
 	status: ScheduleRunStatus;
 	detail?: string | null;

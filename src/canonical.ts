@@ -1,6 +1,5 @@
 import { lazyCrypto } from "./lazy.ts";
 
-/** JSON with object keys sorted, so equal values serialize (and hash) equally. */
 export function canonicalJson(value: unknown): string {
 	return JSON.stringify(value, (_k, v) =>
 		v && typeof v === "object" && !Array.isArray(v)

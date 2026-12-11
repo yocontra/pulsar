@@ -1,9 +1,4 @@
-/* pulsar pool app. Dense and calm: system-ui 13px, monospace for ids/tools,
-   amber = needs you (the only thing that pulses), blue busy, grey idle,
-   red for failures and Stop only, violet for peers. */
-
 :root {
-	/* Legacy names, read from the Pulsar tokens (tokens.css). */
 	--bg: var(--ds-bg);
 	--bg-2: var(--ds-surface);
 	--bg-3: var(--ds-surface-3);
@@ -28,7 +23,6 @@
 	--mono: var(--ds-font-mono);
 }
 
-/* Element defaults sit below Tailwind utilities (AI Elements use utilities). */
 @layer base {
 	* {
 		box-sizing: border-box;
@@ -111,8 +105,6 @@
 	outline-offset: 1px;
 }
 
-/* State screens: boot shell, boot guard error screen, failed chunk screen.
-   Plain CSS in the index stylesheet (no JS / failed chunk). */
 .st {
 	box-sizing: border-box;
 	display: flex;
@@ -454,7 +446,6 @@
 	}
 }
 
-/* ------------------------------------------------------------- controls */
 .btn {
 	display: inline-flex;
 	align-items: center;
@@ -614,7 +605,6 @@
 	}
 }
 
-/* ----------------------------------------------------------------- tree */
 .tree {
 	flex: 1;
 	min-height: 0;
@@ -634,7 +624,6 @@
 	width: 100%;
 }
 
-/* --------------------------------------------------------------- panes */
 .pane-header,
 .session-header {
 	display: flex;
@@ -718,7 +707,6 @@
 	font-size: 0.9rem;
 }
 
-/* ------------------------------------------------------------ composer */
 .composer {
 	border-top: 1px solid var(--line);
 	padding: 8px 16px 10px;
@@ -855,7 +843,6 @@
 	overflow-y: auto;
 }
 
-/* ------------------------------------------------------------- session */
 .session-conversation-title {
 	align-self: center;
 	max-width: min(100%, 80ch);
@@ -875,7 +862,6 @@
 	position: relative;
 }
 
-/* ------------------------------------------------------------ approvals */
 .approval-card {
 	border: 1px solid color-mix(in srgb, var(--needs) 50%, var(--line));
 	background: var(--bg-2);
@@ -937,7 +923,6 @@
 	color: var(--fg-2);
 }
 
-/* ---------------------------------------------------- failure / first run */
 .failure,
 .first-run {
 	min-height: 100dvh;
@@ -956,7 +941,6 @@ body > div[id^="dmermaid"] svg,
 	font-size: 14px;
 }
 
-/* Prove Human: one sheet over either app (prove/ProveSheet.tsx). */
 .prove-backdrop {
 	position: fixed;
 	inset: 0;
@@ -1071,7 +1055,6 @@ body > div[id^="dmermaid"] svg,
 	}
 }
 
-/* ------------------------------------------------------------- close X */
 .close-x {
 	position: absolute;
 	top: 12px;
@@ -1126,7 +1109,6 @@ body > div[id^="dmermaid"] svg,
 	}
 }
 
-/* A send to one agent that didn't land. */
 .send-failed {
 	display: flex;
 	align-items: center;

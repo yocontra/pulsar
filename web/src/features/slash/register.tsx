@@ -1,8 +1,3 @@
-/**
- * Slash commands and modes in the composer (slash.tsx, one lazy chunk loaded
- * with the first composer): the `/` menu, the phone's command sheet, and
- * the mode chip.
- */
 import { lazy } from "../../lib/lazy.tsx";
 import { registerSlot } from "../../lib/registry.tsx";
 

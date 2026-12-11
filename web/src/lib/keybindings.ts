@@ -17,7 +17,6 @@ export interface ShortcutMeta {
 	label: string;
 	group: "Anywhere" | "Sidebar" | "Agent & Panes";
 	defaultKeys: string[];
-	/** Whether this binding can fire while typing inside an input/textarea. */
 	allowWhileTyping?: boolean;
 }
 
@@ -184,7 +183,6 @@ export function setBinding(id: ShortcutActionId, keys: string[]): void {
 	} else {
 		next[id] = norm;
 	}
-	// Clear any conflicting duplicate binding on another action.
 	for (const other of SHORTCUTS) {
 		if (other.id === id) continue;
 		const otherKeys = next[other.id] ?? other.defaultKeys;
@@ -221,7 +219,6 @@ export interface KeyEventLike {
 
 function eventPrimaryKey(e: KeyEventLike): string | null {
 	if (!e.key || MODIFIER_KEYS.has(e.key)) return null;
-	// Option+letter on macOS produces symbols (e.g. Option+N -> "˜"); read physical code.
 	if (e.altKey && e.code) {
 		const letter = /^Key([A-Z])$/.exec(e.code)?.[1];
 		if (letter) return letter;
@@ -237,7 +234,6 @@ export function eventToBinding(e: KeyEventLike): string[] | null {
 	const keys: string[] = [];
 	if (e.metaKey || e.ctrlKey) keys.push("mod");
 	if (e.altKey) keys.push("alt");
-	// Avoid adding "shift" to shifted symbol glyphs like "?" when no other modifier is pressed.
 	const shiftedSymbolOnly =
 		!e.metaKey &&
 		!e.ctrlKey &&

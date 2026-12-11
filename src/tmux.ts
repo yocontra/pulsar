@@ -29,7 +29,6 @@ export async function paneOf(
 	agent: Agent,
 	opts: TmuxOptions = {},
 ): Promise<string | null> {
-	// The resumed TUI's PID tracks process lifetime. Its user can switch threads.
 	if (agent.meta.sessionFrom === "native-resume") return null;
 	if (isPane(agent.meta.tmux)) return agent.meta.tmux;
 	const { driverFor } = await import("./harnesses/index.ts");
@@ -59,7 +58,6 @@ export async function paneRoots(opts: TmuxOptions = {}) {
 
 type InputOptions = TmuxOptions & { rootPid?: number };
 
-/** Only validated pane IDs, key names and generated buffer names enter command. */
 async function targetedInput(
 	pane: string,
 	command: string,
@@ -116,7 +114,6 @@ async function paste(
 	}
 }
 
-/** Paste only when the receiving program owns the pane and enables bracketed paste. */
 export async function pasteText(
 	pane: string,
 	pid: number,
@@ -127,12 +124,6 @@ export async function pasteText(
 	return (await paste(pane, text, { ...opts, rootPid: pid }, true)).ok;
 }
 
-/**
- * The pane whose process is `pid` or one of its near ancestors (a harness
- * started from the pane's shell), or null. Ownership comes from the tree:
- * a pane only counts when its own process is up the agent's chain, so a
- * pane that merely shows the same folder never matches.
- */
 export async function paneOfPid(
 	pid: number,
 	parentOf: (pid: number) => number | undefined,
@@ -148,7 +139,6 @@ export async function paneOfPid(
 	return null;
 }
 
-/** The pid of the process tmux started in the pane (the shell or the harness), or null. */
 export async function panePid(
 	pane: string,
 	opts: TmuxOptions = {},
@@ -158,16 +148,10 @@ export async function panePid(
 		["display-message", "-p", "-t", pane, "#{pane_pid}"],
 		opts,
 	);
-	// tmux prints nothing (and exits 0) for a pane that doesn't exist.
 	const pid = Number(r.stdout.trim());
 	return r.ok && Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 
-/**
- * Types into a pane. `text` is typed literally (no key names, nothing
- * starting with `-` taken as a flag); `keys` are tmux key names, each
- * pressed in turn (`["Enter"]`, `["Escape"]`, `["C-c"]`).
- */
 export async function sendKeys(
 	pane: string,
 	input: { text: string } | { keys: string[] },
@@ -188,10 +172,6 @@ export async function sendKeys(
 	);
 }
 
-/**
- * What a pane shows now, as plain text (wrapped lines joined), with
- * `lines` of scrollback above it. Null when the pane is gone.
- */
 export async function capture(
 	pane: string,
 	opts: TmuxOptions & { lines?: number; ansi?: boolean } = {},
@@ -203,7 +183,6 @@ export async function capture(
 			"capture-pane",
 			"-p",
 			"-J",
-			// With colours: a dim placeholder tells an empty input from a draft.
 			...(opts.ansi ? ["-e"] : []),
 			"-t",
 			pane,
@@ -215,14 +194,8 @@ export async function capture(
 	return r.ok ? r.stdout : null;
 }
 
-/** tmux session names Pulsar makes: letters, digits, `-`, `_`. */
 const SESSION = /^[A-Za-z0-9_-]{1,64}$/;
 
-/**
- * Starts a detached tmux session (and the tmux server, if none runs) that
- * runs `argv` in `dir`; returns its pane id. `argv` goes to tmux as separate
- * arguments, so tmux runs it directly, never through a shell of its own.
- */
 export async function newSession(
 	name: string,
 	dir: string,
@@ -261,7 +234,6 @@ export async function newSession(
 	return { ok: true, pane };
 }
 
-/** Ends a tmux session and what runs in it. */
 export async function killSession(
 	name: string,
 	opts: TmuxOptions = {},
@@ -272,7 +244,6 @@ export async function killSession(
 	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
 }
 
-/** Sends raw UTF-8 bytes into a tmux pane using `send-keys -H` in bounded chunks. */
 export async function sendRawBytes(
 	pane: string,
 	data: string,
@@ -294,7 +265,6 @@ export async function sendRawBytes(
 	return { ok: true };
 }
 
-/** Resizes a tmux pane's window to bounded column/row dimensions. */
 export async function resizePane(
 	pane: string,
 	cols: number,
@@ -313,7 +283,6 @@ export async function resizePane(
 		: { ok: false, error: res.error ?? "tmux failed" };
 }
 
-/** Returns the tmux session name owning `pane`, or null when gone. */
 export async function sessionOfPane(
 	pane: string,
 	opts: TmuxOptions = {},
@@ -327,7 +296,6 @@ export async function sessionOfPane(
 	return r.ok && name ? name : null;
 }
 
-/** Starts streaming raw pane output to `logPath` via `tmux pipe-pane -o`. */
 export async function pipePaneStart(
 	pane: string,
 	logPath: string,
@@ -342,7 +310,6 @@ export async function pipePaneStart(
 	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
 }
 
-/** Stops any active `tmux pipe-pane` capture on `pane`. */
 export async function pipePaneStop(
 	pane: string,
 	opts: TmuxOptions = {},

@@ -26,7 +26,6 @@ function detachWorker(worker: ReturnType<typeof fork>) {
 	worker.unref();
 }
 
-/** Only the session that owns a native host connection starts a wake worker. */
 export async function startNativeWake(
 	harness: string,
 	sessionId: string | null,
@@ -69,7 +68,6 @@ export async function startNativeWake(
 		)
 			return true;
 	} catch {
-		/* The worker can reconnect to a restarting daemon. */
 	} finally {
 		client.close();
 	}

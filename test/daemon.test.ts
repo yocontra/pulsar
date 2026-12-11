@@ -468,7 +468,6 @@ describe("delivery rules", () => {
 			timeoutSeconds: 5,
 		});
 		await roundTrip(a.client);
-		// Codex learned its thread: the same connection says hello again.
 		const { PROTOCOL_VERSION } = await import("../src/types.ts");
 		await b.client.call("hello", {
 			protocol: PROTOCOL_VERSION,

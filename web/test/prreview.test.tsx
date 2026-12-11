@@ -59,7 +59,6 @@ describe("line numbers", () => {
 			expect(html.match(/class="ds-diff-after"/g)?.length).toBe(1);
 			expect(html).toContain('data-g="RIGHT:11"');
 			expect(html).toContain('data-g="LEFT:11"');
-			// A context line takes comments on its new side only.
 			expect(html).toContain('data-g="RIGHT:10"');
 			expect(html).not.toContain('data-g="LEFT:10"');
 		}

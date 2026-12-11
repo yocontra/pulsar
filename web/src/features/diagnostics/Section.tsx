@@ -1,8 +1,3 @@
-/**
- * Settings → "Diagnostics" on a computer: opens the Diagnostics page.
- * Nothing runs until the page opens (each machine runs doctor then). The
- * phone's row is PhoneSection.tsx.
- */
 import { navigate } from "../../lib/router.ts";
 
 export default function DesktopSection({ close }: { close: () => void }) {
@@ -20,7 +15,6 @@ export default function DesktopSection({ close }: { close: () => void }) {
 					type="button"
 					className="d-btn"
 					onClick={() => {
-						// Settings is a layer over the page: close it first.
 						close();
 						navigate({ view: "page", name: "diagnostics" });
 					}}

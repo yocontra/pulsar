@@ -71,25 +71,21 @@ export function driverFor(id: string): HarnessDriver | null {
 	return DRIVERS.find((d) => d.id === id) ?? null;
 }
 
-/** Managed sessions use their negotiated ACP connection for control. */
 export function attachedDriver(
 	agent: Pick<Agent, "harness" | "meta">,
 ): HarnessDriver | null {
 	return agent.meta.acp === "1" ? null : driverFor(agent.harness);
 }
 
-/** The driver whose process a command line is, if any. */
 export function driverForProcess(args: string): HarnessDriver | null {
 	return DRIVERS.find((d) => d.matchProcess(args)) ?? null;
 }
 
-/** The push path that reaches an agent from outside its session, if any. */
 export function pushFor(agent: Agent): HarnessDriver["push"] | null {
 	const push = attachedDriver(agent)?.push;
 	return push?.canPush(agent) ? push : null;
 }
 
-/** Drivers `pulsar setup` and `doctor` can configure, in registry order. */
 export const CLIENTS = DRIVERS.flatMap((d) =>
 	d.setup
 		? [

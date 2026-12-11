@@ -25,7 +25,6 @@ const MAX_ITEMS = 200;
 const text = (v: unknown, max: number): string | null =>
 	typeof v === "string" ? clean(v, max) || null : null;
 
-/** Keep valid paths verbatim; cleaning a path could name a different folder. */
 function directory(raw: unknown): string | null {
 	if (typeof raw !== "string" || raw.length > 4096 || raw !== clean(raw, 4096))
 		return null;
@@ -54,7 +53,6 @@ export function cleanCounts(v: unknown): SubagentCounts | null {
 	};
 }
 
-/** A peer's answer to `subagents.list` for `localParent`, as this node shows it. */
 export function cleanSubagentList(
 	raw: unknown,
 	machineId: string,

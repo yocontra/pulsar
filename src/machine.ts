@@ -1,10 +1,6 @@
 import { execFile } from "node:child_process";
 import { hostname } from "node:os";
 
-/**
- * A machine name usable as a selector value (`machine=<name>`): lowercase,
- * no whitespace, commas, `|` or `=`.
- */
 export function cleanMachineName(raw: string): string {
 	return raw
 		.trim()
@@ -13,12 +9,10 @@ export function cleanMachineName(raw: string): string {
 		.replace(/^-+|-+$/g, "");
 }
 
-/** `os.hostname()` without a trailing `.local`. */
 export function hostMachineName(host = hostname()): string {
 	return cleanMachineName(host.replace(/\.local\.?$/i, "")) || "localhost";
 }
 
-/** The MagicDNS short name in `tailscale status --json` output, or null. */
 export function magicDnsName(status: unknown): string | null {
 	if (!status || typeof status !== "object") return null;
 	const s = status as { BackendState?: unknown; Self?: { DNSName?: unknown } };
@@ -27,7 +21,6 @@ export function magicDnsName(status: unknown): string | null {
 	return cleanMachineName(dns.split(".")[0] ?? "") || null;
 }
 
-/** Where the Tailscale CLI lives: on PATH, or inside the macOS app. */
 export const TAILSCALE_BINS = [
 	"tailscale",
 	"/Applications/Tailscale.app/Contents/MacOS/Tailscale",
@@ -58,10 +51,6 @@ function statusFrom(bin: string, timeoutMs: number): Promise<string | null> {
 	});
 }
 
-/**
- * This node's MagicDNS short name; null when Tailscale is missing, stopped
- * or slow. Cached for ten minutes per process. Never throws.
- */
 export function tailscaleName(timeoutMs = 2000): Promise<string | null> {
 	const now = Date.now();
 	if (cached && now - cached.at < CACHE_MS) return cached.name;

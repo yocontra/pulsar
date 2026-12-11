@@ -1,13 +1,3 @@
-/**
- * Compatibility bridge: feeds lib/store.ts's signals from the query cache,
- * so components that still read the store stay live while they move to the
- * hooks. The cache is the only source of truth; the store keeps no stream
- * and fetches nothing itself. The bridge mounts observers for what the
- * store's screens show (tree, expanded branches, the open session, the
- * builder), which also puts those topics in the stream's
- * subscription.
- */
-
 import { hashKey } from "@tanstack/react-query";
 import { ApiError } from "../api/client.ts";
 import type {
@@ -38,12 +28,9 @@ import { live, prefetchAgent, queryClient, startLive } from "./runtime.ts";
 import { startUpdates } from "./update.ts";
 
 const mounts = new Map<string, Observed>();
-// Live cache updates must keep the more row busy until its page settles.
 const paginating = new Set<string>();
-/** Compares /hello's build with this page's (data/update.ts). */
 let checkUpdate = () => {};
 
-/** Keeps a query mounted (an observer) until the returned function runs. */
 function mount<T>(def: LiveDef<T>): () => void {
 	const hash = hashKey(def.queryKey);
 	if (mounts.has(hash)) return () => {};
@@ -54,7 +41,6 @@ function mount<T>(def: LiveDef<T>): () => void {
 	};
 }
 
-/** Mounts one keyed set of queries, replacing the previous set on each run. */
 function keyedMounts() {
 	let current = new Map<string, () => void>();
 	return (wanted: Map<string, () => () => void>) => {
@@ -64,8 +50,6 @@ function keyedMounts() {
 		current = next;
 	};
 }
-
-// ------------------------------------------------------------ tree
 
 function treeKey() {
 	return keys.tree(store.TREE_GROUP, store.filter.peek(), store.sort.peek());
@@ -171,9 +155,6 @@ function onCacheEvent(key: readonly unknown[]) {
 	}
 }
 
-// The stream down for 2 s (not a blip) and the daemon unreachable (off
-// Tailscale): the offline screen, until the daemon answers or the stream
-// is back.
 let streamOffline = false;
 let streamTimer: ReturnType<typeof setTimeout> | undefined;
 function streamChanged(s: StreamState) {
@@ -184,7 +165,6 @@ function streamChanged(s: StreamState) {
 		streamOffline = false;
 	} else if (s === "retrying")
 		streamTimer = setTimeout(async () => {
-			// Another failure (wrong account, daemon down) keeps its screen.
 			const other = () => f.peek() && f.peek()?.kind !== "offline";
 			if (other() || (await reachable())) return;
 			if (live.state === "open" || other()) return;
@@ -199,11 +179,8 @@ function failed(err: unknown) {
 	else store.failure.value = { kind: "offline" };
 }
 
-// ------------------------------------------------------------ start
-
 let started = false;
 
-/** Starts the stream and the store's mirrors (once). */
 export function startBridge(firstHello?: Promise<Hello>) {
 	if (started) return;
 	started = true;
@@ -218,9 +195,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			streamChanged(live.state);
 		});
 	});
-	// A new build of the app (data/update.ts): /hello says which one the
-	// daemon serves (the query, never the store's snapshot from the last
-	// visit). A daemon restart (a new boot id) asks at once.
 	checkUpdate = startUpdates(
 		() => queryClient.getQueryData<Hello>(keys.hello())?.webBuild,
 	);
@@ -231,7 +205,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		bootId = r.bootId;
 	});
 	live.on("security", (v) => {
-		// Every tab hears about passkey changes, so a surprise is noticed.
 		batch(() => {
 			store.showToast(v.message, "warn");
 			store.securityVersion.value++;
@@ -247,7 +220,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		store.flightDeckVersion.value++;
 	});
 
-	// boot() asked for /hello while this chunk loaded: seed it, then keep it live.
 	if (firstHello)
 		void firstHello
 			.then((h) => queryClient.setQueryData(keys.hello(), applyHello(h)))
@@ -255,7 +227,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			.finally(() => mount(defs.hello()));
 	else mount(defs.hello());
 	mount(defs.attention());
-	// Recent sessions only polls while Home is active; SSE keeps cached rows fresh elsewhere.
 	const recentMount = keyedMounts();
 	effect(() => {
 		const wanted = new Map<string, () => () => void>();
@@ -263,7 +234,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			wanted.set("recent", () => mount(defs.recent()));
 		recentMount(wanted);
 	});
-	// The approvals log lives in the cache; mount it so it isn't collected.
 	mount({
 		queryKey: keys.approvals(),
 		queryFn: async () =>
@@ -272,8 +242,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		staleTime: Number.POSITIVE_INFINITY,
 	});
 
-	// The visible tree and its expanded branches. A device's first visit asks
-	// for the default-open branches with the top level (one round trip).
 	if (store.expansionPending()) expandNextTree("default");
 	const treeMounts = keyedMounts();
 	effect(() => {
@@ -289,14 +257,11 @@ export function startBridge(firstHello?: Promise<Hello>) {
 				mount(defs.children(queryClient, id, f, s)),
 			);
 		treeMounts(wanted);
-		// Cached data (a filter cleared, a branch re-expanded) fires no
-		// cache event: mirror it now.
 		onCacheEvent(keys.tree(g, f, s));
 		for (const id of store.expanded.peek())
 			onCacheEvent(keys.children(id, f, s));
 	});
 
-	// The open session's row (and with it the session topic: row + transcript).
 	const sessionMounts = keyedMounts();
 	effect(() => {
 		const r = route.value;
@@ -307,8 +272,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		const wanted = new Map<string, () => () => void>();
 		if (id && !id.includes("/sub:"))
 			wanted.set(id, () => {
-				// The transcript starts loading now, while the session's chunks
-				// download, not once its view mounts.
 				const unmount = mount(defs.agent(id));
 				prefetchAgent(id, undefined, true);
 				return unmount;
@@ -316,7 +279,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		sessionMounts(wanted);
 	});
 
-	// Subagent lists the sidebar shows (an agent's disclosure is open).
 	const subMounts = keyedMounts();
 	effect(() => {
 		const wanted = new Map<string, () => () => void>();
@@ -326,7 +288,6 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		for (const id of subOpen.peek()) onCacheEvent(keys.subagents(id));
 	});
 
-	// The builder's live count and preview page.
 	const builderMounts = keyedMounts();
 	effect(() => {
 		const q = store.builderQuery.value;
@@ -371,8 +332,6 @@ function mountAgents(selector: string, sort: AgentSort, limit: number) {
 		mounts.delete(hash);
 	};
 }
-
-// ------------------------------------------------------------ store actions
 
 export function refetchTop() {
 	return queryClient.invalidateQueries({ queryKey: treeKey(), exact: true });

@@ -10,7 +10,6 @@ export const MAX_CHILDREN = 200;
 
 export { withReadOnlyDb };
 
-/** Opens a read-only SQLite DB, runs an async callback, and always closes it. */
 export async function withReadOnlyDbAsync<T>(
 	path: string,
 	fn: (db: DatabaseSync) => Promise<T>,
@@ -67,7 +66,6 @@ export function isPathInside(root: string, target: string): boolean {
 	return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
-/** Cache keyed by file path and validated against file `(size, mtimeMs)`. */
 export class StatCache<T> {
 	private readonly entries: BoundedMap<
 		string,
@@ -99,7 +97,6 @@ export class StatCache<T> {
 	}
 }
 
-/** TTL cache for both positive hits and negative misses. */
 export class TtlMissCache<K, V> {
 	private readonly entries: BoundedMap<K, { expiresAt: number; value: V }>;
 	private readonly ttlMs: number;
@@ -139,7 +136,6 @@ export interface IpcServerHandle {
 	close(): Promise<void>;
 }
 
-/** Binds a Unix socket IPC server with bounded connections, timeout, and cleanup. */
 export async function listenIpcServer(
 	path: string,
 	onSocket: (socket: Socket) => void,

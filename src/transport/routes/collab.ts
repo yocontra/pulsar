@@ -195,7 +195,6 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 		const value = typeof body.value === "string" ? body.value : "";
 		if (!value.trim()) fail("bad_request", "Secret value cannot be empty.");
 		const id = c.req.param("id");
-		// Passkey verification & audit receive ONLY { id } — never the plaintext secret.
 		await service.acting.run(
 			who(c),
 			"secrets.release",
@@ -223,7 +222,6 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 			}),
 		);
 	});
-	// Bus Task Lanes, Durable Workflows & Cron/Heartbeat Schedules.
 	api.get("/lanes", (c) => {
 		service.authorize(who(c), "lanes.list");
 		const includeArchived = c.req.query("archived") === "1";

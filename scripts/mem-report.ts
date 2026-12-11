@@ -1,13 +1,3 @@
-/**
- * Prints the memory cost of pulsar's processes, from the built dist/:
- *
- *   bun run build && node scripts/mem-report.ts [--runtime node|bun|both]
- *
- * PULSAR_MEM_DIST=/path/to/dist measures another build (e.g. an older one).
- *
- * footprint is macOS's phys_footprint (RSS on Linux); heap is after a full
- * GC. Runs everything in a throwaway HOME; never touches a real daemon.
- */
 import { parseArgs } from "node:util";
 import {
 	footprint,
@@ -37,7 +27,6 @@ for (const runtime of runtimes) {
 	const box = new Sandbox();
 	try {
 		const daemon = await startDaemon(box, runtime);
-		// The probe itself costs a few MB: the headline footprint is unprobed.
 		const plain = await startMcp(box, runtime, {
 			probe: false,
 			session: "plain",
@@ -59,7 +48,6 @@ for (const runtime of runtimes) {
 			`  ${"extension delta".padEnd(22)} footprint ${mb(ext.loaded.footprint - ext.bare.footprint).padStart(9)}   heap ${mb(ext.loaded.heapUsed - ext.bare.heapUsed).padStart(8)}`,
 		);
 		row("daemon", await box.usage(daemon));
-		// An idle MCP server compacts 30 s after its last activity.
 		await new Promise((r) => setTimeout(r, 40_000));
 		console.log(
 			`  ${"mcp (idle 40 s)".padEnd(22)} footprint ${mb(footprint(plain.child.pid as number)).padStart(9)}`,

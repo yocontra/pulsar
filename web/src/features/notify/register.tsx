@@ -1,8 +1,3 @@
-/**
- * Finish and fail notifications: the "Agent activity" settings section and
- * the in-app coordinator (toasts, sounds, badge). Both load after the first
- * paint; this file stays small (first-load budget).
- */
 import { lazy, Suspense } from "react";
 import { registerSettingsSection } from "../../lib/registry.tsx";
 

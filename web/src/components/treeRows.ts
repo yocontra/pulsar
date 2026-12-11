@@ -1,8 +1,3 @@
-/**
- * The tree as rows (sections, needs-you, pins, machines, projects, agents),
- * shared by the desktop tree and the phone list. No React here, so the phone
- * doesn't load the desktop tree's virtualizer.
- */
 import type {
 	AgentRow,
 	AttentionItem,
@@ -58,18 +53,15 @@ export type Row =
 			loading: boolean;
 	  }
 	| { t: "loading"; key: string; depth: number; i?: number }
-	/** Desktop: the disclosure under an agent with subagents. */
 	| {
 			t: "subs";
 			key: string;
 			agentId: string;
 			counts: SubagentCounts;
-			/** "2 running subagents" (subagentsLabel). */
 			label: string;
 			open: boolean;
 			depth: number;
 	  }
-	/** Desktop: one subagent, indented under its parent agent. */
 	| { t: "sub"; key: string; sub: SubagentRow; depth: number };
 
 export const OFFLINE = "!offline";
@@ -88,7 +80,6 @@ function walk(rows: Row[], branchId: string, depth: number) {
 	let ids = b.ids;
 	let offline: string[] = [];
 	if (branchId === "") {
-		// Unreachable machines sort last; fold them into one group row.
 		let i = ids.length;
 		while (i > 0 && isOffline(nodes.get(ids[i - 1]!)!)) i--;
 		if (ids.length - i >= 2) {
@@ -103,7 +94,6 @@ function walk(rows: Row[], branchId: string, depth: number) {
 			const open = n.kind !== "agent" && expanded.value.has(id);
 			const children = open ? branches.get(id) : undefined;
 			let needsBadge = rollupOf(n).needsYou;
-			// Keep requests in unloaded or filtered children on the parent.
 			if (needsBadge && children) {
 				for (const childId of children.ids) {
 					const child = nodes.get(childId);
@@ -151,13 +141,10 @@ function walk(rows: Row[], branchId: string, depth: number) {
 	}
 }
 
-/** An agent's subagent disclosure and, when open, its subagents (desktop). */
 function subagentRows(rows: Row[], n: TreeNode, depth: number) {
 	const a = n.agent;
 	const counts = a?.subagents;
 	if (!a || !counts) return;
-	// Without "Show idle and finished subagents", an agent with none running
-	// shows no disclosure.
 	const show = showInactive.value;
 	const label = subagentsLabel(counts, show);
 	if (!label) return;
@@ -186,16 +173,11 @@ function subagentRows(rows: Row[], n: TreeNode, depth: number) {
 		});
 }
 
-/** Placeholder rows the desktop sidebar shows while the first page loads. */
 export const TOP_SKELETON_ROWS = 12;
 let mobileWalk = false;
 
 export function buildRows(mobile: boolean): Row[] {
 	mobileWalk = mobile;
-	// Read the version so observers re-render on tree changes. A bare
-	// `treeVersion.value;` statement is dropped by the minifier.
-	// The "Show idle and finished subagents" signal is read in subagentRows, wherever
-	// it changes the rows.
 	if (treeVersion.value < 0 || subVersion.value < 0) return [];
 	const rows: Row[] = [];
 	const att = attention.value;
@@ -207,7 +189,6 @@ export function buildRows(mobile: boolean): Row[] {
 			count: att.length,
 			more: () => navigate({ view: "needs" }),
 		});
-		// The daemon orders them: approvals first, newest first.
 		for (const item of att.slice(0, mobile ? 2 : 3))
 			rows.push({ t: "attn", key: `att-${item.id}`, item });
 	}
@@ -224,8 +205,6 @@ export function buildRows(mobile: boolean): Row[] {
 		count: top?.total,
 	});
 	if (!top || (top.loading && top.ids.length === 0))
-		// Desktop: a full sidebar of placeholder rows, so nothing jumps when
-		// the first page lands.
 		for (let i = 0; i < (mobile ? 1 : TOP_SKELETON_ROWS); i++)
 			rows.push({
 				t: "loading",
@@ -292,7 +271,6 @@ export function openRow(row: Row) {
 	}
 }
 
-/** A filter that matched nothing: no tree rows (and none still loading). */
 export const noMatch = (rows: Row[], text: string) =>
 	!!text &&
 	!rows.some(

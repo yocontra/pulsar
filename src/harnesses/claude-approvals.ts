@@ -4,31 +4,13 @@ import { canonicalJson } from "../canonical.ts";
 import type { Agent } from "../types.ts";
 import type { LocalAnswerCheck, PromptRef } from "./types.ts";
 
-/**
- * How the daemon learns that a Claude Code permission prompt was answered in
- * the terminal (tested with Claude Code 2.1.326 in tmux):
- *
- * - Escape or "No" kills the hook (SIGTERM within ~300 ms): the approvals
- *   service sees the hook's socket close. Handled there, not here.
- * - "Yes" leaves the hook running. The session record
- *   (`~/.claude/sessions/<pid>.json`) shows `status: "waiting"` with
- *   `waitingFor: "permission prompt"` while the prompt shows and changes to
- *   `busy` within ~400 ms of the answer. This is the fast signal.
- * - The transcript's `tool_result` for the call carries `permissionDecision`
- *   (`source: "user_temporary"`, or `"hook"` when a hook decided), but only
- *   once the tool finishes. This is the confirmation for prompts the session
- *   record can't tell apart (several queued in one session).
- */
-
 interface SessionStatus {
 	status: string;
 	waitingFor: string | null;
 	statusUpdatedAt: number;
 }
 
-/** How many reads in a row must show the prompt gone (a queue can flicker between prompts). */
 const SETTLE_READS = 2;
-/** How far back the transcript is read for the prompt's tool call. */
 const LOOKBACK = 1024 * 1024;
 const MAX_READ = 4 * 1024 * 1024;
 
@@ -69,12 +51,10 @@ async function readStatus(
 	return null;
 }
 
-/** Reads a file's new lines from an offset; keeps a partial last line for the next read. */
 class LineReader {
 	private offset = 0;
 	private rest = "";
 	private readonly path: string;
-	/** The starting offset, from the size when the reader was made. */
 	private readonly ready: Promise<void>;
 	constructor(path: string, start: "lookback" | "end") {
 		this.path = path;
@@ -86,7 +66,7 @@ class LineReader {
 
 	private startAt(offset: number) {
 		this.offset = Math.max(0, offset);
-		if (this.offset > 0) this.rest = "\u0000"; // the first line is partial: skip it
+		if (this.offset > 0) this.rest = "\u0000";
 	}
 
 	async lines(): Promise<string[]> {
@@ -127,7 +107,6 @@ type Block = {
 	tool_use_id?: string;
 };
 
-/** Watches one prompt: the session record first, the transcript as confirmation. */
 export function claudeLocalAnswer(
 	sessionsDir: string,
 	agent: Pick<Agent, "sessionId" | "pid" | "cwd">,
@@ -173,8 +152,6 @@ export function claudeLocalAnswer(
 					canonicalJson(b.input) === want
 				)
 					calls.add(b.id);
-				// Only an answer given after this prompt: the same call answered
-				// earlier (same tool and input) is still in the lookback.
 				if (
 					r.type === "user" &&
 					b.type === "tool_result" &&

@@ -33,14 +33,11 @@ import {
 } from "./push-copy.ts";
 import type { Registry } from "./registry.ts";
 
-/** Web Push notifications for approvals, turns, security notices, and limits. */
 export interface PushOptions {
 	store: Store;
 	events: EventBus;
 	registry: Registry;
-	/** Where the VAPID keys live (created on first use, mode 0600); resolved on first use. */
 	keyFile: string | (() => string);
-	/** Sends one request (tests replace it); `fetch` by default. */
 	send?: (
 		url: string,
 		init: { method: string; headers: Record<string, string>; body: Uint8Array },
@@ -48,12 +45,10 @@ export interface PushOptions {
 	now?: () => number;
 }
 
-/** VAPID `sub`: the project, never the user's address. */
 const SUBJECT = "https://github.com/yocontra/pulsar";
 const MAX_SUBSCRIPTIONS = 50;
 const SECURITY_PUSH_MS = 60_000;
 const MODES = new Set<TurnNotifyMode>(TURN_NOTIFY_MODES);
-/** Agent tokens remembered for `GET /push/turns/:ref`. */
 const MAX_REFS = 1000;
 
 function topicOf(p: PushPayload): string {
@@ -64,15 +59,12 @@ function topicOf(p: PushPayload): string {
 
 type Row = Record<string, string | number | null>;
 
-/** One subscription's payload for a push, or null to skip it. */
 type PerSubscription = (sub: {
 	turns: TurnNotifyMode | null;
-	/** "Show previews on the lock screen". */
 	previews: boolean;
 	commandApprovals: boolean;
 }) => PushPayload | null;
 
-/** ACP permissions wrap the exact provider input with the offered option. */
 function commandPermission(
 	tool: string,
 	input: Record<string, unknown>,
@@ -103,7 +95,6 @@ export class Push {
 		this.now = opts.now ?? Date.now;
 	}
 
-	/** Pushes when a prompt starts waiting, a turn ends, a limit or a security change. */
 	start() {
 		if (this.off) return;
 		const offApproval = this.o.events.on("approval", ({ approval }) => {
@@ -120,9 +111,7 @@ export class Push {
 			const payload: PushPayload = {
 				kind: "approval",
 				id: approval.requestId,
-				// Older service workers pick their copy from this.
 				...(ask ? { interaction: true } : {}),
-				// Pool-wide: remote agents waiting on the user count too.
 				badge:
 					this.o.registry.needingYou().length +
 					this.o.registry
@@ -138,7 +127,6 @@ export class Push {
 						: { ...payload, ...generic(ask ? "question" : "approval", text) },
 			);
 		});
-		// Passkey and enrollment changes reach the phone too (at most one push a minute).
 		const offSecurity = this.o.events.on("security", (n) => {
 			const now = this.now();
 			if (now - this.lastSecurityPush < SECURITY_PUSH_MS) return;
@@ -153,7 +141,6 @@ export class Push {
 				row.previews ? payload : { ...payload, ...generic("security", text) },
 			);
 		});
-		// A finished or failed turn the operator cares about (Interest).
 		const offNotify = this.o.events.on("notify", (n) => {
 			const ref = this.refFor(n.agentId);
 			const built = turnNotice(
@@ -167,7 +154,6 @@ export class Push {
 			const text = {
 				...built,
 				...(n.title && n.body ? { title: n.title, body: n.body } : {}),
-				// Still waiting on a prompt: the finish must not replace it.
 				...(this.o.registry.needsYou(n.agentId) ? { tag: `turn:${ref}` } : {}),
 			};
 			const payload: PushPayload = { kind: n.kind, ref, ...text };
@@ -185,7 +171,6 @@ export class Push {
 				return mode === "both" ? { ...p, sound: true } : p;
 			});
 		});
-		// A plan usage limit passed a threshold or was reached (src/usage/limits.ts).
 		const offLimit = this.o.events.on("limit", (w) => {
 			const text = limitNotice(
 				w,
@@ -212,11 +197,9 @@ export class Push {
 	}
 
 	private lastSecurityPush = 0;
-	/** Per daemon run: agent tokens can't be traced back to the id without it. */
 	private readonly refKey = randomBytes(32);
 	private refs = new Map<string, string>();
 
-	/** The same opaque token for an agent every time (one notification per agent). */
 	private refFor(agentId: string): string {
 		const ref = createHmac("sha256", this.refKey)
 			.update(agentId)
@@ -231,7 +214,6 @@ export class Push {
 		return ref;
 	}
 
-	/** `GET /push/turns/:ref`: the agent a finish/fail notification was about. */
 	turnAgent(p: Principal, ref: string): { agentId: string } {
 		authorize(p, "push.subscribe");
 		const agentId = this.refs.get(ref);
@@ -256,7 +238,6 @@ export class Push {
 
 	private vapid(): Promise<VapidKeys> {
 		if (this.keys) return Promise.resolve(this.keys);
-		// One load at a time: two first requests must not both make a key.
 		this.loading ??= this.loadVapid().finally(() => {
 			this.loading = null;
 		});
@@ -297,10 +278,6 @@ export class Push {
 		return (await this.vapid()).publicKey;
 	}
 
-	/**
-	 * A full table refuses new subscriptions after dropping failing ones;
-	 * working subscriptions are never evicted.
-	 */
 	subscribe(
 		p: Principal,
 		sub: PushSubscribeRequest,
@@ -319,7 +296,6 @@ export class Push {
 			sub.endpoint,
 		);
 		if (!known && this.count() >= MAX_SUBSCRIPTIONS) {
-			// Make room only from subscriptions the push service keeps refusing.
 			store.run(
 				`DELETE FROM push_subscriptions WHERE endpoint IN
 				 (SELECT endpoint FROM push_subscriptions WHERE failures > 0 AND passkey_session = 0
@@ -417,11 +393,6 @@ export class Push {
 		);
 	}
 
-	/**
-	 * Sends one payload to every subscription; drops the ones the push
-	 * service says are gone. `per` picks each subscription's payload (null:
-	 * skip that one).
-	 */
 	async notify(payload: PushPayload, per?: PerSubscription): Promise<number> {
 		const all = this.o.store.db
 			.prepare("SELECT * FROM push_subscriptions")
@@ -451,7 +422,6 @@ export class Push {
 					...init,
 					body: new Uint8Array(init.body) as Uint8Array<ArrayBuffer>,
 					signal: AbortSignal.timeout(10_000),
-					// A push service must not redirect the daemon into the tailnet.
 					redirect: "manual",
 				}));
 		let sent = 0;
@@ -471,10 +441,7 @@ export class Push {
 							"Content-Encoding": "aes128gcm",
 							"Content-Type": "application/octet-stream",
 							TTL: "3600",
-							// A finished turn can wait for the device to wake; the rest can't.
 							Urgency: payload.kind === "finished" ? "normal" : "high",
-							// A newer push for the same agent (or of the same kind)
-							// replaces an undelivered one.
 							Topic: topic,
 						},
 						body: encryptPayload(
@@ -492,10 +459,7 @@ export class Push {
 					else if (res.status >= 200 && res.status < 300) {
 						sent++;
 						this.mark(endpoint, true);
-					}
-					// Only the push service refusing this subscription counts toward
-					// dropping it; an outage, 5xx or 429 says nothing about it.
-					else if (
+					} else if (
 						res.status >= 400 &&
 						res.status < 500 &&
 						res.status !== 408 &&
@@ -534,7 +498,6 @@ export class Push {
 				)
 				.run(endpoint);
 		}
-		// A subscription that keeps failing is dead.
 		this.o.store.db
 			.prepare("DELETE FROM push_subscriptions WHERE failures >= 20")
 			.run();

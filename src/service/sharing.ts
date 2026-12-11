@@ -8,10 +8,8 @@ interface SharingState {
 	revision: number;
 }
 
-/** The home daemon owns this setting. The key names a conversation, never a reusable PID or a folder. */
 export class SessionSharing {
 	private readonly store: Store;
-	/** Identity of the operator who owns local launches. Set by the server. */
 	homeOperator: string | null = null;
 	private readonly published = new Map<
 		string,

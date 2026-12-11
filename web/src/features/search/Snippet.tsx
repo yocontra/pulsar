@@ -8,11 +8,6 @@ const WHO: Record<MessageHit["role"], string> = {
 	system: "System:",
 };
 
-/**
- * A hit's snippet: who wrote it ("You:" or "Agent:"), then the text with the
- * matched words bold. The text is plain (agent-written); only the ranges
- * the server sent are marked.
- */
 export function Snippet({ hit }: { hit: MessageHit }) {
 	const parts: React.ReactNode[] = [];
 	let at = 0;

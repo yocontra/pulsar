@@ -9,10 +9,6 @@ import {
 	withTransaction,
 } from "./shared.ts";
 
-// Only verified prompt totals reach this common validator. Vibe normalizes its
-// cumulative counters in the bridge first.
-// Other adapters use the same draft field for session totals. Native-backed
-// harnesses remain exclusively on their own usage sources.
 const PROMPT_USAGE_PROVIDERS = new Map([
 	["opencode", "OpenCode"],
 	["kilo", "Kilo"],
@@ -33,9 +29,6 @@ export function acpTurnUsage(harness: string, value: unknown) {
 	const cachedRead = count(row.cachedReadTokens ?? 0);
 	const thought = count(row.thoughtTokens ?? 0);
 	const cachedWrite = count(row.cachedWriteTokens ?? 0);
-	// These providers' input omits their explicit cache reads and writes. Keep only disjoint
-	// counters that reconcile with the provider's published total. The wire
-	// does not identify a write TTL, so do not invent one.
 	if (
 		input === null ||
 		output === null ||

@@ -4,7 +4,6 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 
 const words = (s: string) => new Set(s.split(" "));
 
-/** Read-only / planning / orchestration built-ins that never prompt in Antigravity. */
 export const ALWAYS_SAFE_ANTIGRAVITY_TOOLS = words(
 	"list_dir find_by_name grep_search view_file_outline view_code_item search_web read_url_content update_steps ask_question enter_plan_mode exit_plan_mode manage_task manage_subagents invoke_subagent define_subagent send_message schedule swarm list_resources read_resource task_boundary notify_user command_status send_command_input read_terminal",
 );
@@ -28,7 +27,6 @@ const strList = (v: unknown) =>
 		? v.filter((x): x is string => typeof x === "string" && !!x)
 		: [];
 
-/** Loads global and workspace Antigravity permission rules and workspace-access flags. */
 export async function loadAntigravityPermissionSettings(
 	opts: { cwd?: string | null; workspacePaths?: string[]; home?: string } = {},
 ): Promise<AntigravityPermissionSettings> {
@@ -112,7 +110,6 @@ function mcpTarget(
 	return i > 0 ? `${rest.slice(0, i)}/${rest.slice(i + 2)}` : null;
 }
 
-/** Evaluates one Antigravity permission rule against a tool call or normalized approval. */
 export function matchesAntigravityRule(
 	rule: string,
 	toolName: string,
@@ -147,7 +144,6 @@ export function matchesAntigravityRule(
 	return target ? globMatch(pattern, target) : false;
 }
 
-/** True when `filePath` resolves inside one of the workspace roots (or `cwd`). */
 export function isPathInsideWorkspaces(
 	filePath: string,
 	workspacePaths: string[],
@@ -168,7 +164,6 @@ export function isPathInsideWorkspaces(
 	});
 }
 
-/** Returns whether Pulsar should relay a `PreToolUse` call to `approval.request`. */
 export function shouldPromptAntigravityTool(params: {
 	toolName: string;
 	args: Record<string, unknown>;
@@ -214,7 +209,6 @@ export function shouldPromptAntigravityTool(params: {
 	return { prompt: true, reason: "tool" };
 }
 
-/** Keeps exact tool arguments for Prove Human hashing and suggests narrow session rules. */
 export function normalizeAntigravityApprovalTool(
 	toolName: string,
 	args: Record<string, unknown>,

@@ -107,7 +107,6 @@ export interface GitCheck {
 	workflow: string | null;
 }
 
-/** A review or review comment on a PR (text from GitHub: untrusted). */
 export interface GitReviewComment {
 	author: string;
 	body: string;
@@ -139,7 +138,6 @@ export interface IssueInfo {
 	title: string;
 	state: "open" | "closed";
 	stateReason: "completed" | "not_planned" | null;
-	/** The issue's page (https only). */
 	url: string | null;
 	labels: { name: string; color: string | null }[];
 	assignees: string[];
@@ -167,7 +165,6 @@ export interface IssueDetails {
 	message?: string;
 }
 
-/** Remote passkey proof covers every field of this params object. */
 export interface GitCommitParams {
 	files: string[];
 	message: string;
@@ -283,7 +280,6 @@ export interface GitReviewFile {
 	tooLarge: boolean;
 }
 
-/** One comment of a review thread (text from GitHub: untrusted). */
 export interface GitThreadComment {
 	id: number;
 	author: string;
@@ -400,7 +396,6 @@ export interface AttachmentFileSpec {
 	sha256: string;
 }
 
-/** Signed as one `attachments.upload` act covering every file in the upload. */
 export interface AttachmentManifest {
 	forwardTo?: string;
 	nonce: string;
@@ -462,7 +457,6 @@ export interface FileTree {
 	truncated?: boolean;
 }
 
-/** A secret-looking file (`.env`, keys) is `sensitive` until requested with `reveal=1`. */
 export interface FileContent {
 	agent: string;
 	path: string;
@@ -499,7 +493,6 @@ export interface LaunchSettings {
 	effort?: string;
 }
 
-/** Signed as-is by the acting challenge digest. */
 export interface LaunchParams extends LaunchSettings {
 	shared?: boolean;
 	nonce: string;

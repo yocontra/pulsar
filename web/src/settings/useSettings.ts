@@ -20,7 +20,6 @@ export const PUSH_TEXT: Record<PushState, string> = {
 	on: "On: this browser gets a notification when an agent on this machine needs your approval.",
 };
 
-/** Settings state: passkeys, notifications, confirmed browsers. */
 export function useSettings() {
 	const [push, setPush] = useState<PushState | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -60,7 +59,6 @@ export function useSettings() {
 			.catch(() => setPush("unsupported"));
 	}, []);
 
-	/** The passkey whose Remove was pressed once: a second press removes it. */
 	const [arming, setArming] = useState<string | null>(null);
 	const remove = async (k: PasskeyInfo) => {
 		if (arming !== k.id) {
@@ -70,7 +68,6 @@ export function useSettings() {
 		await removeNow(k);
 	};
 
-	/** Remove without the two-press arm (the phone confirms in an action sheet). */
 	const removeNow = async (k: PasskeyInfo) => {
 		setArming(null);
 		try {
@@ -83,7 +80,6 @@ export function useSettings() {
 		}
 	};
 
-	/** On or off; either takes a proven device (Prove Human opens when needed). */
 	const togglePush = async () => {
 		setBusy(true);
 		try {

@@ -52,7 +52,6 @@ import {
 	runConfiguredSetupCommand,
 } from "./workspace-detect.ts";
 
-/** Login-shell command in a new tmux pane; ACP when both pulsar and the binary are in PATH. */
 export const LAUNCH_HARNESSES = Object.fromEntries(
 	launchable.map((h) => [h.id, h]),
 ) as Record<LaunchHarness, (typeof launchable)[number]>;
@@ -61,14 +60,12 @@ const ACP_BINARIES = new Map<LaunchHarness, string>(
 	ACP_PROVIDERS.map(({ id, binary }) => [id, binary]),
 );
 
-/** Native OMP also exposes steering and directly addressable child sessions. */
 function preferredAcpBinary(id: LaunchHarness) {
 	return id === "omp" ? undefined : ACP_BINARIES.get(id);
 }
 
 const shellQuote = (arg: string) => `'${arg.replaceAll("'", "'\\''")}'`;
 
-/** The program run by the login shell in a new tmux pane. */
 export function harnessCommand(
 	h: LaunchHarness,
 	resumeArgs?: string[],
@@ -79,22 +76,17 @@ export function harnessCommand(
 	const nativeExt = extension && (h === "pi" || h === "omp");
 	const nativeCommand = (argv: string[]) =>
 		`exec ${(nativeExt && argv[0] === entry.bin ? [...argv, "--extension", extension] : argv).map(shellQuote).join(" ")}`;
-	// A provider session ID is opaque. Quote each argument for the login shell.
 	if (resumeArgs) return nativeCommand(resumeArgs);
 	const acp = `exec pulsar acp ${entry.id}`;
 	if ("managed" in entry) return acp;
 	const native = nativeExt ? nativeCommand([entry.bin]) : `exec ${entry.bin}`;
 	if (forceNative) return native;
 	const binary = preferredAcpBinary(h);
-	// Use this pane's PATH so launch remains correct after a cached options
-	// probe or when the login shell chooses a different PATH in this folder.
-	// Keep the selection script portable across login shells.
 	return binary
 		? `exec /bin/sh -c ${shellQuote(`case "$(command -v pulsar 2>/dev/null):$(command -v ${binary} 2>/dev/null)" in /*:/*) ${acp} ;; *) ${native} ;; esac`)}`
 		: native;
 }
 
-/** Native pi/OMP need a local extension to accept input and acknowledge delivery. */
 async function launchExtension(
 	harness: LaunchHarness,
 	cwd: string,
@@ -117,9 +109,7 @@ async function launchExtension(
 			if (getPath(lock, ["plugins", "pulsar"]) !== undefined) return;
 		}
 		return extension;
-	} catch {
-		// An invalid or unreadable config does not prove the extension is absent.
-	}
+	} catch {}
 }
 
 async function launchConfig(file: string): Promise<unknown> {
@@ -162,7 +152,6 @@ export async function piExtensionConfigured(dirs: string[], extension: string) {
 		const paths = getPath(config, ["extensions"]);
 		for (const entry of Array.isArray(paths) ? paths : []) {
 			if (typeof entry !== "string" || !entry) continue;
-			// Both an explicit inclusion and an explicit exclusion take precedence.
 			const source = entry.startsWith("!") ? entry.slice(1) : entry;
 			if (
 				(await realpath(piLocalPath(dir, source)).catch(() => null)) === bundle
@@ -275,7 +264,6 @@ const LaunchSchema = z.strictObject({
 	checkpointRef: optStr("checkpointRef", 256),
 });
 
-/** Unknown keys are refused: the WebAuthn challenge signs all of them. */
 export function parseLaunchParams(raw: unknown): LaunchParams {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw))
 		fail("bad_request", "launch: params must be an object");
@@ -453,7 +441,6 @@ function launchId(login: string, nonce: string) {
 }
 
 const FINAL = new Set(["done", "failed"]);
-/** Receipt states in which a message reached the session. */
 const HANDED: ReadonlySet<ReceiptState> = new Set([
 	"sent",
 	"delivered",
@@ -486,7 +473,6 @@ export class Launches {
 		this.following.clear();
 	}
 
-	/** The login shell harnesses start under. */
 	private shell(): string {
 		if (this.d.shell) return this.d.shell;
 		let sh: string | undefined;
@@ -513,10 +499,6 @@ export class Launches {
 		);
 	}
 
-	/**
-	 * True when `m` names this machine: empty, its id, or its name (any
-	 * case, with or without the tailnet's domain).
-	 */
 	isHere(m: string | null | undefined): boolean {
 		if (!m || m === "local") return true;
 		if (m === this.d.machineId()) return true;
@@ -525,7 +507,6 @@ export class Launches {
 		return want === name || want.split(".")[0] === name;
 	}
 
-	/** Another machine's id, by id or name (any case, with or without the domain). */
 	private peerId(m: string): string | null {
 		const pool = this.d.registry.pool;
 		if (!pool) return null;
@@ -538,7 +519,6 @@ export class Launches {
 		);
 	}
 
-	/** A launch by id: this node's, or one it follows on another machine. */
 	get(id: string): LaunchState | null {
 		const active = this.runs.get(id)?.state;
 		if (active) return active;
@@ -573,10 +553,6 @@ export class Launches {
 			);
 	}
 
-	/**
-	 * `POST /agents/launch`: here, or relayed to the machine's home node,
-	 * which verifies the assertion itself (src/service/acting.ts).
-	 */
 	async launch(
 		principal: Principal,
 		machine: string | null,
@@ -605,7 +581,6 @@ export class Launches {
 		return this.follow(remoteId, result, principal);
 	}
 
-	/** Picks the online machine (local or federated peer) with fewest busy then total agents. */
 	resolveAutoMachine(): string | null {
 		const localId = this.d.machineId();
 		const counts = new Map<string, { busy: number; total: number }>();
@@ -645,7 +620,6 @@ export class Launches {
 		return chosen === localId ? null : chosen;
 	}
 
-	/** The acting handler: checks the request, starts the launch, returns at once. */
 	start(user: VerifiedUser, raw: unknown): Promise<LaunchState> {
 		const parsed = parseLaunchParams(raw);
 		const id = launchId(user.login, parsed.nonce);
@@ -1023,7 +997,6 @@ export class Launches {
 		this.set(run, { step: "waiting" });
 
 		const t0 = Date.now();
-		/** The ready clock: from the start, or from when a dialog was answered. */
 		let readyFrom = t0;
 		let last = "";
 		let quiet = 0;
@@ -1078,7 +1051,6 @@ export class Launches {
 					this.d.shareAgent(agent, user);
 					shared = true;
 				}
-				// The launcher knows the pane: Stop and typing reach it.
 				if (
 					!(s.harness === "codex" && run.resume?.acp === false) &&
 					agent.meta.sessionFrom !== "tab" &&
@@ -1129,7 +1101,6 @@ export class Launches {
 				continue;
 			}
 			if (terminalSince !== null) {
-				// Answered: the ready clock starts again.
 				terminalSince = null;
 				readyFrom = Date.now();
 				quiet = 0;
@@ -1146,8 +1117,6 @@ export class Launches {
 						: null,
 				agentId,
 			});
-			// Ready: a message would reach the session now (its Pulsar
-			// connection or a push path, not only an inbox), and it is idle.
 			const ready =
 				confirmed &&
 				(!run.params.prompt ||
@@ -1183,7 +1152,6 @@ export class Launches {
 					{ uncertain: true },
 				);
 			}
-			// Only a message handed to the session counts as sent.
 			if (!state || !HANDED.has(state))
 				return this.fail(
 					run,
@@ -1286,8 +1254,6 @@ export class Launches {
 						status = "unknown";
 				}
 				if (status) {
-					// Keep the shared server's original registration when it exists. The
-					// TUI proves this launch, not terminal control over every server thread.
 					const known = this.d.registry.get(
 						this.d.registry.agentId(s.harness, resumeSessionId, null),
 					);
@@ -1349,7 +1315,6 @@ export class Launches {
 		this.d.events.emit("launch", { ...run.state });
 	}
 
-	/** The outcome, next to the acting op's own audit row (which ends when it returns). */
 	private audit(
 		user: Principal,
 		run: Running,
@@ -1372,7 +1337,6 @@ export class Launches {
 		});
 	}
 
-	/** Drop expired local results and remote launches that no longer have a follower. */
 	private prune(now = Date.now()) {
 		for (const [id, r] of this.runs)
 			if (
@@ -1389,12 +1353,6 @@ export class Launches {
 		}
 	}
 
-	// ------------------------------------------------------- another machine
-
-	/**
-	 * Follows a launch on another machine: reads its state there until it
-	 * ends, and repeats it here as `launch` events with pool addresses.
-	 */
 	private follow(
 		machineId: string,
 		first: LaunchState,
@@ -1437,7 +1395,6 @@ export class Launches {
 				!FINAL.has(run.state.step) &&
 				Date.now() < until
 			) {
-				// Every read leaves an audit row there: slower while a dialog waits.
 				const wait =
 					this.t.followMs *
 					Math.max(
@@ -1461,8 +1418,6 @@ export class Launches {
 					const l = local(next);
 					if (l.agentId && l.agentId !== run.state.agentId)
 						this.d.onAgent?.(l.agentId);
-					// Done there: shown done here once this node's pool lists the
-					// agent (the app opens its session next), or after a while.
 					if (
 						l.step === "done" &&
 						l.agentId &&
@@ -1494,9 +1449,6 @@ export class Launches {
 		return { ...run.state };
 	}
 
-	// ----------------------------------------------------------------- reads
-
-	/** `GET /machines/:m/projects` and `/refs`, here or on the machine's home node. */
 	async read(
 		principal: Principal,
 		machine: string | null,
@@ -1518,7 +1470,6 @@ export class Launches {
 		return r;
 	}
 
-	/** The home node's answer to a read (federation receiver, and here). */
 	async readHere(principal: Principal, req: LaunchRead): Promise<unknown> {
 		if (principal.kind !== "human")
 			fail("forbidden", "only the human operator starts agents");
@@ -1634,7 +1585,6 @@ export class Launches {
 	private async installed(): Promise<Set<string> | null> {
 		const c = this.harnessCache;
 		if (c && Date.now() - c.at < 5 * 60_000) return c.ids;
-		// One login shell at a time: concurrent reads share its answer.
 		this.probing ??= this.probe().finally(() => {
 			this.probing = null;
 		});
@@ -1672,8 +1622,6 @@ export class Launches {
 			timeoutMs,
 			cwd,
 		});
-		// Only a probe that finished is kept: a timed-out or failed one is
-		// asked again next time.
 		if (!r.ok || r.timedOut) return null;
 		return parseProbe(r.stdout);
 	}

@@ -59,7 +59,6 @@ export function shebangInterpreter(file: string): string | null {
 	return parseShebang(buf.subarray(0, n).toString("utf8"));
 }
 
-/** Synchronous Windows command resolution for CLI-only callers (`spawnSync`). */
 export function platformCommand(
 	cmd: string,
 	args: string[],

@@ -1,5 +1,3 @@
-/** Safe Web Storage helpers (private tabs, sandboxed iframes, and SSR). */
-
 function store(s?: Storage | null): Storage | null {
 	if (s !== undefined) return s;
 	try {

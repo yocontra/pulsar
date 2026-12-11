@@ -1,12 +1,3 @@
-/**
- * Single-dollar inline math (`$x$`) without eating prices.
- *
- * remark-math's `singleDollarTextMath` pairs any two `$`, so "$5 and $6"
- * becomes math "5 and ". This remark plugin runs after it and turns such
- * spans back into text, by Pandoc's rule: the content may not start or end
- * with whitespace, and the closing `$` may not be followed by a digit.
- * `$$…$$` is left alone.
- */
 interface Node {
 	type: string;
 	value?: string;

@@ -1,8 +1,3 @@
-/**
- * The expanded view of a Pulsar tool call (loaded on first open): who it
- * went to, what it said, what came back, with agents linked to their
- * sessions. The raw arguments and result stay under "Show details".
- */
 import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -40,7 +35,6 @@ const LIST =
 	"list-none m-0 px-0.5 flex flex-col gap-1 [&_li]:flex [&_li]:items-center [&_li]:gap-2 [&_li]:min-w-0";
 const QUOTE_HEAD = "flex flex-wrap items-center gap-2";
 
-/** An agent as a chip that opens its session: by id when known, else found by name on click. */
 function AgentLink({ agent }: { agent: PulsarAgent }) {
 	const [gone, setGone] = useState(false);
 	const inner = (
@@ -58,8 +52,6 @@ function AgentLink({ agent }: { agent: PulsarAgent }) {
 				data-agent-id={id}
 				title={`Open ${agent.name}`}
 				onClick={(e) => {
-					// A new tab keeps the plain link; in place, the router pushes the
-					// screen (the phone's stack needs its history state).
 					if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
 					e.preventDefault();
 					void import("./pulsar-open.ts").then((m) =>
@@ -88,10 +80,6 @@ function AgentLink({ agent }: { agent: PulsarAgent }) {
 	);
 }
 
-/**
- * Jumps to a message this transcript shows (the raw id stays in the title
- * and under "Show details", never in the card's words).
- */
 function MessageId({ id }: { id: string }) {
 	const target = () =>
 		document.querySelector<HTMLElement>(`[data-pulsar-id="${CSS.escape(id)}"]`);
@@ -112,7 +100,6 @@ function MessageId({ id }: { id: string }) {
 	);
 }
 
-/** A message from an agent, as a nested bubble. */
 function Bubble({
 	from,
 	body,
@@ -152,7 +139,6 @@ function Receipts({ receipts }: { receipts: Receipt[] }) {
 	);
 }
 
-/** Sent text: a message body, an answer, a reason. */
 function Sent({ text }: { text: string }) {
 	if (!text.trim()) return null;
 	return (
@@ -167,9 +153,6 @@ function SendView(p: BodyProps & { tool: PulsarTool }) {
 	const to = recipients(typeof a.to === "string" ? a.to : "");
 	const awaits = p.tool === "ask" || a.await_reply === true;
 	const out = p.done && !p.isError ? parseSend(p.output) : null;
-	// The head names the recipients and the priority. The body links the
-	// agents among them (the head is a button: its chips can't be links),
-	// and nothing after a failed send.
 	const agents = p.isError ? [] : to.filter((r) => r.agent);
 	return (
 		<>
@@ -263,11 +246,6 @@ function RespondView(p: BodyProps & { tool: PulsarTool }) {
 	);
 }
 
-/**
- * What the sender sees after a response, in the app's words: the tool's
- * own result text is addressed to the agent ("respond done or reply when
- * finished") and names messages by id.
- */
 function respondNote(
 	s: ReturnType<typeof respondState>,
 	input: Record<string, unknown>,
@@ -324,10 +302,8 @@ function WaitView(p: BodyProps) {
 	);
 }
 
-/** How many agents a lookup shows before "+N more". */
 const FIRST = 8;
 
-/** A registry status ("busy", "idle") in the app's words ("Working", "Idle"). */
 function statusWord(status: string): string {
 	const words: Record<string, string> = {
 		busy: "Working",
@@ -396,11 +372,9 @@ function IdentityView(p: BodyProps & { tool: PulsarTool }) {
 	const tags = me?.tags.length ? me.tags : c.tagsAdd;
 	return (
 		<>
-			{/* The head shows a status it set; the body only one it read. */}
 			{c.activity === undefined && me?.activity && (
 				<p className="ds-tool-desc">{me.activity}</p>
 			)}
-			{/* The head lists the tags it added: the body, all of them when more. */}
 			{tags.some((t) => !c.tagsAdd.includes(t)) && (
 				<ul className="ds-chips" aria-label="Tags">
 					{tags.map((t) => (

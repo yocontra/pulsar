@@ -3,9 +3,6 @@ import { lazy } from "../lib/lazy.tsx";
 import { observer, signal } from "../lib/signals.ts";
 import { proveAsk } from "../prove/state.ts";
 
-// Each device downloads only its app: the desktop layout, or the phone's
-// Ionic shell (which handles its own loading, failure and first-run states).
-/** The static shell's loading screen (index.astro) while the app chunk loads. */
 function BootShell() {
 	return (
 		<div className="boot-shell st st-boot" aria-busy="true">
@@ -17,7 +14,6 @@ function BootShell() {
 	);
 }
 const Desktop = lazy(() => import("./DesktopApp.tsx"), BootShell);
-// The phone's Ionic styles for its mode load alongside its chunk.
 const Mobile = lazy<object>(
 	() =>
 		Promise.all([
@@ -34,7 +30,6 @@ mq.addEventListener("change", () => {
 	isDesktop.value = mq.matches;
 });
 
-/** Prove Human (Face ID / Touch ID), over either app; loads when it opens. */
 const ProveSheet = lazy<{ mobile: boolean }>(
 	() => import("../prove/ProveSheet.tsx"),
 	undefined,

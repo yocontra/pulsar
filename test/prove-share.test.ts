@@ -5,7 +5,6 @@ import {
 	type TokenShare,
 } from "../web/src/prove/share.ts";
 
-/** An in-memory BroadcastChannel: a post reaches every other member, async. */
 function hub() {
 	const members = new Set<ChannelLike>();
 	return () => {
@@ -25,7 +24,6 @@ function hub() {
 	};
 }
 
-/** A tab: its in-memory token, shared over `channel`. */
 function tab(
 	channel: ChannelLike | null,
 	token: string | null = null,
@@ -60,8 +58,6 @@ describe("one Prove Human for every tab", () => {
 		const join = hub();
 		const a = tab(join(), "tok-a");
 		await a.share.ready;
-		// Settled by the answer, not the timeout: with a wait far past the
-		// test's own timeout, only the answer can settle it.
 		const b = tab(join(), null, 60_000);
 		await b.share.ready;
 		expect(b.token).toBe("tok-a");
@@ -91,7 +87,6 @@ describe("one Prove Human for every tab", () => {
 		const a = tab(join(), "old");
 		const b = tab(join(), "new");
 		await Promise.all([a.share.ready, b.share.ready]);
-		// Settle on one token first (each answered the other's ask).
 		b.set("new");
 		await tick();
 		expect(a.token).toBe("new");

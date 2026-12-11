@@ -69,7 +69,6 @@ function challengeBytes(payload: unknown, nonce: string): Buffer {
 }
 
 function bindingChallenge(b: ApprovalBinding, nonce: string): Buffer {
-	// Fields listed one by one: extra keys on `b` must not change the hash.
 	return challengeBytes(
 		{
 			v: 1,
@@ -85,19 +84,12 @@ function bindingChallenge(b: ApprovalBinding, nonce: string): Buffer {
 	);
 }
 
-/** What one challenge is for: deciding one prompt, or a session sign-in. */
 export type Purpose =
 	| { kind: "approval"; binding: ApprovalBinding }
 	| { kind: "session"; context: string }
-	/** Interrupting one agent (a Stop relayed to its home node). */
 	| { kind: "stop"; agent: string }
-	/**
-	 * One acting op relayed to its home node (src/service/acting.ts): the op,
-	 * its target, and a digest of its exact parameters.
-	 */
 	| { kind: "act"; op: string; target: string; digest: string };
 
-/** The challenge bytes for a purpose and a fresh nonce. */
 function purposeChallenge(purpose: Purpose, nonce: string): Buffer {
 	if (purpose.kind === "approval")
 		return bindingChallenge(purpose.binding, nonce);
@@ -123,7 +115,6 @@ function purposeChallenge(purpose: Purpose, nonce: string): Buffer {
 	);
 }
 
-/** Tailscale whois OS names as shown ("macOS" → "Mac"). */
 const OS_NAMES: Record<string, string> = {
 	macos: "Mac",
 	ios: "iOS",
@@ -132,12 +123,6 @@ const OS_NAMES: Record<string, string> = {
 	linux: "Linux",
 };
 
-/**
- * The device that proved a decision, from the request's Tailscale node and
- * OS: "Mac (workstation)", or the node alone when the OS is unknown. Never
- * the passkey's label: a synced passkey (iCloud Keychain) keeps the name of
- * the device it was registered on, whichever device uses it.
- */
 export function proverLabel(p: { node?: string; os?: string }): string | null {
 	const node = p.node?.trim() ? cleanLabel(p.node) : null;
 	const os = OS_NAMES[(p.os ?? "").toLowerCase()];
@@ -145,7 +130,6 @@ export function proverLabel(p: { node?: string; os?: string }): string | null {
 	return node ?? os ?? null;
 }
 
-/** "Face ID" on iOS, "Touch ID" on a Mac; a plain passkey elsewhere or when the OS is unknown. */
 export function proverMethod(os: string | undefined): string {
 	const o = (os ?? "").toLowerCase();
 	if (o === "ios") return "Face ID";
@@ -153,7 +137,6 @@ export function proverMethod(os: string | undefined): string {
 	return "passkey";
 }
 
-/** The challenge a WebAuthn response answered (from its clientDataJSON). */
 function challengeOf(response: unknown): string | null {
 	const data = (response as { response?: { clientDataJSON?: unknown } })
 		?.response?.clientDataJSON;
@@ -194,7 +177,6 @@ export class Passkeys {
 		this.now = now;
 	}
 
-	/** Whether any passkey is enrolled (cached for `ANY_TTL_MS`). */
 	any(): boolean {
 		const at = this.now();
 		if (!this.anyCache || at - this.anyCache.at >= ANY_TTL_MS)
@@ -216,16 +198,10 @@ export class Passkeys {
 		return this.store.remove(id);
 	}
 
-	/** True when this login has a passkey under this RP. */
 	has(login: string, rp: RelyingParty): boolean {
 		return this.store.list(login, rp.rpId).length > 0;
 	}
 
-	/**
-	 * Registration options for the operator's device (the caller checked the
-	 * Tailscale identity). A platform authenticator with user verification
-	 * required: Face ID, Touch ID, Windows Hello or the device PIN.
-	 */
 	async registrationOptions(
 		login: string,
 		rp: RelyingParty,
@@ -236,8 +212,6 @@ export class Passkeys {
 		const options = await generateRegistrationOptions({
 			rpName: "pulsar",
 			rpID: rp.rpId,
-			// Shared RP id: name the machine, so the phone's picker tells them apart
-			// (each node also has its own random user id).
 			userName: rp.node ? `${login} (${rp.node})` : login,
 			userDisplayName: rp.node ? `${login} on ${rp.node}` : login,
 			userID: Buffer.from(this.store.userHandle(login), "base64url"),
@@ -253,8 +227,6 @@ export class Passkeys {
 				userVerification: "required",
 			},
 		});
-		// Bounded per requesting node like assertions, so a flood from one
-		// node can't fill the table and lock another out of its first passkey.
 		const requester = opts.requester ?? "local";
 		this.gc();
 		dropOldest(
@@ -327,7 +299,6 @@ export class Passkeys {
 		};
 	}
 
-	/** Request options whose challenge covers `binding` (one use, two minutes). */
 	assertionOptions(
 		login: string,
 		rp: RelyingParty,
@@ -435,11 +406,6 @@ export class Passkeys {
 		if (creds.length === 0)
 			fail("no_passkey", "Register a passkey for this browser first");
 		this.gc();
-		// Bounded per requester: at most 5 open challenges of one kind (per
-		// prompt for approvals) per login *and* requesting node, and 20 in all.
-		// A full bucket drops its own oldest challenge, so one requester can
-		// never use up another's slots (a flood from one node can't lock the
-		// user's phone out); the global table cap (`remember`) bounds the rest.
 		const sameBucket = (d: { purpose: Purpose; requester: string }) =>
 			d.requester === requester &&
 			d.purpose.kind === purpose.kind &&
@@ -451,7 +417,6 @@ export class Passkeys {
 			(a) => a.login === login && sameBucket(a.data),
 			MAX_PER_BUCKET,
 		);
-		// And in all, across prompts: many prompts can't add up to the table.
 		dropOldest(
 			this.assertions,
 			(a) => a.data.requester === requester,
@@ -535,7 +500,6 @@ export class Passkeys {
 		};
 	}
 
-	/** Refuses when full so open sign-in challenges cannot be evicted. */
 	private remember<T>(
 		map: Map<string, Pending<T>>,
 		key: string,

@@ -31,7 +31,6 @@ describe("the daemon socket on Windows (issue #2)", () => {
 		const a = socketPathFor("C:\\Users\\a\\.local\\state\\pulsar", "win32");
 		expect(a).toMatch(/^\\\\\.\\pipe\\pulsar-[0-9a-f]{16}$/);
 		expect(isPipe(a)).toBe(true);
-		// Windows paths are case-insensitive: the same folder, the same pipe.
 		expect(socketPathFor("c:\\users\\A\\.local\\state\\pulsar", "win32")).toBe(
 			a,
 		);
@@ -46,11 +45,9 @@ describe("the daemon socket on Windows (issue #2)", () => {
 	test("the lock, the service claim and stamps live in a temp folder named after the pipe", () => {
 		const pipe = socketPathFor(stateDir(), "win32");
 		const base = socketFileBase(pipe);
-		// Found from the pipe alone, whatever this process's PULSAR_HOME is.
 		expect(base.startsWith(join(tmpdir(), "pulsar-pipes"))).toBe(true);
 		expect(new DaemonLock(pipe).path).toBe(`${base}.lock`);
 		expect(serviceClaim(pipe).path).toBe(`${base}.service.lock`);
-		// Unix sockets keep them beside the socket, as before.
 		const sock = join(home, "bus.sock");
 		expect(socketFileBase(sock)).toBe(sock);
 		expect(new DaemonLock(sock).path).toBe(`${sock}.lock`);

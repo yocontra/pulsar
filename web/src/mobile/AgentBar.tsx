@@ -1,15 +1,3 @@
-/**
- * The top bar of an agent's page and a subagent's page: PageShell's bar
- * (ui/PageShell.tsx) with a two-line title (the name, then the live
- * status) and room under the toolbar for the page's own rows (subagents,
- * the approval banner).
- *
- * - iOS: a back chevron and grouped actions beside the title.
- * - Android: Material's top app bar: the back arrow without the previous
- *   title, the actions as icon buttons.
- *
- * The conversation scrolls in SessionView's own scroller, not IonContent.
- */
 import { type ReactNode, type RefObject, useEffect } from "react";
 import type { Route } from "../lib/router.ts";
 import { BackButton } from "./BackButton.tsx";
@@ -29,15 +17,10 @@ export function AgentBar({
 }: {
 	route: Route;
 	name: string;
-	/** Before the name, in the heading (a subagent's color dot). */
 	mark?: ReactNode;
-	/** The second line: status, model, type. */
 	sub?: ReactNode;
-	/** The toolbar action buttons. */
 	end?: ReactNode;
-	/** Rows under the toolbar, inside the bar. */
 	below?: ReactNode;
-	/** iOS: the chevron alone (a subagent keeps its back title). */
 	compactBack?: boolean;
 	className?: string;
 }) {
@@ -72,14 +55,6 @@ export function AgentBar({
 	);
 }
 
-/**
- * iOS: the conversation scrolls under the top bar and the composer dock
- * (agent.css). The page's IonContent gets the bar's height
- * (`--p-agent-top`) and the dock's (`--p-dock-h`), which SessionView's
- * column, jump pill, find bar and scroll anchoring inset by. Both change:
- * the subagents row opens, the approval banner comes and goes, the queue
- * strip, attachments and a growing message resize the dock.
- */
 export function useUnderGlass(content: RefObject<HTMLElement | null>) {
 	useEffect(() => {
 		const el = content.current;
@@ -132,7 +107,6 @@ export function useUnderGlass(content: RefObject<HTMLElement | null>) {
 			}
 		});
 		ro.observe(head);
-		// The composer mounts with the agent: watch the session's children.
 		const kids = new MutationObserver(() => bind());
 		const bind = () => {
 			const s = body.querySelector(":scope > section.session");

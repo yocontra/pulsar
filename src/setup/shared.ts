@@ -21,7 +21,6 @@ export function recordUndo(
 		state.undo.push({ client, undo });
 }
 
-/** Connects to the daemon, sends `hello`, runs `fn`, and always closes the socket. */
 export async function withDaemonClient<T>(
 	fn: (client: DaemonClient) => Promise<T>,
 	autoStart = false,

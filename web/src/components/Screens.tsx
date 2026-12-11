@@ -253,7 +253,6 @@ function NeedsListImpl(_: { mobile: boolean }) {
 	);
 }
 
-/** Fixed navigation/tree shortcuts not customized per-action. */
 const STATIC_SHORTCUTS: [string, [string[][], string][]][] = [
 	[
 		"Anywhere",
@@ -279,7 +278,6 @@ const STATIC_SHORTCUTS: [string, [string[][], string][]][] = [
 
 function HelpImpl({ onClose }: { onClose: () => void }) {
 	const [capturing, setCapturing] = useState<ShortcutActionId | null>(null);
-	// Touch reactive signal so remapped keys re-render immediately.
 	void customKeybindings.value;
 	const hasCustom = hasCustomBindings();
 	const groups: Array<"Anywhere" | "Sidebar" | "Agent & Panes"> = [

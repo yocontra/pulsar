@@ -1,15 +1,6 @@
-/**
- * The subagent page's top bar: the back button keeps its title ("‹ Agents",
- * "‹ Back", up to 12 letters), and the subagent's name and status start after
- * it and end in an ellipsis, never under it. Opened directly (a link or a
- * notification) and from an agent page, at 375 and 320 px, at the default
- * text size and at larger iOS text sizes (the phone root follows
- * -apple-system-body: 17 px, larger with Dynamic Type).
- */
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
 
-/** The mock's longest subagent name: "Check the test runner flags". */
 const SUB = "sub:a3nested";
 const NAME = "Check the test runner flags";
 
@@ -22,7 +13,6 @@ async function textSize(page: Page, px: number) {
 	}, px);
 }
 
-/** The top bar's boxes, as painted (text by its glyphs). */
 function topBar(page: Page, set?: string) {
 	return page.evaluate((set) => {
 		const bar = [
@@ -32,7 +22,6 @@ function topBar(page: Page, set?: string) {
 			const range = document.createRange();
 			range.selectNodeContents(el);
 			const r = range.getBoundingClientRect();
-			// What shows: clipped by the element's own box (the ellipsis).
 			const box = el.getBoundingClientRect();
 			return {
 				left: Math.max(r.left, box.left),
@@ -74,7 +63,6 @@ function topBar(page: Page, set?: string) {
 type Open = [
 	label: string,
 	open: (page: Page, auth: string, sub: string) => Promise<void>,
-	/** A back title set in place, after the page settles. */
 	set?: string,
 ];
 
@@ -85,9 +73,7 @@ async function direct(page: Page, _auth: string, sub: string) {
 }
 
 const OPENS: Open[] = [
-	// A link or a notification: Home is the page below.
 	["Agents", direct],
-	// From the parent's Subagents section: its name (13 letters) reads "Back".
 	[
 		"Back",
 		async (page, auth, sub) => {
@@ -102,8 +88,6 @@ const OPENS: Open[] = [
 			await page.locator(`[data-subagent-page="${sub}"]`).waitFor();
 		},
 	],
-	// The longest back titles shown whole (12 letters; longer ones read
-	// "Back"): no mock page has one, so they are set in place.
 	["claude@atlas", direct, "claude@atlas"],
 	["MMMMMMMMMMMM", direct, "MMMMMMMMMMMM"],
 ];
@@ -122,7 +106,6 @@ for (const [w, px] of [
 	}) => {
 		await page.setViewportSize({ width: w, height: 700 });
 		await textSize(page, px);
-		// The finished subagent shows in its parent's section.
 		await page.addInitScript(() => {
 			document.addEventListener(
 				"ionViewDidEnter",
@@ -141,18 +124,14 @@ for (const [w, px] of [
 		for (const [label, open, set] of OPENS) {
 			await open(page, auth, sub);
 			await expect(page.locator(".p-sub-header h1").last()).toHaveText(NAME);
-			// IonTitle also moves during a push. Measure the settled page.
 			await expect(
 				page.locator(".ion-page[data-entered=true] .p-sub-header h1").last(),
 			).toHaveText(NAME);
 			const bar = await topBar(page, set);
 			const what = `${label} at ${w} px, ${px} px text`;
 			expect(bar.label, what).toBe(label);
-			// The back title shows whole; the widest one (12 capitals) ends in
-			// an ellipsis at its 7.5rem cap...
 			if (label.startsWith("M")) expect(bar.labelEllipsis, what).toBe(true);
 			else expect(bar.labelClipped, `${what}: back title clipped`).toBe(false);
-			// ...and the name and status start after the button.
 			expect(
 				bar.title.left,
 				`${what}: title under the back button`,
@@ -162,13 +141,11 @@ for (const [w, px] of [
 				`${what}: status under the back button`,
 			).toBeGreaterThanOrEqual(bar.back - 0.5);
 			expect(bar.title.right, what).toBeLessThanOrEqual(bar.barRight);
-			// A long name ends in an ellipsis and keeps room to be read.
 			expect(bar.ellipsis, what).toBe(true);
 			expect(
 				bar.actionsFit,
 				`${what}: actions overlap or leave the toolbar`,
 			).toBe(true);
-			// The widest back title leaves 320 px too narrow for the whole name.
 			if (w === 320 && label.startsWith("M"))
 				expect(bar.truncated, `${what}: not truncated`).toBe(true);
 			expect(bar.titleWidth, `${what}: title squeezed`).toBeGreaterThan(80);

@@ -1,10 +1,3 @@
-/**
- * Syntax highlighting for tool cards, diffs and Markdown code blocks. One lazy Shiki highlighter (the app's trimmed bundle, see
- * lib/shiki.ts) with the CSS-variable "pulsar" theme, so tokens follow the
- * color scheme without re-highlighting. Tokens render as React spans (no
- * innerHTML, CSP-safe). Until Shiki loads, the same text renders plain in
- * the same box, so highlighting never moves layout.
- */
 import {
 	createContext,
 	Fragment,
@@ -17,16 +10,8 @@ import {
 import type { HighlighterGeneric, ThemedToken } from "shiki";
 import { visible } from "../approval/visible.ts";
 
-/**
- * Inside an approval card: highlighted text still shows every control,
- * zero-width and bidi character (and every space that isn't U+0020) as a
- * red `<U+XXXX>` tag, and tabs as `→`. Plain spaces stay spaces. The
- * markers replace the characters, so nothing can reorder or hide the code
- * around them; highlighting only colors the visible text.
- */
 export const MarkHidden = createContext(false);
 
-/** `text` with hidden characters as markers (see MarkHidden). */
 export function marked(text: string): ReactNode {
 	const pieces = visible(text);
 	if (pieces.every((p) => !p.mark || p.mark === "space")) return text;
@@ -61,7 +46,6 @@ function highlighter(): Promise<HL> {
 	return hl;
 }
 
-/** Resolve aliases ("sh", "zsh", "ts") to a bundled id, or null for plain text. */
 async function ensureLang(h: HL, lang: string): Promise<string | null> {
 	const s = await import("shiki");
 	const id = lang.toLowerCase();
@@ -83,7 +67,6 @@ const cache = new Map<string, Lines>();
 const CACHE_MAX = 400;
 const keyOf = (code: string, lang: string) => `${lang}\u0000${code}`;
 
-/** Highlight now if Shiki is warm; otherwise null and resolve later. */
 export async function tokenize(code: string, lang: string): Promise<Lines> {
 	const k = keyOf(code, lang);
 	const hit = cache.get(k);
@@ -94,8 +77,6 @@ export async function tokenize(code: string, lang: string): Promise<Lines> {
 		? h.codeToTokens(code, {
 				lang: id as never,
 				theme: "pulsar",
-				// A cold grammar can spend the default 500 ms compiling its first
-				// patterns on WebKit. Give short, single-line previews time to finish.
 				...(code.length < 256 && !code.includes("\n")
 					? { tokenizeTimeLimit: 1500 }
 					: {}),
@@ -106,7 +87,6 @@ export async function tokenize(code: string, lang: string): Promise<Lines> {
 	return lines as Lines;
 }
 
-/** Highlighted lines of `code`, or null while Shiki loads. */
 export function useTokens(code: string, lang: string | null): Lines | null {
 	const k = lang ? keyOf(code, lang) : "";
 	const [state, setState] = useState<{ k: string; lines: Lines } | null>(() =>
@@ -129,7 +109,6 @@ export function useTokens(code: string, lang: string | null): Lines | null {
 	return state?.k === k ? state.lines : null;
 }
 
-/** One token: color from the theme's CSS variable (set through CSSOM). */
 export function Tok({ t }: { t: ThemedToken }) {
 	const mark = useContext(MarkHidden);
 	const text = mark ? marked(t.content) : t.content;
@@ -147,7 +126,6 @@ export function Tok({ t }: { t: ThemedToken }) {
 	);
 }
 
-/** A line's tokens, or its plain text before Shiki is ready. */
 export function LineTokens({
 	tokens,
 	text,
@@ -166,7 +144,6 @@ export function LineTokens({
 	);
 }
 
-/** Inline highlighted code (a one-line shell command in a tool card summary). */
 export const InlineCode = memo(function InlineCode({
 	code,
 	lang,
@@ -229,7 +206,6 @@ const EXT: Record<string, string> = {
 	patch: "diff",
 };
 
-/** A Shiki language for a file path ("src/a.ts" → "typescript"), or null. */
 export function langForPath(path: string | undefined | null): string | null {
 	if (!path) return null;
 	const base = path.split(/[\\/]/).pop() ?? "";
@@ -238,7 +214,6 @@ export function langForPath(path: string | undefined | null): string | null {
 	return EXT[ext] ?? null;
 }
 
-/** "TypeScript" for a label from a language id or alias. */
 export function langLabel(lang: string | null | undefined): string {
 	if (!lang) return "Text";
 	const l = lang.toLowerCase();

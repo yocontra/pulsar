@@ -117,7 +117,6 @@ test("deep workspaces inherit repository skills and stop at a nested worktree", 
 		"outer",
 	]);
 
-	// Linked worktrees have a .git file instead of a .git directory.
 	await writeFile(join(cwd, ".git"), "gitdir: ../metadata");
 	await skill(join(cwd, ".agents", "skills"), "inner");
 	expect((await antigravityCommands(inside, home)).map((s) => s.name)).toEqual([
@@ -241,7 +240,6 @@ test("native slash requests target the exact skill, verified user and session; t
 		[target.id, expect.stringContaining(JSON.stringify(file)), user],
 	]);
 	expect((calls[0] as string[])[1]).toContain("verify the log");
-	// A verified invocation hook is an exact-session inbox even without MCP.
 	target.registered = false;
 	knownHook = true;
 	expect(

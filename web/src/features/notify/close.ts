@@ -1,10 +1,3 @@
-/**
- * Closes the system notification of a prompt that was answered, denied or
- * expired. The push for it can't be taken back (Safari shows every push),
- * so the app closes it when it hears the prompt left pending: only while
- * Pulsar is open on this device. A later notice for the same agent
- * replaces it anyway (one tag per agent).
- */
 import type { Approval } from "../../api/types.ts";
 
 export async function closeAnswered(

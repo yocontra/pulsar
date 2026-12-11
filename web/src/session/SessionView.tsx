@@ -45,21 +45,12 @@ function SessionViewImpl({
 	messageActions,
 }: {
 	id: string;
-	/**
-	 * The platform shell draws the header and the approval surface itself
-	 * (desktop: components/desktop/SessionDesktop.tsx; phone: mobile/AgentPage.tsx).
-	 */
 	mobile: boolean;
-	/** Shown after the last turn (the desktop's approval notice). */
 	inline?: React.ReactNode;
-	/** Per-message actions (copy...); see Transcript's `messageActions`. */
 	messageActions?: TranscriptProps["messageActions"];
 }) {
 	const hasSpeech =
 		typeof window !== "undefined" && "speechSynthesis" in window;
-	// The transcript lives in the query cache (data/hooks.ts useTranscript):
-	// a revisit or a hover prefetch shows it at once, refetching behind it,
-	// and an optimistic send lands in it.
 	const needsProof = hello.value?.sharedAccess && !proven.value;
 	const row = useAgent(id).data;
 	const agent: AgentRow | null = row ?? findAgent(id);
@@ -73,9 +64,6 @@ function SessionViewImpl({
 	const events = t.events;
 	const loading = t.isPending;
 	const available = t.available && (agent?.hasTranscript ?? true);
-	// Why there is no transcript, from the page (never from a cached row
-	// alone). A fresh row whose harness keeps none settles it for a daemon
-	// too old to say `missing: unsupported`.
 	const missing =
 		t.missing && row?.hasTranscript === false ? "unsupported" : t.missing;
 	useEffect(() => {
@@ -84,7 +72,6 @@ function SessionViewImpl({
 	const { windowed, streaming, sectionRef, anchorNotice, earlier, pill } =
 		useTranscriptWindow(id, t);
 	const att = approvalItem(id);
-	// The prompt card: at the call that raised it, else after the last turn.
 	const ap = att?.approval;
 	const callId = useMemo(
 		() => (ap ? promptCallId(windowed, ap) : null),
@@ -94,7 +81,6 @@ function SessionViewImpl({
 		att && (ap || att.hitl) ? (
 			<PromptInline item={att} mobile={mobile} />
 		) : null;
-	// A prompt only the terminal answers: read-only, after the last turn.
 	const term = prompt ? undefined : terminalItem(id);
 	const promptAt = useMemo(
 		() => (callId && prompt ? { callId, node: prompt } : null),

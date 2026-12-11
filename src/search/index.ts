@@ -3,15 +3,6 @@ import type { MessageHitRole } from "../http/wire.ts";
 import { debugLog } from "../log.ts";
 import { ftsExpression, matches, type Query, words } from "./text.ts";
 
-/**
- * The message index: one row per transcript event worth finding, in the
- * `search_docs` table (store migration 10), and an engine that finds rows by
- * word. SQLite's FTS5 when the runtime has it (Node 22.16+, Node 24+, Bun);
- * else an in-memory word index built from the same rows (Node 22.13–22.15
- * ship SQLite without FTS5). The FTS5 table is never part of the schema: a
- * database made on one runtime opens on the other.
- */
-
 export type DocRole = MessageHitRole;
 
 export interface Doc {
@@ -19,11 +10,8 @@ export interface Doc {
 	eventId: string;
 	ts: number;
 	role: DocRole;
-	/** Who sent a peer message. */
 	from: string | null;
-	/** Already redacted. */
 	text: string;
-	/** The transcript page cursor whose page holds this event; null for the newest pages. */
 	cursor: string | null;
 }
 
@@ -31,15 +19,11 @@ export interface FoundDoc extends Doc {
 	id: number;
 }
 
-/** Where an agent's backfill stopped. */
 export interface IndexState {
-	/** The transcript file indexed (null for a harness API source). */
 	path: string | null;
-	/** Bytes of it indexed. */
 	top: number;
 }
 
-/** Marker for a poll source's newest page, independent of its changing text. */
 export interface PollHead {
 	last: string | null;
 	older: string | null;
@@ -54,24 +38,11 @@ export interface PollProgress {
 		cyclePower: number;
 	} | null;
 }
-/**
- * What the stored rows were made with. Bump it when what is stored changes
- * (redaction, which events are kept): rows from another version are dropped
- * on open and indexed again. 2: names like GITHUB_TOKEN= and Basic auth
- * are redacted. 3: visible checkpoint, interruption and structured job titles.
- */
 export const INDEX_VERSION = 3;
-/** Rows deleted per transaction (between yields to the event loop). */
 const DELETE_CHUNK = 100;
-/** Candidates one query reads before scoring. */
 export const CANDIDATES = 300;
-/**
- * Matches read, most recently indexed first, before the newest by time are
- * picked: a word in every message (`the`) costs this many rows, not all.
- */
 export const RECENT = 10_000;
 
-/** What an engine indexes of a row. */
 interface Indexed {
 	text: string;
 	agentId: string;
@@ -99,7 +70,6 @@ export function hasFts5(db: DatabaseSync): boolean {
 
 type Row = Record<string, string | number | null>;
 
-/** An agent id as one FTS5 phrase over its words (the SQL checks the exact id). */
 function agentPhrase(agentId: string): string {
 	return `"${words(agentId).join(" ").replaceAll('"', '""')}"`;
 }
@@ -117,7 +87,6 @@ class FtsEngine implements Engine {
 				)
 				.get(),
 		);
-		// A table from before agent ids were indexed: make it again.
 		if (
 			existed &&
 			!(db.prepare("PRAGMA table_info(search_fts)").all() as Row[]).some(
@@ -133,7 +102,6 @@ class FtsEngine implements Engine {
 		const stale = db
 			.prepare("SELECT value FROM meta WHERE key = 'search_fts_stale'")
 			.get() as Row | undefined;
-		// Rows written without FTS5 (or before the table existed): index them all again.
 		if (!existed || stale) {
 			db.exec("INSERT INTO search_fts(search_fts) VALUES ('rebuild')");
 			db.exec("DELETE FROM meta WHERE key = 'search_fts_stale'");
@@ -166,7 +134,6 @@ class FtsEngine implements Engine {
 		const match = agentId
 			? `agent_id : ${agentPhrase(agentId)} AND ${terms}`
 			: terms;
-		// FTS5 walks rowids in order, so the LIMIT stops it early.
 		return (
 			this.db
 				.prepare(
@@ -177,20 +144,13 @@ class FtsEngine implements Engine {
 	}
 }
 
-/** The postings key of an agent's rows (never a word: words have no NUL). */
 const agentKey = (agentId: string) => `\u0000${agentId}`;
 
-/**
- * Word → row ids, kept in step with every write, and loaded from
- * `search_docs` in the background a chunk at a time (a query before the load
- * finishes sees what is loaded so far).
- */
 class MemoryEngine implements Engine {
 	readonly kind = "memory" as const;
 	private readonly db: DatabaseSync;
 	private postings = new Map<string, Set<number>>();
 	private marked = false;
-	/** Bumps on reset, so a load that started before stops. */
 	private generation = 0;
 
 	constructor(db: DatabaseSync) {
@@ -198,7 +158,6 @@ class MemoryEngine implements Engine {
 		setImmediate(() => void this.load());
 	}
 
-	/** Reads every row into the postings, yielding between chunks. */
 	private async load() {
 		const gen = this.generation;
 		let after = 0;
@@ -212,7 +171,7 @@ class MemoryEngine implements Engine {
 					)
 					.all(after) as Row[];
 			} catch {
-				return; // The database closed.
+				return;
 			}
 			if (rows.length === 0) return;
 			for (const r of rows)
@@ -225,7 +184,6 @@ class MemoryEngine implements Engine {
 		}
 	}
 
-	/** FTS5 (on a later open with a newer runtime) must index these rows again. */
 	private markStale() {
 		if (this.marked) return;
 		this.marked = true;
@@ -286,7 +244,6 @@ class MemoryEngine implements Engine {
 			return union;
 		});
 		if (agentId) sets.push(map.get(agentKey(agentId)) ?? new Set<number>());
-		// Smallest set first.
 		let ids: Set<number> | null = null;
 		for (const set of sets.sort((a, b) => a.size - b.size)) {
 			if (!ids) ids = new Set(set);
@@ -325,8 +282,6 @@ export class MessageIndex {
 			engine = new MemoryEngine(db);
 		}
 		this.engine = engine;
-		// Rows from an older index (an older redaction): drop them; the backfill
-		// reads the transcripts again.
 		const stored = db
 			.prepare("SELECT value FROM meta WHERE key = 'search_index_version'")
 			.get() as Row | undefined;
@@ -338,16 +293,10 @@ export class MessageIndex {
 		}
 	}
 
-	/** Which engine finds rows. */
 	get kind(): "fts5" | "memory" {
 		return this.engine.kind;
 	}
 
-	/**
-	 * Adds or updates events, in one transaction. A known event keeps its row:
-	 * new text replaces the old (a block that grew), and a null cursor never
-	 * erases a known one (a live event is the same event a page held).
-	 */
 	upsert(docs: Doc[]) {
 		if (docs.length === 0) return;
 		const get = this.db.prepare(
@@ -399,7 +348,6 @@ export class MessageIndex {
 		});
 	}
 
-	/** Rows that may match, newest first, at most `limit`; every row returned has every term. */
 	find(
 		query: Query,
 		opts: { agentId?: string | null; limit?: number } = {},
@@ -407,7 +355,6 @@ export class MessageIndex {
 		const agentId = opts.agentId ?? null;
 		const ids = this.engine.find(query, agentId);
 		if (ids.length === 0) return [];
-		// The newest by time among the candidates; only those are read whole.
 		const rows = this.db
 			.prepare(
 				`SELECT * FROM search_docs WHERE id IN (
@@ -534,7 +481,6 @@ export class MessageIndex {
 	}
 
 	private tx(fn: () => void) {
-		// A savepoint nests inside any transaction the caller holds.
 		this.db.exec("SAVEPOINT search_write");
 		try {
 			fn();

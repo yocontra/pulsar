@@ -74,8 +74,6 @@ export class UserSessions {
 	) {
 		const label = cleanLabel(device);
 		const requestId = `session:${randomBytes(16).toString("base64url")}`;
-		// The approvals code binds `context` into a session-purpose challenge,
-		// so it can never stand in for an approval signature.
 		const context = `${requestId}:${login}:${label}`;
 		const options = await this.passkeys.sessionOptions(
 			login,
@@ -124,8 +122,6 @@ export class UserSessions {
 		)
 			fail("bad_assertion", "unknown or used session request");
 		await this.passkeys.verifySession(login, rp, p.context, input.assertion);
-		// The browser's own device name, not the passkey's label: a synced
-		// passkey keeps the name of the device it was registered on.
 		return this.issue(login, p.device, where);
 	}
 
@@ -173,7 +169,6 @@ export class UserSessions {
 			this.delete(s);
 			return null;
 		}
-		// Note use at most once a minute (a write per request is wasteful).
 		if (now - s.lastUsedAt > 60_000) this.save({ ...s, lastUsedAt: now });
 		return info(s);
 	}
@@ -187,7 +182,6 @@ export class UserSessions {
 		return out.sort((a, b) => b.createdAt - a.createdAt).map(info);
 	}
 
-	/** Ends one session (Settings, or the app signing out). */
 	revoke(login: string, id: string): boolean {
 		const s = this.byId.get(id);
 		if (!s || s.login.toLowerCase() !== login.toLowerCase()) return false;

@@ -19,12 +19,6 @@ import {
 import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-/**
- * PR review (web/src/features/prreview): Summary / Files / Checks tabs,
- * line threads, line comments, replies, resolving, and review submission
- * (desktop dialog and phone sheets/pages).
- */
-
 async function openDesktopReview(
 	page: Page,
 	request: APIRequestContext,

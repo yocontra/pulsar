@@ -1,18 +1,13 @@
-/** Reads for the changes viewer (see docs/app.md, "Changes"). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { ApiError, api } from "../api/client.ts";
 import type { ChangedFile, ChangesMode, ChangesSummary } from "../api/types.ts";
 import { keys, queryClient, useLive } from "../data/hooks.ts";
 
-/** Polling when the stream does not keep the summary live (ms). */
 const POLL_MS = 4000;
 
-/** Opaque continuation for the rendered page. No cursor means live edits. */
 export const ChangesCursor = createContext<string | undefined>(undefined);
 
-/** The home node identifies recorded edits with its unqualified child ID.
- * Resource addresses use one optional machine prefix before the parent ID. */
 function matchesChild(id: string, recordedChild?: string) {
 	const child = id.indexOf("/sub:");
 	if (child < 0) return true;
@@ -46,15 +41,12 @@ function checkedSummary(id: string, summary: ChangesSummary): ChangesSummary {
 	};
 }
 
-/** Current edits are enough to open Changes. The history flag keeps it
- * accessible after the worktree becomes clean. */
 export function canShowChanges(summary: ChangesSummary | undefined): boolean {
 	return (
 		!!summary?.available && (summary.total > 0 || summary.hasChanges === true)
 	);
 }
 
-/** A bounded history scan can leave the viewer available for manual use. */
 export function canOpenChanges(summary: ChangesSummary | undefined): boolean {
 	return (
 		canShowChanges(summary) ||
@@ -65,7 +57,6 @@ export function canOpenChanges(summary: ChangesSummary | undefined): boolean {
 	);
 }
 
-/** The worktree summary; the stream keeps the newest mounted one live. */
 export function useChanges(agentId: string, mode: ChangesMode) {
 	const cursor = useContext(ChangesCursor);
 	const q = useLive(
@@ -112,7 +103,6 @@ export async function inRepository(agentId: string) {
 	).available;
 }
 
-/** The count beside a session: worktree mode, a slow poll, no stream topic. */
 export function useChangesPeek(agentId: string) {
 	return useQuery(
 		{
@@ -125,10 +115,6 @@ export function useChangesPeek(agentId: string) {
 	);
 }
 
-/**
- * One file's diff, by the summary entry's key: a change to the file
- * refetches it, while the previous diff of the same file stays on screen.
- */
 export function useChangeFile(
 	agentId: string,
 	mode: ChangesMode,

@@ -317,7 +317,6 @@ const HANDLERS: OpHandlers = {
 		const data = Buffer.from(String(action.data ?? ""), "base64");
 		if (data.length > ATTACH_LIMITS.chunkBytes)
 			throw new RpcError("too_large", "chunk over 1 MB");
-		// Only into this login's open upload, verified against its signed hashes.
 		return ok(
 			await ctx.service.attachments.write(
 				t.login,
@@ -568,7 +567,6 @@ const HANDLERS: OpHandlers = {
 	},
 	"approval.decide": async (ctx, user, link, action) => {
 		const decision = checkApproval(action.id, action.decision);
-		// No `session` is passed: a peer's word is never a passkey session here.
 		return ok({
 			response: await ctx.service.approvals.decide(
 				user,
@@ -680,7 +678,6 @@ export async function dispatchPerform(
 		: fail("unsupported", `unknown action ${String(op).slice(0, 40)}`);
 }
 
-/** An acting frame's act, checked for shape (the op name by the service). */
 export function relayedAct(action: {
 	name: unknown;
 	agent: unknown;

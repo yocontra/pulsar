@@ -129,11 +129,6 @@ export function isControlCommandText(text: string): boolean {
 	return !parsed.hasArgs && (parsed.cmd === "/plan" || parsed.cmd === "/btw");
 }
 
-/**
- * Main-thread text a person typed (or a task slash command): not a subagent's,
- * not a task notification, compaction summary, harness control command or
- * hidden harness note, and not a Pulsar message injected as a prompt.
- */
 const isRequest = (e: TranscriptEvent) =>
 	!e.sidechain &&
 	e.role === "user" &&
@@ -142,11 +137,9 @@ const isRequest = (e: TranscriptEvent) =>
 	!e.text.trimStart().startsWith("[pulsar]") &&
 	!isControlCommandText(e.text);
 
-/** Provider words for a usage limit ("You've hit your weekly limit · resets …", a 429). */
 const LIMIT_WORDS =
 	/\b(?:hit|reached) your (?:\w+ )?(?:usage |rate )?limit\b|\busage limit\b|\brate limit|\bquota\b|\b429\b/i;
 
-/** The harness's short note that a usage limit stopped the turn. */
 const isLimitNote = (e: TranscriptEvent) =>
 	!e.sidechain &&
 	((e.role === "assistant" && e.kind === "text") ||
@@ -161,7 +154,6 @@ const isReply = (e: TranscriptEvent) =>
 	!!e.text.trim() &&
 	!isLimitNote(e);
 
-/** Events after the last `/clear` (when any real request followed it). */
 export function activeWindow(events: TranscriptEvent[]): TranscriptEvent[] {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const e = events[i]!;
@@ -178,20 +170,17 @@ export function activeWindow(events: TranscriptEvent[]): TranscriptEvent[] {
 	return events;
 }
 
-/** Events in time order, without duplicates (a live event can replace its id). */
 export function ordered(events: TranscriptEvent[]): TranscriptEvent[] {
 	const byId = new Map<string, TranscriptEvent>();
 	for (const e of events) byId.set(e.id, e);
 	return [...byId.values()].sort((a, b) => a.ts - b.ts);
 }
 
-/** An opaque cursor for "after this event". */
 export function cursorOf(events: TranscriptEvent[]): string | null {
 	const last = events.at(-1);
 	return last ? `${last.ts}:${last.id}` : null;
 }
 
-/** Events after a cursor from `cursorOf` (all when the cursor is missing or bad). */
 export function after(
 	events: TranscriptEvent[],
 	since: string | undefined,
@@ -204,7 +193,6 @@ export function after(
 	return events.filter((e) => e.ts > ts);
 }
 
-/** One line for a tool call. */
 function toolLine(e: TranscriptEvent, max = 200): string {
 	const t = e.tool;
 	const name = t?.name ?? "tool";
@@ -216,7 +204,6 @@ function toolLine(e: TranscriptEvent, max = 200): string {
 	);
 }
 
-/** Paths the agent's tool calls edited, newest first, without duplicates. */
 export function editedPaths(events: TranscriptEvent[]): string[] {
 	const seen = new Set<string>();
 	for (let i = events.length - 1; i >= 0; i--)
@@ -225,7 +212,6 @@ export function editedPaths(events: TranscriptEvent[]): string[] {
 	return [...seen];
 }
 
-/** Combined edited + git-uncommitted paths, deduplicated. */
 function combinedEditedPaths(
 	events: TranscriptEvent[],
 	git: ChangesSummary | null | undefined,
@@ -236,7 +222,6 @@ function combinedEditedPaths(
 	return [...seen];
 }
 
-/** Q&A pairs from AskUserQuestion / question calls, newest calls first. */
 function questionAnswers(
 	events: TranscriptEvent[],
 ): Array<{ question: string; answer: string }> {
@@ -255,7 +240,6 @@ function questionAnswers(
 	return pairs;
 }
 
-/** Formats a checklist/todo list into one summary line. */
 export function formatChecklist(
 	items: ReadonlyArray<{ text: string; status: string }>,
 ): string | null {
@@ -271,7 +255,6 @@ export function formatChecklist(
 	return `${done}/${items.length} done${open.length ? `: ${open.join("; ")}` : ""}`;
 }
 
-/** Plan/checklist summary from the latest checklist event in the window. */
 function latestChecklistText(events: TranscriptEvent[]): string | null {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const e = events[i]!;
@@ -281,7 +264,6 @@ function latestChecklistText(events: TranscriptEvent[]): string | null {
 	return null;
 }
 
-/** Why the latest turn stopped, when it did not end normally. */
 function stopReason(events: TranscriptEvent[]): string | null {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const e = events[i]!;
@@ -295,7 +277,6 @@ function stopReason(events: TranscriptEvent[]): string | null {
 	return null;
 }
 
-/** Auto-resume schedule notice after the last request/reply (e.g. Claude Code). */
 function autoResumeNote(events: TranscriptEvent[]): string | null {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const e = events[i]!;
@@ -310,7 +291,6 @@ function autoResumeNote(events: TranscriptEvent[]): string | null {
 	return null;
 }
 
-/** Background task completions that arrived after the last request or reply. */
 function postStopTasks(events: TranscriptEvent[]): string[] {
 	const tasks: string[] = [];
 	for (let i = events.length - 1; i >= 0; i--) {
@@ -359,7 +339,6 @@ const MORE = (id: string, surface: InspectSurface = "mcp") =>
 		? `More: pulsar inspect ${JSON.stringify(agentAddr(id))} --view turns | --view brief | --view files | --since <cursor>`
 		: `More: inspect_agent ${agentAddr(id)} with view=turns (recent turns), view=brief (take over its work), view=files (full transcript and diff as files), search=..., or since=<cursor> (only what is new).`;
 
-/** `view=summary`: at most `INSPECT_LIMITS.summary` characters. */
 export function summaryText(
 	t: InspectTarget,
 	events: TranscriptEvent[],
@@ -410,7 +389,6 @@ export function summaryText(
 	);
 }
 
-/** The turns of `events`: each starts at a request (text before the first one is turn 0). */
 export function splitTurns(events: TranscriptEvent[]): TranscriptEvent[][] {
 	const turns: TranscriptEvent[][] = [];
 	for (const e of events) {
@@ -420,7 +398,6 @@ export function splitTurns(events: TranscriptEvent[]): TranscriptEvent[][] {
 	return turns;
 }
 
-/** Collapses runs of 3+ consecutive successful non-edit/non-question tool calls inside large turns. */
 function compactTurnCalls(
 	turn: TranscriptEvent[],
 ): Array<TranscriptEvent | { collapsed: string }> {
@@ -517,7 +494,6 @@ function turnText(turn: TranscriptEvent[], perText: number): string {
 	return out.join("\n");
 }
 
-/** Fits one turn block into `maxChars` without dropping its heading or request line. */
 function fitSingleTurn(
 	heading: string,
 	body: string,
@@ -536,7 +512,6 @@ function fitSingleTurn(
 	return `${prefix}\n${cutMiddle(rest, room)}`;
 }
 
-/** `view=turns`: the last `n` turns, packed newest-first without splicing turns. */
 export function turnsText(
 	t: InspectTarget,
 	events: TranscriptEvent[],
@@ -616,12 +591,10 @@ export function turnsText(
 	return `${capped}\n\n${footer}`;
 }
 
-/** The git facts the restore recipe reads. */
 export type RecipeGit = Pick<ChangesSummary, "available" | "root" | "head"> & {
 	upstream: { ref: string } | null;
 };
 
-/** What the caller must do with the work, by where it sits. */
 export function restoreRecipe(
 	place: Place,
 	t: InspectTarget,
@@ -661,7 +634,6 @@ export function restoreRecipe(
 	return `Work: it is on another machine. Get view=files, then: ${base} Then git am commits.patch (its commits, if any) and git apply --index uncommitted.patch. Never apply over uncommitted changes of your own.${warnSuffix}`;
 }
 
-/** `view=brief`: what a new agent needs to take over, at most `INSPECT_LIMITS.brief`. */
 export function briefText(
 	t: InspectTarget,
 	events: TranscriptEvent[],
@@ -669,7 +641,6 @@ export function briefText(
 	o: {
 		place: Place;
 		complete: boolean;
-		/** The first request, read from the transcript's start when it is long. */
 		first?: string | null;
 		now?: number;
 		surface?: InspectSurface;
@@ -754,7 +725,6 @@ export function briefText(
 	);
 }
 
-/** `view=instructions`: the take-over request the app sends and `pulsar handoff` prints. */
 export function handoffInstructions(t: InspectTarget, note?: string): string {
 	const addr = agentAddr(t.id);
 	const text = `Take over the work of ${t.name} (${t.harness} on ${t.machine}${t.cwd ? `, folder ${t.cwd}` : ""}, agent id ${addr}). Call the Pulsar tool inspect_agent with target "${addr}" and view "brief", then continue the task. Get the full transcript and diff with view "files" (or search/offset) only when you need them.`;
@@ -762,7 +732,6 @@ export function handoffInstructions(t: InspectTarget, note?: string): string {
 	return cutMiddle(`${text}${extra}`, INSPECT_LIMITS.instructions);
 }
 
-/** Extracts `/tmp/...` or `/private/tmp/...` paths mentioned in recent tool calls. */
 function referencedTempPaths(events: TranscriptEvent[]): string[] {
 	const seen = new Set<string>();
 	const recent = events.slice(-200);
@@ -779,7 +748,6 @@ function referencedTempPaths(events: TranscriptEvent[]): string[] {
 	return [...seen];
 }
 
-/** The full transcript as markdown, for `view=files` (redacted). */
 export function transcriptMarkdown(
 	t: InspectTarget,
 	events: TranscriptEvent[],
@@ -840,7 +808,6 @@ export function transcriptMarkdown(
 	return `${out.join("\n")}\n`;
 }
 
-/** Searches lines of `transcript` or `diff` with 2 lines of context, capped at 8 KB. */
 export function searchInspectText(
 	targetId: string,
 	doc: "transcript" | "diff",

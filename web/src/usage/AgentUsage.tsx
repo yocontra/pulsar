@@ -1,8 +1,3 @@
-/**
- * One agent's usage in its session header: the context bar when the
- * harness reports a window ("Context: 42% used"), and the session's cost
- * (an API estimate) or its tokens when the model has no price.
- */
 import { Popover } from "radix-ui";
 import { useAgentUsage } from "./data.ts";
 import {

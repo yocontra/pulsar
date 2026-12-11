@@ -29,7 +29,6 @@ export interface PoolDiagnostics {
 	): Promise<RemoteDiagnosticsRow | null>;
 }
 
-/** Relayed `diag.read` diagnostics across federation peers, bounded and redacted locally. */
 export class RemoteDiagnostics implements PoolDiagnostics {
 	private readonly fed: Federation;
 
@@ -58,7 +57,6 @@ export class RemoteDiagnostics implements PoolDiagnostics {
 		fresh: boolean,
 		as?: Principal,
 	): Promise<RemoteDiagnosticsRow | null> {
-		// By id, else by name (the CLI and people use names).
 		const peers = this.peers();
 		const peer =
 			peers.find((p) => p.machineId === machineId) ??
@@ -82,13 +80,11 @@ export class RemoteDiagnostics implements PoolDiagnostics {
 				...peer,
 				report: null,
 				error:
-					// An older node refuses the op it does not know.
 					e instanceof RpcError && e.code === "unsupported"
 						? `upgrade pulsar on ${peer.name} to see its checks`
 						: /abort|time(d)? ?out/i.test(msg)
 							? `${peer.name} did not answer within ${DIAG_TIMEOUT_MS / 1000} s`
-							: // The peer redacted it; checked again here as data.
-								redact(clean(msg, 300), ""),
+							: redact(clean(msg, 300), ""),
 			};
 		}
 	}

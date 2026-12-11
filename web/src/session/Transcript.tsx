@@ -1,9 +1,3 @@
-/**
- * The shared conversation renderer (phone and desktop). Pure: it draws the
- * events it is given and fetches nothing but images. Data, paging, live
- * updates and the composer belong to the caller (see ConversationView for
- * the scroll container and jump-to-latest).
- */
 import {
 	BellIcon,
 	BrainIcon,
@@ -72,19 +66,12 @@ import {
 	turnSummaries,
 } from "./turn-changes.ts";
 
-/**
- * Loaded only when a card needs it: it reads the app's data layer and
- * router, which this renderer (also used outside the app) must not load.
- */
 const SubagentLink = lazy(() =>
 	import("./SubagentLink.tsx").then((m) => ({ default: m.SubagentLink })),
 );
-// The bubble's delivery state reads receipts (the data layer): lazy, so the
-// renderer itself imports none of it.
 const DeliveryNote = lazy(() =>
 	import("./DeliveryNote.tsx").then((m) => ({ default: m.DeliveryNote })),
 );
-// The end-of-turn change summary and its diffs: loaded with the first turn that edited files.
 const TurnChanges = lazy(() =>
 	import("./TurnChanges.tsx").then((m) => ({ default: m.TurnChanges })),
 );
@@ -96,40 +83,22 @@ export type Variant = "phone" | "desktop";
 export interface TranscriptProps {
 	events: TranscriptEvent[];
 	variant: Variant;
-	/** The agent whose session this is: names and marks its turns. */
 	agent?: {
 		name: string;
 		harness?: string | null;
 		cwd?: string | null;
-		/** Set for an agent row: its subagents' pages are linked from their cards. */
 		id?: string;
 		sessionId?: string | null;
 		subagents?: { total: number };
-		/** The agent's repo page: `#1234` in its prose links to that PR. */
 		repoUrl?: string | null;
-		/** `busy`: the last turn is still going (its change summary waits). */
 		state?: string;
 	} | null;
-	/** Ids of events whose text is still growing (streaming). */
 	streamingIds?: ReadonlySet<string>;
-	/** The agent is working on a reply that hasn't produced text yet. */
 	working?: boolean;
 	className?: string;
-	/**
-	 * A message's actions (copy...), each platform its own way: called for
-	 * every turn with text; whatever it returns renders in the turn's
-	 * `.ds-msg-actions` slot (desktop: a hover/focus button). Without it the turn
-	 * has no inline buttons. Phone actions use the long-press menu.
-	 */
 	messageActions?: (msg: MessageAction) => ReactNode;
-	/** A prompt card shown right after the tool call that raised it. */
 	promptAt?: { callId: string; node: ReactNode } | null;
-	/** The action attached to a Codex plan already shown as a message. */
 	proposalAt?: { eventId: string; node: ReactNode } | null;
-	/**
-	 * The agent whose subagent list colors the subagent names here, when it
-	 * is not `agent` (a subagent's page: its parent, for its siblings).
-	 */
 	subagent?: Pick<SubagentRow, "id" | "parentId"> & {
 		rootSessionId?: string | null;
 		rootName?: string;
@@ -142,7 +111,6 @@ type Ctx = {
 	actions?: TranscriptProps["messageActions"];
 	promptAt?: TranscriptProps["promptAt"];
 	proposalAt?: TranscriptProps["proposalAt"];
-	/** The operator's last sent message: its bubble shows the delivery state. */
 	lastSentId?: string;
 };
 const NONE: ReadonlySet<string> = new Set();
@@ -168,7 +136,6 @@ function useIsStreaming(id: string): boolean {
 	);
 }
 
-/** The transcript as chat: turns, bubbles, tool cards, reasoning. */
 export const Transcript = memo(function Transcript({
 	events,
 	variant,
@@ -185,8 +152,6 @@ export const Transcript = memo(function Transcript({
 	const lastSentId = useMemo(() => {
 		for (let i = messages.length - 1; i >= 0; i--) {
 			const m = messages[i]!;
-			// The operator's sends: proven (their own turn) or not (the app's).
-			// An optimistic line counts too (keyed by its own id until stamped).
 			if (m.kind === "user" && m.ev.pulsar?.sender === "operator")
 				return sentKey(m.ev);
 			if (m.kind === "peer" && m.ev.pulsar?.sender === "app")
@@ -194,7 +159,6 @@ export const Transcript = memo(function Transcript({
 		}
 		return undefined;
 	}, [messages]);
-	// The last turn is still going: working, or stopped on a prompt for you.
 	const busy = agent?.state === "busy" || agent?.state === "needs-you";
 	const lastUser = messages.findLastIndex(
 		(m) => m.kind === "user" || m.kind === "peer",
@@ -203,7 +167,6 @@ export const Transcript = memo(function Transcript({
 		() => turnSummaries(messages, agent?.cwd, busy),
 		[messages, agent?.cwd, busy],
 	);
-	// Pulsar messages by id: respond cards name the sender of what they answer.
 	const known = useMemo(() => knownMessages(events), [events]);
 	const streamingRef = useRef(streamingIds);
 	const streamingListeners = useRef(new Set<() => void>());
@@ -233,7 +196,6 @@ export const Transcript = memo(function Transcript({
 		}),
 		[
 			variant,
-			// The fields the cards read (the row itself changes on every update).
 			agent?.id,
 			!!agent?.subagents,
 			agent?.name,
@@ -300,8 +262,6 @@ export const Transcript = memo(function Transcript({
 	);
 });
 
-// ------------------------------------------------------------------ authorship
-
 function Time({ ts }: { ts: number }) {
 	if (!ts) return null;
 	return (
@@ -315,18 +275,9 @@ function Time({ ts }: { ts: number }) {
 	);
 }
 
-/** Which sent message a bubble is: its Pulsar message id, else an optimistic line's own id. */
 const sentKey = (ev: TranscriptEvent): string | undefined =>
 	ev.pulsar?.messageId ?? (ev.id.startsWith(LOCAL_PREFIX) ? ev.id : undefined);
 
-/**
- * The one line under a sent bubble, one state machine: an optimistic send
- * (data/pending.ts) says "Sending…", or "Not sent" with Retry and Delete
- * (it never reached the daemon); once the daemon accepted it (the message id is known), the
- * operator's sent bubble shows its receipt while it needs attention (DeliveryNote: Sent →
- * Delivered → Read → Replied). The echo that replaces the optimistic line
- * keeps the same message id, so the note carries over.
- */
 const BubbleState = observer(function BubbleState({
 	ev,
 	last,
@@ -358,7 +309,6 @@ const BubbleState = observer(function BubbleState({
 			</p>
 		);
 	const mid = ev.pulsar?.messageId;
-	// Only this tab's own sends: an old or foreign message's receipts may be gone.
 	if (!mid || !sentHere(mid)) return null;
 	return (
 		<Suspense fallback={last ? <SentPlaceholder /> : null}>
@@ -375,18 +325,12 @@ function SentPlaceholder() {
 	);
 }
 
-/** The platform's actions for a turn with text (see `messageActions`). */
 function Actions({ msg }: { msg: MessageAction }) {
 	const { actions } = useContext(C);
 	const node = msg.text && actions ? actions(msg) : null;
 	return node ? <div className="ds-msg-actions msg-actions">{node}</div> : null;
 }
 
-/**
- * An author line: one line, never wrapped. The name truncates with an
- * ellipsis, the time never does. On the phone the detail ("via Pulsar on
- * studio", "Another agent") hides behind a tap on the line.
- */
 function AuthorLine({ end, children }: { end?: boolean; children: ReactNode }) {
 	const { variant } = useContext(C);
 	const [open, setOpen] = useState(false);
@@ -475,7 +419,6 @@ const MessageView = memo(
 		m: ChatMessage;
 		finished: boolean;
 		prev?: ChatMessage;
-		/** What the turn this message ends changed (its last assistant message only). */
 		changes?: TurnChangeSet;
 	}) {
 		const { agent, variant, lastSentId } = useContext(C);
@@ -500,7 +443,6 @@ const MessageView = memo(
 		switch (m.kind) {
 			case "user": {
 				const who = userAuthor(m.ev.from, m.ev.pulsar);
-				// The phone's short form: the operator is "You".
 				const name =
 					variant === "phone" && m.ev.pulsar?.sender === "operator"
 						? "You"
@@ -593,7 +535,6 @@ const MessageView = memo(
 							<Time ts={m.ev.ts} />
 						</AuthorLine>
 						<div className="ds-peer-body">
-							{/* Kept for search and tests: "from codex@apparish". */}
 							<span className="sr-only">from {name}</span>
 							{text && <TextWithFiles text={text} event={m.ev} />}
 							<EventMedia ev={m.ev} />
@@ -611,14 +552,12 @@ const MessageView = memo(
 			case "system":
 				return <SystemRow ev={m.ev} />;
 			case "assistant": {
-				// A new author line only when the previous message wasn't this agent's.
 				const showAuthor = prev?.kind !== "assistant";
 				return (
 					<div
 						ref={ref}
 						className="assistant-msg ds-turn ds-turn--assistant"
 						data-msg-id={m.id}
-						// The events this turn shows (find in messages lands on them).
 						data-ev-ids={m.parts.map((p) => p.key).join(" ")}
 					>
 						{showAuthor && (
@@ -654,8 +593,6 @@ const MessageView = memo(
 		(a.prev?.kind !== "assistant") === (b.prev?.kind !== "assistant") &&
 		msgSame(a.m, b.m),
 );
-
-// ------------------------------------------------------------------ parts
 
 function TurnParts({ parts, finished }: { parts: Item[]; finished: boolean }) {
 	const { promptAt } = useContext(C);
@@ -731,7 +668,6 @@ function ChildLink({
 function MsgPart({ part }: { part: Extract<Item, { t: "msg" }> }) {
 	const { agent, proposalAt } = useContext(C);
 	const live = useIsStreaming(part.ev.id);
-	// The agent's own PRs (#1234) link to its repo; code stays as written.
 	const raw = textOf(part.ev);
 	const text =
 		part.ev.role === "assistant" ? linkPrs(raw, agent?.repoUrl) : raw;
@@ -870,7 +806,6 @@ const PartView = memo(
 	(a, b) => itemSame(a.part, b.part) && tsOf(a.next) === tsOf(b.next),
 );
 
-/** "Thought for 12 s", collapsed; "Thinking" with a shimmer while live. */
 export function ReasoningRow({
 	text,
 	media,
@@ -884,9 +819,7 @@ export function ReasoningRow({
 	media?: TranscriptEvent;
 	live?: boolean;
 	ms?: number;
-	/** The model keeps its reasoning private: a quiet row with nothing to open. */
 	hidden?: boolean;
-	/** Whose thinking: Claude Code saves it only with showThinkingSummaries. */
 	harness?: string | null;
 	defaultOpen?: boolean;
 }) {
@@ -899,7 +832,6 @@ export function ReasoningRow({
 		hidden ||
 		(!text.trim() && !media?.images?.length && !media?.documents?.length)
 	) {
-		// Nothing to open: no chevron, no hover. An info button says why.
 		const note =
 			harness === "claude"
 				? "Claude Code didn't save this thinking. Turn on showThinkingSummaries in Claude Code's settings to see it in Pulsar."
@@ -949,10 +881,6 @@ export function ReasoningRow({
 	);
 }
 
-/**
- * The name a Task/Agent call gives its subagent, as the daemon names the
- * row: a teammate's `name`, else what it was asked to do.
- */
 function taskName(input: unknown): string | null {
 	const a =
 		input && typeof input === "object"
@@ -965,7 +893,6 @@ function taskName(input: unknown): string | null {
 	return null;
 }
 
-/** A subagent's run, folded: its steps render as a nested thread. */
 export function SubagentCard({
 	callId,
 	title,
@@ -980,11 +907,8 @@ export function SubagentCard({
 }: {
 	callId?: string;
 	title: string;
-	/** The subagent's color dot (session/subagent-colors.tsx), before the title. */
 	mark?: ReactNode;
-	/** Opens the subagent's own page, when Pulsar found it. */
 	link?: ReactNode;
-	/** The harness's tool name (`Task`, `Agent`), for `data-tool`. */
 	tool?: string;
 	steps: number;
 	running?: boolean;
@@ -1041,7 +965,6 @@ export function SubagentCard({
 	);
 }
 
-/** "Working" with three soft dots, under the last turn. */
 export function WorkingRow({ label = "Working" }: { label?: string }) {
 	return (
 		<div className="working ds-working" role="status">
@@ -1055,21 +978,17 @@ export function WorkingRow({ label = "Working" }: { label?: string }) {
 	);
 }
 
-// ------------------------------------------------------------------ images
-
 const hasNotice = (
 	ev: TranscriptEvent,
 ): ev is TranscriptEvent & { notice: NonNullable<TranscriptEvent["notice"]> } =>
 	!!ev.notice;
 
-/** Event text without the daemon's `[image]` placeholder when images are attached. */
 function textOf(ev: TranscriptEvent): string {
 	return ev.images?.length || ev.documents?.length
 		? ev.text.replace(/\[(image|document)\]/g, "").trim()
 		: ev.text;
 }
 
-/** An image in the conversation (kept for callers of the old name). */
 export function TranscriptImage({
 	image,
 }: {
@@ -1078,8 +997,6 @@ export function TranscriptImage({
 	return <ImageThumb image={image} />;
 }
 
-/** A user turn's body: a slash command, a `!` shell command, or Markdown. */
-/** A message's text, and the files it names (`Attached:` lines) as chips. */
 function TextWithFiles({
 	text,
 	event,
@@ -1132,11 +1049,6 @@ function UserBody({ ev }: { ev: TranscriptEvent }) {
 	return <TextWithFiles text={text} event={ev} />;
 }
 
-/**
- * A system event: a skipped-events gap, an interruption, a compaction (as
- * dividers), a finished background task (a notice), command output (a quiet
- * terminal), or plain text.
- */
 export function SystemRow({ ev }: { ev: TranscriptEvent }) {
 	if (ev.notice?.type === "background_job") {
 		const title = visibleSystemTitle(ev);

@@ -8,10 +8,8 @@ import type {
 	TreeNode,
 } from "../src/api/types.ts";
 
-/** Renders a React element to static HTML markup. */
 export const html = (el: ReactElement) => renderToStaticMarkup(el);
 
-/** Extracts normalized visible text from static HTML markup. */
 export const visible = (markup: string) =>
 	markup
 		.replace(/<[^>]+>/g, " ")

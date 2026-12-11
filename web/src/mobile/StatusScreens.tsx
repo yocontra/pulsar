@@ -1,10 +1,3 @@
-/**
- * Full-screen states: can't reach the pool (offline, daemon down, wrong
- * account, error) and the first run (no agents yet). They show instead of
- * the navigation stack and tab bar: an IonContent scroller with the state
- * hero (app.css .st, shared with the boot screen) and Konsta inside.
- */
-
 import { Button } from "konsta/react";
 import { MonitorIcon, TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";

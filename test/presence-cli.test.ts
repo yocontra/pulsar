@@ -10,14 +10,6 @@ import {
 import { FakePresence } from "./presence-fake.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
-/**
- * The converted commands, run the way an agent runs them: the built CLI as a
- * child process with no terminal (stdin closed, as Claude Code's `!` and an
- * agent's Bash tool run it), speaking as that agent. The daemon runs in this
- * process with a scripted OS prompt, or with the app path and a software
- * passkey.
- */
-
 const ORIGIN = "http://localhost:4100";
 const rp = { rpId: "localhost", origins: [ORIGIN] };
 const user = {
@@ -45,7 +37,6 @@ async function daemon(native: FakePresence | null) {
 	return d;
 }
 
-/** Runs `pulsar …` as agent `session` of pi, with no terminal. */
 function cli(home: string, args: string[], session = "agent-shell") {
 	const child = spawn(process.execPath, [builtCli(), ...args], {
 		env: {
@@ -111,7 +102,6 @@ describe("sensitive commands from an agent's shell (no terminal)", () => {
 		expect(yes.code).toBe(0);
 		expect(yes.out).toContain("confirmed with Touch ID");
 		expect(d.service.poolMembers.owner).toBe("me@example.com");
-		// It was asked by the agent whose shell ran it, by name.
 		expect(native.shown[1]).toMatch(/asked by agent \S+ \(pi\) on studio/);
 	}, 30_000);
 
@@ -126,8 +116,6 @@ describe("sensitive commands from an agent's shell (no terminal)", () => {
 		const pending = () =>
 			d.service.app.views.attention().items.filter((i) => i.approval);
 		await until(() => pending().length === 1);
-		// The CLI says where to confirm. Its stderr reaches us through a pipe,
-		// which on a loaded machine can trail the card the daemon already shows.
 		await until(() => run.stderr().includes("(the Pulsar app)"));
 		const card = pending()[0]!.approval!;
 		expect(card.prompt).toMatchObject({

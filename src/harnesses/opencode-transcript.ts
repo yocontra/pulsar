@@ -65,7 +65,6 @@ export async function readOpencodeSession(id: string) {
 	}
 }
 
-/** OpenCode stores the exact parent link and each child's workspace in SQLite. */
 export async function listArchivedOpencodeChildren(
 	root: string,
 	key?: string,
@@ -226,7 +225,6 @@ function events(row: Row, state: ParseState): TranscriptEvent[] {
 	return out;
 }
 
-/** Read recent actions without decoding large tool outputs or returning message text. */
 export function opencodeActivity(sessionId: string): string | null {
 	if (!nativeOpencodeId(sessionId)) return null;
 	try {
@@ -262,9 +260,7 @@ export function opencodeActivity(sessionId: string): string | null {
 			}
 			return null;
 		});
-	} catch {
-		// Unsupported schemas or a database that is not readable yet.
-	}
+	} catch {}
 	return null;
 }
 

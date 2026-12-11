@@ -180,7 +180,6 @@ const lines = (s: string) =>
 const surfaceOf = (as: Principal, input?: InspectInput): InspectSurface =>
 	input?.surface ?? (as.kind === "terminal" ? "cli" : "mcp");
 
-/** Deletes the part files of an earlier answer in `dir`. */
 async function clearParts(dir: string) {
 	for (const name of PARTS) await rm(join(dir, name), { force: true });
 }
@@ -295,14 +294,12 @@ export class Inspector {
 		let frame: Buffer;
 		try {
 			size = (await file.stat()).size;
-			// Only this frame's bytes: a large patch is never read whole per frame.
 			const buf = Buffer.alloc(Math.max(0, Math.min(end, size) - start));
 			const { bytesRead } = await file.read(buf, 0, buf.length, start);
 			frame = buf.subarray(0, bytesRead);
 		} finally {
 			await file.close();
 		}
-		// The last frame of the last part deletes the files: the patches are not redacted.
 		if (end >= size) {
 			served.left.delete(name);
 			if (!served.left.size) {

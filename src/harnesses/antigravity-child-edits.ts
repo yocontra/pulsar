@@ -9,8 +9,6 @@ import type {
 } from "../transcripts/types.ts";
 import { ANTIGRAVITY_SESSION_ID } from "./antigravity-ident.ts";
 
-/** Native AGY multiplexes its child edits onto its root ACP session. The native
- * child's successful tool result must independently carry the same bare tool UUID. */
 export function namespacedChild(
 	root: string | undefined,
 	callId: string | undefined,
@@ -110,9 +108,7 @@ export function nativeChildEdits(
 							detail: { ...tool.detail, edits: receipt.tool.detail.edits },
 						},
 					};
-				} catch {
-					/* No matching published ACP receipt. Keep the native result. */
-				}
+				} catch {}
 			}
 			return { ...page, events };
 		} finally {

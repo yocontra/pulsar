@@ -1,10 +1,8 @@
 import type { HarnessUi } from "./types.ts";
 
-/** Cursor. */
 export const cursor: HarnessUi = {
 	id: "cursor",
 	name: "Cursor",
-	// Mark: Simple Icons 16.36.0 (CC0), icons/cursor.svg.
 	icon: {
 		viewBox: "0 0 24 24",
 		paths: [

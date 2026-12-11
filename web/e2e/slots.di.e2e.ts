@@ -2,12 +2,6 @@ import type { Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { isPhone } from "./helpers.ts";
 
-/**
- * The extension points (src/lib/registry.tsx) are wired into both layouts:
- * a test registers through the e2e hook (main.tsx) and finds each slot,
- * settings section, command, provider and page where it belongs.
- */
-
 type Fn = (...a: unknown[]) => unknown;
 type Hook = Record<
 	| "registerSlot"

@@ -98,7 +98,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		});
 		cleanups.push(off);
 
-		// 1. Auto-create swarm room with an unmentioned silent status post.
 		const silentPost = (await service.handle(coord.caller, "send", {
 			to: "room:swarm-auth",
 			body: "Initial board created; tasks queued.",
@@ -117,7 +116,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(workerA.events.filter((r) => r.event === "message")).toHaveLength(0);
 		expect(workerB.events.filter((r) => r.event === "message")).toHaveLength(0);
 
-		// 2. Targeted @worker-a mention wakes ONLY worker-a.
 		const targeted = (await service.handle(coord.caller, "send", {
 			to: "room:swarm-auth",
 			body: "@worker-a please claim token validation.",
@@ -125,7 +123,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(targeted.receipts.map((r) => r.agentId)).toEqual([workerA.agent.id]);
 		expect(workerB.events.filter((r) => r.event === "message")).toHaveLength(0);
 
-		// 3. @all wakes both workers (excluding sender coord).
 		const broadcast = (await service.handle(coord.caller, "send", {
 			to: "room:swarm-auth",
 			body: "@all status check in 5m.",
@@ -134,7 +131,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 			new Set([workerA.agent.id, workerB.agent.id]),
 		);
 
-		// 4. Inspect room returns overview + pinned briefs.
 		const inspected = (await service.handle(coord.caller, "agents.inspect", {
 			agent: "room:swarm-auth",
 		})) as { text: string };
@@ -218,7 +214,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 					call: (m, p) => c1.client.call(m, p),
 				}),
 			);
-			// Expose expected consolidated tool set cleanly.
 			const visible = [...tools.values()]
 				.filter((t) => !t.hidden)
 				.map((t) => t.name);
@@ -285,11 +280,9 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 			cwd: process.cwd(),
 		});
 
-		// Hello features include "rooms"
 		const helloJson = (await rig.json<{ features: string[] }>("/hello")).body;
 		expect(helloJson.features).toContain("rooms");
 
-		// Start Committee debate (contrasting harnesses auto-selected)
 		const commRes = await rig.post<{
 			room: RoomSummary;
 			roomMessage: { id: string; pinned: boolean };
@@ -308,7 +301,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 			true,
 		);
 
-		// Start Advisor room for claude -> prefers contrasting harness (codex)
 		const advRes = await rig.post<{
 			room: RoomSummary;
 			receipts: Array<{ agentId: string }>;
@@ -322,7 +314,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 			codex.agent.id,
 		]);
 
-		// Create/post/pin/member/archive lifecycle over HTTP
 		const postRes = await rig.post<{ roomMessage: { id: string } }>(
 			`/rooms/${encodeURIComponent(comm.room.slug)}/messages`,
 			{ body: `@${claude.agent.name} please summarize benchmark numbers` },
@@ -404,7 +395,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		const sleeperTools = toolsFor(sleeper);
 		const newcomerTools = toolsFor(newcomer);
 
-		// Post stale pinned contract BEFORE wait starts
 		const pinRes = await coordTools.get("send")!.handler(
 			{
 				to: "room:wave0-board",
@@ -417,7 +407,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		);
 		expect(pinRes.content[0]!.text).toContain("Posted #1");
 
-		// Bare inbox() includes room pinned contract summary even with zero direct DMs
 		const newcomerInbox = await newcomerTools
 			.get("inbox")!
 			.handler({} as never, undefined);
@@ -427,7 +416,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(inboxText).toContain("1 pinned");
 		expect(inboxText).toContain("CONTRACT v1: stale historical pin");
 
-		// Default wait(for="room:...") ignores pre-existing message #1 and blocks for future post #2
 		let settledEarly = false;
 		const waitFuture = sleeperTools
 			.get("wait")!
@@ -442,7 +430,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		await new Promise((r) => setTimeout(r, 80));
 		expect(settledEarly).toBe(false);
 
-		// Post #2 with wake=true -> reports waking waiting agent and resolves waitFuture with #2
 		const livePost = await coordTools.get("send")!.handler(
 			{
 				to: "room:wave0-board",
@@ -457,7 +444,6 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(waited.content[0]!.text).toContain("#2");
 		expect(waited.content[0]!.text).toContain("Live update #2");
 
-		// Explicit since_seq=0 still returns unread history #1 immediately
 		const replay = await newcomerTools.get("wait")!.handler(
 			{
 				for: "room:wave0-board",

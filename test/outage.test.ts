@@ -9,11 +9,6 @@ import { MAX_RETIRED } from "../src/service/sessions.ts";
 import { MAX_CONNECTIONS } from "../src/transport/socket.ts";
 import { builtCli, childEnv } from "./helpers.ts";
 
-/**
- * The 2.0 outage (a 1.x extension opening a connection per retry, never
- * closing the old ones, until the daemon starved): a real daemon from the
- * built CLI, in a temp HOME and state folder with scanners off.
- */
 const node = execFileSync("node", ["-p", "process.execPath"], {
 	encoding: "utf8",
 }).trim();
@@ -61,7 +56,6 @@ async function daemon() {
 	return sock;
 }
 
-/** One raw connection, kept open (as the 1.x client did). */
 function raw(path: string): Promise<{
 	socket: Socket;
 	call: (method: string, params: unknown) => Promise<Record<string, unknown>>;
@@ -106,7 +100,6 @@ function raw(path: string): Promise<{
 	});
 }
 
-/** A one-shot request on a fresh connection, closed after. */
 async function rpc(path: string, method: string, params: unknown) {
 	const c = await raw(path);
 	try {
@@ -139,9 +132,7 @@ const helloAsOldExtension = (pid: number) => helloAs(pid);
 describe("a client that leaks connections can't take the daemon down", () => {
 	test("a 1.x extension reconnecting 300 times without closing: bounded, and others still connect", async () => {
 		const sock = await daemon();
-		// The legacy MCP registration verifies that its host PID still exists.
 		const pid = process.pid;
-		// The agent's MCP server (same claimed pid) must survive the churn.
 		const mcp = await raw(sock);
 		expect(
 			(await mcp.call("hello", helloAs(pid, "omp-session-1", "mcp"))).error,
@@ -150,23 +141,18 @@ describe("a client that leaks connections can't take the daemon down", () => {
 		for (let i = 0; i < 300; i++) {
 			const c = await raw(sock);
 			const r = await c.call("hello", helloAsOldExtension(pid));
-			// Never refused: a refusal makes such a client retry harder.
 			expect(r.error).toBeUndefined();
 			conns.push(c);
 		}
-		// Its replaced connections past the cap were closed: the newest
-		// extension plus at most MAX_RETIRED old ones stay open.
 		await new Promise((r) => setTimeout(r, 300));
 		const stillOpen = conns.filter((c) => !c.socket.destroyed).length;
 		expect(stillOpen).toBeLessThanOrEqual(1 + MAX_RETIRED);
 		expect(conns.at(-1)!.socket.destroyed).toBe(false);
 		expect(mcp.socket.destroyed).toBe(false);
-		// The daemon answers anyone else at once.
 		const t0 = Date.now();
 		const status = await rpc(sock, "status", {});
 		expect(status.result).toBeTruthy();
 		expect(Date.now() - t0).toBeLessThan(1000);
-		// The agent is still one agent, with one extension that can push.
 		const ls = (await rpc(sock, "list", { selector: "*" })) as {
 			result: { id: string }[] | { agents: { id: string }[] };
 		};
@@ -207,8 +193,6 @@ describe("a client that leaks connections can't take the daemon down", () => {
 		for (let i = 0; i < MAX_CONNECTIONS; i++) {
 			const c = await raw(sock);
 			held.push(c);
-			// Pace to the daemon's accepts (macOS caps the backlog at 128): an
-			// answer on this connection means every earlier one was accepted.
 			if (i % 64 === 63) await c.call("status", {});
 		}
 		const over = await raw(sock);
@@ -231,17 +215,14 @@ describe("clients don't start daemons in a burst", () => {
 		const base = socketFileBase(sock);
 		mkdirSync(dirname(base), { recursive: true });
 		const t = Date.now() + 10 * SPAWN_GAP_MS;
-		// A live daemon holds the lock (busy, not accepting): don't start another.
 		writeFileSync(
 			`${base}.lock`,
 			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
 		);
 		expect(await maySpawn(sock, t)).toBe(false);
 		rm(`${base}.lock`);
-		// Another client started one a moment ago (the stamp is fresh).
 		writeFileSync(`${base}.spawn`, "");
 		expect(await maySpawn(sock, Date.now())).toBe(false);
-		// Later, one start; then this client waits out the gap.
 		expect(await maySpawn(sock, t)).toBe(true);
 		expect(await maySpawn(sock, t + 10)).toBe(false);
 	});

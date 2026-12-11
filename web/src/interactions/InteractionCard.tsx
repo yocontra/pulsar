@@ -14,13 +14,6 @@ import { can } from "../lib/store.ts";
 import { interactionTitle, rendererFor } from "./registry.ts";
 import "./interactions.css";
 
-/**
- * An interaction that is not a permission prompt (question, plan, confirm,
- * select, input): the harness's renderer for its body, inside one shell
- * that signs the answer with the passkey (a proven human answers), shows
- * the countdown and, once answered anywhere, the outcome. Phone: the Ionic
- * sheet's layout; desktop: a dialog or inline card.
- */
 export default function InteractionCard({
 	item,
 	mobile,
@@ -30,12 +23,10 @@ export default function InteractionCard({
 	item: AttentionItem;
 	mobile: boolean;
 	autofocus?: boolean;
-	/** In the conversation: the card layout on both platforms (no sheet). */
 	inline?: boolean;
 }) {
 	const ap = item.approval!;
 	const prompt = ap.prompt ?? null;
-	/** Shown only: the harness takes the answer on its own screen (Codex). */
 	const readOnly = ap.readOnly === true;
 	const a = item.agent;
 	const {
@@ -152,7 +143,6 @@ export default function InteractionCard({
 		</div>
 	);
 
-	// In the conversation, an answered card collapses to its outcome line.
 	if (inline && outcome)
 		return <OutcomeLine outcome={outcome} denied={declined} next={next} />;
 	if (mobile && !inline)

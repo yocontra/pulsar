@@ -1,9 +1,3 @@
-/**
- * The composer's mic (lib/registry.tsx slot `composer.left`): dictation
- * into the draft with the browser's own recognizer (dictation.ts). Tap to
- * start, tap again to stop; Esc puts the draft back; typing or sending keeps
- * what is there and stops.
- */
 import { MicIcon, SquareIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setInputValue } from "../../lib/composer-draft.ts";
@@ -25,7 +19,6 @@ import {
 } from "./speech.ts";
 import "./voice.css";
 
-/** The draft's textarea as dictation's field (React sees an input event). */
 function fieldOf(ta: HTMLTextAreaElement | null): DraftField | null {
 	if (!ta) return null;
 	return {
@@ -49,7 +42,6 @@ const clock = (ms: number) => {
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** Keys that don't change the text: they don't end dictation. */
 const QUIET_KEYS = new Set([
 	"Shift",
 	"Control",
@@ -82,7 +74,6 @@ export function MicButton(p: ComposerSlotProps) {
 			navigator.language,
 		);
 
-	// Leaving the composer keeps the words and stops listening.
 	useEffect(() => () => dictation.current?.commit(), []);
 
 	const active = state !== "idle";
@@ -92,7 +83,6 @@ export function MicButton(p: ComposerSlotProps) {
 		setNow(Date.now());
 		const tick = setInterval(() => setNow(Date.now()), 1000);
 		const el = ta.current;
-		// Esc anywhere cancels (before a layer or the page takes it).
 		const esc = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || e.isComposing) return;
 			e.preventDefault();
@@ -119,10 +109,8 @@ export function MicButton(p: ComposerSlotProps) {
 	const d = dictation.current!;
 	const toggle = () => {
 		if (d.state === "listening") d.stop();
-		// Still waiting for the last words: a second tap keeps what's there.
 		else if (d.state === "finishing") d.commit();
 		else {
-			// The words go where the caret is (the end when the field isn't focused).
 			const el = ta.current;
 			if (el && document.activeElement !== el)
 				el.setSelectionRange(el.value.length, el.value.length);
@@ -144,7 +132,6 @@ export function MicButton(p: ComposerSlotProps) {
 			aria-pressed={active}
 			title={p.busy && !active ? "Sending…" : label}
 			disabled={p.busy && !active}
-			// Keep the caret (and the phone's keyboard) where it is.
 			onMouseDown={(e) => e.preventDefault()}
 			onClick={toggle}
 		>

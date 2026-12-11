@@ -22,7 +22,6 @@ const STATE_ORDER: ReceiptState[] = [
 	"withdrawn",
 ];
 
-/** Receipts in plain words, live from the stream. */
 function ReceiptsImpl({
 	messageId,
 	total,
@@ -36,7 +35,6 @@ function ReceiptsImpl({
 	expectReply: boolean;
 	onResend?: (ids: string[]) => void;
 	full?: boolean;
-	/** Show nothing unless the send failed (the bubble carries the rest). */
 	failuresOnly?: boolean;
 }) {
 	const { data: r } = useReceipts(messageId);

@@ -52,7 +52,6 @@ const input = (over: Record<string, unknown> = {}) =>
 		...over,
 	});
 
-/** Runs `pulsar hook claude-permission` from source, as Claude would. */
 function runHook(home: string, stdin: string, args: string[] = []) {
 	const child = spawn("node", [cli, "hook", "claude-permission", ...args], {
 		env: { ...process.env, PULSAR_HOME: home },
@@ -130,7 +129,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 			const service = daemon.service;
 			const auth = await enroll(service);
 
-			// Allow once.
 			let pending = nextPending(service);
 			let run = runHook(home, input());
 			let a = await pending;
@@ -147,7 +145,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 				},
 			});
 
-			// Allow for session: the rule comes back scoped to the session.
 			pending = nextPending(service);
 			run = runHook(home, input());
 			a = await pending;
@@ -165,7 +162,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 				],
 			});
 
-			// Deny with a note.
 			pending = nextPending(service);
 			run = runHook(home, input());
 			a = await pending;
@@ -176,7 +172,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 				message: "Denied from the Pulsar app: not now",
 			});
 
-			// Claude kills the hook when the terminal prompt is answered (Escape / No).
 			pending = nextPending(service);
 			run = runHook(home, input());
 			a = await pending;
@@ -249,7 +244,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 			let pending = nextPending(daemon.service);
 			const run = runHook(home, input(), ["--timeout", "3600"]);
 			const first = await pending;
-			// An upgrade: the daemon stops and a new one takes the socket.
 			await daemon.stop();
 			next = new Daemon({
 				socket: socketPathFor(home),
@@ -267,7 +261,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 			expect(again.requestId).not.toBe(first.requestId);
 			expect(again.tool).toBe("Bash");
 			expect(again.input).toEqual(first.input);
-			// Same deadline as the first ask (the time already spent counts).
 			expect(Math.abs(again.expiresAt - first.expiresAt)).toBeLessThan(2000);
 			await decide(next.service, auth, again.requestId, "allow-once");
 			const r = await run.done;
@@ -287,7 +280,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 		});
 		try {
 			const pending = nextPending(daemon.service);
-			// 21 s: the hook gives up 20 s before Claude's timeout, so after ~1 s.
 			const run = runHook(home, input(), ["--timeout", "21"]);
 			await pending;
 			await daemon.stop();
@@ -332,7 +324,6 @@ describe("pulsar hook claude-permission (end to end)", () => {
 		const home = mkdtempSync(join(tmpdir(), "pulsar-nodaemon-"));
 		const r = await runHook(home, input()).done;
 		expect(r).toMatchObject({ code: 0, out: "", err: "" });
-		// 3 retries = 1750 ms backoff plus cold Node startup jitter (~3.1 s on CI).
 		expect(r.ms).toBeLessThan(5000);
 	});
 
@@ -359,7 +350,6 @@ describe("a prompt from another session id of a Claude process (a teammate, a sw
 	test("the scan leaves its agent while the prompt is pending; answering clears needs-you", async () => {
 		const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-hook-claude-"));
 		mkdirSync(join(claudeDir, "sessions"));
-		// The hook runs as this process's child: its parent pid is this process.
 		writeFileSync(
 			join(claudeDir, "sessions", `${process.pid}.json`),
 			JSON.stringify({
@@ -387,7 +377,6 @@ describe("a prompt from another session id of a Claude process (a teammate, a sw
 			expect(a.agentId).toBe("claude:hook-sess");
 			await new Promise((r) => setTimeout(r, 5));
 			await scan();
-			// Still there, still waiting on the user, still answerable.
 			expect(service.registry.get("claude:hook-sess")?.status).not.toBe("gone");
 			expect(service.registry.needsYou("claude:hook-sess")?.reason).toBe(
 				"approval",
@@ -399,7 +388,6 @@ describe("a prompt from another session id of a Claude process (a teammate, a sw
 				behavior: "allow",
 			});
 			expect(service.registry.needsYou("claude:hook-sess")).toBeNull();
-			// Claude runs the tool: the record leaves `waiting`.
 			writeFileSync(
 				join(claudeDir, "sessions", `${process.pid}.json`),
 				JSON.stringify({
@@ -410,7 +398,6 @@ describe("a prompt from another session id of a Claude process (a teammate, a sw
 					status: "busy",
 				}),
 			);
-			// Once the hook is done, the extra id folds into the process's agent.
 			await new Promise((r) => setTimeout(r, 5));
 			await scan();
 			expect(service.registry.get("claude:hook-sess")).toBeUndefined();
@@ -494,7 +481,6 @@ describe("a prompt from another session id of a Claude process (a teammate, a sw
 	});
 });
 
-/** Runs `pulsar hook claude-turn|claude-subagent` as a real CLI subprocess. */
 function runSessionHook(
 	name: "claude-turn" | "claude-subagent",
 	home: string,

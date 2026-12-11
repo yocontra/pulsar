@@ -18,10 +18,6 @@ export type {
 	ToolHeadProps,
 } from "./types.ts";
 
-/**
- * The app's harness adapters, one module per harness (like the daemon's
- * DRIVERS in src/harnesses/index.ts). Look one up with `harnessUi`.
- */
 const custom: readonly HarnessUi[] = [
 	antigravity,
 	claude,
@@ -40,10 +36,8 @@ export const HARNESS_UI: readonly HarnessUi[] = HARNESSES.map((h) => ({
 	...custom.find((ui) => ui.id === h.id),
 }));
 
-// Keep the original icon on transcripts archived before Gemini CLI was retired.
 const byId = new Map([...HARNESS_UI, gemini].map((h) => [h.id, h]));
 
-/** The adapter for a harness id; an empty one for harnesses with none. */
 export function harnessUi(id: string | null | undefined): HarnessUi {
 	return (id && byId.get(id)) || { id: id ?? "unknown" };
 }

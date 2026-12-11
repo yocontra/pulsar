@@ -3,12 +3,6 @@ import { expect, ready, test } from "./fixtures.ts";
 import { H, isPhone, mockPost, topPage } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-/**
- * Diagnostics (web/src/features/diagnostics): the pool from
- * `GET /diagnostics`, then each machine's doctor checks from
- * `GET /diagnostics/:id` as they arrive (web/mock/diagnostics.ts), grouped, with
- * fixes, machine facts and version skew; opened from Settings and Cmd-K.
- */
 const view = (page: Page) =>
 	isPhone() ? topPage(page) : page.getByRole("main", { name: "Diagnostics" });
 

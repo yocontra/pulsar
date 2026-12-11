@@ -10,14 +10,8 @@ import {
 import type { Federation } from "./index.ts";
 import { parseAddress, peerAct } from "./shared.ts";
 
-/** A peer reads its own database; this is plenty, even mid-scan. */
 const USAGE_TIMEOUT_MS = 5000;
 
-/**
- * Token usage of other machines: each peer sums its own session files
- * (`act: usage.rows`, as the original user) and this node prices them.
- * A machine that is offline, slow or too old is reported with why.
- */
 export class RemoteUsage implements PoolUsage {
 	private readonly fed: Federation;
 
@@ -51,7 +45,6 @@ export class RemoteUsage implements PoolUsage {
 					return {
 						...base,
 						usage: null,
-						// An older node refuses the op it does not know.
 						error:
 							e instanceof RpcError && e.code === "unsupported"
 								? `upgrade pulsar on ${m.name}`

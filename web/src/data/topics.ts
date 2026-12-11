@@ -1,10 +1,3 @@
-/**
- * Which mounted queries the stream keeps live. The daemon's subscription has
- * one slot each for the tree window, the open session, the builder's count
- * and one results page, plus lists of expanded nodes and receipts. The most
- * recently mounted query wins a single slot; a query that gets no slot is
- * not covered and polls instead.
- */
 import { hashKey, type QueryKey } from "@tanstack/react-query";
 import type {
 	AgentSort,
@@ -15,23 +8,15 @@ import type {
 
 export interface Mounted {
 	key: QueryKey;
-	/** Mount order: larger is newer. */
 	seq: number;
 }
 
-/** Reads that every stream hears without a subscription slot. */
 const ALWAYS = new Set(["attention", "approvals", "approval"]);
-/** Reads refreshed by `security` notices. */
 const SECURITY = new Set(["passkeys", "sessions"]);
-/**
- * Reads refreshed by `usage` notices: this machine's new session lines.
- * A report or agent from another machine also polls (usage/data.ts).
- */
 const USAGE = new Set(["usage", "agentUsage"]);
 
 export function deriveSubscription(mounted: Mounted[]): {
 	sub: Subscription;
-	/** Hashes of the mounted queries the subscription keeps live. */
 	covered: Set<string>;
 } {
 	const newest = [...mounted].sort((a, b) => b.seq - a.seq);
@@ -48,7 +33,6 @@ export function deriveSubscription(mounted: Mounted[]): {
 
 	const expanded: string[] = [];
 	for (const m of of("children")) {
-		// Children topics use the window's filter.
 		if ((m.key[2] as string) !== filter) continue;
 		const id = m.key[1] as string;
 		if (!expanded.includes(id)) expanded.push(id);
@@ -86,7 +70,6 @@ export function deriveSubscription(mounted: Mounted[]): {
 		cover(m);
 	}
 
-	// The open changes viewer (the newest one, if two are mounted).
 	const viewer = of("changes")[0];
 	const changes = viewer
 		? {
@@ -97,7 +80,6 @@ export function deriveSubscription(mounted: Mounted[]): {
 	if (viewer)
 		for (const m of of("changes")) if (sameKey(m.key, viewer.key)) cover(m);
 
-	// Subagent lists on screen (an expanded sidebar row, an agent page).
 	const subagents: string[] = [];
 	for (const m of of("subagents")) {
 		const id = m.key[1] as string;
@@ -105,7 +87,6 @@ export function deriveSubscription(mounted: Mounted[]): {
 		cover(m);
 	}
 
-	// Queue strips on screen (the composer of an open agent).
 	const queue: string[] = [];
 	for (const m of of("queue")) {
 		const id = m.key[1] as string;
@@ -113,14 +94,10 @@ export function deriveSubscription(mounted: Mounted[]): {
 		cover(m);
 	}
 
-	// Git status on screen (a session header): `git` notices say when it
-	// moved. Another machine's agent also polls (an older home node may not
-	// stream its worktree).
 	const git: string[] = [];
 	for (const m of of("git")) {
 		if (m.key[1] !== "status") continue;
 		const id = m.key[2] as string;
-		// The daemon takes 20 (the newest win); the rest poll.
 		if (!git.includes(id)) {
 			if (git.length >= 20) continue;
 			git.push(id);
@@ -141,7 +118,6 @@ export function deriveSubscription(mounted: Mounted[]): {
 			query,
 			results,
 			receipts: receipts.sort(),
-			// Only while a changes viewer is open (older subscriptions stay as they were).
 			...(changes ? { changes } : {}),
 			...(subagents.length ? { subagents: subagents.sort() } : {}),
 			...(queue.length ? { queue: queue.sort() } : {}),
@@ -155,5 +131,4 @@ function sameKey(a: QueryKey, b: QueryKey) {
 	return hashKey(a) === hashKey(b);
 }
 
-/** Stable comparison for "did the subscription change". */
 export const subscriptionKey = (s: Subscription) => JSON.stringify(s);

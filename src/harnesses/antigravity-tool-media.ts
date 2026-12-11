@@ -29,7 +29,6 @@ export function confirmedToolMedia(
 		!ANTIGRAVITY_SESSION_ID.test(row.tool.callId ?? "")
 	)
 		return;
-	// Antigravity 1.5.18 omitted the label from successful binary reads.
 	if (row.text === "") return "unspecified";
 	if (!row.text.startsWith(prefix)) return;
 	const mime = row.text.slice(prefix.length);
@@ -39,8 +38,6 @@ export function confirmedToolMedia(
 
 type Lookup = typeof import("./antigravity.ts").antigravityToolMediaByCall;
 
-/** ACP omits the inline bytes for native read_file results. Confirm both sides
- * of each match in the exact root conversation before storing any attachment. */
 export async function recoverAntigravityToolMedia(
 	session: string,
 	rows: ReadonlyMap<string, ToolRow>,

@@ -60,12 +60,10 @@ describe("enrollment terminal check", () => {
 		expect(31 ** 10).toBeGreaterThan(2 ** 49);
 		expect(JSON.stringify(r)).not.toContain(word.slice(0, 5));
 		expect(g.confirm(r.ticket, "WRONG-WRONG")).toBe(false);
-		// Backoff: 1 s after the first wrong answer, even for the right one.
 		expect(codeOf(() => g.confirm(r.ticket, word))).toBe("rate_limited");
 		tick(1500);
 		expect(g.confirm(r.ticket, word.toLowerCase())).toBe(true);
 		expect(events.map((e) => e.kind)).toEqual(["ticket", "wrong", "confirmed"]);
-		// Used once.
 		expect(codeOf(() => g.confirm(r.ticket, word))).toBe("not_a_terminal");
 	});
 
@@ -93,7 +91,6 @@ describe("enrollment terminal check", () => {
 			elapsed += 1000;
 		}
 		expect(wins).toBe(0);
-		// Exponential backoff: 0, 15 s, 30 s, 1 min, 2 min, … in one hour.
 		expect(tickets).toBeLessThanOrEqual(10);
 		expect(events.filter((e) => e.kind === "ticket").length).toBe(tickets);
 	});
@@ -111,7 +108,6 @@ describe("enrollment terminal check", () => {
 			{ ttyOf: () => null },
 			{ ownedByUser: () => false },
 			{ processesOn: () => [999] },
-			// The terminal's own shell is fine, but Claude Code runs on it too.
 			{ agentHost: (pid) => (pid === 4243 ? "Claude Code" : null) },
 		];
 		for (const over of cases) {

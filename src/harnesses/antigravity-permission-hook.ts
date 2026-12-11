@@ -60,13 +60,6 @@ function antigravityPreToolOutput(decision: unknown): string {
 	return "";
 }
 
-/**
- * `pulsar hook antigravity-permission`: Antigravity CLI's `PreToolUse` approval relay.
- *
- * Prints `{"decision":"allow",...}` or `{"decision":"deny","reason":"..."}`, or `""`
- * (empty stdout) so Antigravity falls open into its normal permission engine and
- * terminal prompt. Never outputs `{}` because agy >= 1.5.25 treats it as a deny.
- */
 export async function antigravityPermissionHook(
 	raw: string,
 	opts: {

@@ -1,8 +1,3 @@
-/**
- * What a tool call is, in words people use: one registry for every harness's
- * tool names (Claude, Codex, pi/omp, OpenCode, MCP), shared by the daemon's
- * one-line summaries and the web app's tool cards. Pure: no I/O, no DOM.
- */
 import { execCalls, isShell, shellCommand } from "./command.ts";
 import { asStr, lineCount, pick, rec } from "./shared.ts";
 import { messageContent } from "./tool-text.ts";
@@ -35,7 +30,6 @@ export type ToolKind =
 	| "advisor"
 	| "other";
 
-/** How the target reads: a path, a command, a search query, a URL, a name, words. */
 export type TargetAs =
 	| "path"
 	| "cmd"
@@ -47,10 +41,8 @@ export type TargetAs =
 
 export interface ToolLine {
 	kind: ToolKind;
-	/** "Ran", "Searched the web for", "Called"... (past tense once done). */
 	verb: string;
 	target?: { text: string; as: TargetAs; lang?: string };
-	/** Short facts from the call alone: "3 of 7 done", "lines 10–40", "Python". */
 	facts: string[];
 }
 
@@ -84,7 +76,6 @@ const KINDS: Record<string, ToolKind> = Object.create(null);
 for (const [kind, names] of KIND_ALIASES)
 	for (const n of names.split(",")) KINDS[n] = kind;
 
-/** Parses MCP tool names (`mcp__srv__tool`, `mcp_srv_tool`, or omp's `mcp__srv_tool`). */
 function mcpName(name: string): { server: string; tool: string } | null {
 	const m =
 		/^mcp__(.+?)__(.+)$/i.exec(name) ?? /^mcp_([a-z0-9-]+)_(.+)$/i.exec(name);
@@ -123,7 +114,6 @@ export function toolKind(name: string, protocolKind?: string): ToolKind {
 	);
 }
 
-/** First line, whitespace collapsed, cut at `max` with an ellipsis. */
 export function oneLine(text: string, max = 80): string {
 	const first = text.trim().split("\n")[0] ?? "";
 	const flat = first.replace(/\s+/g, " ").trim();
@@ -131,7 +121,6 @@ export function oneLine(text: string, max = 80): string {
 	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat + more;
 }
 
-/** "NotebookEdit" → "Notebook edit"; "schedule_wakeup" → "Schedule wakeup". */
 export function toolLabel(name: string): string {
 	const mcp = mcpName(name);
 	if (mcp) return mcpLabel(mcp);
@@ -143,7 +132,6 @@ export function toolLabel(name: string): string {
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The file a call works on, from any harness's argument name. */
 export const toolPath = (input: unknown): string =>
 	pick(
 		rec(input),
@@ -165,11 +153,6 @@ function todoStatus(v: unknown): Todo["status"] {
 	return "todo";
 }
 
-/**
- * A plan/checklist from TodoWrite (`todos`), Codex update_plan (`plan`),
- * OpenCode todowrite, or omp todo (`list: [{phase, items}]`); null when the
- * call carries none (a read, an omp "done" op).
- */
 export function todos(input: unknown): Todo[] | null {
 	const a = rec(input);
 	let list: unknown[] | null = null;
@@ -205,7 +188,6 @@ export interface Question {
 	multi?: boolean;
 }
 
-/** AskUserQuestion / OpenCode question `questions`; a single `question` too. */
 export function questions(input: unknown): Question[] {
 	const a = rec(input);
 	const list = Array.isArray(a.questions)
@@ -237,13 +219,11 @@ export interface PatchFile {
 	path: string;
 	op: "add" | "update" | "delete";
 	moveTo?: string;
-	/** The file's hunk lines with their +/-/space prefix. */
 	lines: string[];
 	added: number;
 	removed: number;
 }
 
-/** The files in an `apply_patch` envelope (`*** Begin Patch` … `*** End Patch`). */
 export function patchFiles(patch: string): PatchFile[] {
 	const files: PatchFile[] = [];
 	let cur: PatchFile | null = null;
@@ -277,7 +257,6 @@ export function patchFiles(patch: string): PatchFile[] {
 	return files;
 }
 
-/** The patch text of an `apply_patch` call (Codex `input`/`patch`, OpenCode `patchText`). */
 export function patchText(input: unknown): string {
 	return typeof input === "string"
 		? input
@@ -297,7 +276,6 @@ export function patchTotals(patch: string) {
 	return { files, added, removed };
 }
 
-/** Added/removed line counts of an Edit/MultiEdit call. */
 export function editStats(input: unknown): { added: number; removed: number } {
 	const a = rec(input);
 	const edits = Array.isArray(a.edits) ? a.edits : [a];
@@ -315,17 +293,11 @@ export function editStats(input: unknown): { added: number; removed: number } {
 	return { added, removed };
 }
 
-/** A path relative to the agent's folder when it is inside it. */
 export function shortPath(path: string, cwd: string | null): string {
 	if (cwd && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
 	return path;
 }
 
-/**
- * omp's read selector at the end of a path: `a.ts:10-40` (lines), `a.ts:5+20`
- * (5 and the next 20), `a.ts:-30` (the last 30), `a.ts:raw`, or several,
- * comma-separated. A URL's port is not a selector.
- */
 export function pathSelector(path: string): {
 	path: string;
 	ranges: Array<{ start: number; end?: number; last?: number }>;
@@ -355,7 +327,6 @@ export function pathSelector(path: string): {
 	return { path: m[1]!, ranges, raw };
 }
 
-/** Facts for a read selector: "lines 10–40", "last 30 lines", "raw". */
 function selectorFacts(
 	sel: NonNullable<ReturnType<typeof pathSelector>>,
 ): string[] {
@@ -370,7 +341,6 @@ function selectorFacts(
 	return out;
 }
 
-/** The first short string argument worth showing for an unknown tool. */
 function firstString(a: Record<string, unknown>): string {
 	for (const key of [
 		"description",
@@ -405,7 +375,6 @@ const LANG: Record<string, string> = {
 	ruby: "Ruby",
 };
 
-/** Bare script calls run JavaScript; structured calls name their language. */
 export function scriptLanguage(input: unknown): string | null {
 	return typeof input === "string"
 		? "javascript"
@@ -425,7 +394,6 @@ function scriptPreview(code: string, input: unknown): ToolLine["target"] {
 	};
 }
 
-/** Describes a call from its name and arguments (`done`: past tense). */
 export function describeCall(
 	name: string,
 	input: unknown,
@@ -731,21 +699,18 @@ export function describeCall(
 	}
 }
 
-/** The call as one line of plain text: "Searched the web for "X" · 3 of 7 done". */
 export function callLine(line: ToolLine): string {
 	let target = "";
 	if (line.target?.as === "cmd") target = `\`${oneLine(line.target.text)}\``;
 	else if (line.target?.as === "query")
 		target = `"${oneLine(line.target.text, 60)}"`;
 	else if (line.target) target = oneLine(line.target.text);
-	// "Asked you: Which approach?" reads as a quote, not an object.
 	const sep = line.kind === "question" || line.kind === "wait" ? ": " : " ";
 	return [[line.verb, target].filter(Boolean).join(sep), ...line.facts].join(
 		" · ",
 	);
 }
 
-/** "2 min", "45 s": a timeout as people say it. */
 function span(ms: number): string {
 	if (ms >= 60_000 && ms % 60_000 === 0) return `${ms / 60_000} min`;
 	return `${Math.round(ms / 1000)} s`;
@@ -754,10 +719,6 @@ function span(ms: number): string {
 const noun = (n: number, one: string, many = `${one}s`) =>
 	`${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-/**
- * Short facts about a result, worst first: "denied", "interrupted",
- * "timed out after 2 min", "exit 1", "8 results", "120 lines".
- */
 export function resultFacts(
 	kind: ToolKind,
 	detail: ToolDetail | undefined,
@@ -802,7 +763,6 @@ const ACTIONS: Partial<Record<ToolKind, [string, string]>> = {
 	task: ["Received a subagent result", "Requested a subagent task"],
 };
 
-/** A short activity label without arguments or message content. */
 export function toolAction(name: unknown, completed: boolean): string {
 	if (name === "run_workflow")
 		return completed ? "Finished a workflow" : "Started a workflow";

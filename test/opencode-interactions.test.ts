@@ -30,13 +30,6 @@ import type { ServerPrompt, ServerReply } from "../src/harnesses/types.ts";
 import { processSnapshot } from "../src/processes.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
-/**
- * A fake `opencode` first on PATH: it logs each call's argv (one JSON array
- * per line) and answers `opencode api …` from `routes.json`, keyed
- * "session.active" or "<METHOD> <path without query>". "FAIL" exits 1.
- * A fake `ps` lists OpenCode's shared server, so no real one is needed (or
- * started: a real process would make every daemon here see a server).
- */
 const dir = mkdtempSync(join(tmpdir(), "pulsar-oc-"));
 const log = join(dir, "calls.jsonl");
 const routesFile = join(dir, "routes.json");
@@ -61,7 +54,6 @@ if (out === "FAIL") process.exit(1);
 process.stdout.write(JSON.stringify(out));
 `,
 );
-/** What the fake `ps` does: list the server, list no server, or fail. */
 const psMode = join(dir, "ps-mode");
 const psLog = join(dir, "ps-calls");
 stub(
@@ -87,24 +79,20 @@ const calls = (): string[][] =>
 				.trim()
 				.split("\n")
 				.map((l) => JSON.parse(l))
-				// Which `opencode` to run is asked once with `--version`.
 				.filter((c: string[]) => c[0] !== "--version")
 		: [];
 
-/** Takes a fresh process snapshot (twice, past any in-flight one). */
 async function refreshSnapshot() {
 	await processSnapshot(0);
 	await processSnapshot(0);
 }
 
-/** OpenCode's state folder: empty (no service.json) unless a test writes one. */
 const stateDir = join(dir, "state");
 const previousState = process.env.XDG_STATE_HOME;
 
 beforeAll(async () => {
 	process.env.PATH = `${dir}${delimiter}${previousPath}`;
 	process.env.PULSAR_PS = join(dir, "ps");
-	// Never the real service.json (it would reach the operator's OpenCode).
 	process.env.XDG_STATE_HOME = stateDir;
 	await refreshSnapshot();
 });
@@ -174,13 +162,11 @@ describe("opencodePending (fake opencode on PATH)", () => {
 		expect(got[0]).toMatchObject({
 			sessionId: "ses_1",
 			input: { action: "bash", resources: ["rm -rf build"] },
-			// OpenCode's `save` patterns are what "Always allow" remembers.
 			sessionRules: ["bash: rm *"],
 		});
 		expect(got[1]!.prompt?.kind).toBe("question");
 		const [first, ...rest] = calls();
 		expect(first).toEqual(["api", "GET", "/api/session/active"]);
-		// The two per-session reads run in parallel: any order.
 		expect(rest.map((c) => c.join(" ")).sort()).toEqual([
 			"api GET /api/session/ses_1/form",
 			"api GET /api/session/ses_1/permission",
@@ -211,7 +197,6 @@ describe("opencodePending (fake opencode on PATH)", () => {
 	});
 
 	describe("the process list", () => {
-		/** Sets the fake `ps` mode and takes a snapshot with it. */
 		const ps = async (mode: "fail" | "none") => {
 			writeFileSync(psMode, mode);
 			await refreshSnapshot();
@@ -244,7 +229,6 @@ describe("opencodePending (fake opencode on PATH)", () => {
 				for (let i = 0; i < 10; i++)
 					expect(await opencodePending()).toEqual([]);
 				expect(existsSync(psLog)).toBe(false);
-				// Older than that, it looks again.
 				setSystemTime(new Date(Date.now() + 6000));
 				await opencodePending();
 				expect(existsSync(psLog)).toBe(true);
@@ -256,7 +240,6 @@ describe("opencodePending (fake opencode on PATH)", () => {
 
 		test("while the server runs, a table over 2 s old is not trusted (a stopped server is never restarted)", async () => {
 			expect((await opencodePending()).length).toBeGreaterThan(0);
-			// The server stops; the cached table still lists it.
 			writeFileSync(psMode, "none");
 			routes(GOOD);
 			try {
@@ -276,9 +259,7 @@ describe("opencodePending (fake opencode on PATH)", () => {
 });
 
 describe("opencodePending over the service's HTTP API", () => {
-	/** A stand-in OpenCode service: the routes above, behind Basic auth. */
 	async function service(password: string, onPrompt?: RequestListener) {
-		// node:http, not Bun.serve: other test files replace the global Response.
 		const server = createServer((req, res) => {
 			const want = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
 			const send = (status: number, body: string) => {

@@ -13,7 +13,6 @@ const PARENT_CHECK_MS = 10_000;
 
 export function giveUpMs(hookTimeoutS: number | null): number {
 	const ms = (hookTimeoutS ?? DEFAULT_HOOK_TIMEOUT_S) * 1000;
-	// Node timers hold at most 2^31-1 ms (~24.8 days).
 	return Math.min(2 ** 31 - 1, Math.max(1000, ms - GIVE_UP_MARGIN_MS));
 }
 
@@ -91,19 +90,12 @@ function open(path: string, timeoutMs?: number): Promise<Socket | null> {
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 
-/**
- * `--timeout <s>`: Claude's timeout for this hook, as `pulsar setup` wrote it
- * into the hook command. Claude doesn't pass it in the hook input, and a
- * running session keeps the hook it started with, so the command line is the
- * only true source (today's settings may say otherwise). Null when absent.
- */
 export function hookTimeoutArg(args: readonly string[]): number | null {
 	const i = args.indexOf("--timeout");
 	const n = i >= 0 ? Number(args[i + 1]) : Number.NaN;
 	return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-/** How one attempt ended: the daemon's answer (maybe none), or the daemon went away. */
 export type ApprovalAttempt =
 	| { kind: "answer"; decision: unknown }
 	| { kind: "lost"; connected: boolean };
@@ -150,11 +142,6 @@ function claudeRegistration(
 	};
 }
 
-/**
- * One connection: `hello`, then `approval.request`. "lost" when the daemon
- * can't be reached, closes the connection before it answers (a restart, a
- * crash), or says it is stopping (`retry`): the prompt should be asked again.
- */
 export async function approvalAttempt(
 	sock: string,
 	registration: Registration,
@@ -172,8 +159,6 @@ export async function approvalAttempt(
 			registration,
 		});
 		if (!hello) return lost;
-		// Refused (another protocol, not allowed): no decision. On a retry, a
-		// daemon still stopping may refuse: wait for the next one.
 		if (!("result" in hello))
 			return retrying ? lost : { kind: "answer", decision: null };
 		const r = await call("approval.request", params);
@@ -187,7 +172,6 @@ export async function approvalAttempt(
 	}
 }
 
-/** Returns what to print on stdout ("" for no decision). */
 export async function claudePermission(
 	raw: string,
 	sockPath?: string,
@@ -231,7 +215,6 @@ export async function claudePermission(
 			: [],
 		cwd,
 		transcriptPath: str(input.transcript_path),
-		// The daemon waits for the app as long as Claude waits for this hook.
 		...(hookTimeoutS ? { hookTimeoutS } : {}),
 	};
 	const deadline = started + giveUpMs(hookTimeoutS);
@@ -241,7 +224,6 @@ export async function claudePermission(
 		const r = await approvalAttempt(
 			sock,
 			registration,
-			// Asked again after a restart: the daemon's deadline keeps the time spent.
 			tries ? { ...request, elapsedMs } : request,
 			connected,
 		);
@@ -252,8 +234,6 @@ export async function claudePermission(
 				hookSpecificOutput: { hookEventName: "PermissionRequest", decision },
 			});
 		}
-		// A new permission prompt can arrive while the service socket is being
-		// replaced. Allow a brief startup window even on the first connection.
 		connected ||= r.connected;
 		if (!connected && tries >= 3) return "";
 		const wait =
@@ -270,7 +250,6 @@ const CLAUDE_CHILD_EVENTS = new Set([
 	"SubagentStop",
 ]);
 
-/** Reports a root turn boundary or collects inbox messages for one Claude child. */
 export async function claudeSessionHook(
 	raw: string,
 	output: (context: string) => Promise<void>,
@@ -414,7 +393,6 @@ export async function claudeSessionHook(
 	}
 }
 
-/** The CLI entry: `pulsar hook <name>`. Always exits 0. */
 export async function runHook(
 	name: string | undefined,
 	args: readonly string[] = [],
@@ -436,7 +414,6 @@ export async function runHook(
 		process.exit(0);
 	}
 	const quit = () => process.exit(0);
-	// Claude kills the hook when the terminal prompt is answered (Escape, No).
 	for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, quit);
 	const sessionHook = name === "claude-subagent" || name === "claude-turn";
 	const hookTimeoutS = hookTimeoutArg(args);
@@ -444,7 +421,6 @@ export async function runHook(
 		quit,
 		sessionHook ? SESSION_HOOK_TIMEOUT_MS + 500 : giveUpMs(hookTimeoutS),
 	).unref();
-	// Claude went away (its terminal closed): nobody can use the decision.
 	const parent = process.ppid;
 	setInterval(() => {
 		if (process.ppid !== parent) quit();

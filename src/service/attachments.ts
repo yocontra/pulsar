@@ -56,7 +56,6 @@ export function safeName(name: string): string {
 		Buffer.byteLength(clean) <= 220
 	)
 		return clean;
-	// Keep the extension when shortening.
 	const dot = clean.lastIndexOf(".");
 	const ext = dot > 0 && clean.length - dot <= 12 ? clean.slice(dot) : "";
 	let stem = "";
@@ -74,7 +73,6 @@ export function safeName(name: string): string {
 const TYPE_RE =
 	/^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
 
-/** Checks an `attachments.upload` manifest; throws `bad_request` / `too_large`. */
 export function parseManifest(params: unknown): AttachmentManifest {
 	const p = params as Partial<AttachmentManifest> | null;
 	if (!p || typeof p !== "object" || Array.isArray(p))
@@ -137,11 +135,9 @@ interface UploadFile {
 	received: number;
 	hash: Hash | null;
 	handle: FileHandle | null;
-	/** Sniffed from the first bytes. */
 	image: string | null;
 	header: Buffer;
 	saved: AttachmentSaved | null;
-	/** One write at a time per file. */
 	busy: boolean;
 }
 
@@ -172,22 +168,18 @@ export interface AttachmentsOptions {
 		agent: string,
 		image: UploadedImage,
 	) => void;
-	/** The root folder (default `<state>/attachments`). */
 	dir: () => string;
-	/** True when the id is an agent of this machine. */
 	isLocal: (agentId: string) => boolean;
 	machineId?: () => string;
 	now?: () => number;
 }
 
-/** A folder name for an agent id (ids hold `:` and other characters). */
 const agentFolder = (id: string) =>
 	id.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 200);
 
 const randomId = (bytes: number) => randomBytes(bytes).toString("base64url");
 
 export class Attachments {
-	/** Agents of other machines: bytes go through their home node. */
 	remote: RemoteAttachments | null = null;
 	private uploads = new Map<string, Upload>();
 	private readonly o: AttachmentsOptions;
@@ -198,7 +190,6 @@ export class Attachments {
 		this.now = o.now ?? Date.now;
 	}
 
-	/** The `attachments.upload` acting handler: opens an upload for a checked manifest. */
 	readonly handler: ActingHandler = async ({ user, agent, params }) => {
 		if (!agent) fail("bad_request", "attachments: agent required");
 		const manifest = parseManifest(params);
@@ -273,7 +264,6 @@ export class Attachments {
 		return { upload, file };
 	}
 
-	/** Reports only bytes the home has accepted under this signed grant. */
 	async localProgress(
 		login: string,
 		agent: string,
@@ -285,7 +275,6 @@ export class Attachments {
 		return { received: file.received, file: file.saved };
 	}
 
-	/** Writes one chunk and returns its confirmed offset or the saved file. */
 	async write(
 		login: string,
 		agent: string,
@@ -303,8 +292,6 @@ export class Attachments {
 		);
 		if (f.busy) fail("conflict", "that file is being written");
 		if (f.saved) {
-			// A retry of a file already saved (its answer was lost): the saved
-			// file, checked against the signed hash already.
 			if (
 				(!resume && offset === 0) ||
 				(offset === f.spec.size && data.length === 0)
@@ -351,7 +338,6 @@ export class Attachments {
 				f.image = image;
 				f.hash!.update(data);
 				f.received += data.length;
-				// A slow link keeps its upload open while bytes still arrive.
 				upload.expiresAt = this.now() + ATTACH_LIMITS.uploadMs;
 			}
 			if (f.received < f.spec.size) return { received: f.received, file: null };
@@ -412,14 +398,12 @@ export class Attachments {
 				size: f.spec.size,
 				path: f.path,
 			};
-			// Kept until it expires, so a retry whose answer was lost finds the file.
 			return { received: f.received, file: f.saved };
 		} finally {
 			f.busy = false;
 		}
 	}
 
-	/** Resolve only the verified receipts of this operator, parent and exact child. */
 	async forwardLines(
 		login: string,
 		parent: string,
@@ -458,7 +442,6 @@ export class Attachments {
 		const localAddress =
 			!!address && address.machineId === this.o.machineId?.();
 		const id = localAddress && address ? address.localId : agentId;
-		// A signed grant already established exact local child ownership.
 		const local = this.uploads.has(uploadId) && (!address || localAddress);
 		const remote = address && !localAddress ? this.remote : null;
 		if (!local && !remote && !this.o.isLocal(id))
@@ -534,8 +517,6 @@ export class Attachments {
 					offset = last.received;
 					continue;
 				}
-				// A ReadableStream may return an arbitrarily large piece. Batch at
-				// most one federation chunk, even when a piece crosses its boundary.
 				for (let start = 0; start < value.length && !last.file; ) {
 					const end = Math.min(
 						value.length,
@@ -552,7 +533,6 @@ export class Attachments {
 		} finally {
 			reader?.releaseLock();
 		}
-		// An empty body for a file already saved answers what was saved.
 		if (!last.file && offset === (start ?? 0))
 			last = await send(offset, new Uint8Array(0));
 		if (!last.file)
@@ -597,7 +577,6 @@ export class Attachments {
 		return removed;
 	}
 
-	/** Uploads past their time: close and remove their partial files. */
 	private async expire() {
 		const now = this.now();
 		for (const u of [...this.uploads.values()])
@@ -621,7 +600,6 @@ export class Attachments {
 	}
 }
 
-/** Check the stored receipt again before revealing the path to the parent. */
 async function checkForwardFile(saved: UploadedImage): Promise<boolean> {
 	const file = await open(
 		saved.path,
@@ -654,7 +632,6 @@ async function checkForwardFile(saved: UploadedImage): Promise<boolean> {
 	}
 }
 
-/** The type to report: the sniffed image type, else the browser's (never an image it isn't). */
 function savedType(declared: string, image: string | null): string {
 	if (image) return image;
 	if (!declared || declared.startsWith("image/"))

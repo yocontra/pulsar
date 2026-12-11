@@ -3,10 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 
 let cached: typeof import("node:sqlite") | null = null;
 
-/**
- * Loads `node:sqlite` synchronously while suppressing Node 22's
- * ExperimentalWarning without altering the caller's warning handlers.
- */
 export function loadSqlite(): typeof import("node:sqlite") {
 	if (cached) return cached;
 	const emitWarning = process.emitWarning;
@@ -29,13 +25,11 @@ export function loadSqlite(): typeof import("node:sqlite") {
 	}
 }
 
-/** Opens an existing SQLite database in read-only mode. */
 export function openReadOnlyDb(path: string): DatabaseSync {
 	const { DatabaseSync: Db } = loadSqlite();
 	return new Db(path, { readOnly: true });
 }
 
-/** Opens a read-only SQLite database, runs `fn`, and always closes it. */
 export function withReadOnlyDb<T>(
 	path: string,
 	fn: (db: DatabaseSync) => T,

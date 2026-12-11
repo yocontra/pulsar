@@ -1,5 +1,3 @@
-/** Pulsar connections and tools for OMP's individually bound child sessions. */
-
 import { basename, isAbsolute } from "node:path";
 import { DaemonClient } from "./client.ts";
 import {
@@ -143,7 +141,6 @@ export function isOmpChild(ctx: OmpChildContext | undefined): boolean {
 	}
 }
 
-/** Host tools keep the calling session identity when OMP shares its stdio MCP worker. */
 export function registerOmpTools(
 	api: OmpChildApi,
 	session: PulsarToolSession,
@@ -170,7 +167,6 @@ export function registerHostTools(
 	registerPulsarTools(
 		(tool) => {
 			if (tool.hidden) return;
-			// A reply footer supplies the message ID and normal reply is the default.
 			const respond = tool.name === "respond";
 			const schema = respond
 				? { ...tool.inputSchema, required: ["message_id"] }
@@ -265,7 +261,6 @@ export function ompChildMessaging(
 			await client.call("ack", { messageId, via: "extension" });
 			pendingAcks.delete(messageId);
 		} catch (e) {
-			// Only disconnection/timeouts can benefit from a retry.
 			if (e instanceof RpcError) pendingAcks.delete(messageId);
 		}
 	}
@@ -306,9 +301,7 @@ export function ompChildMessaging(
 				if ("argumentChoices" in entry && entry.argumentChoices.length)
 					hasSetting = true;
 			}
-		} catch {
-			// A host can still accept messages when it cannot enumerate its commands.
-		}
+		} catch {}
 		const registration: Registration = {
 			harness: "omp",
 			pid: process.pid,

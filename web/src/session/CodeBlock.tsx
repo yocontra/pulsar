@@ -6,10 +6,8 @@ import { useFormatted } from "./format.ts";
 import { LineTokens, langLabel, useTokens } from "./highlight.tsx";
 import { hasAnsi, stripAnsi } from "./tools/ansi.ts";
 
-/** ANSI colors load only for output that has escape codes. */
 const AnsiText = lazy(() => import("./tools/Ansi.tsx"));
 
-/** Output rows as text, colored when they carry ANSI codes. */
 function OutputRows({ rows }: { rows: string[] }) {
 	const text = rows.join("\n");
 	if (!hasAnsi(text))
@@ -32,7 +30,6 @@ function OutputRows({ rows }: { rows: string[] }) {
 
 export type CodeTone = "code" | "terminal" | "error";
 
-/** "Show all N lines" / "Show less" under folded content. */
 function FoldButton({
 	open,
 	onToggle,
@@ -55,7 +52,6 @@ function FoldButton({
 	);
 }
 
-/** "Original" / "Formatted": which text a formatted block shows. */
 function FormatToggle({
 	original,
 	onToggle,
@@ -81,7 +77,6 @@ function FormatToggle({
 	);
 }
 
-/** Copy to the clipboard with a check for 1.5 s. */
 export function CopyButton({
 	text,
 	label = "Copy",
@@ -119,14 +114,6 @@ export function CopyButton({
 	);
 }
 
-/**
- * A code block: Shiki tokens in the app's palette, a header with the
- * language (or file name) and Copy, soft wrapping at 80 columns, and
- * long content folded behind "Show all N lines".
- *
- * `tone="terminal"` is the calm dark-on-light output style for command
- * output; `tone="error"` tints it red. Both skip highlighting.
- */
 export function CodeBlock({
 	code,
 	lang,
@@ -140,18 +127,10 @@ export function CodeBlock({
 	className,
 }: {
 	code: string;
-	/**
-	 * Format the code for display (TypeScript, JavaScript, JSON; see
-	 * format.ts), with "Original" to see it as written. Copy copies it as
-	 * written.
-	 */
 	format?: boolean;
-	/** Shiki language id or alias; null or unknown renders plain. */
 	lang?: string | null;
-	/** Shown in the header instead of the language: a file name, "Output". */
 	title?: string;
 	tone?: CodeTone;
-	/** Fold after this many lines (with a "Show all" control). */
 	maxLines?: number;
 	lineNumbers?: boolean;
 	startLine?: number;
@@ -233,12 +212,6 @@ export function CodeBlock({
 	);
 }
 
-/**
- * A command and its output as one terminal: the command highlighted as
- * Bash after a `$` prompt, then the output, folded after `maxLines`. Dark
- * in both color schemes (the syntax tokens switch to their dark values
- * inside it). `failed` tints the output and marks the header.
- */
 export function TerminalBlock({
 	command,
 	output,
@@ -251,18 +224,11 @@ export function TerminalBlock({
 	className,
 }: {
 	command: string;
-	/**
-	 * Break a long one-line `a && b; c` chain onto lines for display, with
-	 * "Original" to see it as written. Copy copies it as written.
-	 */
 	formatCommand?: boolean;
-	/** Where it ran: a short label, the absolute path as its tooltip. */
 	folder?: { text: string; title: string } | null;
 	output?: string;
-	/** Header label: the agent's description of the command, or "Shell". */
 	title?: string;
 	failed?: boolean;
-	/** Header status words ("Exit 1", "41 passed"). */
 	status?: string;
 	maxLines?: number;
 	className?: string;

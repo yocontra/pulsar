@@ -169,7 +169,6 @@ export class Deliveries {
 	}
 
 	gone(agent: Agent) {
-		// The daemon is stopping: every connection closes, no session ended.
 		if (this.registry.closed || isRemote(agent)) return;
 		for (const p of this.store.pendingFor(agent.id)) {
 			if (
@@ -225,7 +224,6 @@ export class Deliveries {
 				p.deliveredGen === null
 			)
 				continue;
-			// The same process (a reconnect, a daemon restart): it still has the message.
 			if (gen === null || p.deliveredGen === gen) this.restore(p, agent);
 			else await this.redeliver(p, agent, `${agent.name} restarted`);
 		}
@@ -244,7 +242,6 @@ export class Deliveries {
 				updatedAt: Date.now(),
 			});
 		const now = Date.now();
-		// Only a single-recipient ask (level 2) has a lease.
 		const dueAt =
 			p.receipt.state !== "acked"
 				? this.dueAfterHandoff(p.tracked, p.createdAt, agent, now)
@@ -256,8 +253,6 @@ export class Deliveries {
 
 	private async redeliver(p: PendingDelivery, agent: Agent, why: string) {
 		const { messageId } = p.receipt;
-		// Act only on the receipt as it is now: a reply may have landed while
-		// an earlier push in the same pass was awaited.
 		const now = this.store.receipt(messageId, agent.id);
 		if (
 			!now ||
@@ -322,7 +317,6 @@ export class Deliveries {
 		}
 	}
 
-	/** The provider owns the prompt after the bridge reserves it. No automatic retry. */
 	finishAcpSteer(
 		agent: Agent,
 		messageId: string,
@@ -527,7 +521,6 @@ export class Deliveries {
 		if (!event) return;
 		const message = this.store.getMessage(messageId);
 		if (message?.tracked !== 2) return;
-		// A copy a peer delivered: the receipt goes back; the origin settles.
 		if (this.store.originOf(messageId)) return;
 		this.waiters.resolveReplyWaiters(messageId, {
 			event,
@@ -594,7 +587,6 @@ export class Deliveries {
 		this.store.setDelivery(messageId, me.id, {
 			ackedAt: now,
 			deliveredGen: r.state === "queued" ? (generationOf(me) ?? "") : undefined,
-			// A lease only for a single-recipient ask (level 2).
 			dueAt:
 				m?.tracked === 2 && r.state !== "unknown"
 					? now + this.config.leaseMs
@@ -661,7 +653,6 @@ export class Deliveries {
 				ackedAt: null,
 				dueAt: Date.now() + this.backoff(attempt),
 			});
-			// An untracked message still gets its retry: track it for restarts.
 			if (message && !message.tracked) this.store.setTracked(messageId, 1);
 			return { ok: true, state: "queued" as const };
 		}

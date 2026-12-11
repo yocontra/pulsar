@@ -38,12 +38,10 @@ describe("stateSince is when the state changed, not when a row was built", () =>
 			svc.registry.setStatus(a, "busy");
 			setSystemTime(new Date(T0 + 3 * MIN));
 			svc.registry.setStatus(a, "idle");
-			// The first row is built 40 minutes later.
 			setSystemTime(new Date(T0 + 43 * MIN));
 			const row = svc.app.views.row(a);
 			expect(row.state).toBe("idle");
 			expect(row.stateSince).toBe(T0 + 3 * MIN);
-			// Same status again (an extension resending it) keeps the time.
 			svc.registry.setStatus(a, "idle");
 			expect(svc.app.views.row(a).stateSince).toBe(T0 + 3 * MIN);
 			setSystemTime(new Date(T0 + 50 * MIN));
@@ -120,7 +118,6 @@ describe("stateSince is when the state changed, not when a row was built", () =>
 			const off = views.row(remote);
 			expect(off.state).toBe("offline");
 			expect(off.stateSince).toBe(T0 + 20 * MIN);
-			// An older home node sends no time: noticed as rows are built.
 			link = "tailnet";
 			sent = null;
 			expect(views.row(remote).stateSince).toBe(T0 + 30 * MIN);

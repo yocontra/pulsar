@@ -3,11 +3,6 @@ import { agentId, expect, localhostBase, ready, test } from "./fixtures.ts";
 import { isPhone, mockPost, openAgent } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-/**
- * Issue awareness (web/src/features/issues): desktop chip + sidebar row menu,
- * phone ••• menu + sheet + Home row, and gh failure messages (web/mock/issues.ts).
- */
-
 const ghMode = (request: APIRequestContext, mode: string) =>
 	mockPost(request, "issue", { mode });
 

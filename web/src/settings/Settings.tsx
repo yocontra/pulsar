@@ -46,11 +46,6 @@ const SET_SEC =
 const SET_EMPTY =
 	"m-0 py-3.5 px-4 border border-dashed border-[var(--d-line-strong)] rounded-xl text-[var(--d-fg-2)] text-[13px]";
 
-/**
- * Desktop preferences: one scrolling page with a section list on the left
- * (General, Appearance, Notifications, Proven devices, Signed-in browsers,
- * Machines).
- */
 function SettingsImpl({ onClose }: { onClose: () => void }) {
 	const {
 		keys,
@@ -65,7 +60,6 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 	} = useSettings();
 	const h = hello.value;
 	const [active, setActive] = useState<string>("set-general");
-	// Sections features registered (lib/registry.tsx) come after ours.
 	const extra = shownSettingsSections(false);
 	const shown: (readonly [string, string])[] = [
 		...SECTIONS.filter(
@@ -75,8 +69,6 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 		),
 		...extra.map((x) => [`set-x-${x.id}`, x.title] as const),
 	];
-	// A clicked section stays current while its smooth scroll runs (one
-	// near the bottom never reaches the top, so the spy would pick another).
 	const jumping = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const jump = (id: string) => {
 		setActive(id);
@@ -104,8 +96,6 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 			const el = document.getElementById(id);
 			if (el && el.getBoundingClientRect().top - top < 80) cur = id;
 		}
-		// Scrolled to the bottom by hand: the last sections can't reach the
-		// top, so the last one is current.
 		if (
 			box.scrollTop > 0 &&
 			box.scrollTop + box.clientHeight >= box.scrollHeight - 2

@@ -32,7 +32,6 @@ export function StopConfirm({
 			onClose={onClose}
 			dismissable={!stopping}
 			className="d-confirm stop-confirm"
-			// Cancel takes focus: Enter never stops by accident.
 			initialFocus={() => {}}
 		>
 			<div className="d-confirm-body">

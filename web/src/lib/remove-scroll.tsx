@@ -1,14 +1,3 @@
-/**
- * CSP-safe stand-in for `react-remove-scroll`, aliased in astro.config.mjs.
- *
- * Radix (Dialog, Menu, Popover, Select) locks page scroll with
- * react-remove-scroll, which injects a `<style>` element. The daemon's CSP
- * has no `style-src` (it falls back to `default-src 'self'`), so the browser
- * blocks that element and logs a violation. This shim keeps Radix's API
- * (`as`, `enabled`, `shards`, ...) and locks scroll through CSSOM instead,
- * which CSP allows. The app shell never scrolls the document, so locking the
- * root's overflow is enough.
- */
 import {
 	type ComponentType,
 	createElement,
@@ -35,7 +24,6 @@ interface Props {
 	as?: ComponentType<Record<string, unknown>> | string;
 	enabled?: boolean;
 	children?: ReactNode;
-	// Accepted for API compatibility; scrolling inside layers is native.
 	allowPinchZoom?: boolean;
 	shards?: unknown;
 	removeScrollBar?: boolean;

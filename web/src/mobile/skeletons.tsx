@@ -1,9 +1,3 @@
-/**
- * Skeletons render the real row and page structure (RowShell, IonItem,
- * section headers) with placeholder bars, so the loaded layout lands on the
- * same pixels. e2e/phone.e2e.ts compares their boxes.
- */
-
 import { observer } from "../lib/signals.ts";
 import {
 	IonContent,
@@ -14,7 +8,6 @@ import {
 } from "./ionic.ts";
 import { RowShell } from "./rows.tsx";
 
-/** Widths that look like names without repeating (deterministic). */
 const W = [46, 34, 58, 40, 52, 30, 44, 62, 38, 50];
 
 function SkeletonRowsImpl({
@@ -83,7 +76,6 @@ function SkeletonRowsImpl({
 }
 export const SkeletonRows = observer(SkeletonRowsImpl);
 
-/** A page that hasn't loaded: its bar and a few skeleton rows. */
 export function PageSkeleton({ title }: { title: string }) {
 	return (
 		<>

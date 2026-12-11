@@ -2,14 +2,6 @@ import type { Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockRealtime } from "./helpers.ts";
 
-/**
- * Finish and fail notifications in the app: the in-app toast (CircleCheck or
- * CircleAlert, the push's title and body: "<agent> finished" and the first
- * sentence of its last message, "Open agent", closed once that agent opens)
- * and Settings → "Agent activity" (kept with this browser's push subscription
- * by `POST /push/settings`).
- */
-
 async function fakeSubscription(page: Page, endpoint: string) {
 	await page.addInitScript((ep) => {
 		const sub = {

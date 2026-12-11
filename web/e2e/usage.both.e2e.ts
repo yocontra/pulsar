@@ -1,7 +1,3 @@
-/**
- * The usage page and session usage controls on desktop and phone.
- * Mock data: web/mock/usage.ts (mbp-b is asleep).
- */
 import type { Page } from "@playwright/test";
 import type { UsageReport } from "../src/api/types.ts";
 import { agentId, expect, ready, test } from "./fixtures.ts";

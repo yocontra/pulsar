@@ -11,12 +11,6 @@ import {
 import { isPhone, mockPost, setupPasskey } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
-/**
- * New agent (features/launch) on desktop and phone: the draft, its pickers,
- * Send's reasons, the start steps, the folder-trust wait, a failure,
- * another machine, and first-turn settings.
- */
-
 async function open(page: Page, hash = "") {
 	await page.goto(`${localhostBase()}/${hash}`);
 	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();

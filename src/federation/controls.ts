@@ -4,12 +4,6 @@ import type { RemoteControls } from "../service/controls.ts";
 import type { Federation } from "./index.ts";
 import { actOrNull, parseAddress } from "./shared.ts";
 
-/**
- * Modes and the `/` menu of agents on other machines, read by their home
- * node (`controls.read`). Switching a mode and running a command are
- * acting ops: they travel as `acting.run`, and the home node checks the
- * operator's passkey itself.
- */
 export class RemoteControlsRelay implements RemoteControls {
 	private readonly fed: Federation;
 

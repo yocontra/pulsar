@@ -1,8 +1,3 @@
-/**
- * Rooms & Swarm Boards (features/rooms): shared bus rooms (`room:<slug>`),
- * swarm boards, read-only committees, and contrasting-harness advisors.
- * Metadata and lazy chunks only (this file loads at start).
- */
 import { MessagesSquareIcon } from "lucide-react";
 import {
 	type PageProps,
@@ -147,7 +142,6 @@ registerCommand({
 		}),
 });
 
-// mod+shift+R opens Rooms & Swarm Boards from anywhere (except open dialogs/menus).
 if (typeof window !== "undefined")
 	window.addEventListener("keydown", (e) => {
 		if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return;

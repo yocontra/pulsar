@@ -24,12 +24,10 @@ import { builtCli, childEnv } from "./helpers.ts";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "dist", "cli.js");
-// Absolute node path: the child gets a bare PATH so real harness CLIs are not found.
 const node = execFileSync("node", ["-p", "process.execPath"], {
 	encoding: "utf8",
 }).trim();
 
-/** Runs the built CLI with a fake HOME, so real agent configs are never touched. */
 function run(
 	home: string,
 	args: string[],
@@ -49,15 +47,12 @@ function cliEnv(home: string, extraEnv: Record<string, string> = {}) {
 		HOME: home,
 		PULSAR_HOME: join(home, ".pulsar-state"),
 		PULSAR_INSTALL_ROOT: join(home, ".pulsar-install"),
-		// Never reach the real launchctl, systemctl or Tailscale.
 		PULSAR_NO_MESH: "1",
-		// A daemon setup starts must not scan (and message) real sessions.
 		PULSAR_NO_SCAN: "1",
 		...extraEnv,
 	});
 }
 
-/** `run` without blocking, so the homes can be cleaned up side by side. */
 function runAsync(home: string, args: string[]): Promise<string> {
 	return new Promise((resolve) => {
 		const child = spawn(node, [cli, ...args], {
@@ -92,9 +87,6 @@ function fakeHome() {
 	return home;
 }
 
-// Setup starts a daemon in each fake home (detached, so it may still be
-// coming up): stop it until none answers, then remove the home.
-// The homes are independent, so they are cleaned up side by side.
 afterAll(async () => {
 	await Promise.all(
 		homes.map(async (home) => {
@@ -103,8 +95,6 @@ afterAll(async () => {
 				await new Promise((r) => setTimeout(r, 200));
 				if (/not running/.test(await runAsync(home, ["status"]))) break;
 			}
-			// A daemon that came up after the last check: anything running from
-			// this temp home is ours.
 			await new Promise((r) => setTimeout(r, 500));
 			if (process.platform === "win32") {
 				const pid = await new DaemonLock(
@@ -127,7 +117,6 @@ afterAll(async () => {
 }, 60_000);
 
 beforeAll(() => {
-	// Never test an old build (a checkout that moved since the last build).
 	builtCli();
 });
 
@@ -222,7 +211,6 @@ describe("pulsar setup", () => {
 	}, 60_000);
 	test("the mesh is not part of setup unless asked for: --dry-run shows the question, --mesh plans it", () => {
 		const home = fakeHome();
-		// --dry-run returns before anything runs, so no real launchctl or tailscale.
 		const r = run(home, ["setup", "--dry-run", "--client", "cursor"]);
 		expect(r.code).toBe(0);
 		expect(r.out).toMatch(/\[mesh\] +ask whether to turn on the agent mesh/);
@@ -243,7 +231,6 @@ describe("pulsar setup", () => {
 			"cursor",
 		]);
 		expect(mesh.out).toMatch(/\[mesh\] +turn on the agent mesh/);
-		// Mesh options need --mesh.
 		const cert = run(home, [
 			"setup",
 			"--dry-run",
@@ -274,7 +261,6 @@ describe("pulsar setup", () => {
 
 	test("--yes --mesh applies the agent configs, then runs `pulsar mesh on`", () => {
 		const home = fakeHome();
-		// PULSAR_NO_MESH (set by run) stops `mesh on` before Tailscale or the service manager.
 		const r = run(home, ["setup", "--yes", "--mesh", "--client", "cursor"]);
 		expect(r.out).toContain("✓ [cursor]");
 		expect(r.out).toContain("PULSAR_NO_MESH is set");
@@ -305,11 +291,9 @@ describe("pulsar setup", () => {
 			"--client",
 			"cursor,copilot,opencode",
 		]);
-		// One result row per agent, not one per file.
 		expect(r.out).toMatch(/✓ \[cursor\] +MCP server\n/);
 		expect(r.out).toMatch(/✓ \[opencode\] +MCP server · 5 skills\n/);
 		expect(r.out).not.toContain("set mcpServers.pulsar");
-		// The mesh stays off and setup says how to turn it on.
 		expect(r.out).toContain("Mesh  off · `pulsar mesh on`");
 		expect(existsSync(join(home, ".pulsar-state", "settings.json"))).toBe(
 			false,
@@ -367,8 +351,6 @@ describe("pulsar setup", () => {
 				readFileSync(join(home, ".pulsar-state", "setup.json"), "utf8"),
 			).undo.length;
 		const recorded = undoCount();
-		// An existing install that is up to date: nothing to apply, so no prompt
-		// even without --yes or a terminal, no rewrites, no new backups.
 		const again = run(home, ["setup", "--client", "cursor,copilot,opencode"]);
 		expect(again.code).toBe(0);
 		expect(again.out).toContain(" · up to date");
@@ -376,13 +358,10 @@ describe("pulsar setup", () => {
 		expect(again.out).not.toContain("Run again with --yes");
 		expect(again.out).not.toContain("[copilot]");
 		expect(again.out).not.toContain("Turn on the agent mesh?");
-		// Nothing changed: no next steps, no mesh hint.
 		expect(again.out).not.toContain("Next  ");
 		expect(backups()).toEqual(before);
-		// Every undo entry stays recorded.
 		expect(undoCount()).toBe(recorded);
 
-		// Drift: only the broken entry is listed (out of date), and it is repaired.
 		const cursorFile = join(home, ".cursor", "mcp.json");
 		writeFileSync(
 			cursorFile,
@@ -392,9 +371,7 @@ describe("pulsar setup", () => {
 		expect(drift.code).toBe(1);
 		expect(drift.out).toMatch(/\[cursor\] +MCP server +repair\n/);
 		expect(drift.out).not.toContain("[copilot]");
-		// Without a terminal even a repair needs --yes.
 		expect(drift.out).toContain("Run again with --yes");
-		// --dry-run is the audit view: every file.
 		expect(
 			run(home, ["setup", "--dry-run", "--client", "cursor,copilot,opencode"])
 				.out,
@@ -448,7 +425,6 @@ describe("pulsar setup", () => {
 		const shim = shimPath(home);
 		const r = run(home, ["setup", "--yes", "--client", "cursor"]);
 		expect(r.out).toMatch(/✓ \[pulsar\] +build · `pulsar` command/);
-		// PATH here is /usr/bin:/bin: setup says what to add, once.
 		expect(r.out.match(/is not on PATH/g)?.length).toBe(1);
 		expect(r.out).toContain('export PATH="$HOME/.local/bin:$PATH"');
 		const cmd = platformCommand(shim, ["--version"]);
@@ -460,7 +436,6 @@ describe("pulsar setup", () => {
 				: {}),
 		});
 		expect(v.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
-		// Doctor flags the PATH, then is happy once it's there.
 		const bin = join(home, ".local", "bin");
 		expect(run(home, ["doctor"]).out).toContain(
 			`✗ ${join("~", ".local", "bin")} is not on PATH here`,
@@ -485,8 +460,6 @@ describe("pulsar setup", () => {
 		const install = join(home, ".pulsar-install");
 		const day = 24 * 60 * 60;
 		const now = Date.now() / 1000;
-		// Twelve old builds a day apart (10 to 21 days old), and the one
-		// `current` points at, older still.
 		const old = Array.from({ length: 12 }, (_, i) => `1.0.${i}`);
 		for (const [i, v] of [...old, "1.5.0"].entries()) {
 			mkdirSync(join(install, v, "dist"), { recursive: true });
@@ -495,7 +468,6 @@ describe("pulsar setup", () => {
 			utimesSync(join(install, v), at, at);
 		}
 		symlinkSync("1.5.0", join(install, "current"));
-		// Setup run from an installed copy (a hand-deployed build).
 		const self = join(install, "2.0.0-abc1234");
 		for (const entry of ["package.json", "dist", "skills"])
 			cpSync(join(root, entry), join(self, entry), { recursive: true });
@@ -507,9 +479,6 @@ describe("pulsar setup", () => {
 		);
 		expect(r.code).toBe(0);
 		const version = currentBuild(install);
-		// The newest ten: this version, the copy setup ran from, and the
-		// eight newest old builds (the daemon serves their app files to pages
-		// still on them); the four oldest go.
 		expect(readdirSync(install).sort()).toEqual(
 			["1.5.0", "2.0.0-abc1234", version, "current", ...old.slice(0, 8)].sort(),
 		);
@@ -519,7 +488,6 @@ describe("pulsar setup", () => {
 
 	test("a same-version rebuild restarts an on-demand daemon on the new build", () => {
 		const home = fakeHome();
-		// Setup run from a copy we can rebuild: same version, different bytes.
 		const pkg = join(home, "pkg");
 		for (const entry of ["package.json", "dist", "skills"])
 			cpSync(join(root, entry), join(pkg, entry), { recursive: true });
@@ -543,11 +511,9 @@ describe("pulsar setup", () => {
 		};
 		try {
 			expect(setup().code).toBe(0);
-			// An on-demand daemon started just now: within the client's spawn gap.
 			run(home, ["ls"], {}, installed);
 			const before = daemonPid();
 			expect(before).toBeGreaterThan(0);
-			// Unchanged build: the daemon is left alone.
 			expect(setup().out).not.toContain("Restarted the pulsar daemon");
 			expect(daemonPid()).toBe(before);
 			writeFileSync(
@@ -712,7 +678,6 @@ describe("pi and omp install checks", () => {
 		symlinkSync(installDir, join(plugins, "node_modules", "pulsar"));
 		lock(true);
 		expect(checks()).toEqual({ pi: true, omp: true });
-		// An older copy still listed, or the plugin turned off: needs `install`.
 		pi(["../../.pulsar-install/2.0.0-abc", "../../.pulsar-install/current"]);
 		lock(false);
 		expect(checks()).toEqual({ pi: false, omp: false });
@@ -901,7 +866,6 @@ describe("Claude approvals hook", () => {
 		expect(r.out).not.toContain("[claude-approvals]");
 		expect(ours(home).length).toBe(0);
 		expect(r.out).toContain("Mesh  off · `pulsar mesh on`");
-		// A single setting is counted, the MCP server is not.
 		expect(r.out).toMatch(/\[claude\] +\d+ hooks · 5 skills · 1 setting/);
 	}, 60_000);
 
@@ -920,7 +884,6 @@ describe("Claude approvals hook", () => {
 		expect(again.code).toBe(0);
 		expect(again.out).not.toContain(question);
 		expect(again.out).toMatch(/✓ Up to date · \d+ items/);
-		// The mesh question was answered by the first run: only the hint now.
 		expect(
 			run(home, ["setup", "--dry-run", "--client", "claude"]).out,
 		).not.toContain("[mesh] ask whether");
@@ -937,7 +900,6 @@ describe("Claude approvals hook", () => {
 		expect(repair.out).not.toContain(question);
 		expect(repair.out).not.toContain("Apply?");
 		expect(repair.out).toContain("updated the PermissionRequest hook");
-		// It changed something: it must not claim everything was up to date.
 		expect(repair.out).toContain("Done");
 		expect(repair.out).not.toContain("Up to date");
 		expect(ours(home).length).toBe(1);
@@ -947,14 +909,12 @@ describe("Claude approvals hook", () => {
 	test("with the mesh on, setup merges the hook (idempotent); --no-approvals, --uninstall and `mesh off` remove only it", () => {
 		const home = claudeHome();
 		const args = ["setup", "--yes", "--client", "claude", "--no-mcp"];
-		// The mesh on in dev mode: loopback only, no Tailscale or service manager.
 		const on = {
 			PULSAR_DEV_IDENTITY: "dev@example.com",
 			PULSAR_HTTP_PORT: String(20_000 + Math.floor(Math.random() * 20_000)),
 		};
 		const first = run(home, args, on);
 		expect(first.code).toBe(0);
-		// No passkey enrolled on this machine yet: setup says what that means.
 		expect(first.out).toContain(
 			"approvals need a passkey on this machine: `pulsar mesh on --prove`",
 		);
@@ -978,11 +938,9 @@ describe("Claude approvals hook", () => {
 		]);
 
 		const doctor = run(home, ["doctor"]);
-		// The mesh is off without the env: the hook is there, prompts stay in the terminal.
 		expect(doctor.out).toContain(
 			"Claude Code approvals: hook installed, but the agent mesh is off",
 		);
-		// With the app on but no passkey here, doctor says prompts can't be approved yet.
 		expect(run(home, ["doctor"], on).out).toContain(
 			"Claude Code approvals: approvals need a passkey on this machine",
 		);
@@ -1001,7 +959,6 @@ describe("Claude approvals hook", () => {
 		);
 		expect(read(home).hooks?.Stop?.length).toBe(1);
 
-		// Leaving the mesh takes the hook too (and its undo record); agent configs stay.
 		expect(run(home, args, on).code).toBe(0);
 		expect(ours(home).length).toBe(1);
 		const left = run(home, ["mesh", "off"]);
@@ -1018,7 +975,6 @@ describe("Claude approvals hook", () => {
 			"The agent mesh is already off",
 		);
 
-		// Claude Code not selected: no hook.
 		expect(
 			run(home, ["setup", "--yes", "--client", "cursor", "--no-mcp"], on).code,
 		).toBe(0);
@@ -1038,7 +994,6 @@ describe("pulsar mesh, qr and ui with the mesh off", () => {
 		const status = run(home, ["mesh"]);
 		expect(status.code).toBe(0);
 		expect(status.out).toContain("mesh off · `pulsar mesh on`");
-		// PULSAR_NO_MESH (set by run): never reaches Tailscale or the service manager.
 		const on = run(home, ["mesh", "on", "--yes"]);
 		expect(on.code).toBe(1);
 		expect(on.out).toContain("PULSAR_NO_MESH");
@@ -1046,7 +1001,6 @@ describe("pulsar mesh, qr and ui with the mesh off", () => {
 			'unknown mesh command "nope"',
 		);
 		expect(run(home, ["mesh", "help"]).out).toContain("pulsar mesh off");
-		// The old commands are gone.
 		for (const cmd of ["remote", "pool"])
 			expect(run(home, [cmd]).out).toContain(`unknown command "${cmd}"`);
 	}, 60_000);

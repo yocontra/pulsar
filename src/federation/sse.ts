@@ -1,15 +1,5 @@
-/** Server-Sent Events on both ends of a federation link. */
-
 const encoder = new TextEncoder();
 
-/**
- * A server-side event stream: `send` frames until the reader goes away,
- * or until `end` closes it from this side.
- * A reader that falls `maxQueued` bytes behind is cut off (it reconnects
- * and resyncs), so a stalled peer can't grow this node's memory. Readers
- * refuse frames over 16 MB (`readSse`), so a healthy one is never cut off
- * by one big snapshot.
- */
 export function sseStream(
 	start: (
 		send: (event: string, data: unknown) => boolean,
@@ -47,7 +37,6 @@ export function sseStream(
 				};
 				const send = (event: string, data: unknown) =>
 					write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-				// A comment line first, so the response headers flush at once.
 				write(": ok\n\n");
 				timer = setInterval(() => write(": keepalive\n\n"), keepaliveMs);
 				timer.unref?.();
@@ -74,10 +63,6 @@ export function sseStream(
 	);
 }
 
-/**
- * Reads an event stream until it ends, errors, or `signal` aborts. Frames
- * larger than `maxFrame` characters end the stream (a misbehaving peer).
- */
 export async function readSse(
 	body: ReadableStream<Uint8Array>,
 	onEvent: (event: string, data: string) => void,
@@ -97,7 +82,6 @@ export async function readSse(
 			while (!signal?.aborted) {
 				const end = buf.indexOf("\n\n");
 				if (end === -1) {
-					// The first newline of the delimiter can arrive on its own.
 					const length = buf.endsWith("\n") ? buf.length - 1 : buf.length;
 					if (length > maxFrame) throw new Error("event too large");
 					break;
@@ -121,7 +105,6 @@ export async function readSse(
 		}
 	} finally {
 		signal?.removeEventListener("abort", abort);
-		// A parse or subscriber error must also close the peer's subscription.
 		abort();
 		reader.releaseLock();
 	}

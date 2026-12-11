@@ -21,7 +21,6 @@ test.describe("real daemon platform features @real", () => {
 	}) => {
 		await realPasskey(page, request, context);
 
-		// 1. Rooms UI: create room, post pinned brief, reload and confirm persistence
 		await page.goto(`${REAL_LOCAL}/#/rooms`);
 		const roomsMain = page.getByRole("main", {
 			name: "Rooms and Swarm Boards",
@@ -66,7 +65,6 @@ test.describe("real daemon platform features @real", () => {
 			"Verify SQLite durability across reload.",
 		);
 
-		// 2. Flight Deck UI: create lane, add task, mark done, reload and confirm persistence
 		await page.goto(`${REAL_LOCAL}/#/flightdeck`);
 		const fdMain = page.getByRole("main", { name: "Flight Deck" });
 		await expect(fdMain.locator("h1")).toHaveText("Flight Deck");
@@ -99,7 +97,6 @@ test.describe("real daemon platform features @real", () => {
 		await expect(reloadedTask).toBeVisible();
 		await expect(reloadedTask).toContainText("done");
 
-		// 3. Schedule create & persistence in SQLite
 		await fdMain.getByRole("tab", { name: /^Schedules/ }).click();
 		await fdMain.getByRole("button", { name: "New schedule" }).click();
 		await fdMain.getByLabel("Name").fill("Real daemon heartbeat");
@@ -138,7 +135,6 @@ test.describe("real daemon platform features @real", () => {
 		await realPasskey(page, request, context);
 		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(fixer)}`);
 
-		// Answer choices card (with Prove Human)
 		const choicesCard = page.locator(`[data-hitl-id="${choicesHitl.id}"]`);
 		await expect(choicesCard).toBeVisible();
 		await choicesCard.getByRole("button", { name: /SQLite WAL/ }).click();
@@ -147,7 +143,6 @@ test.describe("real daemon platform features @real", () => {
 		await proveInSheet(page);
 		await expect(choicesCard).toHaveCount(0);
 
-		// Send visual HITL after choices is answered and verify live SSE arrival
 		const visualRes = await request.post(`${REAL_CONTROL}/hitl`, {
 			data: {
 				agentId: fixer,
@@ -162,7 +157,6 @@ test.describe("real daemon platform features @real", () => {
 		expect(visualRes.ok()).toBe(true);
 		const visualHitl = (await visualRes.json()) as { id: string };
 
-		// Answer sandboxed visual card
 		const visualCard = page.locator(`[data-hitl-id="${visualHitl.id}"]`);
 		await expect(visualCard).toBeVisible();
 		const frame = visualCard.locator('iframe[sandbox="allow-scripts"]');
@@ -186,7 +180,6 @@ test.describe("real daemon platform features @real", () => {
 			answer: { text: "Looks crisp" },
 		});
 
-		// Command Guardrails in Settings -> Integrations
 		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		await page
 			.getByRole("navigation", { name: "Settings sections" })
@@ -223,7 +216,6 @@ test.describe("real daemon platform features @real", () => {
 	}) => {
 		const { differ, differCwd, socketPath } = await realAgents(request);
 
-		// 1. Safe prompt deep link prefills without auto-send
 		let autoSendCount = 0;
 		page.on("request", (req) => {
 			if (req.method() === "POST" && req.url().includes("/api/v1/send")) {
@@ -241,7 +233,6 @@ test.describe("real daemon platform features @real", () => {
 		expect(autoSendCount).toBe(0);
 		await banner.getByRole("button", { name: "Clear" }).click();
 
-		// 2. In-app file editor writes to disk and enforces 409 conflict guard
 		await withPasskey(page, request, context, { mock: false });
 		await page.goto(
 			`${REAL_LOCAL}/#/file/${encodeURIComponent(differ)}?path=NOTES.md`,
@@ -260,7 +251,6 @@ test.describe("real daemon platform features @real", () => {
 			"- edited in real E2E",
 		);
 
-		// External write on disk -> 409 conflict guard
 		const extRes = await request.post(
 			`${REAL_CONTROL}/edit?path=NOTES.md&text=${encodeURIComponent("- external change")}`,
 		);
@@ -283,7 +273,6 @@ test.describe("real daemon platform features @real", () => {
 			"- overwrite from web",
 		);
 
-		// 3. PulsarClient SDK over HTTP + SSE + Unix socket RPC
 		const httpClient = new PulsarClient({ baseUrl: BASE });
 		const rpcClient = new PulsarClient({ socketPath, autoStart: false });
 		try {

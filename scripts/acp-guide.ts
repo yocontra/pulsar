@@ -1,4 +1,3 @@
-// Update the command table after changing the in-tree ACP catalog.
 import { readFile, writeFile } from "node:fs/promises";
 import { ACP_PROVIDERS } from "../src/harnesses/acp-catalog.ts";
 

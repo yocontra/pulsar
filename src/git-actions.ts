@@ -24,26 +24,17 @@ import { fail as rpcFail } from "./rpc.ts";
 import { defined } from "./service/util.ts";
 import { BoundedMap } from "./util.ts";
 
-/** Commit, push, PR, and merge in an agent's worktree via `src/git-write.ts` (reads use `mode: "read"`). */
-
 const COMMIT_TIMEOUT_MS = 120_000;
 const PUSH_TIMEOUT_MS = 150_000;
 export const GH_TIMEOUT_MS = 30_000;
-/** A PR lookup is kept this long (status polls must not hit GitHub each time). */
 const PR_TTL_MS = 60_000;
 const DETAILS_TTL_MS = 15_000;
-/** How long a status read waits for gh before it answers from the cache. */
 const PR_WAIT_MS = 3000;
 const MAX_COMMENTS = 50;
 const MAX_COMMENT_CHARS = 4000;
 
 type Read = (args: string[]) => Promise<GitResult>;
 
-/**
- * Reads in the worktree holding `cwd`. The root (`known`, else looked up
- * once by the first read) is shared by the rest: one git process per read,
- * not two.
- */
 export function reader(cwd: string, known?: string): Read {
 	let root: Promise<string | null> | undefined = known
 		? Promise.resolve(known)
@@ -83,9 +74,7 @@ function unavailable(
 	};
 }
 
-/** What `git status --porcelain=v2 --branch` says, plus the files it counts. */
 interface Porcelain {
-	/** `# branch.ab` was there: the upstream's branch exists. */
 	ab: boolean;
 	branch: string | null;
 	head: string | null;
@@ -129,23 +118,17 @@ export function parsePorcelain(out: string): Porcelain {
 		else {
 			p.dirty++;
 			if (r.startsWith("u ")) p.conflicted++;
-			// A rename's record is followed by its source path.
 			if (r.startsWith("2 ")) i++;
 		}
 	}
 	return p;
 }
 
-/** One `git config --get` value, or null. */
 async function config(read: Read, key: string): Promise<string | null> {
 	const r = await read(["config", "--get", key]);
 	return r.ok ? r.stdout.trim() || null : null;
 }
 
-/**
- * The remote a push of `branch` goes to: its pushRemote, remote.pushDefault,
- * its upstream's remote, `origin`, else the only remote. Null without one.
- */
 export async function pushRemote(
 	read: Read,
 	branch: string | null,
@@ -170,7 +153,6 @@ export async function pushRemote(
 	return remotes.length === 1 ? remotes[0]! : null;
 }
 
-/** The default branch: the remote's HEAD, else main / master that exist. */
 async function defaultBranch(
 	read: Read,
 	remote: string | null,
@@ -200,7 +182,6 @@ async function defaultBranch(
 	return null;
 }
 
-/** A merge, rebase, cherry-pick or revert in progress (its marker in the git dir). */
 async function operation(read: Read): Promise<GitStatus["operation"]> {
 	const r = await read([
 		"rev-parse",
@@ -232,11 +213,9 @@ async function operation(read: Read): Promise<GitStatus["operation"]> {
 	return null;
 }
 
-/** The repos a PR involves: where it is opened (base) and where the branch lives (head). */
 export interface PrRepos {
 	base: string;
 	head: string;
-	/** `gh`'s head selector: the branch, or `owner:branch` from a fork. */
 	headRef: string;
 }
 
@@ -252,14 +231,11 @@ export async function prRepos(
 	};
 	const head = githubSlug(await url(remote));
 	if (!head) return null;
-	// A fork's PRs go to `upstream` when it is a GitHub repo.
 	const up = remote === "upstream" ? null : githubSlug(await url("upstream"));
 	const base = up ?? head;
 	const headRef = base === head ? branch : `${head.split("/")[0]}:${branch}`;
 	return { base, head, headRef };
 }
-
-// ------------------------------------------------------------------ gh
 
 export function ghReason(r: Extract<GitResult, { ok: false }>) {
 	const f = ghFailure(r);
@@ -289,7 +265,6 @@ export const runGhRead = (cwd: string, args: string[], root?: string) =>
 
 export type GhState = NonNullable<GitStatus["gh"]>;
 
-/** How a failed `gh` reads: not installed, logged out, no PR, or another error. */
 export function ghFailure(
 	r: Extract<GitResult, { ok: false }>,
 ): GhState | "none" {
@@ -314,7 +289,6 @@ export interface RawPr {
 export const PR_FIELDS =
 	"number,url,title,state,isDraft,baseRefName,headRefName";
 
-/** A link from GitHub's data, only when it is https (the app opens it). */
 export const httpsUrl = (u: unknown): string | null =>
 	typeof u === "string" && /^https:\/\/[^\s]+$/.test(u) ? u : null;
 
@@ -346,7 +320,6 @@ const detailsCache = new BoundedMap<
 	{ at: number; details: Omit<GitPrDetails, "agent"> }
 >(500);
 
-/** Forget cached PR reads for a worktree (after a push or a new PR). */
 export function forgetPr(root: string) {
 	for (const m of [prCache, detailsCache])
 		for (const k of m.keys()) if (k.startsWith(`${root}\0`)) m.delete(k);
@@ -401,9 +374,6 @@ async function lookupPr(
 	return out;
 }
 
-// -------------------------------------------------------------- status
-
-/** Everything the git actions need about the worktree holding `cwd`. */
 export async function gitStatus(
 	agent: string,
 	cwd: string | null,
@@ -431,8 +401,6 @@ export async function gitStatus(
 		operation(read),
 		p.branch ? prRepos(read, remote, p.branch) : Promise.resolve(null),
 	]);
-	// A push goes to the same-named branch on the push remote, never to an
-	// upstream with another name (`checkout -b feat origin/main` tracks main).
 	const pushTo = remote && p.branch ? `${remote}/${p.branch}` : null;
 	const tracking = !!pushTo && p.upstream === pushTo && p.ab;
 	const status: GitStatus = {
@@ -447,7 +415,6 @@ export async function gitStatus(
 		upstream: p.upstream,
 		pushTo,
 		upstreamGone: !!p.upstream && !p.ab,
-		// Counts only against the branch a push goes to (see pushTo).
 		ahead: tracking ? p.ahead : 0,
 		behind: tracking ? p.behind : 0,
 		dirty: p.dirty,
@@ -458,8 +425,6 @@ export async function gitStatus(
 		pr: null,
 	};
 	if (repos && opts.pr !== false && !status.onDefault) {
-		// GitHub may be slow: wait a little, else answer from the last lookup
-		// (the one running fills the cache for the next poll).
 		const lookup = lookupPr(cwd, st.root, repos);
 		const r = await Promise.race([
 			lookup,
@@ -471,8 +436,6 @@ export async function gitStatus(
 	}
 	return status;
 }
-
-// ----------------------------------------------------------------- PR details
 
 export interface RawCheck {
 	__typename?: string;
@@ -606,7 +569,6 @@ export async function prDetails(
 	const pr = toPr(raw);
 	const d = String(raw.reviewDecision ?? "").toUpperCase();
 	const comments = parseReviews(raw.reviews ?? [], MAX_COMMENTS);
-	// Inline review comments (not in `gh pr view`'s fields).
 	const inline = await runGh(
 		at.cwd,
 		[
@@ -650,8 +612,6 @@ export async function prDetails(
 	return { agent, ...details };
 }
 
-// ----------------------------------------------------------------- acting
-
 function fail(r: Extract<GitResult, { ok: false }>, what: string): never {
 	if (r.code === "not_a_worktree")
 		rpcFail("not_found", "the agent's folder is not a git worktree");
@@ -662,7 +622,6 @@ function refuse(message: string): never {
 	rpcFail("git_refused", message);
 }
 
-/** Guards every write shares: an operation in progress, conflicts. */
 function writable(s: GitStatus) {
 	if (!s.available)
 		refuse(
@@ -689,7 +648,6 @@ export async function commit(
 	const s = await gitStatus("", cwd, { pr: false });
 	writable(s);
 	const dir = cwd as string;
-	// One operation, one worktree: every step reuses the status's root.
 	const root = s.root as string;
 	if (s.dirty === 0)
 		refuse("Worktree is clean. Make changes before committing.");
@@ -700,7 +658,6 @@ export async function commit(
 			"confirm_default",
 			`This commits on the default branch (${s.branch}).`,
 		);
-	// Only files the operator saw: what the worktree summary lists now.
 	const { summary } = await readChanges(dir, "worktree", "user");
 	const known = new Map<string, { staged: boolean; oldPath?: string }>();
 	for (const f of summary.files) {
@@ -728,18 +685,12 @@ export async function commit(
 		const sw = await runGit(dir, ["switch", "-c", p.newBranch], { root });
 		if (!sw.ok) fail(sw, "creating the branch");
 	}
-	// A commit that fails leaves the worktree where it was: on its branch
-	// (or detached HEAD), without the new branch, so a retry can create it.
 	const undoBranch = async () => {
 		if (!p.newBranch) return;
 		const back = await runGit(dir, ["switch", "-q", "-"], { root });
 		if (back.ok)
 			await runGit(dir, ["branch", "-q", "-D", p.newBranch], { root });
 	};
-	// Stage exactly these paths, then commit only them: what the agent (or
-	// anyone) staged for other files stays staged and out of this commit.
-	// A staged rename's old path is in neither the index nor the worktree
-	// any more: commit it, but don't `add` it (git would not match it).
 	const add = await runGit(dir, ["add", "-A", "--", ...p.files], { root });
 	if (!add.ok) {
 		await undoBranch();
@@ -751,7 +702,6 @@ export async function commit(
 		{ timeoutMs: COMMIT_TIMEOUT_MS, root },
 	);
 	if (!c.ok) {
-		// Put back what was not staged before (a hook said no, a signing failure).
 		const unstaged = list.filter((f) => known.get(f)?.staged === false);
 		if (unstaged.length)
 			await runGit(dir, ["reset", "-q", "--", ...unstaged], {
@@ -775,7 +725,6 @@ export async function commit(
 	};
 }
 
-/** The upstream is the push target and its branch exists. */
 const isTracking = (s: GitStatus) =>
 	!!s.pushTo && s.upstream === s.pushTo && !s.upstreamGone;
 
@@ -791,7 +740,6 @@ export async function push(
 	if (!s.head) refuse("There are no commits to push yet.");
 	if (!s.remote || !s.pushTo) refuse("This repo has no remote to push to.");
 	const remote = s.remote;
-	// The branch tracks its push target: ahead/behind count against it.
 	const tracking = isTracking(s);
 	if (tracking && s.ahead > 0 && s.behind > 0)
 		refuse("Branch has diverged from upstream. Rebase or merge first.");
@@ -799,12 +747,8 @@ export async function push(
 		refuse("Branch is behind upstream. Pull or rebase before pushing.");
 	if (tracking && s.ahead === 0)
 		return { branch, remote, upstream: s.pushTo, pushed: false };
-	// The target is the same-named branch: the default branch only when
-	// this is it.
 	if (s.onDefault && !p.confirmDefault)
 		rpcFail("confirm_default", `This pushes the default branch (${branch}).`);
-	// Never to an upstream with another name: to `<remote>/<branch>`, which
-	// becomes the upstream (also when the old upstream's branch is gone).
 	const target = `HEAD:refs/heads/${branch}`;
 	const args = tracking
 		? ["push", "--porcelain", remote, target]
@@ -826,10 +770,6 @@ export async function push(
 	};
 }
 
-/**
- * The useful part of a failed push: what the remote said and why the ref
- * was refused, or the credential problem, before git's generic last line.
- */
 export function pushError(
 	stdout: string,
 	stderr: string,
@@ -846,7 +786,6 @@ export function pushError(
 		.filter((l) => l.startsWith("remote:"))
 		.map((l) => l.slice(7).trim())
 		.filter((l) => l && !/^-+$/.test(l));
-	// --porcelain: "!\t<from>:<to>\t[rejected] (non-fast-forward)".
 	const refused = stdout
 		.split("\n")
 		.find((l) => l.startsWith("!"))
@@ -909,7 +848,6 @@ export async function createPr(
 	forgetPr(root);
 	const after = await lookupPr(dir, root, repos, true);
 	if (after.pr) return { pr: after.pr, created: true };
-	// gh printed the URL but the lookup lags: build the PR from the URL.
 	const url = /https:\/\/\S+\/pull\/(\d+)/.exec(r.stdout);
 	if (!url) rpcFail("git_failed", "gh created no PR");
 	return {
@@ -966,11 +904,6 @@ function isGitLabRemoteUrl(url: string | null): boolean {
 	return /(?:^|[@/])([^/:]*gitlab[^/:]*|gitlab\.com)[:/]/i.test(url.trim());
 }
 
-/**
- * Merges the current branch/PR via GitHub (`gh`), GitLab (`glab`), or local
- * git merge into the default branch, and optionally removes a linked worktree
- * and deletes the merged branch.
- */
 export async function mergeBranchOrPr(
 	cwd: string | null,
 	p: GitMergeParams,
@@ -1009,7 +942,6 @@ export async function mergeBranchOrPr(
 		const repos = await prRepos(reader(dir, root), s.remote, branch);
 		const args = ["pr", "merge", String(s.pr.number), `--${method}`];
 		if (repos) args.push("--repo", repos.base);
-		// Let our post-merge cleanup handle branch deletion safely for linked worktrees.
 		if (deleteBranch && !linked && !removeWorktree)
 			args.push("--delete-branch");
 		const res = await runGh(dir, args, {
@@ -1126,8 +1058,6 @@ export async function mergeBranchOrPr(
 	let branchDeleted = false;
 	if (deleteBranch) {
 		const branchHost = linked && mainRoot ? mainRoot : root;
-		// When merging via gh/glab in the same primary worktree without switching,
-		// switch to target first so git allows deleting the feature branch.
 		if (
 			branchHost === resolvedRoot &&
 			!localSwitched &&

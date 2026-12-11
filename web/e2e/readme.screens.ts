@@ -1,11 +1,3 @@
-/**
- * The README's screenshots (see playwright.readme-shots.config.ts). Not a
- * test suite: each step waits for its screen and saves a PNG to
- * web/test-results/readme-png/ (SHOTS_DIR, with a trailing slash, overrides
- * it). Convert them into docs/assets/screenshots/ with
- *   cwebp -q 86 -resize 750 0 phone-x.png -o docs/assets/screenshots/phone-x.webp
- *   cwebp -q 88 desktop-x.png -o docs/assets/screenshots/desktop-x.webp
- */
 import { expect, type Page, test } from "@playwright/test";
 import { agentId } from "./fixtures.ts";
 import { openContainingWorkGroups } from "./work-groups.ts";
@@ -15,7 +7,6 @@ const DIR =
 	new URL("../test-results/readme-png/", import.meta.url).pathname;
 
 async function shot(page: Page, name: string) {
-	// No hover state (copy buttons) in the picture.
 	await page.mouse.move(1, 1);
 	await page.waitForTimeout(300);
 	await page.screenshot({ path: `${DIR}${name}.png` });
@@ -24,7 +15,6 @@ async function shot(page: Page, name: string) {
 const only = (project: "phone" | "desktop") =>
 	test.skip(test.info().project.name !== project);
 
-/** The installed phone app: safe-area insets, the iOS text size and a status bar. */
 async function phoneChrome(page: Page) {
 	await page.addInitScript(() => {
 		const apply = () => {
@@ -42,7 +32,6 @@ async function phoneChrome(page: Page) {
 			const bar = document.createElement("div");
 			bar.id = "__device";
 			bar.setAttribute("aria-hidden", "true");
-			// CSSOM, not style attributes: the app's CSP blocks inline styles.
 			const el = (css: Partial<CSSStyleDeclaration>, text = "") => {
 				const d = document.createElement("div");
 				Object.assign(d.style, { position: "absolute", ...css });
@@ -99,7 +88,6 @@ async function phoneChrome(page: Page) {
 	});
 }
 
-/** Pretend this device has Face ID and a passkey, so answer buttons are live. */
 async function faceId(page: Page) {
 	await page.addInitScript(() => {
 		const pkc = window.PublicKeyCredential as unknown as {
@@ -143,7 +131,6 @@ test.describe("readme screens", () => {
 			await page.goto(`/#/a/${encodeURIComponent(id)}`);
 			await page.locator(".transcript .ev:visible").first().waitFor();
 			await page.waitForTimeout(2000);
-			// Open the last file write, then stay at the bottom of the session.
 			const write = page.locator(".ev.tool[data-tool='Write']").last();
 			await openContainingWorkGroups(write);
 			if (!(await write.locator(".diff, pre").count()))
@@ -162,7 +149,6 @@ test.describe("readme screens", () => {
 		await faceId(page);
 		for (const scheme of ["light", "dark"] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
-			// Home: Needs you and the machines, with no session chrome to truncate.
 			await home(page);
 			const activity = page.locator(".is-summary .p-cell");
 			await expect(activity.getByTestId("needs-summary")).toContainText(

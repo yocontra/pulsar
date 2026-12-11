@@ -1,6 +1,3 @@
-/*
- * Pulsar's own tool calls (send, respond, wait, list_agents, inbox, set_identity).
- */
 .ds-tool.is-pulsar .ds-tool-main {
 	min-width: 4.5rem;
 }

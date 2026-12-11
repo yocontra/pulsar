@@ -10,11 +10,6 @@ import {
 import { observer } from "../../lib/signals.ts";
 import { usePointerResize } from "../../lib/use-pointer-resize.ts";
 
-/**
- * The sidebar's resize handle on its right edge: drag it, use the arrow keys
- * (±16 px) or Home / End (narrowest / widest), double-click to reset. The
- * width persists per device (lib/sidebar.ts).
- */
 function SideResizerImpl() {
 	const w = sideWidth.value;
 	const handlers = usePointerResize({

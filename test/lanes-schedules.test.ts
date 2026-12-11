@@ -49,7 +49,7 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(() => validateCronExpr("@every 1s")).toThrow();
 		expect(() => validateCronExpr("nope")).toThrow();
 
-		const base = new Date(2026, 2, 16, 10, 12, 30, 0).getTime(); // Mon Mar 16 2026 10:12:30 local
+		const base = new Date(2026, 2, 16, 10, 12, 30, 0).getTime();
 		const every5 = nextCronRun("*/5 * * * *", base);
 		expect(new Date(every5).getMinutes()).toBe(15);
 		expect(every5).toBeGreaterThan(base);
@@ -61,9 +61,9 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		const every30s = nextCronRun("@every 30s", base);
 		expect(every30s).toBe(base + 30_000);
 
-		const weekdayBase = new Date(2026, 2, 20, 10, 0, 0, 0).getTime(); // Fri Mar 20 2026 10:00
+		const weekdayBase = new Date(2026, 2, 20, 10, 0, 0, 0).getTime();
 		const nextWeekday = new Date(nextCronRun("0 9 * * 1-5", weekdayBase));
-		expect(nextWeekday.getDay()).toBe(1); // Monday Mar 23
+		expect(nextWeekday.getDay()).toBe(1);
 		expect(nextWeekday.getHours()).toBe(9);
 		expect(nextWeekday.getMinutes()).toBe(0);
 	});
@@ -74,7 +74,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		cleanups.push(() => store.close());
 		const lanes = new LanesService({ store, now: () => now });
 
-		// Cycle rejection
 		expect(() =>
 			lanes.create({
 				slug: "bad-cycle",
@@ -86,7 +85,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 			}),
 		).toThrow(/cycle/i);
 
-		// Unknown dependency rejection
 		expect(() =>
 			lanes.create({
 				slug: "bad-dep",
@@ -119,7 +117,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		});
 		expect(created.tasks).toHaveLength(3);
 
-		// Concurrent claim race: only one caller claims root task "schema"
 		const [c1, c2] = await Promise.all([
 			Promise.resolve().then(() =>
 				lanes.claim(
@@ -142,12 +139,10 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(first.id).toBe("schema");
 		expect(first.status).toBe("claimed");
 
-		// Heartbeat extends lease
 		now += 20_000;
 		const hb = lanes.heartbeat("schema", first.ownerId, 60);
 		expect(hb.leaseUntil).toBe(now + 60_000);
 
-		// Expire lease past limit -> reclaimExpired moves back to pending (attempt 1 < maxAttempts 2)
 		now += 120_000;
 		const reclaimed = lanes.reclaimExpired(now);
 		expect(reclaimed.requeued).toEqual(["schema"]);
@@ -155,7 +150,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 			lanes.get("auth-rollout")!.tasks.find((t) => t.id === "schema")!.status,
 		).toBe("pending");
 
-		// Re-claim and complete -> unlocks "api"
 		const secondClaim = lanes.claim("auth-rollout", {
 			id: "agent:a2",
 			name: "worker-2",
@@ -169,7 +163,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(doneSchema.status).toBe("done");
 		expect(doneSchema.result).toBe("Applied migration");
 
-		// Claim "api", fail once -> goes pending for retry; fail twice -> terminal "failed"
 		const apiClaim1 = lanes.claim("auth-rollout", {
 			id: "agent:a1",
 			name: "worker-1",
@@ -186,17 +179,14 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		const failedTwice = lanes.fail("api", "agent:a1", "permanent failure");
 		expect(failedTwice.status).toBe("failed");
 
-		// Dependent "ui" still cannot be claimed while "api" is failed
 		expect(
 			lanes.claim("auth-rollout", { id: "agent:a1", name: "worker-1" }),
 		).toBeNull();
 
-		// Requeue "api" resets it so it can be claimed again
 		const requeued = lanes.requeue("api");
 		expect(requeued.status).toBe("pending");
 		expect(requeued.attempts).toBe(0);
 
-		// Cancel "ui"
 		const cancelled = lanes.cancel("ui");
 		expect(cancelled.status).toBe("cancelled");
 	});
@@ -295,7 +285,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 
 		expect(schedules.list()).toHaveLength(3);
 
-		// Pause and resume
 		const paused = schedules.pause(sLane.id);
 		expect(paused.status).toBe("paused");
 		expect(paused.nextRunAt).toBeNull();
@@ -303,12 +292,10 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(resumed.status).toBe("active");
 		expect(resumed.nextRunAt).toBe(now + 30_000);
 
-		// Manual trigger runs workflow schedule
 		const manualRun = await schedules.trigger(sWf.id);
 		expect(manualRun.status).toBe("ok");
 		expect(executed).toEqual(["workflow:release-check"]);
 
-		// Advance clock past all due schedules and tick()
 		now += 65_000;
 		const tickRuns = await schedules.tick(now);
 		expect(tickRuns).toHaveLength(3);
@@ -323,7 +310,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 	});
 
 	test("HTTP bearer auth gates /lanes & /schedules and MCP tools drive lanes, schedules, and wait", async () => {
-		// 1. HTTP 401 vs Bearer 200 verification
 		const store = new Store(":memory:");
 		const service = new PulsarService({
 			store,
@@ -361,7 +347,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		};
 		expect(hello.features).toContain("lanes");
 
-		// Unauthenticated POST mutations return 401
 		const unauthLane = await req("/lanes", {
 			method: "POST",
 			body: JSON.stringify({ slug: "http-lane", title: "HTTP Lane" }),
@@ -380,7 +365,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		});
 		expect(unauthSched.status).toBe(401);
 
-		// Authenticate via WebAuthn SoftAuthenticator -> bearer token -> 200
 		const auth = new SoftAuthenticator({ origin: base, rpId: "localhost" });
 		const regOpts = (await (
 			await req("/passkeys/register/options", {
@@ -439,7 +423,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		});
 		expect(authSched.status).toBe(200);
 
-		// 2. Real daemon + two stdio MCP clients calling `lane`, `schedule`, and `wait for="lane:<slug>"`
 		const { daemon, home, cleanup } = await startDaemon();
 		const clients: Client[] = [];
 		cleanups.push(async () => {
@@ -481,7 +464,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		});
 		expect(textOf(laneCreate)).toContain("lane:mcp-lane");
 
-		// Worker starts waiting for lane updates, coordinator claims/completes (or vice versa)
 		const waitPromise = c1.callTool({
 			name: "wait",
 			arguments: { for: "lane:mcp-lane", timeout_seconds: 10 },
@@ -540,8 +522,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		});
 		expect(textOf(schedDel)).toContain("Deleted");
 
-		// Round 2 swarm hill-climb features over MCP: single-call contract pinning,
-		// rich claim context (pinnedContract + depResults), claim_next on complete, and file overlap warnings.
 		const overlapCreate = await c1.callTool({
 			name: "lane",
 			arguments: {
@@ -584,7 +564,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(createText).toContain('Parallel tasks "p1" and "p2"');
 		expect(createText).toContain("src/overlap.ts");
 
-		// Rich single-call claim returns pinned contract & goal without room history call
 		const firstClaim = await c2.callTool({
 			name: "lane",
 			arguments: { action: "claim", slug: "rich-lane" },
@@ -596,7 +575,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 			"Contract: LedgerStore exports createAccount and post.",
 		);
 
-		// Atomic complete + claim_next chains into next ready task
 		const chained = await c2.callTool({
 			name: "lane",
 			arguments: {
@@ -610,7 +588,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(chainedText).toContain("Completed base:");
 		expect(chainedText).toContain("Claimed p1:");
 
-		// Finish p1 and p2 to unlock downstream and verify upstream depResults appear on claim
 		await c2.callTool({
 			name: "lane",
 			arguments: { action: "complete", task_id: "p1", result: "ok" },
@@ -699,7 +676,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 			arguments: { name: "worker-2" },
 		});
 
-		// P1-4: create without tasks_json leaves an empty 0/0 lane (no placeholder row).
 		const emptyCreate = await coord.callTool({
 			name: "lane",
 			arguments: {
@@ -713,7 +689,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(emptyText).toContain("0/0 done");
 		expect(emptyText).toContain("No tasks yet.");
 
-		// P0-1: worker-1 blocks in claim(wait_seconds=10) before tasks are added.
 		const blockedClaimPromise = worker1.callTool({
 			name: "lane",
 			arguments: { action: "claim", slug: "wave0-lane", wait_seconds: 10 },
@@ -743,7 +718,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(textOf(firstClaim)).toContain("Claimed types: Lock shared types");
 		expect(textOf(firstClaim)).toContain("Contract: Foo interface v1");
 
-		// Cancel obsolete task and verify status alias excludes it from total denominator.
 		await coord.callTool({
 			name: "lane",
 			arguments: { action: "cancel", task_id: "drop" },
@@ -755,7 +729,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		const statusText = textOf(statusRes);
 		expect(statusText).toContain("0/2 done, 1 claimed, 1 pending, 1 cancelled");
 
-		// P0-2: immediate claim while all ready work is leased returns structured diagnostics.
 		const miss = await worker2.callTool({
 			name: "lane",
 			arguments: { action: "claim", slug: "wave0-lane" },
@@ -767,7 +740,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(missText).toContain("Blocked tasks:");
 		expect(missText).toContain("impl (Implement core): waiting on [types]");
 
-		// P0-3 + P0-1: worker-2 waits in blocking claim; closing worker-1 auto-requeues and wakes worker-2.
 		const waitRequeuePromise = worker2.callTool({
 			name: "lane",
 			arguments: { action: "claim", slug: "wave0-lane", wait_seconds: 10 },
@@ -781,7 +753,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 			"Claimed types: Lock shared types (attempt 2/3)",
 		);
 
-		// Complete with commit_sha + branch + long result + claim_next=true.
 		const longSummary =
 			"Exported shared Foo types and verified strict tsc compilation cleanly across downstream dependents without any errors.";
 		const completedTypes = await worker2.callTool({
@@ -800,7 +771,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(compText).toContain("Claimed impl:");
 		expect(compText).toContain("[branch=feat/wave0 commit=abc1234def]");
 
-		// Non-truncated result in status output (P1-6).
 		const fullStatus = textOf(
 			await coord.callTool({
 				name: "lane",
@@ -810,7 +780,6 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		expect(fullStatus).toContain(longSummary);
 		expect(fullStatus).toContain("updated=");
 
-		// Finish last task, then verify claim(wait_seconds=10) returns immediately with lane_status=completed.
 		await worker2.callTool({
 			name: "lane",
 			arguments: { action: "complete", task_id: "impl", result: "Done!" },

@@ -10,7 +10,6 @@ import {
 import { dirname } from "node:path";
 import { exec, type Lane } from "./exec.ts";
 
-/** True when semver `a` is newer than `b` (prereleases count as older). */
 export function newer(a: string, b: string): boolean {
 	const parse = (v: string) => {
 		const [core, pre] = v.split("-", 2);
@@ -31,7 +30,6 @@ export function newer(a: string, b: string): boolean {
 	return x.pre > y.pre;
 }
 
-/** `len` bytes at `from` (or the end when `from` is "end"); "" on any error. */
 async function sliceAsync(
 	file: string,
 	len: number,
@@ -53,17 +51,14 @@ async function sliceAsync(
 	}
 }
 
-/** Last `bytes` of a file, read asynchronously. */
 export function tailAsync(file: string, bytes = 96 * 1024): Promise<string> {
 	return sliceAsync(file, bytes, "end");
 }
 
-/** First `bytes` of a file, read asynchronously. */
 export function headAsync(file: string, bytes = 256 * 1024): Promise<string> {
 	return sliceAsync(file, bytes, 0);
 }
 
-/** A file's size and mtime, or null when it is gone. */
 export async function statAsync(
 	file: string,
 ): Promise<{ size: number; mtimeMs: number } | null> {
@@ -75,23 +70,15 @@ export async function statAsync(
 	}
 }
 
-/** The last model id written in a JSONL log, skipping placeholders like `<synthetic>`. */
 export function lastModel(text: string): string | null {
-	// `model` (Claude, Codex, pi/omp messages, omp's model_change as provider/id)
-	// and `modelId` (pi's model_change); the last one written wins.
 	const re = /"model(?:Id)?"\s*:\s*"([^"<>]+)"/g;
 	let found: string | null = null;
 	for (let m = re.exec(text); m; m = re.exec(text)) found = m[1] ?? found;
 	if (!found) return null;
-	// omp writes `provider/model`; keep ids consistent across harnesses.
 	const slash = found.lastIndexOf("/");
 	return slash >= 0 ? found.slice(slash + 1) || found : found;
 }
 
-/**
- * Runs a command and resolves with its stdout; rejects with a short stderr
- * message. User-triggered work (push, interrupt): it runs in the user lane.
- */
 export async function run(
 	cmd: string,
 	args: string[],
@@ -103,15 +90,10 @@ export async function run(
 	throw new Error(`${cmd} failed: ${r.error ?? "unknown error"}`);
 }
 
-/** Single-quotes a string for safe interpolation in POSIX `sh` commands. */
 export function shQuote(s: string): string {
 	return `'${s.replaceAll("'", "'\\''")}'`;
 }
 
-/**
- * Strips C0/C1 control characters (terminal escapes), zero-width, and bidi
- * controls from an untrusted string, then caps its length at `max`.
- */
 export function clean(v: string, max: number): string {
 	return v
 		.replace(
@@ -122,12 +104,10 @@ export function clean(v: string, max: number): string {
 		.slice(0, max);
 }
 
-/** Maps a working directory path to its Claude/Qwen project directory slug. */
 export function claudeProjectSlug(cwd: string): string {
 	return cwd.replace(/[^a-zA-Z0-9]/g, "-");
 }
 
-/** Parses JSON without throwing; returns null on malformed input. */
 export function parseJsonSafe<T = unknown>(text: string): T | null {
 	try {
 		return JSON.parse(text) as T;
@@ -136,9 +116,6 @@ export function parseJsonSafe<T = unknown>(text: string): T | null {
 	}
 }
 
-/**
- * Atomically writes `data` to `path` via a unique sibling temp file and rename.
- */
 export async function writeFileAtomic(
 	path: string,
 	data: string | Uint8Array,
@@ -166,7 +143,6 @@ export async function writeFileAtomic(
 	}
 }
 
-/** Returns a shallow copy of `obj` with all `undefined` properties omitted. */
 export function defined<T extends Record<string, unknown>>(
 	obj: T,
 ): { [K in keyof T]?: Exclude<T[K], undefined> } {
@@ -177,7 +153,6 @@ export function defined<T extends Record<string, unknown>>(
 	return out as { [K in keyof T]?: Exclude<T[K], undefined> };
 }
 
-/** Insertion-ordered LRU Map that caps stored entries at `maxEntries`. */
 export class BoundedMap<K, V> extends Map<K, V> {
 	private readonly maxEntries: number;
 

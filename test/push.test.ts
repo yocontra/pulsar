@@ -184,7 +184,6 @@ describe("push service", () => {
 		});
 		const id = service.approvals.pendingFor(agent.id)[0]!.requestId;
 		await new Promise((r) => setTimeout(r, 20));
-		// One push for "notifications turned on" (security), one for the approval.
 		expect(sent).toHaveLength(2);
 		sent.shift();
 		expect(sent[0]!.headers["Content-Encoding"]).toBe("aes128gcm");
@@ -202,10 +201,8 @@ describe("push service", () => {
 		});
 		expect(JSON.stringify(payload)).not.toContain("id_rsa");
 		expect(JSON.stringify(payload)).not.toContain("privateworkspace");
-		// The tag and topic carry the agent's opaque token, never a name.
 		expect(payload.tag).toMatch(/^agent:[A-Za-z0-9_-]{22}$/);
 		expect(sent[0]!.headers.Topic).toBe(payload.tag!.slice("agent:".length));
-		// The ciphertext holds no plaintext.
 		expect(Buffer.from(sent[0]!.body).toString("latin1")).not.toContain(
 			"id_rsa",
 		);
@@ -388,7 +385,6 @@ describe("push service", () => {
 			endpoint: "https://web.push.apple.com/sec",
 			keys: ua.keys,
 		});
-		// Subscribing is itself announced (one push); five more notices within the minute add none.
 		for (let i = 0; i < 5; i++)
 			service.events.emit("security", {
 				kind: "enrollment",

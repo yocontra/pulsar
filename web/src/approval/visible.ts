@@ -1,18 +1,5 @@
-/**
- * Show a tool argument exactly: spaces as `·`, tabs as `→`, newlines as `\n`
- * (then a real break), and every control, zero-width or bidi character as a
- * `<U+XXXX>` marker. The markers replace the characters, so nothing in the
- * argument can reorder or hide the text around it.
- */
 export type Piece = { text: string; mark?: "space" | "tab" | "nl" | "ctl" };
 
-/**
- * C0/C1 controls (except tab and newline), DEL, soft hyphen, zero-width
- * characters and joiners, bidi embeddings/overrides/isolates, line and
- * paragraph separators, BOM, Hangul fillers, variation selectors, tag
- * characters, and every space other than U+0020 (NBSP, en/em/thin spaces,
- * ideographic space), which look like a plain space.
- */
 function invisible(cp: number): boolean {
 	return (
 		(cp <= 0x1f && cp !== 0x09 && cp !== 0x0a) ||

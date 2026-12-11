@@ -125,7 +125,6 @@ describe("harness usage scanners", () => {
 					VALUES (?,?,?,?,?,?,?,?,?)`);
 				add.run("20261130_1", now, "gpt-4o", 23, 4, 27, 5, null, "estimated");
 				add.run("20261130_1", now, "gpt-4o", 46, 10, 56, 11, null, "estimated");
-				// The native store includes a synthetic aggregate for old history.
 				add.run(
 					"20261130_1",
 					now,

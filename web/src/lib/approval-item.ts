@@ -1,6 +1,5 @@
 import type { AgentRow, AttentionItem } from "../api/types.ts";
 
-/** How long an ended approval keeps its card (showing the outcome). */
 export const OUTCOME_MS = 60_000;
 
 export interface EndedApprovalRecord {
@@ -8,10 +7,6 @@ export interface EndedApprovalRecord {
 	approval: NonNullable<AttentionItem["approval"]>;
 }
 
-/**
- * Picks the pending approval/HITL item for `agentId`, or the latest ended
- * approval within `OUTCOME_MS`.
- */
 export function selectApprovalItem(
 	agentId: string,
 	attention: AttentionItem[],

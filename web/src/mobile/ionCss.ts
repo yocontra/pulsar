@@ -1,14 +1,3 @@
-/**
- * Ionic component styles for this device's mode only (astro.config.mjs,
- * ionicModeStyles). A component reads its styles once, when its first
- * instance connects, so they must be in by then:
- * - the eager registry loads with the phone's chunk (components/App.tsx);
- * - the lazy one (the components in ionic-lazy.tsx) loads with every chunk
- *   that can render them: `withLazyIonCss` wraps those chunks' loaders
- *   (pages, overlays, status screens, loadIonicLazy).
- * A component that connects before its styles arrived logs an error, which
- * fails the e2e run (e2e/fixtures.ts).
- */
 import { reportLoad } from "../lib/load-report.ts";
 import { mode } from "./platform.ts";
 
@@ -57,7 +46,6 @@ export function loadLazyIonCss(): Promise<void> {
 	return lazy;
 }
 
-/** A chunk loader that also brings in the lazy Ionic components' styles. */
 export const withLazyIonCss =
 	<T>(load: () => Promise<T>) =>
 	(): Promise<T> =>

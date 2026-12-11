@@ -1,9 +1,3 @@
-/**
- * The desktop changes panel: what the agent's worktree has dirty (or what
- * its branch changed since the default branch), live. Files on top, the
- * selected file's diff below (side by side when the panel is wide), or every
- * file's diff with "Expand all" (each loads as it scrolls into view).
- */
 import {
 	ArrowUpRightIcon,
 	BookmarkIcon,
@@ -33,7 +27,6 @@ import { HistoryNav } from "./HistoryNav.tsx";
 import { MODE_LABEL, splitPath, unavailableText } from "./model.ts";
 import { changesMode, SHORTCUT_LABEL, setChangesMode } from "./panel-state.ts";
 
-/** Side by side from this panel width. */
 const SPLIT_FROM = 860;
 
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
@@ -74,7 +67,6 @@ function BranchLine({ s }: { s: ChangesSummary }) {
 	);
 }
 
-/** Expand all: one section per file; its diff loads once it nears the view. */
 function ExpandedFile({
 	agentId,
 	mode,
@@ -204,7 +196,6 @@ function ChangesPanelImpl({
 	useEffect(() => {
 		if (wanted) setSelected(wanted);
 	}, [wanted]);
-	// Keep a selection: the first file, or the one after a file that went away.
 	const index = files.findIndex((f) => f.path === selected);
 	const missingRequested =
 		child && !!wanted && selected === wanted && index < 0;
@@ -213,11 +204,9 @@ function ChangesPanelImpl({
 	useEffect(() => {
 		if (!files.length || index >= 0 || selected === null || missingRequested)
 			return;
-		// Files are sorted by path: the one after the file that went away.
 		setSelected((files.find((f) => f.path > selected) ?? files.at(-1)!).path);
 	}, [files, index, selected, missingRequested]);
 
-	// Expand all starts at the selected file.
 	useEffect(() => {
 		if (!expandAll || !selected) return;
 		body.current

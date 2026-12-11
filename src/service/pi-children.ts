@@ -22,7 +22,6 @@ interface Child {
 	close(): void;
 }
 
-/** Only the active pi parent extension may relay events for its provider's children. */
 export class PiChildren {
 	private readonly hosts = new Map<
 		string,
@@ -287,7 +286,6 @@ export class PiChildren {
 			child.row.waitStatus = "gone";
 			child.row.updatedAt = child.row.finishedAt = Date.now();
 			child.close();
-			// The SDK can create the first on-disk row after the start announcement.
 			void (async () => {
 				await child.proving;
 				await this.bindTranscript(parent, child, p);
@@ -305,7 +303,6 @@ export class PiChildren {
 			!child.pending.delete(p.messageId)
 		)
 			fail("bad_request", "Invalid pi child reply.");
-		// A child can finish before its final provider acknowledgement reaches us.
 		if (p.action === "ack")
 			this.service.mailbox.ack(child.agent, p.messageId, "extension");
 		else

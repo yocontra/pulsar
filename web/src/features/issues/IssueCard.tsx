@@ -1,8 +1,3 @@
-/**
- * An issue's card: number, title, state, labels, assignees, the body's
- * first part as Markdown (the transcript's hardened renderer: no remote
- * images, safe links) and a link to GitHub. Read-only.
- */
 import { useQuery } from "@tanstack/react-query";
 import {
 	CircleCheckIcon,
@@ -36,10 +31,6 @@ const PROVIDER_NAME: Record<ForgeProvider, string> = {
 	jira: "Jira",
 };
 
-/**
- * The card's data, only while it is open. Read again on `git` notices; the
- * issue itself changes on GitHub, which sends no notice, so a slow poll.
- */
 export function useIssue(agentId: string, number: string, open: boolean) {
 	return useQuery(
 		{
@@ -54,7 +45,6 @@ export function useIssue(agentId: string, number: string, open: boolean) {
 	);
 }
 
-/** Opens the card once when `showIssue` asked for this agent's. */
 export function useAsked(agentId: string, open: () => void) {
 	const asked = issueAsk.value === agentId;
 	useEffect(() => {
@@ -93,7 +83,6 @@ const SOURCE: Record<IssueSource, string> = {
 	message: "From your first message",
 };
 
-/** Why there is no card, in plain words. */
 export function reasonText(d: IssueDetails, machine?: string): string {
 	const on = machine ? `on ${machine}` : "on the agent's machine";
 	const n = d.number ? `#${d.number}` : "The issue";
@@ -113,7 +102,6 @@ export function reasonText(d: IssueDetails, machine?: string): string {
 	}
 }
 
-/** Text that reads well on a label's own color. */
 function onColor(hex: string): string {
 	const r = Number.parseInt(hex.slice(0, 2), 16);
 	const g = Number.parseInt(hex.slice(2, 4), 16);

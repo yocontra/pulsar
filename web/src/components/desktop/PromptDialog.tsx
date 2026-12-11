@@ -7,10 +7,6 @@ import { Layer } from "./Layer.tsx";
 
 const ApprovalCard = lazy(() => import("../../approval/ApprovalCard.tsx"));
 
-/**
- * A prompt with no conversation to show it in (approval/sessionless.ts):
- * the card as a dialog over Home. Answered or gone, it closes to Home.
- */
 function PromptDialogImpl({ id }: { id: string }) {
 	const item = approvalItem(id);
 	const close = () => navigate({ view: "home" }, { replace: true });

@@ -6,21 +6,8 @@ import { exec, type Lane } from "../exec.ts";
 import type { ProcessInfo } from "../processes.ts";
 import { StatCache } from "./shared.ts";
 
-/**
- * Talking to OpenCode's background service (OpenCode 2.2.5).
- *
- * The service writes its URL, password and pid to
- * `$XDG_STATE_HOME/opencode/service.json` (HTTP Basic, user `opencode`).
- * Requests go there over HTTP first: no child process per call. When that
- * fails, the same request goes through `opencode api`, run from the
- * service's own executable: the daemon's PATH may find another, older
- * `opencode` first (Homebrew's 1.x has no `api` command and prints its
- * banner instead), which made every scan, push and prompt read fail.
- */
-
 const SERVICE_ARGS = /opencode(\S*)? serve\b.*--service/;
 
-/** OpenCode's shared background server process, if one runs (never starts one). */
 function opencodeServiceProcess(
 	table: Map<number, ProcessInfo>,
 ): ProcessInfo | null {
@@ -28,14 +15,12 @@ function opencodeServiceProcess(
 	return null;
 }
 
-/** True when OpenCode's shared background server is running. */
 export function opencodeServiceRunning(
 	table: Map<number, ProcessInfo>,
 ): boolean {
 	return opencodeServiceProcess(table) !== null;
 }
 
-/** The service's own executable: argv[0] of the process `service.json` names. */
 function serviceExe(
 	table: Map<number, ProcessInfo>,
 	servicePid: number | null,
@@ -45,17 +30,13 @@ function serviceExe(
 	return isAbsolute(argv0) && /^opencode/i.test(basename(argv0)) ? argv0 : null;
 }
 
-/** OpenCode's own installer puts it here (`curl … | bash`). */
 export const OPENCODE_HOME_BIN = () =>
 	join(process.env.HOME || homedir(), ".opencode", "bin", "opencode");
 
-/** The first major version with `opencode api` and the 2.x service. */
 const MIN_MAJOR = 2;
 
-/** `opencode --version` by executable, kept while the file is unchanged. */
 const versions = new StatCache<string | null>(50);
 
-/** An executable's version ("2.2.5"), or null when it does not say. */
 async function opencodeVersion(bin: string): Promise<string | null> {
 	const path = isAbsolute(bin) ? bin : await whichAsync(bin);
 	const st = path ? await stat(path).catch(() => null) : null;
@@ -66,16 +47,11 @@ async function opencodeVersion(bin: string): Promise<string | null> {
 	});
 }
 
-/** True unless the version is known and too old for `opencode api`. */
 function apiCapable(version: string | null): boolean {
 	if (!version) return true;
 	return Number(version.split(".")[0]) >= MIN_MAJOR;
 }
 
-/**
- * An `opencode` that a PATH finds first but that is too old for
- * `opencode api` (doctor: the daemon's PATH), or null.
- */
 export async function staleOpencodeOnPath(
 	pathEnv: string,
 ): Promise<{ path: string; version: string } | null> {
@@ -103,13 +79,6 @@ async function whichAsync(
 	return null;
 }
 
-/**
- * The `opencode` executable to run `opencode api` with, never trusting PATH
- * order alone (the daemon's PATH may find Homebrew's 1.x first, which has
- * no `api` and prints its banner): the running service's own executable;
- * else the one on PATH when it is new enough (or does not say); else
- * OpenCode's installer location; else plain `opencode`.
- */
 export async function opencodeBin(
 	table: Map<number, ProcessInfo>,
 	servicePid: number | null,
@@ -134,7 +103,6 @@ export interface ServiceEndpoint {
 	pid: number | null;
 }
 
-/** The service's URL and password from its `service.json`; null when unreadable. */
 async function serviceEndpoint(): Promise<ServiceEndpoint | null> {
 	const state =
 		process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
@@ -166,19 +134,12 @@ export type ApiResult =
 	| { ok: false; status: number | null; error: string; uncertain?: boolean };
 
 export interface ApiOptions {
-	/** JSON request body. */
 	body?: unknown;
 	timeoutMs?: number;
 	lane?: Lane;
-	/** HTTP to the service only, never `opencode api` (an optional read). */
 	httpOnly?: boolean;
 }
 
-/**
- * One request to the running service: HTTP, then `opencode api` from the
- * service's executable. Callers check that the service runs first
- * (`opencode api` starts one when none does).
- */
 export async function opencodeRequest(
 	table: Map<number, ProcessInfo>,
 	method: "GET" | "POST" | "DELETE",
@@ -217,18 +178,12 @@ export async function opencodeRequest(
 					? { uncertain: true }
 					: {}),
 			};
-			// A read is tried again through the CLI unless the service said 404
-			// (a session that is gone). A write (a prompt, a reply, an
-			// interrupt) only when the service refused it unread (auth
-			// changed): a 5xx may have done it, and twice is worse than not.
 			const retry =
 				method === "GET"
 					? r.status !== 404
 					: r.status === 401 || r.status === 403;
 			if (!retry) return httpError;
 		} catch (e) {
-			// A reset or unreadable response can follow a successful write.
-			// Only a refused connection proves no request reached the service.
 			const err = e as Error & { code?: string; cause?: { code?: string } };
 			if (method !== "GET" && (err.code ?? err.cause?.code) !== "ECONNREFUSED")
 				return { ok: false, status: null, error: err.message, uncertain: true };
@@ -272,7 +227,6 @@ export async function opencodeRequest(
 	}
 }
 
-/** A GET's body, unwrapped from the service's `{data: …}`; null when it failed. */
 export async function opencodeGet<T>(
 	table: Map<number, ProcessInfo>,
 	path: string,

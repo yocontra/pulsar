@@ -25,7 +25,6 @@ import {
 	kimiKapVisibleText,
 } from "./kimi-kap-visible.ts";
 
-/** Inline bytes attested by the addressed agent's KAP user-message record. */
 function kimiKapImages(attachments: unknown): ContentBlock[] {
 	if (!Array.isArray(attachments)) return [];
 	const images: ContentBlock[] = [];
@@ -63,7 +62,6 @@ type KapTransport = Pick<KimiKapClient, "request" | "closed">;
 type State = { previous: Map<string, string>; status?: string; idle: boolean };
 const MAX_CHILDREN = 200;
 
-/** Translate the private owner's public protocol into the shared managed session lifecycle. */
 export class KimiKapAgent {
 	readonly app: AgentApp;
 	sender?: KimiKapSender;
@@ -150,8 +148,6 @@ export class KimiKapAgent {
 		if (this.session) throw new Error("Kimi session already open");
 		this.session = await KimiKapSession.open(this.client, this.cwd, id);
 		if (!id) await this.recordOwner?.(this.session.id);
-		// Existing transcripts already contain completed turns. Prime their
-		// item offsets before starting live observation or resuming a request.
 		if (id) {
 			await this.restoreHistory(replay);
 			await this.refresh(true);
@@ -164,8 +160,6 @@ export class KimiKapAgent {
 		return { sessionId: this.session.id, configOptions: state.configOptions };
 	}
 
-	// Walk provider pages backward to recover prior spawn edges and restore the
-	// archive in chronological order. Keep only cursors during the backward pass.
 	private async restoreHistory(replay: boolean) {
 		const session = this.session!;
 		const agents = ["main"];
@@ -192,7 +186,6 @@ export class KimiKapAgent {
 					(error: NodeJS.ErrnoException) => error.code === "ENOENT",
 				));
 			if (parent) {
-				// Register the complete ancestry before replaying a missing child log.
 				await this.notify(parent, {
 					sessionUpdate: "subagent_update",
 					sessionId: this.address(agent),
@@ -477,8 +470,6 @@ export class KimiKapAgent {
 		const verify = new Set(
 			Array.from(this.receipts.values(), (receipt) => receipt.agent),
 		);
-		// Poll active children and newly referenced tasks immediately. Rotate
-		// through retained idle agents to catch provider-initiated activity.
 		if (agents.length > 1)
 			verify.add(agents[1 + (this.idleIndex++ % (agents.length - 1))]!);
 		for (let i = 0; i < agents.length && i <= MAX_CHILDREN; i++) {

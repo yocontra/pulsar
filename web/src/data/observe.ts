@@ -1,9 +1,3 @@
-/**
- * Keeps a query mounted outside React (the store bridge), polling only while
- * the stream does not cover it. The interval is re-evaluated whenever the
- * stream's state or coverage changes, so a dropped stream starts polling
- * without waiting for a fetch.
- */
 import {
 	hashKey,
 	InfiniteQueryObserver,
@@ -17,7 +11,6 @@ import { agentsPageFn, type LiveDef, POLL_MS } from "./queries.ts";
 
 export interface Observed {
 	stop: () => void;
-	/** The interval in force now (false: the stream covers it). */
 	interval: () => number | false | undefined;
 }
 

@@ -1,16 +1,8 @@
 import type { DaemonClient } from "../client.ts";
 import { errStyle } from "../style.ts";
 
-/** Longer than the daemon's own wait for the person (src/service/presence.ts). */
 const CALL_TIMEOUT_MS = 4 * 60_000;
 
-/**
- * Calls a sensitive op that the daemon confirms with the person first, and
- * says where to confirm while it waits. Works without a terminal: an agent
- * can run the command, and the human confirms with Touch ID or in the app.
- * On a machine with neither (a headless server over SSH), the daemon writes
- * a word to this terminal instead, and this reads it back.
- */
 export async function callConfirmed<T>(
 	client: DaemonClient,
 	method: string,
@@ -28,7 +20,6 @@ export async function callConfirmed<T>(
 		if (d.ticket) stopTyping = typeWord(d.ticket, out);
 	});
 	try {
-		// The pid only says which terminal a last-resort word goes to.
 		return await client.call<T>(
 			method,
 			{ ...params, pid: process.pid },
@@ -39,10 +30,6 @@ export async function callConfirmed<T>(
 	}
 }
 
-/**
- * Reads the word the daemon wrote to this terminal and sends it on a second
- * connection (the first is waiting on the op). Returns a stop function.
- */
 function typeWord(ticket: string, out: (line: string) => void): () => void {
 	if (!process.stdin.isTTY) {
 		out("pulsar: run this in your own terminal to type the word.");

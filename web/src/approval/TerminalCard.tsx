@@ -1,11 +1,3 @@
-/**
- * A prompt only the agent's own terminal can answer (needs-you reason
- * `terminal`), shown where the prompt card would be: never answerable here.
- * When the app relayed it but its time ran out, the details are that
- * prompt's (the exact command, hidden characters marked); otherwise the
- * harness's own line ("permission prompt"). One line says why the app can't
- * answer it.
- */
 import { CopyIcon, SquareTerminalIcon } from "lucide-react";
 import type { AttentionItem } from "../api/types.ts";
 import { showToast } from "../lib/store.ts";

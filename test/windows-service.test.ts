@@ -24,7 +24,6 @@ describe("Windows background service", () => {
 		expect(winQuote("plain")).toBe("plain");
 		expect(winQuote("C:\\Program Files\\x")).toBe('"C:\\Program Files\\x"');
 		expect(winQuote('say "hi"')).toBe('"say \\"hi\\""');
-		// Backslashes before a closing quote are doubled.
 		expect(winQuote("C:\\dir with space\\")).toBe('"C:\\dir with space\\\\"');
 		expect(winQuote("")).toBe('""');
 	});
@@ -32,13 +31,11 @@ describe("Windows background service", () => {
 	test("the launcher sets the variables, runs node hidden, logs, and exits with its code", () => {
 		const v = windowsLauncher(env);
 		expect(v).toContain('Set e = sh.Environment("Process")');
-		// VBScript doubles quotes inside a string.
 		expect(v).toContain('e("PULSAR_HOME") = "C:\\odd ""dir"""');
 		expect(v).toMatch(/sh\.Run\(.*, 0, True\)/);
 		expect(v).toContain("service.log");
 		expect(v).toContain("WScript.Quit code");
 		expect(v.includes("\r\n")).toBe(true);
-		// Doctor reads the command back.
 		const args = launcherArgs(v);
 		expect(args[0]).toBe(env.node);
 		expect(args).toContain("daemon");

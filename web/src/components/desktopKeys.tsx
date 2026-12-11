@@ -161,7 +161,6 @@ function ContextMenuImpl({
 				item(
 					"Stop…",
 					() => {
-						// Open the session and ask there (Stop always confirms).
 						const id = n.agent!.id;
 						navigate({ view: "agent", id });
 						setTimeout(() => askStop(id), 0);
@@ -202,7 +201,6 @@ const FOCUSABLE = new Set<Row["t"]>([
 	"sub",
 ]);
 let needsIdx = -1;
-/** Keys that belong to whatever has focus, unless that is the page or the tree. */
 const FOCUS_KEYS = new Set([
 	"Enter",
 	" ",
@@ -321,12 +319,10 @@ export function installDesktopKeys(
 	filterRef: {
 		current: HTMLElement | null;
 	},
-	/** Keys pressed before this loaded, handled now in order. */
 	early: KeyboardEvent[] = [],
 ): () => void {
 	{
 		const onKey = (e: KeyboardEvent) => {
-			// An IME is composing: its Enter and Escape are not ours.
 			if (e.isComposing) return;
 			const t = e.target as HTMLElement;
 			const typing =
@@ -342,8 +338,6 @@ export function installDesktopKeys(
 				showPalette.value = !showPalette.value;
 				return;
 			}
-			// A dialog is open (Radix handles its own Esc and focus): the
-			// shell's shortcuts stay out of the way.
 			if (
 				document.querySelector(
 					'.d-pop, .d-menu, [role="dialog"][data-state="open"]',
@@ -422,8 +416,6 @@ export function installDesktopKeys(
 				return;
 			}
 			if (mod || e.altKey) return;
-			// A focused button, the diff or a resizer keeps its own Enter, Space
-			// and arrows.
 			const onTree =
 				t === document.body ||
 				t === document.documentElement ||
@@ -456,7 +448,6 @@ export function installDesktopKeys(
 					break;
 				case "Enter":
 					if (!focused) break;
-					// A focused row button would also click itself: open once.
 					e.preventDefault();
 					openRow(focused);
 					break;
@@ -476,8 +467,6 @@ export function installDesktopKeys(
 					break;
 			}
 		};
-		// Capture: run before Radix's own Esc handling, so an open dialog is
-		// still in the DOM when we check for one.
 		addEventListener("keydown", onKey, true);
 		for (const e of early) onKey(e);
 		return () => removeEventListener("keydown", onKey, true);

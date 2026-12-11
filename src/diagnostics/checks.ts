@@ -1,11 +1,3 @@
-/**
- * `pulsar doctor`'s results as data, shared by the CLI (which prints them)
- * and the daemon (which serves them to the app, `GET /diagnostics`). Also
- * what a machine's report may say once it leaves the machine: redacted on
- * the way out, checked and bounded on the way in. No I/O here: the daemon
- * imports this module.
- */
-
 import type {
 	DiagCheck,
 	DiagFacts,
@@ -18,7 +10,6 @@ import { clean, newer } from "../util.ts";
 
 const MARK: Record<DiagLevel, string> = { ok: "✓", note: "·", bad: "✗" };
 
-/** A check as one CLI line: `✗ text: fix`. */
 export function checkLine(
 	c: Pick<DiagCheck, "level" | "text" | "fix">,
 	s: Style = style,
@@ -36,7 +27,6 @@ export function checkLine(
 	}
 }
 
-/** Collects checks in order; `group` names where the next ones belong. */
 export class Checks {
 	readonly list: DiagCheck[] = [];
 	group = "daemon";
@@ -61,43 +51,28 @@ export class Checks {
 	}
 }
 
-/** The doctor's machine-readable answer (`pulsar doctor --json`). */
 export interface DoctorJson {
 	version: string;
 	checks: DiagCheck[];
 	facts: DiagFacts;
 }
 
-/*
- * Redaction. Doctor's text names files and repeats error messages, which
- * may carry an account name, a key or a token. Before a report leaves the
- * machine: the home folder becomes `~` (and so does any other user's), and
- * anything shaped like a credential becomes `[redacted]`.
- */
 const SECRETS: RegExp[] = [
-	// Tailscale auth and API keys.
 	/\btskey-[A-Za-z0-9-]+/g,
-	// GitHub, OpenAI/Anthropic-style, Slack, AWS and npm tokens.
 	/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/g,
 	/\bsk-[A-Za-z0-9_-]{16,}/g,
 	/\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
 	/\bAKIA[0-9A-Z]{16}\b/g,
 	/\bnpm_[A-Za-z0-9]{20,}/g,
-	// JSON web tokens.
 	/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
-	// Long runs of hex or base64 with a digit in them (keys, secrets,
-	// signatures). Never across `/` or `.`, so file paths stay whole.
 	/\b[A-Fa-f0-9]{32,}\b/g,
 	/(?<![A-Za-z0-9+_./-])(?=[A-Za-z+_-]*\d)[A-Za-z0-9+_-]{40,}={0,2}(?![A-Za-z0-9+_./-])/g,
 ];
 
-/** Escapes a string for a RegExp. */
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** One string of a report, safe to show on another machine. */
 export function redact(text: string, home: string): string {
 	let s = text;
-	// `Authorization: Bearer x`, `token=x`, `password: x`, `user:pass@host`.
 	s = s.replace(
 		/\b(bearer|basic)\s+(?!\[redacted\])[^\s"',;)\]}]+/gi,
 		"$1 [redacted]",
@@ -117,7 +92,6 @@ export function redact(text: string, home: string): string {
 	return s;
 }
 
-/** A report with every string redacted. */
 export function redactReport(
 	r: LocalDiagnostics,
 	home: string,
@@ -142,14 +116,9 @@ export function redactReport(
 	};
 }
 
-/*
- * Taking a report as data: a peer's (over federation) or the doctor child's
- * (its stdout). Every field checked and bounded; unknown levels dropped.
- */
 const LEVELS = new Set<DiagLevel>(["ok", "note", "bad"]);
 const MAX_CHECKS = 200;
 
-/** A string without control or bidi characters, bounded; null when empty. */
 function text(v: unknown, max: number): string | null {
 	return typeof v === "string" ? clean(v, max) || null : null;
 }
@@ -212,7 +181,6 @@ export function cleanFacts(v: unknown): DiagFacts {
 	};
 }
 
-/** A machine's report from elsewhere; null when it is not one. */
 export function cleanLocalDiagnostics(v: unknown): LocalDiagnostics | null {
 	const r = obj(v);
 	const version = text(r.version, 40);
@@ -234,10 +202,6 @@ export function cleanLocalDiagnostics(v: unknown): LocalDiagnostics | null {
 	};
 }
 
-/**
- * Version skew: the newest version in the pool, and for each machine on an
- * older one, what to do. Unknown versions are left out.
- */
 export function versionSkew(
 	machines: { name: string; version: string | null }[],
 ): { newest: string | null; upgrade: Map<string, string> } {

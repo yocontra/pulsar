@@ -9,8 +9,6 @@ import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { writeFileAtomic } from "../util.ts";
 
-/** Durable user-owned workflow scripts in `<stateDir()>/workflows/` (async-only for sync-guard). */
-
 const EXTS = [".ts", ".mts", ".js", ".mjs"] as const;
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;

@@ -28,7 +28,6 @@ import {
 
 export function registerMessagingTools(ctx: McpToolCtx) {
 	const { withInboxNote, waitReply, tool, priority } = ctx;
-	/** An agent-level receipt call; an older daemon gets a plain explanation. */
 	async function receiptCall<T = { ok: boolean; state: string }>(
 		s: PulsarToolSession,
 		method: string,
@@ -76,7 +75,6 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 		);
 	}
 
-	/** Answers a message in its thread (`reply`; marks it replied). */
 	async function replyTo(
 		s: PulsarToolSession,
 		messageId: string,
@@ -153,7 +151,6 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 		);
 	}
 
-	/** Searches your messages, or shows a thread with receipts. */
 	async function history(
 		s: PulsarToolSession,
 		a: {
@@ -517,7 +514,6 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			}
 			if (query || message_id || thread_id)
 				return history(s, { query, message_id, thread_id, limit });
-			// Read: the next unread note is news again, even at the same count.
 			ctx.clearTold(s.me?.id ?? "");
 			const r = await s.call<{
 				messages: DeliveredMessage[];

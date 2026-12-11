@@ -1,4 +1,3 @@
-/** Actual 1×1 raster files for ACP message and history checks. */
 export const PNG_BASE64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEUiEUS+2wnNAAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==";
 export const JPEG_BASE64 =

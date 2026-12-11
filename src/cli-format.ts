@@ -1,9 +1,3 @@
-/**
- * Compact text for people at a terminal (`pulsar ls`, `send`, `reply`).
- * Agents get the fuller `format.ts` text through MCP, which the app's
- * transcript cards also parse; this module changes neither.
- */
-
 import { agentAddr } from "./address.ts";
 import { recipientLabel as cliRecipient } from "./format.ts";
 import {
@@ -45,7 +39,6 @@ export function sentText(
 	return lines.join("\n");
 }
 
-/** Where an agent works: `project@branch`, plus worktree, PR and issue. */
 function where(a: PublicAgent): string {
 	const tag = (k: string) =>
 		a.tags.find((t) => t.startsWith(`${k}:`))?.slice(k.length + 1);
@@ -62,10 +55,6 @@ function where(a: PublicAgent): string {
 		.join(" ");
 }
 
-/**
- * `pulsar ls`: one aligned line per agent, its activity under it. Ids and
- * self-set tags only with `verbose`.
- */
 export function agentsTable(
 	agents: readonly PublicAgent[],
 	selector: string,

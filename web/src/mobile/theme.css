@@ -1,10 +1,3 @@
-/*
- * Pulsar phone (Ionic, iOS mode). Colors and type read the design tokens
- * (--ds-*, styles/tokens.css) with iOS system values as fallbacks. Ionic is
- * themed only through its --ion-* variables: its component styles are
- * adopted stylesheets, which come after this file in the cascade.
- */
-
 :root {
 	--p-bg: var(--ds-bg-sunken, #f2f2f7);
 	--p-plain: var(--ds-bg, #ffffff);
@@ -15,9 +8,6 @@
 	--p-label-3: var(--ds-text-3, #8e8e93);
 	--p-sep: var(--ds-hairline, rgba(60, 60, 67, 0.29));
 	--p-fill: var(--ds-surface-3, rgba(118, 118, 128, 0.12));
-	/* Tint for text and glyphs (links, bar buttons); fills use --p-tint-fill
-	   (white text on it). Light: the same blue; dark: a lighter link blue
-	   that reads on black (the fill blue is 4:1 there). */
 	--p-tint: var(--ds-link, #0068da);
 	--p-tint-fill: var(--ds-primary, #0068da);
 	--p-needs: var(--ds-needs, #ff9500);
@@ -37,14 +27,13 @@
 		sans-serif
 	);
 	--p-mono: var(--ds-font-mono, ui-monospace, "SF Mono", Menlo, monospace);
-	/* iOS type scale in rem: 1rem follows Dynamic Type (17px by default). */
 	--p-body: 1rem;
-	--p-body-lh: 1.294rem; /* 22 */
-	--p-sub: 0.882rem; /* 15 */
-	--p-sub-lh: 1.176rem; /* 20 */
-	--p-foot: 0.765rem; /* 13 */
-	--p-foot-lh: 1.059rem; /* 18 */
-	--p-cap: 0.706rem; /* 12 */
+	--p-body-lh: 1.294rem;
+	--p-sub: 0.882rem;
+	--p-sub-lh: 1.176rem;
+	--p-foot: 0.765rem;
+	--p-foot-lh: 1.059rem;
+	--p-cap: 0.706rem;
 
 	--ion-font-family: var(--p-font);
 	--ion-background-color: var(--p-bg);
@@ -63,8 +52,6 @@
 	--ion-safe-area-right: var(--sar);
 }
 
-/* ------------------------------------------------------------ base */
-
 html.ios {
 	-webkit-text-size-adjust: 100%;
 }
@@ -74,9 +61,6 @@ body {
 	font-family: var(--p-font);
 	-webkit-font-smoothing: antialiased;
 }
-/* The keyboard (main.tsx): while it is up, the body is the visual
-   viewport, so the top bar stays on screen and the dock sits on the
-   keyboard. Ionic's own transform is translateZ(0). */
 html[data-vv] body {
 	height: var(--vvh);
 	max-height: var(--vvh);
@@ -122,8 +106,6 @@ ion-buttons ion-button svg {
 	color: var(--p-needs-text);
 }
 
-/* ------------------------------------------------------------ list */
-
 .p-list {
 	position: relative;
 	padding-bottom: calc(24px + var(--ion-safe-area-bottom, 0px));
@@ -131,7 +113,6 @@ ion-buttons ion-button svg {
 .p-vrow {
 	position: relative;
 	padding-inline: 16px;
-	/* Rows far off screen skip layout and paint (cheap long lists). */
 	content-visibility: auto;
 	contain-intrinsic-size: auto 2.706rem;
 }
@@ -141,7 +122,6 @@ ion-buttons ion-button svg {
 	contain-intrinsic-size: auto 3.882rem;
 }
 
-/* Section header: Observatory uppercase kicker on mobile. */
 .p-section {
 	display: flex;
 	align-items: flex-end;
@@ -163,8 +143,6 @@ ion-buttons ion-button svg {
 	letter-spacing: var(--ds-tracking-kicker, 0.06em);
 	text-transform: uppercase;
 }
-/* "See All": a text button that never changes the header's height; its
-   44 pt touch target comes from an invisible ::after. */
 .p-section button {
 	appearance: none;
 	position: relative;
@@ -183,7 +161,6 @@ ion-buttons ion-button svg {
 	inset: -12px -8px -10px 0;
 }
 
-/* A cell in an inset group. The group's first and last cells round. */
 .p-cell {
 	position: relative;
 	background: var(--p-cell);
@@ -210,14 +187,12 @@ ion-buttons ion-button svg {
 	--border-color: var(--p-sep);
 	--padding-start: 16px;
 	--inner-padding-end: 12px;
-	--min-height: 2.588rem; /* 44 */
+	--min-height: 2.588rem;
 	--detail-icon-color: var(--p-label-3);
 	--detail-icon-opacity: 1;
 	--color: var(--p-label);
 }
 
-/* Row layout: leading icon, two text lines, trailing accessories. The
-   skeleton renders the same boxes (data-sk) with placeholder bars. */
 .p-row {
 	display: flex;
 	align-items: center;
@@ -229,7 +204,7 @@ ion-buttons ion-button svg {
 }
 .p-row.is-agent,
 .p-row.is-needs {
-	min-height: 3.882rem; /* 66 */
+	min-height: 3.882rem;
 	padding-block: 10px;
 }
 .p-lead {
@@ -238,7 +213,7 @@ ion-buttons ion-button svg {
 	place-items: center;
 }
 .p-icon {
-	width: 1.765rem; /* 30 */
+	width: 1.765rem;
 	height: 1.765rem;
 	border-radius: 8px;
 	display: grid;
@@ -275,7 +250,7 @@ ion-buttons ion-button svg {
 		color-mix(in srgb, var(--ds-accent) 28%, transparent);
 }
 .p-icon.is-needs {
-	width: 2.353rem; /* 40 */
+	width: 2.353rem;
 	height: 2.353rem;
 	border-radius: 11px;
 	background: var(--ds-needs-soft);
@@ -288,7 +263,7 @@ ion-buttons ion-button svg {
 	height: 1.25rem;
 }
 .p-avatar {
-	width: 2.353rem; /* 40 */
+	width: 2.353rem;
 	height: 2.353rem;
 	border-radius: 11px;
 	display: grid;
@@ -356,8 +331,6 @@ ion-buttons ion-button svg {
 	line-height: var(--p-sub-lh);
 	font-variant-numeric: tabular-nums;
 }
-/* Mail style: the 40 pt avatar centres on the two-line row; time and
-   status share the title's line and baseline. */
 .p-line1 {
 	display: flex;
 	align-items: baseline;
@@ -389,8 +362,6 @@ ion-buttons ion-button svg {
 .p-trail .p-quiet {
 	color: var(--p-label-3);
 }
-/* Disclosure for expandable groups: room on both sides (the chevrons
-   "need more space" defect). */
 .p-disclose {
 	width: 20px;
 	height: 20px;
@@ -409,10 +380,8 @@ ion-buttons ion-button svg {
 	transform: rotate(90deg);
 }
 
-/* The ds needs-you badge beside a 17 pt row label: 18 pt tall, bold, so
-   it reads as a quiet count, not a button. Scales with Dynamic Type. */
 .p-trail .ds-needs-badge {
-	--ds-nb: 1.059rem; /* 18 */
+	--ds-nb: 1.059rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -421,7 +390,6 @@ ion-buttons ion-button svg {
 	}
 }
 
-/* Indent nested rows (projects under machines, agents under projects). */
 .p-row[data-depth="1"] {
 	padding-left: 18px;
 }
@@ -432,13 +400,10 @@ ion-buttons ion-button svg {
 	padding-left: 54px;
 }
 
-/* A plain action row ("Show 40 more"). */
 .p-more {
 	color: var(--p-tint);
 	font-size: var(--p-body);
 }
-
-/* ------------------------------------------------------------ skeleton */
 
 .p-sk {
 	display: inline-block;
@@ -452,8 +417,6 @@ ion-buttons ion-button svg {
 .p-sk-line {
 	height: 0.82em;
 }
-
-/* ------------------------------------------------------------ tip */
 
 .p-tip {
 	margin: 4px 16px 4px;
@@ -497,8 +460,6 @@ ion-buttons ion-button svg {
 	color: var(--p-label-3);
 }
 
-/* ------------------------------------------------------------ banners */
-
 .p-banner {
 	margin: 4px 16px 8px;
 	padding: 12px 14px;
@@ -522,15 +483,12 @@ ion-buttons ion-button svg {
 	font-weight: 600;
 }
 
-/* ------------------------------------------------------------ empty */
-
 .p-empty {
 	padding: 64px 32px;
 	text-align: center;
 	color: var(--p-label-2);
 }
 .p-empty svg {
-	/* Preflight makes an svg a block: center it like the text under it. */
 	margin-inline: auto;
 	width: 44px;
 	height: 44px;
@@ -566,8 +524,6 @@ ion-buttons ion-button svg {
 	background: var(--p-skeleton);
 }
 
-/* ------------------------------------------------------------ status screens */
-
 .p-status-hero {
 	padding: calc(56px + var(--ion-safe-area-top, 0px)) 28px 8px;
 	text-align: center;
@@ -583,7 +539,7 @@ ion-buttons ion-button svg {
 }
 .p-status-hero h1:not(.st-title) {
 	margin: 0 0 8px;
-	font-size: 1.647rem; /* 28 */
+	font-size: 1.647rem;
 	line-height: 2rem;
 	font-weight: 700;
 	letter-spacing: 0.01em;
@@ -595,7 +551,6 @@ ion-buttons ion-button svg {
 	line-height: var(--p-body-lh);
 	color: var(--p-label-2);
 }
-/* Failure: the state pattern (app.css .st), from the top of the page. */
 .p-status-hero.st {
 	justify-content: flex-start;
 	padding: calc(64px + var(--ion-safe-area-top, 0px)) 24px 8px;
@@ -663,19 +618,11 @@ ion-buttons ion-button svg {
 	height: 16px;
 }
 
-/* ------------------------------------------------------------ preflight
- * Tailwind's preflight (`* { padding: 0; margin: 0 }`) is a document style,
- * which beats the :host styles inside Ionic's shadow roots. Restore the iOS
- * host boxes it flattens (found by diffing computed styles with and
- * without preflight).
- */
 :where(html.ios) ion-title {
 	padding-inline: 90px;
 	padding-top: var(--padding-top);
 	padding-bottom: var(--padding-bottom);
 }
-/* Material's title sits in the bar's row with its own 20px sides: the iOS
-   inset there squeezed "Agents" to "Age…" before the end buttons. */
 :where(html.md) ion-title {
 	padding: 0 20px;
 }
@@ -683,19 +630,6 @@ ion-title.title-large {
 	padding: 2px 12px 4px;
 }
 
-/* ------------------------------------------------------------ top bar title
- * Ionic's iOS small title is an overlay across the whole bar, kept off the
- * buttons by a fixed 90px inset: room for one button a side. Home has three
- * or more end buttons (Search, New agent, Broadcast, whatever features
- * register) and none at the start, so the collapsed "Agents" ran under "+".
- * Instead the bar is a three-column grid: start buttons, title, end
- * buttons. The side columns share the room left by the title equally but
- * never get narrower than their buttons, so the title is centered when it
- * fits and moves aside just enough when one side is wider (as UIKit does);
- * when even that is too little, the title shrinks and ends in an ellipsis.
- * iOS only: Material's title already sits in the row, left-aligned. The
- * agent pages lay out their own bar (below).
- */
 html.ios
 	ion-toolbar:has(> ion-title:not(.title-large)):not(
 		.p-agent-header ion-toolbar
@@ -726,8 +660,6 @@ html.ios
 	padding-inline: 4px;
 }
 
-/* ------------------------------------------------------------ agent page */
-
 .p-nav-title {
 	display: flex;
 	flex-direction: column;
@@ -749,16 +681,11 @@ html.ios
 .p-nav-sub .p-state {
 	font-size: inherit;
 }
-/* The agent header's subtitle: the status, then " · model". Too narrow, the
-   model drops out whole (it wraps to a clipped second line, never "· g"),
-   then the status ends in an ellipsis (an inline-flex badge never takes the
-   parent's ellipsis). */
 .p-nav-title .p-nav-sub:has(.p-nav-sub-more) {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
 	min-width: 0;
-	/* Its min-content (the whole status) would push it past the title. */
 	max-width: 100%;
 	height: 1lh;
 	overflow: hidden;
@@ -836,7 +763,6 @@ html.ios
 	flex: none;
 	padding: 7px 14px;
 	border-radius: 999px;
-	/* The AA amber pair (white on the light amber is 2:1 in dark mode). */
 	background: var(--ds-needs-badge, #b25000);
 	color: var(--ds-on-needs, #fff);
 	font-size: var(--p-sub);
@@ -845,8 +771,6 @@ html.ios
 .p-agent .session {
 	height: 100%;
 }
-
-/* ------------------------------------------------------------ settings */
 
 .p-settings code {
 	font-family: var(--p-mono);
@@ -913,13 +837,9 @@ html.ios
 	--padding-bottom: calc(32px + var(--ion-safe-area-bottom, 0px));
 }
 
-/* ------------------------------------------------------------ sheets */
-
 ion-modal {
 	--border-radius: 12px;
 }
-/* A tap above a card sheet closes it, like every other modal's backdrop
-   (Ionic makes a phone card's backdrop untappable). */
 ion-modal.modal-card::part(backdrop) {
 	pointer-events: auto;
 }
@@ -946,7 +866,6 @@ ion-modal.modal-card::part(backdrop) {
 	padding-bottom: calc(12px + var(--ion-safe-area-bottom, 0px));
 }
 
-/* iOS back button: chevron + previous title, tint colored. */
 ion-button.p-back {
 	--padding-start: 0;
 	--padding-end: 8px;
@@ -968,18 +887,11 @@ ion-button.p-back span {
 	white-space: nowrap;
 }
 
-/* Status screens: step numbers keep their distance from the text. */
 .p-step {
 	margin-inline-end: 14px;
 	flex: none;
 }
 
-/* The agent's top bar: a chevron-only back button (BackButton compact),
-   then the title, left-aligned, in all the room up to the end buttons. The
-   title takes its place in the toolbar's row (not Ionic's centered overlay
-   with a fixed inset), so it never runs under the end buttons, however many
-   there are (Find, git, Changes, More, a limit chip). It starts over the
-   chevron button's empty end. */
 .p-agent-header ion-title {
 	position: relative;
 	padding-inline: 0 8px;
@@ -992,23 +904,16 @@ ion-button.p-back span {
 .p-agent-header .p-nav-title .p-nav-sub:has(.p-nav-sub-more) {
 	justify-content: flex-start;
 }
-/* A subagent's top bar keeps the back title ("‹ Back", "‹ lead"): the
-   button has no empty end, so its title starts right after it. */
 .p-sub-header ion-title {
 	margin-inline-start: 0;
 	padding-inline: 4px 8px;
 }
 
-/* The agent page's bars don't overlay the conversation (IonContent isn't
-   fullscreen there), so the ds column needs no insets. */
 .p-agent {
 	--ds-conv-inset-top: 0px;
 	--ds-conv-inset-bottom: 0px;
 }
 
-/* Bars: solid. Content scrolls under the header and never shows through it
-   or through the status-bar area above it (no ghosted titles under the
-   bar's buttons); a hairline marks the edge once content is beneath. */
 :root {
 	--p-material: var(--ds-bg-sunken, #eef0f5);
 }
@@ -1017,15 +922,6 @@ ion-toolbar {
 	--opacity: 1;
 }
 
-/*
- * Landscape on a notched iPhone: the side insets (--sal/--sar, 0 in
- * portrait). Ionic pads only modal toolbars, so pad page toolbars and every
- * scroll area here, once. Bars and backgrounds still run edge to edge (the
- * toolbar's background fills its padding). Inside the scroll area the insets
- * are spent, so they read 0 there: rules that add --sal/--sar, and Ionic
- * items that add --ion-safe-area-left/right, do not inset twice. Fixed-slot
- * children sit outside the padding and keep them.
- */
 ion-toolbar:not(ion-modal ion-toolbar) {
 	padding-left: var(--sal);
 	padding-right: var(--sar);
@@ -1038,7 +934,6 @@ ion-content.p-agent {
 	--padding-start: 0px;
 	--padding-end: 0px;
 }
-/* The agent page lays out its own scroller and composer, inset by them. */
 ion-content > :not([slot="fixed"], .p-agent-body) {
 	--sal: 0px;
 	--sar: 0px;
@@ -1049,13 +944,11 @@ ion-header.header-translucent ion-toolbar {
 	--opacity: 1;
 	--background: var(--p-material);
 }
-/* The large title's own toolbar stays clear: it sits on the page. */
 ion-header.header-collapse-condense ion-toolbar {
 	--background: transparent;
 	--border-width: 0;
 }
 
-/* Messages: actions live in a long-press menu, not a row under each turn. */
 .p-agent-body {
 	height: 100%;
 	-webkit-touch-callout: none;
@@ -1066,7 +959,6 @@ ion-header.header-collapse-condense ion-toolbar {
 	transition: background-color 0.15s ease-out;
 }
 
-/* A search that matched nothing: under the Machines header. */
 .p-empty.is-search {
 	padding: 24px 32px;
 }
@@ -1074,8 +966,6 @@ ion-header.header-collapse-condense ion-toolbar {
 	margin-top: 0;
 }
 
-/* Route overlays (Overlays.tsx) in SheetShell: the body (Builder,
-   ScopeView, ApprovalCard) lays out its own header, scroll and dock. */
 .p-overlay .p-sheet-body {
 	display: flex;
 	flex-direction: column;
@@ -1086,7 +976,6 @@ ion-header.header-collapse-condense ion-toolbar {
 	flex: 1;
 	min-height: 0;
 }
-/* Material's grabber sits over the body's own header: room for it. */
 html.md .p-overlay .p-sheet-body {
 	padding-top: 16px;
 }

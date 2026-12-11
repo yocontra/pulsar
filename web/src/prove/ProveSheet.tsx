@@ -1,10 +1,3 @@
-/**
- * The Prove Human sheet. One check with the device's passkey (Face ID,
- * Touch ID, Windows Hello or the device PIN) proves the operator is a human
- * at a device signed in to their tailnet; then whatever asked for it
- * carries on. A device with a passkey here signs in with it; any other
- * device makes one right here.
- */
 import { ScanFaceIcon, ShieldCheckIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
@@ -46,7 +39,6 @@ function untilText(at: number) {
 	});
 }
 
-/** Tab and Shift+Tab cycle inside the phone's sheet (it is modal). */
 function trapTab(e: React.KeyboardEvent, root: HTMLElement | null) {
 	if (e.key !== "Tab" || !root) return;
 	const all = [
@@ -89,7 +81,6 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 	const first = useRef<HTMLButtonElement>(null);
 	const sheet = useRef<HTMLDivElement>(null);
 	const backdrop = useRef<HTMLDivElement>(null);
-	// A passkey ceremony in flight: the X, Esc and the backdrop wait for it.
 	const busy = step === "busy";
 	useInFlight(busy);
 
@@ -115,13 +106,11 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 			.catch(() => {});
 	}, []);
 
-	// The phone's sheet isn't a Radix dialog: focus and Esc by hand.
 	useEffect(() => {
 		if (!mobile) return;
 		first.current?.focus();
 	}, []);
 	useEscapeDismiss(mobile && Boolean(ask), cancel, () => inFlight.peek() === 0);
-	// Proving removes the focused button: keep focus in the sheet.
 	useEffect(() => {
 		if (mobile && !sheet.current?.contains(document.activeElement))
 			(first.current ?? sheet.current)?.focus();
@@ -247,14 +236,9 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 	}
 
 	const head = (title: React.ReactNode) => (
-		<header className="prove-head">
-			{/* No icon here: the proven state below carries the shield. */}
-			{title}
-		</header>
+		<header className="prove-head">{title}</header>
 	);
 
-	// Desktop: a Radix dialog, so it stacks over (and is usable above) the
-	// approval, palette or confirm dialog that asked for it.
 	if (!mobile)
 		return (
 			<Dialog.Root
@@ -270,7 +254,6 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 						aria-describedby={undefined}
 						onOpenAutoFocus={(e) => {
 							e.preventDefault();
-							// The proven state has no primary button: focus the sheet.
 							(first.current ?? (e.currentTarget as HTMLElement)).focus();
 						}}
 					>

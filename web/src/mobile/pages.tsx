@@ -1,9 +1,3 @@
-/**
- * Route → page. Every page renders its own IonHeader and IonContent as
- * direct children of IonNav's page element (no IonPage wrapper), so the iOS
- * push transition can move the titles and back button.
- */
-
 import { lazy } from "../lib/lazy.tsx";
 import { prefetch } from "../lib/prefetch.ts";
 import { pageFor, pageProps } from "../lib/registry.tsx";
@@ -12,14 +6,12 @@ import Home from "./Home.tsx";
 import { loadLazyIonCss, withLazyIonCss } from "./ionCss.ts";
 import { PageSkeleton } from "./skeletons.tsx";
 
-// A page may render the lazy Ionic components: their styles load with it.
 const page = <P extends object>(
 	load: () => Promise<{ default: React.ComponentType<P> }>,
 ) => lazy(withLazyIonCss(load));
 
 const Agent = page<{ id: string }>(() => import("./AgentPage.tsx"));
 const Needs = page<object>(() => import("./NeedsPage.tsx"));
-// In the agent page's chunk (it shares the conversation and composer).
 const Subagent = page<{ id: string }>(() =>
 	import("./AgentPage.tsx").then((m) => ({ default: m.SubagentPage })),
 );
@@ -29,7 +21,6 @@ const Changes = page<{ id: string; file?: string; cursor?: string }>(
 	() => import("../changes/ChangesPage.tsx"),
 );
 
-/** Load a route's page chunk (the nav awaits it briefly before pushing). */
 export function preloadPage(r: Route): Promise<unknown> {
 	switch (r.view) {
 		case "agent":
@@ -53,12 +44,10 @@ export function preloadPage(r: Route): Promise<unknown> {
 	}
 }
 
-/** Every page chunk, fetched in the background after the first paint. */
 export function preloadPages() {
 	prefetch([Agent, Needs, Settings, Ids].map((p) => p.preload));
 }
 
-/** A feature's page (its own chunk) once the lazy Ionic styles are in. */
 const WithLazyIonCss = lazy<{ children: React.ReactNode }>(
 	withLazyIonCss(async () => ({
 		default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -83,7 +72,6 @@ export function PageFor({ route }: { route: Route }) {
 		case "changes":
 			return <Changes {...route} />;
 		case "page": {
-			// A feature's page (lib/registry.tsx); Home when it has no phone view.
 			const Page = pageFor(route)?.phone;
 			return Page ? (
 				<WithLazyIonCss>

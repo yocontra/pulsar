@@ -22,7 +22,6 @@ function childParent(child: Agent) {
 	return child.meta.subagentOf ?? splitSubagentId(child.id)?.parentId;
 }
 
-/** Blocked `wait` calls: next message, agent idle/gone, reply, room, or lane. */
 export class Waiters {
 	private readonly waiters = new Set<Waiter>();
 	private closed = false;
@@ -52,7 +51,6 @@ export class Waiters {
 					() => this.settle(waiter, { event: "timeout" }),
 					timeoutMs,
 				),
-				// Nobody is left to hear a pending wait; drop it so it cannot take a later message.
 				onClose: () => this.settle(waiter, { event: "closed" }),
 			};
 			caller.closed.addEventListener("abort", waiter.onClose, { once: true });
@@ -60,7 +58,6 @@ export class Waiters {
 		});
 	}
 
-	/** Explicit child waits still observe their own parent with background discovery off. */
 	childParents(): Set<string> {
 		const parents = new Set<string>();
 		for (const w of this.waiters) {
@@ -93,7 +90,6 @@ export class Waiters {
 		this.resolveIdleEvent(agent, "gone");
 	}
 
-	/** A confirmed parent shutdown ends waits even for temporarily missing children. */
 	resolveChildrenGone(parentId: string) {
 		for (const w of this.waiters) {
 			if (w.child && w.target && childParent(w.child) === parentId)
@@ -104,20 +100,17 @@ export class Waiters {
 		}
 	}
 
-	/** Wakes every `wait reply:<parentId>`. */
 	resolveReplies(parentId: string, message: DeliveredMessage) {
 		for (const w of [...this.waiters])
 			if (w.kind === "reply" && w.target === parentId)
 				this.settle(w, { event: "reply", message });
 	}
 
-	/** Settles every `wait reply:<parentId>` with `value` (a dead or declined message). */
 	resolveReplyWaiters(parentId: string, value: unknown) {
 		for (const w of [...this.waiters])
 			if (w.kind === "reply" && w.target === parentId) this.settle(w, value);
 	}
 
-	/** Hands a reply to the live `ask` this agent is blocked on, if any. */
 	takeReply(
 		agentId: string,
 		message: DeliveredMessage,
@@ -139,7 +132,6 @@ export class Waiters {
 		return false;
 	}
 
-	/** Hands a message to the first live `wait` for this agent's next message. */
 	takeMessage(
 		agentId: string,
 		message: DeliveredMessage,
@@ -159,7 +151,6 @@ export class Waiters {
 		return false;
 	}
 
-	/** Wakes every live `wait` listening on `room:<slug>` (except the sender itself). */
 	takeRoom(
 		slug: string,
 		message: import("../http/wire.ts").RoomMessageInfo,
@@ -183,7 +174,6 @@ export class Waiters {
 		return count;
 	}
 
-	/** Wakes every live `wait` listening on `lane:<slug>` matching its readiness mode. */
 	takeLane(
 		slug: string,
 		action: string,
@@ -217,7 +207,6 @@ export class Waiters {
 		return count;
 	}
 
-	/** Pending waits held by one caller. */
 	countFor(caller: Caller): number {
 		let n = 0;
 		for (const w of this.waiters) if (w.caller === caller) n++;
@@ -228,7 +217,6 @@ export class Waiters {
 		return this.waiters.size;
 	}
 
-	/** Settle outstanding waits and keep later requests from blocking during shutdown. */
 	close() {
 		this.closed = true;
 		for (const w of this.waiters) this.settle(w, { event: "closed" });

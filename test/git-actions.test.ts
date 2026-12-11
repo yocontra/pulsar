@@ -28,26 +28,13 @@ import {
 	DEFAULT_VERIFIED as VERIFIED,
 } from "./http-harness.ts";
 
-/**
- * The app's git actions (src/git-actions.ts, src/service/git.ts) against a
- * temp repo whose `origin` reads as a GitHub repo but pushes to a local
- * bare repo, with a fake `gh` on PATH.
- */
-
 const PATH = process.env.PATH ?? "";
 const gh = setupFakeGh();
 
 const SLUG = "acme/demo";
 
-/** The first project, built with git once; every project() is a copy of it. */
 let template: { d: string; bare: string } | undefined;
 
-/**
- * A repo on `main`, pushed to a bare `origin` that reads as
- * github.com/acme/demo. Copied from a template in-process (no git
- * processes): building each one with git cost ~8 processes per case, which
- * under machine load pushed cases past bun's 5 s timeout.
- */
 function project() {
 	template ??= (() => {
 		const bare = tmpFolder();
@@ -63,7 +50,6 @@ function project() {
 	const d = tmpFolder();
 	cpSync(template.bare, bare, { recursive: true });
 	cpSync(template.d, d, { recursive: true });
-	// The copy pushes to its own bare repo, not the template's.
 	g(d, "config", "remote.origin.pushurl", bare);
 	return { d, bare };
 }
@@ -122,7 +108,6 @@ describe("status", () => {
 			dirty: 0,
 			operation: null,
 			github: true,
-			// No PR lookup on the default branch.
 			gh: null,
 			pr: null,
 		} satisfies Partial<GitStatus>);
@@ -183,7 +168,6 @@ describe("commit", () => {
 		writeFileSync(join(d, "new.txt"), "n\n");
 		rmSync(join(d, "gone.txt"));
 		g(d, "mv", "old name.txt", "new name.txt");
-		// The agent staged a file the operator leaves out.
 		writeFileSync(join(d, "agent.txt"), "wip\n");
 		g(d, "add", "agent.txt");
 		const r = await commit(d, {
@@ -206,7 +190,6 @@ describe("commit", () => {
 				"R100\told name.txt\tnew name.txt",
 			].sort(),
 		);
-		// Still staged, still uncommitted.
 		expect(lines(g(d, "diff", "--cached", "--name-only"))).toEqual([
 			"agent.txt",
 		]);
@@ -242,7 +225,6 @@ describe("commit", () => {
 				commit(d, { files: ["nope.txt"], message: "m", confirmDefault: true }),
 			),
 		).toBe("not_found");
-		// Outside the repo, through the literal pathspec: never listed.
 		expect(
 			await code(
 				commit(d, { files: ["../x"], message: "m", confirmDefault: true }),
@@ -293,7 +275,6 @@ describe("commit", () => {
 		expect(g(d, "status", "--porcelain", "--", "new.txt").trim()).toBe(
 			"?? new.txt",
 		);
-		// On a new branch: back on the old one, the new one gone (a retry works).
 		expect(
 			await code(
 				commit(d, { files: ["new.txt"], message: "m", newBranch: "try/one" }),
@@ -362,7 +343,6 @@ describe("push", () => {
 
 	test("a branch that tracks the default branch pushes to its own name", async () => {
 		const { d, bare } = project();
-		// `checkout -b feature origin/main`: the upstream is origin/main.
 		g(d, "checkout", "-q", "-b", "feature", "origin/main");
 		expect(g(d, "rev-parse", "--abbrev-ref", "feature@{upstream}").trim()).toBe(
 			"origin/main",
@@ -376,7 +356,6 @@ describe("push", () => {
 			onDefault: false,
 			ahead: 0,
 		});
-		// No PR before the push: the branch is not on the remote yet.
 		expect(await message(createPr(d, {}))).toBe("Push the branch first.");
 		expect(await push(d, {})).toEqual({
 			branch: "feature",
@@ -384,7 +363,6 @@ describe("push", () => {
 			upstream: "origin/feature",
 			pushed: true,
 		});
-		// main on the remote is untouched; the upstream now is origin/feature.
 		expect(g(bare, "log", "-1", "--format=%s", "main").trim()).toBe("init");
 		expect(g(bare, "log", "-1", "--format=%s", "feature").trim()).toBe(
 			"on feature",
@@ -392,7 +370,6 @@ describe("push", () => {
 		expect(g(d, "rev-parse", "--abbrev-ref", "feature@{upstream}").trim()).toBe(
 			"origin/feature",
 		);
-		// --set-upstream-to another branch: the same.
 		g(d, "switch", "-q", "-c", "hotfix");
 		g(d, "branch", "-q", "--set-upstream-to", "origin/main");
 		appendFileSync(join(d, "a.txt"), "five\n");
@@ -407,7 +384,6 @@ describe("push", () => {
 		appendFileSync(join(d, "a.txt"), "four\n");
 		g(d, "commit", "-qam", "c1");
 		await push(d, {});
-		// Deleted on the remote after a merge (and pruned here).
 		g(bare, "branch", "-q", "-D", "feat");
 		g(d, "update-ref", "-d", "refs/remotes/origin/feat");
 		const s = await gitStatus("a", d, { pr: false });
@@ -494,7 +470,6 @@ describe("PR", () => {
 			"main",
 			"--fill",
 		]);
-		// Already there: the same PR, not a second one.
 		const again = await createPr(d, {});
 		expect(again).toEqual({ pr: r.pr, created: false });
 		const s = await gitStatus("a", d);
@@ -657,7 +632,6 @@ describe("PR", () => {
 		expect(checkOf({ status: "COMPLETED", conclusion: "SKIPPED" }).state).toBe(
 			"skipped",
 		);
-		// No PR for the branch: an empty card, no error.
 		gh.set({ prs: {} });
 		forgetPr((await gitStatus("a", d, { pr: false })).root!);
 		expect((await prDetails("a", d)).pr).toBeNull();
@@ -704,7 +678,6 @@ describe("service and routes", () => {
 		);
 		const pr = (await run("git.pr", {})) as { pr: { number: number } };
 		expect(pr.pr.number).toBe(21);
-		// Params are checked exactly: unknown fields and wrong types fail.
 		expect(await code(run("git.push", { force: true }))).toBe("bad_request");
 		expect(await code(run("git.commit", { files: [], message: "m" }))).toBe(
 			"bad_request",

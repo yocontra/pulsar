@@ -26,7 +26,6 @@ const tmp = tmpFolder;
 const repo = gitRepo;
 afterAll(cleanupRepos);
 
-/** A later mtime, so an edit within the same second still counts. */
 function touchLater(path: string, s = 5) {
 	const t = new Date(Date.now() + s * 1000);
 	utimesSync(path, t, t);
@@ -145,7 +144,6 @@ describe("readChanges", () => {
 			added: 2,
 		});
 		expect(summary.added).toBeGreaterThanOrEqual(4);
-		// Ignored files never show, neither in the list nor as a diff.
 		expect(await readFileDiff(d, "worktree", "secret.env", "user")).toBeNull();
 		expect(
 			await readFileDiff(d, "worktree", "ignored/x.txt", "user"),
@@ -214,7 +212,6 @@ describe("readChanges", () => {
 		const outside = tmp();
 		writeFileSync(join(outside, "secret.txt"), "TOP SECRET\n");
 		symlinkSync(join(outside, "secret.txt"), join(d, "link.txt"));
-		// A linked folder: git lists the link itself, not what is inside.
 		symlinkSync(outside, join(d, "linkdir"));
 		const { summary } = await readChanges(d, "worktree", "user");
 		const paths = summary.files.map((f) => f.path);
@@ -224,7 +221,6 @@ describe("readChanges", () => {
 		expect(link?.patch).toContain("new file mode 120000");
 		expect(link?.patch).toContain(`+${join(outside, "secret.txt")}`);
 		expect(link?.patch).not.toContain("TOP SECRET");
-		// Paths outside the repo or through a link never resolve.
 		expect(await insideRepo(d, "../x")).toBeNull();
 		expect(await insideRepo(d, "/etc/passwd")).toBeNull();
 		expect(await insideRepo(d, "linkdir/secret.txt")).toBeNull();
@@ -296,7 +292,6 @@ describe("readChanges", () => {
 		const feat = await readFileDiff(d, "base", "feat.txt", "user");
 		expect(feat?.patch).toContain("+f");
 
-		// No default branch anywhere: base mode says so.
 		const lone = tmp();
 		g(lone, "init", "-q", "-b", "trunk");
 		writeFileSync(join(lone, "x"), "x\n");
@@ -321,7 +316,6 @@ describe("readChanges", () => {
 		expect(s.files.length).toBe(500);
 		expect(s.total).toBe(520);
 		expect(s.truncated).toBe(true);
-		// A file past the listed 500 still has a diff.
 		const last = await readFileDiff(d, "worktree", "many/f519.txt", "user");
 		expect(last?.patch).toContain("+x");
 		expect(cachedSummaries()).toBeGreaterThan(0);
@@ -330,7 +324,6 @@ describe("readChanges", () => {
 	test("never takes the index lock (GIT_OPTIONAL_LOCKS=0)", async () => {
 		const d = repo();
 		appendFileSync(join(d, "a.txt"), "x\n");
-		// Another process holds the lock: status still answers.
 		writeFileSync(join(d, ".git", "index.lock"), "");
 		const s = (await readChanges(d, "worktree", "user")).summary;
 		expect(s.available).toBe(true);

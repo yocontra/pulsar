@@ -1,7 +1,3 @@
-/**
- * Durable delivery across machines.
- * The home node owns redelivery; the sender's node only sees receipts.
- */
 import {
 	afterAll,
 	beforeAll,
@@ -23,7 +19,6 @@ const DELIVERY = {
 	leaseMs: 5_000,
 	backoffMs: 50,
 	maxAttempts: 3,
-	/** Short, so a session that never returns expires within a test. */
 	ttlMs: 6_000,
 };
 
@@ -42,14 +37,12 @@ const {
 	agent: fedAgent,
 } = createFedHarness("dfed");
 
-/** One node. `features` overrides hello's feature list (an older peer). */
 const startNode = (name: string, opts: { features?: string[] } = {}) =>
 	startFed(name, {
 		service: () => ({ delivery: DELIVERY }),
 		...opts,
 	});
 
-/** An extension-role agent on `n`; `close` ends its session. */
 function agent(n: Node, name: string, sessionId: string, pid: number) {
 	const a = fedAgent(n, { name, sessionId, pid }, { autoInterrupt: false });
 	return {
@@ -154,7 +147,6 @@ describe("redelivery across machines", () => {
 		waiting.catch(() => {});
 		await until(() => bravo.pushes.some((p) => p.message.id === id), 5000);
 		bravo.close();
-		// The receipt on A says why it waits.
 		await until(() => /come back/.test(receiptOn(a, id)?.detail ?? ""), 5000);
 
 		const bravo2 = agent(b, "bravo", "s-bravo", 920_102);
@@ -167,7 +159,6 @@ describe("redelivery across machines", () => {
 		expect(answer.event).toBe("reply");
 		expect(answer.message!.body).toBe("8443");
 		await until(() => receiptOn(a, id)?.state === "replied", 5000);
-		// The sender's outbox never pushed it again; only the home node did.
 		expect(
 			bravo.pushes.length +
 				bravo2.pushes.filter((p) => p.message.id === id).length,
@@ -326,7 +317,6 @@ describe("redelivery across machines", () => {
 			expectReply: true,
 		});
 		const id = sent.message.id;
-		// Session gone for good: its tracked message expires or dies at home.
 		await until(() => quiet.pushes.length === 1, 5000);
 		quiet.close();
 		const answer = await alpha.call<WaitResult>("wait", {

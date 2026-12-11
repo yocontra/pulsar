@@ -1,9 +1,7 @@
-/** Summarizes the last turn in transcript events (used for notifications and pool records). */
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { confirmedTouches } from "./ask-core.ts";
 import { clean, clip, SUMMARY_MAX, type TurnSummary } from "./push-copy.ts";
 
-/** A message that starts a turn: the operator's, or one Pulsar delivered. */
 export function startsTurn(e: TranscriptEvent): boolean {
 	if (e.sidechain) return false;
 	if (e.role === "peer") return true;
@@ -16,7 +14,6 @@ export function startsTurn(e: TranscriptEvent): boolean {
 	);
 }
 
-/** The summary of the last turn in `events` (oldest first). */
 export function summarizeTurn(
 	events: TranscriptEvent[],
 	failed?: boolean,
@@ -68,7 +65,6 @@ export function summarizeTurn(
 		out.resultAt ??= lastEdit?.ts;
 	}
 	if (failed ?? Boolean(providerError)) {
-		// A failed turn's last message is usually the error itself.
 		error = providerError ?? error;
 		const raw = error?.text || last;
 		if (raw) out.error = clip(clean(raw), SUMMARY_MAX);

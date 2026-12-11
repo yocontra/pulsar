@@ -1,7 +1,5 @@
 import { fail } from "../rpc.ts";
 
-/** 5-field cron parser + `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`/`@every` shorthands. */
-
 interface FieldMatcher {
 	wildcard: boolean;
 	values: Set<number>;
@@ -136,14 +134,10 @@ export function validateCronExpr(expr: string): void {
 	parseCron(expr);
 }
 
-/**
- * Computes the next trigger epoch timestamp (ms) strictly after `afterMs`.
- */
 export function nextCronRun(expr: string, afterMs: number): number {
 	const every = parseEveryMs(expr);
 	if (every !== null) return afterMs + every;
 	const spec = parseCron(expr);
-	// Start on the next whole minute boundary strictly after `afterMs`.
 	const start = new Date(Math.floor(afterMs / 60_000) * 60_000 + 60_000);
 	const limitMs = afterMs + 1466 * 86_400_000;
 
@@ -151,7 +145,6 @@ export function nextCronRun(expr: string, afterMs: number): number {
 	while (d.getTime() <= limitMs) {
 		const month = d.getMonth() + 1;
 		if (!spec.mon.values.has(month)) {
-			// Advance to day 1 of next month at 00:00.
 			d.setMonth(d.getMonth() + 1, 1);
 			d.setHours(0, 0, 0, 0);
 			continue;

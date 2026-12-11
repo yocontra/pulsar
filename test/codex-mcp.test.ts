@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { parseCodex } from "../src/harnesses/codex-transcript.ts";
 import { newParseState } from "../src/transcripts/types.ts";
 
-/** A rollout line: Codex records MCP calls only as `item_completed` events. */
 const mcpItem = (item: object, ts = "2026-11-18T05:38:16.130Z") =>
 	JSON.stringify({
 		timestamp: ts,
@@ -121,7 +120,6 @@ describe("Codex MCP tool calls", () => {
 			[fn, out, item],
 		]) {
 			const evs = parse(...order);
-			// A call re-sent with its result folded in keeps its id (it replaces).
 			const calls = new Set(
 				evs.filter((e) => e.kind === "tool_call").map((e) => e.id),
 			);

@@ -93,7 +93,6 @@ describe("M8 keybindings registry", () => {
 		expect(hasCustomBindings()).toBe(false);
 		expect(bindingFor("broadcast")).toEqual(["mod", "shift", "B"]);
 
-		// Assign palette's default combo to broadcast -> palette becomes unbound ([])
 		setBinding("broadcast", ["mod", "K"]);
 		expect(hasCustomBindings()).toBe(true);
 		expect(bindingFor("broadcast")).toEqual(["mod", "K"]);

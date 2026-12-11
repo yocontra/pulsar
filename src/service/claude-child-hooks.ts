@@ -143,7 +143,6 @@ export class ClaudeChildHooks {
 		if (!known && this.active.size >= MAX_CHILDREN)
 			this.active.delete(this.active.keys().next().value!);
 		this.active.set(id, { pid, until: Date.now() + LIVE_MS });
-		// SubagentStart can precede the log. The next discovery sweep probes it.
 		if (!known) void this.refresh(parent.id);
 		const agent = this.agentFor(id);
 		if (!agent || agent.status === "gone") return { context: "" };
@@ -248,7 +247,6 @@ export class ClaudeChildHooks {
 			this.bound.has(caller)
 		)
 			fail("forbidden", "no valid Claude subagent proof");
-		// Consume before any asynchronous validation.
 		this.sourceProofs.delete(raw as string);
 		const parent = this.registry.get(proof.parentId);
 		const recordChild = this.agentFor(proof.parentId + SUB_MARK + proof.key);
@@ -278,7 +276,6 @@ export class ClaudeChildHooks {
 		return !!owner && this.managedInboxes.get(owner)?.has(key) === true;
 	}
 
-	/** An authenticated managed tool call can act only through its declared MCP tool. */
 	hasBinding(caller: Caller) {
 		return this.bound.has(caller);
 	}
@@ -396,7 +393,6 @@ export class ClaudeChildHooks {
 		return bound.root ? undefined : bound.child;
 	}
 
-	/** The command flushed its context to Claude. The model has not confirmed reading it. */
 	confirm(caller: Caller) {
 		const claim = this.byCaller.get(caller);
 		if (!claim || claim.until <= Date.now()) return { accepted: false };

@@ -14,12 +14,6 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { errorCodeOf as code, until } from "./helpers.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
-/**
- * Acting ops (src/service/acting.ts): Prove Human on this node, and on a
- * remote agent the home node's own passkey check for the exact act. A
- * dummy handler stands in for the features (git, launch, attachments).
- */
-
 setDefaultTimeout(20_000);
 
 const {
@@ -36,7 +30,6 @@ const {
 	rawApi,
 } = createFedHarness("acting");
 
-/** Calls each dummy handler received, per node. */
 const calls = new Map<
 	string,
 	{ op: string; agent: string | null; params: unknown }[]
@@ -44,13 +37,10 @@ const calls = new Map<
 function dummyHandlers(n: Node) {
 	const got: { op: string; agent: string | null; params: unknown }[] = [];
 	calls.set(n.name, got);
-	// Stand-ins replace the real git handlers.
 	n.service.git.off();
 	for (const op of ["git.commit", "agents.launch"] as const) {
-		// The feature's own handler (launch) makes way for the dummy.
 		n.service.acting.unregister(op);
 		n.service.acting.register(op, async ({ user, agent, params }) => {
-			// A handler always runs as a verified operator.
 			expect(user.verified).toBe(true);
 			got.push({ op, agent, params });
 			return { done: op };
@@ -175,7 +165,6 @@ describe("acting ops on this node", () => {
 
 describe("acting ops on another machine: the home node's proof", () => {
 	const address = () => `${home.service.machineId}/${homeAgent}`;
-	/** Options from the home node via the relay; the phone signs on the relay's app. */
 	async function sign(
 		op: "git.commit" | "agents.launch" | "hosted.write",
 		target: { agent?: string; machine?: string },
@@ -329,17 +318,14 @@ describe("acting ops on another machine: the home node's proof", () => {
 			params: unknown,
 			assertion: unknown,
 		) => code(relay.service.acting.run(USER, op, target, params, assertion));
-		// Other params than were signed (a relay swapping the payload).
 		let a = await sign("git.commit", { agent: address() }, { message: "ok" });
 		expect(
 			await run("git.commit", { agent: address() }, { message: "evil" }, a),
 		).toBe("bad_assertion");
-		// Another op than was signed.
 		a = await sign("agents.launch", { machine: "home" }, {});
 		expect(await run("git.commit", { agent: address() }, {}, a)).toBe(
 			"bad_assertion",
 		);
-		// Replay: spent on first use, whether or not it verified.
 		a = await sign("git.commit", { agent: address() }, { n: 1 });
 		expect(await run("git.commit", { agent: address() }, { n: 1 }, a)).toBe(
 			"ok",
@@ -367,7 +353,6 @@ describe("acting ops on another machine: the home node's proof", () => {
 					},
 				},
 			]);
-		// The owner with a junk assertion (a `verified` claim is ignored).
 		const [owner] = await frame({
 			kind: "user",
 			login: OWNER,
@@ -375,7 +360,6 @@ describe("acting ops on another machine: the home node's proof", () => {
 			verified: true,
 		});
 		expect(owner).toMatchObject({ ok: false, code: "bad_assertion" });
-		// Another login, an agent, the relay's terminal.
 		const [eve] = await frame({
 			kind: "user",
 			login: "eve@example.com",
@@ -386,7 +370,6 @@ describe("acting ops on another machine: the home node's proof", () => {
 			const [r] = await frame({ kind, node: "relay" });
 			expect(r).toMatchObject({ ok: false, code: "forbidden" });
 		}
-		// An op name that is not an acting op.
 		const [odd] = await relay.fed.post(peer, [
 			{
 				type: "act",
@@ -422,7 +405,6 @@ describe("acting ops on another machine: the home node's proof", () => {
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as { challenge?: string };
 		expect(typeof body.challenge).toBe("string");
-		// A local agent needs no options.
 		const local = await rawApi("relay", "/acting/options", {
 			method: "POST",
 			body: JSON.stringify({ op: "git.commit", agent: relayAgent }),

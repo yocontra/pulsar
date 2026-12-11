@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-/** Subscribes to a CSS media query. */
 export function useMedia(query: string): boolean {
 	const [on, setOn] = useState(() => matchMedia(query).matches);
 	useEffect(() => {

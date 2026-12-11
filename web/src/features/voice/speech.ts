@@ -51,7 +51,6 @@ export function setVoicePrefs(patch: Partial<VoicePrefs>): void {
 	writeJsonStorage(VOICE_PREFS_KEY, next);
 }
 
-/** Strips Markdown syntax into natural spoken text, capped at MAX_SPEECH_CHARS. */
 export function stripMarkdownForSpeech(markdown: string): string {
 	const cleaned = markdown
 		.replace(/```[\s\S]*?```/g, " code block ")

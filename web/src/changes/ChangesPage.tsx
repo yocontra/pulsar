@@ -1,9 +1,3 @@
-/**
- * The phone's changes pages: the changed files (`#/changes/<id>`), and one
- * file's unified diff (`#/changes/<id>?f=<path>`), pushed on the agent's
- * page. Live like the desktop panel.
- */
-
 import { useContext, useState } from "react";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
 import { useSubagent } from "../data/index.ts";
@@ -22,7 +16,6 @@ import { MODE_LABEL, splitPath, unavailableText } from "./model.ts";
 import { changesMode, setChangesMode } from "./panel-state.ts";
 import "./changes.css";
 
-/** A marker follows the same revision key that invalidates the cached diff. */
 function useFileReview(id: string, mode: ChangesMode, cursor?: string) {
 	const prefix = JSON.stringify([id, mode, cursor ?? ""]);
 	const [, refresh] = useState(0);

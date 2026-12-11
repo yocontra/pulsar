@@ -1,7 +1,3 @@
-/**
- * Row and agent actions shared by swipe actions, long-press menus and page
- * toolbars. Menus are Ionic action sheets (loaded lazily).
- */
 import type { AgentRow, SubagentRow, TreeNode } from "../api/types.ts";
 import { issueOf, showIssue } from "../features/issues/open.ts";
 import { fileRoute } from "../lib/file-links.ts";
@@ -25,12 +21,7 @@ import {
 	showActions,
 } from "./ui/actions.ts";
 
-/**
- * Stop is not optimistic (the turn may be over, Face ID may be cancelled):
- * a toast says "Stopping…" at once, then what the daemon answered.
- */
 export async function stopAgent(a: AgentRow | SubagentRow) {
-	// Stays up until the answer replaces it (a slow daemon, a passkey prompt).
 	showToast(`Stopping ${a.name}'s turn…`, "ok", 0);
 	try {
 		const { stopAgentTurn } = await import("../data/index.ts");
@@ -44,7 +35,6 @@ export async function stopAgent(a: AgentRow | SubagentRow) {
 	}
 }
 
-/** Ask before stopping: an action sheet with a destructive button. */
 export async function confirmStop(
 	a: AgentRow | SubagentRow,
 	signal?: AbortSignal,
@@ -83,16 +73,10 @@ async function copy(text: string, what: string) {
 	}
 }
 
-/**
- * Opens a repo, branch or PR page outside the app: a new browser tab, or
- * the system browser from the installed app. Called straight from the tap,
- * so no popup blocker steps in.
- */
 function openExternal(url: string) {
 	window.open(url, "_blank", "noopener,noreferrer");
 }
 
-/** What an agent action does, for its icon in the ••• menu (AgentPage). */
 export type ActionId =
 	| "files"
 	| "pr"
@@ -106,7 +90,6 @@ export type ActionId =
 	| "stop";
 export type AgentButton = ActionButton & { kind: ActionId };
 
-/** "Open Pull Request #n", "Open Branch", "Open Repository", for what's known. */
 function linkButtons(a: AgentRow) {
 	const pr = tagValue(a.tags, "pr");
 	const links: [ActionId, string, string | null][] = [
@@ -123,7 +106,6 @@ function linkButtons(a: AgentRow) {
 		}));
 }
 
-/** Harnesses with modes Pulsar can switch (src/service/controls.ts MODES). */
 const MODE_HARNESSES = new Set([
 	"antigravity",
 	"claude",
@@ -132,7 +114,6 @@ const MODE_HARNESSES = new Set([
 	"omp",
 ]);
 
-/** Long-press menu for an agent. */
 export async function agentMenu(a: AgentRow) {
 	const inRepo =
 		a.repoUrl || issueOf(a)
@@ -156,15 +137,10 @@ export async function agentMenu(a: AgentRow) {
 	});
 }
 
-/**
- * An agent's actions after "Open Conversation" (the agent page's ••• menu
- * lists these): files, links, issue, pin, copy, stop.
- */
 export function agentButtons(a: AgentRow, inRepo: boolean): AgentButton[] {
 	const node = agentNode(a.id);
 	const pinned = node ? isPinned(node.id) : false;
 	return [
-		// The file viewer (features/files), for an agent with a folder.
 		...(a.cwd && !a.id.includes("/sub:")
 			? [
 					{
@@ -193,7 +169,6 @@ export function agentButtons(a: AgentRow, inRepo: boolean): AgentButton[] {
 					},
 				]
 			: []),
-		// Plan mode, YOLO, and the like (features/slash).
 		...(!a.id.includes("/sub:") &&
 		(MODE_HARNESSES.has(a.harness) ||
 			a.capabilities?.modes ||
@@ -228,7 +203,6 @@ export function agentButtons(a: AgentRow, inRepo: boolean): AgentButton[] {
 	];
 }
 
-/** Long-press menu for a machine or project. */
 export async function groupMenu(n: TreeNode) {
 	const pinned = isPinned(n.id);
 	await showActions({

@@ -44,15 +44,11 @@ export const ADMIN_DNS_URL = "https://login.tailscale.com/admin/dns";
 const ADMIN_MACHINES_URL = "https://login.tailscale.com/admin/machines";
 
 export interface TailscalePeer {
-	/** Short MagicDNS name. */
 	name: string;
-	/** `studio.tail1234.ts.net` (or `studio.<Headscale base domain>`). */
 	dnsName: string;
 	os: string;
 	online: boolean;
-	/** Signed in as the same Tailscale user as this node. */
 	sameUser: boolean;
-	/** A tagged node (no user); joins only with `pulsar mesh allow`. */
 	tagged: boolean;
 }
 
@@ -68,9 +64,7 @@ export type TailscaleState =
 			version: string;
 			magicDns: boolean;
 			peers: TailscalePeer[];
-			/** This tailnet's MagicDNS suffix. */
 			suffix: string | null;
-			/** tailscale.com or a self-hosted control server (Headscale). */
 			control: ControlPlane;
 	  };
 
@@ -84,7 +78,6 @@ const BACKEND_STATES = {
 	Stopped: "stopped",
 } as const;
 
-/** Parses `tailscale status --json` into the setup's view of Tailscale. */
 export function parseTailscaleState(json: unknown): TailscaleState {
 	const s = (json ?? {}) as {
 		BackendState?: string;
@@ -142,7 +135,6 @@ export function parseTailscaleState(json: unknown): TailscaleState {
 		control: controlFromSuffix(suffix),
 		self,
 		version: (s.Version ?? "").split("-")[0] ?? "",
-		// Older clients lack CurrentTailnet; a MagicDNS suffix means it is on.
 		magicDns: s.CurrentTailnet
 			? s.CurrentTailnet.MagicDNSEnabled === true
 			: !!s.MagicDNSSuffix,
@@ -159,7 +151,6 @@ export async function readTailscale(
 	try {
 		json = JSON.parse(r.stdout);
 	} catch {}
-	// `status` exits non-zero when stopped or logged out but still prints JSON.
 	if (json && typeof json === "object" && "BackendState" in json) {
 		const state = parseTailscaleState(json);
 		if (state.kind === "missing" || state.kind === "unknown") return state;
@@ -175,7 +166,6 @@ export async function readTailscale(
 	};
 }
 
-/** One line: what is wrong with Tailscale and how to fix it. Null when it runs. */
 export function tailscaleFix(
 	state: TailscaleState,
 	platform: NodeJS.Platform,
@@ -203,7 +193,6 @@ export function tailscaleFix(
 	}
 }
 
-/** The fix for MagicDNS being off, for this control server. */
 export function magicDnsFix(control: ControlPlane): string {
 	return control.kind === "custom"
 		? "MagicDNS is off. Turn it on in the control server's config (Headscale: dns.magic_dns: true and a dns.base_domain)"
@@ -213,13 +202,10 @@ export function magicDnsFix(control: ControlPlane): string {
 export interface PulsarProbe {
 	version: string;
 	machine: string;
-	/** Federation protocol range (peers only, from `/fed/v1/hello`). */
 	fedProtocol?: [number, number];
-	/** The port it answered on. */
 	port?: number;
 }
 
-/** Queries this node's own `/api/v1/hello`; null on timeout or error. */
 async function probePulsar(
 	dnsName: string,
 	port: number,
@@ -243,7 +229,6 @@ async function probePulsar(
 	}
 }
 
-/** Probes a peer via `/fed/v1/hello` on `port` then `DEFAULT_FED_PORT`. */
 export async function probePeerPulsar(
 	dnsName: string,
 	port: number,
@@ -251,7 +236,6 @@ export async function probePeerPulsar(
 	timeoutMs: number,
 	suffix: string | null,
 ): Promise<PulsarProbe | null> {
-	// Like the daemon's federation: this tailnet's MagicDNS names only, never a redirect.
 	if (!isTailnetName(dnsName, suffix)) return null;
 	const name = dnsName.split(".")[0]!;
 	for (const p of [...new Set([port, DEFAULT_FED_PORT])]) {
@@ -282,7 +266,6 @@ export interface PeerReport {
 	pulsar: PulsarProbe | null;
 }
 
-/** Lists same-user and tagged peers, probing only nodes in the pool. */
 export async function probePeers(
 	peers: TailscalePeer[],
 	port: number,
@@ -306,10 +289,6 @@ export async function probePeers(
 	);
 }
 
-/**
- * One line per peer, e.g. `studio (macOS): pulsar 2.0.0, linked`. `link`
- * is the running daemon's view of it (its federation), when known.
- */
 export function peerLine(
 	r: PeerReport,
 	link?: Pick<PoolMachine, "link" | "reason">,
@@ -345,11 +324,6 @@ export function peerLine(
 	return `${what}: Pulsar ${r.pulsar.version}${port}${state ? `, ${state}` : ""}`;
 }
 
-/**
- * A warning when this machine is a laptop that sleeps with the lid closed
- * (it then drops off the mesh). Null on desktops, servers, or when sleep is
- * turned off.
- */
 async function laptopSleepWarning(
 	run: CommandRunner,
 	platform: NodeJS.Platform,
@@ -372,7 +346,6 @@ async function laptopSleepWarning(
 	return null;
 }
 
-/** The app's URL as a terminal QR code (uqr). */
 export async function terminalQr(url: string): Promise<string> {
 	const { renderUnicodeCompact } = await import("uqr");
 	return renderUnicodeCompact(url, { border: 2 });
@@ -385,25 +358,14 @@ export interface MeshDeps {
 	service: ServiceEnv;
 	port?: number;
 	log: (line: string) => void;
-	/**
-	 * Shows a fix and waits for Enter to check again. Resolves false when
-	 * there is no terminal to wait in (`--yes`, CI) or the user gives up.
-	 */
 	waitEnter: (prompt: string) => Promise<boolean>;
-	/** Turns the app on for this node (the `remote` setting). */
 	enableRemote: () => void;
-	/** Folder for the node certificate (default `<state>/tls`). */
 	certDir?: string;
-	/** The operator's own certificate (`--cert/--key/--ca` or the setting): used instead of `tailscale cert`. */
 	tls?: TlsFiles | null;
-	/** Keeps the operator's certificate in the settings once it checks out. */
 	saveTls?: (tls: TlsFiles) => void;
-	/** `--rp-id`: checked against this node's name, then kept with `saveRpId`. */
 	rpId?: string;
 	saveRpId?: (rpId: string) => void;
-	/** The clock for certificate checks (tests). */
 	now?: number;
-	/** How many times to ask the app's `/hello` after the service starts (default 20, 0.5 s apart). */
 	appWaitTries?: number;
 }
 
@@ -413,7 +375,6 @@ export interface MeshResult {
 	service?: InstallResult;
 }
 
-/** Validates the operator's certificate for `dnsName` and trusts its root. */
 export function certOk(
 	own: TlsFiles,
 	dnsName: string,
@@ -439,7 +400,6 @@ export function certOk(
 	return true;
 }
 
-/** Checks whether the RP id is valid or per-machine only. */
 export function rpIdCheck(
 	dnsName: string,
 	override?: string,
@@ -459,7 +419,6 @@ export function rpIdCheck(
 		: null;
 }
 
-/** Configures Tailscale, node TLS, always-on service, and probes peers. */
 export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	const { log } = deps;
 	const port = deps.port ?? DEFAULT_PORT;
@@ -468,7 +427,6 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	const bad = (m: string) => log(`  ${style.sym.err} ${style.inlineCode(m)}`);
 	const warn = (m: string) => log(`  ${style.sym.warn} ${style.inlineCode(m)}`);
 
-	// 1. Tailscale installed, running, signed in, MagicDNS on.
 	let ts: TailscaleState;
 	for (;;) {
 		ts = await readTailscale(deps.tailscale);
@@ -502,7 +460,6 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 		}
 	}
 
-	// 2. The node certificate: the operator's own, else `tailscale cert`.
 	const own = deps.tls ?? null;
 	if (own) {
 		if (!certOk(own, ts.self.dnsName, { ok, bad, warn }, deps.now))
@@ -539,13 +496,10 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	}
 	const self = ts.self;
 
-	// 3. The app on, served by the always-on service.
 	deps.enableRemote();
 	let service: InstallResult | undefined;
 	if (!(await serviceManagerAvailable(deps.service))) {
 		ok(`app on (port ${port})`);
-		// A container or a Linux box without a systemd user session: the
-		// rest of setup still applies; the daemon is started by hand.
 		warn(
 			"no service manager (no systemd user session): keep the daemon running yourself, e.g. `tmux new -d -s pulsar 'pulsar daemon --service'`",
 		);
@@ -572,7 +526,6 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 					`The service stops when you log out. To keep it running: loginctl enable-linger ${user}`,
 				);
 		}
-		// The service just (re)started: wait a bounded time for the app to answer.
 		const wait =
 			deps.service.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
 		let answered: PulsarProbe | null = null;
@@ -589,7 +542,6 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	const sleepy = await laptopSleepWarning(deps.run, platform);
 	if (sleepy) warn(sleepy);
 
-	// 4. The pool.
 	const reports = await probePeers(
 		ts.peers,
 		port,
@@ -606,16 +558,11 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 		for (const r of reports) log(`  · ${peerLine(r)}`);
 	}
 
-	// 5. The app's URL; `meshOutro` prints it with the QR code last.
 	const url = await appUrl({ mode: "tailscale", port }, async () => self);
 	if (!url) return { ok: false, service };
 	return { ok: true, url, service };
 }
 
-/**
- * The end of `pulsar mesh on`: the app's URL, a QR code, and the home-screen
- * hint. `qr: false` when a QR code was just shown (the passkey's): one is enough.
- */
 export async function meshOutro(
 	url: string,
 	log: (line: string) => void,

@@ -12,7 +12,6 @@ import {
 export interface PlatformCommand {
 	cmd: string;
 	args: string[];
-	/** Set for cmd.exe, whose command line is already quoted. */
 	windowsVerbatimArguments?: boolean;
 }
 
@@ -58,7 +57,6 @@ function escapeArgument(arg: string, doubleEscapeMetaChars: boolean): string {
 	return doubleEscapeMetaChars ? quoted.replace(META_CHARS, "^$1") : quoted;
 }
 
-/** Wraps a non-executable Windows target (`.cmd`, `.bat`, script) in `cmd.exe`. */
 export function cmdShellCommand(
 	cmd: string,
 	args: string[],
@@ -108,14 +106,12 @@ export async function resolveCommandAsync(
 		return resolveWithExts(cwd ? resolve(cwd, cmd) : cmd, exts);
 	for (const dir of envValue(env, "PATH").split(delimiter)) {
 		if (!dir) continue;
-		// An extensionless script earlier on PATH wins over a later .exe.
 		const hit = await resolveWithExts(join(dir, cmd), exts);
 		if (hit) return hit;
 	}
 	return undefined;
 }
 
-/** Async version of `shebangInterpreter` for runtime daemon/exec paths. */
 export async function shebangInterpreterAsync(
 	file: string,
 ): Promise<string | null> {
@@ -134,10 +130,6 @@ export async function shebangInterpreterAsync(
 	return parseShebang(buf.subarray(0, n).toString("utf8"));
 }
 
-/**
- * Async version of `platformCommand` with zero synchronous filesystem calls,
- * safe for the daemon and MCP server event loops.
- */
 export async function platformCommandAsync(
 	cmd: string,
 	args: string[],
@@ -161,10 +153,6 @@ export async function platformCommandAsync(
 	return cmdShellCommand(resolved, launchArgs, resolved, env);
 }
 
-/**
- * Ends a process and everything it started. Windows has no process groups
- * to signal: taskkill walks the tree instead.
- */
 export function killTree(pid: number, signal: NodeJS.Signals): void {
 	if (isWindows()) {
 		try {
@@ -176,23 +164,17 @@ export function killTree(pid: number, signal: NodeJS.Signals): void {
 					if (!err) return;
 					try {
 						process.kill(pid, signal);
-					} catch {
-						// Already gone.
-					}
+					} catch {}
 				},
 			).on("error", () => {});
 		} catch {
 			try {
 				process.kill(pid, signal);
-			} catch {
-				// Already gone.
-			}
+			} catch {}
 		}
 		return;
 	}
 	try {
 		process.kill(-pid, signal);
-	} catch {
-		// Already gone.
-	}
+	} catch {}
 }

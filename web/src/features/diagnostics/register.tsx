@@ -1,8 +1,3 @@
-/**
- * Diagnostics: `pulsar doctor` for every machine in the pool. The page,
- * its Cmd-K command and a Settings section that opens it. Metadata and
- * lazy chunks only (this file is in the first load).
- */
 import { lazy } from "../../lib/lazy.tsx";
 import {
 	registerCommand,

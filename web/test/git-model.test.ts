@@ -1,8 +1,3 @@
-/**
- * The git actions' choices (web/src/features/git/model.ts): which quick
- * action a worktree gets, why an action is off, and the texts drafted
- * without AI (commit message, branch name, the fix request).
- */
 import { describe, expect, test } from "bun:test";
 import type { ChangedFile, GitStatus } from "../src/api/types.ts";
 import {
@@ -55,17 +50,13 @@ describe("quickAction", () => {
 			steps: ["commit", "push", "pr"],
 		});
 		expect(q({ dirty: 2, pr: PR }).label).toBe("Commit & push");
-		// The default branch: no PR from it.
 		expect(q({ dirty: 1, branch: "main", onDefault: true }).label).toBe(
 			"Commit & push",
 		);
-		// No GitHub, or gh not usable: no PR step.
 		expect(q({ dirty: 1, github: false }).label).toBe("Commit & push");
 		expect(q({ dirty: 1, gh: "missing" }).label).toBe("Commit & push");
-		// No remote, or behind it: commit only.
 		expect(q({ dirty: 1, remote: null }).label).toBe("Commit");
 		expect(q({ dirty: 1, behind: 1 }).label).toBe("Commit");
-		// Detached: commit (the dialog asks for a branch).
 		expect(q({ dirty: 1, branch: null }).steps).toEqual(["commit"]);
 	});
 
@@ -79,7 +70,6 @@ describe("quickAction", () => {
 			steps: [],
 			href: PR.url,
 		});
-		// A merged PR: a new one can be opened.
 		expect(q({ pr: { ...PR, state: "merged" } }).label).toBe("Create PR");
 	});
 

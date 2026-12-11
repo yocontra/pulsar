@@ -32,7 +32,6 @@ afterEach(() => {
 
 describe("nameFromHarness", () => {
 	test.each([
-		// omp's generated titles: emoji and category go.
 		[
 			"🐝 SWARM: Swarm-review first program and harness",
 			"auto",
@@ -43,22 +42,17 @@ describe("nameFromHarness", () => {
 			"auto",
 			"fix-omp-web-search-ollama-dependency",
 		],
-		// A rename keeps its prefix: the user typed it.
 		["API: gateway", "user", "api-gateway"],
-		// Codex thread names and user renames.
 		["Recover TODO and audit game", "user", "recover-todo-and-audit-game"],
 		["pulsar-remote", "user", "pulsar-remote"],
 		["My Reviewer", "user", "my-reviewer"],
-		// Short names keep their last word, whatever it is.
 		["Sign in", "user", "sign-in"],
 		["single sign on", "auto", "single-sign-on"],
-		// A long title is cut at a word boundary, never on a dangling word.
 		[
 			"Investigate the flaky federation test and the outbox retry path",
 			"auto",
 			"investigate-the-flaky-federation-test",
 		],
-		// A category with nothing after it is the name.
 		["DOCS:", "auto", "docs"],
 	] as const)("%s (%s) -> %s", (raw, source, want) => {
 		expect(nameFromHarness(raw, source)).toBe(want);
@@ -104,7 +98,6 @@ describe("registry naming", () => {
 	};
 	const input = (over: Partial<UpsertInput> = {}): UpsertInput => ({
 		harness: "omp",
-		// Session ids, not pids: a pid that is not alive reads as gone.
 		sessionId: "s1",
 		pid: null,
 		cwd: "/x/bug-bounties",
@@ -160,10 +153,8 @@ describe("registry naming", () => {
 			reg.applyHarnessName(a, "Audit target selection", "auto");
 			expect(a.name).toBe("audit-target-selection");
 			expect(updates).toEqual(["audit-target-selection"]);
-			// Same name again: nothing happens.
 			reg.applyHarnessName(a, "Audit target selection", "auto");
 			expect(updates).toHaveLength(1);
-			// Old and new names both reach it; the id always does.
 			expect(
 				reg.resolveTargets("omp@bug-bounties", me).map((t) => t.id),
 			).toEqual([a.id]);
@@ -171,9 +162,7 @@ describe("registry naming", () => {
 				reg.resolveTargets("audit-target-selection", me).map((t) => t.id),
 			).toEqual([a.id]);
 			expect(reg.resolveTargets(a.id, me).map((t) => t.id)).toEqual([a.id]);
-			// Re-registering (the MCP server's hello, no name in it) keeps the name.
 			expect(reg.upsert(input()).name).toBe("audit-target-selection");
-			// After the grace period the old name is free and resolves to nobody.
 			setSystemTime(new Date(Date.now() + FORMER_NAME_MS + 1000));
 			expect(reg.resolveTargets("omp@bug-bounties", me)).toEqual([]);
 		} finally {
@@ -228,7 +217,6 @@ describe("registry naming", () => {
 			expect(a.name).toBe("omp@bug-bounties");
 			expect(a.meta.harnessName).toBeUndefined();
 			expect(reg.resolveTargets("named", me).map((t) => t.id)).toEqual([a.id]);
-			// A chosen name never goes back.
 			reg.setIdentity(a, { name: "mine" });
 			reg.applyHarnessName(a, "Again", "user");
 			reg.applyHarnessName(a, "", "user");
@@ -246,7 +234,6 @@ describe("registry naming", () => {
 			const a = reg.upsert(input({ meta }));
 			const b = reg.upsert(input({ sessionId: "s2", meta }));
 			expect([a.name, b.name]).toEqual(["fix-login", "fix-login-2"]);
-			// Scans and hellos repeat the same name: the suffix stays.
 			expect(reg.upsert(input({ sessionId: "s2", meta })).name).toBe(
 				"fix-login-2",
 			);
@@ -443,7 +430,6 @@ describe("registry naming", () => {
 						meta: { harnessName: title, harnessNameSource: "auto" },
 					}),
 				);
-			// A placeholder title is no name.
 			expect(oc("New session - 2026-11-18T10:00:00.000Z").name).toBe(
 				"opencode@bug-bounties",
 			);
@@ -567,7 +553,6 @@ describe("registry naming", () => {
 			);
 			reg.applyHarnessName(moved, "Recover TODO", "user");
 			expect(reg.get(moved.id)?.name).toBe("recover-todo");
-			// A self-chosen name moves with the connection and sticks.
 			reg.setIdentity(moved, { name: "picked" });
 			const again = svc.registerAgent(
 				caller,
@@ -576,7 +561,6 @@ describe("registry naming", () => {
 			expect(again.name).toBe("picked");
 			reg.applyHarnessName(again, "Other", "user");
 			expect(again.name).toBe("picked");
-			// A thread id with a saved chosen name keeps it over the old one.
 			store.saveIdentity(
 				"codex:t-3",
 				{ name: "saved-pick", tags: [], activity: null, inbound: "accept" },
@@ -604,12 +588,11 @@ describe("Codex thread names", () => {
 		const index = new CodexNameIndex(() => file);
 		const line = (id: string, name: string) =>
 			`${JSON.stringify({ id, thread_name: name, updated_at: "2026-11-18" })}\n`;
-		await index.refresh(); // no file yet
+		await index.refresh();
 		expect(index.get("t1")).toBeUndefined();
 		writeFileSync(file, line("t1", "First") + line("t2", "Other"));
 		await index.refresh();
 		expect(index.get("t1")).toBe("First");
-		// A rename is a new line; half a line waits for the rest.
 		const next = line("t1", "Renamed");
 		appendFileSync(file, next.slice(0, 10));
 		await Promise.all([index.refresh(), index.refresh()]);
@@ -617,7 +600,6 @@ describe("Codex thread names", () => {
 		appendFileSync(file, `${next.slice(10)}not json\n`);
 		await index.refresh();
 		expect(index.get("t1")).toBe("Renamed");
-		// Rewritten smaller: read again from the start.
 		writeFileSync(file, line("t3", "Third"));
 		await index.refresh();
 		expect(index.get("t3")).toBe("Third");
@@ -675,7 +657,6 @@ describe("pi/omp extension names", () => {
 			name: "A",
 			source: "user",
 		});
-		// The API's getSessionName when the context has none.
 		expect(hostSessionName("pi", {}, { getSessionName: () => "B" })).toEqual({
 			name: "B",
 			source: "user",
@@ -725,7 +706,6 @@ describe("pi/omp extension names", () => {
 			await fire("turn_end");
 			await until(() => me()?.name === "my-audit");
 			expect(me()?.meta.harnessNameSource).toBe("auto");
-			// `/new`: the next session has no name yet; the old one goes.
 			name = undefined;
 			await fire("session_start");
 			await until(() => me()?.meta.harnessName === undefined);

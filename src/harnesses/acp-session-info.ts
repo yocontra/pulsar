@@ -4,7 +4,6 @@ import { neutralizeHumanTag } from "../human-tag.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { acpContentText, acpMessageChunk } from "./acp-content.ts";
 
-/** Provider titles are display text, independent of Pulsar names and addresses. */
 export function conversationTitle(value: unknown): string {
 	if (typeof value !== "string") return "";
 	return neutralizeHumanTag(value.slice(0, 2048))

@@ -1,8 +1,3 @@
-/**
- * The Needs You tab: permissions, plans, questions and terminal waits, each group an
- * inset list (Konsta) of the same rows as Home's needs summary. A tap opens
- * the approval or the agent. The tab's badge counts the same items.
- */
 import { InboxIcon } from "lucide-react";
 import {
 	attentionAction,

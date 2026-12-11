@@ -1,13 +1,3 @@
-/**
- * The composer's attachments, `@` file menu and Stop (lib/registry.tsx
- * slots `composer.left`, `composer.top`, `composer.right`).
- *
- * Files upload as soon as they are added: one Prove Human check for the
- * batch (the manifest of names, sizes and hashes; on another machine its
- * home node checks the passkey itself), then each file's bytes. Send waits
- * until every file is saved; the message then names them (Attached: lines,
- * lib/composer-draft.ts).
- */
 import {
 	FileIcon,
 	FileTextIcon,
@@ -60,10 +50,8 @@ import "./composer.css";
 const MAX_FILES = 10;
 const IMAGE_MAX = 10 * 1024 * 1024;
 const FILE_MAX = 25 * 1024 * 1024;
-/** A paste this long becomes a .txt attachment. */
 const LARGE_PASTE = 32 * 1024;
 
-/** Attachments go to one agent's machine: only a composer for one agent. */
 const agentOf = (p: ComposerSlotProps): string | null => {
 	if (!can("attachments")) return null;
 	if (p.viaParent)
@@ -82,14 +70,10 @@ const forwardedChildOf = (p: ComposerSlotProps): string | undefined => {
 	const child = p.target.ids[0];
 	const parent = p.target.forwardAttachmentParent;
 	if (!child || !parent || !child.startsWith(`${parent}/sub:`)) return;
-	// The signed manifest is evaluated on the parent's home machine.
 	const slash = parent.indexOf("/");
 	return slash < 0 ? child : child.slice(slash + 1);
 };
 
-// ------------------------------------------------------------- uploading
-
-/** The open upload each draft file belongs to, for its bytes and a Retry. */
 const uploads = new Map<
 	string,
 	{
@@ -120,7 +104,6 @@ function nonce(): string {
 let seq = 0;
 const newKey = () => `f${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-/** Adds files to the draft and uploads them (checks the limits first). */
 export async function attachFiles(
 	draft: ComposerDraft,
 	agent: string,
@@ -206,7 +189,6 @@ async function uploadBatch(
 			{ body: { manifest } },
 		);
 	} catch (e) {
-		// Prove Human closed: the files were never sent anywhere.
 		if (e instanceof ProveCancelled) {
 			for (const f of ok) draft.remove(f.key);
 			return;
@@ -242,7 +224,6 @@ async function putFile(draft: ComposerDraft, key: string, retrying = false) {
 		error: null,
 		abort,
 	});
-	// Removed (or the draft cleared) while it uploaded: nothing more to show.
 	const gone = () =>
 		abort.signal.aborted || !draft.files.value.some((x) => x.key === key);
 	try {
@@ -293,7 +274,6 @@ async function putFile(draft: ComposerDraft, key: string, retrying = false) {
 			uploads.delete(key);
 			return;
 		}
-		// The upload is gone (expired, or the daemon restarted): Retry opens a new one.
 		const grantLost =
 			e instanceof ApiError && (e.code === "gone" || e.code === "not_found");
 		if (grantLost) uploads.delete(key);
@@ -306,7 +286,6 @@ async function putFile(draft: ComposerDraft, key: string, retrying = false) {
 	}
 }
 
-/** Retry: the same upload while it is open, else a new one (a new check). */
 async function retry(
 	draft: ComposerDraft,
 	agent: string,
@@ -323,8 +302,6 @@ async function retry(
 	draft.update(key, { state: "preparing", error: null, progress: 0 });
 	await uploadBatch(draft, agent, [f], forwardTo);
 }
-
-// ------------------------------------------------------------ attach button
 
 function AttachButtonImpl(p: ComposerSlotProps) {
 	const agent = agentOf(p);
@@ -375,8 +352,6 @@ function AttachButtonImpl(p: ComposerSlotProps) {
 				{inputs}
 			</>
 		);
-	// Phone: Photo Library and Choose Files in the composer's + menu; the
-	// inputs stay here so a pick outlives the menu.
 	return (
 		<AttachActions
 			files={files}
@@ -415,8 +390,6 @@ function AttachActions({
 	return <>{inputs}</>;
 }
 export const AttachButton = observer(AttachButtonImpl);
-
-// ------------------------------------------------- tiles, drop, paste, @
 
 function ComposerTopImpl(p: ComposerSlotProps) {
 	const agent = agentOf(p);
@@ -601,7 +574,6 @@ function Tile({
 	);
 }
 
-/** Files dropped on the composer, and images or long text pasted into it. */
 function useDropAndPaste(
 	p: ComposerSlotProps,
 	agent: string | null,
@@ -647,7 +619,6 @@ function useDropAndPaste(
 			const data = e.clipboardData;
 			if (!data) return;
 			const text = data.getData("text/plain");
-			// Text wins: Excel, Numbers and Word copy an image of the cells too.
 			if (text) {
 				if (text.length < LARGE_PASTE) return;
 				e.preventDefault();
@@ -666,7 +637,6 @@ function useDropAndPaste(
 		zone.addEventListener("dragleave", leave);
 		zone.addEventListener("drop", drop);
 		ta.addEventListener("paste", paste);
-		// Drops and pastes are taken from here on (tests wait for this).
 		zone.dataset.attach = "ready";
 		return () => {
 			delete zone.dataset.attach;
@@ -679,8 +649,6 @@ function useDropAndPaste(
 	}, [p.textarea, agent, setDragging]);
 }
 
-// ---------------------------------------------------------------- @ menu
-
 const baseName = (path: string) => {
 	const p = path.replace(/\/$/, "");
 	return p.slice(p.lastIndexOf("/") + 1) || p;
@@ -691,7 +659,6 @@ const dirName = (path: string) => {
 	return i > 0 ? p.slice(0, i) : "";
 };
 
-/** The `@word` the caret is in, or null. */
 function tokenAt(ta: HTMLTextAreaElement): { start: number; q: string } | null {
 	if (ta.selectionStart !== ta.selectionEnd) return null;
 	const before = ta.value.slice(0, ta.selectionStart);
@@ -716,10 +683,6 @@ function removeMention(p: ComposerSlotProps, path: string) {
 
 const MENU_ID = "composer-mentions";
 
-/**
- * The `@` menu, docked above the composer: its element (or null), and the
- * field's text (for the chips of picked paths).
- */
 function useMentions(
 	p: ComposerSlotProps,
 	agent: string | null,
@@ -746,7 +709,6 @@ function useMentions(
 		deps: [p.draft],
 		onPick: (h, o, ta) => {
 			const path = h.kind === "dir" ? `${h.path}/` : h.path;
-			// A folder keeps the menu open on what it holds.
 			setInputValue(
 				ta,
 				`@${path}${h.kind === "dir" ? "" : " "}`,
@@ -759,7 +721,6 @@ function useMentions(
 			return { keepOpen: h.kind === "dir" };
 		},
 		onExtraKeyDown: (e, ta) => {
-			// A picked `@path` deletes like one character.
 			if (e.key === "Backspace" && ta.selectionStart === ta.selectionEnd) {
 				const before = ta.value.slice(0, ta.selectionStart);
 				for (const m of p.draft.mentions.value) {
@@ -781,7 +742,6 @@ function useMentions(
 		},
 	});
 
-	// Search as the query changes (debounced, the last one wins).
 	const q = open?.q ?? null;
 	useEffect(() => {
 		if (q === null || !agent) return;
@@ -823,7 +783,6 @@ function useMentions(
 						: reason === "unsupported"
 							? "That machine runs an older Pulsar."
 							: (reason ?? "No matching files or folders.");
-	// Docked above the whole composer (the field's box clips what overflows it).
 	return [
 		<ComposerListbox
 			key={MENU_ID}
@@ -849,7 +808,6 @@ function useMentions(
 							tabIndex={-1}
 							aria-selected={i === active}
 							className="mention-item"
-							// Keep the field's focus and caret.
 							onMouseDown={(e) => {
 								e.preventDefault();
 								pick(h);
@@ -881,8 +839,6 @@ function useMentions(
 	];
 }
 
-// ------------------------------------------------------------------ Stop
-
 function ComposerStopImpl(p: ComposerSlotProps) {
 	const agent = p.target.kind === "agent" ? p.target.agent : null;
 	const stopping = useStopping(agent?.id ?? "");
@@ -892,7 +848,6 @@ function ComposerStopImpl(p: ComposerSlotProps) {
 		<button
 			type="button"
 			className={p.compact ? "m-send att-stop" : "send-btn att-stop"}
-			// Named apart from the header's Stop, which stays "Stop".
 			aria-label={stopping ? "Stopping…" : "Stop turn"}
 			title={label}
 			disabled={stopping}

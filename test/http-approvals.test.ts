@@ -92,7 +92,6 @@ describe("approvals over HTTP", () => {
 
 	test("registering needs no code; it's audited, announced and listed; the operator can remove one", async () => {
 		const s = await rig.openSse();
-		// A spare key, removed again below.
 		const spare = await rig.enrollPasskey({ label: "Old phone" });
 		await until(() =>
 			s.events.some((e) =>
@@ -105,7 +104,6 @@ describe("approvals over HTTP", () => {
 		);
 		expect(list.body.items.map((p) => p.label)).toEqual(["Old phone"]);
 		const removePath = `/passkeys/${encodeURIComponent(list.body.items[0]!.id)}/remove`;
-		// Without a passkey session (Face ID / Touch ID), removal is refused.
 		const unverified = await api<{ error: { code: string } }>(
 			"POST",
 			removePath,
@@ -135,8 +133,6 @@ describe("approvals over HTTP", () => {
 		await s.close();
 
 		auth = await rig.enrollPasskey({ label: "iPhone" });
-		// No code for a second device either: the operator's identity and the
-		// passkey's user verification are the proof.
 		const again = await api("POST", "/passkeys/register/options", {
 			label: "Mac",
 		});
@@ -251,7 +247,6 @@ describe("approvals over HTTP", () => {
 		expect(got.body.kind).toBe("question");
 		expect(got.body.prompt.kind).toBe("question");
 		const answer = { kind: "question", answers: { "Which db?": ["SQLite"] } };
-		// An answer that isn't an option (free text is allowed) vs a malformed one.
 		const malformed = await api("POST", `${path}/options`, {
 			decision: "answer",
 			answer: { kind: "question", answers: { "Which db?": ["a", "b"] } },
@@ -264,7 +259,6 @@ describe("approvals over HTTP", () => {
 		);
 		expect(o.status).toBe(200);
 		const assertion = auth.assert(o.body.options);
-		// The signature covers the answer: another answer with it is refused.
 		const swapped = await api("POST", `${path}/decide`, {
 			decision: "answer",
 			answer: { kind: "question", answers: { "Which db?": ["Postgres"] } },

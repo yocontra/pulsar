@@ -3,7 +3,6 @@ import { obj } from "../transcripts/summary.ts";
 import { MAX_CHILDREN } from "./acp-child-index.ts";
 import { GOOSE_SESSION, gooseFinishedDelegates } from "./goose-children.ts";
 
-/** Goose identifies delegates by matching tool start and completion on the same ACP connection. */
 export class GooseDelegates {
 	private readonly calls = new Set<string>();
 	private readonly pending = new Map<string, Set<string>>();

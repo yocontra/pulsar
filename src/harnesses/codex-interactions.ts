@@ -5,15 +5,6 @@ import { statAsync, tailAsync } from "../util.ts";
 import { type CodexPlan, codexPlanIn } from "./codex-plan-review.ts";
 import type { ServerPrompt } from "./types.ts";
 
-/**
- * Codex prompts read from the rollout, shown read-only: the fallback for a
- * thread the app-server daemon doesn't run (a TUI started with
- * `--no-daemon`), whose prompts only its own terminal can answer. Threads
- * in the daemon are answered from the app (codex-watch.ts). The rollout
- * records the model's call before the answer, so an unanswered call there
- * is a pending prompt: the app shows a read-only card.
- */
-
 interface Line {
 	type?: string;
 	payload?: {
@@ -26,7 +17,6 @@ interface Line {
 	};
 }
 
-/** Prompts still waiting in one rollout's text (its tail). */
 export function codexPendingIn(
 	text: string,
 ): Omit<ServerPrompt, "sessionId">[] {
@@ -89,7 +79,6 @@ export function codexPendingIn(
 	return [...calls.values()].filter((c) => !done.has(c.key));
 }
 
-/** `request_user_input` arguments: `{questions: [{id, header, question, options, isOther, isSecret}]}`. */
 function questionPrompt(args: string | undefined): InteractionPrompt | null {
 	let a: { questions?: unknown };
 	try {
@@ -100,7 +89,6 @@ function questionPrompt(args: string | undefined): InteractionPrompt | null {
 	return codexQuestions(a.questions);
 }
 
-/** Codex's questions (`request_user_input`, the app-server's `requestUserInput`) as a card. */
 export function codexQuestions(questions: unknown): InteractionPrompt | null {
 	const list = Array.isArray(questions)
 		? (questions as Record<string, unknown>[])
@@ -119,10 +107,8 @@ export function codexQuestions(questions: unknown): InteractionPrompt | null {
 	});
 }
 
-/** How much of a rollout's end is read for its pending calls. */
 const TAIL_BYTES = 256 * 1024;
 
-/** Each rollout's pending calls, kept while its size and mtime stay the same. */
 const pendingCache = new Map<
 	string,
 	{
@@ -133,10 +119,8 @@ const pendingCache = new Map<
 	}
 >();
 
-/** Bytes read from rollouts so far (tests check that unchanged files are not re-read). */
 export const codexReadStats = { bytes: 0 };
 
-/** A rollout's unchanged prompt and plan state shares one bounded read. */
 async function codexPendingFile(file: string) {
 	const st = await statAsync(file);
 	if (!st) return null;
@@ -161,10 +145,6 @@ export async function codexPendingPlan(
 	return file ? ((await codexPendingFile(file))?.plan ?? null) : null;
 }
 
-/**
- * Pending prompts of every live Codex thread. A rollout that has not changed
- * since the last poll is not read again: most polls only stat each file.
- */
 export async function codexPending(
 	agents: Agent[],
 	rollout: (threadId: string) => Promise<string | null>,
@@ -173,7 +153,6 @@ export async function codexPending(
 	const out: ServerPrompt[] = [];
 	const seen = new Set<string>();
 	for (const a of agents) {
-		// Codex reports no busy/idle: every live thread is checked.
 		if (!a.sessionId || a.status === "gone") continue;
 		const file = await rollout(a.sessionId);
 		if (!file) continue;
@@ -186,7 +165,6 @@ export async function codexPending(
 			if (prompt) out.push(prompt);
 		}
 	}
-	// Threads that ended (or left the registry) drop out of the cache.
 	for (const file of pendingCache.keys())
 		if (!seen.has(file)) pendingCache.delete(file);
 	return out;

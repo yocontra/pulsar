@@ -2,31 +2,20 @@ import { writeSync } from "node:fs";
 import { styleText } from "node:util";
 import { colorEnabled } from "../style.ts";
 
-/**
- * The Pulsar logo (docs/assets/logo.svg) as ASCII art: an orange core, three
- * rings from blue to violet, four satellite dots. `pulsar setup` plays it as a
- * short "shimmer reveal": every cell starts as a random glyph and settles from
- * the core outward, then one bright band sweeps across.
- */
-
 type Element = "core" | "dot" | "r1" | "r2" | "r3";
 type RGB = readonly [number, number, number];
 
 interface Cell {
 	ch: string;
 	el: Element;
-	/** 0 at the centre, 1 at the outer ring. */
 	dist: number;
-	/** The svg-space point the cell samples, for the ring gradient. */
 	x: number;
 	y: number;
-	/** Index of the dot, for its colour. */
 	dot?: number;
 }
 
 const W = 29;
 const H = 13;
-/** Rows of the grid that hold any glyph (the top and bottom rows are empty). */
 const TOP = 1;
 const ROWS = H - 2;
 const DOTS: readonly [number, number, number, RGB][] = [
@@ -60,7 +49,6 @@ function hit(el: Element, x: number, y: number, r: number): number {
 	return Math.abs(r - ring.r) <= ring.w / 2 ? 0 : -1;
 }
 
-/** Samples the svg geometry onto the grid, 8×16 points per cell. */
 function buildGrid(): (Cell | null)[][] {
 	const grid: (Cell | null)[][] = [];
 	const SX = 8;
@@ -130,7 +118,6 @@ function cellColor(c: Cell): RGB {
 	return lerp(BG, ring, RING[c.el].o);
 }
 
-/** Deterministic noise in [0, 1) for a cell and a frame. */
 function noise(a: number, b: number, c: number): number {
 	let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
 	h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -155,15 +142,12 @@ function paint(ch: string, rgb: RGB, mode: ColorMode, el: Element): string {
 	return `\x1b[38;2;${r};${g};${b}m${ch}\x1b[39m`;
 }
 
-/** Seconds the animation runs; frames past it are the settled logo. */
 export const LOGO_SECONDS = 1.2;
 const REVEAL_END = 0.82;
 
-/** When cell (row, col) settles: the core first, then outward, with jitter. */
 const settleAt = (c: Cell, row: number, col: number) =>
 	0.06 + 0.56 * c.dist + 0.14 * noise(row, col, 7);
 
-/** Brightens toward white inside the band that sweeps across after the reveal. */
 function shimmer(t: number, row: number, col: number): number {
 	if (t < REVEAL_END || t >= LOGO_SECONDS) return 0;
 	const p = (t - REVEAL_END) / (LOGO_SECONDS - REVEAL_END);
@@ -174,17 +158,11 @@ function shimmer(t: number, row: number, col: number): number {
 }
 
 export interface LogoOptions {
-	/** The line under the wordmark, e.g. "2.3.0 · new install". */
 	subtitle: string;
 	color: ColorMode;
-	/** Leave out the wordmark beside the logo (narrow terminals). */
 	bare?: boolean;
 }
 
-/**
- * One frame of the logo at `t` seconds (≥ LOGO_SECONDS: the settled logo), as
- * lines. Pure: the same `t` always gives the same frame.
- */
 export function logoFrame(t: number, opts: LogoOptions): string[] {
 	const frame = Math.floor(t * 30);
 	const g = grid();
@@ -202,7 +180,6 @@ export function logoFrame(t: number, opts: LogoOptions): string[] {
 			let rgb = cellColor(c);
 			if (t < at - 0.3) ch = " ";
 			else if (t < at) {
-				// Not settled yet: a random glyph, dimmed.
 				ch = NOISE[Math.floor(noise(row, col, frame) * NOISE.length)] as string;
 				rgb = lerp(BG, rgb, 0.55);
 			} else if (t < at + 0.1) rgb = lerp(rgb, [255, 255, 255], 0.5);
@@ -247,10 +224,8 @@ function wordmark(t: number, row: number, mode: ColorMode): string {
 	return out;
 }
 
-/** Visible width of the logo with its wordmark, for the terminal-width check. */
 export const LOGO_WIDTH = W + 3 + 22;
 
-/** How the logo can be shown on `stream`: animated, static, or not at all (null). */
 export function logoMode(
 	stream: NodeJS.WriteStream = process.stdout,
 	env: NodeJS.ProcessEnv = process.env,
@@ -269,10 +244,6 @@ export function logoMode(
 	return { color, animate };
 }
 
-/**
- * Prints the logo; animates it first when `animate`. Redraws in place with
- * relative cursor moves and always gives the cursor back, even on Ctrl-C.
- */
 export async function showLogo(
 	subtitle: string,
 	mode: { color: ColorMode; animate: boolean },
@@ -293,7 +264,6 @@ export async function showLogo(
 		draw(LOGO_SECONDS, true);
 		return;
 	}
-	// Synchronous: a plain write may not reach the terminal before exit.
 	const restore = () => {
 		try {
 			writeSync((stream as { fd?: number }).fd ?? 1, "\x1b[?25h");

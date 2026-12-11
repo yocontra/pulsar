@@ -1,14 +1,6 @@
-/**
- * Pulsar's own MCP tool calls, read from any harness's transcript: which
- * Pulsar tool a call is, and what its arguments and plain-text result say
- * (the formats in src/mcp.ts and src/format.ts). Pure: shared by the app's
- * bespoke Pulsar card and its tests.
- */
-
 import { receiptLabel } from "../receipt-label.ts";
 import { obj, asStr as str } from "./shared.ts";
 
-/** Every tool the Pulsar MCP server answers, hidden aliases included. */
 export const PULSAR_TOOLS = [
 	"list_agents",
 	"inspect_agent",
@@ -32,12 +24,6 @@ export type PulsarTool = (typeof PULSAR_TOOLS)[number];
 
 const TOOLS = new Set<string>(PULSAR_TOOLS);
 
-/**
- * The Pulsar tool a call name stands for, or null. Names by harness: Claude
- * `mcp__pulsar__send`, pi `mcp_pulsar_send`, omp `mcp__pulsar_send`, OpenCode
- * `pulsar_send`, and `pulsar__send` / `pulsar.send`. A bare `send` or `wait`
- * is some other tool (Codex has its own `wait`).
- */
 export function pulsarTool(name: string): PulsarTool | null {
 	const m = /^(?:mcp__?)?pulsar(?:__|_|\.)([a-z_]+)$/i.exec(name);
 	if (!m) return null;
@@ -60,30 +46,20 @@ function parseObject(s: string): Record<string, unknown> {
 const strings = (v: unknown): string[] =>
 	Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
-// ------------------------------------------------------------------ people
-
-/** An agent named in a call or its result; `id` when the result gave it. */
 export interface PulsarAgent {
 	name: string;
 	harness?: string;
 	id?: string;
-	/** What the agent said it is doing (list results). */
 	activity?: string;
-	/** idle, busy, … (list results). */
 	status?: string;
 }
 
-/** A recipient: an agent by name, or a group in plain words. */
 export interface Recipient {
-	/** "reviewer", "everyone on apparish", "everyone". */
 	label: string;
-	/** Set for a single agent (name or id), to link and draw its avatar. */
 	agent?: string;
-	/** The selector as typed, for a group. */
 	selector?: string;
 }
 
-/** `to` in plain words: "select:*" → everyone, "select:project=apparish" → everyone on apparish. */
 export function recipients(to: string): Recipient[] {
 	const raw = to.trim();
 	if (!raw) return [];
@@ -123,13 +99,9 @@ const PRIORITY_LABELS: Record<string, string> = {
 	fyi: "Don't wake",
 };
 
-/** How urgent a send is, as the person reading it says it. */
 export const priorityLabel = (p: string | undefined): string | undefined =>
 	p ? PRIORITY_LABELS[p] : undefined;
 
-// ------------------------------------------------------------------ results
-
-/** A result without the notes Pulsar appends for the agent (unread count, "You are …"). */
 export function resultBody(text: string): string {
 	return text
 		.replace(/\n*📨 \d+ unread Pulsar messages?:.*$/s, "")
@@ -137,13 +109,11 @@ export function resultBody(text: string): string {
 		.trim();
 }
 
-/** An error result: "pulsar: no agent matches" → "No agent matches". */
 export function errorMessage(text: string): string {
 	const t = text
 		.trim()
 		.replace(/^pulsar:\s*/i, "")
 		.replace(/^MCP error -?\d+:\s*/i, "");
-	// Quoted names as typeset quotes: No live agent matches “ghost”.
 	const q = t.replace(/"([^"\n]*)"/g, "\u201c$1\u201d");
 	return q.charAt(0).toUpperCase() + q.slice(1);
 }
@@ -154,7 +124,6 @@ export interface Receipt {
 	detail?: string;
 }
 
-/** `- reviewer: delivered via push (…)` lines. */
 function parseReceipts(text: string): Receipt[] {
 	const out: Receipt[] = [];
 	for (const line of text.split("\n")) {
@@ -172,10 +141,8 @@ function parseReceipts(text: string): Receipt[] {
 	return out;
 }
 
-/** States a recipient has the message in. */
 const REACHED = new Set(["delivered", "read", "replied", "done", "acked"]);
 
-/** "delivered to 3 · 1 queued": receipts counted by state, reached first. */
 export function receiptSummary(receipts: Receipt[]): string[] {
 	if (!receipts.length) return [];
 	const counts = new Map<string, number>();
@@ -190,7 +157,6 @@ export function receiptSummary(receipts: Receipt[]): string[] {
 	return out;
 }
 
-/** A message in an inbox, history or wait result. */
 export interface PulsarMessage {
 	id: string;
 	from: PulsarAgent;
@@ -201,11 +167,6 @@ export interface PulsarMessage {
 	replyTo?: string;
 }
 
-/**
- * `- m_1 · from reviewer [codex] · 3m ago · urgent · wants a reply` then the
- * body indented by two spaces (src/format.ts messageText). A cut result
- * keeps the messages it holds.
- */
 export function parseMessages(text: string): PulsarMessage[] {
 	const out: PulsarMessage[] = [];
 	let cur: PulsarMessage | null = null;
@@ -245,7 +206,6 @@ export function parseMessages(text: string): PulsarMessage[] {
 	return out;
 }
 
-/** Agents in a list_agents or who result, and how many matched in all. */
 export function parseAgents(text: string): {
 	agents: PulsarAgent[];
 	total: number;
@@ -257,14 +217,12 @@ export function parseAgents(text: string): {
 	const agents: PulsarAgent[] = [];
 	let cur: PulsarAgent | null = null;
 	for (const line of t.split("\n")) {
-		// list: `- name · [harness] · project=x · … · idle · push`
 		const list = /^- (.+?) · \[([^\]]+)\](.*)$/.exec(line);
 		if (list) {
 			const bits = (list[3] ?? "").split(" · ").map((b) => b.trim());
 			const status = bits.find((b) =>
 				/^(idle|busy|working|needs-you|waiting|offline|unknown)$/.test(b),
 			);
-			// The id is the last bit (older results put it on its own line).
 			const id = bits.find((b) => b.startsWith("id="))?.slice(3);
 			cur = {
 				name: list[1]!,
@@ -275,7 +233,6 @@ export function parseAgents(text: string): {
 			agents.push(cur);
 			continue;
 		}
-		// who: `- name (id) machine/project [state]`
 		const who = /^- (.+?) \(([^)\s]+)\)(?: \S+)? \[([^\]]+)\]$/.exec(line);
 		if (who) {
 			const id = who[2]!;
@@ -304,7 +261,6 @@ export function parseAgents(text: string): {
 	return { agents, total };
 }
 
-/** Identity lines: `You are name (id)`, `activity: …`, `tags: a, b`. */
 export function parseIdentity(text: string): {
 	name?: string;
 	id?: string;
@@ -332,18 +288,12 @@ export function parseIdentity(text: string): {
 	};
 }
 
-// ------------------------------------------------------------------ calls
-
-/** What a send or ask returned. */
 export interface SendOutcome {
 	messageId?: string;
 	receipts: Receipt[];
 	summary?: string[];
-	/** The reply that came back inline (await_reply / ask). */
 	reply?: { from: string; body: string; id?: string };
-	/** await_reply ran out of time. */
 	timedOut?: boolean;
-	/** The recipient declined, or Pulsar gave up delivering. */
 	terminal?: "declined" | "given up" | "withdrawn" | "unconfirmed";
 }
 
@@ -409,11 +359,9 @@ export function parseSend(text: string): SendOutcome {
 		: { receipts: [] };
 }
 
-/** What a wait returned. */
 export interface WaitOutcome {
 	timedOut?: boolean;
 	message?: PulsarMessage;
-	/** `idle:<agent>`: that agent finished its turn. */
 	idle?: string;
 	event?: string;
 	receipts?: Receipt[];
@@ -440,7 +388,6 @@ export function parseWait(text: string): WaitOutcome {
 	return { event: t.split("\n")[0] };
 }
 
-/** "2 min", "45 s", "1 h": a span as people say it. */
 function spanText(ms: number): string {
 	const s = Math.max(0, Math.round(ms / 1000));
 	if (s < 60) return `${s} s`;
@@ -448,12 +395,10 @@ function spanText(ms: number): string {
 	return `${Math.round(s / 360) / 10} h`;
 }
 
-/** The message id a respond-family call answers. */
 export function answeredId(input: unknown): string {
 	return str(rec(input).message_id);
 }
 
-/** What a respond-family call does: reply, working, done or declined. */
 export type RespondState = "reply" | "working" | "done" | "declined";
 
 const RESPOND_STATES: Partial<Record<PulsarTool, RespondState>> = {
@@ -483,13 +428,11 @@ const SENT_TEXT_FIELD: Partial<Record<PulsarTool, string>> = {
 	nack: "reason",
 };
 
-/** The text a call sends: a message body, an answer, a result or a reason. */
 export function sentText(tool: PulsarTool, input: unknown): string {
 	const key = SENT_TEXT_FIELD[tool];
 	return key ? str(rec(input)[key]) : "";
 }
 
-/** The set of things a set_identity call changes; empty for a read. */
 export function identityChange(input: unknown): {
 	activity?: string;
 	tagsAdd: string[];
@@ -514,28 +457,18 @@ export function identityChange(input: unknown): {
 	};
 }
 
-// ------------------------------------------------------------------ the line
-
-/** A chip in the card's line: an agent (avatar + name) or a group in words. */
 export interface LineChip {
 	label: string;
 	agent?: string;
-	/** A selector in plain words ("everyone on apparish"). */
 	group?: boolean;
 	harness?: string;
 	id?: string;
 }
 
-/**
- * The card's one line: verb, who or what (chips or text), a small label
- * (priority), and short result facts. `quote` is the message id a
- * respond-family call answers, for the app to name its sender.
- */
 export interface PulsarLine {
 	tool: PulsarTool;
 	verb: string;
 	chips: LineChip[];
-	/** Text after the verb when there are no chips (a question, an activity). */
 	text?: string;
 	label?: string;
 	facts: string[];
@@ -546,10 +479,6 @@ export interface PulsarLine {
 const noun = (n: number, one: string, many = `${one}s`) =>
 	`${n} ${n === 1 ? one : many}`;
 
-/**
- * The line for a Pulsar call. `done` is false while the call runs;
- * `output` is the result text (empty while running); `ms` how long it took.
- */
 export function describePulsar(
 	tool: PulsarTool,
 	input: unknown,
@@ -557,7 +486,6 @@ export function describePulsar(
 ): PulsarLine {
 	const a = rec(input);
 	const out = o.output ?? "";
-	// Facts come from the result text: none for a call that returned nothing.
 	const ran = o.done && !o.isError && !!out.trim();
 	const error =
 		o.done && o.isError && out.trim() ? errorMessage(out) : undefined;

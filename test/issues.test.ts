@@ -26,12 +26,6 @@ import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
 import { withTempDir } from "./helpers.ts";
 import { createServiceRig, setupFakeGh } from "./http-harness.ts";
 
-/**
- * GitHub issue awareness: detection from each source (branch, PR body,
- * the operator's first message, the agent's own tag), the `issue=` selector,
- * and the card read with a fake gh on PATH (no network).
- */
-
 const gh = setupFakeGh();
 
 const ISSUE = {
@@ -198,7 +192,6 @@ describe("the issue card", () => {
 			"--repo",
 			"acme/demo",
 		]);
-		// Cached: no second gh call.
 		const before = gh.calls().length;
 		await readIssue(repo, 1378);
 		expect(gh.calls().length).toBe(before);
@@ -226,7 +219,6 @@ describe("the issue card", () => {
 		expect(await readIssue(repo, 11)).toMatchObject({
 			reason: "gh_logged_out",
 		});
-		// A revoked token: GitHub's HTTP 401.
 		gh.set({ prs: {}, mode: "bad_token" });
 		expect(await readIssue(repo, 12)).toMatchObject({
 			reason: "gh_logged_out",
@@ -291,7 +283,6 @@ describe("the issue card", () => {
 			prs: { "5": { body: "Fixes #31", closingIssuesReferences: [] } },
 		});
 		expect(await issueFromPr(repo, 5)).toBe(31);
-		// gh's answer "closes nothing" is kept: no new call.
 		gh.set({ prs: { "6": { body: "Refs #1", closingIssuesReferences: [] } } });
 		expect(await issueFromPr(repo, 6)).toBeNull();
 		const calls = gh.calls().length;
@@ -318,9 +309,7 @@ describe("the card of a remote agent", () => {
 	};
 
 	test("a home node without issue.read: unsupported, not an error", async () => {
-		// This node's pool has no issueRead at all.
 		expect(await ops({}).details("m1/a1")).toEqual(unsupported);
-		// The home node answers the op as unknown.
 		const old = ops({
 			issueRead: async () => {
 				throw new RpcError("unsupported", "unknown action issue.read");
@@ -341,7 +330,6 @@ describe("the card of a remote agent", () => {
 		await expect(ops(null).details("m1/a1")).rejects.toMatchObject({
 			code: "not_found",
 		});
-		// The home node's card comes back under this node's address.
 		const ok = ops({
 			issueRead: async () => ({
 				agent: "a1",
@@ -428,11 +416,9 @@ describe("detection in the daemon", () => {
 				expect(svc.registry.get(byMsg.id)!.meta.issueFrom).toBe("message");
 				expect(issueTags(svc, none.id)).toEqual([]);
 				expect(updates.sort()).toEqual([byBranch.id, byMsg.id].sort());
-				// Nothing changed: no more updates.
 				await svc.issues.refresh();
 				expect(updates).toHaveLength(2);
 
-				// The selector key finds it.
 				const sel = parseSelector("issue=1378");
 				expect(
 					svc.registry
@@ -442,15 +428,12 @@ describe("detection in the daemon", () => {
 						.map((a) => a.id),
 				).toEqual([byBranch.id]);
 
-				// A re-register keeps pulsar's tag as pulsar's: the branch moves on
-				// and the detected tag goes.
 				reg(svc, "s-br", { branch: "fix-1378" });
 				expect(issueTags(svc, byBranch.id)).toEqual(["issue:1378"]);
 				svc.registry.get(byBranch.id)!.branch = "main";
 				await svc.issues.refresh();
 				expect(issueTags(svc, byBranch.id)).toEqual([]);
 
-				// The agent's own tag wins; pulsar's is dropped and not saved.
 				const a = svc.registry.get(byMsg.id)!;
 				a.tags.push("issue:500");
 				await svc.issues.refresh();

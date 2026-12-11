@@ -1,4 +1,3 @@
-/* Interactions (questions, plans, dialogs): loaded lazily with InteractionCard. */
 .interaction-card {
 	gap: 8px;
 	&.mobile {

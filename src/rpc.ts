@@ -1,6 +1,5 @@
 import type { Socket } from "node:net";
 
-/** Newline-delimited JSON frames over a stream socket. */
 export type Frame =
 	| { id: number; method: string; params?: unknown }
 	| { id: number; result: unknown }
@@ -9,10 +8,6 @@ export type Frame =
 
 const MAX_LINE = 2 * 1024 * 1024;
 
-/**
- * Unsent bytes a peer may leave queued before its socket is closed: a
- * client that stops reading (a stuck `tail`) can't grow the writer's memory.
- */
 export const MAX_BACKLOG = 16 * 1024 * 1024;
 
 export function writeFrame(socket: Socket, frame: Frame) {
@@ -24,11 +19,6 @@ export function writeFrame(socket: Socket, frame: Frame) {
 	socket.write(`${JSON.stringify(frame)}\n`);
 }
 
-/**
- * Calls `onFrame` for each complete JSON line. Oversized lines close the
- * socket. Only each new chunk is searched for newlines: a large frame in
- * many chunks is joined once, not rescanned (and copied) per chunk.
- */
 export function readFrames(socket: Socket, onFrame: (f: Frame) => void) {
 	let parts: Buffer[] = [];
 	let pending = 0;
@@ -39,7 +29,6 @@ export function readFrames(socket: Socket, onFrame: (f: Frame) => void) {
 		try {
 			frame = JSON.parse(text);
 		} catch {
-			// Ignore malformed lines; the peer is local and same-user.
 			return;
 		}
 		if (!frame || typeof frame !== "object" || Array.isArray(frame)) return;
@@ -101,7 +90,6 @@ export function readFrames(socket: Socket, onFrame: (f: Frame) => void) {
 
 export class RpcError extends Error {
 	readonly code: string;
-	/** Extra detail for transports that can carry it (HTTP); never sent on the socket. */
 	readonly data: unknown;
 	constructor(code: string, message: string, data?: unknown) {
 		super(message);

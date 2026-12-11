@@ -1,8 +1,3 @@
-/**
- * Web Push from the installed app. iOS shows notifications only for a Home
- * Screen app (iOS 16.4+); a Safari tab can't subscribe. The daemon that
- * served this page keeps the subscription and pushes for its own approvals.
- */
 import { api } from "../api/client.ts";
 
 export type PushState =
@@ -40,7 +35,6 @@ function keyBytes(b64u: string): Uint8Array<ArrayBuffer> {
 	return out;
 }
 
-/** Asks for permission and subscribes this browser on this node. */
 export async function enablePush(): Promise<PushState> {
 	if ((await Notification.requestPermission()) !== "granted") return "denied";
 	const reg = await registration();
@@ -57,10 +51,8 @@ export async function enablePush(): Promise<PushState> {
 		keys: { p256dh: string; auth: string };
 	};
 	try {
-		// Prove Human opens here when this browser isn't proven yet.
 		await api.pushSubscribe({ endpoint: json.endpoint, keys: json.keys });
 	} catch (e) {
-		// The daemon doesn't know this subscription: don't leave it on here.
 		await sub.unsubscribe().catch(() => {});
 		throw e;
 	}
@@ -70,7 +62,6 @@ export async function enablePush(): Promise<PushState> {
 export async function disablePush(): Promise<PushState> {
 	const sub = await (await registration())?.pushManager.getSubscription();
 	if (sub) {
-		// Off takes a proven device too (it's also the security-notice channel).
 		await api.pushUnsubscribe(sub.endpoint);
 		await sub.unsubscribe();
 	}

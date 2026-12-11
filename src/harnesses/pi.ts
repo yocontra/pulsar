@@ -23,7 +23,6 @@ export const pi: HarnessDriver = {
 	...piStyleResume("pi"),
 	activity: piStyleActivity,
 	model: piStyleModel,
-	// Native children are reported by the owning extension when pi-subagents runs.
 	subagents: {
 		list: async () => [],
 		async transcript(parent, child) {
@@ -56,7 +55,6 @@ export const pi: HarnessDriver = {
 				kind: "extension",
 				describe: `pi install ${ctx.installDir.replace(homedir(), "~")} (extension: push delivery, MCP tools, skill)`,
 				apply: () => {
-					// pi keys packages by path: drop earlier pulsar paths so the extension loads once.
 					const root = dirname(ctx.installDir);
 					for (const entry of listDir(root)) {
 						const path = join(root, entry);

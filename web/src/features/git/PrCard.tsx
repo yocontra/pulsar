@@ -1,8 +1,3 @@
-/**
- * A PR's card: state, review verdict, checks, review comments, a link and
- * "Ask {agent} to fix". Text from GitHub is shown as plain text and only
- * sent to the agent after the operator reads and confirms it.
- */
 import {
 	CheckIcon,
 	CircleDotIcon,
@@ -84,7 +79,6 @@ export function CheckList({
 	);
 }
 
-/** "2 failing", "3 pending", "All 5 passed". */
 export function checksSummary(checks: GitCheck[]): {
 	text: string;
 	tone: "fail" | "pending" | "pass" | "none";
@@ -114,12 +108,9 @@ export function PrCard({
 	onReview,
 }: {
 	agent: AgentRow;
-	/** The PR from the status, shown while the details load. */
 	fallback: GitPr | null;
 	mobile: boolean;
-	/** Opens the confirm for "Ask {agent} to fix" with this text. */
 	onAsk: (text: string) => void;
-	/** Closes what holds the card before "Review" opens the review page. */
 	onReview?: () => void;
 }) {
 	const q = usePrDetails(agent.id, true);
@@ -364,7 +355,6 @@ export function PrCard({
 	);
 }
 
-/** Sends the fix request to the agent (the app's normal send path). */
 export async function sendFix(agent: AgentRow, body: string): Promise<boolean> {
 	const data = await import("../../data/index.ts");
 	try {
@@ -392,7 +382,6 @@ export async function sendFix(agent: AgentRow, body: string): Promise<boolean> {
 	}
 }
 
-/** The confirm before sending: the text can be read and edited first. */
 export function AskFixForm({
 	agent,
 	initial,

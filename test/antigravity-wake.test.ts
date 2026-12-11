@@ -229,7 +229,6 @@ test.skipIf(process.platform === "win32")(
 				[other, ""],
 			] as const)
 				insert.run(key, parent, key, new Date().toISOString());
-			// Both children inherit the installed hook. Only the named invocation collects the text.
 			await daemon.service.subagents.refresh(id);
 			const dest = `${id}/sub:${beta}`;
 			const stagedChild = await op.call<{
@@ -321,8 +320,6 @@ test.skipIf(process.platform === "win32")(
 					"unknown",
 			);
 			expect(await hook("PreInvocation", unbound)).toEqual({});
-			// The preceding invocation ended. A failed or cancelled idle turn
-			// updates presence without consuming mail or asking the host to continue.
 			daemon.service.registry.idleSettleMs = 0;
 			for (const reason of ["CANCELLED", "ERROR"]) {
 				await hook("PreInvocation", unbound);
@@ -365,7 +362,6 @@ test.skipIf(process.platform === "win32")(
 				daemon.service.registry.view(daemon.service.registry.get(id)!)
 					.capabilities,
 			).toMatchObject({ wake: true, steer: true, stop: false });
-			// agy denies a PreToolUse `{}`, so with no stop pending the hook prints nothing.
 			expect(await hook("PreToolUse", unbound, sessionId, 0)).toBeNull();
 			mkdirSync(join(directory, "..", "conversations"), { recursive: true });
 			const convDb = new DatabaseSync(
@@ -494,7 +490,6 @@ test.skipIf(process.platform === "win32")(
 				{ userMessage: expect.stringContaining("held after provider failure") },
 			]);
 
-			// A newer relay can address only descendants in the native index.
 			const childReg = (key: string) => ({
 				...reg,
 				sessionId: key,
@@ -632,7 +627,6 @@ test.skipIf(process.platform === "win32")(
 			cleanup();
 		}
 	},
-	// This sequence starts over 40 hook processes. Each has its own 10 s deadline.
 	120_000,
 );
 
@@ -700,7 +694,6 @@ test.skipIf(process.platform === "win32")(
 			expect(await invoke()).toEqual({});
 			expect(readFileSync(calls, "utf8")).toBe(checks);
 
-			// The saved hook observation cannot authorize delivery after losing its lock.
 			expect(await host.sendLine("release")).toBe("released");
 			const held = await op.call<{ message: { id: string } }>("send", {
 				to: `agent:${id}`,
@@ -989,11 +982,9 @@ test.skipIf(process.platform === "win32")(
 					payload: { conversationId: sessionId, ...payload },
 				});
 
-			// Protojson omits invocationNum: 0 -> should still mark agent busy.
 			await runProtoHook({ hookEventName: "PreInvocation" });
 			expect(daemon.service.registry.get(id)?.status).toBe("busy");
 
-			// Queue a normal message while busy, then Stop with omitted continuationActive/error/executionNum.
 			const queued = await op.call<{
 				message: { id: string };
 				receipts: Receipt[];
@@ -1010,7 +1001,6 @@ test.skipIf(process.platform === "win32")(
 			});
 			expect(stopOut).toMatchObject({ decision: "continue" });
 
-			// When a wake relay is attached and Stop settles to idle, queued message releases via native-wake.
 			await wake.connect(false);
 			await wake.call("hello", {
 				protocol: PROTOCOL_VERSION,
@@ -1038,7 +1028,6 @@ test.skipIf(process.platform === "win32")(
 				body: "wake via relay on stop",
 			});
 			expect(queuedRelay.receipts[0]?.via).toBe("pulsar-next-turn");
-			// Even if agent status was already settled idle before Stop hook arrives:
 			daemon.service.registry.applyLiveStatus(
 				daemon.service.registry.get(id)!,
 				"idle",

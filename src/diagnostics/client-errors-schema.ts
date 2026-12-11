@@ -1,11 +1,6 @@
-/**
- * The shape `POST /api/v1/client-errors` accepts (src/transport/http.ts and
- * the mock). Strict and bounded: anything else is refused.
- */
 import { z } from "zod";
 import { CLIENT_ERROR_KINDS, type ClientErrorReport } from "./client-errors.ts";
 
-/** The body limit: a report is a few hundred bytes. */
 export const CLIENT_ERROR_MAX_BYTES = 8 * 1024;
 
 const text = (max: number) => z.string().max(max);
@@ -33,7 +28,6 @@ export const ClientErrorBody = z
 	})
 	.strict() satisfies z.ZodType<ClientErrorReport>;
 
-/** The body as text (a beacon may send `text/plain`), checked: a report or null. */
 export function parseClientError(raw: string): ClientErrorReport | null {
 	if (raw.length > CLIENT_ERROR_MAX_BYTES) return null;
 	let v: unknown;

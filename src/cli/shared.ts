@@ -24,7 +24,6 @@ export function cliParse<
 const loadClient = async () => (await import("../client.ts")).DaemonClient;
 export const loadFormat = () => import("../format.ts");
 
-/** Run from a terminal, this is the operator. Run from an agent's shell, it is that agent. */
 export async function sayHello(client: DaemonClient) {
 	const { detectRegistration } = await import("../identity.ts");
 	const registration = await detectRegistration("cli");
@@ -60,7 +59,6 @@ export async function withOperatorClient<T>(
 	}
 }
 
-/** Connects to a running daemon without starting one; null when none is running. */
 export async function runningClient(): Promise<DaemonClient | null> {
 	const client = new (await loadClient())();
 	try {

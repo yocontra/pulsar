@@ -1,8 +1,3 @@
-/**
- * PR review reads and writes. Reads poll slowly while the page shows; each
- * write is its own acting op (Prove Human here; on another machine one
- * passkey check for exactly that write), then the review is read again.
- */
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
 import type {
@@ -21,10 +16,6 @@ const reviewKey = (id: string) => ["git", "review", id] as const;
 const fileKey = (id: string, head: string | null, path: string) =>
 	["git", "review", id, "file", head, path] as const;
 
-/**
- * The review, read again on `git` notices (data/live.ts); comments and
- * threads change on GitHub, which sends no notice, so it also polls slowly.
- */
 export function useReview(agentId: string) {
 	return useQuery(
 		{
@@ -38,7 +29,6 @@ export function useReview(agentId: string) {
 	);
 }
 
-/** One file's patch; keyed by the PR's head, so new commits read again. */
 export function useReviewFile(
 	agentId: string,
 	head: string | null,
@@ -82,10 +72,6 @@ const DONE: Record<keyof Writes, (p: never) => string> = {
 				: "Review submitted",
 };
 
-/**
- * Runs one write; true when it went through. Errors show as a toast with
- * the server's words; a cancelled Prove Human is silent.
- */
 export async function write<K extends keyof Writes>(
 	agentId: string,
 	what: K,
@@ -105,13 +91,11 @@ export async function write<K extends keyof Writes>(
 					? "The passkey check was cancelled."
 					: (e as Error).message,
 		});
-		// The PR moved on: show what is there now.
 		if (e instanceof ApiError && e.code === "git_refused") refresh(agentId);
 		return false;
 	}
 }
 
-/** The changes viewer's file list takes these rows. */
 export function asChanged(f: GitReviewFile): ChangedFile {
 	return {
 		path: f.path,
@@ -126,7 +110,6 @@ export function asChanged(f: GitReviewFile): ChangedFile {
 	};
 }
 
-/** Threads by file, and per file by `<side>:<line>`; outdated ones apart. */
 export function threadIndex(threads: GitReviewThread[]) {
 	const byFile = new Map<
 		string,

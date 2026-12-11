@@ -19,7 +19,6 @@ import {
 import { createServiceRig } from "./http-harness.ts";
 import { longestLoopBlock } from "./loop-probe.ts";
 
-/** Lines shaped like Codex 0.170's rollouts (keys in its order; content made up). */
 const T0 = Date.parse("2026-11-18T16:00:00.000Z");
 let ordinal = 0;
 const ev = (at: number, type: string, extra: object = {}) =>
@@ -50,7 +49,6 @@ afterEach(() => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-/** "Now" just after the file was written (it was not quiet). */
 const fresh = () => Date.now() + 1000;
 
 describe("Codex status from the rollout's turn events", () => {
@@ -90,7 +88,6 @@ describe("Codex status from the rollout's turn events", () => {
 	});
 
 	test("a turn event quoted inside a tool output does not count", async () => {
-		// A tool that printed a rollout line: escaped inside the JSON string.
 		const file = rollout(
 			ev(T0, "task_complete") + filler(T0 + 1, ev(T0 + 1, "task_started")),
 		);
@@ -102,17 +99,13 @@ describe("Codex status from the rollout's turn events", () => {
 	test("a crash mid-turn: quiet past the stale limit is idle; the app-server is asked first", async () => {
 		const file = rollout(ev(T0, "task_started") + filler(T0 + 1000));
 		const mtime = Date.now();
-		// Quiet, but not stale: still busy, and no app-server to ask.
 		expect(
 			(await codexRolloutStatus(file, null, mtime + QUIET_MS + 1000))?.status,
 		).toBe("busy");
-		// Stale with no app-server: the turn died.
 		const stale = await codexRolloutStatus(file, null, mtime + STALE_MS + 1000);
 		expect(stale?.status).toBe("idle");
 		expect(stale!.since).toBeGreaterThanOrEqual(T0);
 
-		// The app-server says the turn still runs (a long tool call): busy,
-		// asked at most once per CONFIRM_MS.
 		let asked = 0;
 		const runs = async () => {
 			asked++;
@@ -127,7 +120,6 @@ describe("Codex status from the rollout's turn events", () => {
 		expect(asked).toBe(1);
 		await codexRolloutStatus(file, runs, t + CONFIRM_MS);
 		expect(asked).toBe(2);
-		// It says the turn ended: idle, without waiting for the stale limit.
 		const ended = await codexRolloutStatus(
 			file,
 			async () => false,
@@ -137,7 +129,6 @@ describe("Codex status from the rollout's turn events", () => {
 	});
 
 	test("a huge rollout: searched once from the end, then only new bytes; the loop stays free", async () => {
-		// The turn started 50 MB ago and is still writing.
 		const chunk = Array.from({ length: 2000 }, (_, i) => filler(T0 + i)).join(
 			"",
 		);
@@ -152,9 +143,7 @@ describe("Codex status from the rollout's turn events", () => {
 			const read = codexStatusStats.bytes;
 			for (let i = 0; i < 20; i++)
 				await codexRolloutStatus(file, null, fresh());
-			// Unchanged: nothing read.
 			expect(codexStatusStats.bytes).toBe(read);
-			// It grows by one line: about that much is read, and the turn ends.
 			const end = ev(T0 + 9000, "task_complete");
 			appendFileSync(file, end);
 			expect(await codexRolloutStatus(file, null, fresh())).toEqual({
@@ -163,8 +152,6 @@ describe("Codex status from the rollout's turn events", () => {
 			});
 			expect(codexStatusStats.bytes - read).toBeLessThan(end.length + 1024);
 		});
-		// No stretch of JS between two timer ticks takes 50 ms of CPU (wall
-		// time would also count the OS starving a loaded machine).
 		expect(block.cpuMs).toBeLessThan(25);
 	});
 
@@ -172,7 +159,6 @@ describe("Codex status from the rollout's turn events", () => {
 		const start = ev(T0, "task_started");
 		const pattern = '"type":"event_msg","payload":{"type":"task_started"';
 		const mid = start.indexOf(pattern) + Math.floor(pattern.length / 2);
-		// The first chunk read (the last 1 MB) begins in the middle of the pattern.
 		const after = 1024 * 1024 - (start.length - mid);
 		const file = rollout(filler(T0 - 1) + start + "z".repeat(after));
 		expect(await codexRolloutStatus(file, null, fresh())).toEqual({

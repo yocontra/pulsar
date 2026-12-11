@@ -1,4 +1,3 @@
-/** Button classes for interaction cards: the desktop `btn` set or the phone's `m-btn` set. */
 export function btn(
 	mobile: boolean,
 	kind: "primary" | "secondary" | "danger",

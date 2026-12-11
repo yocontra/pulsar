@@ -1,4 +1,3 @@
-/** Durable, at-least-once delivery (docs/delivery.md). */
 import {
 	afterEach,
 	beforeEach,
@@ -40,7 +39,6 @@ type Reg = Parameters<typeof registration>[0];
 type To = string | { agent: { name: string } } | { name: string };
 type Push = NonNullable<HarnessDriver["push"]>;
 
-/** Short timers so redelivery happens within a test. */
 const FAST = {
 	tickMs: 25,
 	ackTimeoutMs: 300,
@@ -80,7 +78,6 @@ async function session(id: string, pOrR: number | Reg = 0, acks = false) {
 	const c = new DaemonClient();
 	await c.connect(false);
 	clients.push(c);
-	// Listen before hello: a redelivery is pushed as soon as the session registers.
 	const list: Array<{ message: DeliveredMessage; text: string }> = [];
 	c.on("push", (d) => list.push(d as never));
 	const cap = acks ? { capabilities: ["acks"] } : {};

@@ -48,7 +48,6 @@ async function manifestSkills(
 		exclude?: string[];
 	} | null;
 	if (!manifest) return [];
-	// An in-progress manifest resolves to no entries if it inherits itself.
 	cache.set(path, []);
 	if (Array.isArray(manifest.exclude))
 		for (const name of manifest.exclude)
@@ -80,8 +79,6 @@ async function manifestSkills(
 					basename(target) === "SKILL.md" ? target : join(target, "SKILL.md");
 				const found = await skillFile(file, source);
 				const skills = found ? [found] : await skillFilesIn(target, source);
-				// The provider scans one level by default. An explicit manifest
-				// selection can also name a skill several folders below this root.
 				if (!found && Array.isArray(rule.include_only)) {
 					for (const path of new Set(rule.include_only.slice(0, 1024))) {
 						if (
@@ -116,7 +113,6 @@ async function manifestSkills(
 	return out;
 }
 
-/** Read the CLI's plugin inventory so disabled bundles stay out of the menu. */
 async function pluginSkills(
 	cwd: string | null,
 	home: string,
@@ -163,7 +159,6 @@ async function pluginSkills(
 	return out;
 }
 
-/** The first location wins for duplicate names, as in Antigravity's CLI skill picker. */
 export async function antigravityCommands(
 	cwd: string | null,
 	home = homedir(),

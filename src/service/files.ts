@@ -34,9 +34,7 @@ export const MAX_PATHS = 200_000;
 interface Listing {
 	at: number;
 	items: FileHit[];
-	/** The agent's folder from the worktree's top (`pkg/`), "" at the top. */
 	lead: string;
-	/** Cut at MAX_PATHS. */
 	truncated: boolean;
 }
 
@@ -48,7 +46,6 @@ type Listed =
 			lead: string;
 			truncated: boolean;
 	  }
-	/** `not_git`: no worktree here; `unavailable`: git timed out, overflowed, or is missing. */
 	| { ok: false; reason: "not_git" | "unavailable" };
 
 type Workspace = { cwd: string | null };
@@ -92,7 +89,6 @@ export class Files {
 			agentId: string,
 		) => Workspace | undefined | Promise<Workspace | undefined>,
 		now: () => number = Date.now,
-		/** The git runner (tests pass a fake one). */
 		git: typeof runGit = runGit,
 	) {
 		this.lookup = lookup;
@@ -128,7 +124,6 @@ export class Files {
 				items: [],
 			};
 		const ranked = rankFiles(listed.items, q).slice(0, FILES_MAX * 2);
-		// Only what stays in the agent's folder, links resolved.
 		const safe = await Promise.all(
 			ranked.map(async (h) =>
 				(await staysIn(listed.base, h.path)) ? h : null,
@@ -205,7 +200,6 @@ export class Files {
 		agentId: string,
 		path: string,
 		as?: Principal,
-		/** Show a file whose name looks like it holds secrets (`sensitive`). */
 		reveal = false,
 	): Promise<FileContent> {
 		const agent = await this.lookup(agentId);
@@ -231,8 +225,6 @@ export class Files {
 			size,
 			repoPath: listed.ok ? listed.lead + rel : null,
 		};
-		// A key or a token file: only after the operator asks (by its name or,
-		// for a link, its target's name).
 		if (!reveal && (looksSecret(rel) || looksSecret(file)))
 			return { ...out, kind: "sensitive" };
 		const head = await readHead(file, Math.min(size, TEXT_MAX));
@@ -302,7 +294,6 @@ export class Files {
 		};
 	}
 
-	/** An image file's bytes (png, jpeg, gif, webp, by their first bytes). */
 	async image(
 		agentId: string,
 		path: string,
@@ -323,7 +314,6 @@ export class Files {
 		return { mediaType, data };
 	}
 
-	/** Resolves a viewer path to a regular file in the agent's folder. */
 	private async openFile(
 		agent: Workspace,
 		path: string,
@@ -340,7 +330,6 @@ export class Files {
 			const { base } = folder;
 			const abs = await insideRepo(base, rel);
 			if (!abs) return { ok: false, reason: "not_found" };
-			// A link must end inside the folder, and not in its `.git`.
 			const real = await realpath(abs);
 			if (!real.startsWith(base + sep))
 				return { ok: false, reason: "not_found" };
@@ -406,7 +395,6 @@ export class Files {
 	}
 }
 
-/** True when path and any symlink target stay inside `base`. */
 async function staysIn(base: string, path: string): Promise<boolean> {
 	const abs = await insideRepo(base, path);
 	if (!abs) return false;
@@ -420,7 +408,6 @@ async function staysIn(base: string, path: string): Promise<boolean> {
 	}
 }
 
-/** File names that commonly hold secrets or credentials. */
 export function looksSecret(path: string): boolean {
 	const name = (path.split(/[/\\]/).pop() ?? "").toLowerCase();
 	if (/\.(example|sample|template|dist|pub)$/.test(name)) return false;
@@ -476,7 +463,6 @@ export function fileWriteParams(v: unknown): FileWriteParams {
 	};
 }
 
-/** Validated relative viewer path ("" allowed only for folders). */
 function cleanPath(path: string, folder: boolean): string | null {
 	const p = path.replace(/\/+$/, "");
 	if (!p) return folder ? "" : null;
@@ -488,14 +474,9 @@ function cleanPath(path: string, folder: boolean): string | null {
 	return p;
 }
 
-/**
- * In a `.git` folder (which can hold credentials in its config). Any case:
- * macOS disks usually ignore it, so `.GIT/config` is the same file.
- */
 const isGitPath = (p: string) =>
 	p.toLowerCase().split(/[/\\]/).includes(".git");
 
-/** Folder entries read from disk, excluding `.git` and escaping symlinks. */
 async function readFolder(
 	base: string,
 	dir: string,
@@ -506,7 +487,6 @@ async function readFolder(
 		if (!abs) return null;
 		const real = await realpath(abs);
 		if (real !== base && !real.startsWith(base + sep)) return null;
-		// A link to `.git` is still `.git`.
 		if (isGitPath(relative(base, real))) return null;
 		const out: FileEntry[] = [];
 		for (const d of await readdir(real, { withFileTypes: true })) {
@@ -534,7 +514,6 @@ async function readFolder(
 	}
 }
 
-/** The first `n` bytes of a file (a regular file, not a link). */
 async function readHead(file: string, n: number): Promise<Buffer> {
 	const fh = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
 	try {
@@ -589,7 +568,6 @@ function scoreWord(path: string, w: string): number | null {
 	if (name.startsWith(w)) return 80;
 	if (name.includes(w)) return 60;
 	if (lower.includes(w)) return 40;
-	// In order, scattered: better when the letters bunch together.
 	let at = -1;
 	let gaps = 0;
 	for (const ch of w) {

@@ -17,8 +17,6 @@ import { IonItem } from "./ionic.ts";
 import { splitTouch } from "./platform.ts";
 import { AgentRowView } from "./rows.tsx";
 
-// The tree is paged. A tap may fetch another page at each level, but must
-// not walk the whole pool in search of a session that has moved or ended.
 function revealRecent(agent: AgentRow, searchText: Signal<string>) {
 	const ancestors: string[] = [];
 	const matches = [

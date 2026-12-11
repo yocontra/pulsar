@@ -24,21 +24,17 @@ function tryConnect(path: string): Promise<Socket> {
 	});
 }
 
-/** The CLI entry the daemon is started from (works from src/ and from dist/). */
 async function cliEntry(): Promise<string> {
 	const exists = (p: string) =>
 		access(p).then(
 			() => true,
 			() => false,
 		);
-	// Prefer the installed `current` version, so a session still running an older
-	// copy never restarts an outdated daemon after an upgrade.
 	const installed = currentCli();
 	if (await exists(installed)) return installed;
 	return bundledCliEntry();
 }
 
-/** Use the CLI from the running package for version-matched subprocess helpers. */
 export async function bundledCliEntry(): Promise<string> {
 	const here = fileURLToPath(new URL(".", import.meta.url));
 	const js = `${here}cli.js`;
@@ -48,7 +44,6 @@ export async function bundledCliEntry(): Promise<string> {
 	);
 }
 
-/** Starts the daemon detached, so it outlives the session that started it. */
 async function spawnDaemon() {
 	const runtime = pulsarRuntime();
 	const child = spawn(
@@ -68,27 +63,17 @@ async function sleep(ms: number) {
 	await new Promise((r) => setTimeout(r, ms));
 }
 
-/** At most one `daemon` start per this long, per client and across clients. */
 export const SPAWN_GAP_MS = 3000;
 let lastSpawn = 0;
 
-/**
- * Whether this client should start a daemon now. Not when a live daemon
- * holds the lock (it is starting, or too busy to accept: another one would
- * only pile on) or the service's claim, nor within SPAWN_GAP_MS of this or any other client's last
- * start (a stamp file next to the socket).
- */
 export async function maySpawn(
 	path: string,
 	now = Date.now(),
 ): Promise<boolean> {
 	if (now - lastSpawn < SPAWN_GAP_MS || deciding) return false;
-	// One decision at a time in this process: the checks below await.
 	deciding = true;
 	try {
 		if (await new DaemonLock(path).heldByLive()) return false;
-		// The background service is starting (it claims the machine first):
-		// wait for it rather than start an on-demand daemon it must stop.
 		if (await serviceClaim(path).heldByLive()) return false;
 		const stamp = `${socketFileBase(path)}.spawn`;
 		try {
@@ -104,7 +89,6 @@ export async function maySpawn(
 }
 let deciding = false;
 
-/** Connects to the daemon, starting it first when no daemon answers. */
 async function connectDaemon(
 	autoStart = true,
 	socketPath?: string,
@@ -116,7 +100,6 @@ async function connectDaemon(
 		if (!autoStart) throw err;
 	}
 	if (await maySpawn(path)) await spawnDaemon();
-	// Wait for it (or the one already starting), backing off: 100 ms to 500 ms, ~6 s in all.
 	let delay = 100;
 	for (let waited = 0; waited < 6000; waited += delay) {
 		await sleep(delay);
@@ -128,7 +111,6 @@ async function connectDaemon(
 	throw new Error(`Pulsar daemon did not start (socket ${path})`);
 }
 
-/** A connection to the daemon with request/response and pushed events. */
 export class DaemonClient {
 	private socket: Socket | null = null;
 	private connecting: Promise<this> | null = null;
@@ -162,7 +144,6 @@ export class DaemonClient {
 	}
 
 	private attach(socket: Socket) {
-		// Calls made on the replaced socket cannot receive a reply on this one.
 		this.rejectPending();
 		const old = this.socket;
 		this.socket = socket;

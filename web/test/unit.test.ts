@@ -92,7 +92,6 @@ describe("transcript merge rules", () => {
 		expect(merged[1]!.tool?.summary).toBe("4 passed");
 	});
 	test("a refetched newest page keeps older held events in front", () => {
-		// Held: 1..5 (5 is live, folded). A gap refetch returns the newest page 4..7.
 		const held = [
 			ev("1", 1),
 			ev("2", 2),
@@ -268,8 +267,6 @@ describe("bundled shiki", () => {
 			lang: "ts",
 			themes: { light: "github-light", dark: "github-dark" },
 		});
-		// Highlighted means more than one color, not a token count (shiki's
-		// tokenization of this line varies between 3 and more tokens).
 		const colors = new Set(
 			ts.tokens[0]!.map((t) => JSON.stringify(t.htmlStyle ?? t.color)),
 		);
@@ -335,7 +332,6 @@ describe("hardening", () => {
 		expect(
 			isTranscriptMedia("/api/v1/agents/claude%3Ax/transcript/images/img_1"),
 		).toBe(true);
-		// An agent's `![x](/api/v1/events)` must not open the event stream.
 		for (const p of [
 			"/api/v1/events",
 			"/api/v1/agents",
@@ -376,11 +372,9 @@ describe("session token persistence (L4)", () => {
 		expect(ua("Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/130")).toBe(
 			true,
 		);
-		// iPadOS says "Macintosh", but has touch.
 		expect(
 			ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari", 5),
 		).toBe(true);
-		// Desktops: never.
 		expect(
 			ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130"),
 		).toBe(false);

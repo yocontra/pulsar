@@ -1,8 +1,3 @@
-/**
- * Shared by the load benchmarks (listperf.ts, sessionperf.ts): a real
- * throwaway daemon (web/e2e/real/daemon.ts: temp HOME and PULSAR_HOME,
- * scanners off, fake agents) behind a TCP latency proxy.
- */
 import { type ChildProcess, spawn } from "node:child_process";
 import { connect, createServer, type Socket } from "node:net";
 import { resolve } from "node:path";
@@ -42,10 +37,7 @@ export function startDaemon(
 	});
 }
 
-/** A TCP proxy adding `oneWay` ms to every chunk, in order, both ways. */
 export function startProxy(oneWay: number, target = DAEMON_PORT) {
-	// The daemon checks Host and Origin: rewrite the proxy's port (same
-	// length) to the daemon's on the way up.
 	const fromPort = Buffer.from(`127.0.0.1:${PROXY_PORT}`);
 	const toPort = Buffer.from(`127.0.0.1:${DAEMON_PORT}`);
 	const rewrite = (d: Buffer) => {
@@ -69,7 +61,6 @@ export function startProxy(oneWay: number, target = DAEMON_PORT) {
 	};
 	const server = createServer((client) => {
 		const up = connect(target, "127.0.0.1");
-		// The handshake's SYN/SYN-ACK: one RTT before the client may send.
 		client.pause();
 		setTimeout(() => {
 			client.resume();

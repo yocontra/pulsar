@@ -29,13 +29,6 @@ import {
 import { useSessionNotice } from "./use-session-notice.ts";
 import { useTranscriptWindow } from "./use-transcript-window.tsx";
 
-/**
- * A subagent's page (`#/s/<id>`): a breadcrumb back to its parent agent,
- * its own transcript, live, and a composer that says plainly where a
- * message goes (into the subagent, or to the parent naming it). Desktop
- * main pane and the phone's pushed page share it; the phone draws its own
- * header (`bare`).
- */
 export function SubagentView({
 	id,
 	mobile,
@@ -63,8 +56,6 @@ export function SubagentView({
 	} = useChildMessageRoute(sub);
 	const parentName =
 		parent?.name ?? (parentId ? findAgent(parentId)?.name : null) ?? "agent";
-	// A finished subagent the daemon found no log for keeps none (a Codex
-	// subagent with no rollout): final. A running one may still write it.
 	const settled = sub?.hasTranscript === false && sub.state !== "running";
 	useSessionNotice(id);
 	const t = useTranscript(sub ? id : null, settled);
@@ -174,7 +165,6 @@ export function SubagentView({
 										id: workspace?.id,
 										cwd: workspace?.cwd,
 										harness: sub.harness,
-										// A running subagent's last turn has no change summary yet.
 										state: sub.state === "running" ? "busy" : undefined,
 									}
 								: null
@@ -182,7 +172,6 @@ export function SubagentView({
 						working={
 							sub?.state === "running" && windowed.at(-1)?.role === "user"
 						}
-						// Its siblings' names here take their colors from the parent's list.
 						subagent={
 							sub && {
 								...sub,
@@ -282,7 +271,6 @@ export function SubagentView({
 	);
 }
 
-/** Breadcrumb (parent › Subagents), name and live state, one meta line. */
 function SubagentHeader({
 	sub,
 	parentName,

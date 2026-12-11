@@ -1,8 +1,3 @@
-/**
- * Pulsar on a phone: Ionic React for structure (navigation, pages, sheets)
- * and Konsta UI inside, in iOS mode, or Material on Android
- * (mobile/platform.ts). Touch devices keep this shell when their window widens.
- */
 import { DESKTOP_LAYOUT } from "../lib/layout.ts";
 import "./ionic.css";
 import "../styles/ionic-theme.css";
@@ -33,18 +28,11 @@ setupIonicReact({
 	swipeBackEnabled: true,
 	hardwareBackButton: false,
 });
-// Ionic's tap effect calls addRipple on any ion-ripple-effect it finds
-// (IonItem and IonButton render one in Material mode), but nothing on the
-// first screen defines the element until the lazy Ionic module does: a tap
-// before then threw. Its class is in the first route's chunk already.
 defineRippleEffect();
 document.documentElement.dataset.platform = "phone";
-// Opened on a page: Home gets a real history entry under it (Android back).
 seatHome();
 document.documentElement.classList.add(mode === "md" ? "k-material" : "k-ios");
 
-// Ionic's global styles don't belong on the desktop layout: a window that
-// enters the desktop layout reloads into it.
 const desktop = matchMedia(DESKTOP_LAYOUT);
 desktop.addEventListener("change", () => {
 	if (desktop.matches) location.reload();
@@ -59,7 +47,6 @@ const Screens = lazy<{ kind: "failure" | "first-run" }>(
 	withLazyIonCss(() => import("./StatusScreens.tsx")),
 );
 
-/** The store's one-line status toasts, on the one toaster (sonner). */
 function useToasts() {
 	useEffect(
 		() =>
@@ -106,8 +93,6 @@ function PhoneAppImpl() {
 			<Toasts mobile />
 		</>
 	);
-	// Konsta follows the Ionic mode; its `dark:` classes are always on and
-	// apply through Pulsar's dark variant (styles/globals.css, data-theme).
 	return (
 		<KonstaProvider theme={mode === "md" ? "material" : "ios"} dark>
 			<IonApp>{body}</IonApp>

@@ -31,7 +31,6 @@ export function secretsDir(): string {
 	return join(stateDir(), "secrets");
 }
 
-// macOS sun_path is 104 bytes including NUL (Linux 108).
 export const MAX_SOCKET_PATH = 103;
 
 export function socketPath(): string {
@@ -68,11 +67,6 @@ export function socketFileBase(sock: string): string {
 	);
 }
 
-/**
- * The socket for a state folder. On Windows a named pipe named after the
- * folder (pipes share one machine-wide namespace), so each PULSAR_HOME has
- * its own daemon there too.
- */
 export function socketPathFor(
 	state: string,
 	platform: NodeJS.Platform = process.platform,
@@ -90,7 +84,6 @@ export function socketPathFor(
 	return shortSocketPath(state);
 }
 
-/** The short socket path for a state folder (only the name; see `checkedSocketPath`). */
 function shortSocketPath(state: string): string {
 	const uid = process.getuid?.() ?? 0;
 	const hash = lazyCrypto()
@@ -105,14 +98,8 @@ function shortSocketPath(state: string): string {
 	throw new Error(`no socket path short enough for ${state}`);
 }
 
-/**
- * `socketPath`, with its folder made and checked: the state folder, or for a
- * short path a 0700 folder this user owns. Another user's folder (or a
- * symlink) in a shared /tmp is refused, by the daemon and its clients alike.
- */
 export async function checkedSocketPath(): Promise<string> {
 	const path = socketPath();
-	// A named pipe has no folder; the files beside it go in the state folder.
 	if (isPipe(path)) {
 		await ensureStateDir();
 		const dir = dirname(socketFileBase(path));
@@ -144,7 +131,6 @@ export function logPath(): string {
 	return join(stateDir(), "daemon.log");
 }
 
-/** Where `pulsar setup` installs versions; agents run `<root>/current`. */
 export function installRoot(): string {
 	return (
 		process.env.PULSAR_INSTALL_ROOT ??
@@ -155,19 +141,14 @@ export function installRoot(): string {
 	);
 }
 
-/** An upgrade keeps at least this many of the newest installed builds... */
 export const KEEP_BUILDS = 10;
-/** ...and any installed in the last two days... */
 export const KEEP_BUILD_MS = 2 * 24 * 60 * 60_000;
-/** ...up to this many in all. */
 export const MAX_BUILDS = 30;
 
-/** Classify one snapshot so app asset lookup and setup prune the same builds. */
 export async function buildRetention(root: string, now = Date.now()) {
 	const keep: string[] = [];
 	const prune: string[] = [];
 	const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-	// Setup has used plain versions, prereleases and version-build suffixes.
 	const candidates = entries.filter(
 		(entry) =>
 			entry.isDirectory() &&
@@ -200,12 +181,10 @@ export async function buildRetention(root: string, now = Date.now()) {
 	return { keep, prune };
 }
 
-/** Builds whose hashed app files remain available to pages opened before an upgrade. */
 export async function retainedBuilds(root = installRoot(), now = Date.now()) {
 	return (await buildRetention(root, now)).keep;
 }
 
-/** The installed `current` CLI, when setup has run on this machine. */
 export function currentCli(): string {
 	return join(installRoot(), "current", "dist", "cli.js");
 }

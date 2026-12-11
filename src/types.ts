@@ -1,9 +1,7 @@
-/** Wire protocol version. Bump on any breaking change to daemon RPC. */
 export const PROTOCOL_VERSION = 1;
 
 export type Harness = string;
 
-/** Longest an `ask` or `wait` call may block; harness tool timeouts must exceed it. */
 export const MAX_BLOCK_SECONDS = 1800;
 
 export type AgentStatus = "busy" | "idle" | "unknown" | "gone";
@@ -71,11 +69,9 @@ export interface Agent {
 	reach: Reach;
 	lastSeen: number;
 	createdAt: number;
-	/** Adapter data (e.g. Claude socket path); never returned to agents. */
 	meta: Record<string, string>;
 }
 
-/** A session the scanner only guessed (`meta.sessionFrom = "folder"`) that has not connected itself. */
 export function isFolderGuess(agent: Agent): boolean {
 	return agent.meta.sessionFrom === "folder" && !agent.registered;
 }
@@ -86,7 +82,6 @@ export type PublicAgent = Omit<Agent, "meta"> & {
 	activitySource?: "self" | "tool";
 	handedOffTo?: string | null;
 	rollingSummary?: string;
-	/** Daemon-level YOLO auto-approve is enabled for this session. */
 	yolo?: boolean;
 };
 
@@ -103,7 +98,6 @@ export interface Message {
 	replyTo: string | null;
 	expectReply: boolean;
 	createdAt: number;
-	/** 0/absent: untracked; 1: restart redelivery only; 2: full ack/lease/dead-letter tracking. */
 	tracked?: 0 | 1 | 2;
 }
 
@@ -183,9 +177,7 @@ export interface Registration {
 	meta?: Record<string, string>;
 	role: "mcp" | "extension" | "cli" | "wake";
 	capabilities?: string[];
-	/** Private nonce shared only by the native MCP host's per-conversation connections. */
 	nativeHostToken?: string;
-	/** Session id surviving restarts when agent id is pid-based (pi/omp). */
 	resumeKey?: string;
 	sessionFile?: string;
 	subagent?: { file: string; key: string; sessionId?: string };

@@ -1,8 +1,3 @@
-/**
- * Home's "In messages" section (the home.search slot): while the search
- * field has a query, the best message hits under the filtered tree, and
- * "See all" to the search page with the same query.
- */
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";

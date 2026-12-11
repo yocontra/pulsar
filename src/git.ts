@@ -5,7 +5,6 @@ import { exec, type Lane } from "./exec.ts";
 export interface GitInfo {
 	project: string | null;
 	branch: string | null;
-	/** Folder name of a linked worktree; null in the main checkout. */
 	worktree: string | null;
 }
 
@@ -19,13 +18,11 @@ export function slug(text: string): string {
 interface CachedGit {
 	info: GitInfo;
 	at: number;
-	/** The repo's HEAD file and its mtime when read: a checkout changes it. */
 	head: string | null;
 	headMtime: number;
 	repository?: { common: string; top: string };
 }
 
-/** How long a folder's git info is trusted when its HEAD did not move. */
 const GIT_CACHE_MS = 120_000;
 const MAX_CACHED = 500;
 const gitCache = new Map<string, CachedGit>();
@@ -40,12 +37,10 @@ async function headMtime(head: string | null): Promise<number> {
 	}
 }
 
-/** The cached git info for a folder, if any (never runs git). */
 export function cachedGitInfo(cwd: string): GitInfo | null {
 	return gitCache.get(cwd)?.info ?? null;
 }
 
-/** Verified worktree and shared Git directory for same-machine comparisons. */
 export async function worktreeIdentity(cwd: string) {
 	await gitInfoAsync(cwd);
 	const current = gitCache.get(cwd);
@@ -64,16 +59,6 @@ export async function worktreeIdentity(cwd: string) {
 	return common && top && folder ? { common, top, folder } : undefined;
 }
 
-/**
- * A folder's project, branch and worktree. Project = name of the main
- * checkout's folder, so every worktree of a repo shares one project tag.
- * Branch and worktree are the folder's own; a worktree reports the branch it
- * pushes to (they often have random local names). Asynchronous, cached per folder for
- * `GIT_CACHE_MS` and dropped as soon as the repo's HEAD file changes (a
- * checkout or a new branch), one lookup per folder at a time. A git that
- * times out (a busy machine) keeps the last answer instead of flapping the
- * agent's project and branch.
- */
 export async function gitInfoAsync(
 	cwd: string | null,
 	opts: { lane?: Lane; force?: boolean } = {},
@@ -114,7 +99,6 @@ async function fastReadGit(cwd: string): Promise<GitInfo | null> {
 				if (!trimmed.startsWith("ref: refs/heads/")) return null;
 				const branch = trimmed.slice("ref: refs/heads/".length).trim();
 				if (!branch) return null;
-				// Custom push mappings (`@{push}`) fall back to `git` so worktrees/remotes stay exact.
 				if (
 					configRaw &&
 					(/(?:^|\n)\s*default\s*=/.test(configRaw) ||
@@ -133,7 +117,6 @@ async function fastReadGit(cwd: string): Promise<GitInfo | null> {
 				});
 				return info;
 			}
-			// Linked worktree (`.git` file): defer to `git` for common-dir + @{push}.
 			return null;
 		} catch {}
 		const parent = dirname(dir);
@@ -166,7 +149,6 @@ async function readGit(cwd: string, lane: Lane): Promise<GitInfo> {
 			branch: null,
 			worktree: null,
 		};
-		// A slow answer is not cached: the next refresh asks again.
 		if (!dirs.timedOut) remember(cwd, info, null, 0);
 		return info;
 	}
@@ -174,7 +156,6 @@ async function readGit(cwd: string, lane: Lane): Promise<GitInfo> {
 	const local = sym.ok ? sym.stdout.trim() || null : null;
 	let branch = local;
 	if (local) {
-		// Worktrees often have random local names: report the branch it pushes to.
 		const push = await git([
 			"rev-parse",
 			"--abbrev-ref",

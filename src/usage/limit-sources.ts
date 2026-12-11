@@ -1,26 +1,3 @@
-/**
- * Plan limit readings that are not in session files (src/usage/limits.ts
- * reads those). Both are local reads; Pulsar makes no network call for them.
- *
- * - Claude Code keeps its last `/usage` answer in `.claude.json`
- *   (`cachedUsageUtilization`: `fetchedAtMs`, and per window a
- *   `utilization` percent and `resets_at`). Claude Code refreshes it only
- *   when the operator opens `/usage`, so a reading can be days old: it keeps
- *   `fetchedAtMs` as its time. Only the plan's name (`planDisplayName`) is
- *   kept from the account; never its id, email or organization.
- * - OpenCode 2 writes an OpenCode Go hard stop as an assistant message in
- *   its database (`session_message`): `error.type` "provider.go-limit",
- *   `retryAfterMs` until the reset, and the window ("rolling", "weekly",
- *   "monthly") in the message. The message text is never kept. A later
- *   assistant answer from the same provider without an error ends it.
- * - OpenCode Go percentages, with the operator's consent: while OpenCode's
- *   shared server runs, the scanner asks it (on this machine) for
- *   `GET /api/experimental/usage/limits`, at most every 5 minutes. OpenCode
- *   answers by asking opencode.ai with its own credential; Pulsar never
- *   reads that credential. Only `go.{rolling,weekly,monthly}` is kept
- *   (`percent`, `limited`, `resetsAt`); the workspace's name and id are not.
- */
-
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +14,6 @@ import { parseJsonSafe } from "../util.ts";
 import { answeredKey, claudeWindow } from "./limits.ts";
 import { fin, obj, str, time } from "./shared.ts";
 
-/** Claude Code's global state file (`$CLAUDE_CONFIG_DIR/.claude.json` when set). */
 export function claudeStatePath(): string {
 	const dir = process.env.CLAUDE_CONFIG_DIR;
 	return dir ? join(dir, ".claude.json") : join(homedir(), ".claude.json");
@@ -45,10 +21,6 @@ export function claudeStatePath(): string {
 
 export { opencodeDbPath } from "../harnesses/opencode-transcript.ts";
 
-/**
- * The windows Claude Code's `/usage` names (the other keys in its answer
- * are internal names, not limits to show).
- */
 const CLAUDE_WINDOWS = [
 	"five_hour",
 	"seven_day",
@@ -56,10 +28,6 @@ const CLAUDE_WINDOWS = [
 	"seven_day_sonnet",
 ] as const;
 
-/**
- * The readings in Claude Code's state file (parsed). Same `account` and
- * `window` as a hard stop in a session file, so the newer of the two shows.
- */
 export function claudeCachedLimits(state: unknown): LimitState[] {
 	const s = obj(state);
 	const cache = obj(s?.cachedUsageUtilization);
@@ -90,7 +58,6 @@ export function claudeCachedLimits(state: unknown): LimitState[] {
 	return out;
 }
 
-/** Reads Claude Code's state file when it changed since `seen` (mtime). */
 export async function readClaudeCached(
 	path: string,
 	seen: number | null,
@@ -99,7 +66,6 @@ export async function readClaudeCached(
 		const st = await stat(path);
 		const mtime = st.mtimeMs;
 		if (!st.isFile() || mtime === seen) return null;
-		// Large configs are not Claude Code's (it is a few hundred KB).
 		if (st.size > 32 << 20) return { mtime, limits: [] };
 		const text = await readFile(path, "utf8");
 		const parsed = parseJsonSafe(text);
@@ -110,7 +76,6 @@ export async function readClaudeCached(
 	}
 }
 
-/** One OpenCode assistant message, as the queries below select it. */
 export interface OpencodeRow {
 	t: number;
 	provider: string | null;
@@ -125,7 +90,6 @@ const GO_WINDOWS: Record<string, string> = {
 	monthly: "Monthly",
 };
 
-/** An OpenCode Go hard stop, or null for any other message. */
 export function opencodeLimit(r: OpencodeRow): LimitState | null {
 	if (r.errorType !== "provider.go-limit") return null;
 	const period = /\b(rolling|weekly|monthly)\b/i
@@ -145,10 +109,6 @@ export function opencodeLimit(r: OpencodeRow): LimitState | null {
 	};
 }
 
-/**
- * OpenCode Go's meters from its server's `usage/limits` answer (the `data`
- * part). Same `account` and `window` as a hard stop, so the newer shows.
- */
 export function opencodeGoLimits(data: unknown, at: number): LimitState[] {
 	const go = obj(obj(data)?.go);
 	if (!go) return [];
@@ -174,17 +134,11 @@ export function opencodeGoLimits(data: unknown, at: number): LimitState[] {
 	return out;
 }
 
-/** One ask of OpenCode's server: not running, its answer, or a failure. */
 export type OpencodeUsageAnswer =
 	| { running: false }
 	| { running: true; ok: true; data: unknown }
 	| { running: true; ok: false };
 
-/**
- * Asks OpenCode's shared server for its usage limits, only when it runs,
- * over HTTP at the address in OpenCode's own `service.json` (never through
- * `opencode api`, which starts a server when none runs).
- */
 export async function askOpencodeUsage(): Promise<OpencodeUsageAnswer> {
 	const table = await freshProcessSnapshot(10_000);
 	if (!table || !opencodeServiceRunning(table)) return { running: false };
@@ -206,15 +160,6 @@ export async function askOpencodeUsage(): Promise<OpencodeUsageAnswer> {
 	};
 }
 
-/**
- * OpenCode hard stops and answers written since `cursor` (the newest
- * `session_message.time_updated` read; null on the first read: only the
- * last `firstMs`). OpenCode writes an assistant row when a turn starts and
- * updates it with its error or finish later, so the cursor follows updates,
- * not new rows; rows at the cursor are read again (a reading read twice is
- * saved once). Opens the database read-only; a missing database or an
- * older OpenCode (no `session_message`) gives nothing.
- */
 export function readOpencodeLimits(
 	path: string,
 	cursor: number | null,
@@ -291,7 +236,6 @@ const AGY_WINDOWS: Record<string, string> = {
 	weekly: "Weekly",
 };
 
-/** Parses `agy usage --json` quota buckets into Pulsar limit states. */
 export function antigravityUsageLimits(raw: unknown, at: number): LimitState[] {
 	const groups = obj(obj(obj(raw)?.command)?.data)?.groups;
 	if (!Array.isArray(groups)) return [];
@@ -337,7 +281,6 @@ export function antigravityUsageLimits(raw: unknown, at: number): LimitState[] {
 	return out;
 }
 
-/** Reads quota buckets from `agy usage --json` when `agy` is installed. */
 export async function askAntigravityUsage(): Promise<AntigravityUsageAnswer> {
 	const bin = which("agy");
 	if (!bin) return { available: false };

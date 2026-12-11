@@ -4,10 +4,6 @@ import type {
 } from "../src/presence/native.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
 
-/**
- * A scripted OS prompt for tests: answers with the next outcome in `script`
- * (or `hang` until aborted), and records every reason it was shown.
- */
 export class FakePresence implements PresenceProvider {
 	readonly method = "Touch ID";
 	readonly shown: string[] = [];
@@ -38,7 +34,6 @@ export class FakePresence implements PresenceProvider {
 	}
 }
 
-/** A socket caller for `principal`, with the events it was sent and a way to hang up. */
 export function fakeCaller(principal: Principal) {
 	const ac = new AbortController();
 	const events: { event: string; data: unknown }[] = [];

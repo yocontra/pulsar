@@ -1,5 +1,3 @@
-/** Token usage parser per session line; `input` excludes cached tokens. */
-
 import type { LimitState } from "../http/wire.ts";
 import { parseJsonSafe } from "../util.ts";
 import { LIMIT_MARKERS, limitsOf } from "./limits.ts";
@@ -49,7 +47,6 @@ export type UsageHarness =
 const num = (v: unknown) =>
 	typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
 
-/** Cheap substring checks, so most lines (tool output, text) skip JSON.parse. */
 const WANTED: Record<UsageHarness, string[]> = {
 	claude: ['"usage"'],
 	codex: ['"token_count"', '"turn_context"', '"session_meta"'],
@@ -57,10 +54,6 @@ const WANTED: Record<UsageHarness, string[]> = {
 	omp: ['"usage"', '"session"', '"model_change"'],
 };
 
-/**
- * The usage in one line, or null; updates `state`. Plan limit readings in
- * the line (src/usage/limits.ts) go to `onLimit`.
- */
 export function parseLine(
 	harness: UsageHarness,
 	line: string,
@@ -110,10 +103,6 @@ function claudeCounts(u: Json, t: number, model: string): UsageRecord {
 const inputContext = (r: UsageRecord) =>
 	r.input + r.cacheRead + r.cacheWrite5m + r.cacheWrite1h;
 
-/**
- * Claude Code: an assistant line's `message.usage`. `input_tokens` excludes
- * the cache; `cache_creation` splits writes by lifetime when present.
- */
 function claudeLine(d: Json, state: FileState): UsageRecord | null {
 	const cwd = str(d.cwd);
 	if (cwd) state.cwd = cwd;
@@ -121,7 +110,6 @@ function claudeLine(d: Json, state: FileState): UsageRecord | null {
 	const u = obj(m?.usage);
 	if (!m || !u || m.role !== "assistant") return null;
 	const model = str(m.model);
-	// Claude Code's own placeholder replies (errors, interrupts) cost nothing.
 	if (!model || model === "<synthetic>") return null;
 	const t = time(d.timestamp);
 	if (t === null) return null;
@@ -153,7 +141,6 @@ function longClaudeRequest(row: UsageRecord, used: Json): boolean {
 	);
 }
 
-/** Only replace the top-level counts when a complete iteration ledger agrees. */
 function claudeIterations(
 	u: Json,
 	base: UsageRecord,
@@ -192,8 +179,6 @@ function claudeIterations(
 		row.cacheRead === base.cacheRead &&
 		row.output === base.output &&
 		row.cacheWrite5m + row.cacheWrite1h === num(u.cache_creation_input_tokens);
-	// Claude's API ordinarily reports the executor aggregate. A full
-	// aggregate can also be split when it reconciles with the exact ledger.
 	if (!hasExecutor || !(agrees(executor) || agrees(all))) return;
 	if (longRequests.length) base.longRequests = longRequests;
 	const delta = { ...executor };
@@ -219,13 +204,6 @@ function codexTotals(u: Json | null): CodexTotals | null {
 	};
 }
 
-/**
- * Codex: `token_count` events carry cumulative totals and the last turn's
- * usage. The difference from the previous totals is what this event adds
- * (Codex repeats events with unchanged totals); when the totals go down
- * (a new thread in the same file) the last turn's usage counts instead.
- * Codex's `input_tokens` includes the cached part.
- */
 function codexLine(d: Json, state: FileState): UsageRecord | null {
 	const p = obj(d.payload);
 	if (!p) return null;
@@ -280,10 +258,6 @@ function codexLine(d: Json, state: FileState): UsageRecord | null {
 	return empty(r) ? null : r;
 }
 
-/**
- * pi and omp: a `session` header names the folder; each assistant
- * `message` line has `usage` with input, cache reads and writes, output.
- */
 function piLine(d: Json, state: FileState): UsageRecord | null {
 	if (d.type === "model_change") {
 		const qualified = str(d.model);

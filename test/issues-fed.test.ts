@@ -5,12 +5,6 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
 import { until } from "./helpers.ts";
 
-/**
- * The issue card of an agent on another machine: its home node detects the
- * issue (branch fix-1378), reads it with gh and the relay passes the card
- * through (`issue.read`). The number comes from the home node's own tags.
- */
-
 setDefaultTimeout(30_000);
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
@@ -50,7 +44,6 @@ afterAll(async () => {
 	cleanupRepos();
 });
 
-/** The phone using the relay's app. */
 const api = (path: string, body?: unknown) =>
 	rawApi("relay", path, {
 		method: body === undefined ? "GET" : "POST",
@@ -76,7 +69,6 @@ test("the relay reads a remote agent's issue on its home node", async () => {
 		},
 	});
 	await home.service.issues.refresh();
-	// The tag reaches the relay's copy of the agent.
 	await until(
 		() =>
 			relay.service.registry.find(address)?.tags.includes("issue:1378") ===
@@ -97,7 +89,6 @@ test("the relay reads a remote agent's issue on its home node", async () => {
 			assignees: ["octo"],
 		},
 	});
-	// gh ran on the home node, against the agent's repo.
 	expect(
 		gh
 			.calls()

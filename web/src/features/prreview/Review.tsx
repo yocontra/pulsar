@@ -1,10 +1,3 @@
-/**
- * The PR review's parts, shared by the desktop page and the phone pages:
- * the PR's head line, Summary (description and reviews), Checks, one
- * file's diff with its review threads at their lines, a thread (reply,
- * resolve), the new-comment box and the review form. Text from GitHub is
- * plain text; links open only when they are https (ExtLink).
- */
 import {
 	ExternalLinkIcon,
 	GitPullRequestIcon,
@@ -115,7 +108,6 @@ const BY_CLS = "flex flex-wrap items-baseline gap-2 m-0 mb-1 text-[12.5px]";
 const WHEN_CLS = "text-muted-foreground text-[11.5px] [&_a]:text-inherit";
 const FOOT_CLS = "flex flex-wrap gap-2 mt-2.5";
 
-/** A button whose progress replaces it in place while its write runs. */
 export function Busy({
 	busy,
 	label,
@@ -175,7 +167,6 @@ export function PrHead({ r }: { r: GitPrReview }) {
 	);
 }
 
-/** Why there is no PR to review. */
 export function noPrText(r: GitPrReview | undefined, error: unknown): string {
 	if (error) return "Couldn't read this PR.";
 	if (!r) return "Loading…";
@@ -183,7 +174,6 @@ export function noPrText(r: GitPrReview | undefined, error: unknown): string {
 	return (r.reason && PR_REASON_TEXT[r.reason]) || "No PR for this branch.";
 }
 
-/** Some threads or comments weren't read: say so, never hide feedback silently. */
 export function ThreadsTruncated({ r }: { r: GitPrReview }) {
 	if (!r.threadsTruncated) return null;
 	return (
@@ -268,7 +258,6 @@ export function Summary({
 export function Checks({ checks }: { checks: GitCheck[] }) {
 	if (checks.length === 0)
 		return <p className={EMPTY_CLS}>No checks reported</p>;
-	// Failing first, then pending; GitHub's order within each.
 	const rank = { fail: 0, pending: 1, pass: 2, skipped: 3 };
 	const list = [...checks].sort((a, b) => rank[a.state] - rank[b.state]);
 	return (
@@ -279,7 +268,6 @@ export function Checks({ checks }: { checks: GitCheck[] }) {
 	);
 }
 
-/** A text box with Cancel and a send button; the send runs `onSend`. */
 export function TextBox({
 	label,
 	send,
@@ -364,7 +352,6 @@ export function Thread({
 	r: GitPrReview;
 	t: GitReviewThread;
 	mobile: boolean;
-	/** Shown above the diff, not at its line: say which line. */
 	apart?: boolean;
 }) {
 	const [shown, setShown] = useState(!t.resolved);
@@ -512,10 +499,6 @@ export function Thread({
 	);
 }
 
-/**
- * One file of the PR: its diff with line numbers, the threads at their
- * lines, outdated threads above, and a comment button on every line.
- */
 export function FileReview({
 	agent,
 	r,
@@ -584,9 +567,6 @@ export function FileReview({
 			file.binary ||
 			file.tooLarge);
 
-	// Threads whose line no row shows (a file not shown, a line outside the
-	// hunks) go above the diff with outdated ones, never out of sight.
-	// A diff that failed to load places nothing: its threads go above it.
 	const shown =
 		file.binary || file.tooLarge || patch === null || !!parsed || !!q.error;
 	const loose = useMemo(() => {
@@ -807,7 +787,6 @@ export type ReviewDraft = Pick<GitReviewParams, "event" | "body"> & {
 	head: string | null;
 };
 
-/** Submit a review: Comment, Approve or Request changes, with a summary. */
 export function ReviewForm({
 	agentId,
 	r,

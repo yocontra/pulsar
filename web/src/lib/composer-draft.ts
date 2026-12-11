@@ -1,10 +1,3 @@
-/**
- * What one composer holds besides its text: attached files (uploaded to the
- * agent's machine as they are added) and the files picked from the `@`
- * menu. The composer owns one per target; the attach feature
- * (features/composer) fills it through the toolbar slots. Kept tiny: it is
- * in the first-load bundle.
- */
 import type { AgentRow, AttachmentSaved } from "../api/types.ts";
 import { attachedLine } from "./attachments.ts";
 import { signal } from "./signals.ts";
@@ -16,14 +9,11 @@ export interface DraftFile {
 	name: string;
 	size: number;
 	image: boolean;
-	/** An object URL for an image's tile. */
 	preview: string | null;
 	state: "preparing" | "uploading" | "done" | "failed";
-	/** 0..1 while uploading. */
 	progress: number;
 	error: string | null;
 	saved: AttachmentSaved | null;
-	/** Cancels its upload in flight (set while the bytes go). */
 	abort?: AbortController | null;
 }
 
@@ -68,12 +58,7 @@ function write(key: string, draft: SavedDraft | null) {
 
 export class ComposerDraft {
 	readonly files = signal<DraftFile[]>([]);
-	/** Paths picked from the `@` menu (chips while `@path` stays in the text). */
 	readonly mentions = signal<string[]>([]);
-	/**
-	 * A draft that starts with `/` goes as a plain message, not a command
-	 * (the "Send as text" choice under the `/` menu).
-	 */
 	readonly asText = signal(false);
 
 	text: string;
@@ -100,7 +85,6 @@ export class ComposerDraft {
 		if (saved && !this.detached) this.restore(saved);
 	}
 
-	/** Ionic can mount the returning page before it releases the previous one. */
 	private saveFiles(files: DraftFile[]) {
 		this.files.value = files;
 		if (files.some((file) => file.file && !file.saved)) {
@@ -185,7 +169,6 @@ export class ComposerDraft {
 		}
 	}
 
-	/** Free the visible box while its submitted snapshot waits for a receipt. */
 	detach() {
 		submitted.set(this.revision, {
 			...this.snapshot(),
@@ -204,13 +187,11 @@ export class ComposerDraft {
 			return false;
 		this.restore(saved);
 		this.detached = false;
-		// A newer blank checkpoint may have replaced the old persisted draft.
 		this.kept = false;
 		this.checkpoint();
 		return true;
 	}
 
-	/** Ignore a late receipt if this target has since gained a new draft. */
 	accept(revision: string) {
 		submitted.delete(revision);
 		try {
@@ -219,7 +200,6 @@ export class ComposerDraft {
 		} catch {}
 	}
 
-	/** The revision also changes for a file still uploading or one removed. */
 	watch(sync: () => void) {
 		const off = [this.files, this.mentions, this.asText].map((signal) =>
 			signal.subscribe(sync),
@@ -246,7 +226,6 @@ export class ComposerDraft {
 		this.saveFiles(this.files.value.filter((x) => x.key !== key));
 	}
 
-	/** Empties the draft once its files went out with a message. */
 	clear() {
 		for (const f of this.files.value) {
 			f.abort?.abort();
@@ -257,7 +236,6 @@ export class ComposerDraft {
 		this.saveFiles([]);
 	}
 
-	/** Why Send waits, or null. */
 	blocked(): string | null {
 		const fs = this.files.value;
 		if (fs.some((f) => f.state === "preparing" || f.state === "uploading"))
@@ -273,7 +251,6 @@ export class ComposerDraft {
 		return this.files.peek().flatMap((f) => (f.saved ? [f.saved] : []));
 	}
 
-	/** The message body: the text, then one `Attached:` line per file. */
 	body(text: string): string {
 		const lines = this.ready().map(attachedLine);
 		const t = text.trim();
@@ -282,28 +259,21 @@ export class ComposerDraft {
 	}
 }
 
-/**
- * The open composers by target key: what a reload into a new app build
- * keeps (data/update.ts) and what makes it wait (files being attached).
- */
 export const openComposers = new Map<
 	string,
 	{
 		draft: ComposerDraft;
 		field: () => HTMLTextAreaElement | null;
-		/** The message: the field's text, or the text being confirmed or sent. */
 		text: () => string;
 		accept: (revision: string) => void;
 		persistent: boolean;
 	}
 >();
 
-/** Include the recipient and delivery mode so a comment cannot enter another chat. */
 export function directDraftKey(ids: string[] | undefined, viaParent = false) {
 	return JSON.stringify([ids, viaParent]);
 }
 
-/** Updates a textarea's value and dispatches a bubbling `input` event so React sees it. */
 export function setInputValue(
 	ta: HTMLTextAreaElement,
 	text: string,
@@ -345,13 +315,8 @@ export function addAgentDraftText(
 	return null;
 }
 
-/** sessionStorage: composer text kept across a reload, by target key. */
 export const KEPT_DRAFTS = "pulsar:kept-drafts";
 
-/**
- * Keeps every open composer's text across a reload (sessionStorage). False
- * when storage fails: nothing was kept.
- */
 export function keepDrafts(): boolean {
 	try {
 		const all = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS) ?? "{}");
@@ -372,13 +337,11 @@ export function keepDrafts(): boolean {
 
 declare global {
 	interface Window {
-		/** For the boot guard's reloads (public/boot.js). */
 		__pulsarKeepDrafts?: () => boolean;
 	}
 }
 if (typeof window !== "undefined") window.__pulsarKeepDrafts = keepDrafts;
 
-/** The text kept for `key` across a reload (once), or null. */
 export function takeKeptDraft(key: string): string | null {
 	try {
 		const all = JSON.parse(sessionStorage.getItem(KEPT_DRAFTS) ?? "{}");
@@ -392,7 +355,6 @@ export function takeKeptDraft(key: string): string | null {
 	}
 }
 
-/** Send turns into Stop: the agent works and the draft is empty. */
 export function showsStop(
 	agent: AgentRow | null,
 	hasText: boolean,

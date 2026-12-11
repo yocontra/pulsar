@@ -54,7 +54,6 @@ function isPublicSuffix(domain: string): boolean {
 	);
 }
 
-/** WebAuthn RP id for a tailnet node: shared MagicDNS suffix, else the node itself if suffix is public/single-label. */
 export function tailnetRpId(dnsName: string, override?: string | null): string {
 	const name = dnsName.toLowerCase().replace(/\.$/, "");
 	if (override) {
@@ -74,7 +73,6 @@ export function tailnetRpId(dnsName: string, override?: string | null): string {
 	return suffix && !isPublicSuffix(suffix) ? suffix : name;
 }
 
-/** True for a MagicDNS host label directly under `suffix`. */
 export function isTailnetName(name: string, suffix: string | null): boolean {
 	if (!suffix) return false;
 	const l = dnsLabels(name);
@@ -114,7 +112,6 @@ function node(
 		name: dns.split(".")[0]!,
 		dnsName: dns,
 		userId,
-		// A tagged node is owned by its tags, never by a user's login.
 		login: tags.length > 0 ? TAGGED_LOGIN : login,
 		tags,
 		online: n.Online === true,
@@ -122,11 +119,6 @@ function node(
 	};
 }
 
-/**
- * Self and peers from `tailscale status --json`:
- * `{ BackendState, Self: {...}, Peer: { [key]: { StableID, DNSName, UserID, Tags?, Online } }, User }`.
- * Null unless the backend is running.
- */
 export function parseStatus(json: unknown): TailnetStatus | null {
 	if (!json || typeof json !== "object") return null;
 	const s = json as {
@@ -138,7 +130,6 @@ export function parseStatus(json: unknown): TailnetStatus | null {
 	if (s.BackendState !== "Running") return null;
 	const self = node(s.Self, s.User);
 	if (!self) return null;
-	// A tagged node has no owner of its own.
 	const ownerLogin = self.tags.length === 0 ? self.login : null;
 	const peers = Object.values(s.Peer ?? {})
 		.map((p) => node(p, s.User))
@@ -146,15 +137,9 @@ export function parseStatus(json: unknown): TailnetStatus | null {
 	return { self: { ...self, online: true, ownerLogin }, peers };
 }
 
-/**
- * Tailscale (or Headscale; the client is the same): status from the CLI;
- * requests to `https://<dnsName>:<port>`, only for names under this
- * tailnet's MagicDNS suffix.
- */
 export class TailscaleTailnet implements Tailnet {
 	private readonly port: number;
 	private readonly run: TailscaleRunner;
-	/** This tailnet's MagicDNS suffix, from the last status. */
 	private suffix: string | null = null;
 
 	constructor(port: number, run: TailscaleRunner = runTailscale) {

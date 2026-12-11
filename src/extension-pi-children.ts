@@ -82,12 +82,10 @@ async function answerChildControl(
 		const name = line.slice(1).split(" ")[0];
 		const entry = host.api.getCommands?.().find((c) => c.name === name);
 		if (entry?.source === "extension" && session.prompt) {
-			// AgentSession dispatches registered extension commands before checking streaming.
 			await session.prompt(line);
 			return { result: "ok" };
 		}
 		if (entry?.source === "skill" && session.steer) {
-			// The SDK expands the child's own skill and queues it in its current run.
 			await session.steer(line);
 			return { result: "ok" };
 		}
@@ -114,7 +112,6 @@ type Info = {
 };
 const object = (data: unknown) => (data ?? {}) as Record<string, unknown>;
 
-/** pi-subagents protocol v2 exposes steer/stop on exact, first-level child IDs. */
 export function piChildMessaging(
 	events: Bus,
 	client: Pick<DaemonClient, "call" | "on">,
@@ -241,7 +238,6 @@ export function piChildMessaging(
 			)
 				return;
 			const child = live.get(id);
-			// The plugin usage row can retain its spawn model after a child selector change.
 			const selected = nativeSession(id)?.model;
 			const value = (
 				selected?.provider && selected.id
@@ -361,7 +357,6 @@ export function piChildMessaging(
 			} else {
 				result = await rpc("steer", { agentId: key, message: payload.text });
 			}
-			// A lost reply can follow successful delivery. Keep its receipt sent.
 			if (typeof result.success !== "boolean") return;
 			await report(key, result.success ? "ack" : "nack", {
 				messageId: object(payload.message).id,
@@ -370,8 +365,6 @@ export function piChildMessaging(
 			});
 		}
 	});
-	// Child contexts and AgentRecord.session expose the very same SDK manager.
-	// An equal UUID string in another object is insufficient to claim the record.
 	function find(manager: Manager) {
 		if (!bound || !manager.getSessionId?.()) return;
 		let match: string | undefined;

@@ -67,7 +67,6 @@ export type UsageRoots = Record<UsageHarness, string | null> & {
 	antigravityUsage?: (() => Promise<AntigravityUsageAnswer>) | null;
 };
 
-/** Default roots read at call time so tests can redirect HOME. */
 export function defaultRoots(): UsageRoots {
 	return {
 		...(Object.fromEntries(
@@ -108,7 +107,6 @@ type FileHarness = UsageHarness | "qwen" | "kimi";
 interface Found {
 	path: string;
 	harness: FileHarness;
-	/** The session the file belongs to (a subagent's file: its parent's). */
 	session: string;
 	size: number;
 	mtime: number;
@@ -133,13 +131,6 @@ async function dir(path: string) {
 	}
 }
 
-/**
- * Reads session files incrementally into `usage_hourly`: each file's byte
- * offset and parser state are saved with the rows they produced, in one
- * transaction, so a re-scan only reads what was appended and never counts
- * a line twice. Provider message ids are counted once across all files.
- */
-/** Read sizes, and a hook after each commit (tests: small chunks, a crash mid-file). */
 export interface ScanTuning {
 	chunkBytes?: number;
 	commitBytes?: number;
@@ -150,18 +141,10 @@ export class UsageScanner {
 	private readonly store: Store;
 	private readonly roots: () => UsageRoots;
 	private running: Promise<void> | null = null;
-	/** When the last full scan finished (ms), null before the first. */
 	scannedAt: number | null = null;
-	/**
-	 * Called once at the end of a scan that stored new lines (token rows, an
-	 * agent's context, limit readings); not for a scan that found nothing new.
-	 */
 	onStored: (() => void) | null = null;
-	/** Files committed by the running scan. */
 	private stored = 0;
-	/** Each harness's configured providers, read at the start of a scan. */
 	private providers: Partial<Record<UsageHarness, Providers>> = {};
-	/** The mtime of Claude Code's state file when last read. */
 	private claudeStateMtime: number | null = null;
 
 	private readonly chunk: number;
@@ -184,11 +167,9 @@ export class UsageScanner {
 		return this.running !== null;
 	}
 
-	/** One scan at a time; a call during a scan shares it. */
 	scan(now = Date.now()): Promise<void> {
 		this.running ??= this.scanOnce(now).finally(() => {
 			this.running = null;
-			// Also after a failed scan: what it committed before failing is stored.
 			if (this.stored > 0) {
 				this.stored = 0;
 				this.onStored?.();
@@ -211,7 +192,6 @@ export class UsageScanner {
 			if (h === "omp" && root === roots.pi) continue;
 			const files = await this.find(h, root, since);
 			if (h === "pi" && root === roots.omp) {
-				// Both CLIs accept PI_CODING_AGENT_DIR. OMP prepends a title record to its session.
 				for (const file of files) {
 					const prefix = await headAsync(file.path, 512).catch(() => "");
 					if (/^\s*\{\s*"type"\s*:\s*"title"/.test(prefix))
@@ -286,7 +266,6 @@ export class UsageScanner {
 			}
 		}
 		this.retagLocal();
-		// Newest first: today's numbers show before the backlog is read.
 		found.sort((a, b) => b.mtime - a.mtime);
 		const known = this.knownFiles();
 		await this.backfillLimits(found, known, now);
@@ -316,12 +295,6 @@ export class UsageScanner {
 		this.scannedAt = Date.now();
 	}
 
-	/**
-	 * Once per database: rows pi and omp stored before local models were
-	 * tagged get the tag when the harness config lists their model id only
-	 * under local providers and no default price covers it. Re-reading the files instead would count
-	 * nothing (their message ids are already seen).
-	 */
 	private retagLocal() {
 		if (this.store.metaGet(LOCAL_RETAG_KEY)) return;
 		withTransaction(this.store, (db) => {
@@ -337,7 +310,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				const ps = this.providers[h];
 				if (!ps) continue;
 				for (const model of localOnlyModels(ps)) {
-					// An id a hosted API also sells is not retagged on the config's word.
 					if (priceFor(model, DEFAULTS)) continue;
 					copy.run(tagLocal(model), h, model);
 					drop.run(h, model);
@@ -347,7 +319,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 		});
 	}
 
-	/** A record's model id, tagged when a local provider answered it. */
 	private tag(rec: UsageRecord, harness: UsageHarness) {
 		if (!rec.provider || harness === "claude") return;
 		const ps = this.providers[harness] ?? new Map();
@@ -355,14 +326,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 			rec.model = tagLocal(rec.model);
 	}
 
-	/**
-	 * Once per database: limit readings for files read before Pulsar kept
-	 * them (their offsets are already at the end, so a normal scan would
-	 * show no limits until the harness writes again). Reads the last
-	 * `BACKFILL_BYTES` before each recent file's saved offset for limit
-	 * lines and answers only: no tokens are counted, no offset moves. The
-	 * readings keep their own times, so old ones do not warn.
-	 */
 	private async backfillLimits(
 		found: Found[],
 		known: Map<string, FileRow>,
@@ -375,8 +338,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 			const k = known.get(f.path);
 			const end = Math.min(k?.offset ?? 0, f.size);
 			if (end <= 0 || f.mtime < now - BACKFILL_MS) continue;
-			// Codex writes its limits on every token count: read back until one
-			// turns up (long tool output can hide it). The others: the tail only.
 			const cap = f.harness === "codex" ? BACKFILL_CODEX_BYTES : BACKFILL_BYTES;
 			const fh = await open(f.path, "r").catch(() => null);
 			if (!fh) continue;
@@ -386,7 +347,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 					const from = Math.max(0, to - BACKFILL_BYTES, end - cap);
 					const buf = Buffer.alloc(to - from);
 					await fh.read(buf, 0, buf.length, from);
-					// Whole lines only: the cut line is read with the next window.
 					const cut = from > 0 ? buf.indexOf(10) + 1 : 0;
 					if (from > 0 && cut === 0) break;
 					let seen = 0;
@@ -399,7 +359,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 						const rec = parseLine(f.harness, line, {}, onLimit);
 						if (rec) batch.answer(rec, f.harness);
 					}
-					// Found one, or read as far back as allowed.
 					if (f.harness !== "codex" || seen > 0 || from <= end - cap) break;
 					to = from + cut;
 				}
@@ -414,11 +373,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 		});
 	}
 
-	/**
-	 * Limit readings outside session files: Claude Code's cached `/usage`
-	 * answer (when the file changed) and OpenCode's new hard stops and
-	 * answers (from a rowid cursor in `meta`).
-	 */
 	private async readOtherLimits(roots: UsageRoots, now: number) {
 		const batch = new Batch();
 		if (roots.claudeState) {
@@ -527,7 +481,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 		const jsonl = (n: string) => n.endsWith(".jsonl");
 		const source = usageSources[harness];
 		if (source.layout === "calendar") {
-			// sessions/YYYY/MM/DD/rollout-….jsonl; whole days before `since` are skipped.
 			const cutoff = new Date(since - DAY).toISOString().slice(0, 10);
 			for (const y of await dir(root)) {
 				if (!y.isDirectory()) continue;
@@ -545,9 +498,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 			}
 			return out;
 		}
-		// Claude: projects/<folder>/<session>.jsonl and
-		// <session>/subagents/agent-*.jsonl. pi/omp: sessions/<folder>/<time>_<id>.jsonl
-		// and subagents under <time>_<id>/. Subagents count toward their parent.
 		for (const folder of await dir(root)) {
 			if (!folder.isDirectory()) continue;
 			const fdir = join(root, folder.name);
@@ -575,18 +525,13 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 		return out;
 	}
 
-	/** Reads `f` from its saved offset to its last complete line. */
 	private async readFile(f: Found, known: FileRow | undefined, since: number) {
 		let offset = known?.offset ?? 0;
 		let state: FileState = known?.state ?? {};
-		// Shorter than what was read: the file was replaced. Start over;
-		// message ids already counted stay counted.
 		if (offset > f.size || (f.fileId && state.fileId !== f.fileId)) {
 			offset = 0;
 			state = {};
 		}
-		// Replay Claude's original rows through its dedupe ledger once, adding
-		// only advisor usage and corrected cache splits to existing aggregates.
 		if (
 			f.harness === "claude" &&
 			(!state.claudeIterations || state.claudeContextReplay)
@@ -653,7 +598,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				}
 				sinceCommit += bytesRead;
 				if (sinceCommit >= this.commitBytes) {
-					// Not done: a size of -1 makes the next scan read on from here.
 					this.commit(f, offset, state, batch, -1);
 					batch = new Batch();
 					sinceCommit = 0;
@@ -693,7 +637,7 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				result = await antigravityUsage(path, session);
 			} catch {
 				continue;
-			} // A native DB can disappear or rotate during discovery.
+			}
 			if (!result) continue;
 			result.state.cwd =
 				savedAntigravitySummary(directory, session).cwd ?? undefined;
@@ -708,7 +652,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 		}
 	}
 
-	/** Rows, seen ids and the file's offset, together. */
 	private commit(
 		f: Found,
 		offset: number,
@@ -811,7 +754,6 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 					session: s.sessionId ?? f.session,
 					records: s.n,
 				});
-			// A partial last line waits: the writer finishing it changes size and mtime.
 			upsertUsageFile(db, {
 				path: f.path,
 				harness: f.harness,
@@ -845,12 +787,10 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 	}
 }
 
-/** What one commit adds: records with the folder they ran in, and the newest limit readings. */
 class Batch {
 	items: { rec: UsageRecord; project: string; replay: boolean }[] = [];
 	lastAt: number | null = null;
 	limits = new Map<string, LimitState>();
-	/** The newest answer per harness and account (a reached limit before it is over). */
 	answered = new Map<string, number>();
 	readonly onLimit = (s: LimitState) => mergeLimits(this.limits, [s]);
 	add(
@@ -863,7 +803,6 @@ class Batch {
 		if (harness !== "qwen" && harness !== "kimi") this.answer(rec, harness);
 		if (this.lastAt === null || rec.t > this.lastAt) this.lastAt = rec.t;
 	}
-	/** A model answered at `rec.t` (clears an earlier hard stop). */
 	answer(rec: UsageRecord, harness: UsageHarness) {
 		const k = answeredKey(harness, rec.account ?? "");
 		if (rec.t > (this.answered.get(k) ?? 0)) this.answered.set(k, rec.t);
@@ -879,7 +818,6 @@ function fileRow(r: Row): FileRow {
 	};
 }
 
-/** A 52-bit integer key for a message id (compact; collisions are negligible). */
 function dedupeKey(harness: FileHarness, id: string): number {
 	const h = lazyCrypto().createHash("sha1").update(`${harness}:${id}`).digest();
 	return h.readUIntBE(0, 6) * 16 + (h[6]! >> 4);

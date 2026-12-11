@@ -1,9 +1,3 @@
-/**
- * The file viewer's route and the file references that open it
- * (lib/file-links.ts, session/file-ref.tsx): inside the agent's folder a
- * file reference opens the viewer; a changed file opens Changes first;
- * anything else copies the path.
- */
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fileRoute, insideFolder } from "../src/lib/file-links.ts";

@@ -18,7 +18,6 @@ interface Run {
 	aborted: boolean;
 }
 
-// Keep action text in argv or env, never interpolated into script code.
 function run(
 	file: string,
 	args: string[],
@@ -63,8 +62,6 @@ export function promptText(text: string, max = 300): string {
 	return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
-// ---------------------------------------------------------------- macOS
-
 export const MAC_SCRIPT = `ObjC.import('LocalAuthentication');
 ObjC.import('Foundation');
 function run(argv) {
@@ -95,7 +92,6 @@ function run(argv) {
 
 const OSASCRIPT = "/usr/bin/osascript";
 
-/** LAError codes to outcomes. Only the person's own cancel or failure is a denial. */
 export function macOutcome(r: {
 	ok?: boolean;
 	code?: number | null;
@@ -104,13 +100,12 @@ export function macOutcome(r: {
 	if (r.ok) return "granted";
 	if (r.timeout) return "timeout";
 	switch (r.code) {
-		case -1: // authenticationFailed
-		case -2: // userCancel ("Deny")
+		case -1:
+		case -2:
 			return "denied";
-		case -9: // appCancel (invalidated: our timeout)
+		case -9:
 			return "timeout";
 		default:
-			// -4 systemCancel, -5 passcodeNotSet, -6/-7/-8 biometry, -1004 notInteractive, …
 			return "unavailable";
 	}
 }
@@ -155,14 +150,6 @@ const macProvider: PresenceProvider = {
 	},
 };
 
-// ---------------------------------------------------------------- Windows
-
-/**
- * Windows Hello through WinRT's UserConsentVerifier, from Windows
- * PowerShell 5 (it ships with Windows and can await WinRT operations). The
- * reason comes in through the environment, never through the script text.
- * Prints one word: Available/… for the probe, Verified/Canceled/… after.
- */
 const WIN_SCRIPT = `$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
@@ -181,7 +168,6 @@ export function windowsOutcome(word: string): PresenceOutcome {
 		case "RetriesExhausted":
 			return "denied";
 		default:
-			// DeviceNotPresent, NotConfiguredForUser, DisabledByPolicy, DeviceBusy, Available (probe)
 			return "unavailable";
 	}
 }
@@ -221,19 +207,9 @@ const windowsProvider: PresenceProvider = {
 	},
 };
 
-// ---------------------------------------------------------------- Linux
-
-/**
- * polkit, with Pulsar's own action (docs/presence.md has the policy file;
- * installing it needs root, so `pulsar setup` doesn't). Without it, polkit
- * would show a stock "run as the super user" message that doesn't name the
- * action, so Linux uses the app instead. Needs a graphical session (a polkit
- * agent to show the dialog); never over SSH.
- */
 const POLKIT_ACTION = "dev.pulsar.confirm";
 
 export function polkitOutcome(code: number | null): PresenceOutcome {
-	// pkcheck: 0 authorized, 1 not authorized, 3 dismissed, 2 challenge, 4 error.
 	if (code === 0) return "granted";
 	if (code === 1 || code === 3) return "denied";
 	return "unavailable";
@@ -269,12 +245,6 @@ const linuxProvider: PresenceProvider = {
 	},
 };
 
-/**
- * This platform's provider, or null. `PULSAR_NATIVE_PRESENCE=off` turns it
- * off (tests set it so no test ever shows a real prompt). Nothing in the
- * environment can turn a prompt into a "granted": a switch only removes a way
- * to ask.
- */
 export function nativeProvider(
 	platform: NodeJS.Platform = process.platform,
 	env: NodeJS.ProcessEnv = process.env,

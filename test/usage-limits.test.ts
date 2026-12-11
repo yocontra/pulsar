@@ -121,7 +121,6 @@ describe("what each harness writes", () => {
 			}),
 		);
 		expect(x!.label).toBe("Weekly (overage included)");
-		// A busy-server 429 is not the plan's limit.
 		const busy = JSON.parse(claudeLimitLine({ t: NOW, resetsAt: RESET }));
 		delete busy.apiError;
 		delete busy.quotaLimits;
@@ -160,7 +159,6 @@ describe("what each harness writes", () => {
 		);
 		expect(rec?.input).toBe(10);
 		expect(seen).toEqual([]);
-		// The hard-stop line costs nothing but still reports the limit.
 		expect(
 			parseLine(
 				"claude",
@@ -187,7 +185,6 @@ describe("scanner", () => {
 	};
 
 	test("keeps the newest reading per window across files read in any order, and survives a restart", async () => {
-		// Two parallel sessions: the file written last holds an older reading.
 		write(codexFile("a-01a1f571-f1a7-7a12-a14d-b85976acaa63", NOW), [
 			...codexLines(NOW - HOUR, "gpt-5", [[100, 0, 10]]),
 			codexLimitLine({ t: NOW - 10 * MIN, used: 86, resetsAt: RESET }),
@@ -197,7 +194,6 @@ describe("scanner", () => {
 		]);
 		write(join(dir, "claude", "projects", "-w", "s1.jsonl"), [
 			claudeLimitLine({ t: NOW - DAY, resetsAt: NOW + HOUR }),
-			// An old window that has reset since: not shown.
 			claudeLimitLine({
 				t: NOW - 8 * DAY,
 				resetsAt: NOW - DAY,
@@ -263,7 +259,6 @@ describe("warnings", () => {
 		expect(levels(l, [codex(99)])).toEqual([]);
 		expect(levels(l, [codex(100)])).toEqual(["reached"]);
 		expect(levels(l, [codex(100)])).toEqual([]);
-		// Codex's reset time moves by a second: the same window.
 		expect(levels(l, [codex(100, { resetsAt: RESET + 1000 })])).toEqual([]);
 		const next = RESET + 7 * DAY;
 		expect(
@@ -297,7 +292,6 @@ describe("warnings", () => {
 		l.setSettings({ enabled: false });
 		expect(levels(l, [codex(99)])).toEqual([]);
 		l.setSettings({ enabled: true });
-		// Replayed history on a new database.
 		expect(levels(l, [codex(99, { at: NOW - 7 * HOUR })])).toEqual([]);
 		expect(levels(l, [codex(99, { resetsAt: NOW - MIN })])).toEqual([]);
 		expect(levels(l, [codex(99)])).toEqual([95]);
@@ -377,7 +371,6 @@ describe("warnings", () => {
 				resetsAt: RESET,
 			},
 		]);
-		// Without asking again, the peer's last answer counts (and is not warned twice).
 		expect(await usage.limitWarnings(null, NOW)).toEqual([]);
 		const r = await usage.report("7d", 0, { id: "m1", name: "here" }, pool);
 		expect(r.limits).toEqual([{ ...peer, machine: "m2" }]);
@@ -403,7 +396,6 @@ describe("a hard stop is over once the harness answers again", () => {
 				.map((s) => s.harness)
 				.sort();
 		expect(reached()).toEqual(["claude", "omp"]);
-		// Another provider answering says nothing about this one.
 		write(
 			join(dir, "omp", "sessions", "-w", "2_b.jsonl"),
 			piLines(NOW - HOUR, "other-model", [
@@ -492,13 +484,11 @@ describe("end to end in one daemon", () => {
 			tag: "limit:codex:Weekly",
 			url: "/#/usage",
 		});
-		// More scans of the same window: nothing new.
 		await new Promise((r) => setTimeout(r, 200));
 		expect(sent).toHaveLength(1);
 		await reader.cancel();
 		one.hub.stop();
 		one.service.stop();
-		// A restart on the same database: still nothing.
 		const two = start();
 		await new Promise((r) => setTimeout(r, 200));
 		expect(sent).toHaveLength(1);
@@ -520,7 +510,6 @@ describe("one-time backfill on an existing install", () => {
 		write(codex, [
 			...codexLines(NOW - 2 * HOUR, "gpt-5", [[1000, 0, 100]]),
 			codexLimitLine({ t: NOW - 10 * MIN, used: 83, resetsAt: RESET }),
-			// Padding past the read size: only the tail is read.
 			...Array.from({ length: 400 }, (_, i) =>
 				JSON.stringify({
 					type: "event_msg",
@@ -528,7 +517,6 @@ describe("one-time backfill on an existing install", () => {
 				}),
 			),
 		]);
-		// A Codex file with no limit line: read back to its start, then stop.
 		write(
 			codex.replace("acaa67", "acaa68"),
 			Array.from({ length: 700 }, (_, i) =>
@@ -548,7 +536,6 @@ describe("one-time backfill on an existing install", () => {
 				.rows.reduce((n, r) => n + r.input + r.output, 0);
 		const before = tokens();
 		expect(before).toBe(1100);
-		// A database from before limits were kept: offsets at the end, no readings.
 		for (const k of [
 			"usage.limits",
 			"usage.limitsBackfilled",
@@ -567,11 +554,9 @@ describe("one-time backfill on an existing install", () => {
 			["codex", 83],
 		]);
 		expect(tokens()).toBe(before);
-		// The Codex reading is recent (warns once); the 9-hour-old stop does not.
 		expect(again.limits.check(again.limits.local(NOW), NOW)).toEqual([
 			expect.objectContaining({ harness: "codex", level: 80 }),
 		]);
-		// Done once: losing the readings again does not read the tails again.
 		store.db.prepare("DELETE FROM meta WHERE key = ?").run("usage.limits");
 		await again.scanner.scan(NOW);
 		expect(shown()).toEqual([]);

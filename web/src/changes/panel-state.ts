@@ -1,15 +1,9 @@
-/**
- * The desktop changes panel: open or closed and its width, per device. With
- * no stored choice it opens only in a window at least 1600 px wide (the
- * conversation keeps room beside the sidebar).
- */
 import { signal } from "../lib/signals.ts";
 import { readStorage, writeStorage } from "../lib/storage.ts";
 
 const OPEN_KEY = "pulsar.changes.open";
 const WIDTH_KEY = "pulsar.changes.width";
 const MODE_KEY = "pulsar.changes.mode";
-/** Auto-open from this window width. */
 export const WIDE = 1600;
 export const PANEL_MIN = 320;
 export const PANEL_DEFAULT = 560;
@@ -18,7 +12,6 @@ export const PANEL_STEP = 16;
 const read = readStorage;
 const write = (key: string, value: string) => writeStorage(key, value);
 
-/** The widest the panel may be: 60 % of the window (the conversation keeps the rest). */
 export function panelMax(): number {
 	return Math.max(PANEL_MIN, Math.round(innerWidth * 0.6));
 }
@@ -53,7 +46,6 @@ export function setChangesMode(mode: "worktree" | "base") {
 	write(MODE_KEY, mode);
 }
 
-/** ⌘\ (Ctrl+\ elsewhere) toggles the panel. */
 export const SHORTCUT_LABEL = /Mac|iPhone|iPad/.test(
 	navigator.platform || navigator.userAgent,
 )

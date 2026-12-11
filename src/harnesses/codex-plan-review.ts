@@ -21,7 +21,6 @@ export interface CodexPlan {
 	text: string;
 }
 
-/** Codex persists the completed Plan item separately from ordinary assistant text and TODOs. */
 export function codexPlanIn(text: string): CodexPlan | null {
 	let plan: CodexPlan | null = null;
 	let complete = false;
@@ -90,7 +89,6 @@ export function codexPlanIn(text: string): CodexPlan | null {
 type PlanChoice = (typeof CHOICES)[number];
 type PlanKey = "1" | "2" | "3";
 
-/** Native Codex SelectionView snapshots use this title, row order, cursor and footer. */
 export function codexPlanPicker(
 	screen: string,
 ): Map<PlanChoice, PlanKey> | null {
@@ -122,7 +120,6 @@ export function codexPlanPicker(
 		: null;
 }
 
-/** The pane might have switched threads. Match the visible plan above its picker. */
 function pickerFor(screen: string, plan: CodexPlan) {
 	const picker = codexPlanPicker(screen);
 	if (!picker) return null;
@@ -234,7 +231,6 @@ export class CodexPlanReview {
 		);
 		const key = selected && picker.get(selected);
 		if (!key || !(await terminal.key(key, screen))) return false;
-		// A write receipt alone cannot tell whether the picker received the answer.
 		return confirmDismissed(terminal);
 	}
 }
@@ -248,7 +244,6 @@ function planKey(
 	return `plan:${plan.turnId}:${plan.itemId}:${sha256hex(JSON.stringify([plan.text, choices, targetId]))}`;
 }
 
-/** Read the native UI until it redraws after the numbered choice. */
 async function confirmDismissed(
 	terminal: CodexPlanTerminalTarget,
 ): Promise<boolean> {

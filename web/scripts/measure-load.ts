@@ -1,16 +1,3 @@
-/**
- * Bytes over the wire and timings for a cold first load and a warm reload of
- * the built app (dist/web), served by a real pulsar daemon (web/e2e/real/
- * daemon.ts: temp HOME and PULSAR_HOME, scanners off).
- *
- *   bun web/scripts/measure-load.ts            # unthrottled
- *   bun web/scripts/measure-load.ts --slow     # 400 kbps, 400 ms RTT
- *
- * Counts the encoded (compressed) body and header bytes of every non-API
- * request, the service worker's own fetches included (a response the
- * browser took from its HTTP cache counts as 0 body bytes). Runs twice: with the service worker blocked (HTTP caching only)
- * and allowed (the second reload is served by the service worker).
- */
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
@@ -69,9 +56,6 @@ try {
 				downloadThroughput: 50_000,
 				uploadThroughput: 50_000,
 			});
-		// Page and service worker requests (Chromium reports both on the
-		// context); a page request answered by the service worker cost nothing
-		// on the wire, its own fetch (if any) is counted instead.
 		let bytes = 0;
 		let requests = 0;
 		const pending: Promise<void>[] = [];

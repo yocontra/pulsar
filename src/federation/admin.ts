@@ -18,7 +18,6 @@ interface Change {
 	apply: () => void;
 }
 
-/** `pulsar mesh allow|deny|forget|owner`, confirmed locally by the person and audited. */
 export class PoolAdmin {
 	private readonly d: {
 		members: PoolMembers;
@@ -27,9 +26,7 @@ export class PoolAdmin {
 		presence: Presence;
 		machine: () => string;
 		status: () => Promise<TailnetStatus | null>;
-		/** A peer binding was forgotten (federation drops the peer). */
 		onForget: (machineId: string) => void;
-		/** After a change is applied (federation re-checks its open streams). */
 		onChange?: () => void;
 		now?: () => number;
 	};
@@ -63,7 +60,6 @@ export class PoolAdmin {
 		};
 	}
 
-	/** Resolves the change, has the person confirm it, applies it. */
 	async change(caller: Caller, verb: PoolVerb, target: string, pid?: number) {
 		const p = caller.principal;
 		this.local(p);

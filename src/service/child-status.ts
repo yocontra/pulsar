@@ -2,8 +2,6 @@ import { ompRootId } from "../harnesses/omp-child-id.ts";
 import type { Agent, AgentStatus } from "../types.ts";
 import { SUB_MARK } from "./pool.ts";
 
-/** Observations are separate from message addresses. An ACP provider can announce
- * a running child without providing any way to send a prompt to that child. */
 export interface ChildStatus {
 	key: string;
 	ompRootId?: string;
@@ -49,8 +47,6 @@ export function observedAgent(parent: Agent, child: ChildStatus): Agent {
 	};
 }
 
-/** Only a reported state can finish a wait. An omitted row may be outside
- * the discovery limit or temporarily unavailable. */
 export function changedChildren(
 	before: ChildStatus[],
 	after: ChildStatus[],

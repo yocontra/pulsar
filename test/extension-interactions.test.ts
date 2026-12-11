@@ -12,7 +12,6 @@ import {
 	relayUi,
 } from "../src/extension-interactions.ts";
 
-/** A relay whose app answer the test gives (or never gives). */
 function fakeRelay() {
 	const asked: RelayRequest[] = [];
 	const locals: string[] = [];
@@ -29,7 +28,6 @@ function fakeRelay() {
 	return { relay, asked, locals, answer: (r: RelayResult | null) => answer(r) };
 }
 
-/** A host dialog that answers when told, and closes on abort. */
 function dialog<T>() {
 	let finish: (v: T) => void = () => {};
 	let aborted = false;
@@ -95,7 +93,6 @@ describe("relayUi", () => {
 		d.finish(true);
 		expect(await p).toBe(true);
 		expect(f.locals).toEqual([f.asked[0]!.ref]);
-		// A late app answer changes nothing.
 		f.answer({
 			decision: "answer",
 			answer: { kind: "confirm", confirmed: false },
@@ -244,7 +241,6 @@ describe("omp ask form (fake form kit)", () => {
 			expect(html).toBe("<form>…</form>");
 			return { fields: FIELDS };
 		},
-		// The kit's own question text wins over the field's label.
 		fieldQuestions: () =>
 			new Map<unknown, string>([[FIELDS[0], "Which database?"]]),
 	};
@@ -315,7 +311,6 @@ describe("omp ask form (fake form kit)", () => {
 			count: 42,
 			notes: "line",
 		});
-		// Not a number: kept as typed. Unanswered text: empty.
 		expect(
 			form.toData({
 				kind: "question",

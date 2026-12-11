@@ -1,7 +1,3 @@
-/**
- * Pulsar design system: the conversation entry (heavy: Streamdown, Radix
- * Collapsible, lazy Shiki). Import from a lazy route chunk only.
- */
 export {
 	ApprovalDetails,
 	Exact,

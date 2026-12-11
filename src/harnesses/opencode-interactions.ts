@@ -8,24 +8,6 @@ import { cleanPrompt } from "../service/interactions.ts";
 import { opencodeRequest, opencodeServiceRunning } from "./opencode-api.ts";
 import type { ServerPrompt, ServerReply } from "./types.ts";
 
-/**
- * OpenCode's prompts, read from and answered on its own server (verified
- * with OpenCode 2.2.5 against a scratch server):
- *
- * - Permissions: `GET /api/session/:id/permission` lists pending ones
- *   (`{id, action, resources, save}`); `POST …/permission/:rid/reply
- *   {decision: "once" | "always" | "reject", message?}` answers, and the
- *   TUI's own prompt closes.
- * - The `question` tool is a form: `GET /api/session/:id/form` lists
- *   `{id, title, fields: [{key, title, description, type: "string" |
- *   "multiselect" | …, options, custom}]}`; `POST …/form/:fid/reply
- *   {answer: {q0: "<value>", q1: ["a","b"]}}` answers; `DELETE …/form/:fid`
- *   dismisses it.
- *
- * Pending lists are per session (the global ones are scoped to one folder),
- * so this reads each active session's.
- */
-
 interface PermissionRequest {
 	id?: string;
 	sessionID?: string;
@@ -57,7 +39,6 @@ const list = <T>(raw: unknown): T[] => {
 	return Array.isArray(d) ? (d as T[]) : [];
 };
 
-/** A read for the poll: null when unreadable (never "nothing pending"). */
 async function read(
 	table: Map<number, ProcessInfo>,
 	path: string,
@@ -66,7 +47,6 @@ async function read(
 	return r.ok ? r.body : null;
 }
 
-/** Sends a request whose answer does not matter; false when it failed. */
 async function send(
 	method: "POST" | "DELETE",
 	path: string,
@@ -80,7 +60,6 @@ async function send(
 	return r.ok;
 }
 
-/** The value OpenCode expects for a picked label (its `value`, else the label). */
 type ValueMap = Record<string, Record<string, unknown>>;
 
 export function formPrompt(
@@ -118,7 +97,6 @@ export function formPrompt(
 	return prompt ? { prompt, values } : null;
 }
 
-/** The form reply for the app's answers (labels mapped back to values). */
 export function formAnswer(
 	form: FormRequest,
 	values: ValueMap,
@@ -144,18 +122,11 @@ export function formAnswer(
 	return out;
 }
 
-/** Whether the last poll saw OpenCode's shared server. */
 let serverSeen = true;
-/** Process-table age the poll accepts while the server runs, and while it does not. */
 const RUNNING_MAX_AGE_MS = 2000;
 const IDLE_MAX_AGE_MS = 10_000;
 
 export async function opencodePending(): Promise<ServerPrompt[]> {
-	// `opencode api` starts a service when none runs; only look when one does.
-	// A failed `ps` is not "no server": that would close every open card.
-	// While none runs, an older table (a scan's) will do: a server that just
-	// started is seen a few seconds late. While one runs, the table is fresh,
-	// so a server that just stopped is never started again by the poll.
 	const table = await freshProcessSnapshot(
 		serverSeen ? RUNNING_MAX_AGE_MS : IDLE_MAX_AGE_MS,
 	);
@@ -165,7 +136,6 @@ export async function opencodePending(): Promise<ServerPrompt[]> {
 	const active = (await read(table, "/api/session/active")) as {
 		data?: Record<string, unknown>;
 	} | null;
-	// Unreadable is not "no prompts": that would close every open card.
 	if (active === null) throw new Error("opencode api failed");
 	const ids = Object.keys(active.data ?? {});
 	const out: ServerPrompt[] = [];
@@ -192,7 +162,6 @@ export async function opencodePending(): Promise<ServerPrompt[]> {
 					...(p.message ? { message: p.message } : {}),
 				},
 				prompt: null,
-				// "Always allow": OpenCode remembers these patterns.
 				sessionRules: save.length ? save.map((s) => `${action}: ${s}`) : null,
 				data: { type: "permission", id: p.id },
 			});

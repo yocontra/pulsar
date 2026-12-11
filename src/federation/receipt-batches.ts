@@ -16,8 +16,6 @@ function* parts(
 		yield { update, size };
 		return;
 	}
-	// Individual receipt fields are bounded. A large broadcast can still
-	// have too many recipients to fit in one frame.
 	if (frame.receipts.length < 2) throw new Error("receipt exceeds batch size");
 	const mid = Math.floor(frame.receipts.length / 2);
 	yield* parts({
@@ -30,7 +28,6 @@ function* parts(
 	});
 }
 
-/** Mark a message synchronized only after every part was acknowledged. */
 export async function sendReceiptBatches(
 	updates: ReceiptUpdate[],
 	post: (frames: ReceiptUpdate["frame"][]) => Promise<{ ok: boolean }[]>,

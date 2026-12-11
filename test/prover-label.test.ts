@@ -10,7 +10,6 @@ describe("the device that proved a decision", () => {
 		expect(proverLabel({ node: "erics-iphone", os: "iOS" })).toBe(
 			"iOS (erics-iphone)",
 		);
-		// A forwarded decision carries the browser's node but no OS.
 		expect(proverLabel({ node: "erics-iphone" })).toBe("erics-iphone");
 		expect(proverLabel({ node: "", os: "macOS" })).toBe("Mac");
 		expect(proverLabel({ node: "  " })).toBeNull();
@@ -51,7 +50,6 @@ describe("the device that proved a decision", () => {
 				decided_device: "iPhone",
 			}),
 		).toEqual({ method: " · passkey", device: "" });
-		// Touch ID on this machine (native): its own name was always right.
 		expect(
 			decidedHow({
 				answered_by: "native",

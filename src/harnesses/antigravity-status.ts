@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { withReadOnlyDb } from "../sqlite.ts";
 import type { AgentStatus } from "../types.ts";
 
-/** Read only the native conversations found by this process scan. */
 export function antigravitySummaries(path: string, ids: string[]) {
 	const summaries = new Map<string, { status: AgentStatus; title?: string }>();
 	if (!ids.length) return summaries;
@@ -40,9 +39,7 @@ export function antigravitySummaries(path: string, ids: string[]) {
 				summaries.set(id, { status, ...(name ? { title: name } : {}) });
 			}
 		});
-	} catch {
-		// A missing, locked, or older summary database cannot establish a status.
-	}
+	} catch {}
 	return summaries;
 }
 
@@ -72,14 +69,10 @@ function savedWorkspace(uris: unknown): string | null {
 							}
 						}
 					}
-				} catch {
-					// Another workspace in the list can still identify the local project.
-				}
+				} catch {}
 			}
 		}
-	} catch {
-		// Some older summaries do not have a workspace list.
-	}
+	} catch {}
 	return null;
 }
 
@@ -123,7 +116,6 @@ export function savedAntigravitySummary(directory: string, sessionId: string) {
 			},
 		);
 	} catch {
-		// The conversation database can outlive its summary.
 		return { cwd: null };
 	}
 }

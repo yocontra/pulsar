@@ -13,12 +13,6 @@ import type { Store } from "../src/store.ts";
 import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
-/**
- * Prove Human once: a prompt on this machine can be answered with the
- * browser's passkey session instead of a fresh passkey signature, bound to
- * the exact prompt (its input hash, and for "allow-session" its rules).
- */
-
 const MAC: Identity = {
 	login: OWNER,
 	node: "macbook",
@@ -109,7 +103,6 @@ beforeAll(async () => {
 		project: "repo",
 		registered: true,
 	}).id;
-	// One Prove Human on the Mac: registering starts its session.
 	const key = new SoftAuthenticator({ origin: rig.origin, rpId: "localhost" });
 	const o = await api<{ options: unknown }>(
 		MAC,
@@ -248,7 +241,6 @@ describe("answering with the passkey session", () => {
 			"x".repeat(43),
 		);
 		expect(fake.status).toBe(401);
-		// The Mac's token copied to the phone (another tailnet node) is worthless.
 		const copied = await api<Err>(
 			PHONE,
 			"POST",
@@ -299,7 +291,6 @@ describe("answering with the passkey session", () => {
 	});
 
 	describe("presence checks answered with the passkey session", () => {
-		// Its own Prove Human (an earlier test revokes the shared session).
 		let fresh = "";
 		beforeAll(async () => {
 			const key = new SoftAuthenticator({ origin, rpId: "localhost" });
@@ -330,7 +321,6 @@ describe("answering with the passkey session", () => {
 				text: "forget ci",
 				target: "ci",
 			});
-			// Awaited later; a no rejects it before then.
 			confirmed.catch(() => {});
 			const a = service.approvals.pendingFor(agentId).at(-1)!;
 			return {
@@ -343,7 +333,6 @@ describe("answering with the passkey session", () => {
 		test("a session answers a presence card on this machine, bound to its action and card text", async () => {
 			const p = confirmCard();
 			expect(p.a.kind).toBe("confirm");
-			// A card hash from some other action or text: refused.
 			const wrong = await api<Err>(
 				MAC,
 				"POST",
@@ -400,8 +389,6 @@ describe("the device a decision names", () => {
 	let syncedKey: SoftAuthenticator | null = null;
 	let macToken = "";
 	test("a passkey registered as iPhone and synced to a Mac: the session and its decisions name the Mac", async () => {
-		// The iPhone registered this passkey; iCloud Keychain syncs it, and
-		// the Mac's browser signs with the same credential.
 		const synced = new SoftAuthenticator({ origin, rpId: "localhost" });
 		syncedKey = synced;
 		const rp = { rpId: "localhost", origins: [origin] };
@@ -451,7 +438,6 @@ describe("the device a decision names", () => {
 		const o = await api<{ options: never }>(MAC, "POST", `${p.path}/options`, {
 			decision: "allow-once",
 		});
-		// The passkey registered as iPhone in the test above.
 		const synced = syncedKey!;
 		const d = await api<DecideResponse>(MAC, "POST", `${p.path}/decide`, {
 			decision: "allow-once",

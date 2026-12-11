@@ -89,9 +89,9 @@ test("managed Antigravity history joins successful native calls only to their ex
 				const rootStep = writer(root);
 				const firstCall = rootStep(first);
 				const secondCall = rootStep(second);
-				rootStep(nested); // Only the call inside first is authoritative for nested.
+				rootStep(nested);
 				const nestedCall = writer(first)(nested);
-				writer(second, root)(stray); // Mismatched cascade ID.
+				writer(second, root)(stray);
 				rootStep(duplicate);
 				rootStep(duplicate);
 				rootStep(failed, randomUUID(), "invoke_subagent", 7);
@@ -126,8 +126,6 @@ test("managed Antigravity history joins successful native calls only to their ex
 					].sort(),
 				);
 				expect((await list(false)).every((r) => r.callId === null)).toBe(true);
-				// A daemon with no live registry rows recovers the same provider family
-				// and exact native fallbacks from the saved ACP binding.
 				new SessionHistory(rig.store, "test").remember(agent);
 				const fresh = createServiceRig({ store: rig.store, machine: "test" });
 				try {

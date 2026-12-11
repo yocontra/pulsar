@@ -1,8 +1,3 @@
-/**
- * Limit readings outside session files (src/usage/limit-sources.ts):
- * Claude Code's cached `/usage` answer and OpenCode Go hard stops in
- * OpenCode's database. All samples are synthetic.
- */
 import {
 	afterEach,
 	beforeEach,
@@ -46,7 +41,6 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const NOW = Date.now();
 
-/** A `.claude.json` shaped like Claude Code's, with made-up values. */
 function claudeState(o: {
 	fetchedAt: number;
 	five?: number | null;
@@ -127,7 +121,6 @@ describe("Claude Code's cached /usage", () => {
 			},
 		]);
 		expect(Math.abs(out[0]!.resetsAt! - (NOW + 2 * HOUR))).toBeLessThan(1000);
-		// Nothing about the account but the plan's name.
 		const text = JSON.stringify(out);
 		expect(text).not.toContain("example.test");
 		expect(text).not.toContain("Example Org");
@@ -229,7 +222,6 @@ describe("OpenCode Go meters from OpenCode's server", () => {
 		).toEqual([
 			["rolling", "Rolling", 37, false],
 			["weekly", "Weekly", 82, false],
-			// Limited is the hard stop, whatever the percent says.
 			["monthly", "Monthly", 100, true],
 		]);
 		expect(out[0]).toMatchObject({
@@ -267,7 +259,6 @@ afterEach(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-/** An OpenCode 2 database with only the table Pulsar reads. */
 function opencodeDb(path: string) {
 	mkdirSync(join(path, ".."), { recursive: true });
 	const db = new DatabaseSync(path);
@@ -307,7 +298,7 @@ describe("reading OpenCode's database", () => {
 	test("new stops and answers since the cursor; read-only; nothing twice", () => {
 		const path = join(dir, "opencode", "opencode.db");
 		const oc = opencodeDb(path);
-		oc.stop(NOW - 20 * DAY); // before the first read's window
+		oc.stop(NOW - 20 * DAY);
 		oc.answer(NOW - 2 * HOUR);
 		oc.stop(NOW - HOUR);
 		oc.add("user", NOW - 30 * MIN, { text: "hi" });
@@ -355,14 +346,12 @@ test("a turn's row written first and its error later is still read", () => {
 	const path = join(dir, "opencode", "opencode.db");
 	const oc = opencodeDb(path);
 	oc.answer(NOW - 3 * HOUR);
-	// OpenCode adds the assistant row when the turn starts…
 	oc.add("assistant", NOW - 2 * HOUR, {
 		time: { created: NOW - 2 * HOUR },
 		model: { id: "m", providerID: "opencode-go" },
 	});
 	const first = readOpencodeLimits(path, null, NOW, 8 * DAY);
 	expect(first.limits).toEqual([]);
-	// …and writes the error into it when the turn fails.
 	const t = NOW - HOUR;
 	oc.db
 		.prepare(
@@ -417,16 +406,13 @@ describe("the scanner", () => {
 			local.map((l) => `${l.harness} ${l.label} ${l.usedPercent}`),
 		).toEqual(["claude 5-hour 30", "claude Weekly 85", "opencode Monthly 100"]);
 		expect(usage.limits.forHarness("opencode", NOW)).toHaveLength(1);
-		// 85% passes the 80% threshold; the stop is a reached limit.
 		expect(
 			usage.limits.check(local, NOW).map((w) => `${w.harness} ${w.level}`),
 		).toEqual(["claude 80", "opencode 100"]);
 
-		// Nothing new: no store, no change.
 		await usage.scanner.scan(NOW + MIN);
 		expect(stored).toBe(1);
 
-		// OpenCode answers again (extra usage): the stop is over.
 		oc.answer(NOW - 10 * MIN);
 		await usage.scanner.scan(NOW + 2 * MIN);
 		expect(stored).toBe(2);
@@ -439,7 +425,6 @@ describe("the scanner", () => {
 		await usage.scanner.scan(NOW);
 		expect(usage.limits.local(NOW)).toHaveLength(1);
 		expect(usage.limits.forHarness("claude", NOW)).toEqual([]);
-		// Too old to warn.
 		expect(usage.limits.check(usage.limits.local(NOW), NOW)).toEqual([]);
 	});
 
@@ -479,7 +464,6 @@ describe("the scanner", () => {
 				},
 			},
 		});
-		// Not running: asked again on the next scan.
 		await usage.scanner.scan(NOW);
 		await usage.scanner.scan(NOW + MIN);
 		expect(asked).toBe(2);
@@ -490,13 +474,10 @@ describe("the scanner", () => {
 			.local(NOW + 2 * MIN)
 			.find((l) => l.harness === "opencode" && l.window === "weekly");
 		expect(week).toMatchObject({ usedPercent: 81, plan: "Go" });
-		// Its time is when the server answered (the scan's time, plus how long it took).
 		expect(week!.at - (NOW + 2 * MIN)).toBeLessThan(1000);
 		expect(usage.limits.forHarness("opencode", NOW + 2 * MIN)).toHaveLength(3);
-		// Within 5 minutes: not asked.
 		await usage.scanner.scan(NOW + 6 * MIN);
 		expect(asked).toBe(3);
-		// A failure waits 5, then 10 minutes.
 		answers.push({ running: true, ok: false }, { running: true, ok: false });
 		await usage.scanner.scan(NOW + 7 * MIN + 1000);
 		expect(asked).toBe(4);
@@ -506,11 +487,9 @@ describe("the scanner", () => {
 		expect(asked).toBe(5);
 		await usage.scanner.scan(NOW + 21 * MIN);
 		expect(asked).toBe(5);
-		// Back to every 5 minutes after it answers.
 		answers.push(go(90));
 		await usage.scanner.scan(NOW + 22 * MIN + 3000);
 		expect(asked).toBe(6);
-		// A restart (a new scanner on the same database) does not ask early.
 		const again = new Usage(store, {
 			roots: () => ({ ...rootsIn(dir), opencodeUsage: ask }),
 		});
@@ -536,7 +515,6 @@ describe("the scanner", () => {
 		});
 		for (const m of [0, 4, 6, 14, 16, 34, 36])
 			await usage.scanner.scan(NOW + m * MIN);
-		// Asked at 0, then after 5, 10 and 20 minutes.
 		expect(asked).toBe(4);
 		expect(usage.limits.local(NOW)).toEqual([]);
 	});

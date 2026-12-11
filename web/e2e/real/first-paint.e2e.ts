@@ -2,13 +2,6 @@ import { expect, test } from "../fixtures.ts";
 import { revisitPaintsFromSnapshot } from "./first-paint.shared.ts";
 import { realAgents, realHello } from "./helpers.ts";
 
-/**
- * The load path against the real daemon: the first reads start while the
- * app's JS still downloads (public/preload.js), boot asks for each of them
- * once, and a revisit paints the last screen before the network answers
- * (src/lib/snapshot.ts).
- */
-
 const READS = ["/api/v1/bootstrap?"];
 
 test.describe("load path @real", () => {
@@ -17,7 +10,6 @@ test.describe("load path @real", () => {
 		request,
 	}) => {
 		const h = await realHello(request);
-		// The app's JS is slow to arrive; the reads must not wait for it.
 		await page.route("**/_app/*.js", async (route) => {
 			await new Promise((ok) => setTimeout(ok, 400));
 			await route.continue();
@@ -42,13 +34,11 @@ test.describe("load path @real", () => {
 			const i = events.findIndex((e) => e.startsWith(`request ${read}`));
 			expect(i, `${read} requested`).toBeGreaterThanOrEqual(0);
 			expect(i, `${read} before any app JS loaded`).toBeLessThan(firstJs);
-			// Boot asks once (the app took the preloaded response).
 			expect(
 				seen.filter((p) => p.startsWith(read)),
 				`${read} once`,
 			).toHaveLength(1);
 		}
-		// A first visit: the open machine's projects came with the bootstrap tree.
 		expect(seen.find((p) => p.startsWith("/api/v1/bootstrap?"))).toContain(
 			"expand=default",
 		);
@@ -79,7 +69,6 @@ test.describe("session open @real", () => {
 		const ids = await realAgents(request);
 		await page.goto("/");
 		await expect(page.locator(".d-card-row").first()).toBeVisible();
-		// Every subscription change answers 3 s late from here on.
 		let held = 0;
 		await page.route("**/api/v1/subscriptions/*", async (route) => {
 			held++;
@@ -96,9 +85,7 @@ test.describe("session open @real", () => {
 			page.locator(".ds-turn--assistant").filter({ hasText: /\w/ }).first(),
 		).toBeVisible({ timeout: 2500 });
 		expect(Date.now() - start).toBeLessThan(2500);
-		// The subscription went out too, and is still held.
 		await expect.poll(() => held).toBeGreaterThan(0);
-		// The page subscribed the open stream itself.
 		expect(pages[0]).toContain("stream=");
 	});
 });

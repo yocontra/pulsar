@@ -1,7 +1,3 @@
-/**
- * The session header's handoff offer: only for an agent that is not working
- * and whose harness limit is reached and not yet reset.
- */
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LimitState } from "../src/api/types.ts";

@@ -16,25 +16,17 @@ import { dirFingerprint } from "./fingerprint.ts";
 import { tilde } from "./shared.ts";
 import { removeShim } from "./shim.ts";
 
-/** What setup knows when it plans: where the stable copy lives and which node runs it. */
 export interface SetupContext {
 	node: string;
 	installDir: string;
 	cli: string;
-	/** The installed `skills/` folder: each folder in it is one skill. */
 	skillsRoot: string;
-	/**
-	 * The `skills/` folder this run installs from, for read-only checks before
-	 * the build is copied (`skillsRoot` then still holds the previous build).
-	 */
 	skillsOrigin?: string;
-	/** The skills to install (folders of the build being installed). */
 	skills: string[];
 	mcp: boolean;
 	skillsDir: string | null;
 }
 
-/** A recorded change, enough to undo it later. */
 export type Undo =
 	| { type: "json"; file: string; path: string[] }
 	| { type: "json-array-items"; file: string; path: string[]; items: string[] }
@@ -46,7 +38,6 @@ export type Undo =
 	  }
 	| { type: "dir"; path: string }
 	| { type: "owned-text"; path: string; content: string; previous?: string[] }
-	/** Hook entries under `hooks.<event>` whose command contains `marker`. */
 	| {
 			type: "hook";
 			file: string;
@@ -55,7 +46,6 @@ export type Undo =
 			group?: string;
 			matcher?: string;
 	  }
-	/** The `pulsar` command on PATH; removed only if setup wrote it. */
 	| { type: "shim"; path: string };
 
 const profileKeys = {
@@ -65,7 +55,6 @@ const profileKeys = {
 	pi: ["PI_CODING_AGENT_DIR"],
 } as const;
 
-/** Restore the CLI profile that setup changed even when uninstall runs in a different shell. */
 export function cliUndo(cmd: keyof typeof profileKeys, args: string[]): Undo {
 	return {
 		type: "cli",
@@ -77,7 +66,6 @@ export function cliUndo(cmd: keyof typeof profileKeys, args: string[]): Undo {
 	};
 }
 
-/** What an action adds, for the one-line-per-agent plan ("MCP server · 9 hooks · 2 skills"). */
 export type ActionKind =
 	| "mcp"
 	| "hook"
@@ -92,14 +80,9 @@ export interface Action {
 	describe: string;
 	apply: () => void;
 	undo: Undo;
-	/**
-	 * Read-only: true when `apply` would change nothing, so setup can skip it
-	 * (no rewrite, no backup). Absent: setup can't tell, and always applies.
-	 */
 	check?: () => boolean;
 }
 
-/** An action's `check`, where a throw (a malformed file) means "needs applying". */
 export function isCurrent(action: Action): boolean {
 	try {
 		return action.check?.() ?? false;
@@ -108,13 +91,11 @@ export function isCurrent(action: Action): boolean {
 	}
 }
 
-/** The stdio command that runs pulsar's MCP server from the stable copy. */
 export const mcpCommand = (ctx: SetupContext) => ({
 	command: ctx.node,
 	args: [ctx.cli, "mcp"],
 });
 
-/** Sets one key in a JSON/JSONC config file. */
 export function jsonAction(
 	client: string,
 	file: string,
@@ -132,7 +113,6 @@ export function jsonAction(
 	};
 }
 
-/** Merges string entries into a JSON/JSONC array while keeping existing items. */
 export function jsonArrayItemsAction(
 	client: string,
 	file: string,
@@ -167,7 +147,6 @@ export function jsonArrayItemsAction(
 	};
 }
 
-/** Installs a text file while preserving any different file at the same path. */
 export function ownedTextAction(
 	client: string,
 	describe: string,
@@ -207,7 +186,6 @@ export function ownedTextAction(
 	};
 }
 
-/** The skills Pulsar ships (`pulsar`, `pulsar-handoff`): folders with a SKILL.md. */
 export function skillNames(root: string): string[] {
 	try {
 		const names = readdirSync(root).filter((name) =>
@@ -218,7 +196,6 @@ export function skillNames(root: string): string[] {
 	return ["pulsar"];
 }
 
-/** Installs one shipped skill (replacing an older copy) into `dir/<name>`. */
 export function skillAction(
 	client: string,
 	dir: string,
@@ -241,11 +218,6 @@ export function skillAction(
 	};
 }
 
-/**
- * Read-only: pi lists `installDir` in `<agentDir>/settings.json` packages
- * (paths relative to agentDir) and no other copy from the same install root,
- * so `pi install` would change nothing.
- */
 export function piPackageIsCurrent(agentDir: string, installDir: string) {
 	const packages = getPath(readJsonc(join(agentDir, "settings.json"), true), [
 		"packages",
@@ -259,10 +231,6 @@ export function piPackageIsCurrent(agentDir: string, installDir: string) {
 	return ours.length === 1 && ours[0] === installDir;
 }
 
-/**
- * Read-only: omp's plugin folder links `pulsar` to `installDir` and the lock
- * has it enabled, so `omp install` would change nothing.
- */
 export function ompPluginIsCurrent(pluginsDir: string, installDir: string) {
 	const link = readlinkSync(join(pluginsDir, "node_modules", "pulsar"));
 	const lock = readJsonc(join(pluginsDir, "omp-plugins.lock.json"), true);
@@ -272,7 +240,6 @@ export function ompPluginIsCurrent(pluginsDir: string, installDir: string) {
 	);
 }
 
-/** True when `dest` holds the same skill files as `source`. */
 export function skillIsCurrent(dest: string, source: string): boolean {
 	return (
 		existsSync(dest) &&
@@ -281,7 +248,6 @@ export function skillIsCurrent(dest: string, source: string): boolean {
 	);
 }
 
-/** Installs the skills into a harness's skills folder, unless `--skills-dir` picked a shared one. */
 export function skillFor(
 	client: string,
 	defaultDir: string,
@@ -312,7 +278,6 @@ function otherHooks(file: string, event: string, marker: string): HookGroup[] {
 	);
 }
 
-/** Adds one command hook to a Claude-style settings file (`hooks.<event>`), replacing older copies. */
 export function addHook(
 	file: string,
 	event: string,
@@ -322,7 +287,6 @@ export function addHook(
 	editJson(file, ["hooks", event], [...otherHooks(file, event, marker), group]);
 }
 
-/** Read-only: true when `hooks.<event>` holds exactly one matching group equal to `group`. */
 export function hookIsCurrent(
 	file: string,
 	event: string,
@@ -337,7 +301,6 @@ export function hookIsCurrent(
 	return ours.length === 1 && isDeepStrictEqual(ours[0], group);
 }
 
-/** Removes the hook `addHook` added; drops `hooks.<event>` when nothing else is left. */
 export function removeHook(file: string, event: string, marker: string) {
 	const rest = otherHooks(file, event, marker);
 	const list = getPath(readJsonc(file), ["hooks", event]);
@@ -366,7 +329,6 @@ function validateHookSection(
 	return { entry, existing, path };
 }
 
-/** Edits one flat handler array in a named hooks.json group. */
 export function updateNamedHook(
 	file: string,
 	group: string,
@@ -433,7 +395,6 @@ export function namedToolHookIsCurrent(
 	);
 }
 
-/** Edits one matcher-grouped handler array (e.g. `PreToolUse`) in a named hooks.json group. */
 export function updateNamedToolHook(
 	file: string,
 	group: string,
@@ -500,7 +461,6 @@ export function undoAction(undo: Undo) {
 		}
 		case "cli": {
 			const env = { ...process.env };
-			// Older setup records used default locations and stored no profile.
 			const defaults = profileKeys[undo.cmd as keyof typeof profileKeys] ?? [];
 			for (const key of defaults) delete env[key];
 			for (const [key, value] of Object.entries(undo.profile ?? {})) {

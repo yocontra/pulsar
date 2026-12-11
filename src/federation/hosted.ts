@@ -83,7 +83,6 @@ export class RemoteHosted {
 			this.owner = owner;
 			this.last = new Map();
 		}
-		// Use this caller's cache even if another owner reads during federation.
 		const last = this.last;
 		const machines = this.fed.machines();
 		const ids = new Set(machines.map((m) => m.machineId));

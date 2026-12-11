@@ -1,15 +1,12 @@
-/** Hash routes: parsing and building `#/a/<id>`-style URLs (no DOM access). */
 export type Route =
 	| { view: "home" }
 	| { view: "agent"; id: string; event?: string }
-	/** A subagent: its transcript, under its parent agent (`#/s/<id>`). */
 	| { view: "subagent"; id: string; event?: string }
 	| { view: "node"; id: string }
 	| { view: "ids"; ids: string[] }
 	| { view: "broadcast"; selector: string }
 	| { view: "needs" }
 	| { view: "approval"; id: string }
-	/** An agent's worktree changes: the phone's page, the desktop's panel. */
 	| {
 			view: "changes";
 			id: string;
@@ -17,12 +14,7 @@ export type Route =
 			mode?: "base" | "worktree";
 			cursor?: string;
 	  }
-	/** Phone only: settings is a screen of its own. */
 	| { view: "settings" }
-	/**
-	 * A page a feature registered (lib/registry.tsx `registerPage`):
-	 * `#/<name>/<arg>?<params>`.
-	 */
 	| {
 			view: "page";
 			name: string;
@@ -30,7 +22,6 @@ export type Route =
 			params?: Record<string, string>;
 	  };
 
-/** First path segments the app itself routes; pages can't take them. */
 const BUILT_IN = new Set([
 	"a",
 	"s",
@@ -41,13 +32,11 @@ const BUILT_IN = new Set([
 	"approval",
 	"changes",
 	"settings",
-	// Ask was removed; old `#/ask` links land on Home.
 	"ask",
 ]);
 const pageNames = new Set<string>();
 const pageListeners = new Set<() => void>();
 
-/** Lets `#/<name>` parse as a page route (lib/registry.tsx calls it). */
 export function registerPageName(name: string) {
 	if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || BUILT_IN.has(name))
 		throw new Error(`not a page name: ${name}`);
@@ -55,7 +44,6 @@ export function registerPageName(name: string) {
 	for (const fn of pageListeners) fn();
 }
 
-/** Called when a page name is registered (the router re-reads the first URL). */
 export function onPageName(fn: () => void): () => void {
 	pageListeners.add(fn);
 	return () => {
@@ -72,7 +60,6 @@ export function parseHash(hash: string): Route {
 	try {
 		arg = parts[1] ? decodeURIComponent(parts.slice(1).join("/")) : "";
 	} catch {
-		// A malformed escape (`#/a/%E0`): show home rather than a blank app.
 		return { view: "home" };
 	}
 	switch (parts[0]) {
@@ -170,7 +157,6 @@ export function hrefFor(r: Route): string {
 	}
 }
 
-/** The absolute current-app URL for one permanent transcript event. */
 export function turnLink(id: string, event: string): string {
 	return new URL(hrefFor({ view: "agent", id, event }), location.href).href;
 }

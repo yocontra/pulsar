@@ -1,7 +1,3 @@
-/**
- * Code formatted for display (format.ts) and how a code block shows it:
- * formatted text, "Original" to see it as written, Copy copies it as written.
- */
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CodeBlock, TerminalBlock } from "../src/session/CodeBlock.tsx";
@@ -85,7 +81,6 @@ describe("a formatted block", () => {
 		expect(h).toContain(">Original<");
 		expect(h).toContain("return a + b;");
 		expect(h).toContain(`aria-label="Copy Script"`);
-		// Unformatted unless asked.
 		const plain = renderToStaticMarkup(
 			<CodeBlock code={src} lang="javascript" title="Script" />,
 		);

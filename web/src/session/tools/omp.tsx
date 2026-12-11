@@ -1,9 +1,3 @@
-/**
- * omp's own result formats, turned into the shapes the shared bodies show:
- * a read selector (`a.ts:10-40`) as the file and its line numbers, grep's
- * grouped matches (`# root` / `## file` / `*12|text`) as `file:line:text`,
- * and glob's grouped listing as plain paths.
- */
 import {
 	pathSelector,
 	toolPath,
@@ -15,7 +9,6 @@ const rec = (v: unknown): Record<string, unknown> =>
 		? (v as Record<string, unknown>)
 		: {};
 
-/** `a.ts:10-40` → the file, with its excerpt numbered from line 10. */
 export function ompRead(p: BodyProps): BodyProps {
 	const raw = toolPath(p.input);
 	const sel = raw.includes(", ") ? null : pathSelector(raw);
@@ -24,24 +17,18 @@ export function ompRead(p: BodyProps): BodyProps {
 	const start = sel.ranges.length === 1 ? sel.ranges[0]!.start : 0;
 	if (start <= 1) return { ...p, input };
 	const lines = p.output.replace(/\n$/, "").split("\n");
-	// Already numbered (`  12\t…`): leave it.
 	if (lines.every((l) => /^\s*\d+(?:\t|→)/.test(l) || l === ""))
 		return { ...p, input };
 	const output = lines.map((l, i) => `${start + i}\t${l}`).join("\n");
 	return { ...p, input, output };
 }
 
-/** A grouped header's name, without a trailing "(2 matches)". */
 const header = (line: string) =>
 	line
 		.replace(/^#+\s+/, "")
 		.replace(/\s+\([^)]*\)\s*$/, "")
 		.trim();
 
-/**
- * omp grep output as `file:line:text` rows; null when it has no match rows.
- * Headers nest: `# /root/`, then `## dir/` or `## file`, then `### file`.
- */
 export function ompGrepRows(
 	output: string,
 	fallbackPath: string,
@@ -58,7 +45,6 @@ export function ompGrepRows(
 		}
 		const m = /^\*\s*(\d+)\|(.*)$/.exec(line);
 		if (!m) continue;
-		// The root (`# /work/demo/`) is where the search ran; files are shown under it.
 		const parts = levels.slice(1).filter(Boolean);
 		const file = parts.length ? parts.join("") : fallbackPath;
 		rows.push(`${file}:${m[1]}:${m[2]}`);
@@ -66,7 +52,6 @@ export function ompGrepRows(
 	return rows.length ? rows.join("\n") : null;
 }
 
-/** omp glob output as one path per line, directory headers folded in. */
 export function ompGlobRows(output: string): string {
 	let dir = "";
 	const rows: string[] = [];

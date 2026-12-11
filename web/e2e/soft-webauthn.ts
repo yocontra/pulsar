@@ -1,12 +1,6 @@
 // @ts-nocheck: browser-side byte juggling, checked by running it (the daemon verifies every response).
 import type { Page } from "@playwright/test";
 
-/**
- * A software platform authenticator inside the page, for browsers without
- * Playwright's virtual authenticator (WebKit). It answers
- * `navigator.credentials.create/get` like a passkey with user verification
- * (P-256, "none" attestation), so the daemon's real WebAuthn checks run.
- */
 export async function softAuthenticator(page: Page) {
 	await page.addInitScript(() => {
 		const enc = new TextEncoder();
@@ -44,7 +38,6 @@ export async function softAuthenticator(page: Page) {
 		};
 		const sha = async (b: Uint8Array) =>
 			new Uint8Array(await crypto.subtle.digest("SHA-256", b));
-		/** WebCrypto's raw r||s signature as DER, which WebAuthn expects. */
 		const der = (raw: Uint8Array) => {
 			const int = (x: Uint8Array) => {
 				let i = 0;
@@ -73,7 +66,6 @@ export async function softAuthenticator(page: Page) {
 			new Uint8Array(
 				b instanceof ArrayBuffer ? b : (b as ArrayBufferView).buffer,
 			);
-		// Flags: user present, user verified (Face ID / Touch ID / PIN).
 		const UP_UV = 0x01 | 0x04;
 
 		Object.defineProperty(window, "PublicKeyCredential", {
@@ -92,8 +84,6 @@ export async function softAuthenticator(page: Page) {
 			getClientExtensionResults: () => ({}),
 		});
 
-		// WebKit can hand out a fresh credentials wrapper. Where the native
-		// prototype is absent, install the software container directly.
 		const prototype = globalThis.CredentialsContainer?.prototype;
 		const container = prototype ?? {};
 		if (!prototype)

@@ -10,12 +10,6 @@ import { D_H, TOP_SKELETON_ROWS } from "../Tree.tsx";
 
 const WIDTHS = [0.42, 0.3, 0.5, 0.36, 0.46, 0.28, 0.4, 0.34];
 
-/**
- * The desktop shell before the pool answers (or while the layout chunk
- * loads): the real sidebar chrome with placeholder rows, and a placeholder
- * home page. Every box matches the loaded layout (desktop.skeleton.e2e.ts
- * checks it to 1 px).
- */
 export function ShellSkeleton() {
 	return (
 		<div className="d-app" aria-busy="true">
@@ -34,7 +28,6 @@ export function ShellSkeleton() {
 							/>
 						</span>
 					</div>
-					{/* Features' header buttons (lib/registry.tsx), then the QR button. */}
 					{slotEntries("sidebar.header")
 						.filter((e) => e.only !== "phone")
 						.map((e) => (

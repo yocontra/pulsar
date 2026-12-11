@@ -1,23 +1,10 @@
-/**
- * Code formatted for display: a one-line script an agent ran becomes
- * readable before it is highlighted. Display only: callers keep the original
- * for Copy and offer "Show original". JSON is pretty-printed natively,
- * TypeScript/JavaScript with Prettier (loaded on first use, never in the
- * initial bundle), Bash only has top-level `&&` / `;` chains broken onto
- * lines. Anything else, anything over `FORMAT_MAX`, and any error or
- * timeout: the text as it was (null).
- */
 import { useEffect, useState } from "react";
 
-/** Longest code formatted; longer code is shown as written. */
 export const FORMAT_MAX = 20_000;
-/** Longest wait for the formatter (its first load included). */
 const TIMEOUT_MS = 3000;
 const CACHE_MAX = 300;
-/** Shared display target for Prettier and shell formatting. */
 const PRINT_WIDTH = 80;
 
-/** Languages formatted, by Shiki id or alias. */
 const FORMATS: Record<string, "ts" | "js" | "json" | "bash"> = {
 	typescript: "ts",
 	ts: "ts",
@@ -33,7 +20,6 @@ const FORMATS: Record<string, "ts" | "js" | "json" | "bash"> = {
 	zsh: "bash",
 };
 
-/** True when `lang` is a language this module formats. */
 export const formats = (lang: string | null | undefined) =>
 	!!lang && lang.toLowerCase() in FORMATS;
 
@@ -45,7 +31,6 @@ function remember(k: string, v: string | null) {
 	cache.set(k, v);
 }
 
-/** A cached result: the formatted text, null (left as is), undefined (not yet). */
 export function cachedFormat(
 	code: string,
 	lang: string,
@@ -53,10 +38,6 @@ export function cachedFormat(
 	return cache.get(keyOf(code, lang.toLowerCase()));
 }
 
-/**
- * `code` formatted for display, or null when it is better left as written
- * (unknown language, too long, unchanged, invalid, slow).
- */
 export async function formatCode(
 	code: string,
 	lang: string,
@@ -94,7 +75,6 @@ async function prettierFormat(code: string, kind: "ts" | "js") {
 		import("prettier/plugins/estree"),
 	]);
 	const out = await prettier.format(code, {
-		// babel-ts reads TypeScript and JavaScript, top-level await included.
 		parser: kind === "ts" ? "babel-ts" : "babel",
 		plugins: [babel, estree],
 		printWidth: PRINT_WIDTH,
@@ -118,12 +98,6 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
 	});
 }
 
-/**
- * A one-line shell command with top-level `&&` or `;` chains, one step per
- * line (`a &&\n  b`, the same command to a shell). Null when there is no
- * such chain, or anything makes the split unsure: several lines, a
- * heredoc, a comment, `;;`, unbalanced quotes or brackets.
- */
 export function splitChain(cmd: string): string | null {
 	if (cmd.includes("\n") || cmd.length <= PRINT_WIDTH || /<</.test(cmd))
 		return null;
@@ -183,11 +157,6 @@ export function splitChain(cmd: string): string | null {
 		.join("\n");
 }
 
-/**
- * `code` for display: formatted when `on` and the formatter has an answer,
- * else as written. `formatted` says which; `original` / `setOriginal` is the
- * person's "Show original" choice.
- */
 export function useFormatted(
 	code: string,
 	lang: string | null | undefined,

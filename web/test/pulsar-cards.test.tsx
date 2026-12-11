@@ -1,8 +1,3 @@
-/**
- * The bespoke card for Pulsar's own MCP calls: its head line per tool and
- * harness naming, and its expanded body, rendered to static HTML from the
- * gallery's synthetic logs (web/mock/pulsar-blocks.ts).
- */
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
@@ -72,7 +67,6 @@ describe("Pulsar cards in the gallery", () => {
 		for (const it of tools) {
 			const h = card(it);
 			expect(h).toContain("is-pulsar");
-			// Never the generic "Called pulsar.send" line.
 			expect(text(h)).not.toContain("Called");
 		}
 	});
@@ -86,7 +80,7 @@ describe("Pulsar cards in the gallery", () => {
 		);
 		expect(head(pick("mcp_pulsar_send"))).toContain("Sent to everyone");
 		const b = body(pick("mcp__pulsar__send"));
-		expect(b).toContain("ds-pulsar-msg"); // the inline reply as a bubble
+		expect(b).toContain("ds-pulsar-msg");
 		expect(text(b)).toContain("Three tries is fine.");
 		expect(text(b)).toContain("Is a **3-try** limit enough");
 	});
@@ -101,7 +95,6 @@ describe("Pulsar cards in the gallery", () => {
 		const b = text(body(pick("mcp__pulsar__respond", 1)));
 		expect(b).toContain("Can you look at the flaky retry test");
 		expect(b).toContain("Fixed: the test now uses fake timers.");
-		// A message this transcript doesn't hold: no raw id in the card's words.
 		expect(head(pick("mcp__pulsar__respond", 2))).toBe(
 			"Declined (retry later)",
 		);
@@ -110,11 +103,9 @@ describe("Pulsar cards in the gallery", () => {
 		expect(declined).toContain(
 			"The sender sees it was declined for now and can ask again later.",
 		);
-		// The note is the app's, not the tool's text to the agent.
 		const working = text(body(pick("mcp__pulsar__respond")));
 		expect(working).toContain("The sender sees it's being worked on.");
 		expect(working).not.toContain("respond done");
-		// A message read with wait answers the reply in the pi section.
 		expect(head(pick("mcp_pulsar_reply"))).toBe(
 			"Replied to builder delivered to 1",
 		);
@@ -152,7 +143,6 @@ describe("Pulsar cards in the gallery", () => {
 		const it = pick("mcp__pulsar__send", 2);
 		const h = card(it);
 		expect(h).toContain("is-error");
-		// The head says it failed; the reason shows once, in the body.
 		expect(text(h)).toBe("Sent to ghost Failed , failed");
 		const b = text(body(it));
 		expect(b).toContain("No live agent matches \u201cghost\u201d");

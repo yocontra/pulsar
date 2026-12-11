@@ -104,10 +104,6 @@ import {
 } from "./cli/shared.ts";
 import { runWorkflowCommand } from "./cli/workflows.ts";
 
-/**
- * What `pulsar handoff` hands off with no agent named: the agent whose shell
- * runs it, else the most recent session in this folder.
- */
 async function handoffSource(
 	client: DaemonClient,
 ): Promise<{ id: string; cwd: string | null }> {
@@ -310,7 +306,6 @@ async function main(argv: string[]) {
 				rest,
 				{ service: { type: "boolean" } },
 				false,
-				// Older callers may pass other words; they were always ignored.
 				false,
 			);
 			const { runDaemon } = await import("./run-daemon.ts");
@@ -654,7 +649,6 @@ async function main(argv: string[]) {
 				client.close();
 				const { spawnSync } = await import("node:child_process");
 				const { existsSync } = await import("node:fs");
-				// The source's folder when it is on this machine, else this one.
 				const cwd =
 					sourceCwd && existsSync(sourceCwd) ? sourceCwd : process.cwd();
 				console.error(`Starting ${argv[0]} in ${cwd} with the handoff…`);
@@ -744,7 +738,6 @@ async function main(argv: string[]) {
 					service?: boolean;
 					app?: { state?: string };
 				}>("status");
-				// JSON for scripts (a pipe, or --json); one line for people.
 				if (rest.includes("--json") || !process.stdout.isTTY)
 					console.log(JSON.stringify(st, null, 2));
 				else
@@ -780,7 +773,6 @@ async function main(argv: string[]) {
 				return;
 			}
 			try {
-				// As the operator, never as the agent whose shell this is.
 				await client.call("hello", {
 					protocol: PROTOCOL_VERSION,
 					version: VERSION,
@@ -802,7 +794,6 @@ async function main(argv: string[]) {
 				const { confirm } = await import("./setup/steps.ts");
 				if (!(await confirm("The agent mesh is off. Turn it on now?")))
 					fail("the agent mesh stays off; `pulsar mesh on` turns it on");
-				// `mesh on` ends with the app's URL and QR code.
 				const { meshOn } = await import("./setup/mesh-cli.ts");
 				process.exitCode = await meshOn({
 					yes: false,

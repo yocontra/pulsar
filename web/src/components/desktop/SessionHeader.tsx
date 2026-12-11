@@ -45,7 +45,6 @@ import { withKeys } from "../ui/kbd.tsx";
 import { StopConfirm } from "./StopConfirm.tsx";
 import { SessionHeaderSkeleton } from "./skeletons.tsx";
 
-/** Live status with its timer: "Working 04:12", "Idle 40m", "Approval 01:03". */
 function LiveStatusImpl({ agent }: { agent: AgentRow }) {
 	useNow();
 	const s = agent.state;
@@ -54,8 +53,7 @@ function LiveStatusImpl({ agent }: { agent: AgentRow }) {
 		? "Stopping…"
 		: s === "needs-you"
 			? agent.needsYou?.reason === "approval"
-				? // A question or plan (needs-you "Answer: …", "Review plan").
-					/^Approve /.test(agent.needsYou.detail ?? "Approve ")
+				? /^Approve /.test(agent.needsYou.detail ?? "Approve ")
 					? "Waiting for approval"
 					: "Waiting for your answer"
 				: agent.needsYou?.reason === "terminal"
@@ -102,16 +100,11 @@ function lineageText(lineage: NonNullable<AgentRow["lineage"]>): string {
 	}
 }
 
-/**
- * Desktop session header: who (avatar, name, live status), where (machine,
- * project, branch, PR) and Stop, which always confirms.
- */
 function DesktopSessionHeaderImpl({
 	agent,
 	extra,
 }: {
 	agent: AgentRow | null;
-	/** More actions before Stop (the changes toggle). */
 	extra?: React.ReactNode;
 }) {
 	const inRepo = useChangesPeek(agent?.id ?? "").data?.available;

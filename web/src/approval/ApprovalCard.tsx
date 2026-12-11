@@ -13,12 +13,10 @@ import {
 	usePromptCard,
 } from "./promptCard.tsx";
 
-// Questions, plans and host dialogs: their own card (web/src/interactions/).
 const InteractionCard = lazy(
 	() => import("../interactions/InteractionCard.tsx"),
 );
 
-/** Why "Allow for session" is off: the harness offered no rule to remember. */
 const NO_RULE =
 	"The agent offers no session rule for this prompt, so it can only be allowed once.";
 
@@ -26,11 +24,9 @@ interface CardProps {
 	item: AttentionItem;
 	mobile: boolean;
 	autofocus?: boolean;
-	/** In the conversation: the card layout on both platforms (no sheet). */
 	inline?: boolean;
 }
 
-/** A relayed prompt: the permission card, or the interaction card for its kind. */
 export default function ApprovalCard(props: CardProps) {
 	const ap = props.item.approval!;
 	if (ap.readOnly || ((ap.kind ?? "permission") !== "permission" && ap.prompt))
@@ -59,7 +55,6 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	const asks = useAsksFaceId(ap);
 	const canApprove = sup === "platform";
 	const busy = phase !== "idle";
-	// In the conversation, an answered card collapses to its outcome line.
 	if (inline && outcome) return <OutcomeLine outcome={outcome} next={next} />;
 	if (mobile && !inline) {
 		const denied = outcome ? /^Denied|deny/i.test(outcome) : false;

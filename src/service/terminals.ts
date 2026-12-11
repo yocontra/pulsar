@@ -490,7 +490,6 @@ export class TerminalManager {
 			return;
 		}
 		if (s.child?.stdin.writable) {
-			// Normalize CR -> LF for piped shell mode (Enter key from terminal UI sends \r).
 			const normalized = data === "\r" ? "\n" : data.replaceAll("\r", "\n");
 			s.child.stdin.write(normalized);
 			if (normalized === "\x03") s.child.kill("SIGINT");

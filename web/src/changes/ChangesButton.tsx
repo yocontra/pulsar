@@ -1,4 +1,3 @@
-/** The phone agent page's "Changes (N)" button: opens the changes page. */
 import { FileDiffIcon } from "lucide-react";
 import { navigate } from "../lib/router.ts";
 import { IonButton } from "../mobile/ionic.ts";

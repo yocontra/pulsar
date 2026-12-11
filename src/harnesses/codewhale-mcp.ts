@@ -28,7 +28,6 @@ async function globalConfig(
 	const override = env.CODEWHALE_MCP_CONFIG ?? env.DEEPSEEK_MCP_CONFIG;
 	const explicit = configuredPath(override);
 	if (explicit) return explicit;
-	// Let CodeWhale resolve its profile, managed settings and TOML syntax.
 	const result = await exec(binary, ["config", "get", "mcp_config_path"], {
 		cwd,
 		env,
@@ -61,9 +60,6 @@ function object(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** CodeWhale rejects client-supplied ACP servers; its process reads this private
- * global config snapshot. It still applies its own trust checks to project MCP.
- */
 export async function codewhaleMcpConfig(
 	binary: string,
 	cwd: string,
@@ -86,8 +82,6 @@ export async function codewhaleMcpConfig(
 		if (!object(value))
 			throw new Error(`Invalid CodeWhale MCP configuration in ${original}`);
 		config = value;
-		// CodeWhale clears delegated authority when the selected global file is
-		// inside the workspace, even when the workspace is the user's home.
 		const fromProject = relative(project, path);
 		if (fromProject.split(/[\\/]/)[0] !== ".." && !isAbsolute(fromProject))
 			delete config.delegated_operations;
@@ -102,8 +96,6 @@ export async function codewhaleMcpConfig(
 	) {
 		throw new Error(`Invalid CodeWhale MCP server list in ${original}`);
 	}
-	// Keep other configured servers and their permissions. If the user has
-	// a server named pulsar, leave it intact and give this session its own name.
 	let name = mcp.name;
 	for (let index = 1; Object.hasOwn(servers, name); index++)
 		name = `${mcp.name}_${index}`;

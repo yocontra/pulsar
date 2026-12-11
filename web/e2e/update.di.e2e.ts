@@ -11,13 +11,6 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { isPhone, mockPost, openComposer } from "./helpers.ts";
 
-/**
- * An open app moves to the build its daemon serves (src/data/update.ts):
- * the mock serves a staged copy of dist/web with a new build id and drops
- * its event streams (a daemon upgrade and restart). The service worker path is
- * in load.e2e.ts.
- */
-
 const DIST = resolve(import.meta.dirname, "../../dist/web");
 const META = /<meta name="pulsar-build" content="([0-9a-f]+)">/;
 const DRAFT = "half a thought, not sent yet";

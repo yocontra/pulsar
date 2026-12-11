@@ -1,10 +1,3 @@
-/**
- * The Diagnostics page body on the phone, as Konsta grouped inset lists:
- * a Machines list (each machine's state, version and when it was checked;
- * a tap scrolls to it), then a section per machine with its problems and
- * notes first, the checks that passed folded into one row, and its facts.
- * The desktop's layout is DiagnosticsView.tsx; both use parts.tsx.
- */
 import { BlockTitle, List, ListItem } from "konsta/react";
 import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";

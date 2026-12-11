@@ -1,10 +1,3 @@
-/**
- * How a message names the files attached to it: one `Attached: <path>
- * (<type>, <size>)` line each, after the text (the daemon saved them on the
- * agent's machine). The bubble shows those
- * lines as chips.
- */
-
 export interface AttachedRef {
 	path: string;
 	name: string;
@@ -24,7 +17,6 @@ export const attachedLine = (f: { path: string; type: string; size: number }) =>
 const LINE =
 	/^Attached: (.+) \(([\w.+-]+\/[\w.+-]+), (\d+(?:\.\d+)? (?:B|KB|MB))\)$/;
 
-/** The text without its trailing `Attached:` lines, and those files. */
 export function splitAttached(text: string): {
 	text: string;
 	files: AttachedRef[];
@@ -38,7 +30,6 @@ export function splitAttached(text: string): {
 		const path = m[1]!;
 		files.unshift({
 			path,
-			// Saved as `<id>-<name>`.
 			name: (path.split(/[/\\]/).pop() ?? path).replace(
 				/^(?:up_[\w-]{24}-|[\w-]{8}-)/,
 				"",
@@ -52,6 +43,5 @@ export function splitAttached(text: string): {
 	return { text: lines.slice(0, end).join("\n").trimEnd(), files };
 }
 
-/** The opaque ID in the home daemon’s saved upload filename. */
 export const attachedUploadId = (path: string) =>
 	/(?:^|[/\\])up_([\w-]{24})-[^/\\]+$/.exec(path)?.[1];

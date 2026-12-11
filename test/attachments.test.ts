@@ -34,7 +34,6 @@ import {
 	DEFAULT_VERIFIED as VERIFIED,
 } from "./http-harness.ts";
 
-/** Attachments and `@` file listing on one node. */
 const USER = { kind: "human" as const, login: OWNER, node: "phone" };
 const B = (s: string) => Buffer.from(s);
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");

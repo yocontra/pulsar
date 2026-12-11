@@ -13,8 +13,6 @@ import {
 	worst,
 } from "../web/src/features/limits/text.ts";
 
-/** The app's wording and levels for plan usage limits (web/src/features/limits). */
-
 const l = (used: number, o: Partial<LimitState> = {}): LimitState => ({
 	harness: "codex",
 	account: "codex",

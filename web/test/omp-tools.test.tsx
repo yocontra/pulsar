@@ -1,8 +1,3 @@
-/**
- * omp's tool cards: the card line for each omp tool kind, and the omp
- * result formats (read selectors, grouped grep and glob output) shown in the
- * shared bodies. Built from the synthetic omp log in web/mock/blocks.ts.
- */
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { galleryEvents } from "../mock/blocks.ts";
@@ -19,7 +14,6 @@ const { OmpGlobBody, OmpGrepBody, OmpReadBody, ompGrepRows, ompRead } =
 	await import("../src/session/tools/omp.tsx");
 
 type ToolItem = Extract<Item, { t: "tool" }>;
-// Only the omp section of the gallery (ids `omp:` prefixed).
 const omp = buildItems(galleryEvents((id) => `/img/${id}`)).filter(
 	(i): i is ToolItem =>
 		i.t === "tool" && /^omp/.test((i.call ?? i.result)?.id ?? ""),
@@ -95,7 +89,6 @@ describe("omp: result formats in the shared bodies", () => {
 				"r",
 			),
 		).toBe("a.ts:2:hit\nsub/b.ts:9:x");
-		// A single file searched: rows without headers.
 		expect(ompGrepRows("*4|hit\n...\n*7|again", "c.ts")).toBe(
 			"c.ts:4:hit\nc.ts:7:again",
 		);

@@ -4,8 +4,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { loadSqlite } from "../sqlite.ts";
 import { hash, logFile, readAcpChildren } from "./acp-child-index.ts";
 
-/** A throwaway, disk-backed ID index for one restored provider root. Even large
- * child transcripts can be matched without loading their bodies into memory. */
 export class AcpChildReplay {
 	private db: DatabaseSync;
 	private unreadable = new Set<string>();
@@ -32,7 +30,6 @@ export class AcpChildReplay {
 				logFile(harness, root, hash(child.sessionId)),
 				{ encoding: "utf8", signal },
 			);
-			// A missing private transcript can be recovered in full from the host.
 			const lines = createInterface({ input: source, crlfDelay: Infinity });
 			try {
 				this.db.exec("BEGIN");

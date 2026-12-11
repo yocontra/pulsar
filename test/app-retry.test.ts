@@ -8,21 +8,13 @@ import type { HttpTransport } from "../src/transport/http.ts";
 import type { AppStatus } from "../src/types.ts";
 import { operator, startDaemon, until } from "./helpers.ts";
 
-/**
- * The daemon serves the app once Tailscale is up, whenever that is: it
- * retries in every mode (service and on demand) and listens again when
- * Tailscale moves the node to other addresses. Tailscale is a fake here: a
- * real app would need this machine's tailnet addresses.
- */
 function fakeTailscale() {
 	const ts = {
 		up: false,
 		ips: ["100.64.0.1"],
 		tries: 0,
-		/** Listeners open now, and the most ever open at once. */
 		open: 0,
 		maxOpen: 0,
-		/** Tries running now, and the most ever at once. */
 		running: 0,
 		maxRunning: 0,
 		onAddressesChanged: null as ((ips: string[]) => void) | null,
@@ -103,7 +95,6 @@ describe("serving the app when Tailscale is not up yet", () => {
 				tailscale: true,
 				error: expect.stringContaining("Tailscale is not running"),
 			});
-			// Waiting for Tailscale is not idle: the app may be opened any time.
 			expect(daemon.idleTooLong(Date.now() + 24 * 3600_000)).toBe(false);
 
 			ts.up = true;
@@ -114,7 +105,6 @@ describe("serving the app when Tailscale is not up yet", () => {
 				url: "https://node.example.ts.net:7337/ on 100.64.0.1",
 				hosts: ["100.64.0.1"],
 			});
-			// Served: no more tries.
 			const tries = ts.tries;
 			await new Promise((r) => setTimeout(r, 100));
 			expect(ts.tries).toBe(tries);
@@ -129,7 +119,6 @@ describe("serving the app when Tailscale is not up yet", () => {
 		await until(() => daemon.appStatus().state === "serving");
 		ts.ips = ["100.64.0.9"];
 		ts.onAddressesChanged?.(["100.64.0.9"]);
-		// A second report from the same poll while the first is handled.
 		ts.onAddressesChanged?.(["100.64.0.9"]);
 		await until(() => {
 			const app = daemon.appStatus();
@@ -282,7 +271,6 @@ describe("the pool's status polls report new addresses", () => {
 			(ips) => changes.push(ips),
 		);
 		expect((await watched.status())?.self.name).toBe("studio");
-		// Tailscale down, or a status without addresses: no change to act on.
 		tn.ips = undefined;
 		await watched.status();
 		tn.ips = [];
@@ -314,7 +302,6 @@ describe("the service taking the socket over", () => {
 		const d = await startDaemon();
 		await d.daemon.stop();
 		cleanups.push(async () => d.cleanup());
-		// Nothing answers on the socket, and the claim never succeeds.
 		let claims = 0;
 		const r = await takeOver(
 			async () => {

@@ -1,10 +1,3 @@
-/**
- * The expanded view of each kind of tool call: the right shape for what the
- * tool did (a terminal, a diff per file, a checklist, search results, the
- * questions asked, a JSON tree), never a raw argument dump. Heavy views
- * (notebooks, JSON trees, ANSI colors) load lazily.
- */
-
 import {
 	CheckIcon,
 	CircleSlashIcon,
@@ -51,26 +44,20 @@ const rec = (v: unknown): Record<string, unknown> =>
 export interface BodyProps {
 	name: string;
 	input: unknown;
-	/** The result's text (without the `[image]` placeholders). */
 	output: string;
 	detail?: ToolDetail;
 	isError: boolean;
 	layout: "split" | "unified";
 	done: boolean;
-	/** A recorded interruption tied to an original command call. */
 	retryable?: boolean;
-	/** The agent's project folder (its cwd), when known. */
 	agentCwd?: string | null;
-	/** The folder the log recorded for this call, when it says. */
 	callCwd?: string;
 }
 
-/** Quiet loading line while a lazy view loads. */
 function Loading() {
 	return <div className="ds-tool-note">Loading…</div>;
 }
 
-/** The JSON value in a string, when the whole string is JSON. */
 function asJson(text: string): unknown {
 	const t = text.trim();
 	if (!(t.startsWith("{") || t.startsWith("["))) return undefined;
@@ -81,7 +68,6 @@ function asJson(text: string): unknown {
 	}
 }
 
-/** `<tool_use_error>…</tool_use_error>` → its message. */
 export function errorText(text: string): string {
 	return text
 		.replace(/<\/?tool_use_error>/g, "")
@@ -89,9 +75,6 @@ export function errorText(text: string): string {
 		.trim();
 }
 
-// ------------------------------------------------------------------ states
-
-/** A refused, stopped or failed call, in words. */
 export function StateNote({
 	detail,
 	isError,
@@ -130,11 +113,8 @@ export function StateNote({
 	return null;
 }
 
-/** True when the state note already says everything about the result. */
 const settled = (p: BodyProps) =>
 	!!p.detail?.denied || !!p.detail?.interrupted || p.isError;
-
-// ------------------------------------------------------------------ shell
 
 export function shellStatus(p: BodyProps): string | undefined {
 	const d = p.detail;
@@ -151,7 +131,6 @@ export function shellStatus(p: BodyProps): string | undefined {
 	return undefined;
 }
 
-/** Output without the exit-code line the harness appended. */
 export function shellOutput(text: string): string {
 	return text.replace(/\n?Exit code:? -?\d+\s*$/i, "");
 }
@@ -190,15 +169,11 @@ export function ShellBody(p: BodyProps) {
 	);
 }
 
-// ------------------------------------------------------------------ code
-
-/** Codex code mode prints a header before the script's own output. */
 function scriptOutput(text: string): string {
 	return text.replace(/^Script completed\nWall time [^\n]*\nOutput:\n?/, "");
 }
 
 export function CodeBody(p: BodyProps) {
-	// A Codex script that runs commands: shown as those commands.
 	if (typeof p.input === "string" && commandRun(p.name, p.input))
 		return <CommandBody {...p} />;
 	const bare = typeof p.input === "string";
@@ -231,9 +206,6 @@ export function CodeBody(p: BodyProps) {
 	);
 }
 
-// ------------------------------------------------------------------ files
-
-/** Read output as file text: reminders dropped, `   12\t` prefixes as line numbers. */
 export function fileText(output: string): { text: string; start: number } {
 	const clean = output
 		.replace(/<system-reminder>[\s\S]*?<\/system-reminder>\n?/g, "")
@@ -282,7 +254,6 @@ interface EditPair {
 	after: string;
 }
 
-/** The edits in an Edit/MultiEdit/str_replace call, any harness's names. */
 export function editPairs(input: unknown): EditPair[] {
 	const a = rec(input);
 	const list = Array.isArray(a.edits) ? a.edits : [a];
@@ -396,7 +367,6 @@ function WriteBody(p: BodyProps) {
 	);
 }
 
-/** A file's patch lines as before/after text for the diff view. */
 function patchSides(f: PatchFile): { before: string; after: string } {
 	const before: string[] = [];
 	const after: string[] = [];
@@ -500,14 +470,11 @@ function NotebookBody(p: BodyProps) {
 	);
 }
 
-// ------------------------------------------------------------------ search
-
 interface Match {
 	line?: number;
 	text: string;
 }
 
-/** `path:line:text` grep output grouped by file; null when it isn't shaped so. */
 export function grepGroups(
 	output: string,
 ): Array<{ path: string; matches: Match[] }> | null {
@@ -565,7 +532,6 @@ export function SearchBody(p: BodyProps) {
 	);
 }
 
-/** One path per line (Glob, LS, find): a file list, the rest folded. */
 export function ListBody(p: BodyProps) {
 	if (settled(p)) return <StateNote {...p} />;
 	const rows = p.output
@@ -594,8 +560,6 @@ export function ListBody(p: BodyProps) {
 	);
 }
 
-// ------------------------------------------------------------------ web
-
 function domain(url: string): string {
 	try {
 		return new URL(url).hostname.replace(/^www\./, "");
@@ -604,7 +568,6 @@ function domain(url: string): string {
 	}
 }
 
-/** Claude's web search text after the query line and the Links JSON. */
 function searchProse(output: string): string {
 	return output
 		.replace(/^Web search results for query:[^\n]*\n*/i, "")
@@ -672,8 +635,6 @@ function FetchBody(p: BodyProps) {
 	);
 }
 
-// ------------------------------------------------------------------ plans
-
 export function TodoBody(p: BodyProps) {
 	const list = todos(p.input);
 	const why = str(rec(p.input).explanation);
@@ -689,7 +650,6 @@ export function TodoBody(p: BodyProps) {
 	);
 }
 
-/** ExitPlanMode: the plan as Markdown, and whether you approved it. */
 export function PlanBody(p: BodyProps) {
 	const plan = str(rec(p.input).plan);
 	const approved = /\bapproved\b/i.test(p.output) && !p.isError;
@@ -724,7 +684,6 @@ export function PlanBody(p: BodyProps) {
 	);
 }
 
-/** The answer pulsar can show for a question: from the detail, else omp's JSON reply. */
 function answerFor(q: Question, i: number, p: BodyProps): string | undefined {
 	const found =
 		p.detail?.answers?.find((a) => a.question === q.question) ??
@@ -739,7 +698,6 @@ function answerFor(q: Question, i: number, p: BodyProps): string | undefined {
 export function QuestionBody(p: BodyProps) {
 	const a = rec(p.input);
 	const list = questions(p.input);
-	// omp asks in HTML: show its plain intent, never the markup.
 	const asked = list.length
 		? list
 		: str(a.i)
@@ -803,8 +761,6 @@ export function QuestionBody(p: BodyProps) {
 	);
 }
 
-// ------------------------------------------------------------------ agents
-
 export function TaskBody(p: BodyProps) {
 	const a = rec(p.input);
 	const tasks = Array.isArray(a.tasks) ? a.tasks.map(rec) : [];
@@ -839,7 +795,6 @@ export function TaskBody(p: BodyProps) {
 	);
 }
 
-/** A result written for people (Markdown), or the state note. */
 function ResultProse(p: BodyProps) {
 	if (settled(p)) return <StateNote {...p} />;
 	const t = p.output.trim();
@@ -907,7 +862,6 @@ export function ToolsBody(p: BodyProps) {
 	);
 }
 
-/** A skill's result: only what the header doesn't already say. */
 export function SkillBody(p: BodyProps) {
 	if (settled(p)) return <StateNote {...p} />;
 	const args = str(rec(p.input).args);
@@ -935,9 +889,6 @@ function AdvisorBody(p: BodyProps) {
 	);
 }
 
-// ------------------------------------------------------------------ generic
-
-/** A JSON value as a lazy collapsible tree, under a header. */
 function JsonBlock({ value, title }: { value: unknown; title: string }) {
 	return (
 		<div className="ds-code tone-code ds-json-block">
@@ -954,7 +905,6 @@ function JsonBlock({ value, title }: { value: unknown; title: string }) {
 const isScalar = (v: unknown) =>
 	v === null || ["string", "number", "boolean"].includes(typeof v);
 
-/** Arguments: short scalars as a key–value list, anything else as a JSON tree. */
 export function Args({ input }: { input: unknown }) {
 	if (input === undefined) return null;
 	if (typeof input === "string")
@@ -991,7 +941,6 @@ export function Args({ input }: { input: unknown }) {
 	);
 }
 
-/** The result of an unknown or MCP tool: a JSON tree, else text. */
 export function Result(p: BodyProps & { truncated?: boolean }) {
 	if (settled(p)) return <StateNote {...p} />;
 	const t = p.output.trim();
@@ -1001,7 +950,6 @@ export function Result(p: BodyProps & { truncated?: boolean }) {
 	const cutJson = !!p.truncated && /^[[{]/.test(t);
 	return (
 		<CodeBlock
-			// JSON cut at 4 KB can't be parsed into a tree: highlighted text.
 			className={`tool-out${cutJson ? " is-cut-json" : ""}`}
 			code={p.output}
 			lang={cutJson ? "json" : null}
@@ -1040,16 +988,10 @@ const BODY: Partial<Record<ToolKind, (p: BodyProps) => ReactNode>> = {
 	message: MessageBody,
 	tools: ToolsBody,
 	skill: SkillBody,
-	// Viewed images render below the card; only a text reply goes here.
 	image: ResultProse,
 	advisor: AdvisorBody,
 };
 
-/**
- * The expanded view for a call of `kind` (lazy: loads when a card first
- * opens). A result without its call (an older page holds the call) shows
- * only the result; unknown tools show their arguments and result.
- */
 export default function ToolBody({
 	kind,
 	hasCall,

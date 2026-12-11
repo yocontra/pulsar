@@ -1,5 +1,3 @@
-/* Observatory control mobile overrides (loaded lazily). */
-
 :is(.ds-input, .ds-btn):focus-visible {
 	outline: none;
 	box-shadow: var(--ds-focus-ring);

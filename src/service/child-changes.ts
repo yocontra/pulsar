@@ -20,8 +20,6 @@ export type ChildPage = (
 	cursor?: string | null,
 ) => Promise<TranscriptPageResult>;
 
-/** A polling adapter exposes no file revision. Pin its newest page rather than
- * expiring an idle transcript at an arbitrary wall-clock boundary. */
 export function pollRevision(page: TranscriptPageResult) {
 	const hash = createHash("sha256").update(String(page.cursor));
 	for (const event of page.events)
@@ -29,8 +27,6 @@ export function pollRevision(page: TranscriptPageResult) {
 	return hash.digest("base64url");
 }
 
-/** The cursor never carries operator-supplied success evidence. When a result crosses a
- * window boundary, only the home node keeps the minimal public outcome for its call. */
 type Outcome = "recorded" | "failed" | "created" | "updated" | "completed";
 interface HistoryWindow {
 	revision: string;
@@ -64,7 +60,6 @@ export class ChildHistoryWindows {
 			this.outcomes -= previous.results.size;
 			this.windows.delete(token);
 		}
-		// Under pressure retain the newest continuation so an ongoing scan can advance.
 		while (
 			this.windows.size &&
 			(this.windows.size >= 256 || this.outcomes + results.size > 8192)
@@ -79,8 +74,6 @@ export class ChildHistoryWindows {
 	}
 }
 
-/** Read only the selected child's own successful tool records. Git establishes the worktree
- * boundary. Its current index and file contents cannot distinguish two writers of one file. */
 export async function childChanges(
 	agent: Agent,
 	mode: ChangesMode,
@@ -252,7 +245,6 @@ export async function childChanges(
 				if (row.added !== null) row.added += adds;
 				if (row.removed !== null) row.removed += dels;
 				if (!lines.length) continue;
-				// Preserve a provider's actual unified hunk header. Other tools return snippets.
 				const nativeHeader = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(
 					hunk.label,
 				);
@@ -292,7 +284,6 @@ export async function childChanges(
 				...(patch && fileLines && { recordedFileLines: true as const }),
 			}
 		: null;
-	// Carry only unmatched call IDs and their outcomes across windows.
 	const nextCursor = cursor
 		? windows.save(revision, cursor, results)
 		: undefined;

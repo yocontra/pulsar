@@ -1,7 +1,3 @@
-/**
- * Extension points (src/lib/registry.tsx): slots, settings sections, Cmd-K
- * commands and providers, and page routes.
- */
 import "./window-shim.ts";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -168,7 +164,6 @@ describe("pages", () => {
 					arg: "7/d",
 					params: { group: "model", x: "1" },
 				});
-			// Built-in routes can't be taken; names are plain.
 			expect(() => registerPage({ name: "settings" })).toThrow();
 			expect(() => registerPage({ name: "Bad/Name" })).toThrow();
 			expect(() => registerPage({ name: "usage" })).toThrow("duplicate");

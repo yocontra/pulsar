@@ -11,7 +11,6 @@ const LABEL: Record<ActionKind, [string, string]> = {
 };
 const KIND_ORDER = Object.keys(LABEL) as ActionKind[];
 
-/** "MCP server · 9 hooks · 2 skills": what a set of actions adds, by kind. */
 export function kindSummary(actions: readonly Pick<Action, "kind">[]): string {
 	const counts = new Map<ActionKind, number>();
 	for (const a of actions) counts.set(a.kind, (counts.get(a.kind) ?? 0) + 1);
@@ -19,7 +18,6 @@ export function kindSummary(actions: readonly Pick<Action, "kind">[]): string {
 		.map((k) => {
 			const n = counts.get(k) ?? 0;
 			const [one, many] = LABEL[k];
-			// "MCP server", but "1 hook": a count reads oddly only on the one-offs.
 			return n === 1
 				? k === "mcp" || k === "command"
 					? one
@@ -29,7 +27,6 @@ export function kindSummary(actions: readonly Pick<Action, "kind">[]): string {
 		.join(" · ");
 }
 
-/** Actions grouped by client, in first-seen order. */
 export function byClient<T extends Pick<Action, "client">>(
 	actions: readonly T[],
 ): Map<string, T[]> {
@@ -42,7 +39,6 @@ export function byClient<T extends Pick<Action, "client">>(
 	return groups;
 }
 
-/** One plan or result row: `  [client]  what  note`, aligned by `columns`. */
 export interface Row {
 	client: string;
 	text: string;
@@ -50,10 +46,6 @@ export interface Row {
 	mark?: string;
 }
 
-/**
- * Aligned rows. `width`: the client column's width, so rows printed one at a
- * time (as each agent is configured) still line up.
- */
 export function rows(list: readonly Row[], width = 0): string[] {
 	const pad = (r: Row) => " ".repeat(Math.max(0, width - r.client.length - 2));
 	return s

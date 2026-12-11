@@ -10,19 +10,6 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/**
- * Test infrastructure shared by the Playwright configs.
- *
- * Ports (runPort, for configs with one shared webServer): each run picks
- * free ports when the config loads and keeps them in the environment, so
- * Playwright's worker processes (which load the config again and inherit the
- * environment) agree, and runs in other worktrees on the same machine never
- * take each other's server. A port set in the environment beforehand is kept.
- *
- * The e2e suites instead give every worker its own server (workerPort and
- * startServer, through the `server` worker option in fixtures.ts), so tests
- * that change server state run in parallel without seeing each other.
- */
 export function runPort(name: string): number {
 	if (!process.env[name]) process.env[name] = String(freePort());
 	return Number(process.env[name]);
@@ -43,10 +30,8 @@ function freePort(): number {
 	return port;
 }
 
-/** Where the e2e servers log (gitignored; outside test-results, which Playwright clears). */
 export const LOG_DIR = fileURLToPath(new URL("../e2e-logs/", import.meta.url));
 
-/** The per-worker logs of one suite's servers (`<name>-w<worker>.log`), by file name. */
 export function workerLogs(name: string): string[] {
 	mkdirSync(LOG_DIR, { recursive: true });
 	const re = new RegExp(`^${name}-w\\d+\\.log$`);
@@ -55,70 +40,40 @@ export function workerLogs(name: string): string[] {
 		.sort();
 }
 
-/** Removes a suite's worker logs from an earlier run. */
 export function clearWorkerLogs(name: string) {
 	for (const f of workerLogs(name)) rmSync(`${LOG_DIR}${f}`, { force: true });
 }
 
-/** The log file for one server, created fresh; returns its absolute path. */
 export function serverLog(name: string): string {
 	mkdirSync(LOG_DIR, { recursive: true });
 	return `${LOG_DIR}${name}.log`;
 }
 
-/** A shell-quoted path for a webServer command. */
 export const sh = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
-/** True inside a Playwright worker process (it sets these before loading the config). */
 export const IN_WORKER = process.env.TEST_WORKER_INDEX !== undefined;
 
-/**
- * A port for this worker's own server. Each worker process loads the config
- * before any test file, so a fresh port picked here (and kept in the
- * environment) is what the config's baseURL and the test files see. The
- * runner's main process runs no tests and needs no port.
- */
 export function workerPort(name: string): number {
 	if (!IN_WORKER) return 0;
 	process.env[name] = String(freePort());
 	return Number(process.env[name]);
 }
 
-/**
- * Workers for a config: PULSAR_E2E_WORKERS (a count or a percentage) wins;
- * else every core on CI and half of them locally, where the machine is
- * usually busy with other work.
- */
 export function e2eWorkers(): number | string {
 	const env = process.env.PULSAR_E2E_WORKERS?.trim();
 	if (!env) return process.env.CI ? "100%" : "50%";
-	// Playwright takes a number or a percentage string, not "2".
 	return /^\d+$/.test(env) ? Number(env) : env;
 }
 
-/** One worker's server process, as the `server` worker option describes it. */
 export interface ServerSpec {
-	/** The log's name: `e2e-logs/<name>-w<worker>.log`. */
 	name: string;
-	/** The script `bun` runs, relative to the repo root. */
 	script: string;
-	/** The environment variable that holds its HTTP port (see workerPort). */
 	portEnv: string;
 	env?: Record<string, string>;
-	/** A log line that says it is fully up (else `/api/v1/hello` answering is enough). */
 	readyLine?: string;
-	/**
-	 * How the worker knows the port answers with its own server, not another
-	 * worker's (a port collision): by default `/api/v1/hello` echoes the
-	 * worker's PULSAR_E2E_TOKEN as `e2eToken` (the mock). With
-	 * `controlPortEnv`, the server's control port answers `/e2e-identity`
-	 * with that token and its machine id, which `/hello` must report (the
-	 * real daemon, whose /hello stays as in production).
-	 */
 	identity?: { controlPortEnv: string };
 }
 
-/** The worker options the e2e configs set (see fixtures.ts). */
 export interface E2EWorkerOptions {
 	server: ServerSpec | null;
 }
@@ -126,15 +81,6 @@ export interface E2EWorkerOptions {
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const READY_MS = 30_000;
 
-/**
- * Starts one worker's server and waits until it answers `/api/v1/hello` as
- * this worker's own server (ServerSpec.identity; another server on the port
- * fails at once) and logged `readyLine`. Returns a function that stops it.
- *
- * The server's stdin is a pipe from this worker; with PULSAR_E2E_PIPE=1 the
- * mock and the real daemon exit when it closes, so a worker that is killed
- * (a timeout, Ctrl-C) never leaves its server running.
- */
 export async function startServer(
 	spec: ServerSpec,
 	worker: number,
@@ -192,11 +138,6 @@ export async function startServer(
 	};
 }
 
-/**
- * "ours" once the server on `port` proves it is the one this worker started
- * (see ServerSpec.identity) and logged its ready line; "other" when a server
- * answers there but is not ours (a port collision); null while not up yet.
- */
 async function check(
 	spec: ServerSpec,
 	port: number,

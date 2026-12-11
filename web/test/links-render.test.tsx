@@ -1,4 +1,3 @@
-/** Transcript links render only for http(s) and mailto (session/streamdown.tsx). */
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Streamdown } from "streamdown";

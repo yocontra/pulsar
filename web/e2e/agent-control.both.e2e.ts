@@ -247,7 +247,6 @@ test.describe("Agent control, checkpoints & attribution", () => {
 			).toBeVisible();
 		}
 
-		// Open Checkpoints from a turn action on codex@apparish.
 		await page.evaluate((id) => {
 			location.hash = `#/a/${encodeURIComponent(id)}`;
 		}, codexId);

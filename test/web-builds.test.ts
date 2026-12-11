@@ -1,8 +1,3 @@
-/**
- * Older installed builds after a deploy: the daemon serves their hashed app
- * files to pages that still run them (src/transport/static.ts), and an
- * upgrade keeps the newest builds for that (src/paths.ts retainedBuilds).
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
 	mkdirSync,
@@ -28,7 +23,6 @@ import { createHttpRig } from "./http-harness.ts";
 
 const DAY = 24 * 60 * 60_000;
 
-/** A build's dist/web under `dir`, with `files` (path → text). */
 function webBuild(dir: string, files: Record<string, string>, at?: number) {
 	const web = join(dir, "dist", "web");
 	mkdirSync(web, { recursive: true });
@@ -81,7 +75,6 @@ describe("serveStatic with older builds", () => {
 		expect(page.headers["Content-Type"]).toStartWith("text/javascript");
 		const css = await get("/_app/z.css");
 		expect(body(css.body)).toBe("z");
-		// The current build wins when it has the file.
 		expect(body((await get("/_app/main.b.js")).body)).toBe("b");
 	});
 
@@ -91,7 +84,6 @@ describe("serveStatic with older builds", () => {
 		expect((await get("/boot.js")).status).toBe(404);
 		expect((await get("/secret.txt")).status).toBe(404);
 		expect((await get("/_app/x.html")).status).toBe(404);
-		// An app route without an extension is the current index.html.
 		expect(body((await get("/_app/nope")).body)).toBe("<p>b</p>");
 	});
 
@@ -122,7 +114,6 @@ describe("retainedBuilds", () => {
 		const make = (name: string, at: number) => {
 			webBuild(join(root, name), {}, at);
 		};
-		// 15 old builds, a day apart, from 10 days ago back.
 		for (let i = 0; i < 15; i++) make(`1.0.${i}`, now - (10 + i) * DAY);
 		writeFileSync(join(root, "notes.txt"), "");
 		symlinkSync("1.0.0", join(root, "current"));
@@ -133,7 +124,6 @@ describe("retainedBuilds", () => {
 		expect(oldOnly[0]).toBe("1.0.0");
 		expect(oldOnly).not.toContain("1.0.14");
 
-		// A busy day: 35 builds within the last two days, newest first.
 		for (let i = 0; i < 35; i++)
 			make(`2.0.0-${String(i).padStart(2, "0")}`, now - i * 60_000);
 		const busy = await retainedBuilds(root, now);
@@ -141,7 +131,6 @@ describe("retainedBuilds", () => {
 		expect(busy[0]).toBe("2.0.0-00");
 		expect(busy.every((b) => b.startsWith("2.0.0-"))).toBe(true);
 
-		// Past two days only the newest KEEP_BUILDS stay.
 		expect(await retainedBuilds(root, now + KEEP_BUILD_MS + DAY)).toHaveLength(
 			KEEP_BUILDS,
 		);
@@ -163,7 +152,6 @@ describe("the daemon serves an installed build's older siblings", () => {
 			{ "index.html": "old", "_app/page.old.js": "old page" },
 			now - 60_000,
 		);
-		// Pruned: past the retention rule.
 		webBuild(
 			join(install, "1.0.0"),
 			{ "_app/ancient.js": "ancient" },
@@ -182,7 +170,6 @@ describe("the daemon serves an installed build's older siblings", () => {
 			db: join(dir, "pulsar.db"),
 			node: "phone",
 			http: {
-				// As the daemon finds it: through `current`.
 				webRoot: join(install, "current", "dist", "web"),
 			},
 		});
@@ -203,7 +190,6 @@ describe("the daemon serves an installed build's older siblings", () => {
 		expect(await (await fetch(`${rig.origin}/_app/main.new.js`)).text()).toBe(
 			"new",
 		);
-		// A build past the retention rule is not looked at.
 		expect((await fetch(`${rig.origin}/_app/ancient.js`)).status).toBe(404);
 	});
 

@@ -5,26 +5,16 @@ import { debugLog } from "../log.ts";
 import { BoundedMap } from "../util.ts";
 import type { HarnessIdent } from "./types.ts";
 
-/**
- * What the MCP server needs to know about Claude Code: which process is
- * Claude and which session it serves. Kept apart from the driver so that
- * one MCP server per agent doesn't load scanning, push, transcripts and
- * setup code.
- */
-
 export interface ClaudeSessionRecord {
 	pid: number;
 	sessionId?: string;
 	cwd?: string;
 	name?: string;
-	/** Who named it: `user` (/rename), `auto` (an AI title), `derived` (from the folder). */
 	nameSource?: string;
 	status?: string;
-	/** Set while `status` is `waiting`: "permission prompt", "dialog open", … */
 	waitingFor?: string;
 	messagingSocketPath?: string;
 	kind?: string;
-	/** `session:@window.%pane` when the session runs inside tmux. */
 	tmux?: string;
 }
 
@@ -75,7 +65,6 @@ export async function readClaudeSession(
 		return record;
 	} catch (e) {
 		sessionCache.delete(file);
-		// ENOENT is a session that ended; anything else is a file we cannot read.
 		if ((e as NodeJS.ErrnoException).code !== "ENOENT")
 			debugLog(
 				`claude session ${pid}.json unreadable: ${(e as Error).message}`,
@@ -84,7 +73,6 @@ export async function readClaudeSession(
 	}
 }
 
-/** Agent meta for a session's Claude name (src/harnesses/names.ts). */
 export function claudeNameMeta(
 	rec: ClaudeSessionRecord | null,
 ): Record<string, string> {
@@ -105,7 +93,6 @@ export const claudeIdent = {
 		return exe === "claude" || /\/claude\/versions\//.test(argv0);
 	},
 
-	// The session record follows /resume and /clear; the MCP server does not.
 	async currentSession(reg) {
 		if (!reg.pid || process.env.PULSAR_SESSION_ID) return null;
 		return (await readClaudeSession(reg.pid))?.sessionId ?? null;

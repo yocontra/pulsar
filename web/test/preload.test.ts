@@ -1,15 +1,9 @@
-// Must come first: TanStack decides "server or browser" when it loads.
 import "./window-shim.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QueryClient } from "@tanstack/react-query";
 
-/**
- * public/preload.js starts the first screen's reads before the app runs;
- * the app must ask for exactly the same paths, or every preload is wasted.
- * These run the real script and the real query definitions.
- */
 const store = new Map<string, string>();
 const calls: string[] = [];
 const g = globalThis as Record<string, unknown>;
@@ -93,9 +87,7 @@ describe("data preload", () => {
 		await defs
 			.children(client, "m:abc/p:my app", "", "busy")
 			.queryFn({ signal });
-		// Every one came from the preload: no request of the app's own.
 		expect(calls).toEqual([]);
-		// Single use: the next poll goes to the network.
 		await defs.attention().queryFn({ signal });
 		expect(calls).toEqual(["/api/v1/attention"]);
 	});
@@ -144,13 +136,11 @@ describe("data preload", () => {
 			total: 1,
 			nextCursor: null,
 		} as never);
-		// The included branch seeds its own query: no children request later.
 		expect(client.getQueryData(keys.children("m:1", "", "needs"))).toEqual({
 			items: [{ id: "m:1/p:a" }],
 			total: 1,
 			nextCursor: null,
 		});
-		// Once: the next fetch asks for the top level only.
 		await defs.tree(client, "machines", "", "needs").queryFn({ signal });
 		expect(calls).toEqual(["/api/v1/tree?group=machines&sort=needs&limit=100"]);
 	});
@@ -169,7 +159,6 @@ describe("data preload", () => {
 		const signal = new AbortController().signal;
 		calls.length = 0;
 		await defs.agent("claude:abc/1").queryFn({ signal });
-		// No event stream yet (a cold link): the page goes without `stream`.
 		await transcriptDef(
 			client,
 			"claude:abc/1",
@@ -178,7 +167,6 @@ describe("data preload", () => {
 			() => null,
 		).queryFn({ signal });
 		expect(calls).toEqual([]);
-		// The stream opened before the session asked: the preloaded page still serves.
 		loc.hash = "#/a/claude%3Aabc%2F1";
 		runPreload();
 		loc.hash = "";
@@ -191,8 +179,6 @@ describe("data preload", () => {
 			() => "s0",
 		).queryFn({ signal });
 		expect(calls).toEqual([]);
-		// With a stream open, the page subscribes it (and the subscription PUT
-		// runs alongside, not first).
 		let flushed = false;
 		await transcriptDef(
 			client,
@@ -218,7 +204,6 @@ describe("data preload", () => {
 			"/api/v1/bootstrap?group=machines&sort=needs&limit=100",
 		);
 		store.delete("pulsar.session");
-		// The app holds no token (or another one): the preload is dropped.
 		expect(takePreload("/hello", null)).toBeNull();
 		expect(takePreload("/hello", "tok-1")).toBeNull();
 		expect(takePreload("/attention", "tok-1")).not.toBeNull();

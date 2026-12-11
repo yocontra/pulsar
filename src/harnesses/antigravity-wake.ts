@@ -23,7 +23,6 @@ export type NativeBinding = {
 	cwd: string;
 };
 
-/** Native hooks descend from their host, sometimes through a shell wrapper. */
 export async function antigravityParent(): Promise<number | null> {
 	let pid = process.ppid;
 	const deadline = Date.now() + 3_000;
@@ -100,7 +99,6 @@ export async function antigravityBinding(
 		root === sessionId ||
 		antigravityChildOf(antigravityConversations(), root, sessionId);
 	if (!pid) {
-		// Detached command tools carry their native ID; require one unambiguous lock owner.
 		if (process.env.ANTIGRAVITY_CONVERSATION_ID !== sessionId) return null;
 		const owners = await antigravityPresenceOwners(exec, [], "user");
 		const matches = [...owners].filter(([, o]) => owns(o.sessionId));
@@ -137,7 +135,6 @@ export async function antigravityBinding(
 const RPC_REFUSED =
 	/^rpc error: code = (?:InvalidArgument|NotFound|PermissionDenied|Unauthenticated|Unimplemented|FailedPrecondition) desc = /;
 
-/** The host supplies agentapi and its credentials. They stay in this process tree. */
 async function antigravityAgentApi(args: string[], expectedRoot?: string) {
 	const bin = process.env.ANTIGRAVITY_AGENTAPI_EXE;
 	const native = bin && isAbsolute(bin);
@@ -157,7 +154,6 @@ async function antigravityAgentApi(args: string[], expectedRoot?: string) {
 		maxBuffer: 512 * 1024,
 		lane: "user",
 	});
-	// A command may finish sending before losing its reply; only structured refusal is false.
 	const unknown = args[0] === "send-message" ? null : false;
 	if (!r.stdout.trim()) return unknown;
 	try {
@@ -188,7 +184,6 @@ async function antigravityAgentApi(args: string[], expectedRoot?: string) {
 	}
 }
 
-/** Register only after the vendor client can read this exact conversation. */
 async function connectAntigravityRelay(
 	client: DaemonClient,
 	b: NativeBinding,

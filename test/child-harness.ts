@@ -11,7 +11,6 @@ import {
 	withTempDir,
 } from "./helpers.ts";
 
-/** Runs `fn` inside a temp directory with automatic env var save/restore. */
 export function withSubagentEnv<T>(
 	prefix: string,
 	makeVars: (dir: string) => Record<string, string | undefined>,
@@ -20,7 +19,6 @@ export function withSubagentEnv<T>(
 	return withTempDir(prefix, (dir) => withEnv(makeVars(dir), () => fn(dir)));
 }
 
-/** Creates a mock ACP `ClientConnection` capturing agent requests (`calls`). */
 export function createAcpMockClient(
 	handlers: {
 		onRequest?: (
@@ -45,7 +43,6 @@ export function createAcpMockClient(
 	return { connection, calls };
 }
 
-/** Runs `fn` against an isolated daemon with convenient client tracking and cleanup. */
 export async function withChildDaemon<T>(
 	optsOrFn:
 		| DaemonOptions

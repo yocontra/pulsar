@@ -1,12 +1,6 @@
 import { expect, test } from "./fixtures.ts";
 import { isPhone, openAgent } from "./helpers.ts";
 
-/**
- * The end-of-turn change summary, on the chat-blocks gallery agent
- * (fixture=blocks, web/mock/blocks.ts): each turn that edited files ends in
- * "Changed N files +A −R", which opens to the files; a file opens its diff,
- * "Show all diffs" opens every file's diff.
- */
 test("a turn's changed files and their diffs", async ({ page, request }) => {
 	await openAgent(page, request, "fixture=blocks");
 	const codex = page

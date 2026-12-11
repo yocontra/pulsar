@@ -31,14 +31,12 @@ import { AcpToolResults, acpToolMedia } from "./acp-tool-results.ts";
 import { acpTranscriptPath } from "./acp-transcript.ts";
 import { vibeSpawnId } from "./acp-vibe-children.ts";
 
-/** One Stop request per observed turn. Sending session/cancel has no ACP reply. */
 export class AcpTurnStop {
 	private request?: Promise<InterruptResult>;
 	private resolve?: (result: InterruptResult) => void;
 
 	send(cancel: () => Promise<void>): Promise<InterruptResult> {
 		this.request ??= new Promise<InterruptResult>((resolve, reject) => {
-			// Reply before the daemon's three-second extension deadline.
 			const timer = setTimeout(() => resolve("pending"), 1500);
 			timer.unref();
 			this.resolve = (result) => {

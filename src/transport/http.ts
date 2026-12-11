@@ -123,17 +123,13 @@ export class HttpTransport {
 	private readonly service: PulsarService;
 	private readonly opts: HttpOptions;
 	private servers: Server[] = [];
-	/** Federation (`/fed/v1`), once this node joins a pool. */
 	fed: FedHandler | null = null;
-	/** Where non-fatal problems go (the daemon log). */
 	onWarn: (line: string) => void = () => {};
 	private boundPort = 0;
 	private allowedHosts = new Set<string>();
 	private allowedOrigins = new Set<string>();
 	private readonly webRoot: Promise<string | null>;
-	/** One identity lookup per connection. */
 	private identities = new WeakMap<Socket, Promise<Identity | null>>();
-	/** Open TLS connections (HTTP/2 sessions and HTTP/1.1), destroyed on close. */
 	private conns = new Set<Socket>();
 
 	constructor(service: PulsarService, opts: HttpOptions) {
@@ -156,10 +152,6 @@ export class HttpTransport {
 		return this.boundPort;
 	}
 
-	/**
-	 * Whether a browser on `node` runs on a pulsar node (this one or a pool
-	 * peer): its passkey sessions last 12 h, a phone's or tablet's 7 days.
-	 */
 	private isPulsarNode(node: string): boolean {
 		if (this.opts.pulsarNode) return this.opts.pulsarNode(node);
 		if (!this.opts.tls) return true;
@@ -172,7 +164,6 @@ export class HttpTransport {
 		);
 	}
 
-	/** The app's URL (what `pulsar qr` and `GET /qr` encode). */
 	get url(): string {
 		return this.opts.tls
 			? `https://${this.opts.publicName}${this.boundPort === 443 ? "" : `:${this.boundPort}`}/`
@@ -187,9 +178,6 @@ export class HttpTransport {
 		const fetch = this.app.fetch;
 		let port = this.opts.port;
 		for (const [i, host] of this.opts.hosts.entries()) {
-			// TLS: HTTP/2, so the app's ~40 first-load files and its event stream
-			// share one connection instead of queueing on six; HTTP/1.1 too
-			// (federation peers, older clients) by ALPN.
 			const server = (
 				this.opts.tls && this.opts.testing?.http1
 					? createAdaptorServer({
@@ -219,7 +207,6 @@ export class HttpTransport {
 					});
 				});
 			} catch (e) {
-				// The first address must bind; a later one (often IPv6) may be skipped.
 				if (i === 0) {
 					await this.close();
 					throw e;
@@ -230,7 +217,6 @@ export class HttpTransport {
 			server.on("error", (e) => {
 				this.onWarn(`http server error: ${(e as Error).message}`);
 			});
-			// Every address shares the first one's port.
 			port = (server.address() as { port: number }).port;
 			this.servers.push(server);
 		}
@@ -249,7 +235,6 @@ export class HttpTransport {
 		return { cert, key };
 	}
 
-	/** Swaps in a renewed certificate without dropping connections. */
 	async reloadTls() {
 		if (!this.opts.tls) return;
 		const ctx = await this.tlsFiles();
@@ -267,7 +252,6 @@ export class HttpTransport {
 					new Promise<void>((done) => {
 						s.close(() => done());
 						(s as { closeAllConnections?: () => void }).closeAllConnections?.();
-						// HTTP/2 sessions (an open event stream never ends on its own).
 						for (const c of this.conns) c.destroy();
 					}),
 			),
@@ -294,15 +278,6 @@ export class HttpTransport {
 		for (const h of hosts) this.allowedHosts.add(h);
 	}
 
-	/**
-	 * The WebAuthn relying party for this node: the tailnet's MagicDNS suffix
-	 * with TLS (`tail1234.ts.net`, or a Headscale base domain; shared by the
-	 * pool's nodes so a home node can verify a ceremony relayed through
-	 * another node's app; see `tailnetRpId`),
-	 * `localhost` in loopback development (WebAuthn refuses IP addresses).
-	 * Credentials still belong to the node that enrolled them; origins stay
-	 * this node's own.
-	 */
 	relyingParty(): RelyingParty {
 		return {
 			rpId: this.opts.tls
@@ -319,10 +294,6 @@ export class HttpTransport {
 			return Promise.resolve(null);
 		let found = this.identities.get(socket);
 		if (!found) {
-			// After TLS, per request, never inside the handshake: a slow lookup
-			// holds this request only. Only a confirmed identity is kept for the
-			// connection; a failed, unavailable or stale one (served while whois
-			// checks the address again) is asked again next time.
 			const addr = socket.remoteAddress;
 			const provider = this.opts.identity;
 			const lookup = provider
@@ -371,7 +342,6 @@ export class HttpTransport {
 			getFed: () => this.fed,
 			onWarn: (line) => this.onWarn(line),
 		});
-		/** Who is calling, or a 503 to retry when that could not be found out in time. */
 
 		const api = new Hono<Env>();
 		api.use("*", compressJson);
@@ -438,8 +408,6 @@ export class HttpTransport {
 				webBuild: await this.webBuild(),
 				appUrl: this.url,
 				session: c.get("session"),
-				// The same rule as the session lifetime: a token may outlive a
-				// reload only on a device that runs no pulsar (no agents there).
 				persistSession: !this.isPulsarNode(who(c).node),
 				canSession: this.service.passkeys.has(
 					who(c).login,
@@ -583,9 +551,6 @@ export class HttpTransport {
 		});
 		api.post("/send", async (c) => {
 			const body = parse(SendBody, await jsonBody(c));
-			// A real send that names a session the daemon no longer knows (expired,
-			// revoked) is refused, never silently sent unverified: the app proves
-			// again first.
 			if (
 				!body.dryRun &&
 				/^Bearer\s+\S+$/i.test(c.req.header("authorization") ?? "") &&
@@ -633,7 +598,6 @@ export class HttpTransport {
 				),
 			);
 		});
-		// Token usage across the pool, priced here ("API estimate").
 		api.get("/usage", async (c) => {
 			const q = parse(Q.usage, c.req.query());
 			this.service.authorize(who(c), "usage");
@@ -653,7 +617,6 @@ export class HttpTransport {
 		api.get("/agents/:id/usage", async (c) =>
 			c.json(await this.service.agentUsage(c.req.param("id"), who(c))),
 		);
-		// Edit a model's price (or drop the edit): used for every machine's tokens.
 		api.put("/usage/prices", async (c) => {
 			this.service.authorize(who(c), "usage");
 			const body = parse(UsagePriceBody, await jsonBody(c));
@@ -661,10 +624,6 @@ export class HttpTransport {
 				prices: this.service.usage.setPrice(body.model, body.price),
 			});
 		});
-		// Diagnostics: the pool at once, then each machine's `pulsar doctor`
-		// report, run by its own daemon (read-only; the app asks in parallel).
-		// App load errors the app reports about itself (web/public/boot.js):
-		// one daemon.log line each, the last few for doctor. Rate limited.
 		api.post(
 			"/client-errors",
 			bodyLimit({
@@ -699,7 +658,6 @@ export class HttpTransport {
 				),
 			);
 		});
-		// Plan usage limits (this node's and the peers' last readings) and when to warn.
 		api.get("/usage/limits", (c) => {
 			this.service.authorize(who(c), "usage");
 			return c.json(this.service.usage.limitsView(this.service.machineId));
@@ -751,7 +709,6 @@ export class HttpTransport {
 				sub,
 				{ opened: true },
 			);
-			// A reconnect or deploy can retire the stream while this conditional PUT is in flight.
 			if (!ok && c.req.query("ifOpen") !== "1")
 				fail("not_found", "no such stream; open /events again");
 			return c.json({ ok });
@@ -801,7 +758,6 @@ export class HttpTransport {
 			try {
 				const own = await realpath(root);
 				const install = await realpath(installRoot());
-				// own = <install>/<version>/dist/web
 				const version = dirname(dirname(own));
 				if (dirname(version) !== install) return [];
 				const self = version.slice(install.length + 1);

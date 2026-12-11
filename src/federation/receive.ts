@@ -89,7 +89,6 @@ export async function receiveFrame(
 			clean(String(from.node), 100) || peer.name,
 		);
 	} else if (from?.kind === "agent") {
-		// Only shared agents, team personal alias, or local CLI operator may send.
 		const address = `${peer.machineId}/${m.fromId}`;
 		if (team && /^return:[a-f0-9]{64}$/.test(m.fromId))
 			sender = ctx.sender(address, "Personal agent")!;
@@ -121,7 +120,7 @@ export async function receiveFrame(
 		id: m.id.slice(0, 100),
 		threadId: m.threadId.slice(0, 100),
 		fromId: sender.id,
-		fromName: sender.name, // Vouched sender name, never frame free text.
+		fromName: sender.name,
 		to: String(m.to ?? "").slice(0, 4000),
 		body: m.body,
 		priority:
@@ -180,7 +179,6 @@ export async function receiveFrame(
 					: `at most ${LIMITS.sendsPerMinute} messages a minute`,
 			);
 	}
-	// Only an eligible shared recipient settles an open ask.
 	if (
 		!copy.replyTo &&
 		targets.some((id) => {

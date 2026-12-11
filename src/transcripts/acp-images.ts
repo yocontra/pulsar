@@ -14,11 +14,9 @@ export interface AcpMediaRef {
 	mediaType: MediaType;
 	name?: string;
 	bytes: number;
-	/** A load attempt owns its staging directory until it publishes the transcript. */
 	scope?: string;
 }
 
-/** Only a display filename can reach the public event. */
 export function acpPdfName(value: unknown): string | undefined {
 	if (
 		typeof value !== "string" ||
@@ -33,7 +31,6 @@ export function acpPdfName(value: unknown): string | undefined {
 	return value;
 }
 
-/** Match a versioned PDF header and a terminating EOF marker. */
 export function isAcpPdf(data: Buffer): boolean {
 	return (
 		/^%PDF-(?:1\.[0-7]|2\.0)[\t \r\n]/.test(
@@ -69,7 +66,6 @@ export function acpImageDirectory(transcript: string, scope?: string): string {
 	return scope ? `${transcript}.${scope}.media` : `${transcript}.media`;
 }
 
-/** Read only the private content-addressed file named by this transcript row. */
 export async function readAcpMedia(
 	transcript: string,
 	value: unknown,
@@ -79,7 +75,6 @@ export async function readAcpMedia(
 	const filePath = join(directory, value.digest);
 	try {
 		if (!(await lstat(directory)).isDirectory()) return null;
-		// O_NOFOLLOW is not enforced by Win32 open flags; check lstat first too.
 		if (!(await lstat(filePath)).isFile()) return null;
 		const file = await open(
 			filePath,

@@ -15,14 +15,6 @@ import {
 	topPage,
 } from "./helpers.ts";
 
-/**
- * Data stays live with no refresh control (web/src/data/live.ts): the
- * daemon's `usage`, `git` and `machines` notices (sent here by the mock's
- * realtime knobs, web/mock/server.ts) update Usage, an agent's git status,
- * PR card and files, and Diagnostics with no user action; and no screen
- * offers a refresh-style control.
- */
-
 const view = (page: Page, name: string) =>
 	isPhone() ? topPage(page) : page.getByRole("main", { name });
 

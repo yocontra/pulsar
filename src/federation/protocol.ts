@@ -13,51 +13,29 @@ import type {
 import type { ChildStatus } from "../service/child-status.ts";
 import type { Message, PublicAgent, Receipt, ReceiptState } from "../types.ts";
 
-/**
- * The federation protocol between pulsar nodes (`/fed/v1`). See
- * docs/federation.md for ordering and failure behavior.
- *
- * Down (GET, Server-Sent Events): `/fed/v1/stream` sends this node's own
- * agents as a `snapshot`, then `delta`s, each with `(bootId, seq)`.
- * `/fed/v1/transcript` streams one agent's live transcript, `/fed/v1/changes`
- * one agent's worktree summary (`changes` events) while it is watched.
- * Up (POST): `/fed/v1/frames` takes a batch of frames and answers one result
- * per frame, in order. A frame type this node does not know gets
- * `{ok: false, code: "unsupported"}`.
- */
-
 import { clean } from "../util.ts";
 
 export { clean };
 
-/** Federation protocol versions this build speaks. */
 export const FED_PROTOCOL: [number, number] = [1, 1];
 
-/** Limits on the encoded body of POST /fed/v1/frames. */
 export const MAX_BATCH_BYTES = 8 * 1024 * 1024;
 export const MAX_BATCH_FRAMES = 500;
 
-/** Header with the protocol version a request speaks. */
 export const FED_HEADER = "x-pulsar-fed";
 
-/** Header with the port the calling node serves on (where to call it back). */
 export const FED_PORT_HEADER = "x-pulsar-fed-port";
 
-/** The app and federation port when a node sets none (`PULSAR_HTTP_PORT`). */
 export const DEFAULT_FED_PORT = 7337;
 
-/** RPC error codes returned by an older federation peer lacking a newer op. */
 export const OLD_NODE = new Set(["unsupported", "bad_request"]);
 
-/** `GET /fed/v1/hello`: who this node is. */
 export interface FedHello {
 	fedProtocol: [number, number];
 	features: string[];
 	pulsarVersion: string;
 	machineId: string;
-	/** This node's machine name ("studio"). */
 	name: string;
-	/** The port this node serves `/fed/v1` and the app on. */
 	port?: number;
 }
 
@@ -67,7 +45,6 @@ function validPort(v: unknown): number | undefined {
 		: undefined;
 }
 
-/** A hello from a peer, checked; null when malformed. */
 export function parseHello(
 	raw: unknown,
 	fallbackName: string,
@@ -93,57 +70,36 @@ export function parseHello(
 	};
 }
 
-/** A port number from a header or a query, or undefined. */
 export function portOf(v: string | null | undefined): number | undefined {
 	return v ? validPort(Number(v)) : undefined;
 }
 
-/** What each node gossips with its heartbeat: enough to tell a peer its copy is stale. */
 export interface Digest {
 	machineId: string;
-	/** Random per daemon start; a new one means every earlier seq is void. */
 	bootId: string;
-	/** Bumps on every change to this node's agent list. */
 	seq: number;
 	agentCount: number;
 }
 
-/** One agent as its home node shares it: public fields plus what views need. */
 export interface FedAgent
 	extends Omit<PublicAgent, "pid" | "sessionId" | "cwd"> {
 	needsYou: NeedsYou | null;
-	/** When `status` last changed, on the home node's clock (absent from older nodes). */
 	statusSince?: number;
-	/** What a normal message would do (the home node's `Views.wakeOf`). */
 	wake: Wake;
 	hasTranscript: boolean;
-	/** The home node can interrupt it (`stop`). */
 	canStop?: boolean;
-	/** Its subagents, counted, once found (absent from older nodes). */
 	subagents?: SubagentCounts;
 	childStatuses?: ChildStatus[];
-	/**
-	 * Its permission prompts: pending ones, and ones decided in the last
-	 * two minutes (so other nodes show the outcome). Home-node ids.
-	 */
 	approvals?: Approval[];
-	/**
-	 * Its last ended turn as the home node decided it (src/service/turns.ts):
-	 * a newer `at` is a new finish or failure (absent from older nodes).
-	 */
 	turn?: {
 		kind: TurnKind;
 		at: number;
 		summary?: TurnSummary;
 		conversation?: string;
 	};
-	/** Stable local archive of a native pi or OMP process's current conversation. */
 	catchUpConversation?: string;
 }
 
-/** Down frames on `/fed/v1/stream` are `snapshot`, `delta`, or `ping`. */
-
-/** Who sent a delivered message, as its home node vouches. */
 export type FedSender =
 	| {
 			kind: "agent";
@@ -152,17 +108,9 @@ export type FedSender =
 			harness: string;
 			project: string | null;
 	  }
-	/**
-	 * The human operator in the app on the sending node; the receiver
-	 * re-checks the login. Never "verified": no frame confers the operator's
-	 * authority, so the home node frames it "not verified as your operator".
-	 * Wire value `user` (older peers); a `human` principal maps to it.
-	 */
 	| { kind: "user"; login: string; node: string };
 
-/** One recipient's receipt as its home node reports it (its local id). */
 export interface FedReceipt {
-	/** All replies for this completed delivery reached the origin. Older peers omit this. */
 	orderedDone?: true;
 	agentId: string;
 	agentName: string;
@@ -170,13 +118,10 @@ export interface FedReceipt {
 	via: string | null;
 	detail: string | null;
 	updatedAt: number;
-	/** Delivery attempt (peers with `receipts2`). */
 	attempt?: number;
-	/** `done`'s result or `nack`'s reason (peers with `receipts2`). */
 	result?: string | null;
 }
 
-/** Hello feature: the peer understands acked/done/nacked/expired/dead and attempts. */
 export const SHARED_SESSIONS = "shared-sessions-v1";
 export const REPLY_REFS = "reply-refs";
 export const RECEIPTS2 = "receipts2";
@@ -184,7 +129,6 @@ export const UNKNOWN_RECEIPTS = "unknown-receipts";
 export const SAVED_MESSAGE_SEARCH = "saved-message-search";
 export const PROJECT_OVERLAPS = "project-overlaps";
 
-/** This node's hello features. */
 export const FED_FEATURES = [
 	"registry",
 	"deliver",
@@ -200,7 +144,6 @@ export const FED_FEATURES = [
 	PROJECT_OVERLAPS,
 ];
 
-/** A new receipt state as a peer without `receipts2` understands it. */
 const MAP_DOWN: Partial<Record<ReceiptState, ReceiptState>> = {
 	acked: "read",
 	done: "replied",
@@ -210,7 +153,6 @@ const MAP_DOWN: Partial<Record<ReceiptState, ReceiptState>> = {
 	withdrawn: "failed",
 };
 
-/** A receipt for the wire; new states map down for a peer without `receipts2`. */
 export function fedReceipt(
 	r: Receipt,
 	receipts2: boolean,
@@ -239,7 +181,6 @@ export function fedReceipt(
 	};
 }
 
-/** User action forwarded to an agent's home node. */
 export type FedAction =
 	| { op: "project.overlaps"; project: string; limit: number }
 	| { op: "sessions.saved"; q: string }
@@ -361,11 +302,8 @@ export type FedAction =
 	| { op: "terminal.resize"; termId: string; cols: number; rows: number }
 	| { op: "terminal.close"; termId: string };
 
-/** Up frames, batched in `POST /fed/v1/frames`. */
 export type UpFrame =
-	/** A heartbeat: the sender's digest; answered with the receiver's. */
 	| { type: "digest"; digest: Digest }
-	/** One message for some of the receiver's agents (by local id). */
 	| {
 			type: "deliver";
 			message: Message;
@@ -375,23 +313,12 @@ export type UpFrame =
 			targetRevisions?: Record<string, number>;
 			from: FedSender;
 	  }
-	/** Receipts for a message the receiver sent. */
 	| { type: "receipts"; messageId: string; receipts: FedReceipt[] }
-	/** A forwarded user action; the receiver re-authorizes `as`. */
 	| { type: "act"; as: FedOrigin; action: FedAction };
 
-/**
- * Who started a forwarded action, as the forwarding node knows it: the pool
- * owner (from the app), an agent, or the person at that node's terminal. The
- * home node authorizes the action as that kind; only nodes of the owner's
- * own login may forward anything at all.
- */
 export interface FedOrigin {
-	/** Wire values, kept for older peers: `user` is a `human` principal, `operator` a `terminal`. */
 	kind: "user" | "agent" | "operator";
-	/** The user's login (kind `user`). */
 	login?: string;
-	/** The node it came from (the user's device, or the forwarding node). */
 	node: string;
 }
 
@@ -399,7 +326,6 @@ export type FrameResult =
 	| ({ ok: true } & Record<string, unknown>)
 	| { ok: false; code: string; message: string };
 
-/** The highest version both ranges share, or null when they don't overlap. */
 export function negotiate(
 	ours: [number, number],
 	theirs: [number, number],
@@ -409,7 +335,6 @@ export function negotiate(
 	return hi >= lo ? hi : null;
 }
 
-/** A `[min, max]` protocol range, or null for anything else. */
 export function protocolRange(v: unknown): [number, number] | null {
 	if (!Array.isArray(v) || v.length !== 2) return null;
 	const [a, b] = v;

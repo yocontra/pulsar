@@ -21,7 +21,6 @@ test("an embedded managed OMP provider leaves the ACP connection in charge", () 
 			},
 		});
 		expect(pulsarRuntime("/some/omp", process.argv[1])).toBe("node");
-		// A compiled host invoked with a script path has an ordinary argv[1].
 		expect(pulsarRuntime("/some/omp", "/some/cli.js")).toBe("node");
 		expect(pulsarRuntime("/some/bun", "/some/cli.ts")).toBe("/some/bun");
 	} finally {
@@ -35,7 +34,6 @@ type Job = { type: string };
 // biome-ignore lint/suspicious/noExplicitAny: a fake host context
 type Handler = (e: unknown, c: any) => unknown;
 
-/** A fake pi/omp host: fires events at the extension with a context whose jobs the test sets. */
 function fakeHost(
 	jobPollMs = 20,
 	opts: {
@@ -54,7 +52,6 @@ function fakeHost(
 		getAsyncJobSnapshot: () => ({ running: [...jobs] }),
 		agent: { kind: "main" },
 	};
-	// The extension picks its host (pi or omp) from argv when it loads.
 	const argv = process.argv;
 	if (opts.omp) process.argv = [...argv, "/usr/local/bin/omp"];
 	try {
@@ -89,7 +86,6 @@ function fakeHost(
 	return {
 		jobs,
 		fire,
-		/** Sets what the host's isIdle() answers (a loop streams or not). */
 		streaming: (on: boolean) => {
 			idle = !on;
 		},
@@ -97,7 +93,6 @@ function fakeHost(
 	};
 }
 
-/** Every status the extension reports, in order (the registry applies idle at once in tests). */
 function recordStatus(daemon: Daemon) {
 	const seen: string[] = [];
 	const registry = daemon.service.registry;
@@ -123,7 +118,7 @@ describe("backgroundWork", () => {
 		});
 		expect(backgroundWork(ctx([{ type: "task" }, { type: "eval" }]))).toBe(2);
 		expect(backgroundWork(ctx([{ type: "bash" }]))).toBe(0);
-		expect(backgroundWork({})).toBe(0); // pi: no job API
+		expect(backgroundWork({})).toBe(0);
 		expect(backgroundWork(undefined)).toBe(0);
 		const stale = {
 			getAsyncJobSnapshot: () => {
@@ -248,7 +243,6 @@ describe("extension busy/idle", () => {
 			await host.fire("session_start");
 			await host.fire("agent_start");
 			await until(() => statusOf(daemon) === "busy");
-			// The lead respawns workers in the background and ends its turn.
 			host.jobs.push({ type: "task" }, { type: "task" });
 			await host.fire("agent_settled");
 			await new Promise((r) => setTimeout(r, 150));
@@ -392,7 +386,6 @@ describe("endKind", () => {
 });
 
 describe("omp: busy for the whole user turn", () => {
-	/** Runs `steps` against a fresh daemon and omp host; returns what was reported. */
 	async function run(
 		steps: (host: ReturnType<typeof fakeHost>, seen: string[]) => Promise<void>,
 		opts: { continueGraceMs?: number; bashGraceMs?: number } = {},
@@ -412,7 +405,6 @@ describe("omp: busy for the whole user turn", () => {
 		}
 	}
 
-	/** Waits until the extension's reports reach the daemon. */
 	const settled = () => pause(60);
 
 	test("a multi-step turn with tools stays busy until the run's agent_end", async () => {
@@ -439,19 +431,16 @@ describe("omp: busy for the whole user turn", () => {
 	test("auto-retry, compaction and a queued follow-up never read as idle", async () => {
 		const { seen, final } = await run(async (host, now) => {
 			await host.fire("agent_start");
-			// A retryable error: the loop ends, the retry starts the next one.
 			await host.fire("auto_retry_start", { attempt: 1 });
 			await host.fire("agent_end", { messages: [], willContinue: true });
 			await settled();
 			await host.fire("agent_start");
 			await host.fire("auto_retry_end", { success: true });
-			// Compaction, then the session continues on its own.
 			await host.fire("auto_compaction_start", {});
 			await host.fire("agent_end", { messages: [], willContinue: true });
 			await host.fire("auto_compaction_end", {});
 			await settled();
 			await host.fire("agent_start");
-			// Input queued during the loop runs as the next loop.
 			await host.fire("agent_end", { messages: [], willContinue: true });
 			await settled();
 			await host.fire("agent_start");
@@ -484,7 +473,6 @@ describe("omp: busy for the whole user turn", () => {
 			});
 			await pause(120);
 			expect(now).toEqual(["busy"]);
-			// The job's result wakes the run, which then ends.
 			host.jobs.length = 0;
 			await host.fire("agent_start");
 			await host.fire("agent_end", { messages: [] });
@@ -506,7 +494,6 @@ describe("omp: busy for the whole user turn", () => {
 				});
 				await pause(60);
 				expect(now).toEqual(["busy"]);
-				// A dev server never finishes: idle once the grace is over.
 				await until(() => now.at(-1) === "idle");
 			},
 			{ bashGraceMs: 200 },
@@ -534,7 +521,6 @@ describe("omp: busy for the whole user turn", () => {
 		const { seen, final } = await run(
 			async (host) => {
 				await host.fire("agent_start");
-				// The previous loop's end arrives after this loop began.
 				await host.fire("agent_start");
 				await host.fire("agent_end", { messages: [], willContinue: true });
 				host.streaming(true);
@@ -554,7 +540,6 @@ describe("omp: busy for the whole user turn", () => {
 		};
 		const { seen, final } = await run(async (host) => {
 			await host.fire("agent_start");
-			// A subagent in the same process starts and finishes its own run.
 			await host.fire("session_start", {}, sub);
 			await host.fire("agent_start", {}, sub);
 			await host.fire("agent_end", { messages: [] }, sub);
@@ -608,10 +593,6 @@ describe("extension lifecycle", () => {
 			const sessions = daemon.service.sessions;
 			const original = sessions.extensionFor(parent.id)!;
 			expect(original).toBeDefined();
-			// pi emits session_shutdown {reason: "new"}, disposes the session and
-			// loads the extension again for the next one. A stale connection
-			// left open is later closed (past MAX_RETIRED) and reconnects,
-			// taking the push role back from the live instance.
 			await old.fire("session_shutdown", { reason: "new" });
 			await next.fire("session_start");
 			await until(() => original.closed.aborted);

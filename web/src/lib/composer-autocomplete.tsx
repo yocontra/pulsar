@@ -7,7 +7,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-/** Shared keyboard/caret/ARIA controller for composer `@` and `/` listboxes. */
 export function useComposerAutocomplete<Token, Item>({
 	textarea,
 	enabled,

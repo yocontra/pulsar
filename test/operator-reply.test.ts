@@ -1,9 +1,3 @@
-/**
- * An agent in any harness can answer the human operator: it finds the
- * operator's pushed message again by id, `send` to a name for the operator
- * or their device reaches them as a reply (or says how to answer), and
- * command-style clients get the main arguments as positionals.
- */
 import { describe, expect, test } from "bun:test";
 import { schema as $, McpStdioServer } from "../src/mcp-server.ts";
 import type { Principal } from "../src/service/caller.ts";
@@ -11,7 +5,6 @@ import type { Message, Receipt } from "../src/types.ts";
 import type { registration } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";
 
-/** The operator with a passkey session, sending from their phone. */
 const USER: Principal = {
 	kind: "human",
 	login: "ada@example.com",
@@ -49,7 +42,6 @@ describe("inbox finds a pushed operator message by id", () => {
 		const a = t.connect({ sessionId: "omp-1", harness: "omp" });
 		const m = await t.fromOperator(a.agent.id, "status?");
 		expect(a.pushes[0]?.text).toContain(`reply: respond ${m.id}`);
-		// The session took the push: it is delivered, no longer unread.
 		await t.service.handle(a.caller, "ack", { messageId: m.id });
 		expect(t.store.receipt(m.id, a.agent.id)?.state).toBe("delivered");
 		const unread = (await t.service.handle(a.caller, "inbox", {})) as {
@@ -67,7 +59,6 @@ describe("inbox finds a pushed operator message by id", () => {
 			};
 			expect(r.messages.map((x) => x.id)).toContain(m.id);
 		}
-		// Plain text still searches bodies.
 		const byText = (await t.service.handle(a.caller, "history", {
 			query: "status",
 		})) as { messages: Message[] };
@@ -107,7 +98,6 @@ describe("send to the operator canonically", () => {
 			expect(r.receipts).toMatchObject([
 				{ agentId: "user:ada@example.com", state: "queued" },
 			]);
-			// The app shows it as the agent's reply in that thread, not as the operator's.
 			const shown = t.service.app.receipts(USER, latest.id, {});
 			expect(shown.replies.map((m) => [m.body, m.from.name])).toEqual([
 				["all green", a.agent.name],
@@ -193,7 +183,6 @@ describe("send to the operator canonically", () => {
 	});
 });
 
-/** omp's rule: required scalar top-level fields are positionals, in `required` order. */
 function ompPositionals(s: {
 	properties: Record<string, { type: string; enum?: unknown }>;
 	required?: string[];
@@ -264,7 +253,6 @@ describe("positionals for command-style clients", () => {
 			"state",
 			"text",
 		]);
-		// Calls still validate against the real schema: no selector is fine.
 		const r = (await s.handle("tools/call", {
 			name: "list_agents",
 			arguments: {},

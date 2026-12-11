@@ -1,7 +1,6 @@
 import { fail } from "../rpc.ts";
 import type { Principal } from "./caller.ts";
 
-/** Agent-only socket RPC ops (act on the caller's own agent). */
 const SOCKET_AGENT_OPS = [
 	"whoami",
 	"set_identity",
@@ -35,7 +34,6 @@ const SOCKET_AGENT_OPS = [
 	"acp.steer",
 ] as const;
 
-/** Socket RPC ops available to both human operators and local agents/terminals. */
 const SOCKET_USER_OPS = [
 	"hello",
 	"status",
@@ -58,7 +56,6 @@ const SOCKET_USER_OPS = [
 	"fleet.status",
 	"terminal.io",
 	"agent.attach_info",
-	/** Multi-agent bus rooms, Swarm Boards, committees, and read-only advisors. */
 	"rooms.list",
 	"rooms.get",
 	"rooms.create",
@@ -84,7 +81,6 @@ const SOCKET_USER_OPS = [
 	"guardrails.list",
 ] as const;
 
-/** Socket RPC ops for local agents/terminals only (not the human HTTP app). */
 const SOCKET_LOCAL_OPS = [
 	"reply",
 	"inbox",
@@ -117,14 +113,12 @@ const SOCKET_LOCAL_OPS = [
 	"guardrails.remove",
 ] as const;
 
-/** Every operation the socket RPC serves (its method names). */
 export const OPS = [
 	...SOCKET_AGENT_OPS,
 	...SOCKET_USER_OPS,
 	...SOCKET_LOCAL_OPS,
 ] as const;
 
-/** Acting ops: passkey-gated operator mutations on an agent's machine. */
 export const ACTING_OPS = [
 	"attachments.upload",
 	"files.write",
@@ -141,7 +135,6 @@ export const ACTING_OPS = [
 	"queue.withdraw",
 	"queue.promote",
 	"settings.integrations",
-	/** Switch an agent's mode or toggle runtime YOLO auto-approve (src/service/controls.ts). */
 	"agents.mode",
 	"agents.yolo",
 	"agents.plan",
@@ -178,10 +171,8 @@ const HTTP_USER_OPS = [
 	"diagnostics",
 ] as const;
 
-/** Operations only the HTTP transport serves (the app's pool views). */
 export const HTTP_OPS = [...HTTP_USER_OPS, ...ACTING_OPS] as const;
 
-/** Operations only the federation transport (`/fed/v1`) serves. */
 export const FED_OPS = [
 	"fed.hello",
 	"fed.digest",

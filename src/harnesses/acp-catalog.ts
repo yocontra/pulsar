@@ -1,4 +1,3 @@
-// ACP commands run as locally installed executables on the daemon's PATH.
 export type AcpProviderId =
 	| "codewhale"
 	| "antigravity"
@@ -56,7 +55,6 @@ export interface AcpProvider {
 const REGISTRY = "https://github.com/agentclientprotocol/registry/tree/main/";
 const GITHUB = "https://github.com/";
 
-// dist|id|label|binary|args(space-sep)|source(R:/G:/url)|env(k=v,...)
 const TABLE = `
 n|codewhale|CodeWhale|codewhale|serve --acp|G:codewhale-hq/CodeWhale/blob/v0.10.4/docs/MCP.md
 n|antigravity|Google Antigravity|agy|acp|https://antigravity.google/docs/cli/acp/

@@ -1,7 +1,6 @@
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { cleanPrompt } from "../service/interactions.ts";
 
-/** Antigravity emits descendant permissions on its root session with a namespaced call ID. */
 export function antigravityPermissionChild(
 	toolCallId: unknown,
 ): string | undefined {
@@ -11,7 +10,6 @@ export function antigravityPermissionChild(
 	)?.[1];
 }
 
-/** ACP permits a file edit to describe the full proposed change as a diff. */
 export function permissionArguments(
 	tool: RequestPermissionRequest["toolCall"],
 ): unknown {
@@ -34,7 +32,6 @@ export function permissionArguments(
 	return { changes };
 }
 
-/** codex-acp wraps its review in the existing permission request. */
 export function codexAcpPlan(request: RequestPermissionRequest) {
 	const { rawInput, kind, toolCallId } = request.toolCall;
 	const plan = (rawInput as { plan?: unknown } | null)?.plan;

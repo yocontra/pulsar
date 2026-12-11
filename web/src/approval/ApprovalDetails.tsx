@@ -1,12 +1,3 @@
-/**
- * What an approval asks, shared by the phone sheet and the desktop card:
- * who asks and for which tool, the tool's input (ToolInput: Bash's
- * description then the highlighted command, a diff for edits, a path or
- * URL line), where it runs (the project, the full path on hover) and the
- * session rule "Allow for session" adds. Hidden characters stay visible as
- * red tags everywhere, inside the highlighting too: the exact rendering is
- * the safety feature. The decision flow stays in ApprovalCard.
- */
 import { FolderIcon, GitBranchIcon } from "lucide-react";
 import { Fragment } from "react";
 import type { Approval } from "../api/types.ts";
@@ -16,7 +7,6 @@ import { ToolInput } from "./ToolInput.tsx";
 
 export { Exact, Marked };
 
-/** The project's name for a card: the agent's project, else the folder's name. */
 export function projectName(
 	project: string | null | undefined,
 	cwd: string | null | undefined,
@@ -29,7 +19,6 @@ export function projectName(
 	return base || null;
 }
 
-/** "studio-app · main": where a prompt runs, with the full path on hover. */
 export function WhereLine({
 	project,
 	cwd,
@@ -79,9 +68,7 @@ export function ApprovalDetails({
 		project?: string | null;
 	};
 	variant: "phone" | "desktop";
-	/** Show what "Allow for session" adds (the phone sheet; desktop shows it by the button). */
 	showRules?: boolean;
-	/** Shown only (the terminal answers it): "asked to run", no rules, no race. */
 	readOnly?: boolean;
 }) {
 	const rules = ap.sessionRules?.length && !readOnly ? ap.sessionRules : null;
@@ -106,7 +93,6 @@ export function ApprovalDetails({
 			<section
 				className="flex flex-col gap-[var(--ds-space-2)] min-w-0"
 				aria-label="Exactly what it runs"
-				// The input's hash, to compare with the agent's own screen.
 				title={readOnly ? undefined : `Input ${ap.inputHash}`}
 			>
 				<ToolInput tool={ap.tool} input={ap.input} />

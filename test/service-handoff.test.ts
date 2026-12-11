@@ -22,12 +22,6 @@ import { socketPathFor } from "../src/paths.ts";
 import { readFrames, writeFrame } from "../src/rpc.ts";
 import { until as baseUntil, builtCli, childEnv } from "./helpers.ts";
 
-/**
- * The on-demand daemon and the always-on service never run side by side.
- * Runs the built CLI with a temp state folder, a fake HOME and stub
- * `launchctl`/`systemctl` scripts first on PATH, so nothing reaches the real
- * service manager.
- */
 const root = join(import.meta.dir, "..");
 const cli = join(root, "dist", "cli.js");
 const node = execFileSync("node", ["-p", "process.execPath"], {
@@ -38,7 +32,6 @@ const children: ChildProcess[] = [];
 const sandboxes: string[] = [];
 
 beforeAll(() => {
-	// Never test an old build (a checkout that moved since the last build).
 	builtCli();
 });
 
@@ -124,7 +117,6 @@ async function until<T>(
 	return result!;
 }
 
-/** Probe the serving pid without starting a CLI or blocking the eager clients. */
 function socketPid(path: string): Promise<number | null> {
 	return new Promise((resolve) => {
 		const socket = connect(path);
@@ -170,7 +162,6 @@ function writeRecord(s: ReturnType<typeof sandbox>) {
 	return file;
 }
 
-/** Start `daemon --service` and wait until it owns `s.socket`. */
 async function startService(s: ReturnType<typeof sandbox>, ms: number) {
 	const service = spawn(node, [cli, "daemon", "--service"], {
 		env: s.env,
@@ -225,11 +216,6 @@ function alive(pid: number): boolean {
 	}
 }
 
-/**
- * Clients that start an on-demand daemon the moment the socket stops
- * answering, as busy agents do while the service restarts. Returns the
- * daemons it started and a stop function.
- */
 function eagerClients(s: ReturnType<typeof sandbox>) {
 	const sock = socketPathFor(s.state);
 	const started: ChildProcess[] = [];
@@ -306,8 +292,6 @@ describe("service hand-off", () => {
 	);
 
 	test("a service restart while clients keep starting on-demand daemons ends with the service serving", async () => {
-		// The service manager refuses `kickstart` from the clients (as the
-		// operator's log showed), so each client start runs on demand.
 		const s = sandbox(1);
 		writeRecord(s);
 		const first = spawn(node, [cli, "daemon"], { env: s.env, stdio: "ignore" });
@@ -317,7 +301,6 @@ describe("service hand-off", () => {
 		const clients = eagerClients(s);
 		try {
 			const service = await startService(s, 30_000);
-			// Past the old 10 s give-up: the service is still the one serving.
 			await new Promise((r) => setTimeout(r, 12_000));
 			expect(service.exitCode).toBeNull();
 			expect(await socketPid(s.socket)).toBe(service.pid!);
@@ -325,7 +308,6 @@ describe("service hand-off", () => {
 				service?: boolean;
 			};
 			expect(status.service).toBe(true);
-			// Every on-demand daemon has exited: one daemon serves.
 			expect(alive(first.pid!)).toBe(false);
 			for (const d of clients.started) expect(alive(d.pid!)).toBe(false);
 		} finally {
@@ -336,7 +318,6 @@ describe("service hand-off", () => {
 	for (const service of [true, false]) {
 		test(`${service ? "the service" : "an on-demand daemon"} keeps running and retrying while Tailscale is down`, async () => {
 			const s = sandbox();
-			// A `tailscale` CLI that cannot reach tailscaled, first on PATH.
 			writeFileSync(
 				join(s.dir, "bin", "tailscale"),
 				`#!${node}\nconsole.error("failed to connect to local Tailscale service");\nprocess.exit(1);\n`,

@@ -32,8 +32,6 @@ import type {
 import { fail } from "./rpc.ts";
 import { defined } from "./service/util.ts";
 
-/** PR review reads (files, GraphQL threads, checks, reviews) and writes via `gh`. Operator text uses `-f` only. */
-
 const REVIEW_TTL_MS = 15_000;
 const FILE_PAGES = 3;
 const PAGE = 100;
@@ -68,7 +66,6 @@ const gh = (cwd: string, args: string[], write = false) =>
 	write ? runGh(cwd, args, { timeoutMs: GH_TIMEOUT_MS }) : runGhRead(cwd, args);
 
 const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){viewerDidAuthor reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated viewerCanResolve viewerCanUnresolve viewerCanReply path line startLine originalLine diffSide comments(first:100){totalCount nodes{databaseId author{login} body createdAt url}}}}}}}`;
-/** Pages of 100 review threads read at most; past that, `threadsTruncated`. */
 const THREAD_PAGES = 5;
 
 interface RawThread {
@@ -125,10 +122,6 @@ export function threadOf(t: RawThread): GitReviewThread | null {
 	};
 }
 
-/**
- * Every review thread, a page of 100 at a time, up to THREAD_PAGES pages:
- * a thread left unread would hide feedback, so `more` says some were.
- */
 const graphqlArgs = (query: string, fields: string[]) => [
 	"api",
 	"graphql",
@@ -208,8 +201,6 @@ export function fileOf(f: RawFile): {
 	const s = String(f.status);
 	const patch = typeof f.patch === "string" ? f.patch : null;
 	const big = patch !== null && patch.length > MAX_PATCH;
-	// No patch: GitHub left it out (too large) when lines changed; else a
-	// binary or empty file, or a pure rename (GitHub doesn't say which).
 	const noPatch = patch === null;
 	const counted = Number(f.changes ?? 0) > 0;
 	return {
@@ -233,7 +224,6 @@ export function fileOf(f: RawFile): {
 	};
 }
 
-/** A review with no PR: why, if known. */
 export const empty = (
 	agent: string,
 	reason?: GitPrReview["reason"],
@@ -390,8 +380,6 @@ export async function prReviewFile(
 	};
 }
 
-// ------------------------------------------------------------------ writes
-
 function refuse(message: string): never {
 	fail("git_refused", message);
 }
@@ -405,7 +393,6 @@ function failed(r: Extract<GitResult, { ok: false }>, what: string): never {
 	fail("git_failed", (r.message || `${what} failed`).slice(0, 500));
 }
 
-/** The branch's PR now: it must still be the one the operator reviewed. */
 async function current(
 	cwd: string | null,
 	number: number,
@@ -428,14 +415,12 @@ async function current(
 	const pr = ghJson<{ number?: number; headRefOid?: string }>(r);
 	if (!pr) fail("git_failed", "gh sent something unreadable");
 	if (Number(pr.number) !== number) {
-		// The reload that follows must read the PR as it is now.
 		forgetReview(at.root);
 		refuse("The branch's PR changed. Reload and try again.");
 	}
 	return { ...at, head: pr.headRefOid ?? null };
 }
 
-/** A thread id names a thread of this PR (not one elsewhere the account sees). */
 async function ownThread(at: PrLocated, number: number, thread: string) {
 	const r = await gh(
 		at.cwd,

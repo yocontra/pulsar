@@ -1,11 +1,3 @@
-/**
- * Phone git actions: a branch button in the agent header opens a sheet
- * with the overview (branch, changes, upstream, PR), the quick action and
- * Commit / Push / Create PR, each with the reason when it can't run. The
- * commit form, the PR card and "Ask {agent} to fix" open in the same
- * sheet; progress shows in place of the buttons.
- */
-
 import { Button, List, ListItem } from "konsta/react";
 import {
 	GitBranchIcon,
@@ -203,18 +195,14 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 	const status = useGitStatus(agent.id).data;
 	const run = useGitRunner(agent, status);
 	const [open, setOpen] = useState(false);
-	// Mounted from the first open until it has animated out: no closed
-	// sheet sits in the page.
 	const [mounted, setMounted] = useState(false);
 	const [view, setView] = useState<View>("overview");
 	const [ask, setAsk] = useState("");
 	const modal = useRef<HTMLIonModalElement | null>(null);
-	// A form or the PR card needs the whole height (its buttons sit at the end).
 	useEffect(() => {
 		if (open && view !== "overview")
 			void modal.current?.setCurrentBreakpoint(1).catch(() => {});
 	}, [open, view]);
-	// A confirm mid-run (the agent started working) needs the sheet open.
 	useEffect(() => {
 		if (run.confirm) {
 			setMounted(true);
@@ -231,7 +219,6 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 			!reasons.commit ||
 			!reasons.push ||
 			!reasons.pr);
-	// The ••• menu offers "Git" on a narrow phone (the button is hidden).
 	useEffect(() => {
 		offerGit(agent.id, offered ? enabled : undefined);
 		return () => offerGit(agent.id, undefined);
@@ -251,8 +238,6 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 		setOpen(false);
 		setView("overview");
 	};
-	// No badge: the Changes button beside it counts the changed files, and
-	// one orange badge per header reads as one thing to act on.
 	const label = [
 		`Git: ${status.branch ?? "detached HEAD"}`,
 		status.dirty ? `${status.dirty} changed` : null,

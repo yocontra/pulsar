@@ -48,7 +48,6 @@ function sameTurn(anchor: Anchor, turn: TurnSummary) {
 	);
 }
 
-/** Keep only the summaries of a turn split between pages in the checkpoint. */
 function joinTurn(older: TurnSummary, newer?: TurnSummary): TurnSummary {
 	if (!newer) return older;
 	const result =
@@ -64,7 +63,6 @@ function joinTurn(older: TurnSummary, newer?: TurnSummary): TurnSummary {
 	};
 }
 
-/** Keep native archives and their live processes on the same conversation address. */
 export function catchUpConversation(agent: Agent): string {
 	const remote = splitAddress(agent.id);
 	if (remote)
@@ -235,8 +233,6 @@ export class CatchUp {
 			if (!prior || (prior.status === "gone" && agent.status !== "gone"))
 				candidates.set(id, { ...agent, current: agent });
 		}
-		// Resume a known conversation even if it closed while this daemon
-		// was offline. The transcript route verifies the saved address.
 		for (const row of this.store.all(
 			`SELECT c.agent, c.machine,
 				(SELECT value FROM catch_up_turn t WHERE t.agent=c.agent ORDER BY t.at DESC LIMIT 1) AS item
@@ -308,8 +304,6 @@ export class CatchUp {
 			skip: agent.status === "busy",
 			seen: [],
 		};
-		// The barrier excludes newly discovered results until the scan reaches
-		// the previous head. A read cursor cannot skip an older missing result.
 		if (floor && !state.scan)
 			this.writeCheckpoint(id, agent, { ...state, scan });
 		const target = splitAddress(agent.id) ? id : agent.id;
@@ -371,7 +365,6 @@ export class CatchUp {
 						scan.carry,
 					);
 				if (matched || !page.cursor || (!floor && scan.head)) {
-					// Some providers start the retained transcript in the middle of a turn.
 					const last = scan.carry;
 					if (
 						!floor &&
@@ -396,8 +389,6 @@ export class CatchUp {
 						};
 					}
 					const covered = scan.head ?? state.covered;
-					// A live result can arrive above the scanned window. Verify
-					// that interval before it can advance an operator's cursor.
 					const newer =
 						covered &&
 						this.store.one(
@@ -466,7 +457,6 @@ export class CatchUp {
 	}
 
 	list(login: string): CatchUpItem[] {
-		// A shown row is fixed until a read advances that operator's cursor.
 		this.store.run(
 			`DELETE FROM catch_up_shown WHERE login=? AND at<=(
 				SELECT at FROM catch_up_read r WHERE r.login=catch_up_shown.login AND r.agent=catch_up_shown.agent
@@ -513,7 +503,6 @@ export class CatchUp {
 		const pages: TranscriptEvent[][] = [];
 		const visited = new Set<string>();
 		let cursor: string | null = null;
-		// Bound the work for very old results and for incomplete remote archives.
 		for (let n = 0; n < 24; n++) {
 			signal?.throwIfAborted();
 			const page: Awaited<ReturnType<Transcripts["page"]>> | null =
@@ -538,8 +527,6 @@ export class CatchUp {
 					(e, index) => index > start && startsTurn(e),
 				);
 				if (next >= 0 && result >= next) break;
-				// The archived result is the last event we can attribute to that
-				// result when the same prompt continues later.
 				const end = result + 1;
 				return {
 					item,

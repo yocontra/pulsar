@@ -24,7 +24,6 @@ async function openApparish(page: Page) {
 		await apparish.locator(".chev").click();
 }
 
-/** Live turns can place the parent tool call on any earlier transcript page. */
 async function openChildFromCard(page: Page, id: string) {
 	const { callId } = await apiGet<{ callId: string }>(
 		page.request,

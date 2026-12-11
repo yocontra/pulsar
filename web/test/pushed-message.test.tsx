@@ -1,9 +1,3 @@
-/**
- * Messages Pulsar pushed, as the transcript renders them: the operator's
- * own turn (their name, "via Pulsar on <machine>", body only), an
- * unverified app send, and a peer message from another agent. The events
- * come from the daemon's own frame and parser, so the two stay in step.
- */
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
@@ -35,7 +29,6 @@ const MSG: PushMessage = {
 };
 const APP = { name: "user", harness: "user", project: null, machine: "mbp" };
 
-/** The event a Codex transcript holds for one pushed text. */
 function pushed(text: string): TranscriptEvent {
 	const line = JSON.stringify({
 		timestamp: "2026-11-18T16:56:00.000Z",

@@ -2,8 +2,6 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Agent } from "../src/types.ts";
 
-/** Synthetic subagent files and agent records for the subagent tests (never real sessions). */
-
 export function agentRecord(over: Partial<Agent> = {}): Agent {
 	return {
 		id: "claude:0000aaaa-1111-4222-8333-444455556666",
@@ -30,12 +28,6 @@ export function agentRecord(over: Partial<Agent> = {}): Agent {
 
 export const rec = (o: Record<string, unknown>) => `${JSON.stringify(o)}\n`;
 
-/**
- * A Claude subagent: its log (one user and one assistant record) and meta.
- * The assistant record is stamped `last`, else at `mtime` (when it last
- * worked), else now (as the file's own mtime). `trailer` appends records with no timestamp,
- * as Claude does on resume.
- */
 export function writeClaudeSub(
 	sessionDir: string,
 	key: string,
@@ -84,7 +76,6 @@ export function writeClaudeSub(
 	return file;
 }
 
-/** A Claude agent team's config: `teams/<name>/config.json` under `configDir`. */
 export function writeClaudeTeam(
 	configDir: string,
 	name: string,
@@ -111,7 +102,6 @@ export function writeClaudeTeam(
 			],
 		}),
 	);
-	// A distinct mtime per write, so a cached copy is never kept by mistake.
 	const t = (opts.mtime ?? Date.now()) / 1000;
 	utimesSync(file, t, t);
 	return file;

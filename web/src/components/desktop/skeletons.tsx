@@ -1,6 +1,5 @@
 import { Skeleton } from "../../ds/index.ts";
 
-/** The header while the agent loads: the same boxes as the real one. */
 export function SessionHeaderSkeleton() {
 	return (
 		<header className="d-session-head session-header loading" aria-busy="true">

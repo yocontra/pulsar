@@ -194,7 +194,6 @@ describe("pulsar code theme", () => {
 		const h = await createHighlighter({ langs: ["bash"], themes: ["pulsar"] });
 		const { tokens } = h.codeToTokens(
 			'git diff --stat && BUN_ENV=test bun test "auth" | tee /tmp/run.log',
-			// Check the theme after the fixed sample has fully tokenized, even on a busy runner.
 			{ lang: "bash", theme: "pulsar", tokenizeTimeLimit: 0 },
 		);
 		const colors = new Set(tokens[0]!.map((t) => t.color));

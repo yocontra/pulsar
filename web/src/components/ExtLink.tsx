@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
 
-/**
- * A link out of the app (a repo, branch or PR page): a new tab, no opener,
- * no referrer. Its click stays here, so a parent row never also opens.
- * Without an `href` it is its children as plain text.
- */
 export function ExtLink({
 	href,
 	className,

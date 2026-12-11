@@ -2,12 +2,6 @@ import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
 import { expectToast, isPhone, openComposer } from "./helpers.ts";
 
-/**
- * Dictation in the composer (features/voice) with a fake recognizer in
- * place of the browser's: the test speaks for it (`__speech.say`), and its
- * calls show what the app asked of it.
- */
-
 interface Speech {
 	calls: string[];
 	say(...pieces: string[]): void;

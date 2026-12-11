@@ -1,9 +1,3 @@
-/**
- * Pieces both Diagnostics layouts share (desktop DiagnosticsView.tsx, phone
- * PhoneView.tsx): status icons, a check's text, detail and fix with its
- * command to copy, the machine facts, and when it was last checked. No
- * Konsta here: the desktop chunk loads this file.
- */
 import {
 	CheckIcon,
 	CircleAlertIcon,
@@ -39,11 +33,9 @@ const LEVEL_LABEL: Record<DiagLevel, string> = {
 	bad: "Problem",
 };
 
-/** The id of a machine's heading (the summary scrolls to it). */
 export const machineAnchor = (m: MachineRow) =>
 	`diag-m-${m.machineId.replace(/[^A-Za-z0-9_-]/g, "")}`;
 
-/** Scroll a machine's section into view and move focus to its heading. */
 export function showMachine(m: MachineRow) {
 	const h = document.getElementById(machineAnchor(m));
 	if (!h) return;
@@ -83,7 +75,6 @@ const STATUS_TONE: Partial<Record<Health, string>> = {
 	problems: "ds-tone-danger",
 };
 
-/** A machine's overall state as an icon on a tinted disc. */
 export function StatusIcon({ tone }: { tone: Health }) {
 	const Icon =
 		tone === "ok"
@@ -145,7 +136,6 @@ function CopyButton({ text }: { text: string }) {
 	);
 }
 
-/** Doctor's fix: its prose, and each command as a chip with a Copy button. */
 export function Fix({ fix }: { fix: string }) {
 	return (
 		<span className="diag-fix mt-1 text-[0.93em] leading-[1.9] text-[var(--ds-text-2)]">
@@ -169,7 +159,6 @@ export function Fix({ fix }: { fix: string }) {
 	);
 }
 
-/** A check's text, its group (when not under a group heading), and its fix. */
 export function CheckBody({
 	c,
 	detail = true,
@@ -192,7 +181,6 @@ export function CheckBody({
 	);
 }
 
-/** The machine's facts as label/value pairs. */
 export function factRows(m: MachineRow): [string, string][] {
 	const r = m.report;
 	if (!r) return [];
@@ -224,14 +212,11 @@ export function factRows(m: MachineRow): [string, string][] {
 	return rows;
 }
 
-/** "N checks passed". */
 export const passedLabel = (n: number) =>
 	`${n} check${n === 1 ? "" : "s"} passed`;
 
-/** The clock, ticking each second while shown. */
 export { useNow };
 
-/** "Pulsar 2.1.0 · checked 20s ago": the summary row's second line. */
 export function machineLine(m: MachineRow, now: number): string {
 	const version = m.report?.version ?? m.version;
 	const at = m.report?.checkedAt;
@@ -243,10 +228,6 @@ export function machineLine(m: MachineRow, now: number): string {
 		.join(" · ");
 }
 
-/**
- * When this machine was last checked, or the progress while machines are
- * checked. Text only: the page checks again on its own (model.ts).
- */
 const PROGRESS =
 	"inline-flex items-center gap-1.5 text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] whitespace-nowrap [&_svg]:size-[15px]";
 
@@ -274,7 +255,6 @@ export function CheckStatus({ d }: { d: Diagnostics }) {
 	);
 }
 
-/** The version skew notice (once, above the machines). */
 export function skewText(d: Diagnostics): string | null {
 	const behind = d.machines.filter((m) => m.upgrade);
 	if (!behind.length) return null;

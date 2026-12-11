@@ -9,7 +9,6 @@ export interface UploadedImageContent {
 	data: string;
 }
 
-/** Returns image bytes only from a file matching the home daemon's signed receipt. */
 export async function readUploadedImage(
 	image: UploadedImage,
 ): Promise<UploadedImageContent> {

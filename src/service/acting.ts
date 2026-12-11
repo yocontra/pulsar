@@ -41,36 +41,27 @@ export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"settings.guardrails": "machine",
 };
 
-/** The operator, verified: a passkey session here, or an assertion the home node checked. */
 export type VerifiedUser = Extract<Principal, { kind: "human" }> & {
 	verified: true;
 };
 
-/**
- * Runs one acting op on this node. `agent` is a local agent id (scope
- * `agent`, it exists) or null (scope `machine`). Throw an RpcError to fail.
- */
 export type ActingHandler = (ctx: {
 	user: VerifiedUser;
 	agent: string | null;
 	params: unknown;
 }) => Promise<unknown>;
 
-/** Where to act: an agent id or pool address, or a machine (id or name; empty: this one). */
 export interface ActTarget {
 	agent?: string | null;
 	machine?: string | null;
 }
 
-/** How a relayed act travels to the home node (federation, `PoolView`). */
 export interface RelayedAct {
 	op: ActingOp;
-	/** The home node's local agent id; null for a machine op. */
 	agent: string | null;
 	params: unknown;
 }
 
-/** The federation side the service needs to relay an act. */
 export interface ActingRelay {
 	actingOptions(
 		machineId: string,
@@ -124,15 +115,10 @@ export class Acting {
 		};
 	}
 
-	/** Drops an op's handler (tests stand a dummy in for a feature's). */
 	unregister(op: ActingOp) {
 		this.handlers.delete(op);
 	}
 
-	/**
-	 * Runs an op for the app: here with the passkey session, or on the home
-	 * node with `assertion` (signed over that node's `options`).
-	 */
 	async run(
 		principal: Principal,
 		op: ActingOp,
@@ -169,7 +155,6 @@ export class Acting {
 		);
 	}
 
-	/** A co-owner acts at the session's home. Check the sharing revision after resolving its target. */
 	async runShared(
 		principal: Principal,
 		op: ActingOp,
@@ -186,7 +171,6 @@ export class Acting {
 		return this.runHere(principal, op, id, params);
 	}
 
-	/** Request options from the home node for an op on another machine. */
 	async options(
 		principal: Principal,
 		op: ActingOp,
@@ -207,7 +191,6 @@ export class Acting {
 		);
 	}
 
-	/** Home node: a challenge for one relayed act (federation receiver). */
 	async optionsFor(
 		user: Principal,
 		rp: RelyingParty,
@@ -227,11 +210,6 @@ export class Acting {
 		);
 	}
 
-	/**
-	 * Home node: verifies the browser's assertion for exactly this act with
-	 * this node's own challenge and credentials, then runs it as a verified
-	 * user (federation receiver). `via`: the relaying node, for the audit.
-	 */
 	async runFor(
 		user: Principal,
 		rp: RelyingParty,
@@ -261,7 +239,6 @@ export class Acting {
 		return this.runHere(verified, act.op, act.agent, act.params);
 	}
 
-	/** Authorizes (session required), runs the local handler, audits. */
 	private async runHere(
 		principal: Principal,
 		op: ActingOp,
@@ -295,7 +272,6 @@ export class Acting {
 		}
 	}
 
-	/** A child queue belongs to the parent's machine. The queue action verifies the exact receipt. */
 	private routesChildQueue(op: ActingOp, id: string) {
 		const child = splitSubagentId(id);
 		return (
@@ -305,7 +281,6 @@ export class Acting {
 		);
 	}
 
-	/** The home node's own checks of a relayed act, before any passkey work. */
 	private async homeCheck(user: Principal, act: RelayedAct): Promise<string> {
 		if (user.kind !== "human")
 			fail(
@@ -318,7 +293,6 @@ export class Acting {
 		const scope = ACTING_SCOPE[act.op];
 		if (scope === "machine" ? act.agent !== null : !act.agent)
 			fail("bad_request", `${act.op}: wrong target`);
-		// Only this node's own agents: never relayed on to a third node.
 		if (
 			act.agent !== null &&
 			(splitAddress(act.agent) ||
@@ -345,7 +319,6 @@ export class Acting {
 		target: ActTarget,
 	): Promise<Resolved> {
 		if (!isActingOp(op)) fail("bad_request", "unknown acting op");
-		// Agents and the terminal never act through here (before any lookup).
 		if (principal.kind !== "human") authorize(principal, op);
 		if (ACTING_SCOPE[op] === "machine") {
 			const m = target.machine ?? "";
@@ -364,8 +337,6 @@ export class Acting {
 		if ((!address || localAddress) && (await this.hasLocalTarget(op, id)))
 			return { remote: false, agent: id };
 		const child = splitSubagentId(id);
-		// The local registry may only share the parent. The home node must
-		// validate the exact child before issuing or accepting an assertion.
 		const remoteChild =
 			(op === "attachments.upload" || op === "agents.command") &&
 			child &&

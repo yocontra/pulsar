@@ -15,16 +15,10 @@ export interface RowViewProps {
 }
 
 interface TreeProps {
-	/** How a row looks (TreeDesktop), so each layout loads only its own. */
 	rowView: ComponentType<RowViewProps>;
 	onContext?: (e: React.MouseEvent, n: TreeNode) => void;
 }
 
-/**
- * Desktop row heights (px). Fixed so the virtualizer never measures and the
- * sidebar skeleton (ShellSkeleton, TreeDesktop) matches the loaded rows to
- * the pixel.
- */
 export const D_H = {
 	section: 40,
 	sectionFirst: 26,
@@ -64,7 +58,6 @@ function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 	});
 	const items = v.getVirtualItems();
 
-	// Load the next page of machines when its "more" row scrolls into view.
 	const lastIdx = items[items.length - 1]?.index ?? -1;
 	useEffect(() => {
 		for (const it of items) {
@@ -73,7 +66,6 @@ function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 		}
 	}, [lastIdx, rows.length]);
 
-	// Keep the keyboard focus in view.
 	const fk = focusKey.value;
 	useEffect(() => {
 		if (!fk) return;

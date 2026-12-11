@@ -1,10 +1,3 @@
-/**
- * The queue strip above the composer (slot `composer.top`): messages to
- * this agent that are not in its conversation yet, from the operator and
- * from other agents, with why each one waits and what can be done:
- * Cancel (withdraw), Send now, Edit (the operator's own). Desktop and phone
- * share it; the phone starts folded.
- */
 import {
 	ChevronDownIcon,
 	ChevronRightIcon,
@@ -47,11 +40,6 @@ const queueDef = (agentId: string): LiveDef<QueueList> => ({
 	poll: 5000,
 });
 
-/**
- * Runs one action. The operator's own message: as a send. Anyone else's:
- * Prove Human here, or the home node's own passkey check for exactly this
- * action and message (`api.acting`).
- */
 async function run(
 	item: QueueItem,
 	action: Action,
@@ -61,7 +49,6 @@ async function run(
 	if (item.mine || action === "edit")
 		return api.queueAct(item.agentId, item.messageId, action, extra);
 	const op = action === "withdraw" ? "queue.withdraw" : "queue.promote";
-	// Waiting in this node's outbox: the check is this node's.
 	const target = item.where === "outbox" ? {} : { agent: item.agentId };
 	return api.actPost(
 		op,
@@ -72,7 +59,6 @@ async function run(
 	);
 }
 
-/** The strip; nothing at all for a composer that writes to many agents or an empty queue. */
 export function QueueStrip(p: ComposerSlotProps) {
 	const id =
 		p.target.kind === "agent"
@@ -243,8 +229,6 @@ function Row({ item }: { item: QueueItem }) {
 				)}
 				<span
 					className="text-muted-foreground text-[length:var(--ds-text-caption,12px)]"
-					// fullDate's format, inline: importing it from here would add
-					// an export to the phone's first-load chunk (at its budget).
 					title={new Date(item.createdAt).toLocaleString(undefined, {
 						dateStyle: "medium",
 						timeStyle: "short",
@@ -260,7 +244,6 @@ function Row({ item }: { item: QueueItem }) {
 					</summary>
 				</details>
 			) : (
-				// Inside the composer's own form: no nested <form>.
 				<div className="q-edit">
 					<textarea
 						ref={area}

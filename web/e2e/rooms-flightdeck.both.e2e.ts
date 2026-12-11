@@ -308,7 +308,6 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 			).toEqual([]);
 		}
 
-		// Schedules tab
 		await view.getByRole("tab", { name: /^Schedules/ }).click();
 		const schedCard = view.locator('[data-schedule-id="sched_monitor"]');
 		await expect(schedCard).toBeVisible();
@@ -338,7 +337,6 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 			...(phone ? {} : { contrastSelector: ".fd-page *" }),
 		});
 
-		// Workflows tab
 		await view.getByRole("tab", { name: /^Workflows/ }).click();
 		const wfCard = view.locator('[data-workflow-name="release-check"]');
 		await expect(wfCard).toBeVisible();

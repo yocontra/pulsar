@@ -1,11 +1,3 @@
-/**
- * The Usage tab on the phone (Konsta inside a TabShell): the period and
- * Cost/Tokens as segmented controls, the total, a full-width chart card,
- * machine and harness pickers as list rows, the per-harness rows, totals as
- * a two-column grid, cost by type, and the By model / By day breakdown. A
- * model opens its sheet. Live: the report re-reads on `usage` notices
- * (data.ts), so there is no refresh control.
- */
 import { Block, BlockTitle, Card, List, ListItem } from "konsta/react";
 import { useState } from "react";
 import type { UsageReport } from "../api/types.ts";
@@ -45,7 +37,6 @@ import {
 import "./usage.css";
 import "./usage-phone.css";
 
-/** ModelSheet and PricesSheet in the phone's sheet (IonModal + Konsta). */
 const PhoneFrame: SheetFrame = ({ title, onClose, children }) => {
 	const [open, setOpen] = useState(true);
 	return (
@@ -160,7 +151,6 @@ export default function UsagePhone() {
 	);
 }
 
-/** Keep the value with its bar so the label can use the whole line. */
 function BreakdownValue({ share, amount }: { share: number; amount: string }) {
 	return (
 		<span className="p-usage-breakdown-value grid grid-cols-[minmax(0,1fr)_var(--p-usage-value-column)] items-center gap-2 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">

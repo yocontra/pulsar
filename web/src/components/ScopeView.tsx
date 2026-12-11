@@ -30,11 +30,6 @@ import { nodes, treeVersion } from "../lib/store.ts";
 import { CloseX } from "./CloseX.tsx";
 import { Composer, type Target } from "./Composer.tsx";
 
-/**
- * Who a machine/project/selection reaches, with a short preview. A selector
- * is a live query (the data layer keeps it current over the stream); an
- * explicit id list is fetched once.
- */
 export function useAgents(
 	selectorOrIds: { selector?: string; ids?: string[] },
 	limit = 12,
@@ -51,7 +46,6 @@ export function useAgents(
 		setIdsPage(null);
 		if (!ids) return;
 		let alive = true;
-		// An explicit id list: fetch each row (small lists only).
 		Promise.all(
 			ids.slice(0, limit).map((id) => api.agent(id).catch(() => null)),
 		)
@@ -90,7 +84,6 @@ const WAKE_WORDS: Record<keyof typeof WAKE_LABEL, string> = {
 	queued: "Queued",
 };
 
-/** The wake most agents in the scope have (from the totals, else the rows). */
 function usualWake(
 	page: AgentsPage,
 ): AgentsPage["items"][number]["wake"] | null {
@@ -143,9 +136,6 @@ function PreviewImpl({
 			</div>
 		);
 	const more = page.total - page.items.length;
-	// Say only what differs between rows: the machine when the scope spans
-	// several, the wake word where it is not the usual one (the summary line
-	// above counts every kind).
 	const oneMachine = page.machines <= 1;
 	const usual = usualWake(page);
 	return (
@@ -195,7 +185,6 @@ function PreviewImpl({
 }
 
 function nodeTitle(n: TreeNode, wide: boolean) {
-	// A machine under a project, or a project under a machine.
 	if (n.kind === "machine")
 		return n.project
 			? `Everyone in ${n.project} on ${n.label}`
@@ -306,8 +295,6 @@ function OverlappingEdits({
 }
 
 function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
-	// Reading the version subscribes to tree changes (a bare read statement
-	// would be dropped by the minifier).
 	const n = treeVersion.value >= 0 ? nodes.get(id) : undefined;
 	const [wide, setWide] = useState(false);
 	useEffect(() => setWide(false), [id]);
@@ -323,7 +310,6 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 			</div>
 		);
 	}
-	// A project under a machine.
 	const machineName = n.kind === "project" ? n.machine : null;
 	const title = nodeTitle(n, wide);
 	const target: Target = {
@@ -445,7 +431,6 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 			)}
 			<Preview page={page} mobile={mobile} />
 			<Composer
-				// The node, not the selector: the scope radios keep the draft.
 				key={id}
 				target={target}
 				compact={mobile}
@@ -457,7 +442,6 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 	);
 }
 
-/** Composer for an explicit id list (multi-select, "message non-repliers"). */
 function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 	const page = useAgents({ ids }, 12);
 	const label = `${plural(ids.length, "selected agent")}`;

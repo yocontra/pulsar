@@ -78,7 +78,6 @@ export function acpPlanEvent(
 	};
 }
 
-/** Providers may send the entire unchanged checklist after every tool call. */
 export class AcpPlans {
 	private readonly latest = new Map<string, string>();
 

@@ -1,8 +1,3 @@
-/**
- * Usage (tokens and cost): the page, its sidebar and Home buttons, the
- * Cmd-K command and mod+U, and the session header's usage line. Metadata
- * and lazy chunks only (this file is in the first load).
- */
 import { ChartColumnIcon } from "lucide-react";
 import { lazy } from "../../lib/lazy.tsx";
 import {
@@ -36,7 +31,6 @@ registerSlot("sidebar.header", {
 	id: "usage",
 	component: observer(({ mobile }: SlotProps["sidebar.header"]) => {
 		if (!offered()) return null;
-		// The phone reaches Usage from its tab bar (mobile/tabs.ts).
 		if (mobile) return null;
 		return (
 			<button
@@ -56,7 +50,6 @@ registerSlot("sidebar.header", {
 registerSlot("session.header", {
 	id: "usage",
 	component: observer(({ agent, mobile }: SlotProps["session.header"]) =>
-		// Subagents count toward their parent's session.
 		!mobile && offered() && !agent.id.includes("/sub:") ? (
 			<AgentUsage agentId={agent.id} />
 		) : null,
@@ -80,13 +73,11 @@ registerCommand({
 	run: open,
 });
 
-// mod+U opens the page from anywhere, also while typing (like Cmd-K).
 if (typeof window !== "undefined")
 	window.addEventListener("keydown", (e) => {
 		if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
 		if (e.key !== "u" && e.key !== "U") return;
 		if (!offered()) return;
-		// A dialog or menu is open: leave the key to it.
 		if (document.querySelector('.d-pop, .d-menu, [role="dialog"]')) return;
 		e.preventDefault();
 		open();

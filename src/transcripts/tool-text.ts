@@ -1,4 +1,3 @@
-/** Fernet envelopes have a version, timestamp, IV, whole AES blocks and MAC. */
 export const ENCRYPTED_MESSAGE =
 	"The transcript stores this message encrypted.";
 
@@ -16,7 +15,6 @@ export function readableToolText(text: string): string {
 	);
 }
 
-/** Keep the original object when none of its display fields changed. */
 export function readableToolInput(value: unknown, depth = 0): unknown {
 	if (depth >= 64) return value;
 	if (typeof value === "string") return readableToolText(value);
@@ -36,7 +34,6 @@ export function readableToolInput(value: unknown, depth = 0): unknown {
 	return copy ?? value;
 }
 
-/** Decode a whole message field only. Ordinary prose can also mention tokens. */
 function readMessage(raw: string): { text: string; note?: string } {
 	const visible = readableToolText(raw);
 	const token = visible.trim();
@@ -63,13 +60,10 @@ function readMessage(raw: string): { text: string; note?: string } {
 			})
 		)
 			return { text };
-	} catch {
-		// A word or identifier can look like Base64. Keep the original text.
-	}
+	} catch {}
 	return { text: visible };
 }
 
-/** Some harnesses supply both an encrypted payload and a readable preview. */
 export function messageContent(...candidates: string[]) {
 	let note: string | undefined;
 	for (const raw of candidates) {

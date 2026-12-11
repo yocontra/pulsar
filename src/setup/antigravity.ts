@@ -160,7 +160,6 @@ user's task.
     pulsar wake
 `;
 
-/** Antigravity loads global hooks from config/hooks.json, separate from MCP. */
 export function withAntigravityWake(
 	setup: NonNullable<HarnessDriver["setup"]>,
 ): NonNullable<HarnessDriver["setup"]> {

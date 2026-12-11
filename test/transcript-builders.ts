@@ -10,7 +10,6 @@ import {
 const DEFAULT_TS = "2026-11-10T12:00:00.000Z";
 let seq = 0;
 
-/** Serializes JSONL records (objects or pre-formatted lines) with trailing newline. */
 export function jsonl(
 	...items: Array<object | string | null | undefined | false>
 ): string {
@@ -216,7 +215,6 @@ export function acpChildRecord(
 	};
 }
 
-/** Writes ACP child index entries (and optional JSONL log files) under `PULSAR_HOME`. */
 export function seedAcpChildren(
 	harness: string,
 	rootSessionId: string,

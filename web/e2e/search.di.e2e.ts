@@ -2,12 +2,6 @@ import type { Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockRealtime, openAgent } from "./helpers.ts";
 
-/**
- * Message search (web/src/features/search): Cmd-K's "In messages" group on
- * the desktop, the search page on the phone, and the find bar a hit opens
- * in its session.
- */
-
 const findInMore = (page: Page) => (page.viewportSize()?.width ?? 1440) <= 400;
 const findButton = (page: Page) =>
 	page.getByRole("button", { name: "Find in messages", exact: true });

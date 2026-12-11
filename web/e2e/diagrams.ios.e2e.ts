@@ -2,16 +2,6 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, ready, test } from "./fixtures.ts";
 import { mockRealtime, restoreMock } from "./helpers.ts";
 
-/**
- * Mermaid diagrams on the phone (session/streamdown.tsx) under the
- * production CSP, in WebKit: a reply with a flowchart and a pie renders
- * them at the column's width (fitted once by the pan/zoom frame), with
- * their theme CSS (CSSOM), and leaves no refused style the fixture can't
- * trace to Mermaid's own inert parsing (e2e/fixtures.ts). The reply is the
- * newest turn of an idle agent, so both diagrams are on screen with no
- * scrolling.
- */
-
 const REPLY = [
 	"The fixed path:",
 	"",
@@ -53,8 +43,6 @@ async function diagramReply(page: Page, request: APIRequestContext) {
 	const turn = page.locator(".ds-turn--assistant", {
 		hasText: "The fixed path:",
 	});
-	// Streamdown renders a diagram when its block enters the viewport. Live
-	// turns can move either block above the phone screen before that happens.
 	const blocks = turn.locator('[data-streamdown="mermaid-block"]');
 	for (const [i, kind] of KINDS.entries()) {
 		const block = blocks.nth(i);
@@ -81,7 +69,6 @@ test("a flowchart and a pie render at the column's width with no stray refused s
 					natural: Number(el.getAttribute("width")),
 					shown: el.getBoundingClientRect().width,
 					column: frame.getBoundingClientRect().width - 2 * pad,
-					// Mermaid's theme CSS, through CSSOM: rules scoped to this diagram.
 					themed: document.adoptedStyleSheets.some((sheet) =>
 						Array.from(sheet.cssRules).some(
 							(r) =>
@@ -92,7 +79,6 @@ test("a flowchart and a pie render at the column's width with no stray refused s
 				};
 			});
 		expect(fit.themed, kind).toBe(true);
-		// Both are wider than a phone's column: each fills it.
 		expect(fit.natural, kind).toBeGreaterThan(fit.column);
 		expect(Math.abs(fit.shown - fit.column), kind).toBeLessThan(2);
 	}
@@ -111,6 +97,5 @@ test("an inline style from app code still fails, next to Mermaid's (phone)", asy
 	await expect(
 		page.locator("body > div > span", { hasText: "x" }),
 	).toBeAttached();
-	// The fixture must reject the inline style at teardown.
 	test.fail();
 });

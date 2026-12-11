@@ -196,7 +196,6 @@ describe("ask on a daemon (askPool)", () => {
 	let base: string;
 	const logs = new Map<string, string>();
 
-	// What socket `lookup` (`pulsar ask`, MCP `list_agents question`) runs.
 	const ask = async (question: string, selector?: string) => ({
 		body: await service.askPool(
 			{ question, ...(selector ? { selector } : {}) },
@@ -269,7 +268,6 @@ describe("ask on a daemon (askPool)", () => {
 		const net = await ask("who touched net.ts");
 		expect(net.body.matches[0]!.agent.name).toBe("netter");
 		expect(net.body.matches[0]!.evidence[0]).toMatch(/^Patched src\/net\.ts/);
-		// Nothing was sent.
 		expect(store.auditLog(5)).toEqual([]);
 	});
 

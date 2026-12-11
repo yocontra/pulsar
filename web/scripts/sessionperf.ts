@@ -1,15 +1,3 @@
-/**
- * Session-open benchmark: how long opening an agent's chat takes until the
- * first message, the header and the composer show, on a real throwaway
- * daemon behind a latency proxy (perf-harness.ts).
- *
- *   bun web/scripts/sessionperf.ts --log <claude.jsonl> [--rtt 150] [--runs 3] [--out f.json]
- *
- * The agent is "bigchat", a Claude session copied from --log (a long real
- * log times parsing and rendering honestly). Per profile (desktop Chromium,
- * WebKit iPhone 13 Mini): a deep link cold (fresh context) and warm (new page,
- * same context), then a tap from the home screen with the app loaded.
- */
 import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import {
@@ -125,7 +113,6 @@ async function measure(
 		if (visit === "cold") await waitForSwActive(page);
 		await page.close();
 	}
-	// A tap from home, the app already running.
 	const page = await context.newPage();
 	await page.goto("/");
 	const row = page

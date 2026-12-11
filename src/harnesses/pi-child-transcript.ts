@@ -20,7 +20,6 @@ async function header(
 	}
 }
 
-/** Resolve a reported first-level child file only with its exact native parent header. */
 export async function verifyPiChildTranscript(
 	parent: SessionRef,
 	id: unknown,
@@ -73,8 +72,6 @@ export async function verifyPiChildTranscript(
 		const parentHeader = await header(owner);
 		return parentHeader?.id === parentId ? path : undefined;
 	}
-	// Pi allocates the root path before the first root message is written.
-	// The active host's SDK UUID and the child's exact header still agree.
 	const parentFolder = await realpath(dirname(child.parentSession)).catch(
 		() => null,
 	);
@@ -89,7 +86,6 @@ export async function verifyPiChildTranscript(
 		: undefined;
 }
 
-/** The journal owns the child key. The SDK headers prove the actual conversation. */
 export async function readPiChildArchives(
 	parent: SessionRef,
 	index: PiJournalIndex,

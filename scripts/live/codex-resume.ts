@@ -1,4 +1,3 @@
-// Run the installed Codex CLI in a disposable workspace against a local model fixture.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -136,23 +136,18 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 				".",
 				...[...excluded].map((path) => `:(exclude,literal)${path}`),
 			],
-			// runGit makes every path literal; the exclusions need pathspec magic.
 			{ ...big, env: { GIT_LITERAL_PATHSPECS: "0" } },
 		);
 		if (!r.ok) return tooLargeOr(r, facts, "git format-patch");
 		committed = r.stdout;
 	}
 	const facts = { ...baseFacts, commits };
-	// Everything uncommitted, through a temporary index seeded from HEAD.
 	const index = join(
 		tmpdir(),
 		`pulsar-inspect-${randomBytes(8).toString("hex")}.index`,
 	);
 	const env = { GIT_INDEX_FILE: index };
 	try {
-		// A copy of the agent's own index keeps git's stat cache, so `add -A`
-		// hashes only changed files (a fresh index hashes every file). Its
-		// staged changes are part of the work anyway: the diff is against HEAD.
 		const own = out(
 			await runGit(
 				root,
@@ -187,8 +182,6 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 		const paths = names.split("\0").filter(Boolean);
 		const secret = paths.filter(looksSecret);
 		if (secret.length) {
-			// Back to HEAD's version in the temporary index: removing a tracked
-			// file from it would put a deletion in the patch.
 			const reset = await runGit(
 				root,
 				head
@@ -219,7 +212,6 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 	}
 }
 
-/** The answer for a failed patch command: too large, or a git failure. */
 function tooLargeOr(r: GitResult, facts: Facts, step: string): WorkPatch {
 	if (!r.ok && r.code === "overflow")
 		return {
@@ -233,11 +225,6 @@ function tooLargeOr(r: GitResult, facts: Facts, step: string): WorkPatch {
 	return failed(facts, step);
 }
 
-/**
- * Copies an index with its mtime: git trusts an entry's stat data only when
- * the file is older than the index, so a copy with a new mtime would hide a
- * same-size edit made in the second before the original index was written.
- */
 async function copyIndex(from: string, to: string): Promise<boolean> {
 	try {
 		const st = await stat(from);

@@ -17,12 +17,6 @@ import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { processStart } from "../src/processes.ts";
 import { builtCli, childEnv } from "./helpers.ts";
 
-/**
- * Exactly one daemon per state folder: concurrent starts leave one, and a
- * daemon whose lock or socket another daemon took exits instead of running
- * on unseen. Real processes from the built CLI, in a temp HOME and state
- * folder with scanners off.
- */
 const node = execFileSync("node", ["-p", "process.execPath"], {
 	encoding: "utf8",
 }).trim();
@@ -86,7 +80,6 @@ async function until(check: () => boolean | Promise<boolean>, ms: number) {
 	return check();
 }
 
-/** Waits until the socket answers with `pid` (a loaded machine starts node slowly). */
 async function answers(state: string, pid: number, ms = 30_000) {
 	const end = Date.now() + ms;
 	while (Date.now() < end) {
@@ -96,7 +89,6 @@ async function answers(state: string, pid: number, ms = 30_000) {
 	return false;
 }
 
-/** The `status` pid the socket answers with. */
 function socketPid(state: string): Promise<number | null> {
 	return new Promise((resolve) => {
 		const s = connect(socketPathFor(state));
@@ -124,8 +116,6 @@ describe("one daemon per state folder", () => {
 	test("six concurrent starts leave exactly one daemon; the rest exit", async () => {
 		const { state, env } = sandbox();
 		const runs = Array.from({ length: 6 }, () => startDaemon(env));
-		// Losers exit once they see the lock; no fixed waits: on a loaded
-		// machine six node starts take as long as they take.
 		await until(() => runs.filter((r) => alive(r.child)).length <= 1, 40_000);
 		const left = runs.filter((r) => alive(r.child));
 		expect(left).toHaveLength(1);
@@ -138,14 +128,12 @@ describe("one daemon per state folder", () => {
 		expect(await left[0]!.exited).toBe(process.platform === "win32" ? null : 0);
 	}, 90_000);
 
-	// Unix: a socket file can be removed under a live daemon; a pipe cannot.
 	test.skipIf(process.platform === "win32")(
 		"a daemon whose lock and socket another daemon took exits",
 		async () => {
 			const { state, env } = sandbox();
 			const a = startDaemon(env);
 			expect(await answers(state, a.child.pid!)).toBe(true);
-			// Someone removes A's files and a second daemon starts and binds.
 			unlinkSync(`${socketFileBase(socketPathFor(state))}.lock`);
 			unlinkSync(socketPathFor(state));
 			const b = startDaemon(env);
@@ -155,8 +143,6 @@ describe("one daemon per state folder", () => {
 					b.child.pid,
 				30_000,
 			);
-			// A notices within its check interval (2 s, longer when the machine is
-			// slow) and exits; B keeps serving.
 			expect(
 				await Promise.race([
 					a.exited,
@@ -171,7 +157,6 @@ describe("one daemon per state folder", () => {
 		90_000,
 	);
 
-	// SIGSTOP freezes the old daemon; Windows has no such signal.
 	test.skipIf(process.platform === "win32")(
 		"SIGTERM leaves a replacement listener reachable before the ownership check runs",
 		async () => {
@@ -180,8 +165,6 @@ describe("one daemon per state folder", () => {
 			expect(await answers(state, old.child.pid!)).toBe(true);
 			const path = socketPathFor(state);
 			const replacement = createServer((socket) => socket.end("replacement"));
-			// Suspend the old process while the path changes. Its shutdown must
-			// protect the successor even if the ownership watchdog has not run.
 			old.child.kill("SIGSTOP");
 			try {
 				unlinkSync(path);
@@ -215,14 +198,12 @@ describe("one daemon per state folder", () => {
 		const { path, lockFile, lock } = seedLock(state, "999999\n");
 		expect(await lock.acquire()).toBe(true);
 		expect(await lock.holder()).toBe(process.pid);
-		// Held by another live process (the test runner's parent): refused.
 		const other = new DaemonLock(path);
 		writeFileSync(
 			lockFile,
 			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
 		);
 		expect(await other.acquire()).toBe(false);
-		// A lock from before start times were kept (pid only): refused too.
 		writeFileSync(lockFile, `${process.ppid}\n`);
 		expect(await other.acquire()).toBe(false);
 		await lock.release();
@@ -237,7 +218,6 @@ describe("one daemon per state folder", () => {
 		};
 		const realLive = self.live.bind(lock);
 		self.live = async (held) => {
-			// While this starter's `ps` runs, another removes the stale lock and takes it.
 			if (held.pid === 999999) writeFileSync(lockFile, winner);
 			return realLive(held);
 		};
@@ -254,7 +234,6 @@ describe("one daemon per state folder", () => {
 			process.env.TZ = "UTC";
 			process.env.LC_ALL = "C";
 			expect(await processStart(process.ppid)).toBe(a);
-			// ps lstart; on Windows, PowerShell's UTC round-trip time.
 			expect(a).toMatch(
 				process.platform === "win32"
 					? /^\d{4}-\d\d-\d\dT[\d:.]+Z$/
@@ -269,7 +248,6 @@ describe("one daemon per state folder", () => {
 
 	test("a stale lock whose pid now names another process is taken (pid reuse after a reboot)", async () => {
 		const { state } = sandbox();
-		// A live pid, but not the process that took the lock: it started at another time.
 		const { lockFile, lock } = seedLock(
 			state,
 			`${process.ppid}\nThu Jan  1 00:00:00 1970\n`,

@@ -52,7 +52,6 @@ export type InteractionPrompt =
 	| { kind: "question"; title?: string; questions: InteractionQuestion[] }
 	| {
 			kind: "plan";
-			/** Rendered as Markdown, never as raw HTML from the agent. */
 			plan: string;
 			planFile?: string | null;
 			choices: PlanChoice[];
@@ -90,7 +89,6 @@ export interface Approval {
 	machine: string;
 	tool: string;
 	input: Record<string, unknown>;
-	/** sha256 of canonical tool input; covered by passkey challenge. */
 	inputHash: string;
 	cwd: string | null;
 	branch: string | null;
@@ -98,9 +96,7 @@ export interface Approval {
 	expiresAt: number;
 	state: ApprovalState;
 	sessionRules: string[] | null;
-	/** Outcome text names the proving tailnet node, never the passkey's label. */
 	outcome?: string;
-	/** Guardrail rule match that forced confirmation or suppressed session grant. */
 	guardrail?: GuardrailHit | null;
 }
 
@@ -108,35 +104,19 @@ export type WebAuthnOptionsJSON = Record<string, unknown> & {
 	challenge: string;
 };
 
-/**
- * `POST /approvals/:id/options`: sign `options` with the passkey, then
- * decide. `register: true`: the pool has no passkey yet; register this
- * browser's first (`/passkeys/register/*`), then ask again.
- */
 export type ApprovalOptions =
 	| { options: WebAuthnOptionsJSON }
 	| { register: true };
 
-/** `POST /approvals/:id/decide`. */
 export interface DecideRequest {
 	decision: ApprovalDecision;
-	/** With `decision: "answer"`: the same answer the options were for. */
 	answer?: InteractionAnswer;
-	/** Deny only: told to the agent. */
 	note?: string;
-	/**
-	 * The browser's `startAuthentication` result. Absent for a prompt on this
-	 * machine decided with the request's passkey session instead (then
-	 * `inputHash`, and for "allow-session" `sessionRules`, are required).
-	 */
 	assertion?: Record<string, unknown>;
-	/** Session decisions: the `inputHash` of the card the operator answered. */
 	inputHash?: string;
-	/** Session decisions, "allow-session": the rules the card listed. */
 	sessionRules?: string[] | null;
 }
 
-/** The decision's result. `won: false`: another answer came first; `approval` shows it. */
 export interface DecideResponse {
 	won: boolean;
 	approval: Approval;

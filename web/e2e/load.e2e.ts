@@ -5,16 +5,9 @@ import { current, DIST, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
 import { apiGet, H, mockPost } from "./helpers.ts";
 
-/**
- * First load on a slow network, failed chunk downloads, service worker
- * build changes, and the static file headers (the mock serves dist/web
- * through the daemon's src/transport/static.ts).
- */
-
 const app = (page: Page) => page.locator('[data-node="m:studio"]');
 const errorScreen = (page: Page) => page.locator("#boot-error");
 
-/** The biggest hashed script in the build (always precompressed). */
 function largestScript() {
 	const dir = join(DIST, "_app");
 	const [name] = readdirSync(dir)
@@ -23,7 +16,6 @@ function largestScript() {
 	return `/_app/${name}`;
 }
 
-/** Drop the expected failed-download noise from the console-error check. */
 function allow(errors: string[], re: RegExp) {
 	const keep = errors.filter((e) => !re.test(e));
 	errors.splice(0, errors.length, ...keep);
@@ -33,12 +25,10 @@ const DOWNLOAD_ERRORS =
 
 const usage = (page: Page) => page.getByRole("main", { name: "Usage" });
 const screenFailed = (page: Page) => page.getByText("This screen didn't load");
-/** Opens the usage page: a lazy chunk the first screen never loads. */
 const openUsage = (page: Page) =>
 	page.evaluate(() => {
 		location.hash = "#/usage";
 	});
-/** Counts full page loads (not hash changes) from now on. */
 function countLoads(page: Page) {
 	const n = { loads: 0 };
 	page.on("load", () => n.loads++);
@@ -51,7 +41,6 @@ const loadedEntry = (page: Page) =>
 	);
 const cacheNames = (page: Page) => page.evaluate(() => caches.keys());
 
-/** Waits until a service worker controls the page. */
 async function controlled(page: Page) {
 	await page.evaluate(async () => {
 		await navigator.serviceWorker.ready;
@@ -67,7 +56,6 @@ async function controlled(page: Page) {
 async function throttle(context: BrowserContext, page: Page) {
 	const cdp = await context.newCDPSession(page);
 	await cdp.send("Network.enable");
-	// ~400 kbps with a 400 ms round trip: a phone on a poor cellular link.
 	await cdp.send("Network.emulateNetworkConditions", {
 		offline: false,
 		latency: 400,
@@ -84,7 +72,6 @@ test.describe("first load", () => {
 		test.setTimeout(90_000);
 		await throttle(context, page);
 		await page.goto("/", { waitUntil: "commit" });
-		// The static shell's loading screen is up before any JS has run.
 		await expect(page.getByText("Loading pulsar")).toBeVisible({
 			timeout: 15_000,
 		});
@@ -162,8 +149,6 @@ test.describe("first load", () => {
 		});
 		const n = countLoads(page);
 		await openUsage(page);
-		// One reload (after the load report is sent), into a screen that
-		// loads; never the failure screen.
 		await expect.poll(() => n.loads).toBe(1);
 		await expect(usage(page)).toBeVisible();
 		expect(n.loads).toBe(1);
@@ -190,13 +175,9 @@ test.describe("first load", () => {
 				},
 				[message, name] as const,
 			);
-		// Vite fires this for any rejected import, e.g. a passkey prompt the
-		// app handles itself.
 		await preloadError("127.0.0.1 is an invalid domain", "SecurityError");
 		await page.waitForTimeout(700);
 		expect(navigations).toBe(0);
-		// A real download failure after the one automatic retry was spent:
-		// the lazy view shows its Retry, the overlay stays hidden.
 		await page.evaluate(() =>
 			sessionStorage.setItem("pulsar:boot-retry", String(Date.now())),
 		);
@@ -225,7 +206,6 @@ test.describe("first load", () => {
 		await page.goto("/");
 		await expect(errorScreen(page)).toBeVisible();
 		await expect(page.getByText("pulsar didn't load")).toBeVisible();
-		// One automatic retry before the error screen.
 		expect(requests).toBe(2);
 		failing = false;
 		await page.getByRole("button", { name: "Retry" }).click();
@@ -246,8 +226,6 @@ test.describe("after a deploy", () => {
 		await serve(request, { root: a.root, webBuild: NO_UPDATE });
 		await page.goto("/");
 		await expect(app(page)).toBeVisible();
-		// Deploy: the server runs the current build; build A stays installed
-		// next to it, as \`pulsar setup\` keeps older builds.
 		await serve(request, { previous: [a.root], webBuild: NO_UPDATE });
 		const n = countLoads(page);
 		const fromA: number[] = [];
@@ -257,7 +235,6 @@ test.describe("after a deploy", () => {
 		});
 		await openUsage(page);
 		await expect(usage(page)).toBeVisible();
-		// Build A's own chunk, from A's folder: no reload, no failure screen.
 		expect(fromA).toEqual([200]);
 		expect(n.loads).toBe(0);
 		expect(await loadedEntry(page)).toBe(a.entry);
@@ -269,8 +246,6 @@ test.describe("after a deploy", () => {
 test.describe("service worker", () => {
 	test.use({ serviceWorkers: "allow" });
 	test.setTimeout(60_000);
-	// These follow the worker alone: /hello reports no build id, so the app
-	// doesn't reload itself into the new build (src/data/update.ts) mid-test.
 	const NO_UPDATE = "none";
 
 	test("a phone on the old pulsar-shell-v2 worker gets the current build", async ({
@@ -287,7 +262,6 @@ test.describe("service worker", () => {
 		await expect(app(page)).toBeVisible();
 		expect(await cacheNames(page)).toEqual(["pulsar-shell-v2"]);
 
-		// Deploy: the server has only the current build now.
 		await serve(request, { webBuild: NO_UPDATE });
 		await page.reload();
 		await expect(app(page)).toBeVisible();
@@ -315,8 +289,6 @@ test.describe("service worker", () => {
 			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
 
-		// The server moves to the current build and its HTML stalls: after
-		// 3 s the worker answers with build A's shell and A's own assets.
 		await serve(request, { htmlDelayMs: 8_000, webBuild: NO_UPDATE });
 		const t0 = Date.now();
 		await page.reload();
@@ -324,7 +296,6 @@ test.describe("service worker", () => {
 		expect(Date.now() - t0).toBeLessThan(7_000);
 		expect(await loadedEntry(page)).toBe(a.entry);
 
-		// The network recovers: the current build takes over.
 		await serve(request, { webBuild: NO_UPDATE });
 		await page.reload();
 		await expect(app(page)).toBeVisible();
@@ -358,20 +329,15 @@ test.describe("service worker", () => {
 		await expect
 			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
-		// Build A's layout chunk is not in the cache (as for any lazy chunk).
 		await page.evaluate(async (name) => {
 			const cache = await caches.open(name);
 			for (const req of await cache.keys())
 				if (/DesktopApp/.test(req.url)) await cache.delete(req);
 		}, `pulsar-shell-${a.build}`);
-		// ...and not in the HTTP cache either.
 		const cdp = await context.newCDPSession(page);
 		await cdp.send("Network.clearBrowserCache");
 
-		// The server moved on and its HTML is slow: the worker serves A's
-		// shell, A's layout 404s, and the page reloads once from the network.
 		await serve(request, { htmlDelayMs: 4_000, webBuild: NO_UPDATE });
-		// The boot guard's own reload supersedes this one.
 		await page.reload().catch((e: Error) => {
 			if (!/ERR_ABORTED/.test(e.message)) throw e;
 		});
@@ -385,8 +351,6 @@ test.describe("service worker", () => {
 		page,
 		request,
 	}) => {
-		// Keep the browser's worker version across the page reload. The worker
-		// script has the same URL in both builds.
 		const cdp = await page.context().newCDPSession(page);
 		const { targetInfo } = await cdp.send("Target.getTargetInfo");
 		let controller: string | undefined;
@@ -415,9 +379,6 @@ test.describe("service worker", () => {
 			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
 
-		// Deploy with no older builds kept, and the HTML stalls: after 3 s
-		// the worker serves build A's shell, and none of A's files are on
-		// the server any more.
 		await serve(request, { htmlDelayMs: 8_000, webBuild: NO_UPDATE });
 		await page.reload();
 		await expect(app(page)).toBeVisible();
@@ -426,8 +387,6 @@ test.describe("service worker", () => {
 		await openUsage(page);
 		await expect(usage(page)).toBeVisible();
 
-		// A browser-initiated update may already be installing or controlling
-		// this tab. Check the actual controller of the original page target.
 		await serve(request, { webBuild: NO_UPDATE });
 		await cdp.send("ServiceWorker.updateRegistration", {
 			scopeURL: new URL("/", page.url()).href,
@@ -465,10 +424,8 @@ test.describe("service worker", () => {
 			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
 
-		// Upgrade and restart: the stream drops and /hello names the new build.
 		await serve(request);
 		await mockPost(request, "restart");
-		// The worker installs the new build first, then the page reloads.
 		await expect
 			.poll(() => loadedEntry(page).catch(() => null), { timeout: 30_000 })
 			.toBe(current().entry);
@@ -494,8 +451,6 @@ test("static headers: compressed, immutable /_app/, no-cache HTML and sw.js", as
 	expect(h["content-security-policy"]).toContain("script-src 'self'");
 	expect(await index.text()).toContain('<script src="/boot.js" defer>');
 
-	// The entry module can be a few bytes (it only imports the app chunk), and
-	// files under 1 KB are not precompressed; check the largest build script.
 	const script = largestScript();
 	const js = await request.get(script, {
 		headers: { "Accept-Encoding": "gzip" },
@@ -514,8 +469,6 @@ test("static headers: compressed, immutable /_app/, no-cache HTML and sw.js", as
 		expect((await request.get(path)).headers()["cache-control"]).toBe(
 			"no-cache",
 		);
-	// The Home Screen name Add to Home Screen proposes (iOS reads the
-	// manifest), the same as apple-mobile-web-app-title.
 	const manifest = await (await request.get("/manifest.webmanifest")).json();
 	expect([manifest.name, manifest.short_name]).toEqual(["Pulsar", "Pulsar"]);
 	const html = await (await request.get("/")).text();
@@ -555,14 +508,12 @@ test.describe("load error reports", () => {
 			at: number;
 		};
 	}
-	/** The reports the mock received (POST /api/v1/client-errors). */
 	const reports = (request: APIRequestContext) =>
 		apiGet<Received[]>(request, "/api/v1/__mock/client-errors");
 	const clear = async ({ request }: { request: APIRequestContext }) => {
 		await mockPost(request, "client-errors");
 	};
 	test.beforeEach(clear);
-	// Diagnostics on the same mock would show them.
 	test.afterEach(clear);
 
 	test("a screen whose chunk keeps failing reports it, before and after the reload; its screen shows the code and copies the details", async ({
@@ -586,10 +537,6 @@ test.describe("load error reports", () => {
 			/^CHUNK-(TypeError|LoadError) · UsageView\.[^ ]+\.js$/,
 		);
 
-		// On each page: the failed file (its <link> or <script>) and the
-		// import that needed it. The first page reloads once its first report
-		// is sent (100 ms for a second, 1.5 s at most): the second may not
-		// make it. The page after the reload sends both.
 		const kinds = async () =>
 			(await reports(request))
 				.map((r) => `${r.report.reloaded} ${r.report.error.name}`)
@@ -609,12 +556,10 @@ test.describe("load error reports", () => {
 			expect(r.error.message).toMatch(
 				/^Failed to fetch dynamically imported module: .*\/_app\/UsagePages\.|\/_app\/UsageView\./,
 			);
-			// After the reload the page opens on the screen it reloaded for.
 			if (r.reloaded) expect(r.route).toBe("/usage");
 			expect(r.online).toBe(true);
 			expect(r.standalone).toBe(false);
 			expect(r.ua).toContain("Chrome");
-			// Service workers are blocked in this project: none registered.
 			expect(r.sw).toEqual({
 				controller: null,
 				state: "none",
@@ -697,7 +642,6 @@ test.describe("load error reports", () => {
 						}),
 					]),
 				);
-			// The page adds its own side: the route and its build.
 			await expect
 				.poll(async () =>
 					(await reports(request)).some(

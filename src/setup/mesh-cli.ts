@@ -26,7 +26,6 @@ import {
 
 const home = homedir();
 
-/** The line setup, doctor and status print while the mesh is off. */
 export const MESH_OFF_HINT =
 	"mesh off · `pulsar mesh on` adds phone remote control and your other machines";
 
@@ -57,7 +56,6 @@ serves the app (remote control from your phone). It is off until you turn it on.
   pulsar mesh owner <login>     change who may be in the pool; each change waits for you
                                 to confirm it (Touch ID, or your passkey in the app)`;
 
-/** `pulsar mesh on`'s flags; `pulsar setup --mesh` takes them too. */
 export const MESH_ON_FLAGS = {
 	cert: { type: "string" },
 	key: { type: "string" },
@@ -68,22 +66,16 @@ export const MESH_ON_FLAGS = {
 } as const;
 
 export interface MeshOnOptions {
-	/** `--yes`: no questions; a fix that needs the operator fails instead of waiting. */
 	yes: boolean;
-	/** The operator already said yes (in setup, or at `pulsar qr`): don't ask again. */
 	confirmed?: boolean;
 	tls?: TlsFiles;
 	rpId?: string;
-	/** Relay permission prompts to the app (when Claude Code or Antigravity is here). */
 	approvals: boolean;
-	/** Claude Code is configured here (default: detected). */
 	claude?: boolean;
-	/** Antigravity is configured here (default: detected). */
 	antigravity?: boolean;
 	prove: boolean;
 }
 
-/** Options from parsed `MESH_ON_FLAGS`, or the reason they don't fit together. */
 export function meshOnOptions(
 	values: {
 		cert?: string;
@@ -115,7 +107,6 @@ export function meshOnOptions(
 	};
 }
 
-/** Set in tests and sandboxes: `pulsar mesh on` never reaches Tailscale or the service manager. */
 function meshBlocked(): boolean {
 	return /^(1|true|yes)$/i.test(process.env.PULSAR_NO_MESH ?? "");
 }
@@ -140,11 +131,6 @@ export async function meshOnCommand(argv: string[]): Promise<number> {
 	return meshOn(opts);
 }
 
-/**
- * Turns the agent mesh on: Tailscale, the node certificate, the app, the
- * background service (runMeshSetup), then the Claude Code approvals hook and
- * the passkey offer; ends with the app's URL and QR code. Safe to run again.
- */
 export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	if (meshBlocked()) {
 		console.error(
@@ -181,7 +167,6 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 		})),
 	);
 
-	// The plan is shown only when it is asked about (setup asked already).
 	const ask = !opts.yes && !opts.confirmed;
 	const plan = (line: string) => ask && console.log(line);
 	plan(style.bold("Turn on the agent mesh:"));
@@ -268,8 +253,6 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	for (const item of planned) {
 		if (!item.add) continue;
 		if (item.status !== "current") console.log("");
-		// Turning the mesh on was the yes (--yes, setup's question, or the
-		// plan above, which lists the hook): the step doesn't ask again.
 		if (!(await runSetupStep(item.step, { ...ctx, yes: true }, item.status)))
 			failures++;
 	}
@@ -304,7 +287,6 @@ export async function meshOffCommand(argv: string[]): Promise<number> {
 	return meshOff(!!values["dry-run"]);
 }
 
-/** Removes the background service and the approvals hook and turns the app off; agent configs stay. */
 export async function meshOff(dryRun: boolean): Promise<number> {
 	const { readServiceRecord, removeService, serviceEnv } = await import(
 		"./service.ts"
@@ -367,10 +349,6 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	return 0;
 }
 
-/**
- * `pulsar mesh [status]`: on or off, the app's URL, and the pool (from a
- * daemon that already runs; `client` is null when none does). Read-only.
- */
 export async function meshStatus(client: DaemonClient | null): Promise<number> {
 	const { appUrlOrReason, readSettings, remoteConfig } = await import(
 		"../http/config.ts"

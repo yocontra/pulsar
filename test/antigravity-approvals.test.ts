@@ -219,7 +219,6 @@ describe("antigravity permission rules", () => {
 			}).prompt,
 		).toBe(false);
 
-		// Workspace ask rule beats global allow glob `command(git *)`.
 		expect(
 			shouldPromptAntigravityTool({
 				toolName: "run_command",
@@ -230,7 +229,6 @@ describe("antigravity permission rules", () => {
 			}),
 		).toEqual({ prompt: true, reason: "ask-rule" });
 
-		// Deny rule short-circuits without opening an approval card.
 		expect(
 			shouldPromptAntigravityTool({
 				toolName: "run_command",
@@ -241,7 +239,6 @@ describe("antigravity permission rules", () => {
 			}),
 		).toEqual({ prompt: false, reason: "denied-by-rule" });
 
-		// Modes: auto skips prompts; accept-edits skips in-workspace edits only.
 		expect(
 			shouldPromptAntigravityTool({
 				toolName: "run_command",
@@ -338,7 +335,6 @@ describe("antigravity PreToolUse approval hook (end to end)", () => {
 			cwd: "/tmp/repo",
 		});
 
-		// 1. Allow once
 		let pending = nextPending(service);
 		let hookDone = antigravityPermissionHook(preToolRaw(), {
 			sockPath,
@@ -353,7 +349,6 @@ describe("antigravity PreToolUse approval hook (end to end)", () => {
 		await decide(service, auth, card.requestId, "allow-once");
 		expect(JSON.parse(await hookDone)).toEqual({ decision: "allow" });
 
-		// 2. Allow for session -> permissionOverrides + second identical call hits daemon cache
 		pending = nextPending(service);
 		hookDone = antigravityPermissionHook(
 			preToolRaw({
@@ -387,7 +382,6 @@ describe("antigravity PreToolUse approval hook (end to end)", () => {
 			permissionOverrides: ["command(bun test)"],
 		});
 
-		// 3. Deny with note
 		pending = nextPending(service);
 		hookDone = antigravityPermissionHook(
 			preToolRaw({
@@ -406,7 +400,6 @@ describe("antigravity PreToolUse approval hook (end to end)", () => {
 			reason: "Denied from the Pulsar app: don't reset",
 		});
 
-		// 4. Unreachable daemon fails open with empty stdout (never `{}`)
 		const unreachable = await antigravityPermissionHook(preToolRaw(), {
 			sockPath: join(agHome, "missing.sock"),
 			hookTimeoutS: 300,
@@ -563,8 +556,6 @@ describe("antigravity subagent mode & grant inheritance", () => {
 		expect(daemon.service.approvals.pendingFor(rootAgent.id)).toEqual([]);
 		expect(emitted).toEqual([]);
 
-		// Switch root to default mode and grant "command(bun test)" via allow-session on root;
-		// the child must also reuse the parent's grant without opening a prompt.
 		rootAgent.meta.mode = "default";
 		const rootCaller = {
 			principal: { kind: "agent" as const, agentId: rootAgent.id },

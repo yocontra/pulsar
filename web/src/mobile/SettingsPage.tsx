@@ -1,10 +1,3 @@
-/**
- * The Settings tab: Prove Human, appearance, subagents, notifications,
- * proven devices, signed-in browsers, machines, the sections features
- * registered (agent activity, usage limits, diagnostics) and about, as
- * inset grouped lists (Konsta, mobile/ui/GroupedList.tsx and rows.tsx).
- */
-
 import {
 	BellIcon,
 	CheckIcon,
@@ -106,7 +99,6 @@ function SettingsPageImpl() {
 		);
 	return (
 		<TabShell title="Settings" className="p-settings" testId="settings">
-			{/* Prove Human leads Settings: who you are on this device. */}
 			<GroupedList label="Prove Human">
 				<ProvePhoneRow />
 			</GroupedList>
@@ -303,7 +295,6 @@ function SettingsPageImpl() {
 				</GroupedList>
 			)}
 
-			{/* Sections features registered (lib/registry.tsx): Konsta rows. */}
 			{shownSettingsSections(true).map((x) => {
 				const Body = x.phone!;
 				return (

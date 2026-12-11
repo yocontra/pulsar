@@ -53,7 +53,6 @@ export interface SseEvent {
 	data: Record<string, unknown>;
 }
 
-/** Attaches an extension (or mcp) caller on `service` and registers an agent. */
 export function attachExtension(
 	service: PulsarService,
 	reg: Partial<Registration> = {},
@@ -95,7 +94,6 @@ export function attachExtension(
 
 let seedCounter = 0;
 
-/** Inserts a synthetic agent row directly into `service.registry`. */
 export function seedAgent(
 	service: PulsarService,
 	over: Partial<Parameters<PulsarService["registry"]["upsert"]>[0]> = {},
@@ -115,7 +113,6 @@ export function seedAgent(
 	});
 }
 
-/** Creates an isolated `Store` + `PulsarService` rig with automatic cleanup. */
 export function createServiceRig(opts: ServiceRigOptions = {}) {
 	const needsDir = opts.tempDir || (opts.db && opts.db !== ":memory:");
 	const dir = needsDir
@@ -233,7 +230,6 @@ export function postAs<T = Record<string, unknown>>(
 	return post<T>(base, path, body, { Authorization: `Bearer ${token}` });
 }
 
-/** Enrolls a `SoftAuthenticator` passkey over HTTP against `base`. */
 export async function enrollPasskey(
 	base: string,
 	opts: {
@@ -265,7 +261,6 @@ export async function enrollPasskey(
 	return key;
 }
 
-/** Enrolls (if needed) and verifies a passkey session over HTTP; returns token + key. */
 export async function startSession(
 	base: string,
 	opts: {
@@ -304,7 +299,6 @@ function expectOrThrow(ok: boolean, msg: string) {
 	if (!ok) throw new Error(msg);
 }
 
-/** Opens an SSE stream using `readSse` (while tracking per-event `id:` headers). */
 export async function openSse(
 	base: string,
 	opts: {
@@ -385,7 +379,6 @@ export async function openSse(
 	};
 }
 
-/** Uploads an attachment manifest and file bytes over HTTP against `base`. */
 export async function uploadAttachment(
 	base: string,
 	service: PulsarService,
@@ -426,7 +419,6 @@ export async function uploadAttachment(
 	return upload;
 }
 
-/** Creates a full HTTP + PulsarService test rig with passkey & SSE helpers. */
 export async function createHttpRig(opts: HttpRigOptions = {}) {
 	const owner = opts.owner ?? DEFAULT_OWNER;
 	const node = opts.node ?? "phone";
@@ -493,7 +485,6 @@ export async function createHttpRig(opts: HttpRigOptions = {}) {
 	};
 }
 
-/** Sets deterministic git env + fake `gh` on `PATH` for git/PR tests. */
 export function setupFakeGh(initialGh: FakeGhState = { prs: {} }) {
 	process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 	process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -507,7 +498,6 @@ export function setupFakeGh(initialGh: FakeGhState = { prs: {} }) {
 	return gh;
 }
 
-/** Shared HTTP + `fake-gh` + `git-repo` rig for git-actions and pr-review tests. */
 export async function createGitActionRig(
 	prefix: string,
 	opts: { initialGh?: FakeGhState; gh?: ReturnType<typeof fakeGh> } = {},

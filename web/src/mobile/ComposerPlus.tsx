@@ -1,9 +1,3 @@
-/**
- * The phone composer's + button and its menu: what the composer's parts
- * add (commands and skills, Photo Library, Choose Files), then how the
- * message is delivered (priority) and whether a reply is expected. A
- * lazy chunk of the phone app only (Konsta's Menu).
- */
 import {
 	CornerDownRightIcon,
 	MessageSquareReplyIcon,
@@ -65,7 +59,6 @@ export default function ComposerPlus({
 			onSelect: () => onExpectReply(!expectReply),
 		},
 	];
-	// Not the defaults: say so on the button, so a send isn't a surprise.
 	const marked = priority !== "normal" || expectReply;
 	const current = priorities.find((p) => p.value === priority);
 	const label = `Message options${marked ? `: ${current?.label ?? ""}${expectReply ? ", expect reply" : ""}` : ""}`;

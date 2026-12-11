@@ -4,12 +4,6 @@ import { faceIdLabel, useAsksFaceId } from "../approval/faceid.ts";
 import { btn } from "./buttons.ts";
 import type { InteractionRendererProps, PromptOf } from "./types.ts";
 
-/**
- * The small host dialogs (pi/omp `ctx.ui.confirm/select/input/editor`),
- * relayed by the pulsar extension. Each can be dismissed (`cancel`), which
- * the host reads as the person closing its dialog.
- */
-
 export function ConfirmForm({
 	approval,
 	prompt,

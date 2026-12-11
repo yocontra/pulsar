@@ -1,13 +1,5 @@
 import { createServer, type Server, type Socket } from "node:net";
 
-/**
- * A fake Codex app-server control socket: WebSocket text frames carrying
- * JSON-RPC, with the parts of the thread API the app relies on. Server
- * requests go to every client that resumed the thread (pending ones are
- * replayed on resume); the first response wins and every subscriber hears
- * `serverRequest/resolved`.
- */
-
 type Msg = Record<string, unknown>;
 
 interface Pending {
@@ -47,10 +39,8 @@ class Conn {
 export class FakeCodex {
 	readonly handlers = new Map<string, (params: Msg) => unknown>();
 	readonly calls: { method: string; params: Msg }[] = [];
-	/** Responses to server requests: [request id, result, which client]. */
 	readonly answers: { id: unknown; result: unknown }[] = [];
 	loaded = new Set<string>();
-	/** Threads `thread/resume` refuses (no rollout yet). */
 	unresumable = new Set<string>();
 	private pending: Pending[] = [];
 	private conns = new Set<Conn>();
@@ -72,7 +62,6 @@ export class FakeCodex {
 		return new Promise((r) => this.server.close(() => r()));
 	}
 
-	/** Drops every client (an app-server restart that keeps its threads). */
 	dropClients() {
 		for (const c of this.conns) c.sock.destroy();
 		this.conns.clear();
@@ -82,7 +71,6 @@ export class FakeCodex {
 		return this.conns.size;
 	}
 
-	/** The thread asks a question of its clients; returns the request id. */
 	request(method: string, params: Msg & { threadId: string }): number {
 		const p: Pending = { id: this.nextId++, method, params };
 		this.pending.push(p);
@@ -92,7 +80,6 @@ export class FakeCodex {
 		return p.id;
 	}
 
-	/** The TUI (another client) answers first. */
 	answerElsewhere(id: number) {
 		this.resolve(id, { decision: "accept" }, false);
 	}
@@ -162,7 +149,6 @@ export class FakeCodex {
 	private onMessage(c: Conn, msg: Msg) {
 		const method = msg.method as string | undefined;
 		if (!method) {
-			// A client's response to a server request.
 			if ("result" in msg) this.resolve(msg.id, msg.result);
 			return;
 		}

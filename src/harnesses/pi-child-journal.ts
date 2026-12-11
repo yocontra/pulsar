@@ -6,8 +6,6 @@ const MAX_STRING = 32 * 1024;
 const MAX_RECORD = 128 * 1024;
 const CHECKPOINT = 256;
 
-/** Pi records can contain megabytes of model output in one JSON string. Only
- * retain bounded strings and structure. A long result is irrelevant to routing. */
 class JournalLine {
 	private readonly bytes = Buffer.allocUnsafe(MAX_RECORD);
 	private length = 0;
@@ -47,7 +45,6 @@ class JournalLine {
 		}
 	}
 	complete(part: Buffer): Record<string, unknown> | undefined {
-		// Most rows fit in one block and never mention child records.
 		if (!this.length && !this.overflow && !part.includes('"subagents:record"'))
 			return;
 		this.append(part);
@@ -267,8 +264,6 @@ export class PiJournalIndex {
 			}
 			state.mtime = st.mtimeMs;
 			state.ctime = st.ctimeMs;
-			// A cold reader resumes at the last complete row. Native text from an
-			// unfinished record stays only in the bounded in-memory parser.
 			this.db
 				.prepare(
 					"INSERT OR REPLACE INTO pi_child_offsets VALUES(?,?,?,?,?,?,?,?)",

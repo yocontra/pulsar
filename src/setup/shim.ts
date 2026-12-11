@@ -11,12 +11,10 @@ import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { which } from "./files.ts";
 
-/** Marks a `pulsar` command setup wrote, so nothing else is ever overwritten or removed. */
 const SHIM_MARKER = "# pulsar shim: written by `pulsar setup`";
 
 const WINDOWS = process.platform === "win32";
 
-/** Where the `pulsar` command goes: ~/.local/bin (XDG; on PATH on most Linux desktops). */
 export function binDir(home = homedir()): string {
 	return join(home, ".local", "bin");
 }
@@ -28,7 +26,6 @@ export function shimPath(
 	return join(binDir(home), platform === "win32" ? "pulsar.cmd" : "pulsar");
 }
 
-/** A wrapper running `cli` with `node`: sh on Unix, .cmd on Windows. */
 export function shimScript(
 	node: string,
 	cli: string,
@@ -41,7 +38,6 @@ export function shimScript(
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** Whether `path` holds a shim setup wrote (or nothing at all). */
 export function ownsShim(path: string): boolean {
 	try {
 		const entry = lstatSync(path, { throwIfNoEntry: false });
@@ -52,10 +48,6 @@ export function ownsShim(path: string): boolean {
 	}
 }
 
-/**
- * Writes the shim. Refuses to replace a `pulsar` command it didn't write
- * (a global npm install, the user's own script).
- */
 export function writeShim(node: string, cli: string, home = homedir()) {
 	const path = shimPath(home);
 	if (!ownsShim(path))
@@ -65,7 +57,6 @@ export function writeShim(node: string, cli: string, home = homedir()) {
 	if (!WINDOWS) chmodSync(path, 0o755);
 }
 
-/** Read-only: true when the shim already runs `cli` with `node` (nothing to write). */
 export function shimIsCurrent(
 	node: string,
 	cli: string,
@@ -84,12 +75,10 @@ export function shimIsCurrent(
 	}
 }
 
-/** Removes the shim, only if setup wrote it. */
 export function removeShim(path: string) {
 	if (existsSync(path) && ownsShim(path)) rmSync(path, { force: true });
 }
 
-/** Whether `dir` is on `PATH` (ignoring a trailing slash). */
 export function onPath(dir: string, path = process.env.PATH ?? ""): boolean {
 	const norm = (s: string) => {
 		const stripped = s.replace(/[\\/]+$/, "");
@@ -99,10 +88,6 @@ export function onPath(dir: string, path = process.env.PATH ?? ""): boolean {
 	return path.split(delimiter).some((p) => norm(p) === want);
 }
 
-/**
- * The exact command that puts ~/.local/bin on PATH for the user's login
- * shell, and the file it changes. `shell`: $SHELL.
- */
 export function pathHint(
 	shell = process.env.SHELL ?? "",
 	platform = process.platform,
@@ -115,7 +100,6 @@ export function pathHint(
 		};
 	const line = `export PATH="$HOME/.local/bin:$PATH"`;
 	if (name === "bash") {
-		// macOS Terminal opens login shells, which read ~/.bash_profile.
 		const file = platform === "darwin" ? "~/.bash_profile" : "~/.bashrc";
 		return { command: `echo '${line}' >> ${file}`, file };
 	}
@@ -124,10 +108,6 @@ export function pathHint(
 	return { command: `echo '${line}' >> ~/.profile`, file: "~/.profile" };
 }
 
-/**
- * Debian and Ubuntu's ~/.profile puts ~/.local/bin on PATH at login once
- * the folder exists: then a new login is all it takes.
- */
 function profileAddsBin(home = homedir()): boolean {
 	try {
 		return readFileSync(join(home, ".profile"), "utf8").includes(".local/bin");
@@ -136,7 +116,6 @@ function profileAddsBin(home = homedir()): boolean {
 	}
 }
 
-/** What to tell the user when ~/.local/bin is not on this PATH. */
 export function pathAdvice(home = homedir()): string {
 	if (profileAddsBin(home))
 		return "~/.profile adds it at login: open a new login shell (or log in again)";
@@ -144,7 +123,6 @@ export function pathAdvice(home = homedir()): string {
 	return `add it (${hint.file}), then open a new terminal:\n    ${hint.command}`;
 }
 
-/** The node and CLI a shim setup wrote runs, or null. */
 export function shimTarget(path: string): { node: string; cli: string } | null {
 	try {
 		const text = readFileSync(path, "utf8");
@@ -161,7 +139,6 @@ export function shimTarget(path: string): { node: string; cli: string } | null {
 	}
 }
 
-/** Doctor's view of the `pulsar` command: ok, or what is wrong and the fix. */
 export function shimStatus(
 	home = homedir(),
 	envPath = process.env.PATH ?? "",

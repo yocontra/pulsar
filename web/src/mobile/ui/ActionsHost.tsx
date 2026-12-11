@@ -9,7 +9,6 @@ const Sheet = lazy<{ req: ActionsRequest }>(
 	{ layer: true },
 );
 
-/** The open action sheet (ui/actions.ts `showActions`). */
 function ActionsHostImpl() {
 	const req = actionsRequest.value;
 	return req ? <Sheet key={req.id} req={req} /> : null;

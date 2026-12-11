@@ -1,25 +1,9 @@
-/**
- * Local models: tokens a model on the operator's own hardware answered
- * cost nothing, so their usage is priced at $0 instead of left unpriced.
- *
- * A record is local when the provider that answered it is: the provider's
- * base URL in the harness's own config points at this machine or a
- * private network, or (with no URL in the config) the provider is a
- * local runtime by name (Ollama, LM Studio, llama.cpp, MLX, vLLM). A model
- * name alone never makes a record local. The scanner stores a local
- * record's model id with `LOCAL_TAG` appended, so the tag travels with
- * the tokens to every machine that prices them.
- *
- * A loopback proxy in front of a hosted API also reads as local ($0).
- */
-
 import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 
 export { isLocalModel, LOCAL_TAG, modelName, tagLocal } from "./prices.ts";
 
-/** Local runtimes by provider name, used only when the config gives no URL. */
 const LOCAL_NAMES = new Set([
 	"ollama",
 	"lmstudio",
@@ -31,11 +15,9 @@ const LOCAL_NAMES = new Set([
 	"mlx-lm",
 	"vllm",
 	"local",
-	// Codex's `--oss` provider (Ollama on this machine).
 	"oss",
 ]);
 
-/** Ollama's hosted models (`glm-5.3-flash:cloud`, `gpt-oss:120b-cloud`) run on Ollama's servers. */
 const CLOUD_ID = /[:-]cloud$/i;
 
 function privateV4(ip: string): boolean {
@@ -47,16 +29,10 @@ function privateV4(ip: string): boolean {
 		(a === 172 && b >= 16 && b <= 31) ||
 		(a === 192 && b === 168) ||
 		(a === 169 && b === 254) ||
-		// Carrier-grade NAT: Tailscale and similar private overlays.
 		(a === 100 && b >= 64 && b <= 127)
 	);
 }
 
-/**
- * A base URL on this machine or a private network: loopback, private and
- * link-local ranges, Tailscale's 100.64/10 and `*.ts.net`, and `.local`,
- * `.lan`, `.home.arpa` names. An unparseable URL is not local.
- */
 export function isLocalUrl(url: string): boolean {
 	let host: string;
 	try {
@@ -72,26 +48,22 @@ export function isLocalUrl(url: string): boolean {
 	if (v === 4) return privateV4(host);
 	if (v === 6) {
 		if (host === "::1" || host === "::") return true;
-		// IPv4-mapped: URL writes ::ffff:192.168.0.2 as ::ffff:c0a8:2.
 		const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
 		if (mapped) {
 			const hi = Number.parseInt(mapped[1]!, 16);
 			const lo = Number.parseInt(mapped[2]!, 16);
 			return privateV4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
 		}
-		// fc00::/7 (unique local) and fe80::/10 (link-local).
 		return /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
 	}
 	return false;
 }
 
-/** A harness's configured providers: base URL (null when none) and model ids. */
 export type Providers = Map<
 	string,
 	{ baseUrl: string | null; models: string[] }
 >;
 
-/** Whether `provider` serving `model` runs locally, per the harness config. */
 export function isLocalProvider(
 	provider: string,
 	model: string,
@@ -104,10 +76,6 @@ export function isLocalProvider(
 	return LOCAL_NAMES.has(p);
 }
 
-/**
- * Model ids the config lists only under local providers: what history
- * written before tagging can be retagged by.
- */
 export function localOnlyModels(providers: Providers): Set<string> {
 	const local = new Set<string>();
 	const remote = new Set<string>();
@@ -124,9 +92,6 @@ const unquote = (v: string) =>
 		.trim()
 		.replace(/^(["'])(.*)\1$/, "$2");
 
-/**
- * pi and omp `models.json`: `{ providers: { <name>: { baseUrl, models: [{ id }] } } }`.
- */
 export function providersFromJson(text: string): Providers {
 	const out: Providers = new Map();
 	let d: unknown;
@@ -153,11 +118,6 @@ export function providersFromJson(text: string): Providers {
 	return out;
 }
 
-/**
- * omp's `models.yml`, the same shape as `models.json` in block YAML. Reads
- * only `providers` → name → `baseUrl` and the model list's `id`s; anything
- * else (flow style, anchors) yields fewer providers, never wrong ones.
- */
 export function providersFromYaml(text: string): Providers {
 	const out: Providers = new Map();
 	const lines = text.split(/\r?\n/);
@@ -200,10 +160,6 @@ export function providersFromYaml(text: string): Providers {
 	return out;
 }
 
-/**
- * Codex `config.toml`: `[model_providers.<name>]` tables with `base_url`.
- * Codex records name no model per provider, so `models` stays empty.
- */
 export function providersFromToml(text: string): Providers {
 	const out: Providers = new Map();
 	let current: { baseUrl: string | null; models: string[] } | null = null;
@@ -228,11 +184,6 @@ export function providersFromToml(text: string): Providers {
 const read = (path: string) =>
 	readFile(path, "utf8").catch(() => null as string | null);
 
-/**
- * A harness's providers, from the config folder next to its sessions
- * folder (`~/.omp/agent/sessions` → `~/.omp/agent/models.yml`). Later
- * files override earlier ones, as omp's `models.yml` overrides JSON.
- */
 export async function readProviders(
 	harness: "codex" | "pi" | "omp",
 	sessionsRoot: string,

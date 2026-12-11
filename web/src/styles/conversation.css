@@ -1,8 +1,3 @@
-/* The shared conversation: Transcript, ToolCard, CodeBlock, Diff,
-   ReasoningRow, ApprovalDetails. Rules are unlayered, so they win over
-   Streamdown's Tailwind utilities inside `.ds-conv`. */
-
-/* ------------------------------------------------------------ scroller */
 .ds-scroller {
 	position: relative;
 	flex: 1 1 auto;
@@ -123,7 +118,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ conversation */
 .ds-turn {
 	display: flex;
 	flex-direction: column;
@@ -366,7 +360,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ prose (Markdown) */
 .ds-conv {
 	display: flex;
 	flex-direction: column;
@@ -691,7 +684,6 @@
 	position: relative;
 }
 
-/* Transcript images */
 .transcript-images {
 	display: flex;
 	flex-wrap: wrap;
@@ -733,7 +725,6 @@
 	font-size: var(--ds-text-footnote);
 }
 
-/* ------------------------------------------------------------ tool card */
 .ds-tool {
 	--tool-h: 36px;
 	min-width: 0;
@@ -1005,7 +996,6 @@
 	padding: 0 10px 10px;
 }
 
-/* ------------------------------------------------------------ reasoning */
 .ds-reason {
 	min-width: 0;
 	&[data-state="open"] .ds-reason-chev {
@@ -1127,7 +1117,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ code block (ds) */
 .ds-code {
 	min-width: 0;
 	border-radius: var(--ds-radius-md);
@@ -1284,7 +1273,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ diff */
 .ds-diff {
 	min-width: 0;
 	border-radius: var(--ds-radius-md);
@@ -1381,7 +1369,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ approval details */
 .exact {
 	display: block;
 	margin: 0;
@@ -1413,7 +1400,6 @@
 	font-weight: var(--ds-weight-semibold);
 }
 
-/* ------------------------------------------------------------ transcript skeleton */
 .transcript-skel {
 	padding-top: var(--ds-space-2);
 	.ds-author-sk {
@@ -1437,7 +1423,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ terminal */
 .ds-term {
 	--ds-syn-fg: #e7e5e4;
 	--ds-syn-comment: #8a857f;
@@ -1512,7 +1497,6 @@
 	color: #cfccc8;
 }
 
-/* Session header metadata and archive bar */
 .session-top {
 	flex: none;
 	display: flex;
@@ -1563,7 +1547,6 @@
 	font-size: var(--ds-text-body);
 }
 
-/* ------------------------------------------------------------ phone */
 .ds-conv--phone {
 	gap: var(--ds-space-5);
 	.ds-author {
@@ -1701,7 +1684,6 @@
 	}
 }
 
-/* Ligatures off on every code surface. */
 .ds-conv :is(pre, code, kbd, samp) *,
 .ds-conv :is(pre, code, kbd, samp),
 .ds-approval :is(code, .exact) *,
@@ -1713,7 +1695,6 @@
 		"calt" 0 !important;
 }
 
-/* ANSI colors: terminals are dark in both schemes. */
 .ansi-fg-0 {
 	color: #6b6762;
 }
@@ -1807,7 +1788,6 @@
 	text-decoration: underline;
 }
 
-/* ------------------------------------------------------------ inline prompts */
 .prompt-inline {
 	margin: 4px 0 8px;
 	scroll-margin: 24px;

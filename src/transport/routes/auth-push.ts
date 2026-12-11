@@ -50,7 +50,6 @@ export function registerAuthPushRoutes(ctx: HttpRouteContext) {
 	);
 	api.post("/sessions/:id/revoke", (c) => {
 		const me = who(c);
-		// Signing out any browser, this one included, takes a passkey session.
 		requireSession(c);
 		const ok = service.userSessions.revoke(me.login, c.req.param("id"));
 		service.store.audit({
@@ -111,8 +110,6 @@ export function registerAuthPushRoutes(ctx: HttpRouteContext) {
 		service.authorize(who(c), "passkeys.register");
 		const body = parse(RegisterOptionsBody, await jsonBody(c));
 		try {
-			// Any device of the operator's (a known Tailscale identity, checked
-			// above) may register: the passkey's user verification is the proof.
 			const options = await approvals.passkeys.registrationOptions(
 				who(c).login,
 				relyingParty(),
@@ -134,8 +131,6 @@ export function registerAuthPushRoutes(ctx: HttpRouteContext) {
 				body.response,
 			);
 			approvals.passkeyAdded(who(c), info);
-			// Registering took Face ID / Touch ID: that proves presence, so
-			// the browser is proven at once (no second prompt).
 			const me = who(c);
 			const r = service.userSessions.issue(
 				me.login,
@@ -149,29 +144,24 @@ export function registerAuthPushRoutes(ctx: HttpRouteContext) {
 			throw e;
 		}
 	});
-	// Web Push: this node's VAPID key and the browser's subscription.
 	api.get("/push/key", async (c) =>
 		c.json({ publicKey: await service.push.publicKey(who(c)) }),
 	);
 	api.post("/push/subscribe", async (c) => {
 		const body = parse(PushSubscribeBody, await jsonBody(c));
-		// Subscribing takes a passkey session (it is then never evicted by others).
 		requireSession(c);
 		service.push.subscribe(who(c), body, { passkeySession: true });
 		return c.json({ ok: true });
 	});
 	api.post("/push/unsubscribe", async (c) => {
-		// Turning notifications off (also the security-notice channel) takes a passkey session.
 		requireSession(c);
 		const body = parse(PushUnsubscribeBody, await jsonBody(c));
 		service.push.unsubscribe(who(c), body.endpoint);
 		return c.json({ ok: true });
 	});
-	// The agent a finish/fail notification was about (its payload has a token).
 	api.get("/push/turns/:ref", (c) =>
 		c.json(service.push.turnAgent(who(c), c.req.param("ref"))),
 	);
-	// Finish/fail settings of this browser's subscription (read, or change).
 	api.post("/push/settings", async (c) => {
 		const body = parse(PushSettingsBody, await jsonBody(c));
 		return c.json(service.push.settings(who(c), body));

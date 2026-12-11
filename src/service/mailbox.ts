@@ -72,10 +72,6 @@ function aliasKey(name: string): string {
 const MESSAGE_ID = /^m_[a-z0-9]+$/;
 const SEND_LOG_SWEEP = 1000;
 
-/**
- * Messages: send, reply, inbox, history, receipts and waits, with body and
- * rate limits. Delivery itself is the router's.
- */
 export class Mailbox {
 	private readonly d: BusDeps;
 	private sendLog = new Map<string, number[]>();

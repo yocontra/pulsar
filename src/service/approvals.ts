@@ -65,7 +65,6 @@ import { defined, safeJsonParse } from "./util.ts";
 
 export type { HookDecision };
 
-/** The provider confirmed that its prompt left the pending list. */
 export const NATIVE_PROMPT_CLOSED = Symbol("native-prompt-closed");
 
 export type InteractionAdapter = NonNullable<HarnessDriver["interactions"]>;
@@ -114,14 +113,11 @@ export interface ApprovalsOptions {
 	now?: () => number;
 }
 
-/** Pre-`--timeout` Claude hook permission timeout: under Claude's 600 s limit. */
 export const APPROVAL_TIMEOUT_MS = 540_000;
-/** Interactive prompts from pre-`--timeout` hooks: under hook's 3600 s limit. */
 export const INTERACTION_TIMEOUT_MS = 3_540_000;
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-/** Deadline before Claude kills the hook so the hook can print the app's answer. */
 export function approvalDeadlineMs(
 	hookTimeoutS: number | null | undefined,
 	fallback: number,
@@ -255,7 +251,6 @@ export class Approvals {
 	private antigravityGrants = new Map<string, Set<string>>();
 	private readonly guardrails?: GuardrailsService;
 	private guardrailHits = new Map<string, GuardrailHit>();
-	/** Sessions (by root agent id) with daemon-level YOLO auto-approve enabled. */
 	private yoloAgents = new Set<string>();
 
 	constructor(opts: ApprovalsOptions) {
@@ -354,7 +349,6 @@ export class Approvals {
 		this.poll = null;
 	}
 
-	/** Writes an audit row. */
 	audit(
 		principal: Principal,
 		op: string,
@@ -391,7 +385,6 @@ export class Approvals {
 		return sub > 0 ? agentId.slice(0, sub) : agentId;
 	}
 
-	/** Whether daemon-level YOLO auto-approve is active for this session or its root. */
 	isYolo(agentId: string): boolean {
 		if (this.yoloAgents.size > 500) {
 			for (const id of this.yoloAgents) {
@@ -405,7 +398,6 @@ export class Approvals {
 		return this.yoloAgents.has(this.rootAgentId(agentId));
 	}
 
-	/** Toggle daemon-level YOLO auto-approve for a root agent (and drain pending permission cards when enabled). */
 	setYolo(agentId: string, enabled: boolean, actor: Principal): YoloResult {
 		if (actor.kind === "agent")
 			fail("forbidden", "agents cannot toggle YOLO auto-approve");
@@ -758,7 +750,6 @@ export class Approvals {
 		};
 	}
 
-	/** Presence check card: only the daemon opens one, never a socket op. */
 	presenceCard(
 		caller: Caller,
 		agent: Agent,
@@ -828,7 +819,6 @@ export class Approvals {
 		return agent;
 	}
 
-	/** Keep pending refs stable; allocate `-N` suffix once an earlier interaction ended. */
 	relayRef(agentId: string, ref: string): string {
 		const base = ref.replace(/[^\w-]/g, "").slice(0, 56);
 		for (let n = 1; ; n++) {
@@ -959,15 +949,12 @@ export class Approvals {
 			if (hook)
 				for (const other of this.waiting.values()) {
 					if (other.hook?.agentId !== hook.agentId) continue;
-					// A session-wide status transition cannot identify either dialog.
 					hook.overlap = other.hook.overlap = true;
 					if (
 						other.hook.promptId === hook.promptId &&
 						other.hook.tool === hook.tool &&
 						other.hook.inputHash === hook.inputHash
 					) {
-						// Claude omits tool_use_id on PermissionRequest. Identical calls in
-						// the same turn cannot be distinguished by their transcript results.
 						other.check = null;
 						check = null;
 					}
@@ -1368,7 +1355,6 @@ export class Approvals {
 		);
 	}
 
-	/** Session-backed decision: input hash (and session rules) must match what the card showed. */
 	private verifySessionDecision(
 		id: string,
 		body: {
@@ -1550,13 +1536,6 @@ export class Approvals {
 	}
 }
 
-/**
- * How a decided row shows its method and device: " · Touch ID", " on Mac
- * (workstation)". `decided_on` is the device that proved. App rows from
- * before it stored the passkey's label in `decided_device` (wrong for a
- * synced passkey) and a method guessed from that label: they show neither,
- * except "passkey session", which was always right.
- */
 export function decidedHow(r: Record<string, unknown>): {
 	method: string;
 	device: string;
@@ -1572,14 +1551,12 @@ export function decidedHow(r: Record<string, unknown>): {
 	};
 }
 
-/** The rules a stored session grant shows: Claude's rules, or an extension's labels. */
 function storedRules(grant: unknown): string[] | null {
 	if (Array.isArray(grant)) return grantRules(grant);
 	const labels = (grant as { labels?: unknown } | null)?.labels;
 	return Array.isArray(labels) ? labels.map(String) : null;
 }
 
-/** A deny note as it is signed and delivered: at most 2000 characters, none when empty. */
 function cleanNote(note: string | null | undefined): string | null {
 	return note?.slice(0, 2000) || null;
 }

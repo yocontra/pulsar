@@ -1,4 +1,3 @@
-// An isolated home node with the same passkey session and launch API used by the app.
 import { join } from "node:path";
 import { StaticIdentity } from "../../src/http/identity.ts";
 import type { LaunchState } from "../../src/http/wire.ts";

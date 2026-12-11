@@ -9,7 +9,6 @@ import { addAgentDraftText } from "../lib/composer-draft.ts";
 import { backBy, navigate, stack } from "../lib/router.ts";
 import { showToast } from "../lib/store.ts";
 
-/** File line numbers are 1-based. A diff supplies only one side of one hunk. */
 export function ReviewLines({
 	agentId,
 	path,
@@ -79,7 +78,6 @@ export function ReviewLines({
 		)
 			return null;
 		const snippet = lines.slice(lo - first, hi - first + 1).join("\n");
-		// Indented Markdown quotes preserve code containing its own fences.
 		const range = hi === lo ? String(lo) : `${lo}-${hi}`;
 		const location = excerpt
 			? `${path} (${source}, excerpt ${lo === hi ? "line" : "lines"} ${range})`

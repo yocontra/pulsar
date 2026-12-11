@@ -82,7 +82,6 @@ const defaultEnrollDeps: EnrollDeps = {
 			return [];
 		}
 	},
-	// One fresh table for the whole check (it asks for every process on the tty).
 	agentHost: async (pid) =>
 		hostInAncestry(pid, await processSnapshot(1000, "user")),
 	async writeTty(tty, text) {
@@ -107,7 +106,6 @@ export class EnrollGate {
 	private tickets: number[] = [];
 	private failures: number[] = [];
 	private readonly deps: EnrollDeps;
-	/** Reported for every ticket, refusal, wrong answer and success. */
 	onEvent: (e: EnrollEvent) => void = () => {};
 
 	constructor(deps: EnrollDeps = defaultEnrollDeps) {
@@ -136,7 +134,6 @@ export class EnrollGate {
 		purpose = "change the pool",
 		command = "pulsar mesh",
 	): Promise<{ ticket: string; tty: string }> {
-		// One check at a time: the backoff below must count every attempt.
 		if (this.starting)
 			fail(
 				"rate_limited",
@@ -186,7 +183,6 @@ export class EnrollGate {
 		await this.deps.writeTty(tty, `\npulsar: to ${purpose}, type: ${shown}\n`);
 		const now = this.deps.now();
 		this.tickets = [...this.recent(this.tickets), now];
-		// One ticket at a time: a new one ends the previous one.
 		this.ticket = {
 			id: randomBytes(16).toString("base64url"),
 			word,
@@ -197,7 +193,6 @@ export class EnrollGate {
 		return { ticket: this.ticket.id, tty };
 	}
 
-	/** Step 2: true once the typed confirmation matches (three tries, two minutes, backoff on wrong ones). */
 	confirm(ticket: string, word: string): boolean {
 		const t = this.ticket;
 		if (!t || t.id !== ticket || t.expiresAt <= this.deps.now()) {

@@ -1,18 +1,8 @@
-/**
- * Opening an agent feels instant: its row and newest transcript page load
- * into the cache when the pointer rests on its row (desktop, after a short
- * hover) or a finger lands on it (phone). One delegated listener covers
- * every element with `data-agent="<id>"` or `data-prefetch-agent="<id>"`.
- * A prefetch adds no observer, so the stream subscription does not change.
- */
 import type { QueryClient } from "@tanstack/react-query";
 import { defs, transcriptDef } from "./queries.ts";
 
-/** A prefetch younger than this is not repeated (the session refetches anyway). */
 export const PREFETCH_FRESH_MS = 15_000;
-/** Hover this long before prefetching (a pointer passing over rows doesn't). */
 export const HOVER_MS = 90;
-/** At most this many prefetches in flight: a slow daemon isn't flooded. */
 export const MAX_IN_FLIGHT = 2;
 
 export function createPrefetcher(
@@ -39,7 +29,6 @@ export function createPrefetcher(
 				stream,
 				followed,
 			);
-			// The route needs a stream-attached request, even if hover warmed the cache.
 			if (speculative.delete(id))
 				void client.cancelQueries({
 					queryKey: transcript.queryKey,
@@ -86,7 +75,6 @@ const agentOf = (t: EventTarget | null): string | null => {
 	return el?.dataset.agent ?? el?.dataset.prefetchAgent ?? null;
 };
 
-/** Wires the document: hover intent on mouse, touchstart on touch. */
 export function installPrefetch(
 	doc: Document,
 	prefetch: (id: string) => boolean,
@@ -109,7 +97,6 @@ export function installPrefetch(
 		},
 		{ passive: true },
 	);
-	// Keyboard focus (arrow keys through the tree) counts as intent too.
 	doc.addEventListener("focusin", (e) => {
 		const id = agentOf(e.target);
 		if (id) prefetch(id);
