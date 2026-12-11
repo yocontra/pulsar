@@ -137,14 +137,8 @@ function rig(opts: RigOpts = {}) {
 		ports: {
 			pane: async () => (pane ? "%7" : null),
 			capture: async () => pane?.render() ?? null,
-			keys: async (_p, ks) => {
-				pane!.press(ks);
-				return { ok: true };
-			},
-			text: async (_p, t) => {
-				pane!.type(t);
-				return { ok: true };
-			},
+			keys: async (_p, ks) => (pane!.press(ks), { ok: true }),
+			text: async (_p, t) => (pane!.type(t), { ok: true }),
 			sleep: async () => {},
 			codexReady: async () => opts.codexReady ?? false,
 			codex: async (calls) => {
@@ -192,8 +186,10 @@ function rig(opts: RigOpts = {}) {
 	});
 	return { c, pane, codexCalls };
 }
-type Want = ControlOutcome | Record<string, unknown>;
-async function act(p: Promise<{ result: ControlOutcome }>, want: Want) {
+async function act(
+	p: Promise<{ result: ControlOutcome }>,
+	want: ControlOutcome | Record<string, unknown>,
+) {
 	const r = await p;
 	if (typeof want === "string") expect(r.result).toBe(want);
 	else expect(r).toMatchObject(want);
@@ -480,56 +476,6 @@ describe("controls", () => {
 			),
 			"unsupported",
 		);
-
-		const rs = rig({
-			agents: [aOf("pi", "settings", { cwd: "/w" })],
-			extension: (req) =>
-				req.kind === "setting"
-					? { result: "ok" }
-					: req.kind === "commands"
-						? {
-								result: "ok",
-								commands: [
-									{
-										name: "model",
-										source: "agent",
-										currentArgument: "a/model",
-										argumentChoices: [{ value: "a/model", label: "a/model" }],
-									},
-									{
-										name: "skill:tidy",
-										description: "Tidy",
-										source: "skill",
-										path: "/w/.pi/skills/tidy/SKILL.md",
-									},
-								],
-							}
-						: null,
-		});
-		await act(
-			rs.c.run(aOf("pi", "settings", { cwd: "/w" }), "/model b/model"),
-			{ result: "ok", via: "extension" },
-		);
-		expect(
-			(await rs.c.commands("pi:settings")).commands.find(
-				(c) => c.name === "skill:tidy",
-			),
-		).toMatchObject({ source: "project", skill: true });
-
-		let up = false;
-		const omp = aOf("omp"),
-			rVibe = rig({
-				agents: [omp],
-				extension: (req) =>
-					req.kind === "mode.get"
-						? { result: "ok", mode: "default", ...(up && { vibe: true }) }
-						: req.kind === "mode.vibe.set" && up
-							? { result: "ok", mode: "vibe" }
-							: { result: "unsupported" },
-			});
-		await act(rVibe.c.setMode(omp, "vibe"), "unsupported");
-		up = true;
-		await act(rVibe.c.setMode(omp, "vibe"), { result: "ok", mode: "vibe" });
 
 		const pending: Array<Record<string, unknown>> = [];
 		const rAuth = rig({

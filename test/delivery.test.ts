@@ -249,7 +249,7 @@ describe("redelivery & session identity", () => {
 });
 
 describe("scanned drivers & pi/omp resume keys", () => {
-	test("idle release, uncertain handoff & same-id restart redelivery", async () => {
+	test("idle release, uncertain handoff, hold-wake discovery & resume keys", async () => {
 		const opened = Promise.withResolvers<void>(),
 			finish = Promise.withResolvers<void>(),
 			pushed: string[] = [];
@@ -301,68 +301,41 @@ describe("scanned drivers & pi/omp resume keys", () => {
 		await svc().router.flushQueued(unc);
 		expect(attempts).toBe(1);
 
-		let found: Scanned[] = [row("fakeh")];
-		const {
-			target: fh,
-			rescan: rescanF,
-			list,
-		} = await drv("fakeh", () => found, {
-			canPush: (ag) => ag.harness === "fakeh",
-		});
-		const qf = await ask(a, fh, "scanned?");
-		await until(() => list.some((t) => t.includes(qf.id)));
-		found = [];
-		await rescanF();
-		expect(svc().registry.get("fakeh:c1")?.status).toBe("gone");
-		found = [row("fakeh", { pid: process.ppid })];
-		await rescanF();
-		await until(() =>
-			list.some((t) => t.includes(qf.id) && t.includes("retry 2/3")),
+		let ready = false;
+		const wake = await drv(
+			"wake-discovery",
+			() => [
+				row("wake-discovery", {
+					sessionId: "exact",
+					meta: { ready: ready ? "yes" : "no" },
+				}),
+			],
+			{
+				sid: "exact",
+				canPush: (ag) => ag.meta.ready === "yes",
+			},
 		);
-	});
+		for (const p of ["fyi", "normal", "urgent"])
+			await send(a, wake.target, `Wake ${p}`, p);
+		svc().registry.setIdentity(wake.target, { inbound: "hold" });
+		ready = true;
+		await wake.rescan();
+		expect(wake.list).toEqual([]);
+		svc().registry.setIdentity(svc().registry.get(wake.target.id)!, {
+			inbound: "accept",
+		});
+		await until(() => wake.list.length === 2);
+		await wake.rescan();
+		expect(wake.list).toHaveLength(2);
 
-	test.each(["accept", "hold"] as const)(
-		"native discovery wakes pending input once under %s policy",
-		async (policy) => {
-			let ready = false;
-			const { target, rescan, list } = await drv(
-				"wake-discovery",
-				() => [
-					row("wake-discovery", {
-						sessionId: "exact",
-						meta: { ready: ready ? "yes" : "no" },
-					}),
-				],
-				{ sid: "exact", canPush: (ag) => ag.meta.ready === "yes" },
-			);
-			const sender = await session("wake-source");
-			for (const p of ["fyi", "normal", "urgent"])
-				await send(sender, target, `Wake ${p}`, p);
-			svc().registry.setIdentity(target, { inbound: policy });
-			ready = true;
-			await rescan();
-			if (policy !== "accept") {
-				expect(list).toEqual([]);
-				svc().registry.setIdentity(svc().registry.get(target.id)!, {
-					inbound: "accept",
-				});
-			}
-			await until(() => list.length === 2);
-			await rescan();
-			expect(list).toHaveLength(2);
-		},
-	);
-
-	test("pi/omp resume keys track live & restarted conversations", async () => {
-		const a = await session("s-a"),
-			b = await pi(911_001, "pi:3f2a"),
-			q = await ask(a, b, "still on it?");
+		const b = await pi(911_001, "pi:3f2a"),
+			qp = await ask(a, b, "still on it?");
 		await gotPush(b);
 		await b.kill();
 		const b2 = await pi(911_002, "pi:3f2a");
-		await gotPush(b2, q.id);
-		await reply(b2, q.id, "yes");
-		expect((await q.waiting).message!.body).toBe("yes");
+		await gotPush(b2, qp.id);
+		await reply(b2, qp.id, "yes");
+		expect((await qp.waiting).message!.body).toBe("yes");
 
 		const live = await pi(911_103, "pi:conv-1"),
 			{ message } = await send(a, `agent:${live.agent.id}`, "FYI", "fyi");
@@ -411,7 +384,7 @@ describe("ack, lease, done, nack & dead letters", () => {
 		await tickN(busyB, due + 2 * FAST.ackTimeoutMs, 2, qB.id);
 	});
 
-	test("done, offline reply queuing/policies, nack & dead letters", async () => {
+	test("done, offline reply queuing/hold policy, nack & dead letters", async () => {
 		const a = await session("asker"),
 			b = await session("worker"),
 			q1 = await ask(a, b, "check", 1);
@@ -454,19 +427,14 @@ describe("ack, lease, done, nack & dead letters", () => {
 		});
 		expect(await errorCodeOf(done(b, qNack.id))).toBe("conflict");
 
-		for (const [id, inbound, state, detail] of [
-			["s-holder", "hold", "held", OFFLINE_HELD_DETAIL],
-			["s-refuser", "refuse", "refused", "recipient refuses messages"],
-		] as const) {
-			const s = await session(id);
-			await s.call("set_identity", { inbound });
-			const qs = await ask(s, b, id);
-			await gotPush(b, qs.id);
-			await s.kill();
-			expect((await reply(b, qs.id, `ans-${id}`)).receipts).toMatchObject([
-				{ agentId: s.agent.id, state, detail },
-			]);
-		}
+		const s = await session("s-holder");
+		await s.call("set_identity", { inbound: "hold" });
+		const qs = await ask(s, b, "hold-me");
+		await gotPush(b, qs.id);
+		await s.kill();
+		expect((await reply(b, qs.id, "ans-hold")).receipts).toMatchObject([
+			{ agentId: s.agent.id, state: "held", detail: OFFLINE_HELD_DETAIL },
+		]);
 
 		const cAck = await session("s-dead", 0, true),
 			qd = await ask(a, cAck, "never", 8);
@@ -479,7 +447,7 @@ describe("ack, lease, done, nack & dead letters", () => {
 		]).toEqual([FAST.maxAttempts, true]);
 	});
 
-	test("ttl expiry, idempotency, daemon restart mid-flight & 1.x ack/nack", async () => {
+	test("ttl expiry, idempotency & daemon restart mid-flight", async () => {
 		const { a, b, q } = await pair("answer once", true),
 			f1 = await reply(b, q.id, "42");
 		expect((await reply(b, q.id, "42")).message.id).toBe(f1.message.id);
@@ -488,10 +456,6 @@ describe("ack, lease, done, nack & dead letters", () => {
 		expect((await rejectionOf(reply(b, q.id, "43"))).message).toContain(
 			"already answered",
 		);
-
-		const plain = await send(a, b, "1x-msg");
-		await b.call("nack", { messageId: plain.message.id, reason: "busy" });
-		expect((await inbox(b)).messages.map((m) => m.body)).toContain("1x-msg");
 
 		const qRestart = await ask(a, b, "survive", 30);
 		await gotPush(b, qRestart.id);

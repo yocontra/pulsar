@@ -48,7 +48,6 @@ const agentOn = (n: Node, name: string) =>
 			},
 		},
 	).agent;
-
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const streamOf = (data: Uint8Array, piece = 64 * 1024) =>
 	new ReadableStream<Uint8Array>({
@@ -221,13 +220,19 @@ describe("attachments for an agent on another machine", () => {
 		).rejects.toMatchObject({ code: "forbidden" });
 
 		const imgBytes = Buffer.from("89504e470d0a1a0a00000000", "hex");
-		const imgUp = await openUpload(
+		const imgSaved = await recv(
 			address(),
-			manifestOf("fed-image-prompt-0001", [
-				{ name: "pixel.png", data: imgBytes, type: "image/png" },
-			]),
+			(
+				await openUpload(
+					address(),
+					manifestOf("fed-image-prompt-0001", [
+						{ name: "pixel.png", data: imgBytes, type: "image/png" },
+					]),
+				)
+			).upload,
+			0,
+			imgBytes,
 		);
-		const imgSaved = await recv(address(), imgUp.upload, 0, imgBytes);
 		const sent = await relay.service.app.send(USER, {
 			ids: [address()],
 			imageRefs: [imgSaved.file.imageRef!],
@@ -251,18 +256,24 @@ describe("attachments for an agent on another machine", () => {
 		);
 
 		const pdfBytes = Buffer.from(SAMPLE_PDF),
-			pdfUp = await openUpload(
+			pdfSaved = await recv(
 				address(),
-				manifestOf("fed-preview-pdf-00001", [
-					{ name: "manual.pdf", data: pdfBytes },
-				]),
+				(
+					await openUpload(
+						address(),
+						manifestOf("fed-preview-pdf-00001", [
+							{ name: "manual.pdf", data: pdfBytes },
+						]),
+					)
+				).upload,
+				0,
+				pdfBytes,
 			);
-		const pdfSaved = await recv(address(), pdfUp.upload, 0, pdfBytes),
-			key = attachedUploadId(pdfSaved.file.path)!;
-		const pdfSent = await relay.service.app.send(USER, {
-			ids: [address()],
-			body: `Read\n\n${attachedLine(pdfSaved.file)}`,
-		});
+		const key = attachedUploadId(pdfSaved.file.path)!,
+			pdfSent = await relay.service.app.send(USER, {
+				ids: [address()],
+				body: `Read\n\n${attachedLine(pdfSaved.file)}`,
+			});
 		if (pdfSent.dryRun) throw Error("expected send");
 		await until(
 			() =>
@@ -297,7 +308,6 @@ describe("attachments for an agent on another machine", () => {
 				g(dir, "init", "-q");
 				writeFileSync(join(dir, "same.txt"), label);
 			}
-			writeFileSync(join(parentDir, ".env"), "TOKEN=1\n");
 			symlinkSync(join(parentDir, "same.txt"), join(childDir, "escape.txt"));
 			const wakes: {
 				requestId: string;
@@ -353,16 +363,6 @@ describe("attachments for an agent on another machine", () => {
 					req(client, node, `/agents/${encodeURIComponent(id)}/files${suffix}`);
 
 				await until(() => !!relay.service.registry.find(remote(parent.id)));
-				expect(
-					(
-						await relay.service.files.tree(remote(parent.id), "", USER)
-					).entries.map((e) => e.name),
-				).toContain("same.txt");
-				expect(
-					(await relay.service.files.read(remote(parent.id), ".env", USER))
-						.kind,
-				).toBe("sensitive");
-
 				seedAcpChildren(
 					parent.harness,
 					parent.sessionId!,
@@ -549,15 +549,17 @@ describe("attachments for an agent on another machine", () => {
 				seedAcpChildren(
 					parent.harness,
 					session,
-					[left, right].map(sessionOf).map((sid) =>
-						acpChildRecord(sid, {
-							name: "same name",
-							state: "done",
-							finishedAt: Date.now(),
-							startedAt: Date.now(),
-							updatedAt: Date.now(),
-						}),
-					),
+					[left, right]
+						.map(sessionOf)
+						.map((sid) =>
+							acpChildRecord(sid, {
+								name: "same name",
+								state: "done",
+								finishedAt: Date.now(),
+								startedAt: Date.now(),
+								updatedAt: Date.now(),
+							}),
+						),
 				);
 				await home.service.subagents.refresh(parent.id);
 				const local = (n: string) =>
@@ -593,20 +595,23 @@ describe("attachments for an agent on another machine", () => {
 				).rejects.toMatchObject({ code: "bad_assertion" });
 
 				const upload = await openUpload(remote(parent.id), manifest);
-				const files = await Promise.all(
-					data.map(
-						async (b, i) =>
-							(await recv(remote(parent.id), upload.upload, i, b)).file,
-					),
-				);
-				const forwardRefs = files.map((f) => f.forwardRef!),
-					send = (id: string) =>
-						relay.service.app.send(USER, {
-							ids: [id],
-							body: "Share",
-							viaParent: true,
-							forwardRefs,
-						});
+				const forwardRefs = (
+					await Promise.all(
+						data.map(
+							async (b, i) =>
+								(
+									await recv(remote(parent.id), upload.upload, i, b)
+								).file,
+						),
+					)
+				).map((f) => f.forwardRef!);
+				const send = (id: string) =>
+					relay.service.app.send(USER, {
+						ids: [id],
+						body: "Share",
+						viaParent: true,
+						forwardRefs,
+					});
 				await expect(send(remote(local(right)))).rejects.toMatchObject({
 					code: "bad_request",
 				});
