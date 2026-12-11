@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { useAgent, useAgents } from "../data/hooks.ts";
 import { keys } from "../data/keys.ts";
 import { queryClient } from "../data/runtime.ts";
@@ -8,6 +9,19 @@ import { useChildMessageRoute } from "../lib/child-message-route.ts";
 import { addAgentDraftText } from "../lib/composer-draft.ts";
 import { backBy, navigate, stack } from "../lib/router.ts";
 import { showToast } from "../lib/store.ts";
+
+type ReviewP = {
+	agentId: string;
+	path: string;
+	source: string;
+	excerpt?: string;
+	first?: number;
+	at: number;
+	through?: number;
+	lines: string[];
+	onClose: () => void;
+	onHandoff?: (quote: string) => void;
+};
 
 export function ReviewLines({
 	agentId,
@@ -20,18 +34,7 @@ export function ReviewLines({
 	lines,
 	onClose,
 	onHandoff,
-}: {
-	agentId: string;
-	path: string;
-	source: string;
-	excerpt?: string;
-	first?: number;
-	at: number;
-	through?: number;
-	lines: string[];
-	onClose: () => void;
-	onHandoff?: (quote: string) => void;
-}) {
+}: ReviewP) {
 	const [start, setStart] = useState(String(at));
 	const [end, setEnd] = useState(String(through));
 	const [error, setError] = useState("");
@@ -219,33 +222,24 @@ export function ReviewLines({
 							))}
 					</select>
 					{agents.hasNextPage && (
-						<button
-							type="button"
-							className="d-btn sm"
+						<Btn
+							cls="d-btn sm"
 							disabled={agents.isFetchingNextPage}
 							onClick={() => void agents.fetchNextPage()}
 						>
 							More chats
-						</button>
+						</Btn>
 					)}
 					{agents.isError && (
-						<button
-							type="button"
-							className="d-btn sm"
-							onClick={() => void agents.refetch()}
-						>
+						<Btn cls="d-btn sm" onClick={() => void agents.refetch()}>
 							Retry loading chats
-						</button>
+						</Btn>
 					)}
 				</>
 			) : (
-				<button
-					type="button"
-					className="d-btn sm"
-					onClick={() => setChooseChat(true)}
-				>
+				<Btn cls="d-btn sm" onClick={() => setChooseChat(true)}>
 					Choose another chat
-				</button>
+				</Btn>
 			)}
 			<button
 				type="submit"
@@ -254,9 +248,8 @@ export function ReviewLines({
 			>
 				Add to chat
 			</button>
-			<button
-				type="button"
-				className="d-btn sm"
+			<Btn
+				cls="d-btn sm"
 				onClick={async (e) => {
 					if (!e.currentTarget.form?.reportValidity()) return;
 					const quote = reviewText();
@@ -270,11 +263,10 @@ export function ReviewLines({
 				}}
 			>
 				Copy quote
-			</button>
+			</Btn>
 			{onHandoff && (
-				<button
-					type="button"
-					className="d-btn sm"
+				<Btn
+					cls="d-btn sm"
 					onClick={(e) => {
 						if (!e.currentTarget.form?.reportValidity()) return;
 						const quote = reviewText();
@@ -288,11 +280,11 @@ export function ReviewLines({
 					}}
 				>
 					Add to handoff
-				</button>
+				</Btn>
 			)}
-			<button type="button" className="d-btn sm" onClick={onClose}>
+			<Btn cls="d-btn sm" onClick={onClose}>
 				Cancel
-			</button>
+			</Btn>
 			{error && <span role="alert">{error}</span>}
 		</form>
 	);

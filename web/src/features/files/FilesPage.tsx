@@ -9,8 +9,9 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
-import type { FileContent, FileEntry } from "../../api/types.ts";
+import type { FileContent, FileEntry, FileTree } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
+import { Btn, BusyBox, Msg } from "../../components/ui/kit.tsx";
 import { queryClient, useLiveEvent } from "../../data/hooks.ts";
 import { useAgent, useSubagent } from "../../data/index.ts";
 import { humanSize as formatBytes } from "../../lib/attachments.ts";
@@ -129,72 +130,62 @@ export async function copyPath(path: string): Promise<void> {
 	}
 }
 
-export function unavailableText(reason: string | undefined): string {
-	switch (reason) {
-		case "workspace_missing":
-			return "The workspace folder is no longer on this machine.";
-		case "no_cwd":
-			return "This agent has no folder.";
-		case "refused":
-			return "Files in .git aren't shown.";
-		case "unsupported":
-			return "That machine runs an older Pulsar. Update it to browse files.";
-		case "unavailable":
-			return "Couldn't read this folder. Try again.";
-		default:
-			return "This file isn't in the agent's folder.";
-	}
-}
+const UNAVAILABLE: Record<string, string> = {
+	workspace_missing: "The workspace folder is no longer on this machine.",
+	no_cwd: "This agent has no folder.",
+	refused: "Files in .git aren't shown.",
+	unsupported: "That machine runs an older Pulsar. Update it to browse files.",
+	unavailable: "Couldn't read this folder. Try again.",
+};
+
+export const unavailableText = (reason: string | undefined) =>
+	(reason && UNAVAILABLE[reason]) || "This file isn't in the agent's folder.";
+
+type NavP = { agentId: string; path: string; replace: boolean };
+type TreeP = {
+	agentId: string;
+	e: FileEntry;
+	current: string;
+	currentIsDir: boolean;
+	depth: number;
+};
 
 export function Breadcrumb({
 	agentId,
 	agent,
 	path,
 	replace,
-}: {
-	agentId: string;
-	agent: FileWorkspace | undefined;
-	path: string;
-	replace: boolean;
-}) {
+}: NavP & { agent: FileWorkspace | undefined }) {
 	const segs = path ? path.split("/") : [];
 	const top =
 		agent?.cwd?.split("/").filter(Boolean).pop() ??
 		findAgent(agentId)?.name ??
 		"Folder";
+	const go = (to: string) => navigate(fileRoute(agentId, to), { replace });
 	return (
 		<nav
 			className="fv-crumbs flex items-center flex-wrap gap-0.5 min-w-0 flex-1 text-[13px]"
 			aria-label="Path"
 		>
-			<button
-				type="button"
-				className="fv-crumb"
-				onClick={() => navigate(fileRoute(agentId, ""), { replace })}
-			>
+			<Btn cls="fv-crumb" onClick={() => go("")}>
 				{top}
-			</button>
+			</Btn>
 			{segs.map((s, i) => {
 				const to = segs.slice(0, i + 1).join("/");
-				const last = i === segs.length - 1;
 				return (
 					<span key={to} className="inline-flex items-center gap-0.5 min-w-0">
 						<ChevronRightIcon
 							className="size-3.5 text-[var(--ds-text-2)] flex-none"
 							aria-hidden="true"
 						/>
-						{last ? (
+						{i === segs.length - 1 ? (
 							<span className="fv-crumb is-current" aria-current="page">
 								{s}
 							</span>
 						) : (
-							<button
-								type="button"
-								className="fv-crumb"
-								onClick={() => navigate(fileRoute(agentId, to), { replace })}
-							>
+							<Btn cls="fv-crumb" onClick={() => go(to)}>
 								{s}
-							</button>
+							</Btn>
 						)}
 					</span>
 				);
@@ -204,7 +195,7 @@ export function Breadcrumb({
 }
 
 export function CloseFileViewer({ agentId }: { agentId: string }) {
-	function close() {
+	const close = () => {
 		const pages = stack.peek();
 		const origin = pages.findLastIndex(
 			(r) => r.view !== "page" || r.name !== "file" || r.arg !== agentId,
@@ -215,17 +206,16 @@ export function CloseFileViewer({ agentId }: { agentId: string }) {
 				{ view: agentId.includes("/sub:") ? "subagent" : "agent", id: agentId },
 				{ replace: true },
 			);
-	}
+	};
 	return (
-		<button
-			type="button"
-			className="ds-btn fv-close size-[30px] p-0 ds-focus-ring"
+		<Btn
+			cls="ds-btn fv-close size-[30px] p-0 ds-focus-ring"
 			onClick={close}
 			aria-label="Close file viewer"
 			title="Close file viewer"
 		>
 			<XIcon aria-hidden="true" />
-		</button>
+		</Btn>
 	);
 }
 
@@ -241,33 +231,29 @@ function Actions({
 	content: FileContent | undefined;
 }) {
 	const repoPath = useChangedFile(agentId, agent, content);
+	const goChanges = () =>
+		repoPath &&
+		navigate({
+			view: "changes",
+			id: agentId,
+			file: repoPath,
+			mode: "worktree",
+		});
 	return (
 		<div className="flex items-center gap-1.5 flex-none">
 			{repoPath && (
-				<button
-					type="button"
-					className="ds-btn ds-focus-ring"
-					onClick={() =>
-						navigate({
-							view: "changes",
-							id: agentId,
-							file: repoPath,
-							mode: "worktree",
-						})
-					}
-				>
+				<Btn cls="ds-btn ds-focus-ring" onClick={goChanges}>
 					<FileDiffIcon aria-hidden="true" />
 					Open in Changes
-				</button>
+				</Btn>
 			)}
-			<button
-				type="button"
-				className="ds-btn ds-focus-ring"
+			<Btn
+				cls="ds-btn ds-focus-ring"
 				onClick={() => void copyPath(fullPath(agent, path))}
 			>
 				<CopyIcon aria-hidden="true" />
 				Copy path
-			</button>
+			</Btn>
 		</div>
 	);
 }
@@ -277,46 +263,25 @@ export function FolderPlaceholder({
 	tree,
 }: {
 	isError: boolean;
-	tree: import("../../api/types.ts").FileTree | undefined;
+	tree: FileTree | undefined;
 }) {
-	if (isError)
-		return (
-			<p className="ds-empty text-left p-4 m-0" role="alert">
-				Couldn't read this folder.
-			</p>
-		);
-	if (!tree)
-		return (
-			<div className="min-h-[120px]" aria-busy="true">
-				<span className="ds-sr">Loading folder</span>
-			</div>
-		);
+	if (isError) return <Msg role="alert" text="Couldn't read this folder." />;
+	if (!tree) return <BusyBox label="Loading folder" />;
 	if (!tree.available)
 		return (
-			<p className="ds-empty text-left p-4 m-0" role="status">
-				{tree.reason === "not_found"
-					? "This folder isn't in the agent's folder."
-					: unavailableText(tree.reason)}
-			</p>
+			<Msg
+				text={
+					tree.reason === "not_found"
+						? "This folder isn't in the agent's folder."
+						: unavailableText(tree.reason)
+				}
+			/>
 		);
-	if (!tree.entries.length)
-		return (
-			<p className="ds-empty text-left p-4 m-0" role="status">
-				This folder is empty.
-			</p>
-		);
+	if (!tree.entries.length) return <Msg text="This folder is empty." />;
 	return null;
 }
 
-function FolderList({
-	agentId,
-	path,
-	replace,
-}: {
-	agentId: string;
-	path: string;
-	replace: boolean;
-}) {
+function FolderList({ agentId, path, replace }: NavP) {
 	const q = useTree(agentId, path);
 	const t = q.data;
 	const empty = FolderPlaceholder({ isError: q.isError, tree: t });
@@ -328,16 +293,15 @@ function FolderList({
 				aria-label="Files"
 				onKeyDown={(e) => moveFileFocus(e, ".fv-row")}
 			>
-				{t!.entries.map((e) => (
+				{t.entries.map((e) => (
 					<li key={e.path}>
-						<button
-							type="button"
-							className="fv-row"
+						<Btn
+							cls="fv-row"
 							onClick={() => navigate(fileRoute(agentId, e.path), { replace })}
 						>
 							<EntryIcon e={e} />
 							<span className="ds-ellipsis">{e.name}</span>
-						</button>
+						</Btn>
 					</li>
 				))}
 			</ul>
@@ -396,18 +360,8 @@ function MediaView({
 			if (url) URL.revokeObjectURL(url);
 		};
 	}, [agentId, path, pdf]);
-	if (failed)
-		return (
-			<p className="ds-empty text-left p-4 m-0" role="alert">
-				Couldn't load this preview.
-			</p>
-		);
-	if (!src)
-		return (
-			<div className="min-h-[120px]" aria-busy="true">
-				<span className="ds-sr">Loading preview</span>
-			</div>
-		);
+	if (failed) return <Msg role="alert" text="Couldn't load this preview." />;
+	if (!src) return <BusyBox label="Loading preview" />;
 	if (pdf)
 		return (
 			<DocumentCard
@@ -448,24 +402,9 @@ export function FileBody({
 	onReveal: () => void;
 	secret?: (onReveal: () => void) => ReactNode;
 }) {
-	if (isError)
-		return (
-			<p className="ds-empty text-left p-4 m-0" role="alert">
-				Couldn't read this file.
-			</p>
-		);
-	if (!content)
-		return (
-			<div className="min-h-[120px]" aria-busy="true">
-				<span className="ds-sr">Loading file</span>
-			</div>
-		);
-	if (!content.available)
-		return (
-			<p className="ds-empty text-left p-4 m-0" role="status">
-				{unavailableText(content.reason)}
-			</p>
-		);
+	if (isError) return <Msg role="alert" text="Couldn't read this file." />;
+	if (!content) return <BusyBox label="Loading file" />;
+	if (!content.available) return <Msg text={unavailableText(content.reason)} />;
 	const size = formatBytes(content.size ?? 0);
 	if (content.kind === "image" || content.kind === "pdf")
 		return (
@@ -478,11 +417,7 @@ export function FileBody({
 			/>
 		);
 	if (content.kind === "binary")
-		return (
-			<p className="ds-empty text-left p-4 m-0" role="status">
-				Binary file ({size}). Not shown.
-			</p>
-		);
+		return <Msg text={`Binary file (${size}). Not shown.`} />;
 	if (content.kind === "sensitive" && secret) return secret(onReveal);
 	if (content.kind === "sensitive")
 		return (
@@ -496,21 +431,13 @@ export function FileBody({
 					</strong>{" "}
 					(keys, tokens or passwords). Showing it puts them on this screen.
 				</p>
-				<button
-					type="button"
-					className="ds-btn ds-focus-ring"
-					onClick={onReveal}
-				>
+				<Btn cls="ds-btn ds-focus-ring" onClick={onReveal}>
 					Show
-				</button>
+				</Btn>
 			</div>
 		);
 	if (content.kind === "too_large")
-		return (
-			<p className="ds-empty text-left p-4 m-0" role="status">
-				This image is too large to show ({size}).
-			</p>
-		);
+		return <Msg text={`This image is too large to show (${size}).`} />;
 	return (
 		<div className="fv-text [&_.ds-code-line.fv-hl]:bg-[var(--ds-surface-active)]">
 			{content.truncated && (
@@ -553,15 +480,8 @@ function TreeFolder({
 	current,
 	currentIsDir,
 	depth,
-}: {
-	agentId: string;
-	path: string;
-	current: string;
-	currentIsDir: boolean;
-	depth: number;
-}) {
-	const q = useTree(agentId, path);
-	const t = q.data;
+}: Omit<TreeP, "e"> & { path: string }) {
+	const t = useTree(agentId, path).data;
 	if (!t?.available) return null;
 	return (
 		<ul
@@ -582,19 +502,7 @@ function TreeFolder({
 	);
 }
 
-function TreeRow({
-	agentId,
-	e,
-	current,
-	currentIsDir,
-	depth,
-}: {
-	agentId: string;
-	e: FileEntry;
-	current: string;
-	currentIsDir: boolean;
-	depth: number;
-}) {
+function TreeRow({ agentId, e, current, currentIsDir, depth }: TreeP) {
 	const onPath = current === e.path || current.startsWith(`${e.path}/`);
 	const [open, setOpen] = useState(onPath);
 	useEffect(() => {
@@ -603,16 +511,16 @@ function TreeRow({
 	const dir = e.kind === "dir";
 	return (
 		<li>
-			<button
-				type="button"
-				className={`fv-node${current === e.path ? " is-current" : ""}`}
+			<Btn
+				cls={`fv-node${current === e.path ? " is-current" : ""}`}
 				aria-expanded={dir ? open : undefined}
 				aria-current={current === e.path ? "page" : undefined}
 				style={{ paddingInlineStart: 8 + depth * 14 }}
-				onClick={() => {
-					if (dir) setOpen(!open);
-					else navigate(fileRoute(agentId, e.path), { replace: true });
-				}}
+				onClick={() =>
+					dir
+						? setOpen(!open)
+						: navigate(fileRoute(agentId, e.path), { replace: true })
+				}
 			>
 				{dir ? (
 					<ChevronRightIcon
@@ -624,7 +532,7 @@ function TreeRow({
 				)}
 				<EntryIcon e={e} />
 				<span className="ds-ellipsis">{e.name}</span>
-			</button>
+			</Btn>
 			{dir && open && (
 				<TreeFolder
 					agentId={agentId}

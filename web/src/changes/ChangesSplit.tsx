@@ -1,5 +1,6 @@
 import { FileDiffIcon } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Btn } from "../components/ui/kit.tsx";
 import { observer } from "../lib/signals.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { canOpenChanges, canShowChanges, useChangesPeek } from "./data.ts";
@@ -128,9 +129,8 @@ export function ChangesToggle({
 	setOpen: (open: boolean) => void;
 }) {
 	return (
-		<button
-			type="button"
-			className={`d-btn sm cv-toggle${open ? " on" : ""}`}
+		<Btn
+			cls={`d-btn sm cv-toggle${open ? " on" : ""}`}
 			aria-pressed={open}
 			aria-keyshortcuts="Meta+Backslash Control+Backslash"
 			title={`${open ? "Hide" : "Show"} changes (${SHORTCUT_LABEL})`}
@@ -151,6 +151,6 @@ export function ChangesToggle({
 					</span>
 				</>
 			)}
-		</button>
+		</Btn>
 	);
 }

@@ -17,6 +17,7 @@ import type {
 	CommitAttribution,
 	TurnCheckpoint,
 } from "../api/types.ts";
+import { Btn, BusyBox, Ico, Msg } from "../components/ui/kit.tsx";
 import { ago, fullDate } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -67,6 +68,41 @@ function BranchLine({ s }: { s: ChangesSummary }) {
 	);
 }
 
+function SectionHead({
+	file,
+	sticky,
+	oldPath,
+}: {
+	file: ChangedFile;
+	sticky?: boolean;
+	oldPath?: boolean;
+}) {
+	const { dir, name } = splitPath(file.path);
+	return (
+		<h3 className={`cv-section-head${sticky ? " sticky" : ""}`}>
+			<StatusMark file={file} />
+			<span className="cv-name">
+				<span className="cv-base">{oldPath ? file.path : name}</span>
+				{oldPath ? (
+					file.oldPath && <span className="cv-dir">from {file.oldPath}</span>
+				) : (
+					<Dir dir={dir} />
+				)}
+			</span>
+			<Counts file={file} />
+		</h3>
+	);
+}
+
+type ExpandedP = {
+	agentId: string;
+	mode: "worktree" | "base";
+	file: ChangedFile;
+	layout: "split" | "unified";
+	root: React.RefObject<HTMLElement | null>;
+	current: boolean;
+};
+
 function ExpandedFile({
 	agentId,
 	mode,
@@ -74,14 +110,7 @@ function ExpandedFile({
 	layout,
 	root,
 	current,
-}: {
-	agentId: string;
-	mode: "worktree" | "base";
-	file: ChangedFile;
-	layout: "split" | "unified";
-	root: React.RefObject<HTMLElement | null>;
-	current: boolean;
-}) {
+}: ExpandedP) {
 	const ref = useRef<HTMLElement>(null);
 	const [seen, setSeen] = useState(false);
 	useEffect(() => {
@@ -100,7 +129,6 @@ function ExpandedFile({
 		io.observe(el);
 		return () => io.disconnect();
 	}, [seen, root]);
-	const { dir, name } = splitPath(file.path);
 	return (
 		<section
 			ref={ref}
@@ -108,14 +136,7 @@ function ExpandedFile({
 			data-path={file.path}
 			aria-label={file.path}
 		>
-			<h3 className="cv-section-head">
-				<StatusMark file={file} />
-				<span className="cv-name">
-					<span className="cv-base">{name}</span>
-					<Dir dir={dir} />
-				</span>
-				<Counts file={file} />
-			</h3>
+			<SectionHead file={file} />
 			<FileDiff
 				agentId={agentId}
 				mode={mode}
@@ -287,27 +308,25 @@ function ChangesPanelImpl({
 							</span>
 						)}
 					</h2>
-					<button
-						type="button"
-						className="d-btn sm icon"
+					<Btn
+						cls="d-btn sm icon"
 						aria-label="Close changes"
 						title={`Close (${SHORTCUT_LABEL})`}
 						onClick={onClose}
 					>
 						<XIcon aria-hidden="true" />
-					</button>
+					</Btn>
 				</div>
 				{!child && s?.repo && <BranchLine s={s} />}
 				<div className="flex items-center gap-1.5 min-w-0 flex-wrap">
 					{!child && (
 						<div className="cv-modes" role="radiogroup" aria-label="Compare">
 							{(["worktree", "base"] as const).map((m) => (
-								<button
+								<Btn
 									key={m}
-									type="button"
 									role="radio"
 									aria-checked={mode === m}
-									className={`cv-mode${mode === m ? " on" : ""}`}
+									cls={`cv-mode${mode === m ? " on" : ""}`}
 									title={
 										m === "base"
 											? `What the branch changed since ${s?.base?.ref ?? "the default branch"}, plus uncommitted work`
@@ -328,45 +347,38 @@ function ChangesPanelImpl({
 											{s.base.ahead}
 										</span>
 									)}
-								</button>
+								</Btn>
 							))}
 						</div>
 					)}
 					<span className="flex-1" />
-					<button
-						type="button"
-						className="d-btn sm icon"
+					<Btn
+						cls="d-btn sm icon"
 						aria-label="Previous file"
 						title="Previous file ( [ )"
 						disabled={!files.length}
 						onClick={() => step(-1)}
 					>
 						<ChevronUpIcon aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						className="d-btn sm icon"
+					</Btn>
+					<Btn
+						cls="d-btn sm icon"
 						aria-label="Next file"
 						title="Next file ( ] )"
 						disabled={!files.length}
 						onClick={() => step(1)}
 					>
 						<ChevronDownIcon aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						className="d-btn sm"
+					</Btn>
+					<Btn
+						cls="d-btn sm"
 						aria-pressed={expandAll}
 						disabled={!files.length}
 						onClick={() => setExpandAll((v) => !v)}
 					>
-						{expandAll ? (
-							<FoldVerticalIcon aria-hidden="true" />
-						) : (
-							<UnfoldVerticalIcon aria-hidden="true" />
-						)}
+						<Ico as={expandAll ? FoldVerticalIcon : UnfoldVerticalIcon} />
 						{expandAll ? "Collapse" : "Expand all"}
-					</button>
+					</Btn>
 				</div>
 			</header>
 			{child && (
@@ -457,28 +469,22 @@ function ChangesPanelImpl({
 				</details>
 			)}
 			{!s && q.isError && (
-				<p className="cv-empty" role="alert">
-					{q.errorText}{" "}
-					<button type="button" className="link" onClick={() => q.refetch()}>
-						Retry
-					</button>
-				</p>
+				<Msg
+					cls="cv-empty"
+					role="alert"
+					text={
+						<>
+							{q.errorText}{" "}
+							<Btn cls="link" onClick={() => q.refetch()}>
+								Retry
+							</Btn>
+						</>
+					}
+				/>
 			)}
-			{!s && !q.isError && (
-				<div className="cv-loading" aria-busy="true">
-					<span className="ds-sr">Loading changes</span>
-				</div>
-			)}
-			{s && !s.available && (
-				<p className="cv-empty" role="status">
-					{unavailableText(s)}
-				</p>
-			)}
-			{s?.available && s.total === 0 && (
-				<p className="cv-empty" role="status">
-					{title}
-				</p>
-			)}
+			{!s && !q.isError && <BusyBox cls="cv-loading" label="Loading changes" />}
+			{s && !s.available && <Msg cls="cv-empty" text={unavailableText(s)} />}
+			{s?.available && s.total === 0 && <Msg cls="cv-empty" text={title} />}
 			{s?.available && files.length > 0 && (
 				<>
 					<div className="flex-none max-h-[34%] overflow-y-auto border-b border-[var(--ds-border)] py-1">
@@ -505,9 +511,10 @@ function ChangesPanelImpl({
 						}
 					>
 						{missingRequested && !expandAll && (
-							<p className="cv-empty" role="status">
-								This file has no recorded edits in this part of the history.
-							</p>
+							<Msg
+								cls="cv-empty"
+								text="This file has no recorded edits in this part of the history."
+							/>
 						)}
 						{expandAll
 							? files.map((f) => (
@@ -523,16 +530,7 @@ function ChangesPanelImpl({
 								))
 							: current && (
 									<>
-										<h3 className="cv-section-head sticky">
-											<StatusMark file={current} />
-											<span className="cv-name">
-												<span className="cv-base">{current.path}</span>
-												{current.oldPath && (
-													<span className="cv-dir">from {current.oldPath}</span>
-												)}
-											</span>
-											<Counts file={current} />
-										</h3>
+										<SectionHead file={current} sticky oldPath />
 										<FileDiff
 											key={current.path}
 											agentId={id}
