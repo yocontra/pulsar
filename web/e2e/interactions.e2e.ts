@@ -83,7 +83,13 @@ test.describe("interactions", () => {
 			(await request.post(`${localhostBase()}${path}`, decision!)).ok(),
 		).toBe(true);
 		await expect(outcome).toContainText(/Allowed once by/);
+	});
 
+	test("Needs You groups requests and cross-agent flow", async ({
+		page,
+		request,
+		context,
+	}) => {
 		await change(request, { action: "restore" });
 		const [question, permission, plan, parent] = [
 			await agentId(request, "name=apparish-auth"),
@@ -115,6 +121,7 @@ test.describe("interactions", () => {
 		await card.getByRole("radio", { name: /OAuth/ }).check();
 		await card.getByRole("checkbox", { name: /staging/ }).check();
 		await card.getByRole("button", { name: /^Send answer/ }).click();
+		const outcome = page.locator(".prompt-outcome");
 		await proveInSheet(page);
 		await expect(outcome).toContainText("Answered: OAuth");
 		await change(request, { action: "answered-locally", id: plan });

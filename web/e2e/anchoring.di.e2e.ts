@@ -11,15 +11,13 @@ const reply = (tag: string) =>
 const markScreen = (p: Page) =>
 	scroller(p).evaluate((s) => {
 		const box = s.getBoundingClientRect();
-		const mark = Array.from(s.querySelectorAll(".ds-conv > *")).find((el) => {
-			const r = el.getBoundingClientRect();
-			return r.top >= box.top && r.top < box.bottom;
-		});
-		if (!mark) throw new Error("no turn on screen");
-		mark.setAttribute(
-			"data-e2e-mark",
-			String(mark.getBoundingClientRect().top),
-		);
+		const marks = Array.from(s.querySelectorAll(".ds-conv > *"))
+			.map((el) => ({ el, r: el.getBoundingClientRect() }))
+			.filter(({ r }) => r.top >= box.top && r.top < box.bottom)
+			.slice(0, 6);
+		if (!marks.length) throw new Error("no turn on screen");
+		for (const { el, r } of marks)
+			el.setAttribute("data-e2e-mark", String(r.top));
 	});
 
 const moved = (p: Page) =>

@@ -118,8 +118,21 @@ export function childChangesTest(phoneOverride?: boolean) {
 				});
 			},
 		);
-		await page.goto(`/#/s/${address}`);
-		await page.getByRole("button", { name: /^Changes/ }).click();
+		await page.addInitScript(() =>
+			localStorage.setItem("pulsar.changes.open", "0"),
+		);
+		await page.goto(`/?history=1#/s/${address}`);
+		await expect(
+			page
+				.getByRole("button", { name: /^Changes/ })
+				.filter({ visible: true })
+				.first(),
+		).toBeVisible();
+		await page
+			.getByRole("button", { name: /^Changes/ })
+			.filter({ visible: true })
+			.first()
+			.click();
 		await page
 			.getByRole("button", { name: "Earlier edits", exact: true })
 			.filter({ visible: true })

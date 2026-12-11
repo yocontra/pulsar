@@ -23,7 +23,12 @@ const cfg = (page: Page) =>
 		? {
 				title: "Can't Reach studio",
 				body: "Check that the Tailscale app is on, then try again.",
-				openLazy: () => page.getByTestId("tab-usage").click(),
+				openLazy: () =>
+					page.evaluate(() =>
+						document
+							.querySelector<HTMLElement>('[data-testid="tab-usage"]')
+							?.click(),
+					),
 				lazyShown: () => topPage(page).getByTestId("usage-total"),
 				home: () => page.getByTestId("tab-usage"),
 			}

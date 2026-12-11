@@ -61,11 +61,7 @@ async function watch(page: Page) {
 }
 
 test.describe("a deploy under an open phone app", () => {
-	test("lazy tabs still load from older build, and recover when older build disappears", async ({
-		page,
-		request,
-		errors,
-	}) => {
+	test("lazy tabs still load from older build", async ({ page, request }) => {
 		const a = stageBuild();
 		await serve(request, { root: a.root, webBuild: NO_UPDATE });
 		await openApp(page);
@@ -75,14 +71,21 @@ test.describe("a deploy under an open phone app", () => {
 		await expect(usageTotal(page)).toHaveText(/^\$[\d,.]+$/);
 		expect(seen).toEqual({ loads: 0, failed: false });
 		expect(await loadedEntry(page)).toBe(a.entry);
+	});
 
+	test("recovers when older build disappears", async ({
+		page,
+		request,
+		errors,
+	}) => {
+		const a = stageBuild();
 		await serve(request, { root: a.root, webBuild: NO_UPDATE });
 		await openApp(page);
-		const seen2 = await watch(page);
+		const seen = await watch(page);
 		await serve(request, { webBuild: NO_UPDATE });
 		await page.getByTestId("tab-usage").click();
 		await expect(usageTotal(page)).toHaveText(/^\$[\d,.]+$/);
-		expect(seen2).toEqual({ loads: 1, failed: false });
+		expect(seen).toEqual({ loads: 1, failed: false });
 		expect(await loadedEntry(page)).toBe(current().entry);
 		errors.splice(
 			0,

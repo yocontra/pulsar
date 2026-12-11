@@ -112,7 +112,7 @@ test("bars and pushed pages follow Appearance live and clear landscape insets", 
 
 	await page.setViewportSize({ width: 852, height: 393 });
 	await setInsets(page, LANDSCAPE, true);
-	await page.goto("/#/settings");
+	await page.goto("/?landscape=1#/settings");
 	const tabs = page.getByTestId("tabbar").locator("[data-testid^=tab-]");
 	await expect(tabs).toHaveCount(4);
 	for (const b of await tabs.evaluateAll((els) =>

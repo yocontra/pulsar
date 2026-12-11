@@ -81,7 +81,7 @@ export function BusyButton({
 }
 
 export const CTRL_CARD =
-	"flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-muted border border-border";
+	"ctrl-script-card flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-muted border border-border";
 export const CTRL_PROFILE_CARD = `${CTRL_CARD} bg-card`;
 export const CTRL_TOP = "flex items-center justify-between gap-2 min-w-0";
 export const CTRL_CMD =

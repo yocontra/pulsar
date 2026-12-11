@@ -1,5 +1,12 @@
 import { agentId, expect, test } from "./fixtures.ts";
-import { apiGet, isPhone, openComposer, PNG, plusMenu } from "./helpers.ts";
+import {
+	apiGet,
+	isPhone,
+	openComposer,
+	PNG,
+	plusMenu,
+	withMockSession,
+} from "./helpers.ts";
 
 function dispatch({
 	kind,
@@ -80,7 +87,7 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 	});
 	await expect(
 		page
-			.locator(".ds-turn--user")
+			.locator(".ds-turn--user, .ds-turn--peer.is-app")
 			.filter({ has: page.getByText(/Review/) })
 			.getByRole("list", { name: "Attachments" }),
 	).toContainText("notes.txt");
@@ -92,6 +99,7 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 		"/api/v1/agents?selector=harness=opencode%20machine=studio&limit=50",
 	);
 	const child = `${items.find((x) => x.subagents?.total)!.id}/sub:ses_mockkid`;
+	await withMockSession(page, request);
 	await page.goto(`/#/s/${encodeURIComponent(child)}`);
 	await expect(page.locator('[data-messaging="direct"]')).toBeVisible();
 	const c2 = page.locator("[data-subagent-page]").last().locator(".composer");
@@ -147,8 +155,14 @@ test("phone + menu OR desktop paste, drag-drop, preview, and unproven upload pro
 		files: [{ name: "dropped.md", type: "text/markdown", text: "# hi" }],
 	});
 	await expect(composer.getByTestId("attachment")).toHaveCount(3);
+	await page.evaluate(() => {
+		localStorage.clear();
+		sessionStorage.clear();
+	});
 
 	await page.addInitScript(() => {
+		localStorage.clear();
+		sessionStorage.clear();
 		(window as { __pulsarE2E?: object }).__pulsarE2E = {};
 	});
 	await page.goto("/");

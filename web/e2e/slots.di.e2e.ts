@@ -105,6 +105,7 @@ test("slots, settings sections, custom pages, and Cmd-K command providers work",
 	await expect(
 		page.locator('section[aria-labelledby="set-x-e2e"]'),
 	).toContainText("SECTION-DESKTOP");
+	await page.keyboard.press("Escape");
 	await page
 		.getByRole("navigation", { name: "Main" })
 		.getByRole("button", { name: "Search", exact: true })

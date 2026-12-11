@@ -128,13 +128,13 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 	).toContainText("Local · $0");
 
 	await mockPost(request, "usage", { empty: true });
-	await page.goto("/#/usage");
+	await page.reload();
 	await expect(u.getByRole("status")).toHaveText("No usage yet.");
 	await mockPost(request, "usage", { reset: true });
 	await page.route(/\/api\/v1\/usage(\?|$)/, (r) =>
 		r.fulfill({ status: 503, body: "{}" }),
 	);
-	await page.goto("/#/usage");
+	await page.reload();
 	await expect(u.getByRole("alert")).toContainText("Couldn't load usage.");
 	errors.splice(
 		0,

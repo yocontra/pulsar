@@ -78,7 +78,22 @@ test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple
 	await expect(
 		page.getByRole("treeitem", { name: /^apparish, project.*expanded/ }),
 	).toBeVisible();
-	await page.unroute(/\/ionic-lazy\./);
+});
+
+test("IonNav sets its animation transition after the lazy module loads", async ({
+	page,
+	request,
+}) => {
+	const id = await agentId(request, "name=codex@apparish");
+	await page.goto("/");
+	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
+	await page.evaluate(
+		(h) => {
+			location.hash = h;
+		},
+		`#/a/${encodeURIComponent(id)}`,
+	);
+	await page.locator(".transcript .ev:visible").first().waitFor();
 	await expect
 		.poll(() =>
 			page.evaluate(

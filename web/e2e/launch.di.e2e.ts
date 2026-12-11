@@ -70,7 +70,12 @@ test("start agent locally, handle trust/fail states, and validate machine settin
 		await mockPost(request, "launch/answer");
 		await expect(page).toHaveURL(/#\/a\//, { timeout: 15_000 });
 	}
+});
 
+test("first-turn settings match launch machine and refusal keeps message", async ({
+	page,
+	request,
+}) => {
 	await resetPasskeys(request);
 	await softAuthenticator(page);
 	await page.goto(`${localhostBase()}/#/new?machine=desk`);

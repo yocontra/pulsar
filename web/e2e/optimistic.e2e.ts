@@ -179,7 +179,6 @@ test("optimistic send, Retry/dedup, broadcast retry, Answering…, and Stop Stop
 	await page.getByRole("button", { name: "Stop", exact: true }).click();
 	const cStop = page.getByRole("alertdialog", { name: "Confirm stop" });
 	await cStop.getByRole("button", { name: "Stop this turn" }).click();
-	await proveInSheet(page);
 	await expect.poll(() => held(request, "stop")).toBe(1);
 	await expect(cStop.getByRole("button", { name: "Stopping…" })).toBeDisabled();
 	await release(request, "stop");

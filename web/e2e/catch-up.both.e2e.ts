@@ -94,6 +94,7 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 			page.getByRole("link", { name: "Open destination conversation" }),
 		).toBeVisible();
 	}
+	await page.unroute("**/api/v1/catch-up");
 	await page.unroute("**/api/v1/catch-up*");
 
 	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });

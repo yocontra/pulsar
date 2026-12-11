@@ -148,6 +148,20 @@ test.describe("ios gestures", () => {
 				sliding.evaluate((e) => (e as unknown as Sliding).getOpenAmount()),
 			)
 			.toBeGreaterThan(0);
+	});
+
+	test("swipe actions: Pin leads", async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await home(page);
+		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
+		const row = page
+			.locator("[data-tree-node] ion-item[data-agent]", {
+				hasText: "codex@apparish",
+			})
+			.first();
+		const b = (await row.boundingBox())!;
+		const cy = b.y + b.height / 2;
+		const sliding = row.locator("xpath=ancestor::ion-item-sliding");
 		await drag(page, { x: 30, y: cy }, { x: 140, y: cy });
 		await expect
 			.poll(() =>
@@ -159,6 +173,8 @@ test.describe("ios gestures", () => {
 			page.locator(".p-section h2", { hasText: "Pinned" }),
 		).toBeVisible();
 
+		await page.evaluate(() => localStorage.clear());
+		await home(page);
 		await openSession(page);
 		await page.getByRole("radio", { name: "Send now" }).tap();
 		await expect(page.locator("ion-nav")).toHaveJSProperty(
@@ -177,7 +193,6 @@ test.describe("ios gestures", () => {
 
 	test("long-press message, group composer sheet drag, and WebKit Prove Human approval", async ({
 		page,
-		request,
 	}) => {
 		await openSession(page, "omp@apparish");
 		const sheet = page.getByTestId("actions");
@@ -208,7 +223,9 @@ test.describe("ios gestures", () => {
 		expect(await top()).toBeLessThan(before - 100);
 		await mouseDrag(page, 190, (await top()) + 10, 790, 5, 10);
 		await expect(modal).toHaveCount(0);
+	});
 
+	test("WebKit Prove Human approval", async ({ page, request }) => {
 		test.skip(process.platform === "linux", "no WebAuthn in Linux WebKit");
 		await resetPasskeys(request);
 		await softAuthenticator(page);

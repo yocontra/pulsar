@@ -34,7 +34,6 @@ test.describe("desktop", () => {
 		).toBeVisible();
 
 		await page.locator("#filter").fill("");
-		await apparish.locator(".chev").click();
 		await page
 			.locator(".tree [data-agent]", { hasText: "apparish-auth" })
 			.first()
@@ -76,6 +75,10 @@ test.describe("desktop", () => {
 				.locator(".ds-lc span[style*='--ds-syn']")
 				.first(),
 		).toBeVisible({ timeout: 15_000 });
+		await reply
+			.locator('[data-streamdown="mermaid-block"]')
+			.first()
+			.scrollIntoViewIfNeeded();
 		await expect(
 			reply.locator("svg[aria-roledescription='sequence']"),
 		).toBeVisible({ timeout: 15_000 });
@@ -187,6 +190,7 @@ test.describe("desktop", () => {
 		await expect(page.locator(".tree .focused")).toHaveCount(1);
 		await expect(page).toHaveURL(/#\/broadcast/);
 
+		await page.evaluate(() => localStorage.clear());
 		await page.route("**/api/v1/**", (r) => r.abort("internetdisconnected"));
 		await page.goto("/");
 		await expect(page.locator("[data-failure=offline] h1")).toHaveText(

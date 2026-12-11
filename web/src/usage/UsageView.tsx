@@ -212,14 +212,11 @@ export function UsageView() {
 						className={selectCls}
 						aria-label="Machine"
 						value={filters.machine ?? ""}
-						onChange={(e) =>
-							e.currentTarget.value === "\0prices"
-								? setPrices(true)
-								: setFilters((f) => ({
-										...f,
-										machine: e.currentTarget.value || null,
-									}))
-						}
+						onChange={(e) => {
+							const value = e.currentTarget.value;
+							if (value === "\0prices") setPrices(true);
+							else setFilters((f) => ({ ...f, machine: value || null }));
+						}}
 					>
 						<option value="">All machines</option>
 						{report?.machines.map((m) => (
@@ -239,12 +236,13 @@ export function UsageView() {
 						className={selectCls}
 						aria-label="Harness"
 						value={filters.harness ?? ""}
-						onChange={(e) =>
+						onChange={(e) => {
+							const value = e.currentTarget.value;
 							setFilters((f) => ({
 								...f,
-								harness: e.currentTarget.value || null,
-							}))
-						}
+								harness: value || null,
+							}));
+						}}
 					>
 						<option value="">All harnesses</option>
 						{harnessesOf(report).map((h) => (

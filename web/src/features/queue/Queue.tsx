@@ -95,7 +95,7 @@ function Strip({ agentId, compact }: { agentId: string; compact: boolean }) {
 				) : (
 					<ChevronRightIcon aria-hidden="true" />
 				)}
-				<span className="flex-none font-semibold text-foreground">
+				<span className="q-title flex-none font-semibold text-foreground">
 					Queued ({items.length})
 				</span>
 				{!open && first && (

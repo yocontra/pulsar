@@ -29,6 +29,7 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		await page.keyboard.press("Alt+Shift+KeyM");
 		await help.getByRole("button", { name: "Close" }).click();
 		await page.reload();
+		await expect(welcome).toBeVisible();
 		await page.keyboard.press("Alt+Shift+KeyM");
 		await expect(page.locator("#bc-body")).toBeVisible();
 		await page.keyboard.press("Escape");

@@ -27,7 +27,7 @@ import {
 import { TurnReview } from "./TurnReview.tsx";
 
 export const CATCHUP_PAGE =
-	"d-page max-w-[900px] px-9 pt-7 pb-14 min-w-0 [overflow-wrap:anywhere] in-[[data-platform=phone]]:px-4 in-[[data-platform=phone]]:pt-3.5 in-[[data-platform=phone]]:pb-10 in-[ion-content]:px-4 in-[ion-content]:pt-3.5 in-[ion-content]:pb-10 [&_.ds-turnchg]:max-w-full [&_.ds-turnchg]:my-3";
+	"d-page catch-up max-w-[900px] px-9 pt-7 pb-14 min-w-0 [overflow-wrap:anywhere] in-[[data-platform=phone]]:px-4 in-[[data-platform=phone]]:pt-3.5 in-[[data-platform=phone]]:pb-10 in-[ion-content]:px-4 in-[ion-content]:pt-3.5 in-[ion-content]:pb-10 [&_.ds-turnchg]:max-w-full [&_.ds-turnchg]:my-3";
 const CHIP =
 	"inline-flex items-center gap-1.5 h-[26px] px-2.5 border border-[var(--d-line,var(--ds-border))] rounded-full bg-[var(--d-raised,var(--ds-surface))] text-[var(--ds-text-2)] font-inherit text-[12px] font-[550] cursor-pointer hover:text-foreground hover:border-[var(--d-line-strong,var(--ds-border-strong))]";
 const CHIP_ON =

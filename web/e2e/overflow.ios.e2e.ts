@@ -5,7 +5,7 @@ test.use({ viewport: { width: 320, height: 812 } });
 test.afterAll(({ request }) => restoreMock(request));
 
 const wide = (tag: string) =>
-	`https://example.com/a/really/long/url/without/breakpoints?q=${tag}_Supercalifragilisticexpialidocious\n\n/Users/someone/Projects/pulsar/web/src/features/git/components/AnotherVeryLongFileNameWithoutBreaks.tsx\n\n| c1 | c2 | c3 | c4 |\n| --- | --- | --- | --- |\n| long-cell-value-without-spaces | 1234567890 | https://example.com/long/url | x |\n\n\`\`\`sh\nbun x very-long-command --flag=value --another-flag=another-value\n\`\`\``;
+	`https://example.com/a/really/long/url/without/breakpoints?q=${tag}_Supercalifragilisticexpialidocious\n\n/Users/someone/Projects/pulsar/web/src/features/git/components/AnotherVeryLongFileNameWithoutBreaks.tsx\n\n| column one | column two | column three | column four | column five | column six |\n| --- | --- | --- | --- | --- | --- |\n| long-cell-value-without-spaces | another-long-cell-value | 1234567890 | x | y | https://example.com/long/url/in/table/cell |\n\n\`\`\`sh\nbun x very-long-command --flag=value --another-flag=another-value\n\`\`\``;
 
 test("long URLs, file paths, tables, diagrams, and math stay inside column at 320px", async ({
 	page,
@@ -16,11 +16,6 @@ test("long URLs, file paths, tables, diagrams, and math stay inside column at 32
 		name: "overflow-diagrams-320",
 		harness: "claude",
 		machine: "edge-18",
-	});
-	await mockRealtime(request, {
-		action: "transcript",
-		id,
-		text: "```mermaid\nflowchart LR\n  A[step one] --> B[step two]\n```\n\n$$\\sum_{k=0}^{r} 2^k$$",
 	});
 	const tag = `wide320x${Date.now().toString(36)}`;
 	for (const extra of [
@@ -34,6 +29,11 @@ test("long URLs, file paths, tables, diagrams, and math stay inside column at 32
 			text: wide(tag),
 			...extra,
 		});
+	await mockRealtime(request, {
+		action: "transcript",
+		id,
+		text: "```mermaid\nflowchart LR\n  A[step one] --> B[step two]\n```\n\n$$\\sum_{k=0}^{r} 2^k$$",
+	});
 	await page.goto(`/#/a/${encodeURIComponent(id)}`);
 	const c2 = page.locator(".ds-conv").first();
 	await expect(

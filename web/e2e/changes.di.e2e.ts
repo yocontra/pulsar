@@ -48,6 +48,9 @@ test.describe("changes", () => {
 		}
 
 		await page.goto(`/#/a/${encodeURIComponent(id)}`);
+		await expect(page.getByRole("button", { name: /^Changes/ })).toContainText(
+			"7",
+		);
 		await page.keyboard.press("ControlOrMeta+Backslash");
 		const p = page.getByRole("complementary", { name: "Changes" });
 		await expect(p.locator(".cv-file")).toHaveCount(7);
@@ -63,6 +66,9 @@ test.describe("changes", () => {
 		await p.getByRole("radio", { name: "Working tree" }).click();
 		await p.getByRole("button", { name: "Expand all" }).click();
 		await expect(p.locator(".cv-section")).toHaveCount(7);
+		await p.getByRole("button", { name: "Collapse" }).click();
+		await expect(p.locator(".cv-section")).toHaveCount(0);
+		await p.locator(".cv-file", { hasText: "recording.json" }).click();
 		await expectPointerCursors(page, "changes panel");
 		expect(await contrastFailures(page, ".cv-panel *")).toEqual([]);
 		await p.getByRole("button", { name: "Close changes" }).click();
@@ -70,6 +76,11 @@ test.describe("changes", () => {
 
 		await page.setViewportSize({ width: 2200, height: 1000 });
 		await page.goto(`/#/changes/${encodeURIComponent(id)}?f=NOTES.md`);
+		const handle = page.getByRole("separator", {
+			name: "Resize changes panel",
+		});
+		await handle.focus();
+		await page.keyboard.press("Home");
 		await p.locator(".cv-file", { hasText: "refresh.ts" }).first().click();
 		await expect(p.locator(".cv-diff.split")).toBeVisible();
 	});

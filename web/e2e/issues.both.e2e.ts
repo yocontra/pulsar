@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { agentId, expect, test } from "./fixtures.ts";
+import { agentId, expect, localhostBase, test } from "./fixtures.ts";
 import { isPhone, mockPost, openAgent } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
@@ -49,16 +49,12 @@ test.describe("issue card", () => {
 		else await page.keyboard.press("Escape");
 
 		const id = await agentId(request, "name=apparish-auth");
-		await page.goto("/");
+		await page.goto(`${phone ? localhostBase() : ""}/`);
 		if (phone) {
 			const project = page.locator(
 				'[data-tree-node="m:studio/p:apparish"] ion-item',
 			);
-			if (!(await project.isVisible()))
-				await page
-					.locator('[data-tree-node="m:studio"] ion-item')
-					.first()
-					.click();
+			await expect(project).toBeVisible();
 			await project.click();
 			await expect(
 				page

@@ -98,7 +98,7 @@ test.describe("subagent transcripts", () => {
 		});
 		await page.goto(`/#/s/${encodeURIComponent(child)}`);
 		const view = page.locator("[data-subagent-page]");
-		await page.getByRole("button", { name: "Find in messages" }).click();
+		await page.getByRole("button", { name: "Find in messages" }).last().click();
 		await view.getByRole("searchbox").fill("every caller");
 		await expect(view.locator("[data-find-current]")).toContainText(
 			"List every caller of refresh()",
@@ -119,7 +119,7 @@ test.describe("subagent transcripts", () => {
 				},
 			}),
 		);
-		await page.goto(`/#/s/${childEnc}`);
+		await page.reload();
 		const chat = page.locator(`[data-subagent-page="${child}"]:visible`);
 		const [routeSel, input] = [
 			chat.getByRole("combobox", { name: "Message route" }),

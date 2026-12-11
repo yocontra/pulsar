@@ -135,7 +135,7 @@ test.describe("git actions", () => {
 				codex.getByRole("button", { name: "Push", exact: true }).first(),
 			).toBeDisabled();
 			await page.goto(
-				`/#/a/${encodeURIComponent(await agentId(request, "name=omp@apparish"))}`,
+				`${localhostBase()}/#/a/${encodeURIComponent(await agentId(request, "name=omp@apparish"))}`,
 			);
 			await page.getByRole("button", { name: "More", exact: true }).click();
 			await expect(
@@ -183,6 +183,7 @@ test.describe("git actions", () => {
 		await dialog.getByLabel("Commit message").fill("Update the readme");
 		await dialog.getByRole("button", { name: "Commit", exact: true }).click();
 		await dialog.getByRole("button", { name: "Commit to main" }).click();
+		await proveInSheet(page);
 		await expectToast(page, "Push rejected: protected branch");
 		allow409(errors);
 	});

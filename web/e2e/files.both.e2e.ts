@@ -33,7 +33,7 @@ test.describe("file viewer", () => {
 			(u) => u.pathname === `/api/v1/subagents/${encodeURIComponent(child.id)}`,
 			(r) => r.fulfill({ json: { ...child, cwd: "/work/separate-child" } }),
 		);
-		await page.route(`${base}/*`, (r) => {
+		await page.route(`**${base}/**`, (r) => {
 			const p = new URL(r.request().url()).pathname.slice(base.length);
 			if (p === "/transcript")
 				return r.fulfill({

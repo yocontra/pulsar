@@ -57,6 +57,9 @@ test("platform styling, metrics, tab scroll/history, back button, pushed hide, a
 		document.documentElement.style.setProperty("font-size", "23px"),
 	);
 	expect(await barMetrics(page)).toEqual(m);
+	await page.evaluate(() =>
+		document.documentElement.style.setProperty("font-size", "17px"),
+	);
 
 	const n = await page.evaluate(
 		async () =>

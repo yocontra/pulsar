@@ -50,7 +50,7 @@ test("wide Home opens a recent session beside the tree and explains empty recent
 		route.fulfill({ json: { items: [] } }),
 	);
 	await page.setViewportSize({ width: 669, height: 951 });
-	await page.goto("/#/");
+	await page.goto("/?empty=1#/");
 	await expect(recent).toHaveText(/No recent sessions/);
 	await expect(
 		page.getByRole("button", { name: "New agent", exact: true }),

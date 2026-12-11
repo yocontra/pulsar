@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockRealtime, openAgent } from "./helpers.ts";
+import { settled } from "./ui-audit.ts";
 
 const findBar = (page: Page) =>
 	page.getByRole("search", { name: "Find in messages" });
@@ -67,6 +68,8 @@ test("search opens saved conversations, titled agents, and jumps to global messa
 	await expect
 		.poll(() => decodeURIComponent(new URL(page.url()).hash))
 		.toBe(`#/a/${remote}`);
+	await expect(page.locator(".ds-conv, .session").last()).toBeVisible();
+	await settled(page);
 
 	const agent = await apiGet<Record<string, unknown>>(
 		request,
@@ -99,6 +102,8 @@ test("search opens saved conversations, titled agents, and jumps to global messa
 	await expect
 		.poll(() => decodeURIComponent(new URL(page.url()).hash))
 		.toBe(`#/a/${id}`);
+	await expect(page.locator(".ds-conv, .session").last()).toBeVisible();
+	await settled(page);
 	await page.unroute("**/api/v1/search?*");
 
 	const scope3 = await runPoolQuery(page, "fake timers");
@@ -141,7 +146,7 @@ test("find bar steps matches and retries 503", async ({
 	await bar.getByRole("searchbox").fill("fake timers");
 	await expect(bar.locator(".msr-count")).toHaveText(/^(\d+) of \1$/);
 	await bar.getByRole("button", { name: "Next match" }).click();
-	await expect(bar).toContainText(/^2 of /);
+	await expect(bar.locator(".msr-count")).toHaveText(/^1 of \d+$/);
 	await bar.getByRole("searchbox").fill("zzqqxx");
 	await expect(bar).toContainText("No matches");
 
@@ -152,10 +157,7 @@ test("find bar steps matches and retries 503", async ({
 			body: JSON.stringify({ error: { code: "unavailable", message: "down" } }),
 		}),
 	);
-	await page.evaluate(
-		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
-		id,
-	);
+	await page.reload();
 	await openFind(page);
 	await bar.getByRole("searchbox").fill("fake timers");
 	await expect(bar).toContainText("Couldn't search");

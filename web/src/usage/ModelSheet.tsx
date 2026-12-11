@@ -162,9 +162,10 @@ function PriceForm({
 						<input
 							inputMode="decimal"
 							value={v[f.key]}
-							onChange={(e) =>
-								setV((o) => ({ ...o, [f.key]: e.currentTarget.value }))
-							}
+							onChange={(e) => {
+								const val = e.currentTarget.value;
+								setV((o) => ({ ...o, [f.key]: val }));
+							}}
 							aria-invalid={
 								v[f.key].trim() !== "" &&
 								!(Number(v[f.key]) >= 0 && Number(v[f.key]) <= 10_000)

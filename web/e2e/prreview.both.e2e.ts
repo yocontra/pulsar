@@ -174,6 +174,11 @@ test.describe("PR review", () => {
 		await expectToast(page, "line must be part of the diff");
 
 		await refresh.getByRole("button", { name: "Mark reviewed" }).click();
+		await page.reload();
+		await view.getByRole("tab", { name: /Files/ }).click();
+		await expect(
+			refresh.getByRole("button", { name: "Reviewed", exact: true }),
+		).toHaveAttribute("aria-pressed", "true");
 		await view.getByRole("button", { name: "Submit review" }).click();
 		const form = page.getByRole("dialog", { name: "Submit review" });
 		await form.getByRole("radio", { name: /Request changes/ }).check();
@@ -184,20 +189,17 @@ test.describe("PR review", () => {
 		});
 		const submit = form.getByRole("button", { name: "Submit review" });
 		await submit.click();
+		await proveInSheet(page);
 		await expect(form.getByRole("alert")).toContainText(
 			"The pull request changed",
 		);
 		await form.getByRole("button", { name: "Cancel" }).click();
-		await page.reload();
-		await expect(
-			refresh.getByRole("button", { name: "Reviewed", exact: true }),
-		).toHaveAttribute("aria-pressed", "true");
 		await view.getByRole("button", { name: "Submit review" }).click();
 		await form
 			.getByRole("button", { name: "Use draft on this revision" })
 			.click();
 		await submit.click();
-		await expectToast(page, "Review submitted");
+		await expectToast(page, "Changes requested");
 		allow409(errors);
 	});
 });

@@ -47,7 +47,7 @@ test("mobile home paginates machines, opens group composer, and opens PR out", a
 
 	await page
 		.locator("[data-tree-node] ion-item[data-agent]", {
-			hasText: "codex@apparish",
+			hasText: "apparish-auth",
 		})
 		.first()
 		.click();

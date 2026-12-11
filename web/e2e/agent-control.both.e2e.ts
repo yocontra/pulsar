@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
 import {
+	apiGet,
 	expectNoHorizontalOverflow,
 	isPhone,
 	mockPost,
@@ -72,17 +73,32 @@ test.describe("Agent control, checkpoints & attribution", () => {
 	}) => {
 		const phone = isPhone();
 		if (phone) await page.setViewportSize(VIEWPORTS.mini);
+		const { items } = await apiGet<{ items: { id: string }[] }>(
+			request,
+			`/api/v1/agents?selector=${encodeURIComponent("name=codex@apparish machine=studio")}`,
+		);
+		const codex = items[0]!;
+		const codexId = codex.id;
+		await page.route("**/api/v1/recent*", async (route) => {
+			const res = await route.fetch();
+			const body = (await res.json()) as { items: { id: string }[] };
+			await route.fulfill({
+				response: res,
+				json: {
+					items: [codex, ...body.items.filter((x) => x.id !== codexId)].slice(
+						0,
+						10,
+					),
+				},
+			});
+		});
 		await withMockSession(page, request);
 		await expect(
 			page
 				.getByText("Auditing billing webhook idempotency & PR #1402 edge cases")
 				.first(),
 		).toBeVisible();
-
-		const codexId = await agentId(
-			request,
-			"name=codex@apparish machine=studio",
-		);
+		await page.unroute("**/api/v1/recent*");
 		const titleLoc = () =>
 			phone
 				? page.locator(".p-nav-title h1").last()
@@ -121,7 +137,7 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		);
 		await cp.getByLabel("Checkpoint label").fill("Snapshot");
 		await cp.getByRole("button", { name: "Create checkpoint" }).click();
-		await expect(cp.getByText("Snapshot")).toBeVisible();
+		await expect(cp.getByText("Snapshot", { exact: true })).toBeVisible();
 		const target = cp
 			.locator(".ctrl-script-card")
 			.filter({ hasText: "cp_codex_1" });
@@ -144,6 +160,7 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		await expect(titleLoc()).toHaveText(forkName);
 		if (phone) {
 			await page.evaluate(() => (location.hash = "#/"));
+			await page.getByRole("button", { name: /Archived \(/ }).click();
 			await page
 				.getByRole("button", { name: "Unarchive billing-cleanup", exact: true })
 				.click();

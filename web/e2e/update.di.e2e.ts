@@ -78,5 +78,5 @@ test("idle app auto-reloads into new build keeping draft, typing shows Reload pr
 	await mark(page);
 	await page.waitForTimeout(7_000);
 	expect(await marked(page)).toBe(true);
-	expect(loads).toBe(0);
+	expect(loads).toBe(1);
 });

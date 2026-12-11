@@ -155,6 +155,7 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 	);
 	await page.reload();
 	expect(new URL((await receipt).url()).searchParams.get("nonce")).toBe(nonce);
+	await expect(ld.getByText(/tmux attach -t pulsar-/)).toBeVisible();
 	await mockPost(request, "launch/answer");
 	await expect(page).toHaveURL(/#\/a\/codex%3A/);
 	const aborted = errors.indexOf("Failed to load resource: net::ERR_FAILED");
