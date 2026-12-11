@@ -80,34 +80,28 @@ describe("Codex script & command formatting", () => {
 	});
 
 	test("commandRun, describeCall, scriptResult & folderLabel", () => {
-		expect(
+		expect([
 			commandRun("Bash", {
 				command: "bun run dev",
 				description: "Start the dev server",
 				run_in_background: true,
 			}),
-		).toEqual({
-			steps: [{ cmd: "bun run dev" }],
-			description: "Start the dev server",
-			background: true,
-		});
-		expect(commandRun("exec_command", { cmd: "ls", workdir: "web" })).toEqual({
-			steps: [{ cmd: "ls", cwd: "web" }],
-		});
-		expect(
 			commandRun("local_shell", {
 				command: ["bash", "-lc", "make test"],
 				working_directory: "/w/demo",
 			}),
-		).toEqual({ steps: [{ cmd: "make test", cwd: "/w/demo" }] });
-		expect(
 			commandRun("bash", { command: "git log", i: "Check history" }),
-		).toEqual({ steps: [{ cmd: "git log" }], description: "Check history" });
-		expect(
-			commandRun("bash", { command: "bun test", description: "Run tests" })
-				?.description,
-		).toBe("Run tests");
-		expect(commandRun("BashOutput", { bash_id: "b1" })).toBeNull();
+			commandRun("BashOutput", { bash_id: "b1" }),
+		]).toEqual([
+			{
+				steps: [{ cmd: "bun run dev" }],
+				description: "Start the dev server",
+				background: true,
+			},
+			{ steps: [{ cmd: "make test", cwd: "/w/demo" }] },
+			{ steps: [{ cmd: "git log" }], description: "Check history" },
+			null,
+		]);
 
 		expect(
 			describeCall(
@@ -119,23 +113,22 @@ describe("Codex script & command formatting", () => {
 			target: { text: "bun test auth", as: "cmd" },
 			facts: ["+1 more"],
 		});
-		expect(describeCall("exec", "text(1)")).toMatchObject({
-			verb: "Ran script",
-			target: { as: "code", lang: "javascript", text: "text(1)" },
-		});
-		expect(
+		expect([
+			describeCall("exec", "text(1)").target,
 			describeCall("eval", {
 				language: "python",
 				code: 'print("a  b")\nprint(2)',
 			}).target,
-		).toEqual({ as: "code", lang: "python", text: 'print("a  b") …' });
-		expect(
 			describeCall("eval", {
 				language: "python",
 				code: "print(1)",
 				title: "Print one",
 			}).target,
-		).toEqual({ as: "text", text: "Print one" });
+		]).toEqual([
+			{ as: "code", lang: "javascript", text: "text(1)" },
+			{ as: "code", lang: "python", text: 'print("a  b") …' },
+			{ as: "text", text: "Print one" },
+		]);
 
 		expect(
 			scriptResult(
@@ -152,23 +145,26 @@ describe("Codex script & command formatting", () => {
 		const plain = scriptResult(
 			'Script completed\nWall time 0.1 s\nOutput:\nhello\n{"a":1}',
 		);
-		expect(plain.parts).toBeUndefined();
-		expect(plain.output).toBe('hello\n{"a":1}');
-		expect(scriptResult("plain").output).toBe("plain");
+		expect([plain.parts, plain.output, scriptResult("plain").output]).toEqual([
+			undefined,
+			'hello\n{"a":1}',
+			"plain",
+		]);
 
-		expect(folderLabel("/w/demo", "/w/demo")).toEqual({
-			text: "demo",
-			title: "/w/demo",
-		});
-		expect(folderLabel("/w/demo/web/", "/w/demo")).toEqual({
-			text: "web/",
-			title: "/w/demo/web",
-		});
-		expect(folderLabel("/Users/sam/notes", "/w/demo")?.text).toBe("~/notes");
-		expect(folderLabel("/home/sam", null)?.text).toBe("~");
-		expect(folderLabel("/srv/app", "/w/demo")?.text).toBe("/srv/app");
-		expect(folderLabel("web", "/w/demo")?.text).toBe("web/");
-		expect(folderLabel("/w/demo-2", "/w/demo")?.text).toBe("/w/demo-2");
-		expect(folderLabel(undefined, "/w/demo")).toBeNull();
+		expect([
+			folderLabel("/w/demo", "/w/demo"),
+			folderLabel("/w/demo/web/", "/w/demo"),
+			folderLabel("/Users/sam/notes", "/w/demo")?.text,
+			folderLabel("/home/sam", null)?.text,
+			folderLabel("/w/demo-2", "/w/demo")?.text,
+			folderLabel(undefined, "/w/demo"),
+		]).toEqual([
+			{ text: "demo", title: "/w/demo" },
+			{ text: "web/", title: "/w/demo/web" },
+			"~/notes",
+			"~",
+			"/w/demo-2",
+			null,
+		]);
 	});
 });

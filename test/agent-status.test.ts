@@ -47,7 +47,7 @@ function withService(
 }
 
 describe("agent:status transitions", () => {
-	test("first sighting is silent, repeated statuses dedupe, idle settles with backdated timestamp & flaps suppress", async () => {
+	test("dedupe, settled timestamps, flaps & unknown transitions", async () => {
 		await withService(0, ({ svc, events, upsert, moves }) => {
 			at(0);
 			const a = upsert("idle");
@@ -57,13 +57,10 @@ describe("agent:status transitions", () => {
 			svc.registry.setStatus(a, "busy");
 			at(2000);
 			svc.registry.setStatus(a, "idle");
-			expect(moves()).toEqual(["idle->busy", "busy->idle"]);
-			expect(events[0]).toEqual({
-				agentId: a.id,
-				from: "idle",
-				to: "busy",
-				at: T0 + 1000,
-			});
+			expect([moves(), events[0]]).toEqual([
+				["idle->busy", "busy->idle"],
+				{ agentId: a.id, from: "idle", to: "busy", at: T0 + 1000 },
+			]);
 		});
 
 		await withService(4000, ({ svc, events, upsert, moves }) => {
@@ -76,8 +73,10 @@ describe("agent:status transitions", () => {
 			svc.registry.setStatus(a, "idle");
 			expect(moves()).toEqual(["idle->busy"]);
 			svc.registry.settleIdle(T0 + 14_000);
-			expect(moves()).toEqual(["idle->busy", "busy->idle"]);
-			expect(events[1]!.at).toBe(T0 + 10_000);
+			expect([moves(), events[1]!.at]).toEqual([
+				["idle->busy", "busy->idle"],
+				T0 + 10_000,
+			]);
 		});
 
 		await withService(4000, ({ svc, upsert, moves }) => {

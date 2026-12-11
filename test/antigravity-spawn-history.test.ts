@@ -109,42 +109,49 @@ test("managed Antigravity history joins successful native calls only to exact im
 				);
 				const list = async (older: boolean) =>
 					(await rig.service.subagents.list(agent.id, undefined, older)).items;
-				expect((await list(false)).every((r) => r.callId === null)).toBe(true);
+				const live = await list(false);
 				const history = await list(true);
-				expect(history).toHaveLength(8);
 				const id = (k: string) =>
 					`${agent.id}/sub:${k === first ? hash(first) : k}`;
-				expect(
+				expect([
+					live.every((r) => r.callId === null),
+					history.length,
 					history
 						.filter((r) => r.callId)
 						.map((r) => [r.id, r.callId, r.parentSubId])
 						.sort(),
-				).toEqual(
+				]).toEqual([
+					true,
+					8,
 					[
 						[id(first), firstCall, null],
 						[id(second), secondCall, null],
 						[id(nested), nestedCall, id(first)],
 					].sort(),
-				);
-				expect((await list(false)).every((r) => r.callId === null)).toBe(true);
+				]);
 
 				new SessionHistory(rig.store, "test").remember(agent);
 				const fresh = createServiceRig({ store: rig.store, machine: "test" });
 				try {
-					expect(fresh.service.registry.get(agent.id)).toBeUndefined();
 					const rows = (await fresh.service.subagents.list(agent.id)).items;
-					expect(rows).toHaveLength(history.length);
-					expect(
+					expect([
+						fresh.service.registry.get(agent.id),
+						rows.length,
 						rows.every(
 							(r) =>
 								r.archived && r.state === "done" && !r.parentMessageRecipient,
 						),
-					).toBe(true);
-					expect(rows.find((r) => r.id === id(first))?.callId).toBe(firstCall);
-					expect(rows.find((r) => r.id === id(second))?.callId).toBe(
+						rows.find((r) => r.id === id(first))?.callId,
+						rows.find((r) => r.id === id(second))?.callId,
+						await fresh.service.subagents.row(id(second)),
+					]).toEqual([
+						undefined,
+						history.length,
+						true,
+						firstCall,
 						secondCall,
-					);
-					expect(await fresh.service.subagents.row(id(second))).toBeUndefined();
+						undefined,
+					]);
 				} finally {
 					fresh.close();
 				}

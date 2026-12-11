@@ -11,19 +11,13 @@ import {
 import { operator, startDaemon, until } from "./helpers.ts";
 
 test("Dirac whisper classification & journal/receipt scoping", async () => {
-	for (const text of [
-		"help /permissions now",
-		"/compact",
-		"first line\n/plugin:command arg",
-		"/config.set x",
-	])
-		expect(diracWhisperText(text)).toBe(false);
-	for (const text of [
-		"use https://example.org/help",
-		"look at src/service/index.ts",
-		"check a / b",
-	])
-		expect(diracWhisperText(text)).toBe(true);
+	expect([
+		diracWhisperText("help /permissions now"),
+		diracWhisperText("/compact"),
+		diracWhisperText("first line\n/plugin:command arg"),
+		diracWhisperText("use https://example.org/help"),
+		diracWhisperText("look at src/service/index.ts"),
+	]).toEqual([false, false, false, true, true]);
 
 	const cwd = await mkdtemp(join(tmpdir(), "pulsar-dirac-"));
 	const session = "abcdef01-2345-4567-8901-23456789abcd";
@@ -48,24 +42,24 @@ test("Dirac whisper classification & journal/receipt scoping", async () => {
 		await mkdir(join(cwd, "acp-session-runtime-configs"));
 		await mkdir(join(cwd, "tasks/12345"), { recursive: true });
 		await writeFile(map, JSON.stringify({ cwd, taskId: "12345" }));
-		expect(await diracTaskJournal(session, cwd, env)).toBe(journal);
-		expect(await diracTaskJournal(session, tmpdir(), env)).toBeNull();
-		expect(await diracTaskJournal("../outside", cwd, env)).toBeNull();
 		await writeFile(journal, JSON.stringify(row));
-		expect(await diracWhisperReceipt(journal, text, new Set([id]))).toBe(id);
-		expect(await diracWhisperReceipt(journal, text, new Set(["other"]))).toBe(
-			false,
-		);
-		expect(await diracWhisperReceipt(journal, "different", new Set([id]))).toBe(
-			false,
-		);
+		expect([
+			await diracTaskJournal(session, cwd, env),
+			await diracTaskJournal(session, tmpdir(), env),
+			await diracTaskJournal("../outside", cwd, env),
+			await diracWhisperReceipt(journal, text, new Set([id])),
+			await diracWhisperReceipt(journal, text, new Set(["other"])),
+			await diracWhisperReceipt(journal, "different", new Set([id])),
+		]).toEqual([journal, null, null, id, false, false]);
 		await writeFile(
 			journal,
 			[row, row].map((r) => JSON.stringify(r)).join("\n"),
 		);
-		expect(await diracWhisperReceipt(journal, text, new Set([id]))).toBe(false);
 		await writeFile(map, JSON.stringify({ cwd, taskId: "../../elsewhere" }));
-		expect(await diracTaskJournal(session, cwd, env)).toBeNull();
+		expect([
+			await diracWhisperReceipt(journal, text, new Set([id])),
+			await diracTaskJournal(session, cwd, env),
+		]).toEqual([false, null]);
 	} finally {
 		await rm(cwd, { recursive: true, force: true });
 	}

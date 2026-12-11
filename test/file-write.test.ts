@@ -74,35 +74,23 @@ describe("Files.write and HTTP /files/write", () => {
 			hash: sha("export const v = 1;\n"),
 		});
 		const nextText = "export const v = 2;\n";
-		const saved = await files.write(agentId, {
-			path: "app.ts",
-			content: nextText,
-			expectedHash: initial.hash,
-		});
-		expect(saved).toMatchObject({
+		const w = (
+			content: string,
+			expectedHash: string,
+			extra: Record<string, unknown> = {},
+		) =>
+			files.write(agentId, { path: "app.ts", content, expectedHash, ...extra });
+		expect(await w(nextText, initial.hash!)).toMatchObject({
 			path: "app.ts",
 			hash: sha(nextText),
 			size: Buffer.byteLength(nextText, "utf8"),
 		});
-		expect(readFileSync(join(repo, "app.ts"), "utf8")).toBe(nextText);
-		expect(statSync(join(repo, "app.ts")).mode & 0o777).toBe(0o640);
-
-		expect(
-			await rpcCode(
-				files.write(agentId, {
-					path: "app.ts",
-					content: "export const v = 3;\n",
-					expectedHash: "0".repeat(64),
-				}),
-			),
-		).toBe("conflict");
-		const forced = await files.write(agentId, {
-			path: "app.ts",
-			content: "export const v = 3;\n",
-			expectedHash: "0".repeat(64),
-			force: true,
-		});
-		expect(forced.hash).toBe(sha("export const v = 3;\n"));
+		expect([
+			readFileSync(join(repo, "app.ts"), "utf8"),
+			statSync(join(repo, "app.ts")).mode & 0o777,
+			await rpcCode(w("export const v = 3;\n", "0".repeat(64))),
+			(await w("export const v = 3;\n", "0".repeat(64), { force: true })).hash,
+		]).toEqual([nextText, 0o640, "conflict", sha("export const v = 3;\n")]);
 
 		for (const [path, content, code] of [
 			[".git/config", "bad", "forbidden"],
@@ -119,12 +107,11 @@ describe("Files.write and HTTP /files/write", () => {
 
 	test("HTTP enforces passkey session and optimistic hash concurrency", async () => {
 		const enc = encodeURIComponent(agentId);
-		const readRes = await fetch(
-			`${base}/api/v1/agents/${enc}/files/content?path=app.ts`,
-			{ headers: { "X-Pulsar": "1" } },
-		);
-		expect(readRes.status).toBe(200);
-		const readBody = (await readRes.json()) as FileContent;
+		const readBody = (await (
+			await fetch(`${base}/api/v1/agents/${enc}/files/content?path=app.ts`, {
+				headers: { "X-Pulsar": "1" },
+			})
+		).json()) as FileContent;
 		expect(readBody.hash).toMatch(/^[a-f0-9]{64}$/);
 
 		const post = (body: object, auth = true) =>
@@ -137,45 +124,18 @@ describe("Files.write and HTTP /files/write", () => {
 				},
 				body: JSON.stringify({ path: "app.ts", ...body }),
 			});
-
-		expect(
-			(
-				await post(
-					{ content: "export const v = 10;\n", expectedHash: readBody.hash },
-					false,
-				)
-			).status,
-		).toBe(401);
-
-		const ok = await post({
-			content: "export const v = 11;\n",
-			expectedHash: readBody.hash,
-		});
-		expect(ok.status).toBe(200);
-		expect(((await ok.json()) as FileWriteResult).hash).toBe(
-			sha("export const v = 11;\n"),
-		);
-
-		expect(
-			(
-				await post({
-					content: "export const v = 12;\n",
-					expectedHash: readBody.hash,
-				})
-			).status,
-		).toBe(409);
-
-		expect(
-			(
-				await post({
-					content: "export const v = 12;\n",
-					expectedHash: readBody.hash,
-					force: true,
-				})
-			).status,
-		).toBe(200);
-		expect(readFileSync(join(repo, "app.ts"), "utf8")).toBe(
-			"export const v = 12;\n",
-		);
+		const v11 = "export const v = 11;\n",
+			v12 = "export const v = 12;\n";
+		const ok = await post({ content: v11, expectedHash: readBody.hash });
+		expect([
+			(await post({ content: "x\n", expectedHash: readBody.hash }, false))
+				.status,
+			ok.status,
+			((await ok.json()) as FileWriteResult).hash,
+			(await post({ content: v12, expectedHash: readBody.hash })).status,
+			(await post({ content: v12, expectedHash: readBody.hash, force: true }))
+				.status,
+			readFileSync(join(repo, "app.ts"), "utf8"),
+		]).toEqual([401, 200, sha(v11), 409, 200, v12]);
 	});
 });

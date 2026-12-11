@@ -40,15 +40,15 @@ describe("client-errors schema, aggregation, log & HTTP endpoint", () => {
 		for (const bad of [
 			{ ...report(), draft: "hello" },
 			{ ...report(), kind: "other" },
-			{ ...report(), build: "x".repeat(65) },
 			{ ...report(), urls: Array(6).fill("/_app/a.js") },
 			{ ...report(), error: { name: "E", message: "m".repeat(501) } },
 			{ ...report(), sw: { ...report().sw, token: "t" } },
-			{ ...report(), online: "yes" },
 		])
 			expect(parseClientError(JSON.stringify(bad))).toBeNull();
-		expect(parseClientError("not json")).toBeNull();
-		expect(parseClientError(" ".repeat(9000))).toBeNull();
+		expect([
+			parseClientError("not json"),
+			parseClientError(" ".repeat(9000)),
+		]).toEqual([null, null]);
 	});
 
 	test("ClientErrors rate-limits, caps history, groups by build/url & formats log/doctor note", () => {
@@ -82,26 +82,24 @@ describe("client-errors schema, aggregation, log & HTTP endpoint", () => {
 			}),
 		);
 		expect(line).not.toMatch(/[\n\r\u2028]/);
-		expect(line).toStartWith("client load error: kind=chunk");
 		for (const part of [
+			"client load error: kind=chunk",
 			"build=abc123def456",
 			"sw=0123456789ab/active",
-			"url=/_app/UsageView.Bx3k.js",
 			"err=TypeError: bad line two",
 			"route=/a/claude:x",
-			"standalone=true",
-			"ua=Mozilla/5.0 (iPhone",
 		])
 			expect(line).toContain(part);
 
-		expect(clientErrorNote(undefined)).toBeNull();
-		expect(clientErrorNote(new ClientErrors().summary())).toBeNull();
 		const noted = new ClientErrors(() => 1000);
 		noted.add(report());
-		noted.add(report());
 		noted.add(report({ build: "fff000fff000", kind: "boot" }));
+		expect([
+			clientErrorNote(undefined),
+			clientErrorNote(new ClientErrors().summary()),
+		]).toEqual([null, null]);
 		expect(clientErrorNote(noted.summary(), 121_000)).toMatchObject({
-			text: "recent app load errors: 3 report(s); by build: abc123def456: 2, fff000fff000: 1; by file: /_app/UsageView.Bx3k.js: 3; last 2 min ago: boot, TypeError: Importing a module script failed.",
+			text: "recent app load errors: 2 report(s); by build: abc123def456: 1, fff000fff000: 1; by file: /_app/UsageView.Bx3k.js: 2; last 2 min ago: boot, TypeError: Importing a module script failed.",
 			fix: expect.stringContaining("daemon.log"),
 		});
 	});

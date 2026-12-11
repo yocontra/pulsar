@@ -12,7 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
-import { loadavg, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { Daemon } from "../src/daemon.ts";
@@ -42,40 +42,41 @@ const record =
 		}
 		return real(...args);
 	};
-const original = { ...realChildProcess };
+const original = { ...realChildProcess },
+	originalFs = { ...realFs };
 mock.module("node:child_process", () => ({
 	...original,
 	execFileSync: record("execFileSync", original.execFileSync),
 	spawnSync: record("spawnSync", original.spawnSync),
 	execSync: record("execSync", original.execSync),
 }));
-const originalFs = { ...realFs };
-const FS_SYNC = Object.keys(originalFs).filter(
-	(k) =>
-		k.endsWith("Sync") &&
-		typeof (originalFs as Record<string, unknown>)[k] === "function",
-);
 mock.module("node:fs", () => ({
 	...originalFs,
 	...Object.fromEntries(
-		FS_SYNC.map((k) => [
-			k,
-			record(
+		Object.keys(originalFs)
+			.filter(
+				(k) =>
+					k.endsWith("Sync") &&
+					typeof (originalFs as Record<string, unknown>)[k] === "function",
+			)
+			.map((k) => [
 				k,
-				(originalFs as unknown as Record<string, (...a: never[]) => unknown>)[
-					k
-				]!,
-			),
-		]),
+				record(
+					k,
+					(originalFs as unknown as Record<string, (...a: never[]) => unknown>)[
+						k
+					]!,
+				),
+			]),
 	),
 }));
 
-const root = mkdtempSync(join(tmpdir(), "pulsar-loop-"));
-const bin = join(root, "bin");
-const marks = join(root, "marks");
-const claudeDir = join(root, "claude");
-const repo = join(root, "repo");
-const home = join(root, "home");
+const root = mkdtempSync(join(tmpdir(), "pulsar-loop-")),
+	bin = join(root, "bin"),
+	marks = join(root, "marks"),
+	claudeDir = join(root, "claude"),
+	repo = join(root, "repo"),
+	home = join(root, "home");
 for (const d of [bin, marks, join(claudeDir, "sessions"), repo, home])
 	mkdirSync(d, { recursive: true });
 
@@ -230,22 +231,19 @@ describe("daemon event loop under slow child processes", () => {
 				httpP50: Math.round(pct(httpMs, 50)),
 				httpMax: Math.round(Math.max(...httpMs)),
 				lagP99: Math.round(lag.percentile(99) / 1e6),
-				lagMax: Math.round(lag.max / 1e6),
 				psCalls: hits("ps") - before.ps,
 				gitCalls: hits("git") - before.git,
 				controlLagP99: Math.round(controlP99),
-				load: Math.round(loadavg()[0]!),
-				lastStall: daemon.service.lag.stats().lastStall,
 			};
-			console.log(`event-loop under slow binaries: ${JSON.stringify(report)}`);
-			expect(report.psCalls + report.gitCalls).toBeGreaterThan(0);
-			expect(report.samples).toBeGreaterThan(20);
-			expect(hits("opencode")).toBeGreaterThan(0);
-			expect(report.socketP50).toBeLessThan(100);
-			expect(report.httpP50).toBeLessThan(100);
-			expect(report.socketMax).toBeLessThan(SLOW_SECONDS * 1000);
-			expect(report.httpMax).toBeLessThan(SLOW_SECONDS * 1000);
-			expect(report.lagP99).toBeLessThan(report.controlLagP99 + LAG_BUDGET_MS);
+			expect([
+				report.psCalls + report.gitCalls > 0,
+				report.samples > 20,
+				hits("opencode") > 0,
+				report.socketP50 < 100 && report.httpP50 < 100,
+				report.socketMax < SLOW_SECONDS * 1000 &&
+					report.httpMax < SLOW_SECONDS * 1000,
+				report.lagP99 < report.controlLagP99 + LAG_BUDGET_MS,
+			]).toEqual([true, true, true, true, true, true]);
 		},
 		WINDOW_MS + 60_000,
 	);

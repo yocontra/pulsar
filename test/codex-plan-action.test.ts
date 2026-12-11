@@ -103,14 +103,13 @@ test("Codex plan action requires human proof, checks freshness and starts at mos
 				const actPath = `${agentPath}/controls/plan`;
 				const modes = async () =>
 					(await rig.json<AgentModes>(`${agentPath}/modes`)).body.codexPlan;
-				const planId = (await modes())!.id;
-				expect(
-					(await rig.json<AgentModes>(`${agentPath}/modes`)).body.codexPlan,
-				).toMatchObject({
-					text: plan,
-				});
-				expect((await rig.post(actPath, { planId })).status).toBe(401);
-				expect(starts).toHaveLength(0);
+				const first = (await modes())!;
+				const planId = first.id;
+				expect([
+					first.text,
+					(await rig.post(actPath, { planId })).status,
+					starts.length,
+				]).toEqual([plan, 401, 0]);
 
 				const { token } = await rig.startSession({ label: "Fixture" });
 				const submit = async (id: string) => {
