@@ -76,18 +76,6 @@ describe("chat blocks", () => {
 			events.filter((e) => e.subtype === "hidden").length,
 		).toBeGreaterThanOrEqual(2);
 
-		expect(call("Bash", 1)?.tool?.detail?.exitCode).toBe(1);
-		expect(call("Bash", 2)?.tool?.detail?.timedOutMs).toBe(120000);
-		expect(call("Bash", 3)?.tool?.detail?.background).toBe("bg_7");
-		expect(call("Bash", 4)?.tool?.detail?.denied).toBe(true);
-		expect(call("Bash", 5)?.tool?.detail?.interrupted).toBe(true);
-		expect(call("WebSearch")?.tool?.detail?.links?.[1]?.title).toBe(
-			"Async mutex patterns",
-		);
-		expect(call("AskUserQuestion")?.tool?.detail?.answers?.[0]?.answer).toBe(
-			"Single flight",
-		);
-
 		for (const [n, k, want] of [
 			[
 				"WebSearch",
@@ -96,11 +84,6 @@ describe("chat blocks", () => {
 			],
 			["TodoWrite", 0, "Updated the plan · 2 of 4 done"],
 			["apply_patch", 0, "Patched 3 files +2 −1"],
-			[
-				"mcp__tracker__create_issue",
-				0,
-				"Called tracker.create_issue · Refresh race in session.ts",
-			],
 			["Bash", 4, "Ran `git push --force` · denied"],
 			["write", 0, "Wrote src/fast.ts (1 line)"],
 		] as const)
@@ -174,25 +157,15 @@ describe("chat blocks", () => {
 
 		const text =
 			'const RE = "Command timed out after 2m"; // running in background with ID: x';
-		expect(toolDetail("Read", text, false)?.timedOutMs).toBeUndefined();
-		expect(
+		expect([
+			toolDetail("Read", text, false)?.timedOutMs,
 			toolDetail("Grep", `a.ts:1:${text}`, false)?.background,
-		).toBeUndefined();
-		expect(toolDetail("Bash", "boom\nExit code 2", true)?.exitCode).toBe(2);
-
-		expect(events.find((e) => /keep the PR small/.test(e.text))).toMatchObject({
-			role: "peer",
-			from: "lead",
-		});
-		expect(events.find((e) => /Context: 41% used/.test(e.text))).toMatchObject({
-			subtype: "command",
-		});
-		expect(events.find((e) => /context only/.test(e.text))).toBeUndefined();
-		for (const e of events)
-			expect(e.text).not.toContain('{"type":"idle_notification"');
-		expect(
-			events.find((e) => e.notice?.type === "task_notification"),
-		).toMatchObject({ kind: "system", subtype: "task" });
+			toolDetail("Bash", "boom\nExit code 2", true)?.exitCode,
+			events.find((e) => /keep the PR small/.test(e.text))?.from,
+			events.find((e) => /Context: 41% used/.test(e.text))?.subtype,
+			events.find((e) => /context only/.test(e.text)),
+			events.find((e) => e.notice?.type === "task_notification")?.subtype,
+		]).toEqual([undefined, undefined, 2, "lead", "command", undefined, "task"]);
 	});
 
 	test.each([

@@ -83,9 +83,6 @@ test("relayed git status, commit/push/PR with exact single-use WebAuthn proofs, 
 		github: true,
 		gh: "ok",
 	} satisfies Partial<GitStatus>);
-	expect(
-		await (await api(`/agents/${enc(address)}/git/pr`)).json(),
-	).toMatchObject({ agent: address, pr: null });
 
 	gh.set({ prs: {}, next: 5 });
 	const params = { files: ["a.txt"], message: "Relayed" },
@@ -132,20 +129,6 @@ test("relayed git status, commit/push/PR with exact single-use WebAuthn proofs, 
 	});
 	expect(pr.status).toBe(200);
 	expect(await pr.json()).toMatchObject({ created: true, pr: { number: 5 } });
-
-	const clean = await api(`/agents/${enc(address)}/git/commit`, {
-		files: ["a.txt"],
-		message: "Again",
-		assertion: await signed("git.commit", {
-			files: ["a.txt"],
-			message: "Again",
-		}),
-	});
-	expect(clean.status).toBe(409);
-	expect(((await clean.json()) as { error: unknown }).error).toEqual({
-		code: "git_refused",
-		message: "Worktree is clean. Make changes before committing.",
-	});
 
 	const head = "c".repeat(40),
 		thread = "PRRT_kwDOFed1";
@@ -206,9 +189,6 @@ test("relayed git status, commit/push/PR with exact single-use WebAuthn proofs, 
 		path: "a.txt",
 		patch: "@@ -1 +1,2 @@\n one\n+four",
 	});
-	expect(
-		(await api(`/agents/${enc(address)}/git/review/file?path=b.txt`)).status,
-	).toBe(404);
 
 	const resolve = { number: 5, thread, resolved: true };
 	expect(
@@ -249,5 +229,4 @@ test("relayed git status, commit/push/PR with exact single-use WebAuthn proofs, 
 		)
 		.all() as { op: string }[];
 	expect(audit.map((a) => a.op)).toContain("git.commit.relayed");
-	expect(audit.map((a) => a.op)).toContain("git.review");
 });

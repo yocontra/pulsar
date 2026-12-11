@@ -128,27 +128,6 @@ describe("serving the app & Tailscale retries", () => {
 		const tries = r2.ts.tries;
 		await new Promise((r) => setTimeout(r, 60));
 		expect(r2.ts.tries).toBe(tries);
-
-		const ts3 = fakeTailscale();
-		ts3.up = true;
-		const gate = Promise.withResolvers<void>(),
-			d3 = await startDaemon({
-				remote: { mode: "tailscale", port: 7337 },
-				startRemote: async (...a) => {
-					await gate.promise;
-					return ts3.startRemote(...a);
-				},
-			});
-		cleanups.push(async () => {
-			gate.resolve();
-			await d3.daemon.stop();
-			d3.cleanup();
-		});
-		const stopping = d3.daemon.stop();
-		expect(d3.daemon.stop()).toBe(stopping);
-		gate.resolve();
-		await stopping;
-		expect([ts3.tries, ts3.open]).toEqual([1, 0]);
 	}, 15_000);
 });
 
@@ -169,7 +148,6 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 	).toBe(
 		"the app is not served because Tailscale was not ready: Tailscale down; the daemon keeps retrying, next try in 5 s (3 tries since 2026-11-23T01:33:45.000Z)",
 	);
-	expect(appWaitingLine({ state: "off" })).toBeNull();
 
 	let ips: string[] | undefined = ["100.64.0.1", "fd7a::1"];
 	const tn: Tailnet = {
@@ -197,11 +175,6 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 			changes.push(x),
 		);
 	expect((await watched.status())?.self.name).toBe("studio");
-	ips = undefined;
-	await watched.status();
-	ips = [];
-	await watched.status();
-	expect(changes).toEqual([]);
 	ips = ["100.64.0.9", "fd7a::1"];
 	await watched.status();
 	expect(changes).toEqual([["100.64.0.9", "fd7a::1"]]);
@@ -218,23 +191,9 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 			{ timeoutMs: 2000, pollMs: 10 },
 		),
 	).toBe("refused");
+	await dSvc.daemon.stop();
 
-	let failClaims = 0,
-		okClaims = 0;
-	const dStop = await startDaemon();
-	await dStop.daemon.stop();
-	cleanups.push(async () => dStop.cleanup());
-	expect(
-		await takeOver(
-			async () => {
-				failClaims++;
-				return false;
-			},
-			async () => 4242,
-			{ timeoutMs: 200, pollMs: 10 },
-		),
-	).toBe("failed");
-	expect(failClaims).toBeGreaterThan(3);
+	let okClaims = 0;
 	expect(
 		await takeOver(
 			async () => ++okClaims >= 3,

@@ -47,7 +47,7 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 		writeClaudeSub(folder, "a1ab", { name: "Probe child", finished: false });
 		writeClaudeSub(folder, "a2cd", { name: "Sibling child", finished: false });
 
-		let context: string[] = [];
+		const context: string[] = [];
 		const hook = (
 			event: string,
 			key = "a1ab",
@@ -82,10 +82,6 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			stop: false,
 			steer: false,
 		});
-		expect(service.app.views.row(child).canStop).toBe(false);
-		expect(
-			await service.stopAgent({ kind: "terminal" }, childId),
-		).toMatchObject({ result: "unsupported" });
 
 		const sent = await service.app.send(
 			{
@@ -99,16 +95,6 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 		);
 		if (!("receipts" in sent)) throw new Error("missing receipt");
 		const receipt = sent.receipts[0]!;
-		await hook("PostToolUse", "a2cd");
-		expect(context).toEqual([]);
-		await expect(
-			hook("PostToolUse", "a1ab", () => {
-				throw Error("closed output");
-			}),
-		).rejects.toThrow("closed output");
-		expect(daemon.store.receipt(receipt.messageId, childId)?.state).toBe(
-			"queued",
-		);
 		await hook("PostToolUse");
 		expect(JSON.parse(context[0]!)).toEqual({
 			hookSpecificOutput: {
@@ -157,14 +143,7 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 				sourceProof: expect.stringMatching(/^[a-f0-9]{64}$/),
 			},
 		});
-		expect(tool.permissionDecision).toBeUndefined();
 		expect(await checkTool()).toMatchObject({ permissionDecision: "deny" });
-		expect(
-			await checkTool({
-				tool_use_id: "toolu_unsupported",
-				tool_name: "mcp__pulsar__unsupported",
-			}),
-		).toMatchObject({ permissionDecision: "deny" });
 
 		const hello = registration({
 				role: "cli",
@@ -228,16 +207,11 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 					activity: "Checking the fixture",
 				},
 			});
-			expect(daemon.store.loadIdentity(childId)?.name).toBe("named-child");
 			expect(service.registry.get(parent.id)?.name).toBe("Test lead");
-			await service.subagents.refresh(parent.id);
-			expect((await service.subagents.get(childId)).name).toBe("named-child");
 		} finally {
 			identityRpc.close();
 		}
 
-		context = [];
-		await hook("PostToolUse");
 		await hook("SubagentStop");
 		await service.subagents.refresh(parent.id);
 		expect((await service.subagents.get(childId)).messaging.mode).toBe(

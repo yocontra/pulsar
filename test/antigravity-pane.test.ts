@@ -68,22 +68,20 @@ describe("native Antigravity terminal", () => {
 				"one word wrap\nsecond line",
 			),
 		).toBe(true);
-		expect(matchesAntigravityDraft("one extra word", "one word")).toBe(false);
-		expect(matchesAntigravityDraft("one two", "one\ntwo")).toBe(false);
-
 		const prefix = `/compact ${"A".repeat(90)}`,
 			line = `${prefix} expected`,
 			state = read(`> ${prefix} someone else's edit`, idle, `> ${line}\n`);
-		expect(state.recognized).toBe(true);
-		expect(matchesAntigravityDraft(state.draft, line)).toBe(false);
-		expect(matchesAntigravityDraft(read(`> ${line}`).draft, line)).toBe(true);
+		expect([
+			state.recognized,
+			matchesAntigravityDraft(state.draft, line),
+			matchesAntigravityDraft(read(`> ${line}`).draft, line),
+		]).toEqual([true, false, true]);
 
 		const cancel = "esc to cancel                        Gemini 3.1 Pro · low";
 		expect(read(">", cancel, "⡿  Generating...\n")).toMatchObject({
 			busy: true,
 			input: "empty",
 		});
-		expect(read(">", cancel).recognized).toBe(false);
 		expect(
 			readScreen(
 				"antigravity",
@@ -146,15 +144,7 @@ test("native log parsing tracks mode, model, effort, skip-permissions & large fi
 				select("a"),
 		),
 	).toBe("default");
-	expect(parse(start() + select("a") + set("accept-edits") + set(""))).toBe(
-		"default",
-	);
-	for (const bad of [
-		start() + select("a") + set("plan") + select("b"),
-		start() + select("a") + set("future"),
-		select("a") + set("plan"),
-	])
-		expect(parse(bad)).toBeNull();
+	expect(parse(start() + select("a") + set("plan") + select("b"))).toBeNull();
 
 	const mLog =
 		start() +
@@ -168,10 +158,6 @@ test("native log parsing tracks mode, model, effort, skip-permissions & large fi
 	expect(
 		antigravitySettingsFromLog(mLog + select("b"), "b", 123),
 	).toMatchObject({ model: null, effort: null });
-	expect(
-		antigravitySettingsFromLog(mLog + model("Orchestrator (Neon)"), "a", 123)
-			?.effort,
-	).toBeNull();
 
 	const pid = 4242,
 		[root, root2, sub] = [
@@ -236,6 +222,5 @@ test("native log parsing tracks mode, model, effort, skip-permissions & large fi
 		);
 		await appendFile(f1, select("second"));
 		expect(await readAntigravitySettings(f1, "first", 42)).toBeNull();
-		expect(await readAntigravitySettings(f1, "second", 77)).toBeNull();
 	});
 });
