@@ -94,6 +94,7 @@ import {
 	type UsagePrice,
 	type UsageReport,
 	type UserSessionInfo,
+	type YoloResult,
 } from "./types.ts";
 
 export type FailureKind = "offline" | "daemon-down" | "forbidden" | "http";
@@ -650,6 +651,16 @@ export const api = {
 			{ mode },
 			{ reason: "control" },
 		),
+	setYolo: (agentId: string, enabled: boolean) =>
+		!enabled && !agentId.includes("/")
+			? post<YoloResult>(`/agents/${enc(agentId)}/yolo`, { enabled: false })
+			: api.actPost<YoloResult>(
+					"agents.yolo",
+					{ agent: agentId },
+					`/agents/${enc(agentId)}/yolo`,
+					{ enabled },
+					{ reason: "control" },
+				),
 	runCommand: (agentId: string, line: string) =>
 		api.actPost<ControlResult>(
 			"agents.command",

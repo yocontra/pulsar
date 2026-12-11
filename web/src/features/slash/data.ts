@@ -9,6 +9,7 @@ import type {
 	AgentRow,
 	CommandCatalog,
 	ControlResult,
+	YoloResult,
 } from "../../api/types.ts";
 import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 import { showToast } from "../../lib/store.ts";
@@ -90,6 +91,30 @@ export async function switchMode(
 	}
 }
 
+/** Toggles daemon-level YOLO auto-approve; a toast says what happened. */
+export async function toggleYolo(
+	agent: AgentRow,
+	enabled: boolean,
+): Promise<YoloResult | null> {
+	try {
+		const r = await api.setYolo(agent.id, enabled);
+		showToast(
+			enabled
+				? `YOLO auto-approve enabled for ${agent.name}${r.approvedPending ? ` (approved ${r.approvedPending} pending)` : ""}`
+				: `YOLO auto-approve turned off for ${agent.name}`,
+			"ok",
+		);
+		return r;
+	} catch (e) {
+		if (e instanceof ProveCancelled) return null;
+		showToast(
+			`Couldn't ${enabled ? "enable" : "disable"} YOLO for ${agent.name}: ${e instanceof ApiError ? e.message : (e as Error).message}`,
+			"warn",
+		);
+		return null;
+	}
+}
+
 /** The phone's mode picker: an action sheet of the agent's modes. */
 export async function chooseMode(agent: AgentRow) {
 	let m: AgentModes;
@@ -102,7 +127,8 @@ export async function chooseMode(agent: AgentRow) {
 		);
 		return;
 	}
-	if (!m.modes.length && !m.current) {
+	const yolo = Boolean(m.yolo ?? agent.yolo);
+	if (!m.modes.length && !m.current && !m.canYolo && !yolo) {
 		showToast(m.reason ?? "This agent has no modes", "warn");
 		return;
 	}
@@ -110,10 +136,11 @@ export async function chooseMode(agent: AgentRow) {
 	await showActions({
 		header: "Mode",
 		subHeader: [
+			yolo ? "YOLO auto-approve active" : null,
 			m.current
 				? `Now: ${m.modes.find((x) => x.id === m.current)?.label ?? m.current}${m.live ? "" : " (last seen)"}`
 				: null,
-			m.canSwitch ? m.note : m.reason,
+			m.modes.length > 0 ? (m.canSwitch ? m.note : m.reason) : null,
 		]
 			.filter(Boolean)
 			.join(" · "),
@@ -123,6 +150,22 @@ export async function chooseMode(agent: AgentRow) {
 				disabled: !m.canSwitch || x.id === m.current,
 				handler: () => void switchMode(agent, x.id, x.label),
 			})),
+			...(yolo
+				? [
+						{
+							text: "Turn off YOLO (Auto-approve)",
+							role: "destructive" as const,
+							handler: () => void toggleYolo(agent, false),
+						},
+					]
+				: m.canYolo
+					? [
+							{
+								text: "YOLO (Auto-approve)",
+								handler: () => void toggleYolo(agent, true),
+							},
+						]
+					: []),
 			{ text: "Cancel", role: "cancel" as const },
 		],
 	});

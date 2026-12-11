@@ -46,6 +46,7 @@ export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"queue.promote": "agent",
 	"settings.integrations": "machine",
 	"agents.mode": "agent",
+	"agents.yolo": "agent",
 	"agents.plan": "agent",
 	"agents.command": "agent",
 	"scripts.run": "agent",

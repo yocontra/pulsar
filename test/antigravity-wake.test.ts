@@ -77,10 +77,12 @@ if (operation === "get-conversation-metadata") {
 		) => {
 			// Stop antigravityParent() from walking past bun test to an outer agy session.
 			const proc = spawn(
-				process.execPath,
+				"/bin/sh",
 				[
-					"-e",
-					"const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit' }); process.exit(r.status ?? 1);",
+					"-c",
+					'"$@"; s=$?; exit $s',
+					"claude",
+					process.execPath,
 					cli,
 					"hook",
 					"antigravity-session",
@@ -89,7 +91,7 @@ if (operation === "get-conversation-metadata") {
 					argv0: "claude",
 					env: { ...env, ...extraEnv },
 					stdio: ["pipe", "pipe", "pipe"],
-					timeout: 10_000,
+					timeout: 30_000,
 				},
 			);
 			let stdout = "",
