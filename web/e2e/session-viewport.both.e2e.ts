@@ -92,6 +92,9 @@ test("session fills viewport, grows composer, and keeps dock pinned on scroll", 
 	await expect.poll(fromEnd).toBeLessThan(2);
 	await input.fill("");
 	await input.blur();
+	await expect
+		.poll(async () => (await dock.boundingBox())!.height)
+		.toBeCloseTo(initialHeight, 0);
 	const before = await dock.boundingBox();
 	if (mobile) await scrollConversationUp(scroller, "top");
 	else {

@@ -108,9 +108,10 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 		else await route.fulfill({ response });
 	});
 	await page.getByRole("button", { name: "Send reviewed handoff" }).click();
+	await expect.poll(() => sends.length).toBe(1);
 	await page.reload();
 	await page.getByRole("button", { name: "Retry same send" }).click();
-	expect(sends).toHaveLength(2);
+	await expect.poll(() => sends).toHaveLength(2);
 	expect(sends[1]).toEqual(sends[0]);
 	await page
 		.getByRole("link", { name: "Open destination conversation" })
