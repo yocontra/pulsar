@@ -355,6 +355,7 @@ export function registerExtensionControls(
 	harness: string,
 	pi: ControlApi,
 	context: () => ControlContext | undefined,
+	approvalMode?: () => Promise<string | undefined> | undefined,
 ) {
 	client.on("interrupt", (data) => {
 		const { requestId } = data as { requestId: string };
@@ -392,7 +393,12 @@ export function registerExtensionControls(
 				const ctx = context();
 				if (!ctx)
 					return { result: "unsupported", detail: "No active session context" };
-				return await answerControl(req, { pi, ctx, harness });
+				const reply = await answerControl(req, { pi, ctx, harness });
+				if (req.kind === "mode.get" && harness === "omp") {
+					const policy = await approvalMode?.();
+					if (policy) reply.permissionPolicy = policy;
+				}
+				return reply;
 			} catch (e) {
 				return { result: "failed", detail: (e as Error).message };
 			}

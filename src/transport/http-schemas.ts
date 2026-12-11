@@ -318,6 +318,7 @@ export const CheckpointCreateBody = actingObj({
 	eventId: optionalText(200),
 });
 export const TerminalOpenBody = actingObj({
+	expectedPid: int(2, 2147483647).optional(),
 	mode: z.enum(["attach", "shell"]).optional(),
 	cols: int(20, 400).optional(),
 	rows: int(5, 150).optional(),

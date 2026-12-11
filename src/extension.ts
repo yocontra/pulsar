@@ -121,6 +121,28 @@ interface HostApi extends OmpChildApi {
 
 export { answerControl } from "./extension-controls.ts";
 
+// Keep this literal import in the extension entry point. OMP supplies the
+// active settings instance, including project and command-line overrides.
+export async function ompApprovalMode(): Promise<string | undefined> {
+	try {
+		const { settings } = await import("@oh-my-pi/pi-coding-agent");
+		const id = "tools.approvalMode";
+		const value =
+			settings.rawValue?.({ id, segments: id.split("."), definition: {} }) ??
+			settings.get?.(id);
+		if (
+			value === "yolo" ||
+			value === "always-ask" ||
+			value === "always-ask-cached" ||
+			value === "write"
+		)
+			return value;
+	} catch {
+		// Older hosts may not expose their settings.
+	}
+	return undefined;
+}
+
 export default function pulsarExtension(
 	pi: HostApi,
 	opts: {
@@ -442,7 +464,13 @@ export default function pulsarExtension(
 		notify("resume_key", { key: resumeKey, ...defined({ file }) });
 	}
 
-	registerExtensionControls(client, harness, pi, () => ctx);
+	registerExtensionControls(
+		client,
+		harness,
+		pi,
+		() => ctx,
+		() => (harness === "omp" && !isSub(ctx) ? ompApprovalMode() : undefined),
+	);
 
 	let status: "busy" | "idle" | null = null;
 	const setStatus = (next: "busy" | "idle") => {

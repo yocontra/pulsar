@@ -230,11 +230,16 @@ function TerminalDrawerImpl({
 	agentId,
 	mode,
 	nonce,
+	expectedPid,
+	onClose,
 }: {
+	expectedPid?: number;
+	onClose?: () => void;
 	agentId: string;
 	mode: TerminalMode;
 	nonce: number;
 }) {
+	const [retry, setRetry] = useState(0);
 	const [session, setSession] = useState<TerminalSessionInfo | null>(null);
 	const [status, setStatus] = useState<
 		"connecting" | "live" | "exited" | "error"
@@ -262,18 +267,31 @@ function TerminalDrawerImpl({
 	);
 	const bump = () => setRenderVer((v) => v + 1);
 
-	const flushInput = (overrideId?: string) => {
+	const writes = useRef(Promise.resolve());
+	const flushInput = () => {
 		clearTimeout(inputTimerRef.current);
 		inputTimerRef.current = undefined;
 		const data = pendingInputRef.current,
-			id = overrideId ?? termIdRef.current;
+			id = termIdRef.current;
 		if (!data || !id) return;
 		pendingInputRef.current = "";
-		void api.terminalInput(id, data).catch(() => {});
+		writes.current = writes.current
+			.then(async () => {
+				if (termIdRef.current === id) await api.terminalInput(id, data);
+			})
+			.catch(() => {
+				if (termIdRef.current === id) {
+					termIdRef.current = null;
+					setStatus("error");
+					setErrorText(
+						"Terminal input could not be confirmed. Check the session before retrying.",
+					);
+				}
+			});
 	};
 
 	const sendInput = (data: string) => {
-		if (!data || !termIdRef.current || status === "exited") return;
+		if (!data || !termIdRef.current || status !== "live") return;
 		pendingInputRef.current += data;
 		if (data.includes("\r") || data.includes("\n") || data.includes("\x03"))
 			return flushInput();
@@ -300,6 +318,7 @@ function TerminalDrawerImpl({
 				const initial = dimsRef.current;
 				const { terminal } = await api.openTerminal(agentId, {
 					mode,
+					expectedPid,
 					cols: initial.cols,
 					rows: initial.rows,
 				});
@@ -309,7 +328,7 @@ function TerminalDrawerImpl({
 				termIdRef.current = terminal.id;
 				lastSentDimsRef.current = { cols: initial.cols, rows: initial.rows };
 				setSession(terminal);
-				setTimeout(() => inputRef.current?.focus(), 0);
+				if (!expectedPid) setTimeout(() => inputRef.current?.focus(), 0);
 
 				const res = await fetch(
 					`${API_BASE}/terminals/${encodeURIComponent(terminal.id)}/stream`,
@@ -321,6 +340,7 @@ function TerminalDrawerImpl({
 					},
 				);
 				if (!res.ok || !res.body) throw new ApiError("http", res.status, null);
+				let exited = false;
 				await readSseStream(res.body, {
 					shouldStop: () => cancelled,
 					onFrame: ({ event: ev, data }) => {
@@ -342,14 +362,23 @@ function TerminalDrawerImpl({
 								applyChunk(bufRef.current, parsed.chunk);
 								bump();
 							} else if (ev === "exit") {
+								exited = true;
+								termIdRef.current = null;
 								setExitCode(parsed.exitCode ?? 0);
 								setStatus("exited");
 							}
 						} catch {}
 					},
 				});
+				if (!cancelled && !exited)
+					throw Error(
+						"Terminal disconnected. Reconnect to see the current prompt.",
+					);
 			} catch (err) {
-				if (cancelled || (err as Error).name === "AbortError") return;
+				if (cancelled) return;
+				termIdRef.current = null;
+				clearTimeout(inputTimerRef.current);
+				pendingInputRef.current = "";
 				setStatus("error");
 				setErrorText(
 					err instanceof Error ? err.message : "Could not open terminal.",
@@ -360,12 +389,14 @@ function TerminalDrawerImpl({
 		return () => {
 			cancelled = true;
 			clearTimeout(inputTimerRef.current);
+			inputTimerRef.current = undefined;
+			writes.current = Promise.resolve();
 			abort.abort();
 			const idToClose = openedId ?? termIdRef.current;
 			termIdRef.current = null;
 			if (idToClose) void api.closeTerminal(idToClose).catch(() => {});
 		};
-	}, [agentId, mode, nonce]);
+	}, [agentId, mode, nonce, expectedPid, retry]);
 
 	useEffect(() => {
 		const el = screenRef.current,
@@ -387,7 +418,11 @@ function TerminalDrawerImpl({
 				setDims({ cols, rows });
 			const id = termIdRef.current,
 				last = lastSentDimsRef.current;
-			if (id && (!last || last.cols !== cols || last.rows !== rows)) {
+			if (
+				!expectedPid &&
+				id &&
+				(!last || last.cols !== cols || last.rows !== rows)
+			) {
 				clearTimeout(timer);
 				timer = setTimeout(() => {
 					lastSentDimsRef.current = { cols, rows };
@@ -402,7 +437,7 @@ function TerminalDrawerImpl({
 			clearTimeout(timer);
 			ro.disconnect();
 		};
-	}, [session?.id]);
+	}, [session?.id, expectedPid]);
 
 	useEffect(() => {
 		const el = screenRef.current;
@@ -445,43 +480,51 @@ function TerminalDrawerImpl({
 		<section
 			className="d-term-drawer relative z-[2] flex-none flex flex-col min-h-[180px] max-h-[68vh] border-t border-[var(--ds-border-strong)] bg-[var(--ds-term-bg)] text-[var(--ds-term-text)]"
 			aria-label="Integrated terminal"
-			style={{ height: `${termHeight.value}px` }}
+			style={
+				expectedPid
+					? { height: "55dvh", maxHeight: "60dvh" }
+					: { height: `${termHeight.value}px` }
+			}
 		>
-			<div
-				role="separator"
-				className="d-term-resizer"
-				aria-label="Resize terminal"
-				title="Drag to resize terminal. Double-click to reset."
-				{...resizeHandlers}
-			/>
+			{!expectedPid && (
+				<div
+					role="separator"
+					className="d-term-resizer"
+					aria-label="Resize terminal"
+					title="Drag to resize terminal. Double-click to reset."
+					{...resizeHandlers}
+				/>
+			)}
 			<div
 				className="d-term-bar flex flex-wrap items-center gap-x-1.5 gap-y-1 py-[5px] px-2.5 bg-[var(--ds-surface-2)] text-[var(--ds-text)] border-b border-[var(--ds-border)] flex-none min-w-0"
 				role="toolbar"
 				aria-label="Terminal controls"
 			>
-				<div
-					className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] border border-[var(--ds-border)] flex-none"
-					role="group"
-					aria-label="Terminal mode"
-				>
-					{(
-						[
-							["attach", "Attach", "Attach to agent terminal"],
-							["shell", "Shell", "Open interactive shell"],
-						] as const
-					).map(([m, label, title]) => (
-						<button
-							key={m}
-							type="button"
-							className={`d-btn ghost sm${mode === m ? " is-active" : ""}`}
-							aria-pressed={mode === m}
-							title={title}
-							onClick={() => openTerminalDrawer(agentId, m)}
-						>
-							{label}
-						</button>
-					))}
-				</div>
+				{!expectedPid && (
+					<div
+						className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] border border-[var(--ds-border)] flex-none"
+						role="group"
+						aria-label="Terminal mode"
+					>
+						{(
+							[
+								["attach", "Attach", "Attach to agent terminal"],
+								["shell", "Shell", "Open interactive shell"],
+							] as const
+						).map(([m, label, title]) => (
+							<button
+								key={m}
+								type="button"
+								className={`d-btn ghost sm${mode === m ? " is-active" : ""}`}
+								aria-pressed={mode === m}
+								title={title}
+								onClick={() => openTerminalDrawer(agentId, m)}
+							>
+								{label}
+							</button>
+						))}
+					</div>
+				)}
 				<span
 					className="text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-2)] ds-ellipsis min-w-0"
 					title={session?.cwd ?? undefined}
@@ -501,50 +544,75 @@ function TerminalDrawerImpl({
 					</span>
 				)}
 				<span className="spacer" />
-				<button
-					type="button"
-					className="d-btn ghost sm"
-					disabled={status !== "live"}
-					title="Send Ctrl+C interrupt"
-					onClick={() => {
-						sendInput("\x03");
-						inputRef.current?.focus();
-					}}
-				>
-					Ctrl+C
-				</button>
-				<button
-					type="button"
-					className="d-btn ghost sm"
-					title="Copy terminal output"
-					onClick={() => void copyBuffer()}
-				>
-					{copied ? (
-						<CheckIcon aria-hidden="true" />
-					) : (
-						<CopyIcon aria-hidden="true" />
-					)}
-					<span>{copied ? "Copied" : "Copy"}</span>
-				</button>
-				<button
-					type="button"
-					className="d-btn ghost sm"
-					title="Clear terminal screen"
-					onClick={() => {
-						bufRef.current = createTermState();
-						bump();
-						inputRef.current?.focus();
-					}}
-				>
-					<Trash2Icon aria-hidden="true" />
-					<span>Clear</span>
-				</button>
+				{expectedPid ? (
+					<div className="flex flex-wrap gap-1">
+						{[
+							["ArrowUp", "↑"],
+							["ArrowDown", "↓"],
+							["Tab", "Tab"],
+							["Escape", "Esc"],
+							["Enter", "Enter"],
+						].map(([key, label]) => (
+							<button
+								type="button"
+								className="btn min-h-11 min-w-11"
+								key={key}
+								aria-label={key}
+								disabled={status !== "live"}
+								onClick={() => sendInput(KEY_BYTES[key!]!)}
+							>
+								{label}
+							</button>
+						))}
+					</div>
+				) : (
+					<>
+						<button
+							type="button"
+							className="d-btn ghost sm"
+							disabled={status !== "live"}
+							title="Send Ctrl+C interrupt"
+							onClick={() => {
+								sendInput("\x03");
+								inputRef.current?.focus();
+							}}
+						>
+							Ctrl+C
+						</button>
+						<button
+							type="button"
+							className="d-btn ghost sm"
+							title="Copy terminal output"
+							onClick={() => void copyBuffer()}
+						>
+							{copied ? (
+								<CheckIcon aria-hidden="true" />
+							) : (
+								<CopyIcon aria-hidden="true" />
+							)}
+							<span>{copied ? "Copied" : "Copy"}</span>
+						</button>
+						<button
+							type="button"
+							className="d-btn ghost sm"
+							title="Clear terminal screen"
+							onClick={() => {
+								bufRef.current = createTermState();
+								bump();
+								inputRef.current?.focus();
+							}}
+						>
+							<Trash2Icon aria-hidden="true" />
+							<span>Clear</span>
+						</button>
+					</>
+				)}
 				<button
 					type="button"
 					className="d-btn ghost sm icon"
 					aria-label="Close terminal"
 					title="Close terminal"
-					onClick={closeTerminalDrawer}
+					onClick={onClose ?? closeTerminalDrawer}
 				>
 					<XIcon aria-hidden="true" />
 				</button>
@@ -610,7 +678,11 @@ function TerminalDrawerImpl({
 							type="button"
 							className="d-btn sm"
 							title="Retry opening terminal"
-							onClick={() => openTerminalDrawer(agentId, mode)}
+							onClick={() =>
+								expectedPid
+									? setRetry((n) => n + 1)
+									: openTerminalDrawer(agentId, mode)
+							}
 						>
 							Retry
 						</button>

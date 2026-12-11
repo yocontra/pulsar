@@ -85,9 +85,12 @@ export async function toggleYolo(
 ): Promise<YoloResult | null> {
 	try {
 		const r = await api.setYolo(agent.id, enabled);
+		const waiting = r.awaitingProvider
+			? ` (awaiting provider confirmation for ${r.awaitingProvider})`
+			: "";
 		showToast(
 			enabled
-				? `YOLO auto-approve enabled for ${agent.name}${r.approvedPending ? ` (approved ${r.approvedPending} pending)` : ""}`
+				? `YOLO auto-approve enabled for ${agent.name}${r.approvedPending ? ` (approved ${r.approvedPending} pending)` : ""}${waiting}`
 				: `YOLO auto-approve turned off for ${agent.name}`,
 			"ok",
 		);
@@ -121,7 +124,7 @@ export function modeSummary(m: AgentModes) {
 	const work = m.collaborationMode ?? current;
 	const label =
 		[
-			work && (m.live ? work : work + " (last seen)"),
+			work && (m.live ? work : `${work} (last seen)`),
 			m.nativeYolo &&
 				(m.policyLive ? "Native YOLO" : "Native YOLO (last seen)"),
 			pulsar,
@@ -130,7 +133,7 @@ export function modeSummary(m: AgentModes) {
 			.join(" · ") || "Unknown";
 	const detail = [
 		m.collaborationMode && current,
-		native && (m.policyLive ? native : native + " (last seen)"),
+		native && (m.policyLive ? native : `${native} (last seen)`),
 	]
 		.filter(Boolean)
 		.join(" · ");

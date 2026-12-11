@@ -315,3 +315,50 @@ describe("YOLO runtime auto-approve", () => {
 		]).toEqual([false, true]);
 	});
 });
+
+test("managed child pickers use only a unique one-time grant before and after enabling YOLO", async () => {
+	const { service, acpAgent } = setup();
+	const { caller } = makeCaller(acpAgent.id);
+	const child = {
+		...acpAgent,
+		id: `${acpAgent.id}/sub:child`,
+		meta: { subagentOf: acpAgent.id, acpChild: "1" },
+	};
+	const ask = (ref: string, duplicate = false) =>
+		service.approvals.ask(
+			caller,
+			{
+				kind: "select",
+				tool: "Execute",
+				timeoutMs: null,
+				ref,
+				sessionRules: null,
+				input: {
+					arguments: { command: "true" },
+					acpPermissionOptions: [
+						{ kind: "allow_once" },
+						{ kind: duplicate ? "allow_once" : "reject_always" },
+					],
+				},
+				prompt: {
+					kind: "select",
+					title: "Choose",
+					options: [{ label: "Once" }, { label: "Other" }],
+				},
+			},
+			child,
+		);
+	const pending = ask("first");
+	expect(
+		service.approvals.setYolo(acpAgent.id, true, user).approvedPending,
+	).toBe(1);
+	for (const result of [await pending, await ask("second")])
+		expect(result?.decision).toBe("allow-once");
+	const ambiguous = ask("third", true);
+	expect(service.approvals.pendingFor(child.id)).toHaveLength(1);
+	expect(
+		service.approvals.setYolo(acpAgent.id, true, user).approvedPending,
+	).toBe(0);
+	service.approvals.answeredLocally(caller, "third", child);
+	expect(await ambiguous).toBeNull();
+});

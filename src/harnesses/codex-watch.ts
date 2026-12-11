@@ -1,7 +1,7 @@
 import { connect, type Socket } from "node:net";
 import { canonicalJson, sha256hex } from "../canonical.ts";
 import { VERSION } from "../version.ts";
-import { elicitationQuestions } from "./acp-questions.ts";
+import { elicitationConfirm, elicitationQuestions } from "./acp-questions.ts";
 import { codexQuestions } from "./codex-interactions.ts";
 import {
 	codexControlSocket,
@@ -87,29 +87,6 @@ function elicitationForm(params: Params) {
 	} catch {
 		return null;
 	}
-}
-
-function elicitationConfirm(params: Params) {
-	if (typeof params.message !== "string") return null;
-	if (
-		params.mode === "url" &&
-		typeof params.url === "string" &&
-		URL.canParse(params.url) &&
-		new URL(params.url).protocol === "https:"
-	)
-		return `${params.message}\n${params.url}`;
-	const schema = params.requestedSchema;
-	if (
-		params.mode === "form" &&
-		object(schema) &&
-		schema.type === "object" &&
-		object(schema.properties) &&
-		!Object.keys(schema.properties).length &&
-		(!schema.required ||
-			(Array.isArray(schema.required) && !schema.required.length))
-	)
-		return params.message;
-	return null;
 }
 
 function offered(params: Params, choice: string) {
@@ -345,7 +322,10 @@ export function codexPrompt(
 		return {
 			kind: prompt?.kind ?? "question",
 			tool: title,
-			input: { mode: params.mode ?? "form" },
+			input: {
+				mode: params.mode ?? "form",
+				...(message && params.mode === "url" && { url: params.url }),
+			},
 			prompt,
 			sessionRules: null,
 			...(!prompt ? { readOnly: true } : {}),

@@ -5,6 +5,7 @@ const CHUNK = 256 * 1024;
 const MAX_ROW = 4 * 1024 * 1024;
 const CACHE_SIZE = 64;
 
+const codexEvent = Buffer.from('"thread_settings_applied"');
 const fields = {
 	claude: Buffer.from('"permissionMode"'),
 	codex: Buffer.from('"turn_context"'),
@@ -19,15 +20,21 @@ export const claudeModes = new Set([
 ]);
 
 type Harness = keyof typeof fields;
+type CodexSettings = {
+	collaboration_mode?: { mode?: unknown };
+	approval_policy?: unknown;
+	sandbox_policy?: { type?: unknown };
+	permission_profile?: { type?: unknown };
+};
 type ModeRow = {
 	type?: unknown;
 	sessionId?: unknown;
 	permissionMode?: unknown;
 	isSidechain?: unknown;
-	payload?: {
-		collaboration_mode?: { mode?: unknown };
-		approval_policy?: unknown;
-		sandbox_policy?: { type?: unknown };
+	payload?: CodexSettings & {
+		type?: unknown;
+		thread_id?: unknown;
+		thread_settings?: CodexSettings;
 	};
 };
 
@@ -37,15 +44,35 @@ export type RecordedSettings = {
 	nativeYolo?: boolean;
 };
 
-function recordedRow(harness: Harness, line: Buffer, sessionId: string) {
-	if (!line.includes(fields[harness])) return null;
+function recordedRow(
+	harness: Harness,
+	line: Buffer,
+	sessionId: string,
+): RecordedSettings | null {
+	if (
+		!line.includes(fields[harness]) &&
+		!(harness === "codex" && line.includes(codexEvent))
+	)
+		return null;
 	try {
 		const row: ModeRow | null = JSON.parse(line.toString("utf8"));
 		if (harness === "codex") {
-			if (row?.type !== "turn_context") return null;
-			const mode = row.payload?.collaboration_mode?.mode;
-			const approval = row.payload?.approval_policy;
-			const sandbox = row.payload?.sandbox_policy?.type;
+			const payload = row?.payload;
+			const settings =
+				row?.type === "turn_context"
+					? payload
+					: row?.type === "event_msg" &&
+							payload?.type === "thread_settings_applied" &&
+							payload.thread_id === sessionId
+						? payload.thread_settings
+						: null;
+			if (!settings) return null;
+			const mode = settings.collaboration_mode?.mode;
+			const approval = settings.approval_policy;
+			const profile = settings.permission_profile?.type;
+			const sandbox =
+				settings.sandbox_policy?.type ??
+				(profile === "disabled" ? "danger-full-access" : profile);
 			const current = mode === "default" || mode === "plan" ? mode : null;
 			if (
 				typeof approval === "string" &&
@@ -55,7 +82,7 @@ function recordedRow(harness: Harness, line: Buffer, sessionId: string) {
 			)
 				return {
 					mode: current,
-					permissionPolicy: approval + " · " + sandbox,
+					permissionPolicy: `${approval} · ${sandbox}`,
 					nativeYolo: approval === "never" && sandbox === "danger-full-access",
 				};
 			return current ? { mode: current } : null;
@@ -81,6 +108,7 @@ async function latestMode(
 	size: number,
 	sessionId: string,
 ): Promise<RecordedSettings | null> {
+	const latest: RecordedSettings = { mode: null };
 	let pieces: Buffer[] = [];
 	let length = 0;
 	let complete = false;
@@ -105,7 +133,15 @@ async function latestMode(
 							? pieces[0]!
 							: Buffer.concat(pieces.reverse(), length);
 					const mode = recordedRow(harness, line, sessionId);
-					if (mode) return mode;
+					if (mode) {
+						if (harness !== "codex") return mode;
+						latest.mode ??= mode.mode;
+						if (!latest.permissionPolicy && "permissionPolicy" in mode) {
+							latest.permissionPolicy = mode.permissionPolicy;
+							latest.nativeYolo = mode.nativeYolo;
+						}
+						if (latest.mode && latest.permissionPolicy) return latest;
+					}
 				}
 				complete = true;
 				length = 0;
@@ -115,7 +151,7 @@ async function latestMode(
 		}
 		end = start;
 	}
-	return null;
+	return latest.mode || latest.permissionPolicy ? latest : null;
 }
 
 const cache = new Map<

@@ -78,9 +78,13 @@ For a disposable managed check, run `bun scripts/live/acp-smoke.ts <provider>` f
 
 **Allow for turn** grants the listed Codex permissions until the turn ends. **Allow for session** applies the listed rule to that session. ACP providers can offer persistent choices. Check the scope on the button. Pulsar shows the provider choices when arguments are missing or the provider offers only a persistent grant.
 
-**Native YOLO** reports the harness permission policy. **Pulsar YOLO** answers eligible requests on a connected session, including requests already waiting. It can grant Codex permissions for the current turn. Plans, questions, persistent-only choices and guardrail confirmations require your answer. If a provider cannot confirm an automatic reply, check the current request before answering again. Reload older pi and OMP extensions to advertise approval support.
+**Native YOLO** reports the harness permission policy. OMP reports explicit tool approval settings separately from Plan and Vibe. OpenCode can show Auto alongside Build or Plan in the active terminal. A parent terminal does not establish a child session’s policy. **Pulsar YOLO** answers eligible requests on a connected session, including requests already waiting. It can grant Codex permissions for the current turn. Plans, questions, persistent-only choices and guardrail confirmations require your answer. If a provider cannot confirm an automatic reply, check the current request before answering again. Reload older pi and OMP extensions to advertise approval support.
 
-For commands, check the requested scope. For Codex network requests, check the host, protocol, port, and environment shown on the card. Codex approvals and questions on a `--no-daemon` session are read-only in the app.
+For commands, check the requested scope. For Codex network requests, check the host, protocol, port, and environment shown on the card. For Codex without a daemon, start the CLI as the process that owns its tmux pane. Pulsar can answer a single local command escalation when the live prompt matches the command and reason in the active turn. **Deny** interrupts that turn. Pulsar checks the result in the same thread before reporting success.
+
+Use **Answer in terminal** on a terminal card to open the original pane from your phone. Use the arrow keys, Tab, Esc, Enter, or your keyboard to respond. This controls the live terminal. Check the prompt before typing. The pane must still belong to the agent and pane synchronization must be off. If the agent has no reachable terminal, answer in the original client. For new sessions, use the Codex app server or managed ACP for structured replies.
+
+For a provider link, check the host, open the HTTPS link, and return to the card to confirm or decline. Pulsar keeps the link only while the request is pending.
 
 A native Codex plan picker can offer **Yes, implement this plan**, **Yes, clear context and implement**, or **No, stay in Plan mode**. The clear-context choice opens a new thread. Pulsar checks the plan and the terminal choices before submission.
 

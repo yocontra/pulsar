@@ -143,8 +143,7 @@ test("managed Dirac refuses inherited identity & confirms retained whisper when 
 		const { message: next } = await send("Reject this prompt");
 		await until(() => receipt(held.id)?.state === "delivered");
 		expect(receipt(held.id)?.detail).toContain("later turn");
-		if (process.platform === "win32") await writeFile(refuseTrigger, "1");
-		else process.kill(daemon.service.registry.get(agent)!.pid!, "SIGUSR1");
+		await writeFile(refuseTrigger, "1");
 		await until(() => daemon.service.registry.get(agent)?.status === "idle");
 		expect(receipt(next.id)).toMatchObject({
 			state: "queued",

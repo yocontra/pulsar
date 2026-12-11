@@ -9,6 +9,7 @@ export type ScreenHarness =
 	| "antigravity";
 
 export interface Screen {
+	nativeYolo?: boolean;
 	recognized: boolean;
 	busy?: true;
 	draft?: string;
@@ -109,7 +110,7 @@ const OPENCODE_MUTED =
 export function readOpencode(ansi: string): Screen {
 	const { raw, plain } = lines(ansi);
 	for (let i = plain.length - 1; i >= 0; i--) {
-		const m = /┃\s+(Build|Plan)\s+·/.exec(plain[i]!);
+		const m = /┃\s+(Build|Plan)(\s+auto)?\s+·/.exec(plain[i]!);
 		if (!m) continue;
 		const hints = plain.slice(i + 1, i + 4).join("\n");
 		if (!/shift\+tab|ctrl\+p/.test(hints)) return UNRECOGNIZED;
@@ -121,6 +122,7 @@ export function readOpencode(ansi: string): Screen {
 		return {
 			recognized: true,
 			mode: m[1]!.toLowerCase(),
+			...(m[2] && { nativeYolo: true }),
 			input: draft ? "draft" : "empty",
 		};
 	}

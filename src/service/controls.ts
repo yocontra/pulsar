@@ -21,6 +21,7 @@ import {
 	codexControlReady,
 	codexRpc,
 } from "../harnesses/codex-rpc.ts";
+import { terminalTarget } from "../harnesses/codex-terminal.ts";
 import { driverFor } from "../harnesses/index.ts";
 import {
 	type ApiResult,
@@ -396,7 +397,9 @@ export class Controls {
 		if (agent.meta.acp === "1") return !!this.d.sessions.extensionFor(agent.id);
 		if (agent.harness === "codex")
 			return (
-				!!agent.sessionId && this.ports.codexSettings(agent.sessionId).connected
+				!!agent.sessionId &&
+				(this.ports.codexSettings(agent.sessionId).connected ||
+					!!(await terminalTarget(agent).catch(() => null)))
 			);
 		if (agent.harness === "opencode")
 			return !!(await this.opencodeSession(agent).catch(() => null));
@@ -665,12 +668,15 @@ export class Controls {
 			const bypass =
 				policy === "yolo" ||
 				policy === "bypassPermissions" ||
-				policy === "bypass-permissions";
+				policy === "bypass-permissions" ||
+				(agent.harness === "codex" && policy === "agent-full-access");
 			if (
 				ok &&
 				policy &&
 				(reported ||
 					bypass ||
+					(agent.harness === "codex" &&
+						["agent", "workspace-write", "read-only"].includes(policy)) ||
 					agent.harness === "claude" ||
 					agent.harness === "kimi")
 			) {
@@ -715,7 +721,13 @@ export class Controls {
 						? "Switch modes when the session is idle."
 						: "The connected extension did not report this session’s mode."),
 			);
-			return this.modeState(agent, choices, mode, rep, can, why);
+			const state = this.modeState(agent, choices, mode, rep, can, why);
+			if (validAcpModeId(r?.permissionPolicy)) {
+				state.permissionPolicy = r.permissionPolicy;
+				state.nativeYolo = r.permissionPolicy === "yolo";
+				state.policyLive = true;
+			}
+			return state;
 		}
 		const pane = await this.ports.pane(agent);
 		const s = pane ? await this.screen(pane, agent.harness) : null;
@@ -754,17 +766,32 @@ export class Controls {
 			agent.harness === "codex" && agent.sessionId
 				? this.ports.codexSettings(agent.sessionId)
 				: null;
+		const withPanePolicy = (state: AgentModes) => {
+			if (
+				agent.harness === "opencode" &&
+				s?.nativeYolo &&
+				s.mode === state.current &&
+				!agent.meta.subagentOf
+			) {
+				state.nativeYolo = true;
+				state.permissionPolicy = "Auto";
+				state.policyLive = true;
+			}
+			return state;
+		};
 		if (agent.harness === "opencode" && agent.sessionId) {
 			const cur = opencodeAgentOf(openCode);
 			if (cur)
-				return this.modeState(
-					agent,
-					modes,
-					cur,
-					true,
-					!pane || (!!s?.mode && s.input === "empty"),
-					"Switch modes at an empty prompt.",
-					"Switching may not update the terminal view.",
+				return withPanePolicy(
+					this.modeState(
+						agent,
+						modes,
+						cur,
+						true,
+						!pane || (!!s?.mode && s.input === "empty"),
+						"Switch modes at an empty prompt.",
+						"Switching may not update the terminal view.",
+					),
 				);
 		}
 		const hookMode =
@@ -810,7 +837,7 @@ export class Controls {
 				if (nativeYolo !== undefined) state.nativeYolo = nativeYolo;
 			}
 		}
-		return state;
+		return withPanePolicy(state);
 	}
 
 	async setMode(agent: Agent, target: string): Promise<ControlResult> {

@@ -393,6 +393,8 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		answerable = true;
 
 		ap.setYolo(aid, true, USER);
+		await sendMsg("fixture-permission-always four-options");
+		await waitOut("Permission single");
 		await sendMsg("fixture-permission-persistent");
 		await until(() => pending()?.kind === "select");
 		expect(pending()!.prompt).toMatchObject({
@@ -424,6 +426,22 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		]).toEqual([["Always allow in session"], true]);
 		await waitOut("Permission allow-session");
 
+		for (const confirmed of [true, false]) {
+			await sendMsg("fixture-url");
+			await until(() => pending()?.kind === "confirm");
+			expect(pending()!.input.url).toBe("https://login.example.org/auth");
+			const requestId = pending()!.requestId;
+			expect(
+				(
+					await decide(pending()!.requestId, "answer", {
+						kind: "confirm",
+						confirmed,
+					})
+				).won,
+			).toBe(true);
+			await waitOut(confirmed ? "URL accept" : "URL decline");
+			expect(ap.get(requestId)?.input.url).toBeUndefined();
+		}
 		await sendMsg("fixture-form-question");
 		await answerQ({
 			kind: "question",
@@ -468,7 +486,11 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 
 		await sendMsg("fixture-child");
 		await waitOut("Parent is still working");
-		await until(async () => (await d.service.subagents.list(aid)).total === 1);
+		// The announcement, title and model arrive in separate ACP frames.
+		await until(async () => {
+			const { total, items } = await d.service.subagents.list(aid);
+			return total === 1 && !!items[0]?.conversationTitle && !!items[0]?.model;
+		});
 		const childAgent = (await d.service.subagents.list(aid)).items[0]!;
 		await until(
 			async () =>

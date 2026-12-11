@@ -34,6 +34,7 @@ import {
 	codexRpc,
 } from "./codex-rpc.ts";
 import { codexStatuses } from "./codex-status.ts";
+import { replyTerminal, terminalPermission } from "./codex-terminal.ts";
 import { codexThreadHistory } from "./codex-thread-history.ts";
 import { parseCodex } from "./codex-transcript.ts";
 import { CodexWatch } from "./codex-watch.ts";
@@ -409,8 +410,14 @@ export const codex: HarnessDriver = {
 			}
 			const now = Date.now();
 			const seen = new Set<string>();
-			for (const p of await codexPending(live, codexRolloutAsync, (a, plan) =>
-				planReview.pending(a, plan),
+			for (const p of await codexPending(
+				live,
+				codexRolloutAsync,
+				(a, plan) => planReview.pending(a, plan),
+				(a, call) =>
+					covered.has(a.sessionId!)
+						? Promise.resolve(null)
+						: terminalPermission(a, call),
 			)) {
 				const calls = covered.get(p.sessionId);
 				if (!calls || p.kind === "plan") {
@@ -428,7 +435,11 @@ export const codex: HarnessDriver = {
 			return out;
 		},
 		reply: (p, r) =>
-			p.kind === "plan" ? planReview.reply(p, r) : codexWatch().reply(p, r),
+			p.kind === "plan"
+				? planReview.reply(p, r)
+				: p.data && typeof p.data === "object" && "terminal" in p.data
+					? replyTerminal(p, r, codexRolloutAsync)
+					: codexWatch().reply(p, r),
 	},
 
 	names: { intervalMs: 5000, read: (agents) => codexNames(agents) },

@@ -9,6 +9,7 @@ import type {
 	TerminalSessionInfo,
 } from "../src/http/wire.ts";
 import { newSession, panePid } from "../src/tmux.ts";
+import { until } from "./helpers.ts";
 import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 const execFileAsync = promisify(execFile),
@@ -270,6 +271,56 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		await rig.service.closeTerminal(user, att.id);
 		expect(await panePid(started.pane, { socket })).toBeGreaterThan(0);
 
+		agent.pid = await panePid(started.pane, { socket });
+		const expectedPid = agent.pid!;
+		await expect(
+			rig.service.openTerminal(user, agent.id, {
+				mode: "attach",
+				expectedPid: expectedPid + 1,
+			}),
+		).rejects.toThrow("original terminal");
+		const { terminal: prompt } = await rig.service.openTerminal(
+			user,
+			agent.id,
+			{ mode: "attach", expectedPid },
+		);
+		const first = rig.service.terminals.pollLocal(prompt.id, 0, user.login);
+		await rig.service.writeTerminal(user, prompt.id, "echo remote-response\r");
+		await until(
+			() =>
+				rig.service.terminals
+					.pollLocal(prompt.id, first.cursor, user.login)
+					.chunk.includes("remote-response"),
+			5000,
+		);
+		const result = readSseUntil(
+			rig.service.streamTerminal(user, prompt.id),
+			(b) => b.includes("answer-received"),
+		);
+		await rig.service.writeTerminal(user, prompt.id, "echo answer-received\r");
+		expect(await result).toContain("answer-received");
+		await execFileAsync("tmux", [
+			"-L",
+			socket,
+			"set-window-option",
+			"-t",
+			started.pane,
+			"synchronize-panes",
+			"on",
+		]);
+		await expect(
+			rig.service.writeTerminal(user, prompt.id, "n"),
+		).rejects.toThrow();
+		await rig.service.closeTerminal(user, prompt.id);
+		await execFileAsync("tmux", [
+			"-L",
+			socket,
+			"set-window-option",
+			"-t",
+			started.pane,
+			"synchronize-panes",
+			"off",
+		]);
 		const { terminal: sh } = await rig.service.openTerminal(user, agent.id, {
 			mode: "shell",
 			cols: 95,

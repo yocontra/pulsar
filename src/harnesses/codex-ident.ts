@@ -17,7 +17,7 @@ export function codexToolThreadId(meta: Record<string, unknown> | undefined) {
 		: null;
 }
 
-async function codexThreadIds(
+export async function codexThreadIds(
 	pid: number,
 	cwd: string | null,
 ): Promise<string[]> {

@@ -703,6 +703,9 @@ export const api = {
 			ap(agentId, "/terminals"),
 			{
 				mode: (params.mode ?? "shell") as TerminalMode,
+				...(params.expectedPid !== undefined && {
+					expectedPid: params.expectedPid,
+				}),
 				cols: params.cols ?? 80,
 				rows: params.rows ?? 24,
 			},

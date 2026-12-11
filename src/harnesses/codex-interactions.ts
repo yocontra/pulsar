@@ -3,6 +3,7 @@ import { cleanPrompt } from "../service/interactions.ts";
 import type { Agent } from "../types.ts";
 import { statAsync, tailAsync } from "../util.ts";
 import { type CodexPlan, codexPlanIn } from "./codex-plan-review.ts";
+import { type TerminalCommand, terminalCommandIn } from "./codex-terminal.ts";
 import type { ServerPrompt } from "./types.ts";
 
 interface Line {
@@ -23,7 +24,13 @@ export function codexPendingIn(
 	const calls = new Map<string, Omit<ServerPrompt, "sessionId">>();
 	const done = new Set<string>();
 	for (const raw of text.split("\n")) {
-		if (!raw.includes("call_id")) continue;
+		if (
+			!raw.includes("call_id") &&
+			!raw.includes("turn_aborted") &&
+			!raw.includes("task_complete") &&
+			!raw.includes("task_started")
+		)
+			continue;
 		let l: Line;
 		try {
 			l = JSON.parse(raw);
@@ -31,6 +38,14 @@ export function codexPendingIn(
 			continue;
 		}
 		const p = l.payload;
+		if (
+			l.type === "event_msg" &&
+			["turn_aborted", "task_complete", "task_started"].includes(p?.type ?? "")
+		) {
+			calls.clear();
+			done.clear();
+			continue;
+		}
 		const id = p?.call_id;
 		if (!p || !id) continue;
 		if (
@@ -116,6 +131,7 @@ const pendingCache = new Map<
 		mtimeMs: number;
 		pending: Omit<ServerPrompt, "sessionId">[];
 		plan: CodexPlan | null;
+		command: TerminalCommand | null;
 	}
 >();
 
@@ -133,6 +149,7 @@ async function codexPendingFile(file: string) {
 			mtimeMs: st.mtimeMs,
 			pending: codexPendingIn(text),
 			plan: codexPlanIn(text),
+			command: terminalCommandIn(text),
 		};
 		pendingCache.set(file, hit);
 	}
@@ -149,6 +166,10 @@ export async function codexPending(
 	agents: Agent[],
 	rollout: (threadId: string) => Promise<string | null>,
 	review?: (agent: Agent, plan: CodexPlan) => Promise<ServerPrompt | null>,
+	command?: (
+		agent: Agent,
+		call: TerminalCommand,
+	) => Promise<ServerPrompt | null>,
 ): Promise<ServerPrompt[]> {
 	const out: ServerPrompt[] = [];
 	const seen = new Set<string>();
@@ -159,7 +180,13 @@ export async function codexPending(
 		const hit = await codexPendingFile(file);
 		if (!hit) continue;
 		seen.add(file);
-		for (const p of hit.pending) out.push({ ...p, sessionId: a.sessionId });
+		const terminal =
+			hit.command && command && !a.meta?.subagentOf
+				? await command(a, hit.command)
+				: null;
+		if (terminal) out.push(terminal);
+		for (const p of hit.pending)
+			if (p.key !== terminal?.key) out.push({ ...p, sessionId: a.sessionId });
 		if (hit.plan && review && !a.meta?.subagentOf) {
 			const prompt = await review(a, hit.plan);
 			if (prompt) out.push(prompt);

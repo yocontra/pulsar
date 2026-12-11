@@ -144,6 +144,7 @@ type Row = Record<string, string | number | null>;
 type ProviderReply = (result: InteractionResult) => Promise<boolean>;
 
 interface Waiting {
+	liveUrl?: string;
 	providerReply?: ProviderReply;
 	manualOnly?: boolean;
 	allowOnce?: boolean;
@@ -454,6 +455,7 @@ export class Approvals {
 			enabled,
 		});
 		let approvedPending = 0;
+		let awaitingProvider = 0;
 		if (enabled) {
 			const human = actor.kind === "human" ? actor : null;
 			const on = human ? proverLabel(human) : this.o.registry.machine;
@@ -497,11 +499,17 @@ export class Approvals {
 					result,
 				);
 				if (!won) continue;
-				if (!providerReply) approvedPending++;
+				if (providerReply) awaitingProvider++;
+				else approvedPending++;
 				this.dispatchProviderReply(id, providerReply, result, "allowed");
 			}
 		}
-		return { agentId: root.id, yolo: enabled, approvedPending };
+		return {
+			agentId: root.id,
+			yolo: enabled,
+			approvedPending,
+			...(awaitingProvider && { awaitingProvider }),
+		};
 	}
 
 	private dispatchProviderReply(
@@ -705,11 +713,16 @@ export class Approvals {
 	) {
 		const agent = child ?? this.caller(caller, "interaction.ask");
 		let guardrailHit: GuardrailHit | null = null;
+		const choices = req.input.acpPermissionOptions;
+		const acpOnce =
+			(agent.meta.acp === "1" || agent.meta.acpChild === "1") &&
+			req.input.arguments != null &&
+			Array.isArray(choices) &&
+			choices.filter((c) => c?.kind === "allow_once").length === 1;
 		const allowOnce =
 			req.kind === "select" &&
-			req.allowOnce === true &&
-			!!providerReply &&
-			!req.readOnly;
+			!req.readOnly &&
+			((req.allowOnce === true && !!providerReply) || acpOnce);
 		const perm = (req.kind === "permission" || allowOnce) && !req.readOnly;
 		if (
 			perm ||
@@ -921,6 +934,14 @@ export class Approvals {
 		if (this.waiting.has(id) || this.row(id))
 			fail("bad_request", "this interaction was already asked");
 		const expiresAt = now + rec.timeoutMs;
+		// A provider URL can contain a single-use sign-in token. Bind the full
+		// input to the assertion but retain the link only while waiting.
+		const liveUrl =
+			rec.kind === "confirm" &&
+			rec.input.mode === "url" &&
+			typeof rec.input.url === "string"
+				? rec.input.url
+				: undefined;
 		const grantJson = rec.grant
 			? JSON.stringify(rec.grant)
 			: rec.sessionRules?.length
@@ -933,7 +954,7 @@ export class Approvals {
 			id,
 			agent.id,
 			rec.tool,
-			JSON.stringify(rec.input),
+			JSON.stringify(liveUrl ? { ...rec.input, url: undefined } : rec.input),
 			inputHash,
 			now,
 			expiresAt,
@@ -1020,6 +1041,7 @@ export class Approvals {
 					}
 				}
 			this.waiting.set(id, {
+				liveUrl,
 				providerReply: rec.providerReply,
 				manualOnly: rec.manualOnly,
 				allowOnce: rec.allowOnce,
@@ -1165,6 +1187,8 @@ export class Approvals {
 
 	private toWire(r: Row): Approval {
 		const input = safeJsonParse<Record<string, unknown>>(r.input) ?? {};
+		const liveUrl = this.waiting.get(String(r.id))?.liveUrl;
+		if (liveUrl && r.state === "pending") input.url = liveUrl;
 		const grant = safeJsonParse(r.session_grant);
 		const kind = (r.kind as InteractionKind | null) ?? "permission";
 		let prompt: InteractionPrompt | null = null;
