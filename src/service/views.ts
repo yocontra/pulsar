@@ -111,14 +111,13 @@ function parseNodeId(id: string): { machineId?: string; project?: string } {
 	for (const part of id.split("/")) {
 		const m = /^([mp]):(.*)$/.exec(part);
 		if (!m) fail("bad_request", `bad node id ${id}`);
-		let value: string;
 		try {
-			value = decodeURIComponent(m[2]!);
+			const val = decodeURIComponent(m[2]!);
+			if (m[1] === "m") out.machineId = val;
+			else out.project = val;
 		} catch {
 			fail("bad_request", `bad node id ${id}`);
 		}
-		if (m[1] === "m") out.machineId = value;
-		else out.project = value;
 	}
 	return out;
 }
@@ -145,39 +144,27 @@ function emptyRollup(): Rollup {
 function addToRollup(r: Rollup, row: AgentRow) {
 	r.agents++;
 	if (row.state === "needs-you") r.needsYou++;
-	else if (row.state === "busy") r.busy++;
-	else if (row.state === "offline") r.offline++;
 	else if (row.state === "unknown") r.unknown = (r.unknown ?? 0) + 1;
-	else r.idle++;
+	else r[row.state]++;
 	r.lastActive = Math.max(r.lastActive ?? 0, row.lastSeen);
 }
 
 function facetValues(row: AgentRow, key: FacetKey): string[] {
-	switch (key) {
-		case "machine":
-			return row.machine ? [row.machine] : [];
-		case "project":
-		case "harness":
-		case "model":
-		case "branch":
-		case "status": {
-			const v = row[key];
-			return v ? [v] : [];
-		}
-		case "pr":
-		case "role":
-			return row.tags
-				.filter((t) => t.startsWith(`${key}:`))
-				.map((t) => t.slice(key.length + 1));
-		case "tag":
-			return row.tags.filter(
-				(t) =>
-					!isAutoTag(t) &&
-					!t.startsWith("pr:") &&
-					!t.startsWith("role:") &&
-					!t.startsWith("needs:"),
-			);
-	}
+	if (key === "machine") return row.machine ? [row.machine] : [];
+	if (key === "pr" || key === "role")
+		return row.tags
+			.filter((t) => t.startsWith(`${key}:`))
+			.map((t) => t.slice(key.length + 1));
+	if (key === "tag")
+		return row.tags.filter(
+			(t) =>
+				!isAutoTag(t) &&
+				!t.startsWith("pr:") &&
+				!t.startsWith("role:") &&
+				!t.startsWith("needs:"),
+		);
+	const v = row[key];
+	return v ? [v] : [];
 }
 
 function facetTerm(key: FacetKey, value: string): string {
@@ -458,26 +445,17 @@ export class Views {
 	private sortRows(rows: AgentRow[], sort: AgentSort): AgentRow[] {
 		const byName = (a: AgentRow, b: AgentRow) =>
 			a.name.localeCompare(b.name) || a.address.localeCompare(b.address);
-		const sorted = [...rows];
-		switch (sort) {
-			case "name":
-				return sorted.sort(byName);
-			case "recent":
-				return sorted.sort((a, b) => b.lastSeen - a.lastSeen || byName(a, b));
-			case "busy":
-				return sorted.sort(
-					(a, b) =>
-						Number(b.state === "busy") - Number(a.state === "busy") ||
-						byName(a, b),
-				);
-			case "attention":
-				return sorted.sort(
-					(a, b) =>
-						STATE_RANK[a.state] - STATE_RANK[b.state] ||
-						b.lastSeen - a.lastSeen ||
-						byName(a, b),
-				);
-		}
+		const cmp: Record<AgentSort, (a: AgentRow, b: AgentRow) => number> = {
+			name: byName,
+			recent: (a, b) => b.lastSeen - a.lastSeen || byName(a, b),
+			busy: (a, b) =>
+				Number(b.state === "busy") - Number(a.state === "busy") || byName(a, b),
+			attention: (a, b) =>
+				STATE_RANK[a.state] - STATE_RANK[b.state] ||
+				b.lastSeen - a.lastSeen ||
+				byName(a, b),
+		};
+		return [...rows].sort(cmp[sort]);
 	}
 
 	/** `GET /agents`: a page of the match, with its size and machine count. */
@@ -828,10 +806,6 @@ export class Views {
 		}));
 	}
 
-	/**
-	 * `GET /facets`: value counts among the agents the selector matches, each
-	 * facet ignoring its own terms (so `machine=a` still shows machine b).
-	 */
 	facets(q: { selector?: string; facet?: FacetKey; q?: string; top?: number }) {
 		return this.cachedQuery(
 			`facets:${q.selector ?? "*"}:${q.facet ?? ""}:${q.q ?? ""}:${q.top ?? 8}`,
@@ -848,57 +822,37 @@ export class Views {
 						(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
 					);
 					return {
-						values: sorted.slice(0, top).map(([value, count]) => ({
-							value,
-							count,
-							term: facetTerm(key, value),
-						})),
+						values: sorted
+							.slice(0, top)
+							.map(([value, count]) => ({
+								value,
+								count,
+								term: facetTerm(key, value),
+							})),
 						more: Math.max(0, sorted.length - top),
 					};
 				};
-				if (selector.kind === "all" && !q.facet && !needle) {
-					const maps = Object.fromEntries(
-						FACET_KEYS.map((k) => [k, new Map<string, number>()]),
-					) as Record<FacetKey, Map<string, number>>;
-					const inc = (
-						m: Map<string, number>,
-						v: string | null | undefined,
-					) => {
-						if (v) m.set(v, (m.get(v) ?? 0) + 1);
-					};
-					for (const r of rows) {
-						inc(maps.machine, r.machine);
-						inc(maps.project, r.project);
-						inc(maps.harness, r.harness);
-						inc(maps.model, r.model);
-						inc(maps.branch, r.branch);
-						inc(maps.status, r.status);
-						for (const k of ["pr", "role", "tag"] as const)
-							for (const v of new Set(facetValues(r, k))) inc(maps[k], v);
-					}
-					return {
-						total: rows.length,
-						facets: Object.fromEntries(
-							FACET_KEYS.map((k) => [k, finishFacet(maps[k], k)]),
-						) as Record<FacetKey, Facet>,
-					};
-				}
 				const total = this.matching(selector, rows).length;
 				const one = (key: FacetKey): Facet => {
 					const counts = new Map<string, number>();
-					for (const r of this.matching(withoutKey(selector, key), rows))
+					const source =
+						selector.kind === "all"
+							? rows
+							: this.matching(withoutKey(selector, key), rows);
+					for (const r of source)
 						for (const v of new Set(facetValues(r, key)))
 							if (!needle || v.toLowerCase().includes(needle))
 								counts.set(v, (counts.get(v) ?? 0) + 1);
 					return finishFacet(counts, key);
 				};
-				if (q.facet) return { total, facet: q.facet, ...one(q.facet) };
-				return {
-					total,
-					facets: Object.fromEntries(
-						FACET_KEYS.map((k) => [k, one(k)]),
-					) as Record<FacetKey, Facet>,
-				};
+				return q.facet
+					? { total, facet: q.facet, ...one(q.facet) }
+					: {
+							total,
+							facets: Object.fromEntries(
+								FACET_KEYS.map((k) => [k, one(k)]),
+							) as Record<FacetKey, Facet>,
+						};
 			},
 		);
 	}

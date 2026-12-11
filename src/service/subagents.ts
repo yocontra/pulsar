@@ -142,25 +142,17 @@ function messagingFor(
 	mode: "native" | "pull" | "inbox" | "parent",
 ): SubagentMessaging {
 	const label = driver?.label ?? "This harness's";
-	if (mode === "pull")
-		return {
-			mode: "direct",
-			note: `Queued for ${child.name}. It receives the message at its next supported hook. Pulsar does not wake it.`,
-		};
-	if (mode === "inbox")
-		return {
-			mode: "direct",
-			note: `Queued for ${child.name}. It receives the message in its own inbox or wait call. Pulsar does not wake it.`,
-		};
-	if (mode === "native")
-		return {
-			mode: "direct",
-			note: `Goes straight into this subagent's own ${label} session.`,
-		};
-	return {
-		mode: "parent",
-		note: `${child.name} cannot receive a direct message now. Send via parent delivers it to ${parentName}, with ${child.name} named in the message.`,
+	const direct: Record<"pull" | "inbox" | "native", string> = {
+		pull: `Queued for ${child.name}. It receives the message at its next supported hook. Pulsar does not wake it.`,
+		inbox: `Queued for ${child.name}. It receives the message in its own inbox or wait call. Pulsar does not wake it.`,
+		native: `Goes straight into this subagent's own ${label} session.`,
 	};
+	return mode === "parent"
+		? {
+				mode,
+				note: `${child.name} cannot receive a direct message now. Send via parent delivers it to ${parentName}, with ${child.name} named in the message.`,
+			}
+		: { mode: "direct", note: direct[mode] };
 }
 
 export function forParentBody(
@@ -190,25 +182,26 @@ export function forParentBody(
 		if (path)
 			return `Use your native agents.send_message tool through run_typescript to forward this message to the existing Vibe child. If the path is unavailable, report that to the sender. Use these exact tool arguments.\n\n${JSON.stringify({ agent_path: path, message: body })}`;
 	}
-	const kimiRecipient =
+	const kimi =
 		sub.harness === "kimi" &&
 		parentMessageRecipient(sub.parentId, key, sub.parentMessageRecipient);
-	if (kimiRecipient) {
+	if (kimi) {
 		const args = {
-			resume: kimiRecipient,
+			resume: kimi,
 			description: "Continue the existing task",
 			prompt: body,
 		};
 		return `Use the native Agent tool with these exact arguments. Keep the existing child and its model. If resuming fails, report the failure.\n\n${JSON.stringify(args)}`;
 	}
-	const instruction = parentMessageInstruction(
+	const instr = parentMessageInstruction(
 		sub.parentId,
 		key,
 		sub.parentMessageRecipient,
 		forwardAttachments,
 	);
-	if (instruction) return `${instruction}\n\n${body}`;
-	return `For your subagent "${sub.name}" (${key}): ${body}`;
+	return instr
+		? `${instr}\n\n${body}`
+		: `For your subagent "${sub.name}" (${key}): ${body}`;
 }
 
 function childRow(
@@ -220,29 +213,30 @@ function childRow(
 	name?: string,
 	archived = false,
 ): SubagentRow {
-	const vibeRecipient =
-		!archived &&
+	const acp = agent.meta.acp === "1";
+	const live = !archived;
+	const vibe =
+		live &&
 		agent.harness === "mistral-vibe" &&
-		agent.meta.acp === "1" &&
+		acp &&
 		!f.parentKey &&
 		vibeAgentPath(f.parentMessagePath)
 			? parentMessageRecipient(agent.id, f.key, f.sessionId)
 			: undefined;
-	const directRecipient =
-		!archived &&
+	const direct =
+		live &&
 		(agent.harness === "antigravity" ||
-			(agent.harness === "goose" && !f.parentKey && agent.meta.acp === "1") ||
-			(agent.harness === "qwen" &&
-				f.qwenBackgroundTask &&
-				agent.meta.acp === "1") ||
-			((agent.harness === "claude" || agent.harness === "codex") &&
-				agent.meta.acp === "1"))
+			(acp &&
+				(agent.harness === "claude" ||
+					agent.harness === "codex" ||
+					(!f.parentKey && agent.harness === "goose") ||
+					(agent.harness === "qwen" && f.qwenBackgroundTask))))
 			? parentMessageRecipient(agent.id, f.key, f.sessionId)
 			: undefined;
-	const kimiRecipient =
-		!archived &&
+	const kimi =
+		live &&
 		agent.harness === "kimi" &&
-		agent.meta.acp === "1" &&
+		acp &&
 		f.state === "done" &&
 		!f.parentKey &&
 		f.file &&
@@ -250,9 +244,9 @@ function childRow(
 			? parentMessageRecipient(agent.id, f.key, f.key)
 			: undefined;
 	const piResume =
-		!archived &&
+		live &&
 		agent.harness === "pi" &&
-		agent.meta.acp !== "1" &&
+		!acp &&
 		f.state === "done" &&
 		!f.parentKey &&
 		f.file
@@ -265,10 +259,8 @@ function childRow(
 			archived: archived ? (true as const) : undefined,
 			model: f.model || undefined,
 			conversationTitle: f.conversationTitle,
-			parentMessagePath: vibeRecipient ? f.parentMessagePath : undefined,
-			parentMessageRecipient: vibeRecipient
-				? f.sessionId!
-				: (directRecipient ?? kimiRecipient),
+			parentMessagePath: vibe ? f.parentMessagePath : undefined,
+			parentMessageRecipient: vibe ? f.sessionId! : (direct ?? kimi),
 			piResumeSessionId: piResume || undefined,
 		}),
 		parentId: agent.id,
@@ -295,7 +287,7 @@ function childRow(
 		(agent.harness === "kimi" || agent.harness === "mistral-vibe") &&
 		row.messaging.mode === "parent" &&
 		!row.parentMessageRecipient &&
-		!archived
+		live
 	)
 		row.messaging.note = `This ${agent.harness === "kimi" ? "Kimi" : "Vibe"} child has no verified message route.`;
 	if (row.piResumeSessionId) {
@@ -305,7 +297,7 @@ function childRow(
 			note: `Send via parent asks ${agent.name} to resume this exact pi child. The delivery receipt is for the parent.`,
 		};
 	}
-	if (!archived && row.cwd && row.hasTranscript) row.canReadChanges = true;
+	if (live && row.cwd && row.hasTranscript) row.canReadChanges = true;
 	return row;
 }
 
@@ -878,47 +870,37 @@ export class Subagents {
 		);
 	}
 
-	private archivedChild(
-		id: string,
-	): { parent: Agent; sub: FoundSubagent } | undefined {
-		const parts = splitSubagentId(id);
-		if (
-			!parts ||
-			!isLocalSubagentId(id) ||
-			this.registeredParent(parts.parentId)
-		)
-			return;
-		const archive =
-			this.archives.get(id)?.value ?? this.archives.get(parts.parentId)?.value;
-		const sub = archive?.found.find((row) => row.key === parts.key);
-		return archive && sub ? { parent: archive.parent, sub } : undefined;
+	private localParts(id: string) {
+		return isLocalSubagentId(id) ? splitSubagentId(id) : null;
+	}
+
+	private archivedChild(id: string) {
+		const p = this.localParts(id);
+		if (!p || this.registeredParent(p.parentId)) return;
+		const a =
+			this.archives.get(id)?.value ?? this.archives.get(p.parentId)?.value;
+		const sub = a?.found.find((r) => r.key === p.key);
+		return a && sub ? { parent: a.parent, sub } : undefined;
 	}
 
 	private async readArchivedChild(id: string) {
-		const parts = splitSubagentId(id);
-		if (
-			!parts ||
-			!isLocalSubagentId(id) ||
-			parts.key.length > 200 ||
-			this.registeredParent(parts.parentId)
-		)
-			return;
-		const archive = await this.archive(parts.parentId);
-		if (!archive || this.registeredParent(parts.parentId)) return;
-		const sub = archive.found.find((item) => item.key === parts.key);
-		if (sub) return { parent: archive.parent, sub };
-		const exact = await this.archive(parts.parentId, parts.key);
-		return !this.registeredParent(parts.parentId) && exact?.found[0]
+		const p = this.localParts(id);
+		if (!p || p.key.length > 200 || this.registeredParent(p.parentId)) return;
+		const a = await this.archive(p.parentId);
+		if (!a || this.registeredParent(p.parentId)) return;
+		const sub = a.found.find((item) => item.key === p.key);
+		if (sub) return { parent: a.parent, sub };
+		const exact = await this.archive(p.parentId, p.key);
+		return !this.registeredParent(p.parentId) && exact?.found[0]
 			? { parent: exact.parent, sub: exact.found[0] }
 			: undefined;
 	}
 
-	/** Read-only detail lookup. Live control callers continue to use row(). */
 	async readRow(id: string): Promise<SubagentRow | undefined> {
-		const parts = splitSubagentId(id);
-		if (!parts || !isLocalSubagentId(id)) return;
+		const p = this.localParts(id);
+		if (!p) return;
 		const hit = await this.readArchivedChild(id);
-		if (this.registeredParent(parts.parentId)) return this.row(id);
+		if (this.registeredParent(p.parentId)) return this.row(id);
 		return hit ? this.archivedRow(hit.parent, hit.sub) : undefined;
 	}
 
@@ -1023,23 +1005,21 @@ export class Subagents {
 		);
 	}
 
-	/** A local subagent’s row by id, listing its parent when needed. */
 	async row(id: string): Promise<SubagentRow | undefined> {
-		const parts = splitSubagentId(id);
-		if (!parts || !isLocalSubagentId(id)) return undefined;
-		const parent = this.parent(parts.parentId);
-		if (!parent) return;
+		const p = this.localParts(id);
+		const parent = p && this.parent(p.parentId);
+		if (!p || !parent) return undefined;
 		const hit = this.entries.get(parent.id)?.rows.find((row) => row.id === id);
 		if (
 			parent.harness === "pi" &&
 			parent.meta.acp !== "1" &&
 			(!hit || hit.state === "done")
 		) {
-			const [sub] = await this.piHostRows(parent, parts.key);
+			const [sub] = await this.piHostRows(parent, p.key);
 			this.archivedPi.delete(id);
-			if (!sub || sub.key !== parts.key) return;
+			if (!sub || sub.key !== p.key) return;
 			if (sub.state === "done") {
-				if (this.archivedPi.size >= 64)
+				while (this.archivedPi.size >= 64)
 					this.archivedPi.delete(this.archivedPi.keys().next().value!);
 				this.archivedPi.set(id, { parent, sub });
 				return childRow(
@@ -1054,19 +1034,15 @@ export class Subagents {
 		return this.entries.get(parent.id)?.rows.find((row) => row.id === id);
 	}
 
-	/** A local subagent's discovered record (sync; only what was listed). */
 	private found(id: string): { parent: Agent; sub: FoundSubagent } | undefined {
-		const parts = splitSubagentId(id);
-		if (!parts || !isLocalSubagentId(id)) return undefined;
-		const parent = this.parent(parts.parentId);
+		const p = this.localParts(id);
+		const parent = p && this.parent(p.parentId);
 		const sub =
 			parent &&
 			this.entries
 				.get(parent.id)
 				?.found.find(
-					(f) =>
-						f.key === parts.key &&
-						(f.ompRootId ?? parent.id) === parts.parentId,
+					(f) => f.key === p.key && (f.ompRootId ?? parent.id) === p.parentId,
 				);
 		const archived = this.archivedPi.get(id);
 		return archived &&
@@ -1328,28 +1304,27 @@ export class Subagents {
 	}
 
 	localTarget(id: string): Agent | undefined {
-		const parts = splitSubagentId(id);
-		if (!parts || !isLocalSubagentId(id)) return undefined;
-		const parent = this.parent(parts.parentId);
+		const p = this.localParts(id);
+		const parent = p && this.parent(p.parentId);
 		if (!parent || parent.status === "gone") return undefined;
 		const entry = this.entries.get(parent.id);
-		const row = entry?.rows.find((row) => row.id === id);
+		const row = entry?.rows.find((r) => r.id === id);
 		if (row?.state === "done") return undefined;
 		const target = entry?.direct.get(id);
 		const connected = this.registry.connectedSubagent(id);
 		if (connected && row && this.found(id)) return connected;
 		if (!target || !this.canAddress(parent, target))
 			return this.registry.verifiedChildInbox(id);
-		const registered = this.registry.get(id);
-		return registered?.registered &&
-			registered.status !== "gone" &&
-			registered.sessionId === target.sessionId &&
-			registered.meta.subagentNative === "1"
+		const reg = this.registry.get(id);
+		return reg?.registered &&
+			reg.status !== "gone" &&
+			reg.sessionId === target.sessionId &&
+			reg.meta.subagentNative === "1"
 			? {
-					...registered,
+					...reg,
 					reach: target.reach,
 					status: target.status,
-					meta: { ...registered.meta, ...target.meta },
+					meta: { ...reg.meta, ...target.meta },
 				}
 			: target;
 	}

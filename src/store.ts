@@ -685,26 +685,14 @@ const READ = {
 	rule: "id pattern match=match_type:enum(regex,contains|prefix) action:enum(deny,allow|confirm) reason:optStr enabled:bool1 createdAt:num updatedAt:num",
 } as const;
 
-const toRoom = (r: Row) => readRow<StoredRoom>(READ.room, r);
-const toRoomMember = (r: Row) => readRow<RoomMemberInfo>(READ.member, r);
-const toRoomMessage = (r: Row) => readRow<RoomMessageInfo>(READ.roomMsg, r);
-const toCheckpoint = (r: Row) => readRow<StoredCheckpoint>(READ.cp, r);
-const toProfile = (r: Row) => readRow<AgentProfile>(READ.profile, r);
-const toOutbox = (r: Row) => readRow<OutboxEntry>(READ.outbox, r);
-const toLaneTask = (r: Row) => readRow<LaneTaskInfo>(READ.task, r);
-const toSchedule = (r: Row) => readRow<ScheduleInfo>(READ.sched, r);
-const toHitlRequest = (r: Row) => readRow<HitlRequestInfo>(READ.hitl, r);
-const toCommandRule = (r: Row) => readRow<CommandRule>(READ.rule, r);
-const toAttribution = (r: Row) =>
-	readRow<AttributionRow>(READ.attr, r, { shortSha: str(r.sha).slice(0, 8) });
 function toWorkflowRun(r: Row): WorkflowRunInfo {
-	const parsed = safeJsonParse<unknown>(r.args);
+	const p = safeJsonParse<unknown>(r.args);
 	return {
 		id: str(r.id),
 		name: str(r.name),
 		args:
-			parsed && typeof parsed === "object" && !Array.isArray(parsed)
-				? (parsed as Record<string, unknown>)
+			p && typeof p === "object" && !Array.isArray(p)
+				? (p as Record<string, unknown>)
 				: {},
 		status: oneOf(r.status, ["ok", "error", "timeout"], "running"),
 		exitCode: optNum(r.exit_code),
@@ -715,6 +703,102 @@ function toWorkflowRun(r: Row): WorkflowRunInfo {
 		triggeredBy: optStr(r.triggered_by),
 	};
 }
+
+const toCheckpoint = (r: Row) => readRow<StoredCheckpoint>(READ.cp, r);
+
+interface TableRow {
+	outbox: OutboxEntry;
+	fed_tracking: TrackedCopy;
+	peers: PeerRecord;
+	agent_profiles: AgentProfile;
+	project_prefs: ProjectPrefs;
+	turn_checkpoints: StoredCheckpoint;
+	commit_attributions: AttributionRow;
+	rooms: StoredRoom;
+	room_members: RoomMemberInfo;
+	room_messages: RoomMessageInfo;
+	lane_tasks: LaneTaskInfo;
+	schedules: ScheduleInfo;
+	schedule_runs: ScheduleRunInfo;
+	workflow_runs: WorkflowRunInfo;
+	hitl_requests: HitlRequestInfo;
+	command_rules: CommandRule;
+}
+
+const T = {
+	outbox: [
+		(r: Row) => readRow<OutboxEntry>(READ.outbox, r),
+		"peer=peer_machine messageId targetIds:json attempts nextAttemptAt createdAt expiresAt sender",
+	],
+	fed_tracking: [
+		(r: Row) => readRow<TrackedCopy>(READ.tracked, r),
+		"messageId machineId targets:json sig until",
+	],
+	peers: [
+		(r: Row) => readRow<PeerRecord>(READ.peer, r),
+		"machineId name node dnsName allowed:bool pulsarVersion fedProtocol:json lastSeen createdAt port",
+	],
+	agent_lineage: [null, "agentId parentId kind createdAt"],
+	agent_archives: [null, "agentId archivedAt archivedBy"],
+	agent_profiles: [
+		(r: Row) => readRow<AgentProfile>(READ.profile, r),
+		"id name harness model effort mode worktree:bool copyEnv:bool tags:json promptPrefix setupCmd updatedAt",
+	],
+	project_prefs: [
+		(r: Row) => readRow<ProjectPrefs>(READ.prefs, r),
+		"root defaultProfileId copyEnv:bool setupCmd updatedAt",
+	],
+	turn_checkpoints: [
+		toCheckpoint,
+		"id agentId agentName cwd repoRoot turnId eventId label ref commitSha treeSha headSha filesChanged createdAt",
+	],
+	commit_attributions: [
+		(r: Row) =>
+			readRow<AttributionRow>(READ.attr, r, {
+				shortSha: str(r.sha).slice(0, 8),
+			}),
+		"sha repoRoot agentId agentName harness machine branch turnId eventId summary recordedAt",
+	],
+	agent_summaries: [null, "agentId summary turnId updatedAt"],
+	rooms: [
+		(r: Row) => readRow<StoredRoom>(READ.room, r),
+		"slug title goal kind createdBy createdByName archived createdAt updatedAt",
+	],
+	room_members: [
+		(r: Row) => readRow<RoomMemberInfo>(READ.member, r),
+		"roomSlug memberId memberName role joinedAt lastReadSeq",
+	],
+	room_messages: [
+		(r: Row) => readRow<RoomMessageInfo>(READ.roomMsg, r),
+		"id roomSlug seq fromId fromName fromHarness fromKind body mentions=mentions_json:json replyTo pinned:bool createdAt",
+	],
+	lanes: [null, "slug title goal roomSlug createdBy createdAt updatedAt"],
+	lane_tasks: [
+		(r: Row) => readRow<LaneTaskInfo>(READ.task, r),
+		"id laneSlug title description priority deps:json files:json maxAttempts createdAt updatedAt",
+	],
+	schedules: [
+		(r: Row) => readRow<ScheduleInfo>(READ.sched, r),
+		"id name kind expr intervalSec target prompt skipIfBusy:bool nextRunAt createdBy createdAt updatedAt",
+	],
+	schedule_runs: [
+		(r: Row) => readRow<ScheduleRunInfo>(READ.schedRun, r),
+		"id scheduleId startedAt finishedAt status detail",
+	],
+	workflow_runs: [
+		toWorkflowRun,
+		"id name args:json status exitCode stdout stderr startedAt finishedAt triggeredBy",
+	],
+	hitl_requests: [
+		(r: Row) => readRow<HitlRequestInfo>(READ.hitl, r),
+		"id messageId agentId agentName kind title body payload=payload_json:json createdAt",
+	],
+	command_rules: [
+		(r: Row) => readRow<CommandRule>(READ.rule, r),
+		"id pattern match=match_type action reason enabled:bool createdAt updatedAt",
+	],
+} as const;
+type TKey = keyof typeof T;
 
 export class Store {
 	readonly db: DatabaseSyncType;
@@ -763,44 +847,25 @@ export class Store {
 	changes(sql: string, ...args: SqlParam[]) {
 		return num(this.stmt(sql).run(...args).changes) > 0;
 	}
-	private getBy<T>(
-		table: string,
-		where: string,
-		map: (r: Row) => T,
-		...args: SqlParam[]
-	) {
-		return this.mapOne(
-			`SELECT * FROM ${table} WHERE ${where} LIMIT 1`,
-			map,
-			...args,
-		);
+	private getBy<T>(t: string, w: string, m: (r: Row) => T, ...a: SqlParam[]) {
+		return this.mapOne(`SELECT * FROM ${t} WHERE ${w} LIMIT 1`, m, ...a);
 	}
 	private listBy<T>(
-		table: string,
+		t: string,
 		tail: string,
-		map: (r: Row) => T,
-		...args: SqlParam[]
+		m: (r: Row) => T,
+		...a: SqlParam[]
 	) {
-		return this.mapAll(
-			`SELECT * FROM ${table}${tail ? ` ${tail}` : ""}`,
-			map,
-			...args,
-		);
+		return this.mapAll(`SELECT * FROM ${t}${tail ? ` ${tail}` : ""}`, m, ...a);
 	}
-	private col(table: string, col: string, where: string, ...args: SqlParam[]) {
-		return this.one(`SELECT ${col} AS v FROM ${table} WHERE ${where}`, ...args)
-			?.v;
+	private col(t: string, c: string, w: string, ...a: SqlParam[]) {
+		return this.one(`SELECT ${c} AS v FROM ${t} WHERE ${w}`, ...a)?.v;
 	}
-	private setCols(
-		table: string,
-		sets: string,
-		where: string,
-		...args: SqlParam[]
-	) {
-		return this.changes(`UPDATE ${table} SET ${sets} WHERE ${where}`, ...args);
+	private setCols(t: string, s: string, w: string, ...a: SqlParam[]) {
+		return this.changes(`UPDATE ${t} SET ${s} WHERE ${w}`, ...a);
 	}
-	private del(table: string, where: string, ...args: SqlParam[]) {
-		return this.changes(`DELETE FROM ${table} WHERE ${where}`, ...args);
+	private del(t: string, w: string, ...a: SqlParam[]) {
+		return this.changes(`DELETE FROM ${t} WHERE ${w}`, ...a);
 	}
 	private put(
 		table: string,
@@ -817,19 +882,42 @@ export class Store {
 		const cols = tokens.map((t) => t.col);
 		let tail = "";
 		if (opts?.conflict) {
-			const updCols =
+			const upd =
 				opts.update === ""
 					? []
 					: opts.update
 						? parseSpec(opts.update).map((t) => t.col)
 						: cols;
-			const sets = updCols.map((c) => `${c}=excluded.${c}`);
+			const sets = upd.map((c) => `${c}=excluded.${c}`);
 			if (opts.extraSet) sets.push(opts.extraSet);
 			tail = ` ON CONFLICT(${opts.conflict}) DO UPDATE SET ${sets.join(",")}`;
 		}
 		return this.stmt(
 			`INSERT${opts?.or ? ` OR ${opts.or}` : ""} INTO ${table}(${cols.join(",")}) VALUES(${cols.map(() => "?").join(",")})${tail}`,
 		).run(...encodeVals(tokens, src));
+	}
+	private g<K extends keyof TableRow>(
+		t: K,
+		w: string,
+		...a: SqlParam[]
+	): TableRow[K] | null {
+		const row = this.one(`SELECT * FROM ${t} WHERE ${w} LIMIT 1`, ...a);
+		return row ? (T[t][0](row) as TableRow[K]) : null;
+	}
+	private l<K extends keyof TableRow>(
+		t: K,
+		tail: string,
+		...a: SqlParam[]
+	): TableRow[K][] {
+		const sql = `SELECT * FROM ${t}${tail ? ` ${tail}` : ""}`;
+		return this.all(sql, ...a).map((r) => T[t][0](r) as TableRow[K]);
+	}
+	private putT(
+		t: TKey,
+		src: Record<string, unknown>,
+		opts?: Parameters<Store["put"]>[3],
+	) {
+		return this.put(t, src, T[t][1], opts);
 	}
 	private patchFrom(
 		table: string,
@@ -1810,14 +1898,14 @@ export class Store {
 		const existing = this.col(
 			"outbox",
 			"target_ids",
-			"peer_machine = ? AND message_id = ?",
+			"peer_machine=? AND message_id=?",
 			peer,
 			messageId,
 		);
 		const ids = existing
 			? [...new Set([...jsonArr(existing), ...targetIds])]
 			: targetIds;
-		this.put(
+		this.putT(
 			"outbox",
 			{
 				peer,
@@ -1829,93 +1917,64 @@ export class Store {
 				expiresAt,
 				sender,
 			},
-			"peer=peer_machine messageId targetIds:json attempts nextAttemptAt createdAt expiresAt sender",
 			{
 				conflict: "peer_machine, message_id",
 				update: "targetIds nextAttemptAt",
-				extraSet: "sender = COALESCE(excluded.sender, outbox.sender)",
+				extraSet: "sender=COALESCE(excluded.sender,outbox.sender)",
 			},
 		);
 	}
 	outboxDue(peer: string, now: number, limit = 200) {
-		return this.listBy(
-			"outbox",
-			"WHERE peer_machine = ? AND next_attempt_at <= ? ORDER BY created_at LIMIT ?",
-			toOutbox,
-			peer,
-			now,
-			limit,
-		);
+		const w =
+			"WHERE peer_machine=? AND next_attempt_at<=? ORDER BY created_at LIMIT ?";
+		return this.l("outbox", w, peer, now, limit);
 	}
 	outboxDuePeers(now: number) {
-		return this.mapAll(
-			"SELECT DISTINCT peer_machine FROM outbox WHERE next_attempt_at <= ?",
-			(r) => str(r.peer_machine),
-			now,
-		);
+		const sql =
+			"SELECT DISTINCT peer_machine FROM outbox WHERE next_attempt_at<=?";
+		return this.all(sql, now).map((r) => str(r.peer_machine));
 	}
 	outboxFor(peer: string) {
-		return this.listBy(
-			"outbox",
-			"WHERE peer_machine = ? ORDER BY created_at",
-			toOutbox,
-			peer,
-		);
+		return this.l("outbox", "WHERE peer_machine=? ORDER BY created_at", peer);
 	}
 	hasOutgoingReply(peer: string, messageId: string, fromId: string) {
-		return Boolean(
-			this.one(
-				"SELECT 1 FROM messages m JOIN outbox o ON o.message_id = m.id WHERE m.reply_to = ? AND m.from_id = ? AND o.peer_machine = ? LIMIT 1",
-				messageId,
-				fromId,
-				peer,
-			),
-		);
+		const sql =
+			"SELECT 1 FROM messages m JOIN outbox o ON o.message_id=m.id WHERE m.reply_to=? AND m.from_id=? AND o.peer_machine=? LIMIT 1";
+		return Boolean(this.one(sql, messageId, fromId, peer));
 	}
 	outboxMarkSending(peer: string, messageIds: string[], on: boolean) {
 		for (const id of messageIds) {
-			const key = `${peer}\0${id}`;
-			if (on) this.outboxSending.add(key);
-			else this.outboxSending.delete(key);
+			const k = `${peer}\0${id}`;
+			if (on) this.outboxSending.add(k);
+			else this.outboxSending.delete(k);
 		}
 	}
 	outboxIsSending(peer: string, messageId: string) {
 		return this.outboxSending.has(`${peer}\0${messageId}`);
 	}
 	outboxDone(peer: string, messageId: string) {
-		this.del("outbox", "peer_machine = ? AND message_id = ?", peer, messageId);
+		this.del("outbox", "peer_machine=? AND message_id=?", peer, messageId);
 	}
 	outboxRetry(peer: string, messageId: string, next: number, error: string) {
-		this.setCols(
-			"outbox",
-			"attempts = attempts + 1, next_attempt_at = ?, last_error = ?",
-			"peer_machine = ? AND message_id = ?",
-			next,
-			error.slice(0, 500),
-			peer,
-			messageId,
-		);
+		const s = "attempts=attempts+1,next_attempt_at=?,last_error=?";
+		const w = "peer_machine=? AND message_id=?";
+		this.setCols("outbox", s, w, next, error.slice(0, 500), peer, messageId);
 	}
 	outboxDropTarget(peer: string, messageId: string, targetId: string): boolean {
 		if (this.outboxIsSending(peer, messageId)) return false;
-		const raw = this.col(
-			"outbox",
-			"target_ids",
-			"peer_machine = ? AND message_id = ?",
-			peer,
-			messageId,
-		);
+		const w = "peer_machine=? AND message_id=?";
+		const raw = this.col("outbox", "target_ids", w, peer, messageId);
 		if (!raw) return false;
 		const ids = jsonArr(raw);
 		if (!ids.includes(targetId)) return false;
 		const left = ids.filter((id) => id !== targetId);
 		this.writes++;
-		if (left.length === 0) this.outboxDone(peer, messageId);
+		if (!left.length) this.outboxDone(peer, messageId);
 		else
 			this.setCols(
 				"outbox",
 				"target_ids=?",
-				"peer_machine = ? AND message_id = ?",
+				w,
 				JSON.stringify(left),
 				peer,
 				messageId,
@@ -1923,46 +1982,37 @@ export class Store {
 		return true;
 	}
 	outboxWake(peer: string, now: number) {
-		this.setCols("outbox", "next_attempt_at=?", "peer_machine = ?", now, peer);
+		this.setCols("outbox", "next_attempt_at=?", "peer_machine=?", now, peer);
 	}
 	outboxExpire(now: number) {
-		const rows = this.listBy("outbox", "WHERE expires_at <= ?", toOutbox, now);
-		if (rows.length) this.del("outbox", "expires_at <= ?", now);
+		const rows = this.l("outbox", "WHERE expires_at<=?", now);
+		if (rows.length) this.del("outbox", "expires_at<=?", now);
 		return rows;
 	}
 	trackSet(t: TrackedCopy) {
-		this.put(
-			"fed_tracking",
-			{ ...t },
-			"messageId machineId targets:json sig until",
-			{ conflict: "message_id", update: "machineId targets sig until" },
-		);
+		const o = { conflict: "message_id", update: "machineId targets sig until" };
+		this.putT("fed_tracking", { ...t }, o);
 	}
 	trackSig(messageId: string, sig: string) {
-		this.setCols("fed_tracking", "sig=?", "message_id = ?", sig, messageId);
+		this.setCols("fed_tracking", "sig=?", "message_id=?", sig, messageId);
 	}
 	tracked(now: number) {
-		this.del("fed_tracking", "until < ?", now);
-		return this.listBy("fed_tracking", "", (r) =>
-			readRow<TrackedCopy>(READ.tracked, r),
-		);
+		this.del("fed_tracking", "until<?", now);
+		return this.l("fed_tracking", "");
 	}
 	savePeer(p: PeerRecord, now: number) {
-		this.put(
+		this.putT(
 			"peers",
 			{ ...p, createdAt: now },
-			"machineId name node dnsName allowed:bool pulsarVersion fedProtocol:json lastSeen createdAt port",
 			{
 				conflict: "machine_id",
 				update: "name node dnsName allowed pulsarVersion fedProtocol lastSeen",
-				extraSet: "port = COALESCE(peers.port, excluded.port)",
+				extraSet: "port=COALESCE(peers.port,excluded.port)",
 			},
 		);
 	}
 	peers() {
-		return this.listBy("peers", "ORDER BY name", (r) =>
-			readRow<PeerRecord>(READ.peer, r),
-		);
+		return this.l("peers", "ORDER BY name");
 	}
 
 	private loadLineage(): Map<string, AgentLineage> {
@@ -1994,10 +2044,9 @@ export class Store {
 		kind: "spawn" | "fork" | "handoff",
 		now = Date.now(),
 	) {
-		this.put(
+		this.putT(
 			"agent_lineage",
 			{ agentId, parentId, kind, createdAt: now },
-			"agentId parentId kind createdAt",
 			{ conflict: "agent_id", update: "parentId kind createdAt" },
 		);
 		this.lineageCache?.set(agentId, { parentId, kind });
@@ -2008,7 +2057,7 @@ export class Store {
 	}
 	lineageChildren(parentId: string) {
 		return this.mapAll(
-			"SELECT agent_id FROM agent_lineage WHERE parent_id = ? ORDER BY created_at DESC",
+			"SELECT agent_id FROM agent_lineage WHERE parent_id=? ORDER BY created_at DESC",
 			(r) => str(r.agent_id),
 			parentId,
 		);
@@ -2031,17 +2080,16 @@ export class Store {
 		archivedBy: string | null = null,
 		now = Date.now(),
 	) {
-		this.put(
+		this.putT(
 			"agent_archives",
 			{ agentId, archivedAt: now, archivedBy },
-			"agentId archivedAt archivedBy",
 			{ conflict: "agent_id", update: "archivedAt archivedBy" },
 		);
 		this.archivesCache?.add(agentId);
 		this.viewVersionCounter++;
 	}
 	unarchiveAgent(agentId: string): boolean {
-		const changed = this.del("agent_archives", "agent_id = ?", agentId);
+		const changed = this.del("agent_archives", "agent_id=?", agentId);
 		if (changed) {
 			this.archivesCache?.delete(agentId);
 			this.viewVersionCounter++;
@@ -2056,22 +2104,12 @@ export class Store {
 	}
 
 	listProfiles() {
-		return this.listBy(
-			"agent_profiles",
-			"ORDER BY LOWER(name), updated_at DESC",
-			toProfile,
-		);
+		return this.l("agent_profiles", "ORDER BY LOWER(name), updated_at DESC");
 	}
 	getProfile(idOrName: string): AgentProfile | null {
-		const key = idOrName.trim();
-		return key
-			? this.getBy(
-					"agent_profiles",
-					"id = ? OR LOWER(name) = LOWER(?)",
-					toProfile,
-					key,
-					key,
-				)
+		const k = idOrName.trim();
+		return k
+			? this.g("agent_profiles", "id=? OR LOWER(name)=LOWER(?)", k, k)
 			: null;
 	}
 	upsertProfile(
@@ -2080,40 +2118,39 @@ export class Store {
 	): AgentProfile {
 		const name = input.name.trim();
 		if (!name) throw new Error("Profile name is required.");
-		const existingByName = this.col(
+		const existing = this.col(
 			"agent_profiles",
 			"id",
-			"LOWER(name) = LOWER(?)",
+			"LOWER(name)=LOWER(?)",
 			name,
 		);
 		const id =
 			input.id?.trim() ||
-			(existingByName
-				? str(existingByName)
+			(existing
+				? str(existing)
 				: `prof_${randomUUID().replaceAll("-", "").slice(0, 12)}`);
-		if (existingByName && str(existingByName) !== id)
+		if (existing && str(existing) !== id)
 			throw new Error(`A profile named "${name}" already exists.`);
 		const tags = Array.isArray(input.tags)
 			? input.tags.map((t) => t.trim()).filter(Boolean)
 			: [];
-		this.put(
+		this.putT(
 			"agent_profiles",
 			{ ...input, id, name, tags, updatedAt: now },
-			"id name harness model effort mode worktree:bool copyEnv:bool tags:json promptPrefix setupCmd updatedAt",
 			{ conflict: "id" },
 		);
 		return this.getProfile(id)!;
 	}
 	deleteProfile(idOrName: string) {
-		const key = idOrName.trim();
-		return key
-			? this.del("agent_profiles", "id = ? OR LOWER(name) = LOWER(?)", key, key)
+		const k = idOrName.trim();
+		return k
+			? this.del("agent_profiles", "id=? OR LOWER(name)=LOWER(?)", k, k)
 			: false;
 	}
 	getProjectPrefs(root: string) {
 		return this.getBy(
 			"project_prefs",
-			"root = ?",
+			"root=?",
 			(r) => readRow<ProjectPrefs>(READ.prefs, r),
 			root,
 		);
@@ -2122,10 +2159,9 @@ export class Store {
 		prefs: Omit<ProjectPrefs, "updatedAt">,
 		now = Date.now(),
 	): ProjectPrefs {
-		this.put(
+		this.putT(
 			"project_prefs",
 			{ ...prefs, updatedAt: now },
-			"root defaultProfileId copyEnv:bool setupCmd updatedAt",
 			{ conflict: "root" },
 		);
 		return this.getProjectPrefs(prefs.root)!;
@@ -2142,17 +2178,12 @@ export class Store {
 	}
 
 	saveCheckpoint(cp: StoredCheckpoint) {
-		this.put(
-			"turn_checkpoints",
-			{ ...cp },
-			"id agentId agentName cwd repoRoot turnId eventId label ref commitSha treeSha headSha filesChanged createdAt",
-			{ or: "REPLACE" },
-		);
+		this.putT("turn_checkpoints", { ...cp }, { or: "REPLACE" });
 	}
 	listCheckpoints(agentId: string, limit = 30) {
 		return this.listBy(
 			"turn_checkpoints",
-			"WHERE agent_id = ? ORDER BY created_at DESC LIMIT ?",
+			"WHERE agent_id=? ORDER BY created_at DESC LIMIT ?",
 			toCheckpoint,
 			agentId,
 			limit,
@@ -2161,7 +2192,7 @@ export class Store {
 	getCheckpoint(idOrRef: string, agentId?: string) {
 		return this.getBy(
 			"turn_checkpoints",
-			`(id = ? OR ref = ?)${agentId ? " AND agent_id = ?" : ""}`,
+			`(id=? OR ref=?)${agentId ? " AND agent_id=?" : ""}`,
 			toCheckpoint,
 			idOrRef,
 			idOrRef,
@@ -2170,57 +2201,46 @@ export class Store {
 	}
 	pruneCheckpoints(agentId: string, keep = 30) {
 		const rows = this.all(
-			"SELECT * FROM turn_checkpoints WHERE agent_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?",
+			"SELECT * FROM turn_checkpoints WHERE agent_id=? ORDER BY created_at DESC LIMIT -1 OFFSET ?",
 			agentId,
 			keep,
 		);
-		for (const r of rows) this.del("turn_checkpoints", "id = ?", str(r.id));
+		for (const r of rows) this.del("turn_checkpoints", "id=?", str(r.id));
 		return rows.map(toCheckpoint);
 	}
 	recordCommitAttribution(attr: Omit<AttributionRow, "shortSha">) {
-		this.put(
-			"commit_attributions",
-			attr,
-			"sha repoRoot agentId agentName harness machine branch turnId eventId summary recordedAt",
-			{
-				conflict: "sha",
-				update: "",
-				extraSet:
-					"branch=COALESCE(excluded.branch,commit_attributions.branch),turn_id=COALESCE(excluded.turn_id,commit_attributions.turn_id),event_id=COALESCE(excluded.event_id,commit_attributions.event_id),summary=COALESCE(excluded.summary,commit_attributions.summary)",
-			},
-		);
+		this.putT("commit_attributions", attr, {
+			conflict: "sha",
+			update: "",
+			extraSet:
+				"branch=COALESCE(excluded.branch,commit_attributions.branch),turn_id=COALESCE(excluded.turn_id,commit_attributions.turn_id),event_id=COALESCE(excluded.event_id,commit_attributions.event_id),summary=COALESCE(excluded.summary,commit_attributions.summary)",
+		});
 	}
 	getCommitAttribution(shaOrPrefix: string, repoRoot?: string) {
-		const cleanSha = shaOrPrefix.trim().toLowerCase();
-		if (!/^[0-9a-f]{4,64}$/.test(cleanSha)) return null;
-		const cleanRoot = repoRoot?.trim() || undefined;
-		return this.getBy(
+		const sha = shaOrPrefix.trim().toLowerCase();
+		if (!/^[0-9a-f]{4,64}$/.test(sha)) return null;
+		const root = repoRoot?.trim() || undefined;
+		const w = `${root ? "repo_root=? AND " : ""}(sha=? OR sha LIKE ?) ORDER BY recorded_at DESC`;
+		return this.g(
 			"commit_attributions",
-			`${cleanRoot ? "repo_root = ? AND " : ""}(sha = ? OR sha LIKE ?) ORDER BY recorded_at DESC`,
-			toAttribution,
-			...(cleanRoot ? [cleanRoot] : []),
-			cleanSha,
-			`${cleanSha}%`,
+			w,
+			...(root ? [root] : []),
+			sha,
+			`${sha}%`,
 		);
 	}
 	listAgentCommits(agentId: string, limit = 20) {
-		return this.listBy(
-			"commit_attributions",
-			"WHERE agent_id = ? ORDER BY recorded_at DESC LIMIT ?",
-			toAttribution,
-			agentId,
-			limit,
-		);
+		const t = "WHERE agent_id=? ORDER BY recorded_at DESC LIMIT ?";
+		return this.l("commit_attributions", t, agentId, limit);
 	}
 	setAgentSummary(agentId: string, summary: string, turnId?: string) {
-		const cleanSummary = summary.trim();
-		if (!cleanSummary) return;
-		this.loadSummariesCache().set(agentId, cleanSummary);
+		const clean = summary.trim();
+		if (!clean) return;
+		this.loadSummariesCache().set(agentId, clean);
 		this.viewVersionCounter++;
-		this.put(
+		this.putT(
 			"agent_summaries",
-			{ agentId, summary: cleanSummary, turnId, updatedAt: Date.now() },
-			"agentId summary turnId updatedAt",
+			{ agentId, summary: clean, turnId, updatedAt: Date.now() },
 			{
 				conflict: "agent_id",
 				update: "summary updatedAt",
@@ -2233,18 +2253,18 @@ export class Store {
 	}
 	private loadSummariesCache(): Map<string, string> {
 		if (!this.summariesCache) {
-			const map = new Map<string, string>();
-			for (const r of this.all("SELECT agent_id, summary FROM agent_summaries"))
-				map.set(str(r.agent_id), str(r.summary));
-			this.summariesCache = map;
+			this.summariesCache = new Map(
+				this.all("SELECT agent_id, summary FROM agent_summaries").map((r) => [
+					str(r.agent_id),
+					str(r.summary),
+				]),
+			);
 		}
 		return this.summariesCache;
 	}
 
-	// ------------------------------------------------------------ bus rooms
-
 	private touchRoom(slug: string, now = Date.now()) {
-		this.setCols("rooms", "updated_at=?", "slug = ?", now, slug);
+		this.setCols("rooms", "updated_at=?", "slug=?", now, slug);
 	}
 	upsertRoom(
 		input: Pick<StoredRoom, "slug" | "title" | "createdBy" | "createdByName"> &
@@ -2252,7 +2272,7 @@ export class Store {
 	): { room: StoredRoom; created: boolean } {
 		const now = input.now ?? Date.now();
 		const created = !this.getRoom(input.slug);
-		this.put(
+		this.putT(
 			"rooms",
 			{
 				...input,
@@ -2261,7 +2281,6 @@ export class Store {
 				createdAt: now,
 				updatedAt: now,
 			},
-			"slug title goal kind createdBy createdByName archived createdAt updatedAt",
 			{
 				conflict: "slug",
 				update: "updatedAt",
@@ -2282,7 +2301,7 @@ export class Store {
 			{ ...cur },
 			{ ...patch, updatedAt: Date.now() },
 			"title goal kind archived:bool updatedAt",
-			"slug = ?",
+			"slug=?",
 			slug,
 		);
 		return this.getRoom(slug);
@@ -2291,22 +2310,19 @@ export class Store {
 		return this.updateRoom(slug, { archived });
 	}
 	getRoom(slug: string) {
-		return this.getBy("rooms", "slug = ?", toRoom, slug);
+		return this.g("rooms", "slug=?", slug);
 	}
 	listRooms(includeArchived = false) {
-		return this.listBy(
-			"rooms",
-			includeArchived
-				? "ORDER BY archived ASC, updated_at DESC"
-				: "WHERE archived = 0 ORDER BY updated_at DESC",
-			toRoom,
-		);
+		const w = includeArchived
+			? "ORDER BY archived ASC, updated_at DESC"
+			: "WHERE archived=0 ORDER BY updated_at DESC";
+		return this.l("rooms", w);
 	}
 	upsertRoomMember(
 		input: Pick<RoomMemberInfo, "roomSlug" | "memberId" | "memberName"> &
 			Partial<Pick<RoomMemberInfo, "role" | "joinedAt">>,
 	) {
-		this.put(
+		this.putT(
 			"room_members",
 			{
 				...input,
@@ -2314,7 +2330,6 @@ export class Store {
 				joinedAt: input.joinedAt ?? Date.now(),
 				lastReadSeq: 0,
 			},
-			"roomSlug memberId memberName role joinedAt lastReadSeq",
 			{
 				conflict: "room_slug, member_id",
 				update: "memberName",
@@ -2323,35 +2338,30 @@ export class Store {
 		);
 	}
 	removeRoomMember(roomSlug: string, memberId: string) {
-		return this.del(
-			"room_members",
-			"room_slug = ? AND member_id = ?",
-			roomSlug,
-			memberId,
-		);
+		const w = "room_slug=? AND member_id=?";
+		return this.del("room_members", w, roomSlug, memberId);
 	}
 	getRoomMember(roomSlug: string, memberId: string) {
-		return this.getBy(
+		return this.g(
 			"room_members",
-			"room_slug = ? AND member_id = ?",
-			toRoomMember,
+			"room_slug=? AND member_id=?",
 			roomSlug,
 			memberId,
 		);
 	}
 	listRoomMembers(roomSlug: string) {
-		return this.listBy(
+		return this.l(
 			"room_members",
-			"WHERE room_slug = ? ORDER BY joined_at ASC",
-			toRoomMember,
+			"WHERE room_slug=? ORDER BY joined_at ASC",
 			roomSlug,
 		);
 	}
 	updateRoomMemberReadSeq(roomSlug: string, memberId: string, seq: number) {
+		const s = "last_read_seq=MAX(last_read_seq,?)";
 		this.setCols(
 			"room_members",
-			"last_read_seq = MAX(last_read_seq, ?)",
-			"room_slug = ? AND member_id = ?",
+			s,
+			"room_slug=? AND member_id=?",
 			seq,
 			roomSlug,
 			memberId,
@@ -2376,18 +2386,21 @@ export class Store {
 			const seq =
 				num(
 					this.one(
-						"SELECT COALESCE(MAX(seq), 0) AS max_seq FROM room_messages WHERE room_slug = ?",
+						"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?",
 						input.roomSlug,
-					)?.max_seq ?? 0,
+					)?.m ?? 0,
 				) + 1;
 			const mentions = input.mentions ?? [];
 			const fromKind = input.fromKind ?? "agent";
 			const pinned = Boolean(input.pinned);
-			this.put(
-				"room_messages",
-				{ ...input, seq, fromKind, mentions, pinned, createdAt: now },
-				"id roomSlug seq fromId fromName fromHarness fromKind body mentions=mentions_json:json replyTo pinned:bool createdAt",
-			);
+			this.putT("room_messages", {
+				...input,
+				seq,
+				fromKind,
+				mentions,
+				pinned,
+				createdAt: now,
+			});
 			this.touchRoom(input.roomSlug, now);
 			return {
 				id: input.id,
@@ -2415,58 +2428,49 @@ export class Store {
 			pinnedOnly?: boolean;
 		},
 	): RoomMessageInfo[] {
-		const where = ["room_slug = ?"];
-		const params: SqlParam[] = [roomSlug];
+		const w = ["room_slug=?"];
+		const a: SqlParam[] = [roomSlug];
 		if (opts?.sinceSeq !== undefined) {
-			where.push("seq > ?");
-			params.push(opts.sinceSeq);
+			w.push("seq>?");
+			a.push(opts.sinceSeq);
 		}
 		if (opts?.beforeSeq !== undefined) {
-			where.push("seq < ?");
-			params.push(opts.beforeSeq);
+			w.push("seq<?");
+			a.push(opts.beforeSeq);
 		}
-		if (opts?.pinnedOnly) where.push("pinned = 1");
-		return this.listBy(
-			"room_messages",
-			`WHERE ${where.join(" AND ")} ORDER BY seq DESC LIMIT ?`,
-			toRoomMessage,
-			...params,
-			opts?.limit ?? 100,
-		).reverse();
+		if (opts?.pinnedOnly) w.push("pinned=1");
+		const t = `WHERE ${w.join(" AND ")} ORDER BY seq DESC LIMIT ?`;
+		return this.l("room_messages", t, ...a, opts?.limit ?? 100).reverse();
 	}
 	getRoomMessage(id: string) {
-		return this.getBy("room_messages", "id = ?", toRoomMessage, id);
+		return this.g("room_messages", "id=?", id);
 	}
 	setRoomMessagePinned(id: string, pinned: boolean): RoomMessageInfo | null {
-		if (
-			!this.setCols("room_messages", "pinned=?", "id = ?", pinned ? 1 : 0, id)
-		)
+		if (!this.setCols("room_messages", "pinned=?", "id=?", pinned ? 1 : 0, id))
 			return null;
 		const msg = this.getRoomMessage(id);
 		if (msg) this.touchRoom(msg.roomSlug);
 		return msg;
 	}
 	roomCounts(roomSlug: string) {
-		const mRow = this.one(
-			"SELECT COUNT(*) AS n FROM room_members WHERE room_slug = ?",
+		const m = this.one(
+			"SELECT COUNT(*) AS n FROM room_members WHERE room_slug=?",
 			roomSlug,
 		);
-		const cRow = this.one(
-			"SELECT COUNT(*) AS n, COALESCE(SUM(pinned), 0) AS p FROM room_messages WHERE room_slug = ?",
+		const c = this.one(
+			"SELECT COUNT(*) AS n, COALESCE(SUM(pinned),0) AS p FROM room_messages WHERE room_slug=?",
 			roomSlug,
 		);
 		return {
-			memberCount: num(mRow?.n ?? 0),
-			messageCount: num(cRow?.n ?? 0),
-			pinnedCount: num(cRow?.p ?? 0),
+			memberCount: num(m?.n ?? 0),
+			messageCount: num(c?.n ?? 0),
+			pinnedCount: num(c?.p ?? 0),
 			latestMessage: this.listRoomMessages(roomSlug, { limit: 1 })[0] ?? null,
 		};
 	}
 
-	// Bus Task Lanes
-
 	private touchLane(slug: string, now: number) {
-		this.setCols("lanes", "updated_at=?", "slug = ?", now, slug);
+		this.setCols("lanes", "updated_at=?", "slug=?", now, slug);
 	}
 	createLane(
 		input: Pick<
@@ -2474,15 +2478,15 @@ export class Store {
 			"slug" | "title" | "goal" | "roomSlug" | "createdBy"
 		> & { now: number },
 	): LaneSummary {
-		this.put(
-			"lanes",
-			{ ...input, createdAt: input.now, updatedAt: input.now },
-			"slug title goal roomSlug createdBy createdAt updatedAt",
-		);
+		this.putT("lanes", {
+			...input,
+			createdAt: input.now,
+			updatedAt: input.now,
+		});
 		return this.getLane(input.slug)!;
 	}
 	getLane(slug: string) {
-		const r = this.one("SELECT * FROM lanes WHERE slug = ? LIMIT 1", slug);
+		const r = this.one("SELECT * FROM lanes WHERE slug=? LIMIT 1", slug);
 		return r
 			? readRow<LaneSummary>(READ.lane, r, { counts: this.laneCounts(slug) })
 			: null;
@@ -2500,7 +2504,7 @@ export class Store {
 		);
 	}
 	private laneCounts(slug: string): LaneSummary["counts"] {
-		const counts: LaneSummary["counts"] = {
+		const c: LaneSummary["counts"] = {
 			total: 0,
 			pending: 0,
 			claimed: 0,
@@ -2509,15 +2513,15 @@ export class Store {
 			cancelled: 0,
 		};
 		for (const r of this.all(
-			"SELECT status, COUNT(*) AS n FROM lane_tasks WHERE lane_slug = ? GROUP BY status",
+			"SELECT status, COUNT(*) AS n FROM lane_tasks WHERE lane_slug=? GROUP BY status",
 			slug,
 		)) {
 			const n = num(r.n ?? 0);
 			const st = str(r.status) as LaneTaskStatus;
-			if (st in counts) counts[st] = n;
-			if (st !== "cancelled") counts.total += n;
+			if (st in c) c[st] = n;
+			if (st !== "cancelled") c.total += n;
 		}
-		return counts;
+		return c;
 	}
 	addLaneTask(
 		input: Pick<
@@ -2532,32 +2536,25 @@ export class Store {
 			| "maxAttempts"
 		> & { now: number },
 	): LaneTaskInfo {
-		this.put(
-			"lane_tasks",
-			{ ...input, createdAt: input.now, updatedAt: input.now },
-			"id laneSlug title description priority deps:json files:json maxAttempts createdAt updatedAt",
-		);
+		this.putT("lane_tasks", {
+			...input,
+			createdAt: input.now,
+			updatedAt: input.now,
+		});
 		this.touchLane(input.laneSlug, input.now);
 		return this.getLaneTask(input.id)!;
 	}
 	getLaneTask(id: string) {
-		return this.getBy("lane_tasks", "id = ?", toLaneTask, id);
+		return this.g("lane_tasks", "id=?", id);
 	}
 	listLaneTasks(laneSlug: string) {
-		return this.listBy(
-			"lane_tasks",
-			"WHERE lane_slug = ? ORDER BY priority DESC, created_at ASC, id ASC",
-			toLaneTask,
-			laneSlug,
-		);
+		const t =
+			"WHERE lane_slug=? ORDER BY priority DESC, created_at ASC, id ASC";
+		return this.l("lane_tasks", t, laneSlug);
 	}
 	listClaimedLaneTasks(laneSlug?: string) {
-		return this.listBy(
-			"lane_tasks",
-			`WHERE ${laneSlug ? "lane_slug = ? AND " : ""}status = 'claimed'`,
-			toLaneTask,
-			...(laneSlug ? [laneSlug] : []),
-		);
+		const w = `WHERE ${laneSlug ? "lane_slug=? AND " : ""}status='claimed'`;
+		return this.l("lane_tasks", w, ...(laneSlug ? [laneSlug] : []));
 	}
 
 	reclaimTasksForOwner(
@@ -2568,7 +2565,7 @@ export class Store {
 		if (this.closed) return [];
 		return this.transaction(() =>
 			this.all(
-				"SELECT id, lane_slug, title, owner_name, attempts, max_attempts FROM lane_tasks WHERE status = 'claimed' AND owner_id = ?",
+				"SELECT id, lane_slug, title, owner_name, attempts, max_attempts FROM lane_tasks WHERE status='claimed' AND owner_id=?",
 				ownerId,
 			).map((r) => {
 				const id = str(r.id);
@@ -2579,7 +2576,7 @@ export class Store {
 				this.setCols(
 					"lane_tasks",
 					"status=?,owner_id=NULL,owner_name=NULL,lease_until=NULL,error=?,updated_at=?",
-					"id = ? AND status = 'claimed'",
+					"id=? AND status='claimed'",
 					status,
 					`reclaimed: ${ownerName ?? ownerId} ${reason}`,
 					now,
@@ -2598,7 +2595,7 @@ export class Store {
 		const failed: string[] = [];
 		this.transaction(() => {
 			for (const r of this.all(
-				`SELECT id, lane_slug, attempts, max_attempts FROM lane_tasks WHERE ${laneSlug ? "lane_slug = ? AND " : ""}status = 'claimed' AND lease_until IS NOT NULL AND lease_until <= ?`,
+				`SELECT id, lane_slug, attempts, max_attempts FROM lane_tasks WHERE ${laneSlug ? "lane_slug=? AND " : ""}status='claimed' AND lease_until IS NOT NULL AND lease_until<=?`,
 				...(laneSlug ? [laneSlug] : []),
 				now,
 			)) {
@@ -2607,7 +2604,7 @@ export class Store {
 				this.setCols(
 					"lane_tasks",
 					`status=?,owner_id=NULL,owner_name=NULL,lease_until=NULL,error=${requeue ? "error" : "COALESCE(error, 'lease expired after max attempts')"},updated_at=?`,
-					"id = ? AND status = 'claimed'",
+					"id=? AND status='claimed'",
 					requeue ? "pending" : "failed",
 					now,
 					id,
@@ -2627,22 +2624,22 @@ export class Store {
 	}): LaneTaskInfo | null {
 		this.reclaimExpiredLaneTasks(input.now, input.laneSlug);
 		return this.transaction(() => {
-			const doneIds = new Set(
+			const done = new Set(
 				this.all(
-					"SELECT id FROM lane_tasks WHERE lane_slug = ? AND status = 'done'",
+					"SELECT id FROM lane_tasks WHERE lane_slug=? AND status='done'",
 					input.laneSlug,
 				).map((r) => str(r.id)),
 			);
 			const ready = this.all(
-				"SELECT * FROM lane_tasks WHERE lane_slug = ? AND status = 'pending' ORDER BY priority DESC, created_at ASC, id ASC",
+				"SELECT * FROM lane_tasks WHERE lane_slug=? AND status='pending' ORDER BY priority DESC, created_at ASC, id ASC",
 				input.laneSlug,
-			).find((r) => jsonArr(r.deps).every((d) => doneIds.has(d)));
+			).find((r) => jsonArr(r.deps).every((d) => done.has(d)));
 			if (!ready) return null;
 			const id = str(ready.id);
 			const claimed = this.setCols(
 				"lane_tasks",
 				"status='claimed',owner_id=?,owner_name=?,lease_until=?,attempts=attempts+1,updated_at=?",
-				"id = ? AND status = 'pending'",
+				"id=? AND status='pending'",
 				input.ownerId,
 				input.ownerName,
 				input.now + input.leaseMs,
@@ -2657,7 +2654,7 @@ export class Store {
 		return this.setCols(
 			"lane_tasks",
 			"lease_until=?,updated_at=?",
-			"id = ? AND status = 'claimed'",
+			"id=? AND status='claimed'",
 			leaseUntil,
 			now,
 			id,
@@ -2680,7 +2677,7 @@ export class Store {
 			this.setCols(
 				"lane_tasks",
 				"status='done',lease_until=NULL,result=?,error=NULL,updated_at=?",
-				"id = ? AND status IN ('claimed', 'pending')",
+				"id=? AND status IN ('claimed','pending')",
 				result,
 				now,
 				id,
@@ -2694,7 +2691,7 @@ export class Store {
 			return this.setCols(
 				"lane_tasks",
 				"status=?,owner_id=?,owner_name=?,lease_until=NULL,error=?,updated_at=?",
-				"id = ? AND status IN ('claimed', 'pending')",
+				"id=? AND status IN ('claimed','pending')",
 				next,
 				next === "pending" ? null : t.ownerId,
 				next === "pending" ? null : t.ownerName,
@@ -2709,7 +2706,7 @@ export class Store {
 			this.setCols(
 				"lane_tasks",
 				"status='pending',owner_id=NULL,owner_name=NULL,lease_until=NULL,attempts=0,error=NULL,updated_at=?",
-				"id = ?",
+				"id=?",
 				now,
 				id,
 			);
@@ -2721,14 +2718,12 @@ export class Store {
 			this.setCols(
 				"lane_tasks",
 				"status='cancelled',lease_until=NULL,updated_at=?",
-				"id = ? AND status != 'done'",
+				"id=? AND status!='done'",
 				now,
 				id,
 			),
 		);
 	}
-
-	// Schedules & Heartbeats
 
 	createSchedule(
 		input: Omit<
@@ -2741,30 +2736,23 @@ export class Store {
 			| "updatedAt"
 		> & { now: number },
 	): ScheduleInfo {
-		this.put(
-			"schedules",
-			{ ...input, createdAt: input.now, updatedAt: input.now },
-			"id name kind expr intervalSec target prompt skipIfBusy:bool nextRunAt createdBy createdAt updatedAt",
-		);
+		this.putT("schedules", {
+			...input,
+			createdAt: input.now,
+			updatedAt: input.now,
+		});
 		return this.getSchedule(input.id)!;
 	}
 	getSchedule(id: string) {
-		return this.getBy("schedules", "id = ?", toSchedule, id);
+		return this.g("schedules", "id=?", id);
 	}
 	listSchedules() {
-		return this.listBy(
-			"schedules",
-			"ORDER BY created_at DESC, id ASC",
-			toSchedule,
-		);
+		return this.l("schedules", "ORDER BY created_at DESC, id ASC");
 	}
 	listDueSchedules(now: number) {
-		return this.listBy(
-			"schedules",
-			"WHERE status = 'active' AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at ASC",
-			toSchedule,
-			now,
-		);
+		const t =
+			"WHERE status='active' AND next_run_at IS NOT NULL AND next_run_at<=? ORDER BY next_run_at ASC";
+		return this.l("schedules", t, now);
 	}
 	updateSchedule(
 		id: string,
@@ -2778,45 +2766,32 @@ export class Store {
 	): ScheduleInfo | null {
 		const cur = this.getSchedule(id);
 		if (!cur) return null;
+		const spec =
+			"name expr intervalSec target prompt skipIfBusy:bool status nextRunAt lastRunAt lastStatus lastError updatedAt";
 		this.patchFrom(
 			"schedules",
 			{ ...cur },
 			{ ...patch, updatedAt: now },
-			"name expr intervalSec target prompt skipIfBusy:bool status nextRunAt lastRunAt lastStatus lastError updatedAt",
-			"id = ?",
+			spec,
+			"id=?",
 			id,
 		);
 		return this.getSchedule(id);
 	}
 	deleteSchedule(id: string) {
-		return this.del("schedules", "id = ?", id);
+		return this.del("schedules", "id=?", id);
 	}
 	recordScheduleRun(input: ScheduleRunInfo): ScheduleRunInfo {
-		this.put(
-			"schedule_runs",
-			{ ...input },
-			"id scheduleId startedAt finishedAt status detail",
-		);
+		this.putT("schedule_runs", { ...input });
 		return { ...input };
 	}
 	listScheduleRuns(scheduleId: string, limit = 25) {
-		return this.listBy(
-			"schedule_runs",
-			"WHERE schedule_id = ? ORDER BY started_at DESC LIMIT ?",
-			(r) => readRow<ScheduleRunInfo>(READ.schedRun, r),
-			scheduleId,
-			limit,
-		);
+		const t = "WHERE schedule_id=? ORDER BY started_at DESC LIMIT ?";
+		return this.l("schedule_runs", t, scheduleId, limit);
 	}
 
-	// Durable Workflows
-
 	recordWorkflowRun(input: WorkflowRunInfo): WorkflowRunInfo {
-		this.put(
-			"workflow_runs",
-			{ ...input },
-			"id name args:json status exitCode stdout stderr startedAt finishedAt triggeredBy",
-		);
+		this.putT("workflow_runs", { ...input });
 		return { ...input };
 	}
 	updateWorkflowRun(
@@ -2828,80 +2803,60 @@ export class Store {
 			>
 		>,
 	): WorkflowRunInfo | null {
-		const cur = this.getBy("workflow_runs", "id = ?", toWorkflowRun, id);
+		const cur = this.g("workflow_runs", "id=?", id);
 		if (!cur) return null;
 		this.patchFrom(
 			"workflow_runs",
 			{ ...cur },
 			patch,
 			"status exitCode stdout stderr finishedAt",
-			"id = ?",
+			"id=?",
 			id,
 		);
-		return this.getBy("workflow_runs", "id = ?", toWorkflowRun, id);
+		return this.g("workflow_runs", "id=?", id);
 	}
 	listWorkflowRuns(name?: string, limit = 25) {
-		return this.listBy(
-			"workflow_runs",
-			`${name ? "WHERE name = ? " : ""}ORDER BY started_at DESC LIMIT ?`,
-			toWorkflowRun,
-			...(name ? [name] : []),
-			limit,
-		);
+		const t = `${name ? "WHERE name=? " : ""}ORDER BY started_at DESC LIMIT ?`;
+		return this.l("workflow_runs", t, ...(name ? [name] : []), limit);
 	}
-
-	// Universal HITL & Command Guardrails
 
 	createHitlRequest(
 		input: Omit<HitlRequestInfo, "status" | "answer" | "answeredAt">,
 	): HitlRequestInfo {
 		this.writes++;
-		this.put(
-			"hitl_requests",
-			{ ...input },
-			"id messageId agentId agentName kind title body payload=payload_json:json createdAt",
-		);
+		this.putT("hitl_requests", { ...input });
 		return this.getHitlRequest(input.id)!;
 	}
 	getHitlRequest(id: string) {
-		return this.getBy("hitl_requests", "id = ?", toHitlRequest, id);
+		return this.g("hitl_requests", "id=?", id);
 	}
 	getHitlByMessage(messageId: string) {
-		return this.getBy(
-			"hitl_requests",
-			"message_id = ?",
-			toHitlRequest,
-			messageId,
-		);
+		return this.g("hitl_requests", "message_id=?", messageId);
 	}
 	listHitlRequests(
 		opts: { status?: HitlStatus; agentId?: string; limit?: number } = {},
 	) {
-		const clauses: string[] = [];
-		const params: SqlParam[] = [];
+		const w: string[] = [];
+		const a: SqlParam[] = [];
 		if (opts.status) {
-			clauses.push("status = ?");
-			params.push(opts.status);
+			w.push("status=?");
+			a.push(opts.status);
 		}
 		if (opts.agentId) {
-			clauses.push("agent_id = ?");
-			params.push(opts.agentId);
+			w.push("agent_id=?");
+			a.push(opts.agentId);
 		}
-		return this.listBy(
+		const tail = `${w.length ? `WHERE ${w.join(" AND ")} ` : ""}ORDER BY created_at DESC LIMIT ?`;
+		return this.l(
 			"hitl_requests",
-			`${clauses.length ? `WHERE ${clauses.join(" AND ")} ` : ""}ORDER BY created_at DESC LIMIT ?`,
-			toHitlRequest,
-			...params,
+			tail,
+			...a,
 			Math.min(Math.max(opts.limit ?? 100, 1), 500),
 		);
 	}
 	latestPendingHitlForAgent(agentId: string) {
-		return this.getBy(
-			"hitl_requests",
-			"agent_id = ? AND status = 'pending' ORDER BY created_at DESC",
-			toHitlRequest,
-			agentId,
-		);
+		const w = "agent_id=? AND status='pending' ORDER BY created_at DESC";
+		return this.g("hitl_requests", w, agentId);
 	}
 	resolveHitlRequest(
 		id: string,
@@ -2909,13 +2864,15 @@ export class Store {
 		answer: HitlAnswer | null,
 		answeredAt: number,
 	): HitlRequestInfo | null {
+		const ans = answer ? JSON.stringify(answer) : null;
+		const s = "status=?,answer_json=?,answered_at=?";
 		if (
 			!this.setCols(
 				"hitl_requests",
-				"status=?,answer_json=?,answered_at=?",
-				"id = ? AND status = 'pending'",
+				s,
+				"id=? AND status='pending'",
 				status,
-				answer ? JSON.stringify(answer) : null,
+				ans,
 				answeredAt,
 				id,
 			)
@@ -2925,23 +2882,12 @@ export class Store {
 		return this.getHitlRequest(id);
 	}
 	listCommandRules() {
-		return this.listBy(
-			"command_rules",
-			"ORDER BY created_at ASC, id ASC",
-			toCommandRule,
-		);
+		return this.l("command_rules", "ORDER BY created_at ASC, id ASC");
 	}
 	upsertCommandRule(rule: CommandRule): CommandRule {
 		this.writes++;
-		this.put(
-			"command_rules",
-			{ ...rule },
-			"id pattern match=match_type action reason enabled:bool createdAt updatedAt",
-			{
-				conflict: "id",
-				update: "pattern match=match_type action reason enabled updatedAt",
-			},
-		);
+		const u = "pattern match=match_type action reason enabled updatedAt";
+		this.putT("command_rules", { ...rule }, { conflict: "id", update: u });
 		return rule;
 	}
 	replaceCommandRules(rules: CommandRule[]): CommandRule[] {
@@ -2954,7 +2900,7 @@ export class Store {
 	}
 	deleteCommandRule(id: string) {
 		this.writes++;
-		return this.del("command_rules", "id = ?", id);
+		return this.del("command_rules", "id=?", id);
 	}
 }
 
