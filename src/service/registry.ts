@@ -7,6 +7,7 @@ import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityMcpHost,
 } from "../harnesses/antigravity-ident.ts";
+import { readClaudeSession } from "../harnesses/claude-ident.ts";
 import { attachedDriver, DRIVERS, pushFor } from "../harnesses/index.ts";
 import {
 	harnessNameOf,
@@ -17,6 +18,7 @@ import {
 } from "../harnesses/names.ts";
 import type {
 	HarnessDriver,
+	InterruptOutcome,
 	Scanned,
 	TerminalCommandWait,
 } from "../harnesses/types.ts";
@@ -43,7 +45,6 @@ import type {
 	Registration,
 } from "../types.ts";
 import { agentIdOf, type Caller, OPERATOR_ID } from "./caller.ts";
-import { ClaudeTurnStops } from "./claude-turn-stops.ts";
 import type { EventBus } from "./events.ts";
 import { LIMITS } from "./limits.ts";
 import { NativeHookProofs } from "./native-hook-proofs.ts";
@@ -430,7 +431,6 @@ export class Registry {
 
 	setNeedsYou(agentId: string, needs: Omit<NeedsYou, "since"> | null) {
 		if (!needs) return this.clearNeedsYou(agentId);
-		// The operator isn't registered; a presence check from a terminal waits on it.
 		if (
 			!this.agents.has(agentId) &&
 			agentId !== OPERATOR_ID &&
@@ -439,28 +439,29 @@ export class Registry {
 			return;
 		const value: NeedsYou = { ...needs, since: Date.now() };
 		this.needs.set(agentId, value);
-		this.bumpVersion();
-		this.events.emit("attention", { agentId, needsYou: value });
-		this.onAttentionChange(agentId);
+		this.emitAttention(agentId, value);
 	}
 
 	private clearNeedsYou(agentId: string) {
-		if (!this.needs.delete(agentId)) return;
+		if (this.needs.delete(agentId)) this.emitAttention(agentId, null);
+	}
+
+	private emitAttention(agentId: string, needsYou: NeedsYou | null) {
 		this.bumpVersion();
-		this.events.emit("attention", { agentId, needsYou: null });
+		this.events.emit("attention", { agentId, needsYou });
 		this.onAttentionChange(agentId);
 	}
 
 	needsYou(agentId: string): NeedsYou | null {
-		if (isAddress(agentId)) return this.pool?.needsYou(agentId) ?? null;
-		return this.needs.get(agentId) ?? null;
+		return isAddress(agentId)
+			? (this.pool?.needsYou(agentId) ?? null)
+			: (this.needs.get(agentId) ?? null);
 	}
 
 	needingYou(): Agent[] {
 		return [...this.needs.entries()]
 			.sort((a, b) => a[1].since - b[1].since)
 			.flatMap(([id]) => {
-				// The operator waits on a presence check from a terminal.
 				const agent =
 					this.agents.get(id) ??
 					this.approvalSubagent(id) ??
@@ -919,7 +920,6 @@ export class Registry {
 	}
 
 	upsert(input: UpsertInput): Agent {
-		// `user:<login>` is the pool owner's sender id; no session may take it.
 		if (input.harness === "user")
 			fail("bad_request", "the harness name `user` is reserved");
 		const id = this.agentId(input.harness, input.sessionId, input.pid);
@@ -929,9 +929,6 @@ export class Registry {
 		const selfTags =
 			saved?.tags ?? existing?.tags.filter((t) => !isAutoTag(t)) ?? [];
 		const tags = [...new Set([...input.tags, ...selfTags])];
-		// Name precedence (docs/adapters.md, "Names"): a name the agent chose
-		// (set_identity, PULSAR_NAME) > the harness's own session name, which it
-		// follows through renames > `<harness>@<project>`.
 		const meta = { ...(existing?.meta ?? {}), ...input.meta };
 		if (
 			existing &&
@@ -941,42 +938,39 @@ export class Registry {
 		)
 			this.onSessionClosed?.(existing);
 		const fromHarness = this.harnessNameFor(meta);
+		const live = !!existing && existing.status !== "gone";
 		const selfNamed =
 			existing?.meta.nameFrom === "self" ||
 			(!existing && this.savedSelfName(saved?.name ?? null, fromHarness));
-		let name: string;
-		let nameFrom: string;
-		if (input.name) {
-			name = this.uniqueName(input.name, id);
-			nameFrom = "self";
-		} else if (selfNamed) {
-			name =
-				existing && existing.status !== "gone"
-					? existing.name
-					: this.uniqueName(existing?.name ?? saved?.name ?? id, id);
-			nameFrom = "self";
-		} else if (fromHarness) {
-			// Same harness name as before: keep the name (and its `-2` suffix).
-			name =
-				existing?.meta.nameFrom === "harness" &&
-				existing.status !== "gone" &&
-				harnessNameOf(existing.meta)?.raw === harnessNameOf(meta)?.raw
-					? existing.name
-					: this.uniqueName(fromHarness, id);
-			nameFrom = "harness";
-		} else if (existing && existing.status !== "gone") {
-			name = existing.name;
-			nameFrom = existing.meta.nameFrom ?? "pulsar";
-		} else {
-			name = this.uniqueName(
-				this.defaultName(input.harness, input.project, input.cwd),
-				id,
-				true,
-			);
-			nameFrom = "pulsar";
-		}
-		if (existing && existing.status !== "gone" && existing.name !== name)
-			this.rememberName(existing.name, id);
+		const [name, nameFrom] = input.name
+			? [this.uniqueName(input.name, id), "self"]
+			: selfNamed
+				? [
+						live
+							? existing.name
+							: this.uniqueName(existing?.name ?? saved?.name ?? id, id),
+						"self",
+					]
+				: fromHarness
+					? [
+							existing?.meta.nameFrom === "harness" &&
+							live &&
+							harnessNameOf(existing.meta)?.raw === harnessNameOf(meta)?.raw
+								? existing.name
+								: this.uniqueName(fromHarness, id),
+							"harness",
+						]
+					: live
+						? [existing.name, existing.meta.nameFrom ?? "pulsar"]
+						: [
+								this.uniqueName(
+									this.defaultName(input.harness, input.project, input.cwd),
+									id,
+									true,
+								),
+								"pulsar",
+							];
+		if (live && existing.name !== name) this.rememberName(existing.name, id);
 		const previousStatus = existing?.status;
 		const agent: Agent = {
 			id,
@@ -990,9 +984,7 @@ export class Registry {
 			...this.repoUrlFor(input.cwd ?? existing?.cwd ?? null, existing),
 			machine: this.machine,
 			tags,
-			status:
-				input.status ??
-				(existing && existing.status !== "gone" ? existing.status : "unknown"),
+			status: input.status ?? (live ? existing.status : "unknown"),
 			model:
 				input.model === undefined ? (existing?.model ?? null) : input.model,
 			activity: existing?.activity ?? saved?.activity ?? null,
@@ -1010,15 +1002,13 @@ export class Registry {
 		if (
 			existing &&
 			sameProcess &&
-			previousStatus !== "gone" &&
+			live &&
 			existing.meta.gen === agent.meta.gen &&
 			existing.meta.resumeKey === agent.meta.resumeKey
 		) {
 			const fallback = this.activity.get(existing);
 			if (fallback && existing.cwd === agent.cwd)
 				this.activity.set(agent, fallback);
-			// Hook proof follows the live process and session. Registrations can
-			// report different spellings of its working directory.
 			this.nativeHooks.transfer(existing, agent);
 			const turn = this.nativeTurnStatus.get(existing);
 			if (
@@ -1039,7 +1029,6 @@ export class Registry {
 		}
 		this.finishTags(agent);
 		agent.reach = this.reachOf(agent);
-		// A scan reading idle for a busy agent waits out the settle time.
 		if (existing && !sameProcess && agent.harness === "antigravity")
 			this.cancelIdle(id);
 		else if (
@@ -1067,11 +1056,10 @@ export class Registry {
 		this.noteStatus(agent, previousStatus);
 		if (previousStatus !== "idle" && agent.status === "idle")
 			this.waiters.resolveIdle(agent);
-		// A registration notifies the service itself, once its connection is bound.
 		if (
 			!input.registered &&
 			(!existing ||
-				existing.status === "gone" ||
+				!live ||
 				(existing.reach === "pull" && agent.reach === "push"))
 		)
 			this.onBack?.(agent);
@@ -2293,6 +2281,192 @@ function idleSettleDefault(): number {
 /** Status tracing for debugging busy/idle (PULSAR_DEBUG_STATUS=1). */
 function traceStatus(line: string) {
 	if (process.env.PULSAR_DEBUG_STATUS === "1") daemonLog(`status: ${line}`);
+}
+
+const TURN_UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const TURN_PREFIX = "claude-turn:";
+
+interface TurnStop {
+	prompt: string;
+	pid: number;
+	birth: string;
+	expires: number;
+	state: "active" | "pending" | "stopped";
+}
+
+async function nativeBirth(pid: number, sessionId: string) {
+	const [record, birth] = await Promise.all([
+		readClaudeSession(pid),
+		processStart(pid, "user"),
+	]);
+	return record?.pid === pid && record.sessionId === sessionId ? birth : null;
+}
+
+export class ClaudeTurnStops {
+	private readonly turns = new Map<string, TurnStop>();
+	private readonly verified = new WeakSet<TurnStop>();
+	private readonly verifying = new WeakSet<TurnStop>();
+	private readonly store: Store;
+	private readonly closed: () => boolean;
+
+	constructor(store: Store, closed: () => boolean) {
+		this.store = store;
+		this.closed = closed;
+		for (const row of store.all(
+			"SELECT key, value FROM meta WHERE key GLOB 'claude-turn:*'",
+		)) {
+			try {
+				const t = JSON.parse(String(row.value)) as TurnStop;
+				if (
+					TURN_UUID.test(t.prompt) &&
+					Number.isSafeInteger(t.pid) &&
+					t.pid > 0 &&
+					typeof t.birth === "string" &&
+					t.birth &&
+					t.expires > Date.now() &&
+					["active", "pending", "stopped"].includes(t.state) &&
+					this.turns.size < 2000
+				) {
+					this.turns.set(String(row.key).slice(TURN_PREFIX.length), t);
+					continue;
+				}
+			} catch {}
+			store.metaDelete(String(row.key));
+		}
+	}
+
+	private save(id: string, turn: TurnStop, state = turn.state) {
+		this.store.metaSet(TURN_PREFIX + id, JSON.stringify({ ...turn, state }));
+		turn.state = state;
+		this.turns.set(id, turn);
+	}
+
+	forget(id: string) {
+		if (!this.turns.delete(id)) return;
+		this.store.metaDelete(TURN_PREFIX + id);
+	}
+
+	async recover(agent: Agent) {
+		const turn = this.turns.get(agent.id);
+		if (
+			!turn ||
+			!agent.sessionId ||
+			turn.pid !== agent.pid ||
+			this.verified.has(turn) ||
+			this.verifying.has(turn)
+		)
+			return false;
+		this.verifying.add(turn);
+		try {
+			const birth = await nativeBirth(turn.pid, agent.sessionId);
+			if (this.closed() || this.turns.get(agent.id) !== turn || !birth)
+				return false;
+			if (turn.birth !== birth || turn.expires <= Date.now()) {
+				this.forget(agent.id);
+				return false;
+			}
+			this.verified.add(turn);
+			return true;
+		} finally {
+			this.verifying.delete(turn);
+		}
+	}
+
+	can(agent: Agent) {
+		const t = this.turns.get(agent.id);
+		return (
+			!!t &&
+			this.verified.has(t) &&
+			t.state !== "stopped" &&
+			t.pid === agent.pid &&
+			t.expires > Date.now() &&
+			agent.harness === "claude" &&
+			!agent.meta.subagentOf &&
+			agent.meta.acp !== "1" &&
+			agent.status !== "idle" &&
+			agent.status !== "gone"
+		);
+	}
+
+	async request(agent: Agent): Promise<InterruptOutcome> {
+		const turn = this.turns.get(agent.id);
+		if (
+			!turn ||
+			!this.can(agent) ||
+			!agent.sessionId ||
+			(await nativeBirth(turn.pid, agent.sessionId)) !== turn.birth ||
+			this.closed() ||
+			this.turns.get(agent.id) !== turn ||
+			!this.can(agent)
+		)
+			return { result: "not-running", via: "claude-hook" };
+		this.save(agent.id, turn, "pending");
+		return {
+			result: "pending",
+			via: "claude-hook",
+			detail: "Stop requested at the next Claude tool boundary.",
+		};
+	}
+
+	async observe(agent: Agent | undefined, input: Record<string, unknown>) {
+		const { sessionId, pid, prompt, event } = input;
+		if (
+			agent?.harness !== "claude" ||
+			agent.meta.acp === "1" ||
+			agent.meta.subagentOf ||
+			agent.status === "gone" ||
+			typeof sessionId !== "string" ||
+			agent.sessionId !== sessionId ||
+			typeof pid !== "number" ||
+			pid !== agent.pid ||
+			typeof prompt !== "string" ||
+			!TURN_UUID.test(prompt)
+		)
+			return false;
+		const turn = this.turns.get(agent.id);
+		const starting = event === "UserPromptSubmit";
+		const ending = event === "Stop" || event === "StopFailure";
+		const boundary = event === "PreToolUse" || event === "PostToolUse";
+		if (
+			!starting &&
+			(turn?.pid !== pid ||
+				turn.prompt !== prompt ||
+				!(ending || (boundary && turn.state !== "active")))
+		)
+			return false;
+		const birth = await nativeBirth(pid, sessionId);
+		if (!birth || this.closed() || this.turns.get(agent.id) !== turn)
+			return false;
+		if (starting) {
+			if (turn?.prompt === prompt && turn.pid === pid && turn.birth === birth) {
+				this.verified.add(turn);
+				return false;
+			}
+			if (this.turns.size >= 2000 && !turn) {
+				const old = [...this.turns].find(
+					([, s]) => s.expires <= Date.now() || s.state === "active",
+				);
+				if (!old) return false;
+				this.forget(old[0]);
+			}
+			const next: TurnStop = {
+				pid,
+				birth,
+				prompt,
+				state: "active",
+				expires: Date.now() + 86_400_000,
+			};
+			this.save(agent.id, next);
+			this.verified.add(next);
+		} else if (turn && turn.birth === birth && turn.expires > Date.now()) {
+			if (ending) this.forget(agent.id);
+			else {
+				if (turn.state !== "stopped") this.save(agent.id, turn, "stopped");
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 async function foreignDiscoveryPids(pids: number[], socket: string) {

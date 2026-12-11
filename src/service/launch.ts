@@ -224,7 +224,7 @@ const NONCE = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_PATH = 4096;
 const MAX_REF = 250;
 
-const optLaunchStr = (key: string, max: number) =>
+const optStr = (key: string, max: number) =>
 	z
 		.string({ error: `launch: bad ${key}` })
 		.max(max, `launch: bad ${key}`)
@@ -250,11 +250,11 @@ const LaunchSchema = z.strictObject({
 		error: "launch: bad workspace",
 	}),
 	shared: z.boolean({ error: "shared must be a boolean" }).optional(),
-	resumeSessionId: optLaunchStr("resumeSessionId", 200),
-	branch: optLaunchStr("branch", MAX_REF),
-	base: optLaunchStr("base", MAX_REF),
-	prompt: optLaunchStr("prompt", LIMITS.maxBody),
-	name: optLaunchStr("name", 80),
+	resumeSessionId: optStr("resumeSessionId", 200),
+	branch: optStr("branch", MAX_REF),
+	base: optStr("base", MAX_REF),
+	prompt: optStr("prompt", LIMITS.maxBody),
+	name: optStr("name", 80),
 	tags: z
 		.array(z.unknown(), { error: "launch: bad tags" })
 		.max(32, "launch: bad tags")
@@ -264,15 +264,15 @@ const LaunchSchema = z.strictObject({
 			error: "Native fallback needs a native harness without managed settings",
 		})
 		.optional(),
-	model: optLaunchStr("model", 128),
-	effort: optLaunchStr("effort", 128),
-	profile: optLaunchStr("profile", 128),
+	model: optStr("model", 128),
+	effort: optStr("effort", 128),
+	profile: optStr("profile", 128),
 	copyEnv: z.boolean({ error: "copyEnv must be a boolean" }).optional(),
-	parentAgentId: optLaunchStr("parentAgentId", 256),
+	parentAgentId: optStr("parentAgentId", 256),
 	lineageKind: z
 		.enum(["spawn", "fork", "handoff"], { error: "launch: bad lineageKind" })
 		.optional(),
-	checkpointRef: optLaunchStr("checkpointRef", 256),
+	checkpointRef: optStr("checkpointRef", 256),
 });
 
 /** Unknown keys are refused: the WebAuthn challenge signs all of them. */
@@ -281,12 +281,12 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		fail("bad_request", "launch: params must be an object");
 	const res = LaunchSchema.safeParse(raw);
 	if (!res.success) {
-		const issue = res.error.issues[0]!;
+		const i = res.error.issues[0]!;
 		fail(
 			"bad_request",
-			issue.code === "unrecognized_keys"
-				? `launch: unknown ${issue.keys[0]}`
-				: issue.message,
+			i.code === "unrecognized_keys"
+				? `launch: unknown ${i.keys[0]}`
+				: i.message,
 		);
 	}
 	const d = res.data;
@@ -297,7 +297,6 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 	for (const ref of [branch, base])
 		if (ref !== undefined && (ref.startsWith("-") || /[\s\0]/.test(ref)))
 			fail("bad_request", `launch: bad branch name ${ref}`);
-	const name = d.name?.trim() || undefined;
 	let tags: string[] | undefined;
 	if (d.tags !== undefined) {
 		const cleaned = d.tags
@@ -319,33 +318,29 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 			"bad_request",
 			"Native fallback needs a native harness without managed settings",
 		);
-	for (const [key, value] of [
+	for (const [k, v] of [
 		["model", d.model],
 		["effort", d.effort],
 	] as const) {
-		if (
-			value !== undefined &&
-			(!validAcpModeId(value) || value !== value.trim())
-		)
-			fail("bad_request", `launch: bad ${key}`);
+		if (v !== undefined && (!validAcpModeId(v) || v !== v.trim()))
+			fail("bad_request", `launch: bad ${k}`);
 	}
 	if ((d.model || d.effort) && !preferredAcpBinary(d.harness))
 		fail("bad_request", "First-turn settings require a managed ACP launch");
-	const profile = d.profile?.trim() || undefined;
-	const parentAgentId = d.parentAgentId?.trim() || undefined;
-	const checkpointRef = d.checkpointRef?.trim() || undefined;
+	const name = d.name?.trim() || undefined;
+	const resume = d.resumeSessionId;
 	if (
-		d.resumeSessionId !== undefined &&
+		resume !== undefined &&
 		(d.workspace !== "current" ||
 			d.prompt ||
 			name ||
 			d.model ||
 			d.effort ||
-			!d.resumeSessionId ||
-			d.resumeSessionId.includes("%2F") ||
-			/\p{Cc}/u.test(d.resumeSessionId) ||
+			!resume ||
+			resume.includes("%2F") ||
+			/\p{Cc}/u.test(resume) ||
 			(!ACP_BINARIES.has(d.harness) &&
-				!driverFor(d.harness)?.nativeResume?.valid(d.resumeSessionId)))
+				!driverFor(d.harness)?.nativeResume?.valid(resume)))
 	)
 		fail(
 			"bad_request",
@@ -359,7 +354,7 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		...defined({
 			shared: d.shared === true ? true : undefined,
 			native: d.native === true ? (true as const) : undefined,
-			resumeSessionId: d.resumeSessionId || undefined,
+			resumeSessionId: resume || undefined,
 			branch,
 			base,
 			prompt: d.prompt?.trim() ? d.prompt : undefined,
@@ -367,11 +362,11 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 			tags,
 			model: d.model || undefined,
 			effort: d.effort || undefined,
-			profile,
+			profile: d.profile?.trim() || undefined,
 			copyEnv: d.copyEnv,
-			parentAgentId,
+			parentAgentId: d.parentAgentId?.trim() || undefined,
 			lineageKind: d.lineageKind,
-			checkpointRef,
+			checkpointRef: d.checkpointRef?.trim() || undefined,
 		}),
 	};
 }
@@ -821,46 +816,11 @@ export class Launches {
 		const resume = p.resumeSessionId
 			? await this.prepareResume(p.harness, p.resumeSessionId, cwd)
 			: undefined;
-		let dir = cwd;
-		let worktree: {
-			root: string;
-			path: string;
-			branch: string;
-			base: string;
-		} | null = null;
-		if (p.workspace === "worktree") {
-			const root = await worktreeRoot(cwd);
-			if (!root) fail("bad_request", `${cwd} is not in a git repo`);
-			const branch = p.branch ?? `pulsar/${p.harness}-${id}`;
-			const fmt = await runGit(root, ["check-ref-format", "--branch", branch], {
-				mode: "read",
-			});
-			if (!fmt.ok) fail("bad_request", `not a valid branch name: ${branch}`);
-			const exists = await runGit(
-				root,
-				["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
-				{ mode: "read" },
-			);
-			if (exists.ok) fail("bad_request", `branch ${branch} already exists`);
-			const base = p.base ?? "HEAD";
-			const ok = await runGit(
-				root,
-				[
-					"rev-parse",
-					"--verify",
-					"--quiet",
-					"--end-of-options",
-					`${base}^{commit}`,
-				],
-				{ mode: "read" },
-			);
-			if (!ok.ok) fail("bad_request", `no branch or commit ${base}`);
-			const path = join(dirname(root), `${basename(root)}-${slug(branch)}`);
-			if (await exists_(path)) fail("bad_request", `${path} already exists`);
-			worktree = { root, path, branch, base };
-			dir = join(path, relative(root, cwd));
-		}
-
+		const worktree =
+			p.workspace === "worktree" ? await this.planWorktree(cwd, id, p) : null;
+		const dir = worktree
+			? join(worktree.path, relative(worktree.root, cwd))
+			: cwd;
 		const now = Date.now();
 		const state: LaunchState = {
 			id,
@@ -905,6 +865,47 @@ export class Launches {
 		return { ...state };
 	}
 
+	private async planWorktree(cwd: string, id: string, p: LaunchParams) {
+		const root = await worktreeRoot(cwd);
+		if (!root) fail("bad_request", `${cwd} is not in a git repo`);
+		const branch = p.branch ?? `pulsar/${p.harness}-${id}`;
+		const read = { mode: "read" as const };
+		if (
+			!(await runGit(root, ["check-ref-format", "--branch", branch], read)).ok
+		)
+			fail("bad_request", `not a valid branch name: ${branch}`);
+		if (
+			(
+				await runGit(
+					root,
+					["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
+					read,
+				)
+			).ok
+		)
+			fail("bad_request", `branch ${branch} already exists`);
+		const base = p.base ?? "HEAD";
+		if (
+			!(
+				await runGit(
+					root,
+					[
+						"rev-parse",
+						"--verify",
+						"--quiet",
+						"--end-of-options",
+						`${base}^{commit}`,
+					],
+					read,
+				)
+			).ok
+		)
+			fail("bad_request", `no branch or commit ${base}`);
+		const path = join(dirname(root), `${basename(root)}-${slug(branch)}`);
+		if (await exists_(path)) fail("bad_request", `${path} already exists`);
+		return { root, path, branch, base };
+	}
+
 	private async folder(raw: string): Promise<string> {
 		const cwd =
 			raw === "~"
@@ -912,14 +913,57 @@ export class Launches {
 				: raw.startsWith("~/")
 					? join(homedir(), raw.slice(2))
 					: raw;
-		let s: Awaited<ReturnType<typeof stat>>;
-		try {
-			s = await stat(cwd);
-		} catch {
-			fail("not_found", `no folder ${cwd} on ${this.d.machine()}`);
-		}
+		const s = await stat(cwd).catch(() =>
+			fail("not_found", `no folder ${cwd} on ${this.d.machine()}`),
+		);
 		if (!s.isDirectory()) fail("bad_request", `${cwd} is not a folder`);
 		return realpath(cwd).catch(() => cwd);
+	}
+
+	private async setupWorktree(
+		run: Running,
+		user: VerifiedUser,
+		worktree: { root: string; path: string; branch: string; base: string },
+		profileSetupCmd: string | null,
+	): Promise<boolean> {
+		this.set(run, { step: "worktree", detail: worktree.path });
+		const r = await runGit(worktree.root, [
+			"worktree",
+			"add",
+			"-b",
+			worktree.branch,
+			"--",
+			worktree.path,
+			worktree.base,
+		]);
+		if (!r.ok) {
+			this.fail(run, user, `Couldn't create the worktree: ${r.message}`);
+			return false;
+		}
+		const prefs = this.d.store.getProjectPrefs(worktree.root);
+		if (run.params.copyEnv ?? prefs?.copyEnv ?? true)
+			await copyDetectedEnvFiles(worktree.root, worktree.path).catch(() => []);
+		if (run.params.checkpointRef && this.d.onWorktreeCreated) {
+			this.set(run, {
+				step: "worktree",
+				detail: "Applying checkpoint snapshot",
+			});
+			await this.d.onWorktreeCreated(worktree.path, run.params.checkpointRef);
+		}
+		const cmd = (profileSetupCmd ?? prefs?.setupCmd)?.trim();
+		if (cmd) {
+			this.set(run, { step: "worktree", detail: "Running setup command" });
+			const setup = await runConfiguredSetupCommand(worktree.path, cmd);
+			if (!setup.ok) {
+				this.fail(
+					run,
+					user,
+					`Worktree setup command failed: ${(setup.stderr || setup.stdout || `exit ${setup.exitCode}`).slice(0, 240)}`,
+				);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private async drive(
@@ -937,53 +981,11 @@ export class Launches {
 	) {
 		const s = run.state;
 		const label = LAUNCH_HARNESSES[s.harness].label;
-		if (worktree) {
-			this.set(run, { step: "worktree", detail: worktree.path });
-			const r = await runGit(worktree.root, [
-				"worktree",
-				"add",
-				"-b",
-				worktree.branch,
-				"--",
-				worktree.path,
-				worktree.base,
-			]);
-			if (!r.ok)
-				return this.fail(
-					run,
-					user,
-					`Couldn't create the worktree: ${r.message}`,
-				);
-			const prefs = this.d.store.getProjectPrefs(worktree.root);
-			const shouldCopyEnv = run.params.copyEnv ?? prefs?.copyEnv ?? true;
-			if (shouldCopyEnv) {
-				await copyDetectedEnvFiles(worktree.root, worktree.path).catch(
-					() => [],
-				);
-			}
-			if (run.params.checkpointRef && this.d.onWorktreeCreated) {
-				this.set(run, {
-					step: "worktree",
-					detail: "Applying checkpoint snapshot",
-				});
-				await this.d.onWorktreeCreated(worktree.path, run.params.checkpointRef);
-			}
-			const effectiveSetup = profileSetupCmd ?? prefs?.setupCmd ?? null;
-			if (effectiveSetup?.trim()) {
-				this.set(run, { step: "worktree", detail: "Running setup command" });
-				const setup = await runConfiguredSetupCommand(
-					worktree.path,
-					effectiveSetup.trim(),
-				);
-				if (!setup.ok) {
-					return this.fail(
-						run,
-						user,
-						`Worktree setup command failed: ${(setup.stderr || setup.stdout || `exit ${setup.exitCode}`).slice(0, 240)}`,
-					);
-				}
-			}
-		}
+		if (
+			worktree &&
+			!(await this.setupWorktree(run, user, worktree, profileSetupCmd))
+		)
+			return;
 		const { model, effort } = run.params;
 		const configured = !!(model || effort);
 		const args = configured

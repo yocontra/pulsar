@@ -133,11 +133,16 @@ export function approvalDeadlineMs(
 
 const MAX_ASK_MS = 86_400_000;
 const MIN_LEFT_MS = 5_000;
+const TERMINAL_GAP_MS = 60_000;
+const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+const LABEL: Record<ApprovalDecision, string> = {
+	"allow-once": "Allowed once",
+	"allow-session": "Allowed for session",
+	deny: "Denied",
+	answer: "Answered",
+};
 
 type Row = Record<string, string | number | null>;
-
-const TERMINAL_GAP_MS = 60_000;
-
 type ProviderReply = (result: InteractionResult) => Promise<boolean>;
 
 interface Waiting {
@@ -155,26 +160,20 @@ interface Waiting {
 	off: () => void;
 }
 
-const LABEL: Record<ApprovalDecision, string> = {
-	"allow-once": "Allowed once",
-	"allow-session": "Allowed for session",
-	deny: "Denied",
-	answer: "Answered",
-};
-
-/** The narrow part of Claude's suggestions: rules and directories, for this session only. */
-/** Tools whose "allow for session" may be accept-edits mode. */
-const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-
 export function sessionGrant(
 	suggestions: unknown[],
 	tool = "",
 ): unknown[] | null {
-	const out = suggestions.flatMap<unknown>((s) => {
-		const t = (s as { type?: unknown })?.type;
-		if (t === "antigravityRules") {
-			const rules = Array.isArray((s as { rules?: unknown }).rules)
-				? (s as { rules: unknown[] }).rules
+	const out = suggestions.flatMap<unknown>((raw) => {
+		const s = raw as {
+			type?: unknown;
+			rules?: unknown;
+			behavior?: unknown;
+			mode?: unknown;
+		};
+		if (s?.type === "antigravityRules") {
+			const rules = Array.isArray(s.rules)
+				? s.rules
 						.filter(
 							(r): r is string =>
 								typeof r === "string" && r.length > 0 && r.length <= 200,
@@ -183,23 +182,17 @@ export function sessionGrant(
 				: [];
 			return rules.length ? [{ type: "antigravityRules", rules }] : [];
 		}
-		return (t === "addRules" &&
-			(s as { behavior?: unknown }).behavior === "allow") ||
-			t === "addDirectories" ||
-			// Edits: Claude offers "allow all edits during this session" as
-			// accept-edits mode. Only on an edit prompt (a Bash prompt's
-			// session grant must not switch on edit mode), and never a wider
-			// mode (bypassPermissions).
-			(t === "setMode" &&
+		const keep =
+			(s?.type === "addRules" && s.behavior === "allow") ||
+			s?.type === "addDirectories" ||
+			(s?.type === "setMode" &&
 				EDIT_TOOLS.has(tool) &&
-				(s as { mode?: unknown }).mode === "acceptEdits")
-			? [{ ...(s as object), destination: "session" }]
-			: [];
+				s.mode === "acceptEdits");
+		return keep ? [{ ...(raw as object), destination: "session" }] : [];
 	});
 	return out.length ? out : null;
 }
 
-/** "Bash(git init *)", "directory /repo": what a session grant adds. */
 export function grantRules(grant: unknown[] | null): string[] | null {
 	if (!grant) return null;
 	return grant.flatMap((g) => {
@@ -214,10 +207,11 @@ export function grantRules(grant: unknown[] | null): string[] | null {
 		if (e.type === "setMode") return [`all edits (${e.mode})`];
 		if (e.type === "addDirectories")
 			return (e.directories ?? []).map((d) => `directory ${d}`);
-		return (
-			(e.rules as { toolName?: string; ruleContent?: string }[] | undefined) ??
-			[]
-		).map((r) =>
+		const rules = (e.rules ?? []) as {
+			toolName?: string;
+			ruleContent?: string;
+		}[];
+		return rules.map((r) =>
 			r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName),
 		);
 	});
@@ -226,6 +220,20 @@ export function grantRules(grant: unknown[] | null): string[] | null {
 function hhmm(at: number) {
 	const d = new Date(at);
 	return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+async function replyDirect(
+	providerReply: ProviderReply | undefined,
+	result: InteractionResult,
+): Promise<InteractionResult | null> {
+	if (!providerReply) return result;
+	return (await providerReply(result).catch(() => false)) ? result : null;
+}
+
+function trimMap<K, V>(map: Map<K, V>, max = 500, drop?: (k: K) => boolean) {
+	if (map.size <= max) return;
+	if (drop) for (const k of map.keys()) if (drop(k)) map.delete(k);
+	if (map.size > max) map.delete(map.keys().next().value!);
 }
 
 export class Approvals {
@@ -310,7 +318,6 @@ export class Approvals {
 		return this.o.passkeys.list();
 	}
 
-	/** Expire leftover pending/awaiting-provider rows once this daemon owns the socket. */
 	expireStale() {
 		const now = this.now();
 		for (const r of this.o.store.all(
@@ -464,22 +471,27 @@ export class Approvals {
 				);
 				if (!won) continue;
 				approvedPending++;
-				if (providerReply) {
-					this.providerReplies.add(id);
-					void Promise.resolve()
-						.then(() => !this.stopping && providerReply(result))
-						.then(
-							(ok) =>
-								this.providerFinished(
-									id,
-									ok ? "allowed" : "provider-unconfirmed",
-								),
-							() => this.providerFinished(id, "provider-unconfirmed"),
-						);
-				}
+				this.dispatchProviderReply(id, providerReply, result, "allowed");
 			}
 		}
 		return { agentId: root.id, yolo: enabled, approvedPending };
+	}
+
+	private dispatchProviderReply(
+		id: string,
+		providerReply: ProviderReply | undefined,
+		result: InteractionResult,
+		okState: "allowed" | "denied",
+	) {
+		if (!providerReply) return;
+		this.providerReplies.add(id);
+		void Promise.resolve()
+			.then(() => !this.stopping && providerReply(result))
+			.then(
+				(ok) =>
+					this.providerFinished(id, ok ? okState : "provider-unconfirmed"),
+				() => this.providerFinished(id, "provider-unconfirmed"),
+			);
 	}
 
 	private checkGuardrails(
@@ -514,13 +526,39 @@ export class Approvals {
 		return { hit };
 	}
 
-	/**
-	 * `approval.request` from a hook: stores the prompt and resolves with the
-	 * decision, or null when the local prompt should decide (timeout, answered
-	 * there, daemon stopping). Interactive tools (the driver's `interactions`)
-	 * are stored with their kind and typed prompt, and the app's answer goes
-	 * back as the hook decision the driver builds.
-	 */
+	private async antigravityAuto(
+		agent: Agent,
+		root: Agent,
+		chain: Set<string>,
+		req: ApprovalRequest,
+	): Promise<{ decision: HookDecision | null } | null> {
+		const mode =
+			agent.meta.mode ??
+			(root !== agent ? root.meta.mode : undefined) ??
+			(root.meta.acp === "1"
+				? null
+				: await recordedAntigravityMode(root).catch(() => null));
+		if (mode === "auto") return { decision: null };
+		if (mode === "accept-edits" && ANTIGRAVITY_EDIT_TOOLS.has(req.tool)) {
+			const path = antigravityToolPath(req.input);
+			const rootCwd = req.cwd ?? agent.cwd;
+			if (path && rootCwd && isPathInsideWorkspaces(path, [rootCwd], rootCwd))
+				return { decision: null };
+		}
+		for (const id of chain) {
+			for (const rule of this.antigravityGrants.get(id) ?? []) {
+				if (matchesAntigravityRule(rule, req.tool, req.input))
+					return {
+						decision: {
+							behavior: "allow",
+							updatedPermissions: [{ type: "antigravityRules", rules: [rule] }],
+						},
+					};
+			}
+		}
+		return null;
+	}
+
 	async request(
 		caller: Caller,
 		req: ApprovalRequest,
@@ -530,9 +568,7 @@ export class Approvals {
 		else if (agent.harness === "claude") {
 			this.oldHooks.delete(req.sessionId);
 			this.oldHooks.set(req.sessionId, agent.id);
-			// Bounded: the oldest session goes first.
-			if (this.oldHooks.size > 500)
-				this.oldHooks.delete(this.oldHooks.keys().next().value!);
+			trimMap(this.oldHooks);
 		}
 		const guardrail = this.checkGuardrails(agent, caller, req);
 		if ("deny" in guardrail) return guardrail.deny;
@@ -540,31 +576,8 @@ export class Approvals {
 		const forceConfirm = guardrailHit?.action === "confirm";
 		const { root, chain } = this.rootAgent(agent);
 		if (agent.harness === "antigravity" && !forceConfirm) {
-			const mode =
-				agent.meta.mode ??
-				(root !== agent ? root.meta.mode : undefined) ??
-				(root.meta.acp === "1"
-					? null
-					: await recordedAntigravityMode(root).catch(() => null));
-			if (mode === "auto") return null;
-			if (mode === "accept-edits" && ANTIGRAVITY_EDIT_TOOLS.has(req.tool)) {
-				const path = antigravityToolPath(req.input);
-				const rootCwd = req.cwd ?? agent.cwd;
-				if (path && rootCwd && isPathInsideWorkspaces(path, [rootCwd], rootCwd))
-					return null;
-			}
-			for (const id of chain) {
-				const cached = this.antigravityGrants.get(id);
-				if (!cached) continue;
-				for (const rule of cached) {
-					if (matchesAntigravityRule(rule, req.tool, req.input)) {
-						return {
-							behavior: "allow",
-							updatedPermissions: [{ type: "antigravityRules", rules: [rule] }],
-						};
-					}
-				}
-			}
+			const auto = await this.antigravityAuto(agent, root, chain, req);
+			if (auto) return auto.decision;
 		}
 		const adapter = this.o.adapter?.(agent) ?? null;
 		let prompt: InteractionPrompt | null = null;
@@ -572,14 +585,12 @@ export class Approvals {
 			prompt = adapter?.classify(req.tool, req.input) ?? null;
 		} catch {}
 		if (!prompt && !forceConfirm && this.isYolo(root.id)) {
-			const inputHash = sha256hex(canonicalJson(req.input));
 			this.audit(caller.principal, "approval.yolo_allow", agent.id, {
 				tool: req.tool,
-				inputHash,
+				inputHash: sha256hex(canonicalJson(req.input)),
 			});
 			return { behavior: "allow" };
 		}
-		// Nobody could answer from the app: let the terminal prompt decide at once.
 		if (!this.answerable()) return null;
 		const inputHash = sha256hex(canonicalJson(req.input));
 		const grant =
@@ -590,7 +601,6 @@ export class Approvals {
 				: prompt
 					? INTERACTION_TIMEOUT_MS
 					: this.timeoutMs) - Math.max(0, req.elapsedMs ?? 0);
-		// Asked again after a restart with too little time left to answer.
 		if (req.elapsedMs && timeoutMs < MIN_LEFT_MS) return null;
 		const reqId = this.newId(req.promptId, inputHash);
 		if (forceConfirm && guardrailHit)
@@ -622,19 +632,14 @@ export class Approvals {
 		if (r.decision === "allow-session" && grant) {
 			const recheck = this.checkGuardrails(agent, caller, req);
 			if ("deny" in recheck) return recheck.deny;
-			const forceConfirm = recheck.hit?.action === "confirm";
-			if (agent.harness === "antigravity" && !forceConfirm) {
+			if (
+				agent.harness === "antigravity" &&
+				recheck.hit?.action !== "confirm"
+			) {
 				const rules = grantRules(grant);
 				if (rules?.length) {
-					if (this.antigravityGrants.size > 500) {
-						const liveIds = new Set(this.o.registry.live().map((a) => a.id));
-						for (const id of this.antigravityGrants.keys())
-							if (!liveIds.has(id)) this.antigravityGrants.delete(id);
-						if (this.antigravityGrants.size > 500)
-							this.antigravityGrants.delete(
-								this.antigravityGrants.keys().next().value!,
-							);
-					}
+					const liveIds = new Set(this.o.registry.live().map((a) => a.id));
+					trimMap(this.antigravityGrants, 500, (id) => !liveIds.has(id));
 					let set = this.antigravityGrants.get(agent.id);
 					if (!set) {
 						set = new Set();
@@ -648,40 +653,25 @@ export class Approvals {
 		return { behavior: "allow" };
 	}
 
-	/**
-	 * `interaction.ask` from the pi/omp extension: resolves with the app's
-	 * answer, or null when the local dialog should decide (it answered
-	 * first, the daemon gave up, or nobody could answer from the app).
-	 */
 	async ask(
 		caller: Caller,
 		req: InteractionRequest,
 		child?: Agent,
 		providerReply?: ProviderReply,
 	): Promise<InteractionResult | null> {
-		const parent = this.caller(caller, "interaction.ask");
-		const agent = child ?? parent;
+		const agent = child ?? this.caller(caller, "interaction.ask");
 		let guardrailHit: GuardrailHit | null = null;
 		if (req.kind === "permission" && !req.readOnly) {
-			const guardrail = this.checkGuardrails(agent, caller, {
-				tool: req.tool,
-				input: req.input,
-			});
-			if ("deny" in guardrail) {
-				const denyResult: InteractionResult = {
+			const guardrail = this.checkGuardrails(agent, caller, req);
+			if ("deny" in guardrail)
+				return replyDirect(providerReply, {
 					decision: "deny",
 					answer: null,
 					note:
 						guardrail.deny.behavior === "deny"
 							? guardrail.deny.message
 							: "Blocked by Pulsar guardrail",
-				};
-				if (providerReply) {
-					const ok = await providerReply(denyResult).catch(() => false);
-					return ok ? denyResult : null;
-				}
-				return denyResult;
-			}
+				});
 			guardrailHit = guardrail.hit;
 		}
 		const forceConfirm = guardrailHit?.action === "confirm";
@@ -691,29 +681,21 @@ export class Approvals {
 			!forceConfirm &&
 			this.isYolo(agent.id)
 		) {
-			const inputHash = sha256hex(canonicalJson(req.input));
 			this.audit(caller.principal, "interaction.yolo_allow", agent.id, {
 				tool: req.tool,
 				ref: req.ref,
-				inputHash,
+				inputHash: sha256hex(canonicalJson(req.input)),
 			});
-			const result: InteractionResult = {
+			return replyDirect(providerReply, {
 				decision: "allow-once",
 				answer: null,
 				note: null,
-			};
-			if (providerReply) {
-				const ok = await providerReply(result).catch(() => false);
-				return ok ? result : null;
-			}
-			return result;
+			});
 		}
 		if (!this.answerable()) return null;
 		const reqId = this.extensionId(agent.id, req.ref);
 		if (forceConfirm && guardrailHit)
 			this.guardrailHits.set(reqId, guardrailHit);
-		// The passkey signs this hash: it must cover what the card shows (the
-		// question, the plan), not only the (empty) tool input.
 		const inputHash = sha256hex(
 			canonicalJson(
 				req.kind === "permission"
@@ -1518,7 +1500,6 @@ export class Approvals {
 			this.emit(id);
 	}
 
-	/** Ends a pending prompt with a verified app decision (first answer wins). */
 	private settle(
 		p: Principal,
 		login: string,
@@ -1533,8 +1514,6 @@ export class Approvals {
 			decision === "answer"
 				? answer !== null && answerApproves(answer, prompt)
 				: decision !== "deny";
-		// Shown as the device that proved (the request's tailnet node), not the
-		// passkey's label: a synced passkey keeps its registering device's name.
 		const human = p.kind === "human" ? p : null;
 		const on = human ? proverLabel(human) : null;
 		const method =
@@ -1551,25 +1530,14 @@ export class Approvals {
 				answeredBy: "app",
 				decision,
 				note,
-				// Stored and shown without secret fields; the agent gets the real one.
 				answer: answer ? redactAnswer(answer, prompt) : null,
-				// The operator's name from Tailscale, shown in the outcome.
 				by: operatorName(human?.name ?? null, login),
 				signer: { ...signer, method },
 				on,
 			},
 			result,
 		);
-		if (won && providerReply) {
-			this.providerReplies.add(id);
-			void Promise.resolve()
-				.then(() => !this.stopping && providerReply(result))
-				.then(
-					(ok) =>
-						this.providerFinished(id, ok ? decided : "provider-unconfirmed"),
-					() => this.providerFinished(id, "provider-unconfirmed"),
-				);
-		}
+		if (won) this.dispatchProviderReply(id, providerReply, result, decided);
 		this.audit(p, "approval.decide", id, {
 			decision,
 			won,

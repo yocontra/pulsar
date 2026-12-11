@@ -1,4 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { isAbsolute, normalize } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { canonicalJson, sha256hex } from "../canonical.ts";
 import { validAcpModeId } from "../harnesses/acp-controls.ts";
 import { recordedAntigravityMode } from "../harnesses/antigravity-mode.ts";
 import {
@@ -6,8 +9,18 @@ import {
 	submitAntigravityCommand,
 	withAntigravityPane,
 } from "../harnesses/antigravity-pane.ts";
+import { readClaudeSession } from "../harnesses/claude-ident.ts";
 import { codexLatestPlan } from "../harnesses/codex.ts";
-import { codexControlReady, codexRpc } from "../harnesses/codex-rpc.ts";
+import { CODEX_THREAD_ID } from "../harnesses/codex-ident.ts";
+import {
+	type CodexPlan,
+	CodexPlanReview,
+} from "../harnesses/codex-plan-review.ts";
+import {
+	CodexRpcError,
+	codexControlReady,
+	codexRpc,
+} from "../harnesses/codex-rpc.ts";
 import { driverFor } from "../harnesses/index.ts";
 import {
 	type ApiResult,
@@ -46,9 +59,7 @@ import {
 	runAntigravityCommand,
 } from "./antigravity-controls.ts";
 import type { Principal } from "./caller.ts";
-import { type CatalogPorts, Catalogs } from "./catalog.ts";
-import { CodexPlanAction } from "./codex-plan-action.ts";
-import { invokeNativeSkill, nativeSkillNames } from "./native-skills.ts";
+import { type CatalogPorts, Catalogs, type Listed } from "./catalog.ts";
 import { isLocalSubagentId, splitAddress } from "./pool.ts";
 import { readRecordedMode } from "./recorded-mode.ts";
 import type { Sessions } from "./sessions.ts";
@@ -776,42 +787,36 @@ export class Controls {
 		target: string,
 	): Promise<Omit<ControlResult, "agentId">> {
 		if (isFolderGuess(agent))
-			return { result: "unsupported", via: "opencode", detail: FOLDER_GUESS };
+			return ctrl("unsupported", "opencode", FOLDER_GUESS);
 		if (agent.meta.acp === "1")
 			return this.acpAction(agent, { kind: "mode.set", mode: target }, "mode");
 		const modes = MODES[agent.harness] ?? [];
-		// Availability of Auto depends on the user's native sandbox and account.
-		// A visible Auto mode can be reported, but cannot be inferred for another session.
 		if (agent.harness === "antigravity" && target === "auto") {
 			const pane = await this.ports.pane(agent);
 			if (pane && (await this.screen(pane, agent.harness))?.mode === "auto")
-				return { result: "ok", via: "tmux", mode: "auto" };
+				return ctrl("ok", "tmux", undefined, "auto");
 		}
 		if (
 			!(agent.harness === "omp" && target === "vibe") &&
 			!modes.some((m) => m.id === target)
 		)
-			return {
-				result: "unsupported",
-				via: agent.harness,
-				detail: modes.length
+			return ctrl(
+				"unsupported",
+				agent.harness,
+				modes.length
 					? `${agent.harness} has no mode ${target}`
 					: "This harness has no modes Pulsar can switch.",
-			};
+			);
 
 		if (agent.harness === "omp") {
 			if (!this.d.sessions.extensionFor(agent.id))
-				return {
-					result: "unsupported",
-					via: "extension",
-					detail: NO_EXTENSION,
-				};
+				return ctrl("unsupported", "extension", NO_EXTENSION);
 			if (agent.status === "busy")
-				return {
-					result: "busy",
-					via: "extension",
-					detail: "Switch modes when the session is idle.",
-				};
+				return ctrl(
+					"busy",
+					"extension",
+					"Switch modes when the session is idle.",
+				);
 			const r = await this.askExtension(agent, {
 				kind: target === "vibe" ? "mode.vibe.set" : "mode.set",
 				mode: target,
@@ -821,13 +826,11 @@ export class Controls {
 
 		if (agent.harness === "codex") {
 			if (agent.status === "busy")
-				return {
-					result: "busy",
-					via: "codex",
-					detail: "Codex runs a turn; switch when it is idle.",
-				};
-			// In its pane, Shift+Tab is exactly what the operator would press;
-			// the app-server otherwise, with the same per-mode effort.
+				return ctrl(
+					"busy",
+					"codex",
+					"Codex runs a turn; switch when it is idle.",
+				);
 			if (
 				agent.sessionId &&
 				!(await this.ports.pane(agent)) &&
@@ -843,17 +846,12 @@ export class Controls {
 
 		const pane = await this.ports.pane(agent);
 		if (!pane || !SCREENS.has(agent.harness))
-			return { result: "unsupported", via: "tmux", detail: NOT_IN_TMUX };
+			return ctrl("unsupported", "tmux", NOT_IN_TMUX);
 		return agent.harness === "antigravity"
 			? withAntigravityPane(agent.id, () => this.cycle(agent, pane, target))
 			: this.cycle(agent, pane, target);
 	}
 
-	/**
-	 * Presses Shift+Tab until the footer shows `target`, reading the screen
-	 * after every press. Stops on a screen it does not know, after a full
-	 * turn of the cycle (the mode is not on it), or after MAX_PRESSES.
-	 */
 	private async cycle(
 		agent: Agent,
 		pane: string,
@@ -862,27 +860,23 @@ export class Controls {
 		const via = "tmux";
 		const first = await this.screen(pane, agent.harness);
 		if (!first?.recognized || !first.mode)
-			return {
-				result: "blocked",
+			return ctrl(
+				"blocked",
 				via,
-				detail: "The terminal shows a dialog or menu, not the prompt.",
-			};
+				"The terminal shows a dialog or menu, not the prompt.",
+			);
 		if (
 			agent.harness === "antigravity" &&
 			(first.busy || agent.status === "busy")
 		)
-			return {
-				result: "busy",
-				via,
-				detail: "Switch modes when the session is idle.",
-			};
-		if (first.mode === target) return { result: "ok", via, mode: target };
+			return ctrl("busy", via, "Switch modes when the session is idle.");
+		if (first.mode === target) return ctrl("ok", via, undefined, target);
 		if (first.input === "draft")
-			return {
-				result: "busy",
+			return ctrl(
+				"busy",
 				via,
-				detail: "Someone has unsent text in the agent's terminal.",
-			};
+				"Someone has unsent text in the agent's terminal.",
+			);
 		if (
 			agent.harness === "claude" &&
 			agent.status === "busy" &&
@@ -890,11 +884,11 @@ export class Controls {
 				!MODES.claude!.some((m) => m.id === first.mode) ||
 				claudePath(first.mode, target).some((m) => PERMISSIVE.has(m)))
 		)
-			return {
-				result: "busy",
+			return ctrl(
+				"busy",
 				via,
-				detail: `Switching to ${target} now would pass through or land in a mode that runs tools without asking; switch when the agent is idle.`,
-			};
+				`Switching to ${target} now would pass through or land in a mode that runs tools without asking; switch when the agent is idle.`,
+			);
 		let mode = first.mode;
 		for (let press = 0; press < MAX_PRESSES; press++) {
 			if (agent.harness === "antigravity") {
@@ -907,44 +901,44 @@ export class Controls {
 					now.busy ||
 					now.input !== "empty"
 				)
-					return {
-						result: "blocked",
+					return ctrl(
+						"blocked",
 						via,
-						detail: "The Antigravity session or prompt changed.",
-					};
+						"The Antigravity session or prompt changed.",
+					);
 			}
 			const sent = await this.ports.keys(
 				pane,
 				["BTab"],
 				agent.harness === "antigravity" ? (agent.pid ?? undefined) : undefined,
 			);
-			if (!sent.ok) return { result: "failed", via, detail: sent.error };
+			if (!sent.ok) return ctrl("failed", via, sent.error);
 			const now = await this.until(pane, agent.harness, (s) => s.mode !== mode);
 			if (!now?.recognized || !now.mode)
-				return {
-					result: "blocked",
+				return ctrl(
+					"blocked",
 					via,
-					detail: `The terminal stopped showing the prompt (last seen in ${mode}).`,
+					`The terminal stopped showing the prompt (last seen in ${mode}).`,
 					mode,
-				};
+				);
 			if (now.mode === mode)
-				return {
-					result: "failed",
+				return ctrl(
+					"failed",
 					via,
-					detail: "The mode did not change after Shift+Tab.",
+					"The mode did not change after Shift+Tab.",
 					mode,
-				};
+				);
 			mode = now.mode;
-			if (mode === target) return { result: "ok", via, mode };
+			if (mode === target) return ctrl("ok", via, undefined, mode);
 			if (mode === first.mode)
-				return {
-					result: "unsupported",
+				return ctrl(
+					"unsupported",
 					via,
-					detail: `${target} is not available in this session.`,
+					`${target} is not available in this session.`,
 					mode,
-				};
+				);
 		}
-		return { result: "failed", via, detail: `Did not reach ${target}.`, mode };
+		return ctrl("failed", via, `Did not reach ${target}.`, mode);
 	}
 
 	/** Reads the screen until `done` holds or SETTLE_MS passes; the last screen read. */
@@ -1416,26 +1410,22 @@ function extensionOutcome(
 	r: Record<string, unknown> | null,
 	what: "mode" | "command",
 ): Omit<ControlResult, "agentId"> {
-	const via = "extension";
 	if (!r)
-		return {
-			result: "failed",
-			via,
-			detail:
-				"The pulsar extension did not answer (update pulsar in the session?).",
-		};
-	const result = r.result;
+		return ctrl(
+			"failed",
+			"extension",
+			"The pulsar extension did not answer (update pulsar in the session?).",
+		);
 	const ok = ["ok", "unsupported", "busy", "blocked", "failed"] as const;
-	return {
-		result: ok.includes(result as (typeof ok)[number])
-			? (result as (typeof ok)[number])
-			: "failed",
-		via,
-		...defined({
-			detail: typeof r.detail === "string" ? r.detail : undefined,
-			mode: what === "mode" && typeof r.mode === "string" ? r.mode : undefined,
-		}),
-	};
+	const result = ok.includes(r.result as (typeof ok)[number])
+		? (r.result as (typeof ok)[number])
+		: "failed";
+	return ctrl(
+		result,
+		"extension",
+		typeof r.detail === "string" ? r.detail : undefined,
+		what === "mode" && typeof r.mode === "string" ? r.mode : undefined,
+	);
 }
 
 function modeParam(params: unknown, managed: boolean): string {
@@ -1453,4 +1443,327 @@ function lineParam(params: unknown): string {
 	if (typeof l !== "string" || !parseCommand(l))
 		fail("bad_request", "line must be one `/name args` line");
 	return l;
+}
+
+const IMPLEMENT_PLAN = "Implement the latest proposed plan in this thread.";
+type CodexRpc = ControlPorts["codex"];
+type CodexTurn = {
+	id?: string;
+	status?: string;
+	items?: Array<{ type?: string; clientId?: string }>;
+};
+type CodexThread = {
+	id?: string;
+	parentThreadId?: string | null;
+	canAcceptDirectInput?: boolean;
+	status?: { type?: string };
+	model?: string | null;
+	reasoningEffort?: string | null;
+};
+
+class CodexPlanAction {
+	private readonly ports: {
+		readPlan(threadId: string): Promise<CodexPlan | null>;
+		codexReady(): Promise<boolean>;
+		codex: CodexRpc;
+	};
+	private readonly store: Pick<Store, "metaGet" | "metaSetOnce" | "metaDelete">;
+	private readonly native: Pick<CodexPlanReview, "pending">;
+
+	constructor(
+		ports: {
+			readPlan(threadId: string): Promise<CodexPlan | null>;
+			codexReady(): Promise<boolean>;
+			codex: CodexRpc;
+		},
+		store: Pick<Store, "metaGet" | "metaSetOnce" | "metaDelete">,
+	) {
+		this.ports = ports;
+		this.store = store;
+		this.native = new CodexPlanReview(ports.readPlan);
+	}
+
+	async read(agent: Agent) {
+		return (await this.current(agent).catch(() => null))?.display;
+	}
+
+	async implement(agent: Agent, planId: string): Promise<ControlResult> {
+		const done = (
+			r: ControlResult["result"],
+			detail?: string,
+		): ControlResult => ({
+			agentId: agent.id,
+			...ctrl(r, "codex-app-server", detail),
+		});
+		const cur = await this.current(agent).catch(() => null);
+		if (!cur || cur.display.id !== planId)
+			return done(
+				"blocked",
+				"This plan is no longer available for implementation.",
+			);
+		const latest = await this.ports.readPlan(cur.threadId).catch(() => null);
+		if (!latest || planDigest(cur.threadId, latest) !== planId)
+			return done("blocked", "The Codex plan changed. Review its latest plan.");
+		const claim = `codex.plan-launch.${planId}`;
+		const clientId = randomUUID();
+		if (!this.store.metaSetOnce(claim, clientId))
+			return done(
+				"blocked",
+				"A request to implement this plan is already in progress.",
+			);
+		try {
+			const [res] = (await this.ports.codex([
+				[
+					"turn/start",
+					{
+						threadId: cur.threadId,
+						clientUserMessageId: clientId,
+						input: [{ type: "text", text: IMPLEMENT_PLAN, text_elements: [] }],
+						collaborationMode: {
+							mode: "default",
+							settings: {
+								model: cur.model,
+								reasoning_effort: cur.reasoningEffort,
+								developer_instructions: null,
+							},
+						},
+					},
+				],
+			])) as [{ turn?: CodexTurn } | undefined];
+			const turn = res?.turn;
+			if (
+				turn?.id &&
+				turn.id !== cur.plan.turnId &&
+				turn.status === "inProgress" &&
+				(await this.confirm(cur.threadId, turn.id, clientId))
+			)
+				return done("ok");
+		} catch (e) {
+			if (e instanceof CodexRpcError && [-32601, -32602].includes(e.code)) {
+				this.store.metaDelete(claim);
+				return done("failed", e.message);
+			}
+		}
+		return done(
+			"failed",
+			"Codex did not confirm a new implementation turn. Check the thread before submitting again.",
+		);
+	}
+
+	private async current(agent: Agent) {
+		const threadId = agent.sessionId;
+		if (
+			agent.harness !== "codex" ||
+			!threadId ||
+			agent.status === "gone" ||
+			agent.status === "busy" ||
+			agent.meta.acp === "1" ||
+			agent.meta.subagentOf ||
+			isFolderGuess(agent)
+		)
+			return null;
+		const plan = await this.ports.readPlan(threadId);
+		if (!plan || plan.text.length > 200_000) return null;
+		const id = planDigest(threadId, plan);
+		if (
+			this.store.metaGet(`codex.plan-launch.${id}`) ||
+			!(await this.ports.codexReady()) ||
+			(await this.native.pending(agent, plan))
+		)
+			return null;
+		const [read, turns] = (await this.ports.codex([
+			["thread/read", { threadId, includeTurns: false }],
+			["thread/turns/list", { threadId, limit: 1 }],
+		])) as [
+			{ thread?: CodexThread } | undefined,
+			{ data?: CodexTurn[] } | undefined,
+		];
+		const t = read?.thread;
+		const latest = turns?.data?.[0];
+		if (
+			t?.id !== threadId ||
+			t.status?.type !== "idle" ||
+			t.parentThreadId ||
+			t.canAcceptDirectInput !== true ||
+			latest?.id !== plan.turnId ||
+			latest.status !== "completed" ||
+			typeof t.model !== "string" ||
+			!t.model ||
+			(t.reasoningEffort !== null && typeof t.reasoningEffort !== "string")
+		)
+			return null;
+		return {
+			threadId,
+			plan,
+			display: { id, text: plan.text },
+			model: t.model,
+			reasoningEffort: t.reasoningEffort,
+		};
+	}
+
+	private async confirm(threadId: string, turnId: string, clientId: string) {
+		for (const pause of [0, 40, 80, 160, 320, 500]) {
+			if (pause) await delay(pause);
+			const [res] = (await this.ports.codex([
+				["thread/turns/list", { threadId, limit: 1, itemsView: "full" }],
+			])) as [{ data?: CodexTurn[] } | undefined];
+			const latest = res?.data?.[0];
+			if (latest?.id === turnId) {
+				const first = latest.items?.find((item) => item.type === "userMessage");
+				if (first) return first.clientId === clientId;
+			}
+		}
+		return false;
+	}
+}
+
+const planDigest = (threadId: string, plan: CodexPlan) =>
+	sha256hex(canonicalJson([threadId, plan.turnId, plan.itemId, plan.text]));
+
+const obj = (v: unknown) => (v ?? {}) as Record<string, unknown>;
+
+const exactSkillRoot = (a: Agent) =>
+	!!a.sessionId &&
+	a.id === `${a.harness}:${a.sessionId}` &&
+	a.status !== "gone" &&
+	!a.meta.subagentOf &&
+	a.meta.acp !== "1";
+
+async function codexSkillTarget(
+	agent: Agent,
+	rpc: CodexRpc,
+	forceReload: boolean,
+) {
+	if (
+		!exactSkillRoot(agent) ||
+		!CODEX_THREAD_ID.test(agent.sessionId!) ||
+		!agent.cwd
+	)
+		return null;
+	const [record, list] = await rpc([
+		["thread/read", { threadId: agent.sessionId, includeTurns: false }],
+		["skills/list", { cwds: [agent.cwd], forceReload }],
+	]).catch(() => []);
+	const thread = obj(obj(record).thread);
+	const status = obj(thread.status).type;
+	if (
+		thread.id !== agent.sessionId ||
+		thread.parentThreadId ||
+		thread.cwd !== agent.cwd ||
+		(status !== "idle" && status !== "active")
+	)
+		return null;
+	const rows = obj(list).data;
+	const match = Array.isArray(rows)
+		? rows.find((r) => r?.cwd === agent.cwd)
+		: null;
+	if (!Array.isArray(match?.skills)) return null;
+	const skills = new Map<string, { name: string; path: string }>();
+	const ambiguous = new Set<string>();
+	for (const v of match.skills) {
+		if (
+			v?.enabled !== true ||
+			typeof v.name !== "string" ||
+			typeof v.path !== "string" ||
+			!isAbsolute(v.path)
+		)
+			continue;
+		const prev = skills.get(v.name);
+		if (prev && normalize(prev.path) !== normalize(v.path))
+			ambiguous.add(v.name);
+		else skills.set(v.name, { name: v.name, path: v.path });
+	}
+	for (const key of ambiguous) skills.delete(key);
+	return { skills, status };
+}
+
+async function nativeSkillNames(agent: Agent, listed: Listed, rpc: CodexRpc) {
+	if (agent.harness === "codex")
+		return new Set((await codexSkillTarget(agent, rpc, false))?.skills.keys());
+	if (!exactSkillRoot(agent) || !agent.pid) return new Set<string>();
+	const s = await readClaudeSession(agent.pid);
+	if (
+		s?.pid !== agent.pid ||
+		s.sessionId !== agent.sessionId ||
+		!s.messagingSocketPath
+	)
+		return new Set<string>();
+	return new Set(
+		listed.commands
+			.filter((c) => c.skill && !listed.claudeUserOnly?.has(c.name))
+			.map((c) => c.name),
+	);
+}
+
+async function invokeNativeSkill(
+	agent: Agent,
+	entry: CommandEntry,
+	args: string,
+	listed: Listed,
+	rpc: CodexRpc,
+	invoke: InvokeSkill | undefined,
+	user?: VerifiedUser,
+): Promise<Omit<ControlResult, "agentId">> {
+	const via = agent.harness === "codex" ? "codex-app-server" : "inbox";
+	if (!user?.verified || !entry.skill)
+		return ctrl(
+			"blocked",
+			via,
+			"Prove Human to invoke a skill in this session.",
+		);
+	if (agent.harness === "claude") {
+		if (
+			!invoke ||
+			!(await nativeSkillNames(agent, listed, rpc)).has(entry.name)
+		)
+			return ctrl(
+				"unsupported",
+				via,
+				"This Claude session cannot receive this skill request.",
+			);
+		return invoke(
+			agent,
+			`Use the Skill tool to invoke the installed ${JSON.stringify(entry.name)} skill${args ? ` with arguments ${JSON.stringify(args)}` : ""}. If the tool or skill is unavailable or denied, report that.`,
+			user,
+		);
+	}
+	const target = await codexSkillTarget(agent, rpc, true);
+	const skill = target?.skills.get(entry.name);
+	if (!skill || !target)
+		return ctrl(
+			"unsupported",
+			via,
+			"Codex did not confirm this enabled skill for the loaded thread.",
+		);
+	try {
+		const [res] = await rpc([
+			[
+				"thread/queue/add",
+				{
+					threadId: agent.sessionId,
+					input: [
+						{
+							type: "text",
+							text: `$${skill.name}${args ? ` ${args}` : ""}`,
+							text_elements: [],
+						},
+						{ type: "skill", ...skill },
+					],
+					clientUserMessageId: randomUUID(),
+				},
+			],
+		]);
+		const receipt = obj(obj(res).queuedSubmission).id;
+		if (typeof receipt === "string" && receipt)
+			return ctrl(
+				"ok",
+				via,
+				"Codex accepted the skill for this conversation’s next turn.",
+			);
+	} catch {}
+	return ctrl(
+		"failed",
+		via,
+		"Codex did not confirm the skill request. Check the conversation before retrying.",
+	);
 }
