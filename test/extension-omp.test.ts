@@ -7,29 +7,35 @@ import {
 import { ompChildKey } from "../src/harnesses/omp-child-id.ts";
 
 const context = (key: string): OmpChildContext => ({
-	agent: { kind: "sub" },
-	cwd: "/work",
-	sessionManager: {
-		getSessionFile: () => `/sessions/parent/${key}.jsonl`,
-		getSessionId: () => `session-${key}`,
-	},
-});
+		agent: { kind: "sub" },
+		cwd: "/work",
+		sessionManager: {
+			getSessionFile: () => `/sessions/parent/${key}.jsonl`,
+			getSessionId: () => `session-${key}`,
+		},
+	}),
+	execTool = (
+		f: ReturnType<typeof fixture>,
+		name: string,
+		input: Record<string, unknown>,
+		ctx = context("A"),
+	) => f.tools.get(name)!.execute("call", input, undefined, undefined, ctx);
 
 function fixture(key: string, supported = true, identified = true) {
 	const calls: { method: string; params: unknown }[] = [],
 		tools = new Map<string, OmpChildTool>(),
-		received: { content: string; deliverAs: string }[] = [];
-	const events = new Map<string, (data: unknown) => void>(),
-		closed = new Set<() => void>();
-	const agent = {
-		id: identified
-			? `omp:root/sub:${ompChildKey(`session-${key}`)}`
-			: "omp:pid:42",
-		name: key,
-		sessionId: `session-${key}`,
-		harness: "omp",
-		tags: [],
-	};
+		received: { content: string; deliverAs: string }[] = [],
+		events = new Map<string, (data: unknown) => void>(),
+		closed = new Set<() => void>(),
+		agent = {
+			id: identified
+				? `omp:root/sub:${ompChildKey(`session-${key}`)}`
+				: "omp:pid:42",
+			name: key,
+			sessionId: `session-${key}`,
+			harness: "omp",
+			tags: [],
+		};
 	let failDelivery = false;
 	const client = {
 		connected: false,
@@ -59,7 +65,7 @@ function fixture(key: string, supported = true, identified = true) {
 			for (const fn of closed) fn();
 		},
 	};
-	const type = {
+	const t = {
 		Object: (p: unknown) => p,
 		String: () => ({ type: "string" }),
 		Integer: () => ({ type: "integer" }),
@@ -71,8 +77,8 @@ function fixture(key: string, supported = true, identified = true) {
 	};
 	const child = ompChildMessaging(
 		{
-			typebox: { Type: type as never },
-			registerTool: (t) => tools.set(t.name, t),
+			typebox: { Type: t as never },
+			registerTool: (tool) => tools.set(tool.name, tool),
 			getAllTools: () => [{ name: "alias", mcpServerName: "pulsar" }],
 			async sendMessage(message, options) {
 				if (failDelivery) throw new Error("child is closing");
@@ -223,40 +229,29 @@ test("OMP children isolate identities/delivery/tools, block parent MCP & reject 
 			params: { messageId: "m_second", reason: "child is closing" },
 		});
 
-		await a.tools
-			.get("pulsar_respond")!
-			.execute(
-				"call",
-				{ message_id: "m_first", text: "answer" },
-				undefined,
-				undefined,
-				context("A"),
-			);
+		await execTool(a, "pulsar_respond", {
+			message_id: "m_first",
+			text: "answer",
+		});
 		expect(a.calls.find((c) => c.method === "reply")).toEqual({
 			method: "reply",
 			params: { messageId: "m_first", body: "answer", priority: undefined },
 		});
 		const priorCount = a.calls.length;
-		await a.tools
-			.get("pulsar_respond")!
-			.execute(
-				"call",
-				{ message_id: "m_second", text: "wrong session" },
-				undefined,
-				undefined,
-				context("B"),
-			);
+		await execTool(
+			a,
+			"pulsar_respond",
+			{ message_id: "m_second", text: "wrong session" },
+			context("B"),
+		);
 		expect(a.calls).toHaveLength(priorCount);
 
-		await b.tools
-			.get("pulsar_send")!
-			.execute(
-				"call",
-				{ to: "agent:codex", body: "hello" },
-				undefined,
-				undefined,
-				context("B"),
-			);
+		await execTool(
+			b,
+			"pulsar_send",
+			{ to: "agent:codex", body: "hello" },
+			context("B"),
+		);
 		expect(b.calls.find((c) => c.method === "send")).toMatchObject({
 			method: "send",
 			params: { to: "agent:codex", body: "hello" },
@@ -268,11 +263,7 @@ test("OMP children isolate identities/delivery/tools, block parent MCP & reject 
 			["set_identity", { activity: "Testing" }, "set_identity"],
 		] as const) {
 			expect(
-				(
-					await a.tools
-						.get(`pulsar_${tool}`)!
-						.execute("call", input, undefined, undefined, context("A"))
-				).isError,
+				(await execTool(a, `pulsar_${tool}`, input)).isError,
 			).toBeUndefined();
 			expect([
 				a.calls.some((c) => c.method === method),
@@ -281,15 +272,11 @@ test("OMP children isolate identities/delivery/tools, block parent MCP & reject 
 		}
 
 		for (const toolName of ["mcp__pulsar_send", "alias"]) {
-			expect(a.child.blockParentMcp({ toolName }, context("A"))).toMatchObject({
-				block: true,
-			});
-			expect(
+			expect([
+				a.child.blockParentMcp({ toolName }, context("A")),
 				a.child.blockParentMcp({ toolName }, { agent: { kind: "main" } }),
-			).toBeUndefined();
-			expect(
 				a.child.blockParentMcp({ toolName }, { agent: { kind: "main" } }, true),
-			).toMatchObject({ block: true });
+			]).toMatchObject([{ block: true }, undefined, { block: true }]);
 		}
 		expect(
 			a.child.blockParentMcp({ toolName: "pulsar_send" }, context("A")),
@@ -305,23 +292,15 @@ test("OMP children isolate identities/delivery/tools, block parent MCP & reject 
 		b.child.stop();
 	}
 
-	for (const [supported, identified, expectedCalls] of [
-		[false, false, 1],
-		[true, false, 2],
+	for (const [supported, expectedCalls] of [
+		[false, 1],
+		[true, 2],
 	] as const) {
-		const f = fixture("A", supported, identified);
+		const f = fixture("A", supported, false);
 		try {
 			await f.child.start(context("A"));
 			f.push("m_wrong");
-			await f.tools
-				.get("pulsar_send")!
-				.execute(
-					"call",
-					{ to: "agent:someone", body: "test" },
-					undefined,
-					undefined,
-					context("A"),
-				);
+			await execTool(f, "pulsar_send", { to: "agent:someone", body: "test" });
 			expect([f.calls.length, f.received]).toEqual([expectedCalls, []]);
 		} finally {
 			f.child.stop();

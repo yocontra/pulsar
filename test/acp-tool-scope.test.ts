@@ -21,19 +21,30 @@ import {
 test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/secret binding", () => {
 	const key = "private",
 		scopes = new AcpToolScopes(key),
-		args = { body: "hello", to: "sibling" };
-	const obs = (s: string, id: string, tool = "send") =>
-		scopes.observe(s, {
-			sessionUpdate: "tool_call",
-			toolCallId: id,
-			title: tool,
-			name: `mcp__pulsar__${tool}`,
-			status: "in_progress",
-			rawInput: args,
-		});
+		args = { body: "hello", to: "sibling" },
+		obs = (
+			s: string,
+			id: string,
+			status: "in_progress" | "completed" = "in_progress",
+		) =>
+			scopes.observe(
+				s,
+				status === "completed"
+					? { sessionUpdate: "tool_call_update", toolCallId: id, status }
+					: {
+							sessionUpdate: "tool_call",
+							toolCallId: id,
+							title: "send",
+							name: "mcp__pulsar__send",
+							status,
+							rawInput: args,
+						},
+			);
 	obs("child", "tool-a");
 	obs("root", "tool-b");
 	obs("sibling", "tool-c");
+	obs("child", "tool-b");
+	obs("sibling", "tool-c", "completed");
 	const signed = acpToolProof(key, "tool-a", "send", {
 		to: "sibling",
 		body: "hello",
@@ -43,7 +54,7 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 		scopes.consume("tool-a", signed, "inbox"),
 		scopes.consume(
 			"tool-a",
-			acpToolProof("different-bridge", "tool-a", "send", args),
+			acpToolProof("other", "tool-a", "send", args),
 			"send",
 		),
 		scopes.consume(
@@ -51,40 +62,38 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 			acpToolProof(key, "tool-a", "send", { ...args, to: "root" }),
 			"send",
 		),
-		scopes.consume("tool-a", signed, "send"),
-		scopes.consume("tool-a", signed, "send"),
-	]).toEqual([undefined, undefined, undefined, undefined, "child", undefined]);
-	obs("child", "tool-b");
-	expect(
 		scopes.consume("tool-b", acpToolProof(key, "tool-b", "send", args), "send"),
-	).toBeUndefined();
-	scopes.observe("sibling", {
-		sessionUpdate: "tool_call_update",
-		toolCallId: "tool-c",
-		status: "completed",
-	});
-	expect([
 		scopes.consume("tool-c", acpToolProof(key, "tool-c", "send", args), "send"),
 		scopes.consume(undefined, undefined, "send"),
-	]).toEqual([undefined, undefined]);
+		scopes.consume("tool-a", signed, "send"),
+		scopes.consume("tool-a", signed, "send"),
+	]).toEqual([
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		"child",
+		undefined,
+	]);
 
 	const [root, child, other] = [
-		crypto.randomUUID(),
-		crypto.randomUUID(),
-		crypto.randomUUID(),
-	];
-	const meta = {
+			crypto.randomUUID(),
+			crypto.randomUUID(),
+			crypto.randomUUID(),
+		],
+		meta = {
 			"antigravity.google/conversation_id": child,
 			"antigravity.google/root_conversation_id": root,
 		},
-		sc2 = new AcpToolScopes("key");
+		sc2 = new AcpToolScopes("key"),
+		claim = antigravityToolClaim("key", root, meta, "send")!,
+		expired = `${child}_${(Date.now() - 60_000).toString(36)}_${crypto.randomUUID()}`;
 	expect([
 		antigravityToolClaim("key", root, {}, "send"),
 		antigravityToolClaim("key", other, meta, "send"),
-	]).toEqual([undefined, undefined]);
-	const claim = antigravityToolClaim("key", root, meta, "send")!;
-	const expired = `${child}_${(Date.now() - 60_000).toString(36)}_${crypto.randomUUID()}`;
-	expect([
 		new AcpToolScopes("another").consumeHostClaim(
 			root,
 			claim.callId,
@@ -99,21 +108,23 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 			"send",
 		),
 		sc2.consumeHostClaim(root, claim.callId, claim.proof, "inbox"),
-		sc2.consumeHostClaim(root, claim.callId, claim.proof, "send"),
-		sc2.consumeHostClaim(root, claim.callId, claim.proof, "send"),
 		sc2.consumeHostClaim(
 			root,
 			expired,
 			acpToolProof("key", expired, "send", { root }),
 			"send",
 		),
+		sc2.consumeHostClaim(root, claim.callId, claim.proof, "send"),
+		sc2.consumeHostClaim(root, claim.callId, claim.proof, "send"),
 	]).toEqual([
 		undefined,
 		undefined,
 		undefined,
 		undefined,
-		child,
 		undefined,
+		undefined,
+		undefined,
+		child,
 		undefined,
 	]);
 });
@@ -123,22 +134,22 @@ test("owning ACP connection binds child inbox & isolates sibling/root/disconnect
 		clients: DaemonClient[] = [];
 	try {
 		const reg = registration({
-			harness: "claude",
-			sessionId: "scope-root",
-			pid: process.pid,
-			meta: { acp: "1", acpToolScope: "1" },
-		});
-		const host = await agentClient(reg);
+				harness: "claude",
+				sessionId: "scope-root",
+				pid: process.pid,
+				meta: { acp: "1", acpToolScope: "1" },
+			}),
+			host = await agentClient(reg),
+			scopes = new AcpToolScopes("transport-key");
 		clients.push(host.client);
-		const scopes = new AcpToolScopes("transport-key");
 		host.client.on("control", (raw) => {
 			const r = raw as {
-				requestId: string;
-				callId: string;
-				proof: string;
-				tool: string;
-			};
-			const sessionId = scopes.consume(r.callId, r.proof, r.tool);
+					requestId: string;
+					callId: string;
+					proof: string;
+					tool: string;
+				},
+				sessionId = scopes.consume(r.callId, r.proof, r.tool);
 			void host.client.call("control_result", {
 				requestId: r.requestId,
 				result: sessionId ? "ok" : "unsupported",
@@ -163,57 +174,52 @@ test("owning ACP connection binds child inbox & isolates sibling/root/disconnect
 		await children.flush();
 		await isolated.daemon.service.subagents.refresh(host.agent.id);
 		const rows = async () =>
-			(await isolated.daemon.service.subagents.list(host.agent.id)).items;
-		const before = await rows();
-		expect(before.map((r) => r.messaging.mode)).toEqual(["parent", "parent"]);
-		const [first, second] = [
-			before.find((r) => r.name === "first")!,
-			before.find((r) => r.name === "second")!,
-		];
-		const issue = (
-			session: string,
-			callId: string,
-			tool: string,
-			args: object,
-		) => {
-			scopes.observe(session, {
-				sessionUpdate: "tool_call",
-				name: `mcp__pulsar__${tool}`,
-				title: tool,
-				rawInput: args,
-				toolCallId: callId,
-				status: "pending",
-			});
-			return {
-				callId,
-				tool,
-				proof: acpToolProof("transport-key", callId, tool, args),
+				(await isolated.daemon.service.subagents.list(host.agent.id)).items,
+			before = await rows(),
+			[first, second] = [
+				before.find((r) => r.name === "first")!,
+				before.find((r) => r.name === "second")!,
+			],
+			caller = async () => {
+				const { client } = await agentClient({ ...reg, role: "cli" });
+				clients.push(client);
+				return client;
+			},
+			issue = (session: string, callId: string, tool: string, args: object) => {
+				scopes.observe(session, {
+					sessionUpdate: "tool_call",
+					name: `mcp__pulsar__${tool}`,
+					title: tool,
+					rawInput: args,
+					toolCallId: callId,
+					status: "pending",
+				});
+				return {
+					callId,
+					tool,
+					proof: acpToolProof("transport-key", callId, tool, args),
+				};
+			},
+			bind = async (
+				session: string,
+				id: string,
+				tool: string,
+				args: object,
+			) => {
+				const client = await caller(),
+					res = await client.call<{
+						agent: { capabilities?: { inbox?: boolean } };
+					}>("acp.tool.bind", issue(session, id, tool, args));
+				expect(
+					(session !== reg.sessionId
+						? res.agent.capabilities
+						: isolated.daemon.service.registry.view(
+								isolated.daemon.service.registry.get(host.agent.id)!,
+							).capabilities
+					)?.inbox,
+				).toBeTrue();
+				return client;
 			};
-		};
-		const caller = async () => {
-			const { client } = await agentClient({ ...reg, role: "cli" });
-			clients.push(client);
-			return client;
-		};
-		const bind = async (
-			session: string,
-			id: string,
-			tool: string,
-			args: object,
-		) => {
-			const client = await caller();
-			const result = await client.call<{
-				agent: { capabilities?: { inbox?: boolean } };
-			}>("acp.tool.bind", issue(session, id, tool, args));
-			const caps =
-				session !== reg.sessionId
-					? result.agent.capabilities
-					: isolated.daemon.service.registry.view(
-							isolated.daemon.service.registry.get(host.agent.id)!,
-						).capabilities;
-			expect(caps?.inbox).toBeTrue();
-			return client;
-		};
 
 		const readFirst = await bind("first", "initial", "inbox", {});
 		expect(await readFirst.call("inbox")).toMatchObject({ messages: [] });
@@ -229,9 +235,9 @@ test("owning ACP connection binds child inbox & isolates sibling/root/disconnect
 			"parent",
 		);
 
-		const payload = { to: `agent:${first.id}`, body: "private message" };
-		const send = await bind("second", "send-1", "send", payload);
-		const { message } = await send.call<{ message: Message }>("send", payload);
+		const payload = { to: `agent:${first.id}`, body: "private message" },
+			send = await bind("second", "send-1", "send", payload),
+			{ message } = await send.call<{ message: Message }>("send", payload);
 		expect([message.fromId, message.to]).toEqual([
 			second.id,
 			`agent:${first.id}`,
@@ -275,11 +281,11 @@ test("managed Antigravity lists native children and binds direct inbox on verifi
 	const isolated = await startDaemon(),
 		previousHome = process.env.HOME;
 	process.env.HOME = isolated.home;
-	const { DatabaseSync } = await import("node:sqlite");
-	const { antigravityConversations } = await import(
-		"../src/harnesses/antigravity-ident.ts"
-	);
-	const dir = dirname(antigravityConversations());
+	const { DatabaseSync } = await import("node:sqlite"),
+		{ antigravityConversations } = await import(
+			"../src/harnesses/antigravity-ident.ts"
+		),
+		dir = dirname(antigravityConversations());
 	await mkdir(dir, { recursive: true });
 	const db = new DatabaseSync(`${dir}/conversation_summaries.db`),
 		clients: DaemonClient[] = [];
@@ -297,27 +303,22 @@ test("managed Antigravity lists native children and binds direct inbox on verifi
 		);
 		insert.run(other, crypto.randomUUID(), new Date().toISOString());
 		const reg = registration({
-			harness: "antigravity",
-			sessionId: root,
-			pid: process.pid,
-			meta: { acp: "1", acpToolScope: "1" },
-		});
-		const host = await agentClient(reg);
+				harness: "antigravity",
+				sessionId: root,
+				pid: process.pid,
+				meta: { acp: "1", acpToolScope: "1" },
+			}),
+			host = await agentClient(reg),
+			scopes = new AcpToolScopes("test-transport");
 		clients.push(host.client);
-		const scopes = new AcpToolScopes("test-transport");
 		host.client.on("control", (data) => {
 			const r = data as {
-				requestId: string;
-				callId: string;
-				proof: string;
-				tool: string;
-			};
-			const sessionId = scopes.consumeHostClaim(
-				root,
-				r.callId,
-				r.proof,
-				r.tool,
-			);
+					requestId: string;
+					callId: string;
+					proof: string;
+					tool: string;
+				},
+				sessionId = scopes.consumeHostClaim(root, r.callId, r.proof, r.tool);
 			void host.client.call("control_result", {
 				requestId: r.requestId,
 				result: sessionId ? "ok" : "unsupported",
@@ -344,11 +345,11 @@ test("managed Antigravity lists native children and binds direct inbox on verifi
 			).agent.id;
 		};
 		const id = `${host.agent.id}/sub:${child}`,
-			pending = bind(child);
-		const timer = setTimeout(
-			() => insert.run(child, root, new Date().toISOString()),
-			100,
-		);
+			pending = bind(child),
+			timer = setTimeout(
+				() => insert.run(child, root, new Date().toISOString()),
+				100,
+			);
 		try {
 			expect(await pending).toBe(id);
 		} finally {
@@ -356,7 +357,7 @@ test("managed Antigravity lists native children and binds direct inbox on verifi
 		}
 		await until(async () =>
 			(await isolated.daemon.service.subagents.list(host.agent.id)).items.some(
-				(row) => row.id === id && row.messaging.mode === "direct",
+				(r) => r.id === id && r.messaging.mode === "direct",
 			),
 		);
 		expect(await bind(root)).toBe(host.agent.id);

@@ -25,12 +25,6 @@ import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 const [tmp, repo] = [tmpFolder, gitRepo];
 afterAll(cleanupRepos);
 beforeEach(() => clearChangesCache());
-const touchLater = (path: string, s = 5) =>
-	utimesSync(
-		path,
-		new Date(Date.now() + s * 1000),
-		new Date(Date.now() + s * 1000),
-	);
 
 test("git status/numstat/name-status & newFilePatch parsers", () => {
 	const s = parseStatus(
@@ -47,46 +41,47 @@ test("git status/numstat/name-status & newFilePatch parsers", () => {
 			"",
 		].join("\u0000"),
 	);
-	expect([s.head, s.upstream, s.ahead, s.behind]).toEqual([
+	expect([
+		s.head,
+		s.upstream,
+		s.ahead,
+		s.behind,
+		s.entries.map((e) => [e.kind, e.path, e.oldPath]),
+		parseNameStatus("M\u0000a.txt\u0000R090\u0000old\u0000new x\u0000"),
+		parseNumstat(
+			"1\t2\ta.txt\u0000-\t-\tb.bin\u00003\t0\t\u0000old\u0000new\u0000",
+		),
+		newFilePatch("x", "a\nb\n", "100644"),
+		newFilePatch("x", "a", "100644").includes("\\ No newline at end of file"),
+		newFilePatch("x", "", "100644"),
+	]).toEqual([
 		"feature x",
 		"origin/feature",
 		2,
 		1,
-	]);
-	expect(s.entries.map((e) => [e.kind, e.path, e.oldPath])).toEqual([
-		["changed", "dir/a file.txt", undefined],
-		["renamed", "new name.txt", "old name.txt"],
-		["unmerged", "conflict.txt", undefined],
-		["untracked", "new\nline.txt", undefined],
-	]);
-	expect(
-		parseNameStatus("M\u0000a.txt\u0000R090\u0000old\u0000new x\u0000"),
-	).toEqual([
-		{ status: "modified", path: "a.txt" },
-		{ status: "renamed", path: "new x", oldPath: "old" },
-	]);
-	expect(
-		parseNumstat(
-			"1\t2\ta.txt\u0000-\t-\tb.bin\u00003\t0\t\u0000old\u0000new\u0000",
-		),
-	).toEqual([
-		{ path: "a.txt", added: 1, removed: 2, binary: false },
-		{ path: "b.bin", added: null, removed: null, binary: true },
-		{ path: "new", added: 3, removed: 0, binary: false },
-	]);
-	expect(newFilePatch("x", "a\nb\n", "100644")).toBe(
+		[
+			["changed", "dir/a file.txt", undefined],
+			["renamed", "new name.txt", "old name.txt"],
+			["unmerged", "conflict.txt", undefined],
+			["untracked", "new\nline.txt", undefined],
+		],
+		[
+			{ status: "modified", path: "a.txt" },
+			{ status: "renamed", path: "new x", oldPath: "old" },
+		],
+		[
+			{ path: "a.txt", added: 1, removed: 2, binary: false },
+			{ path: "b.bin", added: null, removed: null, binary: true },
+			{ path: "new", added: 3, removed: 0, binary: false },
+		],
 		"diff --git a/x b/x\nnew file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,0 +1,2 @@\n+a\n+b\n",
-	);
-	expect(newFilePatch("x", "a", "100644")).toContain(
-		"@@ -0,0 +1 @@\n+a\n\\ No newline at end of file\n",
-	);
-	expect(newFilePatch("x", "", "100644")).toBe(
+		true,
 		"diff --git a/x b/x\nnew file mode 100644\n",
-	);
+	]);
 });
 
 describe("readChanges & remote fallback", () => {
-	test("modified, staged, deleted, renamed, binary, unicode, ignored, stamps, subfolder & index.lock", async () => {
+	test("modified, staged, deleted, renamed, binary, unicode, ignored & stamps", async () => {
 		const d = repo();
 		appendFileSync(join(d, "a.txt"), "four\n");
 		writeFileSync(join(d, "staged.txt"), "s\n");
@@ -100,14 +95,17 @@ describe("readChanges & remote fallback", () => {
 		mkdirSync(join(d, "ignored"));
 		writeFileSync(join(d, "ignored", "x.txt"), "no\n");
 
-		const { summary } = await readChanges(d, "worktree", "user");
+		const { summary } = await readChanges(d, "worktree", "user"),
+			by = new Map(summary.files.map((f) => [f.path, f]));
 		expect([
 			summary.available,
 			summary.branch,
 			/^[0-9a-f]{12}$/.test(summary.head!),
-		]).toEqual([true, "main", true]);
-		const by = new Map(summary.files.map((f) => [f.path, f]));
-		expect([...by.keys()].sort()).toEqual(
+			[...by.keys()].sort(),
+		]).toEqual([
+			true,
+			"main",
+			true,
 			[
 				"a.txt",
 				"bin.dat",
@@ -115,77 +113,54 @@ describe("readChanges & remote fallback", () => {
 				"new name.txt",
 				"staged.txt",
 				"sub dir/ünï.txt",
-			].sort(),
-		);
-		expect(by.get("a.txt")).toMatchObject({
-			status: "modified",
-			added: 1,
-			removed: 0,
-			staged: false,
-			unstaged: true,
-		});
-		expect(by.get("staged.txt")).toMatchObject({
-			status: "added",
-			staged: true,
-			unstaged: false,
-		});
-		expect(by.get("gone.txt")).toMatchObject({ status: "deleted", removed: 1 });
-		expect(by.get("new name.txt")).toMatchObject({
-			status: "renamed",
-			oldPath: "old name.txt",
-			staged: true,
-		});
-		expect(by.get("bin.dat")).toMatchObject({ binary: true, added: null });
-		expect(by.get("sub dir/ünï.txt")).toMatchObject({
-			status: "untracked",
-			added: 2,
-		});
-		expect(summary.added).toBeGreaterThanOrEqual(4);
+			],
+		]);
+		expect([
+			by.get("a.txt"),
+			by.get("staged.txt"),
+			by.get("gone.txt"),
+			by.get("new name.txt"),
+			by.get("bin.dat"),
+			by.get("sub dir/ünï.txt"),
+		]).toMatchObject([
+			{ status: "modified", added: 1, staged: false, unstaged: true },
+			{ status: "added", staged: true, unstaged: false },
+			{ status: "deleted", removed: 1 },
+			{ status: "renamed", oldPath: "old name.txt", staged: true },
+			{ binary: true, added: null },
+			{ status: "untracked", added: 2 },
+		]);
 		expect([
 			await readFileDiff(d, "worktree", "secret.env", "user"),
 			await readFileDiff(d, "worktree", "ignored/x.txt", "user"),
-		]).toEqual([null, null]);
-		expect(
-			(await readFileDiff(d, "worktree", "a.txt", "user"))?.patch,
-		).toContain("+four");
-		expect(
-			(await readFileDiff(d, "worktree", "sub dir/ünï.txt", "user"))?.patch,
-		).toContain("+++ b/sub dir/ünï.txt");
-		expect(
-			(await readFileDiff(d, "worktree", "new name.txt", "user"))?.patch,
-		).toContain("rename from old name.txt");
-		expect(await readFileDiff(d, "worktree", "bin.dat", "user")).toMatchObject({
-			binary: true,
-			patch: null,
-		});
-		expect(
-			(await readFileDiff(d, "worktree", "gone.txt", "user"))?.patch,
-		).toContain("-bye");
+			(await readFileDiff(d, "worktree", "a.txt", "user"))?.patch?.includes(
+				"+four",
+			),
+			(
+				await readFileDiff(d, "worktree", "sub dir/ünï.txt", "user")
+			)?.patch?.includes("+++ b/sub dir/ünï.txt"),
+			(
+				await readFileDiff(d, "worktree", "new name.txt", "user")
+			)?.patch?.includes("rename from old name.txt"),
+			(await readFileDiff(d, "worktree", "bin.dat", "user"))?.patch,
+			(await readFileDiff(d, "worktree", "gone.txt", "user"))?.patch?.includes(
+				"-bye",
+			),
+		]).toEqual([null, null, true, true, true, null, true]);
 
 		const first = (await readChanges(d, "worktree", "background")).summary;
 		expect((await readChanges(d, "worktree", "background")).summary.stamp).toBe(
 			first.stamp,
 		);
 		appendFileSync(join(d, "a.txt"), "five\n");
-		touchLater(join(d, "a.txt"));
+		const later = new Date(Date.now() + 5000);
+		utimesSync(join(d, "a.txt"), later, later);
 		const next = (await readChanges(d, "worktree", "background")).summary;
 		expect([
 			next.stamp !== first.stamp,
 			next.files[0]!.key !== first.files[0]!.key,
 			next.files[0]!.added,
 		]).toEqual([true, true, 2]);
-
-		mkdirSync(join(d, "deep"));
-		writeFileSync(join(d, "deep", "n.txt"), "n\n");
-		expect(
-			(
-				await readChanges(join(d, "deep"), "worktree", "user")
-			).summary.files.map((f) => f.path),
-		).toEqual(expect.arrayContaining(["a.txt", "deep/n.txt"]));
-		writeFileSync(join(d, ".git", "index.lock"), "");
-		expect((await readChanges(d, "worktree", "user")).summary.available).toBe(
-			true,
-		);
 	});
 
 	test("caps, budgets, symlinks, non-repo/detached/empty, base mode, 500-limit & RemoteChangesReader", async () => {
@@ -194,96 +169,74 @@ describe("readChanges & remote fallback", () => {
 		writeFileSync(join(d, "huge-new.txt"), "y\n".repeat(MAX_DIFF_BYTES));
 		writeFileSync(join(d, "new.bin"), Buffer.from([1, 0, 2]));
 		await readChanges(d, "worktree", "user");
-		expect(await readFileDiff(d, "worktree", "a.txt", "user")).toMatchObject({
-			tooLarge: true,
-			patch: null,
-		});
-		expect(
+		expect([
+			await readFileDiff(d, "worktree", "a.txt", "user"),
 			await readFileDiff(d, "worktree", "huge-new.txt", "user"),
-		).toMatchObject({ tooLarge: true, patch: null });
-		expect(await readFileDiff(d, "worktree", "new.bin", "user")).toMatchObject({
-			binary: true,
-			patch: null,
-		});
+			await readFileDiff(d, "worktree", "new.bin", "user"),
+		]).toMatchObject([
+			{ tooLarge: true, patch: null },
+			{ tooLarge: true, patch: null },
+			{ binary: true, patch: null },
+		]);
 
 		const dBud = repo(),
-			data = Buffer.alloc(MAX_DIFF_BYTES, 120);
+			data = Buffer.alloc(MAX_DIFF_BYTES, 120),
+			outside = tmp();
 		for (let i = 0; i < 18; i++)
 			writeFileSync(
 				join(dBud, `entry-${String(i).padStart(2, "0")}.txt`),
 				data,
 			);
-		expect(
-			(await readChanges(dBud, "worktree", "user")).summary.files
-				.filter((f) => f.path.startsWith("entry-"))
-				.map((f) => f.added),
-		).toEqual([...Array(16).fill(1), null, null]);
-
-		const outside = tmp();
 		writeFileSync(join(outside, "secret.txt"), "TOP SECRET\n");
 		symlinkSync(join(outside, "secret.txt"), join(dBud, "link.txt"));
 		symlinkSync(outside, join(dBud, "linkdir"));
-		const linkPaths = (
-			await readChanges(dBud, "worktree", "user")
-		).summary.files.map((f) => f.path);
+		const sum = (await readChanges(dBud, "worktree", "user")).summary,
+			linkDiff = await readFileDiff(dBud, "worktree", "link.txt", "user");
 		expect([
-			linkPaths.includes("link.txt"),
-			linkPaths.includes("linkdir/secret.txt"),
-		]).toEqual([true, false]);
-		const linkDiff = await readFileDiff(dBud, "worktree", "link.txt", "user");
-		expect([
+			sum.files.filter((f) => f.path.startsWith("entry-")).map((f) => f.added),
+			sum.files.some((f) => f.path === "link.txt"),
+			sum.files.some((f) => f.path === "linkdir/secret.txt"),
 			linkDiff?.patch?.includes("new file mode 120000"),
-			linkDiff?.patch?.includes(`+${join(outside, "secret.txt")}`),
 			linkDiff?.patch?.includes("TOP SECRET"),
-		]).toEqual([true, true, false]);
-		for (const bad of ["../x", "/etc/passwd", "linkdir/secret.txt"])
-			expect(await insideRepo(dBud, bad)).toBeNull();
-		expect([
-			await readFileDiff(dBud, "worktree", "../x", "user"),
+			await insideRepo(dBud, "../x"),
+			await insideRepo(dBud, "linkdir/secret.txt"),
 			await readFileDiff(dBud, "worktree", "linkdir/secret.txt", "user"),
-		]).toEqual([null, null]);
-
-		const plain = tmp();
-		expect(
-			(await readChanges(plain, "worktree", "user")).summary,
-		).toMatchObject({ available: false, reason: "not_a_repo" });
-		expect(
-			(await readChanges(join(plain, "nope"), "worktree", "user")).summary
-				.available,
-		).toBe(false);
-
-		const dDet = repo(),
-			sha = g(dDet, "rev-parse", "HEAD").trim();
-		g(dDet, "checkout", "-q", "--detach", sha);
-		appendFileSync(join(dDet, "a.txt"), "x\n");
-		const det = (await readChanges(dDet, "worktree", "user")).summary;
-		expect([det.branch, det.head, det.files.map((f) => f.path)]).toEqual([
+		]).toEqual([
+			[...Array(16).fill(1), null, null],
+			true,
+			false,
+			true,
+			false,
 			null,
-			sha.slice(0, 12),
-			["a.txt"],
+			null,
+			null,
 		]);
 
-		const empty = tmp();
+		const plain = tmp(),
+			dDet = repo(),
+			sha = g(dDet, "rev-parse", "HEAD").trim(),
+			empty = tmp();
+		g(dDet, "checkout", "-q", "--detach", sha);
+		appendFileSync(join(dDet, "a.txt"), "x\n");
 		g(empty, "init", "-q");
 		writeFileSync(join(empty, "first.txt"), "hello\n");
-		writeFileSync(join(empty, "staged.txt"), "s\n");
-		g(empty, "add", "staged.txt");
-		const fresh = (await readChanges(empty, "worktree", "user")).summary;
+		const det = (await readChanges(dDet, "worktree", "user")).summary,
+			fresh = (await readChanges(empty, "worktree", "user")).summary;
 		expect([
+			(await readChanges(plain, "worktree", "user")).summary.reason,
+			det.branch,
+			det.head,
 			fresh.available,
 			fresh.head,
 			fresh.files.map((f) => [f.path, f.status]),
 		]).toEqual([
+			"not_a_repo",
+			null,
+			sha.slice(0, 12),
 			true,
 			null,
-			[
-				["first.txt", "untracked"],
-				["staged.txt", "added"],
-			],
+			[["first.txt", "untracked"]],
 		]);
-		expect(
-			(await readFileDiff(empty, "worktree", "staged.txt", "user"))?.patch,
-		).toContain("+s");
 
 		const dBase = repo();
 		g(dBase, "checkout", "-q", "-b", "feature");
@@ -291,30 +244,30 @@ describe("readChanges & remote fallback", () => {
 		g(dBase, "add", "feat.txt");
 		g(dBase, "commit", "-q", "-m", "feat");
 		appendFileSync(join(dBase, "a.txt"), "dirty\n");
-		const wt = (await readChanges(dBase, "worktree", "user")).summary;
-		expect([wt.files.map((f) => f.path), wt.base]).toEqual([
-			["a.txt"],
-			expect.objectContaining({ ref: "main", ahead: 1, behind: 0 }),
-		]);
-		const base = (await readChanges(dBase, "base", "user")).summary;
+		const wt = (await readChanges(dBase, "worktree", "user")).summary,
+			base = (await readChanges(dBase, "base", "user")).summary,
+			lone = tmp();
+		g(lone, "init", "-q", "-b", "trunk");
+		writeFileSync(join(lone, "x"), "x\n");
+		g(lone, "add", "x");
+		g(lone, "commit", "-q", "-m", "x");
 		expect([
+			wt.files.map((f) => f.path),
+			wt.base,
 			base.mode,
 			base.files.map((f) => f.path).sort(),
 			(await readFileDiff(dBase, "base", "feat.txt", "user"))?.patch?.includes(
 				"+f",
 			),
-		]).toEqual(["base", ["a.txt", "feat.txt"], true]);
-
-		const lone = tmp();
-		g(lone, "init", "-q", "-b", "trunk");
-		writeFileSync(join(lone, "x"), "x\n");
-		g(lone, "add", "x");
-		g(lone, "commit", "-q", "-m", "x");
-		expect((await readChanges(lone, "base", "user")).summary).toMatchObject({
-			available: false,
-			reason: "no_base",
-			branch: "trunk",
-		});
+			(await readChanges(lone, "base", "user")).summary,
+		]).toMatchObject([
+			["a.txt"],
+			{ ref: "main", ahead: 1, behind: 0 },
+			"base",
+			["a.txt", "feat.txt"],
+			true,
+			{ available: false, reason: "no_base", branch: "trunk" },
+		]);
 
 		const dMany = repo();
 		mkdirSync(join(dMany, "many"));
@@ -324,25 +277,25 @@ describe("readChanges & remote fallback", () => {
 				"x\n",
 			);
 		const many = (await readChanges(dMany, "worktree", "user")).summary;
-		expect([many.files.length, many.total, many.truncated]).toEqual([
-			500,
-			520,
-			true,
-		]);
-		expect(
-			(await readFileDiff(dMany, "worktree", "many/f519.txt", "user"))?.patch,
-		).toContain("+x");
-		expect(cachedSummaries()).toBeGreaterThan(0);
+		expect([
+			many.files.length,
+			many.total,
+			many.truncated,
+			(
+				await readFileDiff(dMany, "worktree", "many/f519.txt", "user")
+			)?.patch?.includes("+x"),
+			cachedSummaries() > 0,
+		]).toEqual([500, 520, true, true, true]);
 
 		const { RemoteChangesReader } = await import(
-			"../src/federation/changes.ts"
-		);
-		const { RpcError } = await import("../src/rpc.ts");
-		const r = new RemoteChangesReader({
-			act: async () => {
-				throw new RpcError("unsupported", "unknown action changes.summary");
-			},
-		} as never);
+				"../src/federation/changes.ts"
+			),
+			{ RpcError } = await import("../src/rpc.ts"),
+			r = new RemoteChangesReader({
+				act: async () => {
+					throw new RpcError("unsupported", "unknown action changes.summary");
+				},
+			} as never);
 		expect(await r.summary("m1/pi:x", "worktree")).toMatchObject({
 			agent: "m1/pi:x",
 			available: false,

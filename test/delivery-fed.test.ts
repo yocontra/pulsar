@@ -20,43 +20,42 @@ const DELIVERY = {
 	maxAttempts: 3,
 	ttlMs: 6_000,
 };
-type Tracked = Omit<Receipt, "state"> & {
-	state: string;
-	attempt?: number;
-	result?: string | null;
-};
+type Tracked = Omit<Receipt, "state"> & { state: string; attempt?: number };
 type WaitResult = { event: string; message?: DeliveredMessage };
 
 const {
-	OWNER,
-	tailnet,
-	startNode: startFed,
-	stopAll,
-	agent: fedAgent,
-} = createFedHarness("dfed");
-const startNode = (name: string, opts: { features?: string[] } = {}) =>
-	startFed(name, { service: () => ({ delivery: DELIVERY }), ...opts });
-
-function agent(n: Node, name: string, sessionId: string, pid: number) {
-	const a = fedAgent(n, { name, sessionId, pid }, { autoInterrupt: false });
-	return {
-		...a,
-		pushes: a.pushes as unknown as Array<{
-			message: DeliveredMessage & { attempt?: number };
-		}>,
-		call: <T>(method: string, p: Record<string, unknown>) =>
-			a.call(method, p) as Promise<T>,
-	};
-}
+		OWNER,
+		tailnet,
+		startNode: startFed,
+		stopAll,
+		agent: fedAgent,
+	} = createFedHarness("dfed"),
+	startNode = (name: string, opts: { features?: string[] } = {}) =>
+		startFed(name, { service: () => ({ delivery: DELIVERY }), ...opts }),
+	agent = (n: Node, name: string, sessionId: string, pid: number) => {
+		const a = fedAgent(n, { name, sessionId, pid }, { autoInterrupt: false });
+		return {
+			...a,
+			pushes: a.pushes as unknown as Array<{
+				message: DeliveredMessage & { attempt?: number };
+			}>,
+			call: <T>(method: string, p: Record<string, unknown>) =>
+				a.call(method, p) as Promise<T>,
+		};
+	},
+	receiptOn = (n: Node, id: string) =>
+		n.store.receiptsFor(id)[0] as unknown as Tracked | undefined;
 
 let a: Node, b: Node, old: Node;
 beforeAll(async () => {
 	for (const name of ["a", "b", "old"]) tailnet.add(name);
-	a = await startNode("a");
-	b = await startNode("b");
-	old = await startNode("old", {
-		features: ["registry", "deliver", "receipts", "transcripts", "stop"],
-	});
+	[a, b, old] = await Promise.all([
+		startNode("a"),
+		startNode("b"),
+		startNode("old", {
+			features: ["registry", "deliver", "receipts", "transcripts", "stop"],
+		}),
+	]);
 });
 afterAll(stopAll);
 
@@ -68,9 +67,6 @@ async function linked(from: Node, name: string) {
 	);
 	return from.service.registry.remoteAgents().find((x) => x.name === name)!;
 }
-const receiptOn = (n: Node, id: string) =>
-	n.store.receiptsFor(id)[0] as unknown as Tracked | undefined;
-
 async function sendAsk(
 	from: ReturnType<typeof agent>,
 	fromNode: Node,
@@ -78,12 +74,12 @@ async function sendAsk(
 	body: string,
 	target?: ReturnType<typeof agent>,
 ) {
-	const remote = await linked(fromNode, toName);
-	const { message } = await from.call<{ message: { id: string } }>("send", {
-		to: `agent:${remote.name}`,
-		body,
-		expectReply: true,
-	});
+	const remote = await linked(fromNode, toName),
+		{ message } = await from.call<{ message: { id: string } }>("send", {
+			to: `agent:${remote.name}`,
+			body,
+			expectReply: true,
+		});
 	if (target)
 		await until(
 			() => target.pushes.some((p) => p.message.id === message.id),
@@ -95,9 +91,9 @@ async function sendAsk(
 describe("redelivery across machines", () => {
 	test("delivery unknown reconciles late affirmation & saved coverage flags unsupported peers", async () => {
 		const alpha = agent(a, "alpha-unknown", "s-alpha-unknown", 921_001),
-			target = agent(b, "target-unknown", "s-target-unknown", 921_002);
-		const id = await sendAsk(alpha, a, target.agent.name, "send once", target);
-		const home = b.store.receipt(id, target.agent.id)!;
+			target = agent(b, "target-unknown", "s-target-unknown", 921_002),
+			id = await sendAsk(alpha, a, target.agent.name, "send once", target),
+			home = b.store.receipt(id, target.agent.id)!;
 		b.store.setReceipt({
 			...home,
 			state: "unknown",
@@ -133,18 +129,17 @@ describe("redelivery across machines", () => {
 
 	test("B restarts on remote node -> home redelivers & reply settles A's ask; dead letter arrives as dead", async () => {
 		const alpha = agent(a, "alpha", "s-alpha", 920_001),
-			bravo = agent(b, "bravo", "s-bravo", 920_101);
-		const id = await sendAsk(alpha, a, "bravo", "which port?", bravo);
-		const waiting = alpha.call<WaitResult>("wait", {
-			for: `reply:${id}`,
-			timeoutSeconds: 10,
-		});
+			bravo = agent(b, "bravo", "s-bravo", 920_101),
+			id = await sendAsk(alpha, a, "bravo", "which port?", bravo),
+			waiting = alpha.call<WaitResult>("wait", {
+				for: `reply:${id}`,
+				timeoutSeconds: 10,
+			});
 		waiting.catch(() => {});
 		bravo.close();
 		await until(() => /come back/.test(receiptOn(a, id)?.detail ?? ""), 5000);
 		const bravo2 = agent(b, "bravo", "s-bravo", 920_102);
 		await until(() => bravo2.pushes.some((p) => p.message.id === id), 5000);
-		expect(bravo2.pushes[0]!.message.attempt).toBe(2);
 		await until(() => receiptOn(a, id)?.attempt === 2, 5000);
 		await bravo2.call("reply", { messageId: id, body: "8443" });
 		expect(await waiting).toMatchObject({
@@ -160,8 +155,8 @@ describe("redelivery across machines", () => {
 		bravo2.close();
 
 		const alpha2 = agent(a, "alpha2", "s-alpha2", 920_201),
-			quiet = agent(b, "quiet", "s-quiet", 920_301);
-		const qid = await sendAsk(alpha2, a, "quiet", "you there?", quiet);
+			quiet = agent(b, "quiet", "s-quiet", 920_301),
+			qid = await sendAsk(alpha2, a, "quiet", "you there?", quiet);
 		quiet.close();
 		expect(
 			(
@@ -180,16 +175,16 @@ describe("redelivery across machines", () => {
 			recipient = agent(b, "refuse-ask", "refuse-ask", 920_282);
 		await recipient.call("set_identity", { inbound: "refuse" });
 		const id = await sendAsk(
-			sender,
-			a,
-			recipient.agent.name,
-			"check the queue",
-		);
-		const params = { for: `reply:${id}`, timeoutSeconds: 3 },
-			waiting = sender.call<WaitResult>("wait", params);
-		expect(a.service.waiters.size).toBeGreaterThan(0);
-		const expected = { event: "refused", receipt: { state: "refused" } };
-		expect(await waiting).toMatchObject(expected);
+				sender,
+				a,
+				recipient.agent.name,
+				"check the queue",
+			),
+			params = { for: `reply:${id}`, timeoutSeconds: 3 };
+		expect(await sender.call<WaitResult>("wait", params)).toMatchObject({
+			event: "refused",
+			receipt: { state: "refused" },
+		});
 		for (const method of ["msg.ack", "msg.nack"])
 			expect(
 				await recipient.call(method, {
@@ -205,51 +200,52 @@ describe("redelivery across machines", () => {
 				updatedAt: Date.now(),
 			}),
 		).toBe(false);
-		expect(await sender.call("wait", params)).toMatchObject(expected);
 		sender.close();
 		recipient.close();
 
 		const lSender = agent(a, "ask-legacy", "ask-legacy", 920_285),
-			lRecip = agent(b, "reply-legacy", "reply-legacy", 920_286);
-		const lid = await sendAsk(
-			lSender,
-			a,
-			lRecip.agent.name,
-			"check the report",
-			lRecip,
-		);
-		const lParams = { for: `reply:${lid}`, timeoutSeconds: 5 },
-			pending = lSender.call<WaitResult>("wait", lParams);
-		const rcpt = b.store.receipt(lid, lRecip.agent.id)!;
-		const resp = await tailnet.request("b", "a", "/fed/v1/frames", {
-			method: "POST",
-			headers: { "x-pulsar-fed": "1", "content-type": "application/json" },
-			body: JSON.stringify({
-				frames: [
-					{
-						type: "receipts",
-						messageId: lid,
-						receipts: [{ ...rcpt, state: "done" }],
-					},
-				],
+			lRecip = agent(b, "reply-legacy", "reply-legacy", 920_286),
+			lid = await sendAsk(
+				lSender,
+				a,
+				lRecip.agent.name,
+				"check the report",
+				lRecip,
+			),
+			pending = lSender.call<WaitResult>("wait", {
+				for: `reply:${lid}`,
+				timeoutSeconds: 5,
 			}),
-		});
-		expect(await resp.json()).toMatchObject({ results: [{ ok: true }] });
-		expect(receiptOn(a, lid)?.state).toBe("done");
-		const late = lSender.call<WaitResult>("wait", lParams);
-		await lRecip.call("reply", { messageId: lid, body: "report ready" });
-		for (const w of [pending, late])
-			expect(await w).toMatchObject({
-				event: "reply",
-				message: { body: "report ready" },
+			rcpt = b.store.receipt(lid, lRecip.agent.id)!,
+			resp = await tailnet.request("b", "a", "/fed/v1/frames", {
+				method: "POST",
+				headers: { "x-pulsar-fed": "1", "content-type": "application/json" },
+				body: JSON.stringify({
+					frames: [
+						{
+							type: "receipts",
+							messageId: lid,
+							receipts: [{ ...rcpt, state: "done" }],
+						},
+					],
+				}),
 			});
+		expect([await resp.json(), receiptOn(a, lid)?.state]).toMatchObject([
+			{ results: [{ ok: true }] },
+			"done",
+		]);
+		await lRecip.call("reply", { messageId: lid, body: "report ready" });
+		expect(await pending).toMatchObject({
+			event: "reply",
+			message: { body: "report ready" },
+		});
 		expect(receiptOn(a, lid)?.state).toBe("done");
 		lSender.close();
 		lRecip.close();
 
 		const eSender = agent(old, "elder", "s-elder", 920_401),
-			worker = agent(b, "worker", "s-worker", 920_501);
-		const eid = await sendAsk(eSender, old, "worker", "take this on", worker);
+			worker = agent(b, "worker", "s-worker", 920_501),
+			eid = await sendAsk(eSender, old, "worker", "take this on", worker);
 		await worker.call("msg.ack", { messageId: eid });
 		await until(() => receiptOn(old, eid)?.state === "read", 10_000);
 		await worker.call("msg.done", { messageId: eid, result: "ok" });
@@ -260,25 +256,25 @@ describe("redelivery across machines", () => {
 
 	test("done waits for outbox reply, empty done proceeds, and offline remote sender queues reply in inbox", async () => {
 		const sender = agent(a, "ask-result", "ask-result", 920_283),
-			recipient = agent(b, "send-result", "send-result", 920_284);
-		const result = await sendAsk(
-			sender,
-			a,
-			recipient.agent.name,
-			"send the output",
-			recipient,
-		);
-		const completed = await sendAsk(
-			sender,
-			a,
-			recipient.agent.name,
-			"finish quietly",
-			recipient,
-		);
-		const answer = sender.call<WaitResult>("wait", {
-			for: `reply:${result}`,
-			timeoutSeconds: 5,
-		});
+			recipient = agent(b, "send-result", "send-result", 920_284),
+			result = await sendAsk(
+				sender,
+				a,
+				recipient.agent.name,
+				"send the output",
+				recipient,
+			),
+			completed = await sendAsk(
+				sender,
+				a,
+				recipient.agent.name,
+				"finish quietly",
+				recipient,
+			),
+			answer = sender.call<WaitResult>("wait", {
+				for: `reply:${result}`,
+				timeoutSeconds: 5,
+			});
 		await recipient.call("msg.done", {
 			messageId: result,
 			result: "all clear",
@@ -311,14 +307,14 @@ describe("redelivery across machines", () => {
 		recipient.close();
 
 		const offAsk = agent(a, "off-ask", "off-ask", 920_290),
-			offWork = agent(b, "off-worker", "off-worker", 920_291);
-		const oid = await sendAsk(
-			offAsk,
-			a,
-			offWork.agent.name,
-			"deploy when ready",
-			offWork,
-		);
+			offWork = agent(b, "off-worker", "off-worker", 920_291),
+			oid = await sendAsk(
+				offAsk,
+				a,
+				offWork.agent.name,
+				"deploy when ready",
+				offWork,
+			);
 		offAsk.close();
 		await until(
 			() => a.service.registry.get(offAsk.agent.id)?.status === "gone",

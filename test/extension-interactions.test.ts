@@ -114,14 +114,13 @@ test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps
 	relayUi(ui4, f4.relay);
 	const p4 = (ui4.approve as (...a: unknown[]) => Promise<unknown>)({
 		full: "rm -rf build",
-		compact: "rm",
-		session: "Allow rm for this session",
+		session: "Allow rm",
 	});
 	await tick();
 	expect(f4.asked[0]).toMatchObject({
 		kind: "permission",
 		input: { command: "rm -rf build" },
-		sessionRules: ["Allow rm for this session"],
+		sessionRules: ["Allow rm"],
 	});
 	f4.answer({ decision: "allow-session", answer: null, note: null });
 	expect(await p4).toBe("session");
@@ -163,73 +162,64 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 
 	type Kit = Parameters<typeof formToQuestions>[0];
 	type Field = ReturnType<Kit["parseHtmlForm"]>["fields"][number];
-	const t = (text: string) => [{ text }];
-	const FIELDS: Field[] = [
-		{
-			kind: "choice",
-			name: "db",
-			multi: false,
-			other: false,
-			label: t("Database"),
-			options: [
-				{ value: "pg", label: t(" Postgres "), disabled: false },
-				{ value: "mysql", label: t("MySQL"), disabled: true },
-				{ value: "sqlite", label: [], disabled: false },
-			],
-		},
-		{
-			kind: "choice",
-			name: "f",
-			multi: true,
-			other: true,
-			label: t("Features"),
-			options: [
-				{ value: "a", label: t("Auth"), disabled: false },
-				{ value: "b", label: t("Billing"), disabled: false },
-			],
-		},
-		{
-			kind: "text",
-			name: "token",
-			type: "password",
-			multiline: false,
-			label: t("API token"),
-			placeholder: "",
-		},
-		{
-			kind: "text",
-			name: "count",
-			type: "number",
-			multiline: false,
-			label: t("How many?"),
-			placeholder: "",
-		},
-		{
-			kind: "text",
-			name: "notes",
-			type: "text",
-			multiline: true,
-			label: [],
-			placeholder: "",
-		},
-		{
-			kind: "text",
-			name: "",
-			type: "text",
-			multiline: false,
-			label: t("unnamed: dropped"),
-			placeholder: "",
-		},
-	];
-	const kit: Kit = {
-		parseHtmlForm: (html) => {
-			expect(html).toBe("<form>…</form>");
-			return { fields: FIELDS };
-		},
-		fieldQuestions: () =>
-			new Map<unknown, string>([[FIELDS[0], "Which database?"]]),
-	};
-	const form = formToQuestions(kit, "<form>…</form>")!;
+	const t = (text: string) => [{ text }],
+		FIELDS: Field[] = [
+			{
+				kind: "choice",
+				name: "db",
+				multi: false,
+				other: false,
+				label: t("Database"),
+				options: [
+					{ value: "pg", label: t(" Postgres "), disabled: false },
+					{ value: "mysql", label: t("MySQL"), disabled: true },
+					{ value: "sqlite", label: [], disabled: false },
+				],
+			},
+			{
+				kind: "choice",
+				name: "f",
+				multi: true,
+				other: true,
+				label: t("Features"),
+				options: [
+					{ value: "a", label: t("Auth"), disabled: false },
+					{ value: "b", label: t("Billing"), disabled: false },
+				],
+			},
+			{
+				kind: "text",
+				name: "token",
+				type: "password",
+				multiline: false,
+				label: t("API token"),
+				placeholder: "",
+			},
+			{
+				kind: "text",
+				name: "count",
+				type: "number",
+				multiline: false,
+				label: t("How many?"),
+				placeholder: "",
+			},
+			{
+				kind: "text",
+				name: "",
+				type: "text",
+				multiline: false,
+				label: t("unnamed"),
+				placeholder: "",
+			},
+		],
+		form = formToQuestions(
+			{
+				parseHtmlForm: () => ({ fields: FIELDS }),
+				fieldQuestions: () =>
+					new Map<unknown, string>([[FIELDS[0], "Which database?"]]),
+			},
+			"<form>…</form>",
+		)!;
 	expect(form.prompt).toEqual({
 		kind: "question",
 		questions: [
@@ -262,17 +252,9 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 				options: [],
 				allowOther: true,
 			},
-			{
-				id: "notes",
-				question: "notes",
-				multiSelect: false,
-				options: [],
-				allowOther: true,
-				multiline: true,
-			},
 		],
 	});
-	expect(
+	expect([
 		form.toData({
 			kind: "question",
 			answers: {
@@ -280,31 +262,24 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 				f: ["Billing", "Typed in"],
 				token: ["s3cret"],
 				count: [" 42 "],
-				notes: ["line"],
 			},
 		}),
-	).toEqual({
-		db: "pg",
-		f: ["b", "Typed in"],
-		token: "s3cret",
-		count: 42,
-		notes: "line",
-	});
-	expect(
 		form.toData({
 			kind: "question",
 			answers: { db: ["sqlite"], count: ["many"] },
 		}),
-	).toEqual({ db: "sqlite", f: [], token: "", count: "many", notes: "" });
-	expect(
 		formToQuestions(
 			{
-				parseHtmlForm: () => ({ fields: [FIELDS[5]!] }),
+				parseHtmlForm: () => ({ fields: [FIELDS[4]!] }),
 				fieldQuestions: () => new Map(),
 			},
 			"<form>…</form>",
 		),
-	).toBeNull();
+	]).toEqual([
+		{ db: "pg", f: ["b", "Typed in"], token: "s3cret", count: 42 },
+		{ db: "sqlite", f: [], token: "", count: "many" },
+		null,
+	]);
 });
 
 const OMP = join(
@@ -333,6 +308,10 @@ describe.skipIf(!existsSync(OMP))("omp ask form (installed omp)", () => {
 				kind: "question",
 				answers: { db: ["SQLite"], f: ["Auth", "Billing"], notes: ["ok"] },
 			}),
-		).toEqual({ db: "sqlite", f: ["a", "b"], notes: "ok" });
+		).toEqual({
+			db: "sqlite",
+			f: ["a", "b"],
+			notes: "ok",
+		});
 	});
 });

@@ -17,34 +17,22 @@ import {
 } from "../src/transcripts/types.ts";
 import { createHttpRig } from "./http-harness.ts";
 
-const FIX = join(import.meta.dir, "fixtures", "transcripts");
-const CLAUDE_LOG = join(FIX, "claude", "session.jsonl");
-const CODEX_LOG = join(
-	FIX,
-	"codex",
-	"rollout-2026-11-10T11-00-00-0000bbbb-1111-4222-8333-444455556666.jsonl",
-);
-const parsed = (h: string, file: string) =>
-	(driverFor(h) as HarnessDriver).transcript!.parse(
-		readFileSync(file, "utf8"),
-		newParseState({ atStart: true }),
-	);
+const FIX = join(import.meta.dir, "fixtures", "transcripts"),
+	CLAUDE_LOG = join(FIX, "claude", "session.jsonl"),
+	CODEX_LOG = join(
+		FIX,
+		"codex",
+		"rollout-2026-11-10T11-00-00-0000bbbb-1111-4222-8333-444455556666.jsonl",
+	),
+	parsed = (h: string, file: string) =>
+		(driverFor(h) as HarnessDriver).transcript!.parse(
+			readFileSync(file, "utf8"),
+			newParseState({ atStart: true }),
+		);
 
 test("workFrom & callTouches track real edits, apply_patch & isolate denied sibling", () => {
-	const claudeWork = workFrom(parsed("claude", CLAUDE_LOG), "/work/demo");
-	expect([
-		claudeWork.touches.map((t) => [t.verb, t.path]),
-		Boolean(claudeWork.lastText),
-	]).toEqual([[["Edited", "/work/demo/src/auth/session.ts"]], true]);
-	expect(
-		workFrom(parsed("codex", CODEX_LOG), "/work/demo").touches.map((t) => [
-			t.verb,
-			t.path,
-		]),
-	).toEqual([["Patched", "/work/demo/src/net.ts"]]);
-
-	const events: TranscriptEvent[] = ["left", "right"].flatMap(
-		(sidechain, i) => {
+	const claudeWork = workFrom(parsed("claude", CLAUDE_LOG), "/work/demo"),
+		events: TranscriptEvent[] = ["left", "right"].flatMap((sidechain, i) => {
 			const tool = {
 				name: "edit",
 				callId: "1",
@@ -53,7 +41,7 @@ test("workFrom & callTouches track real edits, apply_patch & isolate denied sibl
 			};
 			return [
 				{
-					id: `call-${i}`,
+					id: `c-${i}`,
 					sidechain,
 					ts: 1,
 					role: "assistant",
@@ -62,7 +50,7 @@ test("workFrom & callTouches track real edits, apply_patch & isolate denied sibl
 					text: "",
 				},
 				{
-					id: `result-${i}`,
+					id: `r-${i}`,
 					sidechain,
 					ts: 2,
 					role: "tool",
@@ -71,21 +59,18 @@ test("workFrom & callTouches track real edits, apply_patch & isolate denied sibl
 					text: "",
 				},
 			];
-		},
-	);
-	expect(workFrom(events, "/parent").touches.map((t) => t.path)).toEqual([
-		"/checkout/right/same.ts",
-	]);
-	expect(callTouches("edit", { path: "src/a.ts" }, "/w")).toEqual([
-		{ path: "/w/src/a.ts", verb: "Edited" },
-	]);
-	expect(callTouches("write", { filePath: "/x/b.md" }, "/w")).toEqual([
-		{ path: "/x/b.md", verb: "Wrote" },
-	]);
-	expect(
+		});
+	expect([
+		claudeWork.touches.map((t) => [t.verb, t.path]),
+		Boolean(claudeWork.lastText),
+		workFrom(parsed("codex", CODEX_LOG), "/work/demo").touches.map((t) => [
+			t.verb,
+			t.path,
+		]),
+		workFrom(events, "/parent").touches.map((t) => t.path),
+		callTouches("edit", { path: "src/a.ts" }, "/w"),
+		callTouches("write", { filePath: "/x/b.md" }, "/w"),
 		callTouches("MultiEdit", { file_path: "../c.ts", edits: [] }, "/w/sub"),
-	).toEqual([{ path: "/w/c.ts", verb: "Edited" }]);
-	expect(
 		callTouches(
 			"exec_command",
 			{
@@ -93,118 +78,118 @@ test("workFrom & callTouches track real edits, apply_patch & isolate denied sibl
 			},
 			"/w",
 		),
-	).toEqual([
-		{ path: "/w/d.ts", verb: "Wrote" },
-		{ path: "/w/e.ts", verb: "Deleted" },
-	]);
-	expect([
 		callTouches("Read", { file_path: "/w/a.ts" }, "/w"),
 		callTouches("bash", { command: "ls" }, "/w"),
-	]).toEqual([[], []]);
+	]).toEqual([
+		[["Edited", "/work/demo/src/auth/session.ts"]],
+		true,
+		[["Patched", "/work/demo/src/net.ts"]],
+		["/checkout/right/same.ts"],
+		[{ path: "/w/src/a.ts", verb: "Edited" }],
+		[{ path: "/x/b.md", verb: "Wrote" }],
+		[{ path: "/w/c.ts", verb: "Edited" }],
+		[
+			{ path: "/w/d.ts", verb: "Wrote" },
+			{ path: "/w/e.ts", verb: "Deleted" },
+		],
+		[],
+		[],
+	]);
 });
 
 test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", () => {
 	const metaRows = [
 		{ name: "fixer", project: "demo", machine: "studio", branch: "fix-1378" },
 	] as AgentRow[];
-	expect(
+	expect([
 		parseQuestion("who is editing src/auth/session.ts on demo?", metaRows),
-	).toMatchObject({ paths: ["src/auth/session.ts"], projects: ["demo"] });
+		parseQuestion("who's idle on studio", metaRows),
+	]).toMatchObject([
+		{ paths: ["src/auth/session.ts"], projects: ["demo"] },
+		{ state: "idle", machines: ["studio"] },
+	]);
 	expect([
 		parseQuestion("who has PR 1402 or #1378", metaRows).numbers,
 		parseQuestion("what is fixer doing", metaRows).agents,
 		parseQuestion("anyone on fix-1378", metaRows).branches,
 		parseQuestion("who touched package.json", metaRows).paths,
 	]).toEqual([["1402", "1378"], ["fixer"], ["fix-1378"], ["package.json"]]);
-	expect(parseQuestion("who's idle on studio", metaRows)).toMatchObject({
-		state: "idle",
-		machines: ["studio"],
-	});
 
 	const mk = (over: Partial<AgentRow>) =>
-		({
-			name: "a",
-			id: "a",
-			project: "demo",
-			machine: "m",
-			branch: null,
-			tags: [],
-			state: "idle",
-			lastSeen: 0,
-			activity: null,
-			cwd: null,
-			...over,
-		}) as AgentRow;
-	const list = [mk({ id: "1" }), mk({ id: "2", state: "busy" })];
-	expect(
+			({
+				name: "a",
+				id: "a",
+				project: "demo",
+				machine: "m",
+				branch: null,
+				tags: [],
+				state: "idle",
+				lastSeen: 0,
+				activity: null,
+				cwd: null,
+				...over,
+			}) as AgentRow,
+		list = [
+			mk({ id: "1", tags: ["role:reviewer"] }),
+			mk({ id: "2", state: "busy" }),
+		],
+		bRows = [
+			mk({
+				id: "caller",
+				name: "me",
+				project: "pulsar",
+				branch: "windows",
+				activity: "Reading files",
+				lastSeen: 100,
+			}),
+			mk({
+				id: "worker",
+				name: "reduce-cli-setup-noise",
+				project: "pulsar",
+				branch: "windows",
+				activity: "Windows parity: CI job, process/lock",
+				lastSeen: 100,
+			}),
+			mk({
+				id: "bystander",
+				name: "other",
+				project: "pulsar",
+				branch: "windows",
+				activity: null,
+				lastSeen: 100,
+			}),
+		],
+		revEv =
+			rank(
+				"who is the reviewer",
+				parseQuestion("who is the reviewer", list),
+				list,
+				() => null,
+			).matches[0]?.evidence ?? [];
+	expect([
 		rank(
 			"who is idle on demo",
 			parseQuestion("who is idle on demo", list),
 			list,
 			() => null,
 		).matches.map((m) => m.agent.id),
-	).toEqual(["1"]);
-	expect(
 		rank(
 			"who works on quantum",
 			parseQuestion("who works on quantum", list),
 			list,
 			() => null,
 		).total,
-	).toBe(0);
-
-	const rev = mk({ id: "rev", name: "rev", tags: ["role:reviewer"] });
-	const ev =
+		revEv.includes("tag role:reviewer"),
+		revEv.join(" ").includes("branch null"),
 		rank(
-			"who is the reviewer",
-			parseQuestion("who is the reviewer", [rev]),
-			[rev],
-			() => null,
-		).matches[0]?.evidence ?? [];
-	expect([
-		ev.includes("tag role:reviewer"),
-		ev.join(" ").includes("branch null"),
-	]).toEqual([true, false]);
-
-	const bRows = [
-		mk({
-			id: "caller",
-			name: "me",
-			project: "pulsar",
-			branch: "windows",
-			activity: "Reading files",
-			lastSeen: 100,
-		}),
-		mk({
-			id: "worker",
-			name: "reduce-cli-setup-noise",
-			project: "pulsar",
-			branch: "windows",
-			activity: "Windows parity: CI job, process/lock",
-			lastSeen: 100,
-		}),
-		mk({
-			id: "bystander",
-			name: "other",
-			project: "pulsar",
-			branch: "windows",
-			activity: null,
-			lastSeen: 100,
-		}),
-	];
-	const q = "who is working on windows parity";
-	expect(
-		rank(
-			q,
-			parseQuestion(q, bRows),
+			"who is working on windows parity",
+			parseQuestion("who is working on windows parity", bRows),
 			bRows,
 			() => null,
 			1000,
 			20,
 			"caller",
 		).matches.map((m) => m.agent.name),
-	).toEqual(["reduce-cli-setup-noise"]);
-	expect(
 		rank(
 			"what is me doing",
 			parseQuestion("what is me doing", bRows),
@@ -214,7 +199,7 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 			20,
 			"caller",
 		).matches.map((m) => m.agent.name),
-	).toEqual(["me"]);
+	]).toEqual([["1"], 0, true, false, ["reduce-cli-setup-noise"], ["me"]]);
 });
 
 describe("ask on a daemon (askPool)", () => {
@@ -222,12 +207,12 @@ describe("ask on a daemon (askPool)", () => {
 		store: Awaited<ReturnType<typeof createHttpRig>>["store"],
 		service: PulsarService,
 		base: string;
-	const logs = new Map<string, string>();
-	const ask = async (question: string, selector?: string) =>
-		service.askPool(
-			{ question, ...(selector ? { selector } : {}) },
-			{ kind: "human", login: "me@example.com", node: "phone" },
-		);
+	const logs = new Map<string, string>(),
+		ask = (question: string, selector?: string) =>
+			service.askPool(
+				{ question, ...(selector ? { selector } : {}) },
+				{ kind: "human", login: "me@example.com", node: "phone" },
+			);
 
 	beforeAll(async () => {
 		rig = await createHttpRig({
@@ -279,53 +264,36 @@ describe("ask on a daemon (askPool)", () => {
 	afterAll(() => rig.close());
 
 	test("transcript evidence, caller privacy, mtime cache, metadata matching & retired HTTP route", async () => {
-		const r = await ask("who is editing src/auth/session.ts?");
+		const r = await ask("who is editing src/auth/session.ts?"),
+			net = await ask("who touched net.ts"),
+			asUser = await ask("what is fixer doing"),
+			asAgent = await service.askPool(
+				{ question: "what is fixer doing" },
+				{ kind: "agent", agentId: "pi:p1" },
+			),
+			before = service.ask.reads;
+		await ask("who touched net.ts");
+		expect(service.ask.reads).toBe(before);
+		appendFileSync(logs.get("x1")!, "\n");
+		await ask("who touched net.ts");
 		expect([
 			r.matches.map((m) => m.agent.name),
 			/^Edited src\/auth\/session\.ts \d+[smhd] ago$/.test(
 				r.matches[0]!.evidence[0]!,
 			),
-		]).toEqual([["fixer"], true]);
-		const net = await ask("who touched net.ts");
-		expect([
 			net.matches[0]!.agent.name,
 			/^Patched src\/net\.ts/.test(net.matches[0]!.evidence[0]!),
 			store.auditLog(5),
-		]).toEqual(["netter", true, []]);
-
-		const asUser = await service.askPool(
-			{ question: "what is fixer doing" },
-			{ kind: "human", login: "me@example.com", node: "phone" },
-		);
-		const asAgent = await service.askPool(
-			{ question: "what is fixer doing" },
-			{ kind: "agent", agentId: "pi:p1" },
-		);
-		expect([
 			asUser.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
 			asAgent.matches[0]!.agent.name,
 			asAgent.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
-		]).toEqual([true, "fixer", false]);
-
-		const before = service.ask.reads;
-		await ask("who touched net.ts");
-		expect(service.ask.reads).toBe(before);
-		appendFileSync(logs.get("x1")!, "\n");
-		await ask("who touched net.ts");
-		expect(service.ask.reads).toBeGreaterThan(before);
-
-		expect((await ask("who has PR 1402")).matches[0]).toMatchObject({
-			agent: { name: "fixer" },
-			evidence: ["PR #1402"],
-		});
-		expect((await ask("who is on issue 1378")).matches[0]!.evidence).toContain(
-			"branch fix-1378",
-		);
-		expect([
+			service.ask.reads > before,
+			(await ask("who has PR 1402")).matches[0]?.evidence.includes("PR #1402"),
+			(await ask("who is on issue 1378")).matches[0]?.evidence.includes(
+				"branch fix-1378",
+			),
 			(await ask("who is idle on demo")).total,
 			(await ask("who touched net.ts", "harness=claude")).total,
-		]).toEqual([3, 0]);
-		expect(
 			(
 				await fetch(`${base}/api/v1/ask`, {
 					method: "POST",
@@ -333,6 +301,21 @@ describe("ask on a daemon (askPool)", () => {
 					body: JSON.stringify({ question: "who touched net.ts" }),
 				})
 			).status,
-		).toBe(404);
+		]).toEqual([
+			["fixer"],
+			true,
+			"netter",
+			true,
+			[],
+			true,
+			"fixer",
+			false,
+			true,
+			true,
+			true,
+			3,
+			0,
+			404,
+		]);
 	});
 });
