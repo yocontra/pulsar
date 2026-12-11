@@ -225,7 +225,6 @@ export const frame = (
 	data: unknown,
 ) =>
 	`id: ${bootState.id}.${stream.id}.${++bootState.seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-
 export function write<K extends W.ServerEventName>(
 	stream: Stream,
 	event: K,
@@ -239,7 +238,6 @@ export function write<K extends W.ServerEventName>(
 	}
 	stream.push?.(frame(stream, event, data));
 }
-
 function snapshot(stream: Stream, key: string, resuming = false) {
 	const c = compute(key);
 	if (!c) {
@@ -252,7 +250,6 @@ function snapshot(stream: Stream, key: string, resuming = false) {
 	stream.topics.set(key, c.state);
 	stream.push?.(frame(stream, c.event, { ...c.full, full: true }));
 }
-
 export function setSubscription(stream: Stream, sub: W.Subscription) {
 	const next = topicsOf(sub);
 	stream.sub = sub;
@@ -260,7 +257,6 @@ export function setSubscription(stream: Stream, sub: W.Subscription) {
 		if (!next.includes(key)) stream.topics.delete(key);
 	for (const key of next) if (!stream.topics.has(key)) snapshot(stream, key);
 }
-
 export function refresh(stream: Stream) {
 	for (const [key, prev] of stream.topics) {
 		if (prev === null) continue;

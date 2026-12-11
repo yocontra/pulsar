@@ -123,8 +123,7 @@ function turn(log: Log, agent: MockAgent, live = false): TranscriptEvent[][] {
 			"+6",
 			"File created.",
 		);
-	const passed = 30 + Math.floor(r() * 40);
-	const failed = r() < 0.15;
+	const [passed, failed] = [30 + Math.floor(r() * 40), r() < 0.15];
 	tool(
 		"Bash",
 		{ command: "bun test auth", description: "Run auth tests" },
@@ -276,7 +275,6 @@ function pushedHistory(log: Log, agent: MockAgent): TranscriptEvent[] {
 
 export const imageUrl = (agentId: string, imageId: string) =>
 	`/api/v1/agents/${encodeURIComponent(agentId)}/transcript/images/${encodeURIComponent(imageId)}`;
-
 const SHOWCASE_MD = JSON.parse(
 	String.raw`"The refresh path races. Here's the flow today:\n\n\`\`\`mermaid\nsequenceDiagram\n  participant A as request A\n  participant S as session.ts\n  participant B as request B\n  A->>S: token.expired?\n  B->>S: token.expired?\n  S-->>A: refresh()\n  S-->>B: refresh() (again)\n\`\`\`\n\nAnd the fixed path:\n\n\`\`\`mermaid\nflowchart LR\n  A[request A] --> L{lock free?}\n  B[request B] --> L\n  L -- yes --> R[refresh once]\n  L -- no --> W[await the same refresh]\n  R --> T((token))\n  W --> T\n\`\`\`\n\nWhere the time goes:\n\n\`\`\`mermaid\npie title refresh time\n  \"network\" : 70\n  \"lock wait\" : 30\n\`\`\`\n\nInline math: the retry count grows as $n^2$; the plan costs $5 and $6 per seat.\n\n\`\`\`mermaid\nmindmap\n  root((refresh))\n    lock\n    retry\n\`\`\`\n\nAnd a language Shiki isn't bundled with:\n\n\`\`\`cobol\nIDENTIFICATION DIVISION.\n\`\`\`\n\nThe fix puts \`refresh()\` behind a lock:\n\n\`\`\`ts\nexport async function getSession(): Promise<Token> {\n  if (token.expired) {\n    await lock.run(() => refresh());\n  }\n  return token;\n}\n\`\`\`\n\n| case | before | after |\n| --- | --- | --- |\n| 2 concurrent requests | 2 refreshes | 1 refresh |\n| 10 concurrent requests | 10 refreshes | 1 refresh |\n\nExpected refreshes drop from n to 1. With retry backoff the wait is\n\n$$t = \\sum_{k=0}^{r} 2^k \\cdot 50\\,\\text{ms}$$"`,
 ) as string;
@@ -465,14 +463,12 @@ export function page(agent: MockAgent, cursor: string | null, limit = 150) {
 		available: true,
 	};
 }
-
 export const findImage = (agent: MockAgent, imageId: string) =>
 	logFor(agent).events.find(
 		(e) =>
 			e.images?.some((i) => i.id === imageId) ||
 			e.documents?.some((d) => d.id === imageId),
 	) ?? null;
-
 export function appendLine(
 	agent: MockAgent,
 	text: string,
@@ -491,7 +487,6 @@ export function appendLine(
 	upsert(log, e);
 	return e;
 }
-
 export function appendOperatorTurn(
 	agent: MockAgent,
 	text: string,

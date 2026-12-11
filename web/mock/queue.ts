@@ -2,26 +2,7 @@ import type { Hono } from "hono";
 import type * as W from "../../src/http/wire.ts";
 import { validImageRefs } from "../../src/upload-images.ts";
 import { agentById, type MockAgent } from "./data.ts";
-import {
-	badRequest,
-	bodyObj,
-	CONFIRM_ABOVE,
-	enumParam,
-	err,
-	faultsState,
-	HARNESS_NAMES,
-	holdFor,
-	intParam,
-	LOGIN,
-	MAX_DRIFT,
-	notFound,
-	param,
-	rand,
-	STEADY,
-	sentByClientId,
-	sessionOf,
-	TOKEN_MS,
-} from "./http.ts";
+import * as H from "./http.ts";
 import { forParentBody, subagentById } from "./subagents.ts";
 import { appendLine, appendOperatorTurn } from "./transcript.ts";
 
@@ -37,7 +18,6 @@ export class QueueMockError extends Error {
 const queues = new Map<string, W.QueueItem[]>();
 const WHY_HANDED =
 	"It's with the session already and lands when the current turn ends. Stop the turn to have it land now.";
-
 export const stateForWake = (
 	wake: W.Wake,
 	priority: W.Priority,
@@ -260,7 +240,7 @@ export function advanceReceipts(now: number) {
 					r.reply = st.reply;
 					const a = agentById.get(agentId)!;
 					s.replies.push({
-						id: `m_${now.toString(36)}${Math.floor(rand() * 0xffff).toString(16)}`,
+						id: `m_${now.toString(36)}${Math.floor(H.rand() * 0xffff).toString(16)}`,
 						threadId: s.message.threadId,
 						fromId: a.id,
 						fromName: a.name,
@@ -311,8 +291,8 @@ export function mountSendRoutes(
 					count: 1,
 				});
 		}
-		const resolveToken = `rt_${Math.floor(rand() * 1e12).toString(36)}`;
-		const expiresAt = Date.now() + TOKEN_MS;
+		const resolveToken = `rt_${Math.floor(H.rand() * 1e12).toString(36)}`;
+		const expiresAt = Date.now() + H.TOKEN_MS;
 		tokens.set(resolveToken, {
 			key,
 			ids: new Set(targets.map((a) => a.id)),
@@ -338,40 +318,40 @@ export function mountSendRoutes(
 	};
 
 	app.post("/send", async (c) => {
-		const o = await bodyObj(c.req.raw);
+		const o = await H.bodyObj(c.req.raw);
 		for (const k of Object.keys(o))
 			if (!SEND_KEYS.has(k))
-				throw badRequest(`request: unrecognized key "${k}"`);
+				throw H.badRequest(`request: unrecognized key "${k}"`);
 		const str = (k: string) => {
 			if (o[k] !== undefined && typeof o[k] !== "string")
-				throw badRequest(`${k}: expected a string`);
+				throw H.badRequest(`${k}: expected a string`);
 			return o[k] as string | undefined;
 		};
 		const bool = (k: string) => {
 			if (o[k] !== undefined && typeof o[k] !== "boolean")
-				throw badRequest(`${k}: expected a boolean`);
+				throw H.badRequest(`${k}: expected a boolean`);
 			return Boolean(o[k]);
 		};
 		const priority = (o.priority ?? "normal") as W.Priority;
 		if (!["urgent", "normal", "fyi"].includes(priority))
-			throw badRequest("priority: expected urgent, normal or fyi");
+			throw H.badRequest("priority: expected urgent, normal or fyi");
 		if (
 			o.ids !== undefined &&
 			!(Array.isArray(o.ids) && o.ids.every((x) => typeof x === "string"))
 		)
-			throw badRequest("ids: expected an array of strings");
+			throw H.badRequest("ids: expected an array of strings");
 		if (o.imageRefs !== undefined && !validImageRefs(o.imageRefs))
-			throw badRequest("invalid uploaded images");
+			throw H.badRequest("invalid uploaded images");
 
 		let idsRaw = o.ids as string[] | undefined;
 		let bodyText = str("body") ?? "";
 		const subId = idsRaw?.find((id) => id.includes("/sub:"));
 		if (subId) {
 			const sub = subagentById(subId);
-			if (!sub) throw notFound(`no subagent ${subId}`);
+			if (!sub) throw H.notFound(`no subagent ${subId}`);
 			if (sub.messaging.mode !== "direct") {
 				if (!bool("viaParent") || idsRaw!.length !== 1)
-					throw err(409, "subagent_unreachable", sub.messaging.note, {
+					throw H.err(409, "subagent_unreachable", sub.messaging.note, {
 						parentId: sub.parentId,
 						note: sub.messaging.note,
 					});
@@ -379,15 +359,14 @@ export function mountSendRoutes(
 				bodyText = forParentBody(sub, bodyText);
 			}
 		}
-		const clientId = str("clientId");
-		const isDry = bool("dryRun");
-		if (clientId && !isDry && sentByClientId.has(clientId))
-			return c.json(sentByClientId.get(clientId));
+		const [clientId, isDry] = [str("clientId"), bool("dryRun")];
+		if (clientId && !isDry && H.sentByClientId.has(clientId))
+			return c.json(H.sentByClientId.get(clientId));
 
 		const ids = idsRaw?.length ? [...new Set(idsRaw)] : null;
 		const to = (str("to") ?? "").trim();
-		if (!ids && !to) throw badRequest("give `to` (a selector) or `ids`");
-		if (ids && to) throw badRequest("give `to` or `ids`, not both");
+		if (!ids && !to) throw H.badRequest("give `to` (a selector) or `ids`");
+		if (ids && to) throw H.badRequest("give `to` or `ids`, not both");
 		const key = ids ? `ids:${[...ids].sort().join(",")}` : `to:${to}`;
 		const targets = deps.sortAgents(
 			ids
@@ -398,13 +377,13 @@ export function mountSendRoutes(
 		);
 		if (isDry) return c.json(dryRun(key, targets, priority));
 		if (!targets.length)
-			throw err(
+			throw H.err(
 				404,
 				"no_recipients",
 				ids ? "none of those agents is live" : `no live agent matches "${to}"`,
 			);
 		const conflict = (code: string, message: string) =>
-			err(409, code, message, { ...dryRun(key, targets, priority) });
+			H.err(409, code, message, { ...dryRun(key, targets, priority) });
 		const resolveToken = str("resolveToken");
 		if (resolveToken) {
 			const token = tokens.get(resolveToken);
@@ -418,23 +397,23 @@ export function mountSendRoutes(
 			let diff = 0;
 			for (const id of nowSet) if (!token.ids.has(id)) diff++;
 			for (const id of token.ids) if (!nowSet.has(id)) diff++;
-			if (diff / Math.max(token.ids.size, 1) > MAX_DRIFT)
+			if (diff / Math.max(token.ids.size, 1) > H.MAX_DRIFT)
 				throw conflict(
 					"drift",
 					`the recipients changed since the dry run (${token.ids.size} \u2192 ${targets.length}); confirm again`,
 				);
-		} else if (targets.length > CONFIRM_ABOVE)
+		} else if (targets.length > H.CONFIRM_ABOVE)
 			throw conflict(
 				"confirm",
 				`a send to ${targets.length} agents needs a dry run first; confirm with its resolveToken`,
 			);
 
 		const now = Date.now();
-		const id = `m_${now.toString(36)}${Math.floor(rand() * 0xffffffff).toString(16)}`;
+		const id = `m_${now.toString(36)}${Math.floor(H.rand() * 0xffffffff).toString(16)}`;
 		const message: W.Message = {
 			id,
 			threadId: id,
-			fromId: `user:${LOGIN}`,
+			fromId: `user:${H.LOGIN}`,
 			fromName: "user",
 			to: ids
 				? ids.length <= 10
@@ -471,7 +450,7 @@ export function mountSendRoutes(
 			});
 			const steps: Step[] = [];
 			if (!offline) {
-				const t0 = now + 200 + rand() * 1500;
+				const t0 = now + 200 + H.rand() * 1500;
 				if (w === "held")
 					steps.push({
 						at: t0,
@@ -484,7 +463,7 @@ export function mountSendRoutes(
 						state: "refused",
 						detail: "the agent refuses messages",
 					});
-				else if (rand() < 0.02 && !STEADY)
+				else if (H.rand() < 0.02 && !H.STEADY)
 					steps.push({
 						at: t0,
 						state: "failed",
@@ -494,25 +473,25 @@ export function mountSendRoutes(
 					steps.push({
 						at: t0,
 						state: "sent",
-						detail: `handed to ${HARNESS_NAMES[a.harness] ?? a.harness}`,
+						detail: `handed to ${H.HARNESS_NAMES[a.harness] ?? a.harness}`,
 					});
 					if (w === "wakes")
 						steps.push({
-							at: t0 + 400 + rand() * 1500,
+							at: t0 + 400 + H.rand() * 1500,
 							state: "delivered",
 							detail: "in its conversation",
 						});
 					steps.push({
-						at: t0 + 1500 + rand() * 3000,
+						at: t0 + 1500 + H.rand() * 3000,
 						state: "read",
 						detail: null,
 					});
-					if (message.expectReply && rand() < 0.45)
+					if (message.expectReply && H.rand() < 0.45)
 						steps.push({
-							at: t0 + 3000 + rand() * 8000,
+							at: t0 + 3000 + H.rand() * 8000,
 							state: "replied",
 							detail: null,
-							reply: REPLIES[Math.floor(rand() * REPLIES.length)],
+							reply: REPLIES[Math.floor(H.rand() * REPLIES.length)],
 						});
 				}
 			}
@@ -529,7 +508,7 @@ export function mountSendRoutes(
 				priority,
 			});
 		if (only && wakeOf(only, priority) !== "queued") {
-			const proven = sessionOf(c.req.raw) !== null;
+			const proven = H.sessionOf(c.req.raw) !== null;
 			const echo = () => {
 				const e = proven
 					? appendOperatorTurn(only, message.body, id)
@@ -539,14 +518,14 @@ export function mountSendRoutes(
 						});
 				deps.echoTranscript(only.id, e);
 			};
-			if (faultsState.echoHold) {
-				const h = holdFor(faultsState.echoHold);
+			if (faultsState_echoHold()) {
+				const h = H.holdFor(H.faultsState.echoHold!);
 				h.waiting++;
 				void h.gate.then(() => {
 					h.waiting--;
 					echo();
 				});
-			} else setTimeout(echo, faultsState.echoMs);
+			} else setTimeout(echo, H.faultsState.echoMs);
 		}
 		const receipts = [...s.receipts.values()];
 		const done: W.SendDone = {
@@ -556,18 +535,21 @@ export function mountSendRoutes(
 			totals: { queued: receipts.length },
 			receipts: receipts.slice(0, 50).map((r) => ({ ...r })),
 		};
-		if (clientId) sentByClientId.set(clientId, done);
+		if (clientId) H.sentByClientId.set(clientId, done);
 		return c.json(done);
 	});
+	function faultsState_echoHold() {
+		return Boolean(H.faultsState.echoHold);
+	}
 	app.get("/messages/:id/receipts", (c) => {
-		const id = param(c);
+		const id = H.param(c);
 		const s = sent.get(id);
-		if (!s) throw notFound(`no message ${id}`);
+		if (!s) throw H.notFound(`no message ${id}`);
 		return c.json(
 			receiptsOf(s, {
-				state: enumParam(c, "state", RECEIPT_STATES),
+				state: H.enumParam(c, "state", RECEIPT_STATES),
 				cursor: c.req.query("cursor"),
-				limit: intParam(c, "limit", 100, 500),
+				limit: H.intParam(c, "limit", 100, 500),
 			}),
 		);
 	});

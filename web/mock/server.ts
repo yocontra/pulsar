@@ -24,47 +24,7 @@ import { diagnosticsList, machineDiagnostics } from "./diagnostics.ts";
 import { mountFileRoutes } from "./files.ts";
 import { mockHitl, mountFlightDeckRoutes } from "./flightdeck.ts";
 import { GitMockError, mountGitRoutes } from "./git.ts";
-import {
-	ApiError,
-	address,
-	agentOr404,
-	apiError,
-	badRequest,
-	bodyObj,
-	CSP,
-	canStop,
-	clientErrorState,
-	conversationTitles,
-	deviceOf,
-	enumParam,
-	err,
-	FEATURES,
-	faultError,
-	faultFor,
-	has,
-	holdFor,
-	identityState,
-	intParam,
-	json,
-	jsonBody,
-	LOCAL,
-	LOGIN,
-	mockRead,
-	mountAuthRoutes,
-	notFound,
-	ok,
-	PORT,
-	param,
-	passkeys,
-	requireSession,
-	rpOf,
-	servedBuild,
-	sessionOf,
-	transcriptHolds,
-	turnRefs,
-	WAKES,
-	web,
-} from "./http.ts";
+import * as H from "./http.ts";
 import { CHART, SAMPLE_PDF, SCREENSHOT } from "./images.ts";
 import { mountLaunchRoutes } from "./launch.ts";
 import { mountObservatoryRoutes } from "./observatory.ts";
@@ -77,16 +37,7 @@ import {
 } from "./queue.ts";
 import { mountRoomsRoutes, setRoomsRowHelper } from "./rooms.ts";
 import { mountSearchRoutes, warmSearch } from "./search.ts";
-import {
-	broadcastAttention,
-	broadcastEvent,
-	openStream,
-	parseSubscription,
-	setSseDeps,
-	setSubscription,
-	streams,
-	write,
-} from "./sse.ts";
+import * as SSE from "./sse.ts";
 import {
 	subagentById,
 	subagentCounts,
@@ -123,7 +74,7 @@ function row(a: MockAgent): W.AgentRow {
 	return {
 		id: a.id,
 		name: a.name,
-		conversationTitle: conversationTitles.get(a.id) ?? undefined,
+		conversationTitle: H.conversationTitles.get(a.id) ?? undefined,
 		...(a.controlsRevision && {
 			capabilities: {
 				surface: "managed-acp" as const,
@@ -162,7 +113,7 @@ function row(a: MockAgent): W.AgentRow {
 		lastSeen: a.lastActive,
 		createdAt: a.lastActive - 6 * 3_600_000,
 		machineId: a.machineId,
-		address: address(a),
+		address: H.address(a),
 		state: a.status,
 		stateSince: a.statusSince,
 		needsYou: needs
@@ -174,7 +125,7 @@ function row(a: MockAgent): W.AgentRow {
 			: null,
 		wake: a.wake,
 		hasTranscript: a.hasTranscript,
-		canStop: canStop(a),
+		canStop: H.canStop(a),
 		...(a.lineage ? { lineage: a.lineage } : {}),
 		...(a.softArchived ? { softArchived: true } : {}),
 		...(subs ? { subagents: subs } : {}),
@@ -225,7 +176,7 @@ function rollup(list: MockAgent[]): W.Rollup {
 const STATE_RANK = { "needs-you": 0, busy: 1, idle: 2, unknown: 3, offline: 4 };
 function sortAgents(list: MockAgent[], sort: W.AgentSort = "attention") {
 	const byName = (a: MockAgent, b: MockAgent) =>
-		a.name.localeCompare(b.name) || address(a).localeCompare(address(b));
+		a.name.localeCompare(b.name) || H.address(a).localeCompare(H.address(b));
 	return [...list].sort((a, b) =>
 		sort === "name"
 			? byName(a, b)
@@ -240,7 +191,7 @@ function sortAgents(list: MockAgent[], sort: W.AgentSort = "attention") {
 	);
 }
 function wakeTotals(list: { wake: W.Wake }[]): Record<W.Wake, number> {
-	const t = Object.fromEntries(WAKES.map((w) => [w, 0])) as Record<
+	const t = Object.fromEntries(H.WAKES.map((w) => [w, 0])) as Record<
 		W.Wake,
 		number
 	>;
@@ -257,7 +208,7 @@ function page<T>(
 		const n = /^o(\d{1,9})$/.exec(
 			Buffer.from(cursor, "base64url").toString(),
 		)?.[1];
-		if (n === undefined) throw badRequest("bad cursor");
+		if (n === undefined) throw H.badRequest("bad cursor");
 		offset = Number(n);
 	}
 	const items = all.slice(offset, offset + limit);
@@ -290,13 +241,13 @@ function parseNodeId(id: string) {
 	const out: { machineId?: string; project?: string } = {};
 	for (const part of id.split("/")) {
 		const m = /^([mp]):(.*)$/.exec(part);
-		if (!m) throw badRequest(`bad node id ${id}`);
+		if (!m) throw H.badRequest(`bad node id ${id}`);
 		try {
 			const v = decodeURIComponent(m[2]!);
 			if (m[1] === "m") out.machineId = v;
 			else out.project = v;
 		} catch {
-			throw badRequest(`bad node id ${id}`);
+			throw H.badRequest(`bad node id ${id}`);
 		}
 	}
 	return out;
@@ -390,7 +341,7 @@ function sortNodes(
 	);
 }
 const localFirst = (a: W.TreeNode, b: W.TreeNode) =>
-	Number(b.machineId === LOCAL) - Number(a.machineId === LOCAL);
+	Number(b.machineId === H.LOCAL) - Number(a.machineId === H.LOCAL);
 const noProjectLast = (a: W.TreeNode, b: W.TreeNode) =>
 	Number(a.project === null) - Number(b.project === null);
 
@@ -429,7 +380,7 @@ function childNodes(
 	);
 	if (machineId !== undefined && project !== undefined)
 		return sortAgents(list, AGENT_SORT[sort ?? "needs"]).map((a) => ({
-			id: `a:${enc(address(a))}`,
+			id: `a:${enc(H.address(a))}`,
 			kind: "agent",
 			label: a.name,
 			selector: term("id", a.id),
@@ -489,7 +440,7 @@ function attention(): W.AttentionList {
 					needs.detail ??
 					(needs.reason === "approval" ? "Approval" : "Asked you"),
 				createdAt: needs.since,
-				...(has("approvals") && a.approval ? { approval: a.approval } : {}),
+				...(H.has("approvals") && a.approval ? { approval: a.approval } : {}),
 				...(a.needs === "terminal"
 					? {
 							terminal: a.expiredApproval
@@ -546,7 +497,7 @@ const vapid = generateVapidKeys();
 const pushPrefs = new Map<string, Record<string, unknown>>();
 
 setRoomsRowHelper(row);
-setSseDeps({
+SSE.setSseDeps({
 	attention,
 	treeNodes,
 	childNodes,
@@ -561,21 +512,21 @@ setSseDeps({
 
 const app = new Hono().basePath("/api/v1");
 app.onError((e) => {
-	if (e instanceof ApiError) return apiError(e);
+	if (e instanceof H.ApiError) return H.apiError(e);
 	if (e instanceof GitMockError || e instanceof QueueMockError)
-		return json({ error: { code: e.code, message: e.message } }, e.status);
+		return H.json({ error: { code: e.code, message: e.message } }, e.status);
 	if (e instanceof RpcError)
-		return apiError(
-			err(
+		return H.apiError(
+			H.err(
 				ERROR_STATUS[e.code] ?? 400,
 				e.code,
 				e.message,
 				(e.data as Record<string, unknown>) ?? {},
 			),
 		);
-	return json({ error: { code: "internal", message: e.message } }, 500);
+	return H.json({ error: { code: "internal", message: e.message } }, 500);
 });
-app.notFound(() => apiError(notFound("no such endpoint")));
+app.notFound(() => H.apiError(H.notFound("no such endpoint")));
 
 app.use("*", async (c, next) => {
 	const subPath = c.req.path.slice("/api/v1".length);
@@ -589,7 +540,7 @@ app.use("*", async (c, next) => {
 						/^\/hitl\/[^/]+\/visual$/.test(subPath))))) ||
 		(c.req.method === "POST" && sameOrigin && subPath === "/client-errors");
 	if (c.req.header("x-pulsar") !== "1" && !exempt)
-		throw err(403, "missing_header", "API calls need the X-Pulsar: 1 header");
+		throw H.err(403, "missing_header", "API calls need the X-Pulsar: 1 header");
 	await next();
 });
 mountEarlyBackdoorRoutes(app);
@@ -597,23 +548,23 @@ app.use("*", async (c, next) => {
 	const subPath = c.req.path.slice("/api/v1".length);
 	const fault = subPath.startsWith("/__mock/")
 		? null
-		: faultFor(c.req.raw, subPath);
+		: H.faultFor(c.req.raw, subPath);
 	if (fault) {
 		if (fault.hold) {
-			const h = holdFor(fault.hold);
+			const h = H.holdFor(fault.hold);
 			h.waiting++;
 			await h.gate;
 			h.waiting--;
 		}
 		if (fault.beforeMs) await Bun.sleep(fault.beforeMs);
-		if (fault.fail) throw faultError(fault.fail);
+		if (fault.fail) throw H.faultError(fault.fail);
 	}
 	if (
-		identityState.left > 0 &&
+		H.identityState.left > 0 &&
 		!subPath.startsWith("/__mock/") &&
-		(!identityState.eventsOnly || subPath === "/events")
+		(!H.identityState.eventsOnly || subPath === "/events")
 	) {
-		identityState.left--;
+		H.identityState.left--;
 		return c.json(
 			{
 				error: {
@@ -627,19 +578,19 @@ app.use("*", async (c, next) => {
 	}
 	await next();
 	if (fault?.afterMs) await Bun.sleep(fault.afterMs);
-	if (fault?.failAfter) throw faultError(fault.failAfter);
+	if (fault?.failAfter) throw H.faultError(fault.failAfter);
 });
 mountBackdoorRoutes(app, { pushPrefs, sent });
 
 const buildMockHello = (req: Request): W.Hello & Record<string, unknown> => {
-	const me = deviceOf(req);
+	const me = H.deviceOf(req);
 	return {
 		version: "2.0.0-mock",
-		machineId: LOCAL,
-		machine: LOCAL,
+		machineId: H.LOCAL,
+		machine: H.LOCAL,
 		fedProtocol: [1, 1],
-		features: FEATURES,
-		you: { login: LOGIN, node: me.node, name: me.name },
+		features: H.FEATURES,
+		you: { login: H.LOGIN, node: me.node, name: me.name },
 		appUrl: "https://studio.tail1234.ts.net:7337/",
 		workers: machines
 			.filter((m) => m.link === "tailnet" || m.link === "local")
@@ -650,21 +601,21 @@ const buildMockHello = (req: Request): W.Hello & Record<string, unknown> => {
 		...(process.env.PULSAR_E2E_TOKEN
 			? { e2eToken: process.env.PULSAR_E2E_TOKEN }
 			: {}),
-		session: sessionOf(req),
-		canSession: passkeys.has(LOGIN, rpOf(req)),
+		session: H.sessionOf(req),
+		canSession: H.passkeys.has(H.LOGIN, H.rpOf(req)),
 		persistSession: !me.pulsarNode,
-		...(servedBuild() ? { webBuild: servedBuild() } : {}),
+		...(H.servedBuild() ? { webBuild: H.servedBuild() } : {}),
 	};
 };
-const treePage = (c: Parameters<typeof intParam>[0]) =>
+const treePage = (c: Parameters<typeof H.intParam>[0]) =>
 	page(
 		treeNodes(
-			enumParam(c, "group", ["machines", "projects"] as const) ?? "machines",
+			H.enumParam(c, "group", ["machines", "projects"] as const) ?? "machines",
 			c instanceof URLSearchParams ? c.get("filter") : c.req.query("filter"),
-			enumParam(c, "sort", TREE_SORTS),
+			H.enumParam(c, "sort", TREE_SORTS),
 		),
 		c instanceof URLSearchParams ? c.get("cursor") : c.req.query("cursor"),
-		intParam(c, "limit", 50, 500),
+		H.intParam(c, "limit", 50, 500),
 	);
 const recentItems = (limit: number) => ({
 	items: sortAgents(
@@ -675,18 +626,18 @@ const recentItems = (limit: number) => ({
 		.map(row),
 });
 
-mountAuthRoutes(app, {
+H.mountAuthRoutes(app, {
 	security: (kind, message) =>
-		broadcastEvent("security", {
+		SSE.broadcastEvent("security", {
 			kind,
 			message,
 			node: "studio",
 			at: Date.now(),
 		}),
-	approval: (a) => broadcastEvent("approval", { approval: a }),
-	attention: broadcastAttention,
+	approval: (a) => SSE.broadcastEvent("approval", { approval: a }),
+	attention: SSE.broadcastAttention,
 });
-mountLaunchRoutes(app, LOCAL);
+mountLaunchRoutes(app, H.LOCAL);
 mountFileRoutes(app);
 mountGitRoutes(app);
 mountControlRoutes(app);
@@ -707,9 +658,9 @@ mountSendRoutes(app, {
 	sortAgents,
 	wakeTotals,
 	echoTranscript: (id, e) => {
-		for (const st of streams.values())
+		for (const st of SSE.streams.values())
 			if (st.push && st.sub.session === id)
-				write(st, "transcript", { agent: id, events: [e] });
+				SSE.write(st, "transcript", { agent: id, events: [e] });
 	},
 });
 mountFlightDeckRoutes(app);
@@ -729,12 +680,12 @@ app.get("/tree/:id/children", (c) =>
 	c.json(
 		page(
 			childNodes(
-				param(c),
+				H.param(c),
 				c.req.query("filter"),
-				enumParam(c, "sort", TREE_SORTS),
+				H.enumParam(c, "sort", TREE_SORTS),
 			),
 			c.req.query("cursor"),
-			intParam(c, "limit", 100, 1000),
+			H.intParam(c, "limit", 100, 1000),
 		),
 	),
 );
@@ -746,7 +697,7 @@ app.get("/catch-up", (c) =>
 				(a) =>
 					a.status === "idle" &&
 					(a.rollingSummary || a.activity) &&
-					(mockRead.get(a.id) ?? 0) < a.lastActive,
+					(H.mockRead.get(a.id) ?? 0) < a.lastActive,
 			)
 			.map((a) => ({
 				id: a.id,
@@ -761,16 +712,16 @@ app.get("/catch-up", (c) =>
 );
 app.post("/catch-up/read", async (c) => {
 	const { id, at } = (await c.req.json()) as { id: string; at: number };
-	mockRead.set(id, Math.max(at, mockRead.get(id) ?? 0));
-	return ok(c);
+	H.mockRead.set(id, Math.max(at, H.mockRead.get(id) ?? 0));
+	return H.ok(c);
 });
 app.get("/project-overlaps", (c) => c.json({ items: [], skipped: 0 }));
 app.get("/attention", (c) => c.json(attention()));
-app.get("/recent", (c) => c.json(recentItems(intParam(c, "limit", 10, 50))));
+app.get("/recent", (c) => c.json(recentItems(H.intParam(c, "limit", 10, 50))));
 app.get("/agents", (c) => {
-	const sort = enumParam(c, "sort", AGENT_SORTS) ?? "attention";
+	const sort = H.enumParam(c, "sort", AGENT_SORTS) ?? "attention";
 	const archived =
-		enumParam(c, "archived", ["exclude", "include", "only"] as const) ??
+		H.enumParam(c, "archived", ["exclude", "include", "only"] as const) ??
 		"exclude";
 	let filtered = matching(c.req.query("selector"), archived !== "exclude");
 	if (archived === "exclude")
@@ -778,7 +729,7 @@ app.get("/agents", (c) => {
 	else if (archived === "only")
 		filtered = filtered.filter((a) => !!a.softArchived);
 	const all = sortAgents(filtered, sort);
-	const pg = page(all, c.req.query("cursor"), intParam(c, "limit", 50, 500));
+	const pg = page(all, c.req.query("cursor"), H.intParam(c, "limit", 50, 500));
 	return c.json({
 		...pg,
 		items: pg.items.map(row),
@@ -787,30 +738,30 @@ app.get("/agents", (c) => {
 	} satisfies W.AgentsPage);
 });
 app.get("/agents/:id/subagents", (c) => {
-	const a = agentOr404(param(c));
+	const a = H.agentOr404(H.param(c));
 	return c.json(
 		subagentList(a.id) ?? { agentId: a.id, items: [], total: 0, running: 0 },
 	);
 });
 app.get("/subagents/:id", (c) => {
-	const id = param(c);
+	const id = H.param(c);
 	const sub = subagentById(id);
-	if (!sub) throw notFound(`no subagent ${id}`);
+	if (!sub) throw H.notFound(`no subagent ${id}`);
 	return c.json(sub);
 });
 app.get("/agents/:id", (c) => {
-	const id = param(c);
-	const a = agentOr404(id);
-	if (a.status === "offline") throw notFound(`no agent ${id}`);
+	const id = H.param(c);
+	const a = H.agentOr404(id);
+	if (a.status === "offline") throw H.notFound(`no agent ${id}`);
 	return c.json(row(a));
 });
 app.get("/agents/:id/transcript/images/:imageId", (c) => {
-	const a = agentOr404(param(c));
-	const imageId = param(c, "imageId");
+	const a = H.agentOr404(H.param(c));
+	const imageId = H.param(c, "imageId");
 	const owner = findImage(a, imageId);
-	if (!owner) throw notFound(`no image ${imageId}`);
+	if (!owner) throw H.notFound(`no image ${imageId}`);
 	if (imageId.endsWith("#img9"))
-		throw err(
+		throw H.err(
 			415,
 			"unsupported_media",
 			"only PNG, JPEG, GIF and WebP images are served",
@@ -833,14 +784,14 @@ app.get("/agents/:id/transcript/images/:imageId", (c) => {
 	});
 });
 app.get("/agents/:id/transcript", (c) => {
-	const id = param(c);
+	const id = H.param(c);
 	if (id.includes("/sub:")) {
 		const t = subagentTranscript(id);
-		if (!t) throw notFound(`no agent ${id}`);
+		if (!t) throw H.notFound(`no agent ${id}`);
 		return c.json(t);
 	}
-	const a = agentOr404(id);
-	const held = transcriptHolds.get(a.id);
+	const a = H.agentOr404(id);
+	const held = H.transcriptHolds.get(a.id);
 	if (held || !a.hasTranscript)
 		return c.json({
 			events: [],
@@ -850,61 +801,63 @@ app.get("/agents/:id/transcript", (c) => {
 		});
 	const link = machineByName.get(a.machineId)?.link;
 	if (link === "asleep" || link === "daemon-down")
-		throw err(504, "unreachable", `${a.machine} is unreachable`, {
+		throw H.err(504, "unreachable", `${a.machine} is unreachable`, {
 			machine: a.machine,
 		});
 	const cursor = c.req.query("cursor") ?? null;
 	if (cursor !== null && !/^\d+$/.test(cursor))
-		throw err(400, "bad_cursor", "bad cursor");
+		throw H.err(400, "bad_cursor", "bad cursor");
 	return c.json(transcriptPage(a, cursor));
 });
 app.get("/diagnostics", (c) => c.json(diagnosticsList()));
 app.get("/diagnostics/:id", async (c) => {
 	const refresh = c.req.query("refresh") ?? null;
 	if (refresh !== null && refresh !== "0" && refresh !== "1")
-		throw badRequest("refresh: 0 or 1");
-	const note = clientErrorNote(clientErrorState.tracker.summary());
+		throw H.badRequest("refresh: 0 or 1");
+	const note = clientErrorNote(H.clientErrorState.tracker.summary());
 	const m = await machineDiagnostics(
-		param(c),
+		H.param(c),
 		note ? [{ group: "daemon", level: "note", ...note }] : [],
 	);
-	if (!m) throw notFound("no such machine in the pool");
+	if (!m) throw H.notFound("no such machine in the pool");
 	return c.json(m);
 });
 app.get("/usage", (c) =>
 	c.json(
 		usageReport(
-			enumParam(c, "period", ["24h", "7d", "30d", "90d"] as const) ?? "7d",
+			H.enumParam(c, "period", ["24h", "7d", "30d", "90d"] as const) ?? "7d",
 			Number(c.req.query("tz") ?? 0) || 0,
 		),
 	),
 );
-app.get("/agents/:id/usage", (c) => c.json(agentUsage(agentOr404(param(c)))));
+app.get("/agents/:id/usage", (c) =>
+	c.json(agentUsage(H.agentOr404(H.param(c)))),
+);
 app.put("/usage/prices", async (c) => {
-	const b = (await jsonBody(c.req.raw)) as {
+	const b = (await H.jsonBody(c.req.raw)) as {
 		model?: string;
 		price?: Record<string, number> | null;
 	};
-	if (!b.model || b.price === undefined) throw badRequest("model, price");
+	if (!b.model || b.price === undefined) throw H.badRequest("model, price");
 	try {
 		return c.json(setPrice(b.model, b.price));
 	} catch (e) {
-		throw badRequest((e as Error).message);
+		throw H.badRequest((e as Error).message);
 	}
 });
 app.get("/usage/limits", (c) => c.json(usageLimits()));
 app.put("/usage/limits", async (c) => {
 	try {
-		return c.json(setLimitSettings(await bodyObj(c.req.raw)));
+		return c.json(setLimitSettings(await H.bodyObj(c.req.raw)));
 	} catch (e) {
-		throw badRequest((e as Error).message);
+		throw H.badRequest((e as Error).message);
 	}
 });
 app.post("/agents/:id/stop", (c) => {
-	if (!has("stop"))
-		throw err(501, "not_implemented", "stopping agents is not available yet");
-	requireSession(c.req.raw);
-	const a = agentOr404(param(c));
+	if (!H.has("stop"))
+		throw H.err(501, "not_implemented", "stopping agents is not available yet");
+	H.requireSession(c.req.raw);
+	const a = H.agentOr404(H.param(c));
 	const running = a.status === "busy" || a.status === "needs-you";
 	if (running && !a.fixed) {
 		a.status = "idle";
@@ -918,13 +871,13 @@ app.post("/agents/:id/stop", (c) => {
 });
 app.get("/push/key", (c) => c.json({ publicKey: vapid.publicKey }));
 app.get("/push/turns/:token", (c) => {
-	const agentId = turnRefs.get(param(c, "token"));
-	if (!agentId) throw notFound("that notification is too old");
+	const agentId = H.turnRefs.get(H.param(c, "token"));
+	if (!agentId) throw H.notFound("that notification is too old");
 	return c.json({ agentId });
 });
 app.post("/push/settings", async (c) => {
-	const b = await bodyObj(c.req.raw);
-	if (typeof b.endpoint !== "string") throw badRequest("endpoint");
+	const b = await H.bodyObj(c.req.raw);
+	if (typeof b.endpoint !== "string") throw H.badRequest("endpoint");
 	const held = pushPrefs.get(b.endpoint);
 	if (held)
 		for (const k of ["turns", "inApp", "previews", "commandApprovals"] as const)
@@ -941,14 +894,14 @@ app.post("/push/settings", async (c) => {
 	});
 });
 app.put("/subscriptions/:id", async (c) => {
-	const sub = parseSubscription(await jsonBody(c.req.raw));
-	const s = streams.get(param(c));
+	const sub = SSE.parseSubscription(await H.jsonBody(c.req.raw));
+	const s = SSE.streams.get(H.param(c));
 	if (!s) {
 		if (c.req.query("ifOpen") === "1") return c.json({ ok: false });
-		throw notFound("no such stream; open /events again");
+		throw H.notFound("no such stream; open /events again");
 	}
-	setSubscription(s, sub);
-	return ok(c);
+	SSE.setSubscription(s, sub);
+	return H.ok(c);
 });
 app.get(
 	"/qr",
@@ -957,19 +910,19 @@ app.get(
 			headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
 		}),
 );
-app.get("/events", (c) => openStream(c.req.raw));
+app.get("/events", (c) => SSE.openStream(c.req.raw));
 for (const ep of ["subscribe", "unsubscribe"] as const) {
 	app.post(`/push/${ep}`, async (c) => {
-		requireSession(c.req.raw);
-		const b = await bodyObj(c.req.raw);
+		H.requireSession(c.req.raw);
+		const b = await H.bodyObj(c.req.raw);
 		if (ep === "subscribe" && typeof b.endpoint === "string" && b.endpoint)
 			pushPrefs.set(b.endpoint, pushPrefs.get(b.endpoint) ?? {});
-		return ok(c);
+		return H.ok(c);
 	});
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
-	"Content-Security-Policy": CSP,
+	"Content-Security-Policy": H.CSP,
 	"X-Content-Type-Options": "nosniff",
 	"Referrer-Policy": "no-referrer",
 	"X-Frame-Options": "DENY",
@@ -977,26 +930,26 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 async function staticFile(req: Request, url: URL): Promise<Response> {
 	const r = await serveStatic(
-		web.root,
+		H.web.root,
 		url.pathname,
 		{
 			acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
 			ifNoneMatch: req.headers.get("if-none-match") ?? undefined,
 		},
-		web.previous,
+		H.web.previous,
 	);
-	if (r.status === 404 && !existsSync(join(web.root, "index.html")))
+	if (r.status === 404 && !existsSync(join(H.web.root, "index.html")))
 		return new Response("dist/web is missing: run `bun run build:web`", {
 			status: 500,
 		});
-	if (web.htmlDelayMs && r.headers["Content-Type"]?.startsWith("text/html"))
-		await new Promise((r) => setTimeout(r, web.htmlDelayMs));
+	if (H.web.htmlDelayMs && r.headers["Content-Type"]?.startsWith("text/html"))
+		await new Promise((r) => setTimeout(r, H.web.htmlDelayMs));
 	return new Response(r.body, { status: r.status, headers: r.headers });
 }
 
 warmSearch(agents);
 const server = Bun.serve({
-	port: PORT,
+	port: H.PORT,
 	hostname: "127.0.0.1",
 	idleTimeout: 0,
 	async fetch(req) {
@@ -1021,7 +974,7 @@ const server = Bun.serve({
 	},
 });
 console.log(
-	`pulsar mock: http://${server.hostname}:${server.port} (${machines.length} machines, ${agents.length} agents; features ${FEATURES.join(",")})`,
+	`pulsar mock: http://${server.hostname}:${server.port} (${machines.length} machines, ${agents.length} agents; features ${H.FEATURES.join(",")})`,
 );
 if (process.env.PULSAR_E2E_PIPE === "1") {
 	process.stdin.on("close", () => process.exit(0));

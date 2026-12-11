@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Context, Hono } from "hono";
 import { canonicalJson } from "../../src/canonical.ts";
-import type { ClientErrorReport } from "../../src/diagnostics/client-errors.ts";
-import { ClientErrors } from "../../src/diagnostics/client-errors.ts";
+import {
+	type ClientErrorReport,
+	ClientErrors,
+} from "../../src/diagnostics/client-errors.ts";
 import type { Feature, SendDone, Wake } from "../../src/http/wire.ts";
 import { actDigest } from "../../src/service/acting.ts";
 import type { Principal } from "../../src/service/caller.ts";
@@ -33,9 +35,11 @@ export const HARNESS_NAMES: Record<string, string> = {
 };
 export const PORT = Number(process.env.PULSAR_MOCK_PORT ?? 47337);
 export const STATIC = resolve(import.meta.dir, "../../dist/web");
-export const LIVE = process.env.PULSAR_MOCK_LIVE !== "0";
-export const STREAM = process.env.PULSAR_MOCK_STREAM !== "0";
-export const STEADY = process.env.PULSAR_MOCK_STEADY === "1";
+export const [LIVE, STREAM, STEADY] = [
+	process.env.PULSAR_MOCK_LIVE !== "0",
+	process.env.PULSAR_MOCK_STREAM !== "0",
+	process.env.PULSAR_MOCK_STEADY === "1",
+];
 export const CSP =
 	process.env.PULSAR_MOCK_CSP ??
 	"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
@@ -71,11 +75,13 @@ export function canStop(a: { id: string; harness: string; status: string }) {
 	return h % 2 === 0;
 }
 
-export const LOCAL = "studio";
-export const LOGIN = "you@example.com";
-export const CONFIRM_ABOVE = 25;
-export const MAX_DRIFT = 0.05;
-export const TOKEN_MS = 10 * 60_000;
+export const [LOCAL, LOGIN, CONFIRM_ABOVE, MAX_DRIFT, TOKEN_MS] = [
+	"studio",
+	"you@example.com",
+	25,
+	0.05,
+	10 * 60_000,
+];
 export const WAKES: Wake[] = [
 	"wakes",
 	"inbox-only",
@@ -134,7 +140,6 @@ export async function bodyObj(req: Request) {
 		throw badRequest("the body must be an object");
 	return v as Record<string, unknown>;
 }
-
 export const agentOr404 = (id: string) =>
 	must(agentById.get(id), `no agent ${id}`);
 export function agentByNameOr404(name: string) {
@@ -193,7 +198,6 @@ export function requireSession(req: Request) {
 }
 export const actTarget = (t: { agent?: string }) =>
 	t.agent ? t.agent.slice(t.agent.indexOf("/") + 1) : "machine:";
-
 export async function requireActing(
 	req: Request,
 	op: string,
@@ -201,8 +205,8 @@ export async function requireActing(
 	params: unknown,
 	assertion: unknown,
 ) {
-	const remote = target.agent ? !!splitAddress(target.agent) : !!target.machine;
-	if (!remote) return requireSession(req);
+	if (!(target.agent ? !!splitAddress(target.agent) : !!target.machine))
+		return requireSession(req);
 	if (assertion === undefined)
 		throw err(
 			401,
@@ -222,10 +226,9 @@ export async function act<T extends object = Record<string, unknown>>(
 	target: { agent?: string; machine?: string } = {},
 	opts?: { allowEmpty?: boolean; params?: (raw: T) => unknown },
 ): Promise<T> {
-	const raw = opts?.allowEmpty
-		? await optBody(c.req.raw)
-		: await bodyObj(c.req.raw);
-	const { assertion, ...rest } = raw as Record<string, unknown>;
+	const { assertion, ...rest } = (
+		opts?.allowEmpty ? await optBody(c.req.raw) : await bodyObj(c.req.raw)
+	) as Record<string, unknown>;
 	await requireActing(
 		c.req.raw,
 		op,
@@ -485,11 +488,10 @@ export function mountAuthRoutes(
 	});
 	app.post("/passkeys/register/verify", async (c) => {
 		reqApp();
-		const b = await bodyObj(c.req.raw);
 		const info = await passkeys.verifyRegistration(
 			LOGIN,
 			rpOf(c.req.raw),
-			b.response,
+			(await bodyObj(c.req.raw)).response,
 		);
 		notify.security(
 			"passkey-added",
@@ -541,39 +543,27 @@ export function mountAuthRoutes(
 				}
 			}
 			const rp = rpOf(c.req.raw);
+			const b = binding(
+				approval,
+				decision,
+				body.note as string | undefined,
+				answer,
+			);
 			if (action === "options") {
 				if (approval.outcome)
 					throw err(409, "decided", approval.outcome, { approval });
-				if (!passkeys.has(LOGIN, rp)) return c.json({ register: true });
-				return c.json({
-					options: await passkeys.assertionOptions(
-						LOGIN,
-						rp,
-						binding(
-							approval,
-							decision,
-							body.note as string | undefined,
-							answer,
-						),
-					),
-				});
+				return c.json(
+					passkeys.has(LOGIN, rp)
+						? { options: await passkeys.assertionOptions(LOGIN, rp, b) }
+						: { register: true },
+				);
 			}
 			if (approval.outcome) return c.json({ won: false, approval });
 			const me = deviceOf(c.req.raw);
 			const signed =
 				body.assertion === undefined
 					? sessionSigner(c.req.raw, approval, decision, body)
-					: await passkeys.verifyAssertion(
-							LOGIN,
-							rp,
-							binding(
-								approval,
-								decision,
-								body.note as string | undefined,
-								answer,
-							),
-							body.assertion,
-						);
+					: await passkeys.verifyAssertion(LOGIN, rp, b, body.assertion);
 			rtTouch(agent);
 			const method =
 				signed.method === "passkey session"

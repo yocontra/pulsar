@@ -4,13 +4,11 @@ export function rng(seed: number) {
 	let a = seed >>> 0;
 	return () => {
 		a = (a + 0x6d2b79f5) >>> 0;
-		let t = a;
-		t = Math.imul(t ^ (t >>> 15), t | 1);
+		let t = Math.imul(a ^ (a >>> 15), a | 1);
 		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 }
-
 const rand = rng(1402);
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
 const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
@@ -290,7 +288,6 @@ function addNeeds(a: MockAgent, kind: "approval" | "asked") {
 		a.approval = makeApproval(a, pick(["Bash", "Bash", "Edit", "Write"]));
 	else a.question = pick(D.questions).replace("{pr}", a.pr ?? "1402");
 }
-
 export function makeApproval(a: MockAgent, tool: string): W.Approval {
 	const input: Record<string, unknown> =
 		tool === "Bash"
@@ -328,7 +325,7 @@ export function makeApproval(a: MockAgent, tool: string): W.Approval {
 const PLAN_MD =
 	"## Fix the token refresh race\n\n1. Serialize `refresh()` behind a lock.\n2. Retry the failed request once with the new token.\n3. Add a test that fires 10 parallel requests with an expired token.\n\n```ts\nawait lock.run(() => refresh());\n```";
 const INTERACTIONS = JSON.parse(
-	`{"codex":{"kind":"question","readOnly":true,"tool":"request_user_input","input":{},"prompt":{"kind":"question","questions":[{"id":"env","header":"Env","question":"Which environment should I deploy to?","multiSelect":false,"options":[{"label":"staging"},{"label":"production"}],"allowOther":false}]}},"codex-live":{"kind":"question","tool":"request_user_input","input":{},"prompt":{"kind":"question","questions":[{"id":"env","header":"Env","question":"Which environment should I deploy to?","multiSelect":false,"options":[{"label":"staging"},{"label":"production"}],"allowOther":false}]}},"confirm":{"kind":"confirm","tool":"ui.confirm","input":{},"prompt":{"kind":"confirm","title":"Force-push fix-1378?","message":"This rewrites 3 commits on origin."}},"select":{"kind":"select","tool":"ui.select","input":{},"prompt":{"kind":"select","title":"Deploy where?","options":[{"label":"staging"},{"label":"production","description":"needs a change ticket"}]}},"input":{"kind":"input","tool":"ui.input","input":{},"prompt":{"kind":"input","title":"Commit message","placeholder":"fix: \u2026"}},"question-long":{"questions":[{"question":"Post this issue to acme/widgets? Title: \\"Retry loop re-enters catch() until the stack limit\\". Body: the cause in retry.rs; a note that the recursion is inferred from the code, not reproduced end to end; why no regression test is possible; the proposed fix, bounded to one attempt per error; and an offer to open a PR. Full text: ~/Projects/widgets/drafts/issue-6.md","header":"Issue post","multiSelect":false,"options":[{"label":"Post as written (Recommended)","description":"The agent posts the issue exactly as drafted."},{"label":"Don't post","description":"Keep the local fix and leave it alone upstream."}]}]},"question":[{"question":"Which auth method should the API use?","header":"Auth method","multiSelect":false,"options":[{"label":"OAuth","description":"Sign in with the identity provider"},{"label":"API keys","description":"One key per client"}]},{"question":"Which environments get it first?","header":"Rollout","multiSelect":true,"options":[{"label":"dev"},{"label":"staging"},{"label":"prod"}]}]}`,
+	`{"codex":{"kind":"question","readOnly":true,"tool":"request_user_input","input":{},"prompt":{"kind":"question","questions":[{"id":"env","header":"Env","question":"Which environment should I deploy to?","multiSelect":false,"options":[{"label":"staging"},{"label":"production"}],"allowOther":false}]}},"codex-live":{"kind":"question","tool":"request_user_input","input":{},"prompt":{"kind":"question","questions":[{"id":"env","header":"Env","question":"Which environment should I deploy to?","multiSelect":false,"options":[{"label":"staging"},{"label":"production"}],"allowOther":false}]}},"confirm":{"kind":"confirm","tool":"ui.confirm","input":{},"prompt":{"kind":"confirm","title":"Force-push fix-1378?","message":"This rewrites 3 commits on origin."}},"select":{"kind":"select","tool":"ui.select","input":{},"prompt":{"kind":"select","title":"Deploy where?","options":[{"label":"staging"},{"label":"production","description":"needs a change ticket"}]}},"input":{"kind":"input","tool":"ui.input","input":{},"prompt":{"kind":"input","title":"Commit message","placeholder":"fix: \u2026"}},"question-long":{"questions":[{"question":"Post this issue to acme/widgets? Title: \\"Retry loop re-enters catch() until the stack limit\\". Body: the cause in retry.rs; a note that the recursion is inferred from the code, not reproduced end to end; why no regression test is possible; the proposed fix, bounded to one attempt per error; and an offer to open a PR. Full text: ~/Projects/widgets/drafts/issue-6.md","header":"Issue post","multiSelect":false,"options":[{"label":"Post as written (Recommended)","description":"The agent posts the issue exactly as drafted."},{"label":"Don't post","description":"Keep the local fix and leave it alone upstream."}]}]},"question":[{"question":"Which auth method should the API use?","header":"Auth method","multiSelect":false,"options":[{"label":"OAuth","description":"Sign in with the identity provider"},{"label":"API keys","description":"One key per client"}]},{"question":"Which environments get it first?","header":"Rollout","multiSelect":true,"options":[{"label":"dev"},{"label":"staging"},{"label":"prod"}]}],"codex-choices":[{"id":"approve","label":"Yes, implement this plan","approves":true},{"id":"revise","label":"No, stay in Plan mode","approves":false}],"claude-choices":[{"id":"approve","label":"Approve plan","approves":true},{"id":"keep-planning","label":"Keep planning","approves":false,"feedback":true}]}`,
 ) as Record<string, unknown>;
 
 export function makeInteraction(a: MockAgent, kind: string): W.Approval {
@@ -344,50 +341,42 @@ export function makeInteraction(a: MockAgent, kind: string): W.Approval {
 		state: "pending" as const,
 		sessionRules: null,
 	};
-	if (kind in INTERACTIONS && !kind.startsWith("question"))
+	if (
+		kind in INTERACTIONS &&
+		!kind.startsWith("question") &&
+		!kind.endsWith("-choices")
+	)
 		return {
 			...base,
 			...(INTERACTIONS[kind] as Partial<W.Approval>),
 		} as W.Approval;
 	if (kind.includes("plan")) {
 		const codex = kind !== "plan";
-		const planFile = codex ? null : "~/.claude/plans/fix-token-race.md";
+		const choices = [
+			...(INTERACTIONS[
+				codex ? "codex-choices" : "claude-choices"
+			] as NonNullable<
+				Extract<W.InteractionPrompt, { kind: "plan" }>["choices"]
+			>),
+		];
+		if (kind === "codex-plan-with-clear-context")
+			choices.splice(1, 0, {
+				id: "clear-context",
+				label: "Yes, clear context and implement",
+				approves: true,
+			});
 		return {
 			...base,
 			kind: "plan",
 			tool: codex ? "plan_review" : "ExitPlanMode",
-			input: codex ? {} : { plan: PLAN_MD, planFilePath: planFile },
+			input: codex
+				? {}
+				: { plan: PLAN_MD, planFilePath: "~/.claude/plans/fix-token-race.md" },
 			prompt: {
 				kind: "plan",
 				plan: PLAN_MD,
-				planFile,
-				choices: codex
-					? [
-							{
-								id: "approve",
-								label: "Yes, implement this plan",
-								approves: true,
-							},
-							...(kind === "codex-plan-with-clear-context"
-								? [
-										{
-											id: "clear-context",
-											label: "Yes, clear context and implement",
-											approves: true,
-										},
-									]
-								: []),
-							{ id: "revise", label: "No, stay in Plan mode", approves: false },
-						]
-					: [
-							{ id: "approve", label: "Approve plan", approves: true },
-							{
-								id: "keep-planning",
-								label: "Keep planning",
-								approves: false,
-								feedback: true,
-							},
-						],
+				planFile: codex ? null : "~/.claude/plans/fix-token-race.md",
+				choices,
 			},
 		};
 	}
