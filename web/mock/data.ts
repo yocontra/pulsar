@@ -4,11 +4,13 @@ export function rng(seed: number) {
 	let a = seed >>> 0;
 	return () => {
 		a = (a + 0x6d2b79f5) >>> 0;
-		let t = Math.imul(a ^ (a >>> 15), a | 1);
+		let t = a;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
 		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 }
+
 const rand = rng(1402);
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]!;
 const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
@@ -20,6 +22,7 @@ export interface MockMachine {
 	reason?: string;
 	awaySince?: number;
 }
+
 export interface MockAgent {
 	controlsRevision?: string;
 	id: string;
@@ -54,23 +57,53 @@ export interface MockAgent {
 }
 
 export const NOW0 = Date.now();
-const D = JSON.parse(
-	`{"repos":{"apparish":"https://github.com/acme/apparish","billing":"https://gitlab.com/acme/platform/billing","pulsar":"https://github.com/yocontra/pulsar","docs":"https://git.acme.dev/acme/docs","lighthouse":"https://github.com/acme/lighthouse"},"models":{"claude":["claude-fable-5-2","claude-fable-5-2","claude-opus-5-5","claude-sonnet-5"],"codex":["gpt-5.5","gpt-5.5","gpt-5.5-codex"],"pi":["claude-fable-5-2","gpt-5.5","gemini-3-pro"],"omp":["claude-opus-5-5","gpt-5.5","claude-fable-5-2"],"opencode":["claude-sonnet-5","gpt-5.5","qwen-4-coder"]},"words":"apparish billing docs pulsar lighthouse atlas ember quartz harbor nimbus orchid tundra falcon meridian cobalt saffron juniper aurora basalt cinder delta fjord glacier hollow ion jasper kestrel lumen mosaic nova onyx prairie quill raven sable talon umbra vertex willow xenon yarrow zephyr acorn beacon canyon drift echo flint grove heron","suffix":["","","","-api","-web","-ios","-infra","-ml"],"harnesses":[["claude",0.46],["codex",0.24],["pi",0.1],["omp",0.1],["opencode",0.1]],"things":"auth billing search cache uploads queue router settings invoices webhooks","acts":"reviewing PR #{pr}|fixing issue #{issue}|running the test suite|refactoring the session module|writing migration for {thing}|updating docs for {thing}|investigating flaky {thing} test|bumping dependencies|profiling {thing}|adding telemetry opt-out to {thing}|porting {thing} to the new API","questions":["Should I squash the migration commits before pushing?","Tests pass locally but CI is red on Linux. Rerun or investigate?","Do you want the old endpoint kept for one release?","Ready to merge PR #{pr}?"]}`,
-) as {
-	repos: Record<string, string>;
-	models: Record<string, string[]>;
-	words: string;
-	suffix: string[];
-	harnesses: [string, number][];
-	things: string;
-	acts: string;
-	questions: string[];
+const REPO_URLS: Record<string, string> = {
+	apparish: "https://github.com/acme/apparish",
+	billing: "https://gitlab.com/acme/platform/billing",
+	pulsar: "https://github.com/yocontra/pulsar",
+	docs: "https://git.acme.dev/acme/docs",
+	lighthouse: "https://github.com/acme/lighthouse",
 };
-const ACTIVITIES: (string | null)[] = [...D.acts.split("|"), null, null];
-const THINGS = D.things.split(" ");
+const PROJECT_WORDS =
+	"apparish billing docs pulsar lighthouse atlas ember quartz harbor nimbus orchid tundra falcon meridian cobalt saffron juniper aurora basalt cinder delta fjord glacier hollow ion jasper kestrel lumen mosaic nova onyx prairie quill raven sable talon umbra vertex willow xenon yarrow zephyr acorn beacon canyon drift echo flint grove heron".split(
+		" ",
+	);
+const PROJECT_SUFFIX = ["", "", "", "-api", "-web", "-ios", "-infra", "-ml"];
+const HARNESSES = [
+	["claude", 0.46],
+	["codex", 0.24],
+	["pi", 0.1],
+	["omp", 0.1],
+	["opencode", 0.1],
+] as const;
+const MODELS: Record<string, string[]> = {
+	claude: [
+		"claude-fable-5-2",
+		"claude-fable-5-2",
+		"claude-opus-5-5",
+		"claude-sonnet-5",
+	],
+	codex: ["gpt-5.5", "gpt-5.5", "gpt-5.5-codex"],
+	pi: ["claude-fable-5-2", "gpt-5.5", "gemini-3-pro"],
+	omp: ["claude-opus-5-5", "gpt-5.5", "claude-fable-5-2"],
+	opencode: ["claude-sonnet-5", "gpt-5.5", "qwen-4-coder"],
+};
+const ACTIVITIES = [
+	..."reviewing PR #{pr}|fixing issue #{issue}|running the test suite|refactoring the session module|writing migration for {thing}|updating docs for {thing}|investigating flaky {thing} test|bumping dependencies|profiling {thing}|adding telemetry opt-out to {thing}|porting {thing} to the new API".split(
+		"|",
+	),
+	null,
+	null,
+];
+const THINGS =
+	"auth billing search cache uploads queue router settings invoices webhooks".split(
+		" ",
+	);
 const BRANCH_PREFIX = "fix feat chore refactor perf".split(" ");
 
-function weighted(table: readonly (readonly [string, number])[]) {
+function weighted<T extends string>(
+	table: readonly (readonly [T, number])[],
+): T {
 	let r = rand();
 	for (const [v, w] of table) {
 		r -= w;
@@ -112,27 +145,24 @@ export const machineReason = (m: MockMachine, now = Date.now()) =>
 		: m.reason;
 
 const projects: string[] = [];
-for (const w of D.words.split(" ")) {
+for (const w of PROJECT_WORDS) {
 	projects.push(w);
-	const s = pick(D.suffix);
+	const s = pick(PROJECT_SUFFIX);
 	if (s) projects.push(w + s);
 }
 
 export const agents: MockAgent[] = [];
 export const agentById = new Map<string, MockAgent>();
-const wakeFor = (
+
+function wakeFor(
 	a: Pick<MockAgent, "inbound" | "reach">,
 	m: MockMachine,
-): W.Wake =>
-	m.link === "asleep" || m.link === "daemon-down"
-		? "queued"
-		: a.inbound === "refuse"
-			? "refuses"
-			: a.inbound === "hold"
-				? "held"
-				: a.reach === "pull"
-					? "inbox-only"
-					: "wakes";
+): W.Wake {
+	if (m.link === "asleep" || m.link === "daemon-down") return "queued";
+	if (a.inbound === "refuse") return "refuses";
+	if (a.inbound === "hold") return "held";
+	return a.reach === "pull" ? "inbox-only" : "wakes";
+}
 
 let prCounter = 1300;
 export function makeAgent(
@@ -140,8 +170,8 @@ export function makeAgent(
 	project: string,
 	over: Partial<MockAgent> = {},
 ): MockAgent {
-	const harness = over.harness ?? weighted(D.harnesses);
-	const model = over.model ?? pick(D.models[harness] ?? ["gpt-5.5"]);
+	const harness = over.harness ?? weighted(HARNESSES);
+	const model = over.model ?? pick(MODELS[harness] ?? ["gpt-5.5"]);
 	const thing = pick(THINGS);
 	const issue = int(900, 2100);
 	const pr = rand() < 0.45 ? String(prCounter++) : null;
@@ -182,7 +212,7 @@ export function makeAgent(
 		branch,
 		worktree: rand() < 0.4 ? `wt-${int(1, 12)}` : null,
 		pr,
-		repoUrl: D.repos[project] ?? null,
+		repoUrl: REPO_URLS[project] ?? null,
 		tags: [],
 		status,
 		activity,
@@ -221,25 +251,65 @@ const fixAgent = (over: Partial<MockAgent>) =>
 		fixed: true,
 		...over,
 	});
-const FIX_SPECS = JSON.parse(
-	`{"auth":{"name":"apparish-auth","harness":"claude","model":"claude-fable-5-2","branch":"fix-1378","pr":"1402","worktree":"wt-7","status":"needs-you","needs":"approval","activity":"fixing #1378 token refresh race","rollingSummary":"Serialized token refresh behind Mutex; 12 tests passing","lastOff":-12000,"sinceOff":-252000,"tags":["workstream:auth","role:author","issue:1378"]},"codex":{"name":"codex@apparish","harness":"codex","model":"gpt-5.5","branch":"feat/billing","pr":"1402","worktree":null,"status":"busy","activity":"reviewing PR #1402","rollingSummary":"Auditing billing webhook idempotency & PR #1402 edge cases","lastOff":1000,"sinceOff":-192000,"tags":["role:reviewer"]},"omp":{"name":"omp@apparish","harness":"omp","model":"claude-opus-5-5","branch":"main","pr":null,"repoUrl":null,"worktree":null,"status":"idle","activity":null,"rollingSummary":"Completed session routing cleanup on main","lastOff":-2400000,"sinceOff":-2400000,"tags":[]},"xss":{"name":"xss<img src=x onerror=\\"window.__xss=1\\">","harness":"claude","model":"claude-sonnet-5","branch":"fix/<script>window.__xss=2</script>","pr":null,"worktree":null,"status":"idle","activity":"<b onmouseover=\\"window.__xss=3\\">bold?</b> & \\"quotes\\"","lastOff":-900000,"sinceOff":-900000,"tags":["fixture:xss"]}}`,
-) as Record<
-	"auth" | "codex" | "omp" | "xss",
-	Partial<MockAgent> & { lastOff: number; sinceOff: number }
->;
-const mkFix = (k: keyof typeof FIX_SPECS) => {
-	const { lastOff, sinceOff, ...rest } = FIX_SPECS[k];
-	return fixAgent({
-		...rest,
-		lastActive: NOW0 + lastOff,
-		statusSince: NOW0 + sinceOff,
-	});
-};
 export const FIX = {
-	auth: mkFix("auth"),
-	codex: mkFix("codex"),
-	omp: mkFix("omp"),
-	xss: mkFix("xss"),
+	auth: fixAgent({
+		name: "apparish-auth",
+		harness: "claude",
+		model: "claude-fable-5-2",
+		branch: "fix-1378",
+		pr: "1402",
+		worktree: "wt-7",
+		status: "needs-you",
+		needs: "approval",
+		activity: "fixing #1378 token refresh race",
+		rollingSummary: "Serialized token refresh behind Mutex; 12 tests passing",
+		lastActive: NOW0 - 12_000,
+		statusSince: NOW0 - 252_000,
+		tags: ["workstream:auth", "role:author", "issue:1378"],
+	}),
+	codex: fixAgent({
+		name: "codex@apparish",
+		harness: "codex",
+		model: "gpt-5.5",
+		branch: "feat/billing",
+		pr: "1402",
+		worktree: null,
+		status: "busy",
+		activity: "reviewing PR #1402",
+		rollingSummary:
+			"Auditing billing webhook idempotency & PR #1402 edge cases",
+		lastActive: NOW0 + 1_000,
+		statusSince: NOW0 - 192_000,
+		tags: ["role:reviewer"],
+	}),
+	omp: fixAgent({
+		name: "omp@apparish",
+		harness: "omp",
+		model: "claude-opus-5-5",
+		branch: "main",
+		pr: null,
+		repoUrl: null,
+		worktree: null,
+		status: "idle",
+		activity: null,
+		rollingSummary: "Completed session routing cleanup on main",
+		lastActive: NOW0 - 2_400_000,
+		statusSince: NOW0 - 2_400_000,
+		tags: [],
+	}),
+	xss: fixAgent({
+		name: 'xss<img src=x onerror="window.__xss=1">',
+		harness: "claude",
+		model: "claude-sonnet-5",
+		branch: "fix/<script>window.__xss=2</script>",
+		pr: null,
+		worktree: null,
+		status: "idle",
+		activity: '<b onmouseover="window.__xss=3">bold?</b> & "quotes"',
+		lastActive: NOW0 - 900_000,
+		statusSince: NOW0 - 900_000,
+		tags: ["fixture:xss"],
+	}),
 };
 FIX.codex.lineage = {
 	parentId: FIX.auth.id,
@@ -249,14 +319,14 @@ FIX.codex.lineage = {
 
 const studioProjects =
 	"apparish billing docs pulsar lighthouse atlas ember".split(" ");
-while (agents.filter((a) => a.machine === "studio").length < 42)
-	makeAgent(
-		studio,
+while (agents.filter((a) => a.machine === "studio").length < 42) {
+	const project =
 		agents.filter((a) => a.machine === "studio").length < 7
 			? "apparish"
-			: pick(studioProjects.slice(1)),
-		{ fixed: true },
-	);
+			: pick(studioProjects.slice(1));
+	makeAgent(studio, project, { fixed: true });
+}
+
 for (const m of machines) {
 	if (m.name === "studio") continue;
 	const count =
@@ -281,13 +351,20 @@ for (const m of machines) {
 		);
 }
 
+const QUESTIONS = [
+	"Should I squash the migration commits before pushing?",
+	"Tests pass locally but CI is red on Linux. Rerun or investigate?",
+	"Do you want the old endpoint kept for one release?",
+	"Ready to merge PR #{pr}?",
+];
 function addNeeds(a: MockAgent, kind: "approval" | "asked") {
 	a.status = "needs-you";
 	a.needs = kind;
 	if (kind === "approval")
 		a.approval = makeApproval(a, pick(["Bash", "Bash", "Edit", "Write"]));
-	else a.question = pick(D.questions).replace("{pr}", a.pr ?? "1402");
+	else a.question = pick(QUESTIONS).replace("{pr}", a.pr ?? "1402");
 }
+
 export function makeApproval(a: MockAgent, tool: string): W.Approval {
 	const input: Record<string, unknown> =
 		tool === "Bash"
@@ -322,12 +399,6 @@ export function makeApproval(a: MockAgent, tool: string): W.Approval {
 	};
 }
 
-const PLAN_MD =
-	"## Fix the token refresh race\n\n1. Serialize `refresh()` behind a lock.\n2. Retry the failed request once with the new token.\n3. Add a test that fires 10 parallel requests with an expired token.\n\n```ts\nawait lock.run(() => refresh());\n```";
-const INTERACTIONS = JSON.parse(
-	`{"codex":{"kind":"question","readOnly":true,"tool":"request_user_input","input":{},"prompt":{"kind":"question","questions":[{"id":"env","header":"Env","question":"Which environment should I deploy to?","multiSelect":false,"options":[{"label":"staging"},{"label":"production"}],"allowOther":false}]}},"codex-live":{"kind":"question","tool":"request_user_input","input":{},"prompt":{"kind":"question","questions":[{"id":"env","header":"Env","question":"Which environment should I deploy to?","multiSelect":false,"options":[{"label":"staging"},{"label":"production"}],"allowOther":false}]}},"confirm":{"kind":"confirm","tool":"ui.confirm","input":{},"prompt":{"kind":"confirm","title":"Force-push fix-1378?","message":"This rewrites 3 commits on origin."}},"select":{"kind":"select","tool":"ui.select","input":{},"prompt":{"kind":"select","title":"Deploy where?","options":[{"label":"staging"},{"label":"production","description":"needs a change ticket"}]}},"input":{"kind":"input","tool":"ui.input","input":{},"prompt":{"kind":"input","title":"Commit message","placeholder":"fix: \u2026"}},"question-long":{"questions":[{"question":"Post this issue to acme/widgets? Title: \\"Retry loop re-enters catch() until the stack limit\\". Body: the cause in retry.rs; a note that the recursion is inferred from the code, not reproduced end to end; why no regression test is possible; the proposed fix, bounded to one attempt per error; and an offer to open a PR. Full text: ~/Projects/widgets/drafts/issue-6.md","header":"Issue post","multiSelect":false,"options":[{"label":"Post as written (Recommended)","description":"The agent posts the issue exactly as drafted."},{"label":"Don't post","description":"Keep the local fix and leave it alone upstream."}]}]},"question":[{"question":"Which auth method should the API use?","header":"Auth method","multiSelect":false,"options":[{"label":"OAuth","description":"Sign in with the identity provider"},{"label":"API keys","description":"One key per client"}]},{"question":"Which environments get it first?","header":"Rollout","multiSelect":true,"options":[{"label":"dev"},{"label":"staging"},{"label":"prod"}]}],"codex-choices":[{"id":"approve","label":"Yes, implement this plan","approves":true},{"id":"revise","label":"No, stay in Plan mode","approves":false}],"claude-choices":[{"id":"approve","label":"Approve plan","approves":true},{"id":"keep-planning","label":"Keep planning","approves":false,"feedback":true}]}`,
-) as Record<string, unknown>;
-
 export function makeInteraction(a: MockAgent, kind: string): W.Approval {
 	const base = {
 		requestId: `ix_${shortId()}`,
@@ -341,67 +412,172 @@ export function makeInteraction(a: MockAgent, kind: string): W.Approval {
 		state: "pending" as const,
 		sessionRules: null,
 	};
-	if (
-		kind in INTERACTIONS &&
-		!kind.startsWith("question") &&
-		!kind.endsWith("-choices")
-	)
-		return {
-			...base,
-			...(INTERACTIONS[kind] as Partial<W.Approval>),
-		} as W.Approval;
-	if (kind.includes("plan")) {
-		const codex = kind !== "plan";
-		const choices = [
-			...(INTERACTIONS[
-				codex ? "codex-choices" : "claude-choices"
-			] as NonNullable<
-				Extract<W.InteractionPrompt, { kind: "plan" }>["choices"]
-			>),
-		];
-		if (kind === "codex-plan-with-clear-context")
-			choices.splice(1, 0, {
-				id: "clear-context",
-				label: "Yes, clear context and implement",
-				approves: true,
-			});
-		return {
-			...base,
-			kind: "plan",
-			tool: codex ? "plan_review" : "ExitPlanMode",
-			input: codex
-				? {}
-				: { plan: PLAN_MD, planFilePath: "~/.claude/plans/fix-token-race.md" },
-			prompt: {
-				kind: "plan",
-				plan: PLAN_MD,
-				planFile: codex ? null : "~/.claude/plans/fix-token-race.md",
-				choices,
-			},
-		};
-	}
-	type Q = {
-		question: string;
-		header: string;
-		multiSelect: boolean;
-		options: { label: string; description?: string }[];
-	};
-	const rawQs =
-		kind === "question-long"
-			? (INTERACTIONS["question-long"] as { questions: Q[] }).questions
-			: (INTERACTIONS.question as Q[]);
-	const questions = rawQs.map((q) => ({
-		...q,
-		id: q.question,
-		allowOther: true,
-	}));
-	return {
+	const askQ = (
+		questions: Array<{
+			question: string;
+			header: string;
+			multiSelect: boolean;
+			options: Array<{ label: string; description?: string }>;
+		}>,
+	): W.Approval => ({
 		...base,
 		kind: "question",
 		tool: "AskUserQuestion",
 		input: { questions },
-		prompt: { kind: "question", questions },
-	};
+		prompt: {
+			kind: "question",
+			questions: questions.map((q) => ({
+				...q,
+				id: q.question,
+				allowOther: true,
+			})),
+		},
+	});
+	if (kind === "codex" || kind === "codex-live")
+		return {
+			...base,
+			kind: "question",
+			...(kind === "codex" ? { readOnly: true as const } : {}),
+			tool: "request_user_input",
+			input: {},
+			prompt: {
+				kind: "question",
+				questions: [
+					{
+						id: "env",
+						header: "Env",
+						question: "Which environment should I deploy to?",
+						multiSelect: false,
+						options: [{ label: "staging" }, { label: "production" }],
+						allowOther: false,
+					},
+				],
+			},
+		};
+	if (
+		kind === "plan" ||
+		kind === "codex-plan" ||
+		kind === "codex-plan-with-clear-context"
+	) {
+		const codex = kind !== "plan";
+		const input = {
+			plan: "## Fix the token refresh race\n\n1. Serialize `refresh()` behind a lock.\n2. Retry the failed request once with the new token.\n3. Add a test that fires 10 parallel requests with an expired token.\n\n```ts\nawait lock.run(() => refresh());\n```",
+			planFilePath: codex ? null : "~/.claude/plans/fix-token-race.md",
+		};
+		return {
+			...base,
+			kind: "plan",
+			tool: codex ? "plan_review" : "ExitPlanMode",
+			input: codex ? {} : input,
+			prompt: {
+				kind: "plan",
+				plan: input.plan,
+				planFile: input.planFilePath,
+				choices: codex
+					? [
+							{
+								id: "approve",
+								label: "Yes, implement this plan",
+								approves: true,
+							},
+							...(kind === "codex-plan-with-clear-context"
+								? [
+										{
+											id: "clear-context",
+											label: "Yes, clear context and implement",
+											approves: true,
+										},
+									]
+								: []),
+							{ id: "revise", label: "No, stay in Plan mode", approves: false },
+						]
+					: [
+							{ id: "approve", label: "Approve plan", approves: true },
+							{
+								id: "keep-planning",
+								label: "Keep planning",
+								approves: false,
+								feedback: true,
+							},
+						],
+			},
+		};
+	}
+	if (kind === "confirm")
+		return {
+			...base,
+			kind: "confirm",
+			tool: "ui.confirm",
+			input: {},
+			prompt: {
+				kind: "confirm",
+				title: "Force-push fix-1378?",
+				message: "This rewrites 3 commits on origin.",
+			},
+		};
+	if (kind === "select")
+		return {
+			...base,
+			kind: "select",
+			tool: "ui.select",
+			input: {},
+			prompt: {
+				kind: "select",
+				title: "Deploy where?",
+				options: [
+					{ label: "staging" },
+					{ label: "production", description: "needs a change ticket" },
+				],
+			},
+		};
+	if (kind === "input")
+		return {
+			...base,
+			kind: "input",
+			tool: "ui.input",
+			input: {},
+			prompt: {
+				kind: "input",
+				title: "Commit message",
+				placeholder: "fix: …",
+			},
+		};
+	if (kind === "question-long")
+		return askQ([
+			{
+				question:
+					'Post this issue to acme/widgets? Title: "Retry loop re-enters catch() until the stack limit". Body: the cause in retry.rs; a note that the recursion is inferred from the code, not reproduced end to end; why no regression test is possible; the proposed fix, bounded to one attempt per error; and an offer to open a PR. Full text: ~/Projects/widgets/drafts/issue-6.md',
+				header: "Issue post",
+				multiSelect: false,
+				options: [
+					{
+						label: "Post as written (Recommended)",
+						description: "The agent posts the issue exactly as drafted.",
+					},
+					{
+						label: "Don't post",
+						description: "Keep the local fix and leave it alone upstream.",
+					},
+				],
+			},
+		]);
+	return askQ([
+		{
+			question: "Which auth method should the API use?",
+			header: "Auth method",
+			multiSelect: false,
+			options: [
+				{ label: "OAuth", description: "Sign in with the identity provider" },
+				{ label: "API keys", description: "One key per client" },
+			],
+		},
+		{
+			question: "Which environments get it first?",
+			header: "Rollout",
+			multiSelect: true,
+			options: [{ label: "dev" }, { label: "staging" }, { label: "prod" }],
+		},
+	]);
 }
 
 export const README_POOL = process.env.PULSAR_MOCK_POOL === "small";

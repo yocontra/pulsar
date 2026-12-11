@@ -34,18 +34,28 @@ async function openApp(page: Page) {
 	});
 }
 
+const watchers = new WeakMap<Page, { loads: number; failed: boolean }>();
+
 async function watch(page: Page) {
 	const seen = { loads: 0, failed: false };
-	page.on("load", () => seen.loads++);
-	await page.exposeFunction("__sawFailure", () => {
-		seen.failed = true;
-	});
+	const first = !watchers.has(page);
+	watchers.set(page, seen);
 	const observe = () =>
 		new MutationObserver(() => {
 			if (document.querySelector(".st-fail, #boot-error:not([hidden])"))
 				(window as unknown as { __sawFailure: () => void }).__sawFailure();
 		}).observe(document, { childList: true, subtree: true, attributes: true });
-	await page.addInitScript(observe);
+	if (first) {
+		page.on("load", () => {
+			const cur = watchers.get(page);
+			if (cur) cur.loads++;
+		});
+		await page.exposeFunction("__sawFailure", () => {
+			const cur = watchers.get(page);
+			if (cur) cur.failed = true;
+		});
+		await page.addInitScript(observe);
+	}
 	await page.evaluate(observe);
 	return seen;
 }

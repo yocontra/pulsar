@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import type * as W from "../../src/http/wire.ts";
 import { parseLaunchParams } from "../../src/service/launch.ts";
 import { agentById, agents, machineByName, makeAgent } from "./data.ts";
-import { badRequest, notFound, param, requireActing, rtAdded } from "./http.ts";
+import { badRequest, notFound, requireActing, rtAdded } from "./http.ts";
 import { broadcastEvent } from "./sse.ts";
 
 const HARNESSES: [W.LaunchHarness, string][] = [
@@ -68,12 +68,12 @@ const refs = (cwd: string): W.LaunchRefs =>
 		: {
 				root: cwd,
 				current: "main",
-				branches: ["main", "release/2.0", "fix/flaky-login", "origin/main"].map(
-					(name) => ({
-						name,
-						remote: name.startsWith("origin/"),
-					}),
-				),
+				branches: [
+					{ name: "main", remote: false },
+					{ name: "release/2.0", remote: false },
+					{ name: "fix/flaky-login", remote: false },
+					{ name: "origin/main", remote: true },
+				],
 			};
 
 function setState(id: string, patch: Partial<W.LaunchState>) {
@@ -86,7 +86,7 @@ function setState(id: string, patch: Partial<W.LaunchState>) {
 function advance(id: string, stepMs: number) {
 	const r = runs.get(id);
 	if (!r) return;
-	const { state: s, params: p } = r;
+	const s = r.state;
 	const next = (step: W.LaunchStep, patch: Partial<W.LaunchState> = {}) =>
 		setTimeout(() => {
 			setState(id, { step, ...patch });
@@ -94,45 +94,47 @@ function advance(id: string, stepMs: number) {
 		}, stepMs);
 	if (s.step === "worktree") return next("starting");
 	if (s.step === "starting") {
-		if (p.cwd.includes("auth-required") && !p.native)
+		if (r.params.cwd.includes("auth-required") && !r.params.native)
 			return next("failed", {
 				error:
 					"Managed ACP needs sign-in. Your first message is still in the draft.",
 				nativeFallback: true,
 			});
 		if (
-			(p.model && p.model !== `${s.machine}-model`) ||
-			(p.effort && p.effort !== "high")
+			(r.params.model && r.params.model !== `${s.machine}-model`) ||
+			(r.params.effort && r.params.effort !== "high")
 		)
 			return next("failed", {
 				error:
 					"The provider refused first-turn settings; your message was not sent.",
 			});
-		if (p.cwd.includes("fail"))
+		if (r.params.cwd.includes("fail"))
 			return next("failed", {
 				error: `${HARNESSES.find(([h]) => h === s.harness)?.[1]} exited: command not found`,
 			});
 		return next("waiting");
 	}
 	if (s.step === "waiting") {
-		if (p.cwd.includes("trust") && !s.detail?.startsWith("answered"))
+		if (r.params.cwd.includes("trust") && !s.detail?.startsWith("answered"))
 			return next("terminal", {
 				detail: "Waiting in the terminal: folder trust",
 			});
 		const project = baseName(s.cwd);
-		const lineage: W.AgentLineage | undefined = p.parentAgentId
+		const lineage: W.AgentLineage | undefined = r.params.parentAgentId
 			? {
-					parentId: p.parentAgentId,
-					parentName: agentById.get(p.parentAgentId)?.name ?? p.parentAgentId,
-					kind: p.lineageKind ?? "spawn",
+					parentId: r.params.parentAgentId,
+					parentName:
+						agentById.get(r.params.parentAgentId)?.name ??
+						r.params.parentAgentId,
+					kind: r.params.lineageKind ?? "spawn",
 				}
 			: undefined;
 		const a = makeAgent(machineByName.get(s.machine)!, project, {
 			harness: s.harness,
-			...(p.resumeSessionId && s.harness === "pi"
+			...(r.params.resumeSessionId && s.harness === "pi"
 				? { id: `pi:pid:${resumedPid++}` }
 				: {}),
-			name: p.name ?? `${s.harness}@${project}`,
+			name: r.params.name ?? `${s.harness}@${project}`,
 			status: "idle",
 			lastActive: Date.now(),
 			statusSince: Date.now(),
@@ -144,7 +146,7 @@ function advance(id: string, stepMs: number) {
 		});
 		rtAdded.add(a);
 		setState(id, { agentId: a.id, detail: null });
-		return next(p.prompt ? "sending" : "done");
+		return next(r.params.prompt ? "sending" : "done");
 	}
 	if (s.step === "sending") return next("done", { sent: true });
 }
@@ -167,10 +169,10 @@ export function mountLaunchRoutes(
 		});
 	});
 	app.get("/machines/:m/projects", (c) =>
-		c.json(options(machineOf(param(c, "m")))),
+		c.json(options(machineOf(c.req.param("m")))),
 	);
 	app.get("/machines/:m/refs", (c) => {
-		machineOf(param(c, "m"));
+		machineOf(c.req.param("m"));
 		const cwd = c.req.query("cwd");
 		if (!cwd) throw badRequest("cwd: required");
 		return c.json(refs(cwd));

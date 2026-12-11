@@ -29,7 +29,13 @@ export interface SseDeps {
 	wakeTotals: (rows: MockAgent[]) => Record<W.Wake, number>;
 	sortAgents: (list: MockAgent[], sort?: W.AgentSort) => MockAgent[];
 	sent: Map<string, unknown>;
-	receiptsOf: (s: never) => W.ReceiptsPage;
+	receiptsOf: (
+		s: never,
+	) => Omit<
+		W.ReceiptsPage,
+		"items" | "total" | "replies" | "nextCursor" | "message" | "totals"
+	> &
+		W.ReceiptsPage;
 	advanceReceipts: (now: number) => void;
 }
 let deps!: SseDeps;
@@ -110,6 +116,7 @@ const compareKey = (value: unknown) =>
 			? Math.floor(v / 60_000)
 			: v,
 	);
+
 type WithoutFull<T> = T extends unknown ? Omit<T, "full"> : never;
 function whole<K extends W.ServerEventName>(
 	event: K,
@@ -123,6 +130,7 @@ function whole<K extends W.ServerEventName>(
 		diff: (prev) => (prev.get("") === state.get("") ? null : payload),
 	};
 }
+
 function list(
 	event: "tree" | "children",
 	head: Record<string, unknown>,
@@ -131,58 +139,69 @@ function list(
 	const state = new Map(items.map((n) => [n.id, compareKey(n)]));
 	const ids = items.map((n) => n.id);
 	state.set("", JSON.stringify(ids));
+	const full: W.ListUpdate<W.TreeNode> = {
+		full: true,
+		items,
+		total: items.length,
+	};
 	return {
 		event,
-		full: { ...head, full: true, items, total: items.length },
+		full: { ...head, ...full },
 		state,
 		diff: (prev) => {
 			const changed = items.filter((n) => prev.get(n.id) !== state.get(n.id));
 			const removed = [...prev.keys()].filter(
 				(id) => id !== "" && !state.has(id),
 			);
-			return !changed.length &&
-				!removed.length &&
-				prev.get("") === state.get("")
-				? null
-				: { ...head, items: changed, removed, order: ids, total: items.length };
+			if (!changed.length && !removed.length && prev.get("") === state.get(""))
+				return null;
+			return {
+				...head,
+				items: changed,
+				removed,
+				order: ids,
+				total: items.length,
+			};
 		},
 	};
 }
-const safe = <T>(fn: () => T, fallback: T): T => {
+
+function safe<T>(fn: () => T, fallback: T): T {
 	try {
 		return fn();
 	} catch {
 		return fallback;
 	}
-};
+}
 
 export function compute(key: string): Computed | null {
 	const [kind, a = "", b = "", c = "", d = ""] = JSON.parse(key) as [
 		TopicKind,
 		...string[],
 	];
-	const handlers: Record<TopicKind, () => Computed | null> = {
-		attention: () => whole("attention", deps.attention()),
-		tree: () =>
-			list(
+	switch (kind) {
+		case "attention":
+			return whole("attention", deps.attention());
+		case "tree":
+			return list(
 				"tree",
 				{ group: a, filter: b },
 				deps.treeNodes(a as W.TreeGroup, b || undefined),
-			),
-		children: () =>
-			list(
+			);
+		case "children":
+			return list(
 				"children",
 				{ nodeId: a, filter: b },
 				safe(() => deps.childNodes(a, b || undefined), []),
-			),
-		agent: () => {
+			);
+		case "agent": {
 			const ag = agentById.get(a);
 			return whole("agent", {
 				id: a,
 				agent: ag && ag.status !== "offline" ? deps.row(ag) : null,
 			});
-		},
-		query: () => {
+		}
+		case "query": {
 			const rows = deps.matching(a);
 			return whole("query", {
 				selector: a,
@@ -190,9 +209,10 @@ export function compute(key: string): Computed | null {
 				machines: new Set(rows.map((r) => r.machineId)).size,
 				totals: deps.wakeTotals(rows),
 			});
-		},
-		results: () => {
-			const [offset, limit] = [Number(c) || 0, Number(d) || 50];
+		}
+		case "results": {
+			const offset = Number(c) || 0;
+			const limit = Number(d) || 50;
 			const all = deps.sortAgents(deps.matching(a), b as W.AgentSort);
 			return whole("results", {
 				selector: a,
@@ -203,8 +223,8 @@ export function compute(key: string): Computed | null {
 				total: all.length,
 				machines: new Set(all.map((x) => x.machineId)).size,
 			});
-		},
-		receipts: () => {
+		}
+		case "receipts": {
 			const s = deps.sent.get(a);
 			return whole(
 				"receipts",
@@ -212,11 +232,12 @@ export function compute(key: string): Computed | null {
 					? { messageId: a, ...deps.receiptsOf(s as never) }
 					: { messageId: a, missing: true },
 			);
-		},
-		transcript: () => null,
-		queue: () => whole("queue", { ...queueList(a) }),
-	};
-	return handlers[kind]();
+		}
+		case "transcript":
+			return null;
+		case "queue":
+			return whole("queue", { ...queueList(a) });
+	}
 }
 
 export const frame = (
@@ -225,6 +246,7 @@ export const frame = (
 	data: unknown,
 ) =>
 	`id: ${bootState.id}.${stream.id}.${++bootState.seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
 export function write<K extends W.ServerEventName>(
 	stream: Stream,
 	event: K,
@@ -238,6 +260,7 @@ export function write<K extends W.ServerEventName>(
 	}
 	stream.push?.(frame(stream, event, data));
 }
+
 function snapshot(stream: Stream, key: string, resuming = false) {
 	const c = compute(key);
 	if (!c) {
@@ -250,6 +273,7 @@ function snapshot(stream: Stream, key: string, resuming = false) {
 	stream.topics.set(key, c.state);
 	stream.push?.(frame(stream, c.event, { ...c.full, full: true }));
 }
+
 export function setSubscription(stream: Stream, sub: W.Subscription) {
 	const next = topicsOf(sub);
 	stream.sub = sub;
@@ -257,6 +281,7 @@ export function setSubscription(stream: Stream, sub: W.Subscription) {
 		if (!next.includes(key)) stream.topics.delete(key);
 	for (const key of next) if (!stream.topics.has(key)) snapshot(stream, key);
 }
+
 export function refresh(stream: Stream) {
 	for (const [key, prev] of stream.topics) {
 		if (prev === null) continue;
@@ -332,40 +357,47 @@ export function openStream(req: Request): Response {
 	});
 }
 
-const SUB_KEYS = new Set(
-	"expanded window session query results receipts changes subagents queue git".split(
-		" ",
-	),
-);
+const SUB_KEYS = new Set([
+	"expanded",
+	"window",
+	"session",
+	"query",
+	"results",
+	"receipts",
+	"changes",
+	"subagents",
+	"queue",
+	"git",
+]);
 export function parseSubscription(raw: unknown): W.Subscription {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw))
 		throw badRequest("the body must be a JSON object");
 	const o = raw as Record<string, unknown>;
 	for (const k of Object.keys(o))
 		if (!SUB_KEYS.has(k)) throw badRequest(`request: unrecognized key "${k}"`);
-	const strs = (k: string) => {
+	const strings = (k: string) => {
 		const v = o[k] ?? [];
 		if (!Array.isArray(v) || !v.every((x) => typeof x === "string"))
 			throw badRequest(`${k}: expected an array of strings`);
 		return v as string[];
 	};
-	const nstr = (k: string) => {
+	const nullableString = (k: string) => {
 		const v = o[k] ?? null;
 		if (v !== null && typeof v !== "string")
 			throw badRequest(`${k}: expected a string or null`);
 		return v as string | null;
 	};
 	return {
-		expanded: strs("expanded"),
+		expanded: strings("expanded"),
 		window: (o.window ?? null) as W.Subscription["window"],
-		session: nstr("session"),
-		query: nstr("query"),
+		session: nullableString("session"),
+		query: nullableString("query"),
 		results: (o.results ?? null) as W.Subscription["results"],
-		receipts: strs("receipts"),
+		receipts: strings("receipts"),
 		changes: (o.changes ?? null) as W.Subscription["changes"],
-		subagents: strs("subagents"),
-		queue: strs("queue"),
-		git: strs("git"),
+		subagents: strings("subagents"),
+		queue: strings("queue"),
+		git: strings("git"),
 	};
 }
 
@@ -402,7 +434,7 @@ setInterval(() => {
 					(f) => f.hold && f.path === `/agents/${a.id}/transcript`,
 				) &&
 				a.status !== "offline" &&
-				(!a.fixed || a !== FIX.xss)
+				(a.fixed ? a !== FIX.xss : true)
 			) {
 				const events = transcriptStep(a);
 				if (events.length) write(s, "transcript", { agent: a.id, events });

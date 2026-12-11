@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type * as W from "../../src/http/wire.ts";
 import { agents } from "./data.ts";
-import { act, badRequest, must, notFound, param } from "./http.ts";
+import { act, badRequest, notFound } from "./http.ts";
 import { refreshAllStreams } from "./sse.ts";
 
 interface MockLaneState {
@@ -14,6 +14,7 @@ const mockScheduleRuns = new Map<string, W.ScheduleRunInfo[]>();
 const mockWorkflows = new Map<string, W.WorkflowInfo>();
 let mockWorkflowRuns: W.WorkflowRunInfo[] = [];
 let mockFdSeq = 0;
+
 export const mockHitl = new Map<string, W.HitlRequestInfo>();
 const guardrailsState = { rules: [] as W.CommandRule[] };
 
@@ -22,7 +23,7 @@ const makeTask = (
 	id: string,
 	title: string,
 	now: number,
-	ex: Partial<W.LaneTaskInfo> = {},
+	extra: Partial<W.LaneTaskInfo> = {},
 ): W.LaneTaskInfo => ({
 	id,
 	laneSlug,
@@ -41,13 +42,13 @@ const makeTask = (
 	error: null,
 	createdAt: now,
 	updatedAt: now,
-	...ex,
+	...extra,
 });
 const makeSchedule = (
 	id: string,
 	name: string,
 	now: number,
-	ex: Partial<W.ScheduleInfo> = {},
+	extra: Partial<W.ScheduleInfo> = {},
 ): W.ScheduleInfo => ({
 	id,
 	name,
@@ -65,7 +66,7 @@ const makeSchedule = (
 	createdBy: "user:you",
 	createdAt: now,
 	updatedAt: now,
-	...ex,
+	...extra,
 });
 function summarizeLane(s: MockLaneState): W.LaneSummary {
 	const counts: W.LaneSummary["counts"] = {
@@ -88,9 +89,6 @@ export function seedMockFlightDeck() {
 	mockWorkflowRuns = [];
 	mockFdSeq = 0;
 	const now = Date.now();
-	const taskSeeds = JSON.parse(
-		`[["t_mutex","Wrap refresh() in Mutex lock",3500000,{"description":"Prevent duplicate token refresh races across concurrent calls.","status":"done","priority":20,"files":["src/auth/refresh.ts"],"ownerId":"claude:auth-1","ownerName":"apparish-auth","attempts":1,"result":"Merged commit 9b7e4d2"},900000],["t_verify","Run adversarial concurrency check",3400000,{"description":"Verify zero session revival during simultaneous logout.","status":"claimed","priority":10,"deps":["t_mutex"],"files":["test/auth-refresh.test.ts"],"ownerId":"codex:app-1","ownerName":"codex@apparish","attempts":1},180000],["t_docs","Update security runbook",3300000,{"deps":["t_verify"],"files":["docs/security.md"]},null]]`,
-	) as [string, string, number, Partial<W.LaneTaskInfo>, number | null][];
 	mockLanes.set("auth-rollout", {
 		lane: {
 			slug: "auth-rollout",
@@ -102,13 +100,52 @@ export function seedMockFlightDeck() {
 			updatedAt: now - 120_000,
 			archivedAt: null,
 		},
-		tasks: taskSeeds.map(([id, title, age, ex, upd]) =>
-			makeTask("auth-rollout", id, title, now - age, {
-				...ex,
-				...(id === "t_verify" ? { leaseUntil: now + 240_000 } : {}),
-				...(upd !== null ? { updatedAt: now - upd } : {}),
-			}),
-		),
+		tasks: [
+			makeTask(
+				"auth-rollout",
+				"t_mutex",
+				"Wrap refresh() in Mutex lock",
+				now - 3_500_000,
+				{
+					description:
+						"Prevent duplicate token refresh races across concurrent calls.",
+					status: "done",
+					priority: 20,
+					files: ["src/auth/refresh.ts"],
+					ownerId: "claude:auth-1",
+					ownerName: "apparish-auth",
+					attempts: 1,
+					result: "Merged commit 9b7e4d2",
+					updatedAt: now - 900_000,
+				},
+			),
+			makeTask(
+				"auth-rollout",
+				"t_verify",
+				"Run adversarial concurrency check",
+				now - 3_400_000,
+				{
+					description:
+						"Verify zero session revival during simultaneous logout.",
+					status: "claimed",
+					priority: 10,
+					deps: ["t_mutex"],
+					files: ["test/auth-refresh.test.ts"],
+					ownerId: "codex:app-1",
+					ownerName: "codex@apparish",
+					leaseUntil: now + 240_000,
+					attempts: 1,
+					updatedAt: now - 180_000,
+				},
+			),
+			makeTask(
+				"auth-rollout",
+				"t_docs",
+				"Update security runbook",
+				now - 3_300_000,
+				{ deps: ["t_verify"], files: ["docs/security.md"] },
+			),
+		],
 	});
 	mockSchedules.set(
 		"sched_monitor",
@@ -157,27 +194,28 @@ seedMockFlightDeck();
 export function seedMockHitlAndGuardrails() {
 	mockHitl.clear();
 	const now = Date.now();
-	guardrailsState.rules = (
-		JSON.parse(
-			`[["gr_rm_rf","rm -rf /","prefix","deny","Destructive root deletion blocked",7200000],["gr_force_push","git push --force","contains","confirm","Requires passkey confirmation before rewriting history",3600000]]`,
-		) as [
-			string,
-			string,
-			W.CommandRule["match"],
-			W.CommandRule["action"],
-			string,
-			number,
-		][]
-	).map(([id, pattern, match, action, reason, age]) => ({
-		id,
-		pattern,
-		match,
-		action,
-		reason,
-		enabled: true,
-		createdAt: now - age,
-		updatedAt: now - age,
-	}));
+	guardrailsState.rules = [
+		{
+			id: "gr_rm_rf",
+			pattern: "rm -rf /",
+			match: "prefix",
+			action: "deny",
+			reason: "Destructive root deletion blocked",
+			enabled: true,
+			createdAt: now - 7_200_000,
+			updatedAt: now - 7_200_000,
+		},
+		{
+			id: "gr_force_push",
+			pattern: "git push --force",
+			match: "contains",
+			action: "confirm",
+			reason: "Requires passkey confirmation before rewriting history",
+			enabled: true,
+			createdAt: now - 3_600_000,
+			updatedAt: now - 3_600_000,
+		},
+	];
 	const free = agents
 		.filter(
 			(a) =>
@@ -191,9 +229,7 @@ export function seedMockHitlAndGuardrails() {
 		.slice(0, 3);
 	const pick = (i: number) =>
 		free[i] ?? agents.find((a) => a.status !== "offline" && !a.softArchived)!;
-	const hitlItems = JSON.parse(
-		`[[0,"hitl_choices","m_hitl_1","choices","Choose event store backend","Select the durable queue persistence engine for worker task replay.",{"kind":"choices","title":"Choose event store backend","multi":false,"allowCustom":true,"options":[{"id":"sqlite-wal","label":"SQLite WAL","description":"Single-file WAL with BEGIN IMMEDIATE atomic claims","recommended":true},{"id":"postgres","label":"PostgreSQL","description":"Requires external database daemon"},{"id":"jsonl","label":"Append-only JSONL","description":"Zero schema enforcement"}]},180000],[1,"hitl_visual","m_hitl_2","visual","Preview DAG Rollout Architecture","Review the proposed swarm lane flow before I create tasks.",{"kind":"visual","title":"Preview DAG Rollout Architecture","format":"html","content":"<h3>Swarm DAG Pipeline</h3><p>Schema migration -> API Mutex -> Web UI -> E2E Matrix</p><ul><li><strong>Zero overlaps:</strong> distinct owned files per worker</li><li><strong>Lease TTL:</strong> 300s auto-reclaim</li></ul>"},120000],[2,"hitl_secret","m_hitl_3","secret","Secret: STRIPE_TEST_KEY","Need sandbox API key to run checkout integration tests.",{"kind":"secret","title":"Secret: STRIPE_TEST_KEY","name":"STRIPE_TEST_KEY","envVar":"STRIPE_TEST_KEY","reason":"Run checkout integration tests against Stripe sandbox","ttlSec":300},60000]]`,
-	) as [
+	const hitlItems: [
 		number,
 		string,
 		string,
@@ -202,7 +238,74 @@ export function seedMockHitlAndGuardrails() {
 		string,
 		W.HitlRequestInfo["payload"],
 		number,
-	][];
+	][] = [
+		[
+			0,
+			"hitl_choices",
+			"m_hitl_1",
+			"choices",
+			"Choose event store backend",
+			"Select the durable queue persistence engine for worker task replay.",
+			{
+				kind: "choices",
+				title: "Choose event store backend",
+				options: [
+					{
+						id: "sqlite-wal",
+						label: "SQLite WAL",
+						description: "Single-file WAL with BEGIN IMMEDIATE atomic claims",
+						recommended: true,
+					},
+					{
+						id: "postgres",
+						label: "PostgreSQL",
+						description: "Requires external database daemon",
+					},
+					{
+						id: "jsonl",
+						label: "Append-only JSONL",
+						description: "Zero schema enforcement",
+					},
+				],
+				multi: false,
+				allowCustom: true,
+			},
+			180_000,
+		],
+		[
+			1,
+			"hitl_visual",
+			"m_hitl_2",
+			"visual",
+			"Preview DAG Rollout Architecture",
+			"Review the proposed swarm lane flow before I create tasks.",
+			{
+				kind: "visual",
+				title: "Preview DAG Rollout Architecture",
+				format: "html",
+				content:
+					"<h3>Swarm DAG Pipeline</h3><p>Schema migration -> API Mutex -> Web UI -> E2E Matrix</p><ul><li><strong>Zero overlaps:</strong> distinct owned files per worker</li><li><strong>Lease TTL:</strong> 300s auto-reclaim</li></ul>",
+			},
+			120_000,
+		],
+		[
+			2,
+			"hitl_secret",
+			"m_hitl_3",
+			"secret",
+			"Secret: STRIPE_TEST_KEY",
+			"Need sandbox API key to run checkout integration tests.",
+			{
+				kind: "secret",
+				title: "Secret: STRIPE_TEST_KEY",
+				name: "STRIPE_TEST_KEY",
+				envVar: "STRIPE_TEST_KEY",
+				reason: "Run checkout integration tests against Stripe sandbox",
+				ttlSec: 300,
+			},
+			60_000,
+		],
+	];
 	for (const [
 		i,
 		id,
@@ -233,32 +336,27 @@ export function seedMockHitlAndGuardrails() {
 seedMockHitlAndGuardrails();
 
 export function mountFlightDeckRoutes(app: Hono) {
-	const lane404 = (s: string) => must(mockLanes.get(s), `No lane lane:${s}.`);
-	const sched404 = (id: string) =>
-		must(mockSchedules.get(id), `No schedule ${id}.`);
-	const hitl404 = (id: string) =>
-		must(mockHitl.get(id), `No HITL request ${id}.`);
-	const answerHitl = (h: W.HitlRequestInfo, answer: W.HitlAnswer) => {
-		const updated: W.HitlRequestInfo = {
-			...h,
-			status: "answered",
-			answer,
-			answeredAt: Date.now(),
-		};
-		mockHitl.set(h.id, updated);
-		refreshAllStreams();
-		return updated;
+	const laneOr404 = (slug: string) => {
+		const s = mockLanes.get(slug);
+		if (!s) throw notFound(`No lane lane:${slug}.`);
+		return s;
+	};
+	const hitlOr404 = (id: string) => {
+		const h = mockHitl.get(id);
+		if (!h) throw notFound(`No HITL request ${id}.`);
+		return h;
 	};
 
-	app.get("/lanes", (c) =>
-		c.json({
+	app.get("/lanes", (c) => {
+		const inc = c.req.query("archived") === "1";
+		return c.json({
 			items: [...mockLanes.values()]
-				.filter((x) => c.req.query("archived") === "1" || !x.lane.archivedAt)
+				.filter((x) => inc || !x.lane.archivedAt)
 				.map(summarizeLane),
-		}),
-	);
+		});
+	});
 	app.get("/lanes/:slug", (c) => {
-		const s = lane404(param(c, "slug"));
+		const s = laneOr404(c.req.param("slug"));
 		return c.json({
 			lane: summarizeLane(s),
 			tasks: s.tasks,
@@ -293,8 +391,8 @@ export function mountFlightDeckRoutes(app: Hono) {
 		return c.json({ lane: summarizeLane(state), tasks: state.tasks });
 	});
 	app.post("/lanes/:slug/tasks", async (c) => {
-		const slug = param(c, "slug");
-		const s = lane404(slug);
+		const slug = c.req.param("slug");
+		const s = laneOr404(slug);
 		const params = await act(
 			c,
 			"lanes.manage",
@@ -304,7 +402,7 @@ export function mountFlightDeckRoutes(app: Hono) {
 		const now = Date.now();
 		for (const rt of (Array.isArray(params.tasks)
 			? params.tasks
-			: []) as Record<string, unknown>[])
+			: []) as Record<string, unknown>[]) {
 			s.tasks.push(
 				makeTask(
 					slug,
@@ -320,11 +418,12 @@ export function mountFlightDeckRoutes(app: Hono) {
 					},
 				),
 			);
+		}
 		s.lane.updatedAt = now;
 		return c.json({ lane: summarizeLane(s), tasks: s.tasks });
 	});
 	app.post("/lanes/tasks/:taskId/action", async (c) => {
-		const taskId = param(c, "taskId");
+		const taskId = c.req.param("taskId");
 		const params = await act(
 			c,
 			"lanes.manage",
@@ -334,35 +433,35 @@ export function mountFlightDeckRoutes(app: Hono) {
 		for (const s of mockLanes.values()) {
 			const t = s.tasks.find((x) => x.id === taskId);
 			if (!t) continue;
-			const a = String(params.action ?? "");
-			const patch: Record<string, Partial<W.LaneTaskInfo>> = {
-				complete: {
-					status: "done",
-					result: typeof params.result === "string" ? params.result : "Done",
-				},
-				fail: {
-					status: "failed",
-					error: typeof params.error === "string" ? params.error : "Failed",
-				},
-				requeue: {
-					status: "pending",
-					ownerId: null,
-					ownerName: null,
-					error: null,
-				},
-				cancel: { status: "cancelled" },
-			};
-			if (patch[a]) Object.assign(t, patch[a]);
-			t.updatedAt = s.lane.updatedAt = Date.now();
+			const action = String(params.action ?? "");
+			const now = Date.now();
+			if (action === "complete") {
+				t.status = "done";
+				t.result = typeof params.result === "string" ? params.result : "Done";
+			} else if (action === "fail") {
+				t.status = "failed";
+				t.error = typeof params.error === "string" ? params.error : "Failed";
+			} else if (action === "requeue") {
+				t.status = "pending";
+				t.ownerId = null;
+				t.ownerName = null;
+				t.error = null;
+			} else if (action === "cancel") t.status = "cancelled";
+			t.updatedAt = now;
+			s.lane.updatedAt = now;
 			return c.json({ task: t });
 		}
 		throw notFound(`No task ${taskId}.`);
 	});
 
 	app.get("/schedules", (c) => c.json({ items: [...mockSchedules.values()] }));
-	app.get("/schedules/:id", (c) => c.json({ schedule: sched404(param(c)) }));
+	app.get("/schedules/:id", (c) => {
+		const s = mockSchedules.get(c.req.param("id"));
+		if (!s) throw notFound(`No schedule ${c.req.param("id")}.`);
+		return c.json({ schedule: s });
+	});
 	app.get("/schedules/:id/runs", (c) =>
-		c.json({ items: mockScheduleRuns.get(param(c)) ?? [] }),
+		c.json({ items: mockScheduleRuns.get(c.req.param("id")) ?? [] }),
 	);
 	app.post("/schedules", async (c) => {
 		const params = await act(
@@ -371,28 +470,25 @@ export function mountFlightDeckRoutes(app: Hono) {
 			{},
 			{ params: (p) => ({ action: "create", ...p }) },
 		);
+		const now = Date.now();
 		const id = `sched_${(++mockFdSeq).toString(36)}`;
-		const created = makeSchedule(
-			id,
-			String(params.name ?? "Schedule"),
-			Date.now(),
-			{
-				kind: params.kind === "cron" ? "cron" : "heartbeat",
-				expr: typeof params.expr === "string" ? params.expr : null,
-				intervalSec:
-					typeof params.intervalSec === "number" ? params.intervalSec : null,
-				target: String(params.target ?? "select:role=worker"),
-				prompt: String(params.prompt ?? ""),
-				skipIfBusy: params.skipIfBusy !== false,
-			},
-		);
+		const created = makeSchedule(id, String(params.name ?? "Schedule"), now, {
+			kind: params.kind === "cron" ? "cron" : "heartbeat",
+			expr: typeof params.expr === "string" ? params.expr : null,
+			intervalSec:
+				typeof params.intervalSec === "number" ? params.intervalSec : null,
+			target: String(params.target ?? "select:role=worker"),
+			prompt: String(params.prompt ?? ""),
+			skipIfBusy: params.skipIfBusy !== false,
+		});
 		mockSchedules.set(id, created);
 		mockScheduleRuns.set(id, []);
 		return c.json({ schedule: created });
 	});
 	app.post("/schedules/:id/action", async (c) => {
-		const id = param(c);
-		const s = sched404(id);
+		const id = c.req.param("id");
+		const s = mockSchedules.get(id);
+		if (!s) throw notFound(`No schedule ${id}.`);
 		const params = await act(
 			c,
 			"schedules.manage",
@@ -415,14 +511,16 @@ export function mountFlightDeckRoutes(app: Hono) {
 				status: "ok",
 				detail: `triggered ${s.target}`,
 			};
-			Object.assign(s, { lastRunAt: now, lastStatus: "ok", updatedAt: now });
+			s.lastRunAt = now;
+			s.lastStatus = "ok";
+			s.updatedAt = now;
 			mockScheduleRuns.set(id, [run, ...(mockScheduleRuns.get(id) ?? [])]);
 			return c.json({ run });
 		}
 		throw badRequest("unknown schedule action");
 	});
 	app.delete("/schedules/:id", async (c) => {
-		const id = param(c);
+		const id = c.req.param("id");
 		await act(
 			c,
 			"schedules.manage",
@@ -437,8 +535,9 @@ export function mountFlightDeckRoutes(app: Hono) {
 	app.get("/workflows", (c) => c.json({ items: [...mockWorkflows.values()] }));
 	app.get("/workflows/runs", (c) => c.json({ items: mockWorkflowRuns }));
 	app.post("/workflows/:name/run", async (c) => {
-		const name = param(c, "name");
-		must(mockWorkflows.get(name), `Workflow "${name}" not found.`);
+		const name = c.req.param("name");
+		if (!mockWorkflows.get(name))
+			throw notFound(`Workflow "${name}" not found.`);
 		await act(
 			c,
 			"workflows.manage",
@@ -464,7 +563,7 @@ export function mountFlightDeckRoutes(app: Hono) {
 
 	app.get("/hitl", (c) => c.json({ items: [...mockHitl.values()] }));
 	app.get("/hitl/:id/visual", (c) => {
-		const h = hitl404(param(c));
+		const h = hitlOr404(c.req.param("id"));
 		const content =
 			h.payload.kind === "visual" ? h.payload.content : `<p>${h.body}</p>`;
 		return new Response(
@@ -482,26 +581,33 @@ export function mountFlightDeckRoutes(app: Hono) {
 		);
 	});
 	app.post("/hitl/:id/respond", async (c) => {
-		const h = hitl404(param(c));
+		const h = hitlOr404(c.req.param("id"));
 		const params = await act(
 			c,
 			"hitl.respond",
 			{},
 			{ allowEmpty: true, params: (p) => ({ id: h.id, ...p }) },
 		);
-		return c.json({
-			request: answerHitl(h, {
-				...(Array.isArray(params.choiceIds)
-					? { choiceIds: params.choiceIds.map(String) }
-					: {}),
-				...(typeof params.text === "string" && params.text.trim()
-					? { text: params.text.trim() }
-					: {}),
-			}),
-		});
+		const answer: W.HitlAnswer = {
+			...(Array.isArray(params.choiceIds)
+				? { choiceIds: params.choiceIds.map(String) }
+				: {}),
+			...(typeof params.text === "string" && params.text.trim()
+				? { text: params.text.trim() }
+				: {}),
+		};
+		const updated: W.HitlRequestInfo = {
+			...h,
+			status: "answered",
+			answer,
+			answeredAt: Date.now(),
+		};
+		mockHitl.set(h.id, updated);
+		refreshAllStreams();
+		return c.json({ request: updated });
 	});
 	app.post("/hitl/:id/secret", async (c) => {
-		const h = hitl404(param(c));
+		const h = hitlOr404(c.req.param("id"));
 		if (h.payload.kind !== "secret")
 			throw badRequest(`HITL request ${h.id} is not a secret request.`);
 		await act<{ value?: unknown }>(
@@ -518,19 +624,24 @@ export function mountFlightDeckRoutes(app: Hono) {
 		);
 		const expiresAt = Date.now() + (h.payload.ttlSec ?? 300) * 1000;
 		const path = `~/.local/state/pulsar/secrets/sec_${h.id}.secret`;
-		return c.json({
-			request: answerHitl(h, {
+		const updated: W.HitlRequestInfo = {
+			...h,
+			status: "answered",
+			answeredAt: Date.now(),
+			answer: {
 				secretReleased: {
 					name: h.payload.name,
 					path,
 					envVar: h.payload.envVar ?? null,
 					expiresAt,
 				},
-			}),
-			path,
-			expiresAt,
-		});
+			},
+		};
+		mockHitl.set(h.id, updated);
+		refreshAllStreams();
+		return c.json({ request: updated, path, expiresAt });
 	});
+
 	app.get("/settings/guardrails", (c) =>
 		c.json({ rules: guardrailsState.rules }),
 	);

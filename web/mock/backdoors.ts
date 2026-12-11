@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { ClientErrors } from "../../src/diagnostics/client-errors.ts";
 import {
 	CLIENT_ERROR_MAX_BYTES,
@@ -8,7 +8,7 @@ import {
 import type * as W from "../../src/http/wire.ts";
 import { turnNotice } from "../../src/service/push-copy.ts";
 import { changesSummary, editChanges, resetChanges } from "./changes.ts";
-import { issueControl, ranCommands } from "./controls.ts";
+import { ranCommands } from "./controls.ts";
 import {
 	agentById,
 	agents,
@@ -53,6 +53,7 @@ import {
 	userSessions,
 	web,
 } from "./http.ts";
+import { issueControl } from "./issues.ts";
 import {
 	defaultMockIntegrations,
 	mockIntegrationsState,
@@ -91,34 +92,85 @@ export interface BackdoorDeps {
 		}
 	>;
 }
-// biome-ignore lint/suspicious/noExplicitAny: dynamic backdoor test payloads
-type P = Record<string, any>;
 
-function realtime(c: P, deps: BackdoorDeps) {
+type RealtimeChange =
+	| { action: "status"; id: string; status: "busy" | "idle" }
+	| {
+			action: "turn";
+			id: string;
+			kind: "finished" | "failed";
+			summary?: W.TurnSummary;
+	  }
+	| { action: "limit"; warning: W.LimitWarning }
+	| { action: "push-subscription"; endpoint: string }
+	| {
+			action: "add-agent";
+			name: string;
+			machine?: string;
+			project?: string;
+			harness?: string;
+	  }
+	| { action: "needs-you"; id: string; tool?: string }
+	| { action: "interaction"; id: string; kind: string; summaryId?: string }
+	| { action: "codex-plan-proposal"; id: string; planId: string; text: string }
+	| { action: "answered-locally"; id: string }
+	| { action: "terminal"; id: string; expired?: boolean }
+	| {
+			action: "transcript";
+			id: string;
+			text: string;
+			role?: "assistant" | "user" | "peer";
+			from?: string;
+	  }
+	| {
+			action: "transcript-missing";
+			id: string;
+			missing: "not_found" | "no_session" | "unsupported" | null;
+			quiet?: boolean;
+	  }
+	| { action: "changes"; id: string; path: string; line: string }
+	| { action: "usage"; scale?: number }
+	| {
+			action: "git";
+			id: string;
+			set?: Parameters<typeof gitControl>[1]["set"];
+			all?: boolean;
+	  }
+	| { action: "machines"; problem?: string | null }
+	| {
+			action: "receipt";
+			state: W.ReceiptState;
+			detail?: string;
+			reply?: string;
+			messageId?: string;
+	  }
+	| { action: "controls"; id: string; revision?: string }
+	| { action: "session-title"; id: string; title: string | null }
+	| { action: "session-rekey"; from: string; to: string }
+	| { action: "session-notice"; notice: W.ServerEvents["sessionNotice"] }
+	| { action: "restore" };
+
+function realtime(raw: unknown, deps: BackdoorDeps) {
+	const c = raw as RealtimeChange;
 	const now = Date.now();
 	let out: Record<string, unknown> = { ok: true };
-	const setNeeds = (a: ReturnType<typeof agentOr404>, ex: P) =>
-		Object.assign(rtTouch(a), {
-			status: "needs-you",
-			needs: "approval",
-			statusSince: now,
-			fixed: true,
-			...ex,
-		});
-	const ops: Record<string, () => void> = {
-		controls: () => {
+	switch (c.action) {
+		case "controls":
 			rtTouch(agentOr404(c.id)).controlsRevision = c.revision;
-		},
-		status: () =>
-			Object.assign(rtTouch(agentOr404(c.id)), {
+			break;
+		case "status": {
+			const a = rtTouch(agentOr404(c.id));
+			Object.assign(a, {
 				status: c.status,
 				needs: undefined,
 				approval: undefined,
 				statusSince: now,
 				lastActive: now,
 				fixed: true,
-			}),
-		turn: () => {
+			});
+			break;
+		}
+		case "turn": {
 			const a = agentOr404(c.id);
 			const { title, body } = turnNotice(
 				c.kind,
@@ -138,11 +190,15 @@ function realtime(c: P, deps: BackdoorDeps) {
 			const ref = `ref-${turnRefs.size + 1}`;
 			turnRefs.set(ref, a.id);
 			out = { ok: true, ref };
-		},
-		limit: () => broadcastEvent("limit", c.warning),
-		"push-subscription": () =>
-			void deps.pushPrefs.set(c.endpoint, deps.pushPrefs.get(c.endpoint) ?? {}),
-		"add-agent": () => {
+			break;
+		}
+		case "limit":
+			broadcastEvent("limit", c.warning);
+			break;
+		case "push-subscription":
+			deps.pushPrefs.set(c.endpoint, deps.pushPrefs.get(c.endpoint) ?? {});
+			break;
+		case "add-agent": {
 			const m = machineByName.get(c.machine ?? "studio");
 			if (!m) throw notFound(`no machine ${c.machine}`);
 			const a = makeAgent(m, c.project ?? "apparish", {
@@ -155,21 +211,39 @@ function realtime(c: P, deps: BackdoorDeps) {
 			});
 			rtAdded.add(a);
 			out = { ok: true, id: a.id };
-		},
-		"needs-you": () =>
-			setNeeds(agentOr404(c.id), {
-				approval: makeApproval(agentOr404(c.id), c.tool ?? "Bash"),
-			}),
-		interaction: () => {
-			const a = agentOr404(c.id);
+			break;
+		}
+		case "needs-you": {
+			const a = rtTouch(agentOr404(c.id));
+			Object.assign(a, {
+				status: "needs-you",
+				needs: "approval",
+				approval: makeApproval(a, c.tool ?? "Bash"),
+				statusSince: now,
+				fixed: true,
+			});
+			break;
+		}
+		case "interaction": {
+			const a = rtTouch(agentOr404(c.id));
 			const approval = makeInteraction(a, c.kind);
-			setNeeds(a, { approval, attentionSummaryId: c.summaryId });
+			Object.assign(a, {
+				status: "needs-you",
+				needs: "approval",
+				approval,
+				attentionSummaryId: c.summaryId,
+				statusSince: now,
+				fixed: true,
+			});
 			out = { ok: true, requestId: approval.requestId };
-		},
-		"codex-plan-proposal": () =>
-			void codexPlans.set(agentOr404(c.id).id, { id: c.planId, text: c.text }),
-		terminal: () =>
-			Object.assign(rtTouch(agentOr404(c.id)), {
+			break;
+		}
+		case "codex-plan-proposal":
+			codexPlans.set(agentOr404(c.id).id, { id: c.planId, text: c.text });
+			break;
+		case "terminal": {
+			const a = rtTouch(agentOr404(c.id));
+			Object.assign(a, {
 				status: "needs-you",
 				needs: "terminal",
 				approval: undefined,
@@ -177,15 +251,17 @@ function realtime(c: P, deps: BackdoorDeps) {
 				fixed: true,
 				expiredApproval: c.expired
 					? {
-							...makeApproval(agentOr404(c.id), "Bash"),
+							...makeApproval(a, "Bash"),
 							createdAt: now - 540_000,
 							expiresAt: now,
 							state: "expired",
 							outcome: "Expired: the agent's own prompt decides",
 						}
 					: undefined,
-			}),
-		"answered-locally": () => {
+			});
+			break;
+		}
+		case "answered-locally": {
 			const a = rtTouch(agentOr404(c.id));
 			if (!a.approval) throw notFound("no pending prompt");
 			const t = new Date().toLocaleTimeString([], {
@@ -195,28 +271,31 @@ function realtime(c: P, deps: BackdoorDeps) {
 			a.approval = {
 				...a.approval,
 				state: "answered-locally",
-				outcome: `Answered on ${a.machine} \u00b7 ${t}`,
+				outcome: `Answered on ${a.machine} · ${t}`,
 			};
 			a.needs = undefined;
 			a.status = "busy";
 			broadcastEvent("approval", { approval: a.approval });
-		},
-		transcript: () => {
+			break;
+		}
+		case "transcript": {
 			const a = agentOr404(c.id);
 			const e = appendLine(a, c.text, c.role, c.from ? { from: c.from } : {});
 			for (const s of streams.values())
 				if (s.push && s.sub.session === a.id)
 					write(s, "transcript", { agent: a.id, events: [e] });
 			out = { ok: true, event: e.id };
-		},
-		"transcript-missing": () => {
+			break;
+		}
+		case "transcript-missing": {
 			const a = agentOr404(c.id);
 			if (c.missing === null) transcriptHolds.delete(a.id);
 			else transcriptHolds.set(a.id, c.missing);
 			if (c.quiet === true) transcriptQuiet.add(a.id);
 			else if (c.quiet === false) transcriptQuiet.delete(a.id);
-		},
-		changes: () => {
+			break;
+		}
+		case "changes": {
 			const a = agentOr404(c.id);
 			if (!editChanges(a, c.path, c.line)) throw notFound("no repo");
 			for (const s of streams.values()) {
@@ -226,23 +305,25 @@ function realtime(c: P, deps: BackdoorDeps) {
 				if (s.push && s.sub.git?.includes(a.id))
 					write(s, "git", { agentId: a.id });
 			}
-		},
-		usage: () => {
+			break;
+		}
+		case "usage":
 			if (c.scale !== undefined) mockUsage({ scale: c.scale });
 			broadcastEvent("usage", { at: now });
-		},
-		git: () => {
+			break;
+		case "git": {
 			const a = agentOr404(c.id);
 			if (c.set) gitControl(a, { set: c.set });
 			for (const s of streams.values())
 				if (s.push && (c.all || s.sub.git?.includes(a.id)))
 					write(s, "git", { agentId: a.id });
-		},
-		machines: () => {
+			break;
+		}
+		case "machines":
 			if (c.problem !== undefined) mockDiagnostics({ problem: c.problem });
 			broadcastEvent("machines", { at: now });
-		},
-		receipt: () => {
+			break;
+		case "receipt": {
 			const s = c.messageId
 				? deps.sent.get(c.messageId)
 				: [...deps.sent.values()].at(-1);
@@ -257,13 +338,18 @@ function realtime(c: P, deps: BackdoorDeps) {
 				});
 			}
 			out = { ok: true, messageId: s.message.id };
-		},
-		"session-title": () =>
-			void conversationTitles.set(agentOr404(c.id).id, c.title),
-		"session-rekey": () =>
-			broadcastEvent("sessionRekey", { from: c.from, to: c.to }),
-		"session-notice": () => broadcastEvent("sessionNotice", c.notice),
-		restore: () => {
+			break;
+		}
+		case "session-title":
+			conversationTitles.set(agentOr404(c.id).id, c.title);
+			break;
+		case "session-rekey":
+			broadcastEvent("sessionRekey", { from: c.from, to: c.to });
+			break;
+		case "session-notice":
+			broadcastEvent("sessionNotice", c.notice);
+			break;
+		case "restore": {
 			for (const m of [
 				conversationTitles,
 				codexPlans,
@@ -295,56 +381,44 @@ function realtime(c: P, deps: BackdoorDeps) {
 					});
 			}
 			rtSaved.clear();
-		},
-	};
-	const fn = ops[c.action];
-	if (!fn) throw badRequest("unknown action");
-	fn();
+			break;
+		}
+		default:
+			throw badRequest("unknown action");
+	}
 	refreshAllStreams();
 	return out;
 }
 
-const jsonPost = (
-	app: Hono,
-	routes: [string, (b: P, c: Context) => unknown][],
-) => {
-	for (const [path, fn] of routes)
-		app.post(path, async (c) =>
-			c.json((await fn((await jsonBody(c.req.raw)) as P, c)) ?? { ok: true }),
-		);
-};
-
 export function mountEarlyBackdoorRoutes(app: Hono) {
-	jsonPost(app, [
-		[
-			"/__mock/identity",
-			(b) => {
-				identityState.left = b.count;
-				identityState.eventsOnly = b.eventsOnly === true;
-				if (b.drop) for (const s of streams.values()) s.close?.();
-			},
-		],
-		[
-			"/__mock/faults",
-			(b) => {
-				const f = b as Partial<typeof faultsState>;
-				faultsState.rules = f.rules ?? [];
-				faultsState.echoMs = f.echoMs ?? 0;
-				faultsState.echoHold = f.echoHold;
-				if (!faultsState.rules.length && !faultsState.echoHold) {
-					for (const h of holds.values()) h.release();
-					holds.clear();
-				}
-			},
-		],
-		[
-			"/__mock/release",
-			({ hold }) => {
-				holds.get(hold)?.release();
-				holds.delete(hold);
-			},
-		],
-	]);
+	app.post("/__mock/identity", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
+			count: number;
+			eventsOnly?: boolean;
+			drop?: boolean;
+		};
+		identityState.left = b.count;
+		identityState.eventsOnly = b.eventsOnly === true;
+		if (b.drop) for (const s of streams.values()) s.close?.();
+		return c.json({ ok: true });
+	});
+	app.post("/__mock/faults", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as Partial<typeof faultsState>;
+		faultsState.rules = b.rules ?? [];
+		faultsState.echoMs = b.echoMs ?? 0;
+		faultsState.echoHold = b.echoHold;
+		if (!faultsState.rules.length && !faultsState.echoHold) {
+			for (const h of holds.values()) h.release();
+			holds.clear();
+		}
+		return c.json({ ok: true });
+	});
+	app.post("/__mock/release", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as { hold: string };
+		holds.get(b.hold)?.release();
+		holds.delete(b.hold);
+		return c.json({ ok: true });
+	});
 	app.get("/__mock/transcript-frames", (c) => {
 		const id = c.req.query("id") ?? "";
 		return c.json({
@@ -360,79 +434,58 @@ export function mountEarlyBackdoorRoutes(app: Hono) {
 }
 
 export function mountBackdoorRoutes(app: Hono, deps: BackdoorDeps) {
-	jsonPost(app, [
-		[
-			"/__mock/prreview",
-			(b) =>
-				prReviewControl(
-					agentByNameOr404(b.agent),
-					b as Parameters<typeof prReviewControl>[1],
-				),
-		],
-		[
-			"/__mock/git",
-			(b) =>
-				gitControl(
-					agentByNameOr404(b.agent),
-					b as Parameters<typeof gitControl>[1],
-				),
-		],
-		["/__mock/issue", (b) => issueControl(b)],
-		["/__mock/diagnostics", (b) => mockDiagnostics(b)],
-		["/__mock/usage", (b) => mockUsage(b)],
-		["/__mock/realtime", (b) => realtime(b, deps)],
-		[
-			"/__mock/queue",
-			(b: { reset?: boolean; agent?: string; items?: SeedItem[] }) => {
-				if (b.reset) queueReset();
-				let agentId: string | undefined;
-				if (b.agent) {
-					const a = subagentById(b.agent) ?? agentByNameOr404(b.agent);
-					agentId = a.id;
-					for (const item of b.items ?? []) enqueue(a.id, item);
-				}
-				refreshAllStreams();
-				return { ok: true, agentId };
-			},
-		],
-		[
-			"/__mock/acting",
-			async (b, c) => {
-				await requireActing(
-					c.req.raw,
-					b.op,
-					{
-						...(b.agent ? { agent: b.agent } : {}),
-						...(b.machine ? { machine: b.machine } : {}),
-					},
-					b.params ?? null,
-					b.assertion,
-				);
-				return { ok: true, op: b.op };
-			},
-		],
-		[
-			"/__mock/file-edit",
-			(b) => {
-				if (!b?.agent || !b?.path || typeof b.content !== "string")
-					throw badRequest("agent, path, content required");
-				fileEdits.set(`${b.agent}\0${b.path}`, b.content);
-				return { ok: true, hash: sha256(b.content) };
-			},
-		],
-		[
-			"/__mock/static",
-			(b) => {
-				web.root = b.root ? resolve(b.root) : STATIC;
-				web.previous = ((b.previous as string[]) ?? []).map((p) => resolve(p));
-				web.htmlDelayMs = b.htmlDelayMs ?? 0;
-				web.build = b.webBuild ?? null;
-			},
-		],
-	]);
-
+	app.post("/__mock/prreview", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as { agent: string } & Parameters<
+			typeof prReviewControl
+		>[1];
+		return c.json(prReviewControl(agentByNameOr404(b.agent), b));
+	});
 	app.get("/__mock/commands", (c) => c.json(ranCommands));
-	app.get("/__mock/client-errors", (c) => c.json(clientErrorState.log));
+	app.post("/__mock/issue", async (c) =>
+		c.json(issueControl((await jsonBody(c.req.raw)) as { mode?: unknown })),
+	);
+	app.post("/__mock/git", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as { agent: string } & Parameters<
+			typeof gitControl
+		>[1];
+		return c.json(gitControl(agentByNameOr404(b.agent), b));
+	});
+	app.post("/__mock/queue", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
+			reset?: boolean;
+			agent?: string;
+			items?: SeedItem[];
+		};
+		if (b.reset) queueReset();
+		let agentId: string | undefined;
+		if (b.agent) {
+			const a = subagentById(b.agent) ?? agentByNameOr404(b.agent);
+			agentId = a.id;
+			for (const item of b.items ?? []) enqueue(a.id, item);
+		}
+		refreshAllStreams();
+		return c.json({ ok: true, agentId });
+	});
+	app.post("/__mock/acting", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
+			op: string;
+			agent?: string;
+			machine?: string;
+			params?: unknown;
+			assertion?: unknown;
+		};
+		await requireActing(
+			c.req.raw,
+			b.op,
+			{
+				...(b.agent ? { agent: b.agent } : {}),
+				...(b.machine ? { machine: b.machine } : {}),
+			},
+			b.params ?? null,
+			b.assertion,
+		);
+		return c.json({ ok: true, op: b.op });
+	});
 	app.post("/client-errors", async (c) => {
 		const text = await c.req.text();
 		const report =
@@ -446,6 +499,24 @@ export function mountBackdoorRoutes(app: Hono, deps: BackdoorDeps) {
 		});
 		return new Response(null, { status: 204 });
 	});
+	app.get("/__mock/client-errors", (c) => c.json(clientErrorState.log));
+	app.post("/__mock/client-errors", (c) => {
+		clientErrorState.tracker = new ClientErrors();
+		clientErrorState.log.length = 0;
+		return c.json({ ok: true });
+	});
+	app.post("/__mock/diagnostics", async (c) =>
+		c.json(
+			mockDiagnostics(
+				(await jsonBody(c.req.raw)) as Parameters<typeof mockDiagnostics>[0],
+			),
+		),
+	);
+	app.post("/__mock/usage", async (c) =>
+		c.json(
+			mockUsage((await jsonBody(c.req.raw)) as Parameters<typeof mockUsage>[0]),
+		),
+	);
 	app.post("/__mock/manage-agent-approval", async (c) => {
 		const b = (await optBody(c.req.raw)) as {
 			agent?: string;
@@ -488,36 +559,50 @@ export function mountBackdoorRoutes(app: Hono, deps: BackdoorDeps) {
 		refreshAllStreams();
 		return c.json({ ok: true, agentId: a.id, requestId: approval.requestId });
 	});
-	for (const [path, fn] of [
-		[
-			"/__mock/client-errors",
-			() => {
-				clientErrorState.tracker = new ClientErrors();
-				clientErrorState.log.length = 0;
-			},
-		],
-		[
-			"/__mock/session",
-			(c: Context) => userSessions.issue(LOGIN, "e2e", deviceOf(c.req.raw)),
-		],
-		[
-			"/__mock/reset-passkeys",
-			() => {
-				for (const k of passkeys.list()) passkeys.remove(k.id);
-				for (const s of userSessions.list(LOGIN))
-					userSessions.revoke(LOGIN, s.id);
-				sessionMeta.clear();
-			},
-		],
-		[
-			"/__mock/restart",
-			() => {
-				bootState.id = `b${Date.now().toString(36)}${(++bootState.seq).toString(36)}`;
-				for (const s of [...streams.values()]) s.close?.();
-				streams.clear();
-			},
-		],
-		["/__mock/rooms/reset", () => seedMockRooms()],
-	] as [string, (c: Context) => unknown][])
-		app.post(path, (c) => c.json(fn(c) ?? { ok: true }));
+	app.post("/__mock/realtime", async (c) =>
+		c.json(realtime(await jsonBody(c.req.raw), deps)),
+	);
+	app.post("/__mock/file-edit", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
+			agent?: string;
+			path?: string;
+			content?: string;
+		};
+		if (!b?.agent || !b?.path || typeof b.content !== "string")
+			throw badRequest("agent, path, content required");
+		fileEdits.set(`${b.agent}\0${b.path}`, b.content);
+		return c.json({ ok: true, hash: sha256(b.content) });
+	});
+	app.post("/__mock/session", (c) =>
+		c.json(userSessions.issue(LOGIN, "e2e", deviceOf(c.req.raw))),
+	);
+	app.post("/__mock/reset-passkeys", (c) => {
+		for (const k of passkeys.list()) passkeys.remove(k.id);
+		for (const s of userSessions.list(LOGIN)) userSessions.revoke(LOGIN, s.id);
+		sessionMeta.clear();
+		return c.json({ ok: true });
+	});
+	app.post("/__mock/static", async (c) => {
+		const body = (await jsonBody(c.req.raw)) as {
+			root?: string;
+			htmlDelayMs?: number;
+			webBuild?: string;
+			previous?: string[];
+		};
+		web.root = body.root ? resolve(body.root) : STATIC;
+		web.previous = (body.previous ?? []).map((p) => resolve(p));
+		web.htmlDelayMs = body.htmlDelayMs ?? 0;
+		web.build = body.webBuild ?? null;
+		return c.json({ ok: true });
+	});
+	app.post("/__mock/restart", (c) => {
+		bootState.id = `b${Date.now().toString(36)}${(++bootState.seq).toString(36)}`;
+		for (const s of [...streams.values()]) s.close?.();
+		streams.clear();
+		return c.json({ ok: true });
+	});
+	app.post("/__mock/rooms/reset", (c) => {
+		seedMockRooms();
+		return c.json({ ok: true });
+	});
 }

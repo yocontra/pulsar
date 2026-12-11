@@ -9,21 +9,30 @@ interface MockFile {
 	rev: number;
 }
 
-const PATCHES = JSON.parse(
-	String.raw`{"auth":"diff --git a/src/auth/refresh.ts b/src/auth/refresh.ts\nindex 3f2a1c0..9b7e4d2\n--- a/src/auth/refresh.ts\n+++ b/src/auth/refresh.ts\n@@ -1,9 +1,10 @@\n import { Mutex } from \"../util/mutex.ts\";\n import type { Session } from \"./session.ts\";\n\n-let refreshing: Promise<Session> | null = null;\n+const lock = new Mutex();\n\n /** Refreshes the session's token once, however many callers race. */\n export async function refresh(session: Session): Promise<Session> {\n-\tif (refreshing) return refreshing;\n-\trefreshing = doRefresh(session).finally(() => (refreshing = null));\n-\treturn refreshing;\n+\treturn lock.run(async () => {\n+\t\tif (!session.expired()) return session;\n+\t\treturn doRefresh(session);\n+\t});\n }\n@@ -40,7 +41,7 @@ async function doRefresh(session: Session): Promise<Session> {\n \tconst res = await fetch(\"/oauth/token\", {\n \t\tmethod: \"POST\",\n \t\tbody: new URLSearchParams({ grant_type: \"refresh_token\" }),\n-\t\tcredentials: \"same-origin\",\n+\t\tcredentials: \"include\",\n \t});\n \tif (!res.ok) throw new RefreshError(res.status);\n \treturn session.with(await res.json());\n","test":"diff --git a/test/refresh.test.ts b/test/refresh.test.ts\nnew file mode 100644\n--- /dev/null\n+++ b/test/refresh.test.ts\n@@ -0,0 +1,12 @@\n+import { expect, test } from \"bun:test\";\n+import { refresh } from \"../src/auth/refresh.ts\";\n+import { fakeSession } from \"./helpers.ts\";\n+\n+test(\"concurrent refreshes share one request\", async () => {\n+\tconst s = fakeSession({ expired: true });\n+\tconst [a, b] = await Promise.all([refresh(s), refresh(s)]);\n+\texpect(a).toBe(b);\n+\texpect(s.requests).toBe(1);\n+});\n+\n+test.todo(\"a failed refresh releases the lock\");\n","old":"diff --git a/docs/old-auth.md b/docs/old-auth.md\ndeleted file mode 100644\n--- a/docs/old-auth.md\n+++ /dev/null\n@@ -1,3 +1,0 @@\n-# Token refresh (old)\n-\n-Callers must hold the global refresh flag.\n","rename":"diff --git a/src/util/lock.ts b/src/util/mutex.ts\nsimilarity index 92%\nrename from src/util/lock.ts\nrename to src/util/mutex.ts\n--- a/src/util/lock.ts\n+++ b/src/util/mutex.ts\n@@ -1,4 +1,4 @@\n-export class Lock {\n+export class Mutex {\n \tprivate tail: Promise<unknown> = Promise.resolve();\n \trun<T>(fn: () => Promise<T>): Promise<T> {\n \t\tconst next = this.tail.then(fn);\n","notes":"diff --git a/NOTES.md b/NOTES.md\nnew file mode 100644\n--- /dev/null\n+++ b/NOTES.md\n@@ -0,0 +1,3 @@\n+# fix-1378\n+\n+- [x] serialize refreshes behind one mutex\n","changelog":"diff --git a/CHANGELOG.md b/CHANGELOG.md\nindex 1111111..2222222 100644\n--- a/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -1,4 +1,6 @@\n # Changelog\n\n ## Unreleased\n+\n+- Fixed: concurrent token refreshes no longer log users out (#1378).\n\n"}`,
-) as Record<string, string>;
+const PATCHES = {
+	auth: `diff --git a/src/auth/refresh.ts b/src/auth/refresh.ts\nindex 3f2a1c0..9b7e4d2\n--- a/src/auth/refresh.ts\n+++ b/src/auth/refresh.ts\n@@ -1,9 +1,10 @@\n import { Mutex } from "../util/mutex.ts";\n import type { Session } from "./session.ts";\n\n-let refreshing: Promise<Session> | null = null;\n+const lock = new Mutex();\n\n /** Refreshes the session's token once, however many callers race. */\n export async function refresh(session: Session): Promise<Session> {\n-\tif (refreshing) return refreshing;\n-\trefreshing = doRefresh(session).finally(() => (refreshing = null));\n-\treturn refreshing;\n+\treturn lock.run(async () => {\n+\t\tif (!session.expired()) return session;\n+\t\treturn doRefresh(session);\n+\t});\n }\n@@ -40,7 +41,7 @@ async function doRefresh(session: Session): Promise<Session> {\n \tconst res = await fetch("/oauth/token", {\n \t\tmethod: "POST",\n \t\tbody: new URLSearchParams({ grant_type: "refresh_token" }),\n-\t\tcredentials: "same-origin",\n+\t\tcredentials: "include",\n \t});\n \tif (!res.ok) throw new RefreshError(res.status);\n \treturn session.with(await res.json());\n`,
+	test: `diff --git a/test/refresh.test.ts b/test/refresh.test.ts\nnew file mode 100644\n--- /dev/null\n+++ b/test/refresh.test.ts\n@@ -0,0 +1,12 @@\n+import { expect, test } from "bun:test";\n+import { refresh } from "../src/auth/refresh.ts";\n+import { fakeSession } from "./helpers.ts";\n+\n+test("concurrent refreshes share one request", async () => {\n+\tconst s = fakeSession({ expired: true });\n+\tconst [a, b] = await Promise.all([refresh(s), refresh(s)]);\n+\texpect(a).toBe(b);\n+\texpect(s.requests).toBe(1);\n+});\n+\n+test.todo("a failed refresh releases the lock");\n`,
+	old: `diff --git a/docs/old-auth.md b/docs/old-auth.md\ndeleted file mode 100644\n--- a/docs/old-auth.md\n+++ /dev/null\n@@ -1,3 +1,0 @@\n-# Token refresh (old)\n-\n-Callers must hold the global refresh flag.\n`,
+	rename: `diff --git a/src/util/lock.ts b/src/util/mutex.ts\nsimilarity index 92%\nrename from src/util/lock.ts\nrename to src/util/mutex.ts\n--- a/src/util/lock.ts\n+++ b/src/util/mutex.ts\n@@ -1,4 +1,4 @@\n-export class Lock {\n+export class Mutex {\n \tprivate tail: Promise<unknown> = Promise.resolve();\n \trun<T>(fn: () => Promise<T>): Promise<T> {\n \t\tconst next = this.tail.then(fn);\n`,
+	notes: `diff --git a/NOTES.md b/NOTES.md\nnew file mode 100644\n--- /dev/null\n+++ b/NOTES.md\n@@ -0,0 +1,3 @@\n+# fix-1378\n+\n+- [x] serialize refreshes behind one mutex\n`,
+	changelog: `diff --git a/CHANGELOG.md b/CHANGELOG.md\nindex 1111111..2222222 100644\n--- a/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -1,4 +1,6 @@\n # Changelog\n\n ## Unreleased\n+\n+- Fixed: concurrent token refreshes no longer log users out (#1378).\n\n`,
+};
 
 function mockFile(
 	path: string,
 	status: W.ChangedFile["status"],
 	patch: string | null,
-	opts: Partial<
-		Omit<W.ChangedFile, "key" | "path" | "status"> & {
-			tooLarge: boolean;
-			committed: boolean;
-			rev: number;
-		}
-	> = {},
+	opts: {
+		oldPath?: string;
+		staged?: boolean;
+		unstaged?: boolean;
+		binary?: boolean;
+		added?: number | null;
+		removed?: number | null;
+		tooLarge?: boolean;
+		committed?: boolean;
+		rev?: number;
+	} = {},
 ): MockFile {
 	return {
 		file: {
@@ -43,14 +52,41 @@ function mockFile(
 	};
 }
 
-const AUTH_SPECS = JSON.parse(
-	`[["src/auth/refresh.ts","modified","auth",{"added":6,"removed":4}],["test/refresh.test.ts","added","test",{"staged":true,"unstaged":false,"added":12}],["docs/old-auth.md","deleted","old",{"removed":3}],["src/util/mutex.ts","renamed","rename",{"oldPath":"src/util/lock.ts","staged":true,"unstaged":false,"added":1,"removed":1}],["NOTES.md","untracked","notes",{"added":3}],["assets/logo.png","modified",null,{"binary":true,"added":null,"removed":null}],["fixtures/recording.json","modified",null,{"added":18211,"removed":17904,"tooLarge":true}],["CHANGELOG.md","modified","changelog",{"unstaged":false,"added":2,"committed":true}]]`,
-) as [
-	string,
-	W.ChangedFile["status"],
-	string | null,
-	Parameters<typeof mockFile>[3],
-][];
+const authFiles = (): MockFile[] => [
+	mockFile("src/auth/refresh.ts", "modified", PATCHES.auth, {
+		added: 6,
+		removed: 4,
+	}),
+	mockFile("test/refresh.test.ts", "added", PATCHES.test, {
+		staged: true,
+		unstaged: false,
+		added: 12,
+	}),
+	mockFile("docs/old-auth.md", "deleted", PATCHES.old, { removed: 3 }),
+	mockFile("src/util/mutex.ts", "renamed", PATCHES.rename, {
+		oldPath: "src/util/lock.ts",
+		staged: true,
+		unstaged: false,
+		added: 1,
+		removed: 1,
+	}),
+	mockFile("NOTES.md", "untracked", PATCHES.notes, { added: 3 }),
+	mockFile("assets/logo.png", "modified", null, {
+		binary: true,
+		added: null,
+		removed: null,
+	}),
+	mockFile("fixtures/recording.json", "modified", null, {
+		added: 18_211,
+		removed: 17_904,
+		tooLarge: true,
+	}),
+	mockFile("CHANGELOG.md", "modified", PATCHES.changelog, {
+		unstaged: false,
+		added: 2,
+		committed: true,
+	}),
+];
 
 const state = new Map<string, MockFile[] | "not_a_repo">();
 function filesOf(a: MockAgent): MockFile[] | "not_a_repo" {
@@ -66,10 +102,8 @@ function filesOf(a: MockAgent): MockFile[] | "not_a_repo" {
 					),
 				]
 			: a.name === "apparish-auth"
-				? AUTH_SPECS.filter(
-						([p]) => !(README_POOL && p === "fixtures/recording.json"),
-					).map(([p, st, pk, opts]) =>
-						mockFile(p, st, pk ? PATCHES[pk]! : null, opts),
+				? authFiles().filter(
+						(f) => !(README_POOL && f.file.path === "fixtures/recording.json"),
 					)
 				: a.name === "omp@apparish"
 					? "not_a_repo"
@@ -144,18 +178,17 @@ export function changeFile(
 	const f = s.find(
 		(x) => x.file.path === path && (mode === "base" || !x.committed),
 	);
-	return f
-		? {
-				path: f.file.path,
-				...(a.id.includes("/sub:") && { recordedChild: a.id }),
-				...(f.file.oldPath ? { oldPath: f.file.oldPath } : {}),
-				status: f.file.status,
-				binary: f.file.binary,
-				tooLarge: !!f.tooLarge,
-				patch: f.patch,
-				key: keyOf(f, mode),
-			}
-		: null;
+	if (!f) return null;
+	return {
+		path: f.file.path,
+		...(a.id.includes("/sub:") && { recordedChild: a.id }),
+		...(f.file.oldPath ? { oldPath: f.file.oldPath } : {}),
+		status: f.file.status,
+		binary: f.file.binary,
+		tooLarge: !!f.tooLarge,
+		patch: f.patch,
+		key: keyOf(f, mode),
+	};
 }
 
 export function editChanges(a: MockAgent, path: string, line: string): boolean {

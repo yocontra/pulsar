@@ -4,14 +4,7 @@ import { matches, parseSelector } from "../../src/selector.ts";
 import { extractMentions } from "../../src/service/rooms.ts";
 import type { Message } from "../../src/types.ts";
 import { agentById, agents, FIX, type MockAgent } from "./data.ts";
-import {
-	badRequest,
-	intParam,
-	jsonBody,
-	notFound,
-	optBody,
-	param,
-} from "./http.ts";
+import { badRequest, intParam, jsonBody, notFound, optBody } from "./http.ts";
 import { broadcastEvent } from "./sse.ts";
 
 let rowFn: (a: MockAgent) => W.AgentRow = () => {
@@ -54,32 +47,46 @@ const defaultTitle = (slug: string) =>
 		.filter(Boolean)
 		.map((w) => w.slice(0, 1).toUpperCase() + w.slice(1))
 		.join(" ");
-const agentFields = (a: MockAgent) => ({
-	harness: a.harness,
-	status: a.status,
-	machine: a.machine,
-	activity: a.activity,
-});
-const memberEntry = (
-	slug: string,
-	id: string,
-	name: string,
+
+function memberEntry(
+	roomSlug: string,
+	memberId: string,
+	memberName: string,
 	role: W.RoomRole,
 	joinedAt: number,
-	a?: MockAgent,
-): W.RoomMemberInfo => ({
-	roomSlug: slug,
-	memberId: id,
-	memberName: name,
-	role,
-	joinedAt,
-	lastReadSeq: 0,
-	...(a ? agentFields(a) : {}),
-});
+	agent?: MockAgent,
+): W.RoomMemberInfo {
+	return {
+		roomSlug,
+		memberId,
+		memberName,
+		role,
+		joinedAt,
+		lastReadSeq: 0,
+		...(agent
+			? {
+					harness: agent.harness,
+					status: agent.status,
+					machine: agent.machine,
+					activity: agent.activity,
+				}
+			: {}),
+	};
+}
+
 function summarizeRoom(r: MockRoom): W.RoomSummary {
 	const members = [...r.members.values()].map((m) => {
 		const a = agentById.get(m.memberId);
-		return a ? { ...m, memberName: a.name, ...agentFields(a) } : m;
+		return a
+			? {
+					...m,
+					memberName: a.name,
+					harness: a.harness,
+					status: a.status,
+					machine: a.machine,
+					activity: a.activity,
+				}
+			: m;
 	});
 	return {
 		slug: r.slug,
@@ -100,7 +107,8 @@ function summarizeRoom(r: MockRoom): W.RoomSummary {
 }
 const broadcastRoom = (ev: W.ServerEvents["room"]) =>
 	broadcastEvent("room", ev);
-const makeRoom = (
+
+function makeRoom(
 	slug: string,
 	opts: {
 		title?: string;
@@ -108,7 +116,7 @@ const makeRoom = (
 		kind?: W.RoomKind;
 		now?: number;
 	} = {},
-): MockRoom => {
+): MockRoom {
 	const now = opts.now ?? Date.now();
 	return {
 		slug,
@@ -126,8 +134,9 @@ const makeRoom = (
 		messages: [],
 		seq: 0,
 	};
-};
-function pushMsg(
+}
+
+function pushRoomMessage(
 	room: MockRoom,
 	body: string,
 	opts: {
@@ -158,133 +167,159 @@ function pushMsg(
 	room.updatedAt = at;
 	return rm;
 }
+
 function resolveRoomAgents(spec: string): MockAgent[] {
-	const t = spec.trim();
-	if (!t) return [];
-	if (t.startsWith("select:")) {
-		const sel = parseSelector(t.slice(7));
+	const trimmed = spec.trim();
+	if (!trimmed) return [];
+	if (trimmed.startsWith("select:")) {
+		const sel = parseSelector(trimmed.slice(7));
 		return agents
 			.filter((a) => !a.softArchived && matches(rowFn(a), sel))
 			.slice(0, 8);
 	}
-	const raw = t.startsWith("agent:") ? t.slice(6) : t;
-	const hit =
+	const raw = trimmed.startsWith("agent:") ? trimmed.slice(6) : trimmed;
+	const byId =
 		agentById.get(raw) ??
 		agents.find((a) => a.name.toLowerCase() === raw.toLowerCase());
-	return hit ? [hit] : [];
+	return byId ? [byId] : [];
 }
-const activePool = () => [
-	FIX.auth,
-	FIX.codex,
-	FIX.omp,
-	...agents.filter((a) => !a.softArchived && a.status !== "offline"),
-];
 
 export function seedMockRooms() {
 	mockRooms.clear();
 	mockRoomMsgSeq = 0;
 	const now = Date.now();
-	const refs = { auth: FIX.auth, codex: FIX.codex, omp: FIX.omp } as const;
-	type K = keyof typeof refs;
-	const seeds = JSON.parse(
-		`[["swarm-auth-migration","Auth Migration Swarm","Coordinate JWT refresh mutex, session storage migration, and E2E coverage across auth + billing.","swarm",1800000,[["auth","coordinator"],["codex","verifier"],["omp","worker"]],[[null,"@all Swarm kickoff: serialize token refresh behind Mutex and validate billing webhook idempotency.",1750000,true],["auth","Serialized token refresh behind Mutex; 12 unit tests passing. @${FIX.codex.name} please verify PR #1402 edge cases.",920000],["codex","Brief: Billing webhook idempotency holds under concurrent refresh; handing off main cleanup check to @${FIX.omp.name}.",420000,true]]],["committee-storage-engine","Committee: Storage Engine","Compare SQLite WAL vs append-only JSONL for room persistence, replay, and crash recovery.","committee",3600000,[["auth","member"],["codex","member"],["omp","member"]],[[null,"@all Committee debate started. Topic: SQLite WAL vs append-only JSONL for bus room history. Read-only analysis only.",3500000,true],["codex","SQLite WAL provides atomic sequence numbering and indexed sinceSeq queries without scanning entire logs.",2900000]]],["ops-release","Ops Release","Track release build budgets, check-dist metrics, and pre-ship smoke checks.","room",5400000,[["auth","member"],["omp","member"]],[["omp","Session routing cleanup verified on main; ready for final smoke check.",4800000]]]]`,
-	) as [
+	const seeds: [
 		string,
 		string,
 		string,
 		W.RoomKind,
 		number,
-		[K, W.RoomRole][],
-		[K | null, string, number, boolean?][],
-	][];
-	for (const [slug, title, goal, kind, age, members, messages] of seeds) {
-		const createdAt = now - age;
+		[MockAgent, W.RoomRole][],
+		[MockAgent | undefined, string, number, boolean?][],
+	][] = [
+		[
+			"swarm-auth-migration",
+			"Auth Migration Swarm",
+			"Coordinate JWT refresh mutex, session storage migration, and E2E coverage across auth + billing.",
+			"swarm",
+			now - 1_800_000,
+			[
+				[FIX.auth, "coordinator"],
+				[FIX.codex, "verifier"],
+				[FIX.omp, "worker"],
+			],
+			[
+				[
+					undefined,
+					"@all Swarm kickoff: serialize token refresh behind Mutex and validate billing webhook idempotency.",
+					now - 1_750_000,
+					true,
+				],
+				[
+					FIX.auth,
+					`Serialized token refresh behind Mutex; 12 unit tests passing. @${FIX.codex.name} please verify PR #1402 edge cases.`,
+					now - 920_000,
+				],
+				[
+					FIX.codex,
+					`Brief: Billing webhook idempotency holds under concurrent refresh; handing off main cleanup check to @${FIX.omp.name}.`,
+					now - 420_000,
+					true,
+				],
+			],
+		],
+		[
+			"committee-storage-engine",
+			"Committee: Storage Engine",
+			"Compare SQLite WAL vs append-only JSONL for room persistence, replay, and crash recovery.",
+			"committee",
+			now - 3_600_000,
+			[
+				[FIX.auth, "member"],
+				[FIX.codex, "member"],
+				[FIX.omp, "member"],
+			],
+			[
+				[
+					undefined,
+					"@all Committee debate started. Topic: SQLite WAL vs append-only JSONL for bus room history. Read-only analysis only.",
+					now - 3_500_000,
+					true,
+				],
+				[
+					FIX.codex,
+					"SQLite WAL provides atomic sequence numbering and indexed sinceSeq queries without scanning entire logs.",
+					now - 2_900_000,
+				],
+			],
+		],
+		[
+			"ops-release",
+			"Ops Release",
+			"Track release build budgets, check-dist metrics, and pre-ship smoke checks.",
+			"room",
+			now - 5_400_000,
+			[
+				[FIX.auth, "member"],
+				[FIX.omp, "member"],
+			],
+			[
+				[
+					FIX.omp,
+					"Session routing cleanup verified on main; ready for final smoke check.",
+					now - 4_800_000,
+				],
+			],
+		],
+	];
+	for (const [slug, title, goal, kind, createdAt, members, messages] of seeds) {
 		const r = makeRoom(slug, { title, goal, kind, now: createdAt });
-		for (const [k, role] of members) {
-			const a = refs[k];
+		for (const [a, role] of members)
 			r.members.set(a.id, memberEntry(slug, a.id, a.name, role, createdAt, a));
-		}
-		for (const [k, body, msgAge, pinned] of messages)
-			pushMsg(r, body, {
-				from: k ? refs[k] : undefined,
-				pinned,
-				at: now - msgAge,
-			});
+		for (const [from, body, at, pinned] of messages)
+			pushRoomMessage(r, body, { from, pinned, at });
 		mockRooms.set(slug, r);
 	}
 }
 seedMockRooms();
 
 export function mountRoomsRoutes(app: Hono) {
-	const room404 = (rawSlug: string) => {
+	const roomOr404 = (rawSlug: string) => {
 		const slug = normalizeSlug(rawSlug);
 		const room = mockRooms.get(slug);
 		if (!room) throw notFound(`No room "room:${slug}".`);
 		return room;
 	};
-	const touchRoom = (room: MockRoom, action: "member" | "archived") => {
-		room.updatedAt = Date.now();
-		broadcastRoom({ slug: room.slug, action });
-		return { room: summarizeRoom(room) };
-	};
-	const panelRoom = (
-		prefix: string,
-		slugOpt: string | undefined,
-		titleOpt: string | undefined,
-		goal: string,
-		members: [MockAgent, W.RoomRole][],
-		bodyFn: (slug: string) => string,
-	) => {
-		const now = Date.now();
-		const slug = slugOpt
-			? normalizeSlug(slugOpt)
-			: `${prefix}-${normalizeSlug(goal.slice(0, 28))}-${(now % 10000).toString(16)}`;
-		const room = makeRoom(slug, {
-			title:
-				titleOpt?.trim() || `${defaultTitle(prefix)}: ${goal.slice(0, 64)}`,
-			goal,
-			kind: "committee",
-			now,
-		});
-		for (const [a, role] of members)
-			room.members.set(a.id, memberEntry(slug, a.id, a.name, role, now));
-		const roomMessage = pushMsg(room, bodyFn(slug), { pinned: true, at: now });
-		mockRooms.set(slug, room);
-		broadcastRoom({ slug, action: "created", message: roomMessage, seq: 1 });
-		return {
-			room: summarizeRoom(room),
-			roomMessage,
-			receipts: [] as W.Receipt[],
-		};
-	};
 
-	app.get("/rooms", (c) =>
-		c.json({
+	app.get("/rooms", (c) => {
+		const inc = c.req.query("archived") === "1";
+		return c.json({
 			items: [...mockRooms.values()]
-				.filter((r) => c.req.query("archived") === "1" || !r.archived)
+				.filter((r) => inc || !r.archived)
 				.sort((a, b) => b.updatedAt - a.updatedAt)
 				.map(summarizeRoom),
-		}),
-	);
+		});
+	});
+
 	app.post("/rooms", async (c) => {
-		const b = (await jsonBody(c.req.raw)) as Record<string, unknown>;
-		if (!b.slug || typeof b.slug !== "string")
-			throw badRequest("slug: required");
+		const b = (await jsonBody(c.req.raw)) as {
+			slug?: string;
+			title?: string;
+			goal?: string | null;
+			kind?: W.RoomKind;
+			members?: string[];
+		};
+		if (!b.slug) throw badRequest("slug: required");
 		const slug = normalizeSlug(b.slug);
 		const now = Date.now();
 		const existing = mockRooms.get(slug);
 		const room =
 			existing ??
-			makeRoom(slug, {
-				title: b.title as string | undefined,
-				goal: b.goal as string | null | undefined,
-				kind: b.kind as W.RoomKind | undefined,
-				now,
-			});
-		if (typeof b.title === "string") room.title = b.title.trim() || room.title;
-		if (b.goal !== undefined) room.goal = b.goal as string | null;
-		if (b.kind !== undefined) room.kind = b.kind as W.RoomKind;
-		for (const spec of (b.members as string[] | undefined) ?? [])
+			makeRoom(slug, { title: b.title, goal: b.goal, kind: b.kind, now });
+		if (b.title !== undefined) room.title = b.title.trim() || room.title;
+		if (b.goal !== undefined) room.goal = b.goal;
+		if (b.kind !== undefined) room.kind = b.kind;
+		for (const spec of b.members ?? [])
 			for (const a of resolveRoomAgents(spec))
 				if (!room.members.has(a.id))
 					room.members.set(
@@ -296,6 +331,7 @@ export function mountRoomsRoutes(app: Hono) {
 		broadcastRoom({ slug, action: existing ? "updated" : "created" });
 		return c.json({ room: summarizeRoom(room) });
 	});
+
 	app.post("/rooms/committee", async (c) => {
 		const b = (await jsonBody(c.req.raw)) as {
 			topic?: string;
@@ -307,7 +343,6 @@ export function mountRoomsRoutes(app: Hono) {
 		if (!topic) throw badRequest("Committee topic is required.");
 		const chosen: MockAgent[] = [];
 		const seen = new Set<string>();
-		const harnesses = new Set<string>();
 		if (b.agentIds?.length) {
 			for (const spec of b.agentIds)
 				for (const a of resolveRoomAgents(spec))
@@ -316,7 +351,13 @@ export function mountRoomsRoutes(app: Hono) {
 						chosen.push(a);
 					}
 		} else {
-			for (const a of activePool()) {
+			const harnesses = new Set<string>();
+			for (const a of [
+				FIX.auth,
+				FIX.codex,
+				FIX.omp,
+				...agents.filter((x) => !x.softArchived && x.status !== "offline"),
+			]) {
 				if (!harnesses.has(a.harness) && !seen.has(a.id)) {
 					harnesses.add(a.harness);
 					seen.add(a.id);
@@ -325,19 +366,33 @@ export function mountRoomsRoutes(app: Hono) {
 				}
 			}
 		}
+		const now = Date.now();
+		const slug = b.slug
+			? normalizeSlug(b.slug)
+			: `committee-${normalizeSlug(topic.slice(0, 28))}-${(now % 10000).toString(16)}`;
+		const room = makeRoom(slug, {
+			title: b.title?.trim() || `Committee: ${topic.slice(0, 64)}`,
+			goal: topic,
+			kind: "committee",
+			now,
+		});
+		for (const a of chosen)
+			room.members.set(a.id, memberEntry(slug, a.id, a.name, "member", now));
 		const panel = chosen.map((a) => `@${a.name} (${a.harness})`).join(", ");
-		return c.json(
-			panelRoom(
-				"committee",
-				b.slug,
-				b.title,
-				topic,
-				chosen.map((a) => [a, "member"]),
-				() =>
-					`@all Committee debate started.\nTopic: ${topic}\nPanel: ${panel}\n\nRules: Read-only analysis only (do not edit files).`,
-			),
+		const roomMessage = pushRoomMessage(
+			room,
+			`@all Committee debate started.\nTopic: ${topic}\nPanel: ${panel}\n\nRules: Read-only analysis only (do not edit files).`,
+			{ pinned: true, at: now },
 		);
+		mockRooms.set(slug, room);
+		broadcastRoom({ slug, action: "created", message: roomMessage, seq: 1 });
+		return c.json({
+			room: summarizeRoom(room),
+			roomMessage,
+			receipts: [] as W.Receipt[],
+		});
 	});
+
 	app.post("/rooms/advisor", async (c) => {
 		const b = (await jsonBody(c.req.raw)) as {
 			question?: string;
@@ -355,35 +410,55 @@ export function mountRoomsRoutes(app: Hono) {
 			? (resolveRoomAgents(b.advisorId)[0] ?? null)
 			: null;
 		if (!advisor) {
-			const cands = activePool().filter((a) => a.id !== target?.id);
+			const candidates = [
+				FIX.codex,
+				FIX.auth,
+				FIX.omp,
+				...agents.filter((a) => !a.softArchived && a.status !== "offline"),
+			].filter((a) => a.id !== target?.id);
 			advisor =
-				cands.find((a) => !target || a.harness !== target.harness) ??
-				cands[0] ??
+				candidates.find((a) => !target || a.harness !== target.harness) ??
+				candidates[0] ??
 				FIX.codex;
 		}
-		const members: [MockAgent, W.RoomRole][] = [
-			[advisor, "verifier"],
-			...(target && target.id !== advisor.id
-				? [[target, "member"] as [MockAgent, W.RoomRole]]
-				: []),
-		];
+		const now = Date.now();
+		const slug = b.slug
+			? normalizeSlug(b.slug)
+			: `advisor-${normalizeSlug(question.slice(0, 28))}-${(now % 10000).toString(16)}`;
+		const room = makeRoom(slug, {
+			title: b.title?.trim() || `Advisor: ${question.slice(0, 64)}`,
+			goal: question,
+			kind: "committee",
+			now,
+		});
+		room.members.set(
+			advisor.id,
+			memberEntry(slug, advisor.id, advisor.name, "verifier", now),
+		);
+		if (target && target.id !== advisor.id)
+			room.members.set(
+				target.id,
+				memberEntry(slug, target.id, target.name, "member", now),
+			);
 		const targetLine = target
 			? `\nSubject session: agent:${target.name} (${target.harness}).`
 			: "";
-		return c.json(
-			panelRoom(
-				"advisor",
-				b.slug,
-				b.title,
-				question,
-				members,
-				(slug) =>
-					`@${advisor.name} Read-only second opinion requested.\nQuestion: ${question}${targetLine}\n\nProvide a concise critique, edge cases, and recommendation in room:${slug}. Do not modify files.`,
-			),
+		const roomMessage = pushRoomMessage(
+			room,
+			`@${advisor.name} Read-only second opinion requested.\nQuestion: ${question}${targetLine}\n\nProvide a concise critique, edge cases, and recommendation in room:${slug}. Do not modify files.`,
+			{ pinned: true, at: now },
 		);
+		mockRooms.set(slug, room);
+		broadcastRoom({ slug, action: "created", message: roomMessage, seq: 1 });
+		return c.json({
+			room: summarizeRoom(room),
+			roomMessage,
+			receipts: [] as W.Receipt[],
+		});
 	});
+
 	app.get("/rooms/:slug", (c) => {
-		const room = room404(param(c, "slug"));
+		const room = roomOr404(c.req.param("slug"));
 		const sinceSeq = Number(c.req.query("sinceSeq") ?? 0) || 0;
 		const limit = intParam(c, "limit", 100, 500);
 		return c.json({
@@ -392,8 +467,9 @@ export function mountRoomsRoutes(app: Hono) {
 			pinned: room.messages.filter((m) => m.pinned),
 		} satisfies W.RoomDetail);
 	});
+
 	app.post("/rooms/:slug/messages", async (c) => {
-		const slug = normalizeSlug(param(c, "slug"));
+		const slug = normalizeSlug(c.req.param("slug"));
 		const b = (await jsonBody(c.req.raw)) as {
 			body?: string;
 			title?: string;
@@ -410,7 +486,7 @@ export function mountRoomsRoutes(app: Hono) {
 			mockRooms.get(slug) ??
 			makeRoom(slug, { title: b.title, goal: b.goal, kind: b.kind, now });
 		mockRooms.set(slug, room);
-		const roomMessage = pushMsg(room, body, {
+		const roomMessage = pushRoomMessage(room, body, {
 			pinned: b.pinned,
 			replyTo: b.replyTo,
 			at: now,
@@ -435,8 +511,9 @@ export function mountRoomsRoutes(app: Hono) {
 		});
 		return c.json({ message, roomMessage, receipts: [] as W.Receipt[] });
 	});
+
 	app.post("/rooms/:slug/members", async (c) => {
-		const room = room404(param(c, "slug"));
+		const room = roomOr404(c.req.param("slug"));
 		const b = (await jsonBody(c.req.raw)) as {
 			member?: string;
 			role?: W.RoomRole;
@@ -450,18 +527,23 @@ export function mountRoomsRoutes(app: Hono) {
 				a.id,
 				memberEntry(room.slug, a.id, a.name, b.role ?? "member", now),
 			);
-		return c.json(touchRoom(room, "member"));
+		room.updatedAt = now;
+		broadcastRoom({ slug: room.slug, action: "member" });
+		return c.json({ room: summarizeRoom(room) });
 	});
+
 	app.delete("/rooms/:slug/members/:memberId", (c) => {
-		const room = room404(param(c, "slug"));
-		room.members.delete(param(c, "memberId"));
-		return c.json(touchRoom(room, "member"));
+		const room = roomOr404(c.req.param("slug"));
+		room.members.delete(c.req.param("memberId"));
+		room.updatedAt = Date.now();
+		broadcastRoom({ slug: room.slug, action: "member" });
+		return c.json({ room: summarizeRoom(room) });
 	});
+
 	app.post("/rooms/:slug/messages/:msgId/pin", async (c) => {
-		const room = room404(param(c, "slug"));
-		const msgId = param(c, "msgId");
-		const msg = room.messages.find((m) => m.id === msgId);
-		if (!msg) throw notFound(`No message "${msgId}".`);
+		const room = roomOr404(c.req.param("slug"));
+		const msg = room.messages.find((m) => m.id === c.req.param("msgId"));
+		if (!msg) throw notFound(`No message "${c.req.param("msgId")}".`);
 		const b = await optBody(c.req.raw);
 		msg.pinned = b.pinned !== undefined ? Boolean(b.pinned) : !msg.pinned;
 		room.updatedAt = Date.now();
@@ -473,10 +555,13 @@ export function mountRoomsRoutes(app: Hono) {
 		});
 		return c.json({ roomMessage: msg });
 	});
+
 	app.post("/rooms/:slug/archive", async (c) => {
-		const room = room404(param(c, "slug"));
+		const room = roomOr404(c.req.param("slug"));
 		const b = await optBody(c.req.raw);
 		room.archived = b.archived !== undefined ? Boolean(b.archived) : true;
-		return c.json(touchRoom(room, "archived"));
+		room.updatedAt = Date.now();
+		broadcastRoom({ slug: room.slug, action: "archived" });
+		return c.json({ room: summarizeRoom(room) });
 	});
 }

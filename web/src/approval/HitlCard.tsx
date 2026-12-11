@@ -228,7 +228,7 @@ export default function HitlCard({
 				<>
 					<iframe
 						sandbox="allow-scripts"
-						className={`w-full border border-border rounded-[var(--ds-radius-md)] bg-background ${tall ? "h-[460px]" : "h-[260px]"}`}
+						className={`w-full border border-border rounded-[var(--ds-radius-md)] bg-background ${tall ? "is-tall h-[460px]" : "h-[260px]"}`}
 						title={payload.title ?? "Visual preview"}
 						src={`/api/v1/hitl/${encodeURIComponent(req.id)}/visual`}
 					/>

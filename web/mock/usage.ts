@@ -11,29 +11,21 @@ import {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const SOURCES = (
-	[
-		["studio", "claude", "claude-opus-5-5", 9],
-		["studio", "codex", "acme-coder-9", 5],
-		["mbp-a", "claude", "claude-sonnet-5-5", 4],
-		["desk", "pi", "claude-haiku-5-5", 2],
-		["desk", "pi", "qwen3.8:27b[local]", 1],
-	] as const
-).map(([machine, harness, model, scale]) => ({
-	machine,
-	harness,
-	model,
-	scale,
-}));
-const MACHINES = ["studio", "mbp-a", "mbp-b", "desk"].map((id) => ({
-	id,
-	name: id,
-	error: id === "mbp-b" ? "mbp-b is asleep" : null,
-}));
-
+const SOURCES = [
+	{ machine: "studio", harness: "claude", model: "claude-opus-5-5", scale: 9 },
+	{ machine: "studio", harness: "codex", model: "acme-coder-9", scale: 5 },
+	{ machine: "mbp-a", harness: "claude", model: "claude-sonnet-5-5", scale: 4 },
+	{ machine: "desk", harness: "pi", model: "claude-haiku-5-5", scale: 2 },
+	{ machine: "desk", harness: "pi", model: "qwen3.8:27b[local]", scale: 1 },
+];
+const MACHINES = [
+	{ id: "studio", name: "studio", error: null },
+	{ id: "mbp-a", name: "mbp-a", error: null },
+	{ id: "mbp-b", name: "mbp-b", error: "mbp-b is asleep" },
+	{ id: "desk", name: "desk", error: null },
+];
 let custom: Record<string, Price> = {};
 let empty = false;
-let scale = 1;
 const defaultLimits = (
 	now = Date.now(),
 ): (W.LimitState & { machine: string })[] => [
@@ -51,6 +43,7 @@ const defaultLimits = (
 	},
 ];
 let limits = defaultLimits();
+let scale = 1;
 let limitSettings: W.LimitSettings = { enabled: true, thresholds: [80, 95] };
 
 export function mockUsage(o: {

@@ -1,4 +1,3 @@
-import type { Hono } from "hono";
 import type * as W from "../../src/http/wire.ts";
 import { redactSecrets } from "../../src/search/redact.ts";
 import {
@@ -9,35 +8,17 @@ import {
 	words,
 } from "../../src/search/text.ts";
 import {
-	parseSelector,
-	type Selector,
-	withoutKey,
-} from "../../src/selector.ts";
-import {
 	AGENT_HITS,
 	MAX_HITS,
 	pick,
 } from "../../src/service/message-search.ts";
-import { isAutoTag } from "../../src/tags.ts";
 import type { TranscriptEvent } from "../../src/transcripts/types.ts";
-import { type MockAgent, machineByName } from "./data.ts";
-import { agentOr404, badRequest, enumParam, err, intParam } from "./http.ts";
+import type { MockAgent } from "./data.ts";
 import { subagentById, subagentTranscript } from "./subagents.ts";
 import { logFor } from "./transcript.ts";
 
 const NEWEST_PAGE = 150;
 const PER_AGENT = 5;
-const FACET_KEYS: W.FacetKey[] = [
-	"machine",
-	"project",
-	"harness",
-	"model",
-	"branch",
-	"status",
-	"pr",
-	"role",
-	"tag",
-];
 interface Indexed {
 	role: W.MessageHit["role"];
 	text: string;
@@ -57,6 +38,7 @@ function indexed(e: TranscriptEvent): Indexed | null {
 	cache.set(e, out);
 	return out;
 }
+
 const hasAll = (query: Query, ws: Set<string>) =>
 	query.terms.every(
 		(t, i) =>
@@ -128,10 +110,15 @@ export function searchMessages(
 		mine.sort((x, y) => y.hit.score - x.hit.score || y.hit.ts - x.hit.ts);
 		found.push(...mine.slice(0, PER_AGENT));
 	}
-	const partial = missing.size
-		? { partial: true as const, missing: [...missing] }
-		: {};
-	if (opts.agent !== undefined) return { q, hits: [], agents: [], ...partial };
+	if (opts.agent !== undefined)
+		return {
+			q,
+			hits: [],
+			agents: [],
+			...(missing.size
+				? { partial: true as const, missing: [...missing] }
+				: {}),
+		};
 	found.sort((x, y) => y.hit.score - x.hit.score || y.hit.ts - x.hit.ts);
 	const top = found.slice(0, MAX_HITS);
 	const rows = new Map<string, W.AgentRow>();
@@ -141,157 +128,6 @@ export function searchMessages(
 		q,
 		hits: top.map((f) => f.hit),
 		agents: [...rows.values()],
-		...partial,
+		...(missing.size ? { partial: true as const, missing: [...missing] } : {}),
 	};
-}
-
-function facetValues(r: W.AgentRow, key: W.FacetKey): string[] {
-	if (key === "machine") return r.machine ? [r.machine] : [];
-	if (key === "pr" || key === "role")
-		return r.tags
-			.filter((t) => t.startsWith(`${key}:`))
-			.map((t) => t.slice(key.length + 1));
-	if (key === "tag")
-		return r.tags.filter(
-			(t) =>
-				!isAutoTag(t) &&
-				!t.startsWith("pr:") &&
-				!t.startsWith("role:") &&
-				!t.startsWith("needs:"),
-		);
-	const v = r[key];
-	return v ? [v] : [];
-}
-const facetTerm = (key: W.FacetKey, value: string) => {
-	if (key !== "tag") return `${key}=${value}`;
-	const c = value.indexOf(":");
-	return c > 0 ? `${value.slice(0, c)}=${value.slice(c + 1)}` : value;
-};
-
-export function mountSearchRoutes(
-	app: Hono,
-	deps: {
-		agents: MockAgent[];
-		row: (a: MockAgent) => W.AgentRow;
-		matching: (s: string | Selector | null | undefined) => MockAgent[];
-		sortAgents: (l: MockAgent[], sort?: W.AgentSort) => MockAgent[];
-		groupBy: <T, K>(xs: T[], key: (x: T) => K) => Map<K, T[]>;
-		machineNodeId: (m: string) => string;
-		projectNodeId: (p: string | null) => string;
-	},
-) {
-	app.get("/facets", (c) => {
-		const selector = parseSelector(c.req.query("selector") ?? "*");
-		const facet = enumParam(c, "facet", FACET_KEYS);
-		const needle = (c.req.query("q") ?? "").toLowerCase();
-		const top = intParam(c, "top", 8, 100);
-		const total = deps.matching(selector).length;
-		const one = (key: W.FacetKey): W.Facet => {
-			const counts = new Map<string, number>();
-			for (const a of deps.matching(withoutKey(selector, key)))
-				for (const v of new Set(facetValues(deps.row(a), key)))
-					if (!needle || v.toLowerCase().includes(needle))
-						counts.set(v, (counts.get(v) ?? 0) + 1);
-			const sorted = [...counts].sort(
-				(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-			);
-			return {
-				values: sorted.slice(0, top).map(([value, count]) => ({
-					value,
-					count,
-					term: facetTerm(key, value),
-				})),
-				more: Math.max(0, sorted.length - top),
-			};
-		};
-		return c.json(
-			facet
-				? { total, facet, ...one(facet) }
-				: {
-						total,
-						facets: Object.fromEntries(
-							FACET_KEYS.map((k) => [k, one(k)]),
-						) as Record<W.FacetKey, W.Facet>,
-					},
-		);
-	});
-	app.get("/search", (c) => {
-		const needle = (c.req.query("q") ?? "").trim().toLowerCase();
-		if (!needle)
-			return c.json({ machines: [], projects: [], agents: [], tags: [] });
-		const hit = (v: string | null | undefined) =>
-			Boolean(v?.toLowerCase().includes(needle));
-		return c.json({
-			machines: [...deps.groupBy(deps.agents, (a) => a.machineId)]
-				.filter(([id]) => hit(id))
-				.map(([id, l]) => ({
-					id: deps.machineNodeId(id),
-					machineId: id,
-					name: id,
-					agents: l.length,
-				}))
-				.sort((a, b) => a.name.localeCompare(b.name))
-				.slice(0, 5),
-			projects: [...deps.groupBy(deps.agents, (a) => a.project)]
-				.filter(([p]) => hit(p))
-				.map(([p, l]) => ({
-					id: deps.projectNodeId(p),
-					name: p ?? "",
-					agents: l.length,
-					machines: new Set(l.map((a) => a.machineId)).size,
-				}))
-				.sort((a, b) => b.agents - a.agents || a.name.localeCompare(b.name))
-				.slice(0, 5),
-			agents: deps
-				.sortAgents(
-					deps.agents.filter(
-						(a) =>
-							hit(a.name) ||
-							hit(a.id) ||
-							hit(a.branch) ||
-							hit(a.activity) ||
-							hit(a.model),
-					),
-				)
-				.slice(0, 5)
-				.map(deps.row),
-			tags: [
-				...deps.agents
-					.flatMap((a) => a.tags.filter(hit))
-					.reduce(
-						(m, t) => m.set(t, (m.get(t) ?? 0) + 1),
-						new Map<string, number>(),
-					),
-			]
-				.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-				.slice(0, 5)
-				.map(([tag, count]) => ({ tag, count, term: facetTerm("tag", tag) })),
-		});
-	});
-	app.get("/sessions/saved", (c) => c.json({ items: [] }));
-	app.get("/search/messages", (c) => {
-		const text = c.req.query("q") ?? "";
-		if (text.length > 200) throw badRequest("q: too long");
-		if (c.req.query("saved") === "1")
-			return c.json({ q: text, hits: [], agents: [] });
-		const one = c.req.query("agent");
-		const isDown = (a: MockAgent) => {
-			const link = machineByName.get(a.machineId)?.link;
-			return link === "asleep" || link === "daemon-down";
-		};
-		if (one) {
-			const a = agentOr404(subagentById(one)?.parentId ?? one);
-			if (isDown(a))
-				throw err(504, "unreachable", `${a.machine} is unreachable`, {
-					machine: a.machine,
-				});
-		}
-		return c.json(
-			searchMessages(text, deps.agents, {
-				row: deps.row,
-				...(one ? { agent: one } : {}),
-				unreachable: isDown,
-			}),
-		);
-	});
 }
