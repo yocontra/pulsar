@@ -158,6 +158,23 @@ describe("opencode interactions", () => {
 		};
 	}
 
+	test("an unavailable form endpoint cannot hide another session or its own permissions", async () => {
+		routes({
+			...GOOD,
+			"session.active": { data: { ses_1: {}, ses_2: {} } },
+			"GET /api/session/ses_1/form": "FAIL",
+			"GET /api/session/ses_2/form": {
+				data: [{ ...FORM, sessionID: "ses_2" }],
+			},
+			"GET /api/session/ses_2/permission": { data: [] },
+		});
+		const missing: string[] = [];
+		const got = await opencodePending((session, kind) =>
+			missing.push(`${session}:${kind}`),
+		);
+		expect(missing).toEqual(["ses_1:question"]);
+		expect(got.map((p) => p.sessionId)).toEqual(["ses_1", "ses_2"]);
+	});
 	test("reads permissions & forms via CLI or HTTP, with 401 fallback", async () => {
 		const got = await opencodePending();
 		expect(got.map((p) => [p.key, p.kind, p.tool])).toEqual([

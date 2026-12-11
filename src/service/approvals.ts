@@ -78,6 +78,8 @@ export interface InteractionRequest {
 	sessionRules: string[] | null;
 	timeoutMs: number | null;
 	readOnly?: boolean;
+	manualOnly?: boolean;
+	allowOnce?: boolean;
 }
 
 export interface InteractionResult {
@@ -143,6 +145,8 @@ type ProviderReply = (result: InteractionResult) => Promise<boolean>;
 
 interface Waiting {
 	providerReply?: ProviderReply;
+	manualOnly?: boolean;
+	allowOnce?: boolean;
 	resolve: (d: InteractionResult | null) => void;
 	timer: NodeJS.Timeout;
 	check: LocalAnswerCheck | null;
@@ -154,6 +158,23 @@ interface Waiting {
 		overlap: boolean;
 	};
 	off: () => void;
+}
+
+function selectedPermission(
+	approval: Approval,
+	answer: InteractionAnswer | null,
+) {
+	const options = approval.input.acpPermissionOptions;
+	if (
+		approval.prompt?.kind !== "select" ||
+		answer?.kind !== "select" ||
+		!Array.isArray(options)
+	)
+		return;
+	const index = approval.prompt.options.findIndex(
+		(option) => option.label === answer.value,
+	);
+	return options[index]?.kind;
 }
 
 export function sessionGrant(
@@ -398,6 +419,19 @@ export class Approvals {
 		return this.yoloAgents.has(this.rootAgentId(agentId));
 	}
 
+	sessionClosed(agent: Agent) {
+		this.yoloAgents.delete(agent.id);
+		delete agent.meta.yolo;
+		this.antigravityGrants.delete(agent.id);
+	}
+
+	hasYolo(harness: string) {
+		for (const id of this.yoloAgents) {
+			if (this.o.registry.get(id)?.harness === harness) return true;
+		}
+		return false;
+	}
+
 	setYolo(agentId: string, enabled: boolean, actor: Principal): YoloResult {
 		if (actor.kind === "agent")
 			fail("forbidden", "agents cannot toggle YOLO auto-approve");
@@ -435,8 +469,9 @@ export class Approvals {
 				const row = this.row(id);
 				if (!row) continue;
 				if (
+					w.manualOnly ||
 					row.state !== "pending" ||
-					row.kind !== "permission" ||
+					(row.kind !== "permission" && !w.allowOnce) ||
 					row.source === "readonly" ||
 					row.source === "presence" ||
 					row.source === "internal" ||
@@ -462,7 +497,7 @@ export class Approvals {
 					result,
 				);
 				if (!won) continue;
-				approvedPending++;
+				if (!providerReply) approvedPending++;
 				this.dispatchProviderReply(id, providerReply, result, "allowed");
 			}
 		}
@@ -491,10 +526,27 @@ export class Approvals {
 		caller: Caller,
 		req: Pick<ApprovalRequest, "tool" | "input">,
 	): { deny: HookDecision } | { hit: GuardrailHit | null } {
-		const cmd = this.guardrails
-			? extractCommandText(req.tool, req.input)
-			: null;
-		const hit = cmd && this.guardrails ? this.guardrails.evaluate(cmd) : null;
+		if (!this.guardrails) return { hit: null };
+		const command = extractCommandText(req.tool, req.input);
+		const commands =
+			agent.harness === "opencode" &&
+			/^(bash|shell|exec|sh|zsh)$/i.test(req.tool) &&
+			Array.isArray(req.input.resources)
+				? req.input.resources.filter(
+						(item): item is string => typeof item === "string",
+					)
+				: command
+					? [command]
+					: [];
+		let hit: GuardrailHit | null = null;
+		let cmd: string | null = null;
+		for (const text of commands) {
+			const match = this.guardrails.evaluate(text);
+			if (!match || (hit && match.action === "allow")) continue;
+			hit = match;
+			cmd = text;
+			if (hit.action === "deny") break;
+		}
 		if (hit?.action === "deny") {
 			this.audit(caller.principal, "guardrail.deny", agent.id, {
 				tool: req.tool,
@@ -653,8 +705,16 @@ export class Approvals {
 	) {
 		const agent = child ?? this.caller(caller, "interaction.ask");
 		let guardrailHit: GuardrailHit | null = null;
-		const perm = req.kind === "permission" && !req.readOnly;
-		if (perm) {
+		const allowOnce =
+			req.kind === "select" &&
+			req.allowOnce === true &&
+			!!providerReply &&
+			!req.readOnly;
+		const perm = (req.kind === "permission" || allowOnce) && !req.readOnly;
+		if (
+			perm ||
+			(req.kind === "select" && Array.isArray(req.input.acpPermissionOptions))
+		) {
 			const guardrail = this.checkGuardrails(agent, caller, req);
 			if ("deny" in guardrail) {
 				const note =
@@ -670,7 +730,7 @@ export class Approvals {
 			guardrailHit = guardrail.hit;
 		}
 		const forceConfirm = guardrailHit?.action === "confirm";
-		if (perm && !forceConfirm && this.isYolo(agent.id)) {
+		if (perm && !req.manualOnly && !forceConfirm && this.isYolo(agent.id)) {
 			this.audit(caller.principal, "interaction.yolo_allow", agent.id, {
 				tool: req.tool,
 				ref: req.ref,
@@ -701,6 +761,8 @@ export class Approvals {
 			source: req.readOnly ? "readonly" : "extension",
 			timeoutMs: Math.min(req.timeoutMs ?? MAX_ASK_MS, MAX_ASK_MS),
 			inputHash,
+			manualOnly: req.manualOnly,
+			allowOnce,
 			providerReply,
 		});
 	}
@@ -816,9 +878,9 @@ export class Approvals {
 	}
 
 	relayRef(agentId: string, ref: string): string {
-		const base = ref.replace(/[^\w-]/g, "").slice(0, 56);
+		const base = /^[\w-]{1,48}$/.test(ref) ? ref : sha256hex(ref).slice(0, 48);
 		for (let n = 1; ; n++) {
-			const candidate = n === 1 ? ref : `${base}-${n}`;
+			const candidate = n === 1 ? base : `${base}-${n}`;
 			const id = this.extensionId(agentId, candidate);
 			if (this.waiting.has(id)) return candidate;
 			const row = this.row(id);
@@ -849,6 +911,8 @@ export class Approvals {
 			transcriptPath?: string | null;
 			inputHash?: string;
 			providerReply?: ProviderReply;
+			manualOnly?: boolean;
+			allowOnce?: boolean;
 		},
 	): Promise<InteractionResult | null> {
 		const now = this.now();
@@ -957,6 +1021,8 @@ export class Approvals {
 				}
 			this.waiting.set(id, {
 				providerReply: rec.providerReply,
+				manualOnly: rec.manualOnly,
+				allowOnce: rec.allowOnce,
 				resolve,
 				timer,
 				check,
@@ -1142,9 +1208,15 @@ export class Approvals {
 			const who = (r.decided_by as string | null) || "you";
 			const { method, device } = decidedHow(r);
 			const what =
-				d === "answer" && answer
-					? answerLabel(answer, prompt)
-					: (LABEL[d] ?? "Decided");
+				d === "allow-once" &&
+				a.tool === "request_permissions" &&
+				input.scope === "turn"
+					? "Allowed for this turn"
+					: d === "allow-session" && Array.isArray(input.acpPermissionOptions)
+						? "Allowed with provider rule"
+						: d === "answer" && answer
+							? answerLabel(answer, prompt)
+							: (LABEL[d] ?? "Decided");
 			a.outcome = `${what} by ${who}${method}${device} · ${hhmm(at)}`;
 		} else if (state === "answered-locally")
 			a.outcome = `Answered on ${machine} · ${hhmm(at)}`;
@@ -1285,7 +1357,7 @@ export class Approvals {
 					? "a permission prompt takes allow-once, allow-session or deny"
 					: `this ${a.kind} takes decision "answer" with an answer`,
 			);
-		if (decision === "allow-session" && !a.sessionRules)
+		if (decision === "allow-session" && (!a.sessionRules || a.guardrail))
 			fail(
 				"bad_request",
 				"this prompt can't be allowed for the session; allow once instead",
@@ -1326,7 +1398,10 @@ export class Approvals {
 	): InteractionAnswer | null {
 		if (decision !== "answer") return null;
 		if (!a.prompt) fail("bad_request", "this prompt can't take an answer");
-		return cleanAnswer(raw, a.prompt);
+		const answer = cleanAnswer(raw, a.prompt);
+		if (a.guardrail && selectedPermission(a, answer) === "allow_always")
+			fail("bad_request", "Guardrail requires confirmation each time");
+		return answer;
 	}
 
 	async verifyDecision(
@@ -1456,10 +1531,7 @@ export class Approvals {
 			);
 			throw e;
 		}
-		const answer =
-			body.decision === "answer" && before.prompt
-				? cleanAnswer(body.answer, before.prompt)
-				: null;
+		const answer = this.answerFor(before, body.decision, body.answer);
 		return this.settle(p, login, id, body.decision, note, answer, signer);
 	}
 
@@ -1488,9 +1560,12 @@ export class Approvals {
 		answer: InteractionAnswer | null,
 		signer: Signer,
 	): DecideResponse {
-		const prompt = this.get(id)?.prompt ?? null;
-		const allowed =
-			decision === "answer"
+		const approval = this.get(id)!;
+		const prompt = approval.prompt ?? null;
+		const choice = selectedPermission(approval, answer);
+		const allowed = choice
+			? choice === "allow_once" || choice === "allow_always"
+			: decision === "answer"
 				? answer !== null && answerApproves(answer, prompt)
 				: decision !== "deny";
 		const human = p.kind === "human" ? p : null;

@@ -295,6 +295,37 @@ describe("ACP Vibe usage & session controls", () => {
 		});
 	});
 
+	test("collaboration-only providers expose modes and withdraw stale permissions", () => {
+		const controls = new AcpSessionControls();
+		controls.install({
+			configOptions: [
+				{
+					id: "collaboration",
+					name: "Collaboration",
+					type: "select",
+					category: "collaboration_mode",
+					currentValue: "plan",
+					options: [{ value: "plan", name: "Plan" }],
+				},
+				{
+					id: "permission_mode",
+					name: "Permission",
+					type: "select",
+					currentValue: "yolo",
+					options: [{ value: "yolo", name: "YOLO" }],
+				},
+			],
+		});
+		expect(controls.selection?.current).toBe("plan");
+		expect(controls.permissionPolicy).toBe("yolo");
+		controls.update({
+			sessionUpdate: "config_option_update",
+			configOptions: [],
+		});
+		expect(controls.selection).toBeNull();
+		expect(controls.permissionPolicy).toBeNull();
+	});
+
 	test("large model/mode/command catalogs, withdrawal & thinking alias hiding", async () => {
 		const controls = new AcpSessionControls(),
 			mkOpts = (prefix: string, n: number) =>

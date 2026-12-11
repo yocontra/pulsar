@@ -143,6 +143,8 @@ export interface ServerPrompt {
 	sessionRules: string[] | null;
 	data?: unknown;
 	readOnly?: boolean;
+	/** A native permission picker can also accept the one-time decision. */
+	allowOnce?: boolean;
 }
 
 export interface ServerReply {
@@ -285,7 +287,10 @@ export interface HarnessDriver {
 	};
 	serverInteractions?: {
 		intervalMs: number;
-		pending(agents: Agent[]): Promise<ServerPrompt[]>;
+		pending(
+			agents: Agent[],
+			incomplete?: (sessionId: string, kind: ServerPrompt["kind"]) => void,
+		): Promise<ServerPrompt[]>;
 		reply(prompt: ServerPrompt, reply: ServerReply): Promise<boolean>;
 	};
 	setup?: {

@@ -75,7 +75,6 @@ export function readClaude(ansi: string): Screen {
 				mode = id;
 				break;
 			}
-		if (!mode && /\? for shortcuts/.test(footer)) mode = "default";
 		return { recognized: true, mode, input };
 	}
 	return UNRECOGNIZED;
@@ -92,11 +91,12 @@ export function readCodex(ansi: string): Screen {
 		const first = plain[i]!.slice(1).trim();
 		const input: Screen["input"] =
 			extra || (first !== "" && !dimAfter(raw[i]!, "›")) ? "draft" : "empty";
-		const mode = below
-			.slice(modelLine, modelLine + 2)
-			.some((l) => /\bPlan mode\b/.test(l))
-			? "plan"
-			: "default";
+		const mode =
+			below
+				.slice(modelLine)
+				.join(" ")
+				.match(/\b(Plan|Default) mode\b/)?.[1]
+				?.toLowerCase() ?? null;
 		return { recognized: true, mode, input };
 	}
 	return UNRECOGNIZED;

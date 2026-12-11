@@ -25,6 +25,7 @@ interface HookInput {
 	tool_use_id?: unknown;
 	tool_input?: unknown;
 	permission_suggestions?: unknown;
+	permission_mode?: unknown;
 	cwd?: unknown;
 	transcript_path?: unknown;
 }
@@ -325,6 +326,7 @@ export async function claudeSessionHook(
 				sessionId,
 				pid,
 				prompt: input.prompt_id,
+				permissionMode: input.permission_mode,
 				event,
 			});
 			if (

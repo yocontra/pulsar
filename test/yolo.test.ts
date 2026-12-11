@@ -246,12 +246,17 @@ describe("YOLO runtime auto-approve", () => {
 		const rig = await createHttpRig({ prefix: "yolo-http", tempDir: true });
 		cleanups.push(rig.close);
 
-		const agent = rig.seedAgent({
-				harness: "claude",
+		const dialogsOnly = rig.attachExtension({
+			harness: "pi",
+			sessionId: "dialogs-only",
+		});
+		expect(await rig.service.controls.canYolo(dialogsOnly.agent)).toBe(false);
+		const { agent } = rig.attachExtension({
+				harness: "pi",
 				sessionId: "c-http-1",
+				capabilities: ["approvals"],
 				cwd: "/repo",
 				project: "repo",
-				registered: true,
 			}),
 			{ token } = await rig.startSession({ label: "Phone" }),
 			enc = encodeURIComponent(agent.id);
@@ -274,11 +279,12 @@ describe("YOLO runtime auto-approve", () => {
 
 		const cliReg = await agentClient(
 			registration({
-				harness: "claude",
+				harness: "pi",
 				sessionId: "rpc-yolo-1",
+				capabilities: ["approvals"],
 				cwd: "/repo",
 				project: "repo",
-				role: "mcp",
+				role: "extension",
 			}),
 		);
 		cleanups.push(() => cliReg.client.close());

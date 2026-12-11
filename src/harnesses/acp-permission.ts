@@ -61,3 +61,36 @@ export function codexAcpPlan(request: RequestPermissionRequest) {
 		],
 	});
 }
+
+const scopeNames: Record<string, string> = {
+	allow_once: "Allow once",
+	allow_always: "Always allow",
+	reject_once: "Deny once",
+	reject_always: "Always deny",
+};
+
+export function permissionChoices(
+	options: RequestPermissionRequest["options"],
+	missingInput: boolean,
+) {
+	const ids = new Map<string, string>();
+	const prompt = cleanPrompt({
+		kind: "select",
+		title: missingInput
+			? "The provider omitted the tool arguments. Choose a permission."
+			: "Choose a permission.",
+		options: options.map(({ name, kind, optionId }, index) => {
+			// Select answers use labels. Keep the ordinal even after label truncation.
+			const label =
+				`${index + 1}. ${Object.hasOwn(scopeNames, kind) ? scopeNames[kind] : kind} — ${name}`.slice(
+					0,
+					500,
+				);
+			ids.set(label, optionId);
+			return { label };
+		}),
+	});
+	if (prompt?.kind !== "select" || prompt.options.length !== options.length)
+		return null;
+	return { prompt, ids };
+}

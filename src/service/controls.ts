@@ -3,14 +3,14 @@ import { isAbsolute, normalize } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { canonicalJson, sha256hex } from "../canonical.ts";
 import { validAcpModeId } from "../harnesses/acp-controls.ts";
-import { recordedAntigravityMode } from "../harnesses/antigravity-mode.ts";
+import { recordedAntigravitySettings } from "../harnesses/antigravity-mode.ts";
 import {
 	antigravityPane,
 	submitAntigravityCommand,
 	withAntigravityPane,
 } from "../harnesses/antigravity-pane.ts";
 import { readClaudeSession } from "../harnesses/claude-ident.ts";
-import { codexLatestPlan } from "../harnesses/codex.ts";
+import { codexLatestPlan, codexSessionSettings } from "../harnesses/codex.ts";
 import { CODEX_THREAD_ID } from "../harnesses/codex-ident.ts";
 import {
 	type CodexPlan,
@@ -61,7 +61,10 @@ import {
 import type { Principal } from "./caller.ts";
 import { type CatalogPorts, Catalogs, type Listed } from "./catalog.ts";
 import { isLocalSubagentId, splitAddress } from "./pool.ts";
-import { readRecordedMode } from "./recorded-mode.ts";
+import {
+	type RecordedSettings,
+	readRecordedSettings,
+} from "./recorded-mode.ts";
 import type { Sessions } from "./sessions.ts";
 import { defined } from "./util.ts";
 
@@ -78,7 +81,8 @@ export interface ControlPorts {
 		path: string,
 		body?: unknown,
 	): Promise<ApiResult>;
-	recordedMode(agent: Agent): Promise<string | null>;
+	codexSettings: typeof codexSessionSettings;
+	recordedMode(agent: Agent): Promise<string | RecordedSettings | null>;
 }
 
 export const realControlPorts: ControlPorts = {
@@ -109,6 +113,7 @@ export const realControlPorts: ControlPorts = {
 			lane: "user",
 		});
 	},
+	codexSettings: codexSessionSettings,
 	async recordedMode(agent) {
 		if (
 			!agent.sessionId ||
@@ -117,7 +122,7 @@ export const realControlPorts: ControlPorts = {
 			return null;
 		const where = await driverFor(agent.harness)?.transcript?.locate(agent);
 		return where?.kind === "file"
-			? readRecordedMode(agent.harness, where.path, agent.sessionId)
+			? readRecordedSettings(agent.harness, where.path, agent.sessionId)
 			: null;
 	},
 };
@@ -263,7 +268,8 @@ type ControlDeps = {
 	lookup: (id: string) => Agent | undefined;
 	commandChild?: (id: string) => Promise<Agent | undefined>;
 	machineId?: () => string;
-	sessions: Pick<Sessions, "extensionFor">;
+	sessions: Pick<Sessions, "extensionFor"> &
+		Partial<Pick<Sessions, "supports">>;
 	acting?: Acting;
 	store?: Store;
 	invokeSkill?: InvokeSkill;
@@ -324,7 +330,8 @@ export class Controls {
 			if (typeof enabled !== "boolean")
 				fail("bad_request", "enabled must be a boolean");
 			const local = this.local(agent!);
-			if (!this.d.yolo) fail("unsupported", "YOLO auto-approve is unavailable");
+			if (!this.d.yolo || (enabled && !(await this.canYolo(local))))
+				fail("unsupported", "YOLO auto-approve is unavailable");
 			return this.d.yolo.set(local.id, enabled, user);
 		});
 		deps.acting?.register("agents.command", async ({ agent, params, user }) => {
@@ -362,12 +369,20 @@ export class Controls {
 				return this.remote.modes(agentId, as);
 			fail("not_found", `no agent ${agentId}`);
 		}
-		const [modes, codexPlan] = await Promise.all([
-			this.readModes(agent),
+		const openCode =
+			agent.harness === "opencode" &&
+			agent.meta.acp !== "1" &&
+			!isFolderGuess(agent)
+				? await this.opencodeSession(agent).catch(() => null)
+				: undefined;
+		const [modes, codexPlan, canYolo] = await Promise.all([
+			this.readModes(agent, openCode),
 			this.codexPlans?.read(agent),
+			this.d.yolo &&
+				(openCode === undefined ? this.canYolo(agent) : !!openCode),
 		]);
 		const yolo = this.d.yolo?.get(agent.id) ?? false;
-		const canYolo = !!this.d.yolo && this.canYolo(agent);
+
 		return {
 			...modes,
 			...(codexPlan ? { codexPlan } : {}),
@@ -376,13 +391,39 @@ export class Controls {
 		};
 	}
 
-	private canYolo(agent: Agent): boolean {
+	async canYolo(agent: Agent): Promise<boolean> {
 		if (agent.status === "gone" || isFolderGuess(agent)) return false;
 		if (agent.meta.acp === "1") return !!this.d.sessions.extensionFor(agent.id);
-		if (["claude", "antigravity", "codex", "opencode"].includes(agent.harness))
-			return true;
-		if (agent.harness === "omp" || agent.harness === "pi")
-			return !!this.d.sessions.extensionFor(agent.id);
+		if (agent.harness === "codex")
+			return (
+				!!agent.sessionId && this.ports.codexSettings(agent.sessionId).connected
+			);
+		if (agent.harness === "opencode")
+			return !!(await this.opencodeSession(agent).catch(() => null));
+		if (agent.harness === "claude" || agent.harness === "antigravity") {
+			if (!agent.sessionId) return false;
+			try {
+				if (agent.harness === "claude")
+					return !!(
+						await import("../harnesses/claude.ts")
+					).installedApprovalHook();
+				return (
+					!!this.d.hasAntigravityHook?.(agent) &&
+					!!(
+						await import("../setup/antigravity.ts")
+					).installedAntigravityApprovalHook()
+				);
+			} catch {
+				return false;
+			}
+		}
+		if (agent.harness === "omp" || agent.harness === "pi") {
+			const extension = this.d.sessions.extensionFor(agent.id);
+			return (
+				!!extension &&
+				this.d.sessions.supports?.(extension, "approvals") === true
+			);
+		}
 		return false;
 	}
 
@@ -589,7 +630,10 @@ export class Controls {
 		return text === null ? null : readScreen(harness as ScreenHarness, text);
 	}
 
-	private async readModes(agent: Agent): Promise<AgentModes> {
+	private async readModes(
+		agent: Agent,
+		openCode?: Record<string, unknown> | null,
+	): Promise<AgentModes> {
 		if (isFolderGuess(agent))
 			return this.modeState(agent, [], null, false, false, FOLDER_GUESS);
 		if (agent.meta.acp === "1") {
@@ -601,7 +645,7 @@ export class Controls {
 				r?.detail ??
 					(r ? "The session has no advertised ACP modes." : NO_EXTENSION),
 			);
-			return this.modeState(
+			const state = this.modeState(
 				agent,
 				modes,
 				cur,
@@ -609,6 +653,32 @@ export class Controls {
 				ok && r.canSwitch === true && modes.length > 0,
 				why,
 			);
+			if (
+				ok &&
+				validAcpModeId(r.collaborationMode) &&
+				r.collaborationMode !== cur
+			)
+				state.collaborationMode = r.collaborationMode;
+			const reported =
+				ok && validAcpModeId(r.permissionPolicy) ? r.permissionPolicy : null;
+			const policy = reported ?? cur;
+			const bypass =
+				policy === "yolo" ||
+				policy === "bypassPermissions" ||
+				policy === "bypass-permissions";
+			if (
+				ok &&
+				policy &&
+				(reported ||
+					bypass ||
+					agent.harness === "claude" ||
+					agent.harness === "kimi")
+			) {
+				state.permissionPolicy = policy;
+				state.nativeYolo = bypass;
+				state.policyLive = true;
+			}
+			return state;
 		}
 		const modes = MODES[agent.harness] ?? [];
 		if (modes.length === 0)
@@ -620,7 +690,7 @@ export class Controls {
 				false,
 				"This harness has no modes Pulsar can switch.",
 			);
-		const logged = () => this.ports.recordedMode(agent).catch(() => null);
+
 		if (agent.harness === "omp") {
 			if (!this.d.sessions.extensionFor(agent.id))
 				return this.modeState(agent, modes, null, false, false, NO_EXTENSION);
@@ -650,7 +720,10 @@ export class Controls {
 		const pane = await this.ports.pane(agent);
 		const s = pane ? await this.screen(pane, agent.harness) : null;
 		if (agent.harness === "antigravity") {
-			const cur = s?.recognized ? s.mode : await recordedAntigravityMode(agent);
+			const recorded = await recordedAntigravitySettings(agent, {
+				allowSubagent: true,
+			}).catch(() => null);
+			const cur = s?.mode ?? recorded?.mode ?? null;
 			const can =
 				!!s?.recognized &&
 				!!s.mode &&
@@ -659,63 +732,85 @@ export class Controls {
 				s.input === "empty";
 			const opts =
 				cur === "auto" ? [...modes, { id: "auto", label: "Auto" }] : modes;
-			const why = pane
-				? "Switch modes at an idle, empty Antigravity prompt."
-				: NOT_IN_TMUX;
-			return this.modeState(
+			const state = this.modeState(
 				agent,
 				opts,
 				cur,
-				!!s?.recognized && !!s.mode,
+				!!s?.mode,
 				can,
-				why,
+				pane
+					? "Switch modes at an idle, empty Antigravity prompt."
+					: NOT_IN_TMUX,
 			);
+			if (recorded?.nativeYolo) {
+				state.nativeYolo = true;
+				state.permissionPolicy = "Skip permissions";
+				state.policyLive = false;
+			}
+			return state;
 		}
 		const busyCodex = agent.harness === "codex" && agent.status === "busy";
-		if (s?.recognized && s.mode) {
-			const why =
-				s.input === "draft"
-					? "Someone has unsent text in the agent's terminal."
-					: busyCodex
-						? "Codex runs a turn; switch when it is idle."
-						: undefined;
-			return this.modeState(agent, modes, s.mode, true, !why, why);
-		}
-		if (
-			!pane &&
-			agent.harness === "codex" &&
-			agent.sessionId &&
-			(await this.ports.codexReady())
-		)
-			return this.modeState(
-				agent,
-				modes,
-				await logged(),
-				false,
-				!busyCodex,
-				"Codex runs a turn; switch when it is idle.",
-			);
-		if (!pane && agent.harness === "opencode" && agent.sessionId) {
-			const r = await this.ports.opencode(
-				"GET",
-				`/api/session/${encodeURIComponent(agent.sessionId)}`,
-			);
-			const cur = r.ok ? opencodeAgentOf(r.body) : null;
-			if (r.ok)
+		const settings =
+			agent.harness === "codex" && agent.sessionId
+				? this.ports.codexSettings(agent.sessionId)
+				: null;
+		if (agent.harness === "opencode" && agent.sessionId) {
+			const cur = opencodeAgentOf(openCode);
+			if (cur)
 				return this.modeState(
 					agent,
 					modes,
 					cur,
-					cur !== null,
 					true,
-					undefined,
+					!pane || (!!s?.mode && s.input === "empty"),
+					"Switch modes at an empty prompt.",
 					"Switching may not update the terminal view.",
 				);
 		}
-		const why = pane
-			? "The terminal shows a dialog or menu; switch when it is back at the prompt."
-			: NOT_IN_TMUX;
-		return this.modeState(agent, modes, await logged(), false, false, why);
+		const hookMode =
+			agent.harness === "claude" && agent.status === "busy"
+				? agent.meta.claudeTurnMode
+				: null;
+		const liveMode =
+			(settings?.connected && settings.mode) || s?.mode || hookMode || null;
+		const logged =
+			!liveMode || (settings && (!settings.connected || !settings.policy))
+				? await this.ports.recordedMode(agent).catch(() => null)
+				: null;
+		const saved: RecordedSettings | null =
+			typeof logged === "string" ? { mode: logged } : logged;
+		const current = liveMode ?? saved?.mode ?? null;
+		const api =
+			!!settings?.connected ||
+			(!pane &&
+				agent.harness === "codex" &&
+				!!agent.sessionId &&
+				(await this.ports.codexReady()));
+		const why =
+			s?.input === "draft"
+				? "Someone has unsent text in the agent's terminal."
+				: busyCodex
+					? "Codex runs a turn; switch when it is idle."
+					: api || s?.mode
+						? undefined
+						: pane
+							? "The terminal does not show a confirmed mode."
+							: NOT_IN_TMUX;
+		const state = this.modeState(agent, modes, current, !!liveMode, !why, why);
+		if (agent.harness === "claude" && current) {
+			state.nativeYolo = current === "bypassPermissions";
+			state.policyLive = !!liveMode;
+		} else if (settings) {
+			const live = settings.connected && !!settings.policy;
+			const policy = live ? settings.policy : saved?.permissionPolicy;
+			if (policy) {
+				state.permissionPolicy = policy;
+				state.policyLive = live;
+				const nativeYolo = live ? settings.nativeYolo : saved?.nativeYolo;
+				if (nativeYolo !== undefined) state.nativeYolo = nativeYolo;
+			}
+		}
+		return state;
 	}
 
 	async setMode(agent: Agent, target: string): Promise<ControlResult> {
@@ -768,8 +863,8 @@ export class Controls {
 				);
 			if (
 				agent.sessionId &&
-				!(await this.ports.pane(agent)) &&
-				(await this.ports.codexReady())
+				(this.ports.codexSettings(agent.sessionId).connected ||
+					(!(await this.ports.pane(agent)) && (await this.ports.codexReady())))
 			)
 				return this.codexSet(agent, target);
 		}
@@ -931,7 +1026,12 @@ export class Controls {
 		const pane = await this.ports.pane(agent);
 		if (pane) {
 			const s = await this.until(pane, "codex", (x) => x.mode === target);
-			if (s?.recognized && s.mode !== target)
+			if (
+				s?.recognized &&
+				s.mode &&
+				s.mode !== target &&
+				this.ports.codexSettings(agent.sessionId!).mode !== target
+			)
 				return ctrl(
 					"failed",
 					via,

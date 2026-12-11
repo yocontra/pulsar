@@ -138,7 +138,7 @@ export async function answerControl(
 		req.kind === "mode.vibe.set"
 	) {
 		const modes = ctx?.sessionModes;
-		if (!modes?.getState || !modes.set)
+		if (!modes?.getState || (!modes.set && req.kind !== "mode.get"))
 			return {
 				result: "unsupported",
 				detail: `${harness} has no mode control here`,
@@ -160,6 +160,12 @@ export async function answerControl(
 					value === "paused"
 				)
 					return mode;
+				if (
+					value != null &&
+					value !== false &&
+					!["off", "inactive", "disabled"].includes(String(value))
+				)
+					return null;
 			}
 			return "default";
 		};
@@ -167,6 +173,11 @@ export async function answerControl(
 		if (!state || status(state, "plan") == null)
 			return { result: "unsupported", detail: "OMP did not report a mode" };
 		const mode = current(state);
+		if (!mode)
+			return {
+				result: "unsupported",
+				detail: "The host reported an unknown mode.",
+			};
 		const supported = status(state, "vibe") != null;
 		const locked = mode === "goal" || mode === "loop";
 		const detail = locked
@@ -177,11 +188,14 @@ export async function answerControl(
 				result: "ok",
 				mode,
 				...(supported && { vibe: true }),
-				...((locked || ctx?.isIdle?.() === false) && {
+				...((!modes.set || locked || ctx?.isIdle?.() === false) && {
 					canSwitch: false,
-					detail: detail ?? "Switch modes when the session is idle.",
+					detail: !modes.set
+						? "This session only reports mode."
+						: (detail ?? "Switch modes when the session is idle."),
 				}),
 			};
+		if (!modes.set) return { result: "unsupported", mode };
 		const target = req.kind === "mode.vibe.set" ? "vibe" : req.mode;
 		if (
 			locked ||

@@ -236,6 +236,13 @@ export function formToQuestions(
 const wrapped = new WeakSet<object>();
 const RELAYED = Symbol.for("pulsar.relayed");
 
+export function relaysApprovals(ui: Record<string, unknown> | undefined) {
+	return (
+		typeof ui?.approve === "function" &&
+		(ui.approve as { [RELAYED]?: true })[RELAYED] === true
+	);
+}
+
 export function relayUi(ui: Record<string, unknown>, relay: Relay): boolean {
 	if (!ui || typeof ui !== "object" || wrapped.has(ui)) return false;
 	if ((ui as { [RELAYED]?: unknown })[RELAYED]) return false;

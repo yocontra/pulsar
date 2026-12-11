@@ -111,6 +111,7 @@ function configSelection(
 
 export class AcpSessionControls {
 	private configured: Selection | null = null;
+	permissionPolicy: string | null = null;
 	private legacy: Selection | null = null;
 	private selectors: Record<AcpSelectorCommand, Selection | null> = {
 		model: null,
@@ -121,7 +122,7 @@ export class AcpSessionControls {
 	model: string | null = null;
 
 	get selection(): Selection | null {
-		return this.configured ?? this.legacy;
+		return this.configured ?? this.legacy ?? this.selectors.collaboration;
 	}
 
 	modeChoices(): ModeOption[] {
@@ -207,6 +208,17 @@ export class AcpSessionControls {
 			this.selectors[k] = configSelection(options, category);
 		this.model = acpReportedModel(options);
 		this.configured = configSelection(options, "mode");
+		const permission = options.find(
+			(item) =>
+				item.type === "select" &&
+				/^(permission[_-]?mode|approval[_-]?mode|permission[_-]?policy)$/i.test(
+					item.id,
+				),
+		);
+		this.permissionPolicy =
+			permission?.type === "select" && validAcpModeId(permission.currentValue)
+				? permission.currentValue
+				: null;
 		const {
 			legacy,
 			selectors: { effort },

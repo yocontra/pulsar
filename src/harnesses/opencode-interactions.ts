@@ -126,7 +126,9 @@ let serverSeen = true;
 const RUNNING_MAX_AGE_MS = 2000;
 const IDLE_MAX_AGE_MS = 10_000;
 
-export async function opencodePending(): Promise<ServerPrompt[]> {
+export async function opencodePending(
+	incomplete?: (sessionId: string, kind: ServerPrompt["kind"]) => void,
+): Promise<ServerPrompt[]> {
 	const table = await freshProcessSnapshot(
 		serverSeen ? RUNNING_MAX_AGE_MS : IDLE_MAX_AGE_MS,
 	);
@@ -141,13 +143,20 @@ export async function opencodePending(): Promise<ServerPrompt[]> {
 	const out: ServerPrompt[] = [];
 	for (const sid of ids) {
 		const [perms, forms] = await Promise.all([
-			read(table, `/api/session/${encodeURIComponent(sid)}/permission`),
-			read(table, `/api/session/${encodeURIComponent(sid)}/form`),
+			read(table, `/api/session/${encodeURIComponent(sid)}/permission`).catch(
+				() => null,
+			),
+			read(table, `/api/session/${encodeURIComponent(sid)}/form`).catch(
+				() => null,
+			),
 		]);
-		if (perms === null || forms === null)
-			throw new Error("opencode api failed");
+		if (perms === null) incomplete?.(sid, "permission");
+		if (forms === null) incomplete?.(sid, "question");
 		for (const p of list<PermissionRequest>(perms)) {
-			if (!p.id) continue;
+			if (!p.id || (p.sessionID && p.sessionID !== sid)) {
+				incomplete?.(sid, "permission");
+				continue;
+			}
 			const action = String(p.action ?? "tool");
 			const resources = (p.resources ?? []).map(String);
 			const save = (p.save ?? []).map(String);
@@ -167,9 +176,15 @@ export async function opencodePending(): Promise<ServerPrompt[]> {
 			});
 		}
 		for (const f of list<FormRequest>(forms)) {
-			if (!f.id) continue;
+			if (!f.id || (f.sessionID && f.sessionID !== sid)) {
+				incomplete?.(sid, "question");
+				continue;
+			}
 			const mapped = formPrompt(f);
-			if (!mapped) continue;
+			if (!mapped) {
+				incomplete?.(sid, "question");
+				continue;
+			}
 			out.push({
 				key: f.id,
 				sessionId: sid,
@@ -192,7 +207,7 @@ export async function opencodeReply(
 	const d = p.data as
 		| { type: "permission"; id: string }
 		| { type: "form"; id: string; form: FormRequest; values: ValueMap };
-	const base = `/api/session/${p.sessionId}`;
+	const base = `/api/session/${encodeURIComponent(p.sessionId)}`;
 	if (d.type === "permission") {
 		let decision = "reject";
 		if (r.decision === "allow-session") decision = "always";
@@ -207,14 +222,18 @@ export async function opencodeReply(
 					}
 				: {}),
 		};
-		return send("POST", `${base}/permission/${d.id}/reply`, body);
+		return send(
+			"POST",
+			`${base}/permission/${encodeURIComponent(d.id)}/reply`,
+			body,
+		);
 	}
 	if (r.answer?.kind === "question")
-		return send("POST", `${base}/form/${d.id}/reply`, {
+		return send("POST", `${base}/form/${encodeURIComponent(d.id)}/reply`, {
 			answer: formAnswer(d.form, d.values, r.answer.answers),
 		});
 	return send(
 		"DELETE",
-		`${base}/form/${d.id}?message=${encodeURIComponent("The user declined to answer from the Pulsar app.")}`,
+		`${base}/form/${encodeURIComponent(d.id)}?message=${encodeURIComponent("The user declined to answer from the Pulsar app.")}`,
 	);
 }

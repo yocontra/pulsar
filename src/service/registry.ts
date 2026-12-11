@@ -56,6 +56,7 @@ import {
 	splitAddress,
 	splitSubagentId,
 } from "./pool.ts";
+import { claudeModes } from "./recorded-mode.ts";
 import type { Sessions } from "./sessions.ts";
 import {
 	defined,
@@ -2306,15 +2307,19 @@ export class ClaudeTurnStops {
 		const boundary = event === "PreToolUse" || event === "PostToolUse";
 		if (
 			!starting &&
-			(turn?.pid !== pid ||
-				turn.prompt !== prompt ||
-				!(ending || (boundary && turn.state !== "active")))
+			(turn?.pid !== pid || turn.prompt !== prompt || !(ending || boundary))
 		)
 			return false;
 		const birth = await nativeBirth(pid, sessionId);
 		if (!birth || this.closed() || this.turns.get(agent.id) !== turn)
 			return false;
 		if (starting) {
+			if (
+				typeof input.permissionMode === "string" &&
+				claudeModes.has(input.permissionMode)
+			)
+				agent.meta.claudeTurnMode = input.permissionMode;
+			else delete agent.meta.claudeTurnMode;
 			if (turn?.prompt === prompt && turn.pid === pid && turn.birth === birth) {
 				this.verified.add(turn);
 				return false;
@@ -2336,8 +2341,16 @@ export class ClaudeTurnStops {
 			this.save(agent.id, next);
 			this.verified.add(next);
 		} else if (turn && turn.birth === birth && turn.expires > Date.now()) {
-			if (ending) this.forget(agent.id);
-			else {
+			if (ending) {
+				delete agent.meta.claudeTurnMode;
+				this.forget(agent.id);
+			} else {
+				if (
+					typeof input.permissionMode === "string" &&
+					claudeModes.has(input.permissionMode)
+				)
+					agent.meta.claudeTurnMode = input.permissionMode;
+				if (turn.state === "active") return false;
 				if (turn.state !== "stopped") this.save(agent.id, turn, "stopped");
 				return true;
 			}

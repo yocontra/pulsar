@@ -131,14 +131,22 @@ export default function InteractionCard({
 		</>
 	);
 
-	const who = (
-		<div className="flex flex-col gap-0.5 mb-2 text-[var(--fg-2)] [overflow-wrap:anywhere]">
-			<p className="m-0">
-				<strong>{a.name}</strong> on {a.machine}
-			</p>
-			<WhereLine project={a.project} cwd={ap.cwd} branch={ap.branch} />
-		</div>
-	);
+	const who =
+		prompt?.kind === "select" &&
+		Array.isArray(ap.input.acpPermissionOptions) ? (
+			<ApprovalDetails
+				approval={ap}
+				agent={a}
+				variant={mobile ? "phone" : "desktop"}
+			/>
+		) : (
+			<div className="flex flex-col gap-0.5 mb-2 text-[var(--fg-2)] [overflow-wrap:anywhere]">
+				<p className="m-0">
+					<strong>{a.name}</strong> on {a.machine}
+				</p>
+				<WhereLine project={a.project} cwd={ap.cwd} branch={ap.branch} />
+			</div>
+		);
 
 	if (inline && outcome)
 		return <OutcomeLine outcome={outcome} denied={declined} next={next} />;
