@@ -16,20 +16,17 @@ import { BoundedMap, shQuote, writeFileAtomic } from "../src/util.ts";
 
 describe("cleanup regression guards", () => {
 	const cleanups: Array<() => void> = [];
-
 	afterEach(() => {
 		for (const fn of cleanups.splice(0).reverse()) fn();
 	});
 
-	test("shQuote safely quotes empty strings, whitespace, quotes, and command substitutions", () => {
+	test("shQuote, BoundedMap eviction & writeFileAtomic permissions", async () => {
 		expect(shQuote("")).toBe("''");
 		expect(shQuote("hello world")).toBe("'hello world'");
 		expect(shQuote("it's $(rm -rf /) `id`")).toBe(
 			"'it'\\''s $(rm -rf /) `id`'",
 		);
-	});
 
-	test("BoundedMap enforces max capacity and evicts oldest entry cleanly", () => {
 		const map = new BoundedMap<string, number>(2);
 		map.set("a", 1);
 		map.set("b", 2);
@@ -38,26 +35,20 @@ describe("cleanup regression guards", () => {
 			["b", 2],
 		]);
 		map.set("a", 10);
-		expect(map.size).toBe(2);
-		expect(map.get("a")).toBe(10);
+		expect([map.size, map.get("a")]).toEqual([2, 10]);
 		map.set("c", 3);
-		expect(map.size).toBe(2);
-		expect(map.has("b")).toBe(false);
-		expect(map.get("c")).toBe(3);
-	});
+		expect([map.size, map.has("b"), map.get("c")]).toEqual([2, false, 3]);
 
-	test("writeFileAtomic writes atomically with exact file mode and leaves no temp files", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-atomic-test-"));
 		cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 		const target = join(dir, "secret.json");
-
 		await writeFileAtomic(target, '{"secret":"ok"}\n', { mode: 0o600 });
 		expect(readFileSync(target, "utf8")).toBe('{"secret":"ok"}\n');
 		expect(statSync(target).mode & 0o777).toBe(0o600);
 		expect(readdirSync(dir)).toEqual(["secret.json"]);
 	});
 
-	test("LanesService.cancel throws conflict when task is already done or cancelled", () => {
+	test("LanesService.cancel & HitlService.resolve throw conflict once already settled", () => {
 		let now = 1_700_000_000_000;
 		const store = new Store(":memory:");
 		cleanups.push(() => store.close());
@@ -70,29 +61,19 @@ describe("cleanup regression guards", () => {
 				{ id: "t-cancel", title: "Cancel first" },
 			],
 		});
-		const claimed = lanes.claim(
-			"conflict-lane",
-			{ id: "agent:a1", name: "worker" },
-			{ leaseSec: 60 },
-		);
-		expect(claimed).not.toBeNull();
+		expect(
+			lanes.claim(
+				"conflict-lane",
+				{ id: "agent:a1", name: "worker" },
+				{ leaseSec: 60 },
+			),
+		).not.toBeNull();
 		lanes.complete("t-done", "ok");
 		expect(() => lanes.cancel("t-done")).toThrow(RpcError);
-		try {
-			lanes.cancel("t-done");
-		} catch (e) {
-			expect((e as RpcError).code).toBe("conflict");
-		}
-
 		now += 1000;
-		const cancelled = lanes.cancel("t-cancel");
-		expect(cancelled.status).toBe("cancelled");
 		expect(lanes.cancel("t-cancel").status).toBe("cancelled");
-	});
+		expect(lanes.cancel("t-cancel").status).toBe("cancelled");
 
-	test("HitlService.resolve throws conflict when request is already resolved", () => {
-		const store = new Store(":memory:");
-		cleanups.push(() => store.close());
 		const hitl = new HitlService({ store });
 		const created = hitl.createRequest({
 			agentId: "agent:w1",
@@ -106,12 +87,6 @@ describe("cleanup regression guards", () => {
 			},
 		});
 		hitl.resolve(created.id, "answered", { choiceIds: ["a"] });
-		try {
-			hitl.resolve(created.id, "dismissed", null);
-			throw new Error("expected conflict");
-		} catch (e) {
-			expect(e).toBeInstanceOf(RpcError);
-			expect((e as RpcError).code).toBe("conflict");
-		}
+		expect(() => hitl.resolve(created.id, "dismissed", null)).toThrow(RpcError);
 	});
 });

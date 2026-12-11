@@ -9,27 +9,20 @@ import type { Store } from "../src/store.ts";
 import { createFedHarness } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 
-const RUN = process.env.PULSAR_LOAD_TEST === "1";
-const PEERS = 299;
-const PER_PEER = 30;
-const OWNER = "me@example.com";
-const PROJECTS = [
-	"web",
-	"api",
-	"infra",
-	"docs",
-	"ml",
-	"mobile",
-	"data",
-	"auth",
-];
-const HARNESSES = ["claude", "codex", "pi", "omp"];
-
+const RUN = process.env.PULSAR_LOAD_TEST === "1",
+	[PEERS, PER_PEER] = [299, 30],
+	PROJECTS = ["web", "api", "infra", "docs", "ml", "mobile", "data", "auth"],
+	HARNESSES = ["claude", "codex", "pi", "omp"];
 setDefaultTimeout(120_000);
+const hex4 = () => randomBytes(4).toString("hex");
+const json = (b: unknown) =>
+	new Response(JSON.stringify(b), {
+		headers: { "content-type": "application/json" },
+	});
 
 class SimPeer {
-	readonly machineId = `sim-${randomBytes(4).toString("hex")}`;
-	bootId = randomBytes(4).toString("hex");
+	readonly machineId = `sim-${hex4()}`;
+	bootId = hex4();
 	seq = 1;
 	agents = new Map<string, FedAgent>();
 	listeners = new Set<(event: string, data: unknown) => void>();
@@ -44,8 +37,8 @@ class SimPeer {
 			this.agents.set(id, {
 				id,
 				name: `${name}-agent-${i}`,
-				harness: HARNESSES[i % HARNESSES.length]!,
-				project: PROJECTS[(i + name.length) % PROJECTS.length]!,
+				harness: HARNESSES[i % 4]!,
+				project: PROJECTS[(i + name.length) % 8]!,
 				branch: i % 3 ? `feat-${i % 5}` : "main",
 				machine: name,
 				tags: [`machine:${name}`, ...(i % 10 === 0 ? ["role:reviewer"] : [])],
@@ -63,7 +56,6 @@ class SimPeer {
 			});
 		}
 	}
-
 	digest() {
 		return {
 			machineId: this.machineId,
@@ -72,13 +64,11 @@ class SimPeer {
 			agentCount: this.agents.size,
 		};
 	}
-
 	churn() {
-		const upserts: FedAgent[] = [];
-		for (const a of this.agents.values()) {
+		const upserts = [...this.agents.values()].map((a) => {
 			a.status = a.status === "busy" ? "idle" : "busy";
-			upserts.push({ ...a });
-		}
+			return { ...a };
+		});
 		this.seq++;
 		for (const fn of this.listeners)
 			fn("delta", {
@@ -89,21 +79,15 @@ class SimPeer {
 				removes: [],
 			});
 	}
-
 	restart() {
-		this.bootId = randomBytes(4).toString("hex");
+		this.bootId = hex4();
 		this.seq = 1;
 		for (const close of [...this.closers]) close();
 	}
-
 	readonly app = {
 		fetch: async (req: Request): Promise<Response> => {
-			const url = new URL(req.url);
-			const json = (b: unknown) =>
-				new Response(JSON.stringify(b), {
-					headers: { "content-type": "application/json" },
-				});
-			if (url.pathname === "/fed/v1/hello")
+			const { pathname } = new URL(req.url);
+			if (pathname === "/fed/v1/hello")
 				return json({
 					fedProtocol: [1, 1],
 					features: [],
@@ -111,63 +95,53 @@ class SimPeer {
 					machineId: this.machineId,
 					name: this.name,
 				});
-			if (url.pathname === "/fed/v1/frames") {
+			if (pathname === "/fed/v1/frames") {
 				const { frames } = (await req.json()) as {
 					frames: Record<string, unknown>[];
 				};
 				return json({
 					results: frames.map((f) => {
 						if (f.type === "digest") return { ok: true, digest: this.digest() };
-						if (f.type === "deliver") {
-							const targets = f.targets as string[];
-							this.batches++;
-							this.delivered += targets.length;
-							return {
-								ok: true,
-								receipts: targets.map((t) => ({
-									agentId: t,
-									agentName: t,
-									state: "sent",
-									via: "extension",
-									detail: null,
-									updatedAt: Date.now(),
-								})),
-							};
-						}
-						return { ok: true };
+						if (f.type !== "deliver") return { ok: true };
+						const targets = f.targets as string[];
+						this.batches++;
+						this.delivered += targets.length;
+						return {
+							ok: true,
+							receipts: targets.map((t) => ({
+								agentId: t,
+								agentName: t,
+								state: "sent",
+								via: "extension",
+								detail: null,
+								updatedAt: Date.now(),
+							})),
+						};
 					}),
 				});
 			}
-			if (url.pathname === "/fed/v1/stream") {
-				let fn: ((e: string, d: unknown) => void) | null = null;
-				let ctl: ReadableStreamDefaultController<Uint8Array> | null = null;
-				const inner = sseStream((send) => {
-					send("snapshot", {
-						type: "snapshot",
-						bootId: this.bootId,
-						seq: this.seq,
-						agents: [...this.agents.values()],
-					});
-					fn = (e, d) => send(e, d);
-					this.listeners.add(fn);
-					return () => {
-						if (fn) this.listeners.delete(fn);
-					};
+			if (pathname !== "/fed/v1/stream")
+				return new Response("{}", { status: 404 });
+			let fn: ((e: string, d: unknown) => void) | null = null;
+			const reader = sseStream((send) => {
+				send("snapshot", {
+					type: "snapshot",
+					bootId: this.bootId,
+					seq: this.seq,
+					agents: [...this.agents.values()],
 				});
-				const reader = inner.getReader();
-				const close = () => {
-					this.closers.delete(close);
-					if (fn) this.listeners.delete(fn);
-					try {
-						ctl?.close();
-					} catch {}
-					void reader.cancel().catch(() => {});
-				};
-				this.closers.add(close);
-				const body = new ReadableStream<Uint8Array>({
-					start(c) {
-						ctl = c;
-					},
+				fn = (e, d) => send(e, d);
+				this.listeners.add(fn);
+				return () => fn && this.listeners.delete(fn);
+			}).getReader();
+			const close = () => {
+				this.closers.delete(close);
+				if (fn) this.listeners.delete(fn);
+				void reader.cancel().catch(() => {});
+			};
+			this.closers.add(close);
+			return new Response(
+				new ReadableStream<Uint8Array>({
 					async pull(c) {
 						const r = await reader
 							.read()
@@ -178,57 +152,42 @@ class SimPeer {
 							} catch {}
 						} else c.enqueue(r.value!);
 					},
-					cancel: () => close(),
-				});
-				return new Response(body, {
-					headers: { "content-type": "text/event-stream" },
-				});
-			}
-			return new Response("{}", { status: 404 });
+					cancel: close,
+				}),
+				{ headers: { "content-type": "text/event-stream" } },
+			);
 		},
 	};
 }
 
 const {
-	tailnet,
-	startNode,
-	stopAll,
-	api: fedApi,
-} = createFedHarness("fed-load");
-const sims: SimPeer[] = [];
-let store: Store;
-let service: PulsarService;
-let fed: Federation;
-const timings: Record<string, string> = {};
-
-function time<T>(label: string, fn: () => T): T {
-	const t0 = performance.now();
-	const r = fn();
+		tailnet,
+		startNode,
+		stopAll,
+		api: fedApi,
+	} = createFedHarness("fed-load"),
+	sims: SimPeer[] = [],
+	timings: Record<string, string> = {};
+let store: Store, service: PulsarService, fed: Federation;
+const timeAsync = async <T>(label: string, fn: () => T | Promise<T>) => {
+	const t0 = performance.now(),
+		r = await fn();
 	timings[label] = `${(performance.now() - t0).toFixed(1)} ms`;
 	return r;
-}
-
-async function timeAsync<T>(label: string, fn: () => Promise<T>): Promise<T> {
-	const t0 = performance.now();
-	const r = await fn();
-	timings[label] = `${(performance.now() - t0).toFixed(1)} ms`;
-	return r;
-}
-
+};
 const api = <T>(path: string, init: RequestInit = {}) =>
 	fedApi<T>("hub", path, init);
 
 beforeAll(async () => {
 	if (!RUN) return;
-	tailnet.add("hub");
-	tailnet.add("phone");
+	for (const n of ["hub", "phone"]) tailnet.add(n);
 	for (let i = 0; i < PEERS; i++) {
 		const sim = new SimPeer(`node${String(i).padStart(3, "0")}`);
 		sims.push(sim);
 		tailnet.add(sim.name);
 		tailnet.serve(sim.name, sim.app);
 	}
-	const hub = await startNode("hub", {
+	({ store, service, fed } = await startNode("hub", {
 		dbPath: ":memory:",
 		http: { hub: { coalesceMs: 60_000 } },
 		skipMembers: true,
@@ -242,10 +201,7 @@ beforeAll(async () => {
 			requestTimeoutMs: 20_000,
 			linkIdleMs: 600_000,
 		},
-	});
-	store = hub.store;
-	service = hub.service;
-	fed = hub.fed;
+	}));
 	for (let i = 0; i < 30; i++)
 		service.registry.upsert({
 			harness: "pi",
@@ -260,124 +216,105 @@ beforeAll(async () => {
 			status: "idle",
 		});
 });
-
 afterAll(async () => {
 	if (!RUN) return;
 	await stopAll();
-	console.log(
-		`\nfederation load test: 1 node + ${PEERS} peers × ${PER_PEER} agents\n${Object.entries(
-			timings,
-		)
-			.map(([k, v]) => `  ${k.padEnd(48)} ${v}`)
-			.join("\n")}`,
-	);
-});
-
-test.skipIf(!RUN)("links 299 peers and holds 8,970 remote agents", async () => {
-	await timeAsync("discover + link + snapshots (299 peers)", async () => {
-		await fed.start();
-		await until(
-			() => service.registry.remoteAgents().length === PEERS * PER_PEER,
-			60_000,
-		);
-	});
-	expect(fed.machines().filter((m) => m.link === "tailnet")).toHaveLength(
-		PEERS,
-	);
+	console.log(timings);
 });
 
 test.skipIf(!RUN)(
-	"tree, facets, agents and search at 9,000 agents",
+	"links 299 peers, queries 9,000 agents, broadcasts & survives churn/restarts",
 	async () => {
-		const tree = await timeAsync("GET /tree?group=machines (first page)", () =>
+		await timeAsync("discover + link + snapshots (299 peers)", async () => {
+			await fed.start();
+			await until(
+				() => service.registry.remoteAgents().length === PEERS * PER_PEER,
+				60_000,
+			);
+		});
+		expect(fed.machines().filter((m) => m.link === "tailnet")).toHaveLength(
+			PEERS,
+		);
+		const tree = await timeAsync("GET /tree?group=machines", () =>
 			api<Page<TreeNode>>("/tree?group=machines&limit=50"),
 		);
-		expect(tree.body.total).toBe(PEERS + 1);
-		expect(tree.body.items[0]!.label).toBe("hub");
-		await timeAsync("GET /tree?group=projects", () =>
-			api<Page<TreeNode>>("/tree?group=projects"),
-		);
-		const m = tree.body.items[1]!;
-		await timeAsync("GET /tree/:machine/children", () =>
-			api<Page<TreeNode>>(`/tree/${encodeURIComponent(m.id)}/children`),
-		);
-		const facets = await timeAsync("GET /facets (all facets)", () =>
-			api<{ total: number }>("/facets"),
-		);
-		expect(facets.body.total).toBe(PEERS * PER_PEER + 30);
-		await timeAsync("GET /facets?facet=machine&q=node1", () =>
-			api<{ total: number }>("/facets?facet=machine&q=node1"),
-		);
-		const reviewers = await timeAsync(
-			"GET /agents?selector=role=reviewer",
-			() => api<AgentsPage>("/agents?selector=role%3Dreviewer"),
-		);
-		expect(reviewers.body.total).toBe(PEERS * 3);
-		await timeAsync("GET /search?q=agent-7", () => api("/search?q=agent-7"));
-		time("views.rows() in process", () => service.app.views.rows());
-	},
-);
+		expect([tree.body.total, tree.body.items[0]!.label]).toEqual([
+			PEERS + 1,
+			"hub",
+		]);
+		for (const path of [
+			"/tree?group=projects",
+			`/tree/${encodeURIComponent(tree.body.items[1]!.id)}/children`,
+			"/facets?facet=machine&q=node1",
+			"/search?q=agent-7",
+		])
+			await timeAsync(`GET ${path.split("?")[0]}`, () => api(path));
+		expect(
+			(await timeAsync("GET /facets", () => api<{ total: number }>("/facets")))
+				.body.total,
+		).toBe(PEERS * PER_PEER + 30);
+		expect(
+			(
+				await timeAsync("GET /agents?selector=role=reviewer", () =>
+					api<AgentsPage>("/agents?selector=role%3Dreviewer"),
+				)
+			).body.total,
+		).toBe(PEERS * 3);
+		await timeAsync("views.rows()", () => service.app.views.rows());
 
-test.skipIf(!RUN)("a pool-wide broadcast: one batch per peer", async () => {
-	const dry = await timeAsync("POST /send dry run to * (9,000)", () =>
-		api<{ count: number; machines: number; resolveToken: string }>("/send", {
-			method: "POST",
-			body: JSON.stringify({
-				to: "select:*",
-				body: "pool-wide notice",
-				dryRun: true,
-			}),
-		}),
-	);
-	expect(dry.body.count).toBe(PEERS * PER_PEER + 30);
-	expect(dry.body.machines).toBe(PEERS + 1);
-	const sent = await timeAsync(
-		"POST /send to * (receipts written, outbox queued)",
-		() =>
-			api<{ count: number }>("/send", {
+		const dry = await timeAsync("POST /send dry run", () =>
+			api<{ count: number; machines: number; resolveToken: string }>("/send", {
 				method: "POST",
 				body: JSON.stringify({
 					to: "select:*",
 					body: "pool-wide notice",
-					resolveToken: dry.body.resolveToken,
+					dryRun: true,
 				}),
 			}),
-	);
-	expect(sent.status).toBe(200);
-	await timeAsync("broadcast delivered to all 299 peers", () =>
-		until(() => sims.every((s) => s.delivered >= PER_PEER), 60_000),
-	);
-	expect(sims.every((s) => s.batches === 1)).toBe(true);
-	expect(store.outboxDuePeers(Date.now() + 1e9)).toEqual([]);
-});
-
-test.skipIf(!RUN)(
-	"churn storm: 5 rounds × 299 peers × 30 agents, then 100 restarts",
-	async () => {
-		await timeAsync(
-			"5 churn rounds applied (44,850 agent updates)",
-			async () => {
-				for (let round = 0; round < 5; round++) for (const s of sims) s.churn();
-				await until(() => {
-					for (const s of sims) {
-						const p = fed.state.peers.get(s.machineId);
-						if (!p || p.seq !== s.seq) return false;
-					}
-					return true;
-				}, 60_000);
-			},
 		);
-		const busy = service.registry
-			.remoteAgents()
-			.filter((a) => a.status === "busy").length;
-		expect(busy).toBe(
+		expect([dry.body.count, dry.body.machines]).toEqual([
+			PEERS * PER_PEER + 30,
+			PEERS + 1,
+		]);
+		expect(
+			(
+				await timeAsync("POST /send", () =>
+					api("/send", {
+						method: "POST",
+						body: JSON.stringify({
+							to: "select:*",
+							body: "pool-wide notice",
+							resolveToken: dry.body.resolveToken,
+						}),
+					}),
+				)
+			).status,
+		).toBe(200);
+		await timeAsync("broadcast delivered", () =>
+			until(() => sims.every((s) => s.delivered >= PER_PEER), 60_000),
+		);
+		expect([
+			sims.every((s) => s.batches === 1),
+			store.outboxDuePeers(Date.now() + 1e9),
+		]).toEqual([true, []]);
+		await timeAsync("5 churn rounds", async () => {
+			for (let r = 0; r < 5; r++) for (const s of sims) s.churn();
+			await until(
+				() =>
+					sims.every((s) => fed.state.peers.get(s.machineId)?.seq === s.seq),
+				60_000,
+			);
+		});
+		expect(
+			service.registry.remoteAgents().filter((a) => a.status === "busy").length,
+		).toBe(
 			sims.reduce(
 				(n, s) =>
 					n + [...s.agents.values()].filter((a) => a.status === "busy").length,
 				0,
 			),
 		);
-		await timeAsync("100 peer restarts resynced (gap → snapshot)", async () => {
+		await timeAsync("100 peer restarts", async () => {
 			for (const s of sims.slice(0, 100)) s.restart();
 			await until(
 				() =>
@@ -389,8 +326,6 @@ test.skipIf(!RUN)(
 				60_000,
 			);
 		});
-		await timeAsync("GET /tree after the storm", () =>
-			api<Page<TreeNode>>("/tree?group=machines"),
-		);
+		await timeAsync("GET /tree after storm", () => api("/tree?group=machines"));
 	},
 );

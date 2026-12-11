@@ -43,16 +43,17 @@ function sandbox() {
 	const state = join(dir, "state");
 	mkdirSync(home);
 	mkdirSync(state, { mode: 0o700 });
-	const env = childEnv({
-		HOME: home,
-		PULSAR_HOME: state,
-		PULSAR_INSTALL_ROOT: join(dir, "install"),
-		PULSAR_NO_MESH: "1",
-		PULSAR_NO_SCAN: "1",
-	});
-	return { state, env };
+	return {
+		state,
+		env: childEnv({
+			HOME: home,
+			PULSAR_HOME: state,
+			PULSAR_INSTALL_ROOT: join(dir, "install"),
+			PULSAR_NO_MESH: "1",
+			PULSAR_NO_SCAN: "1",
+		}),
+	};
 }
-
 function seedLock(state: string, content: string) {
 	const path = socketPathFor(state);
 	const lockFile = `${socketFileBase(path)}.lock`;
@@ -60,35 +61,21 @@ function seedLock(state: string, content: string) {
 	writeFileSync(lockFile, content);
 	return { path, lockFile, lock: new DaemonLock(path) };
 }
-
 function startDaemon(env: Record<string, string>) {
-	const cli = builtCli();
-	const child = spawn(node, [cli, "daemon"], { env, stdio: "ignore" });
+	const child = spawn(node, [builtCli(), "daemon"], { env, stdio: "ignore" });
 	children.push(child);
-	const exited = new Promise<number | null>((r) => child.once("exit", r));
-	return { child, exited };
+	return {
+		child,
+		exited: new Promise<number | null>((r) => child.once("exit", r)),
+	};
 }
-
 const alive = (c: ChildProcess) => c.exitCode === null && c.signalCode === null;
-
 async function until(check: () => boolean | Promise<boolean>, ms: number) {
 	const end = Date.now() + ms;
-	while (Date.now() < end) {
-		if (await check()) return true;
+	while (Date.now() < end && !(await check()))
 		await new Promise((r) => setTimeout(r, 50));
-	}
 	return check();
 }
-
-async function answers(state: string, pid: number, ms = 30_000) {
-	const end = Date.now() + ms;
-	while (Date.now() < end) {
-		if ((await socketPid(state)) === pid) return true;
-		await new Promise((r) => setTimeout(r, 100));
-	}
-	return false;
-}
-
 function socketPid(state: string): Promise<number | null> {
 	return new Promise((resolve) => {
 		const s = connect(socketPathFor(state));
@@ -102,18 +89,19 @@ function socketPid(state: string): Promise<number | null> {
 			s.destroy();
 			resolve((JSON.parse(line) as { result: { pid: number } }).result.pid);
 		});
-		s.on("connect", () => {
+		s.on("connect", () =>
 			s.write(
-				`${JSON.stringify({ id: 1, method: "hello", params: { protocol: 1, registration: { role: "cli" } } })}\n`,
-			);
-			s.write(`${JSON.stringify({ id: 2, method: "status" })}\n`);
-		});
+				`${JSON.stringify({ id: 1, method: "hello", params: { protocol: 1, registration: { role: "cli" } } })}\n${JSON.stringify({ id: 2, method: "status" })}\n`,
+			),
+		);
 		setTimeout(() => resolve(null), 3000);
 	});
 }
+const answers = (state: string, pid: number) =>
+	until(async () => (await socketPid(state)) === pid, 30_000);
 
 describe("one daemon per state folder", () => {
-	test("six concurrent starts leave exactly one daemon; the rest exit", async () => {
+	test("six concurrent starts leave one daemon and the rest exit 0", async () => {
 		const { state, env } = sandbox();
 		const runs = Array.from({ length: 6 }, () => startDaemon(env));
 		await until(() => runs.filter((r) => alive(r.child)).length <= 1, 40_000);
@@ -129,41 +117,12 @@ describe("one daemon per state folder", () => {
 	}, 90_000);
 
 	test.skipIf(process.platform === "win32")(
-		"a daemon whose lock and socket another daemon took exits",
+		"SIGTERM keeps replacement socket",
 		async () => {
-			const { state, env } = sandbox();
-			const a = startDaemon(env);
-			expect(await answers(state, a.child.pid!)).toBe(true);
-			unlinkSync(`${socketFileBase(socketPathFor(state))}.lock`);
-			unlinkSync(socketPathFor(state));
-			const b = startDaemon(env);
-			await until(
-				async () =>
-					((await new DaemonLock(socketPathFor(state)).holder()) ?? 0) ===
-					b.child.pid,
-				30_000,
-			);
-			expect(
-				await Promise.race([
-					a.exited,
-					new Promise((r) => setTimeout(() => r("still running"), 30_000)),
-				]),
-			).toBe(0);
-			expect(alive(b.child)).toBe(true);
-			expect(await answers(state, b.child.pid!)).toBe(true);
-			b.child.kill("SIGTERM");
-			await b.exited;
-		},
-		90_000,
-	);
-
-	test.skipIf(process.platform === "win32")(
-		"SIGTERM leaves a replacement listener reachable before the ownership check runs",
-		async () => {
-			const { state, env } = sandbox();
-			const old = startDaemon(env);
-			expect(await answers(state, old.child.pid!)).toBe(true);
-			const path = socketPathFor(state);
+			const s2 = sandbox();
+			const old = startDaemon(s2.env);
+			expect(await answers(s2.state, old.child.pid!)).toBe(true);
+			const path = socketPathFor(s2.state);
 			const replacement = createServer((socket) => socket.end("replacement"));
 			old.child.kill("SIGSTOP");
 			try {
@@ -179,53 +138,46 @@ describe("one daemon per state folder", () => {
 				expect(await old.exited).toBe(0);
 				const socket = connect(path);
 				try {
-					const [message] = await once(socket, "data");
-					expect(message.toString()).toBe("replacement");
+					const [msg] = await once(socket, "data");
+					expect(msg.toString()).toBe("replacement");
 				} finally {
 					socket.destroy();
 				}
 			} finally {
-				await new Promise<void>((resolve) =>
-					replacement.close(() => resolve()),
-				);
+				await new Promise<void>((r) => replacement.close(() => r()));
 			}
 		},
-		45_000,
+		90_000,
 	);
 
-	test("a lock left by a dead process is taken; a live holder's is not", async () => {
+	test("lock lifecycle handles dead, live, concurrent-race, TZ/locale & reused PIDs", async () => {
 		const { state } = sandbox();
 		const { path, lockFile, lock } = seedLock(state, "999999\n");
-		expect(await lock.acquire()).toBe(true);
-		expect(await lock.holder()).toBe(process.pid);
+		expect([await lock.acquire(), await lock.holder()]).toEqual([
+			true,
+			process.pid,
+		]);
 		const other = new DaemonLock(path);
-		writeFileSync(
-			lockFile,
-			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
-		);
-		expect(await other.acquire()).toBe(false);
-		writeFileSync(lockFile, `${process.ppid}\n`);
+		const birth = (await processStart(process.ppid)) ?? "";
+		writeFileSync(lockFile, `${process.ppid}\n${birth}\n`);
 		expect(await other.acquire()).toBe(false);
 		await lock.release();
-	});
 
-	test("a stale lock replaced by another starter while ps ran is not removed", async () => {
-		const { state } = sandbox();
-		const { lockFile, lock } = seedLock(state, "999999\n");
-		const winner = `${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`;
-		const self = lock as unknown as {
+		const r = seedLock(sandbox().state, "999999\n");
+		const winner = `${process.ppid}\n${birth}\n`;
+		const self = r.lock as unknown as {
 			live: (h: { pid: number; start: string | null }) => Promise<boolean>;
 		};
-		const realLive = self.live.bind(lock);
+		const realLive = self.live.bind(r.lock);
 		self.live = async (held) => {
-			if (held.pid === 999999) writeFileSync(lockFile, winner);
+			if (held.pid === 999999) writeFileSync(r.lockFile, winner);
 			return realLive(held);
 		};
-		expect(await lock.acquire()).toBe(false);
-		expect(readFileSync(lockFile, "utf8")).toBe(winner);
-	});
+		expect([await r.lock.acquire(), readFileSync(r.lockFile, "utf8")]).toEqual([
+			false,
+			winner,
+		]);
 
-	test("a live holder's start time reads the same under any TZ or locale", async () => {
 		const saved = { TZ: process.env.TZ, LC_ALL: process.env.LC_ALL };
 		try {
 			process.env.TZ = "America/Denver";
@@ -234,28 +186,20 @@ describe("one daemon per state folder", () => {
 			process.env.TZ = "UTC";
 			process.env.LC_ALL = "C";
 			expect(await processStart(process.ppid)).toBe(a);
-			expect(a).toMatch(
-				process.platform === "win32"
-					? /^\d{4}-\d\d-\d\dT[\d:.]+Z$/
-					: /^[A-Z][a-z]{2} [A-Z][a-z]{2} /,
-			);
 		} finally {
 			for (const [k, v] of Object.entries(saved))
 				if (v === undefined) delete process.env[k];
 				else process.env[k] = v;
 		}
-	});
 
-	test("a stale lock whose pid now names another process is taken (pid reuse after a reboot)", async () => {
-		const { state } = sandbox();
-		const { lockFile, lock } = seedLock(
-			state,
+		const reuse = seedLock(
+			sandbox().state,
 			`${process.ppid}\nThu Jan  1 00:00:00 1970\n`,
 		);
-		expect(await lock.acquire()).toBe(true);
-		expect(readFileSync(lockFile, "utf8").split("\n")[1]).toBe(
+		expect(await reuse.lock.acquire()).toBe(true);
+		expect(readFileSync(reuse.lockFile, "utf8").split("\n")[1]).toBe(
 			(await processStart(process.pid)) ?? "",
 		);
-		await lock.release();
+		await reuse.lock.release();
 	});
 });

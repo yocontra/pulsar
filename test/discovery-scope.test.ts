@@ -27,20 +27,13 @@ test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
 		writeFileSync(
 			script,
 			`import { Daemon } from ${JSON.stringify(entry)};
-			import { spawn } from "node:child_process";
-			const daemon = new Daemon({ scan: false, remote: { mode: "off" } });
-			await daemon.start();
-			const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
-				argv0: "agy",
-				stdio: ["pipe", "ignore", "ignore"],
-			});
-			console.log(child.pid);
-			process.stdin.resume();
-			process.stdin.on("end", async () => {
-				child.kill();
-				await daemon.stop();
-				process.exit(0);
-			});`,
+import { spawn } from "node:child_process";
+const daemon = new Daemon({ scan: false, remote: { mode: "off" } });
+await daemon.start();
+const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], { argv0: "agy", stdio: ["pipe", "ignore", "ignore"] });
+console.log(child.pid);
+process.stdin.resume();
+process.stdin.on("end", async () => { child.kill(); await daemon.stop(); process.exit(0); });`,
 		);
 		async function host(dir: string) {
 			mkdirSync(dir);
@@ -52,15 +45,13 @@ test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
 			holders.push(owner);
 			const line = createInterface({ input: owner.stdout });
 			try {
-				const [pid] = await once(line, "line");
-				return Number(pid);
+				return Number((await once(line, "line"))[0]);
 			} finally {
 				line.close();
 			}
 		}
 		try {
-			const left = join(base, "one"),
-				right = join(base, "two");
+			const [left, right] = [join(base, "one"), join(base, "two")];
 			const [first, second] = await Promise.all([host(left), host(right)]);
 			const ordinary = spawn(
 				process.execPath,
@@ -68,10 +59,9 @@ test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
 				{ argv0: "agy", cwd: base, stdio: ["pipe", "ignore", "ignore"] },
 			);
 			holders.push(ordinary);
-			const standalone = ordinary.pid!;
-			const candidates = [first, second, standalone];
+			const candidates = [first, second, ordinary.pid!];
 			expect(
-				await Promise.all(candidates.map((pid) => nativeAntigravityPid(pid))),
+				await Promise.all(candidates.map((p) => nativeAntigravityPid(p))),
 			).toEqual([true, true, true]);
 			for (const instance of [left, right]) {
 				service.registry.discoverySocket = socketPathFor(instance);
@@ -93,22 +83,22 @@ test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
 					expect(
 						service.registry
 							.live()
-							.filter((row) => row.harness === harness)
-							.map((row) => row.sessionId)
+							.filter((r) => r.harness === harness)
+							.map((r) => r.sessionId)
 							.sort(),
 					).toEqual(
 						[
 							String(instance === left ? first : second),
-							String(standalone),
+							String(ordinary.pid!),
 						].sort(),
 					);
 				}
 			}
 		} finally {
-			const closed = holders.map((child) =>
-				child.exitCode === null ? once(child, "exit") : Promise.resolve(),
+			const closed = holders.map((c) =>
+				c.exitCode === null ? once(c, "exit") : Promise.resolve(),
 			);
-			for (const child of holders) child.stdin?.end();
+			for (const c of holders) c.stdin?.end();
 			await Promise.all(closed);
 			await service.stop();
 			store.close();

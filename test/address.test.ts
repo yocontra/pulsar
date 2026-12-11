@@ -15,46 +15,31 @@ import {
 import { RpcError } from "../src/rpc.ts";
 
 describe("canonical bus addresses", () => {
-	test("parses all six canonical address kinds", () => {
-		expect(parseAddress("agent:codex@pulsar")).toEqual({
-			kind: "agent",
-			target: "codex@pulsar",
-		});
-		expect(parseAddress("agent:studio/claude:sess-123")).toEqual({
-			kind: "agent",
-			target: "studio/claude:sess-123",
-		});
-		expect(parseAddress("room:auth-committee")).toEqual({
-			kind: "room",
-			slug: "auth-committee",
-		});
-		expect(parseAddress("operator")).toEqual({ kind: "operator" });
-		expect(parseAddress("operator:eric")).toEqual({
-			kind: "operator",
-			login: "eric",
-		});
-		const sel = parseAddress("select:project=pulsar harness=codex");
-		expect(sel.kind).toBe("select");
-		if (sel.kind === "select") {
-			expect(sel.raw).toBe("project=pulsar harness=codex");
-			expect(sel.selector.kind).toBe("terms");
-		}
-		expect(parseAddress("select:*")).toMatchObject({
-			kind: "select",
-			raw: "*",
-			selector: { kind: "all" },
-		});
-		expect(parseAddress("lane:ci_fixes-1")).toEqual({
-			kind: "lane",
-			slug: "ci_fixes-1",
-		});
-		expect(parseAddress("schedule:nightly-audit")).toEqual({
-			kind: "schedule",
-			id: "nightly-audit",
-		});
+	test.each([
+		["agent:codex@pulsar", { kind: "agent", target: "codex@pulsar" }],
+		[
+			"agent:studio/claude:sess-123",
+			{ kind: "agent", target: "studio/claude:sess-123" },
+		],
+		["room:auth-committee", { kind: "room", slug: "auth-committee" }],
+		["operator", { kind: "operator" }],
+		["operator:eric", { kind: "operator", login: "eric" }],
+		[
+			"select:project=pulsar harness=codex",
+			{
+				kind: "select",
+				raw: "project=pulsar harness=codex",
+				selector: { kind: "terms" },
+			},
+		],
+		["select:*", { kind: "select", raw: "*", selector: { kind: "all" } }],
+		["lane:ci_fixes-1", { kind: "lane", slug: "ci_fixes-1" }],
+		["schedule:nightly-audit", { kind: "schedule", id: "nightly-audit" }],
+	] as const)("parses %s", (raw, expected) => {
+		expect(parseAddress(raw)).toMatchObject(expected);
 	});
 
-	test("rejects unprefixed, empty, and malformed addresses", () => {
+	test("rejects malformed addresses & wait targets, formats prefixes & reserves keywords", () => {
 		for (const bad of [
 			"",
 			"   ",
@@ -71,61 +56,48 @@ describe("canonical bus addresses", () => {
 			"select:",
 			"schedule:",
 			"unknown:foo",
-		]) {
+		])
 			expect(() => parseAddress(bad)).toThrow(RpcError);
-		}
-	});
 
-	test("parses wait targets and rejects bare idle:<agent>", () => {
-		expect(parseWaitTarget("message")).toEqual({ kind: "message" });
-		expect(parseWaitTarget("idle:agent:claude:abc")).toEqual({
-			kind: "idle",
-			target: "claude:abc",
-		});
-		expect(parseWaitTarget("reply:m_abc123")).toEqual({
-			kind: "reply",
-			messageId: "m_abc123",
-		});
-		expect(parseWaitTarget("room:auth")).toEqual({
-			kind: "room",
-			slug: "auth",
-		});
-		expect(parseWaitTarget("lane:fixes")).toEqual({
-			kind: "lane",
-			slug: "fixes",
-		});
-		expect(parseWaitTarget("lane:fixes:ready")).toEqual({
-			kind: "lane",
-			slug: "fixes",
-			mode: "ready",
-		});
-		expect(parseWaitTarget("lane:fixes:done")).toEqual({
-			kind: "lane",
-			slug: "fixes",
-			mode: "done",
-		});
-		expect(() => parseWaitTarget("idle:claude@pulsar")).toThrow(RpcError);
-		expect(() => parseWaitTarget("reply:")).toThrow(RpcError);
-		expect(() => parseWaitTarget("nope")).toThrow(RpcError);
-	});
+		for (const [raw, expected] of [
+			["message", { kind: "message" }],
+			["idle:agent:claude:abc", { kind: "idle", target: "claude:abc" }],
+			["reply:m_abc123", { kind: "reply", messageId: "m_abc123" }],
+			["room:auth", { kind: "room", slug: "auth" }],
+			["lane:fixes", { kind: "lane", slug: "fixes" }],
+			["lane:fixes:ready", { kind: "lane", slug: "fixes", mode: "ready" }],
+			["lane:fixes:done", { kind: "lane", slug: "fixes", mode: "done" }],
+		] as const)
+			expect(parseWaitTarget(raw)).toEqual(expected);
+		for (const bad of ["idle:claude@pulsar", "reply:", "nope"])
+			expect(() => parseWaitTarget(bad)).toThrow(RpcError);
 
-	test("formats and strips prefixes idempotently", () => {
-		expect(agentAddr("codex:1")).toBe("agent:codex:1");
-		expect(agentAddr("agent:codex:1")).toBe("agent:codex:1");
-		expect(roomAddr("design")).toBe("room:design");
-		expect(operatorAddr()).toBe("operator");
-		expect(operatorAddr("ada")).toBe("operator:ada");
-		expect(selectAddr("*")).toBe("select:*");
-		expect(laneAddr("ci")).toBe("lane:ci");
-		expect(scheduleAddr("s1")).toBe("schedule:s1");
-		expect(stripAgentPrefix("agent:claude:1")).toBe("claude:1");
-		expect(stripAgentPrefix("claude:1")).toBe("claude:1");
-		expect(formatAddress(parseAddress("agent:studio/pi:9"))).toBe(
+		expect([
+			agentAddr("codex:1"),
+			agentAddr("agent:codex:1"),
+			roomAddr("design"),
+			operatorAddr(),
+			operatorAddr("ada"),
+			selectAddr("*"),
+			laneAddr("ci"),
+			scheduleAddr("s1"),
+			stripAgentPrefix("agent:claude:1"),
+			stripAgentPrefix("claude:1"),
+			formatAddress(parseAddress("agent:studio/pi:9")),
+		]).toEqual([
+			"agent:codex:1",
+			"agent:codex:1",
+			"room:design",
+			"operator",
+			"operator:ada",
+			"select:*",
+			"lane:ci",
+			"schedule:s1",
+			"claude:1",
+			"claude:1",
 			"agent:studio/pi:9",
-		);
-	});
+		]);
 
-	test("reserves address kind words as agent names", () => {
 		for (const word of [
 			"operator",
 			"user",
@@ -136,8 +108,7 @@ describe("canonical bus addresses", () => {
 			"select",
 			"lane",
 			"schedule",
-		]) {
+		])
 			expect(RESERVED_ADDRESS_NAMES.has(word)).toBe(true);
-		}
 	});
 });

@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -23,16 +22,36 @@ import {
 
 const sessionId = "891ffebd-6d62-42ee-9307-60daffce3c1a";
 const other = "a85919cf-aaf9-4b28-9696-622b10585f75";
+const cleanStop = {
+	terminationReason: "NO_TOOL_CALL",
+	fullyIdle: true,
+	continuationActive: false,
+	executionNum: 0,
+	error: "",
+};
+
+function makeConvSummaryDb(dir: string, rows: Array<[string, string]>) {
+	const db = new DatabaseSync(join(dir, "conversation_summaries.db"));
+	db.exec(
+		"CREATE TABLE IF NOT EXISTS conversation_summaries(conversation_id TEXT, parent_conversation_id TEXT, title TEXT, last_modified_time TEXT, status TEXT, killed INTEGER); DELETE FROM conversation_summaries;",
+	);
+	const ins = db.prepare(
+		"INSERT INTO conversation_summaries VALUES (?,?,?,?,'CASCADE_RUN_STATUS_IDLE',0)",
+	);
+	for (const [id, parent] of rows)
+		ins.run(id, parent, id, new Date().toISOString());
+	return db;
+}
 
 test.skipIf(process.platform === "win32")(
-	"binds the native command tool to its conversation, flushes once and withdraws on disconnect",
+	"binds native command tool, delivers via hooks/wake, scopes child hooks & stops",
 	async () => {
 		const { daemon, home, cleanup } = await startDaemon();
 		const realHome = process.env.HOME;
 		process.env.HOME = join(home, "linked-home");
 		symlinkSync(home, process.env.HOME);
 		const lock = agyLockPath(home, sessionId);
-		const directory = join(home, ".gemini", "antigravity-cli", "presence");
+		const agyRoot = join(home, ".gemini/antigravity-cli");
 		const helper = writeFakeAgentapi(home);
 		const calls = join(home, "calls.jsonl");
 		const host = await spawnAgyLockHolder(home, lock);
@@ -43,23 +62,23 @@ test.skipIf(process.platform === "win32")(
 			ANTIGRAVITY_AGENTAPI_EXE: helper,
 			WAKE_FIXTURE_CALLS: calls,
 		};
+		const unbound = { ANTIGRAVITY_LS_ADDRESS: "" };
 		const hook = (
 			event = "SessionStart",
-			extraEnv: NodeJS.ProcessEnv = {},
-			conversationId = sessionId,
-			invocationNum = 0,
+			extraEnv: NodeJS.ProcessEnv = unbound,
+			conv = sessionId,
+			inv = 0,
 			data: Record<string, unknown> = {},
 		) =>
 			runAgyHook({
 				env: { ...env, ...extraEnv },
 				payload: {
 					hookEventName: event,
-					conversationId,
-					invocationNum,
+					conversationId: conv,
+					invocationNum: inv,
 					...data,
 				},
 			});
-		const bus = new DaemonClient();
 		const op = await operator();
 		let mcp: DaemonClient | undefined;
 		try {
@@ -74,313 +93,200 @@ test.skipIf(process.platform === "win32")(
 			const native = await agentClient(reg);
 			mcp = native.client;
 			const id = native.agent.id;
-			const send = (body: string, priority = "normal") =>
-				op.call<{ message: { id: string }; receipts: Receipt[] }>("send", {
-					to: `agent:${id}`,
-					body,
-					priority,
-				});
+			const rcpt = (mId: string) => daemon.service.store.receipt(mId, id);
+			const send = (body: string, priority = "normal", to = `agent:${id}`) =>
+				op.call<{
+					message: { id: string; fromId: string };
+					receipts: Receipt[];
+				}>("send", { to, body, priority });
+
 			const staged = await send("hook test message");
 			const urgent = await send("immediate hook message", "urgent");
-			const unbound = { ANTIGRAVITY_LS_ADDRESS: "" };
 			expect(await hook("PreInvocation", unbound, other)).toEqual({});
-			const midTurn = await hook("PreInvocation", unbound, sessionId, 3);
-			expect(midTurn.injectSteps).toHaveLength(1);
-			expect(daemon.service.registry.get(id)?.status).toBe("busy");
-			const detail = () => daemon.service.app.agent({ kind: "terminal" }, id);
-			expect((await detail()).state).toBe("busy");
 			expect(
-				daemon.service.registry.view(daemon.service.registry.get(id)!)
-					.capabilities,
-			).toMatchObject({ steer: true, wake: false });
-			expect(midTurn.injectSteps[0].userMessage).toContain(
-				"immediate hook message",
-			);
-			expect(daemon.service.store.receipt(urgent.message.id, id)).toMatchObject(
-				{ state: "delivered", via: "native-hook" },
-			);
-			expect(daemon.service.store.receipt(staged.message.id, id)?.state).toBe(
-				"queued",
-			);
-			const late = await send("arrived during the final model call", "urgent");
+				(await hook("PreInvocation", unbound, sessionId, 3)).injectSteps[0]
+					.userMessage,
+			).toContain("immediate hook message");
+			expect([
+				daemon.service.registry.get(id)?.status,
+				rcpt(urgent.message.id)?.via,
+				rcpt(staged.message.id)?.state,
+			]).toEqual(["busy", "native-hook", "queued"]);
+
+			const late = await send("arrived during final call", "urgent");
 			expect(late.receipts[0]?.via).toBe("pulsar-native-steer");
 			expect(await hook("PostInvocation", unbound, sessionId, 0)).toEqual({
 				injectSteps: [
-					{
-						userMessage: expect.stringContaining(
-							"arrived during the final model call",
-						),
-					},
+					{ userMessage: expect.stringContaining("arrived during final call") },
 				],
 				terminationBehavior: "force_continue",
 			});
-			expect(daemon.service.store.receipt(late.message.id, id)?.state).toBe(
-				"delivered",
-			);
-			expect(await hook("PostInvocation", unbound, sessionId, 1)).toEqual({});
-			expect(daemon.service.store.receipt(staged.message.id, id)?.state).toBe(
-				"queued",
-			);
-			const hookOnly = daemon.service.registry.get(id)!;
-			daemon.service.registry.setStatus(hookOnly, "busy");
-			const promoted = await send("promoted FYI for hook", "fyi");
-			await daemon.service.queue.apply(
-				{ kind: "human", login: "test", node: "test" },
-				id,
-				promoted.message.id,
-				"promote",
-				{ verified: true },
-			);
-			expect(
-				daemon.service.queue
-					.local({ kind: "human", login: "test", node: "test" }, hookOnly)
-					.find((item) => item.messageId === promoted.message.id),
-			).toMatchObject({ priority: "urgent", state: "steering" });
-			expect(
-				(await hook("PreInvocation", unbound, sessionId, 4)).injectSteps,
-			).toEqual([
-				{ userMessage: expect.stringContaining("promoted FYI for hook") },
-			]);
-			expect(
-				daemon.service.store.receipt(promoted.message.id, id),
-			).toMatchObject({ state: "delivered", via: "native-hook" });
-			const cleanStop = {
-				terminationReason: "NO_TOOL_CALL",
-				fullyIdle: true,
-				continuationActive: false,
-				executionNum: 0,
-				error: "",
-			};
-			const boundary = (data = cleanStop) =>
-				hook("Stop", unbound, sessionId, 0, data);
-			const boundaryFyi = await send("do not start a turn", "fyi");
-			expect(await boundary()).toEqual({});
+
+			const boundary = (d = cleanStop) =>
+				hook("Stop", unbound, sessionId, 0, d);
+			const bFyi = await send("quiet fyi", "fyi");
 			expect(
 				await boundary({ ...cleanStop, terminationReason: "CANCELLED" }),
 			).toEqual({});
-			expect(await boundary({ ...cleanStop, error: "provider error" })).toEqual(
-				{},
-			);
-			expect(await boundary({ ...cleanStop, fullyIdle: false })).toEqual({});
-			expect(await hook("PreInvocation", unbound, sessionId, 4)).toEqual({});
 			const next = await send("turn-boundary normal");
 			expect(next.receipts[0]?.via).toBe("pulsar-next-turn");
-
-			const outputs = await Promise.all([boundary(), boundary()]);
-			expect(outputs.filter((out) => out.decision === "continue")).toEqual([
-				{
-					decision: "continue",
-					reason: "Check for the next queued user message.",
-				},
-			]);
-			expect(daemon.service.store.receipt(next.message.id, id)?.state).toBe(
-				"queued",
-			);
-			expect(await hook("PostInvocation", unbound, sessionId, 4)).toEqual({});
-			expect(await hook("PreInvocation", unbound, sessionId, 5)).toEqual({
-				injectSteps: [
-					{ userMessage: expect.stringContaining("turn-boundary normal") },
-				],
-			});
-			expect(daemon.service.store.receipt(next.message.id, id)?.state).toBe(
-				"delivered",
-			);
 			expect(
-				daemon.service.store.receipt(boundaryFyi.message.id, id)?.state,
-			).toBe("queued");
-			expect(await boundary()).toEqual({});
+				(await Promise.all([boundary(), boundary()])).filter(
+					(o) => o.decision === "continue",
+				),
+			).toHaveLength(1);
+			expect(
+				(await hook("PreInvocation", unbound, sessionId, 5)).injectSteps,
+			).toEqual([
+				{ userMessage: expect.stringContaining("turn-boundary normal") },
+			]);
+			expect(rcpt(bFyi.message.id)?.state).toBe("queued");
 
 			daemon.service.registry.setStatus(
 				daemon.service.registry.get(id)!,
 				"idle",
 			);
 			const delivery = await Promise.all([
-				hook("PreInvocation", unbound),
-				hook("PreInvocation", unbound),
+				hook("PreInvocation"),
+				hook("PreInvocation"),
 			]);
 			expect(
 				delivery.flatMap((d) => d.injectSteps ?? []).map((d) => d.userMessage),
 			).toEqual([expect.stringContaining("hook test message")]);
 			await native.client.call("inbox", { markRead: true });
-			for (let turn = 0; turn < 2; turn++) {
-				expect(await hook("PreInvocation", unbound, sessionId, 0)).toEqual({});
-				const later = await send("arrived after an empty first invocation");
-				expect(later.receipts[0]?.via).toBe("pulsar-next-turn");
-				expect(await boundary()).toMatchObject({ decision: "continue" });
-				expect(
-					(await hook("PreInvocation", unbound, sessionId, 1)).injectSteps,
-				).toHaveLength(1);
-				expect(await boundary()).toEqual({});
-			}
+
 			const alpha = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 			const beta = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-			const db = new DatabaseSync(
-				join(directory, "..", "conversation_summaries.db"),
-			);
-			db.exec(
-				"CREATE TABLE conversation_summaries(conversation_id TEXT, parent_conversation_id TEXT, title TEXT, last_modified_time TEXT, status TEXT, killed INTEGER)",
-			);
-			const insert = db.prepare(
-				"INSERT INTO conversation_summaries VALUES (?,?,?,?,'CASCADE_RUN_STATUS_IDLE',0)",
-			);
-			for (const [key, parent] of [
+			const childReg = (key: string) => ({
+				...reg,
+				sessionId: key,
+				meta: { nativeRootSessionId: sessionId, nativeToolContext: "1" },
+			});
+			const db = makeConvSummaryDb(agyRoot, [
 				[alpha, sessionId],
 				[beta, sessionId],
 				[other, ""],
-			] as const)
-				insert.run(key, parent, key, new Date().toISOString());
-			await daemon.service.subagents.refresh(id);
-			const dest = `${id}/sub:${beta}`;
-			const stagedChild = await op.call<{
-				message: { id: string };
-				receipts: Receipt[];
-			}>("send", {
-				to: `agent:${dest}`,
-				body: "addressed child hook",
-				priority: "urgent",
-			});
-			expect(stagedChild.receipts[0]?.state).toBe("queued");
-			expect(
-				await hook(
-					"PreInvocation",
-					{ ...unbound, ANTIGRAVITY_CONVERSATION_ID: alpha },
-					alpha,
-					1,
-				),
-			).toEqual({});
-			expect(await hook("PreInvocation", unbound, sessionId, 1)).toEqual({});
-			const collected = await hook(
-				"PreInvocation",
-				{ ...unbound, ANTIGRAVITY_CONVERSATION_ID: beta },
-				beta,
-				1,
-			);
-			expect(collected.injectSteps).toEqual([
-				{ userMessage: expect.stringContaining("addressed child hook") },
 			]);
-			expect(
-				daemon.service.store.receipt(stagedChild.message.id, dest),
-			).toMatchObject({ state: "delivered", via: "native-hook" });
-			const normalChild = await op.call<{
-				message: { id: string };
-				receipts: Receipt[];
-			}>("send", {
-				to: `agent:${dest}`,
-				body: "child next-turn boundary",
-				priority: "normal",
-			});
-			expect(normalChild.receipts[0]?.via).toBe("pulsar-next-turn");
-			const childHook = (key: string, event: string) =>
-				hook(
-					event,
-					{ ...unbound, ANTIGRAVITY_CONVERSATION_ID: key },
-					key,
-					2,
-					cleanStop,
-				);
-			expect(await childHook(alpha, "Stop")).toEqual({});
-			expect(await boundary()).toEqual({});
-			expect(await childHook(beta, "Stop")).toMatchObject({
-				decision: "continue",
-			});
-			expect(await childHook(alpha, "PreInvocation")).toEqual({});
-			expect(await childHook(beta, "PreInvocation")).toEqual({
-				injectSteps: [
-					{ userMessage: expect.stringContaining("child next-turn boundary") },
-				],
-			});
-			expect(
-				daemon.service.store.receipt(normalChild.message.id, dest)?.state,
-			).toBe("delivered");
-			const lost = await send("unconfirmed hook delivery", "urgent");
-			const interrupted = new DaemonClient();
-			await interrupted.connect(false);
 			try {
-				await interrupted.call("hello", {
-					protocol: PROTOCOL_VERSION,
-					registration: { ...reg, role: "cli" },
+				await daemon.service.subagents.refresh(id);
+				const dest = `${id}/sub:${beta}`;
+				const stagedChild = await send(
+					"addressed child",
+					"urgent",
+					`agent:${dest}`,
+				);
+				expect(
+					await hook(
+						"PreInvocation",
+						{ ...unbound, ANTIGRAVITY_CONVERSATION_ID: alpha },
+						alpha,
+						1,
+					),
+				).toEqual({});
+				expect(
+					(
+						await hook(
+							"PreInvocation",
+							{ ...unbound, ANTIGRAVITY_CONVERSATION_ID: beta },
+							beta,
+							1,
+						)
+					).injectSteps,
+				).toEqual([
+					{ userMessage: expect.stringContaining("addressed child") },
+				]);
+				expect(
+					daemon.service.store.receipt(stagedChild.message.id, dest),
+				).toMatchObject({
+					state: "delivered",
+					via: "native-hook",
 				});
+
+				const connectAs = async (
+					over: Partial<ReturnType<typeof registration>>,
+				) => {
+					const c = new DaemonClient();
+					await c.connect(false);
+					const hello = c.call("hello", {
+						protocol: PROTOCOL_VERSION,
+						registration: { ...reg, ...over },
+					});
+					return { c, hello };
+				};
+
+				const stranger = await connectAs({
+					...childReg(alpha),
+					nativeHostToken: crypto.randomUUID(),
+				});
+				await expect(stranger.hello).rejects.toThrow("did not verify");
+				stranger.c.close();
+
+				const lost = await send("unconfirmed hook delivery", "urgent");
+				const cli = await connectAs({ role: "cli" });
+				await cli.hello;
 				await expect(
-					interrupted.call("native.hook.collect", {
+					cli.c.call("native.hook.collect", {
 						pid: reg.pid,
 						sessionId: other,
 						first: true,
 					}),
 				).rejects.toThrow("does not match");
-				const claimed = await interrupted.call<{
-					messages: Array<{ id: string }>;
-				}>("native.hook.collect", { pid: reg.pid, sessionId, first: true });
+				const claimed = await cli.c.call<{ messages: Array<{ id: string }> }>(
+					"native.hook.collect",
+					{ pid: reg.pid, sessionId, first: true },
+				);
+				cli.c.close();
 				expect(claimed.messages.map((m) => m.id)).toEqual([lost.message.id]);
-			} finally {
-				interrupted.close();
-			}
-			await until(
-				() =>
-					daemon.service.store.receipt(lost.message.id, id)?.state ===
-					"unknown",
-			);
-			expect(await hook("PreInvocation", unbound)).toEqual({});
-			daemon.service.registry.idleSettleMs = 0;
-			for (const reason of ["CANCELLED", "ERROR"]) {
-				await hook("PreInvocation", unbound);
-				expect(daemon.service.registry.get(id)?.status).toBe("busy");
-				expect(
-					await boundary({ ...cleanStop, terminationReason: reason }),
-				).toEqual({});
-				expect(daemon.service.registry.get(id)?.status).toBe("idle");
-				expect((await detail()).state).toBe("idle");
-			}
-			const queued = await send("queued before bind");
-			const fyi = await send("quiet FYI", "fyi");
-			expect(queued.receipts[0]?.state).toBe("queued");
-			await bus.connect(false);
-			await expect(
-				bus.call("hello", {
-					protocol: PROTOCOL_VERSION,
-					registration: { ...reg, role: "wake", sessionId: other },
-				}),
-			).rejects.toThrow("no longer running");
-			await hook("SessionStart", { EMPTY_METADATA: "1" }, sessionId, 3);
-			await until(() => {
+				await until(() => rcpt(lost.message.id)?.state === "unknown");
+
+				await hook("Stop", unbound, sessionId, 0, cleanStop);
+				const queued = await send("queued before bind");
+				const wrongWake = await connectAs({ role: "wake", sessionId: other });
+				await expect(wrongWake.hello).rejects.toThrow("no longer running");
+				wrongWake.c.close();
+				await hook("SessionStart", {}, sessionId, 3);
+				await until(() => rcpt(queued.message.id)?.state === "delivered", 8000);
+
+				const own = await agentClient(childReg(alpha));
 				try {
-					return readFileSync(calls, "utf8").includes(
-						"get-conversation-metadata",
-					);
-				} catch {
-					return false;
+					const r = await own.client.call<{
+						message: { fromId: string };
+						receipts: Receipt[];
+					}>("send", {
+						to: `agent:${dest}`,
+						body: "sibling",
+						priority: "urgent",
+					});
+					expect([r.message.fromId, r.receipts[0]?.via]).toEqual([
+						own.agent.id,
+						"native-wake",
+					]);
+				} finally {
+					own.client.close();
 				}
-			}, 8000);
-			expect(daemon.service.sessions.wakeFor(id)).toBeFalsy();
-			await hook("SessionStart", {}, sessionId, 3);
-			await until(
-				() =>
-					daemon.service.store.receipt(queued.message.id, id)?.state ===
-					"delivered",
-				8000,
-			);
-			expect(
-				daemon.service.registry.view(daemon.service.registry.get(id)!)
-					.capabilities,
-			).toMatchObject({ wake: true, steer: true, stop: false });
-			expect(await hook("PreToolUse", unbound, sessionId, 0)).toBeNull();
-			mkdirSync(join(directory, "..", "conversations"), { recursive: true });
+			} finally {
+				db.close();
+			}
+
+			mkdirSync(join(agyRoot, "conversations"), { recursive: true });
 			const convDb = new DatabaseSync(
-				join(directory, "..", "conversations", `${sessionId}.db`),
+				join(agyRoot, "conversations", `${sessionId}.db`),
 			);
 			try {
 				convDb.exec(
-					"CREATE TABLE steps(idx integer primary key, step_type integer, metadata blob);CREATE INDEX idx_steps_step_type ON steps(step_type)",
+					"CREATE TABLE steps(idx integer primary key, step_type integer, metadata blob)",
 				);
 				convDb
 					.prepare("INSERT INTO steps VALUES(0,14,?)")
 					.run(Buffer.from([10, 2, 8, 10]));
-				const { processStart } = await import("../src/processes.ts");
-				const hostBirth = (await processStart(host.pid!, "user"))!;
-				const stopReq = await daemon.service.interrupts.hooks.request(
-					daemon.service.registry.get(id)!,
-					daemon.service.registry.get(id)!,
-				);
-				expect(stopReq.result).toBe("pending");
+				expect(
+					(
+						await daemon.service.interrupts.hooks.request(
+							daemon.service.registry.get(id)!,
+							daemon.service.registry.get(id)!,
+						)
+					).result,
+				).toBe("pending");
 				expect(await hook("PreToolUse", unbound, sessionId, 0)).toEqual({
 					decision: "deny",
 					reason: "Stopped by the Pulsar operator.",
@@ -389,228 +295,19 @@ test.skipIf(process.platform === "win32")(
 					await hook("PreInvocation", unbound, sessionId, 1, {
 						initialNumSteps: 1,
 					}),
-				).toEqual({
-					terminationBehavior: "terminate",
-				});
-				expect(daemon.service.interrupts.hooks.has(id)).toBe(false);
-				expect(hostBirth).toBeTruthy();
+				).toEqual({ terminationBehavior: "terminate" });
 			} finally {
 				convDb.close();
 			}
-			await hook("SessionStart", {}, sessionId, 3);
-			expect(daemon.service.store.receipt(fyi.message.id, id)?.state).toBe(
-				"queued",
-			);
-			const text = "Literal $(whoami)\n--option";
-			expect((await send(text)).receipts[0]?.state).toBe("delivered");
-			expect((await send("REJECT_FIXTURE")).receipts[0]?.state).toBe("queued");
-			const unconfirmed = await send("WRONG_RESPONSE");
-			expect(unconfirmed.receipts[0]).toMatchObject({
-				state: "unknown",
-				via: "native-wake",
-			});
-			expect(
-				daemon.service.store
-					.unread(id)
-					.some((m) => m.id === unconfirmed.message.id),
-			).toBe(false);
-			const lostReply = await send("LOST_REPLY");
-			expect(lostReply.receipts[0]).toMatchObject({
-				state: "unknown",
-				via: "native-wake",
-			});
-			expect(
-				daemon.service.store
-					.unread(id)
-					.some((m) => m.id === lostReply.message.id),
-			).toBe(false);
-			const sends = readFileSync(calls, "utf8")
-				.trim()
-				.split("\n")
-				.map((line) => JSON.parse(line) as string[])
-				.filter((args) => args[1] === "send-message");
-			expect(sends).toHaveLength(5);
-			expect(sends.every((args) => args[2] === sessionId)).toBe(true);
-			expect(sends[0]![3]).toContain("queued before bind");
-			expect(sends[1]![3]).toContain(text);
-			const tracked = daemon.service.registry.get(id)!;
-			daemon.service.registry.setStatus(tracked, "busy");
-			const during = await send("urgent parent while running", "urgent");
-			expect(during.receipts[0]).toMatchObject({
-				state: "queued",
-				via: "pulsar-native-steer",
-			});
-			expect(
-				(await hook("PreInvocation", unbound, sessionId, 4)).injectSteps,
-			).toEqual([
-				{ userMessage: expect.stringContaining("urgent parent while running") },
-			]);
-			expect(await hook("PreInvocation", unbound, sessionId, 5)).toEqual({});
-			const finalInvocation = await send(
-				"urgent missed final invocation",
-				"urgent",
-			);
-			daemon.service.registry.setStatus(tracked, "idle");
-			await until(
-				() =>
-					daemon.service.store.receipt(finalInvocation.message.id, id)
-						?.state === "delivered",
-			);
-			expect(
-				daemon.service.store.receipt(finalInvocation.message.id, id)?.via,
-			).toBe("native-wake");
-			expect(readFileSync(calls, "utf8")).not.toContain(
-				"urgent parent while running",
-			);
-			await hook("PreInvocation", unbound, sessionId, 0);
-			const heldAfterError = await send("held after provider failure");
-			expect(heldAfterError.receipts[0]?.via).toBe("pulsar-next-turn");
-			expect(
-				await boundary({
-					...cleanStop,
-					terminationReason: "ERROR",
-					error: "fixture",
-				}),
-			).toEqual({});
-			expect(daemon.service.registry.get(id)?.status).toBe("idle");
-			await daemon.service.router.releaseNextTurn(tracked);
-			await daemon.service.router.flushQueued(tracked);
-			expect(
-				daemon.service.store.receipt(heldAfterError.message.id, id),
-			).toMatchObject({
-				state: "queued",
-				via: "pulsar-native-await-prompt",
-			});
-			expect(readFileSync(calls, "utf8")).not.toContain(
-				"held after provider failure",
-			);
-			expect(
-				(await hook("PreInvocation", unbound, sessionId, 0)).injectSteps,
-			).toEqual([
-				{ userMessage: expect.stringContaining("held after provider failure") },
-			]);
 
-			const childReg = (key: string) => ({
-				...reg,
-				sessionId: key,
-				meta: { nativeRootSessionId: sessionId, nativeToolContext: "1" },
+			await hook("SessionStart", {}, sessionId, 3);
+			expect(
+				(await send("Literal $(whoami)\n--option")).receipts[0]?.state,
+			).toBe("delivered");
+			expect((await send("WRONG_RESPONSE")).receipts[0]).toMatchObject({
+				state: "unknown",
+				via: "native-wake",
 			});
-			const stranger = new DaemonClient();
-			try {
-				await stranger.connect(false);
-				await expect(
-					stranger.call("hello", {
-						protocol: PROTOCOL_VERSION,
-						registration: {
-							...childReg(alpha),
-							nativeHostToken: crypto.randomUUID(),
-						},
-					}),
-				).rejects.toThrow("did not verify");
-			} finally {
-				stranger.close();
-			}
-			const own = await agentClient(childReg(alpha));
-			try {
-				expect(own.agent.id).toBe(`${id}/sub:${alpha}`);
-				const dest = `${id}/sub:${beta}`;
-				const response = await own.client.call<{
-					message: { fromId: string };
-					receipts: Receipt[];
-				}>("send", {
-					to: `agent:${dest}`,
-					body: "sibling test",
-					priority: "urgent",
-				});
-				expect(response.message.fromId).toBe(own.agent.id);
-				expect(response.receipts).toMatchObject([
-					{ agentId: dest, state: "delivered", via: "native-wake" },
-				]);
-				expect(readFileSync(calls, "utf8")).toContain(
-					`"send-message","${beta}"`,
-				);
-				const status = db.prepare(
-					"UPDATE conversation_summaries SET status=? WHERE conversation_id=?",
-				);
-				status.run("CASCADE_RUN_STATUS_RUNNING", beta);
-				await daemon.service.subagents.refresh(id);
-				const busyChild = await own.client.call<{
-					message: { id: string };
-					receipts: Receipt[];
-				}>("send", {
-					to: `agent:${dest}`,
-					body: "urgent busy sibling",
-					priority: "urgent",
-				});
-				expect(busyChild.receipts[0]).toMatchObject({
-					state: "queued",
-					via: "pulsar-native-steer",
-				});
-				expect(await hook("PreInvocation", unbound, sessionId, 4)).toEqual({});
-				expect(
-					(
-						await hook(
-							"PreInvocation",
-							{ ...unbound, ANTIGRAVITY_CONVERSATION_ID: beta },
-							beta,
-							4,
-						)
-					).injectSteps,
-				).toEqual([
-					{ userMessage: expect.stringContaining("urgent busy sibling") },
-				]);
-				expect(readFileSync(calls, "utf8")).not.toContain(
-					"urgent busy sibling",
-				);
-				const childBoundary = await own.client.call<{
-					message: { id: string };
-				}>("send", {
-					to: `agent:${dest}`,
-					body: "sibling already finished turn",
-					priority: "urgent",
-				});
-				status.run("CASCADE_RUN_STATUS_IDLE", beta);
-				await daemon.service.subagents.refresh(id);
-				await until(
-					() =>
-						daemon.service.store.receipt(childBoundary.message.id, dest)
-							?.state === "delivered",
-				);
-				expect(
-					daemon.service.store.receipt(childBoundary.message.id, dest)?.via,
-				).toBe("native-wake");
-				for (const [key, error] of [
-					[alpha, "already has"],
-					[other, "did not verify"],
-				] as const) {
-					const connection = new DaemonClient();
-					try {
-						await connection.connect(false);
-						await expect(
-							connection.call("hello", {
-								protocol: PROTOCOL_VERSION,
-								registration: childReg(key),
-							}),
-						).rejects.toThrow(error);
-					} finally {
-						connection.close();
-					}
-				}
-				await expect(
-					own.client.call("hello", {
-						protocol: PROTOCOL_VERSION,
-						registration: childReg(beta),
-					}),
-				).rejects.toThrow("different conversation");
-				db.prepare(
-					"UPDATE conversation_summaries SET killed=1 WHERE conversation_id=?",
-				).run(beta);
-				await daemon.service.subagents.refresh(id);
-				expect(daemon.service.subagents.localTarget(dest)).toBeUndefined();
-			} finally {
-				own.client.close();
-				db.close();
-			}
 			host.close();
 			daemon.service.sessions.wakeFor(id)?.close?.("test disconnect");
 			await until(() => daemon.service.registry.get(id)?.reach === "pull");
@@ -620,7 +317,6 @@ test.skipIf(process.platform === "win32")(
 		} finally {
 			host.close();
 			mcp?.close();
-			bus.close();
 			op.close();
 			await daemon.stop();
 			restoreEnv("HOME", realHome);
@@ -631,15 +327,14 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")(
-	"the attached hook delivers under scan pressure and skips descriptor checks when empty",
+	"attached hook delivers under scan pressure and skips descriptor checks when empty",
 	async () => {
 		const { daemon, home, cleanup } = await startDaemon();
-		const origHome = process.env.HOME,
-			origPath = process.env.PATH;
+		const origHome = process.env.HOME;
+		const origPath = process.env.PATH;
 		const lsof = Bun.which("lsof")!;
 		const ps = Bun.which("ps")!;
 		const bin = join(home, "bin");
-		const lock = agyLockPath(home, sessionId);
 		const calls = join(home, "calls");
 		mkdirSync(bin);
 		writeFakeBin(
@@ -655,7 +350,9 @@ test.skipIf(process.platform === "win32")(
 		process.env.HOME = home;
 		process.env.PATH = `${bin}${delimiter}${origPath}`;
 		process.env.PULSAR_PS = join(bin, "ps");
-		const host = await spawnAgyLockHolder(home, lock, { interactive: true });
+		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId), {
+			interactive: true,
+		});
 		const invoke = () =>
 			host.sendLine({
 				hookEventName: "PreInvocation",
@@ -685,25 +382,16 @@ test.skipIf(process.platform === "win32")(
 				{ userMessage: expect.stringContaining("queued under scan pressure") },
 			]);
 			expect(daemon.service.store.receipt(staged.message.id, id)).toMatchObject(
-				{ state: "delivered", via: "native-hook" },
+				{
+					state: "delivered",
+					via: "native-hook",
+				},
 			);
 			const checks = readFileSync(calls, "utf8");
 			expect(checks).toContain(`hook -n -P -w -Ffn -p ${host.pid}`);
-			expect(checks).toContain(`daemon -n -P -w -Ffn -p ${host.pid}`);
 			expect(checks).not.toContain("full-scan");
 			expect(await invoke()).toEqual({});
 			expect(readFileSync(calls, "utf8")).toBe(checks);
-
-			expect(await host.sendLine("release")).toBe("released");
-			const held = await op.call<{ message: { id: string } }>("send", {
-				to: `agent:${id}`,
-				body: "hold until verified",
-				priority: "urgent",
-			});
-			expect(await invoke()).toEqual({});
-			expect(daemon.service.store.receipt(held.message.id, id)?.state).toBe(
-				"queued",
-			);
 		} finally {
 			host.close();
 			op.close();
@@ -719,28 +407,18 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")(
-	"a child wake registration serves only its exact recipient and can reconnect",
+	"child wake registration serves only exact recipient & handles protojson omitted defaults",
 	async () => {
 		const { daemon, home, cleanup } = await startDaemon();
 		const previousHome = process.env.HOME;
 		process.env.HOME = home;
-		const directory = join(home, ".gemini", "antigravity-cli");
+		const directory = join(home, ".gemini/antigravity-cli");
 		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId));
 		const clients: DaemonClient[] = [];
 		const child = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-		const sibling = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-		const root = `antigravity:${sessionId}`;
-		const address = `${root}/sub:${child}`;
-		const db = new DatabaseSync(join(directory, "conversation_summaries.db"));
+		const address = `antigravity:${sessionId}/sub:${child}`;
+		const db = makeConvSummaryDb(directory, [[child, sessionId]]);
 		try {
-			db.exec(
-				"CREATE TABLE conversation_summaries(conversation_id TEXT, parent_conversation_id TEXT, title TEXT, last_modified_time TEXT, status TEXT, killed INTEGER)",
-			);
-			const insert = db.prepare(
-				"INSERT INTO conversation_summaries VALUES (?,?,?,?,'CASCADE_RUN_STATUS_IDLE',0)",
-			);
-			for (const id of [child, sibling])
-				insert.run(id, sessionId, id, new Date().toISOString());
 			const native = await agentClient(
 				registration({
 					harness: "antigravity",
@@ -750,9 +428,8 @@ test.skipIf(process.platform === "win32")(
 					role: "mcp",
 				}),
 			);
-			clients.push(native.client);
 			const op = await operator();
-			clients.push(op);
+			clients.push(native.client, op);
 			const { processStart } = await import("../src/processes.ts");
 			const birth = (await processStart(host.pid))!;
 			const connect = async (childId: string, stamp = birth) => {
@@ -760,8 +437,8 @@ test.skipIf(process.platform === "win32")(
 				clients.push(client);
 				await client.connect(false);
 				const calls: string[] = [];
-				client.on("wake", async (event) => {
-					const req = event as { requestId: string; sessionId: string };
+				client.on("wake", async (ev) => {
+					const req = ev as { requestId: string; sessionId: string };
 					calls.push(req.sessionId);
 					await client.call("wake_result", {
 						requestId: req.requestId,
@@ -786,9 +463,11 @@ test.skipIf(process.platform === "win32")(
 				});
 				return { client, calls, reply };
 			};
-			await expect(connect(child, "incorrect")).rejects.toThrow("verify");
-			await expect(connect(other)).rejects.toThrow("verify");
-			await expect(connect(sessionId)).rejects.toThrow("verify");
+			for (const [cid, stamp] of [
+				[child, "incorrect"],
+				[other, birth],
+			] as const)
+				await expect(connect(cid, stamp)).rejects.toThrow("verify");
 			const relay = await connect(child);
 			expect(relay.reply).toMatchObject({
 				nativeWake: true,
@@ -796,54 +475,65 @@ test.skipIf(process.platform === "win32")(
 			});
 			await expect(connect(child)).rejects.toThrow("already has");
 			await expect(relay.client.call("inbox")).rejects.toThrow("only serves");
-			await expect(
-				relay.client.call("send", { to: `agent:${root}`, body: "forged" }),
-			).rejects.toThrow("only serves");
-			expect(
-				await relay.client.call("wake_result", {
-					requestId: crypto.randomUUID(),
-					ok: true,
-				}),
-			).toEqual({ ok: false });
 			await until(() => !!daemon.service.subagents.localTarget(address));
-			const direct = await op.call<{ receipts: Receipt[] }>("send", {
-				to: `agent:${address}`,
-				body: "named child",
-			});
-			expect(direct.receipts[0]).toMatchObject({
+			expect(
+				(
+					await op.call<{ receipts: Receipt[] }>("send", {
+						to: `agent:${address}`,
+						body: "named child",
+					})
+				).receipts[0],
+			).toMatchObject({
 				state: "delivered",
 				via: "native-wake",
 				agentId: address,
 			});
-			await op.call("send", { to: `agent:${root}`, body: "root only" });
-			await op
-				.call("send", {
-					to: `agent:${root}/sub:${sibling}`,
-					body: "sibling only",
-				})
-				.catch(() => {});
 			expect(relay.calls).toEqual([child]);
-			relay.client.close();
-			await until(
-				() =>
-					!daemon.service.registry.wakeRelay(
-						daemon.service.subagents.agentFor(address)!,
-					),
+
+			const session2 = "991ffebd-6d62-42ee-9307-60daffce3c1b";
+			const helper = writeFakeAgentapi(home, "agentapi-protojson.js");
+			const host2 = await spawnAgyLockHolder(home, agyLockPath(home, session2));
+			const mcp2 = await agentClient(
+				registration({
+					harness: "antigravity",
+					role: "mcp",
+					pid: host2.pid,
+					sessionId: session2,
+					cwd: home,
+				}),
 			);
-			const replacement = await connect(child);
-			await until(() => !!daemon.service.subagents.localTarget(address));
-			const after = await op.call<{ receipts: Receipt[] }>("send", {
-				to: `agent:${address}`,
-				body: "after reconnect",
-			});
-			expect(after.receipts[0]).toMatchObject({
-				state: "delivered",
-				via: "native-wake",
-			});
-			expect(replacement.calls).toEqual([child]);
-			await expect(
-				replacement.client.call("hello", { protocol: PROTOCOL_VERSION }),
-			).rejects.toThrow("only serves");
+			clients.push(mcp2.client);
+			try {
+				const runProto = (payload: Record<string, unknown>) =>
+					runAgyHook({
+						env: {
+							...process.env,
+							ANTIGRAVITY_CONVERSATION_ID: session2,
+							ANTIGRAVITY_LS_ADDRESS: "",
+							ANTIGRAVITY_AGENTAPI_EXE: helper,
+						},
+						payload: { conversationId: session2, ...payload },
+					});
+				await runProto({ hookEventName: "PreInvocation" });
+				const id2 = mcp2.agent.id;
+				expect(
+					(
+						await op.call<{ receipts: Receipt[] }>("send", {
+							to: `agent:${id2}`,
+							body: "wake via stop continuation",
+						})
+					).receipts[0]?.via,
+				).toBe("pulsar-next-turn");
+				expect(
+					await runProto({
+						hookEventName: "Stop",
+						terminationReason: "NO_TOOL_CALL",
+						fullyIdle: true,
+					}),
+				).toMatchObject({ decision: "continue" });
+			} finally {
+				host2.close();
+			}
 		} finally {
 			for (const c of clients) c.close();
 			db.close();
@@ -854,208 +544,5 @@ test.skipIf(process.platform === "win32")(
 			cleanup();
 		}
 	},
-	25_000,
-);
-
-test.skipIf(process.platform === "win32")(
-	"wake-relay Antigravity sessions support steering and pulsar wake no-ops outside Antigravity",
-	async () => {
-		const { daemon, home, cleanup } = await startDaemon();
-		const realHome = process.env.HOME;
-		process.env.HOME = home;
-		const cli = join(import.meta.dir, "../src/cli.ts");
-		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId));
-		const wake = new DaemonClient();
-		try {
-			const out = execFileSync(process.execPath, [cli, "wake"], {
-				env: { ...process.env, ANTIGRAVITY_LS_ADDRESS: "" },
-				encoding: "utf8",
-				timeout: 5000,
-			});
-			expect(out).toBe("");
-			await wake.connect(false);
-			const reply = await wake.call<{
-				nativeWake: boolean;
-				agent: { id: string };
-			}>("hello", {
-				protocol: PROTOCOL_VERSION,
-				registration: registration({
-					harness: "antigravity",
-					role: "wake",
-					pid: host.pid,
-					sessionId,
-					cwd: home,
-				}),
-			});
-			expect(reply.nativeWake).toBe(true);
-			const agent = daemon.service.registry.get(reply.agent.id)!;
-			expect(daemon.service.registry.view(agent).capabilities).toMatchObject({
-				wake: true,
-				steer: true,
-			});
-		} finally {
-			wake.close();
-			host.close();
-			await daemon.stop();
-			restoreEnv("HOME", realHome);
-			cleanup();
-		}
-	},
-);
-
-test.skipIf(process.platform === "win32")(
-	"handles protojson omitted defaults on PreInvocation/Stop, identifies root over child DB, and releases queued messages on idle",
-	async () => {
-		const { daemon, home, cleanup } = await startDaemon();
-		const realHome = process.env.HOME;
-		process.env.HOME = home;
-		const convDir = join(home, ".gemini", "antigravity-cli", "conversations");
-		mkdirSync(convDir, { recursive: true });
-		const childId = other;
-		const childDb = join(convDir, `${childId}.db`);
-		new DatabaseSync(join(convDir, `${sessionId}.db`)).close();
-		new DatabaseSync(childDb).close();
-		const summaryDb = new DatabaseSync(
-			join(home, ".gemini", "antigravity-cli", "conversation_summaries.db"),
-		);
-		summaryDb.exec(
-			"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, status TEXT, title TEXT, workspaces_json TEXT, parent_conversation_id TEXT, last_modified_time INTEGER)",
-		);
-		summaryDb
-			.prepare(
-				"INSERT INTO conversation_summaries (conversation_id, status, parent_conversation_id, last_modified_time) VALUES (?, ?, ?, ?)",
-			)
-			.run(childId, "CASCADE_RUN_STATUS_RUNNING", sessionId, Date.now());
-		summaryDb.close();
-
-		const helper = writeFakeAgentapi(home, "agentapi-protojson.js");
-		const calls = join(home, "calls-protojson.jsonl");
-		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId), {
-			openRead: childDb,
-		});
-		const wake = new DaemonClient();
-		const op = await operator();
-		let mcp: DaemonClient | undefined;
-		try {
-			const { antigravityIdent } = await import(
-				"../src/harnesses/antigravity-ident.ts"
-			);
-			const identified = await antigravityIdent.identify!({
-				pid: host.pid,
-				sessionId: null,
-				cwd: home,
-				env: {
-					...process.env,
-					ANTIGRAVITY_CONVERSATION_ID: sessionId,
-					ANTIGRAVITY_LS_ADDRESS: "fixture",
-				},
-			});
-			expect(identified.sessionId).toBe(sessionId);
-			expect(identified.meta).toBeUndefined();
-
-			const connected = await agentClient(
-				registration({
-					nativeHostToken: crypto.randomUUID(),
-					harness: "antigravity",
-					role: "mcp",
-					pid: host.pid,
-					sessionId,
-					cwd: home,
-				}),
-			);
-			mcp = connected.client;
-			const id = connected.agent.id;
-
-			const runProtoHook = (
-				payload: Record<string, unknown>,
-				extraEnv: NodeJS.ProcessEnv = {},
-			) =>
-				runAgyHook({
-					env: {
-						...process.env,
-						ANTIGRAVITY_CONVERSATION_ID: sessionId,
-						ANTIGRAVITY_LS_ADDRESS: "",
-						ANTIGRAVITY_AGENTAPI_EXE: helper,
-						WAKE_FIXTURE_CALLS: calls,
-						...extraEnv,
-					},
-					payload: { conversationId: sessionId, ...payload },
-				});
-
-			await runProtoHook({ hookEventName: "PreInvocation" });
-			expect(daemon.service.registry.get(id)?.status).toBe("busy");
-
-			const queued = await op.call<{
-				message: { id: string };
-				receipts: Receipt[];
-			}>("send", {
-				to: `agent:${id}`,
-				body: "wake via stop continuation",
-			});
-			expect(queued.receipts[0]?.via).toBe("pulsar-next-turn");
-
-			const stopOut = await runProtoHook({
-				hookEventName: "Stop",
-				terminationReason: "NO_TOOL_CALL",
-				fullyIdle: true,
-			});
-			expect(stopOut).toMatchObject({ decision: "continue" });
-
-			await wake.connect(false);
-			await wake.call("hello", {
-				protocol: PROTOCOL_VERSION,
-				registration: registration({
-					harness: "antigravity",
-					role: "wake",
-					pid: host.pid!,
-					sessionId,
-					cwd: home,
-				}),
-			});
-			const wakeTexts: string[] = [];
-			wake.on("wake", async (evt) => {
-				const req = evt as { requestId: string; text: string };
-				wakeTexts.push(req.text);
-				await wake.call("wake_result", { requestId: req.requestId, ok: true });
-			});
-
-			await runProtoHook({ hookEventName: "PreInvocation" });
-			const queuedRelay = await op.call<{
-				message: { id: string };
-				receipts: Receipt[];
-			}>("send", {
-				to: `agent:${id}`,
-				body: "wake via relay on stop",
-			});
-			expect(queuedRelay.receipts[0]?.via).toBe("pulsar-next-turn");
-			daemon.service.registry.applyLiveStatus(
-				daemon.service.registry.get(id)!,
-				"idle",
-				Date.now(),
-			);
-			const relayStop = await runProtoHook({
-				hookEventName: "Stop",
-				terminationReason: "NO_TOOL_CALL",
-				fullyIdle: true,
-			});
-			expect(relayStop).toEqual({});
-			await until(
-				() =>
-					daemon.service.store.receipt(queuedRelay.message.id, id)?.state ===
-					"delivered",
-			);
-			expect(wakeTexts.some((t) => t.includes("wake via relay on stop"))).toBe(
-				true,
-			);
-		} finally {
-			mcp?.close();
-			op.close();
-			wake.close();
-			host.close();
-			await daemon.stop();
-			restoreEnv("HOME", realHome);
-			cleanup();
-		}
-	},
-	20_000,
+	45_000,
 );

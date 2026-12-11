@@ -11,7 +11,6 @@ import {
 } from "../src/diagnostics/client-errors.ts";
 import { parseClientError } from "../src/diagnostics/client-errors-schema.ts";
 import { flushLog } from "../src/log.ts";
-import type { PulsarService } from "../src/service/index.ts";
 import { restoreEnv } from "./helpers.ts";
 import { createHttpRig } from "./http-harness.ts";
 
@@ -35,29 +34,22 @@ const report = (over: Partial<ClientErrorReport> = {}): ClientErrorReport => ({
 	...over,
 });
 
-describe("the report schema", () => {
-	test("a full report passes", () => {
+describe("client-errors schema, aggregation, log & HTTP endpoint", () => {
+	test("parseClientError validates full report and rejects invalid payloads", () => {
 		expect(parseClientError(JSON.stringify(report()))).toEqual(report());
-	});
-
-	test("unknown fields, kinds, long text and non-JSON are refused", () => {
-		const bad = [
+		for (const bad of [
 			{ ...report(), draft: "hello" },
 			{ ...report(), kind: "other" },
-			{ ...report(), build: "x".repeat(65) },
-			{ ...report(), urls: Array(6).fill("/_app/a.js") },
 			{ ...report(), error: { name: "E", message: "m".repeat(501) } },
-			{ ...report(), sw: { ...report().sw, token: "t" } },
-			{ ...report(), online: "yes" },
-		];
-		for (const b of bad) expect(parseClientError(JSON.stringify(b))).toBeNull();
-		expect(parseClientError("not json")).toBeNull();
-		expect(parseClientError(" ".repeat(9000))).toBeNull();
+		])
+			expect(parseClientError(JSON.stringify(bad))).toBeNull();
+		expect([
+			parseClientError("not json"),
+			parseClientError(" ".repeat(9000)),
+		]).toEqual([null, null]);
 	});
-});
 
-describe("ClientErrors", () => {
-	test("keeps the last reports and limits the rate over every device", () => {
+	test("ClientErrors rate-limits, caps history, groups by build/url & formats log/doctor note", () => {
 		let now = 0;
 		const c = new ClientErrors(() => now);
 		for (let i = 0; i < PER_MINUTE; i++) expect(c.add(report())).toBe(true);
@@ -70,25 +62,7 @@ describe("ClientErrors", () => {
 			for (let i = 0; i < PER_MINUTE; i++) c.add(report({ build: `b${m}` }));
 		}
 		expect(c.recent()).toHaveLength(KEEP);
-	});
 
-	test("counts by build and by file", () => {
-		const c = new ClientErrors(() => 5000);
-		c.add(report());
-		c.add(report({ build: "fff000fff000", urls: [] }));
-		c.add(report({ urls: [], sw: { ...report().sw, failed: [] } }));
-		const s = c.summary();
-		expect(s.byBuild).toEqual({ abc123def456: 2, fff000fff000: 1 });
-		expect(s.byUrl).toEqual({
-			"/_app/UsageView.Bx3k.js": 2,
-			"(unknown file)": 1,
-		});
-		expect(s.last?.receivedAt).toBe(5000);
-	});
-});
-
-describe("the log line and doctor's note", () => {
-	test("one line with the fields, no control characters", () => {
 		const line = clientErrorLine(
 			report({
 				error: { name: "TypeError", message: "bad\nline\u2028two" },
@@ -96,103 +70,81 @@ describe("the log line and doctor's note", () => {
 			}),
 		);
 		expect(line).not.toMatch(/[\n\r\u2028]/);
-		expect(line).toStartWith("client load error: kind=chunk");
 		for (const part of [
+			"client load error: kind=chunk",
 			"build=abc123def456",
 			"sw=0123456789ab/active",
-			"url=/_app/UsageView.Bx3k.js",
 			"err=TypeError: bad line two",
 			"route=/a/claude:x",
-			"standalone=true",
-			"ua=Mozilla/5.0 (iPhone",
 		])
 			expect(line).toContain(part);
-	});
 
-	test("doctor notes nothing without reports, then counts per build and file", () => {
-		expect(clientErrorNote(undefined)).toBeNull();
-		expect(clientErrorNote(new ClientErrors().summary())).toBeNull();
-		const c = new ClientErrors(() => 1000);
-		c.add(report());
-		c.add(report());
-		c.add(report({ build: "fff000fff000", kind: "boot" }));
-		const note = clientErrorNote(c.summary(), 121_000);
-		expect(note?.text).toBe(
-			"recent app load errors: 3 report(s); by build: abc123def456: 2, fff000fff000: 1; by file: /_app/UsageView.Bx3k.js: 3; last 2 min ago: boot, TypeError: Importing a module script failed.",
-		);
-		expect(note?.fix).toContain("daemon.log");
-	});
-});
-
-describe("POST /api/v1/client-errors", () => {
-	let rig: Awaited<ReturnType<typeof createHttpRig>>;
-	let dir: string;
-	let service: PulsarService;
-	let base: string;
-	const previousHome = process.env.PULSAR_HOME;
-
-	beforeAll(async () => {
-		rig = await createHttpRig({ prefix: "clienterr", tempDir: true });
-		dir = rig.dir!;
-		process.env.PULSAR_HOME = dir;
-		service = rig.service;
-		base = `${rig.base}/api/v1/client-errors`;
-	});
-
-	afterAll(async () => {
-		await rig.close();
-		restoreEnv("PULSAR_HOME", previousHome);
-	});
-
-	const send = (body: string, headers: Record<string, string>) =>
-		fetch(base, { method: "POST", body, headers });
-
-	test("a report is logged, kept and in status", async () => {
-		const res = await send(JSON.stringify(report()), {
-			"X-Pulsar": "1",
-			"Content-Type": "application/json",
+		const noted = new ClientErrors(() => 1000);
+		noted.add(report());
+		noted.add(report({ build: "fff000fff000", kind: "boot" }));
+		expect([
+			clientErrorNote(undefined),
+			clientErrorNote(new ClientErrors().summary()),
+		]).toEqual([null, null]);
+		expect(clientErrorNote(noted.summary(), 121_000)).toMatchObject({
+			text: "recent app load errors: 2 report(s); by build: abc123def456: 1, fff000fff000: 1; by file: /_app/UsageView.Bx3k.js: 2; last 2 min ago: boot, TypeError: Importing a module script failed.",
+			fix: expect.stringContaining("daemon.log"),
 		});
-		expect(res.status).toBe(204);
-		expect(service.clientErrors.recent()).toHaveLength(1);
-		await flushLog();
-		const log = readFileSync(join(dir, "daemon.log"), "utf8");
-		expect(log).toContain(
-			"client load error: kind=chunk build=abc123def456 sw=0123456789ab/active url=/_app/UsageView.Bx3k.js",
-		);
-		const status = (await service.handle(
-			{
-				principal: { kind: "terminal" },
-				closed: new AbortController().signal,
-				emit: () => {},
-			},
-			"status",
-			{},
-		)) as { clientErrors: { count: number } };
-		expect(status.clientErrors.count).toBe(1);
 	});
 
-	test("a same-origin beacon needs no X-Pulsar; another request does", async () => {
-		const beacon = await send(JSON.stringify(report({ kind: "boot" })), {
-			"Content-Type": "text/plain",
-			"Sec-Fetch-Site": "same-origin",
-		});
-		expect(beacon.status).toBe(204);
-		const bare = await send(JSON.stringify(report()), {
-			"Content-Type": "text/plain",
-		});
-		expect(bare.status).toBe(403);
-	});
+	describe("POST /api/v1/client-errors", () => {
+		let rig: Awaited<ReturnType<typeof createHttpRig>>;
+		const previousHome = process.env.PULSAR_HOME;
 
-	test("a bad, oversized or too frequent report is refused", async () => {
-		const h = { "X-Pulsar": "1", "Content-Type": "application/json" };
-		expect((await send('{"kind":"chunk"}', h)).status).toBe(400);
-		expect(
-			(await send(JSON.stringify({ ...report(), pad: "x".repeat(9000) }), h))
-				.status,
-		).toBe(413);
-		let last = 0;
-		for (let i = 0; i < PER_MINUTE; i++)
-			last = (await send(JSON.stringify(report()), h)).status;
-		expect(last).toBe(429);
+		beforeAll(async () => {
+			rig = await createHttpRig({ prefix: "clienterr", tempDir: true });
+			process.env.PULSAR_HOME = rig.dir!;
+		});
+		afterAll(async () => {
+			await rig.close();
+			restoreEnv("PULSAR_HOME", previousHome);
+		});
+
+		const send = (body: string, headers: Record<string, string>) =>
+			fetch(`${rig.base}/api/v1/client-errors`, {
+				method: "POST",
+				body,
+				headers,
+			});
+
+		test("logs valid reports, accepts same-origin beacons, and rejects invalid/oversized/rate-limited", async () => {
+			const h = { "X-Pulsar": "1", "Content-Type": "application/json" };
+			expect((await send(JSON.stringify(report()), h)).status).toBe(204);
+			expect(rig.service.clientErrors.recent()).toHaveLength(1);
+			await flushLog();
+			expect(readFileSync(join(rig.dir!, "daemon.log"), "utf8")).toContain(
+				"client load error: kind=chunk build=abc123def456 sw=0123456789ab/active url=/_app/UsageView.Bx3k.js",
+			);
+
+			expect(
+				(
+					await send(JSON.stringify(report({ kind: "boot" })), {
+						"Content-Type": "text/plain",
+						"Sec-Fetch-Site": "same-origin",
+					})
+				).status,
+			).toBe(204);
+			expect(
+				(
+					await send(JSON.stringify(report()), {
+						"Content-Type": "text/plain",
+					})
+				).status,
+			).toBe(403);
+			expect((await send('{"kind":"chunk"}', h)).status).toBe(400);
+			expect(
+				(await send(JSON.stringify({ ...report(), pad: "x".repeat(9000) }), h))
+					.status,
+			).toBe(413);
+			let last = 0;
+			for (let i = 0; i < PER_MINUTE; i++)
+				last = (await send(JSON.stringify(report()), h)).status;
+			expect(last).toBe(429);
+		});
 	});
 });

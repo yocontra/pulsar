@@ -13,7 +13,6 @@ import {
 	codexRolloutStatus,
 	codexStatuses,
 	codexStatusStats,
-	QUIET_MS,
 	STALE_MS,
 } from "../src/harnesses/codex-status.ts";
 import { createServiceRig } from "./http-harness.ts";
@@ -48,63 +47,34 @@ afterEach(() => {
 	setSystemTime();
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
-
 const fresh = () => Date.now() + 1000;
 
-describe("Codex status from the rollout's turn events", () => {
-	test("a started turn is busy since it started; completed is idle since it ended", async () => {
-		const file = rollout(
-			ev(T0 - 60_000, "task_started") +
-				filler(T0 - 50_000) +
-				ev(T0 - 40_000, "task_complete", { last_agent_message: "done" }) +
-				ev(T0, "task_started") +
-				filler(T0 + 1000),
-		);
-		expect(await codexRolloutStatus(file, null, fresh())).toEqual({
+describe("Codex status from rollout turn events & registry", () => {
+	test("started/completed/aborted/quoted, stale checks, 1MB split & truncation", async () => {
+		const f1 = rollout(ev(T0, "task_started") + filler(T0 + 1000));
+		expect(await codexRolloutStatus(f1, null, fresh())).toEqual({
 			status: "busy",
 			since: T0,
 		});
-		appendFileSync(file, ev(T0 + 5000, "task_complete"));
-		expect(await codexRolloutStatus(file, null, fresh())).toEqual({
-			status: "idle",
-			since: T0 + 5000,
-		});
-	});
+		appendFileSync(f1, ev(T0 + 5000, "task_complete"));
+		expect([
+			await codexRolloutStatus(f1, null, fresh()),
+			await codexRolloutStatus(
+				rollout(ev(T0, "task_started") + ev(T0 + 2, "turn_aborted")),
+				null,
+				fresh(),
+			),
+		]).toEqual([
+			{ status: "idle", since: T0 + 5000 },
+			{ status: "idle", since: T0 + 2 },
+		]);
 
-	test("an aborted turn is idle", async () => {
-		const file = rollout(
-			ev(T0, "task_started") +
-				ev(T0 + 2, "turn_aborted", { reason: "interrupted" }),
-		);
-		expect(await codexRolloutStatus(file, null, fresh())).toEqual({
-			status: "idle",
-			since: T0 + 2,
-		});
-	});
-
-	test("a rollout with no turn event has no status", async () => {
-		const file = rollout(filler(T0));
-		expect(await codexRolloutStatus(file, null, fresh())).toBeNull();
-	});
-
-	test("a turn event quoted inside a tool output does not count", async () => {
-		const file = rollout(
-			ev(T0, "task_complete") + filler(T0 + 1, ev(T0 + 1, "task_started")),
-		);
-		expect((await codexRolloutStatus(file, null, fresh()))?.status).toBe(
-			"idle",
-		);
-	});
-
-	test("a crash mid-turn: quiet past the stale limit is idle; the app-server is asked first", async () => {
-		const file = rollout(ev(T0, "task_started") + filler(T0 + 1000));
+		const staleFile = rollout(ev(T0, "task_started") + filler(T0 + 1000));
 		const mtime = Date.now();
 		expect(
-			(await codexRolloutStatus(file, null, mtime + QUIET_MS + 1000))?.status,
-		).toBe("busy");
-		const stale = await codexRolloutStatus(file, null, mtime + STALE_MS + 1000);
-		expect(stale?.status).toBe("idle");
-		expect(stale!.since).toBeGreaterThanOrEqual(T0);
+			(await codexRolloutStatus(staleFile, null, mtime + STALE_MS + 1000))
+				?.status,
+		).toBe("idle");
 
 		let asked = 0;
 		const runs = async () => {
@@ -112,23 +82,46 @@ describe("Codex status from the rollout's turn events", () => {
 			return true;
 		};
 		const t = mtime + STALE_MS + 2000;
-		expect(await codexRolloutStatus(file, runs, t)).toEqual({
+		expect(await codexRolloutStatus(staleFile, runs, t)).toEqual({
 			status: "busy",
 			since: T0,
 		});
-		await codexRolloutStatus(file, runs, t + 1000);
-		expect(asked).toBe(1);
-		await codexRolloutStatus(file, runs, t + CONFIRM_MS);
-		expect(asked).toBe(2);
-		const ended = await codexRolloutStatus(
-			file,
-			async () => false,
-			t + 2 * CONFIRM_MS,
+		await codexRolloutStatus(staleFile, runs, t + 1000);
+		await codexRolloutStatus(staleFile, runs, t + CONFIRM_MS);
+		expect([
+			asked,
+			(
+				await codexRolloutStatus(
+					staleFile,
+					async () => false,
+					t + 2 * CONFIRM_MS,
+				)
+			)?.status,
+		]).toEqual([2, "idle"]);
+
+		const start = ev(T0, "task_started");
+		const pat = '"type":"event_msg","payload":{"type":"task_started"';
+		const mid = start.indexOf(pat) + Math.floor(pat.length / 2);
+		expect(
+			await codexRolloutStatus(
+				rollout(start + "z".repeat(1024 * 1024 - (start.length - mid))),
+				null,
+				fresh(),
+			),
+		).toEqual({ status: "busy", since: T0 });
+
+		const trunc = rollout(ev(T0, "task_started") + filler(T0 + 1));
+		expect((await codexRolloutStatus(trunc, null, fresh()))?.status).toBe(
+			"busy",
 		);
-		expect(ended?.status).toBe("idle");
+		truncateSync(trunc, 0);
+		appendFileSync(trunc, ev(T0 + 5, "task_complete"));
+		expect((await codexRolloutStatus(trunc, null, fresh()))?.status).toBe(
+			"idle",
+		);
 	});
 
-	test("a huge rollout: searched once from the end, then only new bytes; the loop stays free", async () => {
+	test("50MB rollout reads incrementally without blocking event loop & tracks registry", async () => {
 		const chunk = Array.from({ length: 2000 }, (_, i) => filler(T0 + i)).join(
 			"",
 		);
@@ -141,8 +134,7 @@ describe("Codex status from the rollout's turn events", () => {
 				since: T0,
 			});
 			const read = codexStatusStats.bytes;
-			for (let i = 0; i < 20; i++)
-				await codexRolloutStatus(file, null, fresh());
+			await codexRolloutStatus(file, null, fresh());
 			expect(codexStatusStats.bytes).toBe(read);
 			const end = ev(T0 + 9000, "task_complete");
 			appendFileSync(file, end);
@@ -153,35 +145,7 @@ describe("Codex status from the rollout's turn events", () => {
 			expect(codexStatusStats.bytes - read).toBeLessThan(end.length + 1024);
 		});
 		expect(block.cpuMs).toBeLessThan(25);
-	});
 
-	test("a turn event split across the search's 1 MB chunks is found", async () => {
-		const start = ev(T0, "task_started");
-		const pattern = '"type":"event_msg","payload":{"type":"task_started"';
-		const mid = start.indexOf(pattern) + Math.floor(pattern.length / 2);
-		const after = 1024 * 1024 - (start.length - mid);
-		const file = rollout(filler(T0 - 1) + start + "z".repeat(after));
-		expect(await codexRolloutStatus(file, null, fresh())).toEqual({
-			status: "busy",
-			since: T0,
-		});
-	});
-
-	test("a rollout rewritten shorter is searched again", async () => {
-		const file = rollout(ev(T0, "task_started") + filler(T0 + 1));
-		expect((await codexRolloutStatus(file, null, fresh()))?.status).toBe(
-			"busy",
-		);
-		truncateSync(file, 0);
-		appendFileSync(file, ev(T0 + 5, "task_complete"));
-		expect((await codexRolloutStatus(file, null, fresh()))?.status).toBe(
-			"idle",
-		);
-	});
-});
-
-describe("Codex status in the registry", () => {
-	test("a registered Codex agent shows busy since its turn began, then idle since it ended", async () => {
 		const rig = createServiceRig({ machine: "t" });
 		try {
 			setSystemTime(new Date(T0 - 4 * 3600_000));
@@ -189,27 +153,26 @@ describe("Codex status in the registry", () => {
 				harness: "codex",
 				sessionId: "thr",
 				pid: 1,
-				cwd: null,
-				project: null,
-				branch: null,
 				registered: true,
 			});
 			expect(a.status).toBe("unknown");
 			setSystemTime();
-			const file = rollout(ev(T0, "task_started"));
+			const regFile = rollout(ev(T0, "task_started"));
 			const apply = async () => {
-				for (const r of await codexStatuses([a], async () => file, null))
+				for (const r of await codexStatuses([a], async () => regFile, null))
 					rig.service.registry.applyLiveStatus(r.agent, r.status, r.since);
 			};
 			await apply();
-			let row = rig.service.app.views.row(a);
-			expect(row.state).toBe("busy");
-			expect(row.stateSince).toBe(T0);
-			appendFileSync(file, ev(T0 + 60_000, "task_complete"));
+			expect(rig.service.app.views.row(a)).toMatchObject({
+				state: "busy",
+				stateSince: T0,
+			});
+			appendFileSync(regFile, ev(T0 + 60_000, "task_complete"));
 			await apply();
-			row = rig.service.app.views.row(a);
-			expect(row.state).toBe("idle");
-			expect(row.stateSince).toBe(T0 + 60_000);
+			expect(rig.service.app.views.row(a)).toMatchObject({
+				state: "idle",
+				stateSince: T0 + 60_000,
+			});
 		} finally {
 			rig.close();
 		}

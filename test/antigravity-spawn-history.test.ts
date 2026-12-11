@@ -16,7 +16,7 @@ const { DatabaseSync } = createRequire(import.meta.url)(
 	"node:sqlite",
 ) as typeof import("node:sqlite");
 
-test("managed Antigravity history joins successful native calls only to their exact immediate children", () =>
+test("managed Antigravity history joins successful native calls only to exact immediate children", () =>
 	withTempDir("pulsar-agy-spawn-history-", (home) =>
 		withEnv({ HOME: home, PULSAR_HOME: join(home, "pulsar") }, async () => {
 			const rig = createServiceRig({ machine: "test" });
@@ -40,20 +40,21 @@ test("managed Antigravity history joins successful native calls only to their ex
 						.run(id, parent, new Date().toISOString());
 					return id;
 				};
-				const root = randomUUID();
-				const first = addChild(root);
-				const second = addChild(root);
-				const nested = addChild(first);
+				const root = randomUUID(),
+					first = addChild(root),
+					second = addChild(root),
+					nested = addChild(first),
+					[stray, duplicate, failed, duplicateCall, invalid] = [
+						addChild(second),
+						addChild(root),
+						addChild(root),
+						addChild(root),
+						addChild(root),
+					];
 				seedAcpChildren("antigravity", root, [
 					acpChildRecord(first, { name: "same name" }),
 				]);
-
-				const stray = addChild(second);
-				const duplicate = addChild(root);
-				const failed = addChild(root);
-				const duplicateCall = addChild(root);
-				const invalid = addChild(root);
-				function writer(parent: string, binding: string = parent) {
+				const writer = (parent: string, binding: string = parent) => {
 					const db = new DatabaseSync(join(dir, `${parent}.db`));
 					dbs.push(db);
 					db.exec(
@@ -73,19 +74,18 @@ test("managed Antigravity history joins successful native calls only to their ex
 						const output =
 							"Created the following subagent:\n" +
 							JSON.stringify({ conversationId: child }, null, 2);
-						const payload = Buffer.concat([
-							Buffer.from([32, status]),
-							field(5, metadata),
-							field(140, field(2, field(1, output))),
-						]);
 						db.prepare("INSERT INTO steps VALUES (NULL,132,?,0,?,?)").run(
 							status,
 							metadata,
-							payload,
+							Buffer.concat([
+								Buffer.from([32, status]),
+								field(5, metadata),
+								field(140, field(2, field(1, output))),
+							]),
 						);
 						return call;
 					};
-				}
+				};
 				const rootStep = writer(root);
 				const firstCall = rootStep(first);
 				const secondCall = rootStep(second);
@@ -95,9 +95,9 @@ test("managed Antigravity history joins successful native calls only to their ex
 				rootStep(duplicate);
 				rootStep(duplicate);
 				rootStep(failed, randomUUID(), "invoke_subagent", 7);
-				const colliding = rootStep(duplicateCall);
-				rootStep(duplicateCall, colliding, "read_file");
+				rootStep(duplicateCall, rootStep(duplicateCall), "read_file");
 				rootStep(invalid, "not-an-invocation-uuid");
+
 				const agent = rig.seedAgent(
 					agentRecord({
 						harness: "antigravity",
@@ -108,45 +108,49 @@ test("managed Antigravity history joins successful native calls only to their ex
 				);
 				const list = async (older: boolean) =>
 					(await rig.service.subagents.list(agent.id, undefined, older)).items;
-				expect((await list(false)).every((r) => r.callId === null)).toBe(true);
+				const live = await list(false);
 				const history = await list(true);
-				expect(history).toHaveLength(8);
-				const id = (key: string) =>
-					`${agent.id}/sub:${key === first ? hash(first) : key}`;
-				expect(
+				const id = (k: string) =>
+					`${agent.id}/sub:${k === first ? hash(first) : k}`;
+				expect([
+					live.every((r) => r.callId === null),
+					history.length,
 					history
 						.filter((r) => r.callId)
 						.map((r) => [r.id, r.callId, r.parentSubId])
 						.sort(),
-				).toEqual(
+				]).toEqual([
+					true,
+					8,
 					[
 						[id(first), firstCall, null],
 						[id(second), secondCall, null],
 						[id(nested), nestedCall, id(first)],
 					].sort(),
-				);
-				expect((await list(false)).every((r) => r.callId === null)).toBe(true);
+				]);
+
 				new SessionHistory(rig.store, "test").remember(agent);
 				const fresh = createServiceRig({ store: rig.store, machine: "test" });
 				try {
-					expect(fresh.service.registry.get(agent.id)).toBeUndefined();
 					const rows = (await fresh.service.subagents.list(agent.id)).items;
-					expect(rows).toHaveLength(history.length);
-					expect(
+					expect([
+						fresh.service.registry.get(agent.id),
+						rows.length,
 						rows.every(
-							(row) =>
-								row.archived &&
-								row.state === "done" &&
-								!row.parentMessageRecipient,
+							(r) =>
+								r.archived && r.state === "done" && !r.parentMessageRecipient,
 						),
-					).toBe(true);
-					expect(rows.find((row) => row.id === id(first))?.callId).toBe(
+						rows.find((r) => r.id === id(first))?.callId,
+						rows.find((r) => r.id === id(second))?.callId,
+						await fresh.service.subagents.row(id(second)),
+					]).toEqual([
+						undefined,
+						history.length,
+						true,
 						firstCall,
-					);
-					expect(rows.find((row) => row.id === id(second))?.callId).toBe(
 						secondCall,
-					);
-					expect(await fresh.service.subagents.row(id(second))).toBeUndefined();
+						undefined,
+					]);
 				} finally {
 					fresh.close();
 				}

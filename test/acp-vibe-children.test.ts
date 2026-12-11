@@ -16,15 +16,14 @@ import {
 } from "../src/harnesses/acp-vibe-children.ts";
 import { withSubagentEnv } from "./child-harness.ts";
 
-test("Vibe uses its native child IDs for equal titles, restores public messages once, and rejects unrelated sessions", () =>
+test("Vibe keeps native child IDs for equal titles, restores public messages once & rejects foreign", () =>
 	withSubagentEnv(
 		"pulsar-vibe-children-",
 		(home) => ({ PULSAR_HOME: home }),
 		async (home) => {
-			const harness = "mistral-vibe",
-				root = "root",
-				a = `child-${"a".repeat(24)}`,
-				b = `child-${"b".repeat(24)}`;
+			const harness = "mistral-vibe";
+			const root = "root";
+			const [a, b] = [`child-${"a".repeat(24)}`, `child-${"b".repeat(24)}`];
 			const spawn = (id: string): SessionUpdate => ({
 				sessionUpdate: "tool_call_update",
 				toolCallId: `call-${id}`,
@@ -36,27 +35,33 @@ test("Vibe uses its native child IDs for equal titles, restores public messages 
 					child_session_id: id,
 				},
 			});
-			const notices = (id: string, status: string): SessionUpdate => ({
+			const info = (
+				id: string,
+				status: string,
+				msgs = true,
+			): SessionUpdate => ({
 				sessionUpdate: "session_info_update",
 				_meta: {
 					"pulsar.vibe.child": {
 						id,
 						name: "/root/Twin",
 						status,
-						messages: [
-							{
-								id: "shared-message-id",
-								role: "assistant",
-								text: id,
-								at: 1700000000000,
-							},
-							{
-								id: "internal",
-								role: "system",
-								text: "hidden",
-								at: 1700000000001,
-							},
-						],
+						...(msgs && {
+							messages: [
+								{
+									id: "shared-message-id",
+									role: "assistant",
+									text: id,
+									at: 1700000000000,
+								},
+								{
+									id: "internal",
+									role: "system",
+									text: "hidden",
+									at: 1700000000001,
+								},
+							],
+						}),
 					},
 				},
 			});
@@ -64,19 +69,19 @@ test("Vibe uses its native child IDs for equal titles, restores public messages 
 			try {
 				await mkdir(dirname(indexFile(harness, root)), { recursive: true });
 				let children = new AcpChildren(harness, root, () => {});
+				expect(
+					vibeSpawnId({ ...spawn(a), status: "failed" } as SessionUpdate),
+				).toBeUndefined();
+				expect(vibeSpawnId(spawn("../bad"))).toBeUndefined();
 				for (const id of [a, b]) {
-					const update = spawn(id);
-					expect(vibeSpawnId(update)).toBe(id);
-					expect(
-						vibeSpawnId({ ...update, status: "failed" } as SessionUpdate),
-					).toBeUndefined();
-					expect(vibeSpawnId(spawn("../bad"))).toBeUndefined();
-					children.update(root, update, () => {});
+					const u = spawn(id);
+					expect(vibeSpawnId(u)).toBe(id);
+					children.update(root, u, () => {});
 					expect(
 						applyVibeChild(
 							root,
 							"other",
-							notices(id, "running"),
+							info(id, "running"),
 							children,
 							replay,
 						),
@@ -84,27 +89,18 @@ test("Vibe uses its native child IDs for equal titles, restores public messages 
 					applyVibeChild(
 						root,
 						root,
-						{
-							sessionUpdate: "session_info_update",
-							_meta: {
-								"pulsar.vibe.child": {
-									id,
-									name: "/root/Twin",
-									status: "running",
-								},
-							},
-						},
+						info(id, "running", false),
 						children,
 						replay,
 					);
-					applyVibeChild(root, root, notices(id, "running"), children, replay);
+					applyVibeChild(root, root, info(id, "running"), children, replay);
 					await children.flush();
-					const active = await readFile(
-						logFile(harness, root, hash(id)),
-						"utf8",
-					);
-					expect(JSON.parse(active.trim())).toMatchObject({ text: id });
-					applyVibeChild(root, root, notices(id, "idle"), children, replay);
+					expect(
+						JSON.parse(
+							(await readFile(logFile(harness, root, hash(id)), "utf8")).trim(),
+						),
+					).toMatchObject({ text: id });
+					applyVibeChild(root, root, info(id, "idle"), children, replay);
 				}
 				await children.flush();
 				const rows = await readAcpChildren(harness, root);
@@ -126,18 +122,18 @@ test("Vibe uses its native child IDs for equal titles, restores public messages 
 						},
 						() => {},
 					);
-					applyVibeChild(root, root, notices(id, "idle"), children, replay);
+					applyVibeChild(root, root, info(id, "idle"), children, replay);
 				}
 				await children.flush();
 				for (const id of [a, b]) {
-					const records = (
+					const recs = (
 						await readFile(logFile(harness, root, hash(id)), "utf8")
 					)
 						.trim()
 						.split("\n")
 						.map((v) => JSON.parse(v));
-					expect(records).toHaveLength(1);
-					expect(records[0]).toMatchObject({
+					expect(recs).toHaveLength(1);
+					expect(recs[0]).toMatchObject({
 						role: "assistant",
 						text: id,
 						ts: 1700000000000,

@@ -13,17 +13,19 @@ import type { Agent } from "../src/types.ts";
 import { gooseUsagePath } from "../src/usage/goose.ts";
 import { restoreEnv } from "./helpers.ts";
 
-test("Goose binds an exact completed delegate to its live owner and reads only its public native messages", async () => {
+test("Goose binds completed delegates to live owner and exposes public native messages", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pulsar-goose-child-"));
-	const old = process.env.GOOSE_PATH_ROOT,
-		oldHome = process.env.PULSAR_HOME;
+	const old = process.env.GOOSE_PATH_ROOT;
+	const oldHome = process.env.PULSAR_HOME;
 	process.env.GOOSE_PATH_ROOT = dir;
 	process.env.PULSAR_HOME = dir;
-	const root = "20261201_1",
-		child = "20261201_2",
-		sibling = "20261201_3",
-		other = "20261201_4",
-		foreign = "20261201_5";
+	const [root, child, sibling, other, foreign] = [
+		"20261201_1",
+		"20261201_2",
+		"20261201_3",
+		"20261201_4",
+		"20261201_5",
+	];
 	await mkdir(dirname(gooseUsagePath()), { recursive: true });
 	const db = new DatabaseSync(gooseUsagePath());
 	try {
@@ -48,17 +50,17 @@ test("Goose binds an exact completed delegate to its live owner and reads only i
 				Number(id === sibling),
 			);
 		const insert = db.prepare("INSERT INTO messages VALUES(NULL,?,?,?,?,0)");
-		function text(id: string, body: string, visible: boolean) {
+		const text = (id: string, body: string, userVisible: boolean) =>
 			insert.run(
 				"user",
 				id,
-				JSON.stringify({ userVisible: visible }),
+				JSON.stringify({ userVisible }),
 				JSON.stringify([{ type: "text", text: body }]),
 			);
-		}
 		text(child, `Subagent ID: ${child}\n\nReview database`, true);
 		text(child, "hidden context", false);
 		text(sibling, "private sibling", true);
+
 		const agent = { sessionId: root, harness: "goose", cwd: dir } as Agent;
 		const driver = gooseManagedChildren.subagents!;
 		const listed = await driver.list(agent);
@@ -67,8 +69,7 @@ test("Goose binds an exact completed delegate to its live owner and reads only i
 			"Review database",
 		]);
 		const selected = listed.find((r) => r.sessionId === child)!;
-		expect(selected.key).toBe(hash(child));
-		expect(selected.historyOnly).toBeTrue();
+		expect(selected).toMatchObject({ key: hash(child), historyOnly: true });
 		const source = (await driver.transcript!(agent, selected))?.source;
 		if (source?.kind !== "poll") throw Error("Missing native Goose transcript");
 		expect((await source.fetch(null)).events.map((e) => e.text)).toEqual([
@@ -127,11 +128,14 @@ test("Goose binds an exact completed delegate to its live owner and reads only i
 			status: "completed",
 			_meta: { goose: { subagentSessionId: child } },
 		} as SessionUpdate;
-		await observer.observe(root, finish);
-		await observer.observe(root, idle);
-		await observer.observe(root, start);
-		await observer.observe(other, finish);
-		await observer.observe(root, idle);
+		for (const [s, u] of [
+			[root, finish],
+			[root, idle],
+			[root, start],
+			[other, finish],
+			[root, idle],
+		] as const)
+			await observer.observe(s, u);
 		expect(children.announced(child)).toBeFalse();
 		await observer.observe(root, finish);
 		await observer.observe(root, idle);

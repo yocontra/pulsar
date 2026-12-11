@@ -23,7 +23,7 @@ test("only verified prompt usage contributes reconciled counts", () => {
 	expect(acpTurnUsage("kilo", reading)).toMatchObject(reading);
 	expect(supportsAcpTurnUsage("kilo", "Kilo")).toBe(true);
 	expect(supportsAcpTurnUsage("kilo", "OpenCode")).toBe(false);
-	for (const harness of [
+	for (const h of [
 		"claude",
 		"codex",
 		"antigravity",
@@ -33,8 +33,8 @@ test("only verified prompt usage contributes reconciled counts", () => {
 		"goose",
 		"kimi",
 	])
-		expect(acpTurnUsage(harness, reading)).toBeNull();
-	for (const value of [
+		expect(acpTurnUsage(h, reading)).toBeNull();
+	for (const v of [
 		{ used: 9000, size: 10000, cost: { currency: "USD", amount: 8 } },
 		{ ...reading, totalTokens: 23 },
 		{ ...reading, inputTokens: Infinity },
@@ -42,73 +42,63 @@ test("only verified prompt usage contributes reconciled counts", () => {
 		{ ...reading, cachedWriteTokens: 1 },
 		{ ...reading, cachedWriteTokens: -1 },
 	])
-		expect(acpTurnUsage("opencode", value)).toBeNull();
+		expect(acpTurnUsage("opencode", v)).toBeNull();
 });
 
 test.each(["opencode", "kilo", "mistral-vibe"])(
 	"%s prompt totals are exact and unpriced",
-	checkUsage,
-);
-
-async function checkUsage(harness: string) {
-	const { daemon, cleanup } = await startDaemon();
-	const sessionId = `ses_${randomUUID()}`;
-	const owned = await agentClient(
-		registration({ harness, sessionId, meta: { acp: "1" } }),
-	);
-	const native = await agentClient(registration({ harness }));
-	const usage = daemon.service.usage;
-	const event = { id: randomUUID(), at: Date.now(), usage: reading };
-	try {
-		expect(
-			await rejectionOf(native.client.call("acp.usage.turn", event)),
-		).toMatchObject({
-			code: "forbidden",
-		});
-		await owned.client.call("acp.usage.turn", event);
-		await owned.client.call("acp.usage.turn", event);
-		await owned.client.call("acp.usage.turn", {
-			...event,
-			id: randomUUID(),
-			usage: { inputTokens: 35, outputTokens: 7, totalTokens: 42 },
-		});
-		const agent = daemon.service.registry.find(owned.agent.id)!;
-		const perAgent = cleanAgentUsage(await usage.localAgent(agent));
-		expect(perAgent.tokens).toMatchObject({
-			input: 53,
-			cacheRead: 5,
-			cacheWrite5m: 0,
-			cacheWrite1h: 0,
-			cacheWriteUnspecified: 9,
-			output: 11,
-			records: 2,
-		});
-		expect(usage.priceAgent(agent.id, perAgent)).toMatchObject({
-			cost: null,
-			tokenSources: ["reported"],
-			costSources: ["unavailable"],
-		});
-		expect(cleanLocalUsage(usage.local("24h", 0))?.rows).toMatchObject([
-			{
-				harness,
-				model: ACP_UNATTRIBUTED_MODEL,
-				records: 2,
-				cacheWriteUnspecified: 9,
-			},
-		]);
-		const report = await usage.report(
-			"24h",
-			0,
-			{ id: "self", name: "Self" },
-			null,
+	async (harness) => {
+		const { daemon, cleanup } = await startDaemon();
+		const sessionId = `ses_${randomUUID()}`;
+		const owned = await agentClient(
+			registration({ harness, sessionId, meta: { acp: "1" } }),
 		);
-		expect(report.rows).toMatchObject([
-			{ cost: null, model: ACP_UNATTRIBUTED_MODEL },
-		]);
-	} finally {
-		owned.client.close();
-		native.client.close();
-		await daemon.stop();
-		cleanup();
-	}
-}
+		const native = await agentClient(registration({ harness }));
+		const usage = daemon.service.usage;
+		const event = { id: randomUUID(), at: Date.now(), usage: reading };
+		try {
+			expect(
+				await rejectionOf(native.client.call("acp.usage.turn", event)),
+			).toMatchObject({ code: "forbidden" });
+			await owned.client.call("acp.usage.turn", event);
+			await owned.client.call("acp.usage.turn", event);
+			await owned.client.call("acp.usage.turn", {
+				...event,
+				id: randomUUID(),
+				usage: { inputTokens: 35, outputTokens: 7, totalTokens: 42 },
+			});
+			const agent = daemon.service.registry.find(owned.agent.id)!;
+			const perAgent = cleanAgentUsage(await usage.localAgent(agent));
+			expect(perAgent.tokens).toMatchObject({
+				input: 53,
+				cacheRead: 5,
+				cacheWrite5m: 0,
+				cacheWrite1h: 0,
+				cacheWriteUnspecified: 9,
+				output: 11,
+				records: 2,
+			});
+			expect(usage.priceAgent(agent.id, perAgent)).toMatchObject({
+				cost: null,
+				tokenSources: ["reported"],
+				costSources: ["unavailable"],
+			});
+			expect(cleanLocalUsage(usage.local("24h", 0))?.rows).toMatchObject([
+				{
+					harness,
+					model: ACP_UNATTRIBUTED_MODEL,
+					records: 2,
+					cacheWriteUnspecified: 9,
+				},
+			]);
+			expect(
+				(await usage.report("24h", 0, { id: "self", name: "Self" }, null)).rows,
+			).toMatchObject([{ cost: null, model: ACP_UNATTRIBUTED_MODEL }]);
+		} finally {
+			owned.client.close();
+			native.client.close();
+			await daemon.stop();
+			cleanup();
+		}
+	},
+);

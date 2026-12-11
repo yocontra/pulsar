@@ -9,41 +9,35 @@ import {
 import { withDaemon } from "./helpers.ts";
 import { acpChildRecord, seedAcpChildren } from "./transcript-builders.ts";
 
-test("Codex parent forwarding binds the exact managed root, child session and public row key", () => {
-	const root = randomUUID(),
-		child = randomUUID(),
-		sibling = randomUUID(),
-		parent = `codex:${root}`;
-	const composite = `${root}:subagent:${child}`,
-		hash = (v: string) => createHash("sha256").update(v).digest("hex"),
-		key = hash(composite);
+test("Codex parent forwarding binds managed root, child session, row key & single root receipt", () => {
+	const [root, child, sibling] = [randomUUID(), randomUUID(), randomUUID()];
+	const parent = `codex:${root}`;
+	const composite = `${root}:subagent:${child}`;
+	const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+	const key = sha(composite);
 	expect(codexChildRecipient(parent, key, composite)).toBe(child);
 	expect(codexChildRecipient(`peer/${parent}`, key, child)).toBe(child);
-	for (const [parentId, k, id] of [
+	for (const [p, k, id] of [
 		[parent, key, sibling],
 		[parent, key, `${sibling}:subagent:${child}`],
 		[parent, child, child],
-		[parent, hash(child), child],
+		[parent, sha(child), child],
 		[parent, key, `${root}:subagent:${child}/x`],
-		[parent, hash(`${root}:subagent:${root}`), root],
+		[parent, sha(`${root}:subagent:${root}`), root],
 		[`claude:${root}`, key, child],
 		[`codex:${sibling}`, key, child],
 	])
-		expect(codexChildRecipient(parentId!, k!, id)).toBeUndefined();
+		expect(codexChildRecipient(p!, k!, id)).toBeUndefined();
 	expect(codexParentMessage(child)).toContain(
 		`followup_task tool with target "${child}"`,
 	);
-});
 
-test("managed Codex parent forwarding keeps one root receipt across retries and verifies the recipient over mesh", () =>
-	withDaemon(async ({ daemon }) => {
+	return withDaemon(async ({ daemon }) => {
 		const { service } = daemon;
-		const root = randomUUID(),
-			thread = randomUUID(),
-			sibling = randomUUID();
-		const parent = service.registry.upsert({
+		const [r2, thread, sib] = [randomUUID(), randomUUID(), randomUUID()];
+		const pAgent = service.registry.upsert({
 			harness: "codex",
-			sessionId: root,
+			sessionId: r2,
 			name: "Parent",
 			pid: null,
 			cwd: null,
@@ -53,10 +47,10 @@ test("managed Codex parent forwarding keeps one root receipt across retries and 
 			registered: false,
 			meta: { acp: "1" },
 		});
-		const ids = [thread, sibling].map((v) => `${root}:subagent:${v}`);
+		const ids = [thread, sib].map((v) => `${r2}:subagent:${v}`);
 		seedAcpChildren(
 			"codex",
-			root,
+			r2,
 			ids.map((sessionId) =>
 				acpChildRecord(sessionId, {
 					name: "Duplicated title",
@@ -72,11 +66,13 @@ test("managed Codex parent forwarding keeps one root receipt across retries and 
 			login: "fixture@example.test",
 			node: "fixture",
 		} as const;
-		const id = `${parent.id}/sub:${hash(ids[0]!)}`;
+		const id = `${pAgent.id}/sub:${hash(ids[0]!)}`;
 		const row = await service.subagents.get(id, user);
-		expect(row.parentMessageRecipient).toBe(thread);
-		expect(row.messaging.mode).toBe("parent");
-		expect(row.canForwardAttachments).toBe(true);
+		expect(row).toMatchObject({
+			parentMessageRecipient: thread,
+			messaging: { mode: "parent" },
+			canForwardAttachments: true,
+		});
 		const mesh = (recipient: string) =>
 			cleanSubagentList(
 				{
@@ -89,12 +85,14 @@ test("managed Codex parent forwarding keeps one root receipt across retries and 
 					],
 				},
 				"peer",
-				parent.id,
+				pAgent.id,
 			).items[0]!;
-		expect(mesh(thread).parentMessageRecipient).toBe(thread);
-		expect(mesh(thread).canForwardAttachments).toBe(true);
-		expect(mesh(sibling).parentMessageRecipient).toBeUndefined();
-		expect(mesh(sibling).canForwardAttachments).toBeUndefined();
+		expect(mesh(thread)).toMatchObject({
+			parentMessageRecipient: thread,
+			canForwardAttachments: true,
+		});
+		expect(mesh(sib).parentMessageRecipient).toBeUndefined();
+		expect(mesh(sib).canForwardAttachments).toBeUndefined();
 		await expect(
 			service.app.send(user, { ids: [id], body: "forward probe" }),
 		).rejects.toMatchObject({ code: "subagent_unreachable" });
@@ -111,5 +109,6 @@ test("managed Codex parent forwarding keeps one root receipt across retries and 
 		expect(first.message.body).toBe(
 			`${codexParentMessage(thread)}\n\nforward probe`,
 		);
-		expect(first.receipts.map((r) => r.agentId)).toEqual([parent.id]);
-	}));
+		expect(first.receipts.map((r) => r.agentId)).toEqual([pAgent.id]);
+	});
+});
