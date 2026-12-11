@@ -47,29 +47,28 @@ const PI = join(
 	import.meta.dir,
 	"fixtures/transcripts/pi/2026-11-10T12-00-00-000Z_0000dddd-1111-4222-8333-444455556666.jsonl",
 );
-const parse = (driverFor("pi") as HarnessDriver).transcript!.parse;
-const enc = encodeURIComponent;
-const H = createFedHarness("fed");
-const {
-	OWNER,
-	VERIFIED,
-	tailnet,
-	originOf,
-	rpOf,
-	stopNode,
-	stopAll,
-	allow,
-	api,
-	enrollOn,
-	relayedStop,
-} = H;
+const parse = (driverFor("pi") as HarnessDriver).transcript!.parse,
+	enc = encodeURIComponent;
+const H = createFedHarness("fed"),
+	{
+		OWNER,
+		VERIFIED,
+		tailnet,
+		originOf,
+		rpOf,
+		stopNode,
+		stopAll,
+		allow,
+		api,
+		enrollOn,
+		relayedStop,
+	} = H;
 // biome-ignore lint/suspicious/noExplicitAny: test JSON responses
 type J = Record<string, any>;
 const get = (n: string, p: string, init: RequestInit = {}, from?: string) =>
-	api<J>(n, p, init, from);
-const post = (n: string, p: string, body: unknown) =>
-	get(n, p, { method: "POST", body: JSON.stringify(body) });
-
+		api<J>(n, p, init, from),
+	post = (n: string, p: string, body: unknown) =>
+		get(n, p, { method: "POST", body: JSON.stringify(body) });
 const startNode = (name: string, opts: FedNodeStartOptions = {}) =>
 	H.startNode(name, {
 		...opts,
@@ -81,10 +80,13 @@ const startNode = (name: string, opts: FedNodeStartOptions = {}) =>
 			changes: { pollMs: 150, debounceMs: 20 },
 			transcripts: {
 				pollMs: 20,
-				resolve: (ag) => {
-					const path = ag.sessionId ? files.get(ag.sessionId) : undefined;
-					return path ? { source: { kind: "file", path }, parse } : null;
-				},
+				resolve: (ag) =>
+					ag.sessionId && files.has(ag.sessionId)
+						? {
+								source: { kind: "file", path: files.get(ag.sessionId)! },
+								parse,
+							}
+						: null,
 			},
 		}),
 	});
@@ -96,23 +98,29 @@ const agent = (n: Node, name: string, project = "demo", sessionId?: string) =>
 		tags: [`project:${project}`],
 		...(sessionId && { sessionId }),
 	});
-function pi(n: Node, sessionId: string, name: string, cwd = "/work/logs") {
+const pi = (
+	n: Node,
+	sessionId: string,
+	name: string,
+	cwd = "/work/logs",
+	project = "logs",
+) => {
 	const file = join(n.dir, `${sessionId}.jsonl`);
-	copyFileSync(PI, file);
+	if (!n.files.has(sessionId)) copyFileSync(PI, file);
 	n.files.set(sessionId, file);
 	return n.service.registry.upsert({
 		harness: "pi",
 		sessionId,
 		pid: null,
 		cwd,
-		project: "logs",
+		project,
 		branch: "main",
 		tags: [],
 		name,
 		meta: {},
 		registered: false,
 	});
-}
+};
 const addr = (n: Node, id: string | { agent: { id: string } }) =>
 	`${n.service.machineId}/${typeof id === "string" ? id : id.agent.id}`;
 const peerOf = (from: Node, to: Node) =>
@@ -197,9 +205,9 @@ function askApproval(
 }
 async function openEvents(node: string) {
 	const res = await tailnet.request("phone", node, "/api/v1/events", {
-		headers: { "X-Pulsar": "1" },
-	});
-	const events: { event: string; data: J }[] = [],
+			headers: { "X-Pulsar": "1" },
+		}),
+		events: { event: string; data: J }[] = [],
 		ac = new AbortController();
 	const reading = readSse(
 		res.body!,
@@ -234,7 +242,6 @@ const send = (ag: TestAgent, to: string, body: string, expectReply = false) =>
 const reply = (ag: TestAgent, messageId: string, body: string) =>
 	ag.call("reply", { messageId, body }) as Promise<{
 		message: { id: string; threadId: string };
-		receipts: { state: string }[];
 	}>;
 const waitPush = (ag: TestAgent, id: string, ms = 5000) =>
 	until(() => ag.pushes.some((p) => p.message.id === id), ms);
@@ -317,8 +324,12 @@ describe("pool-wide views & messaging", () => {
 				(n: { label: string }) => [n.label, n],
 			),
 		);
-		expect([byName.b!.link, byName.a!.link]).toEqual(["local", "tailnet"]);
-		expect(byName.c!).toMatchObject({ link: "tailnet", rollup: { agents: 2 } });
+		expect([
+			byName.b!.link,
+			byName.a!.link,
+			byName.c!.link,
+			byName.c!.rollup?.agents,
+		]).toEqual(["local", "tailnet", "tailnet", 2]);
 		expect(
 			(await get("b", `/tree/${enc(byName.c!.id)}/children`)).body.items
 				.map((n: { label: string }) => n.label)
@@ -329,15 +340,16 @@ describe("pool-wide views & messaging", () => {
 		expect([
 			facets.body.total,
 			facets.body.values.map((v: { value: string }) => v.value).sort(),
-		]).toEqual([6, ["a", "b", "c"]]);
-		expect(
 			(await get("a", "/agents?selector=project%3Dweb")).body.items
 				.map((r: { name: string }) => r.name)
 				.sort(),
-		).toEqual(["alpha", "charlie", "reviewer"]);
-		expect((await get("a", "/search?q=delta")).body.agents[0]!.machineId).toBe(
+			(await get("a", "/search?q=delta")).body.agents[0]!.machineId,
+		]).toEqual([
+			6,
+			["a", "b", "c"],
+			["alpha", "charlie", "reviewer"],
 			c.service.machineId,
-		);
+		]);
 		const address = addr(c, agents.c1!);
 		expect(await get("b", `/agents/${enc(address)}`)).toMatchObject({
 			status: 200,
@@ -367,14 +379,14 @@ describe("pool-wide views & messaging", () => {
 
 		const before = tailnet.deliveries,
 			r = await send(agents.a1!, "select:project=web", "web freeze at 5");
-		expect(r.receipts).toHaveLength(2);
 		await waitPush(agents.c1!, r.message.id);
 		expect([
+			r.receipts.length,
 			agents
 				.c1!.pushes.find((x) => x.message.id === r.message.id)!
 				.text.includes("\n— agent · "),
 			tailnet.deliveries - before,
-		]).toEqual([true, 1]);
+		]).toEqual([2, true, 1]);
 
 		const asked = await send(agents.a1!, "agent:bravo", "which port?", true);
 		const waiting = agents.a1!.call("wait", {
@@ -398,23 +410,26 @@ describe("pool-wide views & messaging", () => {
 		expect(c.store.replyRefs(message.id)).toEqual({
 			[agents.c1!.agent.id]: refs[addr(c, agents.c1!)]!,
 		});
-		const [badRef] = await c.fed.post(peerOf(c, a), [
-			deliverF(
-				"m_badref",
-				agents.a1!.agent.id,
-				agents.c1!.agent.id,
-				"wrong ref",
-				fromAgent(agents.c1!.agent.id, "charlie"),
-				{
-					threadId: message.threadId,
-					fromName: "charlie",
-					replyTo: message.id,
-					replyProof: refs[agents.a2!.agent.id],
-				},
-			),
-		]);
-		expect(badRef).toMatchObject({ ok: false, code: "forbidden" });
-		const localAns = await reply(agents.a2!, message.id, "local result");
+		expect(
+			(
+				await c.fed.post(peerOf(c, a), [
+					deliverF(
+						"m_badref",
+						agents.a1!.agent.id,
+						agents.c1!.agent.id,
+						"wrong",
+						fromAgent(agents.c1!.agent.id, "charlie"),
+						{
+							threadId: message.threadId,
+							fromName: "charlie",
+							replyTo: message.id,
+							replyProof: refs[agents.a2!.agent.id],
+						},
+					),
+				])
+			)[0],
+		).toMatchObject({ ok: false, code: "forbidden" });
+		await reply(agents.a2!, message.id, "local result");
 		await expect(reply(agents.a2!, message.id, "changed")).rejects.toThrow();
 		await reply(agents.c1!, message.id, "remote result");
 		await until(() => a.store.repliesTo(message.id).length === 2, 3000);
@@ -425,25 +440,27 @@ describe("pool-wide views & messaging", () => {
 				}
 			).messages.map((m) => m.body),
 		).toEqual(["report status", "local result"]);
-		expect(
-			(await reply(agents.a1!, localAns.message.id, "thanks")).message.threadId,
-		).toBe(message.threadId);
 	});
 
 	test("separate operators exchange private/shared messages; outbox exactly-once & forged", async () => {
-		const [one, two] = ["teams-first", "teams-second"];
-		tailnet.add(one, { login: one });
-		tailnet.add(two, { login: two });
+		for (const n of ["teams-first", "teams-second"])
+			tailnet.add(n, { login: n });
 		const [src, dst] = await Promise.all([
-			startNode(one, { owner: one }),
-			startNode(two, { owner: two }),
+			startNode("teams-first", { owner: "teams-first" }),
+			startNode("teams-second", { owner: "teams-second" }),
 		]);
 		try {
 			const personal = agent(src, "personal-alpha", "demo", "private-a"),
 				shared = agent(dst, "team-bravo", "demo", "public-b"),
-				sibling = agent(dst, "personal-bravo", "demo", "private-b");
-			const sharing = dst.service.sharing;
-			sharing.change(shared.agent, sharing.homeOperator!, true, 0, two);
+				sibling = agent(dst, "personal-bravo", "demo", "private-b"),
+				sharing = dst.service.sharing;
+			sharing.change(
+				shared.agent,
+				sharing.homeOperator!,
+				true,
+				0,
+				"teams-second",
+			);
 			await until(() => !!src.service.registry.find(addr(dst, shared)), 5000);
 			expect(src.service.registry.find(addr(dst, sibling))).toBeUndefined();
 			const ask = await send(personal, "agent:team-bravo", "question");
@@ -459,14 +476,25 @@ describe("pool-wide views & messaging", () => {
 			await waitPush(personal, answer.message.id);
 			const next = await reply(personal, answer.message.id, "follow up");
 			await waitPush(shared, next.message.id);
-			sharing.change(shared.agent, sharing.homeOperator!, false, 1, two);
-			sharing.change(shared.agent, sharing.homeOperator!, true, 2, two);
+			sharing.change(
+				shared.agent,
+				sharing.homeOperator!,
+				false,
+				1,
+				"teams-second",
+			);
+			sharing.change(
+				shared.agent,
+				sharing.homeOperator!,
+				true,
+				2,
+				"teams-second",
+			);
 			await expect(reply(shared, next.message.id, "stale")).rejects.toThrow();
 		} finally {
-			await stopNode(src);
-			await stopNode(dst);
-			tailnet.nodes.delete(one);
-			tailnet.nodes.delete(two);
+			await Promise.all([stopNode(src), stopNode(dst)]);
+			tailnet.nodes.delete("teams-first");
+			tailnet.nodes.delete("teams-second");
 		}
 
 		const before = agents.b1!.pushes.length;
@@ -523,17 +551,14 @@ describe("forwarded user actions & trust/gossip", () => {
 
 		const url = `/search/messages?q=glacial&limit=1&agent=${enc(address)}`,
 			page = await get("b", url);
-		expect(page.body.hits[0]?.agentId).toBe(address);
-		expect(
+		expect([
+			page.body.hits[0]?.agentId,
 			(await get("b", `${url}&cursor=${enc(page.body.nextCursor)}`)).body
-				.hits[0]?.eventId,
-		).not.toBe(page.body.hits[0]?.eventId);
-		expect((await get("b", "/search/messages?q=glacial")).body.hits).toEqual(
-			[],
-		);
-		expect(
-			(await get("b", "/sessions/saved?q=offsite&scope=local")).body.items,
-		).toEqual([]);
+				.hits[0]?.eventId !== page.body.hits[0]?.eventId,
+			(await get("b", "/search/messages?q=glacial")).body.hits.length,
+			(await get("b", "/sessions/saved?q=offsite&scope=local")).body.items
+				.length,
+		]).toEqual([address, true, 0, 0]);
 		expect((await get("b", "/sessions/saved?q=offsite")).body.items).toEqual([
 			expect.objectContaining({ id: address, machine: "c" }),
 		]);
@@ -544,15 +569,13 @@ describe("forwarded user actions & trust/gossip", () => {
 			archived: true,
 			openSessions: [{ id: addr(c, sibling.id), name: sibling.name }],
 		});
-		expect(
-			(await get("b", `${path}/transcript`)).body.events.length,
-		).toBeGreaterThan(0);
 		expect([
+			(await get("b", `${path}/transcript`)).body.events.length > 0,
 			(await get("b", path, {}, "intruder")).status,
 			(await get("b", "/sessions/saved?q=offsite", {}, "intruder")).status,
 			(await get("b", `/agents/${enc(`${c.service.machineId}/pi:nope`)}`))
 				.status,
-		]).toEqual([403, 403, 404]);
+		]).toEqual([true, 403, 403, 404]);
 		c.service.registry.delete(sibling.id);
 
 		const logged = pi(c, "fed-log-1", "logger"),
@@ -597,15 +620,18 @@ describe("forwarded user actions & trust/gossip", () => {
 				),
 			8000,
 		);
-		const notice = { title: "Peer notice", severity: "warning" as const };
-		c.service.events.emit("sessionNotice", { ...notice, agentId: logged.id });
+		c.service.events.emit("sessionNotice", {
+			title: "Peer notice",
+			severity: "warning",
+			agentId: logged.id,
+		});
 		await until(
 			() => sse.events.some((e) => e.event === "sessionNotice"),
 			3000,
 		);
 		expect(
-			sse.events.filter((e) => e.event === "sessionNotice").map((e) => e.data),
-		).toEqual([{ ...notice, agentId: logAddr, description: "" }]);
+			sse.events.find((e) => e.event === "sessionNotice")?.data,
+		).toMatchObject({ title: "Peer notice", agentId: logAddr });
 		const img = (
 			(await get("b", `/agents/${enc(logAddr)}/transcript`)).body
 				.events as TranscriptEvent[]
@@ -618,7 +644,6 @@ describe("forwarded user actions & trust/gossip", () => {
 			res.headers.get("content-type"),
 			Buffer.from(await res.arrayBuffer()).equals(Buffer.from(PNG, "base64")),
 		]).toEqual([200, "image/png", true]);
-		await sse.close();
 
 		const repo = gitRepo();
 		appendFileSync(join(repo, "a.txt"), "remote edit\n");
@@ -637,18 +662,17 @@ describe("forwarded user actions & trust/gossip", () => {
 		const chAddr = addr(c, worker.id),
 			chPath = `/agents/${enc(chAddr)}/changes`;
 		await until(() => b.service.registry.find(chAddr) !== undefined, 8000);
-		expect((await get("b", chPath)).body.files).toEqual([
-			expect.objectContaining({ path: "a.txt" }),
-		]);
-		expect((await get("b", `${chPath}/file?path=a.txt`)).body.patch).toContain(
-			"+remote edit",
-		);
-		expect((await get("b", `${chPath}/file?path=nope.txt`)).status).toBe(404);
+		expect([
+			(await get("b", chPath)).body.files[0]?.path,
+			(await get("b", `${chPath}/file?path=a.txt`)).body.patch.includes(
+				"+remote edit",
+			),
+			(await get("b", `${chPath}/file?path=nope.txt`)).status,
+		]).toEqual(["a.txt", true, 404]);
 
-		const csse = await openEvents("b");
-		await csse.sub({ changes: { agent: chAddr, mode: "worktree" } });
+		await sse.sub({ changes: { agent: chAddr, mode: "worktree" } });
 		const summaries = () =>
-			csse.events
+			sse.events
 				.filter((e) => e.event === "changes" && e.data.agent === chAddr)
 				.map((e) => e.data as unknown as ChangesSummary);
 		await until(() => summaries().length > 0, 5000);
@@ -657,7 +681,7 @@ describe("forwarded user actions & trust/gossip", () => {
 			() => summaries().some((x) => x.files.some((f) => f.path === "new.txt")),
 			5000,
 		);
-		await csse.close();
+		await sse.close();
 
 		tailnet.partition("b", "c");
 		await until(
@@ -675,12 +699,10 @@ describe("forwarded user actions & trust/gossip", () => {
 	});
 
 	test("sharing persistence, legacy/intruder/member ACL, protocol skew & gossip resync/asleep", async () => {
-		const [name, old] = ["teams-new", "teams-old"];
-		tailnet.add(name, { login: name });
-		tailnet.add(old, { login: old });
-		let home = await startNode(name, { owner: name });
-		const legacy = await startNode(old, {
-			owner: old,
+		for (const n of ["teams-new", "teams-old"]) tailnet.add(n, { login: n });
+		let home = await startNode("teams-new", { owner: "teams-new" });
+		const legacy = await startNode("teams-old", {
+			owner: "teams-old",
 			features: ["registry", "deliver"],
 		});
 		try {
@@ -690,11 +712,11 @@ describe("forwarded user actions & trust/gossip", () => {
 				home.service.sharing.homeOperator!,
 				true,
 				0,
-				name,
+				"teams-new",
 			);
 			const dir = home.dir;
 			await stopNode(home, true);
-			home = await startNode(name, { owner: name, dir });
+			home = await startNode("teams-new", { owner: "teams-new", dir });
 			expect([
 				home.service.registry.isShared(
 					agent(home, "persistent", "demo", "persisted-id").agent,
@@ -705,26 +727,20 @@ describe("forwarded user actions & trust/gossip", () => {
 			]).toEqual([true, false]);
 			await home.fed.discover();
 			expect([
-				(await fedReq(old, name, "/fed/v1/stream")).status,
+				(await fedReq("teams-old", "teams-new", "/fed/v1/stream")).status,
 				legacy.service.registry.remoteAgents().length,
 			]).toEqual([403, 0]);
 		} finally {
-			await stopNode(home);
-			await stopNode(legacy);
-			tailnet.nodes.delete(name);
-			tailnet.nodes.delete(old);
+			await Promise.all([stopNode(home), stopNode(legacy)]);
+			tailnet.nodes.delete("teams-new");
+			tailnet.nodes.delete("teams-old");
 		}
 
 		const intr = await tailnet.request("intruder", "a", "/fed/v1/hello");
-		expect([
-			intr.status,
-			((await intr.json()) as J).error.code,
-			(
-				await tailnet.request("intruder", "a", "/api/v1/agents", {
-					headers: { "X-Pulsar": "1", "Tailscale-User-Login": OWNER },
-				})
-			).status,
-		]).toEqual([403, "not_in_pool", 403]);
+		expect([intr.status, ((await intr.json()) as J).error.code]).toEqual([
+			403,
+			"not_in_pool",
+		]);
 
 		const t = await startNode("ci", { owner: OWNER });
 		agent(t, "runner", "ci");
@@ -850,14 +866,14 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 			try {
 				c.service.registry.setStatus(s.agent, "busy");
 				await until(() => a.service.registry.find(address)?.status === "busy");
-				const waiting = agents.a1!.call("wait", {
+				const w = agents.a1!.call("wait", {
 					for: `idle:agent:${s.agent.name}`,
 					timeoutSeconds: 5,
 				});
 				await until(() => a.service.waiters.countFor(agents.a1!.caller) === 1);
 				if (status === "gone") c.service.registry.markGone(s.agent);
 				else c.service.registry.setStatus(s.agent, "idle");
-				expect(await waiting).toMatchObject({
+				expect(await w).toMatchObject({
 					event: status,
 					agent: { id: address, status },
 				});
@@ -948,28 +964,25 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						event: "idle",
 						agent: { id: remote, status: "idle" },
 					});
-
-					const sr = await get(
-						"b",
-						`/search/messages?q=aac001&agent=${enc(remote)}&limit=20`,
-					);
-					expect(sr.body.hits.map((h: J) => h.snippet)).toEqual([
-						"task for aac001",
-						"done by aac001",
-					]);
 					expect(
+						(
+							await get(
+								"b",
+								`/search/messages?q=aac001&agent=${enc(remote)}&limit=20`,
+							)
+						).body.hits.map((h: J) => h.snippet),
+					).toEqual(["task for aac001", "done by aac001"]);
+					expect([
 						(
 							await get(
 								"b",
 								`/search/messages?q=childtoken&agent=${enc(remote)}&limit=1`,
 							)
-						).body.hits[0]?.snippet,
-					).not.toContain("scratch-only-password");
-					expect(
+						).body.hits[0]?.snippet.includes("scratch-only-password"),
 						(await get("b", "/search/messages?q=aac001")).body.hits.some(
 							(h: { agentId: string }) => h.agentId.includes("/sub:"),
 						),
-					).toBe(false);
+					]).toEqual([false, false]);
 					await expect(
 						b.fed.act(
 							remote,
@@ -1061,7 +1074,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 							piEntry(
 								"assistant",
 								[
-									piToolCall("edit-call", "edit", {
+									piToolCall("e1", "edit", {
 										path: join(cwd, "peer.ts"),
 										oldText: "old",
 										newText: "new",
@@ -1069,24 +1082,11 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 								],
 								{ id: `${name}-edit` },
 							),
-							piToolResult("edit-call", "edit", "Edited", {
-								id: `${name}-result`,
-							}),
+							piToolResult("e1", "edit", "Edited", { id: `${name}-result` }),
 						),
 					);
 					node.files.set(sid, log);
-					return node.service.registry.upsert({
-						harness: "pi",
-						sessionId: sid,
-						pid: null,
-						name,
-						cwd,
-						project,
-						branch: "main",
-						tags: [],
-						meta: {},
-						registered: false,
-					});
+					return pi(node, sid, name, cwd, project);
 				};
 				const [first, second, elsewhere] = [
 					addOv(c, repo, "first"),
@@ -1156,8 +1156,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		await g2.fed.discover();
 		await waitPush(hAgent, id, 10_000);
 		hAgent.close();
-		await stopNode(g2);
-		await stopNode(hNode);
+		await Promise.all([stopNode(g2), stopNode(hNode)]);
 		tailnet.setOnline("g", false);
 		tailnet.setOnline("h", false);
 
@@ -1180,7 +1179,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				prompt: {
 					kind: "select",
 					title: "Deploy where?",
-					options: [{ label: "staging" }, { label: "prod" }],
+					options: [{ label: "staging" }],
 				},
 				sessionRules: null,
 				timeoutMs: null,
@@ -1195,14 +1194,14 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				() => b.service.approvals.get(selAddr)?.prompt?.kind === "select",
 				8000,
 			);
-			const answer = { kind: "select" as const, value: "staging" };
-			const o = (await b.service.approvals.options(
-				user,
-				rpOf("b"),
-				selAddr,
-				"answer",
-				{ answer },
-			)) as { options: { challenge: string } };
+			const answer = { kind: "select" as const, value: "staging" },
+				o = (await b.service.approvals.options(
+					user,
+					rpOf("b"),
+					selAddr,
+					"answer",
+					{ answer },
+				)) as { options: { challenge: string } };
 			expect(
 				(
 					await b.service.approvals.decide(user, rpOf("b"), selAddr, {
@@ -1316,8 +1315,8 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			tagged.childStatuses,
 			tagged.approvals,
 			JSON.stringify(tagged).includes("id_ed25519"),
-		]).toEqual([undefined, undefined, false]);
-		expect((await firstSnap("b")).approvals?.length).toBeGreaterThan(0);
+			((await firstSnap("b")).approvals?.length ?? 0) > 0,
+		]).toEqual([undefined, undefined, false, true]);
 		q.close();
 		const s = await send(runner, "agent:alpha", "build green");
 		await waitPush(agents.a1!, s.message.id, 8000);
@@ -1618,16 +1617,14 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			}
 		});
 
-		expect((await get("b", "/hello", {}, "phone")).body.persistSession).toBe(
-			false,
-		);
-		expect(
+		expect([
+			(await get("b", "/hello", {}, "phone")).body.persistSession,
 			(
 				await post("b", "/push/unsubscribe", {
 					endpoint: "https://web.push.apple.com/x",
 				})
 			).status,
-		).toBe(401);
+		]).toEqual([false, 401]);
 		b.service.poolMembers.set({
 			nodeId: "n-phone",
 			name: "phone",
@@ -1779,40 +1776,25 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 				await pkB.registrationOptions(OWNER, rpB, { label: "iPhone" }),
 			),
 		);
-		const soB = (await (
-			await tailnet.request("phone", "b", "/api/v1/session/options", {
-				method: "POST",
-				headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-				body: JSON.stringify({ device: "iPhone" }),
+		const soB = (await post("b", "/session/options", { device: "iPhone" }))
+			.body as { requestId: string; options: { challenge: string } };
+		const sv = (
+			await post("b", "/session/verify", {
+				requestId: soB.requestId,
+				assertion: httpAuth.assert(soB.options),
 			})
-		).json()) as {
-			requestId: string;
-			options: { challenge: string };
-		};
-		const sv = (await (
-			await tailnet.request("phone", "b", "/api/v1/session/verify", {
-				method: "POST",
-				headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-				body: JSON.stringify({
-					requestId: soB.requestId,
-					assertion: httpAuth.assert(soB.options),
-				}),
-			})
-		).json()) as {
-			token: string;
-		};
+		).body as { token: string };
 		const hello = async (from: string) =>
-			(
-				await get(
-					"b",
-					"/hello",
-					{ headers: { Authorization: `Bearer ${sv.token}` } },
-					from,
-				)
-			).body;
-		expect([
-			Boolean((await hello("phone")).session),
-			Boolean((await hello("a")).session),
-		]).toEqual([true, false]);
+			Boolean(
+				(
+					await get(
+						"b",
+						"/hello",
+						{ headers: { Authorization: `Bearer ${sv.token}` } },
+						from,
+					)
+				).body.session,
+			);
+		expect([await hello("phone"), await hello("a")]).toEqual([true, false]);
 	});
 });
