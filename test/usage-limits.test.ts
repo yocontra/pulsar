@@ -9,7 +9,6 @@ import type { Agent } from "../src/types.ts";
 import { Usage } from "../src/usage/index.ts";
 import { Limits, limitsOf, saveLimits } from "../src/usage/limits.ts";
 import { parseLine } from "../src/usage/parse.ts";
-import { until } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";
 import { browser, decrypt } from "./push-crypto.ts";
 import {
@@ -195,6 +194,7 @@ describe("usage limits", () => {
 			levels(l, [{ ...cached, at: NOW }]),
 		]).toEqual([true, [], [], ["reached"]]);
 
+		let pushNow = Date.UTC(2026, 0, 1, 2);
 		const sent: Uint8Array[] = [],
 			ua = browser(),
 			file = join(
@@ -213,6 +213,7 @@ describe("usage limits", () => {
 				service: {
 					approvals: { probe: () => null },
 					push: {
+						now: () => pushNow,
 						keyFile: join(dir, "vapid.json"),
 						send: async (_u, init) => {
 							sent.push(init.body);
@@ -230,7 +231,13 @@ describe("usage limits", () => {
 				{ kind: "human", login: "me@x", node: "phone" },
 				{ endpoint: "https://web.push.apple.com/lim", keys: ua.keys },
 			);
-			await until(() => sent.length >= 1);
+			rig.service.push.settings(
+				{ kind: "human", login: "me@x", node: "phone" },
+				{
+					endpoint: "https://web.push.apple.com/lim",
+					policy: { quiet: false, categories: { limit: true } },
+				},
+			);
 			sent.length = 0;
 			const reader = hub.open("me@x", null).getReader(),
 				next = async () =>
@@ -243,7 +250,8 @@ describe("usage limits", () => {
 			let text = "";
 			while (!text.includes("event: limit")) text += await next();
 			expect(text).toContain('"level":80');
-			await until(() => sent.length >= 1);
+			pushNow += 60000;
+			await rig.service.push.queue.tick();
 			expect(
 				JSON.parse(decrypt(Buffer.from(sent[0]!), ua.priv, ua.auth).toString()),
 			).toMatchObject({

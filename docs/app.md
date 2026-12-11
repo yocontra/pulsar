@@ -7,7 +7,7 @@ Run `pulsar ui` to open the app on a computer. With [mesh access](../README.md#a
 1. Turn on Tailscale on the phone and sign in with the account you use for the mesh.
 2. Scan the code from `pulsar qr`.
 3. In Safari, select **Share → Add to Home Screen**. In Android Chrome, select **Install app** from the browser menu.
-4. Open Pulsar from the home screen and turn on **Settings → Notifications → Approval Alerts**. On iPhone, push notifications require the installed app and iOS 16.4 or later.
+4. Open Pulsar from the home screen and turn on **Settings → Notifications → Operator push notifications**. On iPhone, push notifications require the installed app and iOS 16.4 or later.
 
 ## On a phone
 
@@ -156,7 +156,11 @@ The **Limits** section shows usage windows, reset times, and reached limits that
 
 ## Settings
 
-Use **Settings** for notifications, agent activity alerts, usage-limit warnings, subagent visibility, passkeys, and signed-in browsers. Turn off **Show previews on the lock screen** to hide names and message text from push notifications. To see approval details, open the notification in Pulsar. **Command approval notifications** are off by default. Turn them on for a device to receive a push when a shell command needs your approval. You can still review these requests in Pulsar with the switch off.
+Use **Settings → Notifications** to turn on operator push for this device. By default, new subscriptions alert you about pending questions, permissions, command approvals, and terminal input. You can also enable finished turns, failed turns, usage limits, and security events. Existing subscriptions keep their command approval and activity choices. After an upgrade, open Pulsar once on each device so it can send its time zone.
+
+Pulsar combines events for 1, 5, 15, or 30 minutes. The default is one minute. A request that you answer before delivery drops out of the batch. Tap a single request to open it, or tap a group of requests to open **Needs You**. Turn off **Show lock-screen previews** to hide names and message text.
+
+Daily quiet hours run from 9:00 AM to 5:00 PM in the device’s time zone. Change either time, choose a fixed zone, or turn quiet hours off. At the end of quiet hours Pulsar sends one summary of requests that still need an answer. You can open **Needs You** at any time.
 
 ## Diagnostics
 

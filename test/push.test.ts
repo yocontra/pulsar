@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createPublicKey, verify } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import type { Approval, PushPayload } from "../src/http/wire.ts";
+import { DRIVERS } from "../src/harnesses/index.ts";
+import type { PushPayload } from "../src/http/wire.ts";
+import { defaultPolicy, nextAllowed } from "../src/push/policy.ts";
 import {
 	allowedEndpoint,
 	encryptPayload,
@@ -11,7 +13,6 @@ import {
 } from "../src/push/webpush.ts";
 import type { RpcError } from "../src/rpc.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
-import { until } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";
 import { browser, decrypt } from "./push-crypto.ts";
 
@@ -106,7 +107,7 @@ test("Web Push crypto: RFC 8291 vector, roundtrip, VAPID ES256 & endpoint allowl
 describe("push service", () => {
 	const user: Principal = { kind: "human", login: "me@x", node: "phone" };
 
-	function setup(status = 201) {
+	function setup(status = 201, now = Date.UTC(2026, 0, 1, 2)) {
 		const sent: {
 			url: string;
 			headers: Record<string, string>;
@@ -119,6 +120,7 @@ describe("push service", () => {
 			service: (dir) => ({
 				approvals: { probe: () => null, answerable: () => true },
 				push: {
+					now: () => now,
 					keyFile: join(dir!, "vapid.json"),
 					send: async (url, init) => {
 						sent.push({ url, headers: init.headers, body: init.body });
@@ -134,38 +136,29 @@ describe("push service", () => {
 			JSON.parse(
 				decrypt(Buffer.from(item.body), ua.priv, ua.auth).toString(),
 			) as PushPayload & { id?: string };
-		const emitAp = (
-			requestId: string,
-			tool: string,
-			input: Approval["input"],
-			kind?: Approval["kind"],
-		) =>
-			rig.service.events.emit("approval", {
-				approval: {
-					requestId,
-					tool,
-					input,
-					kind,
-					agentId: "claude:s1",
-					machine: "studio",
-					inputHash: "0",
-					cwd: null,
-					branch: null,
-					createdAt: 0,
-					expiresAt: 0,
-					state: "pending",
-					sessionRules: null,
-				},
+		const advance = async (ms: number) => {
+			await rig.service.push.queue.tick();
+			now += ms;
+			await rig.service.push.queue.tick();
+		};
+		const subscribe = (suffix: string) => {
+			const endpoint = `${EP}/${suffix}`;
+			rig.service.push.subscribe(user, {
+				endpoint,
+				keys: ua.keys,
+				timeZone: "UTC",
 			});
-		return { service: rig.service, sent, dir: rig.dir!, ua, dec, emitAp };
+			return endpoint;
+		};
+		return { ...rig, sent, dir: rig.dir!, ua, dec, advance, subscribe };
 	}
 
 	test("approval & turn pushes: 0600 key, opaque topic, redaction & previews off", async () => {
-		const { service, sent, dir, ua, dec, emitAp } = setup();
+		const { service, sent, dir, dec, advance, subscribe } = setup();
 		expect(b(await service.push.publicKey(user)).length).toBe(65);
 		if (process.platform !== "win32")
 			expect(statSync(join(dir, "vapid.json")).mode & 0o777).toBe(0o600);
-		service.push.subscribe(user, { endpoint: `${EP}/sub1`, keys: ua.keys });
+		subscribe("sub1");
 		service.push.settings(user, {
 			endpoint: `${EP}/sub1`,
 			commandApprovals: true,
@@ -198,8 +191,8 @@ describe("push service", () => {
 			transcriptPath: null,
 		});
 		const id = service.approvals.pendingFor(agent.id)[0]!.requestId;
-		await until(() => sent.length >= 2);
-		const ap = sent[1]!;
+		await advance(60_000);
+		const ap = sent[0]!;
 		const payload = dec(ap);
 		expect(ap.headers["Content-Encoding"]).toBe("aes128gcm");
 		expect(ap.headers.Urgency).toBe("high");
@@ -219,9 +212,9 @@ describe("push service", () => {
 			agentId: agent.id,
 			at: Date.now(),
 		});
-		await until(() => sent.length >= 3);
-		expect(dec(sent[2]!).tag).toBe(`turn:${ref}`);
-		expect(sent[2]!.headers.Topic).toBe(`t${ref}`);
+		await advance(60_000);
+		expect(dec(sent[1]!).tag).toBe(`turn:${ref}`);
+		expect(sent[1]!.headers.Topic).toBe(`t${ref}`);
 		ac.abort();
 
 		sent.length = 0;
@@ -232,65 +225,102 @@ describe("push service", () => {
 				commandApprovals: true,
 			}).previews,
 		).toBe(false);
-		emitAp("r1", "Bash", { command: "deploy --prod" });
-		await until(() => sent.length >= 1);
+		void service.approvals.request(
+			{ ...caller, closed: new AbortController().signal },
+			{
+				sessionId: "s1",
+				promptId: "p2",
+				tool: "Bash",
+				input: { command: "deploy --prod" },
+				suggestions: [],
+				cwd: "/secret/project",
+				transcriptPath: null,
+			},
+		);
+		await advance(60000);
 		expect(dec(sent[0]!)).toMatchObject({
 			kind: "approval",
-			id: "r1",
+
 			body: "An agent is waiting for your approval.",
 		});
 		expect(JSON.stringify(dec(sent[0]!))).not.toContain("deploy");
 	});
 
+	test("collects requests from each harness and expires the push before quiet hours", async () => {
+		const rig = setup(201, Date.UTC(2026, 0, 1, 8, 58, 40));
+		rig.subscribe("phone");
+		for (const { id: harness } of DRIVERS) {
+			const a = rig.seedAgent({ harness });
+			rig.service.registry.setNeedsYou(a.id, {
+				reason: "asked",
+				detail: "question",
+			});
+		}
+		await rig.advance(60000);
+		expect(rig.sent).toHaveLength(1);
+		expect(rig.sent[0]!.headers.TTL).toBe("20");
+		expect(rig.dec(rig.sent[0]!)).toMatchObject({
+			kind: "approval",
+			id: "operator-summary",
+			badge: DRIVERS.length,
+			title: `${DRIVERS.length} requests from ${DRIVERS.length} agents`,
+			url: "/#/needs",
+		});
+	});
+	test("migration preserves legacy choices and waits for the device time zone", async () => {
+		const rig = setup();
+		const ep = rig.subscribe("old");
+		rig.store.run(
+			"UPDATE push_subscriptions SET policy=NULL,zone_known=0,command_approvals=0,turns='errors' WHERE endpoint=?",
+			ep,
+		);
+		const before = rig.service.push.settings(user, { endpoint: ep });
+		expect(before.policy.categories).toMatchObject({
+			commands: false,
+			failed: true,
+			finished: false,
+		});
+		const agent = rig.seedAgent({});
+		rig.service.registry.setNeedsYou(agent.id, {
+			reason: "asked",
+			detail: "question",
+		});
+		await rig.advance(60000);
+		expect(rig.sent).toHaveLength(0);
+		rig.service.push.settings(user, { endpoint: ep, deviceZone: "UTC" });
+		await rig.advance(0);
+		expect(rig.sent).toHaveLength(1);
+	});
+
 	test("filters, HTTP drops & rate limit", async () => {
 		const sh = setup();
-		const [silent, loud] = [`${EP}/silent`, `${EP}/loud`];
-		for (const endpoint of [silent, loud])
-			sh.service.push.subscribe(user, { endpoint, keys: sh.ua.keys });
-		await until(() => sh.sent.length >= 1);
-		sh.sent.length = 0;
+		const endpoint = sh.subscribe("phone");
+		const other = sh.subscribe("other");
 		sh.service.push.settings(user, {
-			endpoint: loud,
-			commandApprovals: true,
-			turns: "notify",
+			endpoint: other,
+			policy: { categories: { questions: false } },
 		});
-		for (const [id, tool, input, kind] of [
-			["shell", "Bash", {}],
-			[
-				"acp-exec",
-				"Run",
-				{ protocolKind: "execute", option: "once", arguments: {} },
-			],
-			[
-				"acp-legacy",
-				"Run",
-				{ option: "once", arguments: { cmd: ["echo", "hi"] } },
-			],
-			[
-				"acp-edit",
-				"Edit",
-				{ protocolKind: "edit", option: "once", arguments: {} },
-			],
-			["file", "Edit", {}],
-			["question", "Bash", {}, "question"],
-		] as const)
-			sh.emitAp(id, tool, input, kind);
-		await until(() => sh.sent.length >= 9);
-		const byUrl = (u: string) =>
-			sh.sent
-				.filter((i) => i.url === u)
-				.map((i) => sh.dec(i).id)
-				.sort();
-		expect(byUrl(loud)).toEqual([
-			"acp-edit",
-			"acp-exec",
-			"acp-legacy",
-			"file",
-			"question",
-			"shell",
+		const a = sh.seedAgent({ sessionId: "s1" }),
+			b = sh.seedAgent({ sessionId: "s2" });
+		sh.service.registry.setNeedsYou(a.id, {
+			reason: "asked",
+			detail: "question",
+		});
+		sh.service.registry.setNeedsYou(b.id, {
+			reason: "terminal",
+			detail: "terminal",
+		});
+		await sh.advance(59999);
+		expect(sh.sent).toHaveLength(0);
+		await sh.advance(1);
+		await sh.service.push.queue.tick();
+		expect(sh.sent.map((x) => [x.url, sh.dec(x).title])).toEqual([
+			[endpoint, "2 requests from 2 agents"],
+			[other, "Terminal input needed"],
 		]);
-		expect(byUrl(silent)).toEqual(["acp-edit", "file", "question"]);
-
+		expect(sh.sent).toHaveLength(2);
+		await sh.advance(60000);
+		expect(sh.sent).toHaveLength(2);
 		expect(() =>
 			sh.service.push.subscribe(user, {
 				endpoint: "https://internal.example/hook",
@@ -299,16 +329,14 @@ describe("push service", () => {
 		).toThrow();
 		for (const status of [410, 503]) {
 			const s = setup(status);
-			s.service.push.subscribe(user, {
-				endpoint: `${EP}/s${status}`,
-				keys: browser().keys,
+			s.subscribe("status");
+			const a = s.seedAgent({});
+			s.service.registry.setNeedsYou(a.id, {
+				reason: "terminal",
+				detail: "answer",
 			});
-			for (let i = 0; i < (status === 410 ? 1 : 25); i++)
-				await s.service.push.notify({
-					kind: "approval",
-					id: `x${i}`,
-					badge: 0,
-				});
+			await s.advance(60000);
+			await s.advance(60000);
 			expect(s.service.push.count()).toBe(status === 503 ? 1 : 0);
 		}
 
@@ -327,4 +355,18 @@ describe("push service", () => {
 		}
 		expect(refused).toBe(10);
 	});
+});
+
+test("quiet hours use real minutes across daylight saving", () => {
+	const p = {
+		...defaultPolicy("America/New_York"),
+		start: "23:00",
+		end: "02:30",
+	};
+	expect(
+		new Date(nextAllowed(p, Date.parse("2026-03-08T06:00Z"))).toISOString(),
+	).toBe("2026-03-08T07:00:00.000Z");
+	expect(
+		new Date(nextAllowed(p, Date.parse("2026-11-01T05:00Z"))).toISOString(),
+	).toBe("2026-11-01T07:30:00.000Z");
 });

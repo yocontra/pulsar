@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { EventHub } from "../http/events.ts";
 import type { Identity } from "../http/identity.ts";
 import { TURN_NOTIFY_MODES, type UserSessionInfo } from "../http/wire.ts";
+import { PUSH_CATEGORIES, validZone } from "../push/policy.ts";
 import { fail } from "../rpc.ts";
 import { ACTING_OPS } from "../service/authorize.ts";
 import type { Principal } from "../service/caller.ts";
@@ -433,6 +434,8 @@ export const RegisterVerifyBody = strictObj({
 	response: z.record(z.string(), z.unknown()),
 });
 
+const pushZone = z.string().min(1).max(100).refine(validZone);
+const pushTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const PushSubscribeBody = z
 	.object({
 		endpoint: z.string().url().max(2000),
@@ -443,10 +446,23 @@ export const PushSubscribeBody = z
 			})
 			.strip(),
 		expirationTime: z.number().nullable().optional(),
+		timeZone: pushZone.optional(),
 	})
 	.strip();
 export const PushUnsubscribeBody = strictObj({ endpoint: s(2000) });
 export const PushSettingsBody = strictObj({
+	deviceZone: pushZone.optional(),
+	policy: strictObj({
+		categories: z.partialRecord(z.enum(PUSH_CATEGORIES), bool).optional(),
+		minutes: z
+			.union([z.literal(1), z.literal(5), z.literal(15), z.literal(30)])
+			.optional(),
+		quiet: bool.optional(),
+		start: pushTime.optional(),
+		end: pushTime.optional(),
+		timeZone: pushZone.optional(),
+		followDevice: bool.optional(),
+	}).optional(),
 	endpoint: s(2000),
 	turns: z.enum(TURN_NOTIFY_MODES).optional(),
 	inApp: bool.optional(),
