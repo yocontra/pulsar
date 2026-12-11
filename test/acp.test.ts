@@ -486,7 +486,11 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 
 		await sendMsg("fixture-child");
 		await waitOut("Parent is still working");
-		await until(async () => (await d.service.subagents.list(aid)).total === 1);
+		// The announcement, title and model arrive in separate ACP frames.
+		await until(async () => {
+			const { total, items } = await d.service.subagents.list(aid);
+			return total === 1 && !!items[0]?.conversationTitle && !!items[0]?.model;
+		});
 		const childAgent = (await d.service.subagents.list(aid)).items[0]!;
 		await until(
 			async () =>
