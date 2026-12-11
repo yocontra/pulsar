@@ -118,6 +118,21 @@ const recv = (
 		streamOf(data),
 		offset,
 	);
+const uploadFile = async (
+	target: string,
+	nonce: string,
+	name: string,
+	data: Uint8Array,
+	type?: string,
+	extra?: Record<string, unknown>,
+) =>
+	recv(
+		target,
+		(await openUpload(target, manifestOf(nonce, [{ name, data, type }], extra)))
+			.upload,
+		0,
+		data,
+	);
 function attachExt(
 	node: Node,
 	onEmit?: (event: string, data: unknown, caller: Caller) => void,
@@ -208,18 +223,12 @@ describe("attachments for an agent on another machine", () => {
 		).rejects.toMatchObject({ code: "forbidden" });
 
 		const imgBytes = Buffer.from("89504e470d0a1a0a00000000", "hex");
-		const imgSaved = await recv(
+		const imgSaved = await uploadFile(
 			address(),
-			(
-				await openUpload(
-					address(),
-					manifestOf("fed-image-prompt-0001", [
-						{ name: "pixel.png", data: imgBytes, type: "image/png" },
-					]),
-				)
-			).upload,
-			0,
+			"fed-image-prompt-0001",
+			"pixel.png",
 			imgBytes,
+			"image/png",
 		);
 		const sent = await relay.service.app.send(USER, {
 			ids: [address()],
@@ -244,17 +253,10 @@ describe("attachments for an agent on another machine", () => {
 		);
 
 		const pdfBytes = Buffer.from(SAMPLE_PDF);
-		const pdfSaved = await recv(
+		const pdfSaved = await uploadFile(
 			address(),
-			(
-				await openUpload(
-					address(),
-					manifestOf("fed-preview-pdf-00001", [
-						{ name: "manual.pdf", data: pdfBytes },
-					]),
-				)
-			).upload,
-			0,
+			"fed-preview-pdf-00001",
+			"manual.pdf",
 			pdfBytes,
 		);
 		const key = attachedUploadId(pdfSaved.file.path)!;
@@ -521,11 +523,15 @@ describe("attachments for an agent on another machine", () => {
 					),
 				).rejects.toMatchObject({ code: "bad_assertion" });
 
-				const upload = await openUpload(remote(parent.id), manifest);
-				const forwardRefs = [
-					(await recv(remote(parent.id), upload.upload, 0, data)).file
-						.forwardRef!,
-				];
+				const upload = await uploadFile(
+					remote(parent.id),
+					"forward-exact-child-0001",
+					"guide.txt",
+					data,
+					"text/plain",
+					{ forwardTo: local(left) },
+				);
+				const forwardRefs = [upload.file.forwardRef!];
 				const send = (id: string) =>
 					relay.service.app.send(USER, {
 						ids: [id],

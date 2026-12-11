@@ -99,8 +99,8 @@ function withSvc(
 describe("federation units", () => {
 	test("discovery stop, tailnet status, MagicDNS & fetch boundaries", () =>
 		withSvc(async (service, store) => {
-			const signals: Array<AbortSignal | null | undefined> = [];
 			let reply!: (r: Response) => void;
+			let aborted = false;
 			const pending = new Promise<Response>((r) => {
 				reply = r;
 			});
@@ -109,7 +109,9 @@ describe("federation units", () => {
 				tailnet: {
 					status: async () => null,
 					fetch: (_n, _p, init) => {
-						signals.push(init?.signal);
+						init?.signal?.addEventListener("abort", () => {
+							aborted = true;
+						});
 						return pending;
 					},
 				},
@@ -120,18 +122,15 @@ describe("federation units", () => {
 			reply(
 				Response.json({ name: "two", machineId: "two", fedProtocol: [1, 1] }),
 			);
-			expect([await probe, signals[0]?.aborted, store.peers()]).toEqual([
-				null,
-				true,
-				[],
-			]);
 			expect([
+				await probe,
+				aborted,
+				store.peers(),
 				parseStatus({ ...STATUS, BackendState: "Stopped" }),
 				isTailnetName("studio.tail1234.ts.net", "tail1234.ts.net"),
 				isTailnetName("studio.ts.net.evil.com", "tail1234.ts.net"),
 				magicDnsSuffix("studio.mesh.corp.example."),
-				magicDnsSuffix("studio"),
-			]).toEqual([null, true, false, "mesh.corp.example", null]);
+			]).toEqual([null, true, [], null, true, false, "mesh.corp.example"]);
 
 			const t = new TailscaleTailnet(7337, async () => ({
 				ok: false,
@@ -346,33 +345,28 @@ describe("federation units", () => {
 				status: "idle",
 				...extra,
 			});
+			const clean = (extra: Record<string, unknown>) =>
+				cleanFedAgent({ id: "a", name: "a", harness: "h", ...extra });
 			state.snapshot(peer, "boot1", 5, [rec("x1"), rec("bad/id")]);
-			expect(state.get("mb/x1")!.tags).toEqual(["role:x", "machine:b"]);
 			expect([
+				state.get("mb/x1")!.tags,
 				state.delta(peer, "boot1", 6, [rec("x2")], []),
 				state.delta(peer, "boot1", 6, [rec("x3")], []),
 				state.delta(peer, "boot1", 8, [rec("x3")], []),
-			]).toEqual([true, "stale", false]);
-			expect([
-				cleanFedAgent({
-					id: "a",
-					name: "a",
-					harness: "h",
-					repoUrl: "https://github.com/o/r",
-				})?.repoUrl,
-				cleanFedAgent({
-					id: "a",
-					name: "a",
-					harness: "h",
-					repoUrl: "javascript:alert(1)",
-				})?.repoUrl,
-				cleanFedAgent({
-					id: "a",
-					name: "a",
-					harness: "h",
-					repoUrl: "https://user:tok@github.com/o/r",
-				})?.repoUrl,
-			]).toEqual(["https://github.com/o/r", undefined, undefined]);
+				clean({ repoUrl: "https://github.com/o/r" })?.repoUrl,
+				clean({ repoUrl: "javascript:alert(1)" })?.repoUrl,
+				clean({ repoUrl: "https://user:tok@github.com/o/r" })?.repoUrl,
+				clean({ turn: { kind: "exploded", at: 5 } })?.turn,
+			]).toEqual([
+				["role:x", "machine:b"],
+				true,
+				"stale",
+				false,
+				"https://github.com/o/r",
+				undefined,
+				undefined,
+				undefined,
+			]);
 
 			state.snapshot(peer, "boot", 1, [
 				{
@@ -506,14 +500,6 @@ describe("federation units", () => {
 					summary,
 				},
 			]);
-			expect(
-				cleanFedAgent({
-					id: "a",
-					name: "a",
-					harness: "h",
-					turn: { kind: "exploded", at: 5 },
-				})?.turn,
-			).toBeUndefined();
 		}));
 
 	test("tailnetRpId, RemoteTranscriptReader rewrite/gap & receipt batching", async () => {

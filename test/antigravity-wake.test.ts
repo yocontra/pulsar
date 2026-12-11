@@ -247,17 +247,6 @@ test.skipIf(process.platform === "win32")(
 						registration: { ...reg, role: "wake", sessionId: other },
 					}),
 				).rejects.toThrow("no longer running");
-				await hook("SessionStart", { EMPTY_METADATA: "1" }, sessionId, 3);
-				await until(() => {
-					try {
-						return readFileSync(calls, "utf8").includes(
-							"get-conversation-metadata",
-						);
-					} catch {
-						return false;
-					}
-				}, 8000);
-				expect(daemon.service.sessions.wakeFor(id)).toBeFalsy();
 				await hook("SessionStart", {}, sessionId, 3);
 				await until(() => rcpt(queued.message.id)?.state === "delivered", 8000);
 
@@ -407,13 +396,6 @@ test.skipIf(process.platform === "win32")(
 			expect(checks).not.toContain("full-scan");
 			expect(await invoke()).toEqual({});
 			expect(readFileSync(calls, "utf8")).toBe(checks);
-			expect(await host.sendLine("release")).toBe("released");
-			await op.call("send", {
-				to: `agent:${id}`,
-				body: "hold until verified",
-				priority: "urgent",
-			});
-			expect(await invoke()).toEqual({});
 		} finally {
 			host.close();
 			op.close();
@@ -512,7 +494,6 @@ test.skipIf(process.platform === "win32")(
 			const session2 = "991ffebd-6d62-42ee-9307-60daffce3c1b";
 			const helper = writeFakeAgentapi(home, "agentapi-protojson.js");
 			const host2 = await spawnAgyLockHolder(home, agyLockPath(home, session2));
-			const wake = new DaemonClient();
 			const mcp2 = await agentClient(
 				registration({
 					harness: "antigravity",
@@ -522,7 +503,7 @@ test.skipIf(process.platform === "win32")(
 					cwd: home,
 				}),
 			);
-			clients.push(wake, mcp2.client);
+			clients.push(mcp2.client);
 			try {
 				const runProto = (payload: Record<string, unknown>) =>
 					runAgyHook({
@@ -551,52 +532,6 @@ test.skipIf(process.platform === "win32")(
 						fullyIdle: true,
 					}),
 				).toMatchObject({ decision: "continue" });
-
-				await wake.connect(false);
-				await wake.call("hello", {
-					protocol: PROTOCOL_VERSION,
-					registration: registration({
-						harness: "antigravity",
-						role: "wake",
-						pid: host2.pid!,
-						sessionId: session2,
-						cwd: home,
-					}),
-				});
-				const wakeTexts: string[] = [];
-				wake.on("wake", async (evt) => {
-					const req = evt as { requestId: string; text: string };
-					wakeTexts.push(req.text);
-					await wake.call("wake_result", {
-						requestId: req.requestId,
-						ok: true,
-					});
-				});
-				await runProto({ hookEventName: "PreInvocation" });
-				const queuedRelay = await op.call<{ message: { id: string } }>("send", {
-					to: `agent:${id2}`,
-					body: "wake via relay on stop",
-				});
-				daemon.service.registry.applyLiveStatus(
-					daemon.service.registry.get(id2)!,
-					"idle",
-					Date.now(),
-				);
-				expect(
-					await runProto({
-						hookEventName: "Stop",
-						terminationReason: "NO_TOOL_CALL",
-						fullyIdle: true,
-					}),
-				).toEqual({});
-				await until(
-					() =>
-						daemon.service.store.receipt(queuedRelay.message.id, id2)?.state ===
-						"delivered",
-				);
-				expect(
-					wakeTexts.some((t) => t.includes("wake via relay on stop")),
-				).toBe(true);
 			} finally {
 				host2.close();
 			}

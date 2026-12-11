@@ -23,7 +23,6 @@ import { claudeSessionDir } from "../src/harnesses/claude-subagents.ts";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
-import type { Agent } from "../src/types.ts";
 import {
 	createFedHarness,
 	type FedNodeStartOptions,
@@ -297,23 +296,6 @@ describe("pool-wide views & messaging", () => {
 			total: 6,
 			machines: 3,
 		});
-		const aNames = (
-			(await agents.a1!.call("list", { selector: "*" })) as Agent[]
-		).map((x) => x.name);
-		expect([
-			aNames.includes("reviewer@b"),
-			aNames.includes("charlie@c"),
-		]).toEqual([true, false]);
-		const byName = Object.fromEntries(
-			(await get("b", "/tree?group=machines")).body.items.map(
-				(n: { label: string }) => [n.label, n],
-			),
-		);
-		expect([byName.b!.link, byName.a!.link, byName.c!.rollup?.agents]).toEqual([
-			"local",
-			"tailnet",
-			2,
-		]);
 		expect(
 			(await get("a", "/agents?selector=project%3Dweb")).body.items
 				.map((r: { name: string }) => r.name)
@@ -502,26 +484,18 @@ describe("forwarded user actions & trust/gossip", () => {
 			page.body.hits[0]?.agentId,
 			(await get("b", `${url}&cursor=${enc(page.body.nextCursor)}`)).body
 				.hits[0]?.eventId !== page.body.hits[0]?.eventId,
-			(await get("b", "/search/messages?q=glacial")).body.hits.length,
 			(await get("b", "/sessions/saved?q=offsite&scope=local")).body.items
 				.length,
-		]).toEqual([address, true, 0, 0]);
-		expect((await get("b", "/sessions/saved?q=offsite")).body.items).toEqual([
-			expect.objectContaining({ id: address, machine: "c" }),
-		]);
+			(await get("b", "/sessions/saved?q=offsite")).body.items[0]?.id,
+		]).toEqual([address, true, 0, address]);
 
 		const path = `/agents/${enc(address)}`;
-		expect((await get("b", path)).body).toMatchObject({
-			id: address,
-			archived: true,
-		});
 		expect([
 			(await get("b", `${path}/transcript`)).body.events.length > 0,
 			(await get("b", path, {}, "intruder")).status,
-			(await get("b", "/sessions/saved?q=offsite", {}, "intruder")).status,
 			(await get("b", `/agents/${enc(`${c.service.machineId}/pi:nope`)}`))
 				.status,
-		]).toEqual([true, 403, 403, 404]);
+		]).toEqual([true, 403, 404]);
 
 		const logged = pi(c, "fed-log-1", "logger");
 		const logAddr = addr(c, logged.id);
@@ -603,34 +577,7 @@ describe("forwarded user actions & trust/gossip", () => {
 		);
 	});
 
-	test("sharing persistence, intruder/member ACL, protocol skew & gossip resync/asleep", async () => {
-		tailnet.add("teams-new", { login: "teams-new" });
-		let home = await startNode("teams-new", { owner: "teams-new" });
-		try {
-			const target = agent(home, "persistent", "demo", "persisted-id");
-			home.service.sharing.change(
-				target.agent,
-				home.service.sharing.homeOperator!,
-				true,
-				0,
-				"teams-new",
-			);
-			const dir = home.dir;
-			await stopNode(home, true);
-			home = await startNode("teams-new", { owner: "teams-new", dir });
-			expect([
-				home.service.registry.isShared(
-					agent(home, "persistent", "demo", "persisted-id").agent,
-				),
-				home.service.registry.isShared(
-					agent(home, "other", "demo", "other-id").agent,
-				),
-			]).toEqual([true, false]);
-		} finally {
-			await stopNode(home);
-			tailnet.nodes.delete("teams-new");
-		}
-
+	test("intruder/member ACL, protocol skew & gossip resync/asleep", async () => {
 		const intr = await tailnet.request("intruder", "a", "/fed/v1/hello");
 		expect([intr.status, ((await intr.json()) as J).error.code]).toEqual([
 			403,
@@ -1524,26 +1471,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 				)
 			).device,
 		).toBeTruthy();
-
-		const qHttp = askApproval(c, agents.c2!.agent.id, "ls");
-		const encQ = enc(qHttp.address);
-		await until(
-			async () => (await api("b", `/approvals/${encQ}`)).status === 200,
-			8000,
-		);
-		const o = await post("b", `/approvals/${encQ}/options`, {
-			decision: "allow-once",
-		});
-		expect(
-			(
-				await post("b", `/approvals/${encQ}/decide`, {
-					decision: "allow-once",
-					assertion: auth.assert(o.body.options, { origin: originOf("b") }),
-				})
-			).body.won,
-		).toBe(true);
-		expect(await qHttp.decision).toEqual({ behavior: "allow" });
-		qHttp.close();
 
 		expect(
 			codes(

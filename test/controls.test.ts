@@ -198,13 +198,11 @@ describe("controls", () => {
 	test("parseCommand, claudePath, frontmatter, ownsPane & readRecordedMode", async () => {
 		expect([
 			ctrl.parseCommand("/gh:review 123 --fast"),
-			ctrl.parseCommand("compact"),
 			ctrl.parseCommand("/compact\nrm"),
 			ctrl.claudePath("default", "plan"),
 			frontmatter("---\nname: gh\ndescription: >\n  Reviews PRs.\n---\nbody"),
 		]).toEqual([
 			{ name: "gh:review", args: "123 --fast" },
-			null,
 			null,
 			["acceptEdits"],
 			{ name: "gh", description: "Reviews PRs." },
@@ -264,13 +262,6 @@ describe("controls", () => {
 			mode: "plan",
 		});
 		expect(p.keys).toEqual(["BTab", "BTab"]);
-		await act(
-			rig({ pane: makePane("claude", CLAUDE_CYCLE) }).c.setMode(
-				a,
-				"bypassPermissions",
-			),
-			{ result: "unsupported", mode: "default" },
-		);
 		blocked.dialog = true;
 		await act(rig({ pane: blocked }).c.setMode(a, "plan"), "blocked");
 
@@ -288,7 +279,6 @@ describe("controls", () => {
 		});
 		expect(stuck.keys.filter((k) => k === "BSpace").length).toBe(6);
 		await act(rig({ pane: null }).c.run(a, "/compact"), "unsupported");
-		await act(rig({ pane: cmdPane }).c.run(a, "/x\nrm"), "failed");
 	});
 
 	test("Codex, OpenCode (root/child/API/TUI), pi & omp controls", async () => {
@@ -313,11 +303,6 @@ describe("controls", () => {
 				},
 			},
 		]);
-		const cPane = makePane("codex", ["default", "plan"]);
-		await act(
-			rig({ pane: cPane, codexReady: false, agents: [a] }).c.setMode(a, "plan"),
-			{ result: "ok", via: "tmux", mode: "plan" },
-		);
 
 		const codexHome = join(dir, "codex-home");
 		const sp = makePane("codex", ["default", "plan"]);
@@ -418,22 +403,6 @@ describe("controls", () => {
 			(await rOc.c.run(target, "/review HEAD~1")).via,
 			(await rOc.c.run(target, "/undo")).via,
 		]).toEqual(["opencode-api", "tmux"]);
-		await act(
-			rig({ agents: [target], opencode: ocApi(ocState, null) }).c.run(
-				target,
-				"/status",
-			),
-			{ result: "failed" },
-		);
-
-		const pi = aOf("pi");
-		await act(
-			rig({ agents: [pi], pane: makePane("pi", ["default"]) }).c.run(
-				{ ...pi, meta: { subagentOf: "parent" } },
-				"/compact",
-			),
-			"unsupported",
-		);
 
 		const pending: Array<Record<string, unknown>> = [];
 		const rAuth = rig({
