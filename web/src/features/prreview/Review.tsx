@@ -14,6 +14,8 @@ import type {
 	GitReviewParams,
 	GitReviewThread,
 } from "../../api/types.ts";
+import { Counts, StatusMark } from "../../changes/FileList.tsx";
+import { splitPath } from "../../changes/model.ts";
 import { parsePatch } from "../../changes/patch.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
 import { ago } from "../../lib/format.ts";
@@ -25,7 +27,7 @@ import {
 	PR_STATE,
 	PR_STATE_TONE,
 } from "../git/PrCard.tsx";
-import { threadIndex, useReviewFile, write } from "./data.ts";
+import { asChanged, threadIndex, useReviewFile, write } from "./data.ts";
 import { useReviewNote, useReviewProgress } from "./progress.ts";
 
 export type ReviewTab = "summary" | "files" | "checks";
@@ -41,18 +43,22 @@ const REVIEW: Record<NonNullable<GitPrReview["review"]>, string> = {
 	changes_requested: "Changes requested",
 	review_required: "Review required",
 };
-
 const VERDICT: Record<NonNullable<GitReviewComment["verdict"]>, string> = {
 	approved: "Approved",
 	changes_requested: "Requested changes",
 	commented: "Commented",
+};
+const PR_REASON_TEXT: Record<string, string> = {
+	no_github: "This branch has no GitHub remote.",
+	gh_missing: "gh is not installed on the agent's machine.",
+	gh_logged_out: "gh is not logged in on the agent's machine.",
+	gh_error: "Couldn't ask GitHub about this branch.",
 };
 
 const when = (at: string | null) => {
 	const t = at ? Date.parse(at) : Number.NaN;
 	return Number.isNaN(t) ? "" : ago(t);
 };
-
 const btnCls = (
 	mobile: boolean,
 	variant: "primary" | "secondary" | "sm" = "secondary",
@@ -68,6 +74,13 @@ const btnCls = (
 			: variant === "sm"
 				? "d-btn sm"
 				: "d-btn";
+
+const BODY_CLS =
+	"m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-[1.5] text-foreground";
+const EMPTY_CLS = "prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]";
+const BY_CLS = "flex flex-wrap items-baseline gap-2 m-0 mb-1 text-[12.5px]";
+const WHEN_CLS = "text-muted-foreground text-[11.5px] [&_a]:text-inherit";
+const FOOT_CLS = "flex flex-wrap gap-2 mt-2.5";
 
 function StaleBanner({
 	text,
@@ -95,18 +108,29 @@ function StaleBanner({
 	);
 }
 
-const PR_REASON_TEXT: Record<string, string> = {
-	no_github: "This branch has no GitHub remote.",
-	gh_missing: "gh is not installed on the agent's machine.",
-	gh_logged_out: "gh is not logged in on the agent's machine.",
-	gh_error: "Couldn't ask GitHub about this branch.",
-};
-const BODY_CLS =
-	"m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-[1.5] text-foreground";
-const EMPTY_CLS = "prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]";
-const BY_CLS = "flex flex-wrap items-baseline gap-2 m-0 mb-1 text-[12.5px]";
-const WHEN_CLS = "text-muted-foreground text-[11.5px] [&_a]:text-inherit";
-const FOOT_CLS = "flex flex-wrap gap-2 mt-2.5";
+export function PrFileHead({
+	f,
+	showBase,
+	extra,
+}: {
+	f: GitReviewFile;
+	showBase?: boolean;
+	extra?: ReactNode;
+}) {
+	const { dir, name } = splitPath(f.path);
+	const sub = f.oldPath ? `from ${f.oldPath}` : dir.replace(/\/$/, "");
+	return (
+		<>
+			<StatusMark file={asChanged(f)} />
+			<span className="cv-name">
+				{showBase && <span className="cv-base">{name}</span>}
+				{sub && <span className="cv-dir">{sub}</span>}
+			</span>
+			{extra}
+			<Counts file={asChanged(f)} />
+		</>
+	);
+}
 
 export function Busy({
 	busy,
@@ -175,14 +199,13 @@ export function noPrText(r: GitPrReview | undefined, error: unknown): string {
 }
 
 export function ThreadsTruncated({ r }: { r: GitPrReview }) {
-	if (!r.threadsTruncated) return null;
-	return (
+	return r.threadsTruncated ? (
 		<p className="prv-note ds-warn" role="note">
 			Not every review thread or comment is shown here.{" "}
 			<ExtLink href={r.pr?.url || null}>See them all on GitHub</ExtLink> before
 			you approve.
 		</p>
-	);
+	) : null;
 }
 
 export function Summary({
@@ -216,15 +239,13 @@ export function Summary({
 			<ThreadsTruncated r={r} />
 			<section aria-label="Description" className="prv-sec">
 				<h3 className="ds-label-cap mb-1.5">Description</h3>
-				{r.body.trim() ? (
-					<p className={BODY_CLS}>{r.body}</p>
-				) : (
-					<p className={EMPTY_CLS}>No description.</p>
-				)}
+				<p className={r.body.trim() ? BODY_CLS : EMPTY_CLS}>
+					{r.body.trim() ? r.body : "No description."}
+				</p>
 			</section>
 			<section aria-label="Reviews" className="prv-sec">
 				<h3 className="ds-label-cap mb-1.5">Reviews</h3>
-				{r.reviews.length === 0 ? (
+				{!r.reviews.length ? (
 					<p className={EMPTY_CLS}>No reviews yet.</p>
 				) : (
 					<ul className="grid gap-2 m-0 p-0 list-none">
@@ -256,13 +277,11 @@ export function Summary({
 }
 
 export function Checks({ checks }: { checks: GitCheck[] }) {
-	if (checks.length === 0)
-		return <p className={EMPTY_CLS}>No checks reported</p>;
+	if (!checks.length) return <p className={EMPTY_CLS}>No checks reported</p>;
 	const rank = { fail: 0, pending: 1, pass: 2, skipped: 3 };
-	const list = [...checks].sort((a, b) => rank[a.state] - rank[b.state]);
 	return (
 		<CheckList
-			checks={list}
+			checks={[...checks].sort((a, b) => rank[a.state] - rank[b.state])}
 			className="grid gap-2 m-0 p-0 list-none text-[13px]"
 		/>
 	);
@@ -306,10 +325,8 @@ export function TextBox({
 				disabled={busy}
 				// biome-ignore lint/a11y/noAutofocus: opened by the operator's tap
 				autoFocus={focus}
-				onChange={(e) => setText(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Escape") onCancel();
-				}}
+				onChange={(e) => setText(e.currentTarget.value)}
+				onKeyDown={(e) => e.key === "Escape" && onCancel()}
 			/>
 			<div className={`prv-box-foot ${FOOT_CLS} justify-end`}>
 				<button
@@ -364,11 +381,10 @@ export function Thread({
 	});
 	const stale = !!reply.text && reply.head !== r.head;
 	const first = t.comments[0];
-	const label = `Thread by ${first?.author ?? "someone"}${t.resolved ? ", resolved" : ""}`;
 	return (
 		<section
 			className={`prv-thread max-w-[760px] px-3.5 py-3 border border-border rounded-[10px] shadow-(--ds-shadow-xs,0_1px_2px_rgba(0,0,0,0.04)) text-foreground ${t.resolved ? "bg-muted" : "bg-card"}`}
-			aria-label={label}
+			aria-label={`Thread by ${first?.author ?? "someone"}${t.resolved ? ", resolved" : ""}`}
 			data-review-thread={t.id}
 			tabIndex={-1}
 		>
@@ -535,6 +551,7 @@ export function FileReview({
 		target?.scrollIntoView({ block: "center" });
 		target?.focus({ preventScroll: true });
 	}, [thread, q.data, q.error]);
+
 	const setDraft = (anchor: string | null) =>
 		setNote({
 			head: anchor ? (r.head ?? "") : note.head,
@@ -566,7 +583,6 @@ export function FileReview({
 			!note.anchor ||
 			file.binary ||
 			file.tooLarge);
-
 	const shown =
 		file.binary || file.tooLarge || patch === null || !!parsed || !!q.error;
 	const loose = useMemo(() => {
@@ -581,6 +597,7 @@ export function FileReview({
 		for (const [k, list] of threads.at) if (!rows.has(k)) out.push(...list);
 		return out;
 	}, [threads, parsed, shown]);
+
 	let body: ReactNode;
 	if (file.binary)
 		body = <p className="cv-placeholder">Binary file, not shown.</p>;
@@ -660,14 +677,14 @@ export function FileReview({
 												note,
 											)
 										}
-										onSend={(text) =>
+										onSend={(body) =>
 											write(agent.id, "comment", {
 												number,
 												head: r.head!,
 												path: file.path,
 												line,
 												side,
-												body: text,
+												body,
 											})
 										}
 									/>
@@ -686,6 +703,7 @@ export function FileReview({
 				<span className="ds-sr">Loading diff</span>
 			</div>
 		);
+
 	return (
 		<div className="prv-file-body" ref={root}>
 			{r.head && (
@@ -777,15 +795,14 @@ const EVENTS: {
 	},
 ];
 
+export type ReviewDraft = Pick<GitReviewParams, "event" | "body"> & {
+	head: string | null;
+};
 export const EMPTY_REVIEW_DRAFT = {
 	event: "comment",
 	body: "",
 	head: null,
 } satisfies ReviewDraft;
-
-export type ReviewDraft = Pick<GitReviewParams, "event" | "body"> & {
-	head: string | null;
-};
 
 export function ReviewForm({
 	agentId,
@@ -844,7 +861,7 @@ export function ReviewForm({
 					onDraft({
 						...draft,
 						head: draft.head ?? target.head,
-						body: e.target.value,
+						body: e.currentTarget.value,
 					})
 				}
 			/>
