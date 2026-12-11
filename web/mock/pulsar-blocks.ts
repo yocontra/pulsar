@@ -9,7 +9,9 @@ export const parseJsonLines = <T>(raw: string): T[] =>
 	raw
 		.trim()
 		.split("\n")
-		.map((l) => JSON.parse(l.replaceAll("\\`", "`")) as T);
+		.map(
+			(l) => JSON.parse(l.replaceAll("\\`", "`").replaceAll("\\$", "$")) as T,
+		);
 
 export function pulsarClaudeLog(): string {
 	let clock = T0;
