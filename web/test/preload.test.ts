@@ -32,12 +32,7 @@ beforeAll(() => {
 			cursor: null,
 		};
 		const body = u.startsWith("/api/v1/bootstrap")
-			? {
-					hello: { ok: true },
-					tree: empty,
-					attention: empty,
-					recent: empty,
-				}
+			? { hello: { ok: true }, tree: empty, attention: empty, recent: empty }
 			: empty;
 		return new Response(JSON.stringify(body), {
 			status: 200,
@@ -46,36 +41,35 @@ beforeAll(() => {
 	};
 });
 afterAll(() => {
-	g.fetch = saved.fetch;
-	g.localStorage = saved.localStorage;
-	g.location = saved.location;
+	Object.assign(g, saved);
 	delete g.__pulsarPreload;
 });
 
 function runPreload() {
 	calls.length = 0;
-	const src = readFileSync(
-		join(import.meta.dir, "..", "public", "preload.js"),
-		"utf8",
-	);
-	new Function(src)();
+	new Function(
+		readFileSync(join(import.meta.dir, "..", "public", "preload.js"), "utf8"),
+	)();
 	return [...calls];
 }
 
 describe("data preload", () => {
-	test("the app's first reads use the preloaded responses, each once", async () => {
+	test("consumes preloaded bootstrap/children once, expands default tree, preloads deep links, validates tokens", async () => {
 		store.set("pulsar.sort", JSON.stringify("busy"));
 		store.set(
 			"pulsar.expanded.machines",
 			JSON.stringify(["m:abc", "m:abc/p:my app"]),
 		);
-		const started = runPreload();
-		expect(started).toEqual([
+		expect(runPreload()).toEqual([
 			"/api/v1/bootstrap?group=machines&sort=busy&limit=100",
 			"/api/v1/tree/m%3Aabc/children?sort=busy",
 			"/api/v1/tree/m%3Aabc%2Fp%3Amy%20app/children?sort=busy",
 		]);
-		const { defs } = await import("../src/data/queries.ts");
+		const { defs, expandNextTree, transcriptDef } = await import(
+			"../src/data/queries.ts"
+		);
+		const { keys } = await import("../src/data/keys.ts");
+		const { takePreload } = await import("../src/api/client.ts");
 		const client = new QueryClient();
 		const signal = new AbortController().signal;
 		calls.length = 0;
@@ -90,18 +84,12 @@ describe("data preload", () => {
 		expect(calls).toEqual([]);
 		await defs.attention().queryFn({ signal });
 		expect(calls).toEqual(["/api/v1/attention"]);
-	});
 
-	test("a first visit asks for the default branches with the tree, as the app does", async () => {
 		store.delete("pulsar.sort");
 		store.delete("pulsar.expanded.machines");
 		expect(runPreload()).toEqual([
 			"/api/v1/bootstrap?group=machines&sort=needs&limit=100&expand=default",
 		]);
-		const { defs, expandNextTree } = await import("../src/data/queries.ts");
-		const { keys } = await import("../src/data/keys.ts");
-		const client = new QueryClient();
-		const signal = new AbortController().signal;
 		calls.length = 0;
 		expandNextTree("default");
 		g.__pulsarPreload = new Map([
@@ -127,15 +115,9 @@ describe("data preload", () => {
 				},
 			],
 		]);
-		const top = await defs
-			.tree(client, "machines", "", "needs")
-			.queryFn({ signal });
-		expect(calls).toEqual([]);
-		expect(top).toEqual({
-			items: [{ id: "m:1" }],
-			total: 1,
-			nextCursor: null,
-		} as never);
+		expect(
+			await defs.tree(client, "machines", "", "needs").queryFn({ signal }),
+		).toEqual({ items: [{ id: "m:1" }], total: 1, nextCursor: null } as never);
 		expect(client.getQueryData(keys.children("m:1", "", "needs"))).toEqual({
 			items: [{ id: "m:1/p:a" }],
 			total: 1,
@@ -143,20 +125,15 @@ describe("data preload", () => {
 		});
 		await defs.tree(client, "machines", "", "needs").queryFn({ signal });
 		expect(calls).toEqual(["/api/v1/tree?group=machines&sort=needs&limit=100"]);
-	});
 
-	test("a link to a session preloads its row and newest page; the session uses them", async () => {
 		store.set("pulsar.expanded.machines", "[]");
 		loc.hash = "#/a/claude%3Aabc%2F1";
-		const started = runPreload();
+		const deep = runPreload();
 		loc.hash = "";
-		expect(started.slice(-2)).toEqual([
+		expect(deep.slice(-2)).toEqual([
 			"/api/v1/agents/claude%3Aabc%2F1",
 			"/api/v1/agents/claude%3Aabc%2F1/transcript",
 		]);
-		const { defs, transcriptDef } = await import("../src/data/queries.ts");
-		const client = new QueryClient();
-		const signal = new AbortController().signal;
 		calls.length = 0;
 		await defs.agent("claude:abc/1").queryFn({ signal });
 		await transcriptDef(
@@ -171,6 +148,7 @@ describe("data preload", () => {
 		runPreload();
 		loc.hash = "";
 		calls.length = 0;
+		let flushed = false;
 		await transcriptDef(
 			client,
 			"claude:abc/1",
@@ -179,7 +157,6 @@ describe("data preload", () => {
 			() => "s0",
 		).queryFn({ signal });
 		expect(calls).toEqual([]);
-		let flushed = false;
 		await transcriptDef(
 			client,
 			"claude:abc/1",
@@ -193,12 +170,8 @@ describe("data preload", () => {
 		expect(calls).toEqual([
 			"/api/v1/agents/claude%3Aabc%2F1/transcript?stream=s1",
 		]);
-	});
 
-	test("a different token, a stale preload, or an unknown sort is not used", async () => {
-		const { takePreload } = await import("../src/api/client.ts");
 		store.set("pulsar.sort", JSON.stringify("<script>"));
-		store.set("pulsar.expanded.machines", "[]");
 		store.set("pulsar.session", "tok-1");
 		expect(runPreload()).toContain(
 			"/api/v1/bootstrap?group=machines&sort=needs&limit=100",

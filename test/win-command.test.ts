@@ -22,8 +22,8 @@ const file = (name: string, body: string) => {
 	return p;
 };
 
-describe("shebangInterpreter", () => {
-	test("/bin/sh, env X, a Windows path, none", () => {
+describe("Windows command resolution and shell wrapping", () => {
+	test("shebangInterpreter sync/async and non-Windows pass-through", async () => {
 		expect(shebangInterpreter(file("a", "#!/bin/sh\necho\n"))).toBe("sh");
 		expect(shebangInterpreter(file("b", "#!/usr/bin/env node\n"))).toBe("node");
 		expect(shebangInterpreter(file("c", "#!C:\\node\\node.exe\n"))).toBe(
@@ -31,40 +31,29 @@ describe("shebangInterpreter", () => {
 		);
 		expect(shebangInterpreter(file("d", "echo hi\n"))).toBeNull();
 		expect(shebangInterpreter(join(dir, "missing"))).toBeNull();
-	});
-
-	test("async interpreter lookup matches sync", async () => {
 		expect(await shebangInterpreterAsync(file("aa", "#!/bin/sh\n"))).toBe("sh");
 		expect(
 			await shebangInterpreterAsync(file("bb", "#!/usr/bin/env python3\n")),
 		).toBe("python3");
 		expect(await shebangInterpreterAsync(join(dir, "missing"))).toBeNull();
+		if (process.platform !== "win32") {
+			expect(platformCommand("gh", ["pr", "view"])).toEqual({
+				cmd: "gh",
+				args: ["pr", "view"],
+			});
+			expect(await platformCommandAsync("gh", ["pr", "view"])).toEqual({
+				cmd: "gh",
+				args: ["pr", "view"],
+			});
+		}
 	});
-});
 
-test.skipIf(process.platform === "win32")(
-	"platformCommand leaves commands alone off Windows",
-	async () => {
-		expect(platformCommand("gh", ["pr", "view"])).toEqual({
-			cmd: "gh",
-			args: ["pr", "view"],
-		});
-		expect(await platformCommandAsync("gh", ["pr", "view"])).toEqual({
-			cmd: "gh",
-			args: ["pr", "view"],
-		});
-	},
-);
-
-describe("Windows command resolution and shell wrapping", () => {
-	test("envValue matches variable names case-insensitively", () => {
+	test("envValue, resolveCommandAsync PATHEXT priority, and cmdShellCommand escaping", async () => {
 		expect(
 			envValue({ COMSPEC: "C:\\Windows\\System32\\cmd.exe" }, "ComSpec"),
 		).toBe("C:\\Windows\\System32\\cmd.exe");
 		expect(envValue({ Path: "C:\\bin" }, "PATH")).toBe("C:\\bin");
-	});
 
-	test("resolveCommandAsync prefers PATHEXT in same dir while honoring earlier PATH dirs", async () => {
 		const binA = join(dir, "binA");
 		const binB = join(dir, "binB");
 		mkdirSync(binA, { recursive: true });
@@ -73,16 +62,11 @@ describe("Windows command resolution and shell wrapping", () => {
 		writeFileSync(join(binA, "tool.cmd"), "@echo off\r\n");
 		writeFileSync(join(binA, "early"), "#!/bin/sh\n");
 		writeFileSync(join(binB, "early.cmd"), "@echo off\r\n");
-		const env = {
-			PATH: [binA, binB].join(delimiter),
-			PATHEXT: ".exe;.cmd",
-		};
+		const env = { PATH: [binA, binB].join(delimiter), PATHEXT: ".exe;.cmd" };
 		expect(await resolveCommandAsync("tool", env)).toBe(join(binA, "tool.cmd"));
 		expect(await resolveCommandAsync("early", env)).toBe(join(binA, "early"));
 		expect(await resolveCommandAsync("missing-cmd", env)).toBeUndefined();
-	});
 
-	test("cmdShellCommand double-escapes batch scripts and rejects control newlines", () => {
 		const cmdWrapped = cmdShellCommand(
 			"C:\\Users\\Ada\\.local\\bin\\pulsar.cmd",
 			["a&b"],
@@ -92,15 +76,10 @@ describe("Windows command resolution and shell wrapping", () => {
 		expect(cmdWrapped.cmd).toBe("C:\\Windows\\System32\\cmd.exe");
 		expect(cmdWrapped.windowsVerbatimArguments).toBe(true);
 		expect(cmdWrapped.args[3]).toContain("^^^&");
-
-		const batWrapped = cmdShellCommand(
-			"C:\\tools\\run.bat",
-			["a&b"],
-			"C:\\tools\\run.bat",
-			{},
-		);
-		expect(batWrapped.args[3]).toContain("^^^&");
-
+		expect(
+			cmdShellCommand("C:\\tools\\run.bat", ["a&b"], "C:\\tools\\run.bat", {})
+				.args[3],
+		).toContain("^^^&");
 		expect(() =>
 			cmdShellCommand("tool.cmd", ["bad\narg"], "tool.cmd", {}),
 		).toThrow();

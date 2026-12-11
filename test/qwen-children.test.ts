@@ -18,15 +18,13 @@ import {
 } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
-test("Qwen child archive shows only that child's tools, replies and visible reasoning", () => {
-	const actor = "general-purpose-call-1",
-		root = "one",
-		cwd = "/work";
-	function row(type: string, part: object, fields: object = {}) {
-		return JSON.stringify({
-			sessionId: root,
+test("Qwen child archive parses only target child and redacts credentials/signatures", () => {
+	const actor = "general-purpose-call-1";
+	const row = (type: string, part: object, fields: object = {}) =>
+		JSON.stringify({
+			sessionId: "one",
 			agentId: actor,
-			cwd,
+			cwd: "/work",
 			isSidechain: true,
 			uuid: crypto.randomUUID(),
 			timestamp: "2026-11-30T12:00:00Z",
@@ -34,7 +32,6 @@ test("Qwen child archive shows only that child's tools, replies and visible reas
 			message: { parts: [part] },
 			...fields,
 		});
-	}
 	const chunk = [
 		row("user", { text: "request" }),
 		row("assistant", {
@@ -62,9 +59,9 @@ test("Qwen child archive shows only that child's tools, replies and visible reas
 			{ sessionId: "other" },
 			{ cwd: "/other" },
 			{ isSidechain: false },
-		].map((fields) => row("assistant", { text: "wrong" }, fields)),
+		].map((f) => row("assistant", { text: "wrong" }, f)),
 	].join("\n");
-	const events = qwenChildEvents(chunk, newParseState(), root, actor, cwd);
+	const events = qwenChildEvents(chunk, newParseState(), "one", actor, "/work");
 	expect(events.filter((e) => e.kind === "text").map((e) => e.text)).toEqual([
 		"request",
 		"reply",
@@ -80,14 +77,14 @@ test("Qwen child archive shows only that child's tools, replies and visible reas
 	);
 });
 
-test("Qwen recovers the same child addresses from a native journal with no bridge index", async () => {
-	const h = await startDaemon(),
-		svc = h.daemon.service;
+test("Qwen recovers child addresses from native journal without bridge index", async () => {
+	const h = await startDaemon();
+	const svc = h.daemon.service;
 	const previous = process.env.QWEN_RUNTIME_DIR;
 	process.env.QWEN_RUNTIME_DIR = join(h.home, "qwen");
-	const root = crypto.randomUUID(),
-		cwd = await realpath(h.home),
-		parentId = `qwen:${root}`;
+	const root = crypto.randomUUID();
+	const cwd = await realpath(h.home);
+	const parentId = `qwen:${root}`;
 	const parent = agentRecord({
 		id: parentId,
 		harness: "qwen",
@@ -96,11 +93,14 @@ test("Qwen recovers the same child addresses from a native journal with no bridg
 		meta: { acp: "1", acpResume: "1" },
 		status: "gone",
 	});
-	const project = await qwenProject(cwd, process.env),
-		dir = join(project.directory, "subagents", root);
-	const bg = "task-a",
-		nested = "task-n",
-		fg = "task-b";
+	const dir = join(
+		(await qwenProject(cwd, process.env)).directory,
+		"subagents",
+		root,
+	);
+	const bg = "task-a";
+	const nested = "task-n";
+	const fg = "task-b";
 	try {
 		await mkdir(dir, { recursive: true });
 		async function fixture(id: string, meta: object = {}, record: object = {}) {
@@ -123,16 +123,7 @@ test("Qwen recovers the same child addresses from a native journal with no bridg
 			);
 			await writeFile(
 				`${base}.jsonl`,
-				`${JSON.stringify({
-					sessionId: root,
-					cwd,
-					agentId: id,
-					isSidechain: true,
-					uuid: crypto.randomUUID(),
-					type: "user",
-					message: { parts: [{ text: `private ${id}` }] },
-					...record,
-				})}\n`,
+				`${JSON.stringify({ sessionId: root, cwd, agentId: id, isSidechain: true, uuid: crypto.randomUUID(), type: "user", message: { parts: [{ text: `private ${id}` }] }, ...record })}\n`,
 			);
 		}
 		await fixture(bg);
@@ -147,19 +138,23 @@ test("Qwen recovers the same child addresses from a native journal with no bridg
 			join(dir, `agent-${bg}.meta.json`),
 			join(dir, "agent-task-link.meta.json"),
 		);
+
 		new SessionHistory(svc.store, svc.machineId).remember(parent);
 		const archived = await svc.subagents.list(parentId);
 		expect(archived.items.map((r) => r.id).sort()).toEqual(
-			[bg, fg, nested].map((id) => `${parentId}/sub:${hash(id)}`).sort(),
+			[bg, fg, nested].map((i) => `${parentId}/sub:${hash(i)}`).sort(),
 		);
-		for (const r of archived.items) {
-			expect(r.archived).toBe(true);
-			expect(r.canStop).toBe(false);
-			expect(r.parentMessageRecipient).toBeUndefined();
-		}
-		const id = `${parentId}/sub:${hash(bg)}`,
-			page = await svc.transcripts.page(id);
-		expect(page.events.map((e) => e.text)).toEqual([`private ${bg}`]);
+		for (const r of archived.items)
+			expect([r.archived, r.canStop, r.parentMessageRecipient]).toEqual([
+				true,
+				false,
+				undefined,
+			]);
+		const id = `${parentId}/sub:${hash(bg)}`;
+		expect((await svc.transcripts.page(id)).events.map((e) => e.text)).toEqual([
+			`private ${bg}`,
+		]);
+
 		const client = await agentClient(
 			registration({
 				harness: "qwen",
@@ -190,19 +185,20 @@ test("Qwen recovers the same child addresses from a native journal with no bridg
 				'task_id "task-a"',
 			);
 			expect(parentMessageRecipient(parentId, hash(bg), fg)).toBeUndefined();
+
 			const user = { kind: "human", login: "op", node: "test" } as const;
 			await expect(
-				svc.app.send(user, { ids: [id], body: "forward exactly" }),
+				svc.app.send(user, { ids: [id], body: "forward" }),
 			).rejects.toMatchObject({ code: "subagent_unreachable" });
 			const sent = await svc.app.send(user, {
 				ids: [id],
 				viaParent: true,
-				body: "forward exactly",
+				body: "forward",
 			});
 			if (sent.dryRun) throw Error("expected delivery");
 			expect(sent.receipts.map((r) => r.agentId)).toEqual([parentId]);
 			expect(sent.message.body).toContain('task_id "task-a"');
-			expect(sent.message.body.endsWith("\n\nforward exactly")).toBeTrue();
+			expect(sent.message.body.endsWith("\n\nforward")).toBeTrue();
 		} finally {
 			client.client.close();
 		}

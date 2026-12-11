@@ -14,7 +14,7 @@ import {
 	startDaemon,
 } from "./helpers.ts";
 
-test("Qwen hook binds each invocation to its actor, input, root and immutable parent chain", async () => {
+test("Qwen hook binds invocation to actor, input, root, parent chain, and task stop", async () => {
 	const h = await startDaemon();
 	const scope = new QwenToolScopes(h.home, "transport");
 	try {
@@ -29,21 +29,24 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 		expect(env.QWEN_CODE_SYSTEM_DEFAULTS_PATH).toBe(
 			"/private/operator-defaults.json",
 		);
-		const path = env.QWEN_CODE_SYSTEM_SETTINGS_PATH!;
-		const config = JSON.parse(await readFile(path, "utf8")).hooks.PreToolUse[0]
-			.hooks[0];
+		const cfg = JSON.parse(
+			await readFile(env.QWEN_CODE_SYSTEM_SETTINGS_PATH!, "utf8"),
+		).hooks.PreToolUse[0].hooks[0];
 		const children = new AcpChildren("qwen", root, () => {});
 		await mkdir(dirname(acpTranscriptPath("qwen", root)), { recursive: true });
 		await scope.bind(root, children);
-		expect(await readFile(path, "utf8")).toBe("{}");
-		async function hook(
+		expect(await readFile(env.QWEN_CODE_SYSTEM_SETTINGS_PATH!, "utf8")).toBe(
+			"{}",
+		);
+
+		const hook = async (
 			event: string,
 			data: Record<string, unknown>,
-			authorized = true,
-		) {
-			const res = await fetch(config.url, {
+			auth = true,
+		) => {
+			const res = await fetch(cfg.url, {
 				method: "POST",
-				headers: authorized ? config.headers : {},
+				headers: auth ? cfg.headers : {},
 				body: JSON.stringify({
 					session_id: root,
 					hook_event_name: event,
@@ -51,7 +54,7 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 				}),
 			});
 			return res.ok ? res.json() : res.status;
-		}
+		};
 		const birth = async (call: string, parent?: string, background = false) => {
 			await hook("PreToolUse", {
 				agent_id: parent,
@@ -59,7 +62,7 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 				tool_call_id: call,
 				tool_input: {
 					description: "Twin",
-					prompt: `Own task ${call}`,
+					prompt: `Own ${call}`,
 					run_in_background: background,
 				},
 			});
@@ -68,32 +71,34 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 				agent_id: `task-${call}`,
 			});
 		};
-		const child = "task-a",
-			nested = "task-n";
+		const child = "task-a";
+		const nested = "task-n";
+		const target = "task-b";
 		await birth("a");
 		await birth("b", undefined, true);
 		await birth("n", child);
 		expect(children.ownedBy(nested, child)).toBe(true);
+
 		const args = { to: "peer", body: "exact body" };
-		async function issue(actor?: string, session_id = root) {
-			const frame = {
-				session_id,
-				agent_id: actor,
-				tool_name: "mcp__pulsar__send",
-				tool_input: args,
-			};
-			const out = (await hook("PreToolUse", frame)) as {
-				hookSpecificOutput?: { updatedInput?: { _pulsarQwen?: string } };
-			};
-			return out.hookSpecificOutput?.updatedInput?._pulsarQwen;
-		}
+		const issue = async (actor?: string, session_id = root) =>
+			(
+				(await hook("PreToolUse", {
+					session_id,
+					agent_id: actor,
+					tool_name: "mcp__pulsar__send",
+					tool_input: args,
+				})) as {
+					hookSpecificOutput?: { updatedInput?: { _pulsarQwen?: string } };
+				}
+			).hookSpecificOutput?.updatedInput?._pulsarQwen;
+
 		expect(await hook("PreToolUse", {}, false)).toBe(403);
 		expect(await issue("task-unseen")).toBeUndefined();
 		expect(await issue(root)).toBeUndefined();
 		expect(await issue(undefined, "other")).toBeUndefined();
-		for (const actor of [undefined, child, "task-b", nested]) {
-			const id = await issue(actor),
-				proof = acpToolProof("transport", id, "send", args);
+		for (const actor of [undefined, child, target, nested]) {
+			const id = await issue(actor);
+			const proof = acpToolProof("transport", id, "send", args);
 			expect(
 				await scope.consume(
 					id,
@@ -104,7 +109,7 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 			expect(await scope.consume(id, proof, "send")).toBe(actor ?? root);
 			expect(await scope.consume(id, proof, "send")).toBeUndefined();
 		}
-		const target = "task-b";
+
 		const task = {
 			kind: "agent",
 			id: target,
@@ -112,17 +117,17 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 			isBackgrounded: true,
 			toolUseId: "b",
 		};
-		const commands: Record<string, string>[] = [];
-		let status: unknown = { sessionId: root, tasks: [task] },
-			ack: unknown = { cancelled: true, status: "running" };
-		const request = async (method: string, params: Record<string, string>) => {
-			if (method === "qwen/status/session/tasks") return status;
-			expect(method).toBe("qwen/control/session/task/cancel");
-			commands.push(params);
+		const cmds: Record<string, string>[] = [];
+		let status: unknown = { sessionId: root, tasks: [task] };
+		let ack: unknown = { cancelled: true, status: "running" };
+		const req = async (m: string, p: Record<string, string>) => {
+			if (m === "qwen/status/session/tasks") return status;
+			expect(m).toBe("qwen/control/session/task/cancel");
+			cmds.push(p);
 			return ack;
 		};
-		expect(await scope.stop(root, request)).toBe("not-running");
-		expect(await scope.stop(child, request)).toBe("not-running");
+		expect(await scope.stop(root, req)).toBe("not-running");
+		expect(await scope.stop(child, req)).toBe("not-running");
 		for (const tasks of [
 			[{ ...task, id: child }],
 			[task, task],
@@ -131,20 +136,21 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 			[{ ...task, isBackgrounded: false }],
 		]) {
 			status = { sessionId: root, tasks };
-			expect(await scope.stop(target, request)).toBe("not-running");
+			expect(await scope.stop(target, req)).toBe("not-running");
 		}
 		status = { sessionId: "another", tasks: [task] };
-		expect(await scope.stop(target, request)).toBe("unsupported");
-		expect(commands).toBeEmpty();
+		expect(await scope.stop(target, req)).toBe("unsupported");
+		expect(cmds).toBeEmpty();
 		status = { sessionId: root, tasks: [task] };
-		expect(await scope.stop(target, request)).toBe("pending");
+		expect(await scope.stop(target, req)).toBe("pending");
 		ack = { cancelled: true, status: "cancelled" };
-		expect(await scope.stop(target, request)).toBe("interrupted");
-		expect(commands).toEqual(
+		expect(await scope.stop(target, req)).toBe("interrupted");
+		expect(cmds).toEqual(
 			Array(2).fill({ sessionId: root, taskKind: "agent", taskId: target }),
 		);
+
 		const prior = await issue(nested);
-		await birth("a", "task-b");
+		await birth("a", target);
 		expect(
 			await scope.consume(
 				prior,
@@ -154,7 +160,7 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 		).toBeUndefined();
 		expect(await issue(child)).toBeUndefined();
 		expect(await issue(nested)).toBeUndefined();
-		expect(await issue("task-b")).toBeString();
+		expect(await issue(target)).toBeString();
 		await children.flush();
 	} finally {
 		scope.close();
@@ -163,7 +169,7 @@ test("Qwen hook binds each invocation to its actor, input, root and immutable pa
 	}
 });
 
-test("previous Qwen workers and borrowed CLI roots cannot perform unscoped agent operations", async () => {
+test("previous Qwen workers and borrowed CLI roots cannot perform unscoped operations", async () => {
 	const h = await startDaemon();
 	const clients: DaemonClient[] = [];
 	try {
@@ -173,8 +179,7 @@ test("previous Qwen workers and borrowed CLI roots cannot perform unscoped agent
 			meta: { acp: "1" },
 			pid: process.pid,
 		});
-		const host = await agentClient(reg);
-		clients.push(host.client);
+		clients.push((await agentClient(reg)).client);
 		const oldMcp = new DaemonClient();
 		clients.push(oldMcp);
 		await oldMcp.connect(false);
@@ -190,12 +195,12 @@ test("previous Qwen workers and borrowed CLI roots cannot perform unscoped agent
 		).toContain("scoped");
 		const oldCli = await agentClient({ ...reg, role: "cli" });
 		clients.push(oldCli.client);
-		for (const method of ["inbox", "whoami", "set_identity", "send"])
-			expect(
-				(await rejectionOf(oldCli.client.call(method, {}))).message,
-			).toContain("verify");
+		for (const m of ["inbox", "whoami", "set_identity", "send"])
+			expect((await rejectionOf(oldCli.client.call(m, {}))).message).toContain(
+				"verify",
+			);
 	} finally {
-		for (const client of clients) client.close();
+		for (const c of clients) c.close();
 		await h.daemon.stop();
 		h.cleanup();
 	}

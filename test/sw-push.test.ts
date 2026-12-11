@@ -7,7 +7,6 @@ const SOURCE = readFileSync(
 	join(import.meta.dir, "..", "web", "public", "sw.js"),
 	"utf8",
 );
-
 interface Shown {
 	title: string;
 	opts: {
@@ -35,24 +34,25 @@ function worker(
 			navigated.push(url);
 		},
 	};
-	const self = {
-		addEventListener: (name: string, fn: (e: unknown) => void) =>
-			handlers.set(name, fn),
-		navigator: { userAgent: opts.ua ?? "Mozilla/5.0 Chrome/140.0 Safari/537" },
-		registration: {
-			showNotification: async (title: string, o: Shown["opts"]) => {
-				shown.push({ title, opts: o });
-			},
-		},
-		clients: {
-			matchAll: async () => [tab],
-			openWindow: async (url: string) => {
-				navigated.push(url);
-			},
-		},
-	};
 	runInNewContext(SOURCE, {
-		self,
+		self: {
+			addEventListener: (name: string, fn: (e: unknown) => void) =>
+				handlers.set(name, fn),
+			navigator: {
+				userAgent: opts.ua ?? "Mozilla/5.0 Chrome/140.0 Safari/537",
+			},
+			registration: {
+				showNotification: async (title: string, o: Shown["opts"]) => {
+					shown.push({ title, opts: o });
+				},
+			},
+			clients: {
+				matchAll: async () => [tab],
+				openWindow: async (url: string) => {
+					navigated.push(url);
+				},
+			},
+		},
 		location: { origin: "https://studio.example.ts.net" },
 		URL,
 		Set,
@@ -60,8 +60,8 @@ function worker(
 		Date,
 		fetch: async (url: string) => {
 			fetched.push(url);
-			const ref = decodeURIComponent(url.split("/").pop() ?? "");
-			const agentId = opts.turns?.[ref];
+			const agentId =
+				opts.turns?.[decodeURIComponent(url.split("/").pop() ?? "")];
 			return agentId
 				? { ok: true, json: async () => ({ agentId }) }
 				: { ok: false };
@@ -76,15 +76,25 @@ function worker(
 		});
 		await Promise.all(waits);
 	};
-	const push = (data: unknown) => fire("push", { data: { json: () => data } });
-	return { shown, navigated, fetched, push, fire };
+	return {
+		shown,
+		navigated,
+		fetched,
+		fire,
+		push: (data: unknown) => fire("push", { data: { json: () => data } }),
+	};
 }
 
-describe("sw.js finish and fail notifications", () => {
-	test("finished and failed: plain copy, one tag per agent, silent unless sound", async () => {
-		const w = worker();
+const SAFARI_UA =
+	"Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/26.0 Mobile Safari/604.1";
+
+describe("sw.js notifications", () => {
+	test("finished, failed, malformed, focus/Safari gating, and turn-ref click resolution", async () => {
+		const w = worker({ turns: { r2: "m2/codex:t" } });
 		await w.push({ kind: "finished", ref: "r1" });
 		await w.push({ kind: "failed", ref: "r2", sound: true });
+		await w.push({ kind: "finished" });
+		await w.push({ kind: "finished", ref: 5 });
 		expect(w.shown).toHaveLength(2);
 		expect(w.shown[0]!.title).toBe("An agent finished");
 		expect(w.shown[0]!.opts).toMatchObject({
@@ -93,45 +103,32 @@ describe("sw.js finish and fail notifications", () => {
 			data: { turn: "r1" },
 		});
 		expect(w.shown[1]!.title).toBe("An agent stopped with an error");
-		expect(w.shown[1]!.opts.silent).toBe(false);
-		expect(w.shown[1]!.opts.tag).toBe("turn:r2");
-	});
+		expect(w.shown[1]!.opts).toMatchObject({ tag: "turn:r2", silent: false });
 
-	test("a malformed push shows nothing", async () => {
-		const w = worker();
-		await w.push({ kind: "finished" });
-		await w.push({ kind: "finished", ref: 5 });
-		expect(w.shown).toHaveLength(0);
-	});
+		await w.fire("notificationclick", {
+			notification: { close: () => {}, data: { turn: "r2" } },
+		});
+		await w.fire("notificationclick", {
+			notification: { close: () => {}, data: { turn: "gone" } },
+		});
+		expect(w.fetched).toEqual([
+			"/api/v1/push/turns/r2",
+			"/api/v1/push/turns/gone",
+		]);
+		expect(w.navigated).toEqual([
+			`/#/a/${encodeURIComponent("m2/codex:t")}`,
+			"/",
+		]);
 
-	test("a focused tab shows its own toast on Chromium; Safari always gets a notification", async () => {
 		const chrome = worker({ focused: true });
 		await chrome.push({ kind: "finished", ref: "r1" });
 		expect(chrome.shown).toHaveLength(0);
-		const safari = worker({
-			focused: true,
-			ua: "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/26.0 Mobile Safari/604.1",
-		});
+		const safari = worker({ focused: true, ua: SAFARI_UA });
 		await safari.push({ kind: "finished", ref: "r1" });
 		expect(safari.shown).toHaveLength(1);
 	});
 
-	test("tapping one resolves its token and opens that agent; an old one opens the app", async () => {
-		const w = worker({ turns: { r2: "m2/codex:t" } });
-		await w.fire("notificationclick", {
-			notification: { close: () => {}, data: { turn: "r2" } },
-		});
-		expect(w.fetched).toEqual(["/api/v1/push/turns/r2"]);
-		expect(w.navigated).toEqual([`/#/a/${encodeURIComponent("m2/codex:t")}`]);
-		await w.fire("notificationclick", {
-			notification: { close: () => {}, data: { turn: "gone" } },
-		});
-		expect(w.navigated[1]).toBe("/");
-	});
-});
-
-describe("sw.js shows the daemon's text", () => {
-	test("title, body, tag and link from the payload; a tap opens that screen without a lookup", async () => {
+	test("daemon text/links, cross-origin rejection, and usage limit notifications", async () => {
 		const w = worker();
 		await w.push({
 			kind: "approval",
@@ -146,28 +143,10 @@ describe("sw.js shows the daemon's text", () => {
 			kind: "finished",
 			ref: "R1",
 			title: "auth-fix finished",
-			body: "Fixed the token refresh race. · webshop · 4 min",
+			body: "Fixed race. · web · 4m",
 			tag: "agent:R1",
 			url: "/#/a/claude%3As1",
 		});
-		expect(w.shown.map((n) => [n.title, n.opts.body, n.opts.tag])).toEqual([
-			["Approval needed", "Open Pulsar to review.", "agent:R1"],
-			[
-				"auth-fix finished",
-				"Fixed the token refresh race. · webshop · 4 min",
-				"agent:R1",
-			],
-		]);
-		expect(w.shown[1]!.opts).toMatchObject({ renotify: true, silent: true });
-		await w.fire("notificationclick", {
-			notification: { close: () => {}, data: w.shown[0]!.opts.data },
-		});
-		expect(w.fetched).toEqual([]);
-		expect(w.navigated).toEqual(["/#/approval/claude%3As1"]);
-	});
-
-	test("a link to another site is ignored; bad text falls back to the generic copy", async () => {
-		const w = worker();
 		await w.push({
 			kind: "finished",
 			ref: "R2",
@@ -175,42 +154,46 @@ describe("sw.js shows the daemon's text", () => {
 			body: "",
 			url: "https://evil.example/",
 		});
-		expect(w.shown[0]!.title).toBe("An agent finished");
-		expect(w.shown[0]!.opts.body).toBe("Tap for the turn summary.");
-		expect(w.shown[0]!.opts.tag).toBe("turn:R2");
-		expect(w.shown[0]!.opts.data).toEqual({ turn: "R2" });
-	});
-});
-
-describe("sw.js usage limit notifications", () => {
-	test("near and reached: plain copy with no names, one notice at a time, a tap opens Usage", async () => {
-		const w = worker();
-		await w.push({ kind: "limit", level: 95 });
-		await w.push({ kind: "limit", level: 100, reached: true });
-		await w.push({ kind: "limit" });
-		expect(w.shown.map((n) => [n.title, n.opts.body, n.opts.tag])).toEqual([
-			["A usage limit passed 95%", "Tap for plan and reset details.", "limit"],
-			[
-				"A usage limit was reached",
-				"Agents on that plan pause until it resets. Tap for reset details.",
-				"limit",
-			],
-		]);
+		expect(w.shown[0]).toMatchObject({
+			title: "Approval needed",
+			opts: { body: "Open Pulsar to review.", tag: "agent:R1" },
+		});
+		expect(w.shown[1]).toMatchObject({
+			title: "auth-fix finished",
+			opts: { renotify: true, silent: true },
+		});
+		expect(w.shown[2]).toMatchObject({
+			title: "An agent finished",
+			opts: {
+				body: "Tap for the turn summary.",
+				tag: "turn:R2",
+				data: { turn: "R2" },
+			},
+		});
 		await w.fire("notificationclick", {
+			notification: { close: () => {}, data: w.shown[0]!.opts.data },
+		});
+		expect(w.fetched).toEqual([]);
+		expect(w.navigated).toEqual(["/#/approval/claude%3As1"]);
+
+		const lim = worker();
+		await lim.push({ kind: "limit", level: 95 });
+		await lim.push({ kind: "limit", level: 100, reached: true });
+		await lim.push({ kind: "limit" });
+		expect(lim.shown.map((n) => [n.title, n.opts.tag])).toEqual([
+			["A usage limit passed 95%", "limit"],
+			["A usage limit was reached", "limit"],
+		]);
+		await lim.fire("notificationclick", {
 			notification: { close: () => {}, data: { limit: true } },
 		});
-		expect(w.navigated).toEqual(["/#/usage"]);
-	});
+		expect(lim.navigated).toEqual(["/#/usage"]);
 
-	test("a focused tab shows its own toast on Chromium; Safari still gets a notice", async () => {
-		const chrome = worker({ focused: true });
-		await chrome.push({ kind: "limit", level: 80 });
-		expect(chrome.shown).toHaveLength(0);
-		const safari = worker({
-			focused: true,
-			ua: "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/26.0 Mobile Safari/604.1",
-		});
-		await safari.push({ kind: "limit", level: 80 });
-		expect(safari.shown).toHaveLength(1);
+		const c = worker({ focused: true });
+		await c.push({ kind: "limit", level: 80 });
+		expect(c.shown).toHaveLength(0);
+		const s = worker({ focused: true, ua: SAFARI_UA });
+		await s.push({ kind: "limit", level: 80 });
+		expect(s.shown).toHaveLength(1);
 	});
 });

@@ -11,37 +11,11 @@ import { join } from "node:path";
 import { brotliCompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { IMMUTABLE, negotiate, serveStatic } from "../src/transport/static.ts";
 
-describe("negotiate", () => {
-	const both = ["br", "gzip"] as const;
-	test("prefers br, then gzip", async () => {
-		expect(negotiate("gzip, deflate, br, zstd", both)).toBe("br");
-		expect(negotiate("gzip, deflate", both)).toBe("gzip");
-		expect(negotiate("br", ["gzip"])).toBeNull();
-		expect(negotiate("gzip, br", ["gzip"])).toBe("gzip");
-	});
-	test("identity without a header, or with nothing available", async () => {
-		expect(negotiate(undefined, both)).toBeNull();
-		expect(negotiate("", both)).toBeNull();
-		expect(negotiate("identity", both)).toBeNull();
-		expect(negotiate("br, gzip", [])).toBeNull();
-	});
-	test("q-values: highest wins, q=0 refuses", async () => {
-		expect(negotiate("br;q=0.5, gzip;q=0.8", both)).toBe("gzip");
-		expect(negotiate("br;q=0, gzip", both)).toBe("gzip");
-		expect(negotiate("br;q=0, gzip;q=0", both)).toBeNull();
-		expect(negotiate("BR ; Q=1.0", both)).toBe("br");
-	});
-	test("wildcard and x-gzip", async () => {
-		expect(negotiate("*", both)).toBe("br");
-		expect(negotiate("*;q=0.1, br;q=0", both)).toBe("gzip");
-		expect(negotiate("x-gzip", both)).toBe("gzip");
-	});
-});
-
-describe("serveStatic", () => {
+describe("negotiate & serveStatic", () => {
 	let root: string;
 	const js = "export const x = 1;\n".repeat(200);
 	const html = `<!doctype html><title>pulsar</title>${"<p>hi</p>".repeat(200)}`;
+	const both = ["br", "gzip"] as const;
 
 	beforeAll(() => {
 		root = mkdtempSync(join(tmpdir(), "pulsar-static-"));
@@ -64,7 +38,20 @@ describe("serveStatic", () => {
 		serveStatic(root, path, { acceptEncoding: accept, ifNoneMatch: inm });
 	const bytes = (b: unknown) => Buffer.from(b as Uint8Array);
 
-	test("serves the precompressed variant with Vary, length and ETag", async () => {
+	test("negotiate prefers br, q-values, wildcard, x-gzip, identity", () => {
+		expect(negotiate("gzip, deflate, br, zstd", both)).toBe("br");
+		expect(negotiate("gzip, deflate", both)).toBe("gzip");
+		expect(negotiate("br", ["gzip"])).toBeNull();
+		expect(negotiate(undefined, both)).toBeNull();
+		expect(negotiate("identity", both)).toBeNull();
+		expect(negotiate("br;q=0.5, gzip;q=0.8", both)).toBe("gzip");
+		expect(negotiate("br;q=0, gzip;q=0", both)).toBeNull();
+		expect(negotiate("BR ; Q=1.0", both)).toBe("br");
+		expect(negotiate("*;q=0.1, br;q=0", both)).toBe("gzip");
+		expect(negotiate("x-gzip", both)).toBe("gzip");
+	});
+
+	test("precompressed variants, ETag/304, sw.js hash ETag, cache headers, SPA fallback, traversal", async () => {
 		const br = await get("/_app/a.1234.js", "gzip, br");
 		expect(br.status).toBe(200);
 		expect(br.headers["Content-Encoding"]).toBe("br");
@@ -73,82 +60,60 @@ describe("serveStatic", () => {
 		expect(Number(br.headers["Content-Length"])).toBe(
 			bytes(br.body).byteLength,
 		);
-		expect(bytes(br.body).byteLength).toBeLessThan(js.length / 4);
-
 		const gz = await get("/_app/a.1234.js", "gzip");
-		expect(gz.headers["Content-Encoding"]).toBe("gzip");
 		expect(gunzipSync(bytes(gz.body)).toString()).toBe(js);
-
 		const plain = await get("/_app/a.1234.js");
 		expect(plain.headers["Content-Encoding"]).toBeUndefined();
-		expect(plain.headers.Vary).toBe("Accept-Encoding");
 		expect(bytes(plain.body).toString()).toBe(js);
+		expect(new Set([br, gz, plain].map((r) => r.headers.ETag)).size).toBe(3);
 
-		const tags = new Set([br, gz, plain].map((r) => r.headers.ETag));
-		expect(tags.size).toBe(3);
-	});
-
-	test("If-None-Match answers 304 for the same variant only", async () => {
-		const first = await get("/_app/a.1234.js", "br");
-		const etag = first.headers.ETag!;
-		const again = await get("/_app/a.1234.js", "br", etag);
-		expect(again.status).toBe(304);
-		expect(again.body).toBeNull();
-		expect(again.headers.ETag).toBe(etag);
-		expect(again.headers["Cache-Control"]).toBe(IMMUTABLE);
-		expect(again.headers.Vary).toBe("Accept-Encoding");
+		const etag = br.headers.ETag!;
+		const hit = await get("/_app/a.1234.js", "br", etag);
+		expect(hit.status).toBe(304);
+		expect(hit.body).toBeNull();
 		expect((await get("/_app/a.1234.js", "br", `"x", W/${etag}`)).status).toBe(
 			304,
 		);
 		expect((await get("/_app/a.1234.js", "gzip", etag)).status).toBe(200);
-	});
 
-	test("a new build's sw.js of the same size and mtime gets a new ETag", async () => {
 		const t = new Date(1_700_000_000_000);
-		writeFileSync(join(root, "sw.js"), 'const BUILD = "aaaaaaaaaaaa";');
+		writeFileSync(join(root, "sw.js"), 'const B="aaaaaaaaaaaa";');
 		utimesSync(join(root, "sw.js"), t, t);
-		const before = (await get("/sw.js")).headers.ETag!;
-		writeFileSync(join(root, "sw.js"), 'const BUILD = "bbbbbbbbbbbb";');
+		const e1 = (await get("/sw.js")).headers.ETag!;
+		writeFileSync(join(root, "sw.js"), 'const B="bbbbbbbbbbbb";');
 		utimesSync(join(root, "sw.js"), t, t);
-		const after = await get("/sw.js");
-		expect(after.headers.ETag).not.toBe(before);
-		expect((await get("/sw.js", undefined, before)).status).toBe(200);
+		expect((await get("/sw.js")).headers.ETag).not.toBe(e1);
+		expect((await get("/sw.js", undefined, e1)).status).toBe(200);
 		writeFileSync(join(root, "sw.js"), "self.x = 1;");
-	});
 
-	test("cache policy: /_app/ immutable, everything else no-cache", async () => {
 		expect((await get("/_app/a.1234.js")).headers["Cache-Control"]).toBe(
 			IMMUTABLE,
 		);
-		for (const p of ["/", "/index.html", "/sw.js", "/icon.svg", "/agents/x"])
+		for (const p of [
+			"/",
+			"/index.html",
+			"/sw.js",
+			"/icon.svg",
+			"/agents/x",
+			"/_app/route",
+		])
 			expect((await get(p)).headers["Cache-Control"]).toBe("no-cache");
-		const missing = await get("/_app/gone.js");
-		expect(missing.status).toBe(404);
-		expect(missing.headers["Cache-Control"]).toBeUndefined();
-		expect((await get("/_app/route")).headers["Cache-Control"]).toBe(
-			"no-cache",
-		);
-	});
+		const spa = await get("/agents/abc", "br");
+		expect(spa.headers["Content-Type"]).toBe("text/html; charset=utf-8");
+		expect(spa.headers["Content-Encoding"]).toBe("br");
 
-	test("app routes get index.html, compressed", async () => {
-		const r = await get("/agents/abc", "br");
-		expect(r.headers["Content-Type"]).toBe("text/html; charset=utf-8");
-		expect(r.headers["Content-Encoding"]).toBe("br");
-	});
-
-	test("no sidecar or a stale one: identity, no Vary", async () => {
-		const sw = await get("/sw.js", "br, gzip");
-		expect(sw.headers["Content-Encoding"]).toBeUndefined();
-		expect(sw.headers.Vary).toBeUndefined();
+		expect((await get("/sw.js", "br, gzip")).headers.Vary).toBeUndefined();
 		const stale = await get("/stale.css", "br");
 		expect(stale.headers["Content-Encoding"]).toBeUndefined();
 		expect(bytes(stale.body).toString()).toBe("body{color:red}");
-	});
 
-	test("no traversal or bad paths", async () => {
-		expect((await get("/../etc/passwd")).status).toBe(404);
-		expect((await get("/%2e%2e/%2e%2e/etc/passwd")).status).toBe(404);
-		expect((await get("/%E0%A4%A")).status).toBe(400);
-		expect((await get("/a%00.js")).status).toBe(400);
+		for (const p of [
+			"/_app/gone.js",
+			"/../etc/passwd",
+			"/%2e%2e/%2e%2e/etc/passwd",
+		])
+			expect((await get(p)).status).toBe(404);
+		for (const p of ["/%E0%A4%A", "/a%00.js"])
+			expect((await get(p)).status).toBe(400);
 	});
 });

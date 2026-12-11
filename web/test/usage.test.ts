@@ -19,24 +19,20 @@ import {
 
 const DAY = 86_400_000;
 const FROM = Date.UTC(2026, 10, 13);
-
-function row(p: Partial<UsageRow>): UsageRow {
-	return {
-		machine: "m1",
-		harness: "claude",
-		model: "claude-opus-5-5",
-		t: FROM,
-		input: 0,
-		cacheRead: 0,
-		cacheWrite5m: 0,
-		cacheWrite1h: 0,
-		output: 0,
-		records: 1,
-		cost: 0,
-		...p,
-	};
-}
-
+const row = (p: Partial<UsageRow>): UsageRow => ({
+	machine: "m1",
+	harness: "claude",
+	model: "claude-opus-5-5",
+	t: FROM,
+	input: 0,
+	cacheRead: 0,
+	cacheWrite5m: 0,
+	cacheWrite1h: 0,
+	output: 0,
+	records: 1,
+	cost: 0,
+	...p,
+});
 const report: UsageReport = {
 	period: "7d",
 	from: FROM,
@@ -78,8 +74,8 @@ const report: UsageReport = {
 };
 
 describe("usage model", () => {
-	test("old reports still label API estimates, local inference and unknown cost", () => {
-		const rows = [
+	test("source labels, totals, shares, chart series, cache math, and formatting", () => {
+		const mixed = [
 			row({ cost: 4 }),
 			row({
 				model: "llama|local",
@@ -89,34 +85,31 @@ describe("usage model", () => {
 			}),
 			row({ model: "unknown", cost: null }),
 		];
-		expect(usageSourceLabel("cost", rows)).toBe(
+		expect(usageSourceLabel("cost", mixed)).toBe(
 			"API estimate · Local inference · Cost unavailable",
 		);
-		expect(usageSourceLabel("tokens", rows)).toBe(
+		expect(usageSourceLabel("tokens", mixed)).toBe(
 			"reported tokens · local tokens",
 		);
 		expect(
 			usageSourceLabel("cost", [row({ cost: 0.5, costSource: "reported" })]),
 		).toBe("Agent-reported cost");
-	});
 
-	test("totals leave unpriced responses out of the cost and say which", () => {
-		const all = { machine: null, harness: null };
-		const t = totals(report, report.rows, all);
+		const t = totals(report, report.rows, { machine: null, harness: null });
 		expect(t.cost).toBeCloseTo(4.2, 6);
-		expect(t.unpricedRecords).toBe(3);
+		expect([t.unpricedRecords, t.sessions]).toEqual([3, 3]);
 		expect(t.unpricedModels).toEqual(["gpt-6"]);
-		expect(t.sessions).toBe(3);
-		const codex = { machine: null, harness: "codex" };
-		expect(totals(report, filterRows(report.rows, codex), codex).sessions).toBe(
-			1,
-		);
-		const m1 = { machine: "m1", harness: null };
-		expect(filterRows(report.rows, m1)).toHaveLength(2);
-	});
+		expect(
+			totals(
+				report,
+				filterRows(report.rows, { machine: null, harness: "codex" }),
+				{ machine: null, harness: "codex" },
+			).sessions,
+		).toBe(1);
+		expect(
+			filterRows(report.rows, { machine: "m1", harness: null }),
+		).toHaveLength(2);
 
-	test("cost and cache savings by type include default long-context pricing", () => {
-		const model = "claude-haiku-5-5";
 		const counts = {
 			input: 60_000,
 			cacheRead: 50_000,
@@ -124,40 +117,45 @@ describe("usage model", () => {
 			cacheWrite5m: 0,
 			cacheWrite1h: 0,
 		};
-		const rows = [row({ ...counts, model, longContext: counts, cost: 0.035 })];
 		const rate = {
-			model,
+			model: "claude-haiku-5-5",
 			input: 0.1,
 			output: 0.5,
 			cacheRead: 0.01,
 			cacheWrite5m: 0.125,
 			cacheWrite1h: 0.2,
 		};
-		const standard = [{ ...rate, source: "default" as const }];
-		const custom = [{ ...rate, source: "custom" as const }];
-		const parts = costByType(rows, standard);
-		expect(Object.values(parts).reduce((a, b) => a + b)).toBeCloseTo(0.035);
-		expect(cacheSavings(rows, standard)).toBeCloseTo(0.0225);
-		expect(cacheSavings(rows, custom)).toBeCloseTo(0.0045);
-	});
+		const lcRows = [
+			row({ ...counts, model: rate.model, longContext: counts, cost: 0.035 }),
+		];
+		expect(
+			Object.values(
+				costByType(lcRows, [{ ...rate, source: "default" }]),
+			).reduce((a, b) => a + b),
+		).toBeCloseTo(0.035);
+		expect(cacheSavings(lcRows, [{ ...rate, source: "default" }])).toBeCloseTo(
+			0.0225,
+		);
+		expect(cacheSavings(lcRows, [{ ...rate, source: "custom" }])).toBeCloseTo(
+			0.0045,
+		);
 
-	test("shares per harness and model follow the metric", () => {
-		const cost = byHarness(report.rows, "cost");
-		expect(cost[0]!.key).toBe("claude");
-		expect(cost[0]!.share).toBe(1);
-		const tokens = byModel(report.rows, "tokens");
-		expect(tokens.map((g) => g.key)).toEqual(["claude-opus-5-5", "gpt-6"]);
-	});
-
-	test("the chart has every bucket, empty ones at zero", () => {
+		expect([
+			byHarness(report.rows, "cost")[0]!.key,
+			byHarness(report.rows, "cost")[0]!.share,
+		]).toEqual(["claude", 1]);
+		expect(byModel(report.rows, "tokens").map((g) => g.key)).toEqual([
+			"claude-opus-5-5",
+			"gpt-6",
+		]);
 		expect(buckets(report)).toHaveLength(7);
-		const s = series(report, report.rows, "cost");
-		const claude = s.series.find((x) => x.key === "claude")!;
-		expect(claude.points).toEqual([4, 0, 0.2, 0, 0, 0, 0]);
-	});
+		expect(
+			series(report, report.rows, "cost").series.find(
+				(x) => x.key === "claude",
+			)!.points,
+		).toEqual([4, 0, 0.2, 0, 0, 0, 0]);
 
-	test("cache numbers", () => {
-		const usage = {
+		const u = {
 			input: 1,
 			cacheRead: 3,
 			cacheWrite5m: 0,
@@ -166,11 +164,10 @@ describe("usage model", () => {
 			output: 9,
 			records: 1,
 		};
-		expect(cacheHitRate(usage)).toBe(0.5);
-		expect(processed(usage)).toBe(15);
+		expect([cacheHitRate(u), processed(u)]).toEqual([0.5, 15]);
 		expect(
-			totals(report, [row(usage), row(usage)], { machine: null, harness: null })
-				.tokens.cacheWriteUnspecified,
+			totals(report, [row(u), row(u)], { machine: null, harness: null }).tokens
+				.cacheWriteUnspecified,
 		).toBe(4);
 		expect(cacheSavings(report.rows, report.prices)).toBeCloseTo(3.8, 6);
 		expect(
@@ -183,18 +180,19 @@ describe("usage model", () => {
 				records: 1,
 			}),
 		).toBe(0.75);
-	});
 
-	test("formatting", () => {
-		expect(money(0)).toBe("$0");
-		expect(money(0.004)).toBe("<$0.01");
-		expect(money(12.345)).toBe("$12.35");
-		expect(money(12345.6)).toBe("$12,346");
-		expect(compact(950)).toBe("950");
-		expect(compact(1500)).toBe("1.5K");
-		expect(compact(2_000_000)).toBe("2M");
-		expect(compact(326_464_571)).toBe("326M");
-		expect(percent(0.004)).toBe("<1%");
-		expect(percent(0.5)).toBe("50%");
+		expect([money(0), money(0.004), money(12.345), money(12345.6)]).toEqual([
+			"$0",
+			"<$0.01",
+			"$12.35",
+			"$12,346",
+		]);
+		expect([
+			compact(950),
+			compact(1500),
+			compact(2_000_000),
+			compact(326_464_571),
+		]).toEqual(["950", "1.5K", "2M", "326M"]);
+		expect([percent(0.004), percent(0.5)]).toEqual(["<1%", "50%"]);
 	});
 });

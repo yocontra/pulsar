@@ -17,7 +17,7 @@ import {
 import { PROTOCOL_VERSION } from "../src/types.ts";
 import { childEnv, rejectionOf } from "./helpers.ts";
 
-describe("the daemon socket on Windows (issue #2)", () => {
+describe("daemon socket on Windows", () => {
 	const home = mkdtempSync(join(tmpdir(), "pulsar-pipe-"));
 	const before = process.env.PULSAR_HOME;
 	process.env.PULSAR_HOME = home;
@@ -27,7 +27,7 @@ describe("the daemon socket on Windows (issue #2)", () => {
 		rmSync(home, { recursive: true, force: true });
 	});
 
-	test("is a named pipe, one per state folder; elsewhere a Unix socket", () => {
+	test("named pipes, lock/claim paths, and lock acquire/release", async () => {
 		const a = socketPathFor("C:\\Users\\a\\.local\\state\\pulsar", "win32");
 		expect(a).toMatch(/^\\\\\.\\pipe\\pulsar-[0-9a-f]{16}$/);
 		expect(isPipe(a)).toBe(true);
@@ -40,9 +40,7 @@ describe("the daemon socket on Windows (issue #2)", () => {
 		const unix = socketPathFor("/home/a/.local/state/pulsar", "linux");
 		expect(unix).toBe(join("/home/a/.local/state/pulsar", "bus.sock"));
 		expect(isPipe(unix)).toBe(false);
-	});
 
-	test("the lock, the service claim and stamps live in a temp folder named after the pipe", () => {
 		const pipe = socketPathFor(stateDir(), "win32");
 		const base = socketFileBase(pipe);
 		expect(base.startsWith(join(tmpdir(), "pulsar-pipes"))).toBe(true);
@@ -51,17 +49,15 @@ describe("the daemon socket on Windows (issue #2)", () => {
 		const sock = join(home, "bus.sock");
 		expect(socketFileBase(sock)).toBe(sock);
 		expect(new DaemonLock(sock).path).toBe(`${sock}.lock`);
-	});
 
-	test("a lock for a pipe can be taken and released", async () => {
-		const lock = new DaemonLock(socketPathFor(stateDir(), "win32"));
+		const lock = new DaemonLock(pipe);
 		expect(await lock.acquire()).toBe(true);
 		expect(await lock.holder()).toBe(process.pid);
 		await lock.release();
 		expect(await lock.holder()).toBeNull();
 	});
 
-	test("DaemonClient RPC error responses arrive promptly on pipe/socket", async () => {
+	test("DaemonClient RPC errors and processStart in child Node process resolve promptly", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-pipe-rpc-"));
 		const prev = process.env.PULSAR_HOME;
 		process.env.PULSAR_HOME = dir;
@@ -81,10 +77,10 @@ describe("the daemon socket on Windows (issue #2)", () => {
 				{ protocol: PROTOCOL_VERSION, registration: { role: "cli" } },
 				2000,
 			);
-			for (let i = 0; i < 3; i++) {
-				const err = await rejectionOf(client.call("shutdown", {}, 2000));
-				expect(err.message).toMatch(/service/);
-			}
+			for (let i = 0; i < 3; i++)
+				expect(
+					(await rejectionOf(client.call("shutdown", {}, 2000))).message,
+				).toMatch(/service/);
 			expect(
 				(await client.call<{ version: string }>("status", {}, 2000)).version,
 			).toBeString();
@@ -95,9 +91,7 @@ describe("the daemon socket on Windows (issue #2)", () => {
 			else process.env.PULSAR_HOME = prev;
 			rmSync(dir, { recursive: true, force: true });
 		}
-	});
 
-	test("processStart resolves promptly in a Node child with childEnv and ignored stdin", async () => {
 		const node = execFileSync("node", ["-p", "process.execPath"], {
 			encoding: "utf8",
 		}).trim();
@@ -105,7 +99,7 @@ describe("the daemon socket on Windows (issue #2)", () => {
 			join(import.meta.dir, "../src/processes.ts"),
 		).href;
 		const t0 = Date.now();
-		const result = await new Promise<{
+		const res = await new Promise<{
 			code: number | null;
 			stdout: string;
 			stderr: string;
@@ -116,25 +110,23 @@ describe("the daemon socket on Windows (issue #2)", () => {
 					...daemonRuntimeFlags(node),
 					"--input-type=module",
 					"-e",
-					`const { processStart } = await import(${JSON.stringify(mod)}); const s = await processStart(process.pid); console.log(JSON.stringify(s));`,
+					`const { processStart } = await import(${JSON.stringify(mod)}); console.log(JSON.stringify(await processStart(process.pid)));`,
 				],
-				{
-					env: childEnv({ HOME: home }),
-					stdio: ["ignore", "pipe", "pipe"],
-				},
+				{ env: childEnv({ HOME: home }), stdio: ["ignore", "pipe", "pipe"] },
 			);
 			let stdout = "";
 			let stderr = "";
-			child.stdout.on("data", (d) => (stdout += d));
-			child.stderr.on("data", (d) => (stderr += d));
+			child.stdout.on("data", (d) => {
+				stdout += d;
+			});
+			child.stderr.on("data", (d) => {
+				stderr += d;
+			});
 			child.once("close", (code) => resolve({ code, stdout, stderr }));
 		});
-		expect({ ...result, elapsed: Date.now() - t0 }).toMatchObject({
-			code: 0,
-			stderr: "",
-		});
-		const start = JSON.parse(result.stdout.trim()) as string | null;
-		expect(start).toBeString();
+		expect(res.code).toBe(0);
+		expect(res.stderr).toBe("");
+		expect(JSON.parse(res.stdout.trim())).toBeString();
 		expect(Date.now() - t0).toBeLessThan(10_000);
 	});
 });

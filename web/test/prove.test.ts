@@ -29,30 +29,24 @@ function steps(signInError?: Error) {
 	};
 }
 
-const notAllowed = () =>
-	Object.assign(new Error("not allowed"), { name: "NotAllowedError" });
-
 describe("prove", () => {
 	beforeEach(() => store.clear());
 
-	test("a device with the hint signs in", async () => {
+	test("uses signIn with hint, clears removed passkey on NotAllowedError, keeps hint on network error", async () => {
 		rememberPasskey();
 		const s = steps();
 		await prove(true, s);
 		expect(s.calls).toEqual(["signIn"]);
-	});
 
-	test("a removed passkey does not lock the device out", async () => {
-		rememberPasskey();
-		const first = steps(notAllowed());
-		await expect(prove(true, first)).rejects.toThrow("not allowed");
+		const na = Object.assign(new Error("not allowed"), {
+			name: "NotAllowedError",
+		});
+		await expect(prove(true, steps(na))).rejects.toThrow("not allowed");
 		expect(hasPasskey()).toBe(false);
 		const next = steps();
 		await prove(true, next);
 		expect(next.calls).toEqual(["register"]);
-	});
 
-	test("a network error keeps the hint", async () => {
 		rememberPasskey();
 		await expect(prove(true, steps(new Error("offline")))).rejects.toThrow();
 		expect(hasPasskey()).toBe(true);

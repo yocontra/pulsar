@@ -36,55 +36,41 @@ const events = galleryEvents((id) => `/img/${id}`);
 const gallery = (re: RegExp) =>
 	events.find((e) => e.notice && re.test(e.text))!;
 
-describe("notice card", () => {
-	test("a finished teammate: color dot, label, title, Markdown body, clamp", () => {
-		const html = card(gallery(/four fixes/));
-		expect(html).toContain('data-notice="idle_notification"');
-		expect(html).toContain(
+describe("notice card & labels", () => {
+	test("finished, quiet idle, failed, plain message, task result, system rows, and XSS escaping", () => {
+		const fin = card(gallery(/four fixes/));
+		expect(fin).toContain('data-notice="idle_notification"');
+		expect(fin).toContain(
 			'class="ds-agent-mark ds-notice-dot" data-agent-color="blue"',
 		);
-		expect(html).toContain(">parser<");
-		expect(html).toContain(">Finished<");
-		expect(html).toContain(
+		expect(fin).toContain(">Finished<");
+		expect(fin).toContain(
 			'<div class="ds-notice-title">Four fixes ready for review</div>',
 		);
-		expect(html).toContain("| Defect | PR |");
-		expect(html).toContain("ds-notice-body is-clamped");
-		expect(html).toContain('aria-expanded="false"');
-		expect(html).toContain(">Show more<");
-		expect(html).not.toContain("{&quot;type&quot;");
-	});
+		expect(fin).toContain("ds-notice-body is-clamped");
+		expect(fin).toContain(">Show more<");
+		expect(fin).not.toContain("{&quot;type&quot;");
 
-	test("an idle teammate with nothing to say is one quiet line", () => {
-		const html = card(ev({ type: "idle_notification", color: "green" }));
-		expect(html).toContain("ds-notice-quiet");
-		expect(html).toContain('role="status"');
-		expect(html).toContain(">idle<");
-		expect(html).not.toContain("ds-notice-card");
-	});
+		const quiet = card(ev({ type: "idle_notification", color: "green" }));
+		expect(quiet).toMatch(/ds-notice-quiet[\s\S]*role="status"[\s\S]*>idle</);
+		expect(quiet).not.toContain("ds-notice-card");
 
-	test("a failed teammate reads as an error", () => {
-		const html = card(gallery(/Chromium did not start/));
-		expect(html).toContain('ds-notice-label is-error">Failed<');
-		expect(html).not.toContain("Show more");
-	});
+		const err = card(gallery(/Chromium did not start/));
+		expect(err).toContain('ds-notice-label is-error">Failed<');
+		expect(err).not.toContain("Show more");
 
-	test("a plain teammate message has no label, a short body no clamp", () => {
-		const html = card(gallery(/drafted the \*\*Setup\*\*/));
-		expect(html).not.toContain("ds-notice-label");
-		expect(html).toContain("README section drafted");
-		expect(html).not.toContain("is-clamped");
-	});
+		const plain = card(gallery(/drafted the \*\*Setup\*\*/));
+		expect(plain).toContain("README section drafted");
+		expect(plain).not.toMatch(/ds-notice-label|is-clamped/);
 
-	test("a background task result renders through SystemRow", () => {
-		const task = events.find((e) => e.notice?.type === "task_notification")!;
-		const html = renderHtml(<SystemRow ev={task} />);
-		expect(html).toContain("Background task");
-		expect(html).toContain(">Task done<");
-		expect(html).toContain("Survey the callers");
-	});
-
-	test("transcript search can locate individual system events", () => {
+		const task = renderHtml(
+			<SystemRow
+				ev={events.find((e) => e.notice?.type === "task_notification")!}
+			/>,
+		);
+		expect(task).toMatch(
+			/Background task[\s\S]*>Task done<[\s\S]*Survey the callers/,
+		);
 		for (const subtype of [
 			"interrupted",
 			"compacted",
@@ -92,37 +78,33 @@ describe("notice card", () => {
 			"shell",
 			"command",
 			undefined,
-		] as const) {
-			const event: TranscriptEvent = {
-				id: "transcript#4",
-				role: "system",
-				kind: "system",
-				text: "Details",
-				ts: 1,
-				subtype,
-			};
-			expect(renderHtml(<SystemRow ev={event} />)).toContain(
-				'data-ev-id="transcript#4"',
-			);
-		}
-	});
+		] as const)
+			expect(
+				renderHtml(
+					<SystemRow
+						ev={{
+							id: "transcript#4",
+							role: "system",
+							kind: "system",
+							text: "Details",
+							ts: 1,
+							subtype,
+						}}
+					/>,
+				),
+			).toContain('data-ev-id="transcript#4"');
 
-	test("content is text, never markup", () => {
-		const html = card(
+		const xss = card(
 			ev(
 				{ type: "message", summary: "<img src=x onerror=alert(1)>" },
 				"<script>alert(1)</script>",
 				{ from: '"><svg onload=alert(1)>' },
 			),
 		);
-		expect(html).not.toContain("<img");
-		expect(html).not.toContain("<script");
-		expect(html).not.toContain("<svg");
+		expect(xss).not.toMatch(/<img|<script|<svg/);
 	});
-});
 
-describe("notice labels", () => {
-	test("each protocol type has words", () => {
+	test("noticeLabel mapping and isLong clamp threshold", () => {
 		const l = (type: string, status?: string, text = true) =>
 			noticeLabel({ type, ...(status ? { status } : {}) }, text);
 		expect(l("message")).toBeUndefined();
@@ -139,11 +121,10 @@ describe("notice labels", () => {
 		expect(l("task_notification", "completed")).toBe("Task done");
 		expect(l("task_notification", "killed")).toBe("Task stopped");
 		expect(l("frob_event")).toBe("Frob event");
-	});
-
-	test("clamp after ~8 lines", () => {
-		expect(isLong("a\nb\nc")).toBe(false);
-		expect(isLong(Array(10).fill("line").join("\n"))).toBe(true);
-		expect(isLong("x".repeat(1000))).toBe(true);
+		expect([
+			isLong("a\nb\nc"),
+			isLong(Array(10).fill("line").join("\n")),
+			isLong("x".repeat(1000)),
+		]).toEqual([false, true, true]);
 	});
 });

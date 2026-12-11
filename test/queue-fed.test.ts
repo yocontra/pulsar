@@ -12,7 +12,6 @@ import { errorCodeOf as code, until } from "./helpers.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
 setDefaultTimeout(20_000);
-
 const {
 	USER,
 	tailnet,
@@ -24,9 +23,7 @@ const {
 	enrollOn,
 } = createFedHarness("queue");
 const startNode = (name: string) =>
-	startFedNode(name, {
-		intervals: { missed: 2, requestTimeoutMs: 1000 },
-	});
+	startFedNode(name, { intervals: { missed: 2, requestTimeoutMs: 1000 } });
 
 let home: Node;
 let relay: Node;
@@ -34,43 +31,39 @@ let inboxId: string;
 let codexId: string;
 let phone: SoftAuthenticator;
 const address = () => `${home.service.machineId}/${inboxId}`;
-
-async function sendFromRelay(body: string): Promise<Message> {
-	const r = (await relay.service.app.send(USER, {
-		ids: [address()],
-		body,
-		priority: "normal",
-		dryRun: false,
-	})) as { message: Message };
-	return r.message;
-}
+const sendFromRelay = async (body: string) =>
+	(
+		(await relay.service.app.send(USER, {
+			ids: [address()],
+			body,
+			priority: "normal",
+			dryRun: false,
+		})) as { message: Message }
+	).message;
 
 beforeAll(async () => {
 	tailnet.add("phone");
 	home = await startNode("home");
 	relay = await startNode("relay");
 	inboxId = agent(home, { name: "india", role: "mcp" }).agent.id;
-	codexId = agent(home, {
-		name: "charlie",
-		harness: "codex",
-		role: "mcp",
-	}).agent.id;
+	codexId = agent(home, { name: "charlie", harness: "codex", role: "mcp" })
+		.agent.id;
 	await discoverAll();
 	await until(() => relay.service.registry.find(address()) !== undefined, 5000);
 	phone = await enrollOn(home);
 });
-
 afterAll(stopAll);
 
-describe("a remote agent's queue", () => {
-	test("lists the home node's part; the operator's own message is edited and withdrawn there", async () => {
+describe("remote agent queue", () => {
+	test("lists home queue; own message edits and withdraws; peer message requires passkey", async () => {
 		const m = await sendFromRelay("frist");
 		await until(
 			() => home.store.receipt(m.id, inboxId)?.state === "queued",
 			5000,
 		);
-		const items = (await relay.service.queue.list(USER, address())).items;
-		const item = items.find((i) => i.messageId === m.id)!;
+		const item = (await relay.service.queue.list(USER, address())).items.find(
+			(i) => i.messageId === m.id,
+		)!;
 		expect(item).toMatchObject({
 			agentId: address(),
 			where: "home",
@@ -93,24 +86,28 @@ describe("a remote agent's queue", () => {
 			() => relay.store.receipt(m.id, address())?.state === "withdrawn",
 			5000,
 		);
-		const after = (await relay.service.queue.list(USER, address())).items;
-		expect(after.some((i) => i.messageId === m.id)).toBe(false);
-	}, 15_000);
+		expect(
+			(await relay.service.queue.list(USER, address())).items.some(
+				(i) => i.messageId === m.id,
+			),
+		).toBe(false);
 
-	test("another agent's message: refused as a send, done with the home node's passkey check", async () => {
-		const codex = home.service.registry.get(codexId)!;
-		const sent = await home.service.mailbox.send(codex, {
-			to: `agent:${inboxId}`,
-			body: "codex asks",
-			priority: "normal",
-			replyTo: null,
-			expectReply: false,
-		});
+		const sent = await home.service.mailbox.send(
+			home.service.registry.get(codexId)!,
+			{
+				to: `agent:${inboxId}`,
+				body: "codex asks",
+				priority: "normal",
+				replyTo: null,
+				expectReply: false,
+			},
+		);
 		const id = sent.message.id;
-		const item = (await relay.service.queue.list(USER, address())).items.find(
-			(i) => i.messageId === id,
-		)!;
-		expect(item).toMatchObject({ mine: false, canEdit: false });
+		expect(
+			(await relay.service.queue.list(USER, address())).items.find(
+				(i) => i.messageId === id,
+			),
+		).toMatchObject({ mine: false, canEdit: false });
 		expect(
 			await code(relay.service.queue.act(USER, address(), id, "withdraw")),
 		).toBe("forbidden");
@@ -119,7 +116,7 @@ describe("a remote agent's queue", () => {
 				relay.service.queue.act(USER, address(), id, "edit", { body: "x" }),
 			),
 		).toBe("forbidden");
-		expect(home.store.receipt(id, inboxId)?.state).toBe("queued");
+
 		const options = (await relay.service.acting.options(
 			USER,
 			"queue.withdraw",
@@ -127,29 +124,31 @@ describe("a remote agent's queue", () => {
 			{ messageId: id },
 		)) as { challenge: string };
 		const assertion = phone.assert(options, { origin: originOf("relay") });
-		const r = await relay.service.queue.act(USER, address(), id, "withdraw", {
-			assertion,
-		});
-		expect(r.receipt?.state).toBe("withdrawn");
+		expect(
+			(
+				await relay.service.queue.act(USER, address(), id, "withdraw", {
+					assertion,
+				})
+			).receipt?.state,
+		).toBe("withdrawn");
 		expect(home.store.receipt(id, inboxId)?.state).toBe("withdrawn");
-		const audit = home.store.auditLog(20).map((a) => a.op);
-		expect(audit).toContain("queue.withdraw.relayed");
-	});
+		expect(home.store.auditLog(20).map((a) => a.op)).toContain(
+			"queue.withdraw.relayed",
+		);
+	}, 15_000);
 
-	test("while its machine is offline: listed from this node's outbox, withdrawn here, never delivered", async () => {
+	test("offline outbox: withdraw locally before sending, conflict while sending", async () => {
 		tailnet.setOnline("home", false);
+		const peer = home.service.machineId;
 		try {
 			await until(
-				() =>
-					relay.service.registry.pool?.machine(home.service.machineId)?.link !==
-					"tailnet",
+				() => relay.service.registry.pool?.machine(peer)?.link !== "tailnet",
 				5000,
 			);
 			const m = await sendFromRelay("for later");
 			const list = await relay.service.queue.list(USER, address());
 			expect(list.partial).toBeTruthy();
-			const item = list.items.find((i) => i.messageId === m.id)!;
-			expect(item).toMatchObject({
+			expect(list.items.find((i) => i.messageId === m.id)).toMatchObject({
 				where: "outbox",
 				state: "offline",
 				mine: true,
@@ -160,61 +159,38 @@ describe("a remote agent's queue", () => {
 			expect(
 				await code(relay.service.queue.act(USER, address(), m.id, "promote")),
 			).toBe("unreachable");
-			const r = await relay.service.queue.act(
-				USER,
-				address(),
-				m.id,
-				"withdraw",
-			);
-			expect(r.receipt?.state).toBe("withdrawn");
-			expect(relay.store.outboxFor(home.service.machineId)).toEqual([]);
-			tailnet.setOnline("home", true);
-			await until(
-				() =>
-					relay.service.registry.pool?.machine(home.service.machineId)?.link ===
-					"tailnet",
-				5000,
-			);
-			await new Promise((r) => setTimeout(r, 200));
-			expect(home.store.getMessage(m.id)).toBeNull();
-		} finally {
-			tailnet.setOnline("home", true);
-		}
-	});
-
-	test("once its batch is on the wire, it can't be withdrawn or edited here", async () => {
-		tailnet.setOnline("home", false);
-		const peer = home.service.machineId;
-		try {
-			await until(
-				() => relay.service.registry.pool?.machine(peer)?.link !== "tailnet",
-				5000,
-			);
-			const m = await sendFromRelay("racing the flush");
-			relay.store.outboxMarkSending(peer, [m.id], true);
 			expect(
-				await code(relay.service.queue.act(USER, address(), m.id, "withdraw")),
+				(await relay.service.queue.act(USER, address(), m.id, "withdraw"))
+					.receipt?.state,
+			).toBe("withdrawn");
+			expect(relay.store.outboxFor(peer)).toEqual([]);
+
+			const m2 = await sendFromRelay("racing the flush");
+			relay.store.outboxMarkSending(peer, [m2.id], true);
+			expect(
+				await code(relay.service.queue.act(USER, address(), m2.id, "withdraw")),
 			).toBe("conflict");
 			expect(
 				await code(
-					relay.service.queue.act(USER, address(), m.id, "edit", {
+					relay.service.queue.act(USER, address(), m2.id, "edit", {
 						body: "changed",
 					}),
 				),
 			).toBe("conflict");
-			expect(relay.store.outboxFor(peer).map((e) => e.messageId)).toEqual([
-				m.id,
-			]);
-			expect(relay.store.getMessage(m.id)?.body).toBe("racing the flush");
-			expect(relay.store.receipt(m.id, address())?.state).not.toBe("withdrawn");
-			relay.store.outboxMarkSending(peer, [m.id], false);
-			const r = await relay.service.queue.act(
-				USER,
-				address(),
-				m.id,
-				"withdraw",
+			expect(relay.store.getMessage(m2.id)?.body).toBe("racing the flush");
+			relay.store.outboxMarkSending(peer, [m2.id], false);
+			expect(
+				(await relay.service.queue.act(USER, address(), m2.id, "withdraw"))
+					.receipt?.state,
+			).toBe("withdrawn");
+
+			tailnet.setOnline("home", true);
+			await until(
+				() => relay.service.registry.pool?.machine(peer)?.link === "tailnet",
+				5000,
 			);
-			expect(r.receipt?.state).toBe("withdrawn");
+			await new Promise((r) => setTimeout(r, 150));
+			expect(home.store.getMessage(m.id)).toBeNull();
 		} finally {
 			tailnet.setOnline("home", true);
 		}

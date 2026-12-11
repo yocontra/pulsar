@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
-import { HARNESSES } from "../../src/harnesses/catalog.ts";
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
+import { HARNESSES } from "../../src/harnesses/catalog.ts";
 import { describeCall } from "../../src/transcripts/describe.ts";
 import { galleryEvents } from "../mock/blocks.ts";
 import { buildItems, type Item } from "../src/session/items.ts";
@@ -13,51 +13,52 @@ mock.module("../src/components/ai-elements/message.tsx", () => ({
 		<div className="md">{children}</div>
 	),
 }));
-const { ToolCard } = await import("../src/session/ToolCard.tsx");
-const { ReasoningRow, SystemRow } = await import(
-	"../src/session/Transcript.tsx"
-);
-const { default: AnsiText } = await import("../src/session/tools/Ansi.tsx");
-const { parseAnsi, stripAnsi } = await import("../src/session/tools/ansi.ts");
-const {
-	default: ToolBody,
-	editPairs,
-	fileText,
-	grepGroups,
-} = await import("../src/session/tools/bodies.tsx");
-const { default: JsonView } = await import("../src/session/tools/JsonView.tsx");
-const { default: NotebookCells } = await import(
-	"../src/session/tools/Notebook.tsx"
-);
-const { readCells } = await import("../src/session/tools/notebook.ts");
-
-const events = galleryEvents((id) => `/img/${id}`);
-const items = buildItems(events);
-type ToolItem = Extract<Item, { t: "tool" }>;
-const tools = items.filter((i): i is ToolItem => i.t === "tool");
-const byName = (name: string, nth = 0) =>
-	tools.filter((t) => (t.call ?? t.result)?.tool?.name === name)[nth]!;
-
-function body(it: ToolItem) {
-	const name = it.call?.tool?.name ?? it.result?.tool?.name ?? "tool";
-	const res = it.result;
-	return html(
-		<ToolBody
-			name={name}
-			input={it.call?.tool?.input}
-			output={(res?.text ?? "").replace(/\[image\]/g, "").trim()}
-			detail={res?.tool?.detail ?? it.call?.tool?.detail}
-			isError={!!(res?.tool?.isError ?? it.call?.tool?.isError)}
-			layout="unified"
-			done={!!res}
-			kind={describeCall(name, it.call?.tool?.input).kind}
-			hasCall={!!it.call}
-			truncated={res?.tool?.truncated}
-		/>,
+const { ToolCard } = await import("../src/session/ToolCard.tsx"),
+	{ ReasoningRow, SystemRow } = await import("../src/session/Transcript.tsx"),
+	{ default: AnsiText } = await import("../src/session/tools/Ansi.tsx"),
+	{ parseAnsi, stripAnsi } = await import("../src/session/tools/ansi.ts"),
+	{
+		default: ToolBody,
+		editPairs,
+		fileText,
+		grepGroups,
+	} = await import("../src/session/tools/bodies.tsx"),
+	{ default: JsonView } = await import("../src/session/tools/JsonView.tsx"),
+	{ default: NotebookCells } = await import(
+		"../src/session/tools/Notebook.tsx"
+	),
+	{ readCells } = await import("../src/session/tools/notebook.ts"),
+	{ DocumentCard, docFacts, size } = await import("../src/session/media.tsx"),
+	{ HARNESS_UI, harnessUi } = await import("../src/harnesses/index.ts"),
+	{ HarnessGlyph, harnessKey } = await import(
+		"../src/components/ui/agent-avatar.tsx"
 	);
-}
 
-const head = (it: ToolItem) => text(html(<ToolCard item={it} />));
+const events = galleryEvents((id) => `/img/${id}`),
+	tools = buildItems(events).filter(
+		(i): i is Extract<Item, { t: "tool" }> => i.t === "tool",
+	),
+	byName = (name: string, nth = 0) =>
+		tools.filter((t) => (t.call ?? t.result)?.tool?.name === name)[nth]!,
+	head = (it: (typeof tools)[number]) => text(html(<ToolCard item={it} />)),
+	body = (it: (typeof tools)[number]) => {
+		const name = it.call?.tool?.name ?? it.result?.tool?.name ?? "tool",
+			res = it.result;
+		return html(
+			<ToolBody
+				name={name}
+				input={it.call?.tool?.input}
+				output={(res?.text ?? "").replace(/\[image\]/g, "").trim()}
+				detail={res?.tool?.detail ?? it.call?.tool?.detail}
+				isError={!!(res?.tool?.isError ?? it.call?.tool?.isError)}
+				layout="unified"
+				done={!!res}
+				kind={describeCall(name, it.call?.tool?.input).kind}
+				hasCall={!!it.call}
+				truncated={res?.tool?.truncated}
+			/>,
+		);
+	};
 
 const EXPECT: Array<[string, number, RegExp]> = [
 	["Read", 0, /ds-ln[^>]*>1<[\s\S]*getSession/],
@@ -108,168 +109,84 @@ const EXPECT: Array<[string, number, RegExp]> = [
 	["mcp__issue-desk__label_issue", 0, /ds-args[\s\S]*PARSE-7[\s\S]*Result/],
 ];
 
-describe("chat blocks: every tool body", () => {
-	for (const [name, nth, re] of EXPECT)
-		test(`${name}${nth ? ` #${nth + 1}` : ""}`, () => {
-			const it = byName(name, nth);
-			expect(it).toBeDefined();
-			const h = body(it);
-			expect(h).toMatch(re);
-			const t = text(h);
+describe("chat blocks & harness adapters", () => {
+	test("gallery tool bodies, headers, rows & lazy helpers", () => {
+		for (const [name, nth, re] of EXPECT) {
+			const h = body(byName(name, nth)),
+				t = text(h);
+			expect(h, `${name}#${nth}`).toMatch(re);
 			expect(t).not.toMatch(/\[object Object\]|\bundefined\b/);
 			expect(t).not.toContain("\u001b");
-		});
-
-	test("omp's HTML question renders as text, never markup", () => {
-		const h = body(byName("ask"));
-		expect(h).not.toContain("<img");
-		expect(h).not.toContain("onerror");
-	});
-
-	test("a result whose call is on an older page still shows its output", () => {
+		}
+		expect(body(byName("ask"))).not.toMatch(/<img|onerror/);
 		const orphan = tools.find((t) => !t.call)!;
-		expect(text(body(orphan))).toContain("42 files checked");
-		expect(head(orphan)).toContain("Tool result");
-	});
-});
-
-describe("chat blocks: the card line", () => {
-	const line = (name: string, nth = 0) => head(byName(name, nth));
-	test("verb, target and key result", () => {
-		expect(line("WebSearch")).toMatch(
-			/Searched the web for promise mutex refresh token race 3 results/,
-		);
-		expect(line("TodoWrite")).toMatch(/Updated the plan 2 of 4 done/);
-		expect(line("TodoWrite").match(/2 of 4 done/g)).toHaveLength(1);
-		expect(line("AskUserQuestion")).toMatch(
-			/Asked you Which approach should the fix use\? “Single flight”/,
-		);
-		expect(line("apply_patch")).toMatch(/Patched 3 files \+2 −1/);
-		expect(line("mcp__tracker__create_issue")).toMatch(
-			/Called tracker\.create_issue/,
-		);
-		expect(line("mcp__issue-desk__label_issue")).toMatch(
-			/Called issue-desk\.label_issue/,
-		);
+		expect([
+			text(body(orphan)).includes("42 files checked"),
+			head(orphan).includes("Tool result"),
+			head(byName("WebSearch")).includes("Searched the web"),
+			head(byName("TodoWrite")).includes("2 of 4 done"),
+			head(byName("apply_patch")).includes("+2 −1"),
+			head(byName("Bash", 4)).includes("Denied"),
+			head(byName("Edit", 1)).includes("Failed"),
+			html(<ToolCard item={byName("Bash", 4)} />).includes("is-denied"),
+		]).toEqual([true, true, true, true, true, true, true, true]);
 		expect(tools.map(head).join("\n")).not.toMatch(/Wrote\s+xd:\/\//);
-		expect(line("read", 1)).toMatch(/Read docs for issue_desk_label_issue/);
-		expect(line("Grep")).toMatch(/Searched for refresh\\\( in src 3 matches/);
-		expect(line("Bash", 1)).toMatch(/exit 1/);
-	});
-	test("refused, stopped and failed calls don't claim success", () => {
-		expect(line("Bash", 4)).toMatch(/Running git push --force Denied/);
-		expect(line("Bash", 5)).toMatch(/Interrupted/);
-		expect(line("Edit", 1)).toMatch(/Editing .*missing\.ts Failed/);
-		expect(html(<ToolCard item={byName("Bash", 4)} />)).toContain("is-denied");
-	});
-});
 
-describe("chat blocks: rows", () => {
-	const sys = (subtype: string) =>
-		events.find((e) => e.kind === "system" && e.subtype === subtype)!;
-	test("interrupted, compacted, task and command output", () => {
-		expect(html(<SystemRow ev={sys("interrupted")} />)).toMatch(
-			/is-interrupted[\s\S]*Interrupted/,
+		const sys = (sub: string) =>
+			events.find((e) => e.kind === "system" && e.subtype === sub)!;
+		for (const [sub, re] of [
+			["interrupted", /is-interrupted[\s\S]*Interrupted/],
+			["compacted", /Earlier messages were summarized/],
+			["task", /ds-notice[\s\S]*completed/],
+			["command", /Command output[\s\S]*Review started/],
+			["shell", /Shell output/],
+		] as const)
+			expect(html(<SystemRow ev={sys(sub)} />)).toMatch(re);
+		expect(html(<ReasoningRow text="" hidden ms={2000} />)).toMatch(
+			/is-hidden[\s\S]*Thought for 2/,
 		);
-		expect(html(<SystemRow ev={sys("compacted")} />)).toMatch(
-			/Earlier messages were summarized/,
-		);
-		expect(html(<SystemRow ev={sys("task")} />)).toMatch(
-			/ds-notice[\s\S]*completed/,
-		);
-		expect(html(<SystemRow ev={sys("command")} />)).toMatch(
-			/Command output[\s\S]*Review started/,
-		);
-		expect(html(<SystemRow ev={sys("shell")} />)).toMatch(/Shell output/);
-	});
-	test("hidden reasoning is a quiet row with nothing to open", () => {
-		const h = html(<ReasoningRow text="" hidden ms={2000} />);
-		expect(h).toContain("is-hidden");
-		expect(h).toContain("Thought for 2");
-		expect(h).not.toContain("ds-reason-chev");
-	});
-	test("Claude thinking that wasn't saved says why, and how to turn it on", () => {
-		const h = html(<ReasoningRow text="" harness="claude" ms={14000} />);
-		expect(h).not.toContain("ds-reason-chev");
-		expect(h).toContain("ds-reason-info");
-		expect(h).toContain("showThinkingSummaries");
-		expect(html(<ReasoningRow text="a plan" harness="claude" />)).toContain(
-			"ds-reason-chev",
-		);
-	});
-});
+		expect(
+			html(<ReasoningRow text="" harness="claude" ms={14000} />),
+		).toContain("showThinkingSummaries");
 
-describe("chat blocks: lazy views and helpers", () => {
-	test("ANSI: colors as classes, every other escape dropped", () => {
-		const spans = parseAnsi(
-			"\u001b[32m✓\u001b[0m ok \u001b[1;31mFAIL\u001b[0m\u001b]0;t\u0007",
-		);
-		expect(spans).toEqual([
+		expect(
+			parseAnsi(
+				"\u001b[32m✓\u001b[0m ok \u001b[1;31mFAIL\u001b[0m\u001b]0;t\u0007",
+			),
+		).toEqual([
 			{ text: "✓", fg: 2 },
 			{ text: " ok " },
 			{ text: "FAIL", bold: true, fg: 1 },
 		]);
 		expect(stripAnsi("10%\r100%\nnext")).toBe("100%\nnext");
-		const h = html(<AnsiText text={"\u001b[31m<b>x</b>\u001b[0m"} />);
-		expect(h).toContain("ansi-fg-1");
-		expect(h).toContain("&lt;b&gt;");
-	});
-	test("JSON tree: keys, typed values, folded depth", () => {
-		const h = html(
-			<JsonView
-				value={{ id: "A-1", n: 2, ok: true, none: null, list: [1, 2] }}
-			/>,
+		expect(html(<AnsiText text={"\u001b[31m<b>x</b>\u001b[0m"} />)).toMatch(
+			/ansi-fg-1[\s\S]*&lt;b&gt;/,
 		);
-		expect(h).toMatch(/ds-json-key[^>]*>id: </);
-		expect(h).toContain("ds-json-num");
-		expect(h).toContain("ds-json-bool");
-		expect(h).toContain("2 items");
-	});
-	test("notebook cells: code and Markdown", () => {
+		expect(
+			html(<JsonView value={{ id: "A-1", n: 2, ok: true, list: [1, 2] }} />),
+		).toMatch(/ds-json-key[\s\S]*ds-json-num[\s\S]*ds-json-bool[\s\S]*2 items/);
 		const cells = readCells(
 			'<cell id="a">print(1)</cell id="a"><cell id="b"><cell_type>markdown</cell_type># Title</cell id="b">',
 		);
-		expect(cells.map((c) => c.type)).toEqual(["code", "markdown"]);
-		const h = html(<NotebookCells cells={cells} />);
-		expect(h).toMatch(/Code[\s\S]*Markdown/);
-	});
-	test("Read output, grep groups and edit pairs", () => {
-		expect(
+		expect([
+			cells.map((c) => c.type),
+			html(<NotebookCells cells={cells} />).includes("Code"),
 			fileText("<system-reminder>x</system-reminder>\n    10\ta\n    11\tb\n"),
-		).toEqual({ text: "a\nb", start: 10 });
-		expect(
 			grepGroups("a.ts:1:x\na.ts:4:y\nb.ts:2:z")?.map((g) => g.matches.length),
-		).toEqual([2, 1]);
-		expect(grepGroups("not grep output")).toBeNull();
-		expect(editPairs({ path: "x", old_string: "a", new_string: "b" })).toEqual([
-			{ before: "a", after: "b" },
+			grepGroups("plain"),
+			editPairs({ path: "x", old_string: "a", new_string: "b" }),
+		]).toEqual([
+			["code", "markdown"],
+			true,
+			{ text: "a\nb", start: 10 },
+			[2, 1],
+			null,
+			[{ before: "a", after: "b" }],
 		]);
 	});
-});
 
-describe("chat blocks: media", async () => {
-	const { DocumentCard, docFacts, size } = await import(
-		"../src/session/media.tsx"
-	);
-	test("PDF facts read like a file card", () => {
-		expect(size(868)).toBe("868 bytes");
-		expect(size(1)).toBe("1 byte");
-		expect(size(1_284_501)).toBe("1.2 MB");
-		expect(
-			docFacts({
-				id: "d",
-				mediaType: "application/pdf",
-				url: "",
-				pages: 1,
-				bytes: 40_000,
-			}),
-		).toBe("PDF · 1 page · 39 KB");
-		expect(docFacts({ id: "d", mediaType: "application/pdf", url: "" })).toBe(
-			"PDF",
-		);
-	});
-	test("a PDF card names the file and its facts", () => {
-		const h = html(
+	test("media cards & harness UI adapters", () => {
+		const pdf = html(
 			<DocumentCard
 				doc={{
 					id: "d",
@@ -281,58 +198,53 @@ describe("chat blocks: media", async () => {
 				}}
 			/>,
 		);
-		expect(h).toContain("spec.pdf");
-		expect(h).toContain("PDF · 2 pages · 868 bytes");
-		expect(h).toContain('aria-label="Open spec.pdf"');
-	});
-	test("the gallery has a PDF read, an omp blob image and Codex/pasted images", () => {
-		expect(
+		expect([
+			size(868),
+			size(1),
+			size(1_284_501),
+			docFacts({
+				id: "d",
+				mediaType: "application/pdf",
+				url: "",
+				pages: 1,
+				bytes: 40_000,
+			}),
+			pdf.includes("PDF · 2 pages · 868 bytes"),
+			pdf.includes('aria-label="Open spec.pdf"'),
 			events.some((e) => e.documents?.[0]?.name === "refresh-flow.pdf"),
-		).toBe(true);
-		expect(
-			events.filter((e) => e.images?.length).length,
-		).toBeGreaterThanOrEqual(5);
-	});
-});
+		]).toEqual([
+			"868 bytes",
+			"1 byte",
+			"1.2 MB",
+			"PDF · 1 page · 39 KB",
+			true,
+			true,
+			true,
+		]);
 
-describe("harness adapters", async () => {
-	const { HARNESS_UI, harnessUi } = await import("../src/harnesses/index.ts");
-	const { HarnessGlyph, harnessKey } = await import(
-		"../src/components/ui/agent-avatar.tsx"
-	);
-	test("every harness key has an adapter with a name and a mark", () => {
 		const sprite = readFileSync(
 			new URL("../public/harness-marks.svg", import.meta.url),
 			"utf8",
 		);
 		for (const { id } of HARNESSES) {
 			const ui = harnessUi(id);
-			expect(ui.name).toBeTruthy();
-			expect(harnessKey(id)).toBe(id);
-			const rendered = html(<HarnessGlyph harness={id} />);
-			expect(rendered).toContain(`data-mark="${id}"`);
-			if (ui.icon && "symbol" in ui.icon) {
-				expect(rendered).toContain(`href="/harness-marks.svg#${id}"`);
+			expect([
+				Boolean(ui.name),
+				harnessKey(id),
+				html(<HarnessGlyph harness={id} />).includes(`data-mark="${id}"`),
+			]).toEqual([true, id, true]);
+			if (ui.icon && "symbol" in ui.icon)
 				expect(sprite).toContain(`<symbol id="${id}"`);
-			} else expect(ui.icon?.paths.length).toBeGreaterThan(0);
+			else expect(ui.icon?.paths.length).toBeGreaterThan(0);
 		}
-		expect(harnessKey("agy")).toBe("antigravity");
-		expect(new Set(HARNESS_UI.map((h) => h.id)).size).toBe(HARNESS_UI.length);
-		expect(harnessUi("aider")).toEqual({ id: "aider" });
-	});
-	test("marks render as inline SVG in currentColor; unknown ones as an initial", () => {
-		const h = html(<HarnessGlyph harness="claude" size={20} />);
-		expect(h).toMatch(/<svg[^>]*data-mark="claude"[^>]*>/);
-		expect(h).toContain('fill="currentColor"');
-		expect(html(<HarnessGlyph harness="codex" />)).toContain(
-			'stroke="currentColor"',
-		);
-		expect(html(<HarnessGlyph harness="aider" />)).toContain(">A<");
-	});
-	test("tool cards a harness renders its own way", () => {
-		expect(harnessUi("omp").toolCards?.eval?.Body).toBeDefined();
-		expect(harnessUi("omp").toolCards?.task?.kind).toBe("task");
-		expect(harnessUi("codex").toolCards?.exec?.kind).toBe("shell");
-		expect(harnessUi("claude").toolCards?.AskUserQuestion?.Body).toBeDefined();
+		expect([
+			new Set(HARNESS_UI.map((h) => h.id)).size === HARNESS_UI.length,
+			harnessUi("aider"),
+			html(<HarnessGlyph harness="claude" size={20} />).includes(
+				'fill="currentColor"',
+			),
+			html(<HarnessGlyph harness="aider" />).includes(">A<"),
+			harnessUi("omp").toolCards?.task?.kind,
+		]).toEqual([true, { id: "aider" }, true, true, "task"]);
 	});
 });

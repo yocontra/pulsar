@@ -28,51 +28,35 @@ const MSG: PushMessage = {
 	createdAt: 0,
 };
 const APP = { name: "user", harness: "user", project: null, machine: "mbp" };
-
-function pushed(text: string): TranscriptEvent {
-	const line = JSON.stringify({
-		timestamp: "2026-11-18T16:56:00.000Z",
-		type: "response_item",
-		payload: {
-			type: "message",
-			id: "u-1",
-			role: "user",
-			content: [{ type: "input_text", text }],
-		},
-	});
-	return parseCodex(`${line}\n`, newParseState({ atStart: false }))[0]!;
-}
-
+const pushed = (text: string): TranscriptEvent =>
+	parseCodex(
+		`${JSON.stringify({ timestamp: "2026-11-18T16:56:00.000Z", type: "response_item", payload: { type: "message", id: "u-1", role: "user", content: [{ type: "input_text", text }] } })}\n`,
+		newParseState({ atStart: false }),
+	)[0]!;
 const render = (ev: TranscriptEvent) =>
 	html(<Transcript events={[ev]} variant="desktop" agent={null} />);
 const visible = (h: string) => baseVisible(h).trim();
 
-describe("pushed messages in the transcript", () => {
-	test("an operator send is the operator's turn, without the frame", () => {
-		const h = render(
+describe("pushed & optimistic messages in transcript", () => {
+	test("operator, unverified app, and peer agent push headers omit wire framing", () => {
+		const op = render(
 			pushed(formatPush(MSG, APP, { kind: "human", name: "Ada Lovelace" })),
 		);
-		expect(h).toContain("ds-turn--user");
-		expect(h).not.toContain("ds-turn--peer");
-		expect(visible(h)).toMatch(
+		expect(op).toContain("ds-turn--user");
+		expect(op).not.toContain("ds-turn--peer");
+		expect(visible(op)).toMatch(
 			/^Ada Lovelace via Pulsar on mbp \S+(?: [AP]M)? tighten the refresh lock and add a test$/,
 		);
-		expect(h).toContain('title="Pulsar message m_7f3a9c21"');
-		expect(h).toContain('data-pulsar-id="m_7f3a9c21"');
-		for (const frame of ["human operator", "respond", "— ", "Another agent"])
-			expect(visible(h)).not.toContain(frame);
-	});
+		expect(op).toContain('title="Pulsar message m_7f3a9c21"');
+		expect(op).toContain('data-pulsar-id="m_7f3a9c21"');
+		expect(visible(op)).not.toMatch(/human operator|respond|— |Another agent/);
 
-	test("an unverified app send is the app's, neither operator nor agent", () => {
-		const h = render(pushed(formatPush(MSG, APP, { kind: "unverified" })));
-		expect(h).toContain("ds-turn--peer is-app");
-		expect(visible(h)).toContain("From the Pulsar app (not verified) on mbp");
-		expect(visible(h)).not.toContain("Another agent");
-		expect(visible(h)).not.toContain("respond");
-	});
+		const unv = render(pushed(formatPush(MSG, APP, { kind: "unverified" })));
+		expect(unv).toContain("ds-turn--peer is-app");
+		expect(visible(unv)).toContain("From the Pulsar app (not verified) on mbp");
+		expect(visible(unv)).not.toMatch(/Another agent|respond/);
 
-	test("an agent's push is a peer message under the agent's name", () => {
-		const h = render(
+		const peer = render(
 			pushed(
 				formatPush(MSG, {
 					name: "codex@api",
@@ -82,64 +66,54 @@ describe("pushed messages in the transcript", () => {
 				}),
 			),
 		);
-		expect(h).toContain("ds-turn--peer");
-		expect(visible(h)).toContain("codex@api Another agent");
-		expect(visible(h)).not.toContain("[pulsar]");
-		expect(visible(h)).not.toContain("respond");
+		expect(peer).toContain("ds-turn--peer");
+		expect(visible(peer)).toContain("codex@api Another agent");
+		expect(visible(peer)).not.toMatch(/\[pulsar\]|respond/);
 	});
-});
 
-describe("an optimistic send under its bubble", () => {
-	const local = (sender: "operator" | "app"): TranscriptEvent => ({
-		id: "local:c_test1",
-		ts: Date.parse("2026-11-18T16:56:00Z"),
-		role: sender === "operator" ? "user" : "peer",
-		kind: "text",
-		text: "ship it",
-		from: "you",
-		pulsar: { sender },
-	});
-	const renderLocal = render;
-	const noop = () => {};
-
-	test("Sending…, then Not sent with Retry and Delete; on either side", () => {
+	test("optimistic send shows Sending/Failed controls and hides once accepted", () => {
+		const local = (sender: "operator" | "app"): TranscriptEvent => ({
+			id: "local:c_test1",
+			ts: Date.parse("2026-11-18T16:56:00Z"),
+			role: sender === "operator" ? "user" : "peer",
+			kind: "text",
+			text: "ship it",
+			from: "you",
+			pulsar: { sender },
+		});
+		const noop = () => {};
 		for (const sender of ["operator", "app"] as const) {
 			setLocalSend("local:c_test1", {
 				state: "sending",
 				retry: noop,
 				discard: noop,
 			});
-			const sending = renderLocal(local(sender));
-			expect(sending).toContain('data-send-state="sending"');
-			expect(sending).toContain("Sending…");
+			expect(render(local(sender))).toMatch(
+				/data-send-state="sending"[\s\S]*Sending…/,
+			);
 			setLocalSend("local:c_test1", {
 				state: "failed",
 				error: "offline",
 				retry: noop,
 				discard: noop,
 			});
-			const failed = renderLocal(local(sender));
-			expect(failed).toContain("Not sent: offline.");
-			expect(failed).toContain(">Retry<");
-			expect(failed).toContain(">Delete<");
+			const failed = render(local(sender));
+			expect(failed).toMatch(
+				/Not sent: offline\.[\s\S]*>Retry<[\s\S]*>Delete</,
+			);
 			expect(failed).not.toContain("Sending…");
 		}
-		setLocalSend("local:c_test1", null);
-	});
-
-	test("an accepted line from another tab, or a real line not sent here, shows no state", () => {
 		setLocalSend("local:c_test1", {
 			state: "sent",
 			retry: noop,
 			discard: noop,
 		});
-		const ev = {
-			...local("operator"),
-			pulsar: { sender: "operator" as const, messageId: "m_elsewhere" },
-		};
-		const out = renderLocal(ev);
-		expect(out).not.toContain("ds-send-state");
-		expect(out).not.toContain("ds-delivery");
+		expect(
+			render({
+				...local("operator"),
+				pulsar: { sender: "operator", messageId: "m_else" },
+			}),
+		).not.toMatch(/ds-send-state|ds-delivery/);
 		setLocalSend("local:c_test1", null);
 	});
 });

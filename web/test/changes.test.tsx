@@ -12,27 +12,13 @@ import { LiveSync } from "../src/data/live.ts";
 import { deriveSubscription } from "../src/data/topics.ts";
 import { hrefFor, parseHash } from "../src/lib/hash.ts";
 
-const PATCH = `diff --git a/src/a.ts b/src/a.ts
-index 1..2 100644
---- a/src/a.ts
-+++ b/src/a.ts
-@@ -1,3 +1,3 @@
- const a = 1;
--const b = 2;
-+const b = 3;
- const c = 4;
-@@ -20,2 +20,3 @@ function f() {
- 	return a;
-+	// done
- }
-\\ No newline at end of file
-`;
+const PATCH =
+	"diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,3 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n const c = 4;\n@@ -20,2 +20,3 @@ function f() {\n \treturn a;\n+\t// done\n }\n\\ No newline at end of file\n";
 
-describe("parsePatch", () => {
-	test("rows index the old and new sides; hunks separate", () => {
+describe("changes view", () => {
+	test("parsePatch indexes lines, hunks, renames, modes, symlinks, and binaries", () => {
 		const p = parsePatch(PATCH);
-		expect(p.hunks).toBe(2);
-		expect([p.added, p.removed]).toEqual([2, 1]);
+		expect([p.hunks, p.added, p.removed]).toEqual([2, 2, 1]);
 		expect(p.before.split("\n")).toEqual([
 			"const a = 1;",
 			"const b = 2;",
@@ -48,17 +34,16 @@ describe("parsePatch", () => {
 			"\t// done",
 			"}",
 		]);
-		const kinds = p.items.map((r) =>
-			"hunk" in r ? "@" : "fold" in r ? "~" : r.sign,
-		);
-		expect(kinds.join("")).toBe("@ -+ @ + ");
+		expect(
+			p.items
+				.map((r) => ("hunk" in r ? "@" : "fold" in r ? "~" : r.sign))
+				.join(""),
+		).toBe("@ -+ @ + ");
 		const plus = p.items.find(
 			(r) => "sign" in r && r.sign === "+" && r.text === "\t// done",
 		);
 		expect(plus && "b" in plus ? plus.b : -1).toBe(4);
-	});
 
-	test("rename, mode, symlink and binary notes", () => {
 		expect(
 			parsePatch(
 				"diff --git a/x b/y\nsimilarity index 100%\nrename from x\nrename to y\n",
@@ -77,10 +62,8 @@ describe("parsePatch", () => {
 			parsePatch("diff --git a/b b/b\nBinary files a/b and b/b differ\n").notes,
 		).toEqual(["Binary file changed"]);
 	});
-});
 
-describe("rendering", () => {
-	test("PatchView renders hunk headers and add/del rows (unified and split)", () => {
+	test("PatchView, FileList, LiveSync, and routes", () => {
 		const u = renderToStaticMarkup(
 			<PatchView
 				agentId="agent"
@@ -92,8 +75,10 @@ describe("rendering", () => {
 		);
 		expect(u).toContain('class="ds-diff-hunk"');
 		expect(u).toContain("@@ -20,2 +20,3 @@ function f() {");
-		expect(u.match(/ds-diff-row add/g)?.length).toBe(2);
-		expect(u.match(/ds-diff-row del/g)?.length).toBe(1);
+		expect([
+			u.match(/ds-diff-row add/g)?.length,
+			u.match(/ds-diff-row del/g)?.length,
+		]).toEqual([2, 1]);
 		const s = renderToStaticMarkup(
 			<PatchView
 				agentId="agent"
@@ -105,19 +90,18 @@ describe("rendering", () => {
 		);
 		expect(s).toContain("ds-diff split");
 		expect(s).toContain("ds-diff-pair");
-		const empty = renderToStaticMarkup(
-			<PatchView
-				agentId="agent"
-				mode="worktree"
-				patch={"diff --git a/e b/e\nnew file mode 100644\n"}
-				path="e"
-				layout="unified"
-			/>,
-		);
-		expect(empty).toContain("Empty file");
-	});
+		expect(
+			renderToStaticMarkup(
+				<PatchView
+					agentId="agent"
+					mode="worktree"
+					patch={"diff --git a/e b/e\nnew file mode 100644\n"}
+					path="e"
+					layout="unified"
+				/>,
+			),
+		).toContain("Empty file");
 
-	test("FileList: status letter with a spoken label, name before folder, counts", () => {
 		const f = (p: Partial<ChangedFile>): ChangedFile => ({
 			path: "src/deep/a.ts",
 			status: "modified",
@@ -151,23 +135,19 @@ describe("rendering", () => {
 		expect(
 			unavailableText({ reason: "unsupported" } as ChangesSummary),
 		).toContain("older pulsar");
-	});
-});
 
-describe("data", () => {
-	test("the newest mounted changes query gets the subscription slot", () => {
 		const { sub, covered } = deriveSubscription([
 			{ key: keys.changes("a1", "worktree"), seq: 1 },
 			{ key: keys.changes("a2", "base"), seq: 2 },
 			{ key: keys.changesPeek("a1"), seq: 3 },
 		]);
 		expect(sub.changes).toEqual({ agent: "a2", mode: "base" });
-		expect(covered.has(hashKey(keys.changes("a2", "base")))).toBe(true);
-		expect(covered.has(hashKey(keys.changes("a1", "worktree")))).toBe(false);
+		expect([
+			covered.has(hashKey(keys.changes("a2", "base"))),
+			covered.has(hashKey(keys.changes("a1", "worktree"))),
+		]).toEqual([true, false]);
 		expect("changes" in deriveSubscription([]).sub).toBe(false);
-	});
 
-	test("a changes event replaces the summary and the peek count", () => {
 		const client = new QueryClient();
 		const live = new LiveSync({
 			client,
@@ -189,9 +169,7 @@ describe("data", () => {
 		expect(client.getQueryData(keys.changes("a1", "worktree"))).toBe(summary);
 		expect(client.getQueryData(keys.changesPeek("a1"))).toBe(summary);
 		live.dispose();
-	});
 
-	test("routes: #/changes/<id>?f=<path>", () => {
 		const r = { view: "changes" as const, id: "m1/pi:x", file: "src/a b.ts" };
 		expect(parseHash(hrefFor(r))).toEqual(r);
 		expect(parseHash("#/changes/a1")).toEqual({ view: "changes", id: "a1" });

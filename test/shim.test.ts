@@ -36,8 +36,8 @@ afterAll(() => {
 	for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-describe("the pulsar command (shim)", () => {
-	test("runs the stable copy with the given node, and round-trips odd paths", () => {
+describe("pulsar command shim", () => {
+	test("runs given node/cli, handles odd paths, and refuses non-Pulsar scripts or symlinks", () => {
 		const home = tmp();
 		const cli = join(home, "it's here", "cli.js");
 		mkdirSync(join(home, "it's here"));
@@ -48,55 +48,53 @@ describe("the pulsar command (shim)", () => {
 			expect(statSync(path).mode & 0o111).toBeTruthy();
 		expect(shimTarget(path)).toEqual({ node: process.execPath, cli });
 		const run = platformCommand(path, ["ls", "a b"]);
-		const out = execFileSync(run.cmd, run.args, {
-			encoding: "utf8",
-			...(run.windowsVerbatimArguments
-				? { windowsVerbatimArguments: true }
-				: {}),
-		});
-		expect(JSON.parse(out)).toEqual(["ls", "a b"]);
-		writeShim(process.execPath, cli, home);
+		expect(
+			JSON.parse(
+				execFileSync(run.cmd, run.args, {
+					encoding: "utf8",
+					...(run.windowsVerbatimArguments
+						? { windowsVerbatimArguments: true }
+						: {}),
+				}),
+			),
+		).toEqual(["ls", "a b"]);
 		removeShim(path);
 		expect(() => statSync(path)).toThrow();
-	});
 
-	test("never overwrites or removes a pulsar command it didn't write", () => {
-		const home = tmp();
-		const path = shimPath(home);
-		mkdirSync(join(home, ".local", "bin"), { recursive: true });
-		writeFileSync(path, "#!/bin/sh\necho mine\n");
-		expect(ownsShim(path)).toBe(false);
-		expect(() => writeShim(process.execPath, "/x/cli.js", home)).toThrow(
+		const home2 = tmp();
+		const p2 = shimPath(home2);
+		mkdirSync(join(home2, ".local", "bin"), { recursive: true });
+		writeFileSync(p2, "#!/bin/sh\necho mine\n");
+		expect(ownsShim(p2)).toBe(false);
+		expect(() => writeShim(process.execPath, "/x/cli.js", home2)).toThrow(
 			/not Pulsar's/,
 		);
-		removeShim(path);
-		expect(readFileSync(path, "utf8")).toContain("echo mine");
+		removeShim(p2);
+		expect(readFileSync(p2, "utf8")).toContain("echo mine");
 		expect(shimScript("/n", "/c")).toContain(
 			process.platform === "win32" ? '"/n" "/c" %*' : "exec '/n' '/c' \"$@\"",
 		);
-	});
 
-	test("preserves a user-created command link when its target is missing", () => {
-		const home = tmp();
-		const path = shimPath(home);
-		const target = join(home, "other-cli");
-		mkdirSync(join(home, ".local", "bin"), { recursive: true });
-		symlinkSync(target, path);
-		expect(() => writeShim(process.execPath, "/cli.js", home)).toThrow(
+		const home3 = tmp();
+		const p3 = shimPath(home3);
+		const target = join(home3, "other-cli");
+		mkdirSync(join(home3, ".local", "bin"), { recursive: true });
+		symlinkSync(target, p3);
+		expect(() => writeShim(process.execPath, "/cli.js", home3)).toThrow(
 			/not Pulsar's/,
 		);
-		removeShim(path);
-		expect(readlinkSync(path)).toBe(target);
+		removeShim(p3);
+		expect(readlinkSync(p3)).toBe(target);
 		expect(existsSync(target)).toBe(false);
 	});
 
-	test("PATH check and the line to add per shell", () => {
+	test("PATH check, shell hints, and ~/.profile advice", () => {
 		expect(onPath("/h/.local/bin", `/usr/bin${delimiter}/h/.local/bin/`)).toBe(
 			true,
 		);
 		expect(onPath("/h/.local/bin", `/usr/bin${delimiter}/bin`)).toBe(false);
 		expect(pathHint("/bin/zsh", "darwin")).toEqual({
-			command: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`,
+			command: "echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.zshrc",
 			file: "~/.zshrc",
 		});
 		expect(pathHint("/bin/bash", "darwin").file).toBe("~/.bash_profile");
@@ -105,9 +103,7 @@ describe("the pulsar command (shim)", () => {
 			"fish_add_path ~/.local/bin",
 		);
 		expect(pathHint("", "linux").file).toBe("~/.profile");
-	});
 
-	test("a ~/.profile that adds ~/.local/bin at login: just log in again", () => {
 		const home = tmp();
 		expect(pathAdvice(home)).toContain("export PATH");
 		writeFileSync(

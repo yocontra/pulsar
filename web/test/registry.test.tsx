@@ -17,8 +17,8 @@ import {
 	slotEntries,
 } from "../src/lib/registry.tsx";
 
-describe("Registry", () => {
-	test("keeps order, then registration order; unregisters; refuses duplicates", () => {
+describe("web registry, slots, settings, commands, and pages", () => {
+	test("Registry orders, unregisters, and rejects duplicates", () => {
 		const r = new Registry<{ id: string; order?: number }>();
 		r.add({ id: "b" });
 		const offC = r.add({ id: "c", order: -1 });
@@ -28,26 +28,20 @@ describe("Registry", () => {
 		offC();
 		expect(r.list().map((e) => e.id)).toEqual(["b", "a"]);
 	});
-});
 
-describe("slots", () => {
-	const agent = { id: "pi:s1", name: "fixer" } as AgentRow;
-
-	test("an empty slot renders nothing at all", () => {
+	test("Slot renders empty or ordered components with props", () => {
+		const agent = { id: "pi:s1", name: "fixer" } as AgentRow;
 		expect(slotEntries("session.header")).toEqual([]);
 		expect(
 			renderToStaticMarkup(
 				<Slot name="session.header" agent={agent} mobile={false} />,
 			),
 		).toBe("");
-	});
-
-	test("components render in order with the slot's props", () => {
 		const offA = registerSlot("session.header", {
 			id: "t-b",
-			component: ({ agent, mobile }) => (
+			component: ({ agent: a, mobile }) => (
 				<button type="button">
-					B {agent.name} {String(mobile)}
+					B {a.name} {String(mobile)}
 				</button>
 			),
 		});
@@ -68,12 +62,10 @@ describe("slots", () => {
 		}
 		expect(slotEntries("session.header")).toEqual([]);
 	});
-});
 
-describe("settings sections", () => {
-	test("by layout, and only while `when` holds", () => {
+	test("settings sections, Cmd-K commands, and custom pages", () => {
 		let on = false;
-		const offs = [
+		const sOffs = [
 			registerSettingsSection({
 				id: "t-both",
 				title: "Both",
@@ -104,25 +96,17 @@ describe("settings sections", () => {
 				"t-when",
 			]);
 		} finally {
-			for (const off of offs) off();
+			for (const off of sOffs) off();
 		}
-	});
-});
 
-describe("Cmd-K commands", () => {
-	test("all with no query; else every word must match the label or keywords", () => {
-		const offs = [
+		const cOffs = [
 			registerCommand({
 				id: "t-usage",
 				label: "Show usage",
 				keywords: ["cost", "tokens"],
 				run: () => {},
 			}),
-			registerCommand({
-				id: "t-new",
-				label: "New agent",
-				run: () => {},
-			}),
+			registerCommand({ id: "t-new", label: "New agent", run: () => {} }),
 			registerCommand({
 				id: "t-hidden",
 				label: "Hidden usage",
@@ -132,18 +116,16 @@ describe("Cmd-K commands", () => {
 		];
 		try {
 			const ids = (q: string) => matchingCommands(q).map((c) => c.id);
-			expect(ids("")).toEqual(["t-usage", "t-new"]);
-			expect(ids("usage")).toEqual(["t-usage"]);
-			expect(ids("show COST")).toEqual(["t-usage"]);
-			expect(ids("new cost")).toEqual([]);
+			expect([
+				ids(""),
+				ids("usage"),
+				ids("show COST"),
+				ids("new cost"),
+			]).toEqual([["t-usage", "t-new"], ["t-usage"], ["t-usage"], []]);
 		} finally {
-			for (const off of offs) off();
+			for (const off of cOffs) off();
 		}
-	});
-});
 
-describe("pages", () => {
-	test("a registered name routes as a page; others stay home", () => {
 		expect(parseHash("#/usage")).toEqual({ view: "home" });
 		const Desk = () => <p>usage</p>;
 		const off = registerPage({ name: "usage", desktop: Desk });
