@@ -443,7 +443,6 @@ export class Federation implements PoolView {
 	observedSubagent(address: string) {
 		return this.state.observedSubagent(address);
 	}
-
 	observedSubagents(): Agent[] {
 		return this.state.observedSubagents();
 	}
@@ -451,35 +450,27 @@ export class Federation implements PoolView {
 		const peer = this.state.peers.get(machineId);
 		return peer?.link === "tailnet" && peer.bootId !== null;
 	}
-
 	agents(): Agent[] {
 		return this.state.agents();
 	}
-
 	get(address: string): Agent | undefined {
 		return this.state.get(address);
 	}
-
 	needsYou(address: string): NeedsYou | null {
 		return this.state.fedAgent(address)?.needsYou ?? null;
 	}
-
 	wake(address: string): Wake | null {
 		return this.state.fedAgent(address)?.wake ?? null;
 	}
-
 	statusSince(address: string): number | null {
 		return this.state.fedAgent(address)?.statusSince ?? null;
 	}
-
 	hasTranscript(address: string): boolean {
 		return this.state.fedAgent(address)?.hasTranscript ?? false;
 	}
-
 	canStop(address: string): boolean {
 		return this.state.fedAgent(address)?.canStop === true;
 	}
-
 	subagentCounts(address: string): SubagentCounts | null {
 		return this.state.fedAgent(address)?.subagents ?? null;
 	}
@@ -490,11 +481,10 @@ export class Federation implements PoolView {
 		lookup?: { key?: string; includeOlder?: boolean },
 	): Promise<SubagentList> {
 		const { machineId, localId } = parseAddress(address);
-		const r = await this.act(
+		const r = await this.actAgent(
 			address,
 			{
 				op: "subagents.list",
-				agent: localId,
 				...(lookup?.key && { key: lookup.key }),
 				...(lookup?.includeOlder && { includeOlder: true }),
 			},
@@ -1010,13 +1000,9 @@ export class Federation implements PoolView {
 		what: "status" | "pr",
 		as?: Principal,
 	): Promise<unknown> {
-		const r = await this.actAgent(
-			address,
-			{ op: "git.read", what },
-			as,
-			40_000,
-		);
-		return what === "pr" ? r.pr : r.status;
+		return (await this.actAgent(address, { op: "git.read", what }, as, 40_000))[
+			what === "pr" ? "pr" : "status"
+		];
 	}
 
 	async issueRead(address: string, as?: Principal): Promise<unknown> {
@@ -1979,16 +1965,15 @@ export class Federation implements PoolView {
 						who,
 					);
 				}
-				if (path === "/fed/v1/transcript")
-					return await this.transcriptStream(
-						url.searchParams,
-						peer.machineId,
-						who,
-						principal,
-						userCapable,
-					);
-				if (path === "/fed/v1/changes")
-					return await this.changesStream(
+				const stream =
+					path === "/fed/v1/transcript"
+						? this.transcriptStream
+						: path === "/fed/v1/changes"
+							? this.changesStream
+							: null;
+				if (stream)
+					return await stream.call(
+						this,
 						url.searchParams,
 						peer.machineId,
 						who,
@@ -2423,14 +2408,12 @@ export class Federation implements PoolView {
 			}
 			throw e;
 		} finally {
+			const actObj = (action ?? {}) as Record<string, unknown>;
+			const target = "agent" in actObj ? actObj.agent : actObj.id;
 			this.audit(
 				`${principalLabel(peer)} for ${principalLabel(user)}`,
 				`fed.${clean(String(action?.op ?? "?"), 40)}`,
-				"agent" in (action ?? {})
-					? clean(String((action as { agent: unknown }).agent), 300)
-					: "id" in (action ?? {})
-						? clean(String((action as { id: unknown }).id), 300)
-						: null,
+				target !== undefined ? clean(String(target), 300) : null,
 				res.ok ? null : clean(String(res.code ?? "failed"), 120),
 				res.ok,
 			);

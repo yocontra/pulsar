@@ -1,3 +1,5 @@
+import type { Context } from "hono";
+import type { z } from "zod";
 import { fail } from "../../rpc.ts";
 import { listForgeIssues } from "../../service/forges.ts";
 import { defined } from "../../service/util.ts";
@@ -8,6 +10,7 @@ import {
 	actingSchemaPost,
 	CommitteeBody,
 	decodeParam,
+	type Env,
 	type HttpRouteContext,
 	jsonBody,
 	jsonObject,
@@ -30,9 +33,37 @@ import {
 
 export function registerCollabRoutes(ctx: HttpRouteContext) {
 	const { api, service } = ctx;
+	const getAuthed = (
+		path: string,
+		op: Parameters<typeof service.authorize>[1],
+		fn: (c: Context<Env>) => unknown,
+	) =>
+		api.get(path, async (c) => {
+			service.authorize(who(c), op);
+			return c.json(await fn(c));
+		});
+	const roomPost = <T>(
+		path: string,
+		op: Parameters<typeof service.roomSender>[1],
+		schema: z.ZodType<T>,
+		fn: (
+			sender: ReturnType<typeof service.roomSender>,
+			c: Context<Env>,
+			body: T,
+		) => Promise<unknown>,
+	) =>
+		api.post(path, async (c) => {
+			const sender = service.roomSender(who(c), op);
+			return c.json(await fn(sender, c, parse(schema, await jsonBody(c))));
+		});
+	const termIdOf = (c: Context<Env>) => decodeParam(c.req.param("termId")!);
+	const p = (c: Context<Env>, k: string) => c.req.param(k)!;
+
 	api.post("/agents/:id/terminals", async (c) => {
-		const body = parse(TerminalOpenBody, await optionalJsonBody(c));
-		const { assertion, ...params } = body;
+		const { assertion, ...params } = parse(
+			TerminalOpenBody,
+			await optionalJsonBody(c),
+		);
 		return c.json(
 			await service.openTerminal(who(c), c.req.param("id"), params, assertion),
 		);
@@ -41,8 +72,7 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 		c.json({ items: await service.listTerminals(who(c)) }),
 	);
 	api.get("/terminals/:termId/stream", (c) => {
-		const termId = decodeParam(c.req.param("termId"));
-		const body = service.streamTerminal(who(c), termId, c.req.raw.signal);
+		const body = service.streamTerminal(who(c), termIdOf(c), c.req.raw.signal);
 		return new Response(body, {
 			headers: {
 				"Content-Type": "text/event-stream; charset=utf-8",
@@ -52,78 +82,64 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 		});
 	});
 	api.post("/terminals/:termId/input", async (c) => {
-		const termId = decodeParam(c.req.param("termId"));
 		const body = parse(TerminalInputBody, await jsonBody(c));
-		return c.json(await service.writeTerminal(who(c), termId, body.data));
+		return c.json(await service.writeTerminal(who(c), termIdOf(c), body.data));
 	});
 	api.post("/terminals/:termId/resize", async (c) => {
-		const termId = decodeParam(c.req.param("termId"));
 		const body = parse(TerminalResizeBody, await jsonBody(c));
 		return c.json(
-			await service.resizeTerminal(who(c), termId, body.cols, body.rows),
+			await service.resizeTerminal(who(c), termIdOf(c), body.cols, body.rows),
 		);
 	});
-	api.delete("/terminals/:termId", async (c) => {
-		const termId = decodeParam(c.req.param("termId"));
-		return c.json(await service.closeTerminal(who(c), termId));
-	});
-	api.get("/rooms", (c) => {
-		service.authorize(who(c), "rooms.list");
-		return c.json({
-			items: service.rooms.list(c.req.query("archived") === "1"),
-		});
-	});
-	api.post("/rooms", async (c) => {
-		const sender = service.roomSender(who(c), "rooms.create");
-		const body = parse(RoomCreateBody, await jsonBody(c));
-		return c.json({ room: await service.rooms.createOrUpdate(sender, body) });
-	});
-	api.post("/rooms/committee", async (c) => {
-		const sender = service.roomSender(who(c), "rooms.committee");
-		const body = parse(CommitteeBody, await jsonBody(c));
-		return c.json(await service.rooms.startCommittee(sender, body));
-	});
-	api.post("/rooms/advisor", async (c) => {
-		const sender = service.roomSender(who(c), "rooms.advisor");
-		const body = parse(AdvisorBody, await jsonBody(c));
-		return c.json(await service.rooms.startAdvisor(sender, body));
-	});
+	api.delete("/terminals/:termId", async (c) =>
+		c.json(await service.closeTerminal(who(c), termIdOf(c))),
+	);
+	getAuthed("/rooms", "rooms.list", (c) => ({
+		items: service.rooms.list(c.req.query("archived") === "1"),
+	}));
+	roomPost("/rooms", "rooms.create", RoomCreateBody, async (s, _c, b) => ({
+		room: await service.rooms.createOrUpdate(s, b),
+	}));
+	roomPost("/rooms/committee", "rooms.committee", CommitteeBody, (s, _c, b) =>
+		service.rooms.startCommittee(s, b),
+	);
+	roomPost("/rooms/advisor", "rooms.advisor", AdvisorBody, (s, _c, b) =>
+		service.rooms.startAdvisor(s, b),
+	);
 	api.get("/rooms/:slug", (c) => {
 		const sender = service.roomSender(who(c), "rooms.get");
-		const sinceRaw = c.req.query("sinceSeq");
-		const limitRaw = c.req.query("limit");
-		const sinceSeq = sinceRaw !== undefined ? Number(sinceRaw) : undefined;
-		const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+		const sinceSeq = Number(c.req.query("sinceSeq"));
+		const limit = Number(c.req.query("limit"));
 		return c.json(
 			service.rooms.get(c.req.param("slug"), {
-				...(Number.isFinite(sinceSeq) ? { sinceSeq } : {}),
-				...(Number.isFinite(limit) ? { limit } : {}),
+				...(c.req.query("sinceSeq") !== undefined && Number.isFinite(sinceSeq)
+					? { sinceSeq }
+					: {}),
+				...(c.req.query("limit") !== undefined && Number.isFinite(limit)
+					? { limit }
+					: {}),
 				readerId: sender.id,
 			}),
 		);
 	});
-	api.post("/rooms/:slug/messages", async (c) => {
-		const sender = service.roomSender(who(c), "rooms.post");
-		const body = parse(RoomMessageBody, await jsonBody(c));
-		return c.json(await service.rooms.post(sender, c.req.param("slug"), body));
-	});
-	api.post("/rooms/:slug/members", async (c) => {
-		const sender = service.roomSender(who(c), "rooms.join");
-		const body = parse(RoomMemberBody, await jsonBody(c));
-		return c.json({
-			room: await service.rooms.join(
-				sender,
-				c.req.param("slug"),
-				body.member,
-				body.role,
-			),
-		});
-	});
+	roomPost("/rooms/:slug/messages", "rooms.post", RoomMessageBody, (s, c, b) =>
+		service.rooms.post(s, p(c, "slug"), b),
+	);
+	roomPost(
+		"/rooms/:slug/members",
+		"rooms.join",
+		RoomMemberBody,
+		async (s, c, b) => ({
+			room: await service.rooms.join(s, p(c, "slug"), b.member, b.role),
+		}),
+	);
 	api.delete("/rooms/:slug/members/:memberId", (c) => {
 		service.authorize(who(c), "rooms.leave");
-		const memberId = decodeParam(c.req.param("memberId"));
 		return c.json({
-			room: service.rooms.leave(c.req.param("slug"), memberId),
+			room: service.rooms.leave(
+				c.req.param("slug"),
+				decodeParam(c.req.param("memberId")),
+			),
 		});
 	});
 	api.post("/rooms/:slug/messages/:msgId/pin", async (c) => {
@@ -144,30 +160,31 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 			room: service.rooms.archive(c.req.param("slug"), body.archived),
 		});
 	});
-	api.get("/settings/integrations", async (c) => {
-		service.authorize(who(c), "settings.integrations.read");
-		return c.json(await service.integrationsStatus());
-	});
+	getAuthed("/settings/integrations", "settings.integrations.read", () =>
+		service.integrationsStatus(),
+	);
 	actingPost(ctx, "/settings/integrations", "settings.integrations");
-	api.get("/settings/guardrails", (c) => {
-		service.authorize(who(c), "guardrails.list");
-		return c.json({ rules: service.guardrails.list() });
-	});
+	getAuthed("/settings/guardrails", "guardrails.list", () => ({
+		rules: service.guardrails.list(),
+	}));
 	actingPost(ctx, "/settings/guardrails", "settings.guardrails", {
 		method: "put",
 	});
-	api.get("/hitl", (c) => {
-		service.authorize(who(c), "hitl.list");
-		const statusRaw = c.req.query("status");
+	getAuthed("/hitl", "hitl.list", (c) => {
+		const s = c.req.query("status");
 		const status =
-			statusRaw === "pending" ||
-			statusRaw === "answered" ||
-			statusRaw === "dismissed" ||
-			statusRaw === "expired"
-				? statusRaw
+			s === "pending" ||
+			s === "answered" ||
+			s === "dismissed" ||
+			s === "expired"
+				? s
 				: undefined;
-		const agentId = c.req.query("agentId") || undefined;
-		return c.json({ items: service.hitl.list({ status, agentId }) });
+		return {
+			items: service.hitl.list({
+				status,
+				agentId: c.req.query("agentId") || undefined,
+			}),
+		};
 	});
 	api.get("/hitl/:id/visual", (c) => {
 		service.authorize(who(c), "hitl.get");
@@ -204,8 +221,7 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 		);
 		return c.json(await service.releaseHitlSecretFromApp(who(c), id, value));
 	});
-	api.get("/forges/issues", async (c) => {
-		service.authorize(who(c), "forges.issues");
+	getAuthed("/forges/issues", "forges.issues", (c) => {
 		const q = c.req.query();
 		const prov =
 			q.provider === "github" ||
@@ -214,24 +230,21 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 			q.provider === "jira"
 				? q.provider
 				: "all";
-		return c.json(
-			await listForgeIssues({
-				...defined({ cwd: q.cwd || undefined, query: q.query || undefined }),
-				provider: prov,
-				...(q.limit ? { limit: Number(q.limit) || 20 } : {}),
-			}),
-		);
+		return listForgeIssues({
+			...defined({ cwd: q.cwd || undefined, query: q.query || undefined }),
+			provider: prov,
+			...(q.limit ? { limit: Number(q.limit) || 20 } : {}),
+		});
 	});
-	api.get("/lanes", (c) => {
-		service.authorize(who(c), "lanes.list");
-		const includeArchived = c.req.query("archived") === "1";
-		return c.json({ items: service.lanes.list({ includeArchived }) });
-	});
-	api.get("/lanes/:slug", (c) => {
-		service.authorize(who(c), "lanes.get");
-		const d = service.lanes.get(c.req.param("slug"));
-		if (!d) fail("not_found", `No lane lane:${c.req.param("slug")}.`);
-		return c.json(d);
+	getAuthed("/lanes", "lanes.list", (c) => ({
+		items: service.lanes.list({
+			includeArchived: c.req.query("archived") === "1",
+		}),
+	}));
+	getAuthed("/lanes/:slug", "lanes.get", (c) => {
+		const d = service.lanes.get(p(c, "slug"));
+		if (!d) fail("not_found", `No lane lane:${p(c, "slug")}.`);
+		return d;
 	});
 	actingSchemaPost(ctx, "/lanes", "lanes.manage", LaneCreateBody, {
 		params: (_c, p) => ({ ...p, action: "create" }),
@@ -250,20 +263,17 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 	actingPost(ctx, "/lanes/tasks/:taskId/action", "lanes.manage", {
 		params: (c, p) => ({ taskId: c.req.param("taskId"), ...p }),
 	});
-	api.get("/schedules", (c) => {
-		service.authorize(who(c), "schedules.list");
-		return c.json({ items: service.schedules.list() });
+	getAuthed("/schedules", "schedules.list", () => ({
+		items: service.schedules.list(),
+	}));
+	getAuthed("/schedules/:id", "schedules.get", (c) => {
+		const s = service.schedules.get(p(c, "id"));
+		if (!s) fail("not_found", `No schedule ${p(c, "id")}.`);
+		return { schedule: s };
 	});
-	api.get("/schedules/:id", (c) => {
-		service.authorize(who(c), "schedules.get");
-		const s = service.schedules.get(c.req.param("id"));
-		if (!s) fail("not_found", `No schedule ${c.req.param("id")}.`);
-		return c.json({ schedule: s });
-	});
-	api.get("/schedules/:id/runs", (c) => {
-		service.authorize(who(c), "schedules.runs");
-		return c.json({ items: service.schedules.runs(c.req.param("id")) });
-	});
+	getAuthed("/schedules/:id/runs", "schedules.runs", (c) => ({
+		items: service.schedules.runs(p(c, "id")),
+	}));
 	actingSchemaPost(ctx, "/schedules", "schedules.manage", ScheduleCreateBody, {
 		params: (_c, p) => ({ ...p, action: "create" }),
 	});
@@ -291,15 +301,12 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 			params: (c) => ({ action: "delete", id: c.req.param("id") }),
 		},
 	);
-	api.get("/workflows", async (c) => {
-		service.authorize(who(c), "workflows.list");
-		return c.json({ items: await service.workflows.list() });
-	});
-	api.get("/workflows/runs", (c) => {
-		service.authorize(who(c), "workflows.runs");
-		const name = c.req.query("name") || undefined;
-		return c.json({ items: service.workflows.runs(name) });
-	});
+	getAuthed("/workflows", "workflows.list", async () => ({
+		items: await service.workflows.list(),
+	}));
+	getAuthed("/workflows/runs", "workflows.runs", (c) => ({
+		items: service.workflows.runs(c.req.query("name") || undefined),
+	}));
 	actingPost(ctx, "/workflows", "workflows.manage", {
 		params: (_c, p) => ({ action: "save", ...p }),
 	});

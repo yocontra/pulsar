@@ -148,26 +148,22 @@ export function registerSharedTeamRoutes(opts: {
 		return { ...t, approval };
 	};
 
-	team.get("/tree", (c) =>
-		c.json(teamViews.tree(parse(Q.tree, c.req.query()))),
+	const viewGet = (
+		path: string,
+		fn: (c: {
+			req: { query(): Record<string, string>; param(k: string): string };
+		}) => unknown,
+	) => team.get(path, (c) => c.json(fn(c)));
+	viewGet("/tree", (c) => teamViews.tree(parse(Q.tree, c.req.query())));
+	viewGet("/tree/:id/children", (c) =>
+		teamViews.children(c.req.param("id"), parse(Q.children, c.req.query())),
 	);
-	team.get("/tree/:id/children", (c) =>
-		c.json(
-			teamViews.children(c.req.param("id"), parse(Q.children, c.req.query())),
-		),
+	viewGet("/agents", (c) => teamViews.agents(parse(Q.agents, c.req.query())));
+	viewGet("/recent", (c) =>
+		teamViews.recent(parse(Q.recent, c.req.query()).limit),
 	);
-	team.get("/agents", (c) =>
-		c.json(teamViews.agents(parse(Q.agents, c.req.query()))),
-	);
-	team.get("/recent", (c) =>
-		c.json(teamViews.recent(parse(Q.recent, c.req.query()).limit)),
-	);
-	team.get("/facets", (c) =>
-		c.json(teamViews.facets(parse(Q.facets, c.req.query()))),
-	);
-	team.get("/search", (c) =>
-		c.json(teamViews.search(parse(Q.search, c.req.query()).q)),
-	);
+	viewGet("/facets", (c) => teamViews.facets(parse(Q.facets, c.req.query())));
+	viewGet("/search", (c) => teamViews.search(parse(Q.search, c.req.query()).q));
 	team.get("/agents/:id", (c) => {
 		const id = c.req.param("id");
 		if (id.startsWith("shared:")) return c.json(teamRow(target(id).agent));
@@ -442,11 +438,7 @@ export function registerSharedTeamRoutes(opts: {
 			fail("not_found", "No such approval");
 		return c.json(
 			await service.approvals.decide(who(c), relyingParty(), id, {
-				decision: body.decision,
-				note: body.note,
-				answer: body.answer,
-				inputHash: body.inputHash,
-				sessionRules: body.sessionRules,
+				...body,
 				session: c.get("session"),
 			}),
 		);

@@ -75,6 +75,13 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 		);
 	}
 
+	const offlineHint = (r?: Receipt) =>
+		r
+			? r.state === "held"
+				? `Hint: ${r.agentName} is currently offline and holds incoming messages, so this message won't be read until it comes back online and accepts messages.`
+				: `Hint: ${r.agentName} is currently offline, so this message won't be read until it comes back online.`
+			: "";
+
 	async function replyTo(
 		s: PulsarToolSession,
 		messageId: string,
@@ -86,15 +93,12 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			body,
 			priority: p,
 		});
-		const offline = r.receipts.find((x) => isOfflineInboxDetail(x.detail));
-		const hint = offline
-			? offline.state === "held"
-				? `\nHint: ${offline.agentName} is currently offline and holds incoming messages, so this message won't be read until it comes back online and accepts messages.`
-				: `\nHint: ${offline.agentName} is currently offline, so this message won't be read until it comes back online.`
-			: "";
+		const hint = offlineHint(
+			r.receipts.find((x) => isOfflineInboxDetail(x.detail)),
+		);
 		return withInboxNote(
 			s,
-			`Replied with ${r.message.id}:\n${receiptsText(r.receipts)}${hint}`,
+			`Replied with ${r.message.id}:\n${receiptsText(r.receipts)}${hint ? `\n${hint}` : ""}`,
 		);
 	}
 
@@ -126,12 +130,8 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 		const offline = receipts.find((x) => isOfflineInboxDetail(x.detail));
 		if (offline) {
 			const verb = offline.state === "held" ? "held" : "queued";
-			const hint =
-				offline.state === "held"
-					? `Hint: ${offline.agentName} is currently offline and holds incoming messages, so this message won't be read until it comes back online and accepts messages.`
-					: `Hint: ${offline.agentName} is currently offline, so this message won't be read until it comes back online.`;
 			return text(
-				`Marked ${messageId} done and ${verb} the result in ${offline.agentName}'s inbox:\n${receiptsText(receipts)}\n${hint}`,
+				`Marked ${messageId} done and ${verb} the result in ${offline.agentName}'s inbox:\n${receiptsText(receipts)}\n${offlineHint(offline)}`,
 			);
 		}
 		return text(`Marked ${messageId} done and sent the result.`);
@@ -284,48 +284,23 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			),
 			positional: ["to", "body"],
 		},
-		async (
-			s,
-			{
-				to,
-				body,
-				priority: p,
-				expect_reply,
-				await_reply,
-				timeout_seconds,
-				title,
-				goal,
-				kind,
-				members,
-				pinned,
-				wake,
-				choices_json,
-				visual_kind,
-				visual_content,
-				visual_title,
-				secret_name,
-				secret_reason,
-				secret_env,
-				secret_ttl_sec,
-			},
-		) => {
+		async (s, a) => {
 			let payload: HitlPayload | undefined;
 			const kinds = [
-				choices_json ? "choices" : null,
-				visual_kind || visual_content ? "visual" : null,
-				secret_name ? "secret" : null,
+				a.choices_json ? "choices" : null,
+				a.visual_kind || a.visual_content ? "visual" : null,
+				a.secret_name ? "secret" : null,
 			].filter(Boolean);
-			if (kinds.length > 1) {
+			if (kinds.length > 1)
 				throw new Error(
 					"Specify at most one HITL payload type (choices_json, visual_*, or secret_name).",
 				);
-			}
-			if (choices_json) {
-				const parsed = JSON.parse(choices_json) as unknown;
+			if (a.choices_json) {
+				const parsed = JSON.parse(a.choices_json) as unknown;
 				payload = Array.isArray(parsed)
 					? {
 							kind: "choices",
-							...defined({ title: visual_title || undefined }),
+							...defined({ title: a.visual_title || undefined }),
 							options: parsed as Extract<
 								HitlPayload,
 								{ kind: "choices" }
@@ -335,46 +310,53 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 							kind: "choices",
 							...(parsed as Record<string, unknown>),
 						} as HitlPayload);
-			} else if (visual_kind || visual_content) {
-				if (!visual_kind || !visual_content)
+			} else if (a.visual_kind || a.visual_content) {
+				if (!a.visual_kind || !a.visual_content)
 					throw new Error("visual_kind and visual_content are both required.");
 				payload = {
 					kind: "visual",
-					format: visual_kind,
-					content: visual_content,
-					...defined({ title: visual_title || undefined }),
+					format: a.visual_kind,
+					content: a.visual_content,
+					...defined({ title: a.visual_title || undefined }),
 				};
-			} else if (secret_name) {
+			} else if (a.secret_name) {
 				payload = {
 					kind: "secret",
-					name: secret_name,
+					name: a.secret_name,
 					...defined({
-						reason: secret_reason || undefined,
-						envVar: secret_env || undefined,
-						ttlSec: secret_ttl_sec,
+						reason: a.secret_reason || undefined,
+						envVar: a.secret_env || undefined,
+						ttlSec: a.secret_ttl_sec,
 					}),
 				};
 			}
-			const parsedTo = parseAddress(to);
-			if (await_reply)
+			const parsedTo = parseAddress(a.to);
+			if (a.await_reply)
 				return askAndWait(
 					s,
-					{ to, body, priority: p, payload },
-					timeout_seconds ?? 120,
+					{ to: a.to, body: a.body, priority: a.priority, payload },
+					a.timeout_seconds ?? 120,
 				);
 			const r = await s.call<SendResult>("send", {
-				to,
-				body,
-				priority: p,
-				expectReply: expect_reply,
-				...defined({ payload, title, goal, kind, members, pinned, wake }),
+				to: a.to,
+				body: a.body,
+				priority: a.priority,
+				expectReply: a.expect_reply,
+				...defined({
+					payload,
+					title: a.title,
+					goal: a.goal,
+					kind: a.kind,
+					members: a.members,
+					pinned: a.pinned,
+					wake: a.wake,
+				}),
 			});
 			if (
 				s.unread !== undefined &&
 				r.receipts.some((x) => x.agentId === s.me?.id)
-			) {
+			)
 				s.unread = null;
-			}
 			if (parsedTo.kind === "room" && r.roomMessage) {
 				const note = r.receipts.length
 					? `\n${receiptsText(r.receipts)}`
@@ -492,42 +474,35 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				thread_id: $.str({ description: "Show this whole thread." }),
 			}),
 		},
-		async (
-			s,
-			{ target, since_seq, limit, mark_read, query, message_id, thread_id },
-		) => {
-			if (target?.trim()) {
-				const addr = parseAddress(target.trim());
-				if (addr.kind !== "room") {
-					throw new Error(`inbox target expects room:<slug>, got "${target}".`);
-				}
+		async (s, a) => {
+			if (a.target?.trim()) {
+				const addr = parseAddress(a.target.trim());
+				if (addr.kind !== "room")
+					throw new Error(
+						`inbox target expects room:<slug>, got "${a.target}".`,
+					);
 				const r = await s.call<RoomDetail & { text?: string }>("inbox", {
-					target: target.trim(),
-					...defined({ sinceSeq: since_seq }),
-					limit,
-					markRead: mark_read,
+					target: a.target.trim(),
+					...defined({ sinceSeq: a.since_seq }),
+					limit: a.limit,
+					markRead: a.mark_read,
 				});
 				return withInboxNote(
 					s,
 					r.text ?? `room:${addr.slug}: ${r.messages.length} message(s)`,
 				);
 			}
-			if (query || message_id || thread_id)
-				return history(s, { query, message_id, thread_id, limit });
+			if (a.query || a.message_id || a.thread_id) return history(s, a);
 			ctx.clearTold(s.me?.id ?? "");
 			const r = await s.call<{
 				messages: DeliveredMessage[];
 				held: number;
 				acked?: string[];
 				rooms?: InboxRoomSummary[];
-			}>("inbox", { limit, markRead: mark_read });
-			if (s.unread !== undefined && mark_read !== false) {
-				if (r.messages.length < (limit ?? 20)) {
-					s.unread = 0;
-					s.unreadAt = Date.now();
-				} else {
-					s.unread = null;
-				}
+			}>("inbox", { limit: a.limit, markRead: a.mark_read });
+			if (s.unread !== undefined && a.mark_read !== false) {
+				s.unread = r.messages.length < (a.limit ?? 20) ? 0 : null;
+				if (s.unread === 0) s.unreadAt = Date.now();
 			}
 			const acked = r.acked?.length
 				? `\nStill open (respond done or reply): ${r.acked.join(", ")}.`
@@ -543,9 +518,10 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 						.join("\n")}`
 				: "";
 			const held = `${r.held ? `\n${r.held} held by your inbound policy (set_identity inbound=accept releases them).` : ""}${acked}${roomSummaries}`;
-			if (r.messages.length === 0) return text(`No unread messages.${held}`);
 			return text(
-				`${r.messages.length} message(s):\n${r.messages.map(messageText).join("\n")}${held}`,
+				r.messages.length === 0
+					? `No unread messages.${held}`
+					: `${r.messages.length} message(s):\n${r.messages.map(messageText).join("\n")}${held}`,
 			);
 		},
 	);

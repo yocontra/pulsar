@@ -209,38 +209,32 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		service.authorize(who(c), "profiles.list");
 		return c.json({ items: service.store.listProfiles() });
 	});
-	const upsertProfileBody = (
-		body: z.infer<typeof ProfileBody>,
-		id = body.id,
-	) => ({
-		...defined({ id }),
-		name: body.name,
-		harness: body.harness ?? null,
-		model: body.model ?? null,
-		effort: body.effort ?? null,
-		mode: body.mode ?? null,
-		worktree: body.worktree ?? false,
-		copyEnv: body.copyEnv ?? true,
-		tags: body.tags ?? [],
-		promptPrefix: body.promptPrefix ?? null,
-		setupCmd: body.setupCmd ?? null,
-	});
-	api.post("/profiles", async (c) => {
+	const saveProfile = async (
+		c: Parameters<typeof who>[0],
+		existingId?: string,
+	) => {
 		service.authorize(who(c), "profiles.save");
+		if (existingId && !service.store.getProfile(existingId))
+			fail("not_found", `No profile ${existingId}`);
 		const body = parse(ProfileBody, await jsonBody(c));
 		return c.json({
-			profile: service.store.upsertProfile(upsertProfileBody(body)),
+			profile: service.store.upsertProfile({
+				...defined({ id: existingId ?? body.id }),
+				name: body.name,
+				harness: body.harness ?? null,
+				model: body.model ?? null,
+				effort: body.effort ?? null,
+				mode: body.mode ?? null,
+				worktree: body.worktree ?? false,
+				copyEnv: body.copyEnv ?? true,
+				tags: body.tags ?? [],
+				promptPrefix: body.promptPrefix ?? null,
+				setupCmd: body.setupCmd ?? null,
+			}),
 		});
-	});
-	api.patch("/profiles/:id", async (c) => {
-		service.authorize(who(c), "profiles.save");
-		const id = c.req.param("id");
-		if (!service.store.getProfile(id)) fail("not_found", `No profile ${id}`);
-		const body = parse(ProfileBody, await jsonBody(c));
-		return c.json({
-			profile: service.store.upsertProfile(upsertProfileBody(body, id)),
-		});
-	});
+	};
+	api.post("/profiles", (c) => saveProfile(c));
+	api.patch("/profiles/:id", (c) => saveProfile(c, c.req.param("id")));
 	api.delete("/profiles/:id", (c) => {
 		service.authorize(who(c), "profiles.delete");
 		const deleted = service.store.deleteProfile(c.req.param("id"));
@@ -379,28 +373,17 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 	actingSchemaPost(ctx, "/agents/:id/fork", "agents.fork", ForkBody, {
 		target: agentTarget,
 	});
-	actingSchemaPost(
-		ctx,
-		"/agents/:id/archive",
-		"agents.archive",
-		AssertionOnlyBody,
-		{
-			optional: true,
-			target: agentTarget,
-			params: () => ({ unarchive: false }),
-		},
-	);
-	actingSchemaPost(
-		ctx,
-		"/agents/:id/unarchive",
-		"agents.archive",
-		AssertionOnlyBody,
-		{
-			optional: true,
-			target: agentTarget,
-			params: () => ({ unarchive: true }),
-		},
-	);
+	for (const [sub, unarchive] of [
+		["archive", false],
+		["unarchive", true],
+	] as const)
+		actingSchemaPost(
+			ctx,
+			`/agents/:id/${sub}`,
+			"agents.archive",
+			AssertionOnlyBody,
+			{ optional: true, target: agentTarget, params: () => ({ unarchive }) },
+		);
 	api.get("/agents/:id/checkpoints", (c) =>
 		c.json(service.agentCheckpoints(c.req.param("id"), who(c))),
 	);

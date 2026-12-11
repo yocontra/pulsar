@@ -169,43 +169,29 @@ export function registerAgentReadTools(ctx: McpToolCtx) {
 			readOnly: true,
 			positional: ["target"],
 		},
-		async (
-			s,
-			{
-				target,
-				view,
-				turns,
-				since,
-				refresh,
-				note,
-				file,
-				search,
-				offset,
-				limit,
-			},
-		) => {
-			const addr = parseAddress(target);
-			if (addr.kind !== "agent" && addr.kind !== "room" && addr.kind !== "lane")
+		async (s, a) => {
+			const addr = parseAddress(a.target);
+			if (!["agent", "room", "lane"].includes(addr.kind))
 				throw new Error(
-					`inspect_agent expects agent:<name-or-id>, room:<slug>, or lane:<slug>, got "${target}".`,
+					`inspect_agent expects agent:<name-or-id>, room:<slug>, or lane:<slug>, got "${a.target}".`,
 				);
 			const r = await s.call<InspectResult>(
 				"agents.inspect",
 				{
-					agent: target,
+					agent: a.target,
 					...defined({
-						view,
-						turns: turns || undefined,
-						since: since || undefined,
-						refresh: refresh || undefined,
-						note: note || undefined,
-						file,
-						search: search || undefined,
-						offset,
-						limit,
+						view: a.view,
+						turns: a.turns || undefined,
+						since: a.since || undefined,
+						refresh: a.refresh || undefined,
+						note: a.note || undefined,
+						file: a.file,
+						search: a.search || undefined,
+						offset: a.offset,
+						limit: a.limit,
 					}),
 				},
-				view === "files" || file === "diff" || search || offset
+				a.view === "files" || a.file === "diff" || a.search || a.offset
 					? INSPECT_FILES_TIMEOUT_MS
 					: undefined,
 			);
@@ -346,48 +332,34 @@ export function registerAgentSessionTools(ctx: McpToolCtx) {
 				}),
 			}),
 		},
-		async (
-			s,
-			{
-				activity,
-				name,
-				tags_add,
-				tags_remove,
-				model,
-				summary,
-				inbound,
-				cwd,
-				inherit_from,
-			},
-		) => {
-			if (inherit_from !== undefined) {
-				const addr = parseAddress(inherit_from);
-				if (addr.kind !== "agent")
-					throw new Error(
-						`inherit_from expects agent:<name-or-id>, got "${inherit_from}".`,
-					);
-			}
+		async (s, a) => {
+			if (
+				a.inherit_from !== undefined &&
+				parseAddress(a.inherit_from).kind !== "agent"
+			)
+				throw new Error(
+					`inherit_from expects agent:<name-or-id>, got "${a.inherit_from}".`,
+				);
 			const change = {
-				name,
-				tagsAdd: tags_add,
-				tagsRemove: tags_remove,
-				activity: activity ?? summary,
-				model,
-				inbound,
-				cwd,
-				inheritFrom: inherit_from,
+				name: a.name,
+				tagsAdd: a.tags_add,
+				tagsRemove: a.tags_remove,
+				activity: a.activity ?? a.summary,
+				model: a.model,
+				inbound: a.inbound,
+				cwd: a.cwd,
+				inheritFrom: a.inherit_from,
 			};
 			if (Object.values(change).some((v) => v !== undefined)) {
 				const r = await s.call<{ agent: PublicAgent }>("set_identity", change);
 				s.me = r.agent;
-				if (inbound === "accept" && s.unread !== undefined) s.unread = null;
+				if (a.inbound === "accept" && s.unread !== undefined) s.unread = null;
 				if (
 					s.unread !== undefined &&
 					s.unread !== null &&
 					(s.unread === 0 || Date.now() - (s.unreadAt ?? 0) < 5000)
-				) {
+				)
 					return formatIdentity(r.agent, s.unread);
-				}
 			}
 			return identity(s);
 		},

@@ -380,6 +380,14 @@ export class HttpTransport {
 			resolveAgentId: (id: string) =>
 				id.startsWith("shared:") ? target(id).agent.id : id,
 		};
+		const SHARED_FEATURES: Feature[] = [
+			"tree",
+			"facets",
+			"send",
+			"transcripts",
+			"approvals",
+			"stop",
+		];
 		const buildHello = async (c: Context<Env>) => {
 			const hello = svc.hello(who(c));
 			return {
@@ -390,14 +398,7 @@ export class HttpTransport {
 							machineId: hello.machineId,
 							fedProtocol: hello.fedProtocol,
 							you: hello.you,
-							features: [
-								"tree",
-								"facets",
-								"send",
-								"transcripts",
-								"approvals",
-								"stop",
-							] satisfies Feature[],
+							features: SHARED_FEATURES,
 							workers: [this.service.machine],
 							machines: 1,
 							agents: teamLive().length,
@@ -419,9 +420,8 @@ export class HttpTransport {
 		api.get("/bootstrap", async (c) => {
 			const q = parse(Q.tree, c.req.query());
 			const me = who(c);
-			const [hello] = await Promise.all([buildHello(c)]);
 			return c.json({
-				hello,
+				hello: await buildHello(c),
 				tree: svc.tree(me, q),
 				attention: svc.attention(me),
 				recent: svc.recent(me, 10),
@@ -431,25 +431,27 @@ export class HttpTransport {
 			path: string,
 			schema: z.ZodType<T>,
 			fn: (q: T, c: Context<Env>) => unknown,
-		) => api.get(path, (c) => c.json(fn(parse(schema, c.req.query()), c)));
+		) =>
+			api.get(path, async (c) =>
+				c.json(await fn(parse(schema, c.req.query()), c)),
+			);
 		getQ("/tree", Q.tree, (q, c) => svc.tree(who(c), q));
 		getQ("/tree/:nodeId/children", Q.children, (q, c) =>
 			svc.children(who(c), c.req.param("nodeId")!, q),
 		);
-		api.get("/project-overlaps", async (c) => {
-			const me = who(c);
-			this.service.authorize(me, "transcript.read");
-			const q = parse(
-				z
-					.object({
-						project: z.string().min(1).max(512),
-						machine: z.string().max(256).optional(),
-					})
-					.strict(),
-				c.req.query(),
-			);
-			return c.json(await this.service.ask.overlaps(q.project, q.machine, me));
-		});
+		getQ(
+			"/project-overlaps",
+			z
+				.object({
+					project: z.string().min(1).max(512),
+					machine: z.string().max(256).optional(),
+				})
+				.strict(),
+			(q, c) => {
+				this.service.authorize(who(c), "transcript.read");
+				return this.service.ask.overlaps(q.project, q.machine, who(c));
+			},
+		);
 		api.get("/catch-up", async (c) => {
 			const me = who(c);
 			const service = this.service;
@@ -518,10 +520,9 @@ export class HttpTransport {
 			return c.json({ ok: true });
 		});
 		api.get("/attention", (c) => c.json(svc.attention(who(c))));
-		api.get("/sessions/saved", async (c) => {
-			const { q, scope } = parse(Q.saved, c.req.query());
-			return c.json(await svc.searchSavedSessions(who(c), q, scope));
-		});
+		getQ("/sessions/saved", Q.saved, ({ q, scope }, c) =>
+			svc.searchSavedSessions(who(c), q, scope),
+		);
 		getQ("/recent", Q.recent, (q, c) => svc.recent(who(c), q.limit));
 		getQ("/agents", Q.agents, (q, c) => svc.agents(who(c), q));
 		getQ("/facets", Q.facets, (q, c) => svc.facets(who(c), q));

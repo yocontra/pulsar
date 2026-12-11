@@ -89,70 +89,23 @@ export function registerControlTools(ctx: McpToolCtx) {
 			),
 			positional: ["action", "target"],
 		},
-		async (
-			s,
-			{
-				action,
-				target,
-				harness,
-				profile,
-				machine,
-				cwd,
-				branch,
-				base,
-				worktree,
-				copy_env,
-				model,
-				effort,
-				mode,
-				prompt,
-				name,
-				tags,
-				ref,
-				label,
-			},
-		) => {
-			if (target !== undefined) {
-				const addr = parseAddress(target);
-				if (addr.kind !== "agent") {
-					throw new Error(
-						`manage_agent target expects agent:<name-or-id>, got "${target}".`,
-					);
-				}
-			}
+		async (s, a) => {
+			const { copy_env, ...rest } = a;
+			if (a.target !== undefined && parseAddress(a.target).kind !== "agent")
+				throw new Error(
+					`manage_agent target expects agent:<name-or-id>, got "${a.target}".`,
+				);
 			const r = await s.call<{
 				ok: boolean;
 				action: string;
 				agentId?: string;
 				launchId?: string;
 				detail?: string;
-				approvedBy?: string;
-			}>("manage_agent", {
-				action,
-				...defined({
-					target,
-					harness,
-					profile,
-					machine,
-					cwd,
-					branch,
-					base,
-					worktree,
-					copyEnv: copy_env,
-					model,
-					effort,
-					mode,
-					prompt,
-					name,
-					tags,
-					ref,
-					label,
-				}),
-			});
+			}>("manage_agent", defined({ ...rest, copyEnv: copy_env }));
 			const parts = [
 				`${r.action}: ${r.detail ?? (r.ok ? "ok" : "failed")}`,
-				r.agentId ? `agent:${r.agentId}` : null,
-				r.launchId ? `launch ${r.launchId}` : null,
+				r.agentId && `agent:${r.agentId}`,
+				r.launchId && `launch ${r.launchId}`,
 			].filter(Boolean);
 			return withInboxNote(s, parts.join(" · "));
 		},

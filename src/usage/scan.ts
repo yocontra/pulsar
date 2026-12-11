@@ -200,12 +200,12 @@ export class UsageScanner {
 			}
 			found.push(...files);
 		}
-		async function addLedger(
+		const addLedger = async (
 			path: string,
 			harness: "qwen" | "kimi",
 			session: string,
 			kimiAgent?: string,
-		) {
+		) => {
 			const info = await lstat(path).catch(() => null);
 			if (info?.isFile() && info.mtimeMs >= since)
 				found.push({
@@ -217,40 +217,33 @@ export class UsageScanner {
 					...(kimiAgent && { kimiAgent }),
 					fileId: `${info.dev}:${info.ino}:${info.birthtimeMs}`,
 				});
-		}
-		if (roots.qwenUsage) {
-			for (const file of await dir(roots.qwenUsage)) {
+		};
+		if (roots.qwenUsage)
+			for (const f of await dir(roots.qwenUsage))
 				if (
-					file.isFile() &&
-					/^token-usage-\d{4}-(?:0[1-9]|1[0-2])\.jsonl$/.test(file.name)
+					f.isFile() &&
+					/^token-usage-\d{4}-(?:0[1-9]|1[0-2])\.jsonl$/.test(f.name)
 				)
-					await addLedger(join(roots.qwenUsage, file.name), "qwen", "");
-			}
-		}
+					await addLedger(join(roots.qwenUsage, f.name), "qwen", "");
 		if (roots.kimiSessions) {
-			for (const workspace of await dir(roots.kimiSessions)) {
-				if (!workspace.isDirectory() || !workspace.name.startsWith("wd_"))
-					continue;
-				const directory = join(roots.kimiSessions, workspace.name);
+			for (const ws of await dir(roots.kimiSessions)) {
+				if (!ws.isDirectory() || !ws.name.startsWith("wd_")) continue;
+				const directory = join(roots.kimiSessions, ws.name);
 				for (const session of await dir(directory)) {
 					if (!session.isDirectory() || !KIMI_SESSION.test(session.name))
 						continue;
-					const home = join(directory, session.name),
-						agents = join(home, "agents");
+					const home = join(directory, session.name);
+					const agents = join(home, "agents");
 					if (!(await lstat(agents).catch(() => null))?.isDirectory()) continue;
 					const entries = await dir(agents);
-					if (
-						entries.some(
-							(entry) => entry.name === "main" && entry.isDirectory(),
-						)
-					)
+					if (entries.some((e) => e.name === "main" && e.isDirectory()))
 						await addLedger(
 							join(agents, "main", "wire.jsonl"),
 							"kimi",
 							session.name,
 						);
 					const children = entries.filter(
-						(entry) => entry.isDirectory() && KIMI_CHILD.test(entry.name),
+						(e) => e.isDirectory() && KIMI_CHILD.test(e.name),
 					);
 					if (!children.length) continue;
 					const owned = await readKimiAgents(home, session.name);
@@ -487,8 +480,8 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				for (const m of await dir(join(root, y.name))) {
 					if (!m.isDirectory()) continue;
 					for (const d of await dir(join(root, y.name, m.name))) {
-						if (!d.isDirectory()) continue;
-						if (`${y.name}-${m.name}-${d.name}` < cutoff) continue;
+						if (!d.isDirectory() || `${y.name}-${m.name}-${d.name}` < cutoff)
+							continue;
 						const day = join(root, y.name, m.name, d.name);
 						for (const f of await dir(day))
 							if (f.isFile() && jsonl(f.name))
@@ -685,19 +678,19 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				const hour = Math.floor(rec.t / HOUR) * HOUR;
 				const key = `${hour}\0${rec.sessionId ?? f.session}\0${rec.model}\0${project}`;
 				const s = sums.get(key);
-				if (!s) {
-					sums.set(key, { ...rec, hour, n, project });
-					return;
-				}
-				s.input += rec.input;
+				if (!s) return sums.set(key, { ...rec, hour, n, project });
+				for (const k of [
+					"input",
+					"cacheRead",
+					"cacheWrite5m",
+					"cacheWrite1h",
+					"output",
+				] as const)
+					s[k] += rec[k];
 				s.inputUnspecified =
 					(s.inputUnspecified ?? 0) + (rec.inputUnspecified ?? 0);
-				s.cacheRead += rec.cacheRead;
-				s.cacheWrite5m += rec.cacheWrite5m;
-				s.cacheWrite1h += rec.cacheWrite1h;
 				s.cacheWriteUnspecified =
 					(s.cacheWriteUnspecified ?? 0) + (rec.cacheWriteUnspecified ?? 0);
-				s.output += rec.output;
 				s.n += n;
 			};
 			for (const { rec, project, replay } of batch.items) {
