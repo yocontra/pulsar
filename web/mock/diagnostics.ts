@@ -6,158 +6,84 @@ const chk = (
 	text: string,
 	fix: string | null = null,
 ): W.DiagCheck => ({ group, level, text, fix });
-const ok = (group: string, text: string) => chk("ok", group, text);
 
-function report(
+const DATA = JSON.parse(
+	`{"studio":{"uptime":302400,"agents":6,"loop":{"p99":12,"max":48,"stalls":0},"ts":{"state":"running","version":"1.104.7","dnsName":"studio.tail1234.ts.net","magicDns":true},"cert":71,"harnesses":[{"id":"claude","label":"Claude Code","version":"2.1.328","configured":true},{"id":"codex","label":"Codex","version":"0.169.0","configured":true}],"checks":[["ok","daemon","daemon 2.1.0 running (pid 4211), 6 live agent(s)"],["ok","daemon","event loop: p99 12 ms, max 48 ms"],["ok","harnesses","Claude Code: configured"],["ok","harnesses","Codex: configured"],["ok","approvals","Claude Code approvals: permission prompts relay to the app"],["ok","remote access","remote access: https://studio.tail1234.ts.net:7337/ for me@example.com"],["ok","mesh","MagicDNS on"],["ok","mesh","node certificate valid for 71 days"],["ok","mesh","background service running (pid 4211)"],["ok","mesh","mbp-a (macOS): Pulsar 2.0.3"],["note","mesh","mbp-b (macOS): asleep 14m"]]},"mbpA":{"uptime":7500,"agents":2,"loop":{"p99":240,"max":1900,"stalls":3},"ts":{"state":"running","version":"1.102.0","dnsName":"mbp-a.tail1234.ts.net","magicDns":true},"cert":6,"harnesses":[{"id":"claude","label":"Claude Code","version":"2.1.300","configured":true},{"id":"pi","label":"pi","version":null,"configured":false}],"checks":[["ok","daemon","daemon 2.0.3 running (pid 912), 2 live agent(s)"],["note","daemon","event loop: p99 240 ms, max 1900 ms; 3 stall(s) over 200 ms"],["note","harnesses","pi: found, not configured","run \`pulsar setup --client pi\`"],["bad","mesh","background service not loaded (~/Library/LaunchAgents/dev.pulsar.daemon.plist)","run \`pulsar mesh on\`"],["note","mesh","node certificate expires in 6 day(s); the daemon renews it daily"]]}}`,
+) as Record<
+	"studio" | "mbpA",
+	{
+		uptime: number;
+		agents: number;
+		loop: W.LocalDiagnostics["eventLoop"];
+		ts: W.LocalDiagnostics["facts"]["tailscale"];
+		cert: number;
+		harnesses: W.LocalDiagnostics["facts"]["harnesses"];
+		checks: [W.DiagCheck["level"], string, string, string?][];
+	}
+>;
+
+const mkReport = (
 	version: string,
-	checks: W.DiagCheck[],
-	o: Partial<W.LocalDiagnostics> = {},
-): W.LocalDiagnostics {
+	k: "studio" | "mbpA",
+): W.LocalDiagnostics => {
+	const d = DATA[k];
 	return {
 		version,
 		platform: "darwin",
-		uptimeS: 3 * 86_400 + 4 * 3600,
-		agents: 6,
-		eventLoop: { p99: 12, max: 48, stalls: 0 },
-		checks,
-		facts: {
-			tailscale: {
-				state: "running",
-				version: "1.104.7",
-				dnsName: "studio.tail1234.ts.net",
-				magicDns: true,
-			},
-			certDays: 71,
-			harnesses: [
-				{
-					id: "claude",
-					label: "Claude Code",
-					version: "2.1.328",
-					configured: true,
-				},
-				{ id: "codex", label: "Codex", version: "0.169.0", configured: true },
-			],
-		},
+		uptimeS: d.uptime,
+		agents: d.agents,
+		eventLoop: d.loop,
+		checks: d.checks.map(([l, g, t, f]) => chk(l, g, t, f ?? null)),
+		facts: { tailscale: d.ts, certDays: d.cert, harnesses: d.harnesses },
 		checkedAt: Date.now() - 20_000,
-		...o,
 	};
-}
+};
 
-function full(): W.DiagnosticsReport {
-	return {
-		newest: "2.1.0",
-		machines: [
-			{
-				machineId: "studio",
-				name: "studio",
-				self: true,
-				version: "2.1.0",
-				error: null,
-				upgrade: null,
-				pending: false,
-				report: report("2.1.0", [
-					ok("daemon", "daemon 2.1.0 running (pid 4211), 6 live agent(s)"),
-					ok("daemon", "event loop: p99 12 ms, max 48 ms"),
-					ok("harnesses", "Claude Code: configured"),
-					ok("harnesses", "Codex: configured"),
-					ok(
-						"approvals",
-						"Claude Code approvals: permission prompts relay to the app",
-					),
-					ok(
-						"remote access",
-						"remote access: https://studio.tail1234.ts.net:7337/ for me@example.com",
-					),
-					ok("mesh", "MagicDNS on"),
-					ok("mesh", "node certificate valid for 71 days"),
-					ok("mesh", "background service running (pid 4211)"),
-					ok("mesh", "mbp-a (macOS): Pulsar 2.0.3"),
-					chk("note", "mesh", "mbp-b (macOS): asleep 14m"),
-				]),
-			},
-			{
-				machineId: "mbp-a",
-				name: "mbp-a",
-				self: false,
-				version: "2.0.3",
-				error: null,
-				upgrade: "upgrade pulsar on mbp-a (2.0.3; newest is 2.1.0)",
-				pending: false,
-				report: report(
-					"2.0.3",
-					[
-						ok("daemon", "daemon 2.0.3 running (pid 912), 2 live agent(s)"),
-						chk(
-							"note",
-							"daemon",
-							"event loop: p99 240 ms, max 1900 ms; 3 stall(s) over 200 ms",
-						),
-						chk(
-							"note",
-							"harnesses",
-							"pi: found, not configured",
-							"run `pulsar setup --client pi`",
-						),
-						chk(
-							"bad",
-							"mesh",
-							"background service not loaded (~/Library/LaunchAgents/dev.pulsar.daemon.plist)",
-							"run `pulsar mesh on`",
-						),
-						chk(
-							"note",
-							"mesh",
-							"node certificate expires in 6 day(s); the daemon renews it daily",
-						),
-					],
-					{
-						uptimeS: 2 * 3600 + 5 * 60,
-						agents: 2,
-						eventLoop: { p99: 240, max: 1900, stalls: 3 },
-						facts: {
-							tailscale: {
-								state: "running",
-								version: "1.102.0",
-								dnsName: "mbp-a.tail1234.ts.net",
-								magicDns: true,
-							},
-							certDays: 6,
-							harnesses: [
-								{
-									id: "claude",
-									label: "Claude Code",
-									version: "2.1.300",
-									configured: true,
-								},
-								{ id: "pi", label: "pi", version: null, configured: false },
-							],
-						},
-					},
-				),
-			},
-			{
-				machineId: "mbp-b",
-				name: "mbp-b",
-				self: false,
-				version: "2.1.0",
-				error: "asleep 14m",
-				upgrade: null,
-				pending: false,
-				report: null,
-			},
-			{
-				machineId: "desk",
-				name: "desk",
-				self: false,
-				version: "1.9.2",
-				error: "upgrade pulsar on desk to see its checks",
-				upgrade: "upgrade pulsar on desk (1.9.2; newest is 2.1.0)",
-				pending: false,
-				report: null,
-			},
-		],
-	};
-}
+const full = (): W.DiagnosticsReport => ({
+	newest: "2.1.0",
+	machines: [
+		{
+			machineId: "studio",
+			name: "studio",
+			self: true,
+			version: "2.1.0",
+			error: null,
+			upgrade: null,
+			pending: false,
+			report: mkReport("2.1.0", "studio"),
+		},
+		{
+			machineId: "mbp-a",
+			name: "mbp-a",
+			self: false,
+			version: "2.0.3",
+			error: null,
+			upgrade: "upgrade pulsar on mbp-a (2.0.3; newest is 2.1.0)",
+			pending: false,
+			report: mkReport("2.0.3", "mbpA"),
+		},
+		{
+			machineId: "mbp-b",
+			name: "mbp-b",
+			self: false,
+			version: "2.1.0",
+			error: "asleep 14m",
+			upgrade: null,
+			pending: false,
+			report: null,
+		},
+		{
+			machineId: "desk",
+			name: "desk",
+			self: false,
+			version: "1.9.2",
+			error: "upgrade pulsar on desk to see its checks",
+			upgrade: "upgrade pulsar on desk (1.9.2; newest is 2.1.0)",
+			pending: false,
+			report: null,
+		},
+	],
+});
 
 const knobs: {
 	hold: Record<string, number>;

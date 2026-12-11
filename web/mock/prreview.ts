@@ -87,7 +87,7 @@ const rt = (
 });
 
 function seed(a: MockAgent): MockReview {
-	if (a.name !== "apparish-auth") {
+	if (a.name !== "apparish-auth")
 		return {
 			head: HEAD,
 			body: "Work in progress.",
@@ -97,8 +97,17 @@ function seed(a: MockAgent): MockReview {
 			threads: [],
 			ids: 1000,
 		};
-	}
 	const repo = a.repoUrl ?? "https://github.com/acme/app";
+	const rawThreads = JSON.parse(
+		`[["PRRT_mock_open","src/auth/refresh.ts",39,39,[[1,"reviewer","Use the mutex here too.","2026-11-19T10:01:00Z","${repo}/pull/1402#discussion_r1"]],{}],["PRRT_mock_done","test/refresh.test.ts",11,11,[[2,"reviewer","Assert the token too.","2026-11-19T10:02:00Z",null],[3,"apparish","Done in the next commit.","2026-11-19T11:00:00Z",null]],{"resolved":true}],["PRRT_mock_far","src/auth/refresh.ts",80,80,[[5,"reviewer","Same pattern in logout().","2026-11-18T09:30:00Z",null]],{"resolved":true}],["PRRT_mock_old","src/auth/refresh.ts",null,30,[[4,"reviewer","Typo in the error text.","2026-11-18T09:00:00Z",null]],{"outdated":true}]]`,
+	) as [
+		string,
+		string,
+		number | null,
+		number,
+		[number, string, string, string, string | null][],
+		Partial<Pick<W.GitReviewThread, "outdated" | "resolved">>,
+	][];
 	return {
 		head: HEAD,
 		body: "Two refreshes that start together raced and one lost its token.\n\nThis puts the refresh behind the session lock and adds a test.",
@@ -115,72 +124,22 @@ function seed(a: MockAgent): MockReview {
 			"docs/flow.png": null,
 			"src/auth/lock.ts": null,
 		},
-		threads: [
-			rt("PRRT_mock_open", "src/auth/refresh.ts", 39, 39, [
-				{
-					id: 1,
-					author: "reviewer",
-					body: "Use the mutex here too.",
-					at: "2026-11-19T10:01:00Z",
-					url: `${repo}/pull/1402#discussion_r1`,
-				},
-			]),
+		threads: rawThreads.map(([id, path, line, orig, cs, opts]) =>
 			rt(
-				"PRRT_mock_done",
-				"test/refresh.test.ts",
-				11,
-				11,
-				[
-					{
-						id: 2,
-						author: "reviewer",
-						body: "Assert the token too.",
-						at: "2026-11-19T10:02:00Z",
-						url: null,
-					},
-					{
-						id: 3,
-						author: "apparish",
-						body: "Done in the next commit.",
-						at: "2026-11-19T11:00:00Z",
-						url: null,
-					},
-				],
-				{ resolved: true },
+				id,
+				path,
+				line,
+				orig,
+				cs.map(([cid, author, body, at, url]) => ({
+					id: cid,
+					author,
+					body,
+					at,
+					url,
+				})),
+				opts,
 			),
-			rt(
-				"PRRT_mock_far",
-				"src/auth/refresh.ts",
-				80,
-				80,
-				[
-					{
-						id: 5,
-						author: "reviewer",
-						body: "Same pattern in logout().",
-						at: "2026-11-18T09:30:00Z",
-						url: null,
-					},
-				],
-				{ resolved: true },
-			),
-			rt(
-				"PRRT_mock_old",
-				"src/auth/refresh.ts",
-				null,
-				30,
-				[
-					{
-						id: 4,
-						author: "reviewer",
-						body: "Typo in the error text.",
-						at: "2026-11-18T09:00:00Z",
-						url: null,
-					},
-				],
-				{ outdated: true },
-			),
-		],
+		),
 		ids: 1000,
 	};
 }

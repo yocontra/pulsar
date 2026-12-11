@@ -38,7 +38,7 @@ const make = (
 
 function log(id: string, task: string, reply: string, done: boolean) {
 	const t = NOW0 - 9 * 60_000;
-	const events: W.TranscriptEvent[] = [
+	logs.set(id, [
 		{ id: `${id}#u`, ts: t, role: "user", kind: "text", text: task },
 		{
 			id: `${id}#c`,
@@ -62,92 +62,49 @@ function log(id: string, task: string, reply: string, done: boolean) {
 			text: "src/auth/session.ts\nsrc/api.ts\nsrc/middleware.ts",
 			tool: { name: "Grep", callId: `${id}-grep`, summary: "3 files" },
 		},
-	];
-	if (done)
-		events.push({
-			id: `${id}#a`,
-			ts: t + 5000,
-			role: "assistant",
-			kind: "text",
-			text: reply,
-		});
-	logs.set(id, events);
+		...(done
+			? [
+					{
+						id: `${id}#a`,
+						ts: t + 5000,
+						role: "assistant" as const,
+						kind: "text" as const,
+						text: reply,
+					},
+				]
+			: []),
+	]);
 }
 
-const taskCall = (a: MockAgent, back = 0, tool = "Task") => {
-	const calls = logFor(a)
+const taskCall = (a: MockAgent, back = 0, tool = "Task") =>
+	logFor(a)
 		.events.filter((e) => e.kind === "tool_call" && e.tool?.name === tool)
-		.map((e) => e.tool!.callId);
-	return calls[calls.length - 1 - back] ?? null;
-};
+		.map((e) => e.tool!.callId)
+		.at(-1 - back) ?? null;
 
 let seeded = false;
 function ensure() {
 	if (seeded) return;
 	seeded = true;
 	const auth = FIX.auth;
-	const list = [
-		make(auth, "a1explore", {
-			name: "Find other refresh callers",
-			canReadChanges: true,
-			kind: "task",
-			agentType: "Explore",
-			state: "running",
-			startedAt: NOW0 - 90_000,
-			updatedAt: NOW0 - 5_000,
-			callId: taskCall(auth),
+	const authSpecs = JSON.parse(
+		`[["a1explore",{"name":"Find other refresh callers","canReadChanges":true,"kind":"task","agentType":"Explore","state":"running","start":-90000,"upd":-5000},"List every caller of refresh().","",0],["a2fix",{"name":"Write the regression test","kind":"task","agentType":"general-purpose","state":"done","start":-1200000,"upd":-720000,"fin":-720000},"Write a regression test for the refresh race.","Added \`session.test.ts\`: two concurrent refreshes now share one request. See the [session interface](./src/auth/session.ts).",1],["a3nested",{"name":"Check the test runner flags","kind":"task","agentType":"Explore","state":"done","start":-1080000,"upd":-900000,"fin":-900000,"parentSubId":"${auth.id}/sub:a2fix"},"Which flags does the test runner take?","\`--rerun-each\` and \`--timeout\`."],["a4mate",{"name":"reviewer","kind":"teammate","agentType":"general-purpose","description":"Review the refresh fix","state":"idle","start":-2400000,"upd":-360000},"Review the refresh fix.","Waiting for the next task."]]`,
+	) as [string, Record<string, unknown>, string, string, number?][];
+	subs.set(
+		auth.id,
+		authSpecs.map(([k, o, task, reply, back]) => {
+			const { start, upd, fin, ...rest } = o as Record<string, unknown>;
+			const row = make(auth, k, {
+				...(rest as Pick<W.SubagentRow, "name" | "state" | "kind">),
+				startedAt: NOW0 + (start as number),
+				updatedAt: NOW0 + (upd as number),
+				...(fin !== undefined ? { finishedAt: NOW0 + (fin as number) } : {}),
+				...(back !== undefined ? { callId: taskCall(auth, back) } : {}),
+			});
+			log(row.id, task, reply, !!reply);
+			return row;
 		}),
-		make(auth, "a2fix", {
-			name: "Write the regression test",
-			kind: "task",
-			agentType: "general-purpose",
-			state: "done",
-			startedAt: NOW0 - 20 * 60_000,
-			updatedAt: NOW0 - 12 * 60_000,
-			finishedAt: NOW0 - 12 * 60_000,
-			callId: taskCall(auth, 1),
-		}),
-		make(auth, "a3nested", {
-			name: "Check the test runner flags",
-			kind: "task",
-			agentType: "Explore",
-			state: "done",
-			startedAt: NOW0 - 18 * 60_000,
-			updatedAt: NOW0 - 15 * 60_000,
-			finishedAt: NOW0 - 15 * 60_000,
-			parentSubId: `${auth.id}/sub:a2fix`,
-		}),
-		make(auth, "a4mate", {
-			name: "reviewer",
-			kind: "teammate",
-			agentType: "general-purpose",
-			description: "Review the refresh fix",
-			state: "idle",
-			startedAt: NOW0 - 40 * 60_000,
-			updatedAt: NOW0 - 6 * 60_000,
-		}),
-	];
-	subs.set(auth.id, list);
-	log(list[0]!.id, "List every caller of refresh().", "", false);
-	log(
-		list[1]!.id,
-		"Write a regression test for the refresh race.",
-		"Added `session.test.ts`: two concurrent refreshes now share one request. See the [session interface](./src/auth/session.ts).",
-		true,
 	);
-	log(
-		list[2]!.id,
-		"Which flags does the test runner take?",
-		"`--rerun-each` and `--timeout`.",
-		true,
-	);
-	log(
-		list[3]!.id,
-		"Review the refresh fix.",
-		"Waiting for the next task.",
-		true,
-	);
-
 	const named: (Pick<W.SubagentRow, "name" | "kind" | "color"> &
 		Partial<Pick<W.SubagentRow, "agentType" | "callId">>)[] = [
 		{ name: "parser", kind: "teammate", color: "blue" },
@@ -185,19 +142,17 @@ function ensure() {
 			a.status !== "offline",
 	);
 	if (oc) {
-		const kid = make(oc, "ses_mockkid", {
-			name: "explore the repo",
-			kind: "session",
-			agentType: "explore",
-			state: "running",
-			canSteer: true,
-			hasTranscript: true,
-		});
-		Object.assign(kid, {
-			canCommands: true,
-			canReadChanges: true,
-			cwd: "/work/child-checkout",
-		});
+		const kid = Object.assign(
+			make(oc, "ses_mockkid", {
+				name: "explore the repo",
+				kind: "session",
+				agentType: "explore",
+				state: "running",
+				canSteer: true,
+				hasTranscript: true,
+			}),
+			{ canCommands: true, canReadChanges: true, cwd: "/work/child-checkout" },
+		);
 		subs.set(oc.id, [kid]);
 		log(kid.id, "Explore the repository.", "Found the entry point.", true);
 	}
@@ -206,12 +161,13 @@ function ensure() {
 export function subagentCounts(agentId: string): W.SubagentCounts | undefined {
 	ensure();
 	const list = subs.get(agentId);
-	if (!list?.length) return undefined;
-	return {
-		total: list.length,
-		running: list.filter((s) => s.state === "running").length,
-		done: list.filter((s) => s.state === "done").length,
-	};
+	return list?.length
+		? {
+				total: list.length,
+				running: list.filter((s) => s.state === "running").length,
+				done: list.filter((s) => s.state === "done").length,
+			}
+		: undefined;
 }
 export function subagentList(agentId: string): W.SubagentList | null {
 	ensure();
@@ -236,14 +192,14 @@ export function subagentTranscript(id: string) {
 	ensure();
 	const sub = subagentById(id);
 	if (!sub) return null;
-	if (!sub.hasTranscript)
-		return {
-			events: [],
-			cursor: null,
-			available: false,
-			missing: "unsupported" as const,
-		};
-	return { events: logs.get(id) ?? [], cursor: null, available: true };
+	return sub.hasTranscript
+		? { events: logs.get(id) ?? [], cursor: null, available: true }
+		: {
+				events: [],
+				cursor: null,
+				available: false,
+				missing: "unsupported" as const,
+			};
 }
 export const forParentBody = (sub: W.SubagentRow, body: string) =>
 	`For your subagent "${sub.name}" (${sub.id.slice(sub.id.lastIndexOf("/sub:") + 5)}): ${body}`;

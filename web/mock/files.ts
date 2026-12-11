@@ -1,5 +1,26 @@
+import type { Hono } from "hono";
 import type * as W from "../../src/http/wire.ts";
+import { fileWriteParams, looksSecret } from "../../src/service/files.ts";
+import {
+	fileProgress,
+	openUpload,
+	putFile,
+	searchFiles,
+} from "./attachments.ts";
+import { changeFile, changesSummary } from "./changes.ts";
+import {
+	act,
+	agentOr404,
+	badRequest,
+	err,
+	fileEdits,
+	jsonBody,
+	notFound,
+	requireActing,
+	sha256,
+} from "./http.ts";
 import { SCREENSHOT } from "./images.ts";
+import { subagentById } from "./subagents.ts";
 
 const FILES: Record<string, string | Uint8Array> = {
 	"README.md": "# demo\n\nA small app for the file viewer.\n",
@@ -53,10 +74,6 @@ export function mockTree(agent: string, path: string): W.FileTree {
 	};
 }
 
-const looksSecret = (p: string) =>
-	/^\.env(\..+)?$/.test(p.split("/").pop() ?? "") &&
-	!/\.(example|sample|template)$/.test(p);
-
 export function mockContent(
 	agent: string,
 	path: string,
@@ -92,3 +109,182 @@ export const mockImage = (path: string) => {
 	const d = FILES[path];
 	return d instanceof Uint8Array && path.endsWith(".png") ? d : null;
 };
+
+export function mountFileRoutes(app: Hono) {
+	const changesAgent = (id: string) => {
+		const child = subagentById(id);
+		const owner = agentOr404(child?.canReadChanges ? child.parentId : id);
+		return child ? { ...owner, id, name: child.name } : owner;
+	};
+	const changesMode = (raw: string | undefined) => {
+		const mode = raw ?? "worktree";
+		if (mode !== "worktree" && mode !== "base")
+			throw badRequest("mode: expected worktree or base");
+		return mode;
+	};
+	const attachmentAgent = (id: string) => {
+		const child = subagentById(id);
+		if (child?.messaging.mode !== "direct" || child.state === "done")
+			agentOr404(id);
+		return id;
+	};
+	const checkFileAgent = (id: string) => {
+		if (!subagentById(id)?.cwd) agentOr404(id);
+		return id;
+	};
+
+	app.get("/agents/:id/changes", (c) =>
+		c.json(
+			changesSummary(
+				changesAgent(c.req.param("id")),
+				changesMode(c.req.query("mode")),
+			),
+		),
+	);
+	app.get("/agents/:id/changes/file", (c) => {
+		const path = c.req.query("path");
+		if (!path) throw badRequest("path: required");
+		const d = changeFile(
+			changesAgent(c.req.param("id")),
+			changesMode(c.req.query("mode")),
+			path,
+		);
+		if (!d) throw notFound(`no change to ${path}`);
+		return c.json(d);
+	});
+	app.post("/agents/:id/attachments", async (c) => {
+		const id = attachmentAgent(c.req.param("id"));
+		const b = (await jsonBody(c.req.raw)) as {
+			manifest?: unknown;
+			assertion?: unknown;
+		};
+		await requireActing(
+			c.req.raw,
+			"attachments.upload",
+			{ agent: id },
+			b.manifest ?? null,
+			b.assertion,
+		);
+		return c.json(openUpload(id, b.manifest));
+	});
+	app.get("/agents/:id/attachments/:uploadId/:index", (c) =>
+		c.json(
+			fileProgress(
+				attachmentAgent(c.req.param("id")),
+				c.req.param("uploadId"),
+				Number(c.req.param("index")),
+			),
+		),
+	);
+	app.put("/agents/:id/attachments/:uploadId/:index", async (c) => {
+		const offset = c.req.header("Upload-Offset");
+		return c.json(
+			putFile(
+				attachmentAgent(c.req.param("id")),
+				c.req.param("uploadId"),
+				Number(c.req.param("index")),
+				new Uint8Array(await c.req.arrayBuffer()),
+				offset === undefined ? undefined : Number(offset),
+			),
+		);
+	});
+	app.get("/agents/:id/files", (c) => {
+		const id = c.req.param("id");
+		if (!subagentById(id)) agentOr404(id);
+		return c.json({
+			agent: id,
+			available: true,
+			items: searchFiles(c.req.query("q") ?? ""),
+		});
+	});
+	app.get("/agents/:id/files/tree", (c) =>
+		c.json(
+			mockTree(checkFileAgent(c.req.param("id")), c.req.query("path") ?? ""),
+		),
+	);
+	app.get("/agents/:id/files/content", (c) => {
+		const id = checkFileAgent(c.req.param("id"));
+		const path = c.req.query("path");
+		if (!path) throw badRequest("path: required");
+		if (c.req.query("raw") === "1") {
+			const image = mockImage(path);
+			if (!image)
+				throw err(415, "unsupported_media", "the file is not an image");
+			return new Response(image as Uint8Array<ArrayBuffer>, {
+				headers: {
+					"Content-Type": "image/png",
+					"Content-Disposition": "inline",
+					"X-Content-Type-Options": "nosniff",
+					"Content-Security-Policy": "sandbox; default-src 'none'",
+				},
+			});
+		}
+		const edited = fileEdits.get(`${id}\0${path}`);
+		if (edited !== undefined && !looksSecret(path))
+			return c.json({
+				agent: id,
+				path,
+				available: true,
+				kind: "text" as const,
+				size: Buffer.byteLength(edited, "utf8"),
+				repoPath: path,
+				text: edited,
+				hash: sha256(edited),
+			});
+		const base = mockContent(id, path, c.req.query("reveal") === "1");
+		return c.json(
+			base.available &&
+				base.kind === "text" &&
+				!base.truncated &&
+				typeof base.text === "string"
+				? { ...base, hash: sha256(base.text) }
+				: base,
+		);
+	});
+	app.post("/agents/:id/files/write", async (c) => {
+		const id = checkFileAgent(c.req.param("id"));
+		const p = fileWriteParams(
+			await act(
+				c,
+				"files.write",
+				{ agent: id },
+				{
+					params: (x) => {
+						fileWriteParams(x);
+						return x;
+					},
+				},
+			),
+		);
+		if (p.path.split("/").includes(".git") || looksSecret(p.path))
+			throw err(
+				403,
+				"forbidden",
+				"Refusing to write to a protected or secret file.",
+			);
+		const key = `${id}\0${p.path}`;
+		const edited = fileEdits.get(key);
+		const existing =
+			edited !== undefined
+				? { kind: "text", text: edited }
+				: mockContent(id, p.path, true);
+		const currentHash =
+			existing.kind === "text" && typeof existing.text === "string"
+				? sha256(existing.text)
+				: null;
+		if (
+			p.expectedHash &&
+			currentHash &&
+			p.expectedHash !== currentHash &&
+			!p.force
+		)
+			throw err(409, "conflict", "File changed on disk since you loaded it.");
+		fileEdits.set(key, p.content);
+		return c.json({
+			path: p.path,
+			size: Buffer.byteLength(p.content, "utf8"),
+			hash: sha256(p.content),
+			savedAt: Date.now(),
+		} satisfies W.FileWriteResult);
+	});
+}

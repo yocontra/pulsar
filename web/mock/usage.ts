@@ -11,13 +11,20 @@ import {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const SOURCES = [
-	{ machine: "studio", harness: "claude", model: "claude-opus-5-5", scale: 9 },
-	{ machine: "studio", harness: "codex", model: "acme-coder-9", scale: 5 },
-	{ machine: "mbp-a", harness: "claude", model: "claude-sonnet-5-5", scale: 4 },
-	{ machine: "desk", harness: "pi", model: "claude-haiku-5-5", scale: 2 },
-	{ machine: "desk", harness: "pi", model: "qwen3.8:27b[local]", scale: 1 },
-];
+const SOURCES = (
+	[
+		["studio", "claude", "claude-opus-5-5", 9],
+		["studio", "codex", "acme-coder-9", 5],
+		["mbp-a", "claude", "claude-sonnet-5-5", 4],
+		["desk", "pi", "claude-haiku-5-5", 2],
+		["desk", "pi", "qwen3.8:27b[local]", 1],
+	] as const
+).map(([machine, harness, model, scale]) => ({
+	machine,
+	harness,
+	model,
+	scale,
+}));
 const MACHINES = [
 	{ id: "studio", name: "studio", error: null },
 	{ id: "mbp-a", name: "mbp-a", error: null },
