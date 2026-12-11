@@ -31,6 +31,7 @@ import type { AgentRow, Approval } from "../api/types.ts";
 import { focusPrompt, promptOnScreen } from "../approval/focus.ts";
 import { ChangesButton } from "../changes/ChangesButton.tsx";
 import { useChangesPeek } from "../changes/data.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { useAgent } from "../data/index.ts";
 import { gitOffered, showGit } from "../features/git/open.ts";
 import { openFind } from "../features/search/state.ts";
@@ -81,17 +82,13 @@ const AgentControlPanels = reactLazy(
 	() => import("../features/control/AgentControlPanels.tsx"),
 );
 
-function lineageText(lineage: NonNullable<AgentRow["lineage"]>): string {
-	const parent = lineage.parentName ?? lineage.parentId;
-	switch (lineage.kind) {
-		case "fork":
-			return `Forked from ${parent}`;
-		case "spawn":
-			return `Spawned by ${parent}`;
-		case "handoff":
-			return `Handed off from ${parent}`;
-	}
-}
+const LINEAGE_VERB = {
+	fork: "Forked from",
+	spawn: "Spawned by",
+	handoff: "Handed off from",
+} as const;
+const lineageText = (l: NonNullable<AgentRow["lineage"]>) =>
+	`${LINEAGE_VERB[l.kind]} ${l.parentName ?? l.parentId}`;
 
 const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 	const [open, setOpen] = useState(false);
@@ -234,9 +231,8 @@ const ApprovalBanner = observer(function ApprovalBanner({
 	if (!pending || !att?.approval || promptOnScreen.value === id) return null;
 	return (
 		<IonToolbar className="p-approval-bar">
-			<button
-				type="button"
-				className="p-approval-banner"
+			<Btn
+				cls="p-approval-banner"
 				onClick={() => focusPrompt(id, route.peek())}
 			>
 				<span className="p-icon is-needs" aria-hidden="true">
@@ -249,7 +245,7 @@ const ApprovalBanner = observer(function ApprovalBanner({
 					<span>{bannerDetail(att.approval)}</span>
 				</span>
 				<span className="p-ab-cta">Review</span>
-			</button>
+			</Btn>
 		</IonToolbar>
 	);
 });
@@ -301,9 +297,8 @@ function AgentPageImpl({ id }: { id: string }) {
 						{a?.lineage && (
 							<IonToolbar className="p-subs-bar">
 								<div className="px-3 pb-1.5">
-									<button
-										type="button"
-										className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2.5 py-1 text-xs font-medium text-[var(--ds-text-2)] active:bg-[var(--ds-control-hover)]"
+									<Btn
+										cls="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2.5 py-1 text-xs font-medium text-[var(--ds-text-2)] active:bg-[var(--ds-control-hover)]"
 										onClick={() =>
 											navigate({ view: "agent", id: a.lineage!.parentId })
 										}
@@ -313,7 +308,7 @@ function AgentPageImpl({ id }: { id: string }) {
 											aria-hidden="true"
 										/>
 										<span className="truncate">{lineageText(a.lineage)}</span>
-									</button>
+									</Btn>
 								</div>
 							</IonToolbar>
 						)}

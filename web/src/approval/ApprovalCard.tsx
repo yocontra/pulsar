@@ -1,6 +1,7 @@
 import { ScanFaceIcon, ShieldIcon } from "lucide-react";
 import { Fragment, lazy, Suspense, useId, useState } from "react";
 import type { ApprovalDecision, AttentionItem } from "../api/types.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { can } from "../lib/store.ts";
 import { ApprovalDetails, Exact } from "./ApprovalDetails.tsx";
 import { faceIdLabel, useAsksFaceId } from "./faceid.ts";
@@ -56,6 +57,46 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	const canApprove = sup === "platform";
 	const busy = phase !== "idle";
 	if (inline && outcome) return <OutcomeLine outcome={outcome} next={next} />;
+
+	const guardrail = ap.guardrail && (
+		<p className={mobile && !inline ? "m-ap-note warn" : "warn"} role="note">
+			Guardrail requires confirmation ({ap.guardrail.pattern})
+			{ap.guardrail.reason ? `: ${ap.guardrail.reason}` : ""}
+		</p>
+	);
+	const expiredMsg =
+		"This request expired. The agent's own prompt decides now.";
+	const readOnlyMsg = `Read only: this Pulsar can't approve from the app yet. Answer on ${a.machine}'s screen.`;
+	const feedback = (
+		<PromptFeedback
+			sup={sup}
+			canSign={canApprove}
+			busy={busy}
+			phase={phase}
+			pending={pending}
+			elsewhere={elsewhere}
+			machine={ap.machine}
+			error={error}
+			mobile={mobile && !inline}
+			verb="approve"
+			proveLabel="Prove you're human to answer…"
+			confirmLabel={
+				mobile && !inline
+					? "Confirm with Face ID"
+					: "Confirm with Face ID / Touch ID…"
+			}
+		/>
+	);
+	const noteInput = (
+		<textarea
+			rows={2}
+			value={note}
+			aria-label="Note for the agent"
+			placeholder="Tell the agent why (optional)"
+			onChange={(e) => setNote(e.target.value)}
+		/>
+	);
+
 	if (mobile && !inline) {
 		const denied = outcome ? /^Denied|deny/i.test(outcome) : false;
 		return (
@@ -72,12 +113,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					expired={expired}
 				/>
 				<div className="m-sheet-scroll m-ap-body">
-					{ap.guardrail && (
-						<p className="m-ap-note warn" role="note">
-							Guardrail requires confirmation ({ap.guardrail.pattern})
-							{ap.guardrail.reason ? `: ${ap.guardrail.reason}` : ""}
-						</p>
-					)}
+					{guardrail}
 					<ApprovalDetails
 						approval={ap}
 						agent={a}
@@ -89,75 +125,58 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					{outcome ? (
 						<MobileOutcome outcome={outcome} denied={denied} next={next} />
 					) : expired ? (
-						<p className="m-ap-note">
-							This request expired. The agent's own prompt decides now.
-						</p>
+						<p className="m-ap-note">{expiredMsg}</p>
 					) : !can("approvals") ? (
 						<p className="m-ap-note" role="note">
-							Read only: this Pulsar can't approve from the app yet. Answer on{" "}
-							{a.machine}'s screen.
+							{readOnlyMsg}
 						</p>
 					) : (
 						<>
 							{denying ? (
 								<div className="deny-note m-deny">
-									<textarea
-										rows={2}
-										value={note}
-										aria-label="Note for the agent"
-										placeholder="Tell the agent why (optional)"
-										onChange={(e) => setNote(e.target.value)}
-									/>
+									{noteInput}
 									<div className="m-ap-row">
-										<button
-											type="button"
-											className="m-btn gray"
-											onClick={() => setDenying(false)}
-										>
+										<Btn cls="m-btn gray" onClick={() => setDenying(false)}>
 											Cancel
-										</button>
-										<button
-											type="button"
-											className="m-btn danger filled"
+										</Btn>
+										<Btn
+											cls="m-btn danger filled"
 											disabled={busy}
 											onClick={() => decide("deny")}
 										>
 											{asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
 											Deny
-										</button>
+										</Btn>
 									</div>
 								</div>
 							) : (
 								<>
-									<button
-										type="button"
-										className="m-btn wide m-allow"
+									<Btn
+										cls="m-btn wide m-allow"
 										disabled={!canApprove || busy}
 										onClick={() => decide("allow-once")}
 										aria-label={faceIdLabel("Allow once", asks)}
 									>
 										{asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
 										Allow Once
-									</button>
+									</Btn>
 									<div className="m-ap-row">
-										<button
-											type="button"
-											className="m-btn tinted"
+										<Btn
+											cls="m-btn tinted"
 											disabled={!canApprove || !canSession || busy}
 											onClick={() => decide("allow-session")}
 											aria-describedby={canSession ? undefined : noRuleId}
 										>
 											{canSession ? "Allow for Session" : "No Session Rule"}
-										</button>
-										<button
-											type="button"
-											className="m-btn danger"
+										</Btn>
+										<Btn
+											cls="m-btn danger"
 											disabled={!canApprove || busy}
 											onClick={() => setDenying(true)}
 											aria-label="Deny + note…"
 										>
 											Deny…
-										</button>
+										</Btn>
 									</div>
 									{!canSession && (
 										<p className="m-ap-note" id={noRuleId}>
@@ -166,20 +185,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 									)}
 								</>
 							)}
-							<PromptFeedback
-								sup={sup}
-								canSign={canApprove}
-								busy={busy}
-								phase={phase}
-								pending={pending}
-								elsewhere={elsewhere}
-								machine={ap.machine}
-								error={error}
-								mobile
-								verb="approve"
-								proveLabel="Prove you're human to answer…"
-								confirmLabel="Confirm with Face ID"
-							/>
+							{feedback}
 						</>
 					)}
 				</footer>
@@ -203,12 +209,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					{outcome ? "" : expired ? "Expired" : `Expires ${label}`}
 				</span>
 			</header>
-			{ap.guardrail && (
-				<p className="warn" role="note">
-					Guardrail requires confirmation ({ap.guardrail.pattern})
-					{ap.guardrail.reason ? `: ${ap.guardrail.reason}` : ""}
-				</p>
-			)}
+			{guardrail}
 			<ApprovalDetails
 				approval={ap}
 				agent={a}
@@ -223,29 +224,24 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					{next && <NextRequest requestId={next} />}
 				</>
 			) : expired ? (
-				<p className="muted">
-					This request expired. The agent's own prompt decides now.
-				</p>
+				<p className="muted">{expiredMsg}</p>
 			) : !can("approvals") ? (
 				<p className="muted" role="note">
-					Read only: this Pulsar can't approve from the app yet. Answer on{" "}
-					{a.machine}'s screen.
+					{readOnlyMsg}
 				</p>
 			) : (
 				<>
 					<div className="approval-actions">
-						<button
-							type="button"
-							className="btn primary wide"
+						<Btn
+							cls="btn primary wide"
 							disabled={!canApprove || busy}
 							onClick={() => decide("allow-once")}
 						>
 							{faceIdLabel("Allow once", asks)}
-						</button>
+						</Btn>
 						<div className="row2">
-							<button
-								type="button"
-								className="btn"
+							<Btn
+								cls="btn"
 								disabled={!canApprove || !canSession || busy}
 								title={
 									canSession
@@ -256,15 +252,14 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 								onClick={() => decide("allow-session")}
 							>
 								{canSession ? "Allow for session" : "No session rule"}
-							</button>
-							<button
-								type="button"
-								className="btn danger-outline"
+							</Btn>
+							<Btn
+								cls="btn danger-outline"
 								disabled={!canApprove || busy}
 								onClick={() => setDenying(!denying)}
 							>
 								Deny + note…
-							</button>
+							</Btn>
 						</div>
 						{canSession ? (
 							<p className="muted mono small session-rules">
@@ -283,38 +278,18 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 						)}
 						{denying && (
 							<div className="deny-note">
-								<textarea
-									rows={2}
-									value={note}
-									aria-label="Note for the agent"
-									placeholder="Tell the agent why (optional)"
-									onChange={(e) => setNote(e.target.value)}
-								/>
-								<button
-									type="button"
-									className="btn danger"
+								{noteInput}
+								<Btn
+									cls="btn danger"
 									disabled={busy}
 									onClick={() => decide("deny")}
 								>
 									{faceIdLabel("Deny", asks)}
-								</button>
+								</Btn>
 							</div>
 						)}
 					</div>
-					<PromptFeedback
-						sup={sup}
-						canSign={canApprove}
-						busy={busy}
-						phase={phase}
-						pending={pending}
-						elsewhere={elsewhere}
-						machine={ap.machine}
-						error={error}
-						mobile={false}
-						verb="approve"
-						proveLabel="Prove you're human to answer…"
-						confirmLabel="Confirm with Face ID / Touch ID…"
-					/>
+					{feedback}
 				</>
 			)}
 		</article>

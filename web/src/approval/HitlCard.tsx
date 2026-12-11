@@ -10,6 +10,7 @@ import {
 import { type FormEvent, useState } from "react";
 import { api, errorText, ProveCancelled } from "../api/client.ts";
 import type { AttentionItem, HitlRequestInfo } from "../api/types.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { toast } from "../lib/toast.ts";
 
 const PILL =
@@ -177,10 +178,9 @@ export default function HitlCard({
 						{payload.options.map((opt) => {
 							const active = picked.includes(opt.id);
 							return (
-								<button
+								<Btn
 									key={opt.id}
-									type="button"
-									className={`flex flex-col items-start gap-[3px] w-full text-left px-3 py-2.5 rounded-[var(--ds-radius-md)] border cursor-pointer max-md:min-h-[44px] ${
+									cls={`flex flex-col items-start gap-[3px] w-full text-left px-3 py-2.5 rounded-[var(--ds-radius-md)] border cursor-pointer max-md:min-h-[44px] ${
 										active
 											? "border-primary bg-[var(--ds-primary-soft)] text-foreground"
 											: "border-border bg-muted text-foreground"
@@ -199,7 +199,7 @@ export default function HitlCard({
 											{opt.description}
 										</span>
 									)}
-								</button>
+								</Btn>
 							);
 						})}
 					</div>
@@ -214,15 +214,14 @@ export default function HitlCard({
 						/>
 					)}
 					<div className={ACTIONS}>
-						<button
-							type="button"
-							className={BTN_PRIMARY}
+						<Btn
+							cls={BTN_PRIMARY}
 							disabled={busy || (picked.length === 0 && !text.trim())}
 							onClick={() => void sendChoicesOrVisual(picked, text)}
 						>
 							<SendIcon className="size-3.5" aria-hidden="true" />
 							<span>Send answer</span>
-						</button>
+						</Btn>
 					</div>
 				</>
 			) : payload.kind === "visual" ? (
@@ -234,11 +233,7 @@ export default function HitlCard({
 						src={`/api/v1/hitl/${encodeURIComponent(req.id)}/visual`}
 					/>
 					<div className={ACTIONS}>
-						<button
-							type="button"
-							className={BTN}
-							onClick={() => setTall((v) => !v)}
-						>
+						<Btn cls={BTN} onClick={() => setTall((v) => !v)}>
 							{tall ? (
 								<>
 									<Minimize2Icon className="size-3.5" aria-hidden="true" />
@@ -250,7 +245,7 @@ export default function HitlCard({
 									<span>Expand preview</span>
 								</>
 							)}
-						</button>
+						</Btn>
 					</div>
 					<input
 						type="text"
@@ -261,17 +256,15 @@ export default function HitlCard({
 						onChange={(e) => setText(e.target.value)}
 					/>
 					<div className={ACTIONS}>
-						<button
-							type="button"
-							className={BTN}
+						<Btn
+							cls={BTN}
 							disabled={busy || !text.trim()}
 							onClick={() => void sendChoicesOrVisual(undefined, text)}
 						>
 							Reply
-						</button>
-						<button
-							type="button"
-							className={BTN_PRIMARY}
+						</Btn>
+						<Btn
+							cls={BTN_PRIMARY}
 							disabled={busy}
 							onClick={() =>
 								void sendChoicesOrVisual(
@@ -282,7 +275,7 @@ export default function HitlCard({
 						>
 							<CheckIcon className="size-3.5" aria-hidden="true" />
 							<span>Approve</span>
-						</button>
+						</Btn>
 					</div>
 				</>
 			) : (

@@ -9,7 +9,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import { lazy, memo, Suspense, useEffect, useState } from "react";
-import type { TreeNode } from "../api/types.ts";
+import type { AgentRow, TreeNode } from "../api/types.ts";
 import { attentionType } from "../approval/attention.ts";
 import {
 	mobileRows,
@@ -17,6 +17,7 @@ import {
 	OFFLINE,
 	type Row,
 } from "../components/treeRows.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { num } from "../lib/format.ts";
 import { Slot } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
@@ -42,10 +43,9 @@ import {
 import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
 
 const actions = () => import("./actions.ts");
-const agentMenu = (a: import("../api/types.ts").AgentRow) =>
-	void actions().then((m) => m.agentMenu(a));
+const agentMenu = (a: AgentRow) => void actions().then((m) => m.agentMenu(a));
 const groupMenu = (n: TreeNode) => void actions().then((m) => m.groupMenu(n));
-const confirmStop = (a: import("../api/types.ts").AgentRow) =>
+const confirmStop = (a: AgentRow) =>
 	void actions().then((m) => m.confirmStop(a));
 
 import "./home.css";
@@ -86,6 +86,8 @@ const SectionRow = memo(function SectionRow({
 	);
 });
 
+type SwipeOpt = { label: string; color: string; run: () => void };
+
 function Swipe({
 	lz,
 	start,
@@ -94,8 +96,8 @@ function Swipe({
 	children,
 }: {
 	lz: LazyIonic | null;
-	start?: { label: string; color: string; run: () => void }[];
-	end?: { label: string; color: string; run: () => void }[];
+	start?: SwipeOpt[];
+	end?: SwipeOpt[];
 	onFull?: () => void;
 	children: React.ReactNode;
 }) {
@@ -106,42 +108,36 @@ function Swipe({
 				"ion-item-sliding",
 			) as HTMLIonItemSlidingElement | null
 		)?.close();
+	const opts = (
+		side: "start" | "end",
+		list: SwipeOpt[] | undefined,
+		expand?: () => void,
+	) =>
+		list?.length ? (
+			<lz.IonItemOptions
+				side={side}
+				onIonSwipe={expand ? () => expand() : undefined}
+			>
+				{list.map((o, i) => (
+					<lz.IonItemOption
+						key={o.label}
+						color={o.color}
+						expandable={!!expand && i === 0}
+						onClick={(e: React.MouseEvent) => {
+							close(e);
+							o.run();
+						}}
+					>
+						{o.label}
+					</lz.IonItemOption>
+				))}
+			</lz.IonItemOptions>
+		) : null;
 	return (
 		<lz.IonItemSliding>
 			{children}
-			{start?.length ? (
-				<lz.IonItemOptions side="start">
-					{start.map((o) => (
-						<lz.IonItemOption
-							key={o.label}
-							color={o.color}
-							onClick={(e: React.MouseEvent) => {
-								close(e);
-								o.run();
-							}}
-						>
-							{o.label}
-						</lz.IonItemOption>
-					))}
-				</lz.IonItemOptions>
-			) : null}
-			{end?.length ? (
-				<lz.IonItemOptions side="end" onIonSwipe={() => onFull?.()}>
-					{end.map((o, i) => (
-						<lz.IonItemOption
-							key={o.label}
-							color={o.color}
-							expandable={!!onFull && i === 0}
-							onClick={(e: React.MouseEvent) => {
-								close(e);
-								o.run();
-							}}
-						>
-							{o.label}
-						</lz.IonItemOption>
-					))}
-				</lz.IonItemOptions>
-			) : null}
+			{opts("start", start)}
+			{opts("end", end, onFull)}
 		</lz.IonItemSliding>
 	);
 }
@@ -380,15 +376,7 @@ const RowView = memo(
 								title={`${row.count} offline machines`}
 								trail={
 									<span className="p-disclose" aria-hidden="true">
-										<svg
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-										>
-											<path d="m9 18 6-6-6-6" />
-										</svg>
+										<ChevronRightIcon />
 									</span>
 								}
 							/>
@@ -529,9 +517,8 @@ function ActivitySummaryImpl() {
 			<div className="p-cell p-bento-deck">
 				{n > 0 && (
 					<div className="p-bento-slot" data-testid="needs-summary">
-						<button
-							type="button"
-							className="p-bento-card is-needs"
+						<Btn
+							cls="p-bento-card is-needs"
 							aria-label={`${num(n)} ${n === 1 ? "needs" : "need"} you`}
 							onClick={() => navigate({ view: "needs" })}
 						>
@@ -549,13 +536,12 @@ function ActivitySummaryImpl() {
 									? `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"}`
 									: "Review prompts"}
 							</span>
-						</button>
+						</Btn>
 					</div>
 				)}
 				{catchUp && (
-					<button
-						type="button"
-						className="p-bento-card is-catchup"
+					<Btn
+						cls="p-bento-card is-catchup"
 						aria-label="Catch up"
 						onClick={() => navigate({ view: "page", name: "catch-up" })}
 					>
@@ -567,7 +553,7 @@ function ActivitySummaryImpl() {
 						</span>
 						<span className="p-bento-title">Catch up</span>
 						<span className="p-bento-sub">Unread & diffs</span>
-					</button>
+					</Btn>
 				)}
 			</div>
 		</div>
@@ -612,8 +598,8 @@ function InstallHint() {
 				<strong>{tip.title}</strong>
 				<span>{tip.text}</span>
 			</div>
-			<button
-				type="button"
+			<Btn
+				cls=""
 				aria-label="Dismiss tip"
 				onClick={() => {
 					writeStorage(tip.key, "1");
@@ -621,7 +607,7 @@ function InstallHint() {
 				}}
 			>
 				<XIcon size={18} />
-			</button>
+			</Btn>
 		</aside>
 	);
 }

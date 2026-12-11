@@ -68,12 +68,13 @@ function viewFor(tool: string, input: Input): View | null {
 	switch (tool) {
 		case "Bash": {
 			const command = str(input.command);
-			if (command === null) return null;
-			return {
-				lead: str(input.description),
-				body: <Code code={command} lang="bash" />,
-				used: ["command", "description"],
-			};
+			return command === null
+				? null
+				: {
+						lead: str(input.description),
+						body: <Code code={command} lang="bash" />,
+						used: ["command", "description"],
+					};
 		}
 		case "run_command": {
 			const command = str(input.CommandLine);
@@ -91,8 +92,8 @@ function viewFor(tool: string, input: Input): View | null {
 			};
 		}
 		case "Edit": {
-			const before = str(input.old_string);
-			const after = str(input.new_string);
+			const before = str(input.old_string),
+				after = str(input.new_string);
 			if (!path || before === null || after === null) return null;
 			return {
 				body: (
@@ -153,22 +154,13 @@ function viewFor(tool: string, input: Input): View | null {
 				],
 			};
 		}
-		case "Write": {
-			const content = str(input.content);
-			if (!path || content === null) return null;
-			return {
-				body: (
-					<>
-						<PathLine label="New file" value={path} />
-						<DiffView path={path} before="" after={content} />
-					</>
-				),
-				used: ["file_path", "content"],
-			};
-		}
+		case "Write":
 		case "write_file":
 		case "write_to_file": {
-			const content = str(input.Content) ?? str(input.CodeContent);
+			const content =
+				tool === "Write"
+					? str(input.content)
+					: (str(input.Content) ?? str(input.CodeContent));
 			if (!path || content === null) return null;
 			return {
 				body: (
@@ -177,7 +169,10 @@ function viewFor(tool: string, input: Input): View | null {
 						<DiffView path={path} before="" after={content} />
 					</>
 				),
-				used: ["Path", "TargetFile", "path", "Content", "CodeContent"],
+				used:
+					tool === "Write"
+						? ["file_path", "content"]
+						: ["Path", "TargetFile", "path", "Content", "CodeContent"],
 			};
 		}
 		case "MultiEdit": {
@@ -214,21 +209,18 @@ function viewFor(tool: string, input: Input): View | null {
 			};
 		}
 		case "Read":
-		case "NotebookRead": {
-			if (!path) return null;
-			return {
-				body: <PathLine label="File" value={path} />,
-				used: ["file_path", "notebook_path"],
-			};
-		}
+		case "NotebookRead":
 		case "read_file":
-		case "view_file": {
-			if (!path) return null;
-			return {
-				body: <PathLine label="File" value={path} />,
-				used: ["Path", "AbsolutePath", "path"],
-			};
-		}
+		case "view_file":
+			return path
+				? {
+						body: <PathLine label="File" value={path} />,
+						used:
+							tool === "Read" || tool === "NotebookRead"
+								? ["file_path", "notebook_path"]
+								: ["Path", "AbsolutePath", "path"],
+					}
+				: null;
 		case "WebFetch": {
 			const url = str(input.url);
 			if (!url) return null;
@@ -249,11 +241,9 @@ function viewFor(tool: string, input: Input): View | null {
 		}
 		case "WebSearch": {
 			const q = str(input.query);
-			if (!q) return null;
-			return {
-				body: <PathLine label="Search" value={q} />,
-				used: ["query"],
-			};
+			return q
+				? { body: <PathLine label="Search" value={q} />, used: ["query"] }
+				: null;
 		}
 		case "Grep":
 		case "Glob": {
@@ -273,41 +263,26 @@ function viewFor(tool: string, input: Input): View | null {
 		case "pulsar.manage_agent": {
 			const action = str(input.action);
 			if (!action) return null;
-			const target = str(input.target);
-			const cwd = str(input.cwd);
-			const prompt = str(input.prompt);
-			const pills: { key: string; label: string; value: string }[] = [];
-			const addStr = (key: string, label: string) => {
-				const v = str(input[key]);
-				if (v) pills.push({ key, label, value: v });
-			};
-			addStr("harness", "harness");
-			addStr("profile", "profile");
-			addStr("branch", "branch");
-			addStr("ref", "ref");
-			addStr("label", "label");
-			if (typeof input.worktree === "boolean")
-				pills.push({
-					key: "worktree",
-					label: "worktree",
-					value: input.worktree ? "yes" : "no",
-				});
-			if (typeof input.copyEnv === "boolean")
-				pills.push({
-					key: "copyEnv",
-					label: "copyEnv",
-					value: input.copyEnv ? "yes" : "no",
-				});
-			addStr("mode", "mode");
+			const target = str(input.target),
+				cwd = str(input.cwd),
+				prompt = str(input.prompt);
+			const pills: { key: string; value: string }[] = [];
+			for (const k of [
+				"harness",
+				"profile",
+				"branch",
+				"ref",
+				"label",
+				"mode",
+			]) {
+				const v = str(input[k]);
+				if (v) pills.push({ key: k, value: v });
+			}
+			for (const k of ["worktree", "copyEnv"])
+				if (typeof input[k] === "boolean")
+					pills.push({ key: k, value: input[k] ? "yes" : "no" });
 			const dangerAction =
 				action === "stop" || action === "archive" || action === "restore";
-			const used = [
-				"action",
-				...(target ? ["target"] : []),
-				...(cwd ? ["cwd"] : []),
-				...pills.map((p) => p.key),
-				...(prompt !== null ? ["prompt"] : []),
-			];
 			return {
 				body: (
 					<>
@@ -326,7 +301,7 @@ function viewFor(tool: string, input: Input): View | null {
 									key={p.key}
 									className="inline-flex items-center gap-1 rounded-md border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2 py-0.5 text-xs text-[var(--ds-text-2)]"
 								>
-									<span>{p.label}:</span>
+									<span>{p.key}:</span>
 									<strong className="font-medium text-[var(--ds-text)]">
 										<Marked text={p.value} />
 									</strong>
@@ -342,7 +317,13 @@ function viewFor(tool: string, input: Input): View | null {
 						)}
 					</>
 				),
-				used,
+				used: [
+					"action",
+					...(target ? ["target"] : []),
+					...(cwd ? ["cwd"] : []),
+					...pills.map((p) => p.key),
+					...(prompt !== null ? ["prompt"] : []),
+				],
 			};
 		}
 	}

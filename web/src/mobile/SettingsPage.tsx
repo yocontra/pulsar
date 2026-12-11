@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense } from "react";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { clock } from "../lib/format.ts";
 import { shownSettingsSections } from "../lib/registry.tsx";
 import { observer } from "../lib/signals.ts";
@@ -208,14 +209,13 @@ function SettingsPageImpl() {
 									</>
 								}
 								after={
-									<button
-										type="button"
-										className="p-set-action is-danger"
+									<Btn
+										cls="p-set-action is-danger"
 										aria-label={`Remove passkey ${k.label}`}
 										onClick={() => removeKey(k)}
 									>
 										Remove
-									</button>
+									</Btn>
 								}
 							/>
 						))
@@ -256,14 +256,13 @@ function SettingsPageImpl() {
 								},
 							)}`}
 							after={
-								<button
-									type="button"
-									className="p-set-action is-danger"
+								<Btn
+									cls="p-set-action is-danger"
 									aria-label={`Sign out ${x.device} on ${x.node}`}
 									onClick={() => signOut(x)}
 								>
 									Sign Out
-								</button>
+								</Btn>
 							}
 						/>
 					))
