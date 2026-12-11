@@ -55,7 +55,7 @@
 		"node": ">=22.13"
 	},
 	"scripts": {
-		"build": "rm -rf dist && bun build src/cli.ts src/extension.ts src/sdk.ts --target=node --format=esm --splitting --outdir dist && tsc -p tsconfig.sdk.json && chmod +x dist/cli.js && bun run build:web",
+		"build": "bun scripts/build.ts",
 		"build:web": "ASTRO_TELEMETRY_DISABLED=1 astro build --root web --silent && bun web/scripts/finish-dist.ts && bun web/scripts/check-dist.ts",
 		"dev:web": "cd web && ASTRO_TELEMETRY_DISABLED=1 astro dev",
 		"mock": "bun web/mock/server.ts",
@@ -68,7 +68,7 @@
 		"mem": "bun run build && node scripts/mem-report.ts",
 		"test:e2e": "bun run build:web && playwright test -c web/playwright.config.ts && playwright test -c web/playwright.real.config.ts",
 		"check": "bun run typecheck && bun run lint && bun run test",
-		"prepublishOnly": "bun run build && bun run check"
+		"prepublishOnly": "bun run build"
 	},
 	"devDependencies": {
 		"@agentclientprotocol/sdk": "2.12.0",

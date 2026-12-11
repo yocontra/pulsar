@@ -16,14 +16,23 @@
  *    more where it saves 10%+; src/transport/static.ts serves them.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { extname, join, relative as nativeRelative } from "node:path";
 
 /** `relative` with `/` on every platform (URLs, hashes and the checks below use it). */
 const relative = (from: string, to: string) =>
 	nativeRelative(from, to).replaceAll("\\", "/");
 
-import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip } from "node:zlib";
 import {
 	closure,
 	DIST,
@@ -131,32 +140,95 @@ writeFileSync(
 		),
 );
 
+const brotliAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+const PRECOMPRESS_CACHE = join(
+	import.meta.dir,
+	"..",
+	"..",
+	".cache",
+	"precompress",
+);
+try {
+	mkdirSync(PRECOMPRESS_CACHE, { recursive: true });
+} catch {}
+
+async function cachedRead(path: string): Promise<Buffer | null> {
+	try {
+		return await readFile(path);
+	} catch {
+		return null;
+	}
+}
+
+async function cachedWrite(path: string, data: Buffer): Promise<void> {
+	const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+	try {
+		await writeFile(tmp, data);
+		await rename(tmp, path);
+	} catch {}
+}
+
+const targets = walk(DIST)
+	.filter((f) => COMPRESSIBLE.has(extname(f)))
+	.map((f) => ({ f, data: readFileSync(f) }))
+	.filter((item) => item.data.length >= 1024)
+	.sort((a, b) => b.data.length - a.data.length);
+
 let raw = 0;
 let br = 0;
 let gz = 0;
-let count = 0;
-for (const f of walk(DIST)) {
-	if (!COMPRESSIBLE.has(extname(f))) continue;
-	const data = readFileSync(f);
-	if (data.length < 1024) continue;
-	const b = brotliCompressSync(data, {
-		params: {
-			[constants.BROTLI_PARAM_QUALITY]: 11,
-			[constants.BROTLI_PARAM_SIZE_HINT]: data.length,
-		},
-	});
-	const g = gzipSync(data, { level: 9 });
-	if (b.length < data.length * 0.9) {
-		writeFileSync(`${f}.br`, b);
-		br += b.length;
-	}
-	if (g.length < data.length * 0.9) {
-		writeFileSync(`${f}.gz`, g);
-		gz += g.length;
-	}
-	raw += data.length;
-	count++;
-}
+const count = targets.length;
+let cursor = 0;
+const workers = Math.max(2, availableParallelism());
+
+await Promise.all(
+	Array.from({ length: Math.min(workers, targets.length) }, async () => {
+		for (;;) {
+			const idx = cursor++;
+			const item = targets[idx];
+			if (!item) return;
+			const { f, data } = item;
+			const key = createHash("sha256").update(data).digest("hex");
+			const brCache = join(PRECOMPRESS_CACHE, `v1-${key}.br`);
+			const gzCache = join(PRECOMPRESS_CACHE, `v1-${key}.gz`);
+
+			const [hitBr, hitGz] = await Promise.all([
+				cachedRead(brCache),
+				cachedRead(gzCache),
+			]);
+			const [b, g] = await Promise.all([
+				hitBr ??
+					brotliAsync(data, {
+						params: {
+							[constants.BROTLI_PARAM_QUALITY]: 11,
+							[constants.BROTLI_PARAM_SIZE_HINT]: data.length,
+						},
+					}).then(async (buf) => {
+						await cachedWrite(brCache, buf);
+						return buf;
+					}),
+				hitGz ??
+					gzipAsync(data, { level: 9 }).then(async (buf) => {
+						await cachedWrite(gzCache, buf);
+						return buf;
+					}),
+			]);
+
+			const writes: Promise<void>[] = [];
+			if (b.length < data.length * 0.9) {
+				writes.push(writeFile(`${f}.br`, b));
+				br += b.length;
+			}
+			if (g.length < data.length * 0.9) {
+				writes.push(writeFile(`${f}.gz`, g));
+				gz += g.length;
+			}
+			raw += data.length;
+			if (writes.length > 0) await Promise.all(writes);
+		}
+	}),
+);
 const kb = (n: number) => `${(n / 1024).toFixed(0)} KB`;
 // What a phone's worker stores and downloads (br) per build.
 const stored = shell.reduce((s, f) => s + statSync(f).size, 0);
