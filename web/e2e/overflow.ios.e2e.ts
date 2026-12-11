@@ -47,6 +47,7 @@ test("long URLs, file paths, tables, diagrams, and math stay inside column at 32
 	).toBeGreaterThanOrEqual(16);
 	const table = c2
 		.locator('[data-streamdown="table-wrapper"] > div:has(table)')
+		.filter({ hasText: "long-cell-value-without-spaces" })
 		.first();
 	await table.scrollIntoViewIfNeeded();
 	await expect(table).toBeVisible();
