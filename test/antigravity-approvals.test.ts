@@ -142,33 +142,12 @@ describe("antigravity permission rules", () => {
 			home,
 		});
 
-		for (const [toolName, args, over, want] of [
-			["grep_search", { Query: "foo" }, {}, { prompt: false }],
-			[
-				"read_file",
-				{ Path: "/etc/passwd" },
-				{},
-				{ prompt: true, reason: "non-workspace-read" },
-			],
-			[
-				"run_command",
-				{ CommandLine: "git push origin main" },
-				{},
-				{ prompt: true, reason: "ask-rule" },
-			],
-			[
-				"run_command",
-				{ CommandLine: "rm -rf /tmp/foo" },
-				{},
-				{ prompt: false, reason: "denied-by-rule" },
-			],
-			[
-				"edit_file",
-				{ Path: join(ws, "a.ts"), Target: "a", Replacement: "b" },
-				{ mode: "accept-edits" },
-				{ prompt: false, reason: "accept-edits" },
-			],
-		] as const)
+		const chk = (
+			toolName: string,
+			args: Record<string, unknown>,
+			over: Record<string, unknown>,
+			want: Record<string, unknown>,
+		) =>
 			expect(
 				shouldPromptAntigravityTool({
 					toolName,
@@ -179,6 +158,31 @@ describe("antigravity permission rules", () => {
 					...over,
 				}),
 			).toMatchObject(want);
+		chk("grep_search", { Query: "foo" }, {}, { prompt: false });
+		chk(
+			"read_file",
+			{ Path: "/etc/passwd" },
+			{},
+			{ prompt: true, reason: "non-workspace-read" },
+		);
+		chk(
+			"run_command",
+			{ CommandLine: "git push origin main" },
+			{},
+			{ prompt: true, reason: "ask-rule" },
+		);
+		chk(
+			"run_command",
+			{ CommandLine: "rm -rf /tmp/foo" },
+			{},
+			{ prompt: false, reason: "denied-by-rule" },
+		);
+		chk(
+			"edit_file",
+			{ Path: join(ws, "a.ts"), Target: "a", Replacement: "b" },
+			{ mode: "accept-edits" },
+			{ prompt: false, reason: "accept-edits" },
+		);
 
 		expect([
 			normalizeAntigravityApprovalTool("run_command", {
@@ -219,7 +223,8 @@ describe("antigravity PreToolUse hook & setup", () => {
 	});
 
 	test("relays allow-once, allow-session, deny, and fails open when unanswerable/unreachable", async () => {
-		const { home, service, auth } = await startRig(() => true);
+		let canAnswer = true;
+		const { home, service, auth } = await startRig(() => canAnswer);
 		const agHome = mkTmp("ag-hook-home-");
 		const opts = {
 			sockPath: socketPathFor(home),
@@ -269,18 +274,20 @@ describe("antigravity PreToolUse hook & setup", () => {
 			decision: "deny",
 			reason: "Denied from the Pulsar app: don't reset",
 		});
-		const un = await startRig(() => false);
+		canAnswer = false;
 		expect([
 			await antigravityPermissionHook(preToolRaw(), {
 				...opts,
 				sockPath: join(agHome, "missing.sock"),
 			}),
-			await antigravityPermissionHook(preToolRaw(), {
-				...opts,
-				sockPath: socketPathFor(un.home),
-				home: mkTmp("ag-hook-un-"),
-			}),
-			un.service.approvals.pendingFor(`antigravity:${SID}`),
+			await antigravityPermissionHook(
+				preToolRaw("toolu_05", "run_command", { CommandLine: "pytest" }),
+				{
+					...opts,
+					home: mkTmp("ag-hook-un-"),
+				},
+			),
+			service.approvals.pendingFor(`antigravity:${SID}`),
 		]).toEqual(["", "", []]);
 	}, 15_000);
 

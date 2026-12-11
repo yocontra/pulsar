@@ -149,49 +149,15 @@ describe("antigravity units", () => {
 				const insert = summary.prepare(
 					"INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)",
 				);
-				const now = new Date().toISOString();
+				const now = new Date().toISOString(),
+					I = "CASCADE_RUN_STATUS_IDLE",
+					R = "CASCADE_RUN_STATUS_RUNNING";
 				for (const r of [
-					[root, "", "Parent", "", now, "CASCADE_RUN_STATUS_IDLE", 0, 0],
-					[
-						child,
-						root,
-						"Review results",
-						"Reviewer",
-						now,
-						"CASCADE_RUN_STATUS_IDLE",
-						1,
-						0,
-					],
-					[
-						grandchild,
-						child,
-						"Parse changes",
-						"",
-						now,
-						"CASCADE_RUN_STATUS_IDLE",
-						0,
-						1,
-					],
-					[
-						unrelated,
-						"",
-						"Workspace task",
-						"",
-						now,
-						"CASCADE_RUN_STATUS_RUNNING",
-						0,
-						0,
-					],
-					[
-						"../escape",
-						root,
-						"Invalid",
-						"",
-						now,
-						"CASCADE_RUN_STATUS_RUNNING",
-						0,
-						0,
-					],
+					[root, "", "Parent", "", now, I, 0, 0],
+					[child, root, "Review results", "Reviewer", now, I, 1, 0],
+					[grandchild, child, "Parse changes", "", now, I, 0, 1],
+					[unrelated, "", "Workspace task", "", now, R, 0, 0],
+					["../escape", root, "Invalid", "", now, R, 0, 0],
 				])
 					insert.run(...r);
 				const childPath = join(conversations, `${child}.db`);

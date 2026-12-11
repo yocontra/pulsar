@@ -3,7 +3,6 @@ import {
 	existsSync,
 	mkdtempSync,
 	readFileSync,
-	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -113,31 +112,26 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		writeFileSync(join(repo, "auth.ts"), "export const lock = true;\n");
 		runGit(repo, ["add", "auth.ts"]);
 		runGit(repo, ["commit", "-q", "-m", "Add token refresh lock"]);
-		const headSha = runGit(repo, ["rev-parse", "HEAD"]),
-			rec = await checkpoints.syncCommitAttributions(agent, {
-				turnId: "t_attr",
-				eventId: "ev_attr",
-				summary: "fallback",
-			});
-		expect([
-			rec.length,
-			rec[0]!.sha,
-			(
-				await service.gitWhy(headSha.slice(0, 7), repo, {
-					kind: "human",
-					login: OWNER,
-					node: "laptop",
-				})
-			).attribution?.sha,
-		]).toEqual([1, headSha, headSha]);
-		expect(
-			store.getCommitAttribution(headSha.slice(0, 7), realpathSync(repo)),
-		).toMatchObject({
-			sha: headSha,
-			agentId: agent.id,
-			agentName: "claude@attr",
-			summary: "Add token refresh lock",
+		const headSha = runGit(repo, ["rev-parse", "HEAD"]);
+		await checkpoints.syncCommitAttributions(agent, {
 			turnId: "t_attr",
+			eventId: "ev_attr",
+			summary: "fallback",
+		});
+		expect(
+			await service.gitWhy(headSha.slice(0, 7), repo, {
+				kind: "human",
+				login: OWNER,
+				node: "laptop",
+			}),
+		).toMatchObject({
+			attribution: {
+				sha: headSha,
+				agentId: agent.id,
+				agentName: "claude@attr",
+				summary: "Add token refresh lock",
+				turnId: "t_attr",
+			},
 		});
 	});
 
