@@ -27,12 +27,15 @@ function formatClaimResult(
 ): string {
 	if (!task) {
 		const c = context?.counts;
-		const readyPart = c?.ready !== undefined ? `, ${c.ready} ready` : "";
-		const blockedPart =
-			c?.blocked !== undefined ? `, ${c.blocked} blocked` : "";
-		const cancelledPart = c?.cancelled ? `, ${c.cancelled} cancelled` : "";
+		const extra = c
+			? [
+					c.ready !== undefined ? `, ${c.ready} ready` : "",
+					c.blocked !== undefined ? `, ${c.blocked} blocked` : "",
+					c.cancelled ? `, ${c.cancelled} cancelled` : "",
+				].join("")
+			: "";
 		const progress = c
-			? ` (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${readyPart}${blockedPart}${cancelledPart})`
+			? ` (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extra})`
 			: "";
 		const statusLabel = context?.laneStatus
 			? ` [lane_status=${context.laneStatus}]`
@@ -40,26 +43,23 @@ function formatClaimResult(
 		const lines = [
 			`lane:${slug}: no ready task to claim.${statusLabel}${progress}`,
 		];
-		if (context?.laneStatus === "completed") {
+		if (context?.laneStatus === "completed")
 			lines.push(
 				"Lane completed: all active tasks are done; no further work remains.",
 			);
-		}
 		if (context?.activeClaims?.length) {
 			lines.push("Active claims:");
-			for (const cl of context.activeClaims) {
+			for (const cl of context.activeClaims)
 				lines.push(
 					`- ${cl.taskId} (${cl.title}): owner=${cl.ownerName ?? cl.ownerId ?? "unknown"} (${cl.ownerAlive ? "alive" : "gone"}, heartbeat ${cl.heartbeatAgeSec}s ago)`,
 				);
-			}
 		}
 		if (context?.blockedTasks?.length) {
 			lines.push("Blocked tasks:");
-			for (const b of context.blockedTasks) {
+			for (const b of context.blockedTasks)
 				lines.push(
 					`- ${b.taskId} (${b.title}): waiting on [${b.waitingOnDeps.join(", ")}]`,
 				);
-			}
 		}
 		return lines.join("\n");
 	}
@@ -72,20 +72,21 @@ function formatClaimResult(
 	];
 	if (context?.goal) lines.push(`Goal: ${context.goal}`);
 	if (context?.roomSlug) lines.push(`Room: room:${context.roomSlug}`);
-	if (context?.pinnedContract?.length) {
-		lines.push("Pinned contract:");
-		for (const body of context.pinnedContract) lines.push(body);
-	}
+	if (context?.pinnedContract?.length)
+		lines.push("Pinned contract:", ...context.pinnedContract);
 	if (context?.depResults?.length) {
 		lines.push("Upstream results:");
-		for (const dep of context.depResults) {
+		for (const dep of context.depResults)
 			lines.push(`- ${dep.id} (${dep.title}): ${dep.result ?? "done"}`);
-		}
 	}
-	if (task.description) {
-		lines.push(`Task:\n${task.description}`);
-	}
+	if (task.description) lines.push(`Task:\n${task.description}`);
 	return lines.join("\n");
+}
+
+function cleanPrefixed(prefix: string, label: string, v?: string): string {
+	const t = v?.trim();
+	if (!t) throw new Error(`${label} is required.`);
+	return t.startsWith(prefix) ? t.slice(prefix.length) : t;
 }
 
 export function registerCoordinationTools(ctx: McpToolCtx) {
@@ -199,9 +200,11 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 			positional: ["action", "slug"],
 		},
 		async (s, a) => {
-			const cleanSlug = (v?: string) => {
-				if (!v?.trim()) throw new Error("slug is required.");
-				return v.trim().startsWith("lane:") ? v.trim().slice(5) : v.trim();
+			const cleanSlug = (v?: string) => cleanPrefixed("lane:", "slug", v);
+			const reqTaskId = () => {
+				const id = a.task_id?.trim();
+				if (!id) throw new Error("task_id is required.");
+				return id;
 			};
 			const parseTasks = (allowTitleFallback: boolean): LaneTaskInput[] => {
 				if (a.tasks_json?.trim()) {
@@ -210,7 +213,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						throw new Error("tasks_json must be a JSON array.");
 					return parsed as LaneTaskInput[];
 				}
-				if (allowTitleFallback && a.title?.trim()) {
+				if (allowTitleFallback && a.title?.trim())
 					return [
 						{
 							...defined({
@@ -224,155 +227,147 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 							title: a.title.trim(),
 						},
 					];
-				}
 				return [];
 			};
-			switch (a.action) {
-				case "list": {
-					const r = await s.call<{
-						items: import("../http/wire.ts").LaneSummary[];
-					}>("lanes.list", { includeArchived: a.include_archived === true });
-					return withInboxNote(s, lanesText(r.items));
-				}
-				case "get":
-				case "status": {
-					const d = await s.call<LaneDetail>("lanes.get", {
-						slug: cleanSlug(a.slug),
-					});
-					return withInboxNote(s, laneDetailText(d));
-				}
-				case "create": {
-					const tasks = parseTasks(false);
-					const d = await s.call<LaneDetail>("lanes.create", {
-						slug: cleanSlug(a.slug),
-						title: a.title ?? cleanSlug(a.slug),
-						...defined({
-							goal: a.goal,
-							roomSlug: a.room,
-							contract: a.contract,
-							tasks: tasks.length ? tasks : undefined,
-						}),
-					});
-					return withInboxNote(s, laneDetailText(d));
-				}
-				case "add_tasks": {
-					const tasks = parseTasks(true);
-					if (!tasks.length)
-						throw new Error("add_tasks needs title or tasks_json.");
-					const d = await s.call<LaneDetail>("lanes.add_tasks", {
-						slug: cleanSlug(a.slug),
-						tasks,
-					});
-					return withInboxNote(s, laneDetailText(d));
-				}
-				case "claim": {
-					const slug = cleanSlug(a.slug);
-					const waitSec = a.wait_seconds ?? 0;
-					const r = await s.call<{
-						task: LaneTaskInfo | null;
-						context?: LaneClaimContext | null;
-					}>(
-						"lanes.claim",
-						{
-							slug,
-							...defined({ leaseSec: a.lease_sec }),
-							...(waitSec > 0 ? { waitSeconds: waitSec } : {}),
-						},
-						waitSec > 0 ? (waitSec + 15) * 1000 : undefined,
-					);
-					return withInboxNote(s, formatClaimResult(slug, r.task, r.context));
-				}
-				case "heartbeat": {
-					if (!a.task_id?.trim()) throw new Error("task_id is required.");
-					const r = await s.call<{ task: LaneTaskInfo }>("lanes.heartbeat", {
-						taskId: a.task_id.trim(),
-						...defined({ leaseSec: a.lease_sec }),
-					});
-					return withInboxNote(
-						s,
-						`Extended lease for ${r.task.id} (${r.task.title}).`,
-					);
-				}
-				case "complete": {
-					if (!a.task_id?.trim()) throw new Error("task_id is required.");
-					const r = await s.call<{
-						task: LaneTaskInfo;
-						counts?: LaneSummary["counts"] | null;
-						readyCount?: number;
-						nextClaim?: {
+			const run = async (): Promise<string> => {
+				switch (a.action) {
+					case "list": {
+						const r = await s.call<{ items: LaneSummary[] }>("lanes.list", {
+							includeArchived: a.include_archived === true,
+						});
+						return lanesText(r.items);
+					}
+					case "get":
+					case "status":
+						return laneDetailText(
+							await s.call<LaneDetail>("lanes.get", {
+								slug: cleanSlug(a.slug),
+							}),
+						);
+					case "create": {
+						const tasks = parseTasks(false);
+						const slug = cleanSlug(a.slug);
+						return laneDetailText(
+							await s.call<LaneDetail>("lanes.create", {
+								slug,
+								title: a.title ?? slug,
+								...defined({
+									goal: a.goal,
+									roomSlug: a.room,
+									contract: a.contract,
+									tasks: tasks.length ? tasks : undefined,
+								}),
+							}),
+						);
+					}
+					case "add_tasks": {
+						const tasks = parseTasks(true);
+						if (!tasks.length)
+							throw new Error("add_tasks needs title or tasks_json.");
+						return laneDetailText(
+							await s.call<LaneDetail>("lanes.add_tasks", {
+								slug: cleanSlug(a.slug),
+								tasks,
+							}),
+						);
+					}
+					case "claim": {
+						const slug = cleanSlug(a.slug);
+						const waitSec = a.wait_seconds ?? 0;
+						const r = await s.call<{
 							task: LaneTaskInfo | null;
-							context: LaneClaimContext | null;
-						};
-					}>("lanes.complete", {
-						taskId: a.task_id.trim(),
-						...defined({
-							result: a.result || undefined,
-							commitSha: a.commit_sha || undefined,
-							branch: a.branch || undefined,
-							claimNext: a.claim_next ? true : undefined,
-							leaseSec: a.lease_sec,
-						}),
-					});
-					const counts = r.counts
-						? ` (${r.counts.done}/${r.counts.total} done, ready=${r.readyCount ?? 0})`
-						: "";
-					const base = `Completed ${r.task.id}: ${r.task.title}.${counts}`;
-					if (!r.nextClaim) return withInboxNote(s, base);
-					const next = formatClaimResult(
-						r.task.laneSlug,
-						r.nextClaim.task,
-						r.nextClaim.context,
-					);
-					return withInboxNote(s, `${base}\n\n${next}`);
+							context?: LaneClaimContext | null;
+						}>(
+							"lanes.claim",
+							{
+								slug,
+								...defined({ leaseSec: a.lease_sec }),
+								...(waitSec > 0 ? { waitSeconds: waitSec } : {}),
+							},
+							waitSec > 0 ? (waitSec + 15) * 1000 : undefined,
+						);
+						return formatClaimResult(slug, r.task, r.context);
+					}
+					case "heartbeat": {
+						const r = await s.call<{ task: LaneTaskInfo }>("lanes.heartbeat", {
+							taskId: reqTaskId(),
+							...defined({ leaseSec: a.lease_sec }),
+						});
+						return `Extended lease for ${r.task.id} (${r.task.title}).`;
+					}
+					case "complete": {
+						const r = await s.call<{
+							task: LaneTaskInfo;
+							counts?: LaneSummary["counts"] | null;
+							readyCount?: number;
+							nextClaim?: {
+								task: LaneTaskInfo | null;
+								context: LaneClaimContext | null;
+							};
+						}>("lanes.complete", {
+							taskId: reqTaskId(),
+							...defined({
+								result: a.result || undefined,
+								commitSha: a.commit_sha || undefined,
+								branch: a.branch || undefined,
+								claimNext: a.claim_next ? true : undefined,
+								leaseSec: a.lease_sec,
+							}),
+						});
+						const counts = r.counts
+							? ` (${r.counts.done}/${r.counts.total} done, ready=${r.readyCount ?? 0})`
+							: "";
+						const base = `Completed ${r.task.id}: ${r.task.title}.${counts}`;
+						if (!r.nextClaim) return base;
+						const next = formatClaimResult(
+							r.task.laneSlug,
+							r.nextClaim.task,
+							r.nextClaim.context,
+						);
+						return `${base}\n\n${next}`;
+					}
+					case "fail": {
+						const r = await s.call<{ task: LaneTaskInfo }>("lanes.fail", {
+							taskId: reqTaskId(),
+							...defined({ error: a.error || undefined }),
+						});
+						return `Task ${r.task.id} -> ${r.task.status}${r.task.error ? ` (${r.task.error})` : ""}.`;
+					}
+					case "requeue":
+					case "cancel": {
+						const r = await s.call<{ task: LaneTaskInfo }>(
+							`lanes.${a.action}`,
+							{ taskId: reqTaskId() },
+						);
+						return `Task ${r.task.id} -> ${r.task.status}.`;
+					}
+					case "workflows": {
+						const [list, runs] = await Promise.all([
+							s.call<{ items: WorkflowInfo[] }>("workflows.list"),
+							s.call<{ items: WorkflowRunInfo[] }>("workflows.runs", {
+								limit: 10,
+							}),
+						]);
+						return workflowsText(list.items, runs.items);
+					}
+					case "run_workflow": {
+						const name = a.workflow?.trim() || a.slug?.trim();
+						if (!name) throw new Error("workflow name is required.");
+						const args = a.args_json?.trim()
+							? (JSON.parse(a.args_json) as Record<string, unknown>)
+							: {};
+						const r = await s.call<{ run: WorkflowRunInfo }>("workflows.run", {
+							name,
+							args,
+						});
+						const out = r.run.stdout.trim() || r.run.stderr.trim();
+						return `workflow:${r.run.name} (${r.run.id}) -> ${r.run.status} (exit ${r.run.exitCode ?? "?"})${out ? `\n${out.slice(0, 2000)}` : ""}`;
+					}
+					default:
+						throw new Error(`Unknown lane action "${a.action}".`);
 				}
-				case "fail": {
-					if (!a.task_id?.trim()) throw new Error("task_id is required.");
-					const r = await s.call<{ task: LaneTaskInfo }>("lanes.fail", {
-						taskId: a.task_id.trim(),
-						...defined({ error: a.error || undefined }),
-					});
-					return withInboxNote(
-						s,
-						`Task ${r.task.id} -> ${r.task.status}${r.task.error ? ` (${r.task.error})` : ""}.`,
-					);
-				}
-				case "requeue":
-				case "cancel": {
-					if (!a.task_id?.trim()) throw new Error("task_id is required.");
-					const r = await s.call<{ task: LaneTaskInfo }>(
-						a.action === "requeue" ? "lanes.requeue" : "lanes.cancel",
-						{ taskId: a.task_id.trim() },
-					);
-					return withInboxNote(s, `Task ${r.task.id} -> ${r.task.status}.`);
-				}
-				case "workflows": {
-					const [list, runs] = await Promise.all([
-						s.call<{ items: WorkflowInfo[] }>("workflows.list"),
-						s.call<{ items: WorkflowRunInfo[] }>("workflows.runs", {
-							limit: 10,
-						}),
-					]);
-					return withInboxNote(s, workflowsText(list.items, runs.items));
-				}
-				case "run_workflow": {
-					const name = a.workflow?.trim() || a.slug?.trim();
-					if (!name) throw new Error("workflow name is required.");
-					const args = a.args_json?.trim()
-						? (JSON.parse(a.args_json) as Record<string, unknown>)
-						: {};
-					const r = await s.call<{ run: WorkflowRunInfo }>("workflows.run", {
-						name,
-						args,
-					});
-					const out = r.run.stdout.trim() || r.run.stderr.trim();
-					return withInboxNote(
-						s,
-						`workflow:${r.run.name} (${r.run.id}) -> ${r.run.status} (exit ${r.run.exitCode ?? "?"})${out ? `\n${out.slice(0, 2000)}` : ""}`,
-					);
-				}
-				default:
-					throw new Error(`Unknown lane action "${a.action}".`);
-			}
+			};
+			return withInboxNote(s, await run());
 		},
 	);
 
@@ -435,105 +430,84 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 			positional: ["action", "id"],
 		},
 		async (s, a) => {
-			const cleanId = (v?: string) => {
-				if (!v?.trim()) throw new Error("id is required.");
-				const t = v.trim();
-				return t.startsWith("schedule:") ? t.slice(9) : t;
+			const cleanId = (v?: string) => cleanPrefixed("schedule:", "id", v);
+			const run = async (): Promise<string> => {
+				switch (a.action) {
+					case "list":
+						return schedulesText(
+							(await s.call<{ items: ScheduleInfo[] }>("schedules.list")).items,
+						);
+					case "get":
+					case "pause":
+					case "resume": {
+						const r = await s.call<{ schedule: ScheduleInfo }>(
+							`schedules.${a.action}`,
+							{ id: cleanId(a.id) },
+						);
+						return schedulesText([r.schedule]);
+					}
+					case "create": {
+						if (!a.name?.trim() || !a.target?.trim())
+							throw new Error("create requires name and target.");
+						const r = await s.call<{ schedule: ScheduleInfo }>(
+							"schedules.create",
+							{
+								name: a.name.trim(),
+								kind: a.kind === "heartbeat" ? "heartbeat" : "cron",
+								target: a.target.trim(),
+								prompt: a.prompt ?? "",
+								...defined({
+									expr: a.expr,
+									intervalSec: a.interval_sec,
+									skipIfBusy: a.skip_if_busy,
+								}),
+							},
+						);
+						return schedulesText([r.schedule]);
+					}
+					case "update": {
+						const r = await s.call<{ schedule: ScheduleInfo }>(
+							"schedules.update",
+							{
+								id: cleanId(a.id),
+								...defined({
+									name: a.name,
+									expr: a.expr,
+									intervalSec: a.interval_sec,
+									target: a.target,
+									prompt: a.prompt,
+									skipIfBusy: a.skip_if_busy,
+								}),
+							},
+						);
+						return schedulesText([r.schedule]);
+					}
+					case "trigger": {
+						const id = cleanId(a.id);
+						const r = await s.call<{ run: ScheduleRunInfo }>(
+							"schedules.trigger",
+							{ id },
+						);
+						return scheduleRunsText(id, [r.run]);
+					}
+					case "delete": {
+						const id = cleanId(a.id);
+						await s.call("schedules.delete", { id });
+						return `Deleted schedule:${id}.`;
+					}
+					case "runs": {
+						const id = cleanId(a.id);
+						const r = await s.call<{ items: ScheduleRunInfo[] }>(
+							"schedules.runs",
+							{ id, ...defined({ limit: a.limit }) },
+						);
+						return scheduleRunsText(id, r.items);
+					}
+					default:
+						throw new Error(`Unknown schedule action "${a.action}".`);
+				}
 			};
-			switch (a.action) {
-				case "list": {
-					const r = await s.call<{ items: ScheduleInfo[] }>("schedules.list");
-					return withInboxNote(s, schedulesText(r.items));
-				}
-				case "get": {
-					const r = await s.call<{ schedule: ScheduleInfo }>("schedules.get", {
-						id: cleanId(a.id),
-					});
-					return withInboxNote(s, schedulesText([r.schedule]));
-				}
-				case "create": {
-					if (!a.name?.trim() || !a.target?.trim())
-						throw new Error("create requires name and target.");
-					const r = await s.call<{ schedule: ScheduleInfo }>(
-						"schedules.create",
-						{
-							name: a.name.trim(),
-							kind: a.kind === "heartbeat" ? "heartbeat" : "cron",
-							target: a.target.trim(),
-							prompt: a.prompt ?? "",
-							...defined({
-								expr: a.expr,
-								intervalSec: a.interval_sec,
-								skipIfBusy: a.skip_if_busy,
-							}),
-						},
-					);
-					return withInboxNote(s, schedulesText([r.schedule]));
-				}
-				case "update": {
-					const r = await s.call<{ schedule: ScheduleInfo }>(
-						"schedules.update",
-						{
-							id: cleanId(a.id),
-							...defined({
-								name: a.name,
-								expr: a.expr,
-								intervalSec: a.interval_sec,
-								target: a.target,
-								prompt: a.prompt,
-								skipIfBusy: a.skip_if_busy,
-							}),
-						},
-					);
-					return withInboxNote(s, schedulesText([r.schedule]));
-				}
-				case "pause": {
-					const r = await s.call<{ schedule: ScheduleInfo }>(
-						"schedules.pause",
-						{
-							id: cleanId(a.id),
-						},
-					);
-					return withInboxNote(s, schedulesText([r.schedule]));
-				}
-				case "resume": {
-					const r = await s.call<{ schedule: ScheduleInfo }>(
-						"schedules.resume",
-						{
-							id: cleanId(a.id),
-						},
-					);
-					return withInboxNote(s, schedulesText([r.schedule]));
-				}
-				case "trigger": {
-					const id = cleanId(a.id);
-					const r = await s.call<{ run: ScheduleRunInfo }>(
-						"schedules.trigger",
-						{
-							id,
-						},
-					);
-					return withInboxNote(s, scheduleRunsText(id, [r.run]));
-				}
-				case "delete": {
-					const id = cleanId(a.id);
-					await s.call("schedules.delete", { id });
-					return withInboxNote(s, `Deleted schedule:${id}.`);
-				}
-				case "runs": {
-					const id = cleanId(a.id);
-					const r = await s.call<{ items: ScheduleRunInfo[] }>(
-						"schedules.runs",
-						{
-							id,
-							...defined({ limit: a.limit }),
-						},
-					);
-					return withInboxNote(s, scheduleRunsText(id, r.items));
-				}
-				default:
-					throw new Error(`Unknown schedule action "${a.action}".`);
-			}
+			return withInboxNote(s, await run());
 		},
 	);
 }

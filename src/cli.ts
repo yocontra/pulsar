@@ -16,10 +16,18 @@ import type {
 import { MAX_BLOCK_SECONDS, PROTOCOL_VERSION } from "./types.ts";
 import { VERSION } from "./version.ts";
 
+const STR = { type: "string" } as const;
+const BOOL = { type: "boolean" } as const;
+const HELP_OPT = { help: { type: "boolean", short: "h" } } as const;
 const SEND_FLAGS = {
 	priority: { type: "string", short: "p" },
-	"expect-reply": { type: "boolean" },
+	"expect-reply": BOOL,
 } as const;
+const callOp = <T>(
+	method: string,
+	params: Record<string, unknown> = {},
+	timeoutMs?: number,
+) => withOperatorClient((c) => c.call<T>(method, params, timeoutMs));
 
 const HELP = `Pulsar ${VERSION} — find and message agents on this machine or across your mesh
 
@@ -157,14 +165,80 @@ function formatHelp(text: string): string {
 }
 
 function tailAction(action: string): string {
-	switch (action) {
-		case "join":
-			return style.ok(action.padEnd(6));
-		case "leave":
-			return style.err(action.padEnd(6));
-		default:
-			return style.dim(action.padEnd(6));
+	const s = action.padEnd(6);
+	return action === "join"
+		? style.ok(s)
+		: action === "leave"
+			? style.err(s)
+			: style.dim(s);
+}
+
+async function runAcps(rest: string[]) {
+	const { ACP_PROVIDERS } = await import("./harnesses/acp-catalog.ts");
+	if (rest.length === 1 && rest[0] === "--list") {
+		const { which } = await import("./setup/files.ts");
+		if (style.enabled) {
+			for (const line of style.columns(
+				ACP_PROVIDERS.map((p) => {
+					const bin = which(p.binary);
+					return [
+						style.bold(p.id),
+						p.label,
+						bin ? style.ok(bin) : style.warn(`Install ${p.binary}`),
+					];
+				}),
+			))
+				console.log(line);
+		} else {
+			for (const p of ACP_PROVIDERS)
+				console.log(
+					`${p.id}\t${p.label}\t${which(p.binary) ?? `Install ${p.binary}`}`,
+				);
+		}
+		return;
 	}
+	const provider = ACP_PROVIDERS.find((p) => p.id === rest[0]);
+	const usage = `usage: pulsar acp <${ACP_PROVIDERS.map((p) => p.id).join("|")}> [--resume <session-id> | --model <id> --effort <level>]`;
+	if (!provider) fail(usage);
+	const { validAcpModeId } = await import("./harnesses/acp-controls.ts");
+	const values = new Map<string, string>();
+	for (let i = 1; i < rest.length; i += 2) {
+		const key = rest[i]!;
+		const value = rest[i + 1];
+		if (
+			!["--resume", "--model", "--effort"].includes(key) ||
+			values.has(key) ||
+			!value ||
+			/\p{Cc}/u.test(value) ||
+			(key !== "--resume" && (!validAcpModeId(value) || value.trim() !== value))
+		)
+			fail(usage);
+		values.set(key, value);
+	}
+	const sessionId = values.get("--resume");
+	const model = values.get("--model");
+	const effort = values.get("--effort");
+	if (sessionId && (model || effort)) fail(usage);
+	const { runAcpBridge } = await import("./harnesses/acp.ts");
+	const { ACP_LAUNCH_AUTH_ENV } = await import("./harnesses/acp-identity.ts");
+	const authMarker = process.env[ACP_LAUNCH_AUTH_ENV];
+	delete process.env[ACP_LAUNCH_AUTH_ENV];
+	await runAcpBridge({
+		command: [provider.binary, ...provider.args],
+		...("env" in provider ? { env: provider.env } : {}),
+		harness: provider.id,
+		cwd: process.cwd(),
+		sessionId,
+		...(authMarker && {
+			onAuthenticationRequired: async () => {
+				const { writeFile } = await import("node:fs/promises");
+				await writeFile(authMarker, "", { flag: "wx", mode: 0o600 }).catch(
+					() => {},
+				);
+			},
+		}),
+		...(model || effort ? { settings: { model, effort } } : {}),
+	});
 }
 
 async function main(argv: string[]) {
@@ -204,75 +278,9 @@ async function main(argv: string[]) {
 			process.exitCode = await hostedCommand(rest);
 			return;
 		}
-		case "acp": {
-			const { ACP_PROVIDERS } = await import("./harnesses/acp-catalog.ts");
-			if (rest.length === 1 && rest[0] === "--list") {
-				const { which } = await import("./setup/files.ts");
-				if (style.enabled) {
-					const rows = ACP_PROVIDERS.map((p) => {
-						const bin = which(p.binary);
-						return [
-							style.bold(p.id),
-							p.label,
-							bin ? style.ok(bin) : style.warn(`Install ${p.binary}`),
-						];
-					});
-					for (const line of style.columns(rows)) console.log(line);
-				} else {
-					for (const p of ACP_PROVIDERS)
-						console.log(
-							`${p.id}\t${p.label}\t${which(p.binary) ?? `Install ${p.binary}`}`,
-						);
-				}
-				return;
-			}
-			const provider = ACP_PROVIDERS.find((p) => p.id === rest[0]);
-			const usage = `usage: pulsar acp <${ACP_PROVIDERS.map((p) => p.id).join("|")}> [--resume <session-id> | --model <id> --effort <level>]`;
-			if (!provider) fail(usage);
-			const { validAcpModeId } = await import("./harnesses/acp-controls.ts");
-			const values = new Map<string, string>();
-			for (let i = 1; i < rest.length; i += 2) {
-				const key = rest[i]!;
-				const value = rest[i + 1];
-				if (
-					!["--resume", "--model", "--effort"].includes(key) ||
-					values.has(key) ||
-					!value ||
-					/\p{Cc}/u.test(value) ||
-					(key !== "--resume" &&
-						(!validAcpModeId(value) || value.trim() !== value))
-				)
-					fail(usage);
-				values.set(key, value);
-			}
-			const sessionId = values.get("--resume");
-			const model = values.get("--model");
-			const effort = values.get("--effort");
-			if (sessionId && (model || effort)) fail(usage);
-			const { runAcpBridge } = await import("./harnesses/acp.ts");
-			const { ACP_LAUNCH_AUTH_ENV } = await import(
-				"./harnesses/acp-identity.ts"
-			);
-			const authMarker = process.env[ACP_LAUNCH_AUTH_ENV];
-			delete process.env[ACP_LAUNCH_AUTH_ENV];
-			await runAcpBridge({
-				command: [provider.binary, ...provider.args],
-				...("env" in provider ? { env: provider.env } : {}),
-				harness: provider.id,
-				cwd: process.cwd(),
-				sessionId,
-				...(authMarker && {
-					onAuthenticationRequired: async () => {
-						const { writeFile } = await import("node:fs/promises");
-						await writeFile(authMarker, "", { flag: "wx", mode: 0o600 }).catch(
-							() => {},
-						);
-					},
-				}),
-				...(model || effort ? { settings: { model, effort } } : {}),
-			});
+		case "acp":
+			await runAcps(rest);
 			return;
-		}
 		case "--version":
 		case "-v":
 		case "version":
@@ -283,12 +291,11 @@ async function main(argv: string[]) {
 			await runHook(rest[0], rest.slice(1));
 			return;
 		}
-		case "passkeys": {
-			process.exitCode = await withOperatorClient((client) =>
-				passkeysCommand(client, rest),
+		case "passkeys":
+			process.exitCode = await withOperatorClient((c) =>
+				passkeysCommand(c, rest),
 			);
 			return;
-		}
 		case "worker": {
 			if (rest.length !== 1 || rest[0] !== "native-wake" || !process.send)
 				throw new Error("This worker requires a Pulsar session connection.");
@@ -302,12 +309,7 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "daemon": {
-			const { values } = cliParse(
-				rest,
-				{ service: { type: "boolean" } },
-				false,
-				false,
-			);
+			const { values } = cliParse(rest, { service: BOOL }, false, false);
 			const { runDaemon } = await import("./run-daemon.ts");
 			await runDaemon({ service: values.service === true });
 			return;
@@ -315,17 +317,15 @@ async function main(argv: string[]) {
 		case "ls":
 		case "list": {
 			const { values, positionals } = cliParse(rest, {
-				json: { type: "boolean" },
-				all: { type: "boolean" },
+				json: BOOL,
+				all: BOOL,
 				verbose: { type: "boolean", short: "v" },
 			});
 			const selector = positionals.join(" ").trim() || "select:*";
-			const agents = await withOperatorClient((client) =>
-				client.call<PublicAgent[]>("list", {
-					selector,
-					includeGone: values.all,
-				}),
-			);
+			const agents = await callOp<PublicAgent[]>("list", {
+				selector,
+				includeGone: values.all,
+			});
 			const { agentsTable } = await import("./cli-format.ts");
 			console.log(
 				values.json
@@ -359,8 +359,8 @@ async function main(argv: string[]) {
 			}
 			const { values, positionals } = cliParse(rest, {
 				...SEND_FLAGS,
-				"await-reply": { type: "boolean" },
-				timeout: { type: "string" },
+				"await-reply": BOOL,
+				timeout: STR,
 				verbose: { type: "boolean", short: "v" },
 			});
 			const [to, ...words] = positionals;
@@ -421,20 +421,16 @@ async function main(argv: string[]) {
 			const [messageId, ...words] = rest;
 			if (!messageId || words.length === 0)
 				fail("usage: pulsar reply <message-id> <message...>");
-			const r = await withOperatorClient((client) =>
-				client.call<{ message: Message; receipts: Receipt[] }>("reply", {
-					messageId,
-					body: words.join(" "),
-				}),
+			const r = await callOp<{ message: Message; receipts: Receipt[] }>(
+				"reply",
+				{ messageId, body: words.join(" ") },
 			);
 			const { sentText } = await import("./cli-format.ts");
 			console.log(sentText("Replied", r.message.id, r.receipts, style));
 			return;
 		}
 		case "wait": {
-			const { values, positionals } = cliParse(rest, {
-				timeout: { type: "string" },
-			});
+			const { values, positionals } = cliParse(rest, { timeout: STR });
 			const [what] = positionals;
 			if (positionals.length !== 1 || !what)
 				fail(
@@ -452,24 +448,20 @@ async function main(argv: string[]) {
 				timeout > MAX_BLOCK_SECONDS
 			)
 				fail(`--timeout is whole seconds, 1 to ${MAX_BLOCK_SECONDS}`);
-			await withOperatorClient(async (client) => {
-				const answer = await client.call<WaitAnswer>(
-					"wait",
-					{ for: what, timeoutSeconds: timeout },
-					(timeout + 10) * 1000,
-				);
-				const { waitText } = await loadFormat();
-				console.log(waitText(answer, timeout, style));
-			});
+			const answer = await callOp<WaitAnswer>(
+				"wait",
+				{ for: what, timeoutSeconds: timeout },
+				(timeout + 10) * 1000,
+			);
+			const { waitText } = await loadFormat();
+			console.log(waitText(answer, timeout, style));
 			return;
 		}
 		case "inbox": {
-			const r = await withOperatorClient((client) =>
-				client.call<{ messages: DeliveredMessage[] }>("inbox", {
-					markRead: true,
-					limit: 100,
-				}),
-			);
+			const r = await callOp<{ messages: DeliveredMessage[] }>("inbox", {
+				markRead: true,
+				limit: 100,
+			});
 			const { formatMessage } = await loadFormat();
 			console.log(
 				r.messages.length
@@ -503,8 +495,8 @@ async function main(argv: string[]) {
 		}
 		case "ask": {
 			const { values, positionals } = cliParse(rest, {
-				selector: { type: "string" },
-				direct: { type: "boolean" },
+				selector: STR,
+				direct: BOOL,
 			});
 			const question = positionals.join(" ").trim();
 			if (!question)
@@ -550,50 +542,45 @@ async function main(argv: string[]) {
 			const usage =
 				"usage: pulsar inspect <agent:name-or-id> [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh] [--json]";
 			const { values, positionals } = cliParse(rest, {
-				view: { type: "string" },
-				turns: { type: "string" },
-				since: { type: "string" },
-				note: { type: "string" },
-				file: { type: "string" },
-				search: { type: "string" },
-				offset: { type: "string" },
-				limit: { type: "string" },
-				refresh: { type: "boolean" },
-				json: { type: "boolean" },
-				help: { type: "boolean", short: "h" },
+				view: STR,
+				turns: STR,
+				since: STR,
+				note: STR,
+				file: STR,
+				search: STR,
+				offset: STR,
+				limit: STR,
+				refresh: BOOL,
+				json: BOOL,
+				...HELP_OPT,
 			});
-			if (values.help) {
-				console.log(usage);
-				return;
-			}
+			if (values.help) return console.log(usage);
 			const [agent] = positionals;
 			if (!agent || positionals.length !== 1) fail(usage);
-			const r = await withOperatorClient((client) =>
-				client.call<{ text: string; cwd?: string | null }>(
-					"agents.inspect",
-					{
-						agent,
-						cwd: process.cwd(),
-						surface: "cli",
-						...defined({
-							view: values.view,
-							turns: values.turns ? Number(values.turns) : undefined,
-							since: values.since,
-							note: values.note,
-							file: values.file,
-							search: values.search,
-							offset: values.offset ? Number(values.offset) : undefined,
-							limit: values.limit ? Number(values.limit) : undefined,
-							refresh: values.refresh ? true : undefined,
-						}),
-					},
-					values.view === "files" ||
-						values.file === "diff" ||
-						values.search ||
-						values.offset
-						? INSPECT_FILES_TIMEOUT_MS
-						: undefined,
-				),
+			const r = await callOp<{ text: string; cwd?: string | null }>(
+				"agents.inspect",
+				{
+					agent,
+					cwd: process.cwd(),
+					surface: "cli",
+					...defined({
+						view: values.view,
+						turns: values.turns ? Number(values.turns) : undefined,
+						since: values.since,
+						note: values.note,
+						file: values.file,
+						search: values.search,
+						offset: values.offset ? Number(values.offset) : undefined,
+						limit: values.limit ? Number(values.limit) : undefined,
+						refresh: values.refresh ? true : undefined,
+					}),
+				},
+				values.view === "files" ||
+					values.file === "diff" ||
+					values.search ||
+					values.offset
+					? INSPECT_FILES_TIMEOUT_MS
+					: undefined,
 			);
 			console.log(values.json ? JSON.stringify(r) : r.text);
 			return;
@@ -602,14 +589,11 @@ async function main(argv: string[]) {
 			const usage =
 				'usage: pulsar handoff [agent:name-or-id] [--note "text"] [--to <agent:...|harness>]';
 			const { values, positionals } = cliParse(rest, {
-				note: { type: "string" },
-				to: { type: "string" },
-				help: { type: "boolean", short: "h" },
+				note: STR,
+				to: STR,
+				...HELP_OPT,
 			});
-			if (values.help) {
-				console.log(usage);
-				return;
-			}
+			if (values.help) return console.log(usage);
 			if (positionals.length > 1) fail(usage);
 			await withOperatorClient(async (client) => {
 				let source = positionals[0];
@@ -629,10 +613,7 @@ async function main(argv: string[]) {
 				);
 				sourceCwd ??= r.cwd ?? null;
 				const to = values.to;
-				if (!to) {
-					console.log(r.text);
-					return;
-				}
+				if (!to) return console.log(r.text);
 				const { handoffArgv } = await import("./handoff-argv.ts");
 				const argv = handoffArgv(to, r.text);
 				if (!argv) {
@@ -670,27 +651,25 @@ async function main(argv: string[]) {
 			const [agent] = rest;
 			if (!agent || rest.length !== 1)
 				fail("usage: pulsar interrupt <agent:name-or-id>");
-			await withOperatorClient(async (client) => {
-				const r = await client.call<StopResult>("stop", { agent });
-				const words: Record<StopResult["result"], string> = {
-					pending: "Stop pending",
-					interrupted: "interrupted",
-					"not-running": "was not running a turn",
-					unsupported: "can't be interrupted from here",
-				};
-				const label =
-					r.result === "interrupted"
-						? style.ok(words[r.result])
-						: r.result === "pending"
-							? style.cmd(words[r.result])
-							: r.result === "unsupported"
-								? style.err(words[r.result])
-								: style.dim(words[r.result]);
-				console.log(
-					`${style.bold(r.agentId)} ${label} ${style.dim(`(${r.via}${r.detail ? `: ${r.detail}` : ""})`)}`,
-				);
-				if (r.result === "unsupported") process.exitCode = 1;
-			});
+			const r = await callOp<StopResult>("stop", { agent });
+			const words: Record<StopResult["result"], string> = {
+				pending: "Stop pending",
+				interrupted: "interrupted",
+				"not-running": "was not running a turn",
+				unsupported: "can't be interrupted from here",
+			};
+			const label =
+				r.result === "interrupted"
+					? style.ok(words[r.result])
+					: r.result === "pending"
+						? style.cmd(words[r.result])
+						: r.result === "unsupported"
+							? style.err(words[r.result])
+							: style.dim(words[r.result]);
+			console.log(
+				`${style.bold(r.agentId)} ${label} ${style.dim(`(${r.via}${r.detail ? `: ${r.detail}` : ""})`)}`,
+			);
+			if (r.result === "unsupported") process.exitCode = 1;
 			return;
 		}
 		case "yolo": {
@@ -701,34 +680,29 @@ async function main(argv: string[]) {
 				!["on", "off", "status"].includes(action)
 			)
 				fail("usage: pulsar yolo <agent:name-or-id> [on|off|status]");
-			const client = await operatorClient();
-			try {
-				const r = await client.call<{
-					agentId: string;
-					yolo: boolean;
-					approvedPending: number;
-				}>("agent.yolo", {
-					agent,
-					...(action === "status" ? {} : { enabled: action === "on" }),
-				});
-				const stateLabel = r.yolo
-					? style.ok("YOLO auto-approve ON")
-					: style.dim("YOLO auto-approve OFF");
-				const extra = r.approvedPending
-					? style.dim(` (approved ${r.approvedPending} pending)`)
-					: "";
-				console.log(`${style.bold(r.agentId)} ${stateLabel}${extra}`);
-			} finally {
-				client.close();
-			}
+			const r = await callOp<{
+				agentId: string;
+				yolo: boolean;
+				approvedPending: number;
+			}>("agent.yolo", {
+				agent,
+				...(action === "status" ? {} : { enabled: action === "on" }),
+			});
+			const stateLabel = r.yolo
+				? style.ok("YOLO auto-approve ON")
+				: style.dim("YOLO auto-approve OFF");
+			const extra = r.approvedPending
+				? style.dim(` (approved ${r.approvedPending} pending)`)
+				: "";
+			console.log(`${style.bold(r.agentId)} ${stateLabel}${extra}`);
 			return;
 		}
 		case "status": {
 			const client = await runningClient();
-			if (!client) {
-				console.log(style.dim("daemon: not running (it starts on first use)"));
-				return;
-			}
+			if (!client)
+				return console.log(
+					style.dim("daemon: not running (it starts on first use)"),
+				);
 			try {
 				await sayHello(client);
 				const st = await client.call<{
@@ -768,10 +742,7 @@ async function main(argv: string[]) {
 					"usage: pulsar stop (daemon). To stop a turn, run pulsar interrupt <agent>.",
 				);
 			const client = await runningClient();
-			if (!client) {
-				console.log(style.dim("daemon was not running"));
-				return;
-			}
+			if (!client) return console.log(style.dim("daemon was not running"));
 			try {
 				await client.call("hello", {
 					protocol: PROTOCOL_VERSION,
@@ -856,8 +827,8 @@ async function main(argv: string[]) {
 				case "owner": {
 					const { poolCommand } = await import("./pool-cli.ts");
 					try {
-						process.exitCode = await withOperatorClient((client) =>
-							poolCommand(client, [verb, ...args]),
+						process.exitCode = await withOperatorClient((c) =>
+							poolCommand(c, [verb, ...args]),
 						);
 					} catch (e) {
 						fail((e as Error).message);
@@ -875,11 +846,7 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "doctor": {
-			const { values } = cliParse(
-				rest,
-				{ mesh: { type: "boolean" }, json: { type: "boolean" } },
-				false,
-			);
+			const { values } = cliParse(rest, { mesh: BOOL, json: BOOL }, false);
 			const { runDoctor } = await import("./setup/doctor.ts");
 			process.exitCode = await runDoctor({
 				meshOnly: values.mesh === true,
@@ -908,86 +875,80 @@ async function main(argv: string[]) {
 		}
 		case "spawn": {
 			const { values, positionals } = cliParse(rest, {
-				harness: { type: "string" },
-				profile: { type: "string" },
-				machine: { type: "string" },
-				cwd: { type: "string" },
-				branch: { type: "string" },
-				base: { type: "string" },
-				model: { type: "string" },
-				effort: { type: "string" },
-				name: { type: "string" },
-				worktree: { type: "boolean" },
-				"copy-env": { type: "boolean" },
-				"no-copy-env": { type: "boolean" },
-				json: { type: "boolean" },
-				help: { type: "boolean", short: "h" },
+				harness: STR,
+				profile: STR,
+				machine: STR,
+				cwd: STR,
+				branch: STR,
+				base: STR,
+				model: STR,
+				effort: STR,
+				name: STR,
+				worktree: BOOL,
+				"copy-env": BOOL,
+				"no-copy-env": BOOL,
+				json: BOOL,
+				...HELP_OPT,
 			});
-			if (values.help) {
-				console.log(
+			if (values.help)
+				return console.log(
 					"usage: pulsar spawn [--harness h] [--profile p] [--machine auto|m] [--cwd dir] [--worktree] [--no-copy-env] [--name n] [prompt...]",
 				);
-				return;
-			}
 			const prompt = positionals.join(" ").trim() || undefined;
 			const copyEnv = values["no-copy-env"]
 				? false
 				: values["copy-env"] === true
 					? true
 					: undefined;
-			const r = await withOperatorClient((client) =>
-				client.call<{
-					ok: boolean;
-					launchId?: string;
-					detail?: string;
-				}>("manage_agent", {
-					action: "spawn",
-					cwd: values.cwd ?? process.cwd(),
-					...defined({
-						harness: values.harness,
-						profile: values.profile,
-						machine: values.machine,
-						branch: values.branch,
-						base: values.base,
-						model: values.model,
-						effort: values.effort,
-						name: values.name,
-						worktree: values.worktree ? true : undefined,
-						copyEnv,
-						prompt,
-					}),
+			const r = await callOp<{
+				ok: boolean;
+				launchId?: string;
+				detail?: string;
+			}>("manage_agent", {
+				action: "spawn",
+				cwd: values.cwd ?? process.cwd(),
+				...defined({
+					harness: values.harness,
+					profile: values.profile,
+					machine: values.machine,
+					branch: values.branch,
+					base: values.base,
+					model: values.model,
+					effort: values.effort,
+					name: values.name,
+					worktree: values.worktree ? true : undefined,
+					copyEnv,
+					prompt,
 				}),
-			);
+			});
 			console.log(
 				values.json ? JSON.stringify(r) : (r.detail ?? r.launchId ?? "spawned"),
 			);
 			return;
 		}
 		case "fork": {
-			const { values, positionals } = cliParse(rest, {
-				harness: { type: "string" },
-				profile: { type: "string" },
-				machine: { type: "string" },
-				branch: { type: "string" },
-				base: { type: "string" },
-				name: { type: "string" },
-				ref: { type: "string" },
-				prompt: { type: "string" },
-				"no-worktree": { type: "boolean" },
-				"no-copy-env": { type: "boolean" },
-				json: { type: "boolean" },
-				help: { type: "boolean", short: "h" },
-			});
 			const usage =
 				"usage: pulsar fork <agent:...> [--branch b] [--base ref] [--prompt text] [--profile p] [--machine m]";
-			if (values.help) {
-				console.log(usage);
-				return;
-			}
+			const { values, positionals } = cliParse(rest, {
+				harness: STR,
+				profile: STR,
+				machine: STR,
+				branch: STR,
+				base: STR,
+				name: STR,
+				ref: STR,
+				prompt: STR,
+				"no-worktree": BOOL,
+				"no-copy-env": BOOL,
+				json: BOOL,
+				...HELP_OPT,
+			});
+			if (values.help) return console.log(usage);
 			const [target] = positionals;
 			if (!target) fail(usage);
-			const r = await withOperatorClient((client) =>
-				client.call<{ detail?: string; launchId?: string }>("manage_agent", {
+			const r = await callOp<{ detail?: string; launchId?: string }>(
+				"manage_agent",
+				{
 					action: "fork",
 					target,
 					worktree: !values["no-worktree"],
@@ -1002,7 +963,7 @@ async function main(argv: string[]) {
 						ref: values.ref,
 						prompt: values.prompt,
 					}),
-				}),
+				},
 			);
 			console.log(
 				values.json ? JSON.stringify(r) : (r.detail ?? r.launchId ?? "forked"),
@@ -1013,12 +974,10 @@ async function main(argv: string[]) {
 		case "unarchive": {
 			const [target] = rest;
 			if (!target) fail(`usage: pulsar ${command} <agent:...>`);
-			const r = await withOperatorClient((client) =>
-				client.call<{ detail?: string }>("manage_agent", {
-					action: command,
-					target,
-				}),
-			);
+			const r = await callOp<{ detail?: string }>("manage_agent", {
+				action: command,
+				target,
+			});
 			console.log(r.detail ?? `${command}d ${target}`);
 			return;
 		}
@@ -1035,28 +994,22 @@ async function main(argv: string[]) {
 							worktree: boolean;
 						}>;
 					}>("profiles.list", {});
-					if (r.profiles.length === 0) {
-						console.log("No saved profiles.");
-						return;
-					}
-					for (const p of r.profiles) {
+					if (!r.profiles.length) return console.log("No saved profiles.");
+					for (const p of r.profiles)
 						console.log(
 							`${p.name} (${p.id}) · harness=${p.harness ?? "any"} model=${p.model ?? "default"} worktree=${p.worktree ? "yes" : "no"}`,
 						);
-					}
-					return;
-				}
-				if (verb === "save") {
+				} else if (verb === "save") {
 					const { values, positionals } = cliParse(args, {
-						id: { type: "string" },
-						harness: { type: "string" },
-						model: { type: "string" },
-						effort: { type: "string" },
-						mode: { type: "string" },
-						worktree: { type: "boolean" },
-						"no-copy-env": { type: "boolean" },
-						"prompt-prefix": { type: "string" },
-						"setup-cmd": { type: "string" },
+						id: STR,
+						harness: STR,
+						model: STR,
+						effort: STR,
+						mode: STR,
+						worktree: BOOL,
+						"no-copy-env": BOOL,
+						"prompt-prefix": STR,
+						"setup-cmd": STR,
 					});
 					const [name] = positionals;
 					if (!name)
@@ -1080,9 +1033,7 @@ async function main(argv: string[]) {
 						copyEnv: !values["no-copy-env"],
 					});
 					console.log(`Saved profile ${r.profile.name} (${r.profile.id})`);
-					return;
-				}
-				if (verb === "delete") {
+				} else if (verb === "delete") {
 					const [idOrName] = args;
 					if (!idOrName) fail("usage: pulsar profiles delete <id|name>");
 					const r = await client.call<{ deleted: boolean }>("profiles.delete", {
@@ -1090,9 +1041,11 @@ async function main(argv: string[]) {
 					});
 					if (!r.deleted) fail(`Profile "${idOrName}" not found.`);
 					console.log(`Deleted profile ${idOrName}.`);
-					return;
+				} else {
+					fail(
+						`unknown profiles subcommand "${verb}" (use list, save, delete).`,
+					);
 				}
-				fail(`unknown profiles subcommand "${verb}" (use list, save, delete).`);
 			});
 			return;
 		}
@@ -1107,10 +1060,8 @@ async function main(argv: string[]) {
 					const r = await client.call<{
 						scripts: Array<{ id: string; source: string; command: string }>;
 					}>("scripts.list", { agent: target });
-					if (!r.scripts.length) {
-						console.log("No repository scripts detected.");
-						return;
-					}
+					if (!r.scripts.length)
+						return console.log("No repository scripts detected.");
 					for (const s of r.scripts)
 						console.log(`${s.id} (${s.source}): ${s.command}`);
 					return;
@@ -1130,75 +1081,59 @@ async function main(argv: string[]) {
 		}
 		case "checkpoint": {
 			const { values, positionals } = cliParse(rest, {
-				label: { type: "string" },
-				json: { type: "boolean" },
+				label: STR,
+				json: BOOL,
 			});
 			const [target] = positionals;
 			if (!target) fail("usage: pulsar checkpoint <agent:...> [--label text]");
-			const r = await withOperatorClient((client) =>
-				client.call("manage_agent", {
-					action: "checkpoint",
-					target,
-					...defined({ label: values.label }),
-				}),
-			);
+			const r = await callOp<{ detail?: string }>("manage_agent", {
+				action: "checkpoint",
+				target,
+				...defined({ label: values.label }),
+			});
 			console.log(
-				values.json
-					? JSON.stringify(r)
-					: ((r as { detail?: string }).detail ?? "checkpoint saved"),
+				values.json ? JSON.stringify(r) : (r.detail ?? "checkpoint saved"),
 			);
 			return;
 		}
 		case "checkpoints": {
 			const [target] = rest;
 			if (!target) fail("usage: pulsar checkpoints <agent:...>");
-			const r = await withOperatorClient((client) =>
-				client.call<{
-					items: Array<{
-						id: string;
-						commitSha: string;
-						filesChanged: number;
-						label?: string;
-						createdAt: number;
-					}>;
-				}>("checkpoints.list", { agent: target }),
-			);
-			if (!r.items.length) {
-				console.log("No checkpoints recorded.");
-				return;
-			}
-			for (const cp of r.items) {
+			const r = await callOp<{
+				items: Array<{
+					id: string;
+					commitSha: string;
+					filesChanged: number;
+					label?: string;
+					createdAt: number;
+				}>;
+			}>("checkpoints.list", { agent: target });
+			if (!r.items.length) return console.log("No checkpoints recorded.");
+			for (const cp of r.items)
 				console.log(
 					`${cp.id}  ${cp.commitSha.slice(0, 8)}  ${cp.filesChanged} files${cp.label ? `  ${cp.label}` : ""}`,
 				);
-			}
 			return;
 		}
 		case "rewind": {
 			const [target, ref] = rest;
 			if (!target || !ref) fail("usage: pulsar rewind <agent:...> <ref>");
-			const r = await withOperatorClient((client) =>
-				client.call<{ detail?: string }>("manage_agent", {
-					action: "restore",
-					target,
-					ref,
-				}),
-			);
+			const r = await callOp<{ detail?: string }>("manage_agent", {
+				action: "restore",
+				target,
+				ref,
+			});
 			console.log(r.detail ?? `Rewound to ${ref}`);
 			return;
 		}
 		case "fleet": {
-			const { values } = cliParse(rest, {
-				view: { type: "string" },
-				json: { type: "boolean" },
-			});
+			const { values } = cliParse(rest, { view: STR, json: BOOL });
 			const view =
 				values.view === "overlaps" || values.view === "limits"
 					? values.view
 					: "fleet";
-			const fleet = await withOperatorClient((client) =>
-				client.call<import("./http/wire.ts").FleetStatus>("fleet.status", {}),
-			);
+			const fleet =
+				await callOp<import("./http/wire.ts").FleetStatus>("fleet.status");
 			console.log(
 				values.json
 					? JSON.stringify(fleet)
@@ -1216,54 +1151,42 @@ async function main(argv: string[]) {
 			const [sub, sha, ...more] = rest;
 			if (sub !== "why" || !sha || more.length)
 				fail("usage: pulsar git why <sha>");
-			await withOperatorClient(async (client) => {
-				const r = await client.call<{
-					attribution: import("./http/wire.ts").CommitAttribution | null;
-				}>("git.why", { sha, repoRoot: process.cwd() });
-				if (!r.attribution) {
-					console.log(`No Pulsar agent attribution found for ${sha}.`);
-					return;
-				}
-				const a = r.attribution;
-				console.log(
-					`${a.shortSha}  ${agentAddr(a.agentName)} (${a.harness}${a.machine ? ` on ${a.machine}` : ""})${a.branch ? ` branch=${a.branch}` : ""}${a.summary ? `\n  ${a.summary}` : ""}`,
-				);
-			});
+			const r = await callOp<{
+				attribution: import("./http/wire.ts").CommitAttribution | null;
+			}>("git.why", { sha, repoRoot: process.cwd() });
+			if (!r.attribution)
+				return console.log(`No Pulsar agent attribution found for ${sha}.`);
+			const a = r.attribution;
+			console.log(
+				`${a.shortSha}  ${agentAddr(a.agentName)} (${a.harness}${a.machine ? ` on ${a.machine}` : ""})${a.branch ? ` branch=${a.branch}` : ""}${a.summary ? `\n  ${a.summary}` : ""}`,
+			);
 			return;
 		}
 		case "issues": {
 			const { values } = cliParse(rest, {
-				cwd: { type: "string" },
-				provider: { type: "string" },
-				query: { type: "string" },
-				json: { type: "boolean" },
-				help: { type: "boolean", short: "h" },
+				cwd: STR,
+				provider: STR,
+				query: STR,
+				json: BOOL,
+				...HELP_OPT,
 			});
-			if (values.help) {
-				console.log(
+			if (values.help)
+				return console.log(
 					"usage: pulsar issues [--cwd <dir>] [--provider github|gitlab|linear|jira] [--query <text>] [--json]",
 				);
-				return;
-			}
-			await withOperatorClient(async (client) => {
-				const r = await client.call<{
-					items: import("./http/wire.ts").ForgeIssueItem[];
-				}>("forges.issues", {
-					cwd: values.cwd ?? process.cwd(),
-					...defined({ provider: values.provider, query: values.query }),
-				});
-				if (values.json) {
-					console.log(JSON.stringify(r.items, null, 2));
-				} else if (r.items.length === 0) {
-					console.log("No open issues found.");
-				} else {
-					for (const item of r.items) {
-						console.log(
-							`${item.provider.padEnd(7)} ${item.key.padEnd(10)} ${item.title}${item.project ? style.dim(` (${item.project})`) : ""}`,
-						);
-					}
-				}
+			const r = await callOp<{
+				items: import("./http/wire.ts").ForgeIssueItem[];
+			}>("forges.issues", {
+				cwd: values.cwd ?? process.cwd(),
+				...defined({ provider: values.provider, query: values.query }),
 			});
+			if (values.json) console.log(JSON.stringify(r.items, null, 2));
+			else if (!r.items.length) console.log("No open issues found.");
+			else
+				for (const item of r.items)
+					console.log(
+						`${item.provider.padEnd(7)} ${item.key.padEnd(10)} ${item.title}${item.project ? style.dim(` (${item.project})`) : ""}`,
+					);
 			return;
 		}
 		case "lane":
@@ -1276,73 +1199,67 @@ async function main(argv: string[]) {
 			await runWorkflowCommand(rest);
 			return;
 		case "guardrails": {
-			const { values, positionals } = cliParse(rest, {
-				action: { type: "string" },
-				match: { type: "string" },
-				reason: { type: "string" },
-				json: { type: "boolean" },
-				help: { type: "boolean", short: "h" },
-			});
 			const usage =
 				"usage: pulsar guardrails [list | add <pattern> --action deny|confirm|allow [--match prefix|contains|regex] [--reason text] | remove <id>] [--json]";
-			if (values.help) {
-				console.log(usage);
-				return;
-			}
-			const sub = positionals[0] ?? "list";
-			await withOperatorClient(async (client) => {
-				if (sub === "list") {
-					const r = await client.call<{
-						rules: import("./http/wire.ts").CommandRule[];
-					}>("guardrails.list", {});
-					console.log(
-						values.json
-							? JSON.stringify(r.rules, null, 2)
-							: r.rules.length
-								? r.rules
-										.map(
-											(x) =>
-												`${x.id} [${x.enabled ? "on" : "off"}] ${x.action} (${x.match}) ${x.pattern}${x.reason ? ` — ${x.reason}` : ""}`,
-										)
-										.join("\n")
-								: "No command guardrails configured.",
-					);
-				} else if (sub === "add") {
-					const pattern = positionals.slice(1).join(" ").trim();
-					if (!pattern) fail(usage);
-					const r = await client.call<{
-						rule: import("./http/wire.ts").CommandRule;
-					}>("guardrails.add", {
-						pattern,
-						...defined({
-							action: values.action,
-							match: values.match,
-							reason: values.reason,
-						}),
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.rule, null, 2)
-							: `Added guardrail ${r.rule.id}: ${r.rule.action} (${r.rule.match}) "${r.rule.pattern}"`,
-					);
-				} else if (sub === "remove") {
-					const id = positionals[1];
-					if (!id) fail(usage);
-					const r = await client.call<{ removed: boolean }>(
-						"guardrails.remove",
-						{ id },
-					);
-					console.log(
-						values.json
-							? JSON.stringify(r)
-							: r.removed
-								? `Removed ${id}`
-								: `No guardrail ${id}`,
-					);
-				} else {
-					fail(usage);
-				}
+			const { values, positionals } = cliParse(rest, {
+				action: STR,
+				match: STR,
+				reason: STR,
+				json: BOOL,
+				...HELP_OPT,
 			});
+			if (values.help) return console.log(usage);
+			const sub = positionals[0] ?? "list";
+			if (sub === "list") {
+				const r = await callOp<{
+					rules: import("./http/wire.ts").CommandRule[];
+				}>("guardrails.list");
+				console.log(
+					values.json
+						? JSON.stringify(r.rules, null, 2)
+						: r.rules.length
+							? r.rules
+									.map(
+										(x) =>
+											`${x.id} [${x.enabled ? "on" : "off"}] ${x.action} (${x.match}) ${x.pattern}${x.reason ? ` — ${x.reason}` : ""}`,
+									)
+									.join("\n")
+							: "No command guardrails configured.",
+				);
+			} else if (sub === "add") {
+				const pattern = positionals.slice(1).join(" ").trim();
+				if (!pattern) fail(usage);
+				const r = await callOp<{
+					rule: import("./http/wire.ts").CommandRule;
+				}>("guardrails.add", {
+					pattern,
+					...defined({
+						action: values.action,
+						match: values.match,
+						reason: values.reason,
+					}),
+				});
+				console.log(
+					values.json
+						? JSON.stringify(r.rule, null, 2)
+						: `Added guardrail ${r.rule.id}: ${r.rule.action} (${r.rule.match}) "${r.rule.pattern}"`,
+				);
+			} else if (sub === "remove") {
+				const id = positionals[1];
+				if (!id) fail(usage);
+				const r = await callOp<{ removed: boolean }>("guardrails.remove", {
+					id,
+				});
+				console.log(
+					values.json
+						? JSON.stringify(r)
+						: r.removed
+							? `Removed ${id}`
+							: `No guardrail ${id}`,
+				);
+			} else {
+				fail(usage);
+			}
 			return;
 		}
 		case "attach":

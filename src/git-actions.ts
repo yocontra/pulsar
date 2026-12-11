@@ -74,6 +74,9 @@ function unavailable(
 	};
 }
 
+const gitRead = (dir: string, args: string[], root: string) =>
+	runGit(dir, args, { mode: "read", root });
+
 interface Porcelain {
 	ab: boolean;
 	branch: string | null;
@@ -198,14 +201,13 @@ async function operation(read: Read): Promise<GitStatus["operation"]> {
 	]);
 	if (!r.ok) return null;
 	const [merge, rm, ra, pick, revert] = r.stdout.split("\n");
-	const at = async (p: string | undefined) => {
-		if (!p) return false;
-		const abs = isAbsolute(p) ? p : join(r.root, p);
-		return access(abs).then(
-			() => true,
-			() => false,
-		);
-	};
+	const at = (p?: string) =>
+		p
+			? access(isAbsolute(p) ? p : join(r.root, p)).then(
+					() => true,
+					() => false,
+				)
+			: Promise.resolve(false);
 	if (await at(merge)) return "merge";
 	if ((await at(rm)) || (await at(ra))) return "rebase";
 	if (await at(pick)) return "cherry-pick";
@@ -354,22 +356,20 @@ async function lookupPr(
 	const key = prKey(root, repos);
 	const hit = prCache.get(key);
 	if (!fresh && hit && Date.now() - hit.at < PR_TTL_MS) return hit;
-	const r = await runGh(
+	const r = await runGhRead(
 		cwd,
 		["pr", "view", repos.headRef, "--repo", repos.base, "--json", PR_FIELDS],
-		{ mode: "read", timeoutMs: GH_TIMEOUT_MS, root },
+		root,
 	);
-	let out: { gh: GhState; pr: GitPr | null };
-	if (r.ok) {
-		try {
-			out = { gh: "ok", pr: toPr(JSON.parse(r.stdout) as RawPr) };
-		} catch {
-			out = { gh: "error", pr: null };
-		}
-	} else {
-		const f = ghFailure(r);
-		out = f === "none" ? { gh: "ok", pr: null } : { gh: f, pr: null };
-	}
+	const parsed = r.ok ? ghJson<RawPr>(r) : null;
+	const out: { gh: GhState; pr: GitPr | null } = r.ok
+		? parsed
+			? { gh: "ok", pr: toPr(parsed) }
+			: { gh: "error", pr: null }
+		: (() => {
+				const f = ghFailure(r);
+				return f === "none" ? { gh: "ok", pr: null } : { gh: f, pr: null };
+			})();
 	prCache.set(key, { at: Date.now(), ...out });
 	return out;
 }
@@ -569,7 +569,7 @@ export async function prDetails(
 	const pr = toPr(raw);
 	const d = String(raw.reviewDecision ?? "").toUpperCase();
 	const comments = parseReviews(raw.reviews ?? [], MAX_COMMENTS);
-	const inline = await runGh(
+	const inline = await runGhRead(
 		at.cwd,
 		[
 			"api",
@@ -579,11 +579,11 @@ export async function prDetails(
 			"-f",
 			"per_page=100",
 		],
-		{ mode: "read", timeoutMs: GH_TIMEOUT_MS, root: at.root },
+		at.root,
 	);
-	if (inline.ok)
-		try {
-			const list = JSON.parse(inline.stdout) as {
+	const list =
+		ghJson<
+			{
 				user?: { login?: string };
 				body?: string;
 				path?: string;
@@ -591,17 +591,17 @@ export async function prDetails(
 				original_line?: number | null;
 				html_url?: string;
 				created_at?: string;
-			}[];
-			for (const c of list.slice(-MAX_COMMENTS))
-				comments.push({
-					author: String(c.user?.login ?? "someone"),
-					body: clip(c.body),
-					path: c.path ? String(c.path) : null,
-					line: Number(c.line ?? c.original_line) || null,
-					url: httpsUrl(c.html_url),
-					at: c.created_at ?? null,
-				});
-		} catch {}
+			}[]
+		>(inline);
+	for (const c of (list ?? []).slice(-MAX_COMMENTS))
+		comments.push({
+			author: String(c.user?.login ?? "someone"),
+			body: clip(c.body),
+			path: c.path ? String(c.path) : null,
+			line: Number(c.line ?? c.original_line) || null,
+			url: httpsUrl(c.html_url),
+			at: c.created_at ?? null,
+		});
 	const details: Omit<GitPrDetails, "agent"> = {
 		pr,
 		checks: (raw.statusCheckRollup ?? []).map(checkOf),
@@ -867,36 +867,29 @@ async function resolveWorktreeOrigin(root: string): Promise<{
 	linked: boolean;
 	mainRoot: string | null;
 }> {
-	const [gd, wt] = await Promise.all([
-		runGit(root, ["rev-parse", "--git-dir"], { mode: "read", root }),
-		runGit(root, ["worktree", "list", "--porcelain"], { mode: "read", root }),
+	const [gd, wt, commonRes] = await Promise.all([
+		gitRead(root, ["rev-parse", "--git-dir"], root),
+		gitRead(root, ["worktree", "list", "--porcelain"], root),
+		gitRead(root, ["rev-parse", "--git-common-dir"], root),
 	]);
 	const resolvedRoot = await realpath(root).catch(() => root);
-	let mainRoot: string | null = null;
-	if (wt.ok) {
-		const first = wt.stdout
-			.split("\n")
-			.find((l) => l.startsWith("worktree "))
-			?.slice("worktree ".length)
-			.trim();
-		if (first) mainRoot = await realpath(first).catch(() => first);
+	const first = wt.ok
+		? wt.stdout
+				.split("\n")
+				.find((l) => l.startsWith("worktree "))
+				?.slice(9)
+				.trim()
+		: undefined;
+	const mainRoot = first ? await realpath(first).catch(() => first) : null;
+	if (gd.ok && gd.stdout.trim() && commonRes.ok && commonRes.stdout.trim()) {
+		return {
+			linked:
+				resolve(root, gd.stdout.trim()) !==
+				resolve(root, commonRes.stdout.trim()),
+			mainRoot,
+		};
 	}
-	if (gd.ok && gd.stdout.trim()) {
-		const gitDir = resolve(root, gd.stdout.trim());
-		const commonRes = await runGit(root, ["rev-parse", "--git-common-dir"], {
-			mode: "read",
-			root,
-		});
-		if (commonRes.ok && commonRes.stdout.trim()) {
-			const commonDir = resolve(root, commonRes.stdout.trim());
-			const linked = gitDir !== commonDir;
-			return { linked, mainRoot };
-		}
-	}
-	return {
-		linked: !!mainRoot && mainRoot !== resolvedRoot,
-		mainRoot,
-	};
+	return { linked: !!mainRoot && mainRoot !== resolvedRoot, mainRoot };
 }
 
 function isGitLabRemoteUrl(url: string | null): boolean {

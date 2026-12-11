@@ -430,6 +430,10 @@ export class LanesService {
 		return updated;
 	}
 
+	private notifyRoom(roomSlug: string | null | undefined, msg: string) {
+		if (roomSlug) this.opts.onRoomNotice?.(roomSlug, msg);
+	}
+
 	complete(
 		taskId: string,
 		ownerId: string | null,
@@ -441,26 +445,25 @@ export class LanesService {
 			meta?.branch?.trim() ? `branch=${meta.branch.trim()}` : "",
 			meta?.commitSha?.trim() ? `commit=${meta.commitSha.trim()}` : "",
 		].filter(Boolean);
-		const trimmedResult = result?.trim() ?? "";
-		const formattedResult =
-			gitTags.length > 0
-				? `${trimmedResult ? `${trimmedResult} ` : ""}[${gitTags.join(" ")}]`
-				: trimmedResult;
+		const trimmed = result?.trim() ?? "";
+		const formatted = gitTags.length
+			? `${trimmed ? `${trimmed} ` : ""}[${gitTags.join(" ")}]`
+			: trimmed;
 		const updated = this.store.completeLaneTask(
 			taskId,
-			formattedResult.slice(0, 8000) || null,
+			formatted.slice(0, 8000) || null,
 			this.now(),
 		);
 		if (!updated) fail("conflict", `Could not complete ${taskId}.`);
 		this.emitTask(updated);
 		const detail = this.store.getLane(updated.laneSlug);
-		if (detail?.roomSlug) {
-			const remaining = detail.counts.pending + detail.counts.claimed;
-			this.opts.onRoomNotice?.(
+		if (detail) {
+			const rem = detail.counts.pending + detail.counts.claimed;
+			this.notifyRoom(
 				detail.roomSlug,
-				remaining === 0
+				rem === 0
 					? `[lane:${detail.slug}] All ${detail.counts.done}/${detail.counts.total} tasks complete (${updated.id}: ${updated.title}).`
-					: `[lane:${detail.slug}] Completed ${updated.id} (${updated.title}). ${remaining} task(s) remaining.`,
+					: `[lane:${detail.slug}] Completed ${updated.id} (${updated.title}). ${rem} task(s) remaining.`,
 			);
 		}
 		return updated;
@@ -488,12 +491,12 @@ export class LanesService {
 			branch: opts.branch,
 		});
 		const detail = this.get(updated.laneSlug);
+		const tasks = detail?.tasks ?? [];
 		const doneIds = new Set(
-			(detail?.tasks ?? []).filter((t) => t.status === "done").map((t) => t.id),
+			tasks.filter((t) => t.status === "done").map((t) => t.id),
 		);
-		const readyCount = (detail?.tasks ?? []).filter(
-			(t) =>
-				t.status === "pending" && t.deps.every((depId) => doneIds.has(depId)),
+		const readyCount = tasks.filter(
+			(t) => t.status === "pending" && t.deps.every((d) => doneIds.has(d)),
 		).length;
 		const nextClaim = opts.claimNext
 			? this.claimWithContext(
@@ -525,12 +528,12 @@ export class LanesService {
 		this.emitTask(updated);
 		if (updated.status === "failed") {
 			const lane = this.store.getLane(updated.laneSlug);
-			if (lane?.roomSlug) {
-				this.opts.onRoomNotice?.(
-					lane.roomSlug,
-					`[lane:${lane.slug}] Task ${updated.id} failed after ${updated.attempts} attempt(s): ${updated.error ?? "unknown error"}`,
-				);
-			}
+			this.notifyRoom(
+				lane?.roomSlug,
+				lane
+					? `[lane:${lane.slug}] Task ${updated.id} failed after ${updated.attempts} attempt(s): ${updated.error ?? "unknown error"}`
+					: "",
+			);
 		}
 		return updated;
 	}
@@ -577,6 +580,9 @@ export class LanesService {
 		files: string[];
 		maxAttempts: number;
 	}> {
+		const cleanList = (xs?: string[]) => [
+			...new Set((xs ?? []).map((x) => x.trim()).filter(Boolean)),
+		];
 		const knownIds = new Set(existing.map((t) => t.id));
 		const batch = inputs.map((raw) => {
 			const title = raw.title.trim();
@@ -591,12 +597,8 @@ export class LanesService {
 				title: title.slice(0, 240),
 				description: raw.description?.trim().slice(0, 8000) || null,
 				priority: clampInt(raw.priority, 0, -100, 100),
-				deps: [
-					...new Set((raw.deps ?? []).map((d) => d.trim()).filter(Boolean)),
-				],
-				files: [
-					...new Set((raw.files ?? []).map((f) => f.trim()).filter(Boolean)),
-				].slice(0, 64),
+				deps: cleanList(raw.deps),
+				files: cleanList(raw.files).slice(0, 64),
 				maxAttempts: clampInt(raw.maxAttempts, 3, 1, 20),
 			};
 		});

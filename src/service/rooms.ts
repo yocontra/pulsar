@@ -158,13 +158,12 @@ export class RoomService {
 			limit: 30,
 			pinnedOnly: true,
 		});
-		if (opts?.readerId && opts.markRead !== false && messages.length > 0) {
+		if (opts?.readerId && opts.markRead !== false && messages.length > 0)
 			this.d.store.updateRoomMemberReadSeq(
 				slug,
 				opts.readerId,
 				messages[messages.length - 1]!.seq,
 			);
-		}
 		return { room: this.summarize(room), messages, pinned };
 	}
 
@@ -181,9 +180,8 @@ export class RoomService {
 	}
 
 	inboxSummariesFor(readerId: string): InboxRoomSummary[] {
-		const rooms = this.d.store.listRooms(false);
 		const out: InboxRoomSummary[] = [];
-		for (const room of rooms) {
+		for (const room of this.d.store.listRooms(false)) {
 			const member = this.d.store.getRoomMember(room.slug, readerId);
 			if (!member && room.kind !== "swarm") continue;
 			const sinceSeq = member?.lastReadSeq ?? 0;
@@ -194,22 +192,20 @@ export class RoomService {
 				pinnedOnly: true,
 				limit: 10,
 			});
-			if (unread === 0 && pinned.length === 0) continue;
-			const latestPinned = pinned[pinned.length - 1];
+			if (!unread && !pinned.length) continue;
+			const latestPinned = pinned.at(-1);
 			out.push({
 				slug: room.slug,
 				title: room.title,
 				kind: room.kind,
 				unread,
 				pinnedCount: pinned.length,
-				...(latestPinned
-					? {
-							latestPinnedPreview: latestPinned.body
-								.replace(/\s+/g, " ")
-								.trim()
-								.slice(0, 160),
-						}
-					: {}),
+				...(latestPinned && {
+					latestPinnedPreview: latestPinned.body
+						.replace(/\s+/g, " ")
+						.trim()
+						.slice(0, 160),
+				}),
 			});
 		}
 		return out;
@@ -285,14 +281,13 @@ export class RoomService {
 			sender,
 			this.roleForSender(sender, kind === "swarm"),
 		);
-		if (params.members?.length) {
+		if (params.members?.length)
 			await this.addSpecsToRoom(
 				slug,
 				params.members,
 				sender,
 				kind === "swarm" ? "worker" : "member",
 			);
-		}
 		this.d.events.emit("room", {
 			slug,
 			action: created ? "created" : "updated",
@@ -537,6 +532,12 @@ export class RoomService {
 		return { message, roomMessage, receipts, wokenWaiters };
 	}
 
+	private makeSlug(raw: string | undefined, prefix: string, topic: string) {
+		return raw
+			? normalizeRoomSlug(raw)
+			: `${prefix}-${slugify(topic)}-${randomBytes(2).toString("hex")}`;
+	}
+
 	private async postCommitteeBrief(
 		sender: Agent,
 		slug: string,
@@ -544,6 +545,7 @@ export class RoomService {
 		goal: string,
 		body: string,
 		members?: string[],
+		extraMembers?: Array<{ agent: Agent; role: RoomRole }>,
 	) {
 		const room = await this.createOrUpdate(sender, {
 			slug,
@@ -552,6 +554,8 @@ export class RoomService {
 			kind: "committee",
 			...defined({ members }),
 		});
+		for (const m of extraMembers ?? [])
+			this.upsertMember(slug, m.agent, m.role);
 		const posted = await this.post(sender, slug, {
 			body,
 			pinned: true,
@@ -597,12 +601,11 @@ export class RoomService {
 				.filter((a) => a.id !== sender.id && !this.isHuman(a));
 			const used = new Set<string>();
 			for (const a of candidates) {
-				if (!used.has(a.harness)) {
-					used.add(a.harness);
-					seen.add(a.id);
-					chosen.push(a);
-					if (chosen.length >= 3) break;
-				}
+				if (used.has(a.harness)) continue;
+				used.add(a.harness);
+				seen.add(a.id);
+				chosen.push(a);
+				if (chosen.length >= 3) break;
 			}
 			for (const a of candidates) {
 				if (chosen.length >= 2) break;
@@ -612,11 +615,9 @@ export class RoomService {
 				}
 			}
 		}
-		if (chosen.length === 0)
+		if (!chosen.length)
 			fail("no_recipients", "No live agents available for a committee debate.");
-		const slug = params.slug
-			? normalizeRoomSlug(params.slug)
-			: `committee-${slugify(topic)}-${randomBytes(2).toString("hex")}`;
+		const slug = this.makeSlug(params.slug, "committee", topic);
 		const panelNames = chosen
 			.map((a) => `@${a.name} (${a.harness})`)
 			.join(", ");
@@ -650,7 +651,7 @@ export class RoomService {
 			? ((await this.resolveMemberTargets(params.targetAgentId, sender))[0] ??
 				null)
 			: null;
-		let advisor: Agent | null = params.advisorId
+		let advisor = params.advisorId
 			? ((await this.resolveMemberTargets(params.advisorId, sender))[0] ?? null)
 			: null;
 		if (!advisor) {
@@ -665,18 +666,13 @@ export class RoomService {
 				null;
 		}
 		if (!advisor) fail("no_recipients", "No live advisor agent available.");
-		const slug = params.slug
-			? normalizeRoomSlug(params.slug)
-			: `advisor-${slugify(question)}-${randomBytes(2).toString("hex")}`;
-		await this.createOrUpdate(sender, {
-			slug,
-			title: params.title?.trim() || `Advisor: ${question.slice(0, 64)}`,
-			goal: question,
-			kind: "committee",
-		});
-		this.upsertMember(slug, advisor, "verifier");
-		if (target && target.id !== advisor.id)
-			this.upsertMember(slug, target, "member");
+		const slug = this.makeSlug(params.slug, "advisor", question);
+		const extra: Array<{ agent: Agent; role: RoomRole }> = [
+			{ agent: advisor, role: "verifier" },
+			...(target && target.id !== advisor.id
+				? [{ agent: target, role: "member" as RoomRole }]
+				: []),
+		];
 		const targetRef = target
 			? `\nSubject session: ${agentAddr(target.name)} (${target.harness}) — use inspect_agent(target="${agentAddr(target.id)}", view="turns") if helpful.`
 			: "";
@@ -686,12 +682,14 @@ export class RoomService {
 			params.title?.trim() || `Advisor: ${question.slice(0, 64)}`,
 			question,
 			`@${advisor.name} Read-only second opinion requested.\nQuestion: ${question}${targetRef}\n\nProvide a concise critique, edge cases, and recommendation in ${roomAddr(slug)} via send(to="${roomAddr(slug)}"). Do not modify files.`,
+			undefined,
+			extra,
 		);
 	}
 
 	formatRoomOverview(detail: RoomDetail): string {
 		const { room, messages, pinned } = detail;
-		const lines: string[] = [
+		const lines = [
 			`${roomAddr(room.slug)} · ${room.title} [${room.kind}]${room.archived ? " (archived)" : ""}`,
 		];
 		if (room.goal) lines.push(`Goal: ${room.goal}`);
@@ -707,14 +705,14 @@ export class RoomService {
 					: "none"
 			}`,
 		);
-		if (pinned.length > 0) {
+		if (pinned.length) {
 			lines.push(`Pinned briefs (${pinned.length}):`);
 			for (const p of pinned.slice(0, 5))
 				lines.push(
 					`- #${p.seq} ${p.fromName}: ${p.body.replace(/\n+/g, " ").slice(0, 240)}`,
 				);
 		}
-		if (messages.length === 0) lines.push("Messages: none yet.");
+		if (!messages.length) lines.push("Messages: none yet.");
 		else {
 			lines.push(
 				`Messages (${messages.length} shown of ${room.messageCount}):`,

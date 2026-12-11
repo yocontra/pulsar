@@ -32,13 +32,11 @@ const stripPrefix = (s: string, prefix: string) =>
 const stripLane = (s: string) => stripPrefix(s, "lane:");
 const stripRoom = (s: string) => stripPrefix(s, "room:");
 const stripSchedule = (s: string) => stripPrefix(s, "schedule:");
-
+const str = (v: unknown) => String(v ?? "");
 const reqAgentId = (c: Caller) =>
 	c.principal.kind === "agent" ? c.principal.agentId : null;
-
 const optRoomKind = (v: unknown): RoomKind | undefined =>
 	v === "room" || v === "swarm" || v === "committee" ? v : undefined;
-
 const optPriority = (v: unknown): Priority | undefined =>
 	v === "urgent" || v === "normal" || v === "fyi" ? v : undefined;
 
@@ -122,6 +120,17 @@ type ManageHandler = (
 	caller: Caller,
 	p: Record<string, unknown>,
 ) => unknown | Promise<unknown>;
+
+const taskAct =
+	(fn: "requeue" | "cancel"): ManageHandler =>
+	(s, _c, p) => ({ task: s.lanes[fn](str(p.taskId)) });
+
+const schedAct =
+	(fn: "pause" | "resume"): ManageHandler =>
+	(s, _c, p) => ({ schedule: s.schedules[fn](stripSchedule(str(p.id))) });
+
+const FORGE_PROVIDERS = new Set(["github", "gitlab", "linear", "jira"]);
+const CONTROL_POLICIES = new Set(["confirm", "auto-owned", "deny"]);
 
 const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	"checkpoints.list": (s, c, p) => {
@@ -213,48 +222,37 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	"agent.attach_info": (s, c, p) =>
 		s.attachInfo(String(p.agent ?? ""), c.principal),
 	"git.suggest": (s, c, p) =>
-		s.suggestGit(c.principal, String(p.agent ?? ""), {
+		s.suggestGit(c.principal, str(p.agent), {
 			kind: p.kind === "pr" ? "pr" : "commit",
 			...defined({ files: optStrs(p.files) }),
 		}),
 	"settings.integrations.read": (s) => s.integrationsStatus(),
-	"forges.issues": (_s, _c, p) => {
-		const prov =
-			p.provider === "github" ||
-			p.provider === "gitlab" ||
-			p.provider === "linear" ||
-			p.provider === "jira"
-				? p.provider
-				: "all";
-		return listForgeIssues({
+	"forges.issues": (_s, _c, p) =>
+		listForgeIssues({
 			cwd: typeof p.cwd === "string" && p.cwd.trim() ? p.cwd.trim() : null,
-			provider: prov,
+			provider: FORGE_PROVIDERS.has(p.provider as string)
+				? (p.provider as "github" | "gitlab" | "linear" | "jira")
+				: "all",
 			...defined({ query: optStr(p.query), limit: optNum(p.limit) }),
-		});
-	},
+		}),
 	"scripts.list": async (s, c, p) => {
-		const found = resolveAgentAddr(
-			s.registry,
-			c,
-			String(p.agent ?? ""),
-			"scripts.list",
-		);
+		const found = resolveAgentAddr(s.registry, c, str(p.agent), "scripts.list");
 		return { scripts: found?.cwd ? await detectRepoScripts(found.cwd) : [] };
 	},
 	"scripts.exec": (s, c, p) => {
 		requireHuman(c, "Agents cannot run arbitrary scripts directly over RPC.");
-		const target = parseAgentAddr(String(p.agent ?? ""), "scripts.exec");
+		const target = parseAgentAddr(str(p.agent), "scripts.exec");
 		const found = s.registry.resolveAgentAddress(
 			target,
 			s.registry.operator(),
 		)[0];
 		if (!found?.cwd) fail("not_found", "Agent workspace folder is unknown.");
-		return s.execRepoScript(found.cwd, String(p.scriptId ?? ""));
+		return s.execRepoScript(found.cwd, str(p.scriptId));
 	},
 	"profiles.list": (s) => ({ profiles: s.store.listProfiles() }),
 	"profiles.save": (s, c, p) => {
 		requireHuman(c, "Agents cannot modify saved profiles.");
-		const name = String(p.name ?? "").trim();
+		const name = str(p.name).trim();
 		if (!name) fail("bad_request", "Profile name is required.");
 		return {
 			profile: s.store.upsertProfile({
@@ -279,16 +277,14 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	"settings.control_policy": (s, c, p) => {
 		if (p.policy !== undefined) {
 			requireHuman(c, "Agents cannot change the control policy.");
-			if (
-				p.policy !== "confirm" &&
-				p.policy !== "auto-owned" &&
-				p.policy !== "deny"
-			)
+			if (!CONTROL_POLICIES.has(p.policy as string))
 				fail(
 					"bad_request",
 					'policy must be "confirm", "auto-owned", or "deny".',
 				);
-			s.store.setAgentControlPolicy(p.policy);
+			s.store.setAgentControlPolicy(
+				p.policy as "confirm" | "auto-owned" | "deny",
+			);
 		}
 		return { policy: s.store.getAgentControlPolicy() };
 	},
@@ -305,21 +301,19 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 		items: s.lanes.list({ includeArchived: p.includeArchived === true }),
 	}),
 	"lanes.get": (s, _c, p) =>
-		s.lanes.get(stripLane(String(p.slug ?? ""))) ??
+		s.lanes.get(stripLane(str(p.slug))) ??
 		fail("not_found", `No lane ${p.slug}.`),
 	"lanes.create": (s, c, p) =>
 		s.lanes.create(
 			{
-				slug: stripLane(String(p.slug ?? "")),
-				title: String(p.title ?? ""),
+				slug: stripLane(str(p.slug)),
+				title: str(p.title),
 				...defined({
 					goal: optStrOrNull(p.goal),
 					roomSlug:
-						p.roomSlug === undefined
-							? undefined
-							: p.roomSlug === null
-								? null
-								: stripRoom(String(p.roomSlug)),
+						p.roomSlug === undefined || p.roomSlug === null
+							? (p.roomSlug as undefined | null)
+							: stripRoom(String(p.roomSlug)),
 					contract: optStrOrNull(p.contract),
 					tasks: Array.isArray(p.tasks) ? asTaskInputs(p.tasks) : undefined,
 				}),
@@ -327,24 +321,21 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 			callerIdent(c, s.registry),
 		),
 	"lanes.add_tasks": (s, _c, p) =>
-		s.lanes.addTasks(stripLane(String(p.slug ?? "")), asTaskInputs(p.tasks)),
+		s.lanes.addTasks(stripLane(str(p.slug)), asTaskInputs(p.tasks)),
 	"lanes.claim": async (s, c, p) => {
 		const ident = callerIdent(c, s.registry);
-		const slug = stripLane(String(p.slug ?? ""));
+		const slug = stripLane(str(p.slug));
 		const leaseSec = optNum(p.leaseSec);
 		const waitSeconds =
 			typeof p.waitSeconds === "number"
 				? clampInt(p.waitSeconds, 0, 0, 300)
 				: 0;
-		if (waitSeconds <= 0) {
+		if (waitSeconds <= 0)
 			return s.lanes.claimWithContext(slug, ident, defined({ leaseSec }));
-		}
 		const deadline = Date.now() + waitSeconds * 1000;
+		const claimOpts = { ...defined({ leaseSec }), allowMissing: true };
 		while (true) {
-			const res = s.lanes.claimWithContext(slug, ident, {
-				...defined({ leaseSec }),
-				allowMissing: true,
-			});
+			const res = s.lanes.claimWithContext(slug, ident, claimOpts);
 			if (res.task || res.context?.laneStatus === "completed") return res;
 			const remainingMs = deadline - Date.now();
 			if (remainingMs <= 0 || c.closed.aborted) return res;
@@ -359,55 +350,37 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 				"ready",
 			)) as { event?: string };
 			if (ev.event === "closed") return res;
-			if (ev.event === "timeout") {
-				return s.lanes.claimWithContext(slug, ident, {
-					...defined({ leaseSec }),
-					allowMissing: true,
-				});
-			}
+			if (ev.event === "timeout")
+				return s.lanes.claimWithContext(slug, ident, claimOpts);
 		}
 	},
 	"lanes.heartbeat": (s, c, p) => ({
-		task: s.lanes.heartbeat(
-			String(p.taskId ?? ""),
-			reqAgentId(c),
-			optNum(p.leaseSec),
-		),
+		task: s.lanes.heartbeat(str(p.taskId), reqAgentId(c), optNum(p.leaseSec)),
 	}),
-	"lanes.complete": (s, c, p) => {
-		const ident = callerIdent(c, s.registry);
-		return s.lanes.completeWithResult(
-			String(p.taskId ?? ""),
+	"lanes.complete": (s, c, p) =>
+		s.lanes.completeWithResult(
+			str(p.taskId),
 			reqAgentId(c),
 			optStr(p.result) ?? null,
 			{
 				claimNext: p.claimNext === true,
-				ownerName: ident.name,
+				ownerName: callerIdent(c, s.registry).name,
 				...defined({
 					leaseSec: optNum(p.leaseSec),
 					commitSha: optStr(p.commitSha),
 					branch: optStr(p.branch),
 				}),
 			},
-		);
-	},
-	"lanes.fail": (s, c, p) => ({
-		task: s.lanes.fail(
-			String(p.taskId ?? ""),
-			reqAgentId(c),
-			optStr(p.error) ?? null,
 		),
+	"lanes.fail": (s, c, p) => ({
+		task: s.lanes.fail(str(p.taskId), reqAgentId(c), optStr(p.error) ?? null),
 	}),
-	"lanes.requeue": (s, _c, p) => ({
-		task: s.lanes.requeue(String(p.taskId ?? "")),
-	}),
-	"lanes.cancel": (s, _c, p) => ({
-		task: s.lanes.cancel(String(p.taskId ?? "")),
-	}),
+	"lanes.requeue": taskAct("requeue"),
+	"lanes.cancel": taskAct("cancel"),
 	"schedules.list": (s) => ({ items: s.schedules.list() }),
 	"schedules.get": (s, _c, p) => ({
 		schedule:
-			s.schedules.get(stripSchedule(String(p.id ?? ""))) ??
+			s.schedules.get(stripSchedule(str(p.id))) ??
 			fail("not_found", `No schedule ${p.id}.`),
 	}),
 	"schedules.create": (s, c, p) => ({
@@ -427,43 +400,31 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 		),
 	}),
 	"schedules.update": (s, _c, p) => ({
-		schedule: s.schedules.update(
-			stripSchedule(String(p.id ?? "")),
-			asSchedulePatch(p),
-		),
+		schedule: s.schedules.update(stripSchedule(str(p.id)), asSchedulePatch(p)),
 	}),
-	"schedules.pause": (s, _c, p) => ({
-		schedule: s.schedules.pause(stripSchedule(String(p.id ?? ""))),
-	}),
-	"schedules.resume": (s, _c, p) => ({
-		schedule: s.schedules.resume(stripSchedule(String(p.id ?? ""))),
-	}),
+	"schedules.pause": schedAct("pause"),
+	"schedules.resume": schedAct("resume"),
 	"schedules.trigger": async (s, _c, p) => ({
-		run: await s.schedules.trigger(stripSchedule(String(p.id ?? ""))),
+		run: await s.schedules.trigger(stripSchedule(str(p.id))),
 	}),
 	"schedules.delete": (s, _c, p) => {
-		s.schedules.delete(stripSchedule(String(p.id ?? "")));
+		s.schedules.delete(stripSchedule(str(p.id)));
 		return { ok: true };
 	},
 	"schedules.runs": (s, _c, p) => ({
 		items: s.schedules.runs(
-			stripSchedule(String(p.id ?? "")),
+			stripSchedule(str(p.id)),
 			clampInt(p.limit, 25, 1, 100),
 		),
 	}),
 	"workflows.list": async (s) => ({ items: await s.workflows.list() }),
 	"workflows.save": async (s, _c, p) => ({
-		workflow: await s.workflows.save(
-			String(p.name ?? ""),
-			String(p.code ?? ""),
-		),
+		workflow: await s.workflows.save(str(p.name), str(p.code)),
 	}),
 	"workflows.run": async (s, c, p) => ({
-		run: await s.workflows.run(
-			String(p.name ?? ""),
-			isRecord(p.args) ? p.args : {},
-			{ triggeredBy: callerIdent(c, s.registry).id },
-		),
+		run: await s.workflows.run(str(p.name), isRecord(p.args) ? p.args : {}, {
+			triggeredBy: callerIdent(c, s.registry).id,
+		}),
 	}),
 	"workflows.runs": (s, _c, p) => ({
 		items: s.workflows.runs(
@@ -482,15 +443,14 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	}),
 	"hitl.get": (s, _c, p) => ({
 		request:
-			s.hitl.get(String(p.id ?? "")) ??
-			fail("not_found", `No HITL request ${p.id}.`),
+			s.hitl.get(str(p.id)) ?? fail("not_found", `No HITL request ${p.id}.`),
 	}),
 	"guardrails.list": (s) => ({ rules: s.guardrails.list() }),
 	"guardrails.add": (s, c, p) => {
 		requireHuman(c, "Agents cannot modify command guardrails.");
 		return {
 			rule: s.guardrails.add({
-				pattern: String(p.pattern ?? ""),
+				pattern: str(p.pattern),
 				match:
 					p.match === "contains" || p.match === "regex" ? p.match : "prefix",
 				action:
@@ -501,7 +461,7 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	},
 	"guardrails.remove": (s, c, p) => {
 		requireHuman(c, "Agents cannot modify command guardrails.");
-		return { removed: s.guardrails.remove(String(p.id ?? "")) };
+		return { removed: s.guardrails.remove(str(p.id)) };
 	},
 };
 
