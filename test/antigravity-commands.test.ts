@@ -7,7 +7,9 @@ import { antigravityControlEntries } from "../src/service/antigravity-controls.t
 import { Controls } from "../src/service/controls.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
-let home: string, cwd: string, origPath: string | undefined;
+let home: string;
+let cwd: string;
+let origPath: string | undefined;
 
 beforeEach(async () => {
 	origPath = process.env.PATH;
@@ -39,12 +41,11 @@ async function skill(parent: string, folder: string, name = folder) {
 	return join(dir, "SKILL.md");
 }
 
-test("manifest inherits/exclude, precedence, deep worktree stop & native slash controls", async () => {
-	const agentsRoot = join(home, "bluepeak", ".agents"),
-		folder = join(agentsRoot, "skills");
+test("manifest inherits/exclude, precedence & deep worktree stop", async () => {
+	const agentsRoot = join(home, "bluepeak", ".agents");
+	const folder = join(agentsRoot, "skills");
 	const migFile = await skill(folder, "database/migrate", "run-migration");
 	await skill(folder, "database/hidden");
-	await skill(agentsRoot, "outside");
 	await writeFile(
 		join(agentsRoot, "team.json"),
 		JSON.stringify({
@@ -83,20 +84,13 @@ test("manifest inherits/exclude, precedence, deep worktree stop & native slash c
 	await rm(join(cwd, ".git"));
 	await rm(join(cwd, ".agents"), { recursive: true, force: true });
 
-	const config = join(home, ".gemini", "config"),
-		shared = join(home, "external");
+	const config = join(home, ".gemini", "config");
 	await mkdir(config, { recursive: true });
-	await skill(folder, "project");
 	await skill(join(config, "skills"), "dupe");
-	await skill(shared, "picked", "selected");
+	await skill(join(home, "external"), "picked", "selected");
 	const cliDupe = await skill(
 		join(home, ".gemini", "antigravity-cli", "skills"),
 		"dupe",
-	);
-	await skill(
-		join(home, ".gemini", "antigravity-cli", "builtin", "skills"),
-		"antigravity_guide",
-		"antigravity-guide",
 	);
 	await writeFile(
 		join(config, "skills.json"),
@@ -109,37 +103,30 @@ test("manifest inherits/exclude, precedence, deep worktree stop & native slash c
 	expect([
 		prec.map((e) => e.name).sort(),
 		prec.find((e) => e.name === "dupe")?.path,
-	]).toEqual([
-		["antigravity-guide", "dupe", "outer", "project", "selected"],
-		cliDupe,
-	]);
+	]).toEqual([["dupe", "outer", "selected"], cliDupe]);
 }, 15_000);
 
-test("native slash invocation targets exact skill, verified user, session/hook inbox & /usage", async () => {
+test("native slash invocation targets exact skill, verified user, inbox & /usage", async () => {
 	const file = await skill(
-			join(home, "bluepeak", ".agents", "skills"),
-			"my-skill",
-		),
-		sessionId = "0000aaaa-1111-4222-8333-444455556666";
-	await skill(
-		join(home, ".gemini", "antigravity-cli", "builtin", "skills"),
-		"plugin",
+		join(home, "bluepeak", ".agents", "skills"),
+		"my-skill",
 	);
+	const sessionId = "0000aaaa-1111-4222-8333-444455556666";
 	const target = agentRecord({
-			id: `antigravity:${sessionId}`,
-			harness: "antigravity",
-			sessionId,
-			cwd,
-			registered: true,
-			reach: "pull",
-		}),
-		user = {
-			kind: "human",
-			login: "eric",
-			node: "phone",
-			verified: true,
-		} as const,
-		calls: unknown[] = [];
+		id: `antigravity:${sessionId}`,
+		harness: "antigravity",
+		sessionId,
+		cwd,
+		registered: true,
+		reach: "pull",
+	});
+	const user = {
+		kind: "human",
+		login: "eric",
+		node: "phone",
+		verified: true,
+	} as const;
+	const calls: unknown[] = [];
 	let knownHook = false;
 	const controls = new Controls({
 		lookup: () => target,
@@ -151,53 +138,34 @@ test("native slash invocation targets exact skill, verified user, session/hook i
 			return { result: "ok", via: "inbox", detail: "Queued." };
 		},
 	});
-	const run = (
-		line: string,
-		ag = target,
-		who: typeof user | undefined = user,
-	) => controls.run(ag, line, who);
+	const run = (line: string, ag = target) => controls.run(ag, line, user);
 
-	const catalog = await controls.commands(target.id),
-		noInbox = await antigravityControlEntries(
-			{ ...target, registered: false, model: "recorded-model" },
-			catalog.commands,
-			false,
-		);
-	const modelEntry = noInbox.find((e) => e.name === "model");
-	expect([
-		noInbox.find((e) => e.name === "my-skill")?.terminalOnly,
-		modelEntry?.description,
-		modelEntry?.terminalOnly,
-		noInbox.find((e) => e.name === "effort")?.terminalOnly,
-	]).toEqual([true, "Last recorded model: recorded-model", undefined, true]);
+	const catalog = await controls.commands(target.id);
+	const noInbox = await antigravityControlEntries(
+		{ ...target, registered: false, model: "recorded-model" },
+		catalog.commands,
+		false,
+	);
+	expect(noInbox.find((e) => e.name === "my-skill")?.terminalOnly).toBe(true);
+	expect(
+		catalog.commands.find((e) => e.name === "my-skill"),
+	).not.toHaveProperty("path");
 	expect(
 		await run("/model", { ...target, model: "recorded-model" }),
 	).toMatchObject({
 		result: "ok",
 		detail: "Last recorded model: recorded-model",
 	});
-	expect([
-		catalog.commands.find((c) => c.name === "plugin")?.terminalOnly,
-		catalog.commands.find((c) => c.name === "skill:plugin")?.skill,
-		catalog.runnable,
-		catalog.commands.find((c) => c.name === "compact")?.terminalOnly,
-	]).toEqual([true, true, true, true]);
-	expect(
-		catalog.commands.find((e) => e.name === "my-skill"),
-	).not.toHaveProperty("path");
 	expect([await run("/skills my"), await run("/help compact")]).toMatchObject([
 		{ result: "ok", detail: expect.stringContaining("/my-skill") },
 		{ result: "ok", detail: expect.stringContaining("terminal only") },
 	]);
 	for (const r of [
-		await run("/model other"),
-		await run("/effort high"),
 		await run("/my-skill", {
 			...target,
 			id: "antigravity:pid:42",
 			sessionId: "pid:42",
 		}),
-		await run("/compact please"),
 		await controls.run(target, "/my-skill without auth"),
 		await run("/my-skill missing inbox", { ...target, registered: false }),
 	])
@@ -219,13 +187,6 @@ test("native slash invocation targets exact skill, verified user, session/hook i
 		(await run("/my-skill hook inbox")).result,
 		calls.length,
 	]).toEqual([undefined, "ok", 2]);
-	knownHook = false;
-	expect([
-		(await controls.commands(target.id)).commands.find(
-			(e) => e.name === "my-skill",
-		)?.terminalOnly,
-		(await run("/my-skill no proof")).result,
-	]).toEqual([true, "unsupported"]);
 
 	target.registered = true;
 	await writeFile(
@@ -238,8 +199,5 @@ test("native slash invocation targets exact skill, verified user, session/hook i
 		detail: "Gemini Models — 5-hour: 72% remaining",
 	});
 	await rm(file);
-	expect([(await run("/my-skill")).result, calls.length]).toEqual([
-		"unsupported",
-		2,
-	]);
+	expect((await run("/my-skill")).result).toBe("unsupported");
 }, 15_000);

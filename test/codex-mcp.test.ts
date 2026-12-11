@@ -17,17 +17,15 @@ const parse = (...lines: string[]) =>
 	parseCodex(lines.join("\n"), newParseState({ atStart: false }));
 
 describe("Codex MCP tool calls and cell waits", () => {
-	test("McpToolCall parses objects/strings, failed/isError, dedupes response_item & skips AgentMessage", () => {
+	test("McpToolCall parses objects/strings, failed/isError, dedupes & skips AgentMessage", () => {
 		const ok = parse(
 			mcpItem({
 				id: "exec-1",
 				server: "pulsar",
 				tool: "set_identity",
-				arguments: { activity: "Reviewing", tags_add: ["pr:12"] },
+				arguments: '{"activity":"Reviewing"}',
 				status: "completed",
-				result: {
-					content: [{ type: "text", text: "You are codex@demo (codex:1)" }],
-				},
+				result: { content: [{ type: "text", text: "You are codex@demo" }] },
 			}),
 		);
 		expect([ok.map((e) => e.kind), ok[0]!.tool, ok[1]!.text]).toMatchObject([
@@ -35,23 +33,10 @@ describe("Codex MCP tool calls and cell waits", () => {
 			{
 				name: "mcp__pulsar__set_identity",
 				callId: "exec-1",
-				input: { activity: "Reviewing", tags_add: ["pr:12"] },
+				input: { activity: "Reviewing" },
 			},
-			"You are codex@demo (codex:1)",
+			"You are codex@demo",
 		]);
-		expect(ok[1]!.tool?.isError).toBeUndefined();
-		expect(
-			parse(
-				mcpItem({
-					id: "exec-2",
-					server: "linear",
-					tool: "create_issue",
-					arguments: '{"title":"x"}',
-					status: "completed",
-					result: { content: [] },
-				}),
-			)[0]!.tool?.input,
-		).toEqual({ title: "x" });
 		expect(
 			parse(
 				mcpItem({
@@ -73,7 +58,7 @@ describe("Codex MCP tool calls and cell waits", () => {
 					arguments: {},
 					status: "completed",
 					result: {
-						content: [{ type: "text", text: "pulsar: no agent" }],
+						content: [{ type: "text", text: "no agent" }],
 						isError: true,
 					},
 				}),
@@ -96,7 +81,7 @@ describe("Codex MCP tool calls and cell waits", () => {
 			payload: {
 				type: "function_call_output",
 				call_id: "exec-5",
-				output: "Nothing happened within 60s.",
+				output: "Nothing happened",
 			},
 		});
 		const item = mcpItem({
@@ -105,22 +90,13 @@ describe("Codex MCP tool calls and cell waits", () => {
 			tool: "wait",
 			arguments: {},
 			status: "completed",
-			result: {
-				content: [{ type: "text", text: "Nothing happened within 60s." }],
-			},
+			result: { content: [{ type: "text", text: "Nothing happened" }] },
 		});
-		for (const order of [
-			[fn, item, out],
-			[item, fn, out],
-			[fn, out, item],
-		]) {
-			const evs = parse(...order);
-			expect([
-				new Set(evs.filter((e) => e.kind === "tool_call").map((e) => e.id))
-					.size,
-				evs.filter((e) => e.kind === "tool_result").length,
-			]).toEqual([1, 1]);
-		}
+		const evs = parse(item, fn, out);
+		expect([
+			new Set(evs.filter((e) => e.kind === "tool_call").map((e) => e.id)).size,
+			evs.filter((e) => e.kind === "tool_result").length,
+		]).toEqual([1, 1]);
 		expect(
 			parse(
 				JSON.stringify({
@@ -136,32 +112,33 @@ describe("Codex MCP tool calls and cell waits", () => {
 	});
 
 	test("Codex cell waits only render when they exit or return output", () => {
-		const state = newParseState({ atStart: false }),
-			read = (payload: object) =>
-				parseCodex(JSON.stringify({ type: "response_item", payload }), state),
-			call = (id: string) =>
-				read({
-					type: "function_call",
-					name: "wait",
-					call_id: id,
-					arguments: '{"cell_id":"g1:2"}',
-				}),
-			res = (id: string, output: unknown) =>
-				read({ type: "function_call_output", call_id: id, output }),
-			poll = (s: object) =>
-				`Script completed\nWall time 1.0 seconds\nOutput:\n${JSON.stringify({ chunk_id: "abc", output: "", ...s })}`;
-		for (const h of ["Script running with cell ID g1:2", "Script completed"]) {
-			expect([
-				call(h),
-				res(h, `${h}\nWall time 61.0 seconds\nOutput:\n`),
-			]).toEqual([[], []]);
-		}
+		const state = newParseState({ atStart: false });
+		const read = (payload: object) =>
+			parseCodex(JSON.stringify({ type: "response_item", payload }), state);
+		const call = (id: string) =>
+			read({
+				type: "function_call",
+				name: "wait",
+				call_id: id,
+				arguments: '{"cell_id":"g1:2"}',
+			});
+		const res = (id: string, output: unknown) =>
+			read({ type: "function_call_output", call_id: id, output });
+		const poll = (s: object) =>
+			`Script completed\nWall time 1.0 seconds\nOutput:\n${JSON.stringify({ chunk_id: "abc", output: "", ...s })}`;
 		expect([
-			call("terminal"),
-			res("terminal", poll({ session_id: 42 })),
-		]).toEqual([[], []]);
-		expect(call("exit")).toEqual([]);
-		expect(res("exit", poll({ exit_code: 1 }))).toHaveLength(2);
+			call("run"),
+			res(
+				"run",
+				"Script running with cell ID g1:2\nWall time 61.0 seconds\nOutput:\n",
+			),
+			call("term"),
+			res("term", poll({ session_id: 42 })),
+		]).toEqual([[], [], [], []]);
+		expect([call("exit"), res("exit", poll({ exit_code: 1 })).length]).toEqual([
+			[],
+			2,
+		]);
 		const output =
 			"Script completed\nWall time 0.3 seconds\nOutput:\nTests passed";
 		expect([

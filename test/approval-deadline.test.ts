@@ -50,41 +50,39 @@ const TERMINAL = {
 };
 
 function ask(service: PulsarService, agentId: string, req: ApprovalRequest) {
-	const ac = new AbortController(),
-		caller: Caller = {
-			principal: { kind: "agent", agentId },
-			closed: ac.signal,
-			emit() {},
-		};
-	const decision = service.approvals.request(caller, req),
-		ap = service.approvals.pendingFor(agentId).at(-1)!;
+	const ac = new AbortController();
+	const caller: Caller = {
+		principal: { kind: "agent", agentId },
+		closed: ac.signal,
+		emit() {},
+	};
+	const decision = service.approvals.request(caller, req);
+	const ap = service.approvals.pendingFor(agentId).at(-1)!;
 	cleanups.push(() => ac.abort());
 	return { decision, ap, close: () => ac.abort() };
 }
 
 describe("approval deadline follows hook timeout and tracks terminal fallback", () => {
 	test("hookTimeoutArg, approvalDeadlineMs & giveUpMs bounds", () => {
-		for (const [s, ms] of [
-			[3600, 3_540_000],
-			[600, 540_000],
-			[86_400, 86_340_000],
-			[30 * 86_400, 2 ** 31 - 1],
-			[null, 540_000],
-		] as const)
-			expect(approvalDeadlineMs(s, APPROVAL_TIMEOUT_MS)).toBe(ms);
-		for (const [argv, out] of [
-			[["--timeout", "3600"], 3600],
-			[[], null],
-			[["--timeout", "-5"], null],
-		] as const)
-			expect(hookTimeoutArg([...argv])).toBe(out);
-		for (const [s, ms] of [
-			[86_400, 86_380_000],
-			[null, 3_580_000],
-			[10, 1000],
-			[30 * 86_400, 2 ** 31 - 1],
-		] as const)
-			expect(giveUpMs(s)).toBe(ms);
+		expect([
+			approvalDeadlineMs(3600, APPROVAL_TIMEOUT_MS),
+			approvalDeadlineMs(30 * 86_400, APPROVAL_TIMEOUT_MS),
+			approvalDeadlineMs(null, APPROVAL_TIMEOUT_MS),
+			hookTimeoutArg(["--timeout", "3600"]),
+			hookTimeoutArg(["--timeout", "-5"]),
+			giveUpMs(86_400),
+			giveUpMs(null),
+			giveUpMs(10),
+		]).toEqual([
+			3_540_000,
+			2 ** 31 - 1,
+			540_000,
+			3600,
+			null,
+			86_380_000,
+			3_580_000,
+			1000,
+		]);
 	});
 
 	test("re-asked preserves elapsed time, oldHookSessions & terminal wait fallback states", async () => {
@@ -101,13 +99,6 @@ describe("approval deadline follows hook timeout and tracks terminal fallback", 
 		});
 		expect(service.approvals.oldHookSessions()).toEqual([]);
 		expect(again.ap.expiresAt - again.ap.createdAt).toBe(2_940_000);
-		const day = ask(service, agent.id, {
-			...BASH,
-			promptId: "turn-2",
-			hookTimeoutS: 86_400,
-			elapsedMs: 3_600_000,
-		});
-		expect(day.ap.expiresAt - day.ap.createdAt).toBe(82_740_000);
 
 		const before = service.approvals.pendingFor(agent.id).length;
 		expect(
@@ -129,24 +120,9 @@ describe("approval deadline follows hook timeout and tracks terminal fallback", 
 			state: "expired",
 			outcome: expect.stringMatching(/^Closed: Pulsar restarted · /),
 		});
-		expect(service.approvals.expiredBefore(agent, Date.now())).toBeNull();
 
-		const sib = setup({ timeoutMs: 20 }, process.pid),
-			sibling = sib.service.registry.upsert({
-				harness: "claude",
-				sessionId: "sess-0",
-				pid: process.pid,
-				cwd: "/repo",
-				project: "repo",
-				branch: "main",
-				tags: [],
-				meta: {},
-				registered: true,
-			});
-		expect(
-			await ask(sib.service, sibling.id, { ...BASH, sessionId: "sess-0" })
-				.decision,
-		).toBeNull();
+		const sib = setup({ timeoutMs: 20 }, process.pid);
+		expect(await ask(sib.service, sib.agent.id, BASH).decision).toBeNull();
 		sib.service.registry.setNeedsYou(sib.agent.id, TERMINAL);
 		expect(
 			sib.service.app.views

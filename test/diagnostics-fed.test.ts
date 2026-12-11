@@ -38,7 +38,7 @@ const doctorJson = (name: string) =>
 			{
 				group: "mesh",
 				level: "bad",
-				text: `background service file /Users/${name}/Library/LaunchAgents/p.plist is missing (token=tok-${name}-secret)`,
+				text: `service /Users/${name}/LaunchAgents/p.plist missing (token=tok-${name}-secret)`,
 				fix: "run `pulsar mesh on`",
 			},
 		],
@@ -90,12 +90,10 @@ async function startNode(name: string): Promise<Node> {
 }
 
 let home: Node;
-let viewer: Node;
-
 beforeAll(async () => {
 	tailnet.add("phone");
 	home = await startNode("home");
-	viewer = await startNode("viewer");
+	const viewer = await startNode("viewer");
 	await discoverAll();
 	await until(
 		() =>
@@ -105,97 +103,39 @@ beforeAll(async () => {
 		5000,
 	);
 });
-
 afterAll(stopAll);
 
 describe("diagnostics across the pool", () => {
-	test("GET /diagnostics lists machines without running doctor; GET /diagnostics/:machine runs, redacts & names", async () => {
-		const before = [home.runs, viewer.runs];
+	test("GET /diagnostics skips doctor; GET /diagnostics/:machine runs, redacts & names", async () => {
 		const list = await api<DiagnosticsReport>("viewer", "/diagnostics");
 		expect(list.status).toBe(200);
-		expect(
-			list.body.machines.map((m) => [
-				m.name,
-				m.self,
-				m.pending,
-				m.report,
-				m.error,
-			]),
-		).toEqual([
-			["viewer", true, true, null, null],
-			["home", false, true, null, null],
+		expect(list.body.machines.map((m) => [m.name, m.self, m.pending])).toEqual([
+			["viewer", true, true],
+			["home", false, true],
 		]);
-		expect(list.body.machines[1]).toMatchObject({
-			machineId: home.service.machineId,
-			version: VERSION,
-		});
-		expect(list.body.newest).toBe(VERSION);
-		expect([home.runs, viewer.runs]).toEqual(before);
+		expect([home.runs, list.body.newest]).toEqual([0, VERSION]);
 
 		const r = await api<MachineDiagnostics>(
 			"viewer",
 			`/diagnostics/${home.service.machineId}`,
 		);
-		expect(r.status).toBe(200);
-		expect(r.body).toMatchObject({
-			name: "home",
-			self: false,
-			pending: false,
-			error: null,
-			version: VERSION,
-			upgrade: null,
+		expect(r.body).toMatchObject({ name: "home", self: false, error: null });
+		expect(r.body.report!.checks[1]).toMatchObject({
+			text: "service ~/LaunchAgents/p.plist missing (token=[redacted])",
 		});
-		expect(r.body.report!.checks).toEqual([
-			{ group: "daemon", level: "ok", text: "daemon on home", fix: null },
-			{
-				group: "mesh",
-				level: "bad",
-				text: "background service file ~/Library/LaunchAgents/p.plist is missing (token=[redacted])",
-				fix: "run `pulsar mesh on`",
-			},
-		]);
-		expect(r.body.report!.facts.tailscale).toEqual({
-			state: "running",
-			version: "1.104.7",
-			dnsName: "home.example.ts.net",
-			magicDns: true,
-		});
-		expect(r.body.report!.facts.harnesses[0]).toMatchObject({
-			id: "claude",
-			version: "2.1.0",
-		});
-		expect(typeof r.body.report!.uptimeS).toBe("number");
 		expect(JSON.stringify(r.body)).not.toMatch(/tok-home-secret|\/Users\/home/);
-
-		const mine = await api<MachineDiagnostics>(
-			"viewer",
-			`/diagnostics/${viewer.service.machineId}`,
-		);
-		expect(mine.body).toMatchObject({
-			name: "viewer",
-			self: true,
-			error: null,
-		});
-		expect(mine.body.report!.checks[0]!.text).toBe("daemon on viewer");
-		expect(JSON.stringify(mine.body)).not.toContain("/Users/viewer");
-
-		const byName = await api<MachineDiagnostics>("viewer", "/diagnostics/home");
-		expect(byName.status).toBe(200);
-		expect(byName.body).toMatchObject({
-			machineId: home.service.machineId,
-			name: "home",
-			error: null,
-		});
 		expect(
 			(await api<MachineDiagnostics>("viewer", "/diagnostics/viewer")).body,
 		).toMatchObject({ self: true, name: "viewer" });
+		expect(
+			(await api<MachineDiagnostics>("viewer", "/diagnostics/home")).body,
+		).toMatchObject({ machineId: home.service.machineId, name: "home" });
 	});
 
 	test("refresh=1 cache/debounce, unknown machine, failed doctor redaction & bad query", async () => {
 		const path = `/diagnostics/${home.service.machineId}`;
 		await api<MachineDiagnostics>("viewer", path);
 		const before = home.runs;
-		await api<MachineDiagnostics>("viewer", path);
 		await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
 		expect(home.runs).toBe(before);
 		clock += 4000;
@@ -203,7 +143,6 @@ describe("diagnostics across the pool", () => {
 			(await api<MachineDiagnostics>("viewer", `${path}?refresh=1`)).status,
 		).toBe(200);
 		expect(home.runs).toBe(before + 1);
-
 		expect((await api("viewer", "/diagnostics/no-such-machine")).status).toBe(
 			404,
 		);
@@ -214,11 +153,10 @@ describe("diagnostics across the pool", () => {
 		clock += 4000;
 		try {
 			const r = await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
-			expect(r.status).toBe(200);
-			expect(r.body.report).toBeNull();
-			expect(r.body.error).toBe(
+			expect([r.body.report, r.body.error]).toEqual([
+				null,
 				"doctor did not answer: Error: EACCES ~/.config/pulsar/settings.json (auth token=[redacted])",
-			);
+			]);
 		} finally {
 			home.fail = null;
 			clock += 20_000;

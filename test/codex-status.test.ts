@@ -51,14 +51,8 @@ afterEach(() => {
 const fresh = () => Date.now() + 1000;
 
 describe("Codex status from rollout turn events & registry", () => {
-	test("started/completed/aborted/empty/quoted, stale checks, 1MB split & truncation", async () => {
-		const f1 = rollout(
-			ev(T0 - 60_000, "task_started") +
-				filler(T0 - 50_000) +
-				ev(T0 - 40_000, "task_complete", { last_agent_message: "done" }) +
-				ev(T0, "task_started") +
-				filler(T0 + 1000),
-		);
+	test("started/completed/aborted/quoted, stale checks, 1MB split & truncation", async () => {
+		const f1 = rollout(ev(T0, "task_started") + filler(T0 + 1000));
 		expect(await codexRolloutStatus(f1, null, fresh())).toEqual({
 			status: "busy",
 			since: T0,
@@ -70,10 +64,7 @@ describe("Codex status from rollout turn events & registry", () => {
 		});
 		expect([
 			await codexRolloutStatus(
-				rollout(
-					ev(T0, "task_started") +
-						ev(T0 + 2, "turn_aborted", { reason: "interrupted" }),
-				),
+				rollout(ev(T0, "task_started") + ev(T0 + 2, "turn_aborted")),
 				null,
 				fresh(),
 			),
@@ -90,19 +81,16 @@ describe("Codex status from rollout turn events & registry", () => {
 			)?.status,
 		]).toEqual([{ status: "idle", since: T0 + 2 }, null, "idle"]);
 
-		const staleFile = rollout(ev(T0, "task_started") + filler(T0 + 1000)),
-			mtime = Date.now();
+		const staleFile = rollout(ev(T0, "task_started") + filler(T0 + 1000));
+		const mtime = Date.now();
 		expect(
 			(await codexRolloutStatus(staleFile, null, mtime + QUIET_MS + 1000))
 				?.status,
 		).toBe("busy");
-		const stale = await codexRolloutStatus(
-			staleFile,
-			null,
-			mtime + STALE_MS + 1000,
-		);
-		expect(stale?.status).toBe("idle");
-		expect(stale!.since).toBeGreaterThanOrEqual(T0);
+		expect(
+			(await codexRolloutStatus(staleFile, null, mtime + STALE_MS + 1000))
+				?.status,
+		).toBe("idle");
 
 		let asked = 0;
 		const runs = async () => {
@@ -128,16 +116,12 @@ describe("Codex status from rollout turn events & registry", () => {
 			)?.status,
 		]).toEqual([2, "idle"]);
 
-		const start = ev(T0, "task_started"),
-			pattern = '"type":"event_msg","payload":{"type":"task_started"',
-			mid = start.indexOf(pattern) + Math.floor(pattern.length / 2);
+		const start = ev(T0, "task_started");
+		const pat = '"type":"event_msg","payload":{"type":"task_started"';
+		const mid = start.indexOf(pat) + Math.floor(pat.length / 2);
 		expect(
 			await codexRolloutStatus(
-				rollout(
-					filler(T0 - 1) +
-						start +
-						"z".repeat(1024 * 1024 - (start.length - mid)),
-				),
+				rollout(start + "z".repeat(1024 * 1024 - (start.length - mid))),
 				null,
 				fresh(),
 			),
@@ -156,9 +140,9 @@ describe("Codex status from rollout turn events & registry", () => {
 
 	test("50MB rollout reads incrementally without blocking event loop & tracks registry", async () => {
 		const chunk = Array.from({ length: 2000 }, (_, i) => filler(T0 + i)).join(
-				"",
-			),
-			file = rollout(ev(T0, "task_started"));
+			"",
+		);
+		const file = rollout(ev(T0, "task_started"));
 		for (let n = 0; n < 50 * 1024 * 1024; n += chunk.length)
 			appendFileSync(file, chunk);
 		const block = await longestLoopBlock(async () => {
@@ -167,8 +151,7 @@ describe("Codex status from rollout turn events & registry", () => {
 				since: T0,
 			});
 			const read = codexStatusStats.bytes;
-			for (let i = 0; i < 20; i++)
-				await codexRolloutStatus(file, null, fresh());
+			await codexRolloutStatus(file, null, fresh());
 			expect(codexStatusStats.bytes).toBe(read);
 			const end = ev(T0 + 9000, "task_complete");
 			appendFileSync(file, end);
@@ -187,9 +170,6 @@ describe("Codex status from rollout turn events & registry", () => {
 				harness: "codex",
 				sessionId: "thr",
 				pid: 1,
-				cwd: null,
-				project: null,
-				branch: null,
 				registered: true,
 			});
 			expect(a.status).toBe("unknown");

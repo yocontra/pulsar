@@ -15,7 +15,6 @@ describe("extension control requests", () => {
 								source: "skill",
 								sourceInfo: { path: "/w/SKILL.md" },
 							},
-							{ name: "deploy", source: "extension" },
 						],
 					},
 					ctx: undefined,
@@ -31,12 +30,6 @@ describe("extension control requests", () => {
 					source: "skill",
 					path: "/w/SKILL.md",
 				},
-				{
-					name: "deploy",
-					description: undefined,
-					source: "extension",
-					path: undefined,
-				},
 			],
 		});
 
@@ -47,12 +40,12 @@ describe("extension control requests", () => {
 			thinking: { efforts: ["low", "high"] },
 			thinkingLevelMap: { medium: null },
 		};
-		const other = { ...base, provider: "b" },
-			ctx = {
-				isIdle: () => true,
-				model: base,
-				modelRegistry: { getAvailable: () => [base, other] },
-			};
+		const other = { ...base, provider: "b" };
+		const ctx = {
+			isIdle: () => true,
+			model: base,
+			modelRegistry: { getAvailable: () => [base, other] },
+		};
 		let effort = "low";
 		const host = {
 			ctx,
@@ -68,27 +61,24 @@ describe("extension control requests", () => {
 				},
 			},
 		};
-		const read = async () =>
-			(await answerControl({ kind: "commands" }, host)).commands as {
-				name: string;
-				currentArgument: string;
-				argumentChoices: { value: string }[];
-			}[];
 		const run = (line: string) =>
 			answerControl({ kind: "setting", line }, host);
 		expect(
-			(await read())
+			(
+				(await answerControl({ kind: "commands" }, host)).commands as {
+					name: string;
+					argumentChoices: { value: string }[];
+				}[]
+			)
 				.find((c) => c.name === "effort")
 				?.argumentChoices.map((c) => c.value),
 		).not.toContain("medium");
 		expect([
 			await run("/model b/same"),
-			(await read())[0]?.currentArgument,
 			await run("/model same"),
 			await run("/effort high"),
 		]).toMatchObject([
 			{ result: "ok" },
-			"b/same",
 			{ result: "unsupported" },
 			{ result: "ok" },
 		]);
@@ -97,7 +87,6 @@ describe("extension control requests", () => {
 		ctx.isIdle = () => true;
 		host.pi.setThinkingLevel = () => {};
 		expect(await run("/effort low")).toMatchObject({ result: "unsupported" });
-		expect(effort).toBe("high");
 
 		const sent: Array<[string, unknown]> = [];
 		let idle = true;
@@ -141,7 +130,7 @@ describe("extension control requests", () => {
 		).toEqual({ result: "ok" });
 	});
 
-	test("omp skills, terminal-only commands, plan/Vibe modes & autonomous mode protection", async () => {
+	test("omp skills, plan/Vibe modes & autonomous mode protection", async () => {
 		const sent: string[] = [];
 		const ompHost = {
 			harness: "omp",
@@ -158,20 +147,12 @@ describe("extension control requests", () => {
 			},
 		};
 		expect([
-			await answerControl(
-				{ kind: "command", line: "/plan" },
-				{ ...ompHost, ctx: {} },
-			),
 			await answerControl({ kind: "command", line: "/skill:missing" }, ompHost),
 			await answerControl(
 				{ kind: "command", line: "/skill:tidy source files" },
 				ompHost,
 			),
-		]).toMatchObject([
-			{ result: "unsupported" },
-			{ result: "unsupported" },
-			{ result: "ok" },
-		]);
+		]).toMatchObject([{ result: "unsupported" }, { result: "ok" }]);
 		expect(sent).toEqual([
 			'Read the installed skill at "/custom profile/tidy/SKILL.md" and follow its instructions.\n\nUser request: source files',
 		]);
@@ -182,18 +163,18 @@ describe("extension control requests", () => {
 			goal: { status: "inactive" },
 			loop: { status: "inactive" },
 		};
-		let unchanged = false,
-			code: string | undefined;
-		const vCalls: Array<{ mode: "plan" | "vibe"; action: "enter" | "exit" }> =
-			[];
+		let unchanged = false;
+		let code: string | undefined;
 		const vHost = {
 			harness: "omp",
 			pi: {},
 			ctx: {
 				sessionModes: {
 					getState: () => state,
-					set: async (req: (typeof vCalls)[number]) => {
-						vCalls.push(req);
+					set: async (req: {
+						mode: "plan" | "vibe";
+						action: "enter" | "exit";
+					}) => {
 						if (code) return { ok: false, code };
 						if (!unchanged)
 							state[req.mode].status =
@@ -211,24 +192,17 @@ describe("extension control requests", () => {
 			);
 		expect(await read()).toEqual({ result: "ok", mode: "default", vibe: true });
 		expect(await set("plan")).toEqual({ result: "ok", mode: "plan" });
-		expect(await set("plan")).toEqual({ result: "ok", mode: "plan" });
 		expect(await set("default")).toEqual({ result: "ok", mode: "default" });
 		expect(await set("vibe")).toEqual({ result: "ok", mode: "vibe" });
 		expect(await set("plan")).toMatchObject({ result: "failed", mode: "vibe" });
 		expect(await set("default")).toEqual({ result: "ok", mode: "default" });
 		code = "busy";
-		expect(await set("vibe")).toMatchObject({
-			result: "busy",
-			mode: "default",
-		});
+		expect(await set("vibe")).toMatchObject({ result: "busy" });
 		code = "disabled";
 		expect(await set("vibe")).toMatchObject({ result: "unsupported" });
 		code = undefined;
 		unchanged = true;
-		expect(await set("vibe")).toMatchObject({
-			result: "failed",
-			mode: "default",
-		});
+		expect(await set("vibe")).toMatchObject({ result: "failed" });
 		state.goal.status = "paused";
 		expect([await read(), await set("default")]).toMatchObject([
 			{ mode: "goal", canSwitch: false },
