@@ -10,9 +10,11 @@ import {
 	expect,
 	localhostBase,
 	ready,
+	resetPasskeys,
 	test,
 	withPasskey,
 } from "./fixtures.ts";
+import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
 export const H = { "X-Pulsar": "1" };
@@ -126,6 +128,17 @@ export async function setupPasskey(
 ) {
 	await page.goto(`${localhostBase()}/`);
 	await withPasskey(page, request, context, opts);
+}
+
+export async function setupPlatformPasskey(
+	page: Page,
+	request: APIRequestContext,
+	context: BrowserContext,
+) {
+	if (isPhone()) {
+		await resetPasskeys(request);
+		await softAuthenticator(page);
+	} else await setupPasskey(page, request, context);
 }
 
 export async function openAgent(

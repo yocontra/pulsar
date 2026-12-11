@@ -6,7 +6,7 @@ type Way = "x" | "backdrop" | "escape";
 type Modal = {
 	name: string;
 	platform?: "desktop" | "phone";
-	noBackdrop?: boolean;
+	ways?: Way[];
 	open: (page: Page, request: APIRequestContext) => Promise<Locator>;
 };
 
@@ -28,9 +28,11 @@ const desk = (
 	name: string,
 	title: string,
 	trigger: (p: Page) => Promise<void>,
+	ways?: Way[],
 ): Modal => ({
 	name,
 	platform: "desktop",
+	ways,
 	open: async (page) => {
 		await ready(page);
 		await trigger(page);
@@ -56,8 +58,11 @@ const MODALS: Modal[] = [
 	desk("palette", "Search the pool", (p) =>
 		p.keyboard.press("ControlOrMeta+k"),
 	),
-	desk("settings", "Settings", (p) =>
-		p.getByRole("button", { name: "Settings" }).first().click(),
+	desk(
+		"settings",
+		"Settings",
+		(p) => p.getByRole("button", { name: "Settings" }).first().click(),
+		["x", "backdrop", "escape"],
 	),
 	desk("open on phone (QR)", "Open on phone", (p) =>
 		p.getByRole("button", { name: /phone/i }).first().click(),
@@ -91,6 +96,7 @@ const MODALS: Modal[] = [
 	{
 		name: "group sheet",
 		platform: "phone",
+		ways: ["x", "backdrop"],
 		open: async (p) => {
 			await home(p);
 			await p.goto("/#/n/m%3Astudio");
@@ -114,6 +120,7 @@ const MODALS: Modal[] = [
 	},
 	{
 		name: "image viewer",
+		ways: ["x", "backdrop"],
 		open: async (p, r) => {
 			await blocksThumb(p, r, ".ds-thumb");
 			return p.locator(".ds-lightbox");
@@ -121,7 +128,6 @@ const MODALS: Modal[] = [
 	},
 	{
 		name: "PDF viewer",
-		noBackdrop: true,
 		open: async (p, r) => {
 			await blocksThumb(p, r, ".ds-doc");
 			return p.locator(".ds-pdf");
@@ -129,9 +135,7 @@ const MODALS: Modal[] = [
 	},
 ];
 
-test.afterEach(async ({ request }) => {
-	await restoreMock(request);
-});
+test.afterEach(({ request }) => restoreMock(request));
 
 test("all modals have one Close button and dismiss via X, backdrop, or Escape", async ({
 	page,
@@ -139,15 +143,15 @@ test("all modals have one Close button and dismiss via X, backdrop, or Escape", 
 }) => {
 	test.setTimeout(90_000);
 	const mobile = isPhone();
-	const ways: Way[] = mobile ? ["x", "backdrop"] : ["x", "backdrop", "escape"];
 	for (const m of MODALS) {
 		if (
 			(m.platform === "desktop" && mobile) ||
 			(m.platform === "phone" && !mobile)
 		)
 			continue;
+		const ways: Way[] = m.ways ?? [mobile ? "x" : "escape"];
 		for (const way of ways) {
-			if (way === "backdrop" && m.noBackdrop && mobile) continue;
+			if (way === "escape" && mobile) continue;
 			const box = await m.open(page, request);
 			await expect(box).toBeVisible();
 			await expect(
@@ -165,7 +169,7 @@ test("all modals have one Close button and dismiss via X, backdrop, or Escape", 
 				];
 				await (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 			}
-			await expect(box, `closed by ${way}`).toHaveCount(0);
+			await expect(box, `${m.name} closed by ${way}`).toHaveCount(0);
 		}
 	}
 });

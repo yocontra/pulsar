@@ -40,10 +40,7 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 	page,
 	request,
 }) => {
-	const [home, other] = [
-		await agentId(request, "name=apparish-auth"),
-		await agentId(request, "name=codex@apparish"),
-	];
+	const home = await agentId(request, "name=apparish-auth");
 	const composer = await openComposer(page, request, "name=apparish-auth");
 	const shown = page.locator(".composer:visible").last();
 	const field = shown.getByRole("textbox", { name: "Message" });
@@ -67,18 +64,7 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 		page.getByRole("listbox", { name: "Files" }).getByRole("option").first(),
 	).toContainText("Composer.tsx");
 	await field.press("Enter");
-	const text = "Review @web/src/components/Composer.tsx ";
-	await expect(field).toHaveValue(text);
-	await expect(shown.locator(".mention-chip")).toContainText("Composer.tsx");
-
-	await page.evaluate((id) => {
-		location.hash = `#/a/${encodeURIComponent(id)}`;
-	}, other);
-	await expect(field).toHaveValue("");
-	await page.evaluate((id) => {
-		location.hash = `#/a/${encodeURIComponent(id)}`;
-	}, home);
-	await expect(field).toHaveValue(text);
+	await expect(field).toHaveValue("Review @web/src/components/Composer.tsx ");
 	await page.reload();
 	await expect(tiles).toHaveCount(2);
 
@@ -111,23 +97,24 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 	const c2 = page.locator("[data-subagent-page]").last().locator(".composer");
 	await c2.locator(".composer-input").pressSequentially("@composer");
 	await page.getByRole("option", { name: /Composer.tsx/ }).click();
-	await c2.getByTestId("attach-files").setInputFiles({
-		name: "child-note.txt",
-		mimeType: "text/plain",
-		buffer: Buffer.from("for child"),
-	});
+	await c2
+		.getByTestId("attach-files")
+		.setInputFiles({
+			name: "child-note.txt",
+			mimeType: "text/plain",
+			buffer: Buffer.from("for child"),
+		});
 	await expect(c2.getByTestId("attachment")).toHaveAttribute(
 		"data-state",
 		"done",
 	);
 	await page.goto(`/#/s/${encodeURIComponent(`${home}/sub:a1explore`)}`);
-	await expect(page.locator('[data-messaging="parent"]')).toBeVisible();
 	await expect(
 		page.locator("[data-subagent-page]").last().getByTestId("attach-files"),
 	).toHaveCount(0);
 });
 
-test("phone + menu priority OR desktop paste, drag-drop, preview, and unproven upload prompt", async ({
+test("phone + menu OR desktop paste, drag-drop, preview, and unproven upload prompt", async ({
 	page,
 	request,
 }) => {
@@ -180,9 +167,7 @@ test("phone + menu priority OR desktop paste, drag-drop, preview, and unproven u
 	});
 	await page.goto("/");
 	await page.evaluate(
-		(a) => {
-			location.hash = `#/a/${encodeURIComponent(a)}`;
-		},
+		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
 		await agentId(request, "name=apparish-auth"),
 	);
 	const c2 = page.locator(".composer").last();

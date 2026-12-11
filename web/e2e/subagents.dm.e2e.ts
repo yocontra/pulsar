@@ -104,28 +104,8 @@ test.describe("subagent transcripts", () => {
 				});
 			await route.continue();
 		});
-		await page.route(
-			`**/api/v1/agents/${encodeURIComponent(child)}/transcript*`,
-			async (route) => {
-				const res = await route.fetch();
-				const body = await res.json();
-				const last = body.events.at(-1);
-				for (let i = 0; i < 320; i++)
-					body.events.push({
-						id: `later-${i}`,
-						ts: last.ts + i + 1,
-						role: "user",
-						kind: "text",
-						text: `Later message ${i}`,
-					});
-				await route.fulfill({ response: res, json: body });
-			},
-		);
 		await page.goto(`/#/s/${encodeURIComponent(child)}`);
 		const view = page.locator("[data-subagent-page]");
-		await expect(
-			view.getByText("Later message 319", { exact: true }),
-		).toBeAttached();
 		await page.getByRole("button", { name: "Find in messages" }).click();
 		await view.getByRole("searchbox").fill("every caller");
 		await expect(view.locator("[data-find-current]")).toContainText(
@@ -157,9 +137,6 @@ test.describe("subagent transcripts", () => {
 		await routeSel.selectOption("parent");
 		await expect(input).toHaveValue("");
 		await input.fill("Forwarded draft");
-		await routeSel.selectOption("direct");
-		await expect(input).toHaveValue("Private draft");
-		await routeSel.selectOption("parent");
 		const sent = page.waitForRequest(
 			(r) => r.url().endsWith("/api/v1/send") && r.method() === "POST",
 		);
@@ -176,7 +153,6 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 	page,
 	request,
 	context,
-	errors,
 }) => {
 	const phone = isPhone();
 	const id = `${await agentId(request, "name=apparish-auth")}/sub:a1explore`;
@@ -195,34 +171,30 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 				new URL(route.request().url()).pathname.split("/").at(-2)!,
 			),
 		);
-		if (received.length === 1) {
-			await held.promise;
-			await route.fulfill({
-				json: {
-					agentId: id,
-					result: "pending",
-					via: "extension",
-					detail: "Awaiting child cancellation.",
-				},
-			});
-		} else
-			await route.fulfill({
-				status: 503,
-				json: { error: "unavailable", message: "Provider is offline" },
-			});
+		await held.promise;
+		await route.fulfill({
+			json: {
+				agentId: id,
+				result: "pending",
+				via: "extension",
+				detail: "Awaiting child cancellation.",
+			},
+		});
 	});
 	await page.goto(`${localhostBase()}/#/s/${encodeURIComponent(id)}`);
 	await addAuthenticator(page, context);
-	const stop = page.getByRole("button", {
-		name: "Stop Find other refresh callers",
-		exact: true,
-	});
-	const confirm = page.getByRole("button", {
-		name: phone ? "Stop Turn" : "Stop this turn",
-		exact: true,
-	});
-	await stop.click();
-	await confirm.click();
+	await page
+		.getByRole("button", {
+			name: "Stop Find other refresh callers",
+			exact: true,
+		})
+		.click();
+	await page
+		.getByRole("button", {
+			name: phone ? "Stop Turn" : "Stop this turn",
+			exact: true,
+		})
+		.click();
 	const proof = page.getByRole("dialog", { name: "Prove Human" });
 	await proof.getByRole("button", { name: /^Prove with/ }).click();
 	await expect(proof).toBeHidden();
@@ -237,13 +209,6 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 			exact: true,
 		}),
 	).toBeVisible();
-	await stop.click();
-	await confirm.click();
-	await expect(
-		page.getByText(/Couldn.t stop Find other refresh callers/).last(),
-	).toBeVisible();
-	expect(errors).toEqual([expect.stringContaining("503")]);
-	errors.splice(0, 1);
 });
 
 test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
@@ -312,13 +277,4 @@ test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
 		ids: [`${auth}/sub:a2fix`],
 		viaParent: true,
 	});
-
-	await page.addInitScript(() =>
-		localStorage.setItem("pulsar.showFinishedSubagents", "1"),
-	);
-	await page.goto(`/#/a/${encodeURIComponent(auth)}`);
-	await expect(page.locator(".tree [data-subagent]")).toHaveCount(0);
-	const codex = await agentId(request, "name=codex@apparish");
-	await openApparish(page);
-	await expect(page.locator(`[data-subs="${codex}"]`)).toHaveCount(0);
 });

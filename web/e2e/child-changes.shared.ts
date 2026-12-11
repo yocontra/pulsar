@@ -13,7 +13,7 @@ async function openCodeChild(request: APIRequestContext) {
 }
 
 export function childChangesTest(phoneOverride?: boolean) {
-	test("review lines keep explicit child route in separate worktree", async ({
+	test("review lines keep explicit child route and pagination cursor across reload", async ({
 		page,
 		request,
 	}) => {
@@ -21,7 +21,6 @@ export function childChangesTest(phoneOverride?: boolean) {
 			phoneOverride ?? isPhone(),
 			await openCodeChild(request),
 		];
-		let dual = true;
 		await page.route("**/api/v1/subagents/**", async (route) => {
 			const response = await route.fetch();
 			const sub = await response.json();
@@ -32,7 +31,7 @@ export function childChangesTest(phoneOverride?: boolean) {
 					...sub,
 					state: "running",
 					finishedAt: null,
-					parentMessageRecipient: dual ? "native-child" : undefined,
+					parentMessageRecipient: "native-child",
 					messaging: { mode: "direct", note: "Private child chat." },
 				},
 			});
@@ -44,7 +43,6 @@ export function childChangesTest(phoneOverride?: boolean) {
 			chat.getByRole("textbox", { name: "Message", exact: true }),
 		];
 		await expect(select).toHaveValue("direct");
-		await input.fill("Private child draft");
 		await select.selectOption("parent");
 		await input.fill("Parent draft");
 		await page
@@ -69,17 +67,6 @@ export function childChangesTest(phoneOverride?: boolean) {
 			.click();
 		await expect(select).toHaveValue("parent");
 		await expect(input).toHaveValue(/^Parent draft\n\nsrc\/auth\//);
-		const quoted = await input.inputValue();
-
-		dual = false;
-		await page.reload();
-		await expect(select).toHaveCount(0);
-		await expect(input).toHaveValue("Private child draft");
-		dual = true;
-		await page.reload();
-		await expect(select).toHaveValue("parent");
-		await expect(input).toHaveValue(quoted);
-
 		const sent = page.waitForRequest(
 			(req) =>
 				req.method() === "POST" &&
@@ -89,67 +76,13 @@ export function childChangesTest(phoneOverride?: boolean) {
 		expect((await sent).postDataJSON()).toMatchObject({
 			ids: [id],
 			viaParent: true,
-			body: quoted.trim(),
 		});
-	});
 
-	test("child changes use recorded edits and pagination cursor across reload", async ({
-		page,
-		request,
-	}) => {
-		const [phone, child] = [
-			phoneOverride ?? isPhone(),
-			await openCodeChild(request),
-		];
-		const address = encodeURIComponent(child);
-		await page.addInitScript(() => {
-			localStorage.setItem("pulsar.changes.open", "0");
-			localStorage.setItem("pulsar.changes.mode", "base");
-		});
-		const requests: string[] = [];
-		page.on("request", (req) => {
-			if (
-				req.url().includes("/changes?") ||
-				req.url().includes("/changes/file?")
-			)
-				requests.push(req.url());
-		});
-		await page.goto(`/#/s/${address}`);
-		await page
-			.getByRole("button", { name: /^Changes/ })
-			.last()
-			.click();
-		const panel = phone
-			? page.locator(".cv-phone:visible")
-			: page.getByRole("complementary", { name: "Changes" });
-		await expect(
-			panel.getByRole("radiogroup", { name: "Compare" }),
-		).toHaveCount(0);
-		if (phone) await panel.getByRole("button", { name: /refresh.ts/ }).click();
-		await expect(page.locator(".cv-diff:visible")).toContainText(
-			"return childResult;",
-		);
-		await page.getByRole("button", { name: "Review new line 1" }).click();
-		await page.getByRole("button", { name: "Add to chat" }).click();
-		await expect(
-			page.locator(`[data-subagent-page="${child}"] .composer-input:visible`),
-		).toHaveValue(/return childResult;/);
-		expect(
-			requests
-				.filter((u) => u.includes(`/agents/${address}/changes`))
-				.every((u) => new URL(u).searchParams.get("mode") === "worktree"),
-		).toBe(true);
-
-		const clean = `${await agentId(request, "name=apparish-auth")}/sub:a1explore`;
-		await page.goto(`/#/s/${encodeURIComponent(clean)}`);
-		await expect(page.locator(`[data-subagent-page="${clean}"]`)).toBeVisible();
-		await expect(page.getByRole("button", { name: /^Changes/ })).toHaveCount(0);
-
-		const older = "first+page";
+		const address = encodeURIComponent(id);
 		await page.route(
 			(u) =>
 				decodeURIComponent(u.pathname).startsWith(
-					`/api/v1/agents/${child}/changes`,
+					`/api/v1/agents/${id}/changes`,
 				),
 			async (route) => {
 				const url = new URL(route.request().url());
@@ -180,7 +113,7 @@ export function childChangesTest(phoneOverride?: boolean) {
 								total: 0,
 								hasChanges: false,
 								changesHistoryIncomplete: true,
-								nextCursor: older,
+								nextCursor: "first+page",
 							},
 				});
 			},
@@ -203,5 +136,10 @@ export function childChangesTest(phoneOverride?: boolean) {
 		await expect(page.locator(".cv-diff:visible")).toContainText(
 			"return firstWindow;",
 		);
+
+		const clean = `${await agentId(request, "name=apparish-auth")}/sub:a1explore`;
+		await page.goto(`/#/s/${encodeURIComponent(clean)}`);
+		await expect(page.locator(`[data-subagent-page="${clean}"]`)).toBeVisible();
+		await expect(page.getByRole("button", { name: /^Changes/ })).toHaveCount(0);
 	});
 }

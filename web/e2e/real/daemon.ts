@@ -376,40 +376,42 @@ const control = createServer(async (req, res) => {
 			token: process.env.PULSAR_E2E_TOKEN ?? null,
 			machineId: daemon.service.machineId,
 		});
-	if (p === "/archive-fixture" && m === "POST") {
-		const sessionId = randomUUID();
-		const marker = "Keep this conversation after the session closes.";
-		writeFileSync(
-			join(projectDir, `${sessionId}.jsonl`),
-			`${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId, cwd: CWD, timestamp: new Date().toISOString(), message: { role: "user", content: marker } })}\n`,
-		);
-		const children = join(projectDir, sessionId, "subagents");
-		mkdirSync(children, { recursive: true });
-		writeFileSync(
-			join(children, "agent-a0demo0subagent.jsonl"),
-			subRec({
-				type: "user",
-				uuid: randomUUID(),
+	if (p === "/archive-fixture") {
+		if (m === "DELETE") {
+			archiveFixture?.client.close();
+			archiveFixture = undefined;
+			return res.writeHead(204).end();
+		}
+		if (m === "POST") {
+			const sessionId = randomUUID();
+			const marker = "Keep this conversation after the session closes.";
+			writeFileSync(
+				join(projectDir, `${sessionId}.jsonl`),
+				`${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId, cwd: CWD, timestamp: new Date().toISOString(), message: { role: "user", content: marker } })}\n`,
+			);
+			const children = join(projectDir, sessionId, "subagents");
+			mkdirSync(children, { recursive: true });
+			writeFileSync(
+				join(children, "agent-a0demo0subagent.jsonl"),
+				subRec({
+					type: "user",
+					uuid: randomUUID(),
+					sessionId,
+					cwd: CWD,
+					message: {
+						role: "user",
+						content: "Only the saved child has this message.",
+					},
+				}),
+			);
+			archiveFixture = await agent({
+				name: "archive-reader",
+				harness: "claude",
 				sessionId,
 				cwd: CWD,
-				message: {
-					role: "user",
-					content: "Only the saved child has this message.",
-				},
-			}),
-		);
-		archiveFixture = await agent({
-			name: "archive-reader",
-			harness: "claude",
-			sessionId,
-			cwd: CWD,
-		});
-		return json(res, { id: archiveFixture.id, marker });
-	}
-	if (p === "/archive-fixture" && m === "DELETE") {
-		archiveFixture?.client.close();
-		archiveFixture = undefined;
-		return res.writeHead(204).end();
+			});
+			return json(res, { id: archiveFixture.id, marker });
+		}
 	}
 	if (p === "/presence") {
 		if (m === "POST")
@@ -454,16 +456,16 @@ const control = createServer(async (req, res) => {
 		);
 		return json(res, { agent: differ.id });
 	}
-	if (p === "/pushes") {
-		const body = url.searchParams.get("body") ?? "";
+	if (p === "/pushes")
 		return json(res, {
-			count: pushBodies.filter((b) => b.includes(body)).length,
+			count: pushBodies.filter((b) =>
+				b.includes(url.searchParams.get("body") ?? ""),
+			).length,
 		});
-	}
 	if (p === "/push") {
 		const id = url.searchParams.get("id") ?? "";
 		const text = pushTexts.get(id) ?? null;
-		if (text && m === "POST") {
+		if (text && m === "POST")
 			appendLines([
 				{
 					type: "user",
@@ -482,22 +484,11 @@ const control = createServer(async (req, res) => {
 					},
 				},
 			]);
-		}
 		return json(res, { text, agent: fixer.id }, text ? 200 : 404);
 	}
 	if (m === "POST" && p === "/hitl") {
 		try {
-			const b = (await readJson(req)) as {
-				agentId?: string;
-				kind?: "choices" | "visual" | "secret";
-				title?: string;
-				body?: string;
-				options?: unknown[];
-				format?: "html" | "svg" | "markdown";
-				content?: string;
-				html?: string;
-				name?: string;
-			};
+			const b = (await readJson(req)) as Record<string, unknown>;
 			const rawPayload =
 				b.kind === "choices"
 					? { kind: "choices", title: b.title, options: b.options ?? [] }
@@ -517,7 +508,7 @@ const control = createServer(async (req, res) => {
 				"send",
 				{
 					to: "operator",
-					body: b.body || b.title || "HITL request",
+					body: (b.body as string) || (b.title as string) || "HITL request",
 					expectReply: true,
 					payload,
 				},

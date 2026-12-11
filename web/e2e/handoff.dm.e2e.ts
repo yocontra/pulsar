@@ -9,7 +9,7 @@ import {
 } from "./fixtures.ts";
 import { apiGet, isPhone, mockPost, openAgent } from "./helpers.ts";
 
-test("review handoff, recover lost send/launch receipt, and stage handoff from saved chat", async ({
+test("review handoff, recover lost send/launch receipt, and stage child/saved handoff", async ({
 	page,
 	request,
 	context,
@@ -60,13 +60,6 @@ test("review handoff, recover lost send/launch receipt, and stage handoff from s
 						cursor: null,
 						events: [
 							{
-								id: "request-1",
-								ts: 1,
-								role: "user",
-								kind: "text",
-								text: "Review first billing case.",
-							},
-							{
 								id: "result-1",
 								ts: 2,
 								role: "assistant",
@@ -90,6 +83,12 @@ test("review handoff, recover lost send/launch receipt, and stage handoff from s
 		await expect(
 			page.getByRole("button", { name: "Resume session" }),
 		).toBeVisible();
+
+		const child = `${seed}/sub:a2fix`;
+		await page.goto(`/#/handoff?${new URLSearchParams({ source: child })}`);
+		await expect(
+			page.getByRole("link", { name: "Open source conversation" }),
+		).toHaveAttribute("href", `#/s/${encodeURIComponent(child)}`);
 		return;
 	}
 

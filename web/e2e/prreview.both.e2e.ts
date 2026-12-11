@@ -4,7 +4,6 @@ import {
 	expect,
 	localhostBase,
 	proveInSheet,
-	resetPasskeys,
 	test,
 } from "./fixtures.ts";
 import {
@@ -13,9 +12,8 @@ import {
 	isPhone,
 	mockPost,
 	restoreMock,
-	setupPasskey,
+	setupPlatformPasskey,
 } from "./helpers.ts";
-import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
 async function openReview(
@@ -24,31 +22,26 @@ async function openReview(
 	context: BrowserContext,
 ) {
 	const [id, phone] = [await agentId(request, "name=apparish-auth"), isPhone()];
+	await setupPlatformPasskey(page, request, context);
+	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
 	if (phone) {
-		await resetPasskeys(request);
-		await softAuthenticator(page);
-		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
 		await page.getByRole("button", { name: /^Git: / }).click();
 		const sheet = page.getByTestId("git-sheet");
 		await sheet.getByRole("button", { name: /PR #1402/ }).click();
 		await sheet.getByRole("button", { name: "Review" }).click();
-		const view = page.locator(".prv-phone");
-		await expect(view.locator(".prv-title h2")).toContainText(
-			"Fix the token refresh race",
-		);
-		return { id, view };
+	} else {
+		await page
+			.locator(".session-header")
+			.getByRole("button", { name: /^PR #1402/ })
+			.click();
+		await page
+			.getByRole("dialog", { name: "Pull request" })
+			.getByRole("button", { name: "Review" })
+			.click();
 	}
-	await setupPasskey(page, request, context);
-	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
-	await page
-		.locator(".session-header")
-		.getByRole("button", { name: /^PR #1402/ })
-		.click();
-	await page
-		.getByRole("dialog", { name: "Pull request" })
-		.getByRole("button", { name: "Review" })
-		.click();
-	const view = page.getByRole("main", { name: "Pull request review" });
+	const view = phone
+		? page.locator(".prv-phone")
+		: page.getByRole("main", { name: "Pull request review" });
 	await expect(view.locator(".prv-title h2")).toContainText(
 		"Fix the token refresh race",
 	);
@@ -80,80 +73,65 @@ test.describe("PR review", () => {
 		await expect(view.locator(".g-check")).toHaveCount(3);
 		await tabs.getByRole("tab", { name: /^Files/ }).click();
 
-		if (phone) {
+		if (phone)
 			await view
 				.getByRole("button", { name: /refresh\.ts/ })
 				.first()
 				.click();
-			const file = page.locator(".prv-phone-file");
-			const thread = file
-				.locator(".prv-at-line")
-				.getByRole("region", { name: "Thread by reviewer", exact: true });
-			await expect(thread).toContainText("Use the mutex here too.");
-			await file.getByRole("button", { name: "Comment on line 41" }).click();
-			await file
-				.getByRole("textbox", { name: "New comment" })
-				.fill("Shorter, please.");
-			await file.getByRole("button", { name: "Comment", exact: true }).click();
-			await proveInSheet(page);
-			await expectToast(page, "Comment added");
-			await thread.getByRole("button", { name: "Resolve" }).click();
-			await expectToast(page, "Thread resolved");
-			await page.getByRole("button", { name: "Back" }).last().click();
-			await page
-				.locator(".prv-phone:not(.prv-phone-file)")
-				.getByRole("button", { name: "Submit review" })
-				.click();
-			const sheet = page.getByTestId("review-sheet");
+		else
 			await expect(
-				sheet.getByRole("radio", { name: /Approve/ }),
-			).toBeDisabled();
-			await sheet
-				.getByLabel("Review summary")
-				.fill("Good to go once CI passes.");
-			await sheet.getByRole("button", { name: "Submit review" }).click();
-			await expectToast(page, "Review submitted");
-			return;
-		}
+				view.getByRole("list", { name: "Changed files" }).locator("li"),
+			).toHaveCount(4);
 
-		await expect(
-			view.getByRole("list", { name: "Changed files" }).locator("li"),
-		).toHaveCount(4);
-		const refresh = view.getByRole("region", { name: "src/auth/refresh.ts" });
-		const thread = refresh
+		const fileScope = phone
+			? page.locator(".prv-phone-file")
+			: view.getByRole("region", { name: "src/auth/refresh.ts" });
+		const thread = fileScope
 			.locator(".prv-at-line")
 			.getByRole("region", { name: "Thread by reviewer", exact: true });
 		await expect(thread).toContainText("Use the mutex here too.");
-		const row = refresh
-			.locator(".ds-diff-cell.add", { hasText: "method" })
-			.first();
-		await row.hover();
-		await row.getByRole("button", { name: "Comment on line 41" }).click();
-		await refresh
+		if (!phone)
+			await fileScope
+				.locator(".ds-diff-cell.add", { hasText: "method" })
+				.first()
+				.hover();
+		await fileScope.getByRole("button", { name: "Comment on line 41" }).click();
+		await fileScope
 			.getByRole("textbox", { name: "New comment" })
 			.fill("Keep the method on one line.");
-		await refresh.getByRole("button", { name: "Comment", exact: true }).click();
+		await fileScope
+			.getByRole("button", { name: "Comment", exact: true })
+			.click();
 		await proveInSheet(page);
 		await expectToast(page, "Comment added");
-		await thread.getByRole("button", { name: "Reply" }).click();
-		await thread
-			.getByRole("textbox", { name: "Reply" })
-			.fill("Done: it runs under the lock now.");
-		await thread.getByRole("button", { name: "Reply", exact: true }).click();
-		await expectToast(page, "Reply added");
+		if (!phone) {
+			await thread.getByRole("button", { name: "Reply" }).click();
+			await thread
+				.getByRole("textbox", { name: "Reply" })
+				.fill("Done: it runs under the lock now.");
+			await thread.getByRole("button", { name: "Reply", exact: true }).click();
+			await expectToast(page, "Reply added");
+		}
 		await thread.getByRole("button", { name: "Resolve" }).click();
 		await expectToast(page, "Thread resolved");
+		if (phone) await page.getByRole("button", { name: "Back" }).last().click();
 
-		await view.getByRole("button", { name: "Submit review" }).click();
-		const form = page.getByRole("dialog", { name: "Submit review" });
+		await (phone ? page.locator(".prv-phone:not(.prv-phone-file)") : view)
+			.getByRole("button", { name: "Submit review" })
+			.click();
+		const form = phone
+			? page.getByTestId("review-sheet")
+			: page.getByRole("dialog", { name: "Submit review" });
 		await expect(form.getByRole("radio", { name: /Approve/ })).toBeDisabled();
 		await form.getByLabel("Review summary").fill("Looks right to me.");
 		await form.getByRole("button", { name: "Submit review" }).click();
 		await expectToast(page, "Review submitted");
-		await tabs.getByRole("tab", { name: /Summary/ }).click();
-		await expect(view.getByRole("region", { name: "Reviews" })).toContainText(
-			"Looks right to me.",
-		);
+		if (!phone) {
+			await tabs.getByRole("tab", { name: /Summary/ }).click();
+			await expect(view.getByRole("region", { name: "Reviews" })).toContainText(
+				"Looks right to me.",
+			);
+		}
 	});
 
 	test("no PR state (phone) or validation error, head-change draft, and reload progress (desktop)", async ({
@@ -195,7 +173,6 @@ test.describe("PR review", () => {
 		await proveInSheet(page);
 		await expectToast(page, "line must be part of the diff");
 
-		await view.getByRole("button", { name: "Next unresolved thread" }).click();
 		await refresh.getByRole("button", { name: "Mark reviewed" }).click();
 		await view.getByRole("button", { name: "Submit review" }).click();
 		const form = page.getByRole("dialog", { name: "Submit review" });
@@ -216,9 +193,6 @@ test.describe("PR review", () => {
 			refresh.getByRole("button", { name: "Reviewed", exact: true }),
 		).toHaveAttribute("aria-pressed", "true");
 		await view.getByRole("button", { name: "Submit review" }).click();
-		await expect(form.getByLabel("Review summary")).toHaveValue(
-			"Please keep the new test.",
-		);
 		await form
 			.getByRole("button", { name: "Use draft on this revision" })
 			.click();

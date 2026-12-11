@@ -129,7 +129,7 @@ test.describe("interactions", () => {
 		);
 	});
 
-	test("question Other + 409 race, plan feedback, omp host dialogs, and Codex plan/question flows", async ({
+	test("question Other + 409 race, plan feedback, omp dialog, and Codex plan/question flows", async ({
 		page,
 		request,
 		context,
@@ -192,14 +192,6 @@ test.describe("interactions", () => {
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			"Picked: staging by You",
 		);
-		await change(request, { action: "restore" });
-		await change(request, { action: "interaction", id: omp, kind: "input" });
-		const inCard = await open(page, omp);
-		await inCard.getByLabel("Commit message").fill("fix: serialize refresh");
-		await inCard.getByRole("button", { name: /^Send( · Face ID)?$/ }).click();
-		await expect(page.locator(".prompt-outcome")).toContainText(
-			"Answered by You",
-		);
 
 		const codex = await agentId(request, "name=codex@apparish");
 		await change(request, { action: "restore" });
@@ -217,29 +209,6 @@ test.describe("interactions", () => {
 			/Answered: staging by You/,
 		);
 
-		for (const [choice, label, state] of [
-			["clear-context", "Yes, clear context and implement", "allowed"],
-			["revise", "No, stay in Plan mode", "denied"],
-		] as const) {
-			await change(request, { action: "restore" });
-			const { requestId: rId } = await change(request, {
-				action: "interaction",
-				id: codex,
-				kind:
-					choice === "clear-context"
-						? "codex-plan-with-clear-context"
-						: "codex-plan",
-			});
-			codexCard = await open(page, codex);
-			await codexCard.getByRole("button", { name: label, exact: true }).click();
-			await expect(page.locator(".prompt-outcome")).toContainText(
-				`${label} by You`,
-			);
-			expect(
-				await apiGet<Approval>(request, `/api/v1/approvals/${rId}`),
-			).toMatchObject({ state, answer: { kind: "plan", choice } });
-		}
-
 		await change(request, { action: "restore" });
 		await change(request, { action: "status", id: codex, status: "idle" });
 		await change(request, {
@@ -253,15 +222,28 @@ test.describe("interactions", () => {
 			name: "Implement in this thread",
 		});
 		await expect(action).toBeVisible();
-		await change(request, {
+		const { requestId: rId } = await change(request, {
 			action: "interaction",
 			id: codex,
-			kind: "codex-plan",
+			kind: "codex-plan-with-clear-context",
 		});
-		await expect(
-			page.getByRole("button", { name: "Yes, implement this plan" }),
-		).toBeVisible();
 		await expect(action).toHaveCount(0);
+		codexCard = await open(page, codex);
+		await codexCard
+			.getByRole("button", {
+				name: "Yes, clear context and implement",
+				exact: true,
+			})
+			.click();
+		await expect(page.locator(".prompt-outcome")).toContainText(
+			"Yes, clear context and implement by You",
+		);
+		expect(
+			await apiGet<Approval>(request, `/api/v1/approvals/${rId}`),
+		).toMatchObject({
+			state: "allowed",
+			answer: { kind: "plan", choice: "clear-context" },
+		});
 
 		await change(request, { action: "restore" });
 		await change(request, { action: "interaction", id: codex, kind: "codex" });

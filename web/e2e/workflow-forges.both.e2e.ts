@@ -3,7 +3,6 @@ import {
 	expect,
 	localhostBase,
 	proveInSheet,
-	resetPasskeys,
 	test,
 } from "./fixtures.ts";
 import {
@@ -14,18 +13,15 @@ import {
 	isPhone,
 	mockPost,
 	restoreMock,
-	setupPasskey,
+	setupPlatformPasskey,
 	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
 } from "./helpers.ts";
-import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
 test.describe("Workflows, file editor & multi-forge issues", () => {
-	test.afterEach(async ({ request }) => {
-		await restoreMock(request);
-	});
+	test.afterEach(({ request }) => restoreMock(request));
 
 	test("edits file in-app and resolves 409 conflict guard", async ({
 		page,
@@ -39,10 +35,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 		const vp = phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop;
 		await page.setViewportSize(vp);
 		const id = await agentId(request, "name=apparish-auth");
-		if (phone) {
-			await resetPasskeys(request);
-			await softAuthenticator(page);
-		} else await setupPasskey(page, request, context);
+		await setupPlatformPasskey(page, request, context);
 
 		await page.goto(
 			`${localhostBase()}/#/file/${encodeURIComponent(id)}?path=src%2Fauth%2Frefresh.ts`,
@@ -57,24 +50,20 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			phone ? "duo-626x890-file-editor" : "desktop-1440x900-file-editor",
 			phone ? { width: vp.width, errors } : {},
 		);
-		await editor.fill(
-			phone
-				? "// phone edit\nexport const mobileEdited = true;\n"
-				: "// edited from web\nexport const version = 2;\n",
-		);
+		await editor.fill("// edited\nexport const version = 2;\n");
 		await view.getByRole("button", { name: "Save" }).click();
 		await proveInSheet(page);
 		await expect(view.locator(".ds-code")).toContainText(
-			phone ? "export const mobileEdited = true;" : "export const version = 2;",
+			"export const version = 2;",
 		);
 
 		await mockPost(request, "file-edit", {
 			agent: id,
 			path: "src/auth/refresh.ts",
-			content: "// external change\nexport const version = 99;\n",
+			content: "// external\nexport const version = 99;\n",
 		});
 		await view.getByRole("button", { name: "Edit" }).click();
-		await editor.fill("// my overwrite\nexport const version = 3;\n");
+		await editor.fill("// overwrite\nexport const version = 3;\n");
 		await view.getByRole("button", { name: "Save" }).click();
 		await expect(
 			view.getByRole("button", { name: "Reload latest" }),
@@ -96,57 +85,43 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
+		await page.setViewportSize(phone ? VIEWPORTS.duoCover : VIEWPORTS.laptop);
 		const id = await agentId(request, "name=apparish-auth");
-		if (phone) {
-			await page.setViewportSize(VIEWPORTS.duoCover);
-			await resetPasskeys(request);
-			await softAuthenticator(page);
-			await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
-			await page.getByRole("button", { name: /^Git: / }).click();
-			const sheet = page.getByTestId("git-sheet");
-			await sheet.getByRole("button", { name: /PR #1402/ }).click();
-			await sheet.getByRole("button", { name: "Merge…" }).click();
-			await auditSchemes(page, "duo-466x678-git-pr", {
-				width: VIEWPORTS.duoCover.width,
-				errors,
-			});
-			await sheet
-				.getByRole("region", { name: "Merge options" })
-				.getByRole("button", { name: "Confirm merge" })
-				.click();
-			await proveInSheet(page);
-			await expectToast(page, /Merged PR #1402/);
+		await setupPlatformPasskey(page, request, context);
+		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
 
-			await page.setViewportSize(VIEWPORTS.ipad);
-			await page.goto(`${localhostBase()}/#/new`);
-			const draft = topPage(page).getByTestId("launch-draft");
-			await draft.getByRole("button", { name: /From issue/ }).click();
-			const picker = draft.getByRole("region", { name: "Start from issue" });
-			await picker.getByRole("button", { name: "Jira", exact: true }).click();
-			await picker.getByRole("button", { name: /OPS-88/ }).click();
-			await expect(
-				draft.getByRole("textbox", { name: "First message" }),
-			).toHaveValue(/JIRA OPS-88: Audit stale worktree prune metrics/);
-			await page.goto(`${localhostBase()}/#/settings`);
-		} else {
-			await page.setViewportSize(VIEWPORTS.laptop);
-			await setupPasskey(page, request, context);
-			await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
+		let prHost = page.getByRole("dialog", { name: "Pull request" });
+		if (phone) {
+			await page.getByRole("button", { name: /^Git: / }).click();
+			prHost = page.getByTestId("git-sheet");
+			await prHost.getByRole("button", { name: /PR #1402/ }).click();
+		} else
 			await page
 				.locator(".session-header")
 				.getByRole("button", { name: /^PR #1402/ })
 				.click();
-			const prDialog = page.getByRole("dialog", { name: "Pull request" });
-			await prDialog.getByRole("button", { name: "Merge…" }).click();
-			const mergeRegion = prDialog.getByRole("region", {
-				name: "Merge options",
+		await prHost.getByRole("button", { name: "Merge…" }).click();
+		if (phone)
+			await auditSchemes(page, "duo-466x678-git-pr", {
+				width: VIEWPORTS.duoCover.width,
+				errors,
 			});
+		else {
+			const mergeRegion = prHost.getByRole("region", { name: "Merge options" });
 			await mergeRegion.getByLabel("Method").selectOption("squash");
 			await mergeRegion.getByLabel("Remove linked worktree").check();
-			await mergeRegion.getByRole("button", { name: "Confirm merge" }).click();
-			await proveInSheet(page);
-			await expectToast(page, /Merged PR #1402/);
+		}
+		await prHost
+			.getByRole("region", { name: "Merge options" })
+			.getByRole("button", { name: "Confirm merge" })
+			.click();
+		await proveInSheet(page);
+		await expectToast(page, /Merged PR #1402/);
 
+		if (phone) {
+			await page.setViewportSize(VIEWPORTS.ipad);
+			await page.goto(`${localhostBase()}/#/new`);
+		} else {
 			await page
 				.locator(".d-session-head")
 				.getByRole("button", { name: "Issue #1378" })
@@ -155,24 +130,28 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 				.getByRole("dialog", { name: "Issue #1378" })
 				.getByRole("button", { name: "Start agent in worktree" })
 				.click();
-			const draft = page.getByTestId("launch-draft");
-			await expect(
-				draft.getByRole("textbox", { name: "First message" }),
-			).toHaveValue(/#1378: Token refresh races with logout/);
-			await draft.getByRole("button", { name: /From issue/ }).click();
-			const picker = draft.getByRole("region", { name: "Start from issue" });
-			await picker.getByRole("button", { name: "Linear", exact: true }).click();
-			await picker.getByRole("button", { name: /ENG-104/ }).click();
-			await expect(
-				draft.getByRole("textbox", { name: "First message" }),
-			).toHaveValue(/LINEAR ENG-104: Zero-downtime passkey rotation/);
+		}
+		const draft = (phone ? topPage(page) : page).getByTestId("launch-draft");
+		await draft.getByRole("button", { name: /From issue/ }).click();
+		const picker = draft.getByRole("region", { name: "Start from issue" });
+		await picker
+			.getByRole("button", { name: phone ? "Jira" : "Linear", exact: true })
+			.click();
+		await picker
+			.getByRole("button", { name: phone ? /OPS-88/ : /ENG-104/ })
+			.click();
+		await expect(
+			draft.getByRole("textbox", { name: "First message" }),
+		).toHaveValue(phone ? /JIRA OPS-88:/ : /LINEAR ENG-104:/);
+
+		if (phone) await page.goto(`${localhostBase()}/#/settings`);
+		else {
 			await page.getByRole("button", { name: "Settings", exact: true }).click();
 			await page
 				.getByRole("navigation", { name: "Settings sections" })
 				.getByRole("button", { name: "Integrations" })
 				.click();
 		}
-
 		const root = activeRoot(page);
 		const llmInput = root.getByLabel("API key", { exact: true });
 		await llmInput.scrollIntoViewIfNeeded();

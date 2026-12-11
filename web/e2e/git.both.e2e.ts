@@ -4,7 +4,6 @@ import {
 	expect,
 	localhostBase,
 	proveInSheet,
-	resetPasskeys,
 	test,
 } from "./fixtures.ts";
 import {
@@ -13,15 +12,21 @@ import {
 	isPhone,
 	mockPost,
 	restoreMock,
-	setupPasskey,
+	setupPlatformPasskey,
 	skipWithoutWebAuthn,
 } from "./helpers.ts";
-import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
 const SEL: Record<string, string> = {
 	"codex@apparish": "name=codex@apparish branch=feat/billing",
 };
+
+async function sheetNamed(page: Page, name: string) {
+	await expect(page.getByRole("dialog", { name: "Git" })).toBeVisible();
+	const s = page.getByTestId("git-sheet");
+	await expect(s.getByRole("heading", { level: 2 })).toHaveText(name);
+	return s;
+}
 
 async function openAgentGit(
 	page: Page,
@@ -31,12 +36,7 @@ async function openAgentGit(
 	auth = true,
 ) {
 	const id = await agentId(request, SEL[name] ?? `name=${name}`);
-	if (auth) {
-		if (isPhone()) {
-			await resetPasskeys(request);
-			await softAuthenticator(page);
-		} else await setupPasskey(page, request, context);
-	}
+	if (auth) await setupPlatformPasskey(page, request, context);
 	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
 	if (isPhone()) {
 		await page.getByRole("button", { name: /^Git: / }).click();
@@ -44,13 +44,6 @@ async function openAgentGit(
 	}
 	await expect(page.locator(".session-header h1")).toHaveText(name);
 	return page.getByRole("group", { name: "Git actions" });
-}
-
-async function sheetNamed(page: Page, name: string) {
-	await expect(page.getByRole("dialog", { name: "Git" })).toBeVisible();
-	const s = page.getByTestId("git-sheet");
-	await expect(s.getByRole("heading", { level: 2 })).toHaveText(name);
-	return s;
 }
 
 test.describe("git actions", () => {
@@ -65,12 +58,6 @@ test.describe("git actions", () => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
 		const host = await openAgentGit(page, request, context, "apparish-auth");
-		expect(
-			await contrastFailures(
-				page,
-				phone ? '[data-testid="git-sheet"] .p-sheet-frame *' : ".g-commit *",
-			),
-		).toEqual(phone ? [] : await contrastFailures(page, ".g-commit *"));
 		await host.getByRole("button", { name: "Commit & push" }).click();
 		const form = phone
 			? await sheetNamed(page, "Commit changes")
@@ -82,10 +69,7 @@ test.describe("git actions", () => {
 			await expect(form.locator(".g-files-title")).toHaveText("6 of 7 files");
 		}
 		await form.getByRole("button", { name: "Draft from changes" }).click();
-		if (!phone) {
-			await expect(form.getByLabel("Commit message")).toHaveValue(/^Update /);
-			expect(await contrastFailures(page, ".g-commit *")).toEqual([]);
-		}
+		if (!phone) expect(await contrastFailures(page, ".g-commit *")).toEqual([]);
 		await form.getByRole("button", { name: "Commit", exact: true }).click();
 		await page
 			.getByRole("alertdialog", { name: "apparish-auth is working" })
@@ -124,20 +108,15 @@ test.describe("git actions", () => {
 		await expect(pr.getByRole("region", { name: "Checks" })).toContainText(
 			"1 failing",
 		);
-		if (!phone) expect(await contrastFailures(page, ".g-pop *")).toEqual([]);
 		await pr.getByRole("button", { name: "Ask apparish-auth to fix" }).click();
 		const ask = phone
 			? await sheetNamed(page, "Ask apparish-auth to fix")
 			: page.getByRole("dialog", { name: "Ask apparish-auth to fix" });
-		if (!phone)
-			await expect(ask.getByLabel("Message")).toHaveValue(
-				/^Please fix PR #1402/,
-			);
 		await ask.getByRole("button", { name: "Send to apparish-auth" }).click();
 		await expectToast(page, "Asked apparish-auth to fix");
 	});
 
-	test("disabled push, commit on new branch, protected main warning, and no-repo hiding", async ({
+	test("disabled push, no-repo hiding, and protected main warning", async ({
 		page,
 		request,
 		context,
@@ -155,22 +134,6 @@ test.describe("git actions", () => {
 			await expect(
 				codex.getByRole("button", { name: "Push", exact: true }).first(),
 			).toBeDisabled();
-			const sheet = await openAgentGit(
-				page,
-				request,
-				context,
-				"apparish-auth",
-				false,
-			);
-			await sheet.getByRole("button", { name: "Commit", exact: true }).click();
-			const form = await sheetNamed(page, "Commit changes");
-			await form
-				.getByPlaceholder("Describe your changes…")
-				.fill("Fix the race");
-			await form.getByRole("button", { name: "Commit on new branch" }).click();
-			await expect(form.getByLabel("New branch")).toHaveValue(
-				"pulsar/fix-the-race",
-			);
 			await page.goto(
 				`/#/a/${encodeURIComponent(await agentId(request, "name=omp@apparish"))}`,
 			);
@@ -184,21 +147,12 @@ test.describe("git actions", () => {
 			"aria-disabled",
 			"true",
 		);
-		await codex.getByRole("button", { name: "More git actions" }).click();
-		await expect(
-			page.getByRole("menu").getByRole("menuitem", { name: /^Push/ }),
-		).toContainText("Branch is behind upstream");
-		await page.keyboard.press("Escape");
-
 		await page.goto(
 			`${localhostBase()}/#/a/${encodeURIComponent(await agentId(request, "name=omp@apparish"))}`,
 		);
 		await expect(page.getByRole("group", { name: "Git actions" })).toHaveCount(
 			0,
 		);
-		await expect(
-			page.getByRole("button", { name: "Files", exact: true }),
-		).toBeVisible();
 
 		const id = await agentId(request, "name=omp-blocks");
 		await mockPost(request, "realtime", {

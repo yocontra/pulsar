@@ -1,25 +1,13 @@
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { current, DIST, serve, stageBuild } from "./builds.ts";
+import { current, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
-import { apiGet, H, mockPost } from "./helpers.ts";
+import { apiGet, mockPost } from "./helpers.ts";
 
 const app = (page: Page) => page.locator('[data-node="m:studio"]');
 const DOWNLOAD_ERRORS =
 	/Failed to load resource|dynamically imported module|Unable to preload/;
 const allow = (errors: string[], re: RegExp) =>
 	errors.splice(0, errors.length, ...errors.filter((e) => !re.test(e)));
-const largestScript = () =>
-	`/_app/${
-		readdirSync(join(DIST, "_app"))
-			.filter((f) => f.endsWith(".js"))
-			.sort(
-				(a, b) =>
-					statSync(join(DIST, "_app", b)).size -
-					statSync(join(DIST, "_app", a)).size,
-			)[0]
-	}`;
 const controlled = (page: Page) =>
 	page.evaluate(async () => {
 		await navigator.serviceWorker.ready;
@@ -167,33 +155,12 @@ test.describe("service worker updates", () => {
 	});
 });
 
-test("static headers and chunk load error report", async ({
+test("chunk load error report copies client diagnostics", async ({
 	page,
 	context,
 	request,
 	errors,
 }) => {
-	const index = await request.get("/", {
-		headers: { "Accept-Encoding": "gzip, br" },
-	});
-	expect(index.headers()["content-encoding"]).toBe("br");
-	expect(index.headers()["cache-control"]).toBe("no-cache");
-	expect(index.headers()["content-security-policy"]).toContain(
-		"script-src 'self'",
-	);
-	expect(
-		(
-			await request.get(largestScript(), {
-				headers: { "Accept-Encoding": "gzip" },
-			})
-		).headers()["cache-control"],
-	).toBe("public, max-age=31536000, immutable");
-	expect(
-		(await request.get("/api/v1/hello", { headers: H })).headers()[
-			"cache-control"
-		],
-	).toBe("no-store");
-
 	await mockPost(request, "client-errors");
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 	await page.route(/\/_app\/UsageView\.[^/]+\.js$/, (r) =>

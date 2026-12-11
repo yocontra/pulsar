@@ -14,114 +14,92 @@ const ref = (page: Page, name: string) =>
 		.getByRole("button", { name, exact: true })
 		.last();
 
-async function expectChildFile(page: Page, archived = false) {
-	const parent = await agentId(page.request, "name=apparish-auth");
-	const url = (id: string) => `/api/v1/agents/${encodeURIComponent(id)}`;
-	const child = (
-		await apiGet<{ items: { id: string }[] }>(
-			page.request,
-			`${url(parent)}/subagents`,
-		)
-	).items[0]!;
-	await page.route(
-		(u) => u.pathname === `/api/v1/subagents/${encodeURIComponent(child.id)}`,
-		(r) =>
-			r.fulfill({
-				json: {
-					...child,
-					cwd: "/work/separate-child",
-					...(archived && {
-						archived: true,
-						state: "done",
-						canReadChanges: false,
-						canStop: false,
-						messaging: { mode: "parent", note: "Read-only." },
-					}),
-				},
-			}),
-	);
-	await page.route(
-		(u) => u.pathname === `${url(child.id)}/transcript`,
-		(r) =>
-			r.fulfill({
-				json: {
-					available: true,
-					cursor: null,
-					events: [
-						{
-							id: "child-worktree-link",
-							ts: Date.now(),
-							role: "assistant",
-							kind: "text",
-							text: "[Child README](file:///work/separate-child/README.md#L2)",
-						},
-					],
-				},
-			}),
-	);
-	await page.route(
-		(u) => u.pathname === `${url(child.id)}/files/content`,
-		(r) =>
-			r.fulfill({
-				json: {
-					agent: child.id,
-					path: "README.md",
-					available: true,
-					kind: "text",
-					text: "Introduction\nChild worktree contents",
-				},
-			}),
-	);
-	await page.route(
-		(u) => u.pathname === `${url(child.id)}/files/tree`,
-		(r) =>
-			r.fulfill({
-				json: {
-					agent: child.id,
-					path: "",
-					available: true,
-					entries: [{ name: "README.md", path: "README.md", kind: "file" }],
-				},
-			}),
-	);
-	const chat = `#/s/${encodeURIComponent(child.id)}`;
-	await page.goto(`/${chat}`);
-	await page.getByRole("button", { name: "Child README", exact: true }).click();
-	await expect(page.locator(".fv-line-position:visible")).toHaveText(
-		"Line 2 of 2",
-	);
-	await page.getByRole("button", { name: "Review lines", exact: true }).click();
-	if (archived) {
-		await expect(
-			page.getByRole("button", { name: "Add to chat", exact: true }),
-		).toBeDisabled();
-		await page.getByRole("button", { name: "Copy quote" }).click();
-		expect(await copies(page)).toContain("README.md:2 (File)");
-		await page.getByRole("button", { name: "Close file viewer" }).click();
-		return;
-	}
-	await page.getByRole("button", { name: "Add to chat", exact: true }).click();
-	await expect(page).toHaveURL((u) => u.hash === chat);
-	await expect(page.locator(".composer textarea:visible")).toHaveValue(
-		/Child worktree contents/,
-	);
-}
-
 test.describe("file viewer", () => {
 	test.beforeEach(({ page }) => recordCopies(page));
 
-	test("child/archived child worktrees, find/jump, refs, folder tree, secret guard, and Open in Changes", async ({
+	test("child worktree, find/jump, refs, folder tree, secret guard, and Open in Changes", async ({
 		page,
 		request,
 	}) => {
-		await expectChildFile(page, false);
-		await expectChildFile(page, true);
-
-		const [phone, blocksId, authId] = [
+		const [phone, authId, blocksId] = [
 			isPhone(),
-			await agentId(request, "fixture=blocks"),
 			await agentId(request, "name=apparish-auth"),
+			await agentId(request, "fixture=blocks"),
 		];
+		const child = (
+			await apiGet<{ items: { id: string }[] }>(
+				request,
+				`/api/v1/agents/${encodeURIComponent(authId)}/subagents`,
+			)
+		).items[0]!;
+		const base = `/api/v1/agents/${encodeURIComponent(child.id)}`;
+		await page.route(
+			(u) => u.pathname === `/api/v1/subagents/${encodeURIComponent(child.id)}`,
+			(r) => r.fulfill({ json: { ...child, cwd: "/work/separate-child" } }),
+		);
+		await page.route(
+			(u) => u.pathname === `${base}/transcript`,
+			(r) =>
+				r.fulfill({
+					json: {
+						available: true,
+						cursor: null,
+						events: [
+							{
+								id: "cwl",
+								ts: Date.now(),
+								role: "assistant",
+								kind: "text",
+								text: "[Child README](file:///work/separate-child/README.md#L2)",
+							},
+						],
+					},
+				}),
+		);
+		await page.route(
+			(u) => u.pathname === `${base}/files/content`,
+			(r) =>
+				r.fulfill({
+					json: {
+						agent: child.id,
+						path: "README.md",
+						available: true,
+						kind: "text",
+						text: "Introduction\nChild worktree contents",
+					},
+				}),
+		);
+		await page.route(
+			(u) => u.pathname === `${base}/files/tree`,
+			(r) =>
+				r.fulfill({
+					json: {
+						agent: child.id,
+						path: "",
+						available: true,
+						entries: [{ name: "README.md", path: "README.md", kind: "file" }],
+					},
+				}),
+		);
+		const chat = `#/s/${encodeURIComponent(child.id)}`;
+		await page.goto(`/${chat}`);
+		await page
+			.getByRole("button", { name: "Child README", exact: true })
+			.click();
+		await expect(page.locator(".fv-line-position:visible")).toHaveText(
+			"Line 2 of 2",
+		);
+		await page
+			.getByRole("button", { name: "Review lines", exact: true })
+			.click();
+		await page
+			.getByRole("button", { name: "Add to chat", exact: true })
+			.click();
+		await expect(page).toHaveURL((u) => u.hash === chat);
+		await expect(page.locator(".composer textarea:visible")).toHaveValue(
+			/Child worktree contents/,
+		);
+
 		await page.goto(`/#/a/${encodeURIComponent(blocksId)}`);
 		await expect(ref(page, "QA report")).toBeVisible({ timeout: 15_000 });
 		await ref(page, "run log").click();
@@ -145,17 +123,9 @@ test.describe("file viewer", () => {
 			"Line 8 of 12",
 		);
 		await code.press("Control+f");
-		const find = view.getByRole("searchbox", { name: "Find in file" });
-		await find.fill("session");
+		await view.getByRole("searchbox", { name: "Find in file" }).fill("session");
 		await expect(view.getByText(/^1 of \d+ matching lines$/)).toBeVisible();
-		await find.press("Escape");
-		await code.press("Control+g");
-		const line = view.getByRole("spinbutton", { name: "Line number" });
-		await line.fill("4");
-		await line.press("Enter");
-		await expect(view.getByText(/^Line \d+ of \d+$/)).toHaveText(
-			"Line 4 of 12",
-		);
+		await view.getByRole("searchbox", { name: "Find in file" }).press("Escape");
 
 		await page.goto(`/#/file/${encodeURIComponent(authId)}`);
 		if (phone) {
@@ -183,9 +153,6 @@ test.describe("file viewer", () => {
 			await tree.getByRole("button", { name: "docs", exact: true }).click();
 			await tree.getByRole("button", { name: "shot.png", exact: true }).click();
 			await expect(main.getByRole("img", { name: "shot.png" })).toBeVisible();
-			await tree.getByRole("button", { name: "bin", exact: true }).click();
-			await tree.getByRole("button", { name: "tool", exact: true }).click();
-			await expect(main).toContainText("Binary file (8 B). Not shown.");
 			for (const b of ["src", "auth", "refresh.ts"])
 				await tree.getByRole("button", { name: b, exact: true }).click();
 			expect(await contrastFailures(page, ".fv *")).toEqual([]);

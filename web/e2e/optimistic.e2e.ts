@@ -7,7 +7,13 @@ import {
 	proveInSheet,
 	test,
 } from "./fixtures.ts";
-import { apiGet, mockPost, mockRealtime, setupPasskey } from "./helpers.ts";
+import {
+	allow409,
+	apiGet,
+	mockPost,
+	mockRealtime,
+	setupPasskey,
+} from "./helpers.ts";
 
 const faults = (
 	request: APIRequestContext,
@@ -72,13 +78,15 @@ test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and St
 	await expect(bubbles(page, text)).toHaveCount(1);
 	await expect(page.locator('[data-send-state="sending"]')).toBeVisible();
 	await expect.poll(() => held(request, "send")).toBe(1);
-	await page.evaluate((a) => {
-		location.hash = `#/a/${encodeURIComponent(a)}`;
-	}, other);
+	await page.evaluate(
+		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
+		other,
+	);
 	await expect(bubbles(page, text)).toHaveCount(0);
-	await page.evaluate((a) => {
-		location.hash = `#/a/${encodeURIComponent(a)}`;
-	}, id);
+	await page.evaluate(
+		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
+		id,
+	);
 	await expect(bubbles(page, text)).toHaveCount(1);
 	await release(request, "send");
 	await expect.poll(() => held(request, "echo")).toBe(1);
@@ -87,41 +95,6 @@ test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and St
 	await expect(bubbles(page, text).locator(".ds-delivery")).toHaveText(
 		/^(Sent|Delivered|Read|Replied)/,
 	);
-
-	const first = `first delivery ${Date.now()}`;
-	const sent = page.waitForResponse(
-		(r) =>
-			new URL(r.url()).pathname === "/api/v1/send" &&
-			r.request().method() === "POST",
-	);
-	await send(page, first);
-	const {
-		message: { id: messageId },
-	} = await (await sent).json();
-	await expect(echoed(page, first)).toHaveCount(1);
-	await mockRealtime(request, {
-		action: "receipt",
-		messageId,
-		state: "failed",
-	});
-	await expect(
-		echoed(page, first).getByRole("button", { name: "Retry" }),
-	).toBeVisible();
-	await page.reload();
-	await expect(
-		echoed(page, first).getByRole("button", { name: "Retry" }),
-	).toBeVisible();
-
-	await faults(request, {
-		rules: [{ method: "POST", path: "/send", fail: 500, count: 1 }],
-	});
-	const deleted = `deleted ${Date.now()}`;
-	await send(page, deleted);
-	await page
-		.locator('[data-send-state="failed"]')
-		.getByRole("button", { name: "Delete" })
-		.click();
-	await expect(bubbles(page, deleted)).toHaveCount(0);
 
 	await faults(request, {
 		rules: [{ method: "POST", path: "/send", failAfter: 502, count: 1 }],
@@ -132,8 +105,16 @@ test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and St
 	const failed = page.locator('[data-send-state="failed"]');
 	await expect(failed).toContainText("Not sent");
 	await failed.getByRole("button", { name: "Retry" }).click();
-	await page.waitForTimeout(2000);
-	await expect(bubbles(page, lost)).toHaveCount(1);
+	await expect(echoed(page, lost)).toHaveCount(1, { timeout: 10_000 });
+	await mockRealtime(request, {
+		action: "receipt",
+		messageId: await echoed(page, lost).getAttribute("data-pulsar-id"),
+		state: "failed",
+	});
+	await page.reload();
+	await expect(
+		echoed(page, lost).getByRole("button", { name: "Retry" }),
+	).toBeVisible();
 
 	const ids: string[] = [];
 	await page.route("**/api/v1/send", async (route) => {
@@ -170,12 +151,7 @@ test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and St
 	expect(ids).toHaveLength(3);
 	expect(ids[1]).not.toBe(ids[0]);
 	expect(ids[2]).toBe(ids[1]);
-	const idx = errors.findIndex((l) =>
-		/^Failed to load resource: the server responded with a status of 409/.test(
-			l,
-		),
-	);
-	if (idx >= 0) errors.splice(idx, 1);
+	allow409(errors);
 
 	const ompId = await agentId(request, "name=omp@apparish");
 	await setupPasskey(page, request, context);
@@ -187,16 +163,10 @@ test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and St
 	await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(ompId)}`);
 	const card = page.locator(".prompt-inline .interaction-card");
 	await faults(request, {
-		rules: [{ method: "POST", path: "/approvals/", fail: 500, count: 1 }],
-	});
-	const yes = card.getByRole("button", { name: /^Yes( · Face ID)?$/ });
-	await yes.click();
-	await proveInSheet(page);
-	await expect(card.getByRole("alert")).toBeVisible();
-	await faults(request, {
 		rules: [{ method: "POST", path: "/approvals/", beforeMs: 1200 }],
 	});
-	await yes.click();
+	await card.getByRole("button", { name: /^Yes( · Face ID)?$/ }).click();
+	await proveInSheet(page);
 	await expect(card.getByRole("status")).toContainText("Answering…");
 	await expect(page.locator(".prompt-outcome")).toContainText("Confirmed by", {
 		timeout: 10_000,

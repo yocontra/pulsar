@@ -22,9 +22,10 @@ test("every showcase diagram renders as it scrolls into view, with no console er
 		harness: "claude",
 	});
 	const id = await agentId(request, "name=diagram-showcase");
-	await page.evaluate((a) => {
-		location.hash = `#/a/${encodeURIComponent(a)}`;
-	}, id);
+	await page.evaluate(
+		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
+		id,
+	);
 	const blocks = page.locator('[data-streamdown="mermaid-block"]');
 	await expect(blocks).toHaveCount(KINDS.length);
 	const scroller = page
@@ -56,13 +57,22 @@ test("every showcase diagram renders as it scrolls into view, with no console er
 			svg.evaluate((el) => {
 				const frame = el.closest('[data-streamdown="mermaid"]')!;
 				const pad = Number.parseFloat(getComputedStyle(frame).paddingLeft) || 0;
+				const themed = document.adoptedStyleSheets.some((sheet) =>
+					Array.from(sheet.cssRules).some(
+						(r) =>
+							r instanceof CSSStyleRule &&
+							r.selectorText.startsWith(`#${el.id} `),
+					),
+				);
 				return {
 					natural: Number(el.getAttribute("width")),
 					shown: el.getBoundingClientRect().width,
 					column: frame.getBoundingClientRect().width - 2 * pad,
+					themed,
 				};
 			});
 		const f = await fit();
+		expect(f.themed, KINDS[i]).toBe(true);
 		expect(f.natural, KINDS[i]).toBeGreaterThan(f.column);
 		await expect
 			.poll(

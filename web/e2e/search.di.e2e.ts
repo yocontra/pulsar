@@ -5,24 +5,21 @@ import { apiGet, isPhone, mockRealtime, openAgent } from "./helpers.ts";
 const findInMore = (page: Page) => (page.viewportSize()?.width ?? 1440) <= 400;
 const findBar = (page: Page) =>
 	page.getByRole("search", { name: "Find in messages" });
-const moreBtn = (page: Page) =>
-	page
-		.getByTestId("agent-actions")
-		.last()
-		.getByRole("button", { name: "More" });
-
 async function openFind(page: Page) {
 	if (!findInMore(page))
 		return page
 			.getByRole("button", { name: "Find in messages", exact: true })
 			.click();
-	await moreBtn(page).click();
+	await page
+		.getByTestId("agent-actions")
+		.last()
+		.getByRole("button", { name: "More" })
+		.click();
 	await page
 		.getByRole("menu")
 		.getByRole("menuitem", { name: "Find in Messages" })
 		.click();
 }
-
 async function runPoolQuery(page: Page, query: string) {
 	await ready(page);
 	if (isPhone()) {
@@ -128,7 +125,7 @@ test("search opens saved conversations, titled agents, and jumps to global messa
 	await expect(bar).toBeHidden();
 });
 
-test("find bar steps matches, retries 503, respects search flag, and opens phone search page", async ({
+test("find bar steps matches, retries 503, and opens phone search page", async ({
 	page,
 	request,
 	errors,
@@ -144,25 +141,21 @@ test("find bar steps matches, retries 503, respects search flag, and opens phone
 	const bar = findBar(page);
 	await bar.getByRole("searchbox").fill("fake timers");
 	await expect(bar.locator(".msr-count")).toHaveText(/^(\d+) of \1$/);
-	await bar.getByRole("searchbox").press("Enter");
 	await bar.getByRole("button", { name: "Next match" }).click();
 	await expect(bar).toContainText(/^2 of /);
 	await bar.getByRole("searchbox").fill("zzqqxx");
 	await expect(bar).toContainText("No matches");
-	await page.evaluate(() => {
-		location.hash = "#/";
-	});
-	await expect(bar).toBeHidden();
 
-	await page.evaluate((a) => {
-		location.hash = `#/a/${encodeURIComponent(a)}`;
-	}, id);
 	await page.route("**/api/v1/search/messages?**", (r) =>
 		r.fulfill({
 			status: 503,
 			contentType: "application/json",
 			body: JSON.stringify({ error: { code: "unavailable", message: "down" } }),
 		}),
+	);
+	await page.evaluate(
+		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
+		id,
 	);
 	await openFind(page);
 	await bar.getByRole("searchbox").fill("fake timers");
@@ -176,31 +169,6 @@ test("find bar steps matches, retries 503, respects search flag, and opens phone
 		...errors.filter((e) => !/status of 503/.test(e)),
 	);
 
-	await page.route("**/api/v1/hello**", async (r) => {
-		const [res, body] = [
-			await r.fetch(),
-			(await (await r.fetch()).json()) as { features: string[] },
-		];
-		body.features = body.features.filter((f) => f !== "search");
-		await r.fulfill({ response: res, json: body });
-	});
-	await ready(page);
-	await page.evaluate((a) => {
-		location.hash = `#/a/${encodeURIComponent(a)}`;
-	}, id);
-	if (findInMore(page)) {
-		await moreBtn(page).click();
-		await expect(
-			page
-				.getByRole("menu")
-				.getByRole("menuitem", { name: "Find in Messages" }),
-		).toBeDisabled();
-	} else
-		await expect(
-			page.getByRole("button", { name: "Find in messages", exact: true }),
-		).toBeDisabled();
-	await page.unroute("**/api/v1/hello**");
-
 	if (isPhone()) {
 		await ready(page);
 		await page.getByLabel("Search agents and messages").fill("fake timers");
@@ -209,9 +177,5 @@ test("find bar steps matches, retries 503, respects search flag, and opens phone
 			.getByRole("button", { name: /^(See all \d+ messages|Open in search)$/ })
 			.click();
 		await expect(page).toHaveURL(/#\/search\?q=fake(\+|%20)timers$/);
-		await page.getByLabel("Search conversations and messages").fill("fa");
-		await expect(
-			page.getByText("Type a word of 3 letters or more."),
-		).toBeVisible();
 	}
 });

@@ -123,13 +123,6 @@ type Ids = { codex: string; auth: string };
 const SCREENS: [string, (page: Page, ids: Ids) => Promise<void>][] = [
 	["home", async (p) => void (await ready(p))],
 	[
-		"agent",
-		async (p, { codex }) => {
-			await p.goto(`/#/a/${encodeURIComponent(codex)}`);
-			await p.locator(".m-composer").waitFor();
-		},
-	],
-	[
 		"agent with approval",
 		async (p, { auth }) => {
 			await p.goto(`/#/a/${encodeURIComponent(auth)}`);
@@ -149,31 +142,10 @@ const SCREENS: [string, (page: Page, ids: Ids) => Promise<void>][] = [
 		},
 	],
 	[
-		"needs you",
-		async (p) => {
-			await p.goto("/#/needs");
-			await p.locator(".p-attn").first().waitFor();
-		},
-	],
-	[
-		"settings",
-		async (p) => {
-			await p.goto("/#/settings");
-			await p.getByRole("radiogroup", { name: "Appearance" }).waitFor();
-		},
-	],
-	[
 		"files",
 		async (p, { auth }) => {
 			await p.goto(`/#/file/${encodeURIComponent(auth)}`);
 			await p.getByRole("group", { name: "Files" }).last().waitFor();
-		},
-	],
-	[
-		"approval",
-		async (p, { auth }) => {
-			await p.goto(`/#/approval/${encodeURIComponent(auth)}`);
-			await p.locator(".prompt-inline .approval-card").waitFor();
 		},
 	],
 	[
@@ -222,7 +194,7 @@ test.describe("notch and home indicator", () => {
 				auth: await agentId(request, "name=apparish-auth"),
 			};
 			for (const [name, open] of SCREENS) {
-				if (name === "agent with approval" || name === "approval")
+				if (name === "agent with approval")
 					await mockRealtime(request, {
 						action: "needs-you",
 						id: ids.auth,

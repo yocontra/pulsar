@@ -16,13 +16,12 @@ async function open(page: Page, id: string, width?: number) {
 	).toBeVisible();
 }
 async function fits(page: Page) {
-	const width = page.viewportSize()!.width;
 	const [h1, act] = [
 		(await bar(page).locator("h1").boundingBox())!,
 		(await actions(page).boundingBox())!,
 	];
 	expect(h1.x + h1.width).toBeLessThanOrEqual(act.x + 1);
-	expect(act.x + act.width).toBeLessThanOrEqual(width);
+	expect(act.x + act.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 async function shownActions(page: Page): Promise<string[]> {
 	const all = [

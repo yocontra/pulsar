@@ -37,7 +37,7 @@ function barMetrics(page: Page) {
 	});
 }
 
-test("platform styling, metrics, tab scroll/history, pushed hide, and status clearance", async ({
+test("platform styling, metrics, tab scroll/history, back button, pushed hide, and status clearance", async ({
 	page,
 	request,
 }, info) => {
@@ -70,7 +70,6 @@ test("platform styling, metrics, tab scroll/history, pushed hide, and status cle
 		"aria-label",
 		n > 0 ? `Needs You, ${n}` : "Needs You",
 	);
-
 	const top = page.locator("ion-nav > .ion-page:last-child");
 	await expect(top.locator("ion-title")).toHaveCount(0);
 	const rowMetrics = await top
@@ -85,6 +84,7 @@ test("platform styling, metrics, tab scroll/history, pushed hide, and status cle
 	const len = await page.evaluate(() => history.length);
 	await scrollTop(page, 300);
 	await tab(page, "needs").click();
+	await tab(page, "settings").click();
 	await tab(page, "settings").click();
 	expect(await page.evaluate(() => history.length)).toBe(len + 1);
 	await tab(page, "agents").click();
@@ -101,7 +101,8 @@ test("platform styling, metrics, tab scroll/history, pushed hide, and status cle
 		"aria-hidden",
 		"true",
 	);
-	await page.goBack();
+	await page.getByRole("button", { name: "Back" }).last().tap();
+	await expect(page).toHaveURL(/^http:\/\/[^/]+\/(#\/)?$/);
 	await expect(page.getByTestId("tabbar")).toBeInViewport();
 	await tab(page, "agents").click();
 	await expect.poll(() => scrollTop(page)).toBe(0);

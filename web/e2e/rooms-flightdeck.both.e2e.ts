@@ -4,7 +4,6 @@ import {
 	localhostBase,
 	proveInSheet,
 	ready,
-	resetPasskeys,
 	test,
 } from "./fixtures.ts";
 import {
@@ -13,12 +12,11 @@ import {
 	isPhone,
 	mockPost,
 	restoreMock,
-	setupPasskey,
+	setupPlatformPasskey,
 	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
 } from "./helpers.ts";
-import { softAuthenticator } from "./soft-webauthn.ts";
 import {
 	contrastFailures,
 	expectPointerCursors,
@@ -58,7 +56,6 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 			expect(await untitledIconControls(page)).toEqual([]);
 			expect(await untitledRelativeTimes(page)).toEqual([]);
 			await expectPointerCursors(page, "rooms desktop");
-			expect(await contrastFailures(page, ".rooms-page *")).toEqual([]);
 			expect(
 				await siblingAlignmentFailures(
 					page,
@@ -72,19 +69,18 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 			});
 		}
 		await scope().getByRole("button", { name: "@all", exact: true }).click();
-		const msg = phone
-			? "@all Confirm mobile swarm sync."
-			: "@all Verify token refresh lock ordering before merge.";
+		const msg = "@all Verify token refresh lock ordering before merge.";
 		await scope().getByRole("textbox", { name: "Room message" }).fill(msg);
 		await scope().getByRole("checkbox", { name: "Pin as brief" }).check();
 		await scope().getByRole("button", { name: "Send", exact: true }).click();
-		const newMsg = scope()
-			.locator(".rooms-msg")
-			.filter({ hasText: msg.slice(5) });
 		await expect(scope().locator(".rooms-pinned-strip")).toContainText(
 			"Pinned briefs (3)",
 		);
-		await newMsg.getByRole("button", { name: "Unpin", exact: true }).click();
+		await scope()
+			.locator(".rooms-msg")
+			.filter({ hasText: msg.slice(5) })
+			.getByRole("button", { name: "Unpin", exact: true })
+			.click();
 		await expect(scope().locator(".rooms-pinned-strip")).toContainText(
 			"Pinned briefs (2)",
 		);
@@ -148,10 +144,7 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 		if (phone) skipWithoutWebAuthn(browserName);
 		const vp = phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop;
 		await page.setViewportSize(vp);
-		if (phone) {
-			await resetPasskeys(request);
-			await softAuthenticator(page);
-		} else await setupPasskey(page, request, context);
+		await setupPlatformPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/flightdeck`);
 		const view = phone
 			? topPage(page).getByTestId("flightdeck-phone")

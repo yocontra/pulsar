@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { agentId, expect, ready, test } from "./fixtures.ts";
+import { agentId, expect, test } from "./fixtures.ts";
 import {
 	expectNoHorizontalOverflow,
 	isPhone,
@@ -12,27 +12,22 @@ import {
 async function openCtrl(
 	page: Page,
 	phone: boolean,
-	menuName: string,
-	btnName: string,
+	name: string,
 	sheetId: string,
 	dialogRe: RegExp,
+	menuName = name,
 ) {
 	if (phone) {
 		await page.getByRole("button", { name: "More" }).last().click();
 		await page.getByRole("menuitem", { name: menuName }).click();
 		return page.getByTestId(sheetId);
 	}
-	await page
-		.locator(".session-header")
-		.getByRole("button", { name: btnName })
-		.click();
+	await page.locator(".session-header").getByRole("button", { name }).click();
 	return page.getByRole("dialog", { name: dialogRe });
 }
 
 test.describe("Agent control, checkpoints & attribution", () => {
-	test.afterEach(async ({ request }) => {
-		await restoreMock(request);
-	});
+	test.afterEach(({ request }) => restoreMock(request));
 
 	test("Launch Draft profile chips, Auto machine, .env hints, and fold continuity", async ({
 		page,
@@ -41,9 +36,7 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		const phone = isPhone();
 		if (phone) await page.setViewportSize(VIEWPORTS.duoCover);
 		await withMockSession(page, request);
-		await page.evaluate(() => {
-			location.hash = "#/new";
-		});
+		await page.evaluate(() => (location.hash = "#/new"));
 		const profiles = page.getByRole("group", { name: "Launch profiles" });
 		await page.getByTestId("launch-project").click();
 		await page.getByRole("option", { name: /apparish/ }).click();
@@ -73,13 +66,19 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		}
 	});
 
-	test("Lineage, Scripts, Fork, Checkpoints rewind, manage_agent card, Archive, and Settings", async ({
+	test("Lineage, rolling summaries, Scripts, Fork, Checkpoints rewind, manage_agent, Archive, and Settings", async ({
 		page,
 		request,
 	}) => {
 		const phone = isPhone();
 		if (phone) await page.setViewportSize(VIEWPORTS.mini);
 		await withMockSession(page, request);
+		await expect(
+			page
+				.getByText("Auditing billing webhook idempotency & PR #1402 edge cases")
+				.first(),
+		).toBeVisible();
+
 		const codexId = await agentId(
 			request,
 			"name=codex@apparish machine=studio",
@@ -88,21 +87,22 @@ test.describe("Agent control, checkpoints & attribution", () => {
 			phone
 				? page.locator(".p-nav-title h1").last()
 				: page.locator(".session-header h1");
-		await page.evaluate((id) => {
-			location.hash = `#/a/${encodeURIComponent(id)}`;
-		}, codexId);
+		await page.evaluate(
+			(id) => (location.hash = `#/a/${encodeURIComponent(id)}`),
+			codexId,
+		);
 		await page
 			.getByRole("button", { name: /Forked from apparish-auth/ })
 			.click();
 		await expect(titleLoc()).toHaveText("apparish-auth");
-		await page.evaluate((id) => {
-			location.hash = `#/a/${encodeURIComponent(id)}`;
-		}, codexId);
+		await page.evaluate(
+			(id) => (location.hash = `#/a/${encodeURIComponent(id)}`),
+			codexId,
+		);
 
 		const scripts = await openCtrl(
 			page,
 			phone,
-			"Scripts",
 			"Scripts",
 			"control-scripts-sheet",
 			/Scripts · codex@apparish/,
@@ -114,10 +114,10 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		const cp = await openCtrl(
 			page,
 			phone,
-			"Checkpoints & rewind",
 			"Checkpoints",
 			"control-checkpoints-sheet",
 			/Checkpoints · codex@apparish/,
+			"Checkpoints & rewind",
 		);
 		await cp.getByLabel("Checkpoint label").fill("Snapshot");
 		await cp.getByRole("button", { name: "Create checkpoint" }).click();
@@ -143,9 +143,7 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		await forkCp.getByRole("button", { name: /Fork agent/ }).click();
 		await expect(titleLoc()).toHaveText(forkName);
 		if (phone) {
-			await page.evaluate(() => {
-				location.hash = "#/";
-			});
+			await page.evaluate(() => (location.hash = "#/"));
 			await page
 				.getByRole("button", { name: "Unarchive billing-cleanup", exact: true })
 				.click();
@@ -159,9 +157,10 @@ test.describe("Agent control, checkpoints & attribution", () => {
 			agent: "apparish-auth",
 		});
 		const authId = await agentId(request, "name=apparish-auth machine=studio");
-		await page.evaluate((id) => {
-			location.hash = `#/a/${encodeURIComponent(id)}`;
-		}, authId);
+		await page.evaluate(
+			(id) => (location.hash = `#/a/${encodeURIComponent(id)}`),
+			authId,
+		);
 		await expect(
 			page
 				.getByRole("article", { name: /pulsar\.manage_agent/ })
@@ -188,15 +187,5 @@ test.describe("Agent control, checkpoints & attribution", () => {
 			.getByRole("button", { name: "Delete profile Nightly Verifier" })
 			.click();
 		await expect(dialog.getByText("Nightly Verifier")).toHaveCount(0);
-	});
-
-	test("Rolling summaries appear on Home", async ({ page }) => {
-		await page.setViewportSize(isPhone() ? VIEWPORTS.mini : VIEWPORTS.desktop);
-		await ready(page);
-		await expect(
-			page
-				.getByText("Auditing billing webhook idempotency & PR #1402 edge cases")
-				.first(),
-		).toBeVisible();
 	});
 });

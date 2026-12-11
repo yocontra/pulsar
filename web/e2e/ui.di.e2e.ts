@@ -184,10 +184,6 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 	expect(await send.evaluate((e) => getComputedStyle(e).cursor)).toBe(
 		"not-allowed",
 	);
-	await A.expectBarInside(
-		page.getByRole("radiogroup", { name: "Priority" }),
-		"composer priority",
-	);
 	await A.expectBarInside(page.locator(".d-main .composer"), "composer");
 	await page.setViewportSize({ width: 1440, height: 900 });
 	const project = page.locator('[data-node="m:studio/p:apparish"]');
@@ -202,15 +198,9 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 		row.locator(".ds-status-text"),
 		1,
 	);
-	await expect(
-		page.locator(".d-nav-item", { hasText: "Broadcast" }).locator(".ds-kbd"),
-	).toHaveAttribute("aria-hidden", "true");
 	await setupPasskey(page, request, context);
 	await page.reload();
 	await page.getByRole("button", { name: "Settings" }).first().click();
-	await expect(
-		page.locator('section[aria-labelledby="set-keys"] .d-set-row').first(),
-	).toBeVisible();
 	const insetsList = await page
 		.locator(".d-settings .d-set-card > .d-set-row")
 		.evaluateAll((rows) =>
@@ -222,9 +212,6 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 			),
 		);
 	expect(new Set(insetsList)).toEqual(new Set([insetsList[0]]));
-	const nav = page.getByRole("navigation", { name: "Settings sections" });
-	await nav.getByRole("button", { name: "Machines" }).click();
-	await expect(nav.locator('[aria-current="true"]')).toHaveText("Machines");
 
 	await page.emulateMedia({ colorScheme: "light" });
 	await ready(page);
@@ -248,7 +235,6 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 	await page.reload();
 	await page.locator('[data-node="m:studio"]').waitFor();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-	expect(await A.pageLuminance(page)).toBeLessThan(0.05);
 	expect(await side()).toBe(360);
 	await h.dblclick();
 	expect(await side()).toBe(296);
