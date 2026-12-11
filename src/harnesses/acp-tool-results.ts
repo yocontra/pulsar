@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { SessionUpdate, ToolCallContent } from "@agentclientprotocol/sdk";
-import { toolPath } from "../transcripts/describe.ts";
+import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
+import { permitsFileEdit, toolPath } from "../transcripts/describe.ts";
 import { MAX_PENDING_CALLS } from "../transcripts/summary.ts";
-import type { TranscriptEvent } from "../transcripts/types.ts";
+import type { RecordedEdit, TranscriptEvent } from "../transcripts/types.ts";
 import { hash as childKey } from "./acp-child-index.ts";
 import { acpContentText } from "./acp-content.ts";
-import { completedEdits, snapshotChanges } from "./acp-edit-results.ts";
 import type { AcpMediaRef, AcpMediaWriter } from "./acp-media.ts";
 import { vibeSpawnId } from "./acp-vibe-children.ts";
 import { antigravityToolInput } from "./antigravity-steps.ts";
@@ -15,6 +15,114 @@ type Update = Extract<
 	SessionUpdate,
 	{ sessionUpdate: "tool_call" | "tool_call_update" }
 >;
+type ToolEvent = Omit<TranscriptEvent, "ts"> & { acpImages?: AcpMediaRef[] };
+interface SnapshotChange {
+	edit: RecordedEdit;
+	emptyAfter: boolean;
+	deleteOnly: boolean;
+}
+interface ToolState {
+	callEventId: string;
+	name: string;
+	title: string;
+	rawInput?: unknown;
+	path?: string;
+	inputTruncated: boolean;
+	content: string;
+	changes?: SnapshotChange[];
+	attachments?: AcpMediaRef[];
+	raw: string;
+	kind?: Update["kind"];
+	exitCode?: number;
+	permissionScope?: symbol;
+}
+
+/** ACP v1 diff fields describe complete snapshots; compute bounded patches up front. */
+function snapshotChanges(content: ToolCallContent[], limit: number) {
+	const changes: SnapshotChange[] = [];
+	let work = 256 * 1024;
+	const deadline = performance.now() + 50;
+	let hasDiff = false,
+		bytes = Math.min(limit, 32 * 1024),
+		rows = 512;
+	for (const block of content) {
+		if (block.type !== "diff") continue;
+		hasDiff = true;
+		const { path, oldText: old, newText: next } = block;
+		if (
+			typeof path !== "string" ||
+			!path ||
+			path.length > 4096 ||
+			/\p{Cc}/u.test(path) ||
+			(old != null && typeof old !== "string") ||
+			(typeof next !== "string" && next !== null) ||
+			(old == null && next == null) ||
+			(old === next && old !== "")
+		)
+			continue;
+		const before = old ?? "",
+			after = next ?? "";
+		const pathBytes = Buffer.byteLength(path);
+		if (pathBytes > bytes) break;
+		bytes -= pathBytes;
+		const edit: RecordedEdit = {
+			path,
+			status: old == null ? "added" : "modified",
+		};
+		if (
+			before !== after &&
+			bytes > 0 &&
+			rows > 0 &&
+			before.length + after.length <= work &&
+			performance.now() < deadline
+		) {
+			work -= before.length + after.length;
+			const patch = createTwoFilesPatch(
+				"",
+				"",
+				before,
+				after,
+				undefined,
+				undefined,
+				{
+					headerOptions: OMIT_HEADERS,
+					context: 3,
+					maxEditLength: 512,
+					timeout: Math.max(1, deadline - performance.now()),
+				},
+			);
+			const size = patch ? Buffer.byteLength(patch) : 0;
+			const count = patch ? patch.split("\n").length - 1 : 0;
+			if (patch && patch.length <= bytes && count <= rows && size <= bytes) {
+				edit.patch = patch;
+				bytes -= size;
+				rows -= count;
+			}
+		}
+		changes.push({
+			edit,
+			emptyAfter: after === "",
+			deleteOnly: next === null || (old === "" && next === ""),
+		});
+		if (changes.length === 32) break;
+	}
+	return hasDiff ? changes : undefined;
+}
+
+function completedEdits(
+	changes: SnapshotChange[] | undefined,
+	kind: string | null | undefined,
+) {
+	if (!changes || !permitsFileEdit(kind)) return;
+	const edits: RecordedEdit[] = [];
+	for (const { edit, emptyAfter, deleteOnly } of changes) {
+		if (kind === "delete") {
+			if (emptyAfter && edit.status !== "added")
+				edits.push({ ...edit, status: "deleted" });
+		} else if (!deleteOnly) edits.push(edit);
+	}
+	return edits;
+}
 
 /** Keep attachments with their call even if the provider sends completion later. */
 export function acpToolMedia(
@@ -35,18 +143,18 @@ export function acpToolMedia(
 function readableContent(items: ToolCallContent[], limit: number): string {
 	let text = "";
 	for (const item of items) {
-		let part = "";
-		if (item.type === "diff") {
-			part = [
-				item.path.slice(0, limit),
-				"---",
-				item.oldText?.slice(0, limit) ?? "",
-				"+++",
-				item.newText?.slice(0, limit) ?? "",
-			].join("\n");
-		} else if (item.type === "content") {
-			part = acpContentText(item.content);
-		}
+		const part =
+			item.type === "diff"
+				? [
+						item.path.slice(0, limit),
+						"---",
+						item.oldText?.slice(0, limit) ?? "",
+						"+++",
+						item.newText?.slice(0, limit) ?? "",
+					].join("\n")
+				: item.type === "content"
+					? acpContentText(item.content)
+					: "";
 		if (!part) continue;
 		text += (text ? "\n" : "") + part.slice(0, limit + 1 - text.length);
 		if (text.length > limit) break;
@@ -54,35 +162,14 @@ function readableContent(items: ToolCallContent[], limit: number): string {
 	return text;
 }
 
-interface ToolState {
-	callEventId: string;
-	name: string;
-	title: string;
-	rawInput?: unknown;
-	path?: string;
-	inputTruncated: boolean;
-	content: string;
-	changes?: ReturnType<typeof snapshotChanges>;
-	attachments?: AcpMediaRef[];
-	raw: string;
-	kind?: Update["kind"];
-	exitCode?: number;
-	permissionScope?: symbol;
-}
-
-type ToolEvent = Omit<TranscriptEvent, "ts"> & { acpImages?: AcpMediaRef[] };
-
-// Reserve the prefix too, so a short provider ID cannot impersonate a hashed ID.
-function scopedCallId(raw: string) {
-	return raw.length <= 500 && !raw.startsWith("acp-hash:")
+const scopedCallId = (raw: string) =>
+	raw.length <= 500 && !raw.startsWith("acp-hash:")
 		? raw
 		: `acp-hash:${createHash("sha256").update(raw).digest("hex")}`;
-}
 
 /** ACP updates replace individual fields. A completion can carry only its status. */
 export class AcpToolResults {
 	private readonly pending = new Map<string, ToolState>();
-
 	private readonly limit: number;
 	private readonly pendingLimit: number;
 
@@ -150,12 +237,12 @@ export class AcpToolResults {
 		if (update.rawOutput != null) {
 			const raw = update.rawOutput;
 			const shell = state.kind === "execute" || name === "run_command";
-			const structured =
+			const rec =
 				shell && raw && typeof raw === "object" && !Array.isArray(raw)
 					? (raw as Record<string, unknown>)
 					: null;
-			const output = structured?.output ?? structured?.text;
-			const code = structured?.exitCode ?? structured?.exit_code;
+			const output = rec?.output ?? rec?.text;
+			const code = rec?.exitCode ?? rec?.exit_code;
 			state.exitCode =
 				typeof code === "number" && Number.isSafeInteger(code)
 					? code
@@ -229,7 +316,7 @@ export class AcpToolResults {
 					...(done && detail && { detail }),
 					input,
 					done,
-					...(state.inputTruncated ? { truncated: true } : {}),
+					...(state.inputTruncated && { truncated: true }),
 				},
 			});
 		}
@@ -246,7 +333,7 @@ export class AcpToolResults {
 			role: "tool",
 			kind: "tool_result",
 			text: text.slice(0, this.limit),
-			...(state.attachments?.length ? { acpImages: state.attachments } : {}),
+			...(state.attachments?.length && { acpImages: state.attachments }),
 			tool: {
 				name,
 				...provider,

@@ -29,6 +29,7 @@ export interface AcpSteerPrompt {
 
 export interface AcpSteerTurn {
 	prompt?: AcpSteerPrompt;
+	promptRecorded?: true;
 	providerPromptInFlight?: boolean;
 	gooseRunId?: string;
 	cancelled: boolean;
@@ -98,8 +99,6 @@ export interface AcpSteerHost {
 	unconfirmedHandoff(messageId: string, reason: string): void;
 	refreshCapabilities(): void;
 	drainQueue(): void;
-	checkDiracWhisper(): Promise<void> | undefined;
-	finishDiracWhisper(phase: "injected" | "later" | "uncertain"): void;
 }
 
 export function versionAtLeast(actual: string | undefined, minimum: number[]) {
@@ -108,11 +107,17 @@ export function versionAtLeast(actual: string | undefined, minimum: number[]) {
 		?.slice(1)
 		.map(Number);
 	if (!parts) return false;
-	const difference = parts.findIndex((part, index) => part !== minimum[index]);
-	return difference === -1 || parts[difference]! > minimum[difference]!;
+	const diff = parts.findIndex((part, i) => part !== minimum[i]);
+	return diff === -1 || parts[diff]! > minimum[diff]!;
 }
 
 export type AcpSteeringProtocol = "host-owned" | "omp" | "goose" | "vibe";
+
+const HOST_OWNED_MIN: Record<string, number[]> = {
+	"@agentclientprotocol/codex-acp": [2, 12, 0],
+	"@agentclientprotocol/claude-agent-acp": [0, 110, 0],
+	OpenCode: [2, 3, 0],
+};
 
 export function acpSteeringProtocol(
 	initialized: InitializeResponse,
@@ -132,17 +137,9 @@ export function acpSteeringProtocol(
 	if (steering?.supported !== true) return undefined;
 	if (info?.name === "omp" && versionAtLeast(info.version, [19, 1, 1]))
 		return "omp";
-	// The general capability also exists in releases that start a detached
-	// turn when steering races with completion. Require a verified version.
-	const minimum =
-		info?.name === "@agentclientprotocol/codex-acp"
-			? [2, 12, 0]
-			: info?.name === "@agentclientprotocol/claude-agent-acp"
-				? [0, 110, 0]
-				: info?.name === "OpenCode"
-					? [2, 3, 0]
-					: undefined;
-	if (minimum && versionAtLeast(info?.version, minimum)) return "host-owned";
+	// Require a verified version because earlier adapters can start a detached turn.
+	const min = info?.name ? HOST_OWNED_MIN[info.name] : undefined;
+	return min && versionAtLeast(info?.version, min) ? "host-owned" : undefined;
 }
 
 /** Standard ACP errors that explicitly refuse a prompt before a turn starts. */
@@ -173,33 +170,7 @@ export function gooseRunRejected(error: unknown, run: string) {
 	);
 }
 
-function takeSteerPrompt(
-	host: AcpSteerHost,
-	index: number,
-	requireConnection = true,
-) {
-	const prompt = host.queue[index];
-	if (
-		!prompt?.messageId ||
-		(requireConnection && (!host.connection || !host.sessionId))
-	)
-		return null;
-	host.queue.splice(index, 1);
-	return { prompt, messageId: prompt.messageId };
-}
-
-function requeueSteerPrompt(
-	host: AcpSteerHost,
-	index: number,
-	prompt: AcpSteerPrompt,
-	clearImages = false,
-) {
-	prompt.urgent = undefined;
-	if (clearImages) delete prompt.verifiedImages;
-	host.queue.splice(index, 0, prompt);
-}
-
-const turnStillActive = (host: AcpSteerHost, turn: AcpSteerTurn) =>
+const turnActive = (host: AcpSteerHost, turn: AcpSteerTurn) =>
 	!host.stopping &&
 	host.turn === turn &&
 	!turn.cancelled &&
@@ -222,13 +193,20 @@ async function runSteerAttempt(
 		}) => Promise<boolean | undefined>;
 	},
 ) {
-	const taken = takeSteerPrompt(host, index, opts.requireConnection ?? true);
-	if (!taken) return;
-	const { prompt, messageId } = taken;
+	const prompt = host.queue[index];
+	if (
+		!prompt?.messageId ||
+		((opts.requireConnection ?? true) && (!host.connection || !host.sessionId))
+	)
+		return;
+	const { messageId } = prompt;
+	host.queue.splice(index, 1);
 	let keepReceived = false;
 	const requeue = () => {
 		if (host.stopping) return false;
-		requeueSteerPrompt(host, index, prompt, opts.clearImagesOnRequeue);
+		prompt.urgent = undefined;
+		if (opts.clearImagesOnRequeue) delete prompt.verifiedImages;
+		host.queue.splice(index, 0, prompt);
 		keepReceived = true;
 		return true;
 	};
@@ -240,15 +218,17 @@ async function runSteerAttempt(
 		);
 	};
 	try {
-		const res = await opts.run({
-			prompt,
-			messageId,
-			connection: host.connection!,
-			sessionId: host.sessionId!,
-			requeue,
-			failStopping,
-		});
-		if (res === true) keepReceived = true;
+		if (
+			(await opts.run({
+				prompt,
+				messageId,
+				connection: host.connection!,
+				sessionId: host.sessionId!,
+				requeue,
+				failStopping,
+			})) === true
+		)
+			keepReceived = true;
 	} finally {
 		if (!keepReceived) host.received.delete(messageId);
 	}
@@ -273,30 +253,24 @@ export async function steerDirac(
 				...process.env,
 				...host.options.env,
 			});
-			if (!journal || !turnStillActive(host, turn)) {
+			if (!journal || !turnActive(host, turn)) {
 				if (host.stopping) failStopping();
 				else requeue();
 				return;
 			}
 			try {
-				const reservation = await host.daemon.call<{ ok: boolean }>(
+				const res = await host.daemon.call<{ ok: boolean }>(
 					"acp.steer",
 					{ messageId, phase: "reserve" },
 					4000,
 				);
-				if (!reservation.ok) return;
+				if (!res.ok) return;
 			} catch {
 				requeue();
 				return;
 			}
-			if (host.stopping) {
-				failStopping();
-				return;
-			}
-			if (!turnStillActive(host, turn)) {
-				requeue();
-				return;
-			}
+			if (host.stopping) return void failStopping();
+			if (!turnActive(host, turn)) return void requeue();
 			host.diracInput = { turn, prompt, sent: new Map(), journal, checks: 0 };
 			try {
 				await connection.agent.notify("dev.dirac/whisper", {
@@ -304,7 +278,7 @@ export async function steerDirac(
 					text: prompt.text,
 				});
 			} catch {
-				host.finishDiracWhisper("uncertain");
+				finishDiracWhisper(host, "uncertain");
 			}
 			// `received` stays until finishDiracWhisper completes.
 			return true;
@@ -320,25 +294,22 @@ export function checkDiracWhisper(host: AcpSteerHost) {
 	input.checks++;
 	const text = input.prompt.text.trim();
 	const ids = new Set(input.sent.keys());
+	const env = { ...process.env, ...host.options.env };
 	input.checking = (async () => {
 		const receipt = await diracWhisperReceipt(input.journal, text, ids);
 		if (receipt) return receipt;
-		// A later turn can have a new native task in the same ACP session.
-		const current = await diracTaskJournal(session, host.options.cwd, {
-			...process.env,
-			...host.options.env,
-		});
+		const current = await diracTaskJournal(session, host.options.cwd, env);
 		return current && current !== input.journal
 			? diracWhisperReceipt(current, text, ids)
 			: false;
 	})()
 		.then((proven) => {
 			if (host.diracInput !== input) return;
-			if (proven) host.finishDiracWhisper(input.sent.get(proven)!);
+			if (proven) finishDiracWhisper(host, input.sent.get(proven)!);
 			else if (input.checks < 5 && !input.timer)
 				input.timer = setTimeout(() => {
 					input.timer = undefined;
-					host.checkDiracWhisper();
+					checkDiracWhisper(host);
 				}, 250);
 		})
 		.finally(() => {
@@ -358,9 +329,7 @@ export function finishDiracWhisper(
 	clearTimeout(input.deadline);
 	const { prompt } = input,
 		messageId = prompt.messageId!;
-	if (phase !== "uncertain") {
-		host.recordSteeredPrompt(input.turn, prompt);
-	}
+	if (phase !== "uncertain") host.recordSteeredPrompt(input.turn, prompt);
 	host.received.delete(messageId);
 	host.saveReceipt(messageId, {
 		method: "acp.steer",
@@ -388,7 +357,7 @@ export async function steerQwen(
 					content,
 					{ ...process.env, ...host.options.env },
 				);
-				if (item && turnStillActive(host, turn)) {
+				if (item && turnActive(host, turn)) {
 					host.qwenInput = { item, prompt, turn };
 					submitted = true;
 					const pending = item;
@@ -413,14 +382,12 @@ export async function steerQwen(
 					}
 				}
 			} catch {
-				/* The regular prompt still owns input that was never drained. */
+				/* Regular prompt still owns input that was never drained. */
 			} finally {
 				if (host.qwenInput?.item === item) host.qwenInput = undefined;
 				await item?.close();
 			}
 			if (result === "unclaimed" && submitted) {
-				// A late drain carries no turn ID. Let it return empty even if a
-				// different turn starts with another urgent message.
 				host.qwenSteering = false;
 				host.refreshCapabilities();
 			}
@@ -455,10 +422,7 @@ export async function steerPi(
 		requireConnection: false,
 		stoppingFailReason: "ACP session closed before delivery",
 		run: async ({ prompt, messageId, requeue, failStopping }) => {
-			const resumeRegular = () => {
-				if (host.stopping) failStopping();
-				else requeue();
-			};
+			const fallback = () => (host.stopping ? failStopping() : requeue());
 			try {
 				const reserved = await host.daemon.call<{ ok: boolean }>(
 					"acp.pi.steer",
@@ -466,19 +430,12 @@ export async function steerPi(
 					4000,
 				);
 				if (!reserved.ok) return false;
-				if (
-					host.turn !== turn ||
-					turn.cancelled ||
-					host.stopping ||
-					!piHost.canSubmit
-				) {
-					resumeRegular();
+				if (!turnActive(host, turn) || !piHost.canSubmit) {
+					fallback();
 					return !host.stopping;
 				}
 			} catch {
-				// No native submission was attempted. Even if the reservation
-				// reply was lost, this bridge still owns the regular fallback.
-				resumeRegular();
+				fallback();
 				return !host.stopping;
 			}
 			const finish = (phase: "injected" | "later" | "uncertain") => {
@@ -497,7 +454,7 @@ export async function steerPi(
 				},
 			);
 			if (result === "idle") {
-				resumeRegular();
+				fallback();
 				return !host.stopping;
 			}
 			if (result === "retained") return true;
@@ -521,7 +478,7 @@ export async function steerProtocol(
 			try {
 				const content = await host.preparePrompt(prompt);
 				if (host.stopping) throw new Error("ACP session is closing");
-				if (!turnStillActive(host, turn)) return requeue();
+				if (!turnActive(host, turn)) return requeue();
 				const inputId = protocol === "vibe" ? randomUUID() : undefined;
 				const refuseUsageSteer = inputId
 					? host.vibeUsage?.expectSteer(inputId)
@@ -552,13 +509,12 @@ export async function steerProtocol(
 						stopWaitingOnCancel: true,
 					},
 				);
-				if (
-					run
-						? result?.runId === run &&
-							typeof result.messageId === "string" &&
-							/^steer_[0-9a-f-]{36}$/.test(result.messageId)
-						: result?.outcome === "injected"
-				) {
+				const ok = run
+					? result?.runId === run &&
+						typeof result.messageId === "string" &&
+						/^steer_[0-9a-f-]{36}$/.test(result.messageId)
+					: result?.outcome === "injected";
+				if (ok) {
 					host.recordSteeredPrompt(turn, prompt);
 					host.receipt(messageId, true, undefined, true);
 				} else if (
@@ -578,7 +534,6 @@ export async function steerProtocol(
 				}
 			} catch (error) {
 				if (run && gooseRunRejected(error, run) && requeue()) return true;
-				// The request may already have been applied. Never replay it.
 				if (submitted)
 					host.unconfirmedHandoff(
 						messageId,
@@ -592,8 +547,7 @@ export async function steerProtocol(
 	});
 }
 
-/** Antigravity documents concurrent prompts as steering. One request owns
- * the input even if the provider naturally crosses a turn boundary. */
+/** Antigravity documents concurrent prompts as steering. */
 export async function steerAntigravity(
 	host: AcpSteerHost,
 	index: number,
@@ -605,7 +559,7 @@ export async function steerAntigravity(
 			try {
 				const content = await host.preparePrompt(prompt);
 				if (host.stopping) throw new Error("ACP session is closing");
-				if (!turnStillActive(host, turn)) return requeue();
+				if (!turnActive(host, turn)) return requeue();
 				host.recordTurnPrompt(turn);
 				host.writeBlock(turn);
 				turn.block = undefined;
