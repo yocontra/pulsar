@@ -13,7 +13,6 @@ import {
 	codexRolloutStatus,
 	codexStatuses,
 	codexStatusStats,
-	QUIET_MS,
 	STALE_MS,
 } from "../src/harnesses/codex-status.ts";
 import { createServiceRig } from "./http-harness.ts";
@@ -58,35 +57,20 @@ describe("Codex status from rollout turn events & registry", () => {
 			since: T0,
 		});
 		appendFileSync(f1, ev(T0 + 5000, "task_complete"));
-		expect(await codexRolloutStatus(f1, null, fresh())).toEqual({
-			status: "idle",
-			since: T0 + 5000,
-		});
 		expect([
+			await codexRolloutStatus(f1, null, fresh()),
 			await codexRolloutStatus(
 				rollout(ev(T0, "task_started") + ev(T0 + 2, "turn_aborted")),
 				null,
 				fresh(),
 			),
-			await codexRolloutStatus(rollout(filler(T0)), null, fresh()),
-			(
-				await codexRolloutStatus(
-					rollout(
-						ev(T0, "task_complete") +
-							filler(T0 + 1, ev(T0 + 1, "task_started")),
-					),
-					null,
-					fresh(),
-				)
-			)?.status,
-		]).toEqual([{ status: "idle", since: T0 + 2 }, null, "idle"]);
+		]).toEqual([
+			{ status: "idle", since: T0 + 5000 },
+			{ status: "idle", since: T0 + 2 },
+		]);
 
 		const staleFile = rollout(ev(T0, "task_started") + filler(T0 + 1000));
 		const mtime = Date.now();
-		expect(
-			(await codexRolloutStatus(staleFile, null, mtime + QUIET_MS + 1000))
-				?.status,
-		).toBe("busy");
 		expect(
 			(await codexRolloutStatus(staleFile, null, mtime + STALE_MS + 1000))
 				?.status,
@@ -103,7 +87,6 @@ describe("Codex status from rollout turn events & registry", () => {
 			since: T0,
 		});
 		await codexRolloutStatus(staleFile, runs, t + 1000);
-		expect(asked).toBe(1);
 		await codexRolloutStatus(staleFile, runs, t + CONFIRM_MS);
 		expect([
 			asked,

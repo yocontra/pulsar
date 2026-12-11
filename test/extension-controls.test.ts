@@ -3,36 +3,6 @@ import { answerControl } from "../src/extension.ts";
 
 describe("extension control requests", () => {
 	test("commands, pi model/effort selection & command execution rules", async () => {
-		expect(
-			await answerControl(
-				{ kind: "commands" },
-				{
-					pi: {
-						getCommands: () => [
-							{
-								name: "skill:tidy",
-								description: "Tidy",
-								source: "skill",
-								sourceInfo: { path: "/w/SKILL.md" },
-							},
-						],
-					},
-					ctx: undefined,
-					harness: "pi",
-				},
-			),
-		).toEqual({
-			result: "ok",
-			commands: [
-				{
-					name: "skill:tidy",
-					description: "Tidy",
-					source: "skill",
-					path: "/w/SKILL.md",
-				},
-			],
-		});
-
 		const base = {
 			id: "same",
 			provider: "a",
@@ -51,6 +21,14 @@ describe("extension control requests", () => {
 			ctx,
 			harness: "pi",
 			pi: {
+				getCommands: () => [
+					{
+						name: "skill:tidy",
+						description: "Tidy",
+						source: "skill",
+						sourceInfo: { path: "/w/SKILL.md" },
+					},
+				],
 				setModel: async (selected: typeof base) => {
 					ctx.model = selected;
 					return true;
@@ -63,15 +41,18 @@ describe("extension control requests", () => {
 		};
 		const run = (line: string) =>
 			answerControl({ kind: "setting", line }, host);
+		const catalog = (await answerControl({ kind: "commands" }, host))
+			.commands as {
+			name: string;
+			argumentChoices?: { value: string }[];
+		}[];
+		expect(catalog.find((c) => c.name === "skill:tidy")).toMatchObject({
+			path: "/w/SKILL.md",
+		});
 		expect(
-			(
-				(await answerControl({ kind: "commands" }, host)).commands as {
-					name: string;
-					argumentChoices: { value: string }[];
-				}[]
-			)
+			catalog
 				.find((c) => c.name === "effort")
-				?.argumentChoices.map((c) => c.value),
+				?.argumentChoices?.map((c) => c.value),
 		).not.toContain("medium");
 		expect([
 			await run("/model b/same"),
@@ -191,28 +172,32 @@ describe("extension control requests", () => {
 				vHost,
 			);
 		expect(await read()).toEqual({ result: "ok", mode: "default", vibe: true });
-		expect(await set("plan")).toEqual({ result: "ok", mode: "plan" });
-		expect(await set("default")).toEqual({ result: "ok", mode: "default" });
-		expect(await set("vibe")).toEqual({ result: "ok", mode: "vibe" });
-		expect(await set("plan")).toMatchObject({ result: "failed", mode: "vibe" });
-		expect(await set("default")).toEqual({ result: "ok", mode: "default" });
-		code = "busy";
-		expect(await set("vibe")).toMatchObject({ result: "busy" });
-		code = "disabled";
-		expect(await set("vibe")).toMatchObject({ result: "unsupported" });
-		code = undefined;
-		unchanged = true;
-		expect(await set("vibe")).toMatchObject({ result: "failed" });
+		for (const [m, nextCode, nextUnchanged, want] of [
+			["plan", undefined, false, { result: "ok", mode: "plan" }],
+			["default", undefined, false, { result: "ok", mode: "default" }],
+			["vibe", undefined, false, { result: "ok", mode: "vibe" }],
+			["plan", undefined, false, { result: "failed", mode: "vibe" }],
+			["default", undefined, false, { result: "ok", mode: "default" }],
+			["vibe", "busy", false, { result: "busy" }],
+			["vibe", "disabled", false, { result: "unsupported" }],
+			["vibe", undefined, true, { result: "failed" }],
+		] as const) {
+			code = nextCode;
+			unchanged = nextUnchanged;
+			expect(await set(m)).toMatchObject(want);
+		}
 		state.goal.status = "paused";
-		expect([await read(), await set("default")]).toMatchObject([
-			{ mode: "goal", canSwitch: false },
-			{ result: "unsupported", mode: "goal" },
-		]);
-		expect(
+		expect([
+			await read(),
+			await set("default"),
 			await answerControl(
 				{ kind: "mode.get" },
 				{ pi: {}, ctx: {}, harness: "pi" },
 			),
-		).toMatchObject({ result: "unsupported" });
+		]).toMatchObject([
+			{ mode: "goal", canSwitch: false },
+			{ result: "unsupported", mode: "goal" },
+			{ result: "unsupported" },
+		]);
 	});
 });

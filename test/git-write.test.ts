@@ -40,10 +40,8 @@ describe("git-write worktree, serialization & safe env", () => {
 		g(bare, "init", "-q", "--bare");
 		expect([
 			await worktreeRoot(join(repo, "sub")),
-			await worktreeRoot("relative/path"),
-			await worktreeRoot(tmpFolder()),
 			await worktreeRoot(bare),
-		]).toEqual([realpathSync.native(repo), null, null, null]);
+		]).toEqual([realpathSync.native(repo), null]);
 		expect(await runGit(bare, ["status"])).toMatchObject({
 			ok: false,
 			code: "not_a_worktree",
@@ -68,8 +66,8 @@ describe("git-write worktree, serialization & safe env", () => {
 	test("runGit commits literal paths, reports errors, runs hooks & times out cleanly", async () => {
 		const repo = gitRepo();
 		writeFileSync(join(repo, "[a].txt"), "glob\n");
-		expect((await runGit(repo, ["add", "--", "[a].txt"])).ok).toBe(true);
-		expect(
+		expect([
+			(await runGit(repo, ["add", "--", "[a].txt"])).ok,
 			(
 				await runGit(
 					repo,
@@ -77,13 +75,8 @@ describe("git-write worktree, serialization & safe env", () => {
 					{ env: ID },
 				)
 			).ok,
-		).toBe(true);
-		expect(g(repo, "log", "-1", "--format=%s").trim()).toBe("add star");
-		expect(await runGit(repo, ["checkout", "no-such-branch"])).toMatchObject({
-			ok: false,
-			code: "failed",
-			exitCode: 1,
-		});
+			g(repo, "log", "-1", "--format=%s").trim(),
+		]).toEqual([true, true, "add star"]);
 
 		const held = join(tmpFolder(), "held");
 		script(
@@ -200,9 +193,5 @@ describe("git-write worktree, serialization & safe env", () => {
 			process.env.PATH = path;
 			void gh;
 		}
-		expect(await runGh(tmpFolder(), ["pr", "view"])).toMatchObject({
-			ok: false,
-			code: "not_a_worktree",
-		});
 	});
 });

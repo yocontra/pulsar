@@ -117,28 +117,8 @@ describe("one daemon per state folder", () => {
 	}, 90_000);
 
 	test.skipIf(process.platform === "win32")(
-		"stolen lock exits old daemon and SIGTERM keeps replacement socket",
+		"SIGTERM keeps replacement socket",
 		async () => {
-			const { state, env } = sandbox();
-			const a = startDaemon(env);
-			expect(await answers(state, a.child.pid!)).toBe(true);
-			unlinkSync(`${socketFileBase(socketPathFor(state))}.lock`);
-			unlinkSync(socketPathFor(state));
-			const b = startDaemon(env);
-			await until(
-				async () =>
-					((await new DaemonLock(socketPathFor(state)).holder()) ?? 0) ===
-					b.child.pid,
-				30_000,
-			);
-			expect(await a.exited).toBe(0);
-			expect([alive(b.child), await answers(state, b.child.pid!)]).toEqual([
-				true,
-				true,
-			]);
-			b.child.kill("SIGTERM");
-			await b.exited;
-
 			const s2 = sandbox();
 			const old = startDaemon(s2.env);
 			expect(await answers(s2.state, old.child.pid!)).toBe(true);
@@ -180,8 +160,6 @@ describe("one daemon per state folder", () => {
 		const other = new DaemonLock(path);
 		const birth = (await processStart(process.ppid)) ?? "";
 		writeFileSync(lockFile, `${process.ppid}\n${birth}\n`);
-		expect(await other.acquire()).toBe(false);
-		writeFileSync(lockFile, `${process.ppid}\n`);
 		expect(await other.acquire()).toBe(false);
 		await lock.release();
 

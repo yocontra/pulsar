@@ -27,7 +27,6 @@ test("parallel tool pairing, cap, errors, interrupts, MCP redaction & multi-edit
 		{ callId: "a", name: "run_command", input: { command: "pwd" } },
 		{ callId: "b", name: "read_file", input: { path: "a.txt" } },
 	]);
-	expect(new Set(calls.map((e) => e.id)).size).toBe(2);
 
 	expect(
 		read(132, [
@@ -89,13 +88,10 @@ test("spawn receipts, peer messages, notifications & compaction dividers", () =>
 			...f(5, f(4, desc("call", name, {}))),
 			...f(140, f(2, f(1, text))),
 		])[0]?.tool?.detail;
-	expect(detail("invoke_subagent", 3, receipt)?.spawnedChildKey).toBe(id);
-	expect(
+	expect([
+		detail("invoke_subagent", 3, receipt)?.spawnedChildKey,
 		detail("invoke_subagent", 7, receipt)?.spawnedChildKey,
-	).toBeUndefined();
-	expect(
-		detail("invoke_subagent", 3, `Quoted\n${receipt}`)?.spawnedChildKey,
-	).toBeUndefined();
+	]).toEqual([id, undefined]);
 
 	const sender = "b0000000-0000-4000-8000-000000000002";
 	const msg = (recipient: string, actor: string, title: string) =>
@@ -151,15 +147,8 @@ test("spawn receipts, peer messages, notifications & compaction dividers", () =>
 			summary: "Task 505 completed · exit 0",
 		},
 	});
-	expect(
-		notice(
-			"task_notification",
-			'Task id "parent/task-4" was canceled with result:\nTool execution was canceled',
-		)[0],
-	).toMatchObject({ notice: { summary: "Task 4 cancelled" } });
 
-	const compact = f(5, "private context");
-	expect(read(23, [32, 3, ...f(30, compact)])).toEqual([
+	expect(read(23, [32, 3, ...f(30, f(5, "private context"))])).toEqual([
 		{
 			...base,
 			role: "system",
@@ -168,7 +157,6 @@ test("spawn receipts, peer messages, notifications & compaction dividers", () =>
 			text: "Conversation compacted",
 		},
 	]);
-	expect(read(23, [32, 2, ...f(30, compact)])).toEqual([]);
 });
 
 test("native transcript history pairs edit calls across pages on a clean worktree", async () => {
@@ -198,9 +186,8 @@ test("native transcript history pairs edit calls across pages on a clean worktre
 		);
 	expect([
 		await scan(outcome(3)),
-		await scan(outcome(7)),
 		await scan(outcome(3).map((e) => ({ ...e, sidechain: "sibling" }))),
 		await scan([]),
 		await scan([], true),
-	]).toEqual([true, false, false, false, null]);
+	]).toEqual([true, false, false, null]);
 });

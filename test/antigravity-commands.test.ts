@@ -146,30 +146,30 @@ test("native slash invocation targets exact skill, verified user, inbox & /usage
 		catalog.commands,
 		false,
 	);
-	expect(noInbox.find((e) => e.name === "my-skill")?.terminalOnly).toBe(true);
-	expect(
-		catalog.commands.find((e) => e.name === "my-skill"),
-	).not.toHaveProperty("path");
-	expect(
+	expect([
+		noInbox.find((e) => e.name === "my-skill")?.terminalOnly,
+		"path" in (catalog.commands.find((e) => e.name === "my-skill") ?? {}),
 		await run("/model", { ...target, model: "recorded-model" }),
-	).toMatchObject({
-		result: "ok",
-		detail: "Last recorded model: recorded-model",
-	});
-	expect([await run("/skills my"), await run("/help compact")]).toMatchObject([
+		await run("/skills my"),
+		(
+			await run("/my-skill", {
+				...target,
+				id: "antigravity:pid:42",
+				sessionId: "pid:42",
+			})
+		).result,
+		(await controls.run(target, "/my-skill without auth")).result,
+		(await run("/my-skill missing inbox", { ...target, registered: false }))
+			.result,
+	]).toMatchObject([
+		true,
+		false,
+		{ result: "ok", detail: "Last recorded model: recorded-model" },
 		{ result: "ok", detail: expect.stringContaining("/my-skill") },
-		{ result: "ok", detail: expect.stringContaining("terminal only") },
+		"unsupported",
+		"unsupported",
+		"unsupported",
 	]);
-	for (const r of [
-		await run("/my-skill", {
-			...target,
-			id: "antigravity:pid:42",
-			sessionId: "pid:42",
-		}),
-		await controls.run(target, "/my-skill without auth"),
-		await run("/my-skill missing inbox", { ...target, registered: false }),
-	])
-		expect(r.result).toBe("unsupported");
 
 	expect((await run("/my-skill verify the log")).via).toBe("inbox");
 	expect(calls[0]).toEqual([

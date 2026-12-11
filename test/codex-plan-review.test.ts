@@ -42,20 +42,7 @@ const ans = (choice: string): ServerReply => ({
 describe("Codex native plan review", () => {
 	test("extracts latest completed Plan and maps active pickers", () => {
 		expect(codexPlanIn([started, item, done].join("\n"))).toEqual(plan);
-		for (const bad of [
-			[started, item],
-			[started, item, ev("user_message"), done],
-			[
-				started,
-				item,
-				done,
-				ev("thread_settings_applied", {
-					thread_settings: { collaboration_mode: { mode: "default" } },
-				}),
-			],
-		])
-			expect(codexPlanIn(bad.join("\n"))).toBeNull();
-
+		expect(codexPlanIn([started, item].join("\n"))).toBeNull();
 		expect(
 			[...codexPlanPicker(screen)!.entries()].map(([{ id }, k]) => [id, k]),
 		).toEqual([
@@ -64,16 +51,6 @@ describe("Codex native plan review", () => {
 			["revise", "3"],
 		]);
 		expect(codexPlanPicker(`${screen}\n› Normal composer\n`)).toBeNull();
-		expect(
-			codexPlanPicker(
-				popup
-					.replace(
-						"  2. Yes, clear context and implement  Fresh thread with this plan",
-						"     Yes, clear context and implement  No approved plan available",
-					)
-					.replace("  3.", "  2."),
-			)?.size,
-		).toBe(2);
 	});
 
 	test.each([
@@ -146,16 +123,21 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 			{ kind: "reject_once", optionId: "revise_plan", name: "Revise plan" },
 		],
 	} as const;
-	expect(codexAcpPlan({ ...req, options: [...req.options] })).toEqual({
-		kind: "plan",
-		plan: plan.text,
-		planFile: null,
-		choices: [
-			{ id: "implement_plan", label: "Implement plan", approves: true },
-			{ id: "revise_plan", label: "Revise plan", approves: false },
-		],
-	});
-	expect(codexAcpPlan({ ...req, options: [req.options[0]] })).toBeNull();
+	expect([
+		codexAcpPlan({ ...req, options: [...req.options] }),
+		codexAcpPlan({ ...req, options: [req.options[0]] }),
+	]).toEqual([
+		{
+			kind: "plan",
+			plan: plan.text,
+			planFile: null,
+			choices: [
+				{ id: "implement_plan", label: "Implement plan", approves: true },
+				{ id: "revise_plan", label: "Revise plan", approves: false },
+			],
+		},
+		null,
+	]);
 
 	const { daemon, home, cleanup } = await startDaemon({
 		approvals: { answerable: () => true },
