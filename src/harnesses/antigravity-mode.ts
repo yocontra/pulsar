@@ -10,7 +10,7 @@ import {
 	antigravityLogCandidates,
 } from "./antigravity-ident.ts";
 
-const source = /^I\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+ ([\w.]+):\d+\] (.*)$/;
+const sourceRe = /^I\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+ ([\w.]+):\d+\] (.*)$/;
 const emptyState = () => ({
 	mode: null as string | null,
 	processMode: null as string | null,
@@ -22,19 +22,32 @@ const emptyState = () => ({
 	seenConversationManager: false,
 });
 type State = ReturnType<typeof emptyState>;
+
+function setActive(state: State, id: string) {
+	if (state.active !== null && state.active !== id) {
+		state.mode = state.processMode;
+		state.model = null;
+	}
+	state.active = id;
+}
+
 function consume(
 	tail: string,
 	pid: number,
 	state: State,
 	ignoredStreams?: ReadonlySet<string>,
 ) {
+	const streamPrefix = "Starting conversation update stream for ";
+	const modelRe =
+		/^Propagating selected model override to backend: label="([\p{L}\p{N} ._:/()+-]{1,160})"$/u;
 	for (const line of tail.split("\n").slice(0, -1)) {
-		const match = source.exec(line);
-		if (!match) continue;
-		const [, file, text] = match;
+		const m = sourceRe.exec(line);
+		if (!m) continue;
+		const [, file, text] = m;
+		if (!text) continue;
 		if (
 			file === "server.go" &&
-			text?.startsWith("Starting language server process with pid ")
+			text.startsWith("Starting language server process with pid ")
 		) {
 			if (
 				state.ownsLog ||
@@ -47,57 +60,38 @@ function consume(
 		}
 		if (
 			(file === "overrides.go" || file === "session.go") &&
-			text?.includes("--dangerously-skip-permissions") &&
+			text.includes("--dangerously-skip-permissions") &&
 			text.includes("auto-approving all tool permissions")
-		) {
+		)
 			state.skipPermissions = true;
-		}
 		if (
 			file === "conversation_manager.go" &&
-			text?.startsWith("Streaming conversation ")
+			text.startsWith("Streaming conversation ")
 		) {
 			const id = text.slice("Streaming conversation ".length).trim();
 			if (id) {
 				state.seenConversationManager = true;
-				if (state.active !== null && state.active !== id) {
-					state.mode = state.processMode;
-					state.model = null;
-				}
-				state.active = id;
+				setActive(state, id);
 			}
 		}
-		if (
-			file === "server.go" &&
-			text?.startsWith("Starting conversation update stream for ")
-		) {
-			const id = text
-				.slice("Starting conversation update stream for ".length)
-				.trim();
-			if (!id || ignoredStreams?.has(id) || state.seenConversationManager)
-				continue;
-			if (state.active !== null && state.active !== id) {
-				state.mode = state.processMode;
-				state.model = null;
-			}
-			state.active = id;
+		if (file === "server.go" && text.startsWith(streamPrefix)) {
+			const id = text.slice(streamPrefix.length).trim();
+			if (id && !ignoredStreams?.has(id) && !state.seenConversationManager)
+				setActive(state, id);
 		}
 		if (
 			file === "model_config_manager.go" &&
-			text?.startsWith("Propagating selected model override to backend:")
-		) {
-			state.model =
-				/^Propagating selected model override to backend: label="([\p{L}\p{N} ._:/()+-]{1,160})"$/u.exec(
-					text,
-				)?.[1] ?? null;
-		}
+			text.startsWith("Propagating selected model override to backend:")
+		)
+			state.model = modelRe.exec(text)?.[1] ?? null;
 		if (file !== "manager.go" && file !== "admin_controls_manager.go") continue;
 		if (text === "auto mode is unavailable, falling back to default") {
 			state.mode = "default";
 			if (file === "admin_controls_manager.go") state.processMode = "default";
-		} else if (text?.startsWith("SetCycleMode called: ")) {
-			const value = text.slice("SetCycleMode called: ".length);
-			const parsed = ["accept-edits", "auto", "plan", ""].includes(value)
-				? value || "default"
+		} else if (text.startsWith("SetCycleMode called: ")) {
+			const v = text.slice("SetCycleMode called: ".length);
+			const parsed = ["accept-edits", "auto", "plan", ""].includes(v)
+				? v || "default"
 				: null;
 			state.mode = parsed;
 			if (file === "admin_controls_manager.go") state.processMode = parsed;
@@ -106,14 +100,15 @@ function consume(
 }
 
 function settings(state: State, session: string) {
-	const { ownsLog, active, model, skipPermissions, processMode } = state;
-	if (state.invalid || !ownsLog || active !== session) return null;
-	const mode = skipPermissions ? "auto" : (state.mode ?? processMode);
+	if (state.invalid || !state.ownsLog || state.active !== session) return null;
+	const mode = state.skipPermissions
+		? "auto"
+		: (state.mode ?? state.processMode);
 	const effort =
 		/ \((low|medium|high|xhigh|max)\)$/i
-			.exec(model ?? "")?.[1]
+			.exec(state.model ?? "")?.[1]
 			?.toLowerCase() ?? null;
-	return { mode, model, effort };
+	return { mode, model: state.model, effort };
 }
 
 export function antigravitySettingsFromLog(
@@ -134,26 +129,22 @@ type Checkpoint = {
 	state: State;
 };
 const checkpoints = new Map<string, Checkpoint>();
-
 const RESOLVED_LOG_TTL_MS = 5_000;
 const resolvedLogCache = new Map<string, { log: string; at: number }>();
 
 function hasPidHeader(headText: string, pid: number): boolean {
 	for (const line of headText.split("\n")) {
-		const match = source.exec(line);
-		if (!match) continue;
-		const [, file, text] = match;
+		const m = sourceRe.exec(line);
 		if (
-			file === "server.go" &&
-			text === `Starting language server process with pid ${pid}`
+			m?.[1] === "server.go" &&
+			m[2] === `Starting language server process with pid ${pid}`
 		)
 			return true;
 	}
 	return false;
 }
 
-// A long-lived CLI can go days between settings changes. Retain only parsed
-// provenance and public settings, and resume at the last complete record.
+// Retain only parsed provenance and public settings, resuming at the last complete record.
 export async function readAntigravitySettings(
 	log: string,
 	session: string,
@@ -179,22 +170,16 @@ export async function readAntigravitySettings(
 		const limit = 8 * 1024 * 1024;
 		let skipPartial = false;
 		if (!offset || size - offset > limit) {
-			const preambleLen = Math.min(size, 64 * 1024);
-			const preamble = Buffer.alloc(preambleLen);
-			const { bytesRead: preBytes } = await file.read(
-				preamble,
-				0,
-				preambleLen,
-				0,
-			);
-			const preText = preamble.subarray(0, preBytes).toString("utf8");
+			const preLen = Math.min(size, 64 * 1024);
+			const pre = Buffer.alloc(preLen);
+			const { bytesRead } = await file.read(pre, 0, preLen, 0);
+			const preText = pre.subarray(0, bytesRead).toString("utf8");
 			if (!hasPidHeader(preText.slice(0, 4096), pid)) return null;
 			if (size - offset > limit) {
 				state = emptyState();
 				const lastNl = preText.lastIndexOf("\n");
-				if (lastNl >= 0) {
+				if (lastNl >= 0)
 					consume(preText.slice(0, lastNl + 1), pid, state, opts?.childIds);
-				}
 				if (state.invalid || !state.ownsLog) return null;
 				offset = size - limit;
 				skipPartial = true;
@@ -244,10 +229,7 @@ export async function readAntigravitySettings(
 	}
 }
 
-function resolveRootTarget(
-	agent: Agent,
-	allowSubagent: boolean,
-): { pid: number; sessionId: string } | null {
+function resolveRootTarget(agent: Agent, allowSubagent: boolean) {
 	const { pid, sessionId } = agent;
 	if (!pid || !sessionId || agent.meta.acp === "1" || agent.status === "gone")
 		return null;
@@ -255,9 +237,7 @@ function resolveRootTarget(
 		if (!allowSubagent) return null;
 		const rootId =
 			agent.meta.nativeRootSessionId ??
-			(agent.meta.subagentOf.startsWith("antigravity:")
-				? agent.meta.subagentOf.slice("antigravity:".length)
-				: agent.meta.subagentOf);
+			agent.meta.subagentOf.replace(/^antigravity:/, "");
 		return ANTIGRAVITY_SESSION_ID.test(rootId)
 			? { pid, sessionId: rootId }
 			: null;
@@ -272,18 +252,14 @@ export async function recordedAntigravitySettings(
 ) {
 	const target = resolveRootTarget(agent, Boolean(opts.allowSubagent));
 	if (!target) return null;
-	const directory = await realpath(antigravityConversations()).catch(
-		() => null,
-	);
-	if (!directory) return null;
+	const dir = await realpath(antigravityConversations()).catch(() => null);
+	if (!dir) return null;
 	let childIds: ReadonlySet<string> = new Set();
 	try {
-		childIds = new Set(
-			antigravityChildParents(directory, target.sessionId).keys(),
-		);
+		childIds = new Set(antigravityChildParents(dir, target.sessionId).keys());
 	} catch {}
-	const cacheKey = `${target.pid}:${target.sessionId}`;
-	const cached = resolvedLogCache.get(cacheKey);
+	const key = `${target.pid}:${target.sessionId}`;
+	const cached = resolvedLogCache.get(key);
 	if (cached && Date.now() - cached.at < RESOLVED_LOG_TTL_MS) {
 		const hit = await readAntigravitySettings(
 			cached.log,
@@ -292,7 +268,7 @@ export async function recordedAntigravitySettings(
 			{ childIds },
 		).catch(() => null);
 		if (hit) return hit;
-		resolvedLogCache.delete(cacheKey);
+		resolvedLogCache.delete(key);
 	}
 	const lsofOpts = { lane: "user" as const, timeoutMs: 3000 };
 	const fds = await execLsof(
@@ -300,10 +276,10 @@ export async function recordedAntigravitySettings(
 		lsofOpts,
 	);
 	if (!fds.ok) return null;
-	const { presence } = antigravityFiles(fds.stdout, directory);
+	const { presence } = antigravityFiles(fds.stdout, dir);
 	if (presence.length !== 1 || presence[0] !== target.sessionId) return null;
-	// Log names have second precision and multiple logs can share FDs; prefer stdio logs first.
-	for (const candidate of antigravityLogCandidates(fds.stdout, directory)) {
+	// Prefer stdio logs first when multiple logs share FDs.
+	for (const candidate of antigravityLogCandidates(fds.stdout, dir)) {
 		const owners = await execLsof(
 			["-n", "-P", "-w", "-t", candidate],
 			lsofOpts,
@@ -320,7 +296,7 @@ export async function recordedAntigravitySettings(
 			const oldest = resolvedLogCache.keys().next().value;
 			if (oldest !== undefined) resolvedLogCache.delete(oldest);
 		}
-		resolvedLogCache.set(cacheKey, { log: candidate, at: Date.now() });
+		resolvedLogCache.set(key, { log: candidate, at: Date.now() });
 		return parsed;
 	}
 	return null;

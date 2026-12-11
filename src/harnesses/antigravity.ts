@@ -1,11 +1,17 @@
+import { createHash } from "node:crypto";
 import { lstat, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { processStart } from "../processes.ts";
 import { parsePush } from "../push-frame.ts";
 import { paneRoots } from "../tmux.ts";
+import { acpPdfName, isAcpPdf } from "../transcripts/acp-images.ts";
 import { toolAction } from "../transcripts/describe.ts";
+import { sniffImage } from "../transcripts/image-type.ts";
+import { obj, parseArgs } from "../transcripts/summary.ts";
 import {
 	DOCUMENT_MAX_BYTES,
+	IMAGE_MAX_BYTES,
 	type ImageResult,
 	type ImageType,
 	type MediaType,
@@ -27,17 +33,17 @@ import {
 	nativeAntigravityProcesses,
 } from "./antigravity-ident.ts";
 import {
-	antigravityImageRef,
-	antigravityImageSelector,
-	antigravityImages,
-	antigravityToolMedia,
-} from "./antigravity-images.ts";
-import {
 	hasAntigravityPane,
 	interruptAntigravity,
 	wakeAntigravityPane,
 } from "./antigravity-pane.ts";
-import { fields, message, utf8 } from "./antigravity-proto.ts";
+import {
+	fields,
+	message,
+	repeated,
+	utf8,
+	type WireFields,
+} from "./antigravity-proto.ts";
 import {
 	antigravitySummaries,
 	savedAntigravitySummary,
@@ -55,10 +61,90 @@ const MAX_PAYLOAD_BYTES = 256 * 1024;
 const MAX_USER_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_TOOL_PAYLOAD_BYTES = DOCUMENT_MAX_BYTES + MAX_PAYLOAD_BYTES;
 const MAX_MEDIA_PAGE_BYTES = 16 * 1024 * 1024;
-interface Step {
-	idx: number;
-	step_type: number;
-	step_payload: Uint8Array;
+const MAX_IMAGES = 32;
+type Step = { idx: number; step_type: number; step_payload: Uint8Array };
+
+const rasterType = (b: Uint8Array) =>
+	b.length <= IMAGE_MAX_BYTES ? sniffImage(b) : null;
+
+function inlineMedia<T extends MediaType>(
+	payload: Uint8Array | number | undefined,
+	field: number,
+	identify: (bytes: Uint8Array, mime: string) => T | null,
+) {
+	return repeated(payload, field, MAX_IMAGES).flatMap((raw, ordinal) => {
+		try {
+			const m = message(raw);
+			const bytes = m.get(2);
+			if (!(bytes instanceof Uint8Array)) return [];
+			const mime = utf8(m.get(1));
+			const mediaType = identify(bytes, mime);
+			return mediaType === mime ? [{ bytes, mediaType, ordinal }] : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
+// UserInput.media (19.9) contains inline MIME (1) and bytes (2); never read provider paths.
+const agyImages = (payload: Uint8Array | number | undefined) =>
+	inlineMedia(payload, 9, rasterType);
+
+/** Only a successful named tool's public ToolResult (140.2.4) supplies media. */
+function agyToolMedia(root: WireFields): Array<{
+	bytes: Uint8Array;
+	mediaType: MediaType;
+	ordinal: number;
+	name?: string;
+}> {
+	if (root.get(4) !== 3) return [];
+	const desc = message(message(root.get(5)).get(4));
+	if (!utf8(desc.get(1)) || !utf8(desc.get(2))) return [];
+	const media = inlineMedia(message(root.get(140)).get(2), 4, (b, mime) => {
+		if (mime !== "application/pdf") return rasterType(b);
+		if (b.length > DOCUMENT_MAX_BYTES) return null;
+		const buf = Buffer.from(b.buffer, b.byteOffset, b.length);
+		return isAcpPdf(buf) ? "application/pdf" : null;
+	});
+	const args = desc.get(3);
+	if (
+		media.length === 1 &&
+		media[0]?.mediaType === "application/pdf" &&
+		utf8(desc.get(2)) === "read_file" &&
+		args instanceof Uint8Array &&
+		args.length <= 8192
+	) {
+		const p = obj(parseArgs(utf8(args)))?.Path;
+		const name =
+			typeof p === "string" ? acpPdfName(p.split(/[/\\]/).at(-1)) : undefined;
+		if (name) return [{ ...media[0], name }];
+	}
+	return media;
+}
+
+function agyImageRef<T extends MediaType>(
+	eventId: string,
+	img: { bytes: Uint8Array; mediaType: T; ordinal: number; name?: string },
+) {
+	const digest = createHash("sha256").update(img.bytes).digest("hex");
+	const kind = img.mediaType === "application/pdf" ? "doc" : "img";
+	return {
+		id: `${eventId}#${kind}${img.ordinal}-${digest}`,
+		mediaType: img.mediaType,
+		bytes: img.bytes.length,
+		...(img.name && { name: img.name }),
+		url: "",
+	};
+}
+
+function agyImageSel(session: string, id: string) {
+	if (!id.startsWith(`${session}#`)) return null;
+	const m = /^(\d{1,15})#(?:img|doc)(\d{1,2})-[a-f0-9]{64}$/.exec(
+		id.slice(session.length + 1),
+	);
+	return m && Number(m[2]) < MAX_IMAGES
+		? { step: Number(m[1]), ordinal: Number(m[2]) }
+		: null;
 }
 
 function antigravityEvents(
@@ -69,21 +155,15 @@ function antigravityEvents(
 	try {
 		const root = fields(row.step_payload);
 		const clock = message(message(root.get(5)).get(1));
-		const seconds = clock.get(1);
-		if (
-			typeof seconds !== "number" ||
-			!Number.isSafeInteger(seconds) ||
-			seconds <= 0
-		)
+		const sec = clock.get(1);
+		if (typeof sec !== "number" || !Number.isSafeInteger(sec) || sec <= 0)
 			return [];
-		const nanos = clock.get(2);
+		const ns = clock.get(2);
 		const base = {
 			id: `${sessionId}#${row.idx}`,
 			ts:
-				seconds * 1000 +
-				(typeof nanos === "number" && nanos < 1e9
-					? Math.floor(nanos / 1e6)
-					: 0),
+				sec * 1000 +
+				(typeof ns === "number" && ns < 1e9 ? Math.floor(ns / 1e6) : 0),
 		};
 		const events: TranscriptEvent[] = [];
 		if (row.step_type === 14 || row.step_type === 15) {
@@ -92,9 +172,7 @@ function antigravityEvents(
 			const text = utf8(message(input).get(user ? 2 : 1));
 			const images =
 				user && includeImages
-					? antigravityImages(input).map((image) =>
-							antigravityImageRef(base.id, image),
-						)
+					? agyImages(input).map((img) => agyImageRef(base.id, img))
 					: [];
 			if (text || images.length)
 				events.push({
@@ -107,17 +185,15 @@ function antigravityEvents(
 		}
 		const steps = antigravityStepEvents(row.step_type, root, base, sessionId);
 		if (row.step_type === 132 && includeImages) {
-			const result = steps.find((e) => e.kind === "tool_result");
-			if (result)
-				for (const item of antigravityToolMedia(root)) {
-					const ref = antigravityImageRef(base.id, item);
-					if (ref.mediaType === "application/pdf") {
-						result.documents ??= [];
-						result.documents.push({ ...ref, mediaType: ref.mediaType });
-					} else {
-						result.images ??= [];
-						result.images.push({ ...ref, mediaType: ref.mediaType });
-					}
+			const res = steps.find((e) => e.kind === "tool_result");
+			if (res)
+				for (const item of agyToolMedia(root)) {
+					const ref = agyImageRef(base.id, item);
+					const list =
+						ref.mediaType === "application/pdf"
+							? (res.documents ??= [])
+							: (res.images ??= []);
+					list.push(ref as never);
 				}
 		}
 		return [...events, ...steps];
@@ -125,8 +201,6 @@ function antigravityEvents(
 		return [];
 	}
 }
-
-import type { DatabaseSync } from "node:sqlite";
 
 function exactAntigravityDb(db: DatabaseSync, session: string) {
 	try {
@@ -306,8 +380,8 @@ async function antigravityImage(
 	id: string,
 ): Promise<ImageResult> {
 	const missing = { ok: false, reason: "not_found" } as const;
-	const selector = antigravityImageSelector(session, id);
-	if (!selector) return missing;
+	const sel = agyImageSel(session, id);
+	if (!sel) return missing;
 	return withExactAntigravityDb(
 		session,
 		path,
@@ -317,25 +391,20 @@ async function antigravityImage(
 				.prepare(`SELECT step_type, step_payload FROM steps
 			WHERE idx = ? AND step_type IN (14,132) AND step_format = 0
 			AND length(step_payload) <= CASE step_type WHEN 14 THEN ? ELSE ? END`)
-				.get(selector.step, MAX_USER_PAYLOAD_BYTES, MAX_TOOL_PAYLOAD_BYTES) as
+				.get(sel.step, MAX_USER_PAYLOAD_BYTES, MAX_TOOL_PAYLOAD_BYTES) as
 				| Step
 				| undefined;
 			if (!row) return missing;
 			const root = fields(row.step_payload);
 			const media =
-				row.step_type === 14
-					? antigravityImages(root.get(19))
-					: antigravityToolMedia(root);
-			const content = media.find((image) => image.ordinal === selector.ordinal);
-			if (
-				!content ||
-				antigravityImageRef(`${session}#${selector.step}`, content).id !== id
-			)
+				row.step_type === 14 ? agyImages(root.get(19)) : agyToolMedia(root);
+			const item = media.find((m) => m.ordinal === sel.ordinal);
+			if (!item || agyImageRef(`${session}#${sel.step}`, item).id !== id)
 				return missing;
 			return {
 				ok: true,
-				mediaType: content.mediaType,
-				data: Buffer.from(content.bytes),
+				mediaType: item.mediaType,
+				data: Buffer.from(item.bytes),
 			};
 		},
 		false,
@@ -402,7 +471,7 @@ export async function antigravityImagesByEnvelope(
 					continue;
 				}
 				seen.add(id);
-				const images = antigravityImages(input).map(({ bytes, mediaType }) => ({
+				const images = agyImages(input).map(({ bytes, mediaType }) => ({
 					data: Buffer.from(bytes),
 					mediaType,
 				}));
@@ -464,7 +533,7 @@ export async function antigravityToolMediaByCall(
 				const name = utf8(source.get(2));
 				if (id !== utf8(source.get(1)) || !name || name !== descriptorName)
 					continue;
-				const media = antigravityToolMedia(root);
+				const media = agyToolMedia(root);
 				if (!media.length) continue;
 				const text = message(message(root.get(140)).get(2)).get(1);
 				if (!(text instanceof Uint8Array) || text.length > 8192) continue;
