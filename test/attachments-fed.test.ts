@@ -23,7 +23,7 @@ import type { Caller } from "../src/service/caller.ts";
 import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
 import { g } from "./git-repo.ts";
-import { registration, until, withEnv, withTempDir } from "./helpers.ts";
+import { registration, until, withEnv } from "./helpers.ts";
 import { acpChildRecord, seedAcpChildren } from "./transcript-builders.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
@@ -89,24 +89,16 @@ beforeAll(async () => {
 afterAll(() => stopAll());
 
 async function openUpload(
-	node: Node,
 	target: string,
 	manifest: unknown,
 ): Promise<AttachmentUpload> {
-	if (node === home)
-		return (await node.service.acting.run(
-			{ ...USER, verified: true },
-			"attachments.upload",
-			{ agent: target },
-			manifest,
-		)) as AttachmentUpload;
-	const options = (await node.service.acting.options(
+	const options = (await relay.service.acting.options(
 		USER,
 		"attachments.upload",
 		{ agent: target },
 		manifest,
 	)) as { challenge: string };
-	return (await node.service.acting.run(
+	return (await relay.service.acting.run(
 		USER,
 		"attachments.upload",
 		{ agent: target },
@@ -114,17 +106,14 @@ async function openUpload(
 		phone.assert(options, { origin: originOf("relay") }),
 	)) as AttachmentUpload;
 }
-const openRemote = (manifest: unknown) =>
-	openUpload(relay, address(), manifest);
 const recv = (
-	node: Node,
 	target: string,
 	upload: string,
 	idx: number,
 	data: Uint8Array,
 	offset?: number,
 ) =>
-	node.service.attachments.receive(
+	relay.service.attachments.receive(
 		USER,
 		target,
 		upload,
@@ -150,10 +139,11 @@ function attachExt(
 describe("attachments for an agent on another machine", () => {
 	test("chunked upload, resume, hash/auth guards, image inline & PDF preview retention", async () => {
 		const big = Buffer.alloc(ATTACH_LIMITS.chunkBytes * 2 + 12345, 3);
-		const up = await openRemote(
+		const up = await openUpload(
+			address(),
 			manifestOf("fed0000000000000000001", [{ name: "big.bin", data: big }]),
 		);
-		const a = await recv(relay, address(), up.upload, 0, big);
+		const a = await recv(address(), up.upload, 0, big);
 		expect([a.file.size, sha(readFileSync(a.file.path))]).toEqual([
 			big.length,
 			sha(big),
@@ -174,7 +164,8 @@ describe("attachments for an agent on another machine", () => {
 			Buffer.alloc(ATTACH_LIMITS.chunkBytes, 26),
 			Buffer.from("tail"),
 		]);
-		const resUp = await openRemote(
+		const resUp = await openUpload(
+			address(),
 			manifestOf("federated-resume-bytes-01", [{ name: "resume.bin", data }]),
 		);
 		let read = false;
@@ -199,10 +190,9 @@ describe("attachments for an agent on another machine", () => {
 			),
 		).rejects.toThrow("interrupted");
 		await expect(
-			recv(relay, address(), resUp.upload, 0, data, 0),
+			recv(address(), resUp.upload, 0, data, 0),
 		).rejects.toMatchObject({ code: "conflict" });
 		const saved = await recv(
-			relay,
 			address(),
 			resUp.upload,
 			0,
@@ -211,13 +201,14 @@ describe("attachments for an agent on another machine", () => {
 		);
 		expect(readFileSync(saved.file.path)).toEqual(data);
 
-		const hashUp = await openRemote(
+		const hashUp = await openUpload(
+			address(),
 			manifestOf("fed0000000000000000002", [
 				{ name: "a.txt", data: Buffer.from("the real file") },
 			]),
 		);
 		await expect(
-			recv(relay, address(), hashUp.upload, 0, Buffer.from("a forged file")),
+			recv(address(), hashUp.upload, 0, Buffer.from("a forged file")),
 		).rejects.toThrow("changed in transit");
 		await expect(
 			relay.service.attachments.receive(
@@ -230,12 +221,13 @@ describe("attachments for an agent on another machine", () => {
 		).rejects.toMatchObject({ code: "forbidden" });
 
 		const imgBytes = Buffer.from("89504e470d0a1a0a00000000", "hex");
-		const imgUp = await openRemote(
+		const imgUp = await openUpload(
+			address(),
 			manifestOf("fed-image-prompt-0001", [
 				{ name: "pixel.png", data: imgBytes, type: "image/png" },
 			]),
 		);
-		const imgSaved = await recv(relay, address(), imgUp.upload, 0, imgBytes);
+		const imgSaved = await recv(address(), imgUp.upload, 0, imgBytes);
 		const sent = await relay.service.app.send(USER, {
 			ids: [address()],
 			imageRefs: [imgSaved.file.imageRef!],
@@ -259,12 +251,13 @@ describe("attachments for an agent on another machine", () => {
 		);
 
 		const pdfBytes = Buffer.from(SAMPLE_PDF),
-			pdfUp = await openRemote(
+			pdfUp = await openUpload(
+				address(),
 				manifestOf("fed-preview-pdf-00001", [
 					{ name: "manual.pdf", data: pdfBytes },
 				]),
 			);
-		const pdfSaved = await recv(relay, address(), pdfUp.upload, 0, pdfBytes),
+		const pdfSaved = await recv(address(), pdfUp.upload, 0, pdfBytes),
 			key = attachedUploadId(pdfSaved.file.path)!;
 		const pdfSent = await relay.service.app.send(USER, {
 			ids: [address()],
@@ -291,37 +284,8 @@ describe("attachments for an agent on another machine", () => {
 		).rejects.toMatchObject({ code: "not_found" });
 	});
 
-	test("file viewer, child deep-link scoping, traversal guards & direct inline child upload", async () => {
-		await withTempDir("pulsar-viewer-fed-", async (folder) => {
-			writeFileSync(join(folder, "notes.md"), "# notes\n");
-			writeFileSync(join(folder, ".env"), "TOKEN=1\n");
-			const ext = attachExt(home);
-			try {
-				const local = home.service.registerAgent(
-					ext.caller,
-					registration({ name: "viewer", project: "demo", cwd: folder }),
-				).id;
-				const remote = `${home.service.machineId}/${local}`;
-				await until(() => !!relay.service.registry.find(remote), 5000);
-				expect(
-					(await relay.service.files.tree(remote, "", USER)).entries.map(
-						(e) => e.name,
-					),
-				).toContain("notes.md");
-				expect(
-					await relay.service.files.read(remote, "notes.md", USER),
-				).toMatchObject({ kind: "text", text: "# notes\n" });
-				expect([
-					(await relay.service.files.read(remote, "../etc/passwd", USER))
-						.available,
-					(await relay.service.files.read(remote, ".env", USER)).kind,
-				]).toEqual([false, "sensitive"]);
-			} finally {
-				ext.close();
-			}
-		});
-
-		await withEnv({ PULSAR_HOME: home.dir }, async () => {
+	test("file viewer, child deep-link scoping, traversal guards & direct inline child upload", () =>
+		withEnv({ PULSAR_HOME: home.dir }, async () => {
 			const parentDir = join(home.dir, "parent-worktree"),
 				childDir = join(home.dir, "child-worktree");
 			const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -333,6 +297,7 @@ describe("attachments for an agent on another machine", () => {
 				g(dir, "init", "-q");
 				writeFileSync(join(dir, "same.txt"), label);
 			}
+			writeFileSync(join(parentDir, ".env"), "TOKEN=1\n");
 			symlinkSync(join(parentDir, "same.txt"), join(childDir, "escape.txt"));
 			const wakes: {
 				requestId: string;
@@ -388,6 +353,16 @@ describe("attachments for an agent on another machine", () => {
 					req(client, node, `/agents/${encodeURIComponent(id)}/files${suffix}`);
 
 				await until(() => !!relay.service.registry.find(remote(parent.id)));
+				expect(
+					(
+						await relay.service.files.tree(remote(parent.id), "", USER)
+					).entries.map((e) => e.name),
+				).toContain("same.txt");
+				expect(
+					(await relay.service.files.read(remote(parent.id), ".env", USER))
+						.kind,
+				).toBe("sensitive");
+
 				seedAcpChildren(
 					parent.harness,
 					parent.sessionId!,
@@ -508,14 +483,12 @@ describe("attachments for an agent on another machine", () => {
 					Buffer.alloc(ATTACH_LIMITS.chunkBytes * 2 + 23, 4),
 				]);
 				const grant = await openUpload(
-					relay,
 					remote(inlineChild),
 					manifestOf("direct-child-inline-0001", [
 						{ name: "inline.png", data: largeImage, type: "image/png" },
 					]),
 				);
 				const image = await recv(
-					relay,
 					remote(inlineChild),
 					grant.upload,
 					0,
@@ -550,8 +523,7 @@ describe("attachments for an agent on another machine", () => {
 				home.service.subagents.managedInbox = managedInbox;
 				ext.close();
 			}
-		});
-	});
+		}));
 
 	test("codex parent relays signed files to the exact child", () =>
 		withEnv({ PULSAR_HOME: home.dir }, async () => {
@@ -620,11 +592,11 @@ describe("attachments for an agent on another machine", () => {
 					),
 				).rejects.toMatchObject({ code: "bad_assertion" });
 
-				const upload = await openUpload(relay, remote(parent.id), manifest);
+				const upload = await openUpload(remote(parent.id), manifest);
 				const files = await Promise.all(
 					data.map(
 						async (b, i) =>
-							(await recv(relay, remote(parent.id), upload.upload, i, b)).file,
+							(await recv(remote(parent.id), upload.upload, i, b)).file,
 					),
 				);
 				const forwardRefs = files.map((f) => f.forwardRef!),

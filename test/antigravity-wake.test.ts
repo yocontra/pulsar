@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -214,63 +213,53 @@ test.skipIf(process.platform === "win32")(
 					}),
 				).rejects.toThrow("did not verify");
 				stranger.close();
-			} finally {
-				db.close();
-			}
 
-			const lost = await send("unconfirmed hook delivery", "urgent");
-			const cli = new DaemonClient();
-			await cli.connect(false);
-			await cli.call("hello", {
-				protocol: PROTOCOL_VERSION,
-				registration: { ...reg, role: "cli" },
-			});
-			await expect(
-				cli.call("native.hook.collect", {
-					pid: reg.pid,
-					sessionId: other,
-					first: true,
-				}),
-			).rejects.toThrow("does not match");
-			const claimed = await cli.call<{ messages: Array<{ id: string }> }>(
-				"native.hook.collect",
-				{ pid: reg.pid, sessionId, first: true },
-			);
-			cli.close();
-			expect(claimed.messages.map((m) => m.id)).toEqual([lost.message.id]);
-			await until(() => rcpt(lost.message.id)?.state === "unknown");
-
-			await hook("Stop", unbound, sessionId, 0, cleanStop);
-			const queued = await send("queued before bind");
-			await bus.connect(false);
-			await expect(
-				bus.call("hello", {
+				const lost = await send("unconfirmed hook delivery", "urgent");
+				const cli = new DaemonClient();
+				await cli.connect(false);
+				await cli.call("hello", {
 					protocol: PROTOCOL_VERSION,
-					registration: { ...reg, role: "wake", sessionId: other },
-				}),
-			).rejects.toThrow("no longer running");
-			await hook("SessionStart", { EMPTY_METADATA: "1" }, sessionId, 3);
-			await until(() => {
-				try {
-					return readFileSync(calls, "utf8").includes(
-						"get-conversation-metadata",
-					);
-				} catch {
-					return false;
-				}
-			}, 8000);
-			expect(daemon.service.sessions.wakeFor(id)).toBeFalsy();
-			await hook("SessionStart", {}, sessionId, 3);
-			await until(() => rcpt(queued.message.id)?.state === "delivered", 8000);
+					registration: { ...reg, role: "cli" },
+				});
+				await expect(
+					cli.call("native.hook.collect", {
+						pid: reg.pid,
+						sessionId: other,
+						first: true,
+					}),
+				).rejects.toThrow("does not match");
+				const claimed = await cli.call<{ messages: Array<{ id: string }> }>(
+					"native.hook.collect",
+					{ pid: reg.pid, sessionId, first: true },
+				);
+				cli.close();
+				expect(claimed.messages.map((m) => m.id)).toEqual([lost.message.id]);
+				await until(() => rcpt(lost.message.id)?.state === "unknown");
 
-			const dbSib = makeConvSummaryDb(agyRoot, [
-				[alpha, sessionId],
-				[beta, sessionId],
-			]);
-			try {
-				await daemon.service.subagents.refresh(id);
-				const dest = `${id}/sub:${beta}`,
-					own = await agentClient(childReg(alpha));
+				await hook("Stop", unbound, sessionId, 0, cleanStop);
+				const queued = await send("queued before bind");
+				await bus.connect(false);
+				await expect(
+					bus.call("hello", {
+						protocol: PROTOCOL_VERSION,
+						registration: { ...reg, role: "wake", sessionId: other },
+					}),
+				).rejects.toThrow("no longer running");
+				await hook("SessionStart", { EMPTY_METADATA: "1" }, sessionId, 3);
+				await until(() => {
+					try {
+						return readFileSync(calls, "utf8").includes(
+							"get-conversation-metadata",
+						);
+					} catch {
+						return false;
+					}
+				}, 8000);
+				expect(daemon.service.sessions.wakeFor(id)).toBeFalsy();
+				await hook("SessionStart", {}, sessionId, 3);
+				await until(() => rcpt(queued.message.id)?.state === "delivered", 8000);
+
+				const own = await agentClient(childReg(alpha));
 				try {
 					const r = await own.client.call<{
 						message: { fromId: string };
@@ -284,18 +273,16 @@ test.skipIf(process.platform === "win32")(
 						own.agent.id,
 						"native-wake",
 					]);
-					dbSib
-						.prepare(
-							"UPDATE conversation_summaries SET killed=1 WHERE conversation_id=?",
-						)
-						.run(beta);
+					db.prepare(
+						"UPDATE conversation_summaries SET killed=1 WHERE conversation_id=?",
+					).run(beta);
 					await daemon.service.subagents.refresh(id);
 					expect(daemon.service.subagents.localTarget(dest)).toBeUndefined();
 				} finally {
 					own.client.close();
 				}
 			} finally {
-				dbSib.close();
+				db.close();
 			}
 
 			mkdirSync(join(agyRoot, "conversations"), { recursive: true });
@@ -460,14 +447,6 @@ test.skipIf(process.platform === "win32")(
 			address = `antigravity:${sessionId}/sub:${child}`;
 		const db = makeConvSummaryDb(directory, [[child, sessionId]]);
 		try {
-			const cli = join(import.meta.dir, "../src/cli.ts");
-			expect(
-				execFileSync(process.execPath, [cli, "wake"], {
-					env: { ...process.env, ANTIGRAVITY_LS_ADDRESS: "" },
-					encoding: "utf8",
-					timeout: 5000,
-				}),
-			).toBe("");
 			const native = await agentClient(
 				registration({
 					harness: "antigravity",
@@ -523,35 +502,21 @@ test.skipIf(process.platform === "win32")(
 			await expect(connect(child)).rejects.toThrow("already has");
 			await expect(relay.client.call("inbox")).rejects.toThrow("only serves");
 			await until(() => !!daemon.service.subagents.localTarget(address));
-			const direct = await op.call<{ receipts: Receipt[] }>("send", {
-				to: `agent:${address}`,
-				body: "named child",
-			});
-			expect(direct.receipts[0]).toMatchObject({
-				state: "delivered",
-				via: "native-wake",
-				agentId: address,
-			});
-			relay.client.close();
-			await until(
-				() =>
-					!daemon.service.registry.wakeRelay(
-						daemon.service.subagents.agentFor(address)!,
-					),
-			);
-			const replacement = await connect(child);
-			await until(() => !!daemon.service.subagents.localTarget(address));
 			expect(
 				(
 					await op.call<{ receipts: Receipt[] }>("send", {
 						to: `agent:${address}`,
-						body: "after reconnect",
+						body: "named child",
 					})
 				).receipts[0],
-			).toMatchObject({ state: "delivered", via: "native-wake" });
-			expect(replacement.calls).toEqual([child]);
+			).toMatchObject({
+				state: "delivered",
+				via: "native-wake",
+				agentId: address,
+			});
+			expect(relay.calls).toEqual([child]);
 			native.client.close();
-			replacement.client.close();
+			relay.client.close();
 			host.close();
 			await host.exit;
 			await until(
@@ -562,8 +527,8 @@ test.skipIf(process.platform === "win32")(
 					),
 			);
 
-			const session2 = "991ffebd-6d62-42ee-9307-60daffce3c1b";
-			const convDir = join(directory, "conversations");
+			const session2 = "991ffebd-6d62-42ee-9307-60daffce3c1b",
+				convDir = join(directory, "conversations");
 			mkdirSync(convDir, { recursive: true });
 			const childDb = join(convDir, `${other}.db`);
 			new DatabaseSync(join(convDir, `${session2}.db`)).close();

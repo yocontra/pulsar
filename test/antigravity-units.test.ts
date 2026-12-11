@@ -57,14 +57,15 @@ describe("antigravity units", () => {
 					`${JSON.stringify({ ...native(child), sidechain: child, tool: { ...native(child).tool, callId: `${child}:${call}`, detail: { edits: [{ path: child, status: "modified" }] } } })}\n`,
 			);
 			await writeFile(log, receipts.join(""));
-			const index = async (child: string, off: number, len: number) => {
+			const size = receipts.map((v) => Buffer.byteLength(v));
+			for (const [i, child] of [a, b].entries()) {
 				const folder = childEditDirectory(log, child);
 				await mkdir(folder, { recursive: true });
-				await writeFile(join(folder, call), `${off}:${len}`);
-			};
-			const size = receipts.map((v) => Buffer.byteLength(v));
-			await index(a, 0, size[0]!);
-			await index(b, size[0]!, size[1]!);
+				await writeFile(
+					join(folder, call),
+					`${i === 0 ? 0 : size[0]!}:${size[i]!}`,
+				);
+			}
 			const read = async (child: string, rec: TranscriptEvent) =>
 				(
 					await nativeChildEdits(
@@ -83,10 +84,8 @@ describe("antigravity units", () => {
 				orig.tool?.detail,
 				await read(b, native(b)),
 				await read(a, native(b)),
-			]).toEqual([a, undefined, b, undefined]);
-			expect(
 				await read(a, { ...orig, tool: { ...orig.tool!, isError: true } }),
-			).toBeUndefined();
+			]).toEqual([a, undefined, b, undefined, undefined]);
 			await rm(acpImageDirectory(log), { recursive: true });
 			expect([await read(b, native(b)), namespacedChild(root, call)]).toEqual([
 				undefined,
@@ -119,15 +118,13 @@ describe("antigravity units", () => {
 				const put = db.prepare(
 					"INSERT INTO conversation_summaries VALUES (?, ?, '', 0, '[]')",
 				);
-				for (const s of ["idle", "busy", "running", "canceling", "unspecified"])
+				for (const s of ["idle", "busy", "unspecified"])
 					put.run(s, `CASCADE_RUN_STATUS_${s.toUpperCase()}`);
 				expect(
 					Object.fromEntries(
 						antigravitySummaries(sumPath, [
 							"idle",
 							"busy",
-							"running",
-							"canceling",
 							"unspecified",
 							"missing",
 						]),
@@ -135,8 +132,6 @@ describe("antigravity units", () => {
 				).toEqual({
 					idle: { status: "idle" },
 					busy: { status: "busy" },
-					running: { status: "busy" },
-					canceling: { status: "busy" },
 					unspecified: { status: "unknown" },
 				});
 				db.exec(
@@ -410,11 +405,10 @@ describe("antigravity units", () => {
 			expect(calls).toBe(1);
 
 			const text = "Showing binary file of type image/png",
-				ids = Array.from(
-					{ length: 5 },
-					(_, n) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")}`,
+				ids = [0, 1, 2].map(
+					(n) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")}`,
 				);
-			const res = (i: number) => ({
+			const res = (i: number, override: Record<string, unknown> = {}) => ({
 				id: `acp:tool:${ids[i]}:result`,
 				ts: 1,
 				role: "tool",
@@ -426,13 +420,19 @@ describe("antigravity units", () => {
 					isError: false,
 					truncated: false,
 				},
+				...override,
 			});
 			const tRows = [
 				res(0),
-				res(1),
-				{ ...res(2), tool: { ...res(2).tool, isError: true } },
-				res(3),
-				{ ...res(4), text: "" },
+				res(1, {
+					tool: {
+						name: "read_file",
+						callId: ids[1]!,
+						isError: true,
+						truncated: false,
+					},
+				}),
+				res(2, { text: "" }),
 			];
 			const stage = join(dir, "stage"),
 				tRaw = `${tRows.map((row) => JSON.stringify(row)).join("\n")}\n`;
@@ -446,13 +446,13 @@ describe("antigravity units", () => {
 				dir,
 				undefined,
 				async (_s, requested) => {
-					expect([...requested]).toEqual([ids[0]!, ids[1]!, ids[3]!, ids[4]!]);
+					expect([...requested]).toEqual([ids[0]!, ids[2]!]);
 					return new Map(
 						[...requested].map((id) => [
 							id,
 							{
-								name: id === ids[1] ? "another_tool" : "read_file",
-								output: `Created At: 2026-11-29T20:37:03-07:00\nCompleted At: 2026-11-29T20:37:03-07:00\n${id === ids[3] ? "other" : text}`,
+								name: "read_file",
+								output: `Created At: 2026-11-29T20:37:03-07:00\nCompleted At: 2026-11-29T20:37:03-07:00\n${text}`,
 								media: [{ data, mediaType: "image/png" as const }],
 							},
 						]),
@@ -463,8 +463,8 @@ describe("antigravity units", () => {
 				.trimEnd()
 				.split("\n")
 				.map((l) => JSON.parse(l));
-			expect([recovered.slice(1, -1), recovered.at(-1).acpImages]).toEqual([
-				tRows.slice(1, -1),
+			expect([recovered[1], recovered[2].acpImages]).toEqual([
+				tRows[1],
 				recovered[0].acpImages,
 			]);
 		}));

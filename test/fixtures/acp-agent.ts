@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { unlinkSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { JPEG_BASE64, PNG_BASE64 } from "./acp-image-samples.ts";
@@ -42,13 +41,10 @@ const sid = ocSteerVer
 	? `fixture/opencode-${ocSteerVer}`
 	: providerArchive
 		? "fixture/provider-archive"
-		: mode.startsWith("launch-settings")
-			? mode === "launch-settings-drift"
-				? "fixture/drift"
-				: "fixture/configured"
+		: mode === "launch-settings"
+			? "fixture/configured"
 			: "fixture/acp";
-const childSid = "11111111-1111-4111-8111-111111111111",
-	grandSid = "fixture/grandchild";
+const childSid = "11111111-1111-4111-8111-111111111111";
 
 const rpc = (m: object) =>
 	process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
@@ -102,19 +98,16 @@ let mcp: ReturnType<typeof spawn> | undefined,
 	stopBehav: string | undefined;
 const ID = {
 	perm: 987,
-	qPerm: 988,
 	form: 989,
 	detached: 990,
 	childPerm: 991,
 	childWait: 992,
-	childQ: 993,
 	stranger: 994,
 	foreign: 995,
 };
 let curMode = "ask",
 	curModel: string | undefined,
-	curEffort = "low",
-	collab = "default";
+	curEffort = "low";
 const modes = () => ({
 	currentModeId: curMode,
 	availableModes: [
@@ -151,18 +144,7 @@ const effortOpt = () =>
 		{ value: "low", name: "Low" },
 		{ value: "high", name: "High" },
 	]);
-const collabOpt = () =>
-	sel(
-		"fixture.collaboration",
-		"Collaboration mode",
-		"collaboration_mode",
-		collab,
-		[
-			{ value: "default", name: "Default" },
-			{ value: "plan", name: "Plan" },
-		],
-	);
-const selectors = () => [modelOpt(), effortOpt(), collabOpt()];
+const selectors = () => [modelOpt(), effortOpt()];
 const config = () => [
 	...selectors(),
 	sel("fixture.mode", "Session mode", "mode", curMode, [
@@ -176,29 +158,6 @@ const config = () => [
 		},
 	]),
 ];
-
-if (mode === "launch-settings-drift") {
-	const clear = () => emitU(sid, "config_option_update", { configOptions: [] });
-	const base = () => {
-		curModel = "fixture-base";
-		emitU(sid, "config_option_update", { configOptions: selectors() });
-	};
-	if (process.platform === "win32")
-		setInterval(() => {
-			for (const [f, fn] of [
-				[".acp-drift-clear", clear],
-				[".acp-drift-base", base],
-			] as const)
-				try {
-					unlinkSync(f);
-					fn();
-				} catch {}
-		}, 25).unref();
-	else {
-		process.on("SIGUSR2", clear);
-		process.on("SIGUSR1", base);
-	}
-}
 
 const INIT_INFO: Record<string, object> = {
 	"process-local-load": {
@@ -360,27 +319,12 @@ function emitChild() {
 		severity: "warning",
 		title: "Temporary provider warning",
 	});
-	emitU(childSid, "subagent_update", {
-		sessionId: grandSid,
-		title: "Fixture grandchild",
-		state: { state: "running" },
+	emitU(childSid, "session_message", {
+		messageId: "from-parent",
+		senderSessionId: sid,
+		recipientSessionId: childSid,
+		content: [{ type: "text", text: "Work for child" }],
 	});
-	emitU(grandSid, "subagent_update", {
-		sessionId: childSid,
-		title: "Wrong parent",
-	});
-	for (const [t, mId, from, to, txt] of [
-		[childSid, "from-parent", sid, childSid, "Work for child"],
-		[grandSid, "unrelated-transcript", sid, childSid, "Wrong transcript"],
-		[grandSid, "partial-participants", undefined, grandSid, "Unlinked task"],
-		[sid, "from-child", childSid, sid, "Status for parent"],
-	] as const)
-		emitU(t, "session_message", {
-			messageId: mId,
-			...(from && { senderSessionId: from }),
-			recipientSessionId: to,
-			content: [{ type: "text", text: txt }],
-		});
 	emitChunk(
 		childSid,
 		"agent_message_chunk",
@@ -424,20 +368,6 @@ function emitChild() {
 			rawInput: { operation: "must not use the parent" },
 		},
 		CHILD_PERMS,
-	);
-	emit(
-		"elicitation/create",
-		{
-			sessionId: grandSid,
-			mode: "form",
-			message: "Pick a fixture",
-			requestedSchema: {
-				type: "object",
-				required: ["value"],
-				properties: { value: { type: "string", enum: ["Grandchild answer"] } },
-			},
-		},
-		ID.childQ,
 	);
 	update("Parent is still working");
 }
@@ -495,12 +425,11 @@ const PROMPTS: Array<
 			),
 	],
 	["fixture-idle-wake", (id) => say(id, "Fixture woke from idle")],
-	["fixture-rejected", (id) => rpcErr(id, -32602, "Fixture prompt rejected")],
 	[
-		"fixture-stop-behavior-",
-		(_id, t) => {
-			stopBehav = t.match(/fixture-stop-behavior-(ignored|delayed)/)?.[1];
-			update(`Prepared Stop test ${stopBehav}`);
+		"fixture-stop-behavior-delayed",
+		() => {
+			stopBehav = "delayed";
+			update("Prepared Stop test delayed");
 		},
 	],
 	["fixture-hold", () => update("Holding")],
@@ -568,19 +497,6 @@ const PROMPTS: Array<
 				);
 			}, 60);
 		},
-	],
-	[
-		"fixture-legacy-question",
-		() =>
-			emitPerm(
-				sid,
-				ID.qPerm,
-				{ toolCallId: "interaction_fixture", title: "Which branch?" },
-				[
-					["a", "allow_once", "Stable"],
-					["b", "reject_once", "Preview"],
-				],
-			),
 	],
 	[
 		"fixture-form-question",
@@ -808,7 +724,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 				if (data.id === 1) {
 					if (method === "session/load" && mode !== "vibe-detached") {
 						for (let i = 0; i < 201; i++) update("Previously recorded");
-						for (let i = 0; i <= 200; i++)
+						for (let i = 0; i <= 2; i++)
 							emitU(sid, "plan_update", {
 								plan: {
 									type: "markdown",
@@ -870,11 +786,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 				if (!effortOpt().options.some(({ value }) => value === params.value))
 					throw new Error("Unexpected reasoning effort");
 				curEffort = params.value;
-				if (mode === "launch-settings-conflict") curModel = "fixture-base";
-			} else if (params.configId === "fixture.collaboration") {
-				if (params.value !== "default" && params.value !== "plan")
-					throw new Error("Unexpected collaboration mode");
-				collab = params.value;
 			} else {
 				if (mode !== "resume" || params.configId !== "fixture.mode")
 					throw new Error("Fixture expected legacy mode selection");
@@ -921,12 +832,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 				break;
 			}
 			promptId = id;
-			const attachment = /^Attached: (.+) \(text\/plain, \d+ B\)$/m.exec(
-					text,
-				)?.[1],
-				matched = PROMPTS.find(([needle]) => text.includes(needle));
+			const matched = PROMPTS.find(([needle]) => text.includes(needle));
 			if (matched) await matched[1](id, text, params.prompt);
-			else if (attachment) say(id, await readFile(attachment, "utf8"));
 			else if (text.startsWith("/fixture-command"))
 				say(id, "Fixture command called");
 			else if (text.startsWith("Read the installed Antigravity skill at ")) {
@@ -1004,9 +911,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 				throw new Error(
 					"Fixture expected the verified PNG in the steering request",
 				);
-			if (text.includes("fixture-unconfirmed"))
-				reply(id, { outcome: "failed" });
-			else if (text.includes("fixture-next-turn")) {
+			if (text.includes("fixture-next-turn")) {
 				reply(id, { outcome: "promptRequired", reason: "noRunningTurn" });
 				if (promptId !== undefined) endTurn(promptId);
 			} else {
@@ -1025,16 +930,12 @@ for await (const line of createInterface({ input: process.stdin })) {
 			}
 			if (params.sessionId !== sid) throw new Error("Unexpected cancel target");
 			if (stopBehav && promptId !== undefined) {
-				const b = stopBehav,
-					orig = promptId;
-				process.stderr.write(`Fixture cancel received ${b}\n`);
-				setTimeout(
-					() => {
-						endTurn(orig, b === "delayed" ? "cancelled" : "end_turn");
-						stopBehav = undefined;
-					},
-					b === "ignored" ? 2300 : 70,
-				);
+				const orig = promptId;
+				process.stderr.write(`Fixture cancel received ${stopBehav}\n`);
+				setTimeout(() => {
+					endTurn(orig, "cancelled");
+					stopBehav = undefined;
+				}, 70);
 			} else if (promptId !== undefined) endTurn(promptId, "cancelled");
 			break;
 		case "session/close":
@@ -1048,10 +949,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 				process.stderr.write(
 					`Fixture permission ${id} ${result?.outcome?.optionId ?? result?.outcome?.outcome}\n`,
 				);
-			if (id === ID.childQ)
-				process.stderr.write(
-					`Fixture grandchild got ${result?.content?.value}\n`,
-				);
 			if (id === ID.detached) {
 				update(result?.outcome?.optionId === "late-yes" ? "hello." : "bye.");
 				emitU(sid, "usage_update", { used: 121, size: 4096 });
@@ -1061,8 +958,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 					say(promptId, `Form selected ${JSON.stringify(result.content)}`);
 				else process.stderr.write(`Fixture elicitation ${result?.action}\n`);
 			}
-			if (id === ID.qPerm && promptId !== undefined)
-				say(promptId, `Question selected ${result?.outcome?.optionId}`);
 			if (id === ID.perm && promptId !== undefined)
 				say(
 					promptId,

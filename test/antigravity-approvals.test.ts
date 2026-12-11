@@ -52,10 +52,11 @@ const mkTmp = (prefix: string) => {
 	return d;
 };
 const preToolRaw = (
-	toolCall: Record<string, unknown> = {
-		id: "toolu_01",
-		name: "run_command",
-		args: { CommandLine: "bun test", toolSummary: "Run tests" },
+	id = "toolu_01",
+	name = "run_command",
+	args: Record<string, unknown> = {
+		CommandLine: "bun test",
+		toolSummary: "Run tests",
 	},
 ) =>
 	JSON.stringify({
@@ -65,7 +66,7 @@ const preToolRaw = (
 		workspacePaths: ["/tmp/repo"],
 		transcriptPath: "/tmp/transcript.jsonl",
 		stepIdx: 12,
-		toolCall,
+		toolCall: { id, name, args },
 	});
 const nextPending = (service: PulsarService): Promise<Approval> =>
 	new Promise((resolve) => {
@@ -149,20 +150,7 @@ describe("antigravity permission rules", () => {
 			}),
 		).toBe(true);
 
-		const chk = (
-			toolName: string,
-			args: Record<string, unknown>,
-			over: Record<string, unknown> = {},
-		) =>
-			shouldPromptAntigravityTool({
-				toolName,
-				args,
-				cwd: ws,
-				workspacePaths: [ws],
-				settings,
-				...over,
-			});
-		for (const [tool, args, over, want] of [
+		for (const [toolName, args, over, want] of [
 			["grep_search", { Query: "foo" }, {}, { prompt: false }],
 			[
 				"read_file",
@@ -207,37 +195,46 @@ describe("antigravity permission rules", () => {
 				{ prompt: true },
 			],
 		] as const)
-			expect(chk(tool, args, over)).toMatchObject(want);
+			expect(
+				shouldPromptAntigravityTool({
+					toolName,
+					args,
+					cwd: ws,
+					workspacePaths: [ws],
+					settings,
+					...over,
+				}),
+			).toMatchObject(want);
 
-		expect(
+		expect([
 			normalizeAntigravityApprovalTool("run_command", {
 				CommandLine: "bun test",
 			}),
-		).toEqual({
-			tool: "run_command",
-			input: { CommandLine: "bun test" },
-			sessionRules: ["command(bun test)"],
-		});
-		expect(
 			normalizeAntigravityApprovalTool("run_command", {
 				CommandLine: "bun test && rm -rf /tmp/x",
-			}).sessionRules,
-		).toBeNull();
-		expect(
+			}),
 			normalizeAntigravityApprovalTool("call_mcp_tool", {
 				ServerName: "github",
 				ToolName: "create_pr",
 				Arguments: { title: "fix" },
 			}),
-		).toEqual({
-			tool: "mcp__github__create_pr",
-			input: {
-				ServerName: "github",
-				ToolName: "create_pr",
-				Arguments: { title: "fix" },
+		]).toEqual([
+			{
+				tool: "run_command",
+				input: { CommandLine: "bun test" },
+				sessionRules: ["command(bun test)"],
 			},
-			sessionRules: ["mcp(github/create_pr)"],
-		});
+			expect.objectContaining({ sessionRules: null }),
+			{
+				tool: "mcp__github__create_pr",
+				input: {
+					ServerName: "github",
+					ToolName: "create_pr",
+					Arguments: { title: "fix" },
+				},
+				sessionRules: ["mcp(github/create_pr)"],
+			},
+		]);
 	});
 });
 
@@ -266,65 +263,44 @@ describe("antigravity PreToolUse hook & setup", () => {
 				cwd: "/tmp/repo",
 			}),
 		};
+		const runHook = async (
+			id: string,
+			cmd: string,
+			decision?: "allow-once" | "allow-session" | "deny",
+			note?: string,
+		) => {
+			const pending = decision ? nextPending(service) : null,
+				done = antigravityPermissionHook(
+					preToolRaw(id, "run_command", { CommandLine: cmd }),
+					opts,
+				);
+			if (decision && pending) {
+				const card = await pending;
+				if (id === "toolu_01")
+					expect(card).toMatchObject({
+						tool: "run_command",
+						agentId: `antigravity:${SID}`,
+						sessionRules: ["command(bun test)"],
+					});
+				await decide(service, auth, card.requestId, decision, note);
+			}
+			return JSON.parse(await done);
+		};
 
-		let pending = nextPending(service),
-			done = antigravityPermissionHook(preToolRaw(), opts);
-		const card = await pending;
-		expect(card).toMatchObject({
-			tool: "run_command",
-			agentId: `antigravity:${SID}`,
-			sessionRules: ["command(bun test)"],
+		expect(await runHook("toolu_01", "bun test", "allow-once")).toEqual({
+			decision: "allow",
 		});
-		await decide(service, auth, card.requestId, "allow-once");
-		expect(JSON.parse(await done)).toEqual({ decision: "allow" });
-
-		pending = nextPending(service);
-		done = antigravityPermissionHook(
-			preToolRaw({
-				id: "toolu_02",
-				name: "run_command",
-				args: { CommandLine: "bun test" },
-			}),
-			opts,
-		);
-		await decide(service, auth, (await pending).requestId, "allow-session");
-		expect(JSON.parse(await done)).toEqual({
+		expect(await runHook("toolu_02", "bun test", "allow-session")).toEqual({
+			decision: "allow",
+			permissionOverrides: ["command(bun test)"],
+		});
+		expect(await runHook("toolu_03", "bun test")).toEqual({
 			decision: "allow",
 			permissionOverrides: ["command(bun test)"],
 		});
 		expect(
-			JSON.parse(
-				await antigravityPermissionHook(
-					preToolRaw({
-						id: "toolu_03",
-						name: "run_command",
-						args: { CommandLine: "bun test" },
-					}),
-					opts,
-				),
-			),
+			await runHook("toolu_04", "git reset --hard", "deny", "don't reset"),
 		).toEqual({
-			decision: "allow",
-			permissionOverrides: ["command(bun test)"],
-		});
-
-		pending = nextPending(service);
-		done = antigravityPermissionHook(
-			preToolRaw({
-				id: "toolu_04",
-				name: "run_command",
-				args: { CommandLine: "git reset --hard" },
-			}),
-			opts,
-		);
-		await decide(
-			service,
-			auth,
-			(await pending).requestId,
-			"deny",
-			"don't reset",
-		);
-		expect(JSON.parse(await done)).toEqual({
 			decision: "deny",
 			reason: "Denied from the Pulsar app: don't reset",
 		});
@@ -499,7 +475,10 @@ describe("antigravity subagent mode & grant inheritance", () => {
 				skipSub = upsert(
 					"e88a3f0b-15f0-4c56-9e30-955acb530187",
 					null,
-					{ subagentOf: skipRoot.id, nativeRootSessionId: skipRoot.sessionId! },
+					{
+						subagentOf: skipRoot.id,
+						nativeRootSessionId: skipRoot.sessionId!,
+					},
 					false,
 				);
 			expect([

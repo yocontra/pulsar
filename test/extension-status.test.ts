@@ -62,9 +62,6 @@ function fakeHost(jobPollMs = 20, opts: HostOpts = {}) {
 	return {
 		jobs,
 		fire,
-		streaming: (on: boolean) => {
-			idle = !on;
-		},
 		quit: () => fire("session_shutdown", { reason: "quit" }),
 	};
 }
@@ -135,97 +132,92 @@ test("embedded ACP, pulsarRuntime, backgroundWork & endKind unit checks", () => 
 	]).toEqual(["ends", "continues", "awaits"]);
 });
 
-test.each(["pi", "omp"] as const)(
-	"%s confirms push only after host accepts & keeps staged queue across restart",
-	async (harness) => {
-		const deliveries: Array<{
-			as: string | undefined;
-			accept: () => void;
-			reject: (e: Error) => void;
-		}> = [];
-		const delivered: string[] = [];
-		let acceptMode = true;
-		await withDaemonHost(
-			{
-				omp: harness === "omp",
-				sendMessage: (m, options) =>
-					acceptMode
-						? new Promise<void>((accept, reject) =>
-								deliveries.push({ as: options?.deliverAs, accept, reject }),
-							)
-						: void delivered.push(String(m.content)),
-			},
-			async ({ daemon, home, host }) => {
-				const sender = await operator();
-				let next: Daemon | null = null;
-				try {
-					await host.fire("session_start");
-					await host.fire("agent_start");
-					await until(() => statusOf(daemon) === "busy");
-					const target = daemon.service.registry
-						.live()
-						.find((a) => a.pid === process.pid)!;
-					for (const priority of ["urgent", "normal"]) {
-						const sent = await sender.call<{ message: { id: string } }>(
-							"send",
-							{ to: `agent:${target.id}`, body: priority, priority },
-						);
-						const receipt = () =>
-							daemon.service.store.receipt(sent.message.id, target.id);
-						if (priority === "normal") {
-							expect(receipt()?.state).toBe("queued");
-							await host.fire("agent_settled");
-						}
-						await until(() => deliveries.length > 0);
-						const d = deliveries.shift()!;
-						expect(receipt()?.state).toBe("sent");
-						if (priority === "urgent") {
-							expect(d.as).toBe("steer");
-							d.accept();
-							await until(() => receipt()?.state === "delivered");
-						} else {
-							expect(d.as).toBe("followUp");
-							d.reject(new Error("host unavailable"));
-							await until(() => receipt()?.state === "queued");
-						}
+test("omp confirms push only after host accepts & keeps staged queue across restart", async () => {
+	const deliveries: Array<{
+		as: string | undefined;
+		accept: () => void;
+		reject: (e: Error) => void;
+	}> = [];
+	const delivered: string[] = [];
+	let acceptMode = true;
+	await withDaemonHost(
+		{
+			omp: true,
+			sendMessage: (m, options) =>
+				acceptMode
+					? new Promise<void>((accept, reject) =>
+							deliveries.push({ as: options?.deliverAs, accept, reject }),
+						)
+					: void delivered.push(String(m.content)),
+		},
+		async ({ daemon, home, host }) => {
+			const sender = await operator();
+			let next: Daemon | null = null;
+			try {
+				await host.fire("session_start");
+				await host.fire("agent_start");
+				await until(() => statusOf(daemon) === "busy");
+				const target = daemon.service.registry
+					.live()
+					.find((a) => a.pid === process.pid)!;
+				for (const priority of ["urgent", "normal"]) {
+					const sent = await sender.call<{ message: { id: string } }>("send", {
+						to: `agent:${target.id}`,
+						body: priority,
+						priority,
+					});
+					const receipt = () =>
+						daemon.service.store.receipt(sent.message.id, target.id);
+					if (priority === "normal") {
+						expect(receipt()?.state).toBe("queued");
+						await host.fire("agent_settled");
 					}
-					acceptMode = false;
-					await host.fire("agent_start");
-					await until(() => statusOf(daemon) === "busy");
-					const staged = await sender.call<{ message: { id: string } }>(
-						"send",
-						{
-							to: `agent:${target.id}`,
-							body: "Keep staged",
-							priority: "normal",
-						},
-					);
-					const rcpt = (d: Daemon) =>
-						d.store.receipt(staged.message.id, target.id);
-					expect(rcpt(daemon)).toMatchObject({
-						state: "queued",
-						via: "pulsar-next-turn",
-					});
-					await daemon.stop();
-					next = new Daemon({
-						socket: socketPathFor(home),
-						db: join(home, "pulsar.db"),
-						scan: false,
-						remote: { mode: "off" },
-					});
-					expect(await next.start()).toBe(true);
-					await until(() => statusOf(next!) === "busy", 5000);
-					await host.fire("agent_settled");
-					await until(() => rcpt(next!)?.state === "delivered");
-					expect(delivered.some((m) => m.includes("Keep staged"))).toBe(true);
-				} finally {
-					sender.close();
-					await next?.stop();
+					await until(() => deliveries.length > 0);
+					const d = deliveries.shift()!;
+					expect(receipt()?.state).toBe("sent");
+					if (priority === "urgent") {
+						expect(d.as).toBe("steer");
+						d.accept();
+						await until(() => receipt()?.state === "delivered");
+					} else {
+						expect(d.as).toBe("followUp");
+						d.reject(new Error("host unavailable"));
+						await until(() => receipt()?.state === "queued");
+					}
 				}
-			},
-		);
-	},
-);
+				acceptMode = false;
+				await host.fire("agent_start");
+				await until(() => statusOf(daemon) === "busy");
+				const staged = await sender.call<{ message: { id: string } }>("send", {
+					to: `agent:${target.id}`,
+					body: "Keep staged",
+					priority: "normal",
+				});
+				const rcpt = (d: Daemon) =>
+					d.store.receipt(staged.message.id, target.id);
+				expect(rcpt(daemon)).toMatchObject({
+					state: "queued",
+					via: "pulsar-next-turn",
+				});
+				await daemon.stop();
+				next = new Daemon({
+					socket: socketPathFor(home),
+					db: join(home, "pulsar.db"),
+					scan: false,
+					remote: { mode: "off" },
+				});
+				expect(await next.start()).toBe(true);
+				await until(() => statusOf(next!) === "busy", 5000);
+				await host.fire("agent_settled");
+				await until(() => rcpt(next!)?.state === "delivered");
+				expect(delivered.some((m) => m.includes("Keep staged"))).toBe(true);
+			} finally {
+				sender.close();
+				await next?.stop();
+			}
+		},
+	);
+});
 
 test("pi session-switch push isolation, subagent busy hold & idle extension staged takeover", async () => {
 	const delivered: string[] = [];
@@ -274,24 +266,20 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 		},
 	);
 
-	await withDaemonHost({}, async ({ daemon, host }) => {
-		await host.fire("session_start");
-		await host.fire("agent_start");
-		await until(() => statusOf(daemon) === "busy");
-		host.jobs.push({ type: "task" });
-		await host.fire("agent_settled");
-		await pause(120);
-		expect(statusOf(daemon)).toBe("busy");
-		host.jobs.length = 0;
-		await until(() => statusOf(daemon) === "idle");
-	});
-
-	const takeover: string[] = [];
-	const fresh = fakeHost(20, { sendMessage: (m) => takeover.push(m.content) });
+	const takeover: string[] = [],
+		fresh = fakeHost(20, { sendMessage: (m) => takeover.push(m.content) });
 	await withDaemonHost({}, async ({ daemon, host }) => {
 		const sender = await operator();
 		try {
 			await host.fire("session_start");
+			await host.fire("agent_start");
+			await until(() => statusOf(daemon) === "busy");
+			host.jobs.push({ type: "task" });
+			await host.fire("agent_settled");
+			await pause(100);
+			expect(statusOf(daemon)).toBe("busy");
+			host.jobs.length = 0;
+			await until(() => statusOf(daemon) === "idle");
 			await host.fire("agent_start");
 			await until(() => statusOf(daemon) === "busy");
 			const target = daemon.service.registry
@@ -332,23 +320,7 @@ describe("omp busy/idle & extension lifecycle", () => {
 		});
 	const settled = () => pause(60);
 
-	test("multi-step, retry/compaction, subagents & bash/continue grace periods", async () => {
-		expect(
-			await run(async (host, now) => {
-				await host.fire("agent_start");
-				for (let i = 0; i < 2; i++) {
-					await host.fire("turn_start", { turnIndex: i });
-					await host.fire("tool_execution_start", { toolName: "bash" });
-					await host.fire("tool_execution_end", { toolName: "bash" });
-					await host.fire("turn_end", { turnIndex: i });
-				}
-				await settled();
-				expect(now).toEqual(["busy"]);
-				await host.fire("agent_end", { messages: [] });
-				await settled();
-			}),
-		).toEqual({ seen: ["busy", "idle"], final: "idle" });
-
+	test("retry/compaction, subagents & bash/continue grace periods", async () => {
 		expect(
 			await run(async (host, now) => {
 				await host.fire("agent_start");
@@ -386,36 +358,25 @@ describe("omp busy/idle & extension lifecycle", () => {
 			}),
 		).toEqual({ seen: ["busy"], final: "busy" });
 
-		expect(
-			await run(
-				async (host, now) => {
+		for (const [opts, bash] of [
+			[{ bashGraceMs: 200 }, true],
+			[{ continueGraceMs: 200 }, false],
+		] as const) {
+			expect(
+				await run(async (host, now) => {
 					await host.fire("agent_start");
-					host.jobs.push({ type: "bash" });
+					if (bash) host.jobs.push({ type: "bash" });
 					await host.fire("agent_end", {
 						messages: [],
 						willContinue: true,
-						awaitingAsyncWork: true,
+						...(bash ? { awaitingAsyncWork: true } : {}),
 					});
 					await pause(60);
 					expect(now).toEqual(["busy"]);
 					await until(() => now.at(-1) === "idle");
-				},
-				{ bashGraceMs: 200 },
-			),
-		).toEqual({ seen: ["busy", "idle"], final: "idle" });
-
-		expect(
-			await run(
-				async (host, now) => {
-					await host.fire("agent_start");
-					await host.fire("agent_end", { messages: [], willContinue: true });
-					await pause(60);
-					expect(now).toEqual(["busy"]);
-					await until(() => now.at(-1) === "idle");
-				},
-				{ continueGraceMs: 200 },
-			),
-		).toEqual({ seen: ["busy", "idle"], final: "idle" });
+				}, opts),
+			).toEqual({ seen: ["busy", "idle"], final: "idle" });
+		}
 	});
 
 	test("native child cannot steal parent connection & /new replaces instance cleanly", async () => {

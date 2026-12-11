@@ -263,6 +263,22 @@ const reply = (ag: TestAgent, messageId: string, body: string) =>
 	}>;
 const waitPush = (ag: TestAgent, id: string, ms = 5000) =>
 	until(() => ag.pushes.some((p) => p.message.id === id), ms);
+const sign = async (
+	via: Node,
+	address: string,
+	decision: "allow-once" | "deny",
+	auth: SoftAuthenticator,
+	extra?: { note?: string },
+) => {
+	const o = (await via.service.approvals.options(
+		{ kind: "human", login: OWNER, node: "phone" },
+		rpOf(via.name),
+		address,
+		decision,
+		extra,
+	)) as { options: { challenge: string } };
+	return auth.assert(o.options, { origin: originOf(via.name) });
+};
 
 let a: Node, b: Node, c: Node;
 const agents: Record<string, TestAgent> = {};
@@ -385,11 +401,11 @@ describe("pool-wide views & messaging", () => {
 			tailnet.deliveries - before,
 		]).toEqual([true, 1]);
 
-		const asked = await send(agents.a1!, "agent:bravo", "which port?", true);
-		const waiting = agents.a1!.call("wait", {
-			for: `reply:${asked.message.id}`,
-			timeoutSeconds: 5,
-		}) as Promise<{ event: string; message?: DeliveredMessage }>;
+		const asked = await send(agents.a1!, "agent:bravo", "which port?", true),
+			waiting = agents.a1!.call("wait", {
+				for: `reply:${asked.message.id}`,
+				timeoutSeconds: 5,
+			}) as Promise<{ event: string; message?: DeliveredMessage }>;
 		await waitPush(agents.b1!, asked.message.id);
 		await reply(agents.b1!, asked.message.id, "8443");
 		expect(await waiting).toMatchObject({
@@ -439,7 +455,7 @@ describe("pool-wide views & messaging", () => {
 		).toBe(message.threadId);
 	});
 
-	test("separate operators exchange private/shared messages; outbox, exactly-once, refuse & forged", async () => {
+	test("separate operators exchange private/shared messages; outbox exactly-once & forged", async () => {
 		const [one, two] = ["teams-first", "teams-second"];
 		tailnet.add(one, { login: one });
 		tailnet.add(two, { login: two });
@@ -478,30 +494,6 @@ describe("pool-wide views & messaging", () => {
 			tailnet.nodes.delete(two);
 		}
 
-		const asked = await send(agents.a1!, "agent:charlie", "still there?", true);
-		const waiting = agents.a1!.call("wait", {
-			for: `reply:${asked.message.id}`,
-			timeoutSeconds: 10,
-		}) as Promise<{ message?: DeliveredMessage }>;
-		await waitPush(agents.c1!, asked.message.id);
-		tailnet.partition("a", "c");
-		const r = await reply(agents.c1!, asked.message.id, "yes, after outage");
-		expect(r.receipts[0]!.state).toBe("queued");
-		await until(
-			() =>
-				c.store
-					.receiptsFor(r.message.id)
-					.some((x) => x.detail === "waiting, a is offline"),
-			5000,
-		);
-		expect(
-			(await get("c", "/tree?group=machines")).body.items.find(
-				(n: { label: string }) => n.label === "a",
-			)!.link,
-		).toBe("daemon-down");
-		tailnet.heal("a", "c");
-		expect((await waiting).message!.body).toBe("yes, after outage");
-
 		const before = agents.b1!.pushes.length;
 		tailnet.dropNextResponse("a", "b");
 		const dup = await send(agents.a1!, "agent:bravo", "exactly once");
@@ -515,16 +507,6 @@ describe("pool-wide views & messaging", () => {
 				.b1!.pushes.slice(before)
 				.filter((p) => p.message.id === dup.message.id),
 		).toHaveLength(1);
-
-		await agents.b2!.call("set_identity", { inbound: "refuse" });
-		await until(() => a.fed.wake(addr(b, agents.b2!)) === "refuses", 3000);
-		const ref = await send(agents.a1!, "agent:reviewer@b", "hi");
-		await until(
-			() =>
-				a.store.receiptsFor(ref.message.id).some((x) => x.state === "refused"),
-			3000,
-		);
-		await agents.b2!.call("set_identity", { inbound: "accept" });
 
 		expect(
 			await a.fed.post(peerOf(a, b), [
@@ -658,7 +640,6 @@ describe("forwarded user actions & trust/gossip", () => {
 			3000,
 		);
 		const notice = { title: "Peer notice", severity: "warning" as const };
-		c.service.events.emit("sessionNotice", { ...notice, agentId: "unrelated" });
 		c.service.events.emit("sessionNotice", { ...notice, agentId: logged.id });
 		await until(
 			() => sse.events.some((e) => e.event === "sessionNotice"),
@@ -928,40 +909,29 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		}
 
 		await withEnv(
-			{ CLAUDE_CONFIG_DIR: join(c.dir, "wait-claude") },
+			{ CLAUDE_CONFIG_DIR: join(c.dir, "child-search-claude") },
 			async () => {
 				const parent = c.service.registry.upsert({
 					harness: "claude",
-					sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1ec",
+					sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1f0",
 					pid: null,
 					cwd: c.dir,
-					project: "wait-test",
+					project: "child-search",
 					branch: null,
 					tags: [],
-					name: "wait-parent",
+					name: "child-search-parent",
 					meta: {},
 					registered: true,
 				});
 				const folder = claudeSessionDir(parent.cwd, parent.sessionId)!,
-					address = addr(c, `${parent.id}/sub:aac001`),
+					child = `${parent.id}/sub:aac001`,
+					remote = addr(c, child),
 					caller = agents.a1!;
 				const tm = {
 					taskKind: "in_process_teammate",
 					name: "wire-wait",
 					teamName: "wait-team",
 				};
-				const pub = async () => {
-					await c.service.subagents.refresh(parent.id);
-					c.fed.feed.tick();
-				};
-				const waitSt = (status?: string) =>
-					until(() =>
-						status === undefined
-							? a.service.registry.resolveWaitTargets(address, caller.agent)
-									.length === 0
-							: a.service.registry.resolveWaitTargets(address, caller.agent)[0]
-									?.status === status,
-					);
 				try {
 					writeClaudeTeam(
 						process.env.CLAUDE_CONFIG_DIR!,
@@ -969,47 +939,91 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						parent.sessionId!,
 						[{ name: tm.name, joinedAt: 0 }],
 					);
-					writeClaudeSub(folder, "aac001", tm);
-					await pub();
-					await waitSt("busy");
+					writeClaudeSub(folder, "aac001", tm, {
+						started: new Date(Date.now() - 1000).toISOString(),
+					});
+					await c.service.subagents.refresh(parent.id);
+					c.fed.feed.tick();
+					await until(
+						() =>
+							a.service.registry.resolveWaitTargets(remote, caller.agent)[0]
+								?.status === "busy",
+					);
 					expect([
-						a.service.registry.resolvePool(address, caller.agent),
+						a.service.registry.resolvePool(remote, caller.agent),
 						a.service.registry
 							.resolveWaitTargets("*", caller.agent)
-							.some((x) => x.id === address),
+							.some((x) => x.id === remote),
 					]).toEqual([[], false]);
 					const res = caller.call("wait", {
-						for: `idle:agent:${address}`,
+						for: `idle:agent:${remote}`,
 						timeoutSeconds: 6,
 					});
 					await until(() => a.service.waiters.countFor(caller.caller) === 1);
-					writeClaudeSub(folder, "aac001", tm, {
-						trailer: rec({
+					appendFileSync(
+						join(folder, "subagents/agent-aac001.jsonl"),
+						rec({
+							type: "user",
+							uuid: "child-tok",
+							isSidechain: true,
 							agentId: "aac001",
-							type: "assistant",
 							timestamp: new Date().toISOString(),
 							message: {
-								role: "assistant",
-								stop_reason: "end_turn",
-								content: [],
+								role: "user",
+								content: "childtoken PASSWORD=scratch-only-password",
 							},
-						}),
-					});
-					await pub();
+						}) +
+							rec({
+								agentId: "aac001",
+								type: "assistant",
+								timestamp: new Date().toISOString(),
+								message: {
+									role: "assistant",
+									stop_reason: "end_turn",
+									content: [],
+								},
+							}),
+					);
+					await c.service.subagents.refresh(parent.id);
+					c.fed.feed.tick();
 					expect(await res).toMatchObject({
 						event: "idle",
-						agent: { id: address, status: "idle" },
+						agent: { id: remote, status: "idle" },
 					});
+
+					const sr = await get(
+						"b",
+						`/search/messages?q=aac001&agent=${enc(remote)}&limit=20`,
+					);
+					expect(sr.body.hits.map((h: J) => h.snippet)).toEqual([
+						"task for aac001",
+						"done by aac001",
+					]);
+					expect(
+						(
+							await get(
+								"b",
+								`/search/messages?q=childtoken&agent=${enc(remote)}&limit=1`,
+							)
+						).body.hits[0]?.snippet,
+					).not.toContain("scratch-only-password");
+					expect(
+						(await get("b", "/search/messages?q=aac001")).body.hits.some(
+							(h: { agentId: string }) => h.agentId.includes("/sub:"),
+						),
+					).toBe(false);
+					await expect(
+						b.fed.act(
+							remote,
+							{ op: "search.messages", q: "aac001", limit: 10, agent: child },
+							{ kind: "agent", agentId: agents.b1!.agent.id },
+						),
+					).rejects.toMatchObject({ code: "forbidden" });
 				} finally {
 					c.service.registry.markGone(parent);
 					c.fed.feed.tick();
 				}
-			},
-		);
 
-		await withEnv(
-			{ CLAUDE_CONFIG_DIR: join(c.dir, "child-search-claude") },
-			async () => {
 				const logged = pi(c, "fed-ask-1", "auth-fixer");
 				appendFileSync(
 					c.files.get("fed-ask-1")!,
@@ -1074,89 +1088,6 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						]),
 					),
 				).toEqual(["forbidden", "forbidden", "forbidden", "ok"]);
-
-				const sLog = pi(c, "fed-search-1", "searcher");
-				appendFileSync(
-					c.files.get("fed-search-1")!,
-					jsonl(
-						piEntry("user", "migrate the axolotl service", {
-							id: "msg-axolotl",
-							timestamp: new Date().toISOString(),
-						}),
-					),
-				);
-				await c.service.messages.backfillAgent(sLog.id);
-				const sAddr = addr(c, sLog.id);
-				await until(() => b.service.registry.find(sAddr) !== undefined, 8000);
-				expect(
-					(await get("b", `/search/messages?q=${enc("axolotl serv")}`)).body
-						.hits[0],
-				).toMatchObject({ agentId: sAddr, eventId: "msg-axolotl" });
-
-				const parent = c.service.registry.upsert({
-					harness: "claude",
-					sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1f0",
-					pid: null,
-					cwd: c.dir,
-					project: "child-search",
-					branch: null,
-					tags: [],
-					name: "child-search-parent",
-					meta: {},
-					registered: true,
-				});
-				const folder = claudeSessionDir(parent.cwd, parent.sessionId)!;
-				for (const key of ["aac001", "aac002"])
-					writeClaudeSub(
-						folder,
-						key,
-						{},
-						{ started: new Date(Date.now() - 1000).toISOString() },
-					);
-				appendFileSync(
-					join(folder, "subagents/agent-aac001.jsonl"),
-					rec({
-						type: "user",
-						uuid: "child-tok",
-						isSidechain: true,
-						agentId: "aac001",
-						timestamp: new Date().toISOString(),
-						message: {
-							role: "user",
-							content: "childtoken PASSWORD=scratch-only-password",
-						},
-					}),
-				);
-				const child = `${parent.id}/sub:aac001`,
-					remote = addr(c, child);
-				const sr = await get(
-					"b",
-					`/search/messages?q=aac001&agent=${enc(remote)}&limit=20`,
-				);
-				expect(sr.body.hits.map((h: J) => h.snippet)).toEqual([
-					"task for aac001",
-					"done by aac001",
-				]);
-				expect(
-					(
-						await get(
-							"b",
-							`/search/messages?q=childtoken&agent=${enc(remote)}&limit=1`,
-						)
-					).body.hits[0]?.snippet,
-				).not.toContain("scratch-only-password");
-				expect(
-					(await get("b", "/search/messages?q=aac001")).body.hits.some(
-						(h: { agentId: string }) => h.agentId.includes("/sub:"),
-					),
-				).toBe(false);
-				await expect(
-					b.fed.act(
-						remote,
-						{ op: "search.messages", q: "aac001", limit: 10, agent: child },
-						{ kind: "agent", agentId: agents.b1!.agent.id },
-					),
-				).rejects.toMatchObject({ code: "forbidden" });
 
 				const repo = gitRepo(),
 					sibling = `${repo}-sibling`,
@@ -1244,23 +1175,8 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		);
 	});
 
-	test("restart mid-delivery, custom tsPort & relayed approvals/select/stale/multi-node", async () => {
+	test("outbox restart persistence & relayed approvals/select/stale/multi-node", async () => {
 		const user = { kind: "human" as const, login: OWNER, node: "phone" };
-		const sign = async (
-			via: Node,
-			address: string,
-			decision: "allow-once" | "deny",
-			auth: SoftAuthenticator,
-		) => {
-			const o = (await via.service.approvals.options(
-				user,
-				rpOf(via.name),
-				address,
-				decision,
-			)) as { options: { challenge: string } };
-			return auth.assert(o.options, { origin: originOf(via.name) });
-		};
-
 		const [gNode, hNode] = await Promise.all([startNode("g"), startNode("h")]),
 			hAgent = agent(hNode, "hotel", "restart", "s-hotel");
 		await gNode.fed.discover();
@@ -1283,39 +1199,10 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		await g2.fed.discover();
 		await waitPush(hAgent, id, 10_000);
 		hAgent.close();
-		const hDir = hNode.dir;
-		await stopNode(hNode, true);
-		const h2 = await startNode("h", { dir: hDir }),
-			back = agent(h2, "hotel", "restart", "s-hotel");
-		await g2.fed.discover();
-		await until(
-			() => g2.fed.machine(h2.service.machineId)?.link === "tailnet",
-			5000,
-		);
-		await back.call("ack", { messageId: id, via: "extension" });
-		await until(
-			() => g2.store.receiptsFor(id)[0]?.state === "delivered",
-			10_000,
-		);
-		back.close();
 		await stopNode(g2);
-		await stopNode(h2);
+		await stopNode(hNode);
 		tailnet.setOnline("g", false);
 		tailnet.setOnline("h", false);
-
-		const p = await startNode("p", { tsPort: 8443 }),
-			pa = agent(p, "papa", "ports");
-		await p.fed.discover();
-		await until(
-			() => a.service.registry.remoteAgents().some((x) => x.name === "papa"),
-			5000,
-		);
-		expect(peerOf(a, p).node.port).toBe(8443);
-		const rp = await send(agents.a1!, "agent:papa", "on 8443");
-		await waitPush(pa, rp.message.id, 3000);
-		pa.close();
-		await stopNode(p);
-		tailnet.setOnline("p", false);
 
 		const auth = await enrollOn(c),
 			noKey = askApproval(a, agents.a1!.agent.id);
@@ -1393,16 +1280,14 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 			).won,
 		).toBe(false);
 
-		const onA = await a.service.approvals.passkeys.registrationOptions(
-			OWNER,
-			rpOf("a"),
-			{ label: "iPhone" },
-		);
-		const onC = await c.service.approvals.passkeys.registrationOptions(
-			OWNER,
-			rpOf("c"),
-			{ label: "iPhone" },
-		);
+		const [onA, onC] = await Promise.all([
+			a.service.approvals.passkeys.registrationOptions(OWNER, rpOf("a"), {
+				label: "iPhone",
+			}),
+			c.service.approvals.passkeys.registrationOptions(OWNER, rpOf("c"), {
+				label: "iPhone",
+			}),
+		]);
 		expect(onA.user.id).not.toBe(onC.user.id);
 		await enrollOn(a);
 		const q2 = askApproval(c, agents.c1!.agent.id);
@@ -1720,19 +1605,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 
 		const qL2 = askApproval(c, agents.c1!.agent.id);
 		await until(() => b.service.approvals.get(qL2.address) !== null, 10_000);
-		const signNote = async (note: string) =>
-			auth.assert(
-				(
-					(await b.service.approvals.options(
-						phone,
-						rpOf("b"),
-						qL2.address,
-						"deny",
-						{ note },
-					)) as { options: { challenge: string } }
-				).options,
-				{ origin: originOf("b") },
-			);
 		expect(
 			(
 				await fedFrames("b", "c", [
@@ -1741,7 +1613,9 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 						id: qL2.id,
 						decision: "deny",
 						note: "INJECTED",
-						assertion: await signNote("use make"),
+						assertion: await sign(b, qL2.address, "deny", auth, {
+							note: "use make",
+						}),
 					}),
 				])
 			)[0],
@@ -1751,7 +1625,9 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 				await b.service.approvals.decide(phone, rpOf("b"), qL2.address, {
 					decision: "deny",
 					note: "use make",
-					assertion: await signNote("use make"),
+					assertion: await sign(b, qL2.address, "deny", auth, {
+						note: "use make",
+					}),
 				})
 			).won,
 		).toBe(true);

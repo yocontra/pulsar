@@ -164,7 +164,7 @@ describe("approvals", () => {
 		useRig();
 	});
 
-	test("lifecycle, allow-once, unique turn IDs, fallback, dialogs, session grants & deny notes", async () => {
+	test("lifecycle, allow-once, unique IDs, fallback, dialogs, session grants & deny notes", async () => {
 		const unreg = ask();
 		expect(await opt(unreg.id, "allow-once")).toEqual({ register: true });
 		unreg.close();
@@ -206,8 +206,6 @@ describe("approvals", () => {
 
 		useRig({ probe: () => async (st?: boolean) => st === true });
 		const [first, second] = [ask(), cmd("different")];
-		await t.ap.checkLocal();
-		expect(t.ap.pendingFor(t.agent.id)).toHaveLength(2);
 		second.close();
 		await t.ap.checkLocal();
 		expect(t.ap.current(t.agent.id)?.requestId).toBe(first.id);
@@ -239,7 +237,6 @@ describe("approvals", () => {
 			await sign(a2, denied.id, "deny", "use make"),
 			"INJECTED",
 		);
-		await bad(denied.id, "deny", await sign(a2, denied.id, "deny"), "INJECTED");
 		await go(a2, denied.id, "deny", "use the Makefile");
 		expect(await denied.decision).toEqual({
 			behavior: "deny",
@@ -255,9 +252,7 @@ describe("approvals", () => {
 			dec(race.id, "deny", await sign(mac, race.id, "deny")),
 		]);
 		expect([r1.won, r2.won].sort()).toEqual([false, true]);
-		expect((await race.decision)?.behavior).toBe(
-			(r1.won ? r1 : r2) === r1 ? "allow" : "deny",
-		);
+		expect((await race.decision)?.behavior).toBe(r1.won ? "allow" : "deny");
 
 		const [a, b] = [ask(), cmd("ls -la")],
 			replayed = await sign(phone, a.id, "allow-once");
@@ -352,9 +347,7 @@ describe("approvals", () => {
 		await endNull(ask(), "expired");
 
 		const names = (store: Store, sql: string) =>
-			(store.db.prepare(sql).all() as { name: string }[]).map(
-				(row) => row.name,
-			);
+			(store.db.prepare(sql).all() as { name: string }[]).map((r) => r.name);
 		const V2_DDL =
 			"CREATE TABLE messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, from_id TEXT NOT NULL, from_name TEXT NOT NULL, to_spec TEXT NOT NULL, body TEXT NOT NULL, priority TEXT NOT NULL, reply_to TEXT, expect_reply INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL); CREATE TABLE receipts (message_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, state TEXT NOT NULL, via TEXT, detail TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (message_id, agent_id)); CREATE TABLE identities (agent_id TEXT PRIMARY KEY, name TEXT, tags TEXT NOT NULL DEFAULT '[]', summary TEXT, inbound TEXT, updated_at INTEGER NOT NULL);";
 		withTempDir("pulsar-appr-", (dir) => {

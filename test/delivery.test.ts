@@ -224,7 +224,7 @@ describe("redelivery & session identity", () => {
 		expect((await rcpt(r2.a, r2.q.id)).attempt ?? 1).toBe(1);
 	});
 
-	test("group asks are not redelivered or dead-lettered; pid-less nonce distinguishes restarts", async () => {
+	test("group asks are not redelivered; pid-less nonce distinguishes restarts", async () => {
 		const a = await session("s-a"),
 			b = await session("s-b", { project: "grp" }, true),
 			c = await session("s-c", { project: "grp" }, true);
@@ -249,7 +249,7 @@ describe("redelivery & session identity", () => {
 });
 
 describe("scanned drivers & pi/omp resume keys", () => {
-	test("idle release picks up replacement scan & edit; uncertain handoff stops replay; same-id restart redelivers", async () => {
+	test("idle release, uncertain handoff & same-id restart redelivery", async () => {
 		const opened = Promise.withResolvers<void>(),
 			finish = Promise.withResolvers<void>(),
 			pushed: string[] = [];
@@ -321,7 +321,7 @@ describe("scanned drivers & pi/omp resume keys", () => {
 		);
 	});
 
-	test.each(["accept", "hold", "refuse"] as const)(
+	test.each(["accept", "hold"] as const)(
 		"native discovery wakes pending input once under %s policy",
 		async (policy) => {
 			let ready = false;

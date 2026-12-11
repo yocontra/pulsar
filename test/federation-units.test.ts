@@ -40,20 +40,20 @@ const STATUS = {
 		Online: true,
 	},
 	Peer: {
-		key1: {
+		k1: {
 			StableID: "nMbp",
 			DNSName: "mbp.tail1234.ts.net.",
 			UserID: 7,
 			Online: true,
 		},
-		key2: {
+		k2: {
 			StableID: "nCi",
 			DNSName: "ci.tail1234.ts.net.",
 			UserID: 99,
 			Tags: ["tag:ci"],
 			Online: true,
 		},
-		key3: {
+		k3: {
 			StableID: "nEve",
 			DNSName: "eve-laptop.tail1234.ts.net.",
 			UserID: 8,
@@ -190,20 +190,15 @@ describe("federation units", () => {
 				m.admits(ci, OWNER),
 				m.admits(eve, OWNER),
 			]).toEqual([true, false, false]);
-			m.set({
-				nodeId: ci.nodeId,
-				name: ci.name,
-				login: ci.login,
-				verdict: "allow",
-				at: 0,
-			});
-			m.set({
-				nodeId: mbp.nodeId,
-				name: mbp.name,
-				login: mbp.login,
-				verdict: "deny",
-				at: 0,
-			});
+			const put = (
+				p: typeof ci,
+				verdict: "allow" | "deny",
+				nodeId = p.nodeId,
+				name = p.name,
+				login = p.login,
+			) => m.set({ nodeId, name, login, verdict, at: 0 });
+			put(ci, "allow");
+			put(mbp, "deny");
 			expect([m.admits(ci, OWNER), m.admits(mbp, OWNER)]).toEqual([
 				true,
 				false,
@@ -212,13 +207,7 @@ describe("federation units", () => {
 			expect(readPoolConfig(path).allow).toEqual(["ci"]);
 			writeFileSync(path, JSON.stringify({ allow: ["eve-laptop"] }));
 			expect(m.admits(eve, OWNER)).toBe(false);
-			m.set({
-				nodeId: "n-ci",
-				name: "ci-runner",
-				login: "tagged-devices",
-				verdict: "allow",
-				at: 0,
-			});
+			put(ci, "allow", "n-ci", "ci-runner", "tagged-devices");
 			expect([
 				m.admitsCaller(
 					{ login: "eve@example.com", node: "ci-runner", nodeId: "n-ci" },
@@ -250,13 +239,14 @@ describe("federation units", () => {
 					meta: {},
 					registered: true,
 				});
-				const a = fakeCaller({ kind: "agent", agentId: ag.id });
+				const a = fakeCaller({ kind: "agent", agentId: ag.id }).caller;
 				await expect(
-					service.poolAdmin.change(a.caller, "allow", "CI"),
+					service.poolAdmin.change(a, "allow", "CI"),
 				).rejects.toMatchObject({ code: "denied" });
-				expect(
-					await service.poolAdmin.change(a.caller, "allow", "CI"),
-				).toMatchObject({ ok: true, method: "Touch ID" });
+				expect(await service.poolAdmin.change(a, "allow", "CI")).toMatchObject({
+					ok: true,
+					method: "Touch ID",
+				});
 				expect([
 					service.poolMembers.admits(ci, OWNER),
 					notices.includes("pool-changed"),
@@ -390,13 +380,12 @@ describe("federation units", () => {
 					repoUrl: "https://github.com/o/r",
 				})?.repoUrl,
 			).toBe("https://github.com/o/r");
-			for (const bad of [
+			for (const repoUrl of [
 				"javascript:alert(1)",
 				"https://user:token@github.com/o/r",
 			])
 				expect(
-					cleanFedAgent({ id: "a", name: "a", harness: "h", repoUrl: bad })
-						?.repoUrl,
+					cleanFedAgent({ id: "a", name: "a", harness: "h", repoUrl })?.repoUrl,
 				).toBeUndefined();
 
 			state.snapshot(peer, "boot", 1, [

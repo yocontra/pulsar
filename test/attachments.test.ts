@@ -209,20 +209,19 @@ test("image references, queue edits, failure retries & outgoing previews", async
 		key = attachedUploadId(file.path)!,
 		body = `Display\n\n${attachedLine(file)}`,
 		now = Date.now();
-	const m = (id: string, b0 = body): Message => ({
-		id,
+	const baseMsg: Message = {
+		id: "m_previewgrant",
 		threadId: "t_1",
 		fromId: `user:${OWNER}`,
 		fromName: "user",
 		to: agentId,
-		body: b0,
+		body,
 		priority: "normal",
 		replyTo: null,
 		expectReply: false,
 		createdAt: now,
-	});
-	const baseMsg = m("m_previewgrant"),
-		pv = new OutgoingPreviews(store),
+	};
+	const pv = new OutgoingPreviews(store),
 		id = `outgoing:${baseMsg.id}:${key}`;
 	const ev: TranscriptEvent = {
 		id: "event",
@@ -234,11 +233,10 @@ test("image references, queue edits, failure retries & outgoing previews", async
 	};
 	store.addMessage(baseMsg);
 	await pv.remember(agentId, "different-owner", baseMsg);
-	await pv.remember(
-		agentId,
-		OWNER,
-		m("m_previewgrant", body.replace(file.path, `/etc/up_${key}-proof.png`)),
-	);
+	await pv.remember(agentId, OWNER, {
+		...baseMsg,
+		body: body.replace(file.path, `/etc/up_${key}-proof.png`),
+	});
 	expect(
 		store.db
 			.prepare("SELECT count(*) AS n FROM outgoing_previews WHERE message_id=?")
@@ -405,7 +403,9 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		expect((await put(upR.upload, dRes.subarray(8), 8)).status).toBe(200);
 		expect(
 			await (await rig.api(`${baseAt()}/${upR.upload}/0`)).json(),
-		).toMatchObject({ received: dRes.length });
+		).toMatchObject({
+			received: dRes.length,
+		});
 
 		fs.mkdirSync(join(repo, "src/deep"), { recursive: true });
 		fs.writeFileSync(join(repo, "src/deep/Composer.tsx"), "x");

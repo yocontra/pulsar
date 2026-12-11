@@ -418,28 +418,37 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")(
-	"legacy PID promotion & scan adoption respect birth and managed ACP",
+	"legacy PID promotion, managed ACP & unknown MCP adoption respect birth",
 	() =>
 		withDaemon(async ({ daemon, home }) => {
 			const old = await agentClient(
-				registration({
-					harness: "antigravity",
-					role: "mcp",
-					pid: process.pid,
-					sessionId: null,
-					cwd: home,
-					meta: { processStart: "untrusted" },
-				}),
-			);
-			const managed = await agentClient(
-				registration({
-					harness: "antigravity",
-					cwd: home,
-					sessionId: second,
-					pid: 42_002,
-					meta: { acp: "1" },
-				}),
-			);
+					registration({
+						harness: "antigravity",
+						role: "mcp",
+						pid: process.pid,
+						sessionId: null,
+						cwd: home,
+						meta: { processStart: "untrusted" },
+					}),
+				),
+				managed = await agentClient(
+					registration({
+						harness: "antigravity",
+						cwd: home,
+						sessionId: second,
+						pid: 42_002,
+						meta: { acp: "1" },
+					}),
+				),
+				unknown = await agentClient(
+					registration({
+						harness: "unknown",
+						role: "mcp",
+						cwd: home,
+						pid: 42_001,
+					}),
+				),
+				op = await operator();
 			try {
 				const rec = daemon.service.registry.get(old.agent.id)!,
 					birth = (await processStart(process.pid))!;
@@ -447,24 +456,30 @@ test.skipIf(process.platform === "win32")(
 				rec.createdAt = Date.now() - 100;
 				const seen: unknown[] = [];
 				daemon.service.events.on("sessionRekey", (e) => seen.push(e));
-				const scan = (ids: string[], ps: string) =>
+				const scan = (
+					rows: Array<{ id: string; pid: number; ps: string }>,
+					intervalMs = 1,
+				) =>
 					daemon.service.registry.runScan("antigravity", {
-						intervalMs: 1,
+						intervalMs,
 						tracksPid: true,
 						sessions: () =>
-							ids.map((sessionId) => ({
+							rows.map((r) => ({
 								harness: "antigravity",
-								sessionId,
-								pid: process.pid,
+								sessionId: r.id,
+								pid: r.pid,
 								cwd: home,
 								status: "unknown",
-								meta: { processStart: ps },
+								meta: { processStart: r.ps },
 							})),
 					});
-				await scan([first, crypto.randomUUID()], birth);
-				await scan([first], "other");
+				await scan([
+					{ id: first, pid: process.pid, ps: birth },
+					{ id: crypto.randomUUID(), pid: process.pid, ps: birth },
+				]);
+				await scan([{ id: first, pid: process.pid, ps: "other" }]);
 				expect(seen).toEqual([]);
-				await scan([first], birth);
+				await scan([{ id: first, pid: process.pid, ps: birth }]);
 				expect([
 					seen,
 					daemon.service.registry.get(managed.agent.id)?.pid,
@@ -472,51 +487,24 @@ test.skipIf(process.platform === "win32")(
 					[{ from: old.agent.id, to: `antigravity:${first}` }],
 					42_002,
 				]);
+
+				const sent = await op.call<{ message: { id: string } }>("send", {
+					to: `agent:${unknown.agent.id}`,
+					body: "Keep unread",
+				});
+				const third = "33333333-3333-4333-8333-333333333333";
+				await scan([{ id: third, pid: 42_001, ps: "same birth" }], 20_000);
+				const id = `antigravity:${third}`;
+				expect(await unknown.client.call("whoami")).toMatchObject({
+					agent: { id, registered: true },
+					unread: 1,
+				});
+				expect(daemon.store.receipt(sent.message.id, id)).toBeTruthy();
 			} finally {
+				op.close();
 				old.client.close();
 				managed.client.close();
+				unknown.client.close();
 			}
 		}),
 );
-
-test("Antigravity scan adopts proved unknown MCP process", () =>
-	withDaemon(async ({ daemon, home }) => {
-		const old = await agentClient(
-				registration({
-					harness: "unknown",
-					role: "mcp",
-					cwd: home,
-					pid: 42_001,
-				}),
-			),
-			op = await operator();
-		try {
-			const sent = await op.call<{ message: { id: string } }>("send", {
-				to: `agent:${old.agent.id}`,
-				body: "Keep unread",
-			});
-			await daemon.service.registry.runScan("antigravity", {
-				intervalMs: 20_000,
-				tracksPid: true,
-				sessions: () => [
-					{
-						harness: "antigravity",
-						sessionId: first,
-						pid: 42_001,
-						cwd: home,
-						status: "unknown",
-						meta: { processStart: "same birth" },
-					},
-				],
-			});
-			const id = `antigravity:${first}`;
-			expect(await old.client.call("whoami")).toMatchObject({
-				agent: { id, registered: true },
-				unread: 1,
-			});
-			expect(daemon.store.receipt(sent.message.id, id)).toBeTruthy();
-		} finally {
-			op.close();
-			old.client.close();
-		}
-	}));
