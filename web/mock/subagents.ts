@@ -1,28 +1,11 @@
-/**
- * Mock subagents, shaped like the daemon's: apparish-auth
- * (Claude Code) runs four: an Explore task still running, a finished task
- * that started a nested one, and an idle teammate. The running and the
- * finished task are linked from Task cards in its transcript. These fixtures have no direct route,
- * so their composers offer the parent. The first OpenCode
- * agent on studio has one child session that takes messages directly.
- * chat-blocks led an agent team whose 30 teammates were all stopped: every
- * one is done, so by default it shows no subagents at all. The first few
- * carry the names and colors its transcript's team messages use.
- */
-import type {
-	SubagentCounts,
-	SubagentList,
-	SubagentRow,
-	TranscriptEvent,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import { agents, BLOCKS, FIX, type MockAgent, NOW0 } from "./data.ts";
 import { logFor } from "./transcript.ts";
 
-const subs = new Map<string, SubagentRow[]>();
-const logs = new Map<string, TranscriptEvent[]>();
-
-function note(harness: string, parent: string, child: string, done: boolean) {
-	return harness === "opencode" && !done
+const subs = new Map<string, W.SubagentRow[]>();
+const logs = new Map<string, W.TranscriptEvent[]>();
+const note = (harness: string, parent: string, child: string, done: boolean) =>
+	harness === "opencode" && !done
 		? {
 				mode: "direct" as const,
 				note: "Goes straight into this subagent's own OpenCode session.",
@@ -31,34 +14,31 @@ function note(harness: string, parent: string, child: string, done: boolean) {
 				mode: "parent" as const,
 				note: `${child} cannot receive a direct message now. Send via parent delivers it to ${parent}, with ${child} named in the message.`,
 			};
-}
 
-function make(
+const make = (
 	parent: MockAgent,
 	key: string,
-	o: Partial<SubagentRow> & Pick<SubagentRow, "name" | "state" | "kind">,
-): SubagentRow {
-	return {
-		id: `${parent.id}/sub:${key}`,
-		parentId: parent.id,
-		harness: parent.harness,
-		color: null,
-		agentType: null,
-		description: null,
-		startedAt: NOW0 - 10 * 60_000,
-		updatedAt: NOW0 - 30_000,
-		finishedAt: null,
-		callId: null,
-		parentSubId: null,
-		hasTranscript: true,
-		messaging: note(parent.harness, parent.name, o.name, o.state === "done"),
-		...o,
-	};
-}
+	o: Partial<W.SubagentRow> & Pick<W.SubagentRow, "name" | "state" | "kind">,
+): W.SubagentRow => ({
+	id: `${parent.id}/sub:${key}`,
+	parentId: parent.id,
+	harness: parent.harness,
+	color: null,
+	agentType: null,
+	description: null,
+	startedAt: NOW0 - 10 * 60_000,
+	updatedAt: NOW0 - 30_000,
+	finishedAt: null,
+	callId: null,
+	parentSubId: null,
+	hasTranscript: true,
+	messaging: note(parent.harness, parent.name, o.name, o.state === "done"),
+	...o,
+});
 
 function log(id: string, task: string, reply: string, done: boolean) {
 	const t = NOW0 - 9 * 60_000;
-	const events: TranscriptEvent[] = [
+	const events: W.TranscriptEvent[] = [
 		{ id: `${id}#u`, ts: t, role: "user", kind: "text", text: task },
 		{
 			id: `${id}#c`,
@@ -94,18 +74,17 @@ function log(id: string, task: string, reply: string, done: boolean) {
 	logs.set(id, events);
 }
 
-/**
- * A Task call in a mock agent's log, newest first (`back` 0), so its card
- * links to the subagent.
- */
-function taskCall(a: MockAgent, back = 0, tool = "Task"): string | null {
+const taskCall = (a: MockAgent, back = 0, tool = "Task") => {
 	const calls = logFor(a)
 		.events.filter((e) => e.kind === "tool_call" && e.tool?.name === tool)
 		.map((e) => e.tool!.callId);
 	return calls[calls.length - 1 - back] ?? null;
-}
+};
 
-function seed() {
+let seeded = false;
+function ensure() {
+	if (seeded) return;
+	seeded = true;
 	const auth = FIX.auth;
 	const list = [
 		make(auth, "a1explore", {
@@ -126,8 +105,6 @@ function seed() {
 			startedAt: NOW0 - 20 * 60_000,
 			updatedAt: NOW0 - 12 * 60_000,
 			finishedAt: NOW0 - 12 * 60_000,
-			// The card before the newest: a finished subagent stays reachable
-			// from it with "Show finished subagents" off.
 			callId: taskCall(auth, 1),
 		}),
 		make(auth, "a3nested", {
@@ -170,14 +147,9 @@ function seed() {
 		"Waiting for the next task.",
 		true,
 	);
-	// A lead whose team was shut down: its teammates are all done. The newest
-	// ones are the senders and recipients in its transcript (web/mock/
-	// blocks.ts), with the colors Claude gave them (reviewer has none: the
-	// app hashes its name), and the Explore task its Agent card started.
-	const named: Array<
-		Pick<SubagentRow, "name" | "kind" | "color"> &
-			Partial<Pick<SubagentRow, "agentType" | "callId">>
-	> = [
+
+	const named: (Pick<W.SubagentRow, "name" | "kind" | "color"> &
+		Partial<Pick<W.SubagentRow, "agentType" | "callId">>)[] = [
 		{ name: "parser", kind: "teammate", color: "blue" },
 		{ name: "docs", kind: "teammate", color: "green" },
 		{ name: "tester", kind: "teammate", color: "red" },
@@ -202,7 +174,6 @@ function seed() {
 				startedAt: NOW0 - (22 - i * 0.5) * 3_600_000,
 				updatedAt: NOW0 - (20 - i * 0.5) * 3_600_000,
 				finishedAt: NOW0 - (20 - i * 0.5) * 3_600_000,
-				// The newest: listed first.
 				...named[29 - i],
 			}),
 		),
@@ -222,24 +193,17 @@ function seed() {
 			canSteer: true,
 			hasTranscript: true,
 		});
-		kid.canCommands = true;
-		kid.canReadChanges = true;
-		kid.cwd = "/work/child-checkout";
+		Object.assign(kid, {
+			canCommands: true,
+			canReadChanges: true,
+			cwd: "/work/child-checkout",
+		});
 		subs.set(oc.id, [kid]);
 		log(kid.id, "Explore the repository.", "Found the entry point.", true);
 	}
 }
 
-let seeded = false;
-function ensure() {
-	if (!seeded) {
-		seeded = true;
-		seed();
-	}
-}
-
-/** `AgentRow.subagents` for a mock agent. */
-export function subagentCounts(agentId: string): SubagentCounts | undefined {
+export function subagentCounts(agentId: string): W.SubagentCounts | undefined {
 	ensure();
 	const list = subs.get(agentId);
 	if (!list?.length) return undefined;
@@ -249,26 +213,25 @@ export function subagentCounts(agentId: string): SubagentCounts | undefined {
 		done: list.filter((s) => s.state === "done").length,
 	};
 }
-
-export function subagentList(agentId: string): SubagentList | null {
+export function subagentList(agentId: string): W.SubagentList | null {
 	ensure();
 	const items = subs.get(agentId);
-	if (!items) return null;
-	return {
-		agentId,
-		items,
-		total: items.length,
-		running: items.filter((s) => s.state === "running").length,
-	};
+	return items
+		? {
+				agentId,
+				items,
+				total: items.length,
+				running: items.filter((s) => s.state === "running").length,
+			}
+		: null;
 }
-
-export function subagentById(id: string): SubagentRow | undefined {
+export function subagentById(id: string): W.SubagentRow | undefined {
 	ensure();
 	const at = id.lastIndexOf("/sub:");
-	if (at <= 0) return undefined;
-	return subs.get(id.slice(0, at))?.find((s) => s.id === id);
+	return at > 0
+		? subs.get(id.slice(0, at))?.find((s) => s.id === id)
+		: undefined;
 }
-
 export function subagentTranscript(id: string) {
 	ensure();
 	const sub = subagentById(id);
@@ -282,8 +245,5 @@ export function subagentTranscript(id: string) {
 		};
 	return { events: logs.get(id) ?? [], cursor: null, available: true };
 }
-
-/** The body a redirected message carries (as the daemon's `forParentBody`). */
-export function forParentBody(sub: SubagentRow, body: string) {
-	return `For your subagent "${sub.name}" (${sub.id.slice(sub.id.lastIndexOf("/sub:") + 5)}): ${body}`;
-}
+export const forParentBody = (sub: W.SubagentRow, body: string) =>
+	`For your subagent "${sub.name}" (${sub.id.slice(sub.id.lastIndexOf("/sub:") + 5)}): ${body}`;

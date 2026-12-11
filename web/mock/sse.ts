@@ -1,16 +1,4 @@
-import type {
-	AgentRow,
-	AgentSort,
-	AttentionList,
-	ListUpdate,
-	ReceiptsPage,
-	ServerEventName,
-	ServerEvents,
-	Subscription,
-	TreeGroup,
-	TreeNode,
-	Wake,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import {
 	agentById,
 	agents,
@@ -33,35 +21,31 @@ import { queueList } from "./queue.ts";
 import { step as transcriptStep } from "./transcript.ts";
 
 export interface SseDeps {
-	attention: () => AttentionList;
-	treeNodes: (group: TreeGroup, filter?: string) => TreeNode[];
-	childNodes: (id: string, filter?: string) => TreeNode[];
-	row: (a: MockAgent) => AgentRow;
+	attention: () => W.AttentionList;
+	treeNodes: (group: W.TreeGroup, filter?: string) => W.TreeNode[];
+	childNodes: (id: string, filter?: string) => W.TreeNode[];
+	row: (a: MockAgent) => W.AgentRow;
 	matching: (selector: string) => MockAgent[];
-	wakeTotals: (rows: MockAgent[]) => Record<Wake, number>;
-	sortAgents: (list: MockAgent[], sort?: AgentSort) => MockAgent[];
+	wakeTotals: (rows: MockAgent[]) => Record<W.Wake, number>;
+	sortAgents: (list: MockAgent[], sort?: W.AgentSort) => MockAgent[];
 	sent: Map<string, unknown>;
 	receiptsOf: (
 		s: never,
 	) => Omit<
-		ReceiptsPage,
+		W.ReceiptsPage,
 		"items" | "total" | "replies" | "nextCursor" | "message" | "totals"
 	> &
-		ReceiptsPage;
+		W.ReceiptsPage;
 	advanceReceipts: (now: number) => void;
 }
-
 let deps!: SseDeps;
-export function setSseDeps(d: SseDeps) {
+export const setSseDeps = (d: SseDeps) => {
 	deps = d;
-}
+};
 
 const encoder = new TextEncoder();
 export const codexPlans = new Map<string, { id: string; text: string }>();
-
-// A new one when the mock "restarts" (`POST /__mock/restart`).
 const RETAIN_MS = 5 * 60_000;
-
 type TopicKind =
 	| "attention"
 	| "tree"
@@ -72,27 +56,22 @@ type TopicKind =
 	| "receipts"
 	| "transcript"
 	| "queue";
-
 interface Computed {
-	event: ServerEventName;
+	event: W.ServerEventName;
 	full: Record<string, unknown>;
 	state: Map<string, string>;
 	diff: (prev: Map<string, string>) => Record<string, unknown> | null;
 }
-
 interface Stream {
 	id: string;
-	sub: Subscription;
-	/** Last sent comparison state per topic key. */
+	sub: W.Subscription;
 	topics: Map<string, Map<string, string> | null>;
 	push: ((chunk: string) => void) | null;
 	detachedAt: number;
-	/** Ends the open response (mock only: a dropped connection). */
 	close?: () => void;
 }
 export const streams = new Map<string, Stream>();
-
-const EMPTY_SUB: Subscription = {
+const EMPTY_SUB: W.Subscription = {
 	expanded: [],
 	window: null,
 	session: null,
@@ -100,12 +79,10 @@ const EMPTY_SUB: Subscription = {
 	results: null,
 	receipts: [],
 };
+const topicKey = (kind: TopicKind, ...args: string[]) =>
+	JSON.stringify([kind, ...args]);
 
-function topicKey(kind: TopicKind, ...args: string[]) {
-	return JSON.stringify([kind, ...args]);
-}
-
-function topicsOf(sub: Subscription): string[] {
+function topicsOf(sub: W.Subscription): string[] {
 	const keys = [topicKey("attention")];
 	const filter = sub.window?.filter ?? "";
 	if (sub.window) keys.push(topicKey("tree", sub.window.group, filter));
@@ -133,21 +110,17 @@ function topicsOf(sub: Subscription): string[] {
 	return keys;
 }
 
-/** JSON with `lastSeen`/`lastActive` cut to the minute (the daemon's rule). */
-function compareKey(value: unknown): string {
-	return JSON.stringify(value, (k, v) =>
+const compareKey = (value: unknown) =>
+	JSON.stringify(value, (k, v) =>
 		(k === "lastSeen" || k === "lastActive") && typeof v === "number"
 			? Math.floor(v / 60_000)
 			: v,
 	);
-}
 
-/** `Omit` that keeps union members apart. */
 type WithoutFull<T> = T extends unknown ? Omit<T, "full"> : never;
-
-function whole<K extends ServerEventName>(
+function whole<K extends W.ServerEventName>(
 	event: K,
-	payload: WithoutFull<ServerEvents[K]>,
+	payload: WithoutFull<W.ServerEvents[K]>,
 ): Computed {
 	const state = new Map([["", compareKey(payload)]]);
 	return {
@@ -161,12 +134,16 @@ function whole<K extends ServerEventName>(
 function list(
 	event: "tree" | "children",
 	head: Record<string, unknown>,
-	items: TreeNode[],
+	items: W.TreeNode[],
 ): Computed {
 	const state = new Map(items.map((n) => [n.id, compareKey(n)]));
 	const ids = items.map((n) => n.id);
 	state.set("", JSON.stringify(ids));
-	const full: ListUpdate<TreeNode> = { full: true, items, total: items.length };
+	const full: W.ListUpdate<W.TreeNode> = {
+		full: true,
+		items,
+		total: items.length,
+	};
 	return {
 		event,
 		full: { ...head, ...full },
@@ -209,7 +186,7 @@ export function compute(key: string): Computed | null {
 			return list(
 				"tree",
 				{ group: a, filter: b },
-				deps.treeNodes(a as TreeGroup, b || undefined),
+				deps.treeNodes(a as W.TreeGroup, b || undefined),
 			);
 		case "children":
 			return list(
@@ -236,10 +213,10 @@ export function compute(key: string): Computed | null {
 		case "results": {
 			const offset = Number(c) || 0;
 			const limit = Number(d) || 50;
-			const all = deps.sortAgents(deps.matching(a), b as AgentSort);
+			const all = deps.sortAgents(deps.matching(a), b as W.AgentSort);
 			return whole("results", {
 				selector: a,
-				sort: b as AgentSort,
+				sort: b as W.AgentSort,
 				offset,
 				limit,
 				items: all.slice(offset, offset + limit).map(deps.row),
@@ -263,18 +240,20 @@ export function compute(key: string): Computed | null {
 	}
 }
 
-export function frame(stream: Stream, event: ServerEventName, data: unknown) {
-	return `id: ${bootState.id}.${stream.id}.${++bootState.seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-}
+export const frame = (
+	stream: Stream,
+	event: W.ServerEventName,
+	data: unknown,
+) =>
+	`id: ${bootState.id}.${stream.id}.${++bootState.seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
-export function write<K extends ServerEventName>(
+export function write<K extends W.ServerEventName>(
 	stream: Stream,
 	event: K,
-	data: ServerEvents[K],
+	data: W.ServerEvents[K],
 ) {
 	if (event === "transcript") {
 		const agent = (data as { agent: string }).agent;
-		// A quiet transcript sends no live events: only its pages show it.
 		if (transcriptQuiet.has(agent)) return;
 		if (stream.push)
 			transcriptFrames.set(agent, (transcriptFrames.get(agent) ?? 0) + 1);
@@ -282,11 +261,9 @@ export function write<K extends ServerEventName>(
 	stream.push?.(frame(stream, event, data));
 }
 
-/** Sends one stream the current state of a topic (`full: true`). */
 function snapshot(stream: Stream, key: string, resuming = false) {
 	const c = compute(key);
 	if (!c) {
-		// A transcript has no snapshot (the app pages it); on a resume, say so.
 		const [, agent] = JSON.parse(key) as [string, string];
 		stream.topics.set(key, null);
 		if (resuming)
@@ -297,7 +274,7 @@ function snapshot(stream: Stream, key: string, resuming = false) {
 	stream.push?.(frame(stream, c.event, { ...c.full, full: true }));
 }
 
-export function setSubscription(stream: Stream, sub: Subscription) {
+export function setSubscription(stream: Stream, sub: W.Subscription) {
 	const next = topicsOf(sub);
 	stream.sub = sub;
 	for (const key of [...stream.topics.keys()])
@@ -305,7 +282,6 @@ export function setSubscription(stream: Stream, sub: Subscription) {
 	for (const key of next) if (!stream.topics.has(key)) snapshot(stream, key);
 }
 
-/** Recomputes every topic of a stream and sends what changed. */
 export function refresh(stream: Stream) {
 	for (const [key, prev] of stream.topics) {
 		if (prev === null) continue;
@@ -329,8 +305,8 @@ export function openStream(req: Request): Response {
 		detachedAt: 0,
 	};
 	streams.set(stream.id, stream);
-
 	let ping: ReturnType<typeof setInterval> | undefined;
+	let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null;
 	const detach = () => {
 		clearInterval(ping);
 		if (stream.push === push) {
@@ -338,17 +314,16 @@ export function openStream(req: Request): Response {
 			stream.detachedAt = Date.now();
 		}
 	};
-	let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
 	const push = (chunk: string) => {
 		try {
-			controllerRef?.enqueue(encoder.encode(chunk));
+			ctrl?.enqueue(encoder.encode(chunk));
 		} catch {
 			detach();
 		}
 	};
 	const body = new ReadableStream<Uint8Array>({
 		start(controller) {
-			controllerRef = controller;
+			ctrl = controller;
 			stream.push = push;
 			stream.close = () => {
 				detach();
@@ -362,20 +337,16 @@ export function openStream(req: Request): Response {
 				bootId: bootState.id,
 				resumed: Boolean(existing),
 			});
-			if (existing) {
-				// No replay log here: every topic gets a fresh snapshot (the
-				// daemon's path for topics whose events were pruned).
+			if (existing)
 				for (const key of [...stream.topics.keys()])
 					snapshot(stream, key, true);
-			} else {
+			else {
 				if (last) write(stream, "gap", { reason: "expired" });
 				setSubscription(stream, EMPTY_SUB);
 			}
 			ping = setInterval(() => push(": keepalive\n\n"), 15_000);
 		},
-		cancel() {
-			detach();
-		},
+		cancel: detach,
 	});
 	req.signal.addEventListener("abort", detach);
 	return new Response(body, {
@@ -398,8 +369,7 @@ const SUB_KEYS = new Set([
 	"queue",
 	"git",
 ]);
-
-export function parseSubscription(raw: unknown): Subscription {
+export function parseSubscription(raw: unknown): W.Subscription {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw))
 		throw badRequest("the body must be a JSON object");
 	const o = raw as Record<string, unknown>;
@@ -419,12 +389,12 @@ export function parseSubscription(raw: unknown): Subscription {
 	};
 	return {
 		expanded: strings("expanded"),
-		window: (o.window ?? null) as Subscription["window"],
+		window: (o.window ?? null) as W.Subscription["window"],
 		session: nullableString("session"),
 		query: nullableString("query"),
-		results: (o.results ?? null) as Subscription["results"],
+		results: (o.results ?? null) as W.Subscription["results"],
 		receipts: strings("receipts"),
-		changes: (o.changes ?? null) as Subscription["changes"],
+		changes: (o.changes ?? null) as W.Subscription["changes"],
 		subagents: strings("subagents"),
 		queue: strings("queue"),
 		git: strings("git"),
@@ -432,23 +402,21 @@ export function parseSubscription(raw: unknown): Subscription {
 }
 
 const STATUSES: MockAgent["status"][] = ["busy", "idle"];
-function mutate(now: number) {
-	if (!LIVE) return;
-	for (let i = 0; i < 12; i++) {
-		const a = agents[Math.floor(rand() * agents.length)]!;
-		if (a.fixed || a.status === "offline" || a.status === "needs-you") continue;
-		const s = STATUSES[Math.floor(rand() * 2)]!;
-		if (s !== a.status) {
-			a.status = s;
-			a.statusSince = now;
-		}
-		a.lastActive = now;
-	}
-}
-
 setInterval(() => {
 	const now = Date.now();
-	mutate(now);
+	if (LIVE) {
+		for (let i = 0; i < 12; i++) {
+			const a = agents[Math.floor(rand() * agents.length)]!;
+			if (a.fixed || a.status === "offline" || a.status === "needs-you")
+				continue;
+			const s = STATUSES[Math.floor(rand() * 2)]!;
+			if (s !== a.status) {
+				a.status = s;
+				a.statusSince = now;
+			}
+			a.lastActive = now;
+		}
+	}
 	deps.advanceReceipts(now);
 	for (const [id, s] of streams) {
 		if (!s.push) {
@@ -462,7 +430,6 @@ setInterval(() => {
 			if (
 				a?.hasTranscript &&
 				!transcriptHolds.has(a.id) &&
-				// A page held back (a slow home node) has nothing to stream onto yet.
 				!faultsState.rules.some(
 					(f) => f.hold && f.path === `/agents/${a.id}/transcript`,
 				) &&
@@ -476,16 +443,15 @@ setInterval(() => {
 	}
 }, 700);
 
-export function broadcastEvent<K extends ServerEventName>(
+export const broadcastEvent = <K extends W.ServerEventName>(
 	event: K,
-	data: ServerEvents[K],
-) {
+	data: W.ServerEvents[K],
+) => {
 	for (const s of streams.values()) if (s.push) write(s, event, data);
-}
-export function refreshAllStreams() {
+};
+export const refreshAllStreams = () => {
 	for (const s of streams.values()) if (s.push) refresh(s);
-}
-
+};
 export function broadcastAttention() {
 	const c = compute(topicKey("attention"))!;
 	for (const s of streams.values()) {
@@ -497,16 +463,16 @@ export function broadcastAttention() {
 		if (diff) s.push(frame(s, "attention", { ...diff, full: false }));
 	}
 }
-
-// A new approval shows up now and then, so the needs-you path stays live.
 if (LIVE)
 	setInterval(() => {
 		const cand = agents.filter((a) => !a.fixed && a.status === "busy");
 		const a = cand[Math.floor(rand() * cand.length)];
 		if (!a) return;
-		a.status = "needs-you";
-		a.needs = "approval";
-		a.approval = makeApproval(a, "Bash");
-		a.statusSince = Date.now();
+		Object.assign(a, {
+			status: "needs-you",
+			needs: "approval",
+			approval: makeApproval(a, "Bash"),
+			statusSince: Date.now(),
+		});
 		broadcastAttention();
 	}, 45000);

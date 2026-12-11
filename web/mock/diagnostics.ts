@@ -1,31 +1,18 @@
-/**
- * Mock Diagnostics (`GET /diagnostics`, then `GET /diagnostics/:id` per
- * machine): the named machines of the mock pool, each with a doctor report
- * as its daemon would send it (redacted): studio (this machine) healthy,
- * mbp-a one version behind with problems, mbp-b asleep, desk too old to
- * answer. `POST /__mock/diagnostics` holds a machine's answer back for a
- * while, or makes it time out.
- */
-import type {
-	DiagCheck,
-	DiagnosticsReport,
-	LocalDiagnostics,
-	MachineDiagnostics,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 
-const check = (
-	level: DiagCheck["level"],
+const chk = (
+	level: W.DiagCheck["level"],
 	group: string,
 	text: string,
 	fix: string | null = null,
-): DiagCheck => ({ group, level, text, fix });
-const ok = (group: string, text: string) => check("ok", group, text);
+): W.DiagCheck => ({ group, level, text, fix });
+const ok = (group: string, text: string) => chk("ok", group, text);
 
 function report(
 	version: string,
-	checks: DiagCheck[],
-	o: Partial<LocalDiagnostics> = {},
-): LocalDiagnostics {
+	checks: W.DiagCheck[],
+	o: Partial<W.LocalDiagnostics> = {},
+): W.LocalDiagnostics {
 	return {
 		version,
 		platform: "darwin",
@@ -56,7 +43,7 @@ function report(
 	};
 }
 
-function full(): DiagnosticsReport {
+function full(): W.DiagnosticsReport {
 	return {
 		newest: "2.1.0",
 		machines: [
@@ -85,12 +72,7 @@ function full(): DiagnosticsReport {
 					ok("mesh", "node certificate valid for 71 days"),
 					ok("mesh", "background service running (pid 4211)"),
 					ok("mesh", "mbp-a (macOS): Pulsar 2.0.3"),
-					{
-						group: "mesh",
-						level: "note",
-						text: "mbp-b (macOS): asleep 14m",
-						fix: null,
-					},
+					chk("note", "mesh", "mbp-b (macOS): asleep 14m"),
 				]),
 			},
 			{
@@ -105,30 +87,28 @@ function full(): DiagnosticsReport {
 					"2.0.3",
 					[
 						ok("daemon", "daemon 2.0.3 running (pid 912), 2 live agent(s)"),
-						{
-							group: "daemon",
-							level: "note",
-							text: "event loop: p99 240 ms, max 1900 ms; 3 stall(s) over 200 ms",
-							fix: null,
-						},
-						{
-							group: "harnesses",
-							level: "note",
-							text: "pi: found, not configured",
-							fix: "run `pulsar setup --client pi`",
-						},
-						{
-							group: "mesh",
-							level: "bad",
-							text: "background service not loaded (~/Library/LaunchAgents/dev.pulsar.daemon.plist)",
-							fix: "run `pulsar mesh on`",
-						},
-						{
-							group: "mesh",
-							level: "note",
-							text: "node certificate expires in 6 day(s); the daemon renews it daily",
-							fix: null,
-						},
+						chk(
+							"note",
+							"daemon",
+							"event loop: p99 240 ms, max 1900 ms; 3 stall(s) over 200 ms",
+						),
+						chk(
+							"note",
+							"harnesses",
+							"pi: found, not configured",
+							"run `pulsar setup --client pi`",
+						),
+						chk(
+							"bad",
+							"mesh",
+							"background service not loaded (~/Library/LaunchAgents/dev.pulsar.daemon.plist)",
+							"run `pulsar mesh on`",
+						),
+						chk(
+							"note",
+							"mesh",
+							"node certificate expires in 6 day(s); the daemon renews it daily",
+						),
 					],
 					{
 						uptimeS: 2 * 3600 + 5 * 60,
@@ -179,37 +159,25 @@ function full(): DiagnosticsReport {
 	};
 }
 
-/** Mock knobs: hold one machine's answer back (ms), or make it time out. */
 const knobs: {
 	hold: Record<string, number>;
 	timeout: string[];
 	problem: string | null;
-} = {
-	hold: {},
-	timeout: [],
-	problem: null,
-};
-
+} = { hold: {}, timeout: [], problem: null };
 export function mockDiagnostics(b: {
 	hold?: Record<string, number>;
 	timeout?: string[];
-	/** A problem this machine's next doctor run finds (null: none). */
 	problem?: string | null;
 	reset?: boolean;
 }) {
-	if (b.reset) {
-		knobs.hold = {};
-		knobs.timeout = [];
-		knobs.problem = null;
-	}
+	if (b.reset) Object.assign(knobs, { hold: {}, timeout: [], problem: null });
 	if (b.problem !== undefined) knobs.problem = b.problem;
 	if (b.hold) knobs.hold = b.hold;
 	if (b.timeout) knobs.timeout = b.timeout;
 	return { ok: true };
 }
 
-/** `GET /diagnostics`: every machine at once, reports to come. */
-export function diagnosticsList(): DiagnosticsReport {
+export function diagnosticsList(): W.DiagnosticsReport {
 	const r = full();
 	return {
 		newest: r.newest,
@@ -217,19 +185,15 @@ export function diagnosticsList(): DiagnosticsReport {
 			...m,
 			report: null,
 			error: m.machineId === "mbp-b" ? m.error : null,
-			// desk's version comes from its hello; it says why only when asked.
 			pending: m.machineId !== "mbp-b",
-			upgrade: m.upgrade,
 		})),
 	};
 }
 
-/** `GET /diagnostics/:id`: one machine's answer (after a held delay). */
 export async function machineDiagnostics(
 	id: string,
-	/** Doctor's checks only the running daemon adds (app load errors). */
-	extra: DiagCheck[] = [],
-): Promise<MachineDiagnostics | null> {
+	extra: W.DiagCheck[] = [],
+): Promise<W.MachineDiagnostics | null> {
 	let m = full().machines.find((x) => x.machineId === id);
 	if (!m) return null;
 	if (m.self && m.report && extra.length)
@@ -237,8 +201,7 @@ export async function machineDiagnostics(
 			...m,
 			report: { ...m.report, checks: [...m.report.checks, ...extra] },
 		};
-	const hold = knobs.hold[id] ?? 0;
-	if (hold) await new Promise((r) => setTimeout(r, hold));
+	if (knobs.hold[id]) await new Promise((r) => setTimeout(r, knobs.hold[id]));
 	if (knobs.timeout.includes(id))
 		return {
 			...m,
@@ -251,10 +214,7 @@ export async function machineDiagnostics(
 			report: {
 				...m.report,
 				checkedAt: Date.now(),
-				checks: [
-					...m.report.checks,
-					{ group: "daemon", level: "bad", text: knobs.problem, fix: null },
-				],
+				checks: [...m.report.checks, chk("bad", "daemon", knobs.problem)],
 			},
 		};
 	return m;

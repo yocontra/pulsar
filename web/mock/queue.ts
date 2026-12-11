@@ -1,17 +1,4 @@
-/**
- * Mock queue strip (src/service/queue.ts): per-agent messages not yet in
- * the conversation. A send to an agent that won't take it now (inbox only,
- * held, machine offline, don't wake) lands here; `/__mock/queue` seeds
- * items (another agent's message, a turn in progress) or clears them.
- */
-import type {
-	Priority,
-	QueueItem,
-	QueueList,
-	QueueState,
-	Receipt,
-	Wake,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 
 export class QueueMockError extends Error {
 	constructor(
@@ -22,42 +9,39 @@ export class QueueMockError extends Error {
 		super(message);
 	}
 }
-
-const queues = new Map<string, QueueItem[]>();
-
+const queues = new Map<string, W.QueueItem[]>();
 const WHY_HANDED =
 	"It's with the session already and lands when the current turn ends. Stop the turn to have it land now.";
 
-/** The queue state a send leaves a message in, or null when it goes straight in. */
-export function stateForWake(
-	wake: Wake,
-	priority: Priority,
-): QueueState | null {
-	if (wake === "held") return "held";
-	if (wake === "queued") return "offline";
-	if (wake === "inbox-only" || priority === "fyi") return "next-turn";
-	return null;
-}
+export const stateForWake = (
+	wake: W.Wake,
+	priority: W.Priority,
+): W.QueueState | null =>
+	wake === "held"
+		? "held"
+		: wake === "queued"
+			? "offline"
+			: wake === "inbox-only" || priority === "fyi"
+				? "next-turn"
+				: null;
 
 export interface SeedItem {
 	messageId?: string;
 	from?: { id: string; name: string };
 	mine?: boolean;
 	body: string;
-	state: QueueState;
-	priority?: Priority;
+	state: W.QueueState;
+	priority?: W.Priority;
 	createdAt?: number;
 }
-
 let n = 0;
 
-/** Adds one message to an agent's queue. */
-export function enqueue(agentId: string, seed: SeedItem): QueueItem {
+export function enqueue(agentId: string, seed: SeedItem): W.QueueItem {
 	const mine = seed.mine ?? true;
 	const handed = seed.state === "idle";
 	const offline = seed.state === "offline";
 	const noPush = seed.state === "next-turn" && seed.priority !== "fyi";
-	const item: QueueItem = {
+	const item: W.QueueItem = {
 		messageId: seed.messageId ?? `mq_${Date.now().toString(36)}_${n++}`,
 		agentId,
 		from: seed.from ?? { id: "user:me@example.com", name: "You" },
@@ -101,27 +85,20 @@ export function enqueue(agentId: string, seed: SeedItem): QueueItem {
 	return item;
 }
 
-export function queueList(agentId: string): QueueList {
-	return { agentId, items: [...(queues.get(agentId) ?? [])] };
-}
+export const queueList = (agentId: string): W.QueueList => ({
+	agentId,
+	items: [...(queues.get(agentId) ?? [])],
+});
+export const queueReset = (agentId?: string) =>
+	agentId ? queues.delete(agentId) : queues.clear();
 
-/** Clears every queue (`/__mock/queue {reset: true}`), or one agent's. */
-export function queueReset(agentId?: string) {
-	if (agentId) queues.delete(agentId);
-	else queues.clear();
-}
-
-/**
- * Withdraw / send now / edit, with the daemon's rules. `checkOthers` runs
- * the Prove Human check for someone else's message (requireActing).
- */
 export async function queueAct(
 	agentId: string,
 	messageId: string,
 	action: "withdraw" | "promote" | "edit",
 	body: unknown,
 	checkOthers: () => Promise<void>,
-): Promise<{ ok: true; receipt: Receipt | null }> {
+): Promise<{ ok: true; receipt: W.Receipt | null }> {
 	const list = queues.get(agentId) ?? [];
 	const item = list.find((i) => i.messageId === messageId);
 	if (!item)
@@ -142,17 +119,15 @@ export async function queueAct(
 			: action === "promote"
 				? item.canPromote
 				: item.canEdit;
-	if (!allowed) {
-		const why = item.why[action] ?? "It is no longer waiting";
+	if (!allowed)
 		throw new QueueMockError(
 			action === "promote" && item.state === "offline" ? 503 : 409,
 			action === "promote" && item.state === "offline"
 				? "unreachable"
 				: "conflict",
-			why,
+			item.why[action] ?? "It is no longer waiting",
 		);
-	}
-	const receipt = (state: Receipt["state"]): Receipt => ({
+	const receipt = (state: W.Receipt["state"]): W.Receipt => ({
 		messageId,
 		agentId,
 		agentName: agentId,

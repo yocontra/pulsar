@@ -1,16 +1,5 @@
-/**
- * The mock's attachments and `@` files (src/service/attachments.ts,
- * src/service/files.ts): the same manifest checks and hashes, files kept in
- * memory. A file named `flaky…` fails its first upload (the Retry tests).
- */
 import { createHash, randomBytes } from "node:crypto";
-import type {
-	AttachmentProgress,
-	AttachmentPut,
-	AttachmentSaved,
-	AttachmentUpload,
-	FileHit,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import { RpcError } from "../../src/rpc.ts";
 import { parseManifest, safeName } from "../../src/service/attachments.ts";
 import { FILES_MAX, rankFiles } from "../../src/service/files.ts";
@@ -21,18 +10,16 @@ interface MockUpload {
 	files: { name: string; type: string; size: number; sha256: string }[];
 	expiresAt: number;
 	partial: Map<number, Buffer>;
-	saved: Map<number, AttachmentSaved>;
+	saved: Map<number, W.AttachmentSaved>;
 	flaked: Set<number>;
 }
-
 const uploads = new Map<string, MockUpload>();
 
-export function openUpload(agent: string, params: unknown): AttachmentUpload {
+export function openUpload(agent: string, params: unknown): W.AttachmentUpload {
 	const m = parseManifest(params);
 	const id = randomBytes(12).toString("base64url");
 	const now = Date.now();
-	for (const [key, upload] of uploads)
-		if (upload.expiresAt <= now) uploads.delete(key);
+	for (const [k, u] of uploads) if (u.expiresAt <= now) uploads.delete(k);
 	const expiresAt = now + 15 * 60_000;
 	uploads.set(id, {
 		agent,
@@ -65,7 +52,7 @@ export function fileProgress(
 	agent: string,
 	upload: string,
 	index: number,
-): AttachmentProgress {
+): W.AttachmentProgress {
 	const { u } = uploadFile(agent, upload, index);
 	const file = u.saved.get(index) ?? null;
 	return { received: file?.size ?? u.partial.get(index)?.length ?? 0, file };
@@ -77,7 +64,7 @@ export function putFile(
 	index: number,
 	suffix: Uint8Array,
 	offset?: number,
-): AttachmentPut {
+): W.AttachmentPut {
 	const { u, f } = uploadFile(agent, upload, index);
 	const saved = u.saved.get(index);
 	if (saved) return { received: saved.size, file: saved };
@@ -104,7 +91,7 @@ export function putFile(
 	const image = sniffImage(bytes);
 	const name = safeName(f.name);
 	const id = randomBytes(18).toString("base64url");
-	const file: AttachmentSaved = {
+	const file: W.AttachmentSaved = {
 		...(image && { imageRef: id, imageDelivery: "path" as const }),
 		name,
 		type:
@@ -121,24 +108,11 @@ export function putFile(
 	return { received: bytes.length, file };
 }
 
-const PATHS = [
-	"README.md",
-	"CHANGELOG.md",
-	"package.json",
-	"docs/app.md",
-	"docs/delivery.md",
-	"src/cli.ts",
-	"src/service/index.ts",
-	"src/service/attachments.ts",
-	"src/transport/http.ts",
-	"web/src/components/Composer.tsx",
-	"web/src/components/DesktopLayout.tsx",
-	"web/src/lib/registry.tsx",
-	"web/src/session/Transcript.tsx",
-	"web/src/styles/app.css",
-	"test/attachments.test.ts",
-];
-const ITEMS: FileHit[] = (() => {
+const PATHS =
+	"README.md CHANGELOG.md package.json docs/app.md docs/delivery.md src/cli.ts src/service/index.ts src/service/attachments.ts src/transport/http.ts web/src/components/Composer.tsx web/src/components/DesktopLayout.tsx web/src/lib/registry.tsx web/src/session/Transcript.tsx web/src/styles/app.css test/attachments.test.ts".split(
+		" ",
+	);
+const ITEMS: W.FileHit[] = (() => {
 	const dirs = new Set<string>();
 	for (const p of PATHS) {
 		const segs = p.split("/");
@@ -149,6 +123,5 @@ const ITEMS: FileHit[] = (() => {
 		...PATHS.map((path) => ({ path, kind: "file" as const })),
 	];
 })();
-
-export const searchFiles = (q: string): FileHit[] =>
+export const searchFiles = (q: string): W.FileHit[] =>
 	rankFiles(ITEMS, q).slice(0, FILES_MAX);

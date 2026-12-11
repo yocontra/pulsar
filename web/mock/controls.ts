@@ -1,32 +1,13 @@
-/**
- * Mock modes and slash commands (`GET /agents/:id/modes`, `/commands`;
- * `POST /mode`, `/command`): the daemon's mode lists and built-in commands
- * (src/service/controls.ts MODES, src/harnesses/builtins.ts), a few custom
- * commands and skills, and a per-agent mode that a switch changes. Runs are
- * kept so e2e tests can read what reached the "terminal"
- * (`GET /__mock/commands`).
- */
 import { builtinsFor } from "../../src/harnesses/builtins.ts";
-import type {
-	AgentModes,
-	CommandCatalog,
-	CommandEntry,
-	ControlResult,
-	YoloResult,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import { MODES, parseCommand } from "../../src/service/controls.ts";
 
-/** What the mock needs of an agent. */
 type AgentRow = { id: string; harness: string; yolo?: boolean };
-
 const modeOf = new Map<string, string>();
 const yoloOf = new Map<string, boolean>();
 export const ranCommands: Array<{ agent: string; line: string }> = [];
-
-/** Agents of these harnesses run "outside tmux" in the mock: nothing can run. */
 const NOT_IN_TMUX = new Set(["cursor", "copilot"]);
-
-const CUSTOM: CommandEntry[] = [
+const CUSTOM: W.CommandEntry[] = [
 	{
 		name: "ship",
 		description: "Tag and ship a release",
@@ -54,12 +35,14 @@ const CUSTOM: CommandEntry[] = [
 	},
 ];
 
-const defaultMode = (harness: string) => MODES[harness]?.[0]?.id ?? null;
-
-export function mockModes(a: AgentRow): AgentModes {
+export function mockModes(a: AgentRow): W.AgentModes {
 	const modes = MODES[a.harness] ?? [];
 	const yolo = yoloOf.get(a.id) ?? Boolean(a.yolo);
 	const canYolo = !NOT_IN_TMUX.has(a.harness);
+	const flags = {
+		...(yolo ? { yolo: true } : {}),
+		...(canYolo ? { canYolo: true } : {}),
+	};
 	if (!modes.length)
 		return {
 			agentId: a.id,
@@ -68,34 +51,32 @@ export function mockModes(a: AgentRow): AgentModes {
 			live: false,
 			canSwitch: false,
 			reason: "This harness has no modes Pulsar can switch.",
-			...(yolo ? { yolo: true } : {}),
-			...(canYolo ? { canYolo: true } : {}),
+			...flags,
 		};
 	return {
 		agentId: a.id,
 		modes,
-		current: modeOf.get(a.id) ?? defaultMode(a.harness),
+		current: modeOf.get(a.id) ?? modes[0]?.id ?? null,
 		live: true,
 		canSwitch: true,
 		...(a.harness === "opencode"
 			? { note: "Switching may not update the terminal view." }
 			: {}),
-		...(yolo ? { yolo: true } : {}),
-		...(canYolo ? { canYolo: true } : {}),
+		...flags,
 	};
 }
 
-export function mockSetYolo(a: AgentRow, enabled: boolean): YoloResult {
+export function mockSetYolo(a: AgentRow, enabled: boolean): W.YoloResult {
 	yoloOf.set(a.id, enabled);
 	a.yolo = enabled;
 	return { agentId: a.id, yolo: enabled, approvedPending: 0 };
 }
 
-export function mockCommands(a: AgentRow): CommandCatalog {
-	const builtins = builtinsFor(a.harness, null);
-	const commands: CommandEntry[] = [
-		...(builtins?.commands ?? []).map(
-			(b): CommandEntry => ({
+export function mockCommands(a: AgentRow): W.CommandCatalog {
+	const runnable = !NOT_IN_TMUX.has(a.harness);
+	const commands: W.CommandEntry[] = [
+		...(builtinsFor(a.harness, null)?.commands ?? []).map(
+			(b): W.CommandEntry => ({
 				name: b.name,
 				description: b.description,
 				source: "builtin",
@@ -105,7 +86,6 @@ export function mockCommands(a: AgentRow): CommandCatalog {
 		),
 		...CUSTOM,
 	];
-	const runnable = !NOT_IN_TMUX.has(a.harness);
 	return {
 		agentId: a.id,
 		harness: a.harness,
@@ -120,9 +100,8 @@ export function mockCommands(a: AgentRow): CommandCatalog {
 	};
 }
 
-export function mockSetMode(a: AgentRow, mode: string): ControlResult {
-	const modes = MODES[a.harness] ?? [];
-	if (!modes.some((m) => m.id === mode))
+export function mockSetMode(a: AgentRow, mode: string): W.ControlResult {
+	if (!(MODES[a.harness] ?? []).some((m) => m.id === mode))
 		return {
 			agentId: a.id,
 			result: "unsupported",
@@ -133,7 +112,7 @@ export function mockSetMode(a: AgentRow, mode: string): ControlResult {
 	return { agentId: a.id, result: "ok", via: "tmux", mode };
 }
 
-export function mockRun(a: AgentRow, line: string): ControlResult {
+export function mockRun(a: AgentRow, line: string): W.ControlResult {
 	if (!parseCommand(line))
 		return {
 			agentId: a.id,

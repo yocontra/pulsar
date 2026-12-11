@@ -1,9 +1,3 @@
-/**
- * Synthetic raw session logs with every block a harness writes, for the
- * chat-blocks gallery and the renderer tests. Nothing here is real content:
- * the logs are built in each harness's on-disk shape and run through the
- * daemon's own parsers, so the gallery shows what real logs would show.
- */
 import { parseClaude } from "../../src/harnesses/claude-transcript.ts";
 import { parseCodex } from "../../src/harnesses/codex-transcript.ts";
 import { parsePi } from "../../src/harnesses/pi-transcript.ts";
@@ -17,7 +11,6 @@ const T0 = Date.UTC(2026, 10, 17, 9, 0, 0);
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
 const ESC = "\u001b";
-
 let clock = T0;
 const at = () => {
 	clock += 4000;
@@ -25,10 +18,11 @@ const at = () => {
 };
 const lines = (records: object[]) =>
 	records.map((r) => JSON.stringify(r)).join("\n");
+const imgBlock = () => ({
+	type: "image",
+	source: { type: "base64", media_type: "image/png", data: PNG },
+});
 
-// ------------------------------------------------------------------ Claude
-
-/** A Claude Code session (`~/.claude/projects/<slug>/<id>.jsonl`). */
 export function claudeLog(): string {
 	const out: object[] = [];
 	let n = 0;
@@ -40,11 +34,12 @@ export function claudeLog(): string {
 			message: { role: "user", content },
 			...extra,
 		});
-	const assistant = (content: object[]) =>
+	const asst = (content: object[], extra: object = {}) =>
 		out.push({
 			type: "assistant",
 			uuid: `ca${++n}`,
 			timestamp: at(),
+			...extra,
 			message: {
 				id: `msg_${n}`,
 				role: "assistant",
@@ -52,15 +47,17 @@ export function claudeLog(): string {
 				content,
 			},
 		});
-	/** One call and its result. */
 	const tool = (
 		name: string,
 		input: unknown,
 		result: unknown,
-		opts: { isError?: boolean; toolUseResult?: object } = {},
+		opts: { isError?: boolean; toolUseResult?: object; cwd?: string } = {},
 	) => {
 		const id = `toolu_${++n}`;
-		assistant([{ type: "tool_use", id, name, input }]);
+		asst(
+			[{ type: "tool_use", id, name, input }],
+			opts.cwd ? { cwd: opts.cwd } : {},
+		);
 		user(
 			[
 				{
@@ -73,17 +70,50 @@ export function claudeLog(): string {
 			opts.toolUseResult ? { toolUseResult: opts.toolUseResult } : {},
 		);
 	};
+	const sys = (subtype: string, content: string) =>
+		out.push({
+			type: "system",
+			subtype,
+			uuid: `cs${++n}`,
+			timestamp: at(),
+			content,
+		});
+	const attach = (attachment: object) =>
+		out.push({
+			type: "attachment",
+			uuid: `cq${++n}`,
+			timestamp: at(),
+			attachment,
+		});
+	const tm = (attrs: string, body: string) =>
+		`<teammate-message ${attrs}>\n${body}\n</teammate-message>`;
+	const team = (...msgs: string[]) =>
+		user(
+			`Another Claude session sent a message:\n${msgs.join("\n\n")}\n\nThis came from another Claude session — not typed by your user.`,
+		);
+	const idleJson = (from: string, ts: string, extra: object = {}) =>
+		JSON.stringify({
+			type: "idle_notification",
+			from,
+			timestamp: ts,
+			idleReason: "available",
+			...extra,
+		});
+	const bash = (command: string, description?: string, extra: object = {}) => ({
+		command,
+		...(description ? { description } : {}),
+		...extra,
+	});
+	const edit = (file: string, old_string: string, new_string: string) => ({
+		file_path: `${CWD}/${file}`,
+		old_string,
+		new_string,
+	});
 
 	user("Fix the flaky refresh test and tidy the auth module.", {
 		origin: { kind: "human" },
 	});
-	user([
-		{
-			type: "image",
-			source: { type: "base64", media_type: "image/png", data: PNG },
-		},
-		{ type: "text", text: "Here is the failing run." },
-	]);
+	user([imgBlock(), { type: "text", text: "Here is the failing run." }]);
 	user(
 		"<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>auth module</command-args>",
 	);
@@ -94,7 +124,7 @@ export function claudeLog(): string {
 	user(
 		"<bash-stdout> M src/auth/session.ts\n?? notes.txt</bash-stdout><bash-stderr></bash-stderr>",
 	);
-	assistant([
+	asst([
 		{
 			type: "thinking",
 			thinking:
@@ -102,13 +132,15 @@ export function claudeLog(): string {
 			signature: "sig",
 		},
 	]);
-	assistant([{ type: "thinking", thinking: "", signature: "sig-hidden" }]);
-	assistant([
+	asst([{ type: "thinking", thinking: "", signature: "sig-hidden" }]);
+	asst([
 		{
 			type: "text",
 			text: "I'll start with the session module.\n\n- read it\n- fix the race\n- run the tests\n\n```typescript\nconst clock = 42;\n//xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n```",
 		},
 	]);
+
+	const sealed = `gAAAA${"A".repeat(93)}==`;
 	tool(
 		"Read",
 		{ file_path: `${CWD}/src/auth/session.ts`, offset: 1, limit: 6 },
@@ -127,12 +159,11 @@ export function claudeLog(): string {
 	]);
 	tool(
 		"Edit",
-		{
-			file_path: `${CWD}/src/auth/session.ts`,
-			old_string: "  if (token.expired) refresh();",
-			new_string:
-				"  if (token.expired) {\n    await lock.run(() => refresh());\n  }",
-		},
+		edit(
+			"src/auth/session.ts",
+			"  if (token.expired) refresh();",
+			"  if (token.expired) {\n    await lock.run(() => refresh());\n  }",
+		),
 		"The file has been updated.",
 	);
 	tool(
@@ -169,19 +200,19 @@ export function claudeLog(): string {
 	);
 	tool(
 		"Bash",
-		{ command: "bun test auth --colors", description: "Run the auth tests" },
+		bash("bun test auth --colors", "Run the auth tests"),
 		`${ESC}[32m✓${ESC}[0m refresh runs once ${ESC}[2m(3 ms)${ESC}[0m\n${ESC}[32m✓${ESC}[0m second caller reuses the token\n\n${ESC}[1m 2 pass${ESC}[0m\n${ESC}[31m 0 fail${ESC}[0m`,
 		{ isError: false },
 	);
 	tool(
 		"Bash",
-		{ command: "bun test --bail" },
+		bash("bun test --bail"),
 		"✗ middleware > refreshes an expired token\n  expected 200, received 401\n\nExit code 1",
 		{ isError: true },
 	);
 	tool(
 		"Bash",
-		{ command: "bun run e2e", timeout: 120000 },
+		bash("bun run e2e", undefined, { timeout: 120000 }),
 		"Command timed out after 2m 0.0s",
 		{
 			isError: true,
@@ -195,7 +226,7 @@ export function claudeLog(): string {
 	);
 	tool(
 		"Bash",
-		{ command: "bun run dev", run_in_background: true },
+		bash("bun run dev", undefined, { run_in_background: true }),
 		"Command running in background with ID: bg_7",
 		{ toolUseResult: { backgroundTaskId: "bg_7", stdout: "", stderr: "" } },
 	);
@@ -233,27 +264,15 @@ export function claudeLog(): string {
 		"TodoWrite",
 		{
 			todos: [
-				{
-					content: "Put refresh() behind a lock",
-					status: "completed",
-					activeForm: "Locking",
-				},
-				{
-					content: "Regression test for concurrent refreshes",
-					status: "completed",
-					activeForm: "Testing",
-				},
-				{
-					content: "Update the middleware caller",
-					status: "in_progress",
-					activeForm: "Updating",
-				},
-				{
-					content: "Push and update the PR",
-					status: "pending",
-					activeForm: "Pushing",
-				},
-			],
+				["Put refresh() behind a lock", "completed", "Locking"],
+				["Regression test for concurrent refreshes", "completed", "Testing"],
+				["Update the middleware caller", "in_progress", "Updating"],
+				["Push and update the PR", "pending", "Pushing"],
+			].map(([content, status, activeForm]) => ({
+				content,
+				status,
+				activeForm,
+			})),
 		},
 		"Todos have been modified successfully.",
 	);
@@ -312,7 +331,6 @@ export function claudeLog(): string {
 		},
 		'{"success":true,"message":"Message sent"}',
 	);
-	const sealed = `gAAAA${"A".repeat(93)}==`;
 	tool(
 		"spawn_agent",
 		{ task_name: "runtime_debt", message: sealed },
@@ -345,20 +363,17 @@ export function claudeLog(): string {
 	);
 	tool("mcp__browser__screenshot", { url: "http://localhost:3000/login" }, [
 		{ type: "text", text: "Captured the login page." },
-		{
-			type: "image",
-			source: { type: "base64", media_type: "image/png", data: PNG },
-		},
+		imgBlock(),
 	]);
 	tool(
 		"Bash",
-		{ command: "git push --force" },
+		bash("git push --force"),
 		"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).",
 		{ isError: true },
 	);
 	tool(
 		"Bash",
-		{ command: "bun run bench" },
+		bash("bun run bench"),
 		"[Request interrupted by user for tool use]",
 		{
 			isError: true,
@@ -367,13 +382,13 @@ export function claudeLog(): string {
 	);
 	tool(
 		"Edit",
-		{ file_path: `${CWD}/src/missing.ts`, old_string: "a", new_string: "b" },
+		edit("src/missing.ts", "a", "b"),
 		"<tool_use_error>File does not exist.</tool_use_error>",
 		{ isError: true },
 	);
 	tool(
 		"Bash",
-		{ command: "cat build.log" },
+		bash("cat build.log"),
 		Array.from(
 			{ length: 160 },
 			(_, i) =>
@@ -382,7 +397,7 @@ export function claudeLog(): string {
 	);
 	tool(
 		"Bash",
-		{ command: "cat dist/bundle.min.js | head -c 900" },
+		bash("cat dist/bundle.min.js | head -c 900"),
 		`!function(){${"var a=1,b=2;".repeat(80)}}();`,
 	);
 	tool(
@@ -394,60 +409,32 @@ export function claudeLog(): string {
 		},
 		'{"ok":true,"changed":["size"],"previous":{"size":"small"}}',
 	);
-	// Server tools answer inside the assistant turn.
-	assistant([
+
+	asst([
 		{ type: "server_tool_use", id: "srvtoolu_1", name: "advisor", input: {} },
 	]);
-	assistant([
+	asst([
 		{
 			type: "advisor_tool_result",
 			tool_use_id: "srvtoolu_1",
 			content: { type: "advisor_redacted_result", encrypted_content: "x" },
 		},
 	]);
-	// A call after `cd web`: the log records where the session was.
-	{
-		const id = `toolu_${++n}`;
-		out.push({
-			type: "assistant",
-			uuid: `ca${++n}`,
-			timestamp: at(),
-			cwd: `${CWD}/web`,
-			message: {
-				id: `msg_${n}`,
-				role: "assistant",
-				model: "claude-demo-1",
-				content: [
-					{
-						type: "tool_use",
-						id,
-						name: "Bash",
-						input: {
-							command: "bun run build && \\\n  ls dist | head -3",
-							description: "Build the web app",
-						},
-					},
-				],
-			},
-		});
-		user([
-			{
-				type: "tool_result",
-				tool_use_id: id,
-				content: "built in 1.2 s\nassets\nindex.html\nsw.js",
-			},
-		]);
-	}
-	// A long one-line chain: shown one step per line, copied as written.
 	tool(
 		"Bash",
-		{
-			command:
-				"cd packages/net && bun install --frozen-lockfile && bun run build; bun test --coverage",
-			description: "Build and test the net package",
-		},
+		bash("bun run build && \\\n  ls dist | head -3", "Build the web app"),
+		"built in 1.2 s\nassets\nindex.html\nsw.js",
+		{ cwd: `${CWD}/web` },
+	);
+	tool(
+		"Bash",
+		bash(
+			"cd packages/net && bun install --frozen-lockfile && bun run build; bun test --coverage",
+			"Build and test the net package",
+		),
 		"4 pass\n0 fail",
 	);
+
 	user("[Request interrupted by user]");
 	user(
 		'<task-notification>\n<task-id>bg_7</task-id>\n<status>completed</status>\n<summary>Background command "bun run dev" completed (exit code 0)</summary>\n</task-notification>',
@@ -460,21 +447,8 @@ export function claudeLog(): string {
 			body: "Heads up: I'm rebasing `main` in five minutes.",
 		},
 	});
-	out.push({
-		type: "system",
-		subtype: "compact_boundary",
-		uuid: `cs${++n}`,
-		timestamp: at(),
-		content: "Conversation compacted",
-	});
-	// Delivered while the agent was busy: only as attachments.
-	const attach = (attachment: object) =>
-		out.push({
-			type: "attachment",
-			uuid: `cq${++n}`,
-			timestamp: at(),
-			attachment,
-		});
+	sys("compact_boundary", "Conversation compacted");
+
 	attach({
 		type: "queued_command",
 		prompt:
@@ -496,78 +470,52 @@ export function claudeLog(): string {
 		origin: { kind: "task-notification" },
 		commandMode: "task-notification",
 	});
-	// Agent-team messages (Claude Code teams): wrapped, several per record.
-	const teammate = (attrs: string, body: string) =>
-		`<teammate-message ${attrs}>\n${body}\n</teammate-message>`;
-	const fromTeam = (...messages: string[]) =>
-		`Another Claude session sent a message:\n${messages.join("\n\n")}\n\nThis came from another Claude session — not typed by your user.`;
-	user(
-		fromTeam(
-			teammate(
-				'teammate_id="parser" color="blue" summary="Four fixes ready for review"',
-				JSON.stringify({
-					type: "idle_notification",
-					from: "parser",
-					timestamp: "2026-11-17T09:20:00.000Z",
-					idleReason: "available",
-					result:
-						"I opened the four fixes against `develop`.\n\n| Defect | PR |\n|---|---|\n| 1, token refresh | https://example.com/pr/101 |\n| 2, retry loop | https://example.com/pr/102 |\n| 3, cache key | https://example.com/pr/103 |\n| 4, log noise | https://example.com/pr/104 |\n\nAll four pass `bun test`. Two notes:\n\n- PR 102 changes the retry ceiling from 5 to 3.\n- PR 104 drops one debug line that nobody reads.\n\nNext I would look at the flaky timer test.",
-				}),
-			),
-			teammate(
-				'teammate_id="docs" color="green" summary="README section drafted"',
-				"I drafted the **Setup** section. See `docs/setup.md`.",
-			),
+
+	team(
+		tm(
+			'teammate_id="parser" color="blue" summary="Four fixes ready for review"',
+			idleJson("parser", "2026-11-17T09:20:00.000Z", {
+				result:
+					"I opened the four fixes against `develop`.\n\n| Defect | PR |\n|---|---|\n| 1, token refresh | https://example.com/pr/101 |\n| 2, retry loop | https://example.com/pr/102 |\n| 3, cache key | https://example.com/pr/103 |\n| 4, log noise | https://example.com/pr/104 |\n\nAll four pass `bun test`. Two notes:\n\n- PR 102 changes the retry ceiling from 5 to 3.\n- PR 104 drops one debug line that nobody reads.\n\nNext I would look at the flaky timer test.",
+			}),
+		),
+		tm(
+			'teammate_id="docs" color="green" summary="README section drafted"',
+			"I drafted the **Setup** section. See `docs/setup.md`.",
+		),
+	);
+	team(
+		tm(
+			'teammate_id="docs" color="green"',
+			idleJson("docs", "2026-11-17T09:21:00.000Z"),
+		),
+	);
+	team(
+		tm(
+			'teammate_id="tester" color="red" summary="Could not start the browser"',
+			idleJson("tester", "2026-11-17T09:22:00.000Z", {
+				idleReason: "failed",
+				failureReason: "Chromium did not start: `ENOENT`.",
+			}),
+		),
+	);
+	team(
+		tm(
+			'teammate_id="planner" color="purple" summary="Plan: split the parser"',
+			JSON.stringify({
+				type: "plan_approval_request",
+				from: "planner",
+				request_id: "plan-1",
+				plan: "1. Move tag parsing to `team.ts`.\n2. Add one event per message.",
+			}),
 		),
 	);
 	user(
-		fromTeam(
-			teammate(
-				'teammate_id="docs" color="green"',
-				JSON.stringify({
-					type: "idle_notification",
-					from: "docs",
-					timestamp: "2026-11-17T09:21:00.000Z",
-					idleReason: "available",
-				}),
-			),
-		),
-	);
-	user(
-		fromTeam(
-			teammate(
-				'teammate_id="tester" color="red" summary="Could not start the browser"',
-				JSON.stringify({
-					type: "idle_notification",
-					from: "tester",
-					timestamp: "2026-11-17T09:22:00.000Z",
-					idleReason: "failed",
-					failureReason: "Chromium did not start: `ENOENT`.",
-				}),
-			),
-		),
-	);
-	user(
-		fromTeam(
-			teammate(
-				'teammate_id="planner" color="purple" summary="Plan: split the parser"',
-				JSON.stringify({
-					type: "plan_approval_request",
-					from: "planner",
-					request_id: "plan-1",
-					plan: "1. Move tag parsing to `team.ts`.\n2. Add one event per message.",
-				}),
-			),
-		),
-	);
-	// A teammate's own log: the lead's message, bare.
-	user(
-		teammate(
+		tm(
 			'teammate_id="team-lead" color="orange" summary="Take the parser task"',
 			"Please take the parser task. Keep the diff small.",
 		),
 	);
-	// A background agent finished with a result.
 	user(
 		'<task-notification>\n<task-id>a1b2</task-id>\n<status>completed</status>\n<summary>Agent "Survey the callers" completed</summary>\n<result>Found **3** callers:\n\n- `auth.ts`\n- `session.ts`\n- `cli.ts`</result>\n</task-notification>',
 		{ origin: { kind: "task-notification" } },
@@ -578,20 +526,11 @@ export function claudeLog(): string {
 		hookName: "fmt",
 	});
 	attach({ type: "environment", content: "context only, never shown" });
-	out.push({
-		type: "system",
-		subtype: "local_command",
-		uuid: `cs${++n}`,
-		timestamp: at(),
-		content: "<local-command-stdout>Context: 41% used</local-command-stdout>",
-	});
-	out.push({
-		type: "system",
-		subtype: "informational",
-		uuid: `cs${++n}`,
-		timestamp: at(),
-		content: "Model switched to claude-demo-2",
-	});
+	sys(
+		"local_command",
+		"<local-command-stdout>Context: 41% used</local-command-stdout>",
+	);
+	sys("informational", "Model switched to claude-demo-2");
 	tool(
 		"mcp__tracker__list_issues",
 		{ team: "AUTH" },
@@ -603,7 +542,6 @@ export function claudeLog(): string {
 			})),
 		),
 	);
-	// A result whose call is on an older page.
 	user([
 		{
 			type: "tool_result",
@@ -611,26 +549,55 @@ export function claudeLog(): string {
 			content: "42 files checked, no problems.",
 		},
 	]);
-	assistant([
+	asst([
 		{
 			type: "text",
-			text:
-				"Done. The refresh path now runs once:\n\n```ts\nexport async function getSession() {\n  if (token.expired) await refreshOnce();\n  return token;\n}\n```\n\n| case | before | after |\n| --- | --- | --- |\n| 2 requests | 2 refreshes | 1 refresh |\n\nSee [refresh.ts](src/auth/refresh.ts), the [QA report](" +
-				CWD +
-				"/out/qa/report.html), the [run log](/tmp/demo-run.log) and the [docs](https://example.com/docs).",
+			text: `Done. The refresh path now runs once:\n\n\`\`\`ts\nexport async function getSession() {\n  if (token.expired) await refreshOnce();\n  return token;\n}\n\`\`\`\n\n| case | before | after |\n| --- | --- | --- |\n| 2 requests | 2 refreshes | 1 refresh |\n\nSee [refresh.ts](src/auth/refresh.ts), the [QA report](${CWD}/out/qa/report.html), the [run log](/tmp/demo-run.log) and the [docs](https://example.com/docs).`,
 		},
 	]);
 	return lines(out);
 }
 
-// ------------------------------------------------------------------ Codex
-
-/** A Codex rollout (`~/.codex/sessions/**\/rollout-*.jsonl`). */
 export function codexLog(): string {
 	const out: object[] = [];
 	let n = 0;
 	const item = (payload: object) =>
 		out.push({ timestamp: at(), type: "response_item", payload });
+	const call = (
+		type: string,
+		name: string,
+		input: unknown,
+		output: unknown,
+	) => {
+		const callId = `call_${++n}`;
+		item(
+			type === "custom_tool_call"
+				? { type, name, call_id: callId, input }
+				: { type, name, call_id: callId, arguments: JSON.stringify(input) },
+		);
+		item({
+			type:
+				type === "custom_tool_call"
+					? "custom_tool_call_output"
+					: "function_call_output",
+			call_id: callId,
+			output,
+		});
+	};
+	const chunkOut = (
+		chunk_id: string,
+		wall_time_seconds: number,
+		output: string,
+	) => ({
+		type: "input_text",
+		text: JSON.stringify({
+			chunk_id,
+			wall_time_seconds,
+			exit_code: 0,
+			output,
+			original_token_count: 4,
+		}),
+	});
 	out.push({
 		timestamp: at(),
 		type: "turn_context",
@@ -662,27 +629,6 @@ export function codexLog(): string {
 		summary: [],
 		encrypted_content: "x",
 	});
-	const call = (
-		type: string,
-		name: string,
-		input: unknown,
-		output: unknown,
-	) => {
-		const callId = `call_${++n}`;
-		item(
-			type === "custom_tool_call"
-				? { type, name, call_id: callId, input }
-				: { type, name, call_id: callId, arguments: JSON.stringify(input) },
-		);
-		item({
-			type:
-				type === "custom_tool_call"
-					? "custom_tool_call_output"
-					: "function_call_output",
-			call_id: callId,
-			output,
-		});
-	};
 	call(
 		"function_call",
 		"update_plan",
@@ -755,7 +701,6 @@ export function codexLog(): string {
 			},
 		],
 	);
-	// A script that runs several commands, one of them unreadable statically.
 	call(
 		"custom_tool_call",
 		"exec",
@@ -766,26 +711,8 @@ export function codexLog(): string {
 				type: "input_text",
 				text: "Script completed\nWall time 2.1 seconds\nOutput:\n",
 			},
-			{
-				type: "input_text",
-				text: JSON.stringify({
-					chunk_id: "c1",
-					wall_time_seconds: 1.8,
-					exit_code: 0,
-					output: "....\n4 pass\n",
-					original_token_count: 4,
-				}),
-			},
-			{
-				type: "input_text",
-				text: JSON.stringify({
-					chunk_id: "c2",
-					wall_time_seconds: 0.1,
-					exit_code: 0,
-					output: " M src/net/retry.ts\n",
-					original_token_count: 4,
-				}),
-			},
+			chunkOut("c1", 1.8, "....\n4 pass\n"),
+			chunkOut("c2", 0.1, " M src/net/retry.ts\n"),
 		],
 	);
 	call(
@@ -826,9 +753,6 @@ export function codexLog(): string {
 	return lines(out);
 }
 
-// ------------------------------------------------------------------ omp
-
-/** An omp session (`~/.omp/agent/sessions/**\/*.jsonl`). */
 export function ompLog(): string {
 	const out: object[] = [];
 	let n = 0;
@@ -876,7 +800,6 @@ export function ompLog(): string {
 		{ command: "hyperfine 'bun parse.ts'", i: "Benchmark the parser" },
 		"Time (mean ± σ): 412.3 ms ± 8.1 ms\nRange: 401.0 ms … 430.2 ms",
 	);
-	// `path:A-B` selects lines; omp returns just those lines.
 	tool(
 		"read",
 		{ path: `${CWD}/src/parse.ts:12-14`, i: "Read the parser" },
@@ -901,7 +824,6 @@ export function ompLog(): string {
 		},
 		"Wrote src/fast.ts",
 	);
-	// omp runs MCP tools through its `xd://` devices: a write of the args.
 	tool(
 		"read",
 		{ path: "xd://mcp__issue_desk_label_issue", i: "Read the tool docs" },
@@ -942,7 +864,6 @@ export function ompLog(): string {
 		false,
 		true,
 	);
-	// omp shows images in the terminal; its log keeps them as blob refs.
 	{
 		const id = `tc_${++n}`;
 		msg({
@@ -975,7 +896,6 @@ export function ompLog(): string {
 			],
 		});
 	}
-	// omp groups grep matches under headers: `*N|` is a match, ` N|` context.
 	tool(
 		"grep",
 		{ pattern: "JSON.parse", path: `${CWD}/src`, i: "Find other parse calls" },
@@ -1115,15 +1035,14 @@ export function ompLog(): string {
 	return lines(out);
 }
 
-/** A system row between harness sections of the gallery. */
-function section(id: string, text: string): TranscriptEvent {
-	return { id, ts: 0, role: "system", kind: "system", text };
-}
+const section = (id: string, text: string): TranscriptEvent => ({
+	id,
+	ts: 0,
+	role: "system",
+	kind: "system",
+	text,
+});
 
-/**
- * Every block, parsed by the daemon's parsers: Claude, then Codex, then omp.
- * Ids are prefixed per harness; `imageUrl` gives each image its URL.
- */
 export function galleryEvents(
 	imageUrl: (imageId: string) => string = () => "",
 ): TranscriptEvent[] {
@@ -1133,31 +1052,29 @@ export function galleryEvents(
 		text: string,
 		fn: typeof parseClaude,
 	): TranscriptEvent[] =>
-		fn(text, newParseState({ atStart: false, cwd: CWD })).map((e) => {
-			const id = `${prefix}:${e.id}`;
-			return {
-				...e,
-				id,
-				...(e.images
-					? {
-							images: e.images.map((im) => {
-								const imageId = `${prefix}:${im.id}`;
-								return { ...im, id: imageId, url: imageUrl(imageId) };
-							}),
-						}
-					: {}),
-				...(e.documents
-					? {
-							documents: e.documents.map((d) => {
-								const docId = `${prefix}:${d.id}`;
-								return { ...d, id: docId, url: imageUrl(docId) };
-							}),
-						}
-					: {}),
-			};
-		});
+		fn(text, newParseState({ atStart: false, cwd: CWD })).map((e) => ({
+			...e,
+			id: `${prefix}:${e.id}`,
+			...(e.images
+				? {
+						images: e.images.map((im) => ({
+							...im,
+							id: `${prefix}:${im.id}`,
+							url: imageUrl(`${prefix}:${im.id}`),
+						})),
+					}
+				: {}),
+			...(e.documents
+				? {
+						documents: e.documents.map((d) => ({
+							...d,
+							id: `${prefix}:${d.id}`,
+							url: imageUrl(`${prefix}:${d.id}`),
+						})),
+					}
+				: {}),
+		}));
 	const merged = (events: TranscriptEvent[]) => {
-		// The live tail re-sends a call with its result folded in: keep the last.
 		const byId = new Map<string, TranscriptEvent>();
 		for (const e of events) byId.set(e.id, e);
 		return [...byId.values()];
