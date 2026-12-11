@@ -65,7 +65,7 @@ function touchLayoutTests(
 }
 
 test.describe("touch layout (iOS)", () => {
-	test.beforeEach((_, info) =>
+	test.beforeEach(({ page: _ }, info) =>
 		test.skip(info.project.name !== "ios", "iOS only"),
 	);
 	test.describe("iPad landscape and Split View", () => {
@@ -111,7 +111,7 @@ test.describe("touch layout (iOS)", () => {
 });
 
 test.describe("touch layout (Android)", () => {
-	test.beforeEach((_, info) =>
+	test.beforeEach(({ page: _ }, info) =>
 		test.skip(info.project.name !== "android", "Android only"),
 	);
 	touchLayoutTests(
