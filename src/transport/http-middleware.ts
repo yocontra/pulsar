@@ -28,6 +28,25 @@ export interface MiddlewareDeps {
 	onWarn: (line: string) => void;
 }
 
+const SHELL_PATHS = new Set([
+	"/",
+	"/shared",
+	"/boot.js",
+	"/prefs.js",
+	"/preload.js",
+	"/icon.svg",
+	"/icon-192.png",
+	"/apple-touch-icon.png",
+	"/harness-marks.svg",
+	"/manifest.webmanifest",
+]);
+const PROOF_PATHS = new Set([
+	"/api/v1/session/options",
+	"/api/v1/session/verify",
+	"/api/v1/passkeys/register/options",
+	"/api/v1/passkeys/register/verify",
+]);
+
 export function installHttpMiddleware(deps: MiddlewareDeps) {
 	const { app, service } = deps;
 	const sharing = service.sharing;
@@ -118,37 +137,18 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		if (!who)
 			return refuse(c, 403, "not_owner", "could not identify this connection");
 		const owner = isOwner(who, deps.owner, deps.ownerId);
+		const path = c.req.path;
 		const sharedPath =
-			c.req.path === "/api/v1/shared" ||
-			c.req.path.startsWith("/api/v1/shared/");
+			path === "/api/v1/shared" || path.startsWith("/api/v1/shared/");
 		const shellPath =
 			c.req.method === "GET" &&
-			([
-				"/",
-				"/shared",
-				"/boot.js",
-				"/prefs.js",
-				"/preload.js",
-				"/icon.svg",
-				"/icon-192.png",
-				"/apple-touch-icon.png",
-				"/harness-marks.svg",
-				"/manifest.webmanifest",
-			].includes(c.req.path) ||
-				c.req.path.startsWith("/_app/"));
-		const proofPath =
-			c.req.method === "POST" &&
-			[
-				"/api/v1/session/options",
-				"/api/v1/session/verify",
-				"/api/v1/passkeys/register/options",
-				"/api/v1/passkeys/register/verify",
-			].includes(c.req.path);
+			(SHELL_PATHS.has(path) || path.startsWith("/_app/"));
+		const proofPath = c.req.method === "POST" && PROOF_PATHS.has(path);
 		if (
 			!owner &&
 			!(
 				who.sharedOperator &&
-				(c.req.path.startsWith("/api/v1/") || shellPath) &&
+				(path.startsWith("/api/v1/") || shellPath) &&
 				sharing.any(deps.sharingOwner)
 			)
 		)
@@ -158,7 +158,6 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 				"not_owner",
 				`${who.login} is not this pool's owner`,
 			);
-		// A node the user denied (`pulsar mesh deny`) loses the app too.
 		if (service.poolMembers.entry(who.nodeId)?.verdict === "deny")
 			return refuse(
 				c,
@@ -169,7 +168,7 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		c.set("teamIdentity", !owner);
 		c.set(
 			"teamApp",
-			!owner && !sharedPath && !proofPath && c.req.path !== "/api/v1/hello",
+			!owner && !sharedPath && !proofPath && path !== "/api/v1/hello",
 		);
 		// A passkey session (Authorization: Bearer) marks the user as present.
 		const bearer = /^Bearer\s+(\S+)$/i.exec(

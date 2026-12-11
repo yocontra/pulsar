@@ -397,6 +397,15 @@ export class SocketTransport {
 			agent: null,
 			ompChildMessaging: true,
 		};
+		const withAgent = (
+			agent: Parameters<PulsarService["publicAgent"]>[0],
+			extra: Record<string, unknown> = {},
+		) => ({
+			...none,
+			agent: this.service.publicAgent(agent),
+			unread: this.service.unreadFor(agent),
+			...extra,
+		});
 		if (!reg) {
 			const probe = p.nativeHookIdle as
 				| {
@@ -413,33 +422,24 @@ export class SocketTransport {
 				Number.isSafeInteger(probe.pid) &&
 				typeof probe.sessionId === "string"
 			) {
+				const direct = this.service.registry.get(
+					`antigravity:${probe.sessionId}`,
+				);
+				const isNativeRoot = (a: typeof direct) =>
+					!!a &&
+					a.pid === probe.pid &&
+					a.status !== "gone" &&
+					!a.meta.subagentOf &&
+					a.meta.acp !== "1";
 				if (probe.preTool === true) {
-					const direct = this.service.registry.get(
-						`antigravity:${probe.sessionId}`,
-					);
-					if (
-						direct &&
-						direct.sessionId === probe.sessionId &&
-						direct.pid === probe.pid &&
-						direct.status !== "gone" &&
-						!direct.meta.subagentOf &&
-						direct.meta.acp !== "1"
-					) {
+					if (isNativeRoot(direct) && direct!.sessionId === probe.sessionId)
 						return {
 							...none,
-							nativeHookIdle: !this.service.interrupts.hooks.has(direct.id),
+							nativeHookIdle: !this.service.interrupts.hooks.has(direct!.id),
 						};
-					}
 					const parent = this.service.registry
 						.all()
-						.find(
-							(a) =>
-								a.harness === "antigravity" &&
-								a.pid === probe.pid &&
-								a.status !== "gone" &&
-								!a.meta.subagentOf &&
-								a.meta.acp !== "1",
-						);
+						.find((a) => a.harness === "antigravity" && isNativeRoot(a));
 					return {
 						...none,
 						nativeHookIdle: parent
@@ -449,46 +449,29 @@ export class SocketTransport {
 							: false,
 					};
 				}
-				const root = this.service.registry.get(
-					`antigravity:${probe.sessionId}`,
-				);
-				// This shortcut can only return an empty invocation. Delivery and hook
-				// registration always use verified native process and presence evidence.
 				return {
 					...none,
 					nativeHookIdle:
-						!!root &&
-						root.sessionId === probe.sessionId &&
-						root.pid === probe.pid &&
-						root.status !== "gone" &&
-						!root.meta.subagentOf &&
-						root.meta.acp !== "1" &&
-						this.service.registry.hasNativeHook(root) &&
-						!this.service.registry.needsNativeTurnStatus(root, probe.status) &&
-						!this.service.interrupts.hooks.has(root.id) &&
+						isNativeRoot(direct) &&
+						direct!.sessionId === probe.sessionId &&
+						this.service.registry.hasNativeHook(direct!) &&
+						!this.service.registry.needsNativeTurnStatus(
+							direct!,
+							probe.status,
+						) &&
+						!this.service.interrupts.hooks.has(direct!.id) &&
 						this.service.router.canSkipNativeHook(
-							root.id,
+							direct!.id,
 							probe.startsTurn === true,
 						),
 				};
 			}
 			return none;
 		}
-		if (reg.subagent !== undefined) {
-			const agent = await this.service.registerOmpChild(caller, reg);
-			return {
-				...none,
-				agent: this.service.publicAgent(agent),
-				unread: this.service.unreadFor(agent),
-			};
-		}
+		if (reg.subagent !== undefined)
+			return withAgent(await this.service.registerOmpChild(caller, reg));
 		const child = await this.service.bindNativeChild(caller, reg);
-		if (child)
-			return {
-				...none,
-				agent: this.service.publicAgent(child),
-				unread: this.service.unreadFor(child),
-			};
+		if (child) return withAgent(child);
 		if (reg.role === "cli") {
 			// `pulsar send` run by an agent's shell speaks as that agent, never as the operator.
 			if (
@@ -497,22 +480,12 @@ export class SocketTransport {
 				(!reg.sessionId && !reg.pid)
 			)
 				return none;
-			const agent = this.service.borrowAgent(caller, reg);
-			return {
-				version: VERSION,
-				protocol: PROTOCOL_VERSION,
-				agent: this.service.publicAgent(agent),
-				unread: this.service.unreadFor(agent),
-			};
+			return withAgent(this.service.borrowAgent(caller, reg));
 		}
 		if (reg.role === "wake") this.service.checkClaim(caller, reg);
-		const agent = this.service.registerAgent(caller, reg);
-		return {
-			version: VERSION,
-			protocol: PROTOCOL_VERSION,
-			agent: this.service.publicAgent(agent),
-			unread: this.service.unreadFor(agent),
-			...(reg.role === "wake" ? { nativeWake: true } : {}),
-		};
+		return withAgent(
+			this.service.registerAgent(caller, reg),
+			reg.role === "wake" ? { nativeWake: true } : {},
+		);
 	}
 }

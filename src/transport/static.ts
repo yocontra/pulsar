@@ -195,6 +195,41 @@ function etagMatches(inm: string | undefined, etag: string): boolean {
 	);
 }
 
+async function loadVariant(
+	file: string,
+	immutable: boolean,
+	enc: Encoding | null,
+	knownStat?: NonNullable<Awaited<ReturnType<typeof stat>>> | null,
+): Promise<CachedVariant> {
+	const buf = await readFile(enc ? file + SUFFIX[enc] : file);
+	const st = immutable
+		? (knownStat ?? (await stat(enc ? file + SUFFIX[enc] : file)))
+		: null;
+	const tag = st
+		? `${st.size.toString(36)}-${Math.trunc(st.mtimeMs).toString(36)}`
+		: createHash("sha1").update(buf).digest("base64url").slice(0, 22);
+	return { etag: `"${tag}${enc ? `-${enc}` : ""}"`, body: toUint8(buf) };
+}
+
+function respondStatic(
+	c: { mime: string; immutable: boolean; hasVariants: boolean },
+	enc: Encoding | null,
+	variant: CachedVariant,
+	ifNoneMatch?: string,
+): StaticResponse {
+	const headers: Record<string, string> = {
+		"Content-Type": c.mime,
+		"Cache-Control": c.immutable ? IMMUTABLE : "no-cache",
+		ETag: variant.etag,
+	};
+	if (c.hasVariants) headers.Vary = "Accept-Encoding";
+	if (enc) headers["Content-Encoding"] = enc;
+	if (etagMatches(ifNoneMatch, variant.etag))
+		return { status: 304, headers, body: null };
+	headers["Content-Length"] = String(variant.body.byteLength);
+	return { status: 200, headers, body: variant.body };
+}
+
 /** Serves `path` (the URL path, still percent-encoded) from `root`. */
 export async function serveStatic(
 	root: string,
@@ -220,7 +255,6 @@ export async function serveStatic(
 			: `${base}\u0000${rel}`;
 	const cached = staticCache.get(cacheKey);
 	if (cached) {
-		// Immutable build assets (`/_app/`) under the same build root need zero syscalls on hit.
 		let valid = cached.immutable;
 		if (!valid) {
 			const s = await stat(cached.file);
@@ -233,53 +267,31 @@ export async function serveStatic(
 		}
 		if (valid) {
 			const enc = negotiate(req.acceptEncoding, cached.available);
-			const variantKey: Encoding | "identity" = enc ?? "identity";
-			let variant = cached.variants.get(variantKey);
+			const key: Encoding | "identity" = enc ?? "identity";
+			let variant = cached.variants.get(key);
 			if (!variant) {
-				const servedPath = enc ? cached.file + SUFFIX[enc] : cached.file;
-				const s = enc ? await stat(servedPath) : null;
+				const s = enc ? await stat(cached.file + SUFFIX[enc]) : null;
 				if (enc && (!s || s.mtimeMs < cached.mtimeMs)) {
 					variant = cached.variants.get("identity");
 				} else {
-					const rawBuf = await readFile(servedPath);
-					const st = cached.immutable ? (s ?? (await stat(servedPath))) : null;
-					const tag = st
-						? `${st.size.toString(36)}-${Math.trunc(st.mtimeMs).toString(36)}`
-						: createHash("sha1")
-								.update(rawBuf)
-								.digest("base64url")
-								.slice(0, 22);
-					variant = {
-						etag: `"${tag}${enc ? `-${enc}` : ""}"`,
-						body: toUint8(rawBuf),
-					};
+					variant = await loadVariant(cached.file, cached.immutable, enc, s);
 					if (
 						staticCacheBytes + variant.body.byteLength <=
 						STATIC_CACHE_MAX_BYTES
 					) {
-						cached.variants.set(variantKey, variant);
+						cached.variants.set(key, variant);
 						staticCacheBytes += variant.body.byteLength;
 					}
 				}
 			}
-			if (variant) {
-				const actualEnc =
-					cached.variants.get(variantKey) === variant ? enc : null;
-				const headers: Record<string, string> = {
-					"Content-Type": cached.mime,
-					"Cache-Control": cached.immutable ? IMMUTABLE : "no-cache",
-					ETag: variant.etag,
-				};
-				if (cached.hasVariants) headers.Vary = "Accept-Encoding";
-				if (actualEnc) headers["Content-Encoding"] = actualEnc;
-				if (etagMatches(req.ifNoneMatch, variant.etag))
-					return { status: 304, headers, body: null };
-				headers["Content-Length"] = String(variant.body.byteLength);
-				return { status: 200, headers, body: variant.body };
-			}
-		} else {
-			cacheDelete(cacheKey, cached);
-		}
+			if (variant)
+				return respondStatic(
+					cached,
+					cached.variants.get(key) === variant ? enc : null,
+					variant,
+					req.ifNoneMatch,
+				);
+		} else cacheDelete(cacheKey, cached);
 	}
 
 	if (!(await stat(file))) {
@@ -293,7 +305,6 @@ export async function serveStatic(
 	const src = await stat(file);
 	if (!src) return text(404, "not found");
 
-	// Precompressed siblings no older than the source.
 	const variants = new Map<
 		Encoding,
 		NonNullable<Awaited<ReturnType<typeof stat>>>
@@ -304,44 +315,24 @@ export async function serveStatic(
 	}
 	const available = [...variants.keys()];
 	const enc = negotiate(req.acceptEncoding, available);
-	const chosen = enc ? variants.get(enc)! : src;
-	const servedPath = enc ? file + SUFFIX[enc] : file;
-	const immutable = file.startsWith(join(base, "_app") + sep);
-	// Hashed build assets never change under one name: size and mtime do.
-	// The rest (index.html, sw.js) keeps its name across builds, often at the
-	// same size, and package installs may flatten mtimes: hash the bytes.
-	const buf = await readFile(servedPath);
-	const tag = immutable
-		? `${chosen.size.toString(36)}-${Math.trunc(chosen.mtimeMs).toString(36)}`
-		: createHash("sha1").update(buf).digest("base64url").slice(0, 22);
-	const etag = `"${tag}${enc ? `-${enc}` : ""}"`;
-	const body = toUint8(buf);
-	const mime = MIME[extname(file).toLowerCase()] ?? "application/octet-stream";
-
-	cacheSet(cacheKey, {
+	const variant = await loadVariant(
 		file,
-		mime,
-		immutable,
+		file.startsWith(join(base, "_app") + sep),
+		enc,
+		enc ? variants.get(enc) : src,
+	);
+	const entry: CachedStatic = {
+		file,
+		mime: MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
+		immutable: file.startsWith(join(base, "_app") + sep),
 		mtimeMs: src.mtimeMs,
 		ctimeMs: src.ctimeMs,
 		size: src.size,
 		ino: src.ino,
 		available,
 		hasVariants: variants.size > 0,
-		variants: new Map([[enc ?? "identity", { etag, body }]]),
-	});
-
-	const headers: Record<string, string> = {
-		"Content-Type": mime,
-		"Cache-Control": immutable ? IMMUTABLE : "no-cache",
-		ETag: etag,
+		variants: new Map([[enc ?? "identity", variant]]),
 	};
-	if (variants.size) headers.Vary = "Accept-Encoding";
-	if (enc) headers["Content-Encoding"] = enc;
-
-	if (etagMatches(req.ifNoneMatch, etag))
-		return { status: 304, headers, body: null };
-
-	headers["Content-Length"] = String(body.byteLength);
-	return { status: 200, headers, body };
+	cacheSet(cacheKey, entry);
+	return respondStatic(entry, enc, variant, req.ifNoneMatch);
 }

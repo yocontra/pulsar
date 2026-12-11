@@ -822,13 +822,11 @@ export class Views {
 						(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
 					);
 					return {
-						values: sorted
-							.slice(0, top)
-							.map(([value, count]) => ({
-								value,
-								count,
-								term: facetTerm(key, value),
-							})),
+						values: sorted.slice(0, top).map(([value, count]) => ({
+							value,
+							count,
+							term: facetTerm(key, value),
+						})),
 						more: Math.max(0, sorted.length - top),
 					};
 				};
