@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 2.5.2 - 2026-12-11
 
-- Added Kiro CLI V3 support, native MCP setup, sensitive ACP sessions, provider replay storage and local storage inspection.
+- Run Kiro CLI V3 through ACP or connect terminal chats with `pulsar setup --client kiro`.
+- Start an owner-only Sensitive session from the app or with `pulsar acp kiro --sensitive`. Pulsar keeps the live conversation in memory. The provider can keep its own history.
+- Inspect local storage with `pulsar storage`. Managed sessions with provider replay can opt out of the duplicate text archive.
+- Answer terminal prompts from mobile and see the active harness mode and approval scope.
+- Set notification preferences, batching and quiet hours for each device.
+- Fixed startup races during certificate renewal and daemon handoff.
 
 ## 2.5.1 - 2026-12-11
 
