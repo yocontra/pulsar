@@ -183,6 +183,21 @@ export async function handleAcpBindRpc(
 				service.events.emit("usage", { at: Date.now() });
 			return { ok: true };
 		}
+		case "acp.history": {
+			const me = ownAcpExt(
+				service,
+				caller,
+				"Only the owning bridge can submit history",
+			);
+			if (me.meta.acpHistory !== "provider")
+				fail("forbidden", "Not a provider replay session");
+			service.transcripts
+				.memory(me)
+				.append(
+					p.event as import("../../transcripts/types.ts").TranscriptEvent,
+				);
+			return { ok: true };
+		}
 		case "acp.notice": {
 			const me = ownAcpExt(
 				service,

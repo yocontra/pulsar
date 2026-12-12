@@ -274,6 +274,11 @@ async function doctorChecks(
 	};
 	const configuredLabels: string[] = [];
 	const found = detected.map(async (c): Promise<DiagHarness> => {
+		if (c.id === "kiro") {
+			const login = await exec("kiro-cli", ["whoami"], { timeoutMs: 5000 });
+			if (!login.ok || /not logged in/i.test(login.stdout + login.stderr))
+				note("Kiro CLI needs authentication", "Run kiro-cli login");
+		}
 		const configured = c.configured();
 		if (configured) configuredLabels.push(c.label);
 		else

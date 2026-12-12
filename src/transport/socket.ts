@@ -16,6 +16,7 @@ import { freshProcessSnapshot, processStart } from "../processes.ts";
 import { type Frame, fail, RpcError, readFrames, writeFrame } from "../rpc.ts";
 import type { Caller } from "../service/caller.ts";
 import type { PulsarService } from "../service/index.ts";
+import { checkLaunchPolicy } from "../service/sensitive-policy.ts";
 import { autoTags } from "../tags.ts";
 import { PROTOCOL_VERSION, type Registration } from "../types.ts";
 import { VERSION } from "../version.ts";
@@ -431,6 +432,8 @@ export class SocketTransport {
 			}
 			return none;
 		}
+		if (reg.cwd && reg.role !== "cli")
+			await checkLaunchPolicy(reg.harness, reg.cwd, reg.sessionId ?? undefined);
 		if (reg.subagent !== undefined)
 			return withAgent(await this.service.registerOmpChild(caller, reg));
 		const child = await this.service.bindNativeChild(caller, reg);

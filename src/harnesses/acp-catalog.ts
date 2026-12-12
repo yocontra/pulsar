@@ -66,7 +66,7 @@ n|autohand|Autohand Code|autohand|--acp|https://docs.autohand.ai/integrations/ac
 n|fx|fx|fx|acp|https://fx.sh/docs/using-fx/acp
 n|hermes|Hermes Agent|hermes|acp|https://hermes-agent.nousresearch.com/docs/user-guide/features/acp
 n|gjc|Gajae Code|gjc|acp|G:Yeachan-Heo/gajae-code/blob/main/docs/acp-local-development.md|GJC_ACP_PERMISSION_MODE=prompt
-n|kiro|Kiro CLI|kiro-cli|acp|https://kiro.dev/docs/cli/acp/
+n|kiro|Kiro CLI|kiro-cli|acp --agent-engine=v3|https://kiro.dev/docs/cli/acp/
 n|cline|Cline|cline|--acp|R:cline
 n|goose|goose|goose|acp|R:goose
 n|auggie|Auggie CLI|auggie|--acp|R:auggie

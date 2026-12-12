@@ -450,7 +450,11 @@ export function registerSharedTeamRoutes(opts: {
 		const agent = service.registry.get(id);
 		return c.json(
 			agent && sharing.supported(agent)
-				? sharing.get(agent, sharingOwner)
+				? {
+						...sharing.get(agent, sharingOwner),
+						...(agent.meta.acpProtect === "1" &&
+							agent.status === "idle" && { canProtect: true }),
+					}
 				: { available: false },
 		);
 	});

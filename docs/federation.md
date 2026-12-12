@@ -1,5 +1,7 @@
 # Link machines with the agent mesh
 
+For owner-only ACP conversations, see [Sensitive sessions](sensitive.md).
+
 The agent mesh shows your agents from several machines in one Pulsar app. Each machine runs its own daemon and remains responsible for its agents. The daemons connect directly over Tailscale using HTTPS.
 
 ## Connect your machines

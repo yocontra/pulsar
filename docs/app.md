@@ -1,5 +1,7 @@
 # The Pulsar app
 
+For owner-only ACP conversations, see [Sensitive sessions](sensitive.md).
+
 Run `pulsar ui` to open the app on a computer. With [mesh access](../README.md#agent-mesh) on, open the address of any machine you own on the mesh to see your pool. Run `pulsar mesh on` to enable mesh access and `pulsar qr` to get the address for your phone.
 
 ## Install it on your phone

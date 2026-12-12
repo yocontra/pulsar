@@ -1,6 +1,6 @@
 ---
 name: pulsar
-description: Find and message other AI agents running on this machine, in any harness (Claude Code, Codex, OpenCode, pi, omp, Antigravity). Use when work overlaps another agent's, to message "your reviewer", "the PR author" or "all my Fable agents", to hand off or ask a question, to tell every agent on a project something, or to wait for another agent instead of polling.
+description: Find and message other AI agents running on this machine, in any harness (Claude Code, Codex, OpenCode, pi, omp, Kiro CLI, Antigravity). Use when work overlaps another agent's, to message "your reviewer", "the PR author" or "all my Fable agents", to hand off or ask a question, to tell every agent on a project something, or to wait for another agent instead of polling.
 ---
 
 # Pulsar: talk to other agents on this machine

@@ -1,5 +1,7 @@
 # Pulsar documentation
 
+For owner-only ACP conversations, see [Sensitive sessions](sensitive.md).
+
 [Install Pulsar](../README.md#install), then [send your first message](../README.md#send-your-first-message).
 
 | I want to… | Guide |

@@ -79,6 +79,7 @@ export async function resumeHost(root: string) {
 			})
 		).token;
 		return {
+			post,
 			close,
 			service,
 			launch: (harness: string, cwd: string, id: string) =>

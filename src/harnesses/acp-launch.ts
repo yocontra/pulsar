@@ -225,7 +225,7 @@ export async function claimTranscript(
 }
 
 export async function discardRootReplay(replay?: RootReplay) {
-	if (!replay) return;
+	if (!replay || replay.fd < 0) return;
 	try {
 		closeSync(replay.fd);
 	} finally {
@@ -351,6 +351,11 @@ export function recordRow(
 	}
 }
 
+export function providerHistory(caps?: AgentCapabilities) {
+	return (
+		process.env.PULSAR_ACP_HISTORY === "provider" && caps?.loadSession === true
+	);
+}
 export async function openAcpSession(
 	conn: ClientConnection,
 	harness: string,
@@ -361,9 +366,11 @@ export async function openAcpSession(
 	agentInfo: InitializeResponse["agentInfo"],
 	onRootReplay?: (r: (ReplayTurn & { replay: RootReplay }) | undefined) => void,
 ) {
-	const existing = reqId
-		? await hasTranscript(acpTranscriptPath(harness, reqId))
-		: false;
+	const memory = providerHistory(caps);
+	const existing =
+		reqId && !memory
+			? await hasTranscript(acpTranscriptPath(harness, reqId))
+			: false;
 	const canResume = caps?.sessionCapabilities?.resume != null;
 	const localOnly =
 		agentInfo?.name === "deepagents-acp" && agentInfo.version === "0.0.1";
@@ -398,7 +405,7 @@ export async function openAcpSession(
 				replay: {
 					path: staged,
 					media: new AcpMediaWriter(path, "replay", MAX_REPLAY),
-					fd: openSync(staged, "ax", 0o600),
+					fd: memory ? -1 : openSync(staged, "ax", 0o600),
 					bytes: 0,
 					partial: false,
 					full: false,

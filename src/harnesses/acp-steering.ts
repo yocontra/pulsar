@@ -68,6 +68,7 @@ export interface AcpSteerHost {
 		env?: Readonly<Record<string, string>>;
 	};
 	steeringProtocol?: AcpSteeringProtocol;
+	kiroSteering?: import("./kiro-steering.ts").KiroSteering;
 	diracInput?: DiracInput;
 	qwenInput?: {
 		item: QwenSteeringInput;
@@ -111,7 +112,12 @@ export function versionAtLeast(actual: string | undefined, minimum: number[]) {
 	return diff === -1 || parts[diff]! > minimum[diff]!;
 }
 
-export type AcpSteeringProtocol = "host-owned" | "omp" | "goose" | "vibe";
+export type AcpSteeringProtocol =
+	| "host-owned"
+	| "omp"
+	| "goose"
+	| "vibe"
+	| "kiro";
 
 const HOST_OWNED_MIN: Record<string, number[]> = {
 	"@agentclientprotocol/codex-acp": [2, 12, 0],
@@ -473,6 +479,36 @@ export async function steerProtocol(
 				const content = await host.preparePrompt(prompt);
 				if (host.stopping) throw new Error("ACP session is closing");
 				if (!turnActive(host, turn)) return requeue();
+				if (protocol === "kiro" && host.kiroSteering) {
+					if (content.length !== 1 || content[0]?.type !== "text")
+						return requeue();
+					submitted = true;
+					const result = await connection.agent.request<{
+						queued?: boolean;
+						messageId?: string;
+					}>(
+						"_session/steer",
+						{ sessionId, message: content[0].text },
+						{
+							cancellationSignal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
+							stopWaitingOnCancel: true,
+						},
+					);
+					if (result.queued === false && requeue()) return true;
+					if (
+						result.queued &&
+						typeof result.messageId === "string" &&
+						(await host.kiroSteering.wait(result.messageId))
+					) {
+						host.recordSteeredPrompt(turn, prompt);
+						host.receipt(messageId, true, undefined, true);
+					} else
+						host.unconfirmedHandoff(
+							messageId,
+							"Kiro did not confirm in-turn delivery",
+						);
+					return false;
+				}
 				const inputId = protocol === "vibe" ? randomUUID() : undefined;
 				const refuseUsageSteer = inputId
 					? host.vibeUsage?.expectSteer(inputId)
@@ -527,6 +563,13 @@ export async function steerProtocol(
 					);
 				}
 			} catch (error) {
+				if (
+					protocol === "kiro" &&
+					submitted &&
+					(error as { code?: number })?.code === -32601 &&
+					requeue()
+				)
+					return true;
 				if (run && gooseRunRejected(error, run) && requeue()) return true;
 				if (submitted)
 					host.unconfirmedHandoff(

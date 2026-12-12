@@ -44,6 +44,7 @@ import { type Principal, principalLabel } from "./caller.ts";
 import type { EventBus } from "./events.ts";
 import { LIMITS } from "./limits.ts";
 import type { Registry } from "./registry.ts";
+import { checkLaunchPolicy } from "./sensitive-policy.ts";
 import { archiveAddress } from "./session-history.ts";
 import { defined } from "./util.ts";
 import {
@@ -785,6 +786,7 @@ export class Launches {
 		this.prune();
 
 		const cwd = await this.folder(p.cwd);
+		await checkLaunchPolicy(p.harness, cwd, p.resumeSessionId);
 		if (p.native && !(await this.verifyNative(p.harness, cwd)))
 			fail("bad_request", "The native harness is unavailable in this folder");
 		const resume = p.resumeSessionId
@@ -880,7 +882,7 @@ export class Launches {
 		return { root, path, branch, base };
 	}
 
-	private async folder(raw: string): Promise<string> {
+	async folder(raw: string): Promise<string> {
 		const cwd =
 			raw === "~"
 				? homedir()

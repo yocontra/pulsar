@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added Kiro CLI V3 support, native MCP setup, sensitive ACP sessions, provider replay storage and local storage inspection.
+
 ## 2.5.1 - 2026-12-11
 
 - Streamlined codebase across backend modules, web UI, stylesheets, and test suites with parallel bundling and precompression (`scripts/build.ts`).

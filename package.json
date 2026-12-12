@@ -12,6 +12,8 @@
 		"claude-code",
 		"codex",
 		"opencode",
+		"kiro",
+		"kiro-cli",
 		"pi-package",
 		"omp"
 	],

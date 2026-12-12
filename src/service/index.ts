@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { access, realpath } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { parseAddress, parseWaitTarget, stripAgentPrefix } from "../address.ts";
 import { ClientErrors } from "../diagnostics/client-errors.ts";
@@ -56,7 +55,7 @@ import {
 	hostMachineName,
 	tailscaleName,
 } from "../machine.ts";
-import { stateDir } from "../paths.ts";
+import { inspectRoot, stateDir } from "../paths.ts";
 import { nativeProvider, type PresenceProvider } from "../presence/native.ts";
 import { pidAlive } from "../processes.ts";
 import { fail, RpcError } from "../rpc.ts";
@@ -1275,10 +1274,7 @@ export class PulsarService {
 				checkpoints: this.store.listCheckpoints(id, 20),
 				commits: this.store.listAgentCommits(id, 20),
 			}),
-			dir:
-				inspectDir ??
-				(() =>
-					join(tmpdir(), `pulsar-inspect-${process.getuid?.() ?? "user"}`)),
+			dir: inspectDir ?? inspectRoot,
 			remote: {
 				inspect: (address, input, as) => {
 					if (!this.registry.pool?.inspect)
@@ -2664,6 +2660,7 @@ const ACP_METHODS = new Set([
 	"acp.pi.steer",
 	"acp.steer",
 	"acp.usage.turn",
+	"acp.history",
 	"acp.notice",
 	"pi.child",
 	"acp.children",
@@ -3031,6 +3028,18 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			Number(p.pid) || undefined,
 		),
 	}),
+	"sensitive.open": async (s, c, p) => {
+		if (c.principal.kind !== "terminal")
+			fail("forbidden", "Use an operator terminal");
+		await s.presence.confirm(c, {
+			op: "sensitive.open",
+			target: null,
+			text: "open a sensitive terminal session",
+			command: "pulsar acp --sensitive",
+			pid: Number(p.pid) || undefined,
+		});
+		return { confirmed: true };
+	},
 	"presence.word": (s, c, p) =>
 		s.presence.word(c, String(p.ticket ?? ""), String(p.word ?? "")),
 	stop: (s, c, p) =>

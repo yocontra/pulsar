@@ -65,7 +65,7 @@ export const FIRST_RUN_STEPS = [
 	{
 		n: 2,
 		lead: "Restart your agents.",
-		body: "Claude Code, Codex, OpenCode, Google Antigravity, pi, or omp show up here automatically.",
+		body: "Claude Code, Codex, OpenCode, Google Antigravity, pi, or omp show up here automatically. For Kiro CLI, run pulsar acp kiro.",
 	},
 	{
 		n: 3,

@@ -54,12 +54,17 @@ To uninstall Pulsar after either setup method, run `pulsar setup --uninstall`.
 | --- | --- |
 | Claude Code | `/plugin install pulsar --marketplace yocontra/pulsar` |
 | Codex | `codex plugin marketplace add yocontra/pulsar && codex plugin add pulsar@pulsar` |
+| Kiro CLI | `pulsar setup --client kiro` |
 | omp | `omp install pulsar` |
 | pi | `pi install npm:pulsar` |
 
 Any other MCP client: `{ "command": "npx", "args": ["-y", "pulsar", "mcp"] }`. `pulsar setup` also sets a few harness options that plugin installs can't. See [docs/adapters.md](https://github.com/yocontra/pulsar/blob/main/docs/adapters.md).
 
 </details>
+
+## Kiro CLI
+
+Sign in with `kiro-cli login`. Run `pulsar acp kiro` for managed sessions, or `pulsar setup --client kiro` to connect independently started Kiro CLI chats through MCP. Use `pulsar acp kiro --sensitive` for a terminal-only conversation outside the agent pool. [Sensitive sessions and limits](https://github.com/yocontra/pulsar/blob/main/docs/sensitive.md)
 
 ## Send your first message
 

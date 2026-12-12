@@ -2,6 +2,10 @@
 
 Use this guide to check how a native terminal or editor session receives messages and which controls Pulsar can show. For sessions started with `pulsar acp`, see [Managed sessions](acp.md).
 
+## Kiro CLI
+
+Use `pulsar setup --client kiro` for terminal chats. Restart Kiro and enable the Pulsar MCP server. Native sessions can use Pulsar tools and read the inbox. Choose [managed Kiro](acp.md) for live controls and [Sensitive](sensitive.md) for private ACP sessions.
+
 ## Names
 
 An agent's name is the first of these that exists:

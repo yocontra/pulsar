@@ -84,7 +84,7 @@ The catalog lists the executable Pulsar starts. **Native** means the provider sh
 | `fx` | `fx acp` | native | [fx](https://fx.sh/docs/using-fx/acp) |
 | `hermes` | `hermes acp` | native | [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/acp) |
 | `gjc` | `gjc acp` | native | [Gajae Code](https://github.com/Yeachan-Heo/gajae-code/blob/main/docs/acp-local-development.md) |
-| `kiro` | `kiro-cli acp` | native | [Kiro CLI](https://kiro.dev/docs/cli/acp/) |
+| `kiro` | `kiro-cli acp --agent-engine=v3` | native | [Kiro CLI](https://kiro.dev/docs/cli/acp/) |
 | `cline` | `cline --acp` | native | [Cline](https://github.com/agentclientprotocol/registry/tree/main/cline) |
 | `goose` | `goose acp` | native | [goose](https://github.com/agentclientprotocol/registry/tree/main/goose) |
 | `auggie` | `auggie --acp` | native | [Auggie CLI](https://github.com/agentclientprotocol/registry/tree/main/auggie) |
@@ -118,7 +118,7 @@ The catalog lists the executable Pulsar starts. **Native** means the provider sh
 | `muse-code` | `muse acp` | native | [Muse Code](https://github.com/agentclientprotocol/registry/tree/main/muse-code) |
 <!-- acp-catalog:end -->
 
-The Cursor CLI installer provides the `cursor-agent` alias. Kiro uses the ACP engine selected in its settings. For Claude or Codex, install `@agentclientprotocol/claude-agent-acp` or `@agentclientprotocol/codex-acp`. The Codex adapter includes a compatible Codex CLI. For pi or Amp, install the community adapter and put the provider CLI on PATH.
+The Cursor CLI installer provides the `cursor-agent` alias. Kiro uses CLI V3. Sign in with `kiro-cli login`, verify with `kiro-cli whoami`, then run `pulsar acp kiro`. See [sensitive sessions](sensitive.md). For Claude or Codex, install `@agentclientprotocol/claude-agent-acp` or `@agentclientprotocol/codex-acp`. The Codex adapter includes a compatible Codex CLI. For pi or Amp, install the community adapter and put the provider CLI on PATH.
 
 <a name="provider-verification"></a>
 

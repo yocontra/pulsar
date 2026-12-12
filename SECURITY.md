@@ -1,5 +1,7 @@
 # Security
 
+For owner-only ACP conversations, see [Sensitive sessions](docs/sensitive.md).
+
 ## Reporting
 
 Report vulnerabilities privately through [GitHub security advisories](https://github.com/yocontra/pulsar/security/advisories/new). Do not open a public issue.
