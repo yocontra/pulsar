@@ -441,41 +441,21 @@
 }
 .scope {
 	@apply flex flex-col min-h-0 overflow-y-auto flex-1;
-	> :not(.pane-header) {
-		@apply mx-4;
-	}
 	.composer {
 		@apply mt-3 mx-0 mb-0 px-4 sticky bottom-0;
 	}
 }
-.scope-toggle {
-	@apply mt-2.5 self-start;
+.m-scope .scope-toggle {
+	align-self: flex-start;
 }
 .selector-line {
 	color: var(--fg-2);
-	margin-top: 10px !important;
 }
 .reason {
 	color: var(--danger);
 }
-.preview-list {
-	@apply list-none p-0;
-	margin: 6px 0;
-	li {
-		@apply flex items-center gap-2 h-6;
-	}
-	.name {
-		@apply truncate text-[var(--fg)];
-	}
-	.wake {
-		@apply ml-auto text-right;
-	}
-}
 .wake {
-	@apply min-w-[48px];
-	font-size: 0.8rem;
-	font-family: var(--mono);
-	color: var(--fg-2);
+	@apply ml-auto text-right;
 }
 .w-wakes {
 	color: var(--busy);

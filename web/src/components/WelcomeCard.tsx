@@ -37,7 +37,7 @@ function WelcomeCardImpl() {
 	if (welcomeDismissed.value) return null;
 	return (
 		<section
-			className="d-card ds-stack gap-3 px-[18px] py-4 mt-4"
+			className="d-card d-welcome"
 			aria-label="Welcome to Pulsar"
 			data-welcome-card
 		>
@@ -70,7 +70,7 @@ function WelcomeCardImpl() {
 				</button>
 			</div>
 
-			<div className="d-welcome-cli flex items-center flex-wrap gap-2 px-2.5 py-2 rounded-[10px] bg-[var(--d-surface-2,rgba(128,128,128,0.08))]">
+			<div className="d-welcome-cli">
 				<span className="text-[12px] text-[var(--d-fg-2)]">
 					Connect another machine
 				</span>
@@ -88,7 +88,7 @@ function WelcomeCardImpl() {
 				</button>
 			</div>
 
-			<div className="d-welcome-actions flex items-center flex-wrap gap-2">
+			<div className="d-welcome-actions">
 				{can("launch") && (
 					<button
 						type="button"

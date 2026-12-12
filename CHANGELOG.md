@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed desktop spacing on the home welcome card and group pages: the welcome card now has proper padding, group pages keep their content column centered, agent rows use full height, and Overlapping edits is a styled disclosure instead of raw text.
 - Fixed Codex sessions in the shared app-server showing as ended after 20 minutes without a Pulsar call. Pulsar now keeps them live while Codex holds the thread.
 
 ## 2.5.2 - 2026-12-11

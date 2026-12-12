@@ -316,7 +316,7 @@ function HomeImpl() {
 				<WelcomeCard />
 
 				<section
-					className="flex flex-wrap gap-x-5 gap-y-2 text-[var(--d-fg-3)] text-[12.5px] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2 [&>*]:border-0 [&>*]:bg-transparent [&>*]:p-0 [&>*]:text-inherit [&_button:hover]:text-[var(--d-fg)]"
+					className="flex flex-wrap gap-x-5 gap-y-2 mt-5 text-[var(--d-fg-3)] text-[12.5px] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2 [&>*]:border-0 [&>*]:bg-transparent [&>*]:p-0 [&>*]:text-inherit [&_button:hover]:text-[var(--d-fg)]"
 					aria-label="Keyboard shortcuts"
 				>
 					<button type="button" onClick={() => (showPalette.value = true)}>

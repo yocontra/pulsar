@@ -1,5 +1,6 @@
 import {
 	ArrowLeftIcon,
+	ChevronRightIcon,
 	FolderIcon,
 	LaptopIcon,
 	MegaphoneIcon,
@@ -227,78 +228,91 @@ function OverlappingEdits({
 		{ enabled: open },
 	);
 	return (
-		<details onToggle={(e) => setOpen(e.currentTarget.open)}>
-			<summary>Overlapping edits</summary>
-			{open &&
-				(q.isPending ? (
-					<p>Checking recent edits…</p>
-				) : q.isError ? (
-					<button type="button" onClick={() => void q.refetch()}>
-						Retry
-					</button>
-				) : (
-					<>
-						{!q.data?.items.length && !q.data?.counterparts?.length && (
-							<p>No overlapping edits in the sessions checked.</p>
-						)}
-						{[
-							...(q.data?.items ?? []).map((item) => ({
-								...item,
-								label: "Same file",
-							})),
-							...(q.data?.counterparts ?? []).map((item) => ({
-								...item,
-								label: "Separate worktrees",
-							})),
-						].map((item) => (
-							<div
-								key={JSON.stringify([
-									item.label,
-									item.machine,
-									item.path,
-									item.agents.map((agent) => agent.id),
-								])}
-							>
-								<small>
-									{item.label} · {item.machine}
-								</small>
-								<p>
-									<strong>{item.path}</strong>
-								</p>
-								{item.agents.map((a) => (
-									<a
-										className="d-btn sm"
-										key={a.id}
-										href={hrefFor({
-											view: a.id.includes("/sub:") ? "subagent" : "agent",
-											id: a.id,
-											event: a.event,
-										})}
-									>
-										{a.name}
-									</a>
-								))}
-								<Btn
-									cls="d-btn sm"
-									onClick={() =>
-										navigate({ view: "ids", ids: item.agents.map((a) => a.id) })
-									}
+		<details
+			className="d-overlaps"
+			onToggle={(e) => setOpen(e.currentTarget.open)}
+		>
+			<summary>
+				<ChevronRightIcon aria-hidden="true" />
+				Overlapping edits
+			</summary>
+			{open && (
+				<div className="d-overlaps-body">
+					{q.isPending ? (
+						<p>Checking recent edits…</p>
+					) : q.isError ? (
+						<button type="button" onClick={() => void q.refetch()}>
+							Retry
+						</button>
+					) : (
+						<>
+							{!q.data?.items.length && !q.data?.counterparts?.length && (
+								<p>No overlapping edits in the sessions checked.</p>
+							)}
+							{[
+								...(q.data?.items ?? []).map((item) => ({
+									...item,
+									label: "Same file",
+								})),
+								...(q.data?.counterparts ?? []).map((item) => ({
+									...item,
+									label: "Separate worktrees",
+								})),
+							].map((item) => (
+								<div
+									className="d-overlaps-item"
+									key={JSON.stringify([
+										item.label,
+										item.machine,
+										item.path,
+										item.agents.map((agent) => agent.id),
+									])}
 								>
-									Message these agents
-								</Btn>
-							</div>
-						))}
-						{!!q.data?.skipped && (
-							<p>{plural(q.data.skipped, "session")} could not be checked.</p>
-						)}
-						{!!q.data?.linkedUnavailable?.length && (
-							<p>
-								Linked worktree checks are unavailable on{" "}
-								{q.data.linkedUnavailable.join(", ")}.
-							</p>
-						)}
-					</>
-				))}
+									<small className="d-overlaps-label">
+										{item.label} · {item.machine}
+									</small>
+									<p className="d-overlaps-path">{item.path}</p>
+									<div className="d-overlaps-actions">
+										{item.agents.map((a) => (
+											<a
+												className="d-btn sm"
+												key={a.id}
+												href={hrefFor({
+													view: a.id.includes("/sub:") ? "subagent" : "agent",
+													id: a.id,
+													event: a.event,
+												})}
+											>
+												{a.name}
+											</a>
+										))}
+										<Btn
+											cls="d-btn sm"
+											onClick={() =>
+												navigate({
+													view: "ids",
+													ids: item.agents.map((a) => a.id),
+												})
+											}
+										>
+											Message these agents
+										</Btn>
+									</div>
+								</div>
+							))}
+							{!!q.data?.skipped && (
+								<p>{plural(q.data.skipped, "session")} could not be checked.</p>
+							)}
+							{!!q.data?.linkedUnavailable?.length && (
+								<p>
+									Linked worktree checks are unavailable on{" "}
+									{q.data.linkedUnavailable.join(", ")}.
+								</p>
+							)}
+						</>
+					)}
+				</div>
+			)}
 		</details>
 	);
 }
@@ -324,7 +338,7 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 	const target: Target = {
 		kind: "selector",
 		selector,
-		label: `${title.replace(/^Everyone/, "everyone")} (${selector})`,
+		label: title.replace(/^Everyone/, "everyone"),
 	};
 	return (
 		<section
@@ -409,19 +423,21 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 			<p
 				className={`mono selector-line${mobile ? "" : " mt-5 mb-0 text-[var(--d-fg-3)] font-mono text-xs"}`}
 			>
-				{selector}
-			</p>
-			{page?.totals && (
-				<p
-					className={`wake-summary${mobile ? "" : " mt-1 mb-3 text-[var(--d-fg-2)] text-[13px]"}`}
+				<span
+					className={
+						mobile
+							? undefined
+							: "inline-block px-2 py-1 rounded-md bg-[var(--d-hover)]"
+					}
 				>
-					{Object.entries(page.totals)
-						.filter(([, v]) => v)
-						.map(
-							([k, v]) =>
-								`${WAKE_WORDS[k as keyof typeof WAKE_LABEL]} ${num(v ?? 0)}`,
-						)
-						.join(" · ")}
+					{selector}
+				</span>
+			</p>
+			{wakeParts.length > 0 && (
+				<p
+					className={`wake-summary${mobile ? "" : " mt-1.5 mb-3 text-[var(--d-fg-2)] text-[13px]"}`}
+				>
+					Wake policy: {wakeParts.join(" · ")}
 				</p>
 			)}
 			{n.kind === "project" && n.project && (
