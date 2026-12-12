@@ -340,6 +340,11 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 		selector,
 		label: title.replace(/^Everyone/, "everyone"),
 	};
+	const wakeParts = Object.entries(page?.totals ?? {})
+		.filter(([, v]) => v)
+		.map(
+			([k, v]) => `${WAKE_WORDS[k as keyof typeof WAKE_LABEL]} ${num(v ?? 0)}`,
+		);
 	return (
 		<section
 			className={mobile ? "scope m-scope" : SCOPE_SEC}
