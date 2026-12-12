@@ -8,7 +8,16 @@ import {
 	RotateCcwIcon,
 	TerminalIcon,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useId,
+	useMemo,
+	useReducer,
+	useRef,
+	useState,
+} from "react";
 import { api, request } from "../../api/client.ts";
 import type {
 	AgentProfile,
@@ -98,6 +107,7 @@ function useLiveEffect(
 }
 
 export interface DraftParams {
+	sensitive?: string;
 	machine?: string;
 	project?: string;
 	cwd?: string;
@@ -300,6 +310,7 @@ function TmuxNote({
 	);
 }
 
+const Sensitive = lazy(() => import("./Sensitive.tsx"));
 function DraftImpl({
 	params,
 	mobile,
@@ -308,6 +319,7 @@ function DraftImpl({
 	mobile: boolean;
 }) {
 	const h = hello.value;
+	const [sensitive, setSensitive] = useState(params.sensitive === "1");
 	const [handoff] = useState(() => loadHandoff(params.handoff));
 	const [seed] = useState(() => consumeDraftSeed(params.seed));
 	const draftKey = JSON.stringify([
@@ -389,7 +401,7 @@ function DraftImpl({
 	const elapsed = useElapsed(launch ? launch.startedAt : null);
 
 	const persistDraft = () => {
-		if (!run.attempt)
+		if (!run.attempt && !sensitive)
 			writeJsonStorage(
 				draftStorageKey,
 				{
@@ -674,6 +686,18 @@ function DraftImpl({
 				onChange={(v) => patch({ workspace: v as "current" | "worktree" })}
 				testId="launch-workspace"
 			/>
+			{!handoff && !busy && (
+				<button
+					type="button"
+					className="lp-chip"
+					onClick={() => {
+						removeStorage(draftStorageKey, session());
+						setSensitive(true);
+					}}
+				>
+					Sensitive
+				</button>
+			)}
 			{hello.value?.features.includes("session-sharing") && (
 				<label className="lp-chip">
 					<input
@@ -750,6 +774,16 @@ function DraftImpl({
 		</span>
 	);
 
+	if (sensitive)
+		return (
+			<Suspense fallback="Opening…">
+				<Sensitive
+					cwd={cwd ?? ""}
+					harness={harness ?? "kiro"}
+					back={() => setSensitive(false)}
+				/>
+			</Suspense>
+		);
 	return (
 		<div
 			className={`ds-stack flex-1 min-h-0 h-full${mobile ? " ld-phone" : ""}`}

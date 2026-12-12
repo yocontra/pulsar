@@ -15,6 +15,7 @@ import type {
 import type { Agent } from "../types.ts";
 import type { Principal } from "./caller.ts";
 import { OPERATOR_ID } from "./caller.ts";
+import { LiveHistory } from "./live-history.ts";
 import type { OutgoingPreviews } from "./outgoing-previews.ts";
 import { isLocalSubagentId, type RemoteTranscripts } from "./pool.ts";
 
@@ -69,6 +70,15 @@ export function subagentMissing(agent: Agent): TranscriptMissing {
 }
 
 export class Transcripts {
+	private readonly histories = new WeakMap<Agent, LiveHistory>();
+	memory(agent: Agent) {
+		let buffer = this.histories.get(agent);
+		if (!buffer) {
+			buffer = new LiveHistory();
+			this.histories.set(agent, buffer);
+		}
+		return buffer;
+	}
 	readonly tailer: TranscriptTailer;
 	private readonly previews?: OutgoingPreviews;
 	private readonly onInput?: (
@@ -117,6 +127,17 @@ export class Transcripts {
 		this.tailer = new TranscriptTailer({
 			resolve: (id) => {
 				const agent = this.lookup(id);
+				if (agent?.meta.acpHistory === "provider" && agent.meta.acp === "1") {
+					const history = this.memory(agent);
+					return {
+						source: {
+							kind: "poll" as const,
+							fetch: async (cursor: string | null) => history.page(cursor),
+						},
+						parse: () => [],
+						cwd: agent.cwd,
+					};
+				}
 				return agent ? resolve(agent) : null;
 			},
 			...(opts.pollMs ? { pollMs: opts.pollMs } : {}),

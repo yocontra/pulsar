@@ -84,6 +84,55 @@ try {
 				),
 			);
 			console.log(id, "reply verified");
+			if (id === "kiro" && process.env.PULSAR_TEST_STEER === "1") {
+				await check(() => !!find());
+				const user = {
+					kind: "human",
+					login: "operator@example.test",
+					node: "localhost",
+					verified: true,
+				} as const;
+				await service.app.send(user, {
+					ids: [agent.id],
+					body: "Count from one to one hundred. No tools.",
+				});
+				await check(() => agent.status === "busy");
+				const sent = await service.app.send(user, {
+					ids: [agent.id],
+					body: "Instead reply only kiwi.",
+					priority: "urgent",
+				});
+				if (!("message" in sent)) throw Error("No urgent message");
+				await check(() => {
+					const receipt = service.store.receipt(sent.message.id, agent.id);
+					if (
+						receipt &&
+						["delivered", "nacked", "failed"].includes(receipt.state)
+					) {
+						if (receipt.via !== "acp-steer" || receipt.state !== "delivered")
+							throw Error(
+								`Unexpected delivery ${receipt.state} ${receipt.via}`,
+							);
+						return true;
+					}
+					return false;
+				});
+				console.log("Kiro steering confirmed");
+			}
+			if (id === "kiro" && process.env.PULSAR_TEST_PROTECT === "1") {
+				await check(() => !!find());
+				const view = await host.post<{ id: string; lines: { text: string }[] }>(
+					"/sensitive",
+					{ action: "protect", id: agent.id, revision: 0 },
+				);
+				if (
+					service.registry.get(agent.id) ||
+					!view.lines.some((line) => line.text.includes(marker))
+				)
+					throw Error("Failed to isolate and replay");
+				await host.post("/sensitive", { action: "close", id: view.id });
+				console.log("conversion and replay verified");
+			}
 		}
 	} finally {
 		if (child.exitCode === null && child.signalCode === null) child.kill();

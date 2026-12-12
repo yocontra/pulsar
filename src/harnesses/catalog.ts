@@ -16,6 +16,12 @@ export interface HarnessManifest {
 
 const builtins = [
 	{
+		id: "kiro",
+		label: "Kiro CLI",
+		bin: "kiro-cli",
+		mcp: { directory: ".kiro", file: ".kiro/settings/mcp.json" },
+	},
+	{
 		id: "claude",
 		label: "Claude Code",
 		bin: "claude",

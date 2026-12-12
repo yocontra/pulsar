@@ -63,6 +63,7 @@ import {
 import { registerAgentRoutes } from "./routes/agents.ts";
 import { registerAuthPushRoutes } from "./routes/auth-push.ts";
 import { registerCollabRoutes } from "./routes/collab.ts";
+import { sensitiveRoutes } from "./routes/sensitive.ts";
 import { registerSharedTeamRoutes } from "./routes/shared-team.ts";
 import { negotiate, serveStatic } from "./static.ts";
 
@@ -244,7 +245,9 @@ export class HttpTransport {
 			);
 	}
 
+	private closeSensitive?: () => void;
 	async close() {
+		this.closeSensitive?.();
 		this.hub.stop();
 		await Promise.all(
 			this.servers.map(
@@ -370,6 +373,7 @@ export class HttpTransport {
 			sharingOwner,
 			relyingParty: () => this.relyingParty(),
 		});
+		this.closeSensitive = sensitiveRoutes(api, this.service, sharingOwner);
 		const routeCtx = {
 			api,
 			service: this.service,

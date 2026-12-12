@@ -23,12 +23,14 @@ export function consumeDraftSeed(seed: string | undefined): DraftSeed | null {
 
 export function openDraft(
 	p: {
+		sensitive?: boolean;
 		machine?: string;
 		project?: string;
 		cwd?: string;
 	} & DraftSeed = {},
 ) {
 	const params: Record<string, string> = {};
+	if (p.sensitive) params.sensitive = "1";
 	if (p.machine) params.machine = p.machine;
 	if (p.project) params.project = p.project;
 	if (p.cwd) params.cwd = p.cwd;

@@ -789,6 +789,19 @@ export class Inspector {
 		};
 	}
 
+	async forgetAgent(id: string) {
+		const root = this.d.dir();
+		for (const caller of await readdir(root, { withFileTypes: true }).catch(
+			() => [],
+		)) {
+			if (caller.isDirectory() && caller.name !== "served")
+				await rm(join(root, caller.name, safe(id)), {
+					recursive: true,
+					force: true,
+				});
+		}
+	}
+
 	private async callerDir(as: Principal, source: string): Promise<string> {
 		await this.sweep();
 		const dir = join(this.d.dir(), callerKey(as), safe(source));

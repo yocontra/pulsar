@@ -26,6 +26,7 @@ import type {
 	InteractionRequest,
 	InteractionResult,
 } from "../service/approvals.ts";
+import { LiveHistory } from "../service/live-history.ts";
 import { autoTags, envTags } from "../tags.ts";
 import { acpImageDirectory } from "../transcripts/acp-images.ts";
 import { pushEvent } from "../transcripts/summary.ts";
@@ -64,6 +65,7 @@ import {
 	MAX_TEXT,
 	openAcpSession,
 	openLoadedTranscript,
+	providerHistory,
 	type ReplayTurn,
 	type RootReplay,
 	recordRow,
@@ -132,6 +134,7 @@ import type { KiloEvents } from "./kilo-events.ts";
 import { kiloLineage } from "./kilo-tool-scope.ts";
 import type { KimiKapAgent } from "./kimi-kap-agent.ts";
 import type { KimiSendConfirmation } from "./kimi-kap-sender.ts";
+import { KiroSteering } from "./kiro-steering.ts";
 import { OPENCODE_SESSION_ID } from "./opencode-ident.ts";
 import type { QwenToolScopes } from "./qwen-tool-scope.ts";
 
@@ -318,6 +321,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 	private terminalOutput = true;
 	connection?: ClientConnection;
 	sessionId?: string;
+	private liveHistory?: LiveHistory;
 	private transcript?: number;
 	turn?: Turn;
 	children?: AcpChildren;
@@ -330,6 +334,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 	private detachedSettled = false;
 	private draining?: Promise<void>;
 	private steering?: Promise<void>;
+	kiroSteering?: KiroSteering;
 	steeringProtocol?: AcpSteeringProtocol;
 	antigravityPromptSteering = false;
 	diracSteering = false;
@@ -499,6 +504,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				(err) =>
 					this.notify(ev, { requestId, result: errRes, detail: String(err) }),
 			);
+		d.on("acp.protect", () => this.connection?.close());
 		d.on("control", (raw) => {
 			const { requestId, ...req } = raw as {
 				requestId: string;
@@ -693,9 +699,28 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				`Unsupported ACP protocol version ${init.protocolVersion}`,
 			);
 		this.capabilities = init.agentCapabilities;
+		if (providerHistory(this.capabilities))
+			this.liveHistory = new LiveHistory();
 		ADAPTERS[harness]?.init?.(this, init.agentInfo, this.capabilities);
 		this.steeringProtocol = this.kap ? "host-owned" : acpSteeringProtocol(init);
 
+		const kiro = init.agentCapabilities?._meta?.kiro as
+			| {
+					extensionMethods?: unknown;
+					replayMarking?: unknown;
+					sessionList?: unknown;
+			  }
+			| undefined;
+		if (
+			harness === "kiro" &&
+			kiro &&
+			Array.isArray(kiro.extensionMethods) &&
+			(kiro.extensionMethods.includes("_session/steer") ||
+				(kiro.sessionList === true && kiro.replayMarking === true))
+		) {
+			this.steeringProtocol = "kiro";
+			this.kiroSteering = new KiroSteering();
+		}
 		const opened = await openAcpSession(
 			conn,
 			harness,
@@ -746,7 +771,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 		this.checkLaunchSettings();
 		await ensureDir(dirname(path));
 		stopSignal.throwIfAborted();
-		if (!reqId)
+		if (!reqId && !this.liveHistory)
 			this.transcript = await claimTranscript(
 				harness,
 				path,
@@ -812,6 +837,8 @@ class Bridge implements AcpSteerHost, BridgeHost {
 						? { acpPiOwner: this.steerOwner }
 						: { acpSteerOwner: this.steerOwner })),
 				acpResume: bit(canResume || canLoad),
+				acpProtect: bit(canLoad),
+				...(this.liveHistory && { acpHistory: "provider" }),
 				...(hasToolScope && { acpToolScope: "1" }),
 				acpQuestions: "1",
 				acpImage: bit(this.capabilities?.promptCapabilities?.image),
@@ -824,12 +851,13 @@ class Bridge implements AcpSteerHost, BridgeHost {
 		stopSignal.throwIfAborted();
 		if (reqId) {
 			if (this.rootReplay) this.writeBlock(this.rootReplay);
-			this.transcript = await openLoadedTranscript(
-				this.options,
-				path,
-				stopSignal,
-				this.rootReplay?.replay,
-			);
+			if (!this.liveHistory)
+				this.transcript = await openLoadedTranscript(
+					this.options,
+					path,
+					stopSignal,
+					this.rootReplay?.replay,
+				);
 			await this.dropReplay();
 		}
 		const tmp = `${this.identityPath}.tmp`;
@@ -877,6 +905,8 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				registration: this.registration,
 			});
 			this.ownsSession = true;
+			for (const event of this.liveHistory?.values() ?? [])
+				await d.call("acp.history", { event });
 			await d.call("set_status", {
 				status: this.turn || this.steering ? "busy" : "idle",
 			});
@@ -1628,6 +1658,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 		if (t === "user_message_chunk")
 			this.vibeUsage?.userMessage(update.messageId);
 		if (t === "session_info_update") {
+			this.kiroSteering?.update(update._meta?.kiro);
 			if (this.steeringProtocol === "goose" && this.turn?.prompt) {
 				const meta = update._meta?.goose as
 					| { activeRunId?: unknown }
@@ -2237,6 +2268,12 @@ class Bridge implements AcpSteerHost, BridgeHost {
 		replay?: RootReplay,
 		notice = false,
 	) {
+		if (this.liveHistory) {
+			const row = { ts: Date.now(), id: randomUUID(), ...event };
+			this.liveHistory.append(row);
+			if (this.ownsSession) this.notify("acp.history", { event: row });
+			return;
+		}
 		recordRow(
 			this.options,
 			this.sessionId,
@@ -2248,6 +2285,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 	}
 
 	async close() {
+		this.kiroSteering?.close();
 		this.stopping = true;
 		this.piSteering?.close();
 		this.kiloEvents?.close();

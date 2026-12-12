@@ -3,6 +3,10 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { lazyCrypto } from "./lazy.ts";
 
+export function inspectRoot() {
+	return join(tmpdir(), `pulsar-inspect-${process.getuid?.() ?? "user"}`);
+}
+
 export function stateDir(): string {
 	return (
 		process.env.PULSAR_HOME ??

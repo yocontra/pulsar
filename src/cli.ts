@@ -42,8 +42,9 @@ Usage:
   pulsar setup [--yes] [--all-detected] [--client <name>]... [--dry-run] [--no-mcp] [--skills-dir <path>] [--no-approvals] [--mesh] [--uninstall]
                                   configure detected harnesses and install session integrations
                                   asks whether to turn on the agent mesh (--mesh: turn it on without asking)
+  pulsar storage [clean [--apply]]   show local usage or remove expired inspection snapshots
   pulsar acp --list                 list installed ACP executables and catalog entries
-  pulsar acp <provider> [--resume <session-id> | --model <id> --effort <level>]   start or resume a managed ACP session
+  pulsar acp <provider> [--sensitive] [--resume <session-id> | --model <id> --effort <level>]   start or resume a managed ACP session
   pulsar hosted <provider> [list|view <id>]        read hosted tasks through this machine
   pulsar ls [selector] [-v]       list live agents (select:*, select:project=x, agent:name; -v: ids, tags)
   pulsar send <to> <message...>   send to agent:<name-or-id>, operator, or select:<terms>
@@ -207,6 +208,8 @@ async function runAcps(rest: string[]) {
 		}
 		return;
 	}
+	const sensitive = rest.includes("--sensitive");
+	rest = rest.filter((x) => x !== "--sensitive");
 	const provider = ACP_PROVIDERS.find((p) => p.id === rest[0]);
 	const usage = `usage: pulsar acp <${ACP_PROVIDERS.map((p) => p.id).join("|")}> [--resume <session-id> | --model <id> --effort <level>]`;
 	if (!provider) fail(usage);
@@ -229,6 +232,19 @@ async function runAcps(rest: string[]) {
 	const model = values.get("--model");
 	const effort = values.get("--effort");
 	if (sessionId && (model || effort)) fail(usage);
+	const { checkLaunchPolicy } = await import("./service/sensitive-policy.ts");
+	await checkLaunchPolicy(provider.id, process.cwd(), sessionId, sensitive);
+	if (sensitive) {
+		if (model || effort) fail("Sensitive sessions use the provider settings");
+		if (!process.stdin.isTTY || !process.stdout.isTTY)
+			fail("Use an interactive terminal for Sensitive mode");
+		await withOperatorClient((c) => callConfirmed(c, "sensitive.open", {}));
+		return (await import("./cli/sensitive.ts")).sensitiveCli(
+			provider.id,
+			process.cwd(),
+			sessionId,
+		);
+	}
 	const { runAcpBridge } = await import("./harnesses/acp.ts");
 	const { ACP_LAUNCH_AUTH_ENV } = await import("./harnesses/acp-identity.ts");
 	const authMarker = process.env[ACP_LAUNCH_AUTH_ENV];
@@ -285,6 +301,7 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 	"--version": () => console.log(VERSION),
 	"-v": () => console.log(VERSION),
 	acp: runAcps,
+	storage: async (r) => (await import("./cli/storage.ts")).storage(r),
 	rooms: runRoomsCommand,
 	room: runRoomCommand,
 	lane: runLaneCommand,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ensureSession, put, request } from "../../api/client.ts";
+import { ensureSession, post, put, request } from "../../api/client.ts";
 import type { AgentRow } from "../../api/types.ts";
 import { registerSlot } from "../../lib/registry.tsx";
 import { route } from "../../lib/router.ts";
@@ -8,6 +8,7 @@ import { toast } from "../../lib/toast.ts";
 
 type State = {
 	available?: boolean;
+	canProtect?: boolean;
 	shared: boolean;
 	revision: number;
 	url?: string;
@@ -38,7 +39,7 @@ export function useSharing(agent: AgentRow | null) {
 			})
 			.catch(() => {});
 		return () => controller.abort();
-	}, [path, agent?.sharedRevision]);
+	}, [path, agent?.sharedRevision, agent?.status]);
 	if (!state || !agent || state.available === false) return null;
 	const shared = state.shared;
 	async function change() {
@@ -62,27 +63,73 @@ export function useSharing(agent: AgentRow | null) {
 			setBusy(false);
 		}
 	}
-	return { shared, busy, change };
+	async function protect() {
+		if (
+			!agent ||
+			!state ||
+			busy ||
+			!window.confirm(
+				"Close this agent and reopen it as Sensitive? Pulsar will remove its local archive. Copies already sent to others cannot be recalled.",
+			)
+		)
+			return;
+		setBusy(true);
+		try {
+			await ensureSession("act");
+			await post("/sensitive", {
+				action: "protect",
+				id: agent.id,
+				revision: state.revision,
+			});
+			const { openDraft } = await import("../launch/open.ts");
+			openDraft({ sensitive: true });
+		} catch {
+			void toast(
+				"Could not switch sessions. Check the agent and its provider history.",
+				{ tone: "error" },
+			);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return {
+		shared,
+		busy,
+		change,
+		protect: state.canProtect ? protect : undefined,
+	};
 }
 
 function Share({ agent }: { agent: AgentRow }) {
 	const sharing = useSharing(agent);
 	return (
 		sharing && (
-			<button
-				type="button"
-				className="d-btn sm"
-				title={
-					sharing.shared
-						? "Make this session personal"
-						: "Let teammates read this session, send instructions, and approve actions"
-				}
-				aria-pressed={sharing.shared}
-				disabled={sharing.busy}
-				onClick={() => void sharing.change()}
-			>
-				{sharing.shared ? "Shared" : "Share session"}
-			</button>
+			<>
+				{sharing.protect && (
+					<button
+						type="button"
+						className="d-btn sm"
+						disabled={sharing.busy}
+						onClick={sharing.protect}
+					>
+						Make sensitive
+					</button>
+				)}
+				<button
+					type="button"
+					className="d-btn sm"
+					title={
+						sharing.shared
+							? "Make this session personal"
+							: "Let teammates read this session, send instructions, and approve actions"
+					}
+					aria-pressed={sharing.shared}
+					disabled={sharing.busy}
+					onClick={() => void sharing.change()}
+				>
+					{sharing.shared ? "Shared" : "Share session"}
+				</button>
+			</>
 		)
 	);
 }

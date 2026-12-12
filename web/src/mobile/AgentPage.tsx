@@ -116,6 +116,13 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 			setArchiving(false);
 		}
 	};
+	if (sharing?.protect)
+		items.push({
+			label: "Make sensitive",
+			icon: menuIcon(Share2Icon),
+			disabled: sharing.busy,
+			onSelect: () => void sharing.protect?.(),
+		});
 	if (sharing)
 		items.push({
 			label: sharing.shared ? "Make personal" : "Share session",

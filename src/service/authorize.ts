@@ -28,6 +28,7 @@ const SOCKET_AGENT_OPS = [
 	"interaction.local",
 	"acp.children",
 	"pi.child",
+	"acp.history",
 	"acp.notice",
 	"acp.usage.turn",
 	"acp.pi.steer",
@@ -45,6 +46,7 @@ const SOCKET_USER_OPS = [
 	"lookup",
 	"passkeys.list",
 	"passkeys.remove",
+	"sensitive.open",
 	"manage_agent",
 	"scripts.list",
 	"profiles.list",
@@ -233,6 +235,8 @@ export function authorize(principal: Principal, op: Op, target?: string) {
 			"forbidden",
 			`only the human operator may call ${op}, from the app after Prove Human`,
 		);
+	if (op === "sensitive.open" && principal.kind !== "terminal")
+		fail("forbidden", "Use an operator terminal");
 	if (op === "hosted" && principal.kind !== "human")
 		fail("forbidden", "only the pool operator can read hosted tasks");
 	if (op === "approve" && principal.kind !== "human")

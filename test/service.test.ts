@@ -60,7 +60,7 @@ describe("authorize matrix", () => {
 			peer: { kind: "peer", machineId: "m-2", node: "studio" },
 		},
 		agentOnly = new Set<Op>(
-			"native.hook.collect native.hook.continue acp.children pi.child acp.notice acp.usage.turn acp.pi.steer acp.steer claude.subagent.bind acp.tool.bind kimi.send.confirm claude.turn.observe claude.subagent.collect claude.subagent.confirm approval.request interaction.ask interaction.local whoami set_identity set_status ack nack msg.ack msg.done msg.nack resume_key harness_name interrupt_result wake_result control_result".split(
+			"native.hook.collect native.hook.continue acp.children pi.child acp.history acp.notice acp.usage.turn acp.pi.steer acp.steer claude.subagent.bind acp.tool.bind kimi.send.confirm claude.turn.observe claude.subagent.collect claude.subagent.confirm approval.request interaction.ask interaction.local whoami set_identity set_status ack nack msg.ack msg.done msg.nack resume_key harness_name interrupt_result wake_result control_result".split(
 				" ",
 			) as Op[],
 		),
@@ -91,7 +91,7 @@ describe("authorize matrix", () => {
 						: null;
 			if (
 				kind === "agent" &&
-				"transcript.read stop shutdown passkeys.register push.subscribe presence.word scripts.exec agent.yolo"
+				"transcript.read stop shutdown passkeys.register push.subscribe presence.word sensitive.open scripts.exec agent.yolo"
 					.split(" ")
 					.includes(op)
 			)
