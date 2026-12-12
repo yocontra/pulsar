@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed Codex sessions in the shared app-server showing as ended after 20 minutes without a Pulsar call. Pulsar now keeps them live while Codex holds the thread.
+
 ## 2.5.2 - 2026-12-11
 
 - Run Kiro CLI V3 through ACP or connect terminal chats with `pulsar setup --client kiro`.

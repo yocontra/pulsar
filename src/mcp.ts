@@ -15,7 +15,10 @@ import {
 	ANTIGRAVITY_SESSION_ID,
 	verifyAntigravityRoot,
 } from "./harnesses/antigravity-ident.ts";
-import { codexToolThreadId } from "./harnesses/codex-ident.ts";
+import {
+	codexThreadLoaded,
+	codexToolThreadId,
+} from "./harnesses/codex-ident.ts";
 import { IDENTS, identFor } from "./harnesses/ident.ts";
 import { kiloToolClaim } from "./harnesses/kilo-tool-scope.ts";
 import { OPENCODE_SESSION_ID } from "./harnesses/opencode-ident.ts";
@@ -327,13 +330,30 @@ export async function runMcp() {
 
 	const perSession = new Map<string, Session>();
 	const SESSION_IDLE_MS = 20 * 60_000;
+	// A Codex thread can work for hours without calling Pulsar. Its connection
+	// is its only liveness signal, so keep it while the app-server holds the thread.
+	const hostHolds = (s: Session) =>
+		s.registration.harness === "codex" && s.registration.sessionId
+			? codexThreadLoaded(s.registration.sessionId).then((v) => v === true)
+			: Promise.resolve(false);
+	let sweeping = false;
 	setInterval(() => {
-		for (const [id, s] of perSession) {
-			if (s.idle(Date.now(), SESSION_IDLE_MS)) {
+		if (sweeping) return;
+		sweeping = true;
+		void (async () => {
+			for (const [id, s] of [...perSession]) {
+				if (!s.idle(Date.now(), SESSION_IDLE_MS) || (await hostHolds(s)))
+					continue;
+				if (perSession.get(id) !== s || !s.idle(Date.now(), SESSION_IDLE_MS))
+					continue;
 				s.close();
 				perSession.delete(id);
 			}
-		}
+		})()
+			.catch(() => {})
+			.finally(() => {
+				sweeping = false;
+			});
 	}, 60_000).unref();
 
 	const creating = new Map<string, Promise<Session>>();

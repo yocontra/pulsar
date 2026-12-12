@@ -10,6 +10,25 @@ import type { HarnessIdent } from "./types.ts";
 
 export { CODEX_THREAD_ID } from "./codex-spawn.ts";
 
+/** Whether the shared Codex app-server still holds this thread; null when it cannot say. */
+export async function codexThreadLoaded(
+	threadId: string,
+): Promise<boolean | null> {
+	if (!CODEX_THREAD_ID.test(threadId)) return null;
+	const { codexControlReady, codexRpc } = await import("./codex-rpc.ts");
+	if (!(await codexControlReady())) return null;
+	try {
+		const [r] = (await codexRpc(
+			[["thread/read", { threadId, includeTurns: false }]],
+			{ experimental: true, timeoutMs: 2500 },
+		)) as [{ thread?: { id?: string; status?: { type?: string } } }];
+		const type = r?.thread?.id === threadId ? r.thread.status?.type : null;
+		return type ? type !== "notLoaded" : null;
+	} catch {
+		return null;
+	}
+}
+
 export function codexToolThreadId(meta: Record<string, unknown> | undefined) {
 	const value = meta?.threadId;
 	return typeof value === "string" && CODEX_THREAD_ID.test(value)
