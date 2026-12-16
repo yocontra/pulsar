@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.7.0 - 2026-12-15
+
+### Added
+
+- Tmux-free PTY terminal backend (`src/service/pty.ts`) using Python's standard-library POSIX `pty` module with `TIOCSWINSZ` resize and `SIGWINCH` forwarding, removing the native addon and `tmux` requirement.
+- CSP-clean VT screen emulator (`web/src/features/terminal/vt.ts`) replacing `@xterm/xterm` and `@xterm/addon-fit`, with full-height mobile terminal layout, single-row toolbar, touch keybar, and `Project > Terminal` mobile menu access.
+
+### Fixed
+
+- Antigravity mobile approvals: raised the PreToolUse hook timeout from `300`s to `86400`s (`24`h), fixed inline mobile action buttons in `ApprovalCard`, preserved Android `.m-btn` semantic colors, and read Antigravity PascalCase tool payload keys (`CommandLine`, `Path`, `TargetFile`, `AbsolutePath`).
+- Phantom Antigravity approval notifications: auto-allow sandboxed `run_command` (`BypassSandbox !== true`) and edits inside workspace, artifact, and conversation brain directories, gate Antigravity terminal wait polling on non-idle status, and classify command prompts under the `commands` push category.
+- Web UI CSS cascade: declared Tailwind v4 layer order (`@layer theme, ionic, base, components, utilities;`), moved component CSS rules into `@layer components` while keeping Konsta and Streamdown overrides unlayered, fixed inline code line-wrapping overhang, and restored mobile composer popover overflow.
+
 ## 2.6.1 - 2026-12-14
 
 - Centered the desktop and phone UI on Agents and Inbox, simplified room and lane orchestration, and refined agent setup, triage, collaboration, and review layouts.
