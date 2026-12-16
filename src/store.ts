@@ -481,6 +481,17 @@ DELETE FROM schedule_runs WHERE schedule_id NOT IN (SELECT id FROM schedules);`)
 		queued INTEGER NOT NULL, delivered INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY(endpoint, item))`);
 	}),
+	`DELETE FROM operator_push_queue WHERE category IN ('terminal', 'finished');
+UPDATE push_subscriptions
+SET policy = json_remove(
+	CASE
+		WHEN json_extract(policy, '$.minutes') = 1 THEN json_set(policy, '$.minutes', 3)
+		ELSE policy
+	END,
+	'$.categories.terminal',
+	'$.categories.finished'
+)
+WHERE policy IS NOT NULL AND json_valid(policy);`,
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;

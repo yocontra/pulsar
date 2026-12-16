@@ -116,7 +116,7 @@ test("activity toasts open agents and operator push settings persist", async ({
 	const interval = page.getByRole("combobox", {
 		name: "Combine notifications every",
 	});
-	await expect(interval).toHaveValue("1");
+	await expect(interval).toHaveValue("3");
 	const schedule = page.getByRole("switch", {
 		name: "Limit delivery to a schedule",
 		exact: true,
@@ -151,9 +151,9 @@ test("activity toasts open agents and operator push settings persist", async ({
 	});
 	await expect(previews).toBeChecked();
 	await tap(previews);
-	await expect(cmd).toBeChecked();
-	await tap(cmd);
 	await expect(cmd).not.toBeChecked();
+	await tap(cmd);
+	await expect(cmd).toBeChecked();
 	await ready(page);
 	await openPushSettings(page);
 	await expect(zone).toHaveValue("UTC");
@@ -164,7 +164,7 @@ test("activity toasts open agents and operator push settings persist", async ({
 	await expect(interval).toHaveValue("5");
 	await expect(end).toHaveValue("06:30");
 	await expect(previews).not.toBeChecked();
-	await expect(cmd).not.toBeChecked();
+	await expect(cmd).toBeChecked();
 	await zone.selectOption("device");
 	await tap(schedule);
 	await expect(zone).toBeHidden();

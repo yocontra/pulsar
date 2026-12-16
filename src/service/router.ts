@@ -795,7 +795,7 @@ export class Router {
 			: undefined;
 	}
 
-	async flushQueued(agent: Agent, maxAttempts?: number) {
+	async flushQueued(agent: Agent, maxAttempts?: number, beforeMs?: number) {
 		const scope = conversationScope(agent);
 		for (const queued of this.store.unread(
 			agent.id,
@@ -814,7 +814,8 @@ export class Router {
 				receipt?.state !== "queued" ||
 				receipt.via === NEXT_TURN ||
 				receipt.via === NATIVE_AWAIT_PROMPT ||
-				receipt.via === NATIVE_STEER
+				receipt.via === NATIVE_STEER ||
+				(beforeMs !== undefined && receipt.updatedAt > beforeMs)
 			)
 				continue;
 			const sender = this.registry.senderOf(msg);

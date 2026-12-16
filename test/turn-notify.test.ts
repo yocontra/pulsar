@@ -96,7 +96,7 @@ function setup(
 		notices,
 		pi,
 		flush: async () => {
-			pushNow += 60000;
+			pushNow += 180_000;
 			await service.push.queue.tick();
 		},
 	};
@@ -353,10 +353,6 @@ describe("turn rules, CatchUp, notifications & pushes", () => {
 			at: Date.now(),
 		});
 		await flush();
-		expect(sent).toHaveLength(1);
-		expect([sent[0]!.headers.Topic, sent[0]!.headers.Urgency]).toEqual([
-			ref,
-			"normal",
-		]);
+		expect(sent).toHaveLength(0);
 	});
 });

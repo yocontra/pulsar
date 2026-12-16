@@ -197,7 +197,7 @@ describe("push service", () => {
 			transcriptPath: null,
 		});
 		const id = service.approvals.pendingFor(agent.id)[0]!.requestId;
-		await advance(60_000);
+		await advance(180_000);
 		const ap = sent[0]!;
 		const payload = dec(ap);
 		expect(ap.headers["Content-Encoding"]).toBe("aes128gcm");
@@ -218,7 +218,17 @@ describe("push service", () => {
 			agentId: agent.id,
 			at: Date.now(),
 		});
-		await advance(60_000);
+		await advance(180_000);
+		expect(sent).toHaveLength(1);
+
+		service.events.emit("notify", {
+			kind: "failed",
+			agentId: agent.id,
+			at: Date.now() + 1,
+			summary: { error: "API Error: 500 upstream" },
+		});
+		await advance(180_000);
+		expect(sent).toHaveLength(2);
 		expect(dec(sent[1]!).tag).toBe(`turn:${ref}`);
 		expect(sent[1]!.headers.Topic).toBe(`t${ref}`);
 		ac.abort();
@@ -243,7 +253,7 @@ describe("push service", () => {
 				transcriptPath: null,
 			},
 		);
-		await advance(60000);
+		await advance(180_000);
 		expect(dec(sent[0]!)).toMatchObject({
 			kind: "approval",
 
@@ -253,7 +263,7 @@ describe("push service", () => {
 	});
 
 	test("collects requests from each harness and expires the push before quiet hours", async () => {
-		const rig = setup(201, Date.UTC(2026, 0, 1, 16, 58, 40));
+		const rig = setup(201, Date.UTC(2026, 0, 1, 16, 56, 40));
 		rig.subscribe("phone");
 		for (const { id: harness } of DRIVERS) {
 			const a = rig.seedAgent({ harness });
@@ -262,7 +272,7 @@ describe("push service", () => {
 				detail: "question",
 			});
 		}
-		await rig.advance(60000);
+		await rig.advance(180_000);
 		expect(rig.sent).toHaveLength(1);
 		expect(rig.sent[0]!.headers.TTL).toBe("20");
 		expect(rig.dec(rig.sent[0]!)).toMatchObject({
@@ -284,14 +294,14 @@ describe("push service", () => {
 		expect(before.policy.categories).toMatchObject({
 			commands: false,
 			failed: true,
-			finished: false,
 		});
+		expect(before.policy.minutes).toBe(3);
 		const agent = rig.seedAgent({});
 		rig.service.registry.setNeedsYou(agent.id, {
 			reason: "asked",
 			detail: "question",
 		});
-		await rig.advance(60000);
+		await rig.advance(180_000);
 		expect(rig.sent).toHaveLength(0);
 		rig.service.push.settings(user, { endpoint: ep, deviceZone: "UTC" });
 		await rig.advance(0);
@@ -313,19 +323,19 @@ describe("push service", () => {
 			detail: "question",
 		});
 		sh.service.registry.setNeedsYou(b.id, {
-			reason: "terminal",
-			detail: "terminal",
+			reason: "approval",
+			detail: "edit outside workspace",
 		});
-		await sh.advance(59999);
+		await sh.advance(179_999);
 		expect(sh.sent).toHaveLength(0);
 		await sh.advance(1);
 		await sh.service.push.queue.tick();
 		expect(sh.sent.map((x) => [x.url, sh.dec(x).title])).toEqual([
 			[endpoint, "2 requests from 2 agents"],
-			[other, "Terminal input needed"],
+			[other, "Approval needed"],
 		]);
 		expect(sh.sent).toHaveLength(2);
-		await sh.advance(60000);
+		await sh.advance(180_000);
 		expect(sh.sent).toHaveLength(2);
 		expect(() =>
 			sh.service.push.subscribe(user, {
@@ -338,11 +348,11 @@ describe("push service", () => {
 			s.subscribe("status");
 			const a = s.seedAgent({});
 			s.service.registry.setNeedsYou(a.id, {
-				reason: "terminal",
+				reason: "asked",
 				detail: "answer",
 			});
-			await s.advance(60000);
-			await s.advance(60000);
+			await s.advance(180_000);
+			await s.advance(180_000);
 			expect(s.service.push.count()).toBe(status === 503 ? 1 : 0);
 		}
 
@@ -362,39 +372,59 @@ describe("push service", () => {
 		expect(refused).toBe(10);
 	});
 
-	test("suppresses command terminal-wait pushes when commands category is false", async () => {
+	test("drops terminal, soft limit, push-subscribed, and stale failed pushes", async () => {
 		const sh = setup();
 		const ep = sh.subscribe("phone");
 		sh.service.push.settings(user, {
 			endpoint: ep,
-			policy: { categories: { commands: false, terminal: true } },
+			policy: {
+				categories: {
+					commands: false,
+					failed: true,
+					limit: true,
+					security: true,
+				},
+			},
 		});
-		const a = sh.seedAgent({ harness: "antigravity", sessionId: "s-cmd" });
-		const t = Date.now();
-		sh.store.run(
-			`INSERT INTO approvals (id, agent_id, tool, input, input_hash, state, answered_by, created_at, expires_at, decided_at, source, session_id)
-			 VALUES ('exp-cmd', ?, 'run_command', '{"CommandLine":"bun test"}', 'h1', 'expired', 'timeout', ?, ?, ?, 'hook', 's-cmd')`,
-			a.id,
-			t - 10_000,
-			t - 1_000,
-			t - 1_000,
-		);
+		// Subscribing above emitted no push-subscribed security alert; soft limits and terminal waits are ignored.
+		const a = sh.seedAgent({ harness: "antigravity", sessionId: "s-term" });
 		sh.service.registry.setNeedsYou(a.id, {
-			reason: "terminal",
-			detail: "Command approval",
-		});
-		await sh.advance(60000);
-		expect(sh.sent).toHaveLength(0);
-
-		const b = sh.seedAgent({ harness: "antigravity", sessionId: "s-term" });
-		sh.service.registry.setNeedsYou(b.id, {
 			reason: "terminal",
 			detail: "Review required",
 		});
-		await sh.advance(60000);
-		expect(sh.sent.map((x) => sh.dec(x).title)).toEqual([
-			"Terminal input needed",
-		]);
+		sh.service.events.emit("limit", {
+			harness: "claude",
+			label: "5-hour",
+			level: 80,
+			usedPercent: 80,
+			reached: false,
+			resetsAt: null,
+		});
+		await sh.advance(180_000);
+		expect(sh.sent).toHaveLength(0);
+
+		// A queued failed notification is dropped if the agent resumes work before delivery.
+		sh.service.events.emit("notify", {
+			kind: "failed",
+			agentId: a.id,
+			at: 10,
+			summary: { error: "timeout" },
+		});
+		sh.service.registry.setStatus(a, "busy");
+		await sh.advance(180_000);
+		expect(sh.sent).toHaveLength(0);
+
+		// A reached limit pushes.
+		sh.service.events.emit("limit", {
+			harness: "claude",
+			label: "5-hour",
+			level: 100,
+			usedPercent: 100,
+			reached: true,
+			resetsAt: null,
+		});
+		await sh.advance(180_000);
+		expect(sh.sent.map((x) => sh.dec(x).kind)).toEqual(["limit"]);
 	});
 });
 

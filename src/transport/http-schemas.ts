@@ -457,7 +457,13 @@ export const PushSettingsBody = strictObj({
 	policy: strictObj({
 		categories: z.partialRecord(z.enum(PUSH_CATEGORIES), bool).optional(),
 		minutes: z
-			.union([z.literal(1), z.literal(5), z.literal(15), z.literal(30)])
+			.union([
+				z.literal(1),
+				z.literal(3),
+				z.literal(5),
+				z.literal(15),
+				z.literal(30),
+			])
 			.optional(),
 		days: z
 			.array(z.number().int().min(0).max(6))

@@ -255,14 +255,28 @@ describe("usage limits", () => {
 			let text = "";
 			while (!text.includes("event: limit")) text += await next();
 			expect(text).toContain('"level":80');
-			pushNow += 60000;
+			pushNow += 180_000;
+			await rig.service.push.queue.tick();
+			expect(sent).toHaveLength(0);
+			appendFileSync(
+				file,
+				`${codexLimitLine({
+					t: Date.now() + 1000,
+					used: 100,
+					resetsAt: RESET,
+					reachedType: "rate_limit_reached",
+				})}\n`,
+			);
+			while (!text.includes('"level":100')) text += await next();
+			pushNow += 180_000;
 			await rig.service.push.queue.tick();
 			expect(
 				JSON.parse(decrypt(Buffer.from(sent[0]!), ua.priv, ua.auth).toString()),
 			).toMatchObject({
 				kind: "limit",
-				level: 80,
-				title: "Codex at 82% of weekly limit",
+				level: 100,
+				reached: true,
+				title: "Codex hit its weekly limit",
 				tag: "limit:codex:Weekly",
 			});
 			await reader.cancel();

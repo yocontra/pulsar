@@ -2332,6 +2332,7 @@ export class PulsarService {
 			});
 		else if (existingHint) this.ompSessions.set(agent, existingHint);
 
+		const registeredAt = Date.now();
 		void (async () => {
 			try {
 				await this.verifyOmpSession(agent, true);
@@ -2349,11 +2350,12 @@ export class PulsarService {
 							await this.router.flushQueued(
 								target,
 								this.deliveries.config.maxAttempts,
+								registeredAt,
 							);
 					}
 				}
 				if (role === "extension" && conversationScope(agent))
-					await this.flushConversation(agent);
+					await this.flushConversation(agent, registeredAt);
 				else if (
 					(role === "extension" ||
 						role === "wake" ||
@@ -2365,6 +2367,7 @@ export class PulsarService {
 					await this.router.flushQueued(
 						agent,
 						this.deliveries.config.maxAttempts,
+						registeredAt,
 					);
 				else if (!this.registry.closed)
 					await this.router.releaseNextTurn(agent);
@@ -2409,11 +2412,15 @@ export class PulsarService {
 		return pending;
 	}
 
-	async flushConversation(agent: Agent) {
+	async flushConversation(agent: Agent, beforeMs?: number) {
 		if (agent.inbound !== "accept" || !this.sessions.extensionFor(agent.id))
 			return;
 		await this.router.releaseHeld(agent);
-		await this.router.flushQueued(agent, this.deliveries.config.maxAttempts);
+		await this.router.flushQueued(
+			agent,
+			this.deliveries.config.maxAttempts,
+			beforeMs,
+		);
 	}
 
 	private checkTakeover(

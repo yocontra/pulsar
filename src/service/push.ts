@@ -110,6 +110,11 @@ export class Push {
 						opts.registry.pool?.machine(remote.machineId)?.link !== "tailnet",
 				);
 			},
+			(row) => {
+				if (row.category !== "failed" || !row.agent) return false;
+				const a = opts.registry.find(row.agent);
+				return Boolean(a && (a.status === "busy" || a.status === "gone"));
+			},
 		);
 	}
 
@@ -151,25 +156,8 @@ export class Push {
 					});
 				}
 			} else if (!questions.length) {
-				const isCommandWait =
-					item.kind === "terminal" &&
-					(Boolean(item.terminal?.commands?.length) ||
-						Boolean(
-							item.terminal?.approval &&
-								commandPermission(
-									item.terminal.approval.tool,
-									item.terminal.approval.input,
-									item.agent.harness,
-								),
-						));
-				const category =
-					item.kind === "asked"
-						? "questions"
-						: item.kind === "terminal"
-							? isCommandWait
-								? "commands"
-								: "terminal"
-							: "permissions";
+				if (item.kind === "terminal") continue;
+				const category = item.kind === "asked" ? "questions" : "permissions";
 				result.push(this.attentionNotice(item.id, category, id, total));
 			}
 		}
@@ -178,13 +166,12 @@ export class Push {
 
 	private attentionNotice(
 		key: string,
-		category: "questions" | "terminal" | "permissions" | "commands",
+		category: "questions" | "permissions" | "commands",
 		agent: string,
 		badge: number,
 	): PushItem {
 		const titles = {
 			questions: "Answer needed",
-			terminal: "Terminal input needed",
 			permissions: "Approval needed",
 			commands: "Approval needed",
 		};
@@ -221,7 +208,8 @@ export class Push {
 					},
 				}),
 			),
-			events.on("limit", (w) =>
+			events.on("limit", (w) => {
+				if (!w.reached) return;
 				this.queue.activity({
 					key: JSON.stringify([
 						"limit",
@@ -242,9 +230,10 @@ export class Push {
 							this.now(),
 						),
 					},
-				}),
-			),
+				});
+			}),
 			events.on("notify", (n) => {
+				if (n.kind !== "failed") return;
 				const ref = this.refFor(n.agentId);
 				const text = turnNotice(
 					n.kind,
@@ -381,7 +370,7 @@ export class Push {
 		}
 		store.run(
 			`INSERT INTO push_subscriptions (endpoint, p256dh, auth, login, created_at, passkey_session,command_approvals,policy,zone_known)
-			 VALUES (?, ?, ?, ?, ?, ?,1,?,?)
+			 VALUES (?, ?, ?, ?, ?, ?,0,?,?)
 			 ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, failures = 0,
 			   passkey_session = MAX(passkey_session, excluded.passkey_session)`,
 			sub.endpoint,
@@ -398,13 +387,6 @@ export class Push {
 			Number(Boolean(sub.timeZone)),
 		);
 		this.queue.changed();
-		if (!known)
-			this.o.events.emit("security", {
-				kind: "push-subscribed",
-				message: `Notifications turned on for a browser (${new URL(sub.endpoint).hostname}) on ${this.o.registry.machine}`,
-				node: this.o.registry.machine,
-				at: this.now(),
-			});
 	}
 
 	unsubscribe(p: Principal, endpoint: string) {

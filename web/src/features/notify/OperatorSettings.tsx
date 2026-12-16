@@ -15,18 +15,16 @@ import {
 } from "../../settings/push.ts";
 
 const sections = [
-	["Needs your response", ["questions", "commands", "permissions", "terminal"]],
-	["Activity updates", ["finished", "failed", "limit", "security"]],
+	["Needs your response", ["questions", "permissions", "commands"]],
+	["Activity updates", ["failed", "limit", "security"]],
 ] as const;
 
 const labels: Record<PushCategory, string> = {
 	questions: "Questions from agents",
-	commands: "Shell command approvals",
 	permissions: "Other tool approvals",
-	terminal: "Input needed in a terminal",
+	commands: "Shell command approvals",
 	failed: "Agent turn failed",
-	finished: "Agent turn completed",
-	limit: "Usage limit alerts",
+	limit: "Usage limit reached",
 	security: "Security alerts",
 };
 

@@ -1,11 +1,9 @@
-export const PUSH_INTERVALS = [1, 5, 15, 30] as const;
+export const PUSH_INTERVALS = [1, 3, 5, 15, 30] as const;
 export const PUSH_CATEGORIES = [
 	"questions",
 	"permissions",
 	"commands",
-	"terminal",
 	"failed",
-	"finished",
 	"limit",
 	"security",
 ] as const;
@@ -37,14 +35,12 @@ export function defaultPolicy(timeZone: string): PushPolicy {
 		categories: {
 			questions: true,
 			permissions: true,
-			commands: true,
-			terminal: true,
+			commands: false,
 			failed: false,
-			finished: false,
 			limit: false,
 			security: false,
 		},
-		minutes: 1,
+		minutes: 3,
 		quiet: true,
 		days: [0, 1, 2, 3, 4],
 		start: "17:00",
@@ -66,12 +62,23 @@ export function validZone(zone: string) {
 // The old default blocked the exact hours intended for delivery. Preserve
 // custom quiet windows, including overnight schedules, on all seven days.
 export function normalizePolicy(p: PushPolicy): PushPolicy {
-	if (p.days?.length) return p;
-	if (p.start === "09:00" && p.end === "17:00") {
-		const { start, end, days } = defaultPolicy(p.timeZone);
-		return { ...p, start, end, days };
+	const defaults = defaultPolicy(p.timeZone).categories;
+	const rawCats = p.categories as
+		| Partial<Record<PushCategory, boolean>>
+		| undefined;
+	const categories = Object.fromEntries(
+		PUSH_CATEGORIES.map((c) => [
+			c,
+			typeof rawCats?.[c] === "boolean" ? rawCats[c] : defaults[c],
+		]),
+	) as Record<PushCategory, boolean>;
+	const next = { ...p, categories };
+	if (next.days?.length) return next;
+	if (next.start === "09:00" && next.end === "17:00") {
+		const { start, end, days } = defaultPolicy(next.timeZone);
+		return { ...next, start, end, days };
 	}
-	return { ...p, days: PUSH_DAYS.map((_, i) => i) };
+	return { ...next, days: PUSH_DAYS.map((_, i) => i) };
 }
 
 const clocks = new Map<string, Intl.DateTimeFormat>();

@@ -90,7 +90,7 @@ beforeAll(async () => {
 	a.service.push.settings(USER, {
 		endpoint: "https://web.push.apple.com/phone",
 		turns: "notify",
-		policy: { quiet: false },
+		policy: { quiet: false, categories: { failed: true } },
 	});
 	expect(a.sent).toHaveLength(0);
 	a.sent.length = 0;
@@ -129,6 +129,22 @@ describe("finish and fail notifications across machines", () => {
 			b.service.registry.setStatus(home(name), "busy");
 			b.service.registry.setStatus(home(name), "idle");
 		}
+		await new Promise((r) => setTimeout(r, 200));
+		pushNow += 180000;
+		await a.service.push.queue.tick();
+		expect(
+			a.service.store.one(
+				"SELECT 1 FROM operator_push_queue WHERE delivered=0",
+			),
+		).toBeUndefined();
+		expect([a.sent.length, b.sent.length]).toEqual([0, 0]);
+
+		logs.set("builder", FAILED_LOG);
+		logs.set("bystander", FAILED_LOG);
+		for (const name of ["builder", "bystander"]) {
+			b.service.registry.setStatus(home(name), "busy");
+			b.service.registry.setStatus(home(name), "idle");
+		}
 		await until(
 			() =>
 				Boolean(
@@ -138,43 +154,17 @@ describe("finish and fail notifications across machines", () => {
 				),
 			5000,
 		);
-		pushNow += 60000;
+		pushNow += 180000;
 		await a.service.push.queue.tick();
 		await new Promise((r) => setTimeout(r, 200));
 		expect([a.sent.length, b.sent.length]).toEqual([1, 0]);
-		const p1 = decryptSent(0);
-		expect(p1).toMatchObject({
-			kind: "finished",
-			title: "builder on b finished",
-			tag: `agent:${p1.ref}`,
-			url: `/#/a/${encodeURIComponent(target)}`,
-		});
-		expect(a.sent[0]!.headers.Topic).toBe(p1.ref);
-		expect(await (await rawApi("a", `/push/turns/${p1.ref}`)).json()).toEqual({
-			agentId: target,
-		});
-
-		a.sent.length = 0;
-		const builder = home("builder");
-		logs.set("builder", FAILED_LOG);
-		b.service.registry.setStatus(builder, "busy");
-		b.service.registry.setStatus(builder, "idle");
-		await until(
-			() =>
-				Boolean(
-					a.service.store.one(
-						"SELECT 1 FROM operator_push_queue WHERE delivered=0",
-					),
-				),
-			5000,
-		);
-		pushNow += 60000;
-		await a.service.push.queue.tick();
 		const p2 = decryptSent(0);
 		expect(p2).toMatchObject({
 			kind: "failed",
 			title: "builder on b stopped with an error",
 			body: "The model service is rate limiting requests. · api",
+			tag: `agent:${p2.ref}`,
+			url: `/#/a/${encodeURIComponent(target)}`,
 		});
 		expect(
 			a.service.push.turnAgent(
@@ -183,6 +173,9 @@ describe("finish and fail notifications across machines", () => {
 			),
 		).toEqual({ agentId: target });
 		expect(a.sent[0]!.headers.Topic).toBe(p2.ref);
+		expect(await (await rawApi("a", `/push/turns/${p2.ref}`)).json()).toEqual({
+			agentId: target,
+		});
 	});
 });
 
@@ -190,7 +183,7 @@ test("a federated question survives a disconnect and a delivered question stays 
 	const endpoint = "https://web.push.apple.com/phone";
 	a.service.push.settings(USER, {
 		endpoint,
-		policy: { categories: { finished: false, failed: false } },
+		policy: { categories: { failed: false } },
 	});
 	a.sent.length = 0;
 	await enrollOn(b);
@@ -230,7 +223,7 @@ test("a federated question survives a disconnect and a delivered question stays 
 	try {
 		const first = ask("builder", "first");
 		await until(() => queued(first, 0), 5000);
-		pushNow += 60000;
+		pushNow += 180000;
 		await a.service.push.queue.tick();
 		expect(decryptSent(0)).toMatchObject({
 			kind: "approval",
@@ -244,7 +237,7 @@ test("a federated question survives a disconnect and a delivered question stays 
 			() => a.fed.machine(b.service.machineId)?.link === "daemon-down",
 			5000,
 		);
-		pushNow += 60000;
+		pushNow += 180000;
 		await a.service.push.queue.tick();
 		expect(a.sent).toHaveLength(1);
 		tailnet.heal("a", "b");
@@ -261,7 +254,7 @@ test("a federated question survives a disconnect and a delivered question stays 
 			id: `${b.service.machineId}/${held}`,
 			interaction: true,
 		});
-		pushNow += 60000;
+		pushNow += 180000;
 		await a.service.push.queue.tick();
 		expect(a.sent).toHaveLength(2);
 	} finally {

@@ -18,10 +18,11 @@ afterEach(() => {
 	for (const close of cleanups) close();
 });
 
-function fixture(at = start, path = ":memory:") {
+function fixture(at = start, path = ":memory:", stale = false) {
 	const store = new Store(path);
 	const state = {
 		now: at,
+		stale,
 		live: [] as PushItem[],
 		attempts: [] as { at: number; payload: PushPayload }[],
 		provider: async () => 1,
@@ -35,6 +36,8 @@ function fixture(at = start, path = ":memory:") {
 			state.attempts.push({ at: state.now, payload });
 			return state.provider();
 		},
+		() => false,
+		() => state.stale,
 	);
 	const close = () => {
 		queue.stop();
@@ -83,12 +86,12 @@ function request(key: string): PushItem {
 		payload: { kind: "approval", id: key, interaction: true, badge: 1 },
 	};
 }
-function finished(key: string): PushItem {
+function failed(key: string): PushItem {
 	return {
 		key,
-		category: "finished",
+		category: "failed",
 		agent: key,
-		payload: { kind: "finished", ref: key },
+		payload: { kind: "failed", ref: key },
 	};
 }
 
@@ -100,22 +103,22 @@ test("unanswered requests retain one collection deadline and send once across re
 		a.state.live = [request("a")];
 		await a.tick(start);
 		a.state.live.push(request("b"));
-		await a.tick(start + MINUTE - 1);
+		await a.tick(start + 3 * MINUTE - 1);
 		expect(a.state.attempts).toBeEmpty();
 		a.close();
-		const b = fixture(start + MINUTE, path);
+		const b = fixture(start + 3 * MINUTE, path);
 		b.state.live = [request("a"), request("b")];
-		await b.tick(start + MINUTE);
+		await b.tick(start + 3 * MINUTE);
 		expect(b.state.attempts.map((x) => x.payload)).toMatchObject([
 			{ kind: "digest", badge: 2, url: "/#/needs" },
 		]);
 		b.close();
-		const c = fixture(start + 2 * MINUTE, path);
+		const c = fixture(start + 4 * MINUTE, path);
 		// A peer's snapshot may arrive after the queue has restarted.
-		await c.tick(start + 2 * MINUTE);
-		c.state.live = [request("a"), request("b")];
-		await c.tick(start + 3 * MINUTE);
 		await c.tick(start + 4 * MINUTE);
+		c.state.live = [request("a"), request("b")];
+		await c.tick(start + 5 * MINUTE);
+		await c.tick(start + 6 * MINUTE);
 		expect(c.state.attempts).toBeEmpty();
 		c.close();
 	});
@@ -126,31 +129,31 @@ test("an interrupted provider call preserves routine activity and enforces the r
 		const path = join(dir, "pulsar.sqlite");
 		const a = fixture(start, path);
 		const policy = defaultPolicy("UTC");
-		policy.categories.finished = true;
+		policy.categories.failed = true;
 		a.subscribe(policy);
-		a.queue.activity(finished("turn-a"));
+		a.queue.activity(failed("turn-a"));
 		// Stop during delivery, before the queue can record a provider result.
 		a.state.provider = async () => {
 			a.queue.stop();
 			return 0;
 		};
-		await a.tick(start + MINUTE);
+		await a.tick(start + 3 * MINUTE);
 		expect(a.state.attempts).toHaveLength(1);
 		a.close();
-		const b = fixture(start + MINUTE, path);
+		const b = fixture(start + 3 * MINUTE, path);
 		b.state.provider = async () => 0;
-		await b.tick(start + 2 * MINUTE - 1);
+		await b.tick(start + 6 * MINUTE - 1);
 		expect(b.state.attempts).toBeEmpty();
-		await b.tick(start + 2 * MINUTE);
+		await b.tick(start + 6 * MINUTE);
 		expect(b.state.attempts).toHaveLength(1);
 		b.state.provider = async () => 1;
-		await b.tick(start + 3 * MINUTE - 1);
+		await b.tick(start + 9 * MINUTE - 1);
 		expect(b.state.attempts).toHaveLength(1);
-		await b.tick(start + 3 * MINUTE);
-		await b.tick(start + 4 * MINUTE);
+		await b.tick(start + 9 * MINUTE);
+		await b.tick(start + 10 * MINUTE);
 		expect(b.state.attempts.map((a) => a.payload)).toMatchObject([
-			{ kind: "finished", ref: "turn-a" },
-			{ kind: "finished", ref: "turn-a" },
+			{ kind: "failed", ref: "turn-a" },
+			{ kind: "failed", ref: "turn-a" },
 		]);
 		b.close();
 	});
@@ -161,12 +164,12 @@ test("the local quiet boundary holds requests, drops quiet activity and sends on
 	const quietStart = due - 16 * 60 * MINUTE;
 	const a = fixture(quietStart - 20000);
 	const policy = defaultPolicy("America/Phoenix");
-	policy.categories.finished = true;
+	policy.categories.failed = true;
 	a.subscribe(policy);
 	a.state.live = [request("answered"), request("waiting")];
 	await a.tick(quietStart - 20000);
 	await a.tick(quietStart);
-	a.queue.activity(finished("quiet"));
+	a.queue.activity(failed("quiet"));
 	a.state.live = [request("waiting")];
 	await a.tick(due - 1);
 	expect(a.state.attempts).toBeEmpty();
@@ -174,7 +177,7 @@ test("the local quiet boundary holds requests, drops quiet activity and sends on
 	expect(a.state.attempts.map((a) => a.payload)).toMatchObject([
 		{ kind: "approval", id: "waiting" },
 	]);
-	await a.tick(due + MINUTE);
+	await a.tick(due + 3 * MINUTE);
 	expect(a.state.attempts).toHaveLength(1);
 });
 
@@ -182,10 +185,10 @@ test("changing the interval or disabling a category applies to the open batch", 
 	const a = fixture();
 	const policy = defaultPolicy("UTC");
 	policy.minutes = 5;
-	policy.categories.finished = true;
+	policy.categories.failed = true;
 	a.subscribe(policy);
 	a.state.live = [request("question")];
-	a.queue.activity(finished("turn"));
+	a.queue.activity(failed("turn"));
 	await a.tick(start);
 	await a.tick(start + MINUTE);
 	expect(a.state.attempts).toBeEmpty();
@@ -194,7 +197,7 @@ test("changing the interval or disabling a category applies to the open batch", 
 	a.setPolicy(policy);
 	await a.tick(start + MINUTE);
 	expect(a.state.attempts.map((a) => a.payload)).toMatchObject([
-		{ kind: "finished", ref: "turn" },
+		{ kind: "failed", ref: "turn" },
 	]);
 	await a.tick(start + 2 * MINUTE);
 	expect(a.state.attempts).toHaveLength(1);
@@ -207,15 +210,15 @@ test("unknown device zone holds quiet-enabled delivery until the zone is supplie
 	a.subscribe(policy, false);
 	a.state.live = [request("question")];
 	await a.tick(morning);
-	await a.tick(morning + MINUTE);
+	await a.tick(morning + 3 * MINUTE);
 	expect(a.state.attempts).toBeEmpty();
 	policy.timeZone = "America/Phoenix";
 	a.setPolicy(policy);
-	await a.tick(morning + 2 * MINUTE);
+	await a.tick(morning + 4 * MINUTE);
 	expect(a.state.attempts).toBeEmpty();
 	policy.quiet = false;
 	a.setPolicy(policy);
-	await a.tick(morning + 3 * MINUTE);
+	await a.tick(morning + 5 * MINUTE);
 	expect(a.state.attempts.map((a) => a.payload)).toMatchObject([
 		{ id: "question" },
 	]);
@@ -239,4 +242,15 @@ test("an overnight quiet schedule survives the repeated hour and releases at the
 	expect(a.state.attempts.map((a) => a.payload)).toMatchObject([
 		{ id: "fall-back" },
 	]);
+});
+
+test("staleActivity drops queued non-actionable updates before delivery", async () => {
+	const a = fixture();
+	const policy = defaultPolicy("UTC");
+	policy.categories.failed = true;
+	a.subscribe(policy);
+	a.queue.activity(failed("turn-stale"));
+	a.state.stale = true;
+	await a.tick(start + 3 * MINUTE);
+	expect(a.state.attempts).toBeEmpty();
 });

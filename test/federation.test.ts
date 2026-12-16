@@ -96,6 +96,14 @@ const agent = (n: Node, name: string, project = "demo", sessionId?: string) =>
 		tags: [`project:${project}`],
 		...(sessionId && { sessionId }),
 	});
+const keepAlive = <T extends { id: string }>(n: Node, ag: T): T => {
+	n.service.sessions.add({
+		principal: { kind: "agent", agentId: ag.id },
+		closed: new AbortController().signal,
+		emit: () => {},
+	});
+	return ag;
+};
 const pi = (
 	n: Node,
 	sessionId: string,
@@ -106,18 +114,21 @@ const pi = (
 	const file = join(n.dir, `${sessionId}.jsonl`);
 	if (!n.files.has(sessionId)) copyFileSync(PI, file);
 	n.files.set(sessionId, file);
-	return n.service.registry.upsert({
-		harness: "pi",
-		sessionId,
-		pid: null,
-		cwd,
-		project,
-		branch: "main",
-		tags: [],
-		name,
-		meta: {},
-		registered: false,
-	});
+	return keepAlive(
+		n,
+		n.service.registry.upsert({
+			harness: "pi",
+			sessionId,
+			pid: null,
+			cwd,
+			project,
+			branch: "main",
+			tags: [],
+			name,
+			meta: {},
+			registered: false,
+		}),
+	);
 };
 const addr = (n: Node, id: string | { agent: { id: string } }) =>
 	`${n.service.machineId}/${typeof id === "string" ? id : id.agent.id}`;
@@ -530,18 +541,21 @@ describe("forwarded user actions & trust/gossip", () => {
 
 		const repo = gitRepo();
 		appendFileSync(join(repo, "a.txt"), "remote edit\n");
-		const worker = c.service.registry.upsert({
-			harness: "pi",
-			sessionId: "fed-changes-1",
-			pid: null,
-			cwd: repo,
-			project: "demo",
-			branch: "main",
-			tags: [],
-			name: "differ",
-			meta: {},
-			registered: false,
-		});
+		const worker = keepAlive(
+			c,
+			c.service.registry.upsert({
+				harness: "pi",
+				sessionId: "fed-changes-1",
+				pid: null,
+				cwd: repo,
+				project: "demo",
+				branch: "main",
+				tags: [],
+				name: "differ",
+				meta: {},
+				registered: false,
+			}),
+		);
 		const chAddr = addr(c, worker.id);
 		const chPath = `/agents/${enc(chAddr)}/changes`;
 		await until(() => b.service.registry.find(chAddr) !== undefined, 8000);
@@ -707,7 +721,11 @@ describe("forwarded user actions & trust/gossip", () => {
 		const sent = await send(agents.a1!, "agent:delta", "when you wake");
 		expect(sent.receipts[0]!.detail).toBe("waiting, c is asleep");
 		tailnet.setOnline("c", true);
-		await a.fed.discover();
+		await Promise.all([a.fed.discover(), b.fed.discover()]);
+		await until(
+			() => b.fed.machine(c.service.machineId)?.link === "tailnet",
+			5000,
+		);
 		await waitPush(agents.c2!, sent.message.id);
 	});
 });
@@ -739,18 +757,21 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		await withEnv(
 			{ CLAUDE_CONFIG_DIR: join(c.dir, "child-search-claude") },
 			async () => {
-				const parent = c.service.registry.upsert({
-					harness: "claude",
-					sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1f0",
-					pid: null,
-					cwd: c.dir,
-					project: "child-search",
-					branch: null,
-					tags: [],
-					name: "child-search-parent",
-					meta: {},
-					registered: true,
-				});
+				const parent = keepAlive(
+					c,
+					c.service.registry.upsert({
+						harness: "claude",
+						sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1f0",
+						pid: null,
+						cwd: c.dir,
+						project: "child-search",
+						branch: null,
+						tags: [],
+						name: "child-search-parent",
+						meta: {},
+						registered: true,
+					}),
+				);
 				const folder = claudeSessionDir(parent.cwd, parent.sessionId)!;
 				const child = `${parent.id}/sub:aac001`;
 				const remote = addr(c, child);
@@ -812,14 +833,20 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						event: "idle",
 						agent: { id: remote, status: "idle" },
 					});
-					expect(
-						(
-							await get(
-								"b",
-								`/search/messages?q=childtoken&agent=${enc(remote)}&limit=1`,
-							)
-						).body.hits[0]?.snippet,
-					).not.toContain("scratch-only-password");
+					await until(
+						() => !!b.service.registry.find(addr(c, parent.id)),
+						5000,
+					);
+					let snippet: string | undefined;
+					await until(async () => {
+						const r = await get(
+							"b",
+							`/search/messages?q=childtoken&agent=${enc(remote)}&limit=1`,
+						);
+						snippet = r.body.hits[0]?.snippet;
+						return snippet !== undefined;
+					}, 5000);
+					expect(snippet).not.toContain("scratch-only-password");
 					await expect(
 						b.fed.act(
 							remote,
@@ -916,10 +943,9 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				try {
 					const addrs = [first, second].map((x) => addr(c, x.id));
 					await until(() => addrs.every((id) => !!b.service.registry.find(id)));
+					const ov = await get("b", `/project-overlaps?project=${project}`);
 					expect(
-						(
-							await get("b", `/project-overlaps?project=${project}`)
-						).body.counterparts[0]!.agents.map((x: J) => x.id).sort(),
+						ov.body.counterparts[0]!.agents.map((x: J) => x.id).sort(),
 					).toEqual(addrs.sort());
 					await expect(
 						b.fed.act(

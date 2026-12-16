@@ -37,8 +37,8 @@ export function policyFor(device: Device): PushPolicy {
 }
 
 function setTurnCategories(policy: PushPolicy, mode: TurnNotifyMode | null) {
-	policy.categories.finished = mode === "both" || mode === "notify";
-	policy.categories.failed = policy.categories.finished || mode === "errors";
+	policy.categories.failed =
+		mode === "both" || mode === "notify" || mode === "errors";
 }
 
 export function patchPolicy(device: Device, req: PushSettingsRequest) {
@@ -65,12 +65,7 @@ export interface PushItem {
 const DAY_MS = 24 * 60 * 60_000;
 
 function actionable(c: PushCategory) {
-	return (
-		c === "questions" ||
-		c === "permissions" ||
-		c === "commands" ||
-		c === "terminal"
-	);
+	return c === "questions" || c === "permissions" || c === "commands";
 }
 
 function display(
@@ -141,6 +136,10 @@ export class OperatorPushQueue {
 	private readonly now: () => number;
 	private readonly attention: () => PushItem[];
 	private readonly unavailable: (agent: string) => boolean;
+	private readonly staleActivity: (row: {
+		category: PushCategory;
+		agent: string | null;
+	}) => boolean;
 	private readonly send: (
 		endpoint: string,
 		payload: PushPayload,
@@ -151,12 +150,17 @@ export class OperatorPushQueue {
 		attention: () => PushItem[],
 		send: OperatorPushQueue["send"],
 		unavailable: (agent: string) => boolean = () => false,
+		staleActivity: (row: {
+			category: PushCategory;
+			agent: string | null;
+		}) => boolean = () => false,
 	) {
 		this.store = store;
 		this.now = now;
 		this.attention = attention;
 		this.send = send;
 		this.unavailable = unavailable;
+		this.staleActivity = staleActivity;
 	}
 
 	start() {
@@ -255,7 +259,10 @@ export class OperatorPushQueue {
 			if (!current && action && row.agent && this.unavailable(row.agent))
 				continue;
 			if (row.delivered && (current || !expired)) continue;
-			if (!policy.categories[row.category] || (action ? !current : expired)) {
+			if (
+				!policy.categories[row.category] ||
+				(action ? !current : expired || this.staleActivity(row))
+			) {
 				this.store.run(
 					"DELETE FROM operator_push_queue WHERE endpoint=? AND item=?",
 					device.endpoint,
