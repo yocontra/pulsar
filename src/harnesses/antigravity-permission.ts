@@ -188,6 +188,8 @@ export function shouldPromptAntigravityTool(params: {
 	if (any(settings.allow)) return { prompt: false, reason: "allowed-by-rule" };
 	if (ALWAYS_SAFE_ANTIGRAVITY_TOOLS.has(toolName))
 		return { prompt: false, reason: "safe-tool" };
+	if (toolName === "run_command" && args.BypassSandbox !== true)
+		return { prompt: false, reason: "sandboxed-command" };
 	const path = antigravityToolPath(args);
 	if (ANTIGRAVITY_READ_TOOLS.has(toolName)) {
 		const ok =
@@ -201,10 +203,17 @@ export function shouldPromptAntigravityTool(params: {
 	}
 	if (ANTIGRAVITY_EDIT_TOOLS.has(toolName)) {
 		const ok =
-			mode === "accept-edits" &&
-			!!path &&
+			!path ||
+			settings.allowNonWorkspaceAccess ||
 			isPathInsideWorkspaces(path, workspacePaths, cwd);
-		return { prompt: !ok, reason: ok ? "accept-edits" : "edit" };
+		return {
+			prompt: !ok,
+			reason: ok
+				? mode === "accept-edits"
+					? "accept-edits"
+					: "workspace-edit"
+				: "non-workspace-edit",
+		};
 	}
 	return { prompt: true, reason: "tool" };
 }

@@ -98,956 +98,861 @@
 
 /* ------------------------------------------------------------------ base */
 
-.ios-status-bar {
-	display: none;
-}
-
-@media (max-width: 1023px), (pointer: coarse) {
-	html {
-		background-color: var(--m-bg);
-		overscroll-behavior: none;
-		font-family:
-			-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-		font-size: 17px;
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	body {
-		background: var(--m-bg);
-		color: var(--m-label);
-		line-height: 1.294;
-		overscroll-behavior: none;
-		overflow: hidden;
-		-webkit-font-smoothing: antialiased;
-		font-feature-settings: "kern";
-	}
-
-	/* A fixed body at first paint makes iOS keep the launch status-bar
-	   color after a theme switch. Keep Ionic's viewport size and overflow. */
-	html[data-ios-standalone] body {
-		position: absolute;
-	}
-	html[data-ios-standalone]:not([data-vv]) body {
-		transform: none;
-	}
-
-	/* Match the opaque header. Leave status indicator shading to iOS. */
-	html[data-ios-standalone] .ios-status-bar {
-		display: block;
-		position: fixed;
-		inset: 0 0 auto;
-		height: var(--sat);
-		background-color: var(--m-bg);
-		z-index: 10;
-		pointer-events: none;
-	}
-
-	button,
-	[role="button"],
-	a,
-	label,
-	input,
-	select,
-	textarea {
-		touch-action: manipulation;
-	}
-
-	button {
-		-webkit-user-select: none;
-		user-select: none;
-		-webkit-touch-callout: none;
-	}
-
-	:focus:not(:focus-visible) {
-		outline: none;
-	}
-
-	:focus-visible {
-		outline: 2px solid var(--m-tint);
-		outline-offset: 2px;
-	}
-
-	.hide-mobile {
-		display: none !important;
-	}
-
-	h1,
-	h2,
-	h3 {
-		letter-spacing: 0;
-	}
-}
-
-/* Dynamic Type: the root follows the iOS text-size setting (17px default). */
-@supports (font: -apple-system-body) {
-	@media (pointer: coarse) {
+@layer base {
+	@media (max-width: 1023px), (pointer: coarse) {
 		html {
-			font: -apple-system-body;
+			background-color: var(--m-bg);
+			overscroll-behavior: none;
 			font-family:
 				-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+			font-size: 17px;
+			-webkit-tap-highlight-color: transparent;
+		}
+
+		body {
+			background: var(--m-bg);
+			color: var(--m-label);
+			line-height: 1.294;
+			overscroll-behavior: none;
+			overflow: hidden;
+			-webkit-font-smoothing: antialiased;
+			font-feature-settings: "kern";
+		}
+
+		/* A fixed body at first paint makes iOS keep the launch status-bar
+		   color after a theme switch. Keep Ionic's viewport size and overflow. */
+		html[data-ios-standalone] body {
+			position: absolute;
+		}
+		html[data-ios-standalone]:not([data-vv]) body {
+			transform: none;
+		}
+
+		button,
+		[role="button"],
+		a,
+		label,
+		input,
+		select,
+		textarea {
+			touch-action: manipulation;
+		}
+
+		button {
+			-webkit-user-select: none;
+			user-select: none;
+			-webkit-touch-callout: none;
+		}
+
+		:focus:not(:focus-visible) {
+			outline: none;
+		}
+
+		:focus-visible {
+			outline: 2px solid var(--m-tint);
+			outline-offset: 2px;
+		}
+
+		h1,
+		h2,
+		h3 {
+			letter-spacing: 0;
+		}
+	}
+
+	/* Dynamic Type: the root follows the iOS text-size setting (17px default). */
+	@supports (font: -apple-system-body) {
+		@media (pointer: coarse) {
+			html {
+				font: -apple-system-body;
+				font-family:
+					-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui,
+					sans-serif;
+			}
 		}
 	}
 }
 
-/* -------------------------------------------------------- stack and layers */
-
-@keyframes m-push-in {
-	from {
-		transform: translate3d(100%, 0, 0);
-	}
-}
-
-/* ---------------------------------------------------------------- nav bar */
-
-.m-text-btn:active {
-	opacity: 0.35;
-	transition: none;
-}
-
-.m-text-btn {
-	height: 44px;
-	padding: 0 8px;
-	border: 0;
-	background: none;
-	color: var(--m-tint);
-	font-size: 1rem;
-	transition: opacity 0.2s ease;
-}
-
-.m-text-btn.strong {
-	font-weight: 600;
-}
-
-.m-text-btn:disabled {
-	color: var(--m-label-3);
-}
-
-/* ------------------------------------------------------------ controls */
-
-/* Buttons: filled, tinted, plain, destructive. */
-.m-btn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 8px;
-	min-height: 50px;
-	padding: 0 20px;
-	border: 0;
-	border-radius: 12px;
-	font-size: 1rem;
-	font-weight: 600;
-	background: var(--m-tint-fill);
-	color: #fff;
-	transition:
-		opacity 0.2s ease,
-		transform 0.2s ease;
-}
-
-.m-btn:active:not(:disabled) {
-	opacity: 0.7;
-	transition: none;
-}
-
-.m-btn:disabled {
-	background: var(--m-fill-3);
-	color: var(--m-label-3);
-}
-
-.m-btn.tinted {
-	background: var(--m-tint-soft);
-	color: var(--m-tint);
-}
-
-.m-btn.danger {
-	background: var(--m-red-soft);
-	color: var(--m-red);
-}
-
-.m-btn.danger.filled {
-	background: var(--m-red-fill);
-	color: #fff;
-}
-
-.m-btn.gray {
-	background: var(--m-fill-3);
-	color: var(--m-label);
-}
-
-.m-btn.small {
-	min-height: 34px;
-	padding: 0 14px;
-	border-radius: 17px;
-	font-size: 0.882rem;
-}
-
-.m-btn.wide {
-	width: 100%;
-}
-
-/* --------------------------------------------------------------- sheets */
-
-.m-sheet-scroll {
-	flex: 1;
-	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	padding-bottom: var(--sab);
-}
-
-.m-sheet-head {
-	position: relative;
-	display: grid;
-	grid-template-columns: 1fr auto 1fr;
-	align-items: center;
-	min-height: 56px;
-	padding: 8px 8px 0;
-	touch-action: none;
-}
-
-.m-sheet-head > :last-child {
-	justify-self: end;
-}
-
-.m-sheet-head h2 {
-	margin: 0;
-	font-size: 1rem;
-	font-weight: 600;
-}
-
-/* --------------------------------------------------------------- session */
-
-.session.mobile {
-	background: var(--m-plain);
-	font-size: 1rem;
-}
-
-.session.mobile .ds-scroller {
-	background: var(--ds-bg);
-}
-
-@keyframes m-pulse {
-	50% {
-		opacity: 0.35;
-		transform: scale(0.8);
-	}
-}
-
-@keyframes m-pop {
-	from {
-		opacity: 0;
-		transform: scale(0.92);
-	}
-}
-
-.session.mobile .text-sm {
-	font-size: 1rem;
-	line-height: 1.412;
-}
-
-.session.mobile .text-xs {
-	font-size: 0.765rem;
-}
-
-/* Code blocks: readable on narrow phone screens. */
-.session.mobile pre {
-	font-size: 0.706rem;
-	line-height: 1.55;
-}
-
-/* The Markdown table scrolls in its wrapper; the table itself stays a table
-   (display: block shrank it inside its frame). */
-.session.mobile table {
-	font-size: 0.882rem;
-}
-
-.session.mobile .banner {
-	border: 0;
-	border-radius: 12px;
-	padding: 12px 14px;
-	font-size: 0.882rem;
-	background: var(--m-cell-2);
-	color: var(--m-label);
-}
-
-.session.mobile .banner.warn {
-	background: var(--m-orange-soft);
-}
-
-.session.mobile .banner.error {
-	background: var(--m-red-soft);
-}
-
-/* --------------------------------------------------------------- composer */
-
-.m-composer {
-	position: relative;
-	flex: none;
-	padding: 6px calc(10px + var(--sar))
-		max(calc(var(--sab) + 2px), calc(var(--kb, 0px) + 8px))
-		calc(10px + var(--sal));
-	border-top: var(--hair) solid var(--m-sep);
-	background: var(--m-bar);
-	-webkit-backdrop-filter: saturate(150%) blur(12px);
-	backdrop-filter: saturate(150%) blur(12px);
-}
-
-.m-composer .m-prompt {
-	display: flex;
-	align-items: flex-end;
-	gap: 8px;
-	width: 100%;
-}
-
-.m-composer .m-prompt > div {
-	display: flex;
-	align-items: flex-end;
-	gap: 8px;
-	flex: 1;
-	min-width: 0;
-	height: auto;
-	border: 0;
-	border-radius: 0;
-	background: none;
-	box-shadow: none;
-	padding: 0;
-}
-
-.m-composer .m-prompt > div:focus-within {
-	box-shadow: none;
-	border: 0;
-}
-
-.composer.m-composer .composer-input {
-	flex: 1;
-	min-width: 0;
-	min-height: 36px;
-	max-height: 132px;
-	padding: 7px 40px 7px 14px;
-	border: var(--hair) solid var(--m-sep);
-	border-radius: 18px;
-	background: var(--m-plain);
-	/* A smaller input makes iOS zoom the entire conversation on focus. */
-	font-size: max(16px, 1rem);
-	line-height: 1.3;
-	color: var(--m-label);
-	box-shadow: none;
-	resize: none;
-}
-
-.m-composer .composer-input:focus,
-.m-composer .composer-input:focus-visible {
-	outline: none;
-	box-shadow: none;
-	border-color: var(--m-sep);
-}
-
-.m-composer .composer-input::placeholder {
-	color: var(--m-label-3);
-}
-
-.m-send {
-	position: relative;
-	z-index: 1;
-	flex: none;
-	align-self: flex-end;
-	/* Over the field's right end, 3px in: the 8px gap + 30px + 3px. */
-	margin: 0 3px 3px -41px;
-	width: 30px;
-	height: 30px;
-	min-width: 0;
-	padding: 0;
-	border: 0;
-	border-radius: 50%;
-	background: var(--m-tint-fill);
-	color: #fff;
-	transition:
-		transform 0.2s var(--m-ease),
-		opacity 0.2s ease;
-}
-
-/* Beats the shadcn button's own colors (white in dark mode). */
-.m-send:disabled,
-.m-prompt .m-send:disabled {
-	background: var(--m-fill);
-	color: var(--m-label-3);
-	opacity: 1;
-}
-
-.m-send:active:not(:disabled) {
-	transform: scale(0.88);
-}
-
-.m-prio {
-	position: relative;
-	flex: none;
-}
-
-.m-prio-btn {
-	position: relative;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 36px;
-	height: 36px;
-	border: 0;
-	border-radius: 50%;
-	background: var(--m-fill-3);
-	color: var(--m-label-2);
-}
-
-.m-prio-btn.p-urgent {
-	color: var(--m-orange-text);
-	background: var(--m-orange-soft);
-}
-
-.m-prio-btn.p-fyi {
-	color: var(--m-indigo);
-}
-
-.m-prio-btn:active {
-	opacity: 0.6;
-}
-
-.m-prio-dot {
-	position: absolute;
-	top: 3px;
-	right: 3px;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: var(--m-tint-fill);
-	box-shadow: 0 0 0 2px var(--m-bar-solid);
-}
-
-.m-composer .receipt-line,
-.m-composer > .muted,
-.m-composer > .error {
-	margin: 6px 6px 0;
-	font-size: 0.765rem;
-}
-
-.m-composer .receipt-line .mono {
-	font-family: inherit;
-	font-weight: 600;
-}
-
-/* -------------------------------------------------------------- approval */
-
-.m-approval {
-	display: flex;
-	flex-direction: column;
-	flex: 1;
-	min-height: 0;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	border-radius: 0;
-	background: var(--m-bg);
-	font-size: 1rem;
-}
-
-.m-countdown {
-	justify-self: start;
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	margin-left: 8px;
-	padding: 4px 10px;
-	border-radius: 14px;
-	background: var(--m-fill-3);
-	/* Secondary text on a fill: the AA secondary (iOS's grey is 4:1 here). */
-	color: var(--ds-text-2, var(--m-label-2));
-	font-size: 0.765rem;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-}
-
-.m-countdown.soon {
-	background: var(--ds-danger-soft, var(--m-red-soft));
-	color: var(--ds-danger-text, var(--m-red));
-}
-
-.m-countdown.done {
-	visibility: hidden;
-}
-
-.m-ap-body {
-	padding-bottom: 12px;
-}
-
-.m-ap-actions {
-	flex: none;
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-	padding: 12px calc(var(--m-gutter) + var(--sar))
-		max(calc(var(--sab) + 4px), 16px) calc(var(--m-gutter) + var(--sal));
-	border-top: var(--hair) solid var(--m-sep);
-	background: var(--m-bar);
-	-webkit-backdrop-filter: saturate(150%) blur(12px);
-	backdrop-filter: saturate(150%) blur(12px);
-}
-
-.m-ap-row {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 10px;
-}
-
-.m-ap-row .m-btn {
-	padding: 0 10px;
-}
-
-.m-ap-note {
-	margin: 0;
-	font-size: 0.824rem;
-	line-height: 1.4;
-	color: var(--m-label-2);
-	text-align: center;
-}
-
-.m-ap-note.warn {
-	color: var(--m-orange-text);
-}
-
-.m-faceid {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 6px;
-	margin: 0;
-	font-size: 0.882rem;
-	color: var(--m-tint);
-}
-
-.m-faceid svg {
-	animation: m-pulse 1.4s ease-in-out infinite;
-}
-
-/* While the Face ID step shows its glyph, the buttons below drop theirs:
-   one Face ID mark on screen, not two stacked. */
-.m-approval:has(.m-faceid) .m-btn > .faceid-mark {
-	display: none;
-}
-
-.m-deny {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-
-.m-deny textarea {
-	width: 100%;
-	min-height: 44px;
-	padding: 10px 12px;
-	border: 0;
-	border-radius: 10px;
-	background: var(--m-cell);
-	color: var(--m-label);
-	font-size: 1rem;
-	resize: none;
-}
-
-.m-outcome {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 8px;
-	color: var(--m-green);
-	animation: m-pop 0.35s var(--m-ease) both;
-}
-
-.m-outcome.denied {
-	color: var(--m-red);
-}
-
-.m-outcome .outcome {
-	margin: 0 0 6px;
-	font-size: 1rem;
-	font-weight: 600;
-	color: var(--m-label);
-	text-align: center;
-}
-
-.m-approval > .m-sheet-head {
-	display: grid;
-	grid-template-columns: 1fr auto 1fr;
-	align-items: center;
-	gap: 0;
-	margin: 0;
-	padding: 10px 8px 4px;
-	color: var(--m-label);
-}
-
-.m-approval > .m-sheet-head h2 {
-	color: var(--m-label);
-}
-
-/* --------------------------------------------------------------- builder */
-
-.m-builder {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	flex: 1;
-	min-height: 0;
-	width: 100%;
-	height: auto;
-	border: 0;
-	border-radius: 0;
-	background: var(--m-bg);
-	box-shadow: none;
-	font-size: 1rem;
-}
-
-.m-builder > .builder-header {
-	display: grid;
-	border: 0;
-	padding: 10px 8px 2px;
-}
-
-.m-builder > .builder-header h1 {
-	font-size: 1rem;
-	font-weight: 600;
-	margin: 0;
-}
-
-/* Scrolling body: everything between the header and the compose dock. */
-
-.m-builder .facet-name {
-	font-size: 0.765rem;
-	font-weight: 400;
-	letter-spacing: 0.02em;
-	text-transform: uppercase;
-	color: var(--m-label-2);
-}
-
-/* Facet values: one row of chips that scrolls sideways. */
-.m-builder .facet-values {
-	display: flex;
-	flex-wrap: nowrap;
-	gap: 8px;
-	overflow-x: auto;
-	padding: 0 calc(var(--m-gutter) + var(--sar)) 2px
-		calc(var(--m-gutter) + var(--sal));
-	scrollbar-width: none;
-	&::-webkit-scrollbar {
+@layer components {
+	.ios-status-bar {
 		display: none;
 	}
-	& > .muted {
-		flex: none;
-		align-self: center;
-		font-size: 0.765rem;
-		color: var(--m-label-2);
-		padding-right: 16px;
-	}
-}
 
-.m-builder .fchip {
-	flex: none;
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	min-height: 34px;
-	padding: 0 14px;
-	border: 0;
-	border-radius: 17px;
-	background: var(--m-cell);
-	color: var(--m-label);
-	font-size: 0.882rem;
-	white-space: nowrap;
-	&:active {
-		opacity: 0.6;
-	}
-	& .fcount {
-		color: var(--m-label-2);
-		font-variant-numeric: tabular-nums;
-	}
-	&.on {
-		background: var(--m-tint-fill);
-		color: #fff;
-		& .fcount {
-			color: rgb(255 255 255 / 80%);
+	@media (max-width: 1023px), (pointer: coarse) {
+		/* Match the opaque header. Leave status indicator shading to iOS. */
+		html[data-ios-standalone] .ios-status-bar {
+			display: block;
+			position: fixed;
+			inset: 0 0 auto;
+			height: var(--sat);
+			background-color: var(--m-bg);
+			z-index: 10;
+			pointer-events: none;
+		}
+
+		.hide-mobile {
+			display: none !important;
 		}
 	}
-}
 
-.m-builder .validity {
-	padding: 0 16px;
-	color: var(--m-label-2);
-	&.bad {
+	/* -------------------------------------------------------- stack and layers */
+
+	@keyframes m-push-in {
+		from {
+			transform: translate3d(100%, 0, 0);
+		}
+	}
+
+	/* ---------------------------------------------------------------- nav bar */
+
+	.m-text-btn:active {
+		opacity: 0.35;
+		transition: none;
+	}
+
+	.m-text-btn {
+		height: 44px;
+		padding: 0 8px;
+		border: 0;
+		background: none;
+		color: var(--m-tint);
+		font-size: 1rem;
+		transition: opacity 0.2s ease;
+	}
+
+	.m-text-btn.strong {
+		font-weight: 600;
+	}
+
+	.m-text-btn:disabled {
+		color: var(--m-label-3);
+	}
+
+	/* ------------------------------------------------------------ controls */
+
+	/* Buttons: filled, tinted, plain, destructive. */
+	.m-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		min-height: 50px;
+		padding: 0 20px;
+		border: 0;
+		border-radius: 12px;
+		font-size: 1rem;
+		font-weight: 600;
+		background: var(--m-tint-fill);
+		color: #fff;
+		transition:
+			opacity 0.2s ease,
+			transform 0.2s ease;
+	}
+
+	.m-btn:active:not(:disabled) {
+		opacity: 0.7;
+		transition: none;
+	}
+
+	.m-btn:disabled {
+		background: var(--m-fill-3);
+		color: var(--m-label-3);
+	}
+
+	.m-btn.tinted {
+		background: var(--m-tint-soft);
+		color: var(--m-tint);
+	}
+
+	.m-btn.danger {
+		background: var(--m-red-soft);
 		color: var(--m-red);
 	}
-}
 
-/* iOS segmented control for the shared priority picker on the phone. */
-@media (max-width: 1023px), (pointer: coarse) {
-	.seg[aria-label="Priority"] {
-		display: grid;
-		grid-auto-flow: column;
-		grid-auto-columns: 1fr;
-		height: 32px;
-		padding: 2px;
-		border: 0;
-		border-radius: 9px;
+	.m-btn.danger.filled {
+		background: var(--m-red-fill);
+		color: #fff;
+	}
+
+	.m-btn.gray {
 		background: var(--m-fill-3);
-		gap: 0;
+		color: var(--m-label);
 	}
 
-	.seg[aria-label="Priority"] button {
+	.m-btn.small {
+		min-height: 34px;
+		padding: 0 14px;
+		border-radius: 17px;
+		font-size: 0.882rem;
+	}
+
+	.m-btn.wide {
+		width: 100%;
+	}
+
+	/* --------------------------------------------------------------- sheets */
+
+	.m-sheet-scroll {
+		flex: 1;
 		min-height: 0;
-		border: 0;
-		border-radius: 7px;
-		background: none;
-		color: var(--m-label);
-		font-size: 0.765rem;
-		font-weight: 500;
-		padding: 0 4px;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding-bottom: var(--sab);
 	}
 
-	.seg[aria-label="Priority"] button.on {
-		background: var(--m-thumb);
-		color: var(--m-label);
+	.m-sheet-head {
+		position: relative;
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		min-height: 56px;
+		padding: 8px 8px 0;
+		touch-action: none;
+	}
+
+	.m-sheet-head > :last-child {
+		justify-self: end;
+	}
+
+	.m-sheet-head h2 {
+		margin: 0;
+		font-size: 1rem;
 		font-weight: 600;
-		box-shadow:
-			0 3px 8px rgb(0 0 0 / 12%),
-			0 3px 1px rgb(0 0 0 / 4%);
 	}
 
-	.seg[aria-label="Priority"] button + button {
-		border-left: 0;
+	/* --------------------------------------------------------------- session */
+
+	.session.mobile {
+		background: var(--m-plain);
+		font-size: 1rem;
 	}
 
-	/* Checkboxes in shared forms read as iOS switches. */
-	.check input[type="checkbox"] {
-		-webkit-appearance: none;
-		appearance: none;
+	.session.mobile .ds-scroller {
+		background: var(--ds-bg);
+	}
+
+	@keyframes m-pulse {
+		50% {
+			opacity: 0.35;
+			transform: scale(0.8);
+		}
+	}
+
+	@keyframes m-pop {
+		from {
+			opacity: 0;
+			transform: scale(0.92);
+		}
+	}
+
+	.session.mobile .text-sm {
+		font-size: 1rem;
+		line-height: 1.412;
+	}
+
+	.session.mobile .text-xs {
+		font-size: 0.765rem;
+	}
+
+	/* Code blocks: readable on narrow phone screens. */
+	.session.mobile pre {
+		font-size: 0.706rem;
+		line-height: 1.55;
+	}
+
+	/* The Markdown table scrolls in its wrapper; the table itself stays a table
+   (display: block shrank it inside its frame). */
+	.session.mobile table {
+		font-size: 0.882rem;
+	}
+
+	.session.mobile .banner {
+		border: 0;
+		border-radius: 12px;
+		padding: 12px 14px;
+		font-size: 0.882rem;
+		background: var(--m-cell-2);
+		color: var(--m-label);
+	}
+
+	.session.mobile .banner.warn {
+		background: var(--m-orange-soft);
+	}
+
+	.session.mobile .banner.error {
+		background: var(--m-red-soft);
+	}
+
+	/* --------------------------------------------------------------- composer */
+
+	.m-composer {
 		position: relative;
 		flex: none;
-		width: 51px;
-		height: 31px;
-		margin: 0;
-		border-radius: 16px;
-		/* Off: 3:1 against the cell, like the Konsta switches (ui/rows.tsx). */
-		background: var(--ds-switch-off);
-		transition: background 0.25s ease;
+		padding: 6px calc(10px + var(--sar))
+			max(calc(var(--sab) + 2px), calc(var(--kb, 0px) + 8px))
+			calc(10px + var(--sal));
+		border-top: var(--hair) solid var(--m-sep);
+		background: var(--m-bar);
+		-webkit-backdrop-filter: saturate(150%) blur(12px);
+		backdrop-filter: saturate(150%) blur(12px);
 	}
 
-	.check input[type="checkbox"]::after {
-		content: "";
-		position: absolute;
-		top: 2px;
-		left: 2px;
-		width: 27px;
-		height: 27px;
+	.m-composer .m-prompt {
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+		width: 100%;
+	}
+
+	.m-composer .m-prompt > div {
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+		flex: 1;
+		min-width: 0;
+		height: auto;
+		border: 0;
+		border-radius: 0;
+		background: none;
+		box-shadow: none;
+		padding: 0;
+	}
+
+	.m-composer .m-prompt > div:focus-within {
+		box-shadow: none;
+		border: 0;
+	}
+
+	.composer.m-composer .composer-input {
+		flex: 1;
+		min-width: 0;
+		min-height: 36px;
+		max-height: 132px;
+		padding: 7px 40px 7px 14px;
+		border: var(--hair) solid var(--m-sep);
+		border-radius: 18px;
+		background: var(--m-plain);
+		/* A smaller input makes iOS zoom the entire conversation on focus. */
+		font-size: max(16px, 1rem);
+		line-height: 1.3;
+		color: var(--m-label);
+		box-shadow: none;
+		resize: none;
+	}
+
+	.m-composer .composer-input:focus,
+	.m-composer .composer-input:focus-visible {
+		outline: none;
+		box-shadow: none;
+		border-color: var(--m-sep);
+	}
+
+	.m-composer .composer-input::placeholder {
+		color: var(--m-label-3);
+	}
+
+	.m-send {
+		position: relative;
+		z-index: 1;
+		flex: none;
+		align-self: flex-end;
+		/* Over the field's right end, 3px in: the 8px gap + 30px + 3px. */
+		margin: 0 3px 3px -41px;
+		width: 30px;
+		height: 30px;
+		min-width: 0;
+		padding: 0;
+		border: 0;
 		border-radius: 50%;
-		background: #fff;
-		box-shadow:
-			0 3px 8px rgb(0 0 0 / 15%),
-			0 3px 1px rgb(0 0 0 / 6%);
-		transition: transform 0.3s var(--m-ease);
+		background: var(--m-tint-fill);
+		color: #fff;
+		transition:
+			transform 0.2s var(--m-ease),
+			opacity 0.2s ease;
 	}
 
-	.check input[type="checkbox"]:checked {
-		background: var(--m-green-fill);
+	/* Beats the shadcn button's own colors (white in dark mode). */
+	.m-send:disabled,
+	.m-prompt .m-send:disabled {
+		background: var(--m-fill);
+		color: var(--m-label-3);
+		opacity: 1;
 	}
 
-	.check input[type="checkbox"]:checked::after {
-		transform: translateX(20px);
+	.m-send:active:not(:disabled) {
+		transform: scale(0.88);
 	}
-}
 
-/* Facet picker: a pushed page inside the sheet, iOS selection list. */
-.m-builder .facet-picker {
-	position: absolute;
-	inset: 0;
-	z-index: 5;
-	display: flex;
-	flex-direction: column;
-	background: var(--m-bg);
-	animation: m-push-in 0.45s var(--m-ease) both;
-}
+	.m-prio {
+		position: relative;
+		flex: none;
+	}
 
-.m-builder .facet-picker .builder-header {
-	display: grid;
-	grid-template-columns: 1fr auto 1fr;
-	align-items: center;
-	border: 0;
-	padding: 10px 8px 2px;
-}
+	.m-prio-btn {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 36px;
+		height: 36px;
+		border: 0;
+		border-radius: 50%;
+		background: var(--m-fill-3);
+		color: var(--m-label-2);
+	}
 
-.m-builder .facet-picker .builder-header h1 {
-	margin: 0;
-	font-size: 1rem;
-	font-weight: 600;
-}
+	.m-prio-btn.p-urgent {
+		color: var(--m-orange-text);
+		background: var(--m-orange-soft);
+	}
 
-.m-builder .facet-picker .search-box {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	height: 36px;
-	margin: 8px calc(var(--m-gutter) + var(--sar)) 12px
-		calc(var(--m-gutter) + var(--sal));
-	padding: 0 8px;
-	border: 0;
-	border-radius: 10px;
-	background: var(--m-fill-3);
-	color: var(--m-label-2);
-}
+	.m-prio-btn.p-fyi {
+		color: var(--m-indigo);
+	}
 
-.m-builder .facet-picker .search-box input {
-	flex: 1;
-	border: 0;
-	background: none;
-	outline: none;
-	font-size: 1rem;
-	color: var(--m-label);
-}
+	.m-prio-btn:active {
+		opacity: 0.6;
+	}
 
-.m-builder .picker-list {
-	flex: 1;
-	min-height: 0;
-	overflow-y: auto;
-	margin: 0 calc(var(--m-gutter) + var(--sar)) 0
-		calc(var(--m-gutter) + var(--sal));
-	padding: 0 0 calc(var(--sab) + 16px);
-	list-style: none;
-}
+	.m-prio-dot {
+		position: absolute;
+		top: 3px;
+		right: 3px;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--m-tint-fill);
+		box-shadow: 0 0 0 2px var(--m-bar-solid);
+	}
 
-.m-builder .picker-list li {
-	background: var(--m-cell);
-}
+	.m-composer .receipt-line,
+	.m-composer > .muted,
+	.m-composer > .error {
+		margin: 6px 6px 0;
+		font-size: 0.765rem;
+	}
 
-.m-builder .picker-list li:first-child {
-	border-radius: 12px 12px 0 0;
-}
+	.m-composer .receipt-line .mono {
+		font-family: inherit;
+		font-weight: 600;
+	}
 
-.m-builder .picker-list li:last-child {
-	border-radius: 0 0 12px 12px;
-}
+	/* -------------------------------------------------------------- approval */
 
-.m-builder .picker-row {
-	position: relative;
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	min-height: 44px;
-	padding: 0 16px;
-	border: 0;
-	font-size: 1rem;
-}
+	.m-approval {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		background: var(--m-bg);
+		font-size: 1rem;
+	}
 
-.m-builder .picker-list li + li .picker-row::before {
-	content: "";
-	position: absolute;
-	top: 0;
-	left: 16px;
-	right: 0;
-	border-top: var(--hair) solid var(--m-sep);
-}
+	.m-countdown {
+		justify-self: start;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-left: 8px;
+		padding: 4px 10px;
+		border-radius: 14px;
+		background: var(--m-fill-3);
+		/* Secondary text on a fill: the AA secondary (iOS's grey is 4:1 here). */
+		color: var(--ds-text-2, var(--m-label-2));
+		font-size: 0.765rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
 
-.m-builder .picker-row:active {
-	background: var(--m-fill-3);
-}
+	.m-countdown.soon {
+		background: var(--ds-danger-soft, var(--m-red-soft));
+		color: var(--ds-danger-text, var(--m-red));
+	}
 
-.m-builder .picker-row input {
-	order: 3;
-	-webkit-appearance: none;
-	appearance: none;
-	width: 22px;
-	height: 22px;
-	margin: 0;
-	border: 0;
-	background: none;
-}
+	.m-countdown.done {
+		visibility: hidden;
+	}
 
-.m-builder .picker-row input:checked {
-	background: var(--m-tint);
-	-webkit-mask:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E")
-		center / 20px no-repeat;
-	mask:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E")
-		center / 20px no-repeat;
-}
+	.m-ap-body {
+		padding-bottom: 12px;
+	}
 
-.m-builder .picker-row .name {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
+	.m-ap-actions {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px calc(var(--m-gutter) + var(--sar))
+			max(calc(var(--sab) + 4px), 16px) calc(var(--m-gutter) + var(--sal));
+		border-top: var(--hair) solid var(--m-sep);
+		background: var(--m-bar);
+		-webkit-backdrop-filter: saturate(150%) blur(12px);
+		backdrop-filter: saturate(150%) blur(12px);
+	}
 
-.m-builder .picker-row .fcount {
-	color: var(--m-label-2);
-	font-variant-numeric: tabular-nums;
-	font-size: 0.941rem;
-}
+	.m-ap-actions--inline {
+		padding: 8px 0 0;
+		border-top: 0;
+		background: transparent;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
 
-@media (max-width: 1023px), (pointer: coarse) {
-	.receipts.full {
+	.m-ap-row {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 10px;
+	}
+
+	.m-ap-row .m-btn {
+		padding: 0 10px;
+	}
+
+	.m-ap-note {
+		margin: 0;
+		font-size: 0.824rem;
+		line-height: 1.4;
+		color: var(--m-label-2);
+		text-align: center;
+	}
+
+	.m-ap-note.warn {
+		color: var(--m-orange-text);
+	}
+
+	.m-faceid {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 6px;
+		margin: 0;
+		font-size: 0.882rem;
+		color: var(--m-tint);
+	}
+
+	.m-faceid svg {
+		animation: m-pulse 1.4s ease-in-out infinite;
+	}
+
+	/* While the Face ID step shows its glyph, the buttons below drop theirs:
+   one Face ID mark on screen, not two stacked. */
+	.m-approval:has(.m-faceid) .m-btn > .faceid-mark {
+		display: none;
+	}
+
+	.m-deny {
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
 	}
 
-	.receipts .progress {
-		height: 8px;
-		border-radius: 4px;
-		background: var(--m-fill-3);
-		overflow: hidden;
+	.m-deny textarea {
+		width: 100%;
+		min-height: 44px;
+		padding: 10px 12px;
+		border: 0;
+		border-radius: 10px;
+		background: var(--m-cell);
+		color: var(--m-label);
+		font-size: 1rem;
+		resize: none;
 	}
 
-	.receipt-summary {
-		margin: 0;
-		font-size: 0.882rem;
+	.m-outcome {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		color: var(--m-green);
+		animation: m-pop 0.35s var(--m-ease) both;
+	}
+
+	.m-outcome.denied {
+		color: var(--m-red);
+	}
+
+	.m-outcome .outcome {
+		margin: 0 0 6px;
+		font-size: 1rem;
 		font-weight: 600;
 		color: var(--m-label);
-		font-variant-numeric: tabular-nums;
+		text-align: center;
 	}
 
-	.receipt-actions {
+	.m-approval > .m-sheet-head {
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		gap: 0;
+		margin: 0;
+		padding: 10px 8px 4px;
+		color: var(--m-label);
+	}
+
+	.m-approval > .m-sheet-head h2 {
+		color: var(--m-label);
+	}
+
+	/* --------------------------------------------------------------- builder */
+
+	.m-builder {
+		position: relative;
 		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+		width: 100%;
+		height: auto;
+		border: 0;
+		border-radius: 0;
+		background: var(--m-bg);
+		box-shadow: none;
+		font-size: 1rem;
 	}
 
-	.receipt-actions .btn {
-		min-height: 32px;
+	.m-builder > .builder-header {
+		display: grid;
 		border: 0;
-		border-radius: 16px;
+		padding: 10px 8px 2px;
+	}
+
+	.m-builder > .builder-header h1 {
+		font-size: 1rem;
+		font-weight: 600;
+		margin: 0;
+	}
+
+	/* Scrolling body: everything between the header and the compose dock. */
+
+	.m-builder .facet-name {
+		font-size: 0.765rem;
+		font-weight: 400;
+		letter-spacing: 0.02em;
+		text-transform: uppercase;
+		color: var(--m-label-2);
+	}
+
+	/* Facet values: one row of chips that scrolls sideways. */
+	.m-builder .facet-values {
+		display: flex;
+		flex-wrap: nowrap;
+		gap: 8px;
+		overflow-x: auto;
+		padding: 0 calc(var(--m-gutter) + var(--sar)) 2px
+			calc(var(--m-gutter) + var(--sal));
+		scrollbar-width: none;
+		&::-webkit-scrollbar {
+			display: none;
+		}
+		& > .muted {
+			flex: none;
+			align-self: center;
+			font-size: 0.765rem;
+			color: var(--m-label-2);
+			padding-right: 16px;
+		}
+	}
+
+	.m-builder .fchip {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 34px;
 		padding: 0 14px;
-		background: var(--m-tint-soft);
-		color: var(--m-tint);
-		font-size: 0.824rem;
+		border: 0;
+		border-radius: 17px;
+		background: var(--m-cell);
+		color: var(--m-label);
+		font-size: 0.882rem;
+		white-space: nowrap;
+		&:active {
+			opacity: 0.6;
+		}
+		& .fcount {
+			color: var(--m-label-2);
+			font-variant-numeric: tabular-nums;
+		}
+		&.on {
+			background: var(--m-tint-fill);
+			color: #fff;
+			& .fcount {
+				color: rgb(255 255 255 / 80%);
+			}
+		}
+	}
+
+	.m-builder .validity {
+		padding: 0 16px;
+		color: var(--m-label-2);
+		&.bad {
+			color: var(--m-red);
+		}
+	}
+
+	/* iOS segmented control for the shared priority picker on the phone. */
+	@media (max-width: 1023px), (pointer: coarse) {
+		.seg[aria-label="Priority"] {
+			display: grid;
+			grid-auto-flow: column;
+			grid-auto-columns: 1fr;
+			height: 32px;
+			padding: 2px;
+			border: 0;
+			border-radius: 9px;
+			background: var(--m-fill-3);
+			gap: 0;
+		}
+
+		.seg[aria-label="Priority"] button {
+			min-height: 0;
+			border: 0;
+			border-radius: 7px;
+			background: none;
+			color: var(--m-label);
+			font-size: 0.765rem;
+			font-weight: 500;
+			padding: 0 4px;
+		}
+
+		.seg[aria-label="Priority"] button.on {
+			background: var(--m-thumb);
+			color: var(--m-label);
+			font-weight: 600;
+			box-shadow:
+				0 3px 8px rgb(0 0 0 / 12%),
+				0 3px 1px rgb(0 0 0 / 4%);
+		}
+
+		.seg[aria-label="Priority"] button + button {
+			border-left: 0;
+		}
+
+		/* Checkboxes in shared forms read as iOS switches. */
+		.check input[type="checkbox"] {
+			-webkit-appearance: none;
+			appearance: none;
+			position: relative;
+			flex: none;
+			width: 51px;
+			height: 31px;
+			margin: 0;
+			border-radius: 16px;
+			/* Off: 3:1 against the cell, like the Konsta switches (ui/rows.tsx). */
+			background: var(--ds-switch-off);
+			transition: background 0.25s ease;
+		}
+
+		.check input[type="checkbox"]::after {
+			content: "";
+			position: absolute;
+			top: 2px;
+			left: 2px;
+			width: 27px;
+			height: 27px;
+			border-radius: 50%;
+			background: #fff;
+			box-shadow:
+				0 3px 8px rgb(0 0 0 / 15%),
+				0 3px 1px rgb(0 0 0 / 6%);
+			transition: transform 0.3s var(--m-ease);
+		}
+
+		.check input[type="checkbox"]:checked {
+			background: var(--m-green-fill);
+		}
+
+		.check input[type="checkbox"]:checked::after {
+			transform: translateX(20px);
+		}
+	}
+
+	/* Facet picker: a pushed page inside the sheet, iOS selection list. */
+	.m-builder .facet-picker {
+		position: absolute;
+		inset: 0;
+		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		background: var(--m-bg);
+		animation: m-push-in 0.45s var(--m-ease) both;
+	}
+
+	.m-builder .facet-picker .builder-header {
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		border: 0;
+		padding: 10px 8px 2px;
+	}
+
+	.m-builder .facet-picker .builder-header h1 {
+		margin: 0;
+		font-size: 1rem;
 		font-weight: 600;
 	}
 
-	.receipt-rows,
-	.replies {
-		list-style: none;
-		margin: 6px 0 0;
-		padding: 0;
-		border-radius: 12px;
-		background: var(--m-cell);
-		overflow: hidden;
+	.m-builder .facet-picker .search-box {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 36px;
+		margin: 8px calc(var(--m-gutter) + var(--sar)) 12px
+			calc(var(--m-gutter) + var(--sal));
+		padding: 0 8px;
+		border: 0;
+		border-radius: 10px;
+		background: var(--m-fill-3);
+		color: var(--m-label-2);
 	}
 
-	.receipt-rows li,
-	.replies li {
+	.m-builder .facet-picker .search-box input {
+		flex: 1;
+		border: 0;
+		background: none;
+		outline: none;
+		font-size: 1rem;
+		color: var(--m-label);
+	}
+
+	.m-builder .picker-list {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		margin: 0 calc(var(--m-gutter) + var(--sar)) 0
+			calc(var(--m-gutter) + var(--sal));
+		padding: 0 0 calc(var(--sab) + 16px);
+		list-style: none;
+	}
+
+	.m-builder .picker-list li {
+		background: var(--m-cell);
+	}
+
+	.m-builder .picker-list li:first-child {
+		border-radius: 12px 12px 0 0;
+	}
+
+	.m-builder .picker-list li:last-child {
+		border-radius: 0 0 12px 12px;
+	}
+
+	.m-builder .picker-row {
 		position: relative;
 		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 6px;
-		padding: 11px 16px;
-		font-size: 0.882rem;
+		align-items: center;
+		gap: 12px;
+		min-height: 44px;
+		padding: 0 16px;
+		border: 0;
+		font-size: 1rem;
 	}
 
-	.receipt-rows li + li::before,
-	.replies li + li::before {
+	.m-builder .picker-list li + li .picker-row::before {
 		content: "";
 		position: absolute;
 		top: 0;
@@ -1056,409 +961,519 @@
 		border-top: var(--hair) solid var(--m-sep);
 	}
 
-	.receipt-rows .mono,
-	.replies .mono {
-		font-family: inherit;
-		font-size: 0.941rem;
-		font-weight: 500;
-		color: var(--m-label);
-	}
-
-	.receipt-rows .rstate {
-		margin-left: auto;
-		font-size: 0.824rem;
-	}
-
-	.replies .reply {
-		flex-basis: 100%;
-		color: var(--m-label);
-	}
-
-	.confirm-inline {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-		padding: 10px 12px;
-		border: 0;
-		border-radius: 12px;
-		background: var(--m-cell);
-		font-size: 0.882rem;
-	}
-
-	.confirm-inline .btn {
-		min-height: 34px;
-		border: 0;
-		border-radius: 17px;
-		padding: 0 14px;
+	.m-builder .picker-row:active {
 		background: var(--m-fill-3);
-		color: var(--m-tint);
-		font-weight: 600;
 	}
 
-	.confirm-inline .btn.primary {
-		background: var(--m-tint-fill);
-		color: #fff;
-	}
-
-	/* ------------------------------------------- needs you, empty, failure */
-
-	/* Failure and first-run: full screen, centered, calm. */
-	.failure,
-	.first-run {
-		justify-content: flex-start;
-		gap: 0;
-		min-height: 100dvh;
-		padding: calc(var(--sat) + 72px) calc(var(--m-gutter) + var(--sar))
-			calc(var(--sab) + 24px) calc(var(--m-gutter) + var(--sal));
-		background: var(--m-bg);
-		color: var(--m-label);
-		overflow-y: auto;
-	}
-
-	/* ------------------------------------------------------------ scope sheet */
-
-	.m-scope {
-		display: flex;
-		flex-direction: column;
-		min-height: 100%;
-		padding: 0;
-		background: var(--m-bg);
-	}
-
-	.m-scope-head {
-		position: sticky;
-		top: 0;
-		z-index: 2;
-		padding: 0 8px 8px;
-		background: var(--m-bg);
-	}
-
-	.m-scope-title {
-		min-width: 0;
-		max-width: 220px;
-		text-align: center;
-	}
-
-	.m-scope-title h1 {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 600;
-		line-height: 1.3;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.m-scope-title p {
-		margin: 0;
-		font-size: 0.765rem;
-		color: var(--m-label-2);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.m-scope-reason {
-		margin: 0 calc(var(--m-gutter) + var(--sar)) 12px
-			calc(var(--m-gutter) + var(--sal));
-		padding: 10px 14px;
-		border-radius: 12px;
-		background: var(--m-orange-soft);
-		color: var(--m-orange-text);
-		font-size: 0.882rem;
-	}
-
-	.m-scope .scope-toggle {
-		margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
-			calc(var(--m-gutter) + var(--sal));
-	}
-
-	/* The selector reads as the section header of the recipients. */
-	.m-scope .selector-line {
-		margin: 4px calc(var(--m-gutter) + var(--sar)) 0
-			calc(var(--m-gutter) + var(--sal));
-		padding: 0 16px 6px;
-		font-size: 0.765rem;
-		color: var(--m-label-2);
-	}
-
-	.m-scope .wake-summary {
+	.m-builder .picker-row input {
 		order: 3;
-		margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
-			calc(var(--m-gutter) + var(--sal));
-		padding: 6px 16px 0;
-		font-size: 0.765rem;
-		line-height: 1.385;
-		color: var(--m-label-2);
-	}
-
-	.m-scope .preview {
-		order: 2;
-		margin: 0 calc(var(--m-gutter) + var(--sar)) 0
-			calc(var(--m-gutter) + var(--sal));
-		padding: 0;
-		border: 0;
-		background: none;
-	}
-
-	.m-scope .preview.loading {
-		height: 264px;
-		border-radius: 12px;
-		background: var(--m-cell);
-	}
-
-	.m-scope .preview-list {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		border-radius: 12px;
-		background: var(--m-cell);
-		overflow: hidden;
-	}
-
-	.m-scope .preview-list li {
-		position: relative;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-height: 44px;
-		padding: 0 16px;
-		font-size: 1rem;
-	}
-
-	.m-scope .preview-list li + li::before {
-		content: "";
-		position: absolute;
-		top: 0;
-		right: 0;
-		left: 40px;
-		border-top: var(--hair) solid var(--m-sep);
-	}
-
-	.m-scope .preview-list .glyph {
-		flex: none;
-		width: 14px;
-	}
-
-	.m-scope .preview-list .name {
-		min-width: 0;
-		padding: 0;
-		border: 0;
-		background: none;
-		color: var(--m-label);
-		font-size: 1rem;
-		text-decoration: none;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.m-scope .preview-list .muted {
-		flex: 1;
-		min-width: 0;
-		font-size: 0.882rem;
-		color: var(--m-label-2);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.m-scope .preview-list .wake {
-		flex: none;
-		font-family: inherit;
-		font-size: 0.882rem;
-		color: var(--m-label-2);
-	}
-
-	.m-scope .preview-list .wake.w-queued {
-		color: var(--m-orange-text);
-	}
-
-	.m-scope .preview-list .wake.w-refuses {
-		color: var(--m-red);
-	}
-
-	.m-scope .preview > .muted {
-		margin: 0;
-		padding: 6px 16px 0;
-		font-size: 0.765rem;
-		color: var(--m-label-2);
-	}
-
-	.m-scope .m-composer {
-		order: 4;
-		margin-top: auto;
-		position: sticky;
-		bottom: 0;
-	}
-
-	/* ----------------------------------------- state screens (app.css .st) */
-
-	/* Boot shell, boot error, a chunk that didn't load: the same pattern as on
-	   desktop, in iOS type and colors. Only looks here; never set display on
-	   these, so [hidden] keeps working. */
-	.st {
-		gap: 8px;
-		padding: calc(var(--sat) + 24px) calc(var(--m-gutter) + var(--sar))
-			calc(var(--sab) + 24px) calc(var(--m-gutter) + var(--sal));
-		color: var(--m-label);
-		font:
-			400 1rem / 1.35 -apple-system,
-			BlinkMacSystemFont,
-			system-ui,
-			sans-serif;
-	}
-
-	.st-l-desk {
-		display: none;
-	}
-
-	.st-l-phone {
-		display: inline;
-	}
-
-	.boot-shell,
-	.boot-error,
-	#app > .st-fail {
-		background: var(--m-bg);
-	}
-
-	/* In a page: under where the bar would be, centered in what's left. */
-	.st-fail {
-		height: 100%;
-		min-height: 0;
-		overflow-y: auto;
-		background: var(--m-bg);
-	}
-
-	.st-mark,
-	.st-fail .st-mark {
-		width: 76px;
-		height: 76px;
-		margin-bottom: 16px;
-	}
-
-	.st-mark img {
-		box-shadow: var(--m-shadow);
-	}
-
-	.st-mark.is-error::after {
-		width: 28px;
-		height: 28px;
-		box-shadow: 0 0 0 3px var(--m-bg);
-		font-size: 16px;
-	}
-
-	.st-title {
-		color: var(--m-label);
-		font:
-			700 1.294rem / 1.27 -apple-system,
-			BlinkMacSystemFont,
-			system-ui,
-			sans-serif;
-		letter-spacing: 0;
-	}
-
-	.st-text {
-		max-width: 300px;
-		color: var(--m-label-2);
-		font-size: 0.941rem;
-	}
-
-	.st-boot .st-text {
-		color: var(--m-label-2);
-		font-size: 0.882rem;
-	}
-
-	.st-note {
-		color: var(--m-label-2);
-		font-size: 0.765rem;
-	}
-
-	.st-btn {
-		width: 100%;
-		max-width: 360px;
-		height: auto;
-		min-height: 50px;
-		margin-top: 20px;
-		border-radius: 12px;
-		background: var(--m-tint-fill);
-		color: #fff;
-		font:
-			600 1rem / 1 -apple-system,
-			BlinkMacSystemFont,
-			system-ui,
-			sans-serif;
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	.st-btn:active {
-		opacity: 0.7;
-	}
-
-	.st-fail.is-layer {
-		height: auto;
-		background: color-mix(in srgb, var(--m-bg) 82%, transparent);
-	}
-
-	.st-more {
-		margin-top: 4px;
-		& summary {
-			height: 44px;
-			padding: 0 12px;
-			border: 0;
-			background: transparent;
-			color: var(--m-tint);
-			font-size: 0.941rem;
-			-webkit-tap-highlight-color: transparent;
-		}
-		& > :not(summary) {
-			margin-top: 2px;
-			border-radius: 12px;
-			background: var(--m-cell);
-			color: var(--m-label-2);
-			font-size: 0.882rem;
-			line-height: 1.35;
-		}
-	}
-
-	/* The iOS 8-spoke activity indicator. */
-	.loading::after,
-	.st-spin {
-		width: 18px;
-		height: 18px;
-		border: 0;
-		border-radius: 50%;
-		background: conic-gradient(
-			from 0deg,
-			var(--m-gray) 0 4%,
-			transparent 4% 12.5%,
-			var(--m-gray) 12.5% 16.5%,
-			transparent 16.5% 25%,
-			var(--m-gray) 25% 29%,
-			transparent 29% 37.5%,
-			var(--m-gray) 37.5% 41.5%,
-			transparent 41.5% 50%,
-			var(--m-gray) 50% 54%,
-			transparent 54% 62.5%,
-			var(--m-gray) 62.5% 66.5%,
-			transparent 66.5% 75%,
-			var(--m-gray) 75% 79%,
-			transparent 79% 87.5%,
-			var(--m-gray) 87.5% 91.5%,
-			transparent 91.5% 100%
-		);
-		-webkit-mask: radial-gradient(circle, transparent 38%, #000 40%);
-		mask: radial-gradient(circle, transparent 38%, #000 40%);
-		animation: ds-rot 0.8s steps(8) infinite;
-		vertical-align: middle;
-	}
-
-	.st-spin {
+		-webkit-appearance: none;
+		appearance: none;
 		width: 22px;
 		height: 22px;
-		animation:
-			ds-rot 0.8s steps(8) infinite,
-			st-in 0.2s ease-out 0.4s forwards;
+		margin: 0;
+		border: 0;
+		background: none;
+	}
+
+	.m-builder .picker-row input:checked {
+		background: var(--m-tint);
+		-webkit-mask:
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E")
+			center / 20px no-repeat;
+		mask:
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E")
+			center / 20px no-repeat;
+	}
+
+	.m-builder .picker-row .name {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.m-builder .picker-row .fcount {
+		color: var(--m-label-2);
+		font-variant-numeric: tabular-nums;
+		font-size: 0.941rem;
+	}
+
+	@media (max-width: 1023px), (pointer: coarse) {
+		.receipts.full {
+			display: flex;
+			flex-direction: column;
+			gap: 10px;
+		}
+
+		.receipts .progress {
+			height: 8px;
+			border-radius: 4px;
+			background: var(--m-fill-3);
+			overflow: hidden;
+		}
+
+		.receipt-summary {
+			margin: 0;
+			font-size: 0.882rem;
+			font-weight: 600;
+			color: var(--m-label);
+			font-variant-numeric: tabular-nums;
+		}
+
+		.receipt-actions {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px;
+		}
+
+		.receipt-actions .btn {
+			min-height: 32px;
+			border: 0;
+			border-radius: 16px;
+			padding: 0 14px;
+			background: var(--m-tint-soft);
+			color: var(--m-tint);
+			font-size: 0.824rem;
+			font-weight: 600;
+		}
+
+		.receipt-rows,
+		.replies {
+			list-style: none;
+			margin: 6px 0 0;
+			padding: 0;
+			border-radius: 12px;
+			background: var(--m-cell);
+			overflow: hidden;
+		}
+
+		.receipt-rows li,
+		.replies li {
+			position: relative;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			gap: 6px;
+			padding: 11px 16px;
+			font-size: 0.882rem;
+		}
+
+		.receipt-rows li + li::before,
+		.replies li + li::before {
+			content: "";
+			position: absolute;
+			top: 0;
+			left: 16px;
+			right: 0;
+			border-top: var(--hair) solid var(--m-sep);
+		}
+
+		.receipt-rows .mono,
+		.replies .mono {
+			font-family: inherit;
+			font-size: 0.941rem;
+			font-weight: 500;
+			color: var(--m-label);
+		}
+
+		.receipt-rows .rstate {
+			margin-left: auto;
+			font-size: 0.824rem;
+		}
+
+		.replies .reply {
+			flex-basis: 100%;
+			color: var(--m-label);
+		}
+
+		.confirm-inline {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 8px;
+			padding: 10px 12px;
+			border: 0;
+			border-radius: 12px;
+			background: var(--m-cell);
+			font-size: 0.882rem;
+		}
+
+		.confirm-inline .btn {
+			min-height: 34px;
+			border: 0;
+			border-radius: 17px;
+			padding: 0 14px;
+			background: var(--m-fill-3);
+			color: var(--m-tint);
+			font-weight: 600;
+		}
+
+		.confirm-inline .btn.primary {
+			background: var(--m-tint-fill);
+			color: #fff;
+		}
+
+		/* ------------------------------------------- needs you, empty, failure */
+
+		/* Failure and first-run: full screen, centered, calm. */
+		.failure,
+		.first-run {
+			justify-content: flex-start;
+			gap: 0;
+			min-height: 100dvh;
+			padding: calc(var(--sat) + 72px) calc(var(--m-gutter) + var(--sar))
+				calc(var(--sab) + 24px) calc(var(--m-gutter) + var(--sal));
+			background: var(--m-bg);
+			color: var(--m-label);
+			overflow-y: auto;
+		}
+
+		/* ------------------------------------------------------------ scope sheet */
+
+		.m-scope {
+			display: flex;
+			flex-direction: column;
+			min-height: 100%;
+			padding: 0;
+			background: var(--m-bg);
+		}
+
+		.m-scope-head {
+			position: sticky;
+			top: 0;
+			z-index: 2;
+			padding: 0 8px 8px;
+			background: var(--m-bg);
+		}
+
+		.m-scope-title {
+			min-width: 0;
+			max-width: 220px;
+			text-align: center;
+		}
+
+		.m-scope-title h1 {
+			margin: 0;
+			font-size: 1rem;
+			font-weight: 600;
+			line-height: 1.3;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.m-scope-title p {
+			margin: 0;
+			font-size: 0.765rem;
+			color: var(--m-label-2);
+			font-variant-numeric: tabular-nums;
+		}
+
+		.m-scope-reason {
+			margin: 0 calc(var(--m-gutter) + var(--sar)) 12px
+				calc(var(--m-gutter) + var(--sal));
+			padding: 10px 14px;
+			border-radius: 12px;
+			background: var(--m-orange-soft);
+			color: var(--m-orange-text);
+			font-size: 0.882rem;
+		}
+
+		.m-scope .scope-toggle {
+			margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
+				calc(var(--m-gutter) + var(--sal));
+		}
+
+		/* The selector reads as the section header of the recipients. */
+		.m-scope .selector-line {
+			margin: 4px calc(var(--m-gutter) + var(--sar)) 0
+				calc(var(--m-gutter) + var(--sal));
+			padding: 0 16px 6px;
+			font-size: 0.765rem;
+			color: var(--m-label-2);
+		}
+
+		.m-scope .wake-summary {
+			order: 3;
+			margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
+				calc(var(--m-gutter) + var(--sal));
+			padding: 6px 16px 0;
+			font-size: 0.765rem;
+			line-height: 1.385;
+			color: var(--m-label-2);
+		}
+
+		.m-scope .preview {
+			order: 2;
+			margin: 0 calc(var(--m-gutter) + var(--sar)) 0
+				calc(var(--m-gutter) + var(--sal));
+			padding: 0;
+			border: 0;
+			background: none;
+		}
+
+		.m-scope .preview.loading {
+			height: 264px;
+			border-radius: 12px;
+			background: var(--m-cell);
+		}
+
+		.m-scope .preview-list {
+			margin: 0;
+			padding: 0;
+			list-style: none;
+			border-radius: 12px;
+			background: var(--m-cell);
+			overflow: hidden;
+		}
+
+		.m-scope .preview-list li {
+			position: relative;
+			display: flex;
+			align-items: center;
+			gap: 10px;
+			min-height: 44px;
+			padding: 0 16px;
+			font-size: 1rem;
+		}
+
+		.m-scope .preview-list li + li::before {
+			content: "";
+			position: absolute;
+			top: 0;
+			right: 0;
+			left: 40px;
+			border-top: var(--hair) solid var(--m-sep);
+		}
+
+		.m-scope .preview-list .glyph {
+			flex: none;
+			width: 14px;
+		}
+
+		.m-scope .preview-list .name {
+			min-width: 0;
+			padding: 0;
+			border: 0;
+			background: none;
+			color: var(--m-label);
+			font-size: 1rem;
+			text-decoration: none;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.m-scope .preview-list .muted {
+			flex: 1;
+			min-width: 0;
+			font-size: 0.882rem;
+			color: var(--m-label-2);
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.m-scope .preview-list .wake {
+			flex: none;
+			font-family: inherit;
+			font-size: 0.882rem;
+			color: var(--m-label-2);
+		}
+
+		.m-scope .preview-list .wake.w-queued {
+			color: var(--m-orange-text);
+		}
+
+		.m-scope .preview-list .wake.w-refuses {
+			color: var(--m-red);
+		}
+
+		.m-scope .preview > .muted {
+			margin: 0;
+			padding: 6px 16px 0;
+			font-size: 0.765rem;
+			color: var(--m-label-2);
+		}
+
+		.m-scope .m-composer {
+			order: 4;
+			margin-top: auto;
+			position: sticky;
+			bottom: 0;
+		}
+
+		/* ----------------------------------------- state screens (app.css .st) */
+
+		/* Boot shell, boot error, a chunk that didn't load: the same pattern as on
+	   desktop, in iOS type and colors. Only looks here; never set display on
+	   these, so [hidden] keeps working. */
+		.st {
+			gap: 8px;
+			padding: calc(var(--sat) + 24px) calc(var(--m-gutter) + var(--sar))
+				calc(var(--sab) + 24px) calc(var(--m-gutter) + var(--sal));
+			color: var(--m-label);
+			font:
+				400 1rem / 1.35 -apple-system,
+				BlinkMacSystemFont,
+				system-ui,
+				sans-serif;
+		}
+
+		.st-l-desk {
+			display: none;
+		}
+
+		.st-l-phone {
+			display: inline;
+		}
+
+		.boot-shell,
+		.boot-error,
+		#app > .st-fail {
+			background: var(--m-bg);
+		}
+
+		/* In a page: under where the bar would be, centered in what's left. */
+		.st-fail {
+			height: 100%;
+			min-height: 0;
+			overflow-y: auto;
+			background: var(--m-bg);
+		}
+
+		.st-mark,
+		.st-fail .st-mark {
+			width: 76px;
+			height: 76px;
+			margin-bottom: 16px;
+		}
+
+		.st-mark img {
+			box-shadow: var(--m-shadow);
+		}
+
+		.st-mark.is-error::after {
+			width: 28px;
+			height: 28px;
+			box-shadow: 0 0 0 3px var(--m-bg);
+			font-size: 16px;
+		}
+
+		.st-title {
+			color: var(--m-label);
+			font:
+				700 1.294rem / 1.27 -apple-system,
+				BlinkMacSystemFont,
+				system-ui,
+				sans-serif;
+			letter-spacing: 0;
+		}
+
+		.st-text {
+			max-width: 300px;
+			color: var(--m-label-2);
+			font-size: 0.941rem;
+		}
+
+		.st-boot .st-text {
+			color: var(--m-label-2);
+			font-size: 0.882rem;
+		}
+
+		.st-note {
+			color: var(--m-label-2);
+			font-size: 0.765rem;
+		}
+
+		.st-btn {
+			width: 100%;
+			max-width: 360px;
+			height: auto;
+			min-height: 50px;
+			margin-top: 20px;
+			border-radius: 12px;
+			background: var(--m-tint-fill);
+			color: #fff;
+			font:
+				600 1rem / 1 -apple-system,
+				BlinkMacSystemFont,
+				system-ui,
+				sans-serif;
+			-webkit-tap-highlight-color: transparent;
+		}
+
+		.st-btn:active {
+			opacity: 0.7;
+		}
+
+		.st-fail.is-layer {
+			height: auto;
+			background: color-mix(in srgb, var(--m-bg) 82%, transparent);
+		}
+
+		.st-more {
+			margin-top: 4px;
+			& summary {
+				height: 44px;
+				padding: 0 12px;
+				border: 0;
+				background: transparent;
+				color: var(--m-tint);
+				font-size: 0.941rem;
+				-webkit-tap-highlight-color: transparent;
+			}
+			& > :not(summary) {
+				margin-top: 2px;
+				border-radius: 12px;
+				background: var(--m-cell);
+				color: var(--m-label-2);
+				font-size: 0.882rem;
+				line-height: 1.35;
+			}
+		}
+
+		/* The iOS 8-spoke activity indicator. */
+		.loading::after,
+		.st-spin {
+			width: 18px;
+			height: 18px;
+			border: 0;
+			border-radius: 50%;
+			background: conic-gradient(
+				from 0deg,
+				var(--m-gray) 0 4%,
+				transparent 4% 12.5%,
+				var(--m-gray) 12.5% 16.5%,
+				transparent 16.5% 25%,
+				var(--m-gray) 25% 29%,
+				transparent 29% 37.5%,
+				var(--m-gray) 37.5% 41.5%,
+				transparent 41.5% 50%,
+				var(--m-gray) 50% 54%,
+				transparent 54% 62.5%,
+				var(--m-gray) 62.5% 66.5%,
+				transparent 66.5% 75%,
+				var(--m-gray) 75% 79%,
+				transparent 79% 87.5%,
+				var(--m-gray) 87.5% 91.5%,
+				transparent 91.5% 100%
+			);
+			-webkit-mask: radial-gradient(circle, transparent 38%, #000 40%);
+			mask: radial-gradient(circle, transparent 38%, #000 40%);
+			animation: ds-rot 0.8s steps(8) infinite;
+			vertical-align: middle;
+		}
+
+		.st-spin {
+			width: 22px;
+			height: 22px;
+			animation:
+				ds-rot 0.8s steps(8) infinite,
+				st-in 0.2s ease-out 0.4s forwards;
+		}
 	}
 }
 

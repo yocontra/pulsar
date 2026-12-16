@@ -1,4 +1,4 @@
-@layer theme, base, ionic, components, utilities;
+@layer theme, ionic, base, components, utilities;
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./ds.css";

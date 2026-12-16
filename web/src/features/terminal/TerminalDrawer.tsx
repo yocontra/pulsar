@@ -1,5 +1,11 @@
 import { CheckIcon, CopyIcon, Trash2Icon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import "../splits/splits.css";
 import { ApiError, api, authHeaders } from "../../api/client.ts";
 import { readSseStream } from "../../api/sse.ts";
@@ -19,211 +25,122 @@ import {
 	TERM_HEIGHT_MIN,
 	termHeight,
 } from "../../lib/splits.ts";
+import { findAgent } from "../../lib/store.ts";
 import { usePointerResize } from "../../lib/use-pointer-resize.ts";
-import { ansiClass, parseAnsi, stripAnsi } from "../../session/tools/ansi.ts";
+import { ansiClass } from "../../session/tools/ansi.ts";
+import { VtScreen, type VtSpan } from "./vt.ts";
 
-const MAX_SCROLLBACK = 2000;
-const ESC = "\u001b";
-const BEL = "\u0007";
-interface TermLine {
-	raw: string;
-	len: number;
-}
-interface TermState {
-	lines: TermLine[];
-	row: number;
-	col: number;
-	activeSgr: string;
-	pending: string;
-}
-
-const CSI_RE = new RegExp(`^${ESC}\\[([0-9;?]*)([ -/]*)([@-~])`);
-const OSC_RE = new RegExp(`^${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`);
-
-function nextEscapeLen(raw: string, i: number) {
-	const rest = raw.slice(i);
-	const m = CSI_RE.exec(rest) ?? OSC_RE.exec(rest);
-	return m ? m[0].length : Math.min(2, rest.length);
+function toCtrlByte(data: string): string | null {
+	if (data.length !== 1) return null;
+	if (data === " ") return "\x00";
+	const ch = data.toLowerCase();
+	const code = ch.charCodeAt(0);
+	if (code >= 97 && code <= 122) return String.fromCharCode(code - 96);
+	if (ch === "[") return "\x1b";
+	if (ch === "\\") return "\x1c";
+	if (ch === "]") return "\x1d";
+	if (ch === "^") return "\x1e";
+	if (ch === "_") return "\x1f";
+	return null;
 }
 
-function truncateLine(raw: string, maxCol: number): TermLine {
-	if (maxCol <= 0) return { raw: "", len: 0 };
-	let out = "",
-		count = 0,
-		i = 0;
-	while (i < raw.length && count < maxCol) {
-		if (raw[i] === ESC) {
-			const len = nextEscapeLen(raw, i);
-			if (raw[i + 1] !== "]") out += raw.slice(i, i + len);
-			i += len;
-			continue;
-		}
-		out += raw[i++];
-		count++;
-	}
-	return { raw: out, len: count };
+function modParam(e: KeyboardEvent<HTMLTextAreaElement>): number {
+	return 1 + (e.shiftKey ? 1 : 0) + (e.altKey ? 2 : 0) + (e.ctrlKey ? 4 : 0);
 }
 
-function writeCharAt(line: TermLine, col: number, ch: string): TermLine {
-	if (col >= line.len)
-		return {
-			raw: line.raw + (col > line.len ? " ".repeat(col - line.len) : "") + ch,
-			len: col + 1,
-		};
-	let out = "",
-		count = 0,
-		i = 0,
-		replaced = false;
-	while (i < line.raw.length) {
-		if (line.raw[i] === ESC) {
-			const len = nextEscapeLen(line.raw, i);
-			if (line.raw[i + 1] !== "]") out += line.raw.slice(i, i + len);
-			i += len;
-			continue;
-		}
-		if (!replaced && count === col) {
-			out += ch;
-			replaced = true;
-		} else {
-			out += line.raw[i];
-		}
-		count++;
-		i++;
-	}
-	return { raw: out, len: line.len };
-}
-
-const createTermState = (): TermState => ({
-	lines: [{ raw: "", len: 0 }],
-	row: 0,
-	col: 0,
-	activeSgr: "",
-	pending: "",
-});
-
-function applyChunk(state: TermState, chunk: string): void {
-	const input = state.pending + chunk;
-	state.pending = "";
-	const ensureRow = (r: number) => {
-		while (state.lines.length <= r)
-			state.lines.push({ raw: state.activeSgr, len: 0 });
-		while (state.lines.length > MAX_SCROLLBACK) {
-			state.lines.shift();
-			if (state.row > 0) state.row--;
-		}
-	};
-	for (let i = 0; i < input.length; ) {
-		const ch = input[i]!;
-		if (ch === ESC) {
-			const rest = input.slice(i);
-			if (rest.length === 1) {
-				state.pending = rest;
-				break;
-			}
-			const next = rest[1];
-			if (next === "[") {
-				const m = CSI_RE.exec(rest);
-				if (!m) {
-					if (rest.length < 32) {
-						state.pending = rest;
-						break;
-					}
-					i += 2;
-					continue;
-				}
-				const params = m[1] ?? "",
-					final = m[3]!;
-				i += m[0].length;
-				if (final === "m") {
-					state.activeSgr = params === "" || params === "0" ? "" : m[0];
-					ensureRow(state.row);
-					state.lines[state.row]!.raw += m[0];
-				} else if (final === "J" && (params === "2" || params === "3")) {
-					Object.assign(state, createTermState());
-				} else if (final === "H" || final === "f") {
-					const [r = 1, c = 1] = params.split(";").map((n) => Number(n) || 1);
-					state.row = Math.min(
-						Math.max(0, r - 1),
-						Math.max(0, state.lines.length - 1),
-					);
-					state.col = Math.max(0, c - 1);
-				} else if (final === "K" && (params === "" || params === "0")) {
-					ensureRow(state.row);
-					state.lines[state.row] = truncateLine(
-						state.lines[state.row]!.raw,
-						state.col,
-					);
-				}
-				continue;
-			}
-			if (next === "]") {
-				const osc = OSC_RE.exec(rest);
-				if (!osc) {
-					if (rest.length < 256) {
-						state.pending = rest;
-						break;
-					}
-					i += 2;
-					continue;
-				}
-				i += osc[0].length;
-				continue;
-			}
-			i += 2;
-			continue;
-		}
-		if (ch === "\r") state.col = 0;
-		else if (ch === "\n") {
-			state.row++;
-			state.col = 0;
-			ensureRow(state.row);
-		} else if (ch === "\b") state.col = Math.max(0, state.col - 1);
-		else if (ch === "\t") {
-			const spaces = 8 - (state.col % 8);
-			ensureRow(state.row);
-			for (let s = 0; s < spaces; s++) {
-				state.lines[state.row] = writeCharAt(
-					state.lines[state.row]!,
-					state.col,
-					" ",
-				);
-				state.col++;
-			}
-		} else if (ch >= " ") {
-			ensureRow(state.row);
-			state.lines[state.row] = writeCharAt(
-				state.lines[state.row]!,
-				state.col,
-				ch,
-			);
-			state.col++;
-		}
-		i++;
-	}
-}
-
-const CTRL_BYTES: Record<string, string> = { c: "\x03", d: "\x04", l: "\x0c" };
-const KEY_BYTES: Record<string, string> = {
-	Enter: "\r",
-	Backspace: "\x7f",
-	Tab: "\t",
-	Escape: "\x1b",
-	ArrowUp: "\x1b[A",
-	ArrowDown: "\x1b[B",
-	ArrowRight: "\x1b[C",
-	ArrowLeft: "\x1b[D",
-	Home: "\x1b[H",
-	End: "\x1b[F",
-	Delete: "\x1b[3~",
+const ARROW_CODE: Record<string, string> = {
+	ArrowUp: "A",
+	ArrowDown: "B",
+	ArrowRight: "C",
+	ArrowLeft: "D",
+	Home: "H",
+	End: "F",
 };
 
-function keyToBytes(e: React.KeyboardEvent): string | null {
-	if (e.ctrlKey && !e.metaKey && !e.altKey)
-		return e.key === "`" || e.code === "Backquote"
-			? null
-			: (CTRL_BYTES[e.key.toLowerCase()] ?? null);
-	if (e.metaKey || e.ctrlKey || e.altKey) return null;
-	return KEY_BYTES[e.key] ?? (e.key.length === 1 ? e.key : null);
+const TILDE_CODE: Record<string, number> = {
+	Insert: 2,
+	Delete: 3,
+	PageUp: 5,
+	PageDown: 6,
+	F5: 15,
+	F6: 17,
+	F7: 18,
+	F8: 19,
+	F9: 20,
+	F10: 21,
+	F11: 23,
+	F12: 24,
+};
+
+const FN_O_CODE: Record<string, string> = {
+	F1: "P",
+	F2: "Q",
+	F3: "R",
+	F4: "S",
+};
+
+function keyToBytes(
+	e: KeyboardEvent<HTMLTextAreaElement>,
+	appCursor: boolean,
+): string | null {
+	if (e.nativeEvent.isComposing) return null;
+	if (e.metaKey) return null;
+
+	const key = e.key;
+	if (key === "Dead" || key === "Process" || key === "Unidentified")
+		return null;
+
+	if (
+		e.ctrlKey &&
+		e.shiftKey &&
+		(key.toLowerCase() === "c" || key.toLowerCase() === "v")
+	) {
+		return null;
+	}
+
+	if (key === "Enter") return "\r";
+	if (key === "Backspace") return e.altKey ? "\x1b\x7f" : "\x7f";
+	if (key === "Escape") return "\x1b";
+	if (key === "Tab") return e.shiftKey ? "\x1b[Z" : "\t";
+
+	const mod = modParam(e);
+	const arrow = ARROW_CODE[key];
+	if (arrow) {
+		if (mod > 1) return `\x1b[1;${mod}${arrow}`;
+		return appCursor ? `\x1bO${arrow}` : `\x1b[${arrow}`;
+	}
+
+	const fnO = FN_O_CODE[key];
+	if (fnO) return mod > 1 ? `\x1b[1;${mod}${fnO}` : `\x1bO${fnO}`;
+
+	const tilde = TILDE_CODE[key];
+	if (tilde !== undefined) {
+		return mod > 1 ? `\x1b[${tilde};${mod}~` : `\x1b[${tilde}~`;
+	}
+
+	if (e.ctrlKey && !e.altKey) {
+		const ctrl = toCtrlByte(key);
+		if (ctrl) return ctrl;
+	}
+
+	if (e.altKey && !e.ctrlKey && key.length === 1) {
+		return `\x1b${key}`;
+	}
+
+	if (!e.ctrlKey && !e.altKey && key.length === 1) {
+		return key;
+	}
+
+	return null;
+}
+
+function vtSpanClass(s: VtSpan): string | undefined {
+	const base = ansiClass(s);
+	const parts: string[] = [];
+	if (base) parts.push(base);
+	if (s.inverse) parts.push("ansi-inv");
+	if (s.cursor) parts.push("d-term-cursor");
+	return parts.length ? parts.join(" ") : undefined;
 }
 
 function TerminalDrawerImpl({
@@ -231,9 +148,11 @@ function TerminalDrawerImpl({
 	mode,
 	nonce,
 	expectedPid,
+	mobile = false,
 	onClose,
 }: {
 	expectedPid?: number;
+	mobile?: boolean;
 	onClose?: () => void;
 	agentId: string;
 	mode: TerminalMode;
@@ -247,16 +166,23 @@ function TerminalDrawerImpl({
 	const [errorText, setErrorText] = useState<string | null>(null);
 	const [exitCode, setExitCode] = useState<number | null>(null);
 	const [copied, setCopied] = useState(false);
+	const [ctrlArmed, setCtrlArmed] = useState(false);
 	const [dims, setDims] = useState({ cols: 80, rows: 16 });
-	const [renderVer, setRenderVer] = useState(0);
+	const [, setTick] = useState(0);
 
-	const bufRef = useRef<TermState>(createTermState());
 	const screenRef = useRef<HTMLDivElement>(null);
-	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const measureRef = useRef<HTMLSpanElement>(null);
+	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const vtRef = useRef<VtScreen>(new VtScreen(80, 16));
 	const termIdRef = useRef<string | null>(null);
+	const statusRef = useRef(status);
+	statusRef.current = status;
+	const ctrlArmedRef = useRef(ctrlArmed);
+	ctrlArmedRef.current = ctrlArmed;
 	const dimsRef = useRef(dims);
 	dimsRef.current = dims;
+	const stickBottomRef = useRef(true);
+	const rafRef = useRef<number | null>(null);
 	const pendingInputRef = useRef("");
 	const inputTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
 		undefined,
@@ -265,14 +191,39 @@ function TerminalDrawerImpl({
 	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
 		undefined,
 	);
-	const bump = () => setRenderVer((v) => v + 1);
+
+	const agent = findAgent(agentId);
+	const hasTmux = Boolean(agent?.tmux);
+	const showModeToggle = !expectedPid && (hasTmux || mode === "attach");
+
+	const scheduleRender = () => {
+		const el = screenRef.current;
+		if (el) {
+			stickBottomRef.current =
+				el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+		}
+		if (rafRef.current !== null) return;
+		rafRef.current = requestAnimationFrame(() => {
+			rafRef.current = null;
+			setTick((n) => (n + 1) & 0x3fffffff);
+		});
+	};
+
+	const renderNow = () => {
+		if (rafRef.current !== null) {
+			cancelAnimationFrame(rafRef.current);
+			rafRef.current = null;
+		}
+		stickBottomRef.current = true;
+		setTick((n) => (n + 1) & 0x3fffffff);
+	};
 
 	const writes = useRef(Promise.resolve());
 	const flushInput = () => {
 		clearTimeout(inputTimerRef.current);
 		inputTimerRef.current = undefined;
-		const data = pendingInputRef.current,
-			id = termIdRef.current;
+		const data = pendingInputRef.current;
+		const id = termIdRef.current;
 		if (!data || !id) return;
 		pendingInputRef.current = "";
 		writes.current = writes.current
@@ -289,44 +240,126 @@ function TerminalDrawerImpl({
 	};
 
 	const sendInput = (data: string) => {
-		if (!data || !termIdRef.current || status !== "live") return;
+		if (!data || !termIdRef.current || statusRef.current !== "live") return;
+		stickBottomRef.current = true;
 		pendingInputRef.current += data;
-		if (data.includes("\r") || data.includes("\n") || data.includes("\x03"))
-			return flushInput();
+		if (data.includes("\r") || data.includes("\n") || data.includes("\x03")) {
+			flushInput();
+			return;
+		}
 		if (!inputTimerRef.current)
 			inputTimerRef.current = setTimeout(() => flushInput(), 12);
 	};
+
+	const sendInputRef = useRef(sendInput);
+	sendInputRef.current = sendInput;
+	vtRef.current.setReplyHandler((seq) => sendInputRef.current(seq));
+
+	const measureGrid = () => {
+		const screenEl = screenRef.current;
+		const measureEl = measureRef.current;
+		if (!screenEl || !measureEl || screenEl.clientWidth === 0) {
+			return dimsRef.current;
+		}
+		const cs = getComputedStyle(screenEl);
+		const padX =
+			(Number.parseFloat(cs.paddingLeft) || 10) +
+			(Number.parseFloat(cs.paddingRight) || 10);
+		const padY =
+			(Number.parseFloat(cs.paddingTop) || 8) +
+			(Number.parseFloat(cs.paddingBottom) || 8);
+		const charW = measureEl.getBoundingClientRect().width / 10 || 7.8;
+		const lineH =
+			Number.parseFloat(cs.lineHeight) ||
+			measureEl.getBoundingClientRect().height ||
+			(mobile ? 16 : 18);
+		const cols = Math.max(
+			20,
+			Math.min(400, Math.floor((screenEl.clientWidth - padX) / charW)),
+		);
+		const rows = Math.max(
+			5,
+			Math.min(150, Math.floor((screenEl.clientHeight - padY) / lineH)),
+		);
+		return { cols, rows };
+	};
+
+	useEffect(() => {
+		const screenEl = screenRef.current;
+		if (!screenEl) return;
+		let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+		const syncSize = () => {
+			const { cols, rows } = measureGrid();
+			const resized = vtRef.current.resize(cols, rows);
+			if (cols !== dimsRef.current.cols || rows !== dimsRef.current.rows) {
+				setDims({ cols, rows });
+			}
+			if (resized) scheduleRender();
+			const id = termIdRef.current;
+			const last = lastSentDimsRef.current;
+			if (
+				!expectedPid &&
+				id &&
+				(!last || last.cols !== cols || last.rows !== rows)
+			) {
+				clearTimeout(resizeTimer);
+				resizeTimer = setTimeout(() => {
+					lastSentDimsRef.current = { cols, rows };
+					void api.terminalResize(id, cols, rows).catch(() => {});
+				}, 100);
+			}
+		};
+		syncSize();
+		const ro = new ResizeObserver(syncSize);
+		ro.observe(screenEl);
+		return () => {
+			clearTimeout(resizeTimer);
+			ro.disconnect();
+		};
+	}, [expectedPid, mobile]);
+
+	useLayoutEffect(() => {
+		const el = screenRef.current;
+		if (el && stickBottomRef.current) {
+			el.scrollTop = el.scrollHeight;
+		}
+	});
 
 	useEffect(() => {
 		let cancelled = false;
 		const abort = new AbortController();
 		let openedId: string | null = null;
-		bufRef.current = createTermState();
 		termIdRef.current = null;
 		lastSentDimsRef.current = null;
 		pendingInputRef.current = "";
+		setCtrlArmed(false);
 		setSession(null);
 		setExitCode(null);
 		setErrorText(null);
 		setStatus("connecting");
-		bump();
+		vtRef.current.reset();
+		renderNow();
 
 		(async () => {
 			try {
-				const initial = dimsRef.current;
+				const { cols, rows } = measureGrid();
+				vtRef.current.resize(cols, rows);
+				setDims({ cols, rows });
 				const { terminal } = await api.openTerminal(agentId, {
 					mode,
 					expectedPid,
-					cols: initial.cols,
-					rows: initial.rows,
+					cols,
+					rows,
 				});
 				if (cancelled)
 					return void api.closeTerminal(terminal.id).catch(() => {});
 				openedId = terminal.id;
 				termIdRef.current = terminal.id;
-				lastSentDimsRef.current = { cols: initial.cols, rows: initial.rows };
+				lastSentDimsRef.current = { cols, rows };
 				setSession(terminal);
-				if (!expectedPid) setTimeout(() => inputRef.current?.focus(), 0);
+				if (!expectedPid && !mobile) {
+					setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0);
+				}
 
 				const res = await fetch(
 					`${API_BASE}/terminals/${encodeURIComponent(terminal.id)}/stream`,
@@ -351,19 +384,18 @@ function TerminalDrawerImpl({
 							};
 							if (ev === "ready") {
 								if (parsed.terminal) setSession(parsed.terminal);
-								if (parsed.snapshot) {
-									applyChunk(bufRef.current, parsed.snapshot);
-									bump();
-								}
+								if (parsed.snapshot) vtRef.current.write(parsed.snapshot);
 								setStatus("live");
+								renderNow();
 							} else if (ev === "data" && typeof parsed.chunk === "string") {
-								applyChunk(bufRef.current, parsed.chunk);
-								bump();
+								vtRef.current.write(parsed.chunk);
+								scheduleRender();
 							} else if (ev === "exit") {
 								exited = true;
 								termIdRef.current = null;
 								setExitCode(parsed.exitCode ?? 0);
 								setStatus("exited");
+								renderNow();
 							}
 						} catch {}
 					},
@@ -386,75 +418,24 @@ function TerminalDrawerImpl({
 			cancelled = true;
 			clearTimeout(inputTimerRef.current);
 			inputTimerRef.current = undefined;
+			if (rafRef.current !== null) {
+				cancelAnimationFrame(rafRef.current);
+				rafRef.current = null;
+			}
 			writes.current = Promise.resolve();
 			abort.abort();
 			const idToClose = openedId ?? termIdRef.current;
 			termIdRef.current = null;
 			if (idToClose) void api.closeTerminal(idToClose).catch(() => {});
 		};
-	}, [agentId, mode, nonce, expectedPid, retry]);
+	}, [agentId, mode, nonce, expectedPid, mobile, retry]);
 
-	useEffect(() => {
-		const el = screenRef.current,
-			probe = measureRef.current;
-		if (!el || !probe) return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const compute = () => {
-			const rect = el.getBoundingClientRect(),
-				pr = probe.getBoundingClientRect();
-			const cols = Math.max(
-				20,
-				Math.floor((rect.width - 20) / (pr.width > 0 ? pr.width / 10 : 7.8)),
-			);
-			const rows = Math.max(
-				4,
-				Math.floor((rect.height - 16) / (pr.height > 0 ? pr.height : 18)),
-			);
-			if (cols !== dimsRef.current.cols || rows !== dimsRef.current.rows)
-				setDims({ cols, rows });
-			const id = termIdRef.current,
-				last = lastSentDimsRef.current;
-			if (
-				!expectedPid &&
-				id &&
-				(!last || last.cols !== cols || last.rows !== rows)
-			) {
-				clearTimeout(timer);
-				timer = setTimeout(() => {
-					lastSentDimsRef.current = { cols, rows };
-					void api.terminalResize(id, cols, rows).catch(() => {});
-				}, 120);
-			}
-		};
-		compute();
-		const ro = new ResizeObserver(compute);
-		ro.observe(el);
-		return () => {
-			clearTimeout(timer);
-			ro.disconnect();
-		};
-	}, [session?.id, expectedPid]);
-
-	useEffect(() => {
-		const el = screenRef.current;
-		if (el && renderVer >= 0) el.scrollTop = el.scrollHeight;
-	}, [renderVer]);
 	useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
-	const renderedLines = useMemo(() => {
-		void renderVer;
-		return bufRef.current.lines.map((l) => parseAnsi(l.raw));
-	}, [renderVer]);
-
 	const copyBuffer = async () => {
-		if (
-			await copyText(
-				bufRef.current.lines
-					.map((l) => stripAnsi(l.raw))
-					.join("\n")
-					.trimEnd(),
-			)
-		) {
+		const selected = window.getSelection()?.toString();
+		const text = selected || vtRef.current.plainText();
+		if (await copyText(text)) {
 			setCopied(true);
 			clearTimeout(copyTimerRef.current);
 			copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
@@ -472,17 +453,50 @@ function TerminalDrawerImpl({
 		onReset: resetTermHeight,
 	});
 
+	const focusInput = () => {
+		inputRef.current?.focus({ preventScroll: true });
+	};
+
+	const upSeq = vtRef.current.appCursor ? "\x1bOA" : "\x1b[A";
+	const downSeq = vtRef.current.appCursor ? "\x1bOB" : "\x1b[B";
+	const rightSeq = vtRef.current.appCursor ? "\x1bOC" : "\x1b[C";
+	const leftSeq = vtRef.current.appCursor ? "\x1bOD" : "\x1b[D";
+
+	const accessoryKeys =
+		expectedPid && !mobile
+			? [
+					{ label: "↑", title: "ArrowUp", seq: upSeq },
+					{ label: "↓", title: "ArrowDown", seq: downSeq },
+					{ label: "Tab", title: "Tab", seq: "\t" },
+					{ label: "Esc", title: "Escape", seq: "\x1b" },
+					{ label: "Enter", title: "Enter", seq: "\r" },
+				]
+			: [
+					{ label: "Esc", title: "Escape", seq: "\x1b" },
+					{ label: "Tab", title: "Tab", seq: "\t" },
+					{ label: "Ctrl+C", title: "Interrupt", seq: "\x03" },
+					{ label: "↑", title: "Arrow Up", seq: upSeq },
+					{ label: "↓", title: "Arrow Down", seq: downSeq },
+					{ label: "←", title: "Arrow Left", seq: leftSeq },
+					{ label: "→", title: "Arrow Right", seq: rightSeq },
+					{ label: "Enter", title: "Enter", seq: "\r" },
+				];
+
+	const renderedLines = vtRef.current.renderLines(status === "live");
+
 	return (
 		<section
-			className="d-term-drawer relative z-[2] flex-none flex flex-col min-h-[180px] max-h-[68vh] border-t border-[var(--ds-border-strong)] bg-[var(--ds-term-bg)] text-[var(--ds-term-text)]"
+			className={`d-term-drawer${mobile ? " is-mobile" : ""} relative z-[2] ${mobile ? "flex-1 min-h-0" : "flex-none min-h-[180px]"} flex flex-col border-t border-[var(--ds-border-strong)] bg-[var(--ds-term-bg)] text-[var(--ds-term-text)]`}
 			aria-label="Integrated terminal"
 			style={
-				expectedPid
-					? { height: "55dvh", maxHeight: "60dvh" }
-					: { height: `${termHeight.value}px` }
+				mobile
+					? undefined
+					: expectedPid
+						? { height: "55dvh", maxHeight: "60dvh" }
+						: { height: `${termHeight.value}px` }
 			}
 		>
-			{!expectedPid && (
+			{!expectedPid && !mobile && (
 				<div
 					role="separator"
 					className="d-term-resizer"
@@ -492,45 +506,50 @@ function TerminalDrawerImpl({
 				/>
 			)}
 			<div
-				className="d-term-bar flex flex-wrap items-center gap-x-1.5 gap-y-1 py-[5px] px-2.5 bg-[var(--ds-surface-2)] text-[var(--ds-text)] border-b border-[var(--ds-border)] flex-none min-w-0"
+				className={`d-term-bar flex ${mobile ? "flex-nowrap" : "flex-wrap"} items-center gap-x-1.5 gap-y-1 py-1.5 px-2.5 bg-[var(--ds-surface-2)] text-[var(--ds-text)] border-b border-[var(--ds-border)] flex-none min-w-0`}
 				role="toolbar"
 				aria-label="Terminal controls"
 			>
-				{!expectedPid && (
-					<div
-						className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] border border-[var(--ds-border)] flex-none"
-						role="group"
-						aria-label="Terminal mode"
-					>
-						{(
-							[
-								["attach", "Attach", "Attach to agent terminal"],
-								["shell", "Shell", "Open interactive shell"],
-							] as const
-						).map(([m, label, title]) => (
-							<button
-								key={m}
-								type="button"
-								className={`d-btn ghost sm${mode === m ? " is-active" : ""}`}
-								aria-pressed={mode === m}
-								title={title}
-								onClick={() => openTerminalDrawer(agentId, m)}
-							>
-								{label}
-							</button>
-						))}
-					</div>
-				)}
+				{!expectedPid &&
+					(showModeToggle ? (
+						<div
+							className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] border border-[var(--ds-border)] flex-none"
+							role="group"
+							aria-label="Terminal mode"
+						>
+							{(
+								[
+									["attach", "Attach", "Attach to agent terminal"],
+									["shell", "Shell", "Open interactive shell"],
+								] as const
+							).map(([m, label, title]) => (
+								<button
+									key={m}
+									type="button"
+									className={`d-btn ghost sm${mode === m ? " is-active" : ""}`}
+									aria-pressed={mode === m}
+									title={title}
+									onClick={() => openTerminalDrawer(agentId, m)}
+								>
+									{label}
+								</button>
+							))}
+						</div>
+					) : (
+						<span className="ds-pill flex-none">Shell</span>
+					))}
 				<span
-					className="text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-2)] ds-ellipsis min-w-0"
+					className={`${mobile ? "flex-1 " : ""}text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-2)] ds-ellipsis min-w-0`}
 					title={session?.cwd ?? undefined}
 				>
-					{session?.agentName ?? "Terminal"}
+					{session?.agentName ?? agent?.name ?? "Terminal"}
 					{session?.cwd ? ` · ${session.cwd}` : ""}
 				</span>
-				<span className="text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
-					{dims.cols}×{dims.rows}
-				</span>
+				{!mobile && (
+					<span className="text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
+						{dims.cols}×{dims.rows}
+					</span>
+				)}
 				{status === "exited" && exitCode !== null && (
 					<span
 						className={`ds-pill whitespace-nowrap flex-none ${exitCode === 0 ? "ds-tone-ok" : "ds-tone-danger"}`}
@@ -539,45 +558,26 @@ function TerminalDrawerImpl({
 						Exited {exitCode}
 					</span>
 				)}
-				<span className="spacer" />
-				{expectedPid ? (
-					<div className="flex flex-wrap gap-1">
-						{[
-							["ArrowUp", "↑"],
-							["ArrowDown", "↓"],
-							["Tab", "Tab"],
-							["Escape", "Esc"],
-							["Enter", "Enter"],
-						].map(([key, label]) => (
+				{!mobile && <span className="spacer" />}
+				{!expectedPid && (
+					<>
+						{!mobile && (
 							<button
 								type="button"
-								className="btn min-h-11 min-w-11"
-								key={key}
-								aria-label={key}
+								className="d-btn sm"
 								disabled={status !== "live"}
-								onClick={() => sendInput(KEY_BYTES[key!]!)}
+								title="Send Ctrl+C interrupt"
+								onClick={() => {
+									sendInput("\x03");
+									focusInput();
+								}}
 							>
-								{label}
+								Ctrl+C
 							</button>
-						))}
-					</div>
-				) : (
-					<>
+						)}
 						<button
 							type="button"
-							className="d-btn ghost sm"
-							disabled={status !== "live"}
-							title="Send Ctrl+C interrupt"
-							onClick={() => {
-								sendInput("\x03");
-								inputRef.current?.focus();
-							}}
-						>
-							Ctrl+C
-						</button>
-						<button
-							type="button"
-							className="d-btn ghost sm"
+							className="d-btn sm"
 							title="Copy terminal output"
 							onClick={() => void copyBuffer()}
 						>
@@ -590,12 +590,12 @@ function TerminalDrawerImpl({
 						</button>
 						<button
 							type="button"
-							className="d-btn ghost sm"
+							className="d-btn sm"
 							title="Clear terminal screen"
 							onClick={() => {
-								bufRef.current = createTermState();
-								bump();
-								inputRef.current?.focus();
+								vtRef.current.clear();
+								renderNow();
+								focusInput();
 							}}
 						>
 							<Trash2Icon aria-hidden="true" />
@@ -605,7 +605,7 @@ function TerminalDrawerImpl({
 				)}
 				<button
 					type="button"
-					className="d-btn ghost sm icon"
+					className="d-btn sm icon"
 					aria-label="Close terminal"
 					title="Close terminal"
 					onClick={onClose ?? closeTerminalDrawer}
@@ -616,13 +616,11 @@ function TerminalDrawerImpl({
 			<div
 				className="d-term-screen"
 				ref={screenRef}
-				onPointerUp={() =>
-					!window.getSelection()?.toString() && inputRef.current?.focus()
-				}
+				onPointerUp={() => !window.getSelection()?.toString() && focusInput()}
 			>
 				<span
 					ref={measureRef}
-					className="absolute invisible pointer-events-none whitespace-pre font-mono text-[length:var(--ds-text-code)] leading-[18px]"
+					className="absolute invisible pointer-events-none whitespace-pre font-mono"
 					aria-hidden="true"
 				>
 					MMMMMMMMMM
@@ -641,41 +639,88 @@ function TerminalDrawerImpl({
 							!e.metaKey &&
 							!e.altKey &&
 							(e.key === "`" || e.code === "Backquote")
-						)
+						) {
 							return;
-						const bytes = keyToBytes(e);
+						}
+						if (
+							ctrlArmedRef.current &&
+							!e.ctrlKey &&
+							!e.metaKey &&
+							!e.altKey &&
+							e.key.length === 1
+						) {
+							const ctrl = toCtrlByte(e.key);
+							setCtrlArmed(false);
+							if (ctrl) {
+								e.preventDefault();
+								sendInput(ctrl);
+								return;
+							}
+						}
+						const bytes = keyToBytes(e, vtRef.current.appCursor);
 						if (bytes !== null) {
 							e.preventDefault();
 							sendInput(bytes);
 						}
 					}}
 					onInput={(e) => {
+						if (
+							e.nativeEvent instanceof InputEvent &&
+							e.nativeEvent.isComposing
+						)
+							return;
 						const el = e.currentTarget;
-						if (el.value) {
-							sendInput(el.value);
-							el.value = "";
+						let val = el.value;
+						if (!val) return;
+						el.value = "";
+						if (ctrlArmedRef.current) {
+							setCtrlArmed(false);
+							if (val.length === 1) {
+								const ctrl = toCtrlByte(val);
+								if (ctrl) val = ctrl;
+							}
 						}
+						sendInput(val);
+					}}
+					onCompositionEnd={(e) => {
+						const el = e.currentTarget;
+						const val = el.value || e.data;
+						el.value = "";
+						if (val) sendInput(val);
 					}}
 					onPaste={(e) => {
 						const text = e.clipboardData.getData("text");
 						if (text) {
 							e.preventDefault();
-							sendInput(text);
+							sendInput(
+								vtRef.current.bracketedPaste
+									? `\x1b[200~${text}\x1b[201~`
+									: text,
+							);
 						}
 					}}
 				/>
 				{errorText ? (
 					<div
-						className="flex items-center gap-2.5 text-[var(--ds-danger-text)] bg-[var(--ds-danger-soft)] px-3 py-2 rounded-[var(--ds-radius-md)] font-sans text-[length:var(--ds-text-secondary)]"
+						className="m-1 flex flex-wrap items-center gap-2.5 text-[var(--ds-danger-text)] bg-[var(--ds-danger-soft)] px-3 py-2.5 rounded-[var(--ds-radius-md)] font-sans text-[length:var(--ds-text-secondary)]"
 						role="alert"
 					>
-						<span>{errorText}</span>
+						<span className="flex-1 min-w-0">{errorText}</span>
+						{!expectedPid && mode === "attach" && (
+							<button
+								type="button"
+								className="d-btn primary sm"
+								onClick={() => openTerminalDrawer(agentId, "shell")}
+							>
+								Switch to Shell
+							</button>
+						)}
 						<button
 							type="button"
 							className="d-btn sm"
 							title="Retry opening terminal"
 							onClick={() =>
-								expectedPid
+								expectedPid || mobile
 									? setRetry((n) => n + 1)
 									: openTerminalDrawer(agentId, mode)
 							}
@@ -685,30 +730,57 @@ function TerminalDrawerImpl({
 					</div>
 				) : (
 					<div
-						className="d-term-lines min-w-0 whitespace-pre-wrap break-words select-text"
+						className="d-term-lines min-w-0 whitespace-pre select-text"
 						role="log"
 						aria-live="off"
 					>
-						{renderedLines.map((spans, idx) => (
-							<div key={idx} className="min-h-[18px]">
-								{spans.length === 0
+						{renderedLines.map((line, idx) => (
+							<div key={idx}>
+								{line.spans.length === 0
 									? "\u00a0"
-									: spans.map((s, j) => (
-											<span key={j} className={ansiClass(s) || undefined}>
+									: line.spans.map((s, j) => (
+											<span key={j} className={vtSpanClass(s)}>
 												{s.text}
 											</span>
 										))}
-								{idx === bufRef.current.row && status === "live" && (
-									<span
-										className="inline-block w-[7px] h-[14px] align-text-bottom bg-[var(--ds-term-text)] opacity-85 ml-px"
-										aria-hidden="true"
-									/>
-								)}
 							</div>
 						))}
 					</div>
 				)}
 			</div>
+			{(mobile || expectedPid) && (
+				<div className="d-term-keys" role="toolbar" aria-label="Terminal keys">
+					{mobile && (
+						<button
+							type="button"
+							className={`d-btn sm min-h-10${ctrlArmed ? " primary" : ""}`}
+							aria-pressed={ctrlArmed}
+							disabled={status !== "live"}
+							onClick={() => {
+								setCtrlArmed((v) => !v);
+								focusInput();
+							}}
+						>
+							Ctrl
+						</button>
+					)}
+					{accessoryKeys.map((k) => (
+						<button
+							key={k.label}
+							type="button"
+							className="d-btn sm min-h-10 min-w-10"
+							aria-label={k.title}
+							disabled={status !== "live"}
+							onClick={() => {
+								sendInput(k.seq);
+								focusInput();
+							}}
+						>
+							{k.label}
+						</button>
+					))}
+				</div>
+			)}
 		</section>
 	);
 }

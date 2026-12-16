@@ -1,3 +1,4 @@
+import { basename, dirname } from "node:path";
 import { APPROVAL_RETRY_MS, approvalAttempt, giveUpMs } from "../hook.ts";
 import { checkedSocketPath } from "../paths.ts";
 import {
@@ -21,8 +22,11 @@ interface PreToolHookInput {
 	rootConversationId?: unknown;
 	cwd?: unknown;
 	workspacePaths?: unknown;
+	artifactDirectoryPath?: unknown;
 	transcriptPath?: unknown;
 	stepIdx?: unknown;
+	mode?: unknown;
+	permissionMode?: unknown;
 	toolCall?: {
 		id?: unknown;
 		name?: unknown;
@@ -91,18 +95,32 @@ export async function antigravityPermissionHook(
 			)
 		: [];
 	const rootConversationId = str(input.rootConversationId);
+	const artifactDir = str(input.artifactDirectoryPath);
+	const effectiveWorkspacePaths = [...workspacePaths];
+	if (artifactDir) {
+		effectiveWorkspacePaths.push(artifactDir);
+		const parent = dirname(artifactDir);
+		const parentName = basename(parent);
+		if (
+			basename(artifactDir) === "artifacts" ||
+			parentName === conversationId ||
+			(rootConversationId && parentName === rootConversationId)
+		) {
+			effectiveWorkspacePaths.push(parent);
+		}
+	}
 
 	const settings = await loadAntigravityPermissionSettings({
 		cwd,
-		workspacePaths,
+		workspacePaths: effectiveWorkspacePaths,
 		...(opts.home ? { home: opts.home } : {}),
 	});
 	const check = shouldPromptAntigravityTool({
 		toolName,
 		args,
 		cwd,
-		workspacePaths,
-		mode: null,
+		workspacePaths: effectiveWorkspacePaths,
+		mode: str(input.mode) ?? str(input.permissionMode) ?? null,
 		settings,
 	});
 	if (!check.prompt) return "";
@@ -125,7 +143,7 @@ export async function antigravityPermissionHook(
 
 	const normalized = normalizeAntigravityApprovalTool(toolName, args, {
 		cwd: cwd ?? binding.cwd,
-		workspacePaths,
+		workspacePaths: effectiveWorkspacePaths,
 	});
 	const registration = antigravityCliRegistration(binding);
 	const promptId =

@@ -12,7 +12,7 @@ export const ANTIGRAVITY_HOOK_EVENTS = [
 ] as const;
 export const ANTIGRAVITY_APPROVAL_HOOK_GROUP = "pulsar-approvals";
 export const ANTIGRAVITY_APPROVAL_HOOK_MARKER = " hook antigravity-permission";
-export const ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S = 300;
+export const ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S = 86_400;
 export const ANTIGRAVITY_HOOK_TIMEOUT_SECONDS = 40;
 const MAX_CONFIG_BYTES = 256 * 1024;
 

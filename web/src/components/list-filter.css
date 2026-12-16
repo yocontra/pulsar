@@ -1,39 +1,41 @@
-.list-filter {
-	display: flex;
-	align-items: center;
-	gap: 9px;
-	color: var(--ds-text-3);
-	border-radius: var(--ds-radius-lg);
-	background: var(--ds-surface);
-	border: 1px solid var(--ds-border);
-	padding: 0 12px;
-	margin-bottom: 12px;
-	svg {
-		width: 17px;
-		flex: none;
+@layer components {
+	.list-filter {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		color: var(--ds-text-3);
+		border-radius: var(--ds-radius-lg);
+		background: var(--ds-surface);
+		border: 1px solid var(--ds-border);
+		padding: 0 12px;
+		margin-bottom: 12px;
+		svg {
+			width: 17px;
+			flex: none;
+		}
+		input {
+			min-width: 0;
+			flex: 1;
+			background: none;
+			color: var(--ds-text);
+			border: 0;
+			outline: none;
+			font: inherit;
+			min-height: 38px;
+		}
+		span {
+			font: var(--ds-text-caption) var(--ds-font-sans, system-ui);
+			font-variant-numeric: tabular-nums;
+		}
+		&:focus-within {
+			box-shadow: var(--ds-focus-ring);
+		}
 	}
-	input {
-		min-width: 0;
-		flex: 1;
-		background: none;
-		color: var(--ds-text);
-		border: 0;
-		outline: none;
-		font: inherit;
-		min-height: 38px;
-	}
-	span {
-		font: var(--ds-text-caption) var(--ds-font-sans, system-ui);
-		font-variant-numeric: tabular-nums;
-	}
-	&:focus-within {
-		box-shadow: var(--ds-focus-ring);
-	}
-}
-[data-platform="phone"] .list-filter {
-	margin: 16px 16px 0;
-	font-size: 16px;
-	input {
-		min-height: 44px;
+	[data-platform="phone"] .list-filter {
+		margin: 16px 16px 0;
+		font-size: 16px;
+		input {
+			min-height: 44px;
+		}
 	}
 }

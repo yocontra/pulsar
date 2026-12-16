@@ -361,6 +361,41 @@ describe("push service", () => {
 		}
 		expect(refused).toBe(10);
 	});
+
+	test("suppresses command terminal-wait pushes when commands category is false", async () => {
+		const sh = setup();
+		const ep = sh.subscribe("phone");
+		sh.service.push.settings(user, {
+			endpoint: ep,
+			policy: { categories: { commands: false, terminal: true } },
+		});
+		const a = sh.seedAgent({ harness: "antigravity", sessionId: "s-cmd" });
+		const t = Date.now();
+		sh.store.run(
+			`INSERT INTO approvals (id, agent_id, tool, input, input_hash, state, answered_by, created_at, expires_at, decided_at, source, session_id)
+			 VALUES ('exp-cmd', ?, 'run_command', '{"CommandLine":"bun test"}', 'h1', 'expired', 'timeout', ?, ?, ?, 'hook', 's-cmd')`,
+			a.id,
+			t - 10_000,
+			t - 1_000,
+			t - 1_000,
+		);
+		sh.service.registry.setNeedsYou(a.id, {
+			reason: "terminal",
+			detail: "Command approval",
+		});
+		await sh.advance(60000);
+		expect(sh.sent).toHaveLength(0);
+
+		const b = sh.seedAgent({ harness: "antigravity", sessionId: "s-term" });
+		sh.service.registry.setNeedsYou(b.id, {
+			reason: "terminal",
+			detail: "Review required",
+		});
+		await sh.advance(60000);
+		expect(sh.sent.map((x) => sh.dec(x).title)).toEqual([
+			"Terminal input needed",
+		]);
+	});
 });
 
 test("quiet hours use real minutes across daylight saving", () => {

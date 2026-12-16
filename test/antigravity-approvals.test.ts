@@ -53,7 +53,10 @@ const mkTmp = (prefix: string) => {
 const preToolRaw = (
 	id = "toolu_01",
 	name = "run_command",
-	args: Record<string, unknown> = { CommandLine: "bun test" },
+	args: Record<string, unknown> = {
+		CommandLine: "bun test",
+		BypassSandbox: true,
+	},
 ) =>
 	JSON.stringify({
 		hookEventName: "PreToolUse",
@@ -167,6 +170,30 @@ describe("antigravity permission rules", () => {
 		);
 		chk(
 			"run_command",
+			{ CommandLine: "bun test" },
+			{},
+			{ prompt: false, reason: "sandboxed-command" },
+		);
+		chk(
+			"run_command",
+			{ CommandLine: "bun test", BypassSandbox: false },
+			{},
+			{ prompt: false, reason: "sandboxed-command" },
+		);
+		chk(
+			"run_command",
+			{ CommandLine: "bun test", BypassSandbox: true },
+			{},
+			{ prompt: true, reason: "tool" },
+		);
+		chk(
+			"run_command",
+			{ CommandLine: "git status", BypassSandbox: true },
+			{},
+			{ prompt: false, reason: "allowed-by-rule" },
+		);
+		chk(
+			"run_command",
 			{ CommandLine: "git push origin main" },
 			{},
 			{ prompt: true, reason: "ask-rule" },
@@ -182,6 +209,18 @@ describe("antigravity permission rules", () => {
 			{ Path: join(ws, "a.ts"), Target: "a", Replacement: "b" },
 			{ mode: "accept-edits" },
 			{ prompt: false, reason: "accept-edits" },
+		);
+		chk(
+			"edit_file",
+			{ Path: join(ws, "a.ts"), Target: "a", Replacement: "b" },
+			{ mode: null },
+			{ prompt: false, reason: "workspace-edit" },
+		);
+		chk(
+			"write_file",
+			{ Path: "/tmp/outside.ts", Content: "x" },
+			{ mode: null },
+			{ prompt: true, reason: "non-workspace-edit" },
 		);
 
 		expect([
@@ -245,7 +284,10 @@ describe("antigravity PreToolUse hook & setup", () => {
 		) => {
 			const pending = decision ? nextPending(service) : null;
 			const done = antigravityPermissionHook(
-				preToolRaw(id, "run_command", { CommandLine: cmd }),
+				preToolRaw(id, "run_command", {
+					CommandLine: cmd,
+					BypassSandbox: true,
+				}),
 				opts,
 			);
 			if (decision && pending) {
@@ -281,14 +323,40 @@ describe("antigravity PreToolUse hook & setup", () => {
 				sockPath: join(agHome, "missing.sock"),
 			}),
 			await antigravityPermissionHook(
-				preToolRaw("toolu_05", "run_command", { CommandLine: "pytest" }),
+				preToolRaw("toolu_05", "run_command", {
+					CommandLine: "pytest",
+					BypassSandbox: true,
+				}),
 				{
 					...opts,
 					home: mkTmp("ag-hook-un-"),
 				},
 			),
+			await antigravityPermissionHook(
+				JSON.stringify({
+					hookEventName: "PreToolUse",
+					conversationId: SID,
+					cwd: "/tmp/repo",
+					workspacePaths: ["/tmp/repo"],
+					artifactDirectoryPath: `/Users/demo/.gemini/antigravity-cli/brain/${SID}/artifacts`,
+					toolCall: {
+						id: "toolu_06",
+						name: "write_file",
+						args: {
+							Path: `/Users/demo/.gemini/antigravity-cli/brain/${SID}/scratch/notes.md`,
+							Content: "hi",
+						},
+					},
+				}),
+				{
+					...opts,
+					resolveBinding: async () => {
+						throw new Error("should not bind");
+					},
+				},
+			),
 			service.approvals.pendingFor(`antigravity:${SID}`),
-		]).toEqual(["", "", []]);
+		]).toEqual(["", "", "", []]);
 	}, 15_000);
 
 	test("installs, detects currency, removes & preserves sibling hooks", async () => {

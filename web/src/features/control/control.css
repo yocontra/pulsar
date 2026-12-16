@@ -1,17 +1,19 @@
-:is(.ds-input, .ds-btn):focus-visible {
-	outline: none;
-	box-shadow: var(--ds-focus-ring);
-}
-.ctrl-mobile {
-	& :is(.ds-btn, .ds-input) {
-		min-height: 44px;
+@layer components {
+	:is(.ds-input, .ds-btn):focus-visible {
+		outline: none;
+		box-shadow: var(--ds-focus-ring);
 	}
-	& .ds-btn.is-sm {
-		min-height: 36px;
-	}
-	& :is(.ctrl-ckpt-actions, .ctrl-confirm-box) .ds-btn.is-sm,
-	& .ctrl-ref-clear {
-		min-height: 44px;
-		min-width: 44px;
+	.ctrl-mobile {
+		& :is(.ds-btn, .ds-input) {
+			min-height: 44px;
+		}
+		& .ds-btn.is-sm {
+			min-height: 36px;
+		}
+		& :is(.ctrl-ckpt-actions, .ctrl-confirm-box) .ds-btn.is-sm,
+		& .ctrl-ref-clear {
+			min-height: 44px;
+			min-width: 44px;
+		}
 	}
 }

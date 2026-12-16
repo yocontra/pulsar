@@ -1,47 +1,49 @@
 @reference "tailwindcss";
-.ds-term-head {
-	.ds-code-label {
-		@apply flex-auto min-w-0 truncate;
-	}
-	.ds-code-fmt {
-		@apply ml-0 text-[var(--ds-term-dim)];
-		&:hover {
-			background: rgba(255, 255, 255, 0.08);
+@layer components {
+	.ds-term-head {
+		.ds-code-label {
+			@apply flex-auto min-w-0 truncate;
+		}
+		.ds-code-fmt {
+			@apply ml-0 text-[var(--ds-term-dim)];
+			&:hover {
+				background: rgba(255, 255, 255, 0.08);
+			}
 		}
 	}
-}
-.ds-term-dir {
-	@apply inline-flex items-center gap-1 min-w-0 max-w-[45%] truncate;
-	flex: 0 1 auto;
-	font: var(--ds-weight-medium) 12px / 1 var(--ds-font-mono);
-	color: var(--ds-term-dim);
-	svg {
-		@apply flex-none w-3 h-3;
+	.ds-term-dir {
+		@apply inline-flex items-center gap-1 min-w-0 max-w-[45%] truncate;
+		flex: 0 1 auto;
+		font: var(--ds-weight-medium) 12px / 1 var(--ds-font-mono);
+		color: var(--ds-term-dim);
+		svg {
+			@apply flex-none w-3 h-3;
+		}
 	}
-}
-.ds-tool-body
-	:is(.ds-cmd + .ds-cmd, .ds-cmd + .ds-cmd-call, .ds-cmd-call + .ds-cmd) {
-	@apply mt-2;
-}
-.ds-cmd-script,
-.ds-cmd-script > .ds-code {
-	@apply mt-1.5;
-}
-.ds-cmd-wall {
-	@apply tabular-nums text-[var(--ds-text-3)];
-}
-.ds-code-fmt {
-	@apply ml-auto border-0 cursor-pointer;
-	padding: 3px 7px;
-	border-radius: var(--ds-radius-xs);
-	background: var(--ds-surface-hover);
-	color: var(--ds-text-2);
-	font: var(--ds-weight-medium) 11.5px / 1 var(--ds-font-sans);
-	&:hover {
-		@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text-2)];
+	.ds-tool-body
+		:is(.ds-cmd + .ds-cmd, .ds-cmd + .ds-cmd-call, .ds-cmd-call + .ds-cmd) {
+		@apply mt-2;
 	}
-	&:focus-visible {
-		outline: 2px solid var(--ds-accent);
-		outline-offset: 1px;
+	.ds-cmd-script,
+	.ds-cmd-script > .ds-code {
+		@apply mt-1.5;
+	}
+	.ds-cmd-wall {
+		@apply tabular-nums text-[var(--ds-text-3)];
+	}
+	.ds-code-fmt {
+		@apply ml-auto border-0 cursor-pointer;
+		padding: 3px 7px;
+		border-radius: var(--ds-radius-xs);
+		background: var(--ds-surface-hover);
+		color: var(--ds-text-2);
+		font: var(--ds-weight-medium) 11.5px / 1 var(--ds-font-sans);
+		&:hover {
+			@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text-2)];
+		}
+		&:focus-visible {
+			outline: 2px solid var(--ds-accent);
+			outline-offset: 1px;
+		}
 	}
 }

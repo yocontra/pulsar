@@ -151,11 +151,24 @@ export class Push {
 					});
 				}
 			} else if (!questions.length) {
+				const isCommandWait =
+					item.kind === "terminal" &&
+					(Boolean(item.terminal?.commands?.length) ||
+						Boolean(
+							item.terminal?.approval &&
+								commandPermission(
+									item.terminal.approval.tool,
+									item.terminal.approval.input,
+									item.agent.harness,
+								),
+						));
 				const category =
 					item.kind === "asked"
 						? "questions"
 						: item.kind === "terminal"
-							? "terminal"
+							? isCommandWait
+								? "commands"
+								: "terminal"
 							: "permissions";
 				result.push(this.attentionNotice(item.id, category, id, total));
 			}
@@ -165,7 +178,7 @@ export class Push {
 
 	private attentionNotice(
 		key: string,
-		category: "questions" | "terminal" | "permissions",
+		category: "questions" | "terminal" | "permissions" | "commands",
 		agent: string,
 		badge: number,
 	): PushItem {
@@ -173,6 +186,7 @@ export class Push {
 			questions: "Answer needed",
 			terminal: "Terminal input needed",
 			permissions: "Approval needed",
+			commands: "Approval needed",
 		};
 		return {
 			key,

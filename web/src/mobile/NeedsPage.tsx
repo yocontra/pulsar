@@ -33,7 +33,11 @@ export function requestLine(item: AttentionItem): ReactNode {
 	const input = ap.input as Record<string, unknown>;
 	const pick =
 		(typeof input.command === "string" && input.command) ||
+		(typeof input.CommandLine === "string" && input.CommandLine) ||
 		(typeof input.file_path === "string" && input.file_path) ||
+		(typeof input.Path === "string" && input.Path) ||
+		(typeof input.TargetFile === "string" && input.TargetFile) ||
+		(typeof input.AbsolutePath === "string" && input.AbsolutePath) ||
 		(typeof input.path === "string" && input.path) ||
 		(typeof input.url === "string" && input.url) ||
 		null;

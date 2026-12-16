@@ -220,6 +220,11 @@ html.md .p-agent .m-composer {
 html.md .p-agent .session.mobile .m-btn {
 	min-height: 44px;
 	border-radius: 22px;
+}
+html.md
+	.p-agent
+	.session.mobile
+	.m-btn:not(.tinted):not(.danger):not(.gray):not(:disabled) {
 	background: var(--ds-primary);
 	color: var(--ds-on-primary);
 }

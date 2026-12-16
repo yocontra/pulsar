@@ -751,7 +751,9 @@ export const antigravity: HarnessDriver = {
 					model: antigravityModel(s.sessionId),
 					status: info?.status ?? "unknown",
 					waitingFor:
-						s.meta.processStart && !s.meta.foreignAntigravityStore
+						s.meta.processStart &&
+						!s.meta.foreignAntigravityStore &&
+						info?.status !== "idle"
 							? antigravityTerminalWait(s.sessionId)
 							: null,
 				};

@@ -68,7 +68,7 @@
 html.ios {
 	-webkit-text-size-adjust: 100%;
 }
-body {
+html[data-platform="phone"] body {
 	background: var(--p-bg);
 	color: var(--p-label);
 	font-family: var(--p-font);

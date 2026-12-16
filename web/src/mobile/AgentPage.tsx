@@ -89,6 +89,10 @@ const AgentControlPanels = reactLazy(
 	() => import("../features/control/AgentControlPanels.tsx"),
 );
 
+const TerminalDrawer = reactLazy(
+	() => import("../features/terminal/TerminalDrawer.tsx"),
+);
+
 const LINEAGE_VERB = {
 	fork: "Forked from",
 	spawn: "Spawned by",
@@ -97,7 +101,13 @@ const LINEAGE_VERB = {
 const lineageText = (l: NonNullable<AgentRow["lineage"]>) =>
 	`${LINEAGE_VERB[l.kind]} ${l.parentName ?? l.parentId}`;
 
-const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
+const MoreMenu = observer(function MoreMenu({
+	a,
+	onOpenTerminal,
+}: {
+	a: AgentRow | null;
+	onOpenTerminal?: () => void;
+}) {
 	const [open, setOpen] = useState(false);
 	const [usageId, setUsageId] = useState<string | null>(null);
 	const [controlMode, setControlMode] = useState<
@@ -214,6 +224,12 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 			icon: menuIcon(SearchIcon),
 			disabled: !can("search") || !a.hasTranscript,
 			onSelect: () => openFind(a.id, "", null, btn.current),
+		});
+	if (a && !a.archived && (a.cwd || a.tmux) && onOpenTerminal)
+		groups.Project.unshift({
+			label: "Terminal",
+			icon: menuIcon(TerminalIcon),
+			onSelect: onOpenTerminal,
 		});
 	if (a)
 		for (const b of agentButtons(a, inRepo)) {
@@ -345,7 +361,13 @@ const ApprovalBanner = observer(function ApprovalBanner({
 
 function AgentPageImpl({ id }: { id: string }) {
 	const [checkpointsOpen, setCheckpointsOpen] = useState(false);
+	const [termOpen, setTermOpen] = useState(false);
+	const [termNonce, setTermNonce] = useState(0);
 	const a = useAgent(id).data ?? findAgent(id);
+	const openMobileTerminal = () => {
+		setTermNonce((n) => n + 1);
+		setTermOpen(true);
+	};
 	const messageMenu = useMessageMenu(
 		id,
 		a && !a.archived && !a.id.includes("/sub:") && a.cwd
@@ -383,7 +405,7 @@ function AgentPageImpl({ id }: { id: string }) {
 						<>
 							{a && <Slot name="session.header" agent={a} mobile />}
 							<ChangesButton id={id} />
-							<MoreMenu a={a} />
+							<MoreMenu a={a} onOpenTerminal={openMobileTerminal} />
 						</>
 					)
 				}
@@ -427,6 +449,29 @@ function AgentPageImpl({ id }: { id: string }) {
 						onClose={() => setCheckpointsOpen(false)}
 					/>
 				</Suspense>
+			)}
+			{termOpen && a && !a.archived && (a.cwd || a.tmux) && (
+				<div
+					className="fixed inset-0 z-[500] flex flex-col bg-[var(--ds-term-bg)]"
+					role="dialog"
+					aria-label={`Terminal for ${a.name}`}
+				>
+					<Suspense
+						fallback={
+							<p className="p-4 text-[var(--ds-term-text)]">
+								Connecting to terminal…
+							</p>
+						}
+					>
+						<TerminalDrawer
+							agentId={a.id}
+							mode={a.tmux ? "attach" : "shell"}
+							nonce={termNonce}
+							mobile
+							onClose={() => setTermOpen(false)}
+						/>
+					</Suspense>
+				</div>
 			)}
 		</>
 	);

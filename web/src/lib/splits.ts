@@ -329,10 +329,9 @@ export function openTerminalDrawer(
 	mode?: TerminalMode,
 	paneId?: string | null,
 ) {
-	const cur = terminalDrawer.peek();
 	terminalDrawer.value = {
 		agentId,
-		mode: mode ?? cur?.mode ?? "shell",
+		mode: mode ?? "shell",
 		nonce: ++termNonce,
 		paneId:
 			paneId ?? (splitPanes.peek().length > 1 ? activePaneId.peek() : null),

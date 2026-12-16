@@ -62,7 +62,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	if (inline && outcome) return <OutcomeLine outcome={outcome} next={next} />;
 
 	const guardrail = ap.guardrail && (
-		<p className={mobile && !inline ? "m-ap-note warn" : "warn"} role="note">
+		<p className={mobile ? "m-ap-note warn" : "warn"} role="note">
 			Guardrail requires confirmation ({ap.guardrail.pattern})
 			{ap.guardrail.reason ? `: ${ap.guardrail.reason}` : ""}
 		</p>
@@ -80,13 +80,11 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 			elsewhere={elsewhere}
 			machine={ap.machine}
 			error={error}
-			mobile={mobile && !inline}
+			mobile={mobile}
 			verb="approve"
 			proveLabel="Prove you're human to answer…"
 			confirmLabel={
-				mobile && !inline
-					? "Confirm with Face ID"
-					: "Confirm with Face ID / Touch ID…"
+				mobile ? "Confirm with Face ID" : "Confirm with Face ID / Touch ID…"
 			}
 		/>
 	);
@@ -100,8 +98,109 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 		/>
 	);
 
-	if (mobile && !inline) {
+	if (mobile) {
 		const denied = outcome ? /^Denied|deny/i.test(outcome) : false;
+		const actionsBody = outcome ? (
+			<MobileOutcome outcome={outcome} denied={denied} next={next} />
+		) : expired ? (
+			<p className="m-ap-note">{expiredMsg}</p>
+		) : !can("approvals") ? (
+			<p className="m-ap-note" role="note">
+				{readOnlyMsg}
+			</p>
+		) : (
+			<>
+				{denying ? (
+					<div className="deny-note m-deny">
+						{noteInput}
+						<div className="m-ap-row">
+							<Btn cls="m-btn gray" onClick={() => setDenying(false)}>
+								Cancel
+							</Btn>
+							<Btn
+								cls="m-btn danger filled"
+								disabled={busy}
+								onClick={() => decide("deny")}
+							>
+								{asks && <ScanFaceIcon className="size-5 faceid-mark" />} Deny
+							</Btn>
+						</div>
+					</div>
+				) : (
+					<>
+						<Btn
+							cls="m-btn wide m-allow"
+							disabled={!canApprove || busy}
+							onClick={() => decide("allow-once")}
+							aria-label={faceIdLabel(
+								turnGrant ? "Allow for turn" : "Allow once",
+								asks,
+							)}
+						>
+							{asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
+							{turnGrant ? "Allow for Turn" : "Allow Once"}
+						</Btn>
+						<div className="m-ap-row">
+							<Btn
+								cls="m-btn tinted"
+								disabled={!canApprove || !canSession || busy}
+								onClick={() => decide("allow-session")}
+								aria-describedby={canSession ? undefined : noRuleId}
+							>
+								{canSession
+									? persistent
+										? "Always allow"
+										: "Allow for Session"
+									: "No Session Rule"}
+							</Btn>
+							<Btn
+								cls="m-btn danger"
+								disabled={!canApprove || busy}
+								onClick={() => setDenying(true)}
+								aria-label="Deny + note…"
+							>
+								Deny…
+							</Btn>
+						</div>
+						{!canSession && (
+							<p className="m-ap-note" id={noRuleId}>
+								{NO_RULE}
+							</p>
+						)}
+					</>
+				)}
+				{feedback}
+			</>
+		);
+		if (inline) {
+			return (
+				<article
+					ref={ref}
+					className="approval-card phone"
+					aria-label={`Approval: ${a.name} wants to run ${ap.tool}`}
+				>
+					<header>
+						<ShieldIcon size={16} />
+						<strong>Approval</strong>
+						<span
+							className={`countdown${s < 30 ? " soon" : ""}`}
+							role="timer"
+							aria-label={`Expires in ${label}`}
+						>
+							{expired ? "Expired" : `Expires ${label}`}
+						</span>
+					</header>
+					{guardrail}
+					<ApprovalDetails
+						approval={ap}
+						agent={a}
+						variant="phone"
+						showRules={canSession}
+					/>
+					<div className="m-ap-actions m-ap-actions--inline">{actionsBody}</div>
+				</article>
+			);
+		}
 		return (
 			<article
 				ref={ref}
@@ -124,81 +223,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 						showRules={canSession && !outcome}
 					/>
 				</div>
-				<footer className="m-ap-actions">
-					{outcome ? (
-						<MobileOutcome outcome={outcome} denied={denied} next={next} />
-					) : expired ? (
-						<p className="m-ap-note">{expiredMsg}</p>
-					) : !can("approvals") ? (
-						<p className="m-ap-note" role="note">
-							{readOnlyMsg}
-						</p>
-					) : (
-						<>
-							{denying ? (
-								<div className="deny-note m-deny">
-									{noteInput}
-									<div className="m-ap-row">
-										<Btn cls="m-btn gray" onClick={() => setDenying(false)}>
-											Cancel
-										</Btn>
-										<Btn
-											cls="m-btn danger filled"
-											disabled={busy}
-											onClick={() => decide("deny")}
-										>
-											{asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
-											Deny
-										</Btn>
-									</div>
-								</div>
-							) : (
-								<>
-									<Btn
-										cls="m-btn wide m-allow"
-										disabled={!canApprove || busy}
-										onClick={() => decide("allow-once")}
-										aria-label={faceIdLabel(
-											turnGrant ? "Allow for turn" : "Allow once",
-											asks,
-										)}
-									>
-										{asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
-										{turnGrant ? "Allow for Turn" : "Allow Once"}
-									</Btn>
-									<div className="m-ap-row">
-										<Btn
-											cls="m-btn tinted"
-											disabled={!canApprove || !canSession || busy}
-											onClick={() => decide("allow-session")}
-											aria-describedby={canSession ? undefined : noRuleId}
-										>
-											{canSession
-												? persistent
-													? "Always allow"
-													: "Allow for Session"
-												: "No Session Rule"}
-										</Btn>
-										<Btn
-											cls="m-btn danger"
-											disabled={!canApprove || busy}
-											onClick={() => setDenying(true)}
-											aria-label="Deny + note…"
-										>
-											Deny…
-										</Btn>
-									</div>
-									{!canSession && (
-										<p className="m-ap-note" id={noRuleId}>
-											{NO_RULE}
-										</p>
-									)}
-								</>
-							)}
-							{feedback}
-						</>
-					)}
-				</footer>
+				<footer className="m-ap-actions">{actionsBody}</footer>
 			</article>
 		);
 	}

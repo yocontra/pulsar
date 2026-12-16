@@ -160,6 +160,24 @@ export async function writablePanePid(
 	return match ? Number(match[1]) : null;
 }
 
+export async function paneContainsPid(
+	pane: string,
+	targetPid: number,
+	opts: TmuxOptions = {},
+): Promise<number | null> {
+	const rootPid = await writablePanePid(pane, opts);
+	if (!rootPid) return null;
+	if (rootPid === targetPid) return rootPid;
+	const { processSnapshot } = await import("./processes.ts");
+	const table = await processSnapshot(2000, "user");
+	let p: number | undefined = targetPid;
+	for (let hops = 0; p && p > 1 && hops < PANE_HOPS; hops++) {
+		if (p === rootPid) return rootPid;
+		p = table.get(p)?.ppid;
+	}
+	return null;
+}
+
 export async function panePid(
 	pane: string,
 	opts: TmuxOptions = {},

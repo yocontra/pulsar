@@ -1,4 +1,3 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { type FSWatcher, watch } from "node:fs";
 import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
@@ -14,8 +13,7 @@ import { daemonLog } from "../log.ts";
 import { fail } from "../rpc.ts";
 import {
 	capture,
-	killSession,
-	newSession,
+	paneContainsPid,
 	paneOf,
 	panePid,
 	pipePaneStart,
@@ -23,11 +21,11 @@ import {
 	resizePane,
 	sendRawBytes,
 	type TmuxOptions,
-	writablePanePid,
 } from "../tmux.ts";
 import type { Agent } from "../types.ts";
 import type { VerifiedUser } from "./acting.ts";
 import { type RemoteTerminals, splitAddress } from "./pool.ts";
+import { type PtyHandle, spawnPtyShell } from "./pty.ts";
 import { clampInt } from "./util.ts";
 
 const DEFAULT_MAX_SESSIONS = 12;
@@ -63,6 +61,7 @@ type Subscriber = (event: {
 interface ManagedTerminal {
 	lastPoll?: number;
 	expectedPid?: number;
+	tmuxRootPid?: number;
 	id: string;
 	ownerLogin: string;
 	agentId: string;
@@ -71,8 +70,6 @@ interface ManagedTerminal {
 	cwd: string | null;
 	mode: TerminalMode;
 	tmuxPane: string | null;
-	tmuxSession: string | null;
-	ownsTmuxSession: boolean;
 	cols: number;
 	rows: number;
 	createdAt: number;
@@ -82,7 +79,7 @@ interface ManagedTerminal {
 	buffer: string;
 	totalChars: number;
 	subscribers: Set<Subscriber>;
-	child?: ChildProcessWithoutNullStreams;
+	pty?: PtyHandle;
 	tempDir?: string;
 	logPath?: string;
 	logOffset: number;
@@ -231,18 +228,22 @@ export class TerminalManager {
 		const cols = clampInt(params.cols, DEFAULT_COLS, 20, 400);
 		const rows = clampInt(params.rows, DEFAULT_ROWS, 5, 150);
 		const pane = this.useTmux ? await paneOf(agent, this.tmuxOpts) : null;
-		if (
-			params.expectedPid !== undefined &&
-			(params.mode !== "attach" ||
-				!pane ||
-				agent.status === "gone" ||
-				agent.pid !== params.expectedPid ||
-				(await writablePanePid(pane, this.tmuxOpts)) !== params.expectedPid)
-		)
-			fail(
-				"failed_precondition",
-				"The original terminal is unavailable or synchronized.",
-			);
+		let tmuxRootPid: number | undefined;
+		if (params.expectedPid !== undefined) {
+			const rootPid =
+				params.mode === "attach" &&
+				pane &&
+				agent.status !== "gone" &&
+				agent.pid === params.expectedPid
+					? await paneContainsPid(pane, params.expectedPid, this.tmuxOpts)
+					: null;
+			if (!rootPid)
+				fail(
+					"failed_precondition",
+					"The original terminal is unavailable or synchronized.",
+				);
+			tmuxRootPid = rootPid;
+		}
 		let mode: TerminalMode;
 		if (params.mode === "attach") {
 			if (!pane)
@@ -271,14 +272,13 @@ export class TerminalManager {
 			id,
 			ownerLogin: user.login,
 			expectedPid: params.expectedPid,
+			tmuxRootPid,
 			agentId: agent.id,
 			agentName: agent.name,
 			machine: agent.machine ?? "",
 			cwd: agent.cwd ?? null,
 			mode,
 			tmuxPane: mode === "attach" ? pane : null,
-			tmuxSession: null,
-			ownsTmuxSession: false,
 			cols,
 			rows,
 			createdAt: now,
@@ -294,30 +294,11 @@ export class TerminalManager {
 		};
 
 		if (mode === "attach" && pane) {
-			if (params.expectedPid)
-				await this.watchPrompt(session, pane, params.expectedPid);
-			else await this.startTmuxPipe(session, pane, false);
+			if (params.expectedPid && tmuxRootPid)
+				await this.watchPrompt(session, pane, params.expectedPid, tmuxRootPid);
+			else await this.startTmuxPipe(session, pane);
 		} else {
-			const cwd = agent.cwd!;
-			let startedTmux = false;
-			if (this.useTmux) {
-				const tmuxName = `pulsar-term-${id.slice(5)}`;
-				const created = await newSession(tmuxName, cwd, [defaultShell()], {
-					...this.tmuxOpts,
-					width: cols,
-					height: rows,
-				});
-				if (created.ok) {
-					session.tmuxPane = created.pane;
-					session.tmuxSession = tmuxName;
-					session.ownsTmuxSession = true;
-					await this.startTmuxPipe(session, created.pane, true);
-					startedTmux = true;
-				}
-			}
-			if (!startedTmux) {
-				this.startChildShell(session, cwd);
-			}
+			await this.startPtyShell(session, agent.cwd!, cols, rows);
 		}
 
 		this.sessions.set(id, session);
@@ -327,7 +308,12 @@ export class TerminalManager {
 
 	// Show only the current screen for prompt replies. Never take over a
 	// user's pipe-pane stream or resize the terminal on a phone.
-	private async watchPrompt(s: ManagedTerminal, pane: string, pid: number) {
+	private async watchPrompt(
+		s: ManagedTerminal,
+		pane: string,
+		pid: number,
+		rootPid: number,
+	) {
 		let previous: string | null = null;
 		const refresh = async () => {
 			if (!s.alive || s.readingLog) return;
@@ -336,7 +322,7 @@ export class TerminalManager {
 				const screen = await capture(pane, { ...this.tmuxOpts, ansi: true });
 				if (
 					screen === null ||
-					(await writablePanePid(pane, this.tmuxOpts)) !== pid
+					(await paneContainsPid(pane, pid, this.tmuxOpts)) !== rootPid
 				) {
 					this.markExit(s, 1);
 					return;
@@ -346,7 +332,7 @@ export class TerminalManager {
 					s.buffer = "";
 					this.appendChunk(
 						s,
-						`\x1b[2J${screen.trimEnd().replace(/\r?\n/g, "\r\n")}`,
+						`\x1b[2J\x1b[H${screen.trimEnd().replace(/\r?\n/g, "\r\n")}`,
 					);
 				}
 			} finally {
@@ -363,11 +349,7 @@ export class TerminalManager {
 		s.closeInternal = async () => clearInterval(s.pollTimer);
 	}
 
-	private async startTmuxPipe(
-		s: ManagedTerminal,
-		pane: string,
-		ownsSession: boolean,
-	) {
+	private async startTmuxPipe(s: ManagedTerminal, pane: string) {
 		const initial = await capture(pane, {
 			...this.tmuxOpts,
 			lines: 400,
@@ -390,9 +372,6 @@ export class TerminalManager {
 		const piped = await pipePaneStart(pane, logPath, this.tmuxOpts);
 		if (!piped.ok) {
 			await rm(dir, { recursive: true, force: true });
-			if (ownsSession && s.tmuxSession) {
-				await killSession(s.tmuxSession, this.tmuxOpts);
-			}
 			fail("unreachable", `Could not stream pane: ${piped.error}`);
 		}
 
@@ -440,59 +419,40 @@ export class TerminalManager {
 
 		s.closeInternal = async () => {
 			await pipePaneStop(pane, this.tmuxOpts).catch(() => {});
-			if (ownsSession && s.tmuxSession)
-				await killSession(s.tmuxSession, this.tmuxOpts).catch(() => {});
 			cleanupMedia(s);
 		};
 	}
 
-	private startChildShell(s: ManagedTerminal, cwd: string) {
+	private async startPtyShell(
+		s: ManagedTerminal,
+		cwd: string,
+		cols: number,
+		rows: number,
+	) {
 		const shell = defaultShell();
-		const child = spawn(shell, [], {
+		const env = {
+			...process.env,
+			TERM: "xterm-256color",
+			COLORTERM: "truecolor",
+		};
+		const pty = await spawnPtyShell({
+			shell,
 			cwd,
-			env: {
-				...process.env,
-				TERM: "xterm-256color",
-				COLORTERM: "truecolor",
+			cols,
+			rows,
+			env,
+			onData: (chunk) => this.appendChunk(s, chunk),
+			onExit: (code) => this.markExit(s, code ?? 0),
+			onError: (err) => {
+				this.appendChunk(s, `\r\n\x1b[31m[${err.message}]\x1b[0m\r\n`);
+				this.markExit(s, 1);
 			},
-			stdio: ["pipe", "pipe", "pipe"],
 		});
-		s.child = child;
-		this.appendChunk(s, `\x1b[32mpulsar\x1b[0m shell (${cwd})\r\n`);
-
-		const makeOnBytes = () => {
-			const decoder = new StringDecoder("utf8");
-			return (chunk: Buffer) => {
-				const text = decoder.write(chunk).replace(/\r?\n/g, "\r\n");
-				this.appendChunk(s, text);
-			};
-		};
-		child.stdout.on("data", makeOnBytes());
-		child.stderr.on("data", makeOnBytes());
-		child.on("close", (code) => {
-			this.markExit(s, code ?? 0);
-		});
-		child.on("error", (err) => {
-			this.appendChunk(s, `\r\n\x1b[31m[${err.message}]\x1b[0m\r\n`);
-			this.markExit(s, 1);
-		});
-
-		s.closeInternal = async () => {
-			if (!child.killed && child.exitCode === null) {
-				child.kill("SIGTERM");
-				await new Promise<void>((resolve) => {
-					const t = setTimeout(() => {
-						if (child.exitCode === null) child.kill("SIGKILL");
-						resolve();
-					}, 300);
-					t.unref?.();
-					child.once("close", () => {
-						clearTimeout(t);
-						resolve();
-					});
-				});
-			}
-		};
+		s.pty = pty;
+		if (!pty.isPty && s.buffer.length === 0) {
+			this.appendChunk(s, `\x1b[32mpulsar\x1b[0m shell (${cwd})\r\n`);
+		}
+		s.closeInternal = () => pty.kill();
 	}
 
 	async list(ownerLogin: string): Promise<TerminalSessionInfo[]> {
@@ -541,7 +501,7 @@ export class TerminalManager {
 		if (s.tmuxPane) {
 			const res = await sendRawBytes(s.tmuxPane, data, {
 				...this.tmuxOpts,
-				rootPid: s.expectedPid,
+				rootPid: s.tmuxRootPid ?? s.expectedPid,
 			});
 			if (!res.ok) {
 				this.markExit(s, 1);
@@ -549,10 +509,7 @@ export class TerminalManager {
 			}
 			return;
 		}
-		if (s.child?.stdin.writable) {
-			const normalized = data === "\r" ? "\n" : data.replaceAll("\r", "\n");
-			s.child.stdin.write(normalized);
-			if (normalized === "\x03") s.child.kill("SIGINT");
+		if (s.pty?.write(data)) {
 			return;
 		}
 		fail("gone", "Terminal input stream is closed.");
@@ -577,6 +534,7 @@ export class TerminalManager {
 		s.lastActivityAt = Date.now();
 		if (s.tmuxPane && s.alive && !s.expectedPid)
 			await resizePane(s.tmuxPane, c, r, this.tmuxOpts);
+		else if (s.pty && s.alive) s.pty.resize(c, r);
 	}
 
 	async close(termId: string, ownerLogin: string): Promise<void> {

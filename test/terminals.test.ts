@@ -326,8 +326,50 @@ describe("Integrated PTY terminals & attach metadata", () => {
 			cols: 95,
 			rows: 25,
 		});
-		expect(sh.tmuxPane).toBeTruthy();
+		expect(sh.mode).toBe("shell");
+		expect(sh.tmuxPane).toBeNull();
 		await rig.service.resizeTerminal(user, sh.id, 132, 42);
 		await rig.service.closeTerminal(user, sh.id);
+	});
+
+	test("tmux-free shell uses a real POSIX PTY with TTY detection and SIGWINCH resize", async () => {
+		if (process.platform === "win32") return;
+		const ws = mkWs("pulsar-term-pty-");
+		const rig = createServiceRig({
+			service: { terminals: { useTmux: false } },
+		});
+		cleanups.push(rig.close);
+		const { agent } = rig.attachExtension({
+			sessionId: "s_pty",
+			name: "pty-shell",
+			cwd: ws,
+		});
+		const { terminal } = await rig.service.openTerminal(user, agent.id, {
+			mode: "shell",
+			cols: 88,
+			rows: 26,
+		});
+		const ac = new AbortController();
+		const waitOut = readSseUntil(
+			rig.service.streamTerminal(user, terminal.id, ac.signal),
+			(b) => b.includes("IS_TTY=YES") && b.includes("SIZE=36 120"),
+		);
+		await rig.service.writeTerminal(
+			user,
+			terminal.id,
+			"test -t 0 && echo IS_TTY=YES\r",
+		);
+		await rig.service.resizeTerminal(user, terminal.id, 120, 36);
+		await new Promise((r) => setTimeout(r, 80));
+		await rig.service.writeTerminal(
+			user,
+			terminal.id,
+			'echo "SIZE=$(stty size)"\r',
+		);
+		const out = await waitOut;
+		ac.abort();
+		expect(out).toContain("IS_TTY=YES");
+		expect(out).toContain("SIZE=36 120");
+		await rig.service.closeTerminal(user, terminal.id);
 	});
 });

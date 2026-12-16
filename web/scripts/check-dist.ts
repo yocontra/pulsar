@@ -153,6 +153,7 @@ for (const [name, marker] of [
 	["katex", "katex"],
 	["simplewebauthn", "WebAuthn"],
 	["uqr", "QrCode"],
+	["TerminalDrawer", "d-term-lines"],
 ] as const) {
 	if (
 		[...initial].some((f) => relative(DIST, f).startsWith(`_app/${name}.`)) ||

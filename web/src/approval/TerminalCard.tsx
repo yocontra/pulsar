@@ -32,7 +32,11 @@ export default function TerminalCard({
 	const why = terminalWhy(item);
 	const waiting = terminalWaitingFor(item);
 	const command =
-		ap && typeof ap.input.command === "string" ? ap.input.command : null;
+		ap && typeof ap.input.command === "string"
+			? ap.input.command
+			: ap && typeof ap.input.CommandLine === "string"
+				? ap.input.CommandLine
+				: null;
 	const title = terminalTitle(a.machine);
 	const attach = terminalAttachCommand(a);
 	return (

@@ -206,7 +206,7 @@ function DesktopSessionHeaderImpl({
 									(e) =>
 										toggleTerminalDrawer(
 											agent.id,
-											undefined,
+											agent.tmux ? "attach" : "shell",
 											e.currentTarget
 												.closest("[data-pane-id]")
 												?.getAttribute("data-pane-id") ?? null,

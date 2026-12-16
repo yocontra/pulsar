@@ -389,159 +389,169 @@ html.md ion-modal.p-sheet .p-sheet-content {
 :root {
 	--p-seg-on: light-dark(var(--ds-surface), rgba(255, 250, 240, 0.2));
 }
-.p-seg .k-button {
-	color: var(--ds-text) !important;
-}
-.p-sheet-head {
-	position: relative;
-	display: grid;
-	flex: none;
-	grid-template-columns: 1fr auto 1fr;
-	align-items: center;
-	gap: 8px;
-	min-height: 56px;
-	padding: 8px 16px 0;
-	padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
-	touch-action: none;
-}
-.p-sheet-head h2 {
-	margin: 0;
-	overflow: hidden;
-	font-size: 17px;
-	font-weight: 600;
-	text-align: center;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.p-sheet-start {
-	justify-self: start;
-	display: flex;
-	align-items: center;
-}
-/* Back inside a sheet: the tint's "Back" on iOS, Material's arrow icon
+@layer components {
+	.p-seg .k-button {
+		color: var(--ds-text) !important;
+	}
+	.p-sheet-head {
+		position: relative;
+		display: grid;
+		flex: none;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		gap: 8px;
+		min-height: 56px;
+		padding: 8px 16px 0;
+		padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
+		touch-action: none;
+	}
+	.p-sheet-head h2 {
+		margin: 0;
+		overflow: hidden;
+		font-size: 17px;
+		font-weight: 600;
+		text-align: center;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.p-sheet-start {
+		justify-self: start;
+		display: flex;
+		align-items: center;
+	}
+	/* Back inside a sheet: the tint's "Back" on iOS, Material's arrow icon
    button on Android. */
-.p-sheet-back {
-	min-height: 44px;
-	padding: 0 4px;
-	border: 0;
-	background: none;
-	color: var(--ds-link);
-	font: inherit;
-	font-size: 17px;
-}
-.p-sheet-back.is-arrow {
-	display: grid;
-	place-items: center;
-	width: 40px;
-	height: 40px;
-	min-height: 0;
-	margin-inline-start: -8px;
-	padding: 0;
-	border-radius: 999px;
-	color: var(--ds-text);
-}
-.p-sheet-back.is-arrow:active {
-	background: color-mix(in srgb, var(--ds-text) 10%, transparent);
-}
-.p-sheet-back.is-arrow svg {
-	width: 24px;
-	height: 24px;
-}
-.p-sheet-end {
-	justify-self: end;
-	display: flex;
-	align-items: center;
-}
-.p-sheet-end > .close-x {
-	position: relative;
-	top: auto;
-	right: auto;
-}
-html.md .p-sheet-head {
-	display: flex;
-	min-height: 64px;
-	padding: 20px 16px 4px;
-	padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
-}
-html.md .p-sheet-head h2 {
-	flex: 1;
-	font-family: Roboto, system-ui, sans-serif;
-	font-size: 22px;
-	font-weight: 400;
-	text-align: start;
-}
-html.md .p-sheet-start:empty {
-	display: none;
-}
-.p-sheet-toolbar {
-	flex: none;
-	touch-action: none;
-}
-.p-sheet-body {
-	flex: 1;
-	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	padding-inline: var(--sal) var(--sar);
-	padding-bottom: calc(16px + var(--sab));
-}
-/* A footer (confirm bar) pads for the home indicator instead. */
-.p-sheet-body:not(:last-child) {
-	padding-bottom: 16px;
-}
-.p-sheet-foot {
-	flex: none;
-	display: grid;
-	gap: 10px;
-	padding: 12px 16px calc(12px + var(--sab));
-	padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
-	border-top: 1px solid var(--ds-border);
-	background: var(--ds-surface);
-}
-/* The sheet's own block padding (Konsta Blocks, forms): side gutters. */
-.p-sheet-pad {
-	display: grid;
-	gap: 12px;
-	padding: 4px 16px 0;
-	padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
-}
+	.p-sheet-back {
+		min-height: 44px;
+		padding: 0 4px;
+		border: 0;
+		background: none;
+		color: var(--ds-link);
+		font: inherit;
+		font-size: 17px;
+	}
+	.p-sheet-back.is-arrow {
+		display: grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		min-height: 0;
+		margin-inline-start: -8px;
+		padding: 0;
+		border-radius: 999px;
+		color: var(--ds-text);
+	}
+	.p-sheet-back.is-arrow:active {
+		background: color-mix(in srgb, var(--ds-text) 10%, transparent);
+	}
+	.p-sheet-back.is-arrow svg {
+		width: 24px;
+		height: 24px;
+	}
+	.p-sheet-end {
+		justify-self: end;
+		display: flex;
+		align-items: center;
+	}
+	.p-sheet-end > .close-x {
+		position: relative;
+		top: auto;
+		right: auto;
+	}
+	html.md .p-sheet-head {
+		display: flex;
+		min-height: 64px;
+		padding: 20px 16px 4px;
+		padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
+	}
+	html.md .p-sheet-head h2 {
+		flex: 1;
+		font-family: Roboto, system-ui, sans-serif;
+		font-size: 22px;
+		font-weight: 400;
+		text-align: start;
+	}
+	html.md .p-sheet-start:empty {
+		display: none;
+	}
+	.p-sheet-toolbar {
+		flex: none;
+		touch-action: none;
+	}
+	.p-sheet-body {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding-inline: var(--sal) var(--sar);
+		padding-bottom: calc(16px + var(--sab));
+	}
+	/* A footer (confirm bar) pads for the home indicator instead. */
+	.p-sheet-body:not(:last-child) {
+		padding-bottom: 16px;
+	}
+	.p-sheet-foot {
+		flex: none;
+		display: grid;
+		gap: 10px;
+		padding: 12px 16px calc(12px + var(--sab));
+		padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
+		border-top: 1px solid var(--ds-border);
+		background: var(--ds-surface);
+	}
+	/* The sheet's own block padding (Konsta Blocks, forms): side gutters. */
+	.p-sheet-pad {
+		display: grid;
+		gap: 12px;
+		padding: 4px 16px 0;
+		padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
+	}
 
-/* Buttons the shared forms draw on the phone (.m-btn: the commit, review
+	/* Buttons the shared forms draw on the phone (.m-btn: the commit, review
    and ask forms, the PR card, the Prove Human sheet), in sheets and the
    pages built on them (.p-kit), match Konsta's: an iOS capsule, or a
    Material 3 filled / tonal button. */
-:is(.p-sheet, .p-kit) .m-btn {
-	border-radius: 999px;
-}
-html.md :is(.p-sheet, .p-kit) .m-btn {
-	min-height: 40px;
-	padding: 0 24px;
-	border-radius: 20px;
-	background: var(--ds-primary);
-	color: var(--ds-on-primary);
-	font-family: Roboto, system-ui, sans-serif;
-	font-size: 14px;
-	font-weight: 500;
-	letter-spacing: 0.1px;
-}
-html.md :is(.p-sheet, .p-kit) .m-btn:is(.gray, .tinted) {
-	background: color-mix(in srgb, var(--ds-primary) 14%, var(--ds-surface));
-	color: var(--ds-text);
-}
-/* Tinted (Ask to fix): the link color, a step toward the label so it
+	:is(.p-sheet, .p-kit) .m-btn {
+		border-radius: 999px;
+	}
+	html.md :is(.p-sheet, .p-kit) .m-btn {
+		min-height: 40px;
+		padding: 0 24px;
+		border-radius: 20px;
+		background: var(--ds-primary);
+		color: var(--ds-on-primary);
+		font-family: Roboto, system-ui, sans-serif;
+		font-size: 14px;
+		font-weight: 500;
+		letter-spacing: 0.1px;
+	}
+	html.md :is(.p-sheet, .p-kit) .m-btn:is(.gray, .tinted) {
+		background: color-mix(in srgb, var(--ds-primary) 14%, var(--ds-surface));
+		color: var(--ds-text);
+	}
+	html.md :is(.p-sheet, .p-kit) .m-btn.danger {
+		background: var(--m-red-soft);
+		color: var(--m-red);
+	}
+	html.md :is(.p-sheet, .p-kit) .m-btn.danger.filled {
+		background: var(--m-red-fill);
+		color: #fff;
+	}
+	/* Tinted (Ask to fix): the link color, a step toward the label so it
    keeps AA on its tint in both themes. */
-:is(.p-sheet, .p-kit) .m-btn.tinted,
-html.md :is(.p-sheet, .p-kit) .m-btn.tinted {
-	color: color-mix(in srgb, var(--ds-link) 78%, var(--ds-text));
-}
-html.md :is(.p-sheet, .p-kit) .m-btn:disabled {
-	background: color-mix(in srgb, var(--ds-text) 12%, transparent);
-	color: color-mix(in srgb, var(--ds-text) 45%, transparent);
-}
-:is(.p-sheet, .p-kit) .m-btn.small,
-html.md :is(.p-sheet, .p-kit) .m-btn.small {
-	min-height: 34px;
-	padding: 0 14px;
+	:is(.p-sheet, .p-kit) .m-btn.tinted,
+	html.md :is(.p-sheet, .p-kit) .m-btn.tinted {
+		color: color-mix(in srgb, var(--ds-link) 78%, var(--ds-text));
+	}
+	html.md :is(.p-sheet, .p-kit) .m-btn:disabled {
+		background: color-mix(in srgb, var(--ds-text) 12%, transparent);
+		color: color-mix(in srgb, var(--ds-text) 45%, transparent);
+	}
+	:is(.p-sheet, .p-kit) .m-btn.small,
+	html.md :is(.p-sheet, .p-kit) .m-btn.small {
+		min-height: 34px;
+		padding: 0 14px;
+	}
 }
 
 /* ------------------------------------------------------------ Prove Human

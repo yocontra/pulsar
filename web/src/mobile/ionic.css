@@ -1,4 +1,4 @@
-@import "@ionic/react/css/core.css";
+@import "@ionic/react/css/core.css" layer(ionic);
 @import "@ionic/react/css/normalize.css" layer(ionic);
 @import "@ionic/react/css/structure.css" layer(ionic);
 @import "@ionic/react/css/typography.css" layer(ionic);

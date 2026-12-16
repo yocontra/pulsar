@@ -1,149 +1,151 @@
 @reference "tailwindcss";
 
-.fd-split {
-	@apply grid items-start gap-[var(--ds-space-3)];
-	grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-	@media (max-width: 767px) {
-		@apply grid-cols-1;
+@layer components {
+	.fd-split {
+		@apply grid items-start gap-[var(--ds-space-3)];
+		grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+		@media (max-width: 767px) {
+			@apply grid-cols-1;
+		}
 	}
-}
-:is(.fd-card, .fd-task) {
-	@apply flex flex-col gap-[var(--ds-space-2)] p-[var(--ds-space-3)] min-w-0 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)];
-}
-.fd-lane-item {
-	@apply text-left w-full cursor-pointer;
-	&.is-selected {
-		border-color: var(--ds-primary);
-		background: var(--ds-primary-soft);
+	:is(.fd-card, .fd-task) {
+		@apply flex flex-col gap-[var(--ds-space-2)] p-[var(--ds-space-3)] min-w-0 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)];
 	}
-}
-:is(.fd-card-head, .fd-pills, .fd-actions) {
-	@apply flex items-center flex-wrap gap-1.5;
-}
-.fd-card-head {
-	@apply justify-between gap-[var(--ds-space-2)];
-}
-.fd-title {
-	@apply text-[length:var(--ds-text-headline)] font-[var(--ds-weight-semibold)] text-[var(--ds-text)];
-	word-break: break-word;
-}
-.fd-sub {
-	@apply text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)];
-	word-break: break-word;
-}
-.fd-form-row {
-	@apply grid gap-[var(--ds-space-2)];
-	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-}
-.fd-progress {
-	appearance: none;
-	width: 100%;
-	height: 6px;
-	border: 0;
-	border-radius: 6px;
-	overflow: hidden;
-	background: var(--ds-hairline);
-	color: var(--ds-success);
-	&::-webkit-progress-bar {
-		background: transparent;
+	.fd-lane-item {
+		@apply text-left w-full cursor-pointer;
+		&.is-selected {
+			border-color: var(--ds-primary);
+			background: var(--ds-primary-soft);
+		}
 	}
-	&::-webkit-progress-value {
-		background: var(--ds-success);
+	:is(.fd-card-head, .fd-pills, .fd-actions) {
+		@apply flex items-center flex-wrap gap-1.5;
 	}
-	&::-moz-progress-bar {
-		background: var(--ds-success);
+	.fd-card-head {
+		@apply justify-between gap-[var(--ds-space-2)];
 	}
-}
-.fd-tabs {
-	background: var(--ds-surface-3);
-	border-radius: 14px;
-	padding: 3px;
-}
-.fd-tabs .fd-tab {
-	@apply inline-flex items-center justify-center gap-1.5 box-border leading-none cursor-pointer text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] font-[var(--ds-weight-medium)];
-	padding: 0 11px;
-	height: auto;
-	min-height: 34px;
-	background: none;
-	border: 0;
-	border-radius: 11px;
-	span {
-		font-variant-numeric: tabular-nums;
-		color: var(--ds-text-3);
-		font-size: 0.88em;
-	}
-	&.is-active {
-		background: var(--ds-surface);
-		color: var(--ds-text);
-		box-shadow: 0 1px 4px #0002;
-	}
-}
-.fd-phone-body {
-	.fd-tabs {
-		width: 100%;
-		gap: 0;
-	}
-	.fd-tab {
-		min-height: 44px;
-		padding: 0 3px;
-		font-size: var(--ds-text-caption);
-		flex: auto;
-	}
-	> div:first-child .fd-actions {
-		justify-content: space-between;
-		width: 100%;
-	}
-	.ds-btn {
-		min-height: 44px;
-	}
-}
-.fd-task {
-	@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)];
-	border-left: 3px solid var(--ds-text-4);
-	padding: 12px;
-	gap: 9px;
-	&[data-state="claimed"] {
-		border-left-color: var(--ds-busy);
-	}
-	&[data-state="done"] {
-		border-left-color: var(--ds-success);
-	}
-	&[data-state="failed"] {
-		border-left-color: var(--ds-danger);
+	.fd-title {
+		@apply text-[length:var(--ds-text-headline)] font-[var(--ds-weight-semibold)] text-[var(--ds-text)];
+		word-break: break-word;
 	}
 	.fd-sub {
-		font-size: var(--ds-text-secondary);
+		@apply text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)];
+		word-break: break-word;
 	}
-	.ds-pill {
-		max-width: 100%;
-		white-space: normal;
-		overflow-wrap: anywhere;
+	.fd-form-row {
+		@apply grid gap-[var(--ds-space-2)];
+		grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	}
+	.fd-progress {
+		appearance: none;
+		width: 100%;
+		height: 6px;
+		border: 0;
+		border-radius: 6px;
+		overflow: hidden;
+		background: var(--ds-hairline);
+		color: var(--ds-success);
+		&::-webkit-progress-bar {
+			background: transparent;
+		}
+		&::-webkit-progress-value {
+			background: var(--ds-success);
+		}
+		&::-moz-progress-bar {
+			background: var(--ds-success);
+		}
+	}
+	.fd-tabs {
+		background: var(--ds-surface-3);
+		border-radius: 14px;
+		padding: 3px;
+	}
+	.fd-tabs .fd-tab {
+		@apply inline-flex items-center justify-center gap-1.5 box-border leading-none cursor-pointer text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] font-[var(--ds-weight-medium)];
+		padding: 0 11px;
 		height: auto;
-		min-height: 21px;
+		min-height: 34px;
+		background: none;
+		border: 0;
+		border-radius: 11px;
+		span {
+			font-variant-numeric: tabular-nums;
+			color: var(--ds-text-3);
+			font-size: 0.88em;
+		}
+		&.is-active {
+			background: var(--ds-surface);
+			color: var(--ds-text);
+			box-shadow: 0 1px 4px #0002;
+		}
 	}
-}
-.fd-card-head > :first-child {
-	min-width: 0;
-	flex: 1;
-}
-.fd-path {
-	display: block;
-	overflow-wrap: anywhere;
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-caption);
-}
-.fd-prompt {
-	background: var(--ds-bg-sunken);
-	border-radius: var(--ds-radius-md);
-	padding: 14px;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	line-height: 1.5;
-}
-.fd-phone-body [data-schedule-id] > .fd-actions {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-}
-.fd-phone-body .ds-muted {
-	overflow-wrap: anywhere;
+	.fd-phone-body {
+		.fd-tabs {
+			width: 100%;
+			gap: 0;
+		}
+		.fd-tab {
+			min-height: 44px;
+			padding: 0 10px;
+			font-size: var(--ds-text-caption);
+			flex: auto;
+		}
+		> div:first-child .fd-actions {
+			justify-content: space-between;
+			width: 100%;
+		}
+		.ds-btn {
+			min-height: 44px;
+		}
+	}
+	.fd-task {
+		@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)];
+		border-left: 3px solid var(--ds-text-4);
+		padding: 12px;
+		gap: 9px;
+		&[data-state="claimed"] {
+			border-left-color: var(--ds-busy);
+		}
+		&[data-state="done"] {
+			border-left-color: var(--ds-success);
+		}
+		&[data-state="failed"] {
+			border-left-color: var(--ds-danger);
+		}
+		.fd-sub {
+			font-size: var(--ds-text-secondary);
+		}
+		.ds-pill {
+			max-width: 100%;
+			white-space: normal;
+			overflow-wrap: anywhere;
+			height: auto;
+			min-height: 21px;
+		}
+	}
+	.fd-card-head > :first-child {
+		min-width: 0;
+		flex: 1;
+	}
+	.fd-path {
+		display: block;
+		overflow-wrap: anywhere;
+		color: var(--ds-text-3);
+		font-size: var(--ds-text-caption);
+	}
+	.fd-prompt {
+		background: var(--ds-bg-sunken);
+		border-radius: var(--ds-radius-md);
+		padding: 14px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		line-height: 1.5;
+	}
+	.fd-phone-body [data-schedule-id] > .fd-actions {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+	}
+	.fd-phone-body .ds-muted {
+		overflow-wrap: anywhere;
+	}
 }
