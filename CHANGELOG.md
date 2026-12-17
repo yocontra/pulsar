@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.1 - 2026-12-17
+
+### Changed
+
+- Replaced the blocking `pulsar-approvals` `PreToolUse` hook for native Antigravity with a dual CLI-and-Pulsar approval flow (`src/harnesses/antigravity-terminal.ts`, `src/harnesses/antigravity-dialog.ts`): `agy` prompts natively in the CLI while Pulsar watches live pending steps (`step_type=132, status=9`) in SQLite, offers **Allow Once** / **Deny** for verified tmux panes (auto-clearing when answered in the CLI), and falls back to `TerminalCard` outside tmux.
+
+### Fixed
+
+- Removed the `pulsar-approvals` `PreToolUse` hook (`antigravity-permission`) that blocked `agy` before it could show CLI permission prompts and could stall sessions up to 24 hours; `pulsar setup` and `pulsar mesh` now remove legacy `pulsar-approvals` hooks automatically, and `pulsar doctor` warns if one remains.
+- Aligned managed `agy acp` approvals and `ask_question` forms with T3 Code: surface `_meta["agy.security.warning"]` on `Always allow` and select choices (`ApprovalCard.tsx`), preserve untruncated commands on permission prompts, sort `qN` numerically, fold `qN_other` into `allowOther`, and disambiguate colliding option labels.
+
 ## 2.7.0 - 2026-12-15
 
 ### Added
