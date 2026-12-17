@@ -548,12 +548,7 @@ export class Controls {
 					return !!(
 						await import("../harnesses/claude.ts")
 					).installedApprovalHook();
-				return (
-					!!this.d.hasAntigravityHook?.(agent) &&
-					!!(
-						await import("../setup/antigravity.ts")
-					).installedAntigravityApprovalHook()
-				);
+				return !!(await antigravityPane(agent).catch(() => null));
 			} catch {
 				return false;
 			}

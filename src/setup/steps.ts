@@ -109,13 +109,7 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 }
 
 export const claudeApprovalsStep: SetupStep = approvalsStep(APPROVAL_HOOKS[0]!);
-export const antigravityApprovalsStep: SetupStep = approvalsStep(
-	APPROVAL_HOOKS[1]!,
-);
-export const SETUP_STEPS: SetupStep[] = [
-	claudeApprovalsStep,
-	antigravityApprovalsStep,
-];
+export const SETUP_STEPS: SetupStep[] = [claudeApprovalsStep];
 
 export async function confirm(
 	question: string,

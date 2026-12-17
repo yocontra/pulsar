@@ -250,7 +250,25 @@ describe("pulsar setup", () => {
 				"pulsar-native-wake": {
 					SessionStart: [{ type: "command", command: "user-start" }],
 				},
+				"pulsar-approvals": {
+					PreToolUse: [
+						{
+							matcher: "*",
+							hooks: [
+								{
+									type: "command",
+									command:
+										"node /old/cli.js hook antigravity-permission --timeout 86400",
+									timeout: 86400,
+								},
+							],
+						},
+					],
+				},
 			}),
+		);
+		expect(run(agy, ["doctor"]).out).toContain(
+			"legacy pulsar-approvals PreToolUse hook blocks CLI permission prompts",
 		);
 		writeFileSync(
 			settingsFile,
@@ -275,6 +293,7 @@ describe("pulsar setup", () => {
 			"command(pulsar wake)",
 		]);
 		const cfgHooks = readJson(hooksFile);
+		expect(cfgHooks["pulsar-approvals"]).toBeUndefined();
 		expect(cfgHooks["pulsar-native-wake"].PreInvocation[0].command).toContain(
 			"install path with '\\''quote",
 		);

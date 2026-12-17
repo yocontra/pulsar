@@ -72,7 +72,7 @@ export function ApprovalDetails({
 	readOnly?: boolean;
 }) {
 	const rules = ap.sessionRules?.length && !readOnly ? ap.sessionRules : null;
-	const { acpPermissionOptions, ...details } = ap.input;
+	const { acpPermissionOptions, sessionRuleWarning, ...details } = ap.input;
 	const acp = Array.isArray(acpPermissionOptions);
 	return (
 		<div

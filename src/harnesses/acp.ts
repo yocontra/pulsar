@@ -76,7 +76,9 @@ import {
 } from "./acp-launch.ts";
 import { type AcpMediaRef, AcpMediaWriter } from "./acp-media.ts";
 import {
+	antigravityPermissionArguments,
 	antigravityPermissionChild,
+	antigravitySecurityWarning,
 	codexAcpPlan,
 	permissionArguments,
 	permissionChoices,
@@ -85,6 +87,7 @@ import type { PiAcpSteering } from "./acp-pi-steering.ts";
 import { AcpPlans, isPlanUpdate } from "./acp-plan.ts";
 import { acpPrompt } from "./acp-prompt.ts";
 import {
+	antigravityElicitationQuestions,
 	antigravityQuestion,
 	elicitationConfirm,
 	elicitationQuestions,
@@ -1361,18 +1364,32 @@ class Bridge implements AcpSteerHost, BridgeHost {
 					req.toolCall.toolCallId,
 					turn.permissionScope,
 				);
-		const args = permissionArguments(req.toolCall) ?? pending?.input;
+		const args =
+			harness === "antigravity"
+				? antigravityPermissionArguments(req.toolCall, pending?.input)
+				: (permissionArguments(req.toolCall) ?? pending?.input);
+		const allowAlwaysWarning =
+			harness === "antigravity" && allowAlways
+				? antigravitySecurityWarning(allowAlways)
+				: undefined;
 		const protocolKind = req.toolCall.kind ?? pending?.kind;
 		const tool =
 			req.toolCall.title ?? pending?.title ?? protocolKind ?? "ACP tool";
 		const input = {
 			...(args != null && { arguments: args }),
 			...(protocolKind && { protocolKind }),
-			acpPermissionOptions: req.options.map(({ optionId, name, kind }) => ({
-				optionId,
-				name,
-				kind,
-			})),
+			acpPermissionOptions: req.options.map((option) => {
+				const warning =
+					harness === "antigravity"
+						? antigravitySecurityWarning(option)
+						: undefined;
+				return {
+					optionId: option.optionId,
+					name: option.name,
+					kind: option.kind,
+					...(warning ? { warning } : {}),
+				};
+			}),
 		};
 		// Only the unambiguous one-time pair can use the standard approval buttons.
 		// Preserve extra choices. YOLO can still use a unique one-time grant.
@@ -1409,7 +1426,13 @@ class Bridge implements AcpSteerHost, BridgeHost {
 			kind: "permission",
 			tool,
 			sessionRules: allowAlways ? [allowAlways.name] : null,
-			input: { ...input, option: allow.name },
+			input: {
+				...input,
+				option: allow.name,
+				...(allowAlwaysWarning
+					? { sessionRuleWarning: allowAlwaysWarning }
+					: {}),
+			},
 		});
 		if (signal.aborted || turn.cancelled) return cancelled;
 		if (res?.decision === "allow-session" && allowAlways)
@@ -1445,7 +1468,10 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				? { action: "accept" }
 				: { action: "accept", content: {} };
 		}
-		const form = elicitationQuestions(req);
+		const form =
+			(this.options.harness === "antigravity"
+				? antigravityElicitationQuestions(req)
+				: null) ?? elicitationQuestions(req);
 		if (!form) return { action: "cancel" };
 		this.confirmDelivery(turn);
 		const ans = await this.interaction(turn, signal, {

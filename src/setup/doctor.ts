@@ -358,9 +358,11 @@ async function doctorChecks(
 			ANTIGRAVITY_HOOK_MARKER,
 			antigravityHookPath,
 		} = await import("../harnesses/antigravity-hook-config.ts");
-		const { ANTIGRAVITY_ALLOW_RULES, antigravitySettingsPath } = await import(
-			"./antigravity.ts"
-		);
+		const {
+			ANTIGRAVITY_ALLOW_RULES,
+			antigravitySettingsPath,
+			installedAntigravityApprovalHook,
+		} = await import("./antigravity.ts");
 		const hookFile = antigravityHookPath();
 		const hooksGroup = getPath(readJsonc(hookFile), [ANTIGRAVITY_HOOK_GROUP]);
 		const commands: string[] = [];
@@ -428,6 +430,11 @@ async function doctorChecks(
 			note(
 				"Google Antigravity: wake rule ~/.gemini/config/rules/pulsar-wake.md is missing or outdated",
 				"run `pulsar setup --client antigravity`",
+			);
+		if (installedAntigravityApprovalHook(hookFile))
+			bad(
+				"Google Antigravity: legacy pulsar-approvals PreToolUse hook blocks CLI permission prompts",
+				"run `pulsar setup --client antigravity` to remove it",
 			);
 	}
 

@@ -7,6 +7,10 @@ import type { TlsFiles } from "../http/tls.ts";
 import { installRoot } from "../paths.ts";
 import { style } from "../style.ts";
 import { VERSION } from "../version.ts";
+import {
+	installedAntigravityApprovalHook,
+	removeAntigravityApprovalHook,
+} from "./antigravity.ts";
 import { loadJsonc } from "./jsonc.ts";
 import {
 	APPROVAL_HOOKS,
@@ -16,7 +20,6 @@ import {
 } from "./shared.ts";
 import { loadState, type SetupState, saveState } from "./state.ts";
 import {
-	antigravityApprovalsStep,
 	claudeApprovalsStep,
 	confirm,
 	runSetupStep,
@@ -37,7 +40,7 @@ serves the app (remote control from your phone). It is off until you turn it on.
   pulsar mesh [status]          on or off, the app's URL, linked machines (read-only)
   pulsar mesh on [options]      check Tailscale, get this machine's HTTPS certificate,
                                 turn the app on, install the background service,
-                                relay Claude Code / Antigravity permission prompts;
+                                relay Claude Code permission prompts;
                                 ends with the app's QR code
       -y, --yes                 apply without asking (skips the passkey step)
       --cert <file>             your own certificate for this machine's MagicDNS name
@@ -46,8 +49,8 @@ serves the app (remote control from your phone). It is off until you turn it on.
       --key <file>              its private key (with --cert)
       --ca <file>               the root that issued it, when not a public CA
       --rp-id <domain>          the passkey RP id (default: the tailnet's MagicDNS suffix)
-      --no-approvals            don't relay Claude Code or Antigravity permission prompts
-                                (removes the hooks if an earlier run added them)
+      --no-approvals            don't relay Claude Code permission prompts
+                                (removes the hook if an earlier run added it)
       --prove                   end with the passkey step, even with --yes
   pulsar mesh off [--dry-run]   remove the background service and the approvals hooks,
                                 turn the app off; agent configs stay
@@ -72,7 +75,6 @@ export interface MeshOnOptions {
 	rpId?: string;
 	approvals: boolean;
 	claude?: boolean;
-	antigravity?: boolean;
 	prove: boolean;
 }
 
@@ -147,13 +149,11 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	const { CLIENTS } = await import("../harnesses/index.ts");
 	const stepByClient = {
 		claude: claudeApprovalsStep,
-		antigravity: antigravityApprovalsStep,
 	};
 	const detected = (id: string) =>
 		CLIENTS.some((c) => c.id === id && c.detect());
 	const enabled = {
 		claude: opts.claude ?? detected("claude"),
-		antigravity: opts.antigravity ?? detected("antigravity"),
 	};
 	const hookItems = await Promise.all(
 		APPROVAL_HOOKS.map(async (spec) => ({
@@ -258,6 +258,19 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 			`  ${style.sym.ok} ${style.harness(item.spec.client)} removed the approvals hook`,
 		);
 	}
+	if (removeAntigravityApprovalHook()) {
+		state.undo = state.undo.filter(
+			(u) =>
+				!(
+					u.client === "antigravity" &&
+					u.undo.type === "hook" &&
+					u.undo.marker === " hook antigravity-permission"
+				),
+		);
+		console.log(
+			`  ${style.sym.ok} ${style.harness("antigravity")} removed the legacy approvals hook`,
+		);
+	}
 	saveState(state);
 
 	const { offerProveHuman } = await import("./prove.ts");
@@ -287,8 +300,9 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	const service = readServiceRecord();
 	await loadJsonc();
 	const installedHooks = await installedApprovalHooks();
+	const legacyAntigravity = Boolean(installedAntigravityApprovalHook());
 	const remote = readSettings().remote === true;
-	if (!installedHooks.length && !service && !remote) {
+	if (!installedHooks.length && !legacyAntigravity && !service && !remote) {
 		console.log("The agent mesh is already off on this machine.");
 		return 0;
 	}
@@ -296,6 +310,8 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 		console.log("pulsar mesh off will:");
 		for (const item of installedHooks)
 			console.log(`  - remove the ${item.spec.offLabel}`);
+		if (legacyAntigravity)
+			console.log("  - remove the legacy Antigravity approvals hook");
 		if (service)
 			console.log(
 				`  - stop and remove the background service (${tilde(service.file)})`,
@@ -317,11 +333,19 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 		item.ops.remove();
 		removedUndos.add(JSON.stringify(item.ops.undo()));
 	}
-	if (removedUndos.size) {
+	const removedLegacyAntigravity = removeAntigravityApprovalHook();
+	if (removedUndos.size || removedLegacyAntigravity) {
 		const state = loadState();
 		if (state) {
 			state.undo = state.undo.filter(
-				(u) => !removedUndos.has(JSON.stringify(u.undo)),
+				(u) =>
+					!removedUndos.has(JSON.stringify(u.undo)) &&
+					!(
+						removedLegacyAntigravity &&
+						u.client === "antigravity" &&
+						u.undo.type === "hook" &&
+						u.undo.marker === " hook antigravity-permission"
+					),
 			);
 			saveState(state);
 		}
@@ -329,7 +353,7 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	const gone = [
 		installedHooks.length > 1
 			? "approvals hooks"
-			: installedHooks.length === 1
+			: installedHooks.length === 1 || removedLegacyAntigravity
 				? "approvals hook"
 				: null,
 		service ? "background service" : null,

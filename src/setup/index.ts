@@ -151,8 +151,8 @@ machines); the answer defaults to no.
   --dry-run             show the full plan (every file), change nothing
   --no-mcp              skip MCP server entries
   --skills-dir <path>   install the skill into one shared folder
-  --no-approvals        don't relay Claude Code or Antigravity permission prompts
-                        (removes the hooks if an earlier run added them)
+  --no-approvals        don't relay Claude Code permission prompts
+                        (removes the hook if an earlier run added it)
   --claude-limits       show subscription limits in Claude Code and Pulsar
   --desktop             manage private TailRemote access on this Mac
   --mesh                turn the agent mesh on without asking; takes the
@@ -443,9 +443,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 			}
 		}
 	}
-	const hasHookAgent = selected.some(
-		(c) => c.id === "claude" || c.id === "antigravity",
-	);
+	const hasHookAgent = selected.some((c) => c.id === "claude");
 	const wantMesh =
 		meshPlanned ||
 		(askMesh &&
@@ -567,7 +565,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 	const mesh = await meshOn({
 		...meshOpts,
 		claude: selected.some((c) => c.id === "claude"),
-		antigravity: selected.some((c) => c.id === "antigravity"),
 		confirmed: true,
 	});
 	if (!mesh)

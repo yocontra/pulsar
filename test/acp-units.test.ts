@@ -7,7 +7,16 @@ import { answerControl } from "../src/extension-controls.ts";
 import { ACP_PROVIDERS } from "../src/harnesses/acp-catalog.ts";
 import { AcpCommandCatalog } from "../src/harnesses/acp-commands.ts";
 import { AcpSessionControls } from "../src/harnesses/acp-controls.ts";
+import {
+	antigravityPermissionArguments,
+	antigravitySecurityWarning,
+	permissionChoices,
+} from "../src/harnesses/acp-permission.ts";
 import { AcpPlans } from "../src/harnesses/acp-plan.ts";
+import {
+	antigravityElicitationQuestions,
+	antigravityQuestion,
+} from "../src/harnesses/acp-questions.ts";
 import { normalizeAcpToolMedia } from "../src/harnesses/acp-tool-media.ts";
 import { vibeSteeringCommand } from "../src/harnesses/acp-vibe-steering.ts";
 import { antigravityCommands } from "../src/harnesses/antigravity-commands.ts";
@@ -451,5 +460,128 @@ describe("ACP Vibe usage & session controls", () => {
 			],
 		});
 		expect(alias.modeChoices()).toEqual([]);
+	});
+
+	test("Antigravity ACP security warnings, untruncated commands & ask_question forms", () => {
+		const longMsg = "W".repeat(600);
+		expect(
+			antigravitySecurityWarning({
+				optionId: "allow_always",
+				name: "Always allow",
+				kind: "allow_always",
+				_meta: { "agy.security.warning": { message: longMsg } },
+			} as never),
+		).toBe(`${"W".repeat(509)}...`);
+
+		const choices = permissionChoices(
+			[
+				{
+					optionId: "allow_always",
+					name: "Always allow echo",
+					kind: "allow_always",
+					_meta: {
+						"agy.security.warning": {
+							title: "Shell grant",
+							message: "Allows future echo commands in this session",
+						},
+					},
+				} as never,
+				{
+					optionId: "reject_once",
+					name: "Deny",
+					kind: "reject_once",
+				},
+			],
+			false,
+		);
+		expect(choices?.prompt.options[0]?.description).toBe(
+			"Allows future echo commands in this session",
+		);
+
+		expect(
+			antigravityPermissionArguments(
+				{
+					toolCallId: "t1",
+					rawInput: { CommandLine: "bun test --filter" },
+				},
+				{ CommandLine: "bun test --filter acp-units" },
+			),
+		).toEqual({ CommandLine: "bun test --filter acp-units" });
+
+		const q = antigravityQuestion({
+			sessionId: "s1",
+			toolCall: { toolCallId: "interaction_1", title: "Pick one" },
+			options: [
+				{ optionId: "a", name: "Continue", kind: "allow_once" },
+				{ optionId: "b", name: "Continue", kind: "allow_always" },
+			],
+		});
+		expect(q?.prompt.questions[0]?.options.map((o) => o.label)).toEqual([
+			"Continue (1)",
+			"Continue (2)",
+		]);
+		expect(q?.answer({ choice: ["Continue (2)"] })).toBe("b");
+
+		const form = antigravityElicitationQuestions({
+			sessionId: "s1",
+			mode: "form",
+			message: "3 questions",
+			requestedSchema: {
+				type: "object",
+				required: ["q1", "q2"],
+				properties: {
+					q1: {
+						type: "string",
+						title: "First question?",
+						oneOf: [
+							{ const: "1", title: "Same" },
+							{ const: "2", title: "Same" },
+						],
+					},
+					q1_other: { type: "string", title: "Other" },
+					q10: {
+						type: "array",
+						title: "Tenth question?",
+						items: {
+							anyOf: [
+								{ const: "1", title: "Alpha" },
+								{ const: "2", title: "Beta" },
+							],
+						},
+					},
+					q10_other: { type: "string", title: "Other" },
+					q2: {
+						type: "string",
+						title: "Second question?",
+						oneOf: [{ const: "1", title: "Yes" }],
+					},
+					q2_other: { type: "string", title: "Other" },
+				},
+			},
+		});
+		expect(form?.prompt.questions.map((item) => item.id)).toEqual([
+			"q1",
+			"q2",
+			"q10",
+		]);
+		expect(form?.prompt.questions[0]).toMatchObject({
+			header: "Question 1",
+			question: "First question?",
+			allowOther: true,
+			options: [{ label: "Same (1)" }, { label: "Same (2)" }],
+		});
+		expect(
+			form?.answer({
+				q1: ["Same (2)"],
+				q2: ["Custom answer"],
+				q10: ["Beta", "Extra note"],
+			}),
+		).toEqual({
+			q1: "2",
+			q2_other: "Custom answer",
+			q10: ["2"],
+			q10_other: "Extra note",
+		});
+		expect(form?.answer({ q1: ["Same (1)"] })).toBeUndefined();
 	});
 });

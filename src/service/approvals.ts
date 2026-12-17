@@ -1,12 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { canonicalJson, sha256hex } from "../canonical.ts";
-import { recordedAntigravityMode } from "../harnesses/antigravity-mode.ts";
-import {
-	ANTIGRAVITY_EDIT_TOOLS,
-	antigravityToolPath,
-	isPathInsideWorkspaces,
-	matchesAntigravityRule,
-} from "../harnesses/antigravity-permission.ts";
 import type {
 	HarnessDriver,
 	HookDecision,
@@ -185,21 +178,9 @@ export function sessionGrant(
 	const out = suggestions.flatMap<unknown>((raw) => {
 		const s = raw as {
 			type?: unknown;
-			rules?: unknown;
 			behavior?: unknown;
 			mode?: unknown;
 		};
-		if (s?.type === "antigravityRules") {
-			const rules = Array.isArray(s.rules)
-				? s.rules
-						.filter(
-							(r): r is string =>
-								typeof r === "string" && r.length > 0 && r.length <= 200,
-						)
-						.slice(0, 10)
-				: [];
-			return rules.length ? [{ type: "antigravityRules", rules }] : [];
-		}
 		const keep =
 			(s?.type === "addRules" && s.behavior === "allow") ||
 			s?.type === "addDirectories" ||
@@ -220,8 +201,6 @@ export function grantRules(grant: unknown[] | null): string[] | null {
 			directories?: string[];
 			mode?: string;
 		};
-		if (e.type === "antigravityRules")
-			return (e.rules ?? []).filter((r): r is string => typeof r === "string");
 		if (e.type === "setMode") return [`all edits (${e.mode})`];
 		if (e.type === "addDirectories")
 			return (e.directories ?? []).map((d) => `directory ${d}`);
@@ -270,7 +249,6 @@ export class Approvals {
 	private checking = false;
 	stopping = false;
 	private oldHooks = new Map<string, string>();
-	private antigravityGrants = new Map<string, Set<string>>();
 	private readonly guardrails?: GuardrailsService;
 	private guardrailHits = new Map<string, GuardrailHit>();
 	private yoloAgents = new Set<string>();
@@ -423,7 +401,6 @@ export class Approvals {
 	sessionClosed(agent: Agent) {
 		this.yoloAgents.delete(agent.id);
 		delete agent.meta.yolo;
-		this.antigravityGrants.delete(agent.id);
 	}
 
 	hasYolo(harness: string) {
@@ -577,39 +554,6 @@ export class Approvals {
 		return { hit };
 	}
 
-	private async antigravityAuto(
-		agent: Agent,
-		root: Agent,
-		chain: Set<string>,
-		req: ApprovalRequest,
-	): Promise<{ decision: HookDecision | null } | null> {
-		const mode =
-			agent.meta.mode ??
-			(root !== agent ? root.meta.mode : undefined) ??
-			(root.meta.acp === "1"
-				? null
-				: await recordedAntigravityMode(root).catch(() => null));
-		if (mode === "auto") return { decision: null };
-		if (mode === "accept-edits" && ANTIGRAVITY_EDIT_TOOLS.has(req.tool)) {
-			const path = antigravityToolPath(req.input);
-			const cwd = req.cwd ?? agent.cwd;
-			if (path && cwd && isPathInsideWorkspaces(path, [cwd], cwd))
-				return { decision: null };
-		}
-		for (const id of chain) {
-			for (const rule of this.antigravityGrants.get(id) ?? []) {
-				if (matchesAntigravityRule(rule, req.tool, req.input))
-					return {
-						decision: {
-							behavior: "allow",
-							updatedPermissions: [{ type: "antigravityRules", rules: [rule] }],
-						},
-					};
-			}
-		}
-		return null;
-	}
-
 	async request(
 		caller: Caller,
 		req: ApprovalRequest,
@@ -625,11 +569,7 @@ export class Approvals {
 		if ("deny" in guardrail) return guardrail.deny;
 		const guardrailHit = guardrail.hit;
 		const forceConfirm = guardrailHit?.action === "confirm";
-		const { root, chain } = this.rootAgent(agent);
-		if (agent.harness === "antigravity" && !forceConfirm) {
-			const auto = await this.antigravityAuto(agent, root, chain, req);
-			if (auto) return auto.decision;
-		}
+		const { root } = this.rootAgent(agent);
 		const adapter = this.o.adapter?.(agent) ?? null;
 		let prompt: InteractionPrompt | null = null;
 		try {
@@ -684,22 +624,6 @@ export class Approvals {
 		if (r.decision === "allow-session" && grant) {
 			const recheck = this.checkGuardrails(agent, caller, req);
 			if ("deny" in recheck) return recheck.deny;
-			if (
-				agent.harness === "antigravity" &&
-				recheck.hit?.action !== "confirm"
-			) {
-				const rules = grantRules(grant);
-				if (rules?.length) {
-					const liveIds = new Set(this.o.registry.live().map((a) => a.id));
-					trimMap(this.antigravityGrants, 500, (id) => !liveIds.has(id));
-					let set = this.antigravityGrants.get(agent.id);
-					if (!set) {
-						set = new Set();
-						this.antigravityGrants.set(agent.id, set);
-					}
-					for (const rule of rules) set.add(rule);
-				}
-			}
 			return { behavior: "allow", updatedPermissions: grant };
 		}
 		return { behavior: "allow" };

@@ -50,8 +50,8 @@ export interface ApprovalHookOps {
 }
 
 export interface ApprovalHookSpec {
-	id: "claude-approvals" | "antigravity-approvals";
-	client: "claude" | "antigravity";
+	id: "claude-approvals";
+	client: "claude";
 	label: string;
 	eventLabel: string;
 	summary: string;
@@ -86,34 +86,6 @@ export const APPROVAL_HOOKS: readonly ApprovalHookSpec[] = [
 				remove: m.removeApprovalHook,
 				undo: m.approvalHookUndo,
 				expectedTimeoutS: m.APPROVAL_HOOK_TIMEOUT_S,
-			};
-		},
-	},
-	{
-		id: "antigravity-approvals",
-		client: "antigravity",
-		label: "Google Antigravity",
-		eventLabel: "PreToolUse approvals",
-		summary: "relay Google Antigravity permission prompts to the app",
-		describe:
-			"Google Antigravity: add a PreToolUse hook to ~/.gemini/config/hooks.json, so permission prompts also show in the app (answered with Face ID / Touch ID; unanswered prompts fall back to the terminal)",
-		question: "Relay Google Antigravity permission prompts to the Pulsar app?",
-		rerunCmd: "pulsar setup --client antigravity",
-		fallbackLabel: "falls back to the terminal",
-		offLabel: "Antigravity approvals hook",
-		load: async () => {
-			const [m, cfg] = await Promise.all([
-				import("./antigravity.ts"),
-				import("../harnesses/antigravity-hook-config.ts"),
-			]);
-			return {
-				isCurrent: m.antigravityApprovalHookIsCurrent,
-				installed: m.installedAntigravityApprovalHook,
-				installedTimeout: m.installedAntigravityApprovalHookTimeout,
-				install: m.installAntigravityApprovalHook,
-				remove: m.removeAntigravityApprovalHook,
-				undo: m.antigravityApprovalHookUndo,
-				expectedTimeoutS: cfg.ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
 			};
 		},
 	},

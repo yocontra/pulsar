@@ -10,9 +10,9 @@ export const ANTIGRAVITY_HOOK_EVENTS = [
 	"SessionStart",
 	"PreInvocation",
 ] as const;
+// Retained only to detect and remove legacy v2.7.0 pulsar-approvals PreToolUse hooks.
 export const ANTIGRAVITY_APPROVAL_HOOK_GROUP = "pulsar-approvals";
 export const ANTIGRAVITY_APPROVAL_HOOK_MARKER = " hook antigravity-permission";
-export const ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S = 86_400;
 export const ANTIGRAVITY_HOOK_TIMEOUT_SECONDS = 40;
 const MAX_CONFIG_BYTES = 256 * 1024;
 
@@ -25,14 +25,6 @@ const shellQuote = (text: string) =>
 
 export function antigravityHookCommand(node: string, cli: string) {
 	return `exec ${shellQuote(node)} ${shellQuote(cli)}${ANTIGRAVITY_HOOK_MARKER}`;
-}
-
-export function antigravityApprovalHookCommand(
-	node: string,
-	cli: string,
-	timeoutS = ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
-) {
-	return `exec ${shellQuote(node)} ${shellQuote(cli)}${ANTIGRAVITY_APPROVAL_HOOK_MARKER} --timeout ${timeoutS}`;
 }
 
 type HookConfig = {

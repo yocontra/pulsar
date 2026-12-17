@@ -3,9 +3,7 @@ import { dirname, join } from "node:path";
 import {
 	ANTIGRAVITY_APPROVAL_HOOK_GROUP,
 	ANTIGRAVITY_APPROVAL_HOOK_MARKER,
-	ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
 	ANTIGRAVITY_HOOK_TIMEOUT_SECONDS,
-	antigravityApprovalHookCommand,
 	antigravityHookCommand,
 	antigravityHookPath,
 	ANTIGRAVITY_HOOK_EVENTS as EVENTS,
@@ -20,7 +18,6 @@ import {
 	namedToolHookIsCurrent,
 	ownedTextAction,
 	skillFor,
-	type Undo,
 	updateNamedHook,
 	updateNamedToolHook,
 } from "./actions.ts";
@@ -28,73 +25,22 @@ import { getPath, readJsonc } from "./files.ts";
 
 const AG = ANTIGRAVITY_APPROVAL_HOOK_GROUP;
 const AM = ANTIGRAVITY_APPROVAL_HOOK_MARKER;
-const AT = ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S;
-
-const approvalSpec = (ctx: { node: string; cli: string }) => ({
-	type: "command" as const,
-	command: antigravityApprovalHookCommand(ctx.node, ctx.cli, AT),
-	timeout: AT,
-});
-
-export const antigravityApprovalHookUndo = (
-	file = antigravityHookPath(),
-): Undo => ({
-	type: "hook",
-	file,
-	group: AG,
-	event: "PreToolUse",
-	matcher: "*",
-	marker: AM,
-});
-
-export function installAntigravityApprovalHook(
-	ctx: { node: string; cli: string },
-	file = antigravityHookPath(),
-): Undo {
-	updateNamedToolHook(file, AG, "PreToolUse", "*", AM, approvalSpec(ctx));
-	return antigravityApprovalHookUndo(file);
-}
-
-export function antigravityApprovalHookIsCurrent(
-	ctx: { node: string; cli: string },
-	file = antigravityHookPath(),
-): boolean {
-	try {
-		return namedToolHookIsCurrent(
-			file,
-			AG,
-			"PreToolUse",
-			"*",
-			AM,
-			approvalSpec(ctx),
-		);
-	} catch {
-		return false;
-	}
-}
 
 function findApprovalHook(file: string) {
 	const groups = getPath(readJsonc(file), [AG, "PreToolUse"]);
 	if (!Array.isArray(groups)) return null;
 	for (const g of groups as {
-		hooks?: { command?: unknown; timeout?: unknown }[];
+		hooks?: { command?: unknown }[];
 	}[])
 		for (const h of g?.hooks ?? [])
 			if (typeof h?.command === "string" && h.command.includes(AM))
-				return { command: h.command, timeout: h.timeout };
+				return { command: h.command };
 	return null;
 }
 
 export const installedAntigravityApprovalHook = (
 	file = antigravityHookPath(),
 ): string | null => findApprovalHook(file)?.command ?? null;
-
-export function installedAntigravityApprovalHookTimeout(
-	file = antigravityHookPath(),
-): number | null {
-	const hook = findApprovalHook(file);
-	return !hook ? null : typeof hook.timeout === "number" ? hook.timeout : 30;
-}
 
 export function removeAntigravityApprovalHook(
 	file = antigravityHookPath(),
@@ -226,6 +172,28 @@ export function withAntigravityWake(
 					PREVIOUS_WAKE_RULES,
 				),
 				...skillFor("antigravity", join(configDir, "skills"), ctx),
+				...(installedAntigravityApprovalHook(file)
+					? [
+							{
+								client: "antigravity",
+								kind: "hook" as const,
+								describe:
+									"remove legacy pulsar-approvals PreToolUse hook from ~/.gemini/config/hooks.json",
+								apply: () => {
+									removeAntigravityApprovalHook(file);
+								},
+								check: () => !installedAntigravityApprovalHook(file),
+								undo: {
+									type: "hook" as const,
+									file,
+									group: AG,
+									event: "PreToolUse",
+									matcher: "*",
+									marker: AM,
+								},
+							},
+						]
+					: []),
 			];
 			return list;
 		},

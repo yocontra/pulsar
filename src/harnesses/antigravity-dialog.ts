@@ -1,17 +1,55 @@
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { withReadOnlyDb } from "../sqlite.ts";
+import { obj, parseArgs } from "../transcripts/summary.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
 } from "./antigravity-ident.ts";
-import { message, repeated, utf8 } from "./antigravity-proto.ts";
+import { fields, message, repeated, utf8 } from "./antigravity-proto.ts";
 import type { TerminalCommandWait } from "./types.ts";
+
+export interface AntigravityPendingAction {
+	action: string;
+	target: string;
+}
+
+export interface AntigravityPendingPermission {
+	step: number;
+	callId: string | null;
+	toolName: string;
+	args: Record<string, unknown>;
+	actions: AntigravityPendingAction[];
+}
+
+const VALID_MCP_ID = /^[\w.-]{1,128}$/;
 
 function label(value: number | Uint8Array | undefined) {
 	return utf8(value)
 		.replace(/[\p{Cc}\p{Cf}]+/gu, " ")
 		.trim()
 		.slice(0, 180);
+}
+
+function withVerifiedAntigravityDb<T>(
+	session: string,
+	directory: string,
+	fallback: T,
+	fn: (db: DatabaseSync) => T,
+): T {
+	if (!ANTIGRAVITY_SESSION_ID.test(session)) return fallback;
+	try {
+		return withReadOnlyDb(join(directory, `${session}.db`), (db) => {
+			if (
+				db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()
+					?.cascade_id !== session
+			)
+				return fallback;
+			return fn(db);
+		});
+	} catch {
+		return fallback;
+	}
 }
 
 function dialog(payload: Uint8Array, idx: number) {
@@ -52,29 +90,120 @@ export function antigravityTerminalWait(
 	session: string,
 	directory = antigravityConversations(),
 ): string | TerminalCommandWait | null {
-	if (!ANTIGRAVITY_SESSION_ID.test(session)) return null;
-	try {
-		return withReadOnlyDb(join(directory, `${session}.db`), (db) => {
-			if (
-				db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()
-					?.cascade_id !== session
-			)
-				return null;
-			const rows = db
-				.prepare(`SELECT idx, step_type, status,
+	return withVerifiedAntigravityDb(session, directory, null, (db) => {
+		const rows = db
+			.prepare(`SELECT idx, step_type, status,
 			CASE WHEN step_type=132 AND status=9 AND step_format=0 AND length(step_payload)<=65536
 			     THEN step_payload END AS payload
 			FROM steps ORDER BY idx DESC LIMIT 32`)
-				.iterate();
-			for (const row of rows) {
-				if (row.step_type === 14 || row.step_type === 15) break;
-				if (!(row.payload instanceof Uint8Array)) continue;
-				const prompt = dialog(row.payload, Number(row.idx));
-				if (prompt) return prompt;
-			}
-			return null;
-		});
-	} catch {
+			.iterate();
+		for (const row of rows) {
+			if (row.step_type === 14 || row.step_type === 15) break;
+			if (!(row.payload instanceof Uint8Array)) continue;
+			const prompt = dialog(row.payload, Number(row.idx));
+			if (prompt) return prompt;
+		}
 		return null;
+	});
+}
+
+function fallbackToolFromActions(actions: AntigravityPendingAction[]): {
+	toolName: string;
+	args: Record<string, unknown>;
+} {
+	const first = actions[0]!;
+	switch (first.action) {
+		case "command":
+			return { toolName: "run_command", args: { CommandLine: first.target } };
+		case "read_file":
+		case "write_file":
+		case "edit_file":
+			return { toolName: first.action, args: { Path: first.target } };
+		default:
+			return { toolName: first.action, args: { target: first.target } };
 	}
+}
+
+export function antigravityPendingPermission(
+	session: string,
+	directory = antigravityConversations(),
+): AntigravityPendingPermission | null {
+	return withVerifiedAntigravityDb(session, directory, null, (db) => {
+		const rows = db
+			.prepare(`SELECT idx, step_type, status,
+			CASE WHEN length(metadata)<=65536 THEN metadata END AS metadata,
+			CASE WHEN step_type=132 AND status=9 AND step_format=0 AND length(step_payload)<=65536
+			     THEN step_payload END AS payload
+			FROM steps ORDER BY idx DESC LIMIT 32`)
+			.iterate();
+		for (const row of rows) {
+			if (row.step_type === 14 || row.step_type === 15) break;
+			if (!(row.payload instanceof Uint8Array)) continue;
+			const step = message(row.payload);
+			if (step.get(1) !== 132 || step.get(4) !== 9) continue;
+			const pending = message(step.get(56));
+			const actions: AntigravityPendingAction[] = [];
+			for (const raw of repeated(pending.get(21), 1)) {
+				const arg = message(raw);
+				const action = utf8(arg.get(1)).trim();
+				const target = utf8(arg.get(2));
+				if (action && target) actions.push({ action, target });
+			}
+			if (!actions.length) continue;
+			const stepDesc = message(message(step.get(5)).get(4));
+			const metaDesc =
+				row.metadata instanceof Uint8Array
+					? message(fields(row.metadata).get(4))
+					: null;
+			const desc = stepDesc.size ? stepDesc : metaDesc;
+			const callId = desc ? utf8(desc.get(1)).trim() || null : null;
+			const rawName = desc ? utf8(desc.get(2)).trim() : "";
+			const rawArgs = desc
+				? (obj(parseArgs(utf8(desc.get(3)))) ?? {})
+				: undefined;
+			let toolName = rawName;
+			let args = rawArgs ?? {};
+			if (
+				toolName === "call_mcp_tool" &&
+				typeof args.ServerName === "string" &&
+				typeof args.ToolName === "string" &&
+				VALID_MCP_ID.test(args.ServerName) &&
+				VALID_MCP_ID.test(args.ToolName)
+			) {
+				toolName = `mcp__${args.ServerName}__${args.ToolName}`;
+				const inner =
+					typeof args.Arguments === "string"
+						? obj(parseArgs(args.Arguments))
+						: obj(args.Arguments);
+				if (inner) args = inner;
+			}
+			if (!toolName) {
+				const derived = fallbackToolFromActions(actions);
+				toolName = derived.toolName;
+				args = derived.args;
+			}
+			return {
+				step: Number(row.idx),
+				callId,
+				toolName,
+				args,
+				actions,
+			};
+		}
+		return null;
+	});
+}
+
+export function antigravityStepStatus(
+	session: string,
+	idx: number,
+	directory = antigravityConversations(),
+): number | null {
+	if (!Number.isSafeInteger(idx) || idx < 0) return null;
+	return withVerifiedAntigravityDb(session, directory, null, (db) => {
+		const row = db
+			.prepare("SELECT status FROM steps WHERE idx = ? AND step_type = 132")
+			.get(idx);
+		return typeof row?.status === "number" ? row.status : null;
+	});
 }

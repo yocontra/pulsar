@@ -55,6 +55,11 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	const turnGrant =
 		ap.tool === "request_permissions" && ap.input.scope === "turn";
 	const persistent = Array.isArray(ap.input.acpPermissionOptions);
+	const ruleWarning =
+		typeof ap.input.sessionRuleWarning === "string" &&
+		ap.input.sessionRuleWarning
+			? ap.input.sessionRuleWarning
+			: null;
 	const noRuleId = useId();
 	const asks = useAsksFaceId(ap);
 	const canApprove = sup === "platform";
@@ -162,6 +167,11 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 								Deny…
 							</Btn>
 						</div>
+						{canSession && ruleWarning && (
+							<p className="m-ap-note warn" role="note">
+								{ruleWarning}
+							</p>
+						)}
 						{!canSession && (
 							<p className="m-ap-note" id={noRuleId}>
 								{NO_RULE}
@@ -303,15 +313,22 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 							</Btn>
 						</div>
 						{canSession ? (
-							<p className="muted mono small session-rules">
-								{persistent ? "Provider rule" : "For session"}:{" "}
-								{ap.sessionRules!.map((r, i) => (
-									<Fragment key={i}>
-										{i ? ", " : ""}
-										<Exact value={r} />
-									</Fragment>
-								))}
-							</p>
+							<>
+								<p className="muted mono small session-rules">
+									{persistent ? "Provider rule" : "For session"}:{" "}
+									{ap.sessionRules!.map((r, i) => (
+										<Fragment key={i}>
+											{i ? ", " : ""}
+											<Exact value={r} />
+										</Fragment>
+									))}
+								</p>
+								{ruleWarning && (
+									<p className="warn" role="note">
+										{ruleWarning}
+									</p>
+								)}
+							</>
 						) : (
 							<p className="muted small" id={noRuleId}>
 								{NO_RULE}

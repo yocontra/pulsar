@@ -52,6 +52,10 @@ import {
 	antigravitySpawnedChild,
 	antigravityStepEvents,
 } from "./antigravity-steps.ts";
+import {
+	antigravityPendingTerminalPermissions,
+	replyAntigravityTerminal,
+} from "./antigravity-terminal.ts";
 import { antigravityModel } from "./antigravity-usage.ts";
 import { withReadOnlyDb } from "./shared.ts";
 import type { HarnessDriver } from "./types.ts";
@@ -627,6 +631,11 @@ export const antigravity: HarnessDriver = {
 	},
 	canInterrupt: (agent) => hasAntigravityPane(agent) && agent.status === "busy",
 	interrupt: (agent) => interruptAntigravity(agent),
+	serverInteractions: {
+		intervalMs: 1_500,
+		pending: (agents) => antigravityPendingTerminalPermissions(agents),
+		reply: (prompt, reply) => replyAntigravityTerminal(prompt, reply),
+	},
 	subagents: antigravityChildSupport(
 		antigravityConversations,
 		async (id, path) =>

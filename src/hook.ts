@@ -433,21 +433,6 @@ export async function runHook(
 	setInterval(() => {
 		if (process.ppid !== parent) quit();
 	}, PARENT_CHECK_MS).unref();
-	if (name === "antigravity-permission") {
-		try {
-			const { antigravityPermissionHook } = await import(
-				"./harnesses/antigravity-permission-hook.ts"
-			);
-			const out = await antigravityPermissionHook(await readStdin(), {
-				hookTimeoutS,
-			});
-			if (out) process.stdout.write(`${out}\n`, quit);
-			else quit();
-		} catch {
-			quit();
-		}
-		return;
-	}
 	if (name !== "claude-permission" && !sessionHook) quit();
 	try {
 		if (sessionHook) {
