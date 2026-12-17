@@ -4,6 +4,8 @@
 
 # Pulsar
 
+[![Spark](https://spark.entire.vc/badges/yocontra-pulsar/spark.svg?style=flat&theme=orange&metric=none)](https://spark.entire.vc/mcps/yocontra-pulsar?utm_source=github&utm_medium=readme&utm_campaign=badge&utm_content=flat-orange-none)
+
 **A message bus for your coding agents.**
 
 [![CI](https://github.com/yocontra/pulsar/actions/workflows/ci.yml/badge.svg)](https://github.com/yocontra/pulsar/actions/workflows/ci.yml)
