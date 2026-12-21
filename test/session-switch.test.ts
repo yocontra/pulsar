@@ -6,6 +6,7 @@ import {
 	expect,
 	test,
 } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -25,6 +26,7 @@ import {
 	restoreEnv,
 	roundTrip,
 	startDaemon,
+	until,
 } from "./helpers.ts";
 
 const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-switch-")),
@@ -60,8 +62,11 @@ beforeAll(async () => {
 	process.env.CLAUDE_CONFIG_DIR = claudeDir;
 	env = await startDaemon();
 });
-afterEach(() => {
+afterEach(async () => {
 	for (const c of closers.splice(0)) c.close();
+	// A scan can move a still-attached connection onto the next test's session,
+	// so wait until the daemon has dropped every closed connection.
+	await until(() => env.daemon.service.sessions.size === 0);
 });
 afterAll(async () => {
 	await env.daemon.stop();
@@ -135,6 +140,27 @@ describe("session switching & terminal waits", () => {
 				.map((x) => x.id)
 				.sort(),
 		).toEqual(["codex:thread-1", "codex:thread-2"]);
+	});
+
+	test("an exited session is released when its last connection closes", async () => {
+		const pid = spawnSync(process.execPath, ["-e", ""]).pid;
+		const r = registration({ harness: "pi", sessionId: "exited-1", pid });
+		// The liveness pass is slow on Windows; the dead pid and the closed
+		// connection must be proof enough without it.
+		const registry = reg();
+		const pass = registry.reconcileLiveness;
+		registry.reconcileLiveness = () => Promise.resolve();
+		try {
+			const first = await agentClient(r);
+			first.client.close();
+			await until(() => env.daemon.service.sessions.size === 0);
+			expect(registry.get(first.agent.id)?.status).toBe("gone");
+			const next = await agentClient({ ...r, pid: process.pid });
+			closers.push(next.client);
+			expect(next.agent.id).toBe(first.agent.id);
+		} finally {
+			registry.reconcileLiveness = pass;
+		}
 	});
 
 	test("MCP Session follows updated session record", async () => {

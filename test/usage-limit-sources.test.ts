@@ -391,7 +391,11 @@ test("service search path includes user-installed agy", () => {
 		.split(delimiter)
 		.filter((p) => p.startsWith(dir))
 		.join(delimiter);
-	expect(which("agy", path)).toBe(file);
+	// Windows paths are case-insensitive; `which` may spell the PATHEXT suffix in caps.
+	const found = which("agy", path);
+	expect(process.platform === "win32" ? found?.toLowerCase() : found).toBe(
+		process.platform === "win32" ? file.toLowerCase() : file,
+	);
 });
 
 test("Claude status line parses ISO/float/ms resets, opus/sonnet windows, propagates plan, and claudeLimitsAction respects custom statusLine", async () => {
