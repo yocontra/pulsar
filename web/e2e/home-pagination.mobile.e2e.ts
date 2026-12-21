@@ -62,7 +62,7 @@ test("mobile home pages every machine once while activity reorders them", async 
 			return page.getByTestId("pool-footer").textContent();
 		})
 		.toMatch(/^\S+ agents on 200 machines$/);
-	expect(walks().length).toBeGreaterThan(0);
+	await expect.poll(() => walks().length).toBeGreaterThan(0);
 	for (const w of walks()) {
 		const ids = w.flatMap((p) => p.ids);
 		expect(ids.length - new Set(ids).size, "repeated machines").toBe(0);
