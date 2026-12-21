@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Home no longer skips or repeats machines, projects or agents while it loads more pages. The tree sorts by recent activity, which changes while agents work, and pages were offsets into that moving order. `GET /tree` and `GET /tree/:id/children` (`src/service/paging.ts`) now record the order at the first page and page through it with the cursor; nodes added later come at the end and nodes that left are dropped. Old offset cursors still work.
+
 ## 2.7.2 - 2026-12-21
 
 ### Fixed
