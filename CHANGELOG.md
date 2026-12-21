@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.7.2 - 2026-12-21
 
 ### Fixed
 
@@ -9,11 +9,6 @@
 - The web data preload (`web/public/preload.js`) now asks for the tree sorted by recent activity, as the app does, so the first screen uses the preloaded data instead of reading the tree a second time.
 - Updated the `@real` e2e tests for the Inbox page, the saved tree read, and the live stream start.
 - Brought the `e2e (chromium)` Playwright tests in line with the current app: the offline notice over saved data after load, three phone tabs, Catch up without inline requests, the "Pulsar updated" Reload prompt after a service worker update, a stable machine order while paging the phone home list, the running build's files kept available and a real wheel scroll in the update test, and a wait for the session to open before the lifecycle test sends its title.
-
-## 2.7.2 - 2026-12-21
-
-### Fixed
-
 - Cut daemon SSD writes from native Antigravity usage scans: `replaceAntigravityUsage` (`src/usage/antigravity.ts`) now writes only the responses that changed instead of deleting and re-inserting every row of the session each minute, and rebuilds `usage_hourly` only when rows or the session's project change. On a real 71k-row database one rescan went from about 24,000 row writes (most of the `usage_native_owner` index, ~5 MB plus checkpoint copies) to 61.
 
 ## 2.7.1 - 2026-12-17
