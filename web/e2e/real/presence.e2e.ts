@@ -68,9 +68,9 @@ test.describe("presence checks @real", () => {
 			.toBe("error");
 		expect((await presence(request)).result).toMatchObject({ code: "denied" });
 
-		await page.goto(`${REAL_LOCAL}/`);
+		await page.goto(`${REAL_LOCAL}/#/needs`);
 		await presence(request, "third@example.com", "terminal");
-		const needs = page.getByRole("button", {
+		const needs = page.locator(".needs-list").getByRole("button", {
 			name: /Confirm: make third@example\.com the pool owner.*operator on studio/,
 		});
 		await expect(needs).toBeVisible();

@@ -62,8 +62,14 @@ test("session messages don't wait for subscription round trip @real", async ({
 	request,
 }) => {
 	const ids = await realAgents(request);
+	// A page asks for `?stream=` only once the live stream is ready; the
+	// first subscription carries that stream id.
+	const ready = page.waitForRequest((r) =>
+		r.url().includes("/api/v1/subscriptions/"),
+	);
 	await page.goto("/");
 	await expect(page.locator(".d-card-row").first()).toBeVisible();
+	await ready;
 	let held = 0;
 	await page.route("**/api/v1/subscriptions/*", async (route) => {
 		held++;

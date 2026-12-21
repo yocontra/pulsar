@@ -55,15 +55,14 @@ function runPreload() {
 
 describe("data preload", () => {
 	test("consumes preloaded bootstrap/children once, expands default tree, preloads deep links, validates tokens", async () => {
-		store.set("pulsar.sort", JSON.stringify("busy"));
 		store.set(
 			"pulsar.expanded.machines",
 			JSON.stringify(["m:abc", "m:abc/p:my app"]),
 		);
 		expect(runPreload()).toEqual([
-			"/api/v1/bootstrap?group=machines&sort=busy&limit=100",
-			"/api/v1/tree/m%3Aabc/children?sort=busy",
-			"/api/v1/tree/m%3Aabc%2Fp%3Amy%20app/children?sort=busy",
+			"/api/v1/bootstrap?group=machines&sort=recent&limit=100",
+			"/api/v1/tree/m%3Aabc/children?sort=recent",
+			"/api/v1/tree/m%3Aabc%2Fp%3Amy%20app/children?sort=recent",
 		]);
 		const { defs, expandNextTree, transcriptDef } = await import(
 			"../src/data/queries.ts"
@@ -74,27 +73,26 @@ describe("data preload", () => {
 		const signal = new AbortController().signal;
 		calls.length = 0;
 		await defs.hello().queryFn({ signal });
-		await defs.tree(client, "machines", "", "busy").queryFn({ signal });
+		await defs.tree(client, "machines", "", "recent").queryFn({ signal });
 		await defs.attention().queryFn({ signal });
 		await defs.recent().queryFn({ signal });
-		await defs.children(client, "m:abc", "", "busy").queryFn({ signal });
+		await defs.children(client, "m:abc", "", "recent").queryFn({ signal });
 		await defs
-			.children(client, "m:abc/p:my app", "", "busy")
+			.children(client, "m:abc/p:my app", "", "recent")
 			.queryFn({ signal });
 		expect(calls).toEqual([]);
 		await defs.attention().queryFn({ signal });
 		expect(calls).toEqual(["/api/v1/attention"]);
 
-		store.delete("pulsar.sort");
 		store.delete("pulsar.expanded.machines");
 		expect(runPreload()).toEqual([
-			"/api/v1/bootstrap?group=machines&sort=needs&limit=100&expand=default",
+			"/api/v1/bootstrap?group=machines&sort=recent&limit=100&expand=default",
 		]);
 		calls.length = 0;
 		expandNextTree("default");
 		g.__pulsarPreload = new Map([
 			[
-				"/tree?group=machines&sort=needs&limit=100&expand=default",
+				"/tree?group=machines&sort=recent&limit=100&expand=default",
 				{
 					at: Date.now(),
 					token: null,
@@ -116,15 +114,17 @@ describe("data preload", () => {
 			],
 		]);
 		expect(
-			await defs.tree(client, "machines", "", "needs").queryFn({ signal }),
+			await defs.tree(client, "machines", "", "recent").queryFn({ signal }),
 		).toEqual({ items: [{ id: "m:1" }], total: 1, nextCursor: null } as never);
-		expect(client.getQueryData(keys.children("m:1", "", "needs"))).toEqual({
+		expect(client.getQueryData(keys.children("m:1", "", "recent"))).toEqual({
 			items: [{ id: "m:1/p:a" }],
 			total: 1,
 			nextCursor: null,
 		});
-		await defs.tree(client, "machines", "", "needs").queryFn({ signal });
-		expect(calls).toEqual(["/api/v1/tree?group=machines&sort=needs&limit=100"]);
+		await defs.tree(client, "machines", "", "recent").queryFn({ signal });
+		expect(calls).toEqual([
+			"/api/v1/tree?group=machines&sort=recent&limit=100",
+		]);
 
 		store.set("pulsar.expanded.machines", "[]");
 		loc.hash = "#/a/claude%3Aabc%2F1";
@@ -171,10 +171,9 @@ describe("data preload", () => {
 			"/api/v1/agents/claude%3Aabc%2F1/transcript?stream=s1",
 		]);
 
-		store.set("pulsar.sort", JSON.stringify("<script>"));
 		store.set("pulsar.session", "tok-1");
 		expect(runPreload()).toContain(
-			"/api/v1/bootstrap?group=machines&sort=needs&limit=100",
+			"/api/v1/bootstrap?group=machines&sort=recent&limit=100",
 		);
 		store.delete("pulsar.session");
 		expect(takePreload("/hello", null)).toBeNull();

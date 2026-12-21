@@ -30,6 +30,9 @@ export async function revisitPaintsFromSnapshot(
 		return s.attention as { agent: { name: string } }[];
 	});
 	expect(asked.map((a) => a.agent.name)).toContain("docs-writer");
+	// The saved tree read (IndexedDB, src/data/saved.ts) also paints before the
+	// network and replaces the snapshot's root branch, so mark it too.
+	await expect.poll(() => page.evaluate(addGoneToSavedTree)).toBe(true);
 
 	const held: Route[] = [];
 	let open = false;
@@ -58,4 +61,42 @@ export async function revisitPaintsFromSnapshot(
 	for (const r of held.splice(0)) await r.continue().catch(() => {});
 	await expect(page.locator('[data-node="m:gone"]')).toHaveCount(0);
 	await expect(machine).toBeVisible();
+}
+
+/** Adds the `m:gone` machine to the saved root tree read; false until it is saved. */
+async function addGoneToSavedTree(): Promise<boolean> {
+	const db = await new Promise<IDBDatabase>((ok, fail) => {
+		const r = indexedDB.open("pulsar.reads");
+		r.onsuccess = () => ok(r.result);
+		r.onerror = () => fail(r.error);
+	});
+	if (!db.objectStoreNames.contains("resources")) return false;
+	const table = db
+		.transaction("resources", "readwrite")
+		.objectStore("resources");
+	const keys = await new Promise<IDBValidKey[]>((ok) => {
+		const r = table.getAllKeys();
+		r.onsuccess = () => ok(r.result);
+	});
+	const key = keys.find((k) => String(k).startsWith('["tree",'));
+	if (key === undefined) return false;
+	const row = await new Promise<{
+		data: { items: { id: string }[]; total: number };
+	}>((ok) => {
+		const r = table.get(key);
+		r.onsuccess = () => ok(r.result);
+	});
+	const items = row.data.items;
+	if (!items.some((n) => n.id === "m:gone"))
+		items.push({
+			...items[0],
+			id: "m:gone",
+			label: "gone-machine",
+			machineId: "gone",
+		} as { id: string });
+	row.data.total = items.length;
+	await new Promise((ok) => {
+		table.put(row, key).onsuccess = ok;
+	});
+	return true;
 }
