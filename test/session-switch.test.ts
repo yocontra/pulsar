@@ -25,6 +25,7 @@ import {
 	restoreEnv,
 	roundTrip,
 	startDaemon,
+	until,
 } from "./helpers.ts";
 
 const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-switch-")),
@@ -60,8 +61,11 @@ beforeAll(async () => {
 	process.env.CLAUDE_CONFIG_DIR = claudeDir;
 	env = await startDaemon();
 });
-afterEach(() => {
+afterEach(async () => {
 	for (const c of closers.splice(0)) c.close();
+	// A scan can move a still-attached connection onto the next test's session,
+	// so wait until the daemon has dropped every closed connection.
+	await until(() => env.daemon.service.sessions.size === 0);
 });
 afterAll(async () => {
 	await env.daemon.stop();
