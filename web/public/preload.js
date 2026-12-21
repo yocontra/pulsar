@@ -33,8 +33,8 @@
 		res.catch(() => {});
 		pending.set(path, { res, at, token });
 	};
-	const SORTS = ["needs", "busy", "recent", "name"];
-	const sort = SORTS.includes(get("sort")) ? get("sort") : "needs";
+	// The app always sorts the tree by recent activity (src/lib/store.ts sort).
+	const sort = "recent";
 	const open = get("expanded.machines");
 	const treePath = `/tree?group=machines&sort=${sort}&limit=100${open === null ? "&expand=default" : ""}`;
 	const bootPath = `/bootstrap?group=machines&sort=${sort}&limit=100${open === null ? "&expand=default" : ""}`;

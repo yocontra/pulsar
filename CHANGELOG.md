@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The web data preload (`web/public/preload.js`) now asks for the tree sorted by recent activity, as the app does, so the first screen uses the preloaded data instead of reading the tree a second time.
+- Updated the `@real` e2e tests for the Inbox page, the saved tree read, and the live stream start.
+
 ## 2.7.2 - 2026-12-21
 
 ### Fixed

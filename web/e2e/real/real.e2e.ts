@@ -123,8 +123,9 @@ test.describe("real daemon @real", () => {
 		await expect(
 			page.locator(".tree [data-agent]", { hasText: "fixer" }),
 		).toBeVisible();
+		await page.goto("/#/needs");
 		await expect(
-			page.getByRole("button", {
+			page.locator(".needs-list").getByRole("button", {
 				name: /Which README section should the lock note go in\?.*docs-writer on studio/,
 			}),
 		).toBeVisible();
