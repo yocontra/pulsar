@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures.ts";
 import { expectElementFits, isPhone } from "./helpers.ts";
 
-test("Catch up keeps requests readable and filters accessible on narrow screens", async ({
+test("Catch up keeps results readable and filters accessible on narrow screens", async ({
 	page,
 }) => {
 	const project = `mobile-${"long-project-".repeat(6)}`;
@@ -35,7 +35,7 @@ test("Catch up keeps requests readable and filters accessible on narrow screens"
 	if (isPhone()) {
 		expect((await row.boundingBox())!.width).toBeGreaterThanOrEqual(340);
 		expect(
-			(await feed.locator(".d-card-text").first().boundingBox())!.width,
+			(await row.locator(".cu-result p").boundingBox())!.width,
 		).toBeGreaterThan(190);
 		await page.setViewportSize({ width: 320, height: 680 });
 		expect((await row.boundingBox())!.width).toBeGreaterThanOrEqual(285);

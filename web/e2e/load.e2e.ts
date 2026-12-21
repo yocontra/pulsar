@@ -134,7 +134,7 @@ test.describe("service worker updates", () => {
 			allow(errors, /ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/);
 		});
 
-	test("upgrades the legacy worker, serves the cached shell, and reloads on restart", async ({
+	test("upgrades the legacy worker, serves the cached shell, and offers a reload on restart", async ({
 		page,
 		request,
 		errors,
@@ -151,9 +151,26 @@ test.describe("service worker updates", () => {
 		await serve(request, { root: a.root, webBuild: "none" });
 		await page.reload();
 		await controlled(page);
+		// The cache appears when install starts; the shell is stored last, and
+		// only then does the new worker take over navigations.
 		await expect
-			.poll(() => page.evaluate(() => caches.keys()), { timeout: 15_000 })
-			.toContain(`pulsar-shell-${a.build}`);
+			.poll(
+				() =>
+					page.evaluate(async (name) => {
+						const reg = await navigator.serviceWorker.getRegistration();
+						const shell = (await caches.has(name))
+							? await (await caches.open(name)).match("/")
+							: undefined;
+						return (
+							!!shell &&
+							!reg?.installing &&
+							!reg?.waiting &&
+							reg?.active?.state === "activated"
+						);
+					}, `pulsar-shell-${a.build}`),
+				{ timeout: 15_000 },
+			)
+			.toBe(true);
 
 		await serve(request, { htmlDelayMs: 6_000, webBuild: "none" });
 		const t0 = Date.now();
@@ -161,8 +178,15 @@ test.describe("service worker updates", () => {
 		await expect(app(page)).toBeVisible();
 		expect(Date.now() - t0).toBeLessThan(5_000);
 
+		// An idle app stages the new build and offers Reload; it never
+		// replaces the open document on its own.
 		await serve(request);
 		await mockPost(request, "restart");
+		const toast = page.locator("[data-sonner-toast]", {
+			hasText: "Pulsar updated",
+		});
+		await expect(toast).toBeVisible({ timeout: 20_000 });
+		await toast.getByRole("button", { name: "Reload" }).click();
 		await expect
 			.poll(
 				() =>

@@ -4,7 +4,6 @@ import { expect, ready, test } from "./fixtures.ts";
 test("mobile home paginates machines, opens group composer, and opens PR out", async ({
 	page,
 }) => {
-	await page.addInitScript(() => localStorage.setItem("pulsar.sort", '"name"'));
 	const cursors = new Set<string>();
 	await page.route(/\/api\/v1\/tree\?/, (r) => {
 		const u = new URL(r.request().url());
@@ -12,6 +11,9 @@ test("mobile home paginates machines, opens group composer, and opens PR out", a
 			const c = u.searchParams.get("cursor");
 			if (c) cursors.add(c);
 			u.searchParams.set("limit", "40");
+			// Home always sorts by recent activity, which the live mock changes
+			// several times a second; offset pages need an order that holds still.
+			u.searchParams.set("sort", "name");
 		}
 		return r.continue({ url: u.toString() });
 	});

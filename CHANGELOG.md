@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Brought the `e2e (chromium)` Playwright tests in line with the current app: the offline notice over saved data after load, three phone tabs, Catch up without inline requests, the "Pulsar updated" Reload prompt after a service worker update, and a stable machine order while paging the phone home list.
+
 ## 2.7.2 - 2026-12-21
 
 ### Fixed

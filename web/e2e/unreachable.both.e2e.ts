@@ -71,12 +71,21 @@ test("chunk unreachable and SSE disconnect recover on reconnect without reload",
 		)
 		.toContain("chunk");
 
+	// Once the app has loaded, losing the stream keeps the saved data on screen
+	// under an offline notice instead of the full-screen error.
 	await settled(page);
+	loads = 0;
 	await goOffTailnet(page, false);
 	await mockPost(request, "restart");
-	await expect(page.getByText(o.title, { exact: true }).first()).toBeVisible();
-	await backOnTailnet(page);
+	const notice = page.getByRole("status").filter({
+		hasText: "Offline · Showing saved data",
+	});
+	await expect(notice).toBeVisible();
+	await expect(o.lazyShown()).toBeVisible();
 	await expect(page.getByText(o.title, { exact: true })).toHaveCount(0);
+	await backOnTailnet(page);
+	await expect(notice).toHaveCount(0);
+	expect(loads).toBe(0);
 	errors.splice(
 		0,
 		errors.length,
