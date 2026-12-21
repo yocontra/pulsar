@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Cut daemon SSD writes from native Antigravity usage scans: `replaceAntigravityUsage` (`src/usage/antigravity.ts`) now writes only the responses that changed instead of deleting and re-inserting every row of the session each minute, and rebuilds `usage_hourly` only when rows or the session's project change. On a real 71k-row database one rescan went from about 24,000 row writes (most of the `usage_native_owner` index, ~5 MB plus checkpoint copies) to 61.
+
 ## 2.7.1 - 2026-12-17
 
 ### Changed

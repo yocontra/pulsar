@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { antigravityModel } from "../src/harnesses/antigravity-usage.ts";
@@ -303,6 +303,89 @@ describe("harness usage scanners", () => {
 					(await usage.localAgent({ ...agent, sessionId: other })).tokens
 						.records,
 				).toBe(0);
+			} finally {
+				db.close();
+				store.close();
+			}
+		}));
+
+	test("native Antigravity rescans write only the responses that changed", () =>
+		withTempDir("pulsar-native-writes-", async (root) => {
+			const session = "33333333-3333-4333-8333-333333333333";
+			const [db, store] = [
+				new DatabaseSync(join(root, `${session}.db`)),
+				new Store(join(root, "pulsar.db")),
+			];
+			try {
+				db.exec(
+					"PRAGMA journal_mode=WAL; CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY,data BLOB); CREATE TABLE steps(idx INTEGER PRIMARY KEY,metadata BLOB); CREATE TABLE trajectory_meta(cascade_id TEXT)",
+				);
+				db.prepare("INSERT INTO trajectory_meta VALUES(?)").run(session);
+				const now = Date.now();
+				const add = (idx: number, id: string, input = 100) => {
+					const u = [
+						...num(2, input),
+						...num(9, 4),
+						...num(10, 6),
+						...field(7, id),
+					];
+					const meta = [...field(4, u), ...field(19, "gemini-4-neon")];
+					db.prepare("INSERT OR REPLACE INTO gen_metadata VALUES(?,?)").run(
+						idx,
+						Uint8Array.from([
+							...field(2, varint(130 + idx)),
+							...field(1, meta),
+						]),
+					);
+					db.prepare("INSERT OR REPLACE INTO steps VALUES(?,?)").run(
+						130 + idx,
+						Uint8Array.from(field(1, num(1, Math.floor(now / 1000)))),
+					);
+				};
+				store.db.exec(`CREATE TEMP TABLE writes(op TEXT);
+					CREATE TEMP TRIGGER w_ins AFTER INSERT ON usage_native_responses BEGIN INSERT INTO writes VALUES('insert'); END;
+					CREATE TEMP TRIGGER w_upd AFTER UPDATE ON usage_native_responses BEGIN INSERT INTO writes VALUES('update'); END;
+					CREATE TEMP TRIGGER w_del AFTER DELETE ON usage_native_responses BEGIN INSERT INTO writes VALUES('delete'); END;`);
+				const writes = () => {
+					const n = store.db
+						.prepare("SELECT op, count(*) AS n FROM writes GROUP BY op")
+						.all() as { op: string; n: number }[];
+					store.db.exec("DELETE FROM writes");
+					return Object.fromEntries(n.map((r) => [r.op, Number(r.n)]));
+				};
+				const usage = new Usage(store, {
+					roots: () => ({ ...rootsIn(root), antigravity: root }),
+				});
+				const agent = {
+					harness: "antigravity",
+					sessionId: session,
+					meta: {},
+				} as Agent;
+				for (let i = 0; i < 20; i++) add(i, `r${i}`);
+				await usage.scanner.scan(now);
+				expect(writes()).toEqual({ insert: 20 });
+				add(20, "r20");
+				await usage.scanner.scan(now);
+				expect(writes()).toEqual({ insert: 1 });
+				expect((await usage.localAgent(agent)).tokens).toMatchObject({
+					input: 21 * 100,
+					records: 21,
+				});
+				// A changed file whose responses are the same writes nothing.
+				const later = new Date(now + 60_000);
+				await utimes(join(root, `${session}.db`), later, later);
+				await usage.scanner.scan(now);
+				expect(writes()).toEqual({});
+				add(3, "r3", 500);
+				await usage.scanner.scan(now);
+				expect(writes()).toEqual({ update: 1 });
+				db.prepare("DELETE FROM gen_metadata WHERE idx = 4").run();
+				await usage.scanner.scan(now);
+				expect(writes()).toEqual({ delete: 1 });
+				expect((await usage.localAgent(agent)).tokens).toMatchObject({
+					input: 19 * 100 + 500,
+					records: 20,
+				});
 			} finally {
 				db.close();
 				store.close();
