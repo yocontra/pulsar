@@ -39,10 +39,29 @@ test("idle app stages a build without replacing the open document, typing shows 
 	await mark(page);
 	await page.waitForTimeout(4_500);
 	const conversation = page.locator(".ds-scroller > div").last();
-	const before = await conversation.evaluate((el) => {
-		el.scrollTop = el.scrollHeight / 3;
-		return el.scrollTop;
-	});
+	// Scroll up with the wheel, as a reader does: the conversation follows
+	// the bottom until a user gesture leaves it, and a script-set scrollTop
+	// is not one. Then wait for diagrams and images to finish resizing.
+	await conversation.hover();
+	await page.mouse.wheel(
+		0,
+		-(await conversation.evaluate((el) => el.scrollHeight * (2 / 3))),
+	);
+	const scrollTop = () => conversation.evaluate((el) => el.scrollTop);
+	let before = -1;
+	await expect
+		.poll(async () => {
+			const last = before;
+			await page.waitForTimeout(300);
+			before = await scrollTop();
+			return before === last;
+		})
+		.toBe(true);
+	expect(
+		await conversation.evaluate(
+			(el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+		),
+	).toBeGreaterThan(200);
 	// The daemon keeps the running build's files after a deploy.
 	await serve(request, { root: next.root, previous: [DIST] });
 	await mockPost(request, "restart");
@@ -51,9 +70,7 @@ test("idle app stages a build without replacing the open document, typing shows 
 	});
 	expect(await marked(page)).toBe(true);
 	expect(await ownBuild(page)).not.toBe(next.build);
-	expect(
-		Math.abs((await conversation.evaluate((el) => el.scrollTop)) - before),
-	).toBeLessThan(3);
+	expect(Math.abs((await scrollTop()) - before)).toBeLessThan(3);
 	expect(new URL(page.url()).hash).toBe(route);
 	const input = page.locator(".composer").last().locator(".composer-input");
 	await expect(input).toHaveValue("half a thought, not sent yet");
