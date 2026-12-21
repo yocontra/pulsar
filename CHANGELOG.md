@@ -8,6 +8,7 @@
 - Fixed Windows-only test races in `session-switch` (a closed connection was still attached at the next scan) and `usage-limit-sources` (`which` spells the PATHEXT suffix in capitals).
 - The web data preload (`web/public/preload.js`) now asks for the tree sorted by recent activity, as the app does, so the first screen uses the preloaded data instead of reading the tree a second time.
 - Updated the `@real` e2e tests for the Inbox page, the saved tree read, and the live stream start.
+- Brought the `e2e (chromium)` Playwright tests in line with the current app: the offline notice over saved data after load, three phone tabs, Catch up without inline requests, the "Pulsar updated" Reload prompt after a service worker update, a stable machine order while paging the phone home list, the running build's files kept available and a real wheel scroll in the update test, and a wait for the session to open before the lifecycle test sends its title.
 
 ## 2.7.2 - 2026-12-21
 

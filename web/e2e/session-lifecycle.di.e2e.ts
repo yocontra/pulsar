@@ -37,6 +37,10 @@ test("provisional rekey preserves history and live conversation title/notices st
 		expect(await page.evaluate(() => history.length)).toBe(originalLength);
 
 		await go(from);
+		// Realtime changes reach only open sessions: wait for this one first.
+		await expect(
+			page.getByRole("region", { name: "Session apparish-auth" }),
+		).toBeVisible();
 		const subject = page.locator(".session-conversation-title:visible");
 		const toasts = page.locator('.toast[role="status"], [data-sonner-toast]');
 		await mockRealtime(request, {
