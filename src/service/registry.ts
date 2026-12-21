@@ -1632,6 +1632,16 @@ export class Registry {
 		);
 	}
 
+	/**
+	 * Ends an agent whose process has exited and whose connections are closed,
+	 * without waiting for a liveness pass (on Windows that pass is slow).
+	 */
+	settleDead(a: Agent): boolean {
+		if (!this.deadProcess(a)) return false;
+		this.markGone(a);
+		return true;
+	}
+
 	sweep() {
 		const now = Date.now();
 		if (this.initialNamesUntil && now >= this.initialNamesUntil) {
@@ -1705,12 +1715,7 @@ export class Registry {
 				(!includeSubagents || !this.discoveredSubagent(a.id))
 			)
 				return false;
-			if (a.status === "gone") return false;
-			if (this.deadProcess(a)) {
-				this.markGone(a);
-				return false;
-			}
-			return true;
+			return a.status !== "gone" && !this.settleDead(a);
 		});
 		return this.withNativeSubagents(alive, includeSubagents);
 	}
@@ -1787,7 +1792,8 @@ export class Registry {
 			(a) =>
 				includeGone ||
 				(a.status !== "gone" &&
-					(!isLocalSubagentId(a.id) || this.discoveredSubagent(a.id))),
+					(!isLocalSubagentId(a.id) || this.discoveredSubagent(a.id)) &&
+					!this.settleDead(a)),
 		);
 		return [
 			...this.withNativeSubagents(local, true),
@@ -2169,7 +2175,7 @@ export class Registry {
 		if (this.sessions.forAgent(agent.id).length === 0) {
 			agent.registered = false;
 			if (isLocalSubagentId(id)) this.markGone(agent);
-			else void this.reconcileLiveness();
+			else if (!this.settleDead(agent)) void this.reconcileLiveness();
 		}
 		const previousReach = agent.reach;
 		agent.reach = this.reachOf(agent);

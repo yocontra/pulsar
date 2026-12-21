@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The daemon now releases a session as soon as its process has exited and its last connection has closed, so reopening it at once no longer fails with "is live in another process". On Windows the liveness pass after a disconnect waits on PowerShell, which held such sessions for more than a second.
+- Fixed Windows-only test races in `session-switch` (a closed connection was still attached at the next scan) and `usage-limit-sources` (`which` spells the PATHEXT suffix in capitals).
+
 ## 2.7.2 - 2026-12-21
 
 ### Fixed

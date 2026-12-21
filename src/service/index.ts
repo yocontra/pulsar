@@ -2430,7 +2430,12 @@ export class PulsarService {
 		const meta = { ...(reg.meta ?? {}) };
 		const id = this.registry.agentId(reg.harness, reg.sessionId, reg.pid);
 		const existing = this.registry.get(id);
-		if (!existing || existing.status === "gone") return meta;
+		if (
+			!existing ||
+			existing.status === "gone" ||
+			this.registry.settleDead(existing)
+		)
+			return meta;
 		const claimed = (): never =>
 			fail(
 				"session_claimed",
