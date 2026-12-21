@@ -43,7 +43,8 @@ test("idle app stages a build without replacing the open document, typing shows 
 		el.scrollTop = el.scrollHeight / 3;
 		return el.scrollTop;
 	});
-	await serve(request, { root: next.root });
+	// The daemon keeps the running build's files after a deploy.
+	await serve(request, { root: next.root, previous: [DIST] });
 	await mockPost(request, "restart");
 	await expect(page.getByText("Pulsar updated", { exact: true })).toBeVisible({
 		timeout: 20000,
@@ -64,7 +65,7 @@ test("idle app stages a build without replacing the open document, typing shows 
 	await input.fill("still typ");
 	const next2 = stageBuild();
 	await mark(page);
-	await serve(request, { root: next2.root });
+	await serve(request, { root: next2.root, previous: [DIST] });
 	await mockPost(request, "restart");
 	for (let i = 0; i < 40 && !(await toast.isVisible()); i++) {
 		await input.press("i");
@@ -85,7 +86,10 @@ test("idle app stages a build without replacing the open document, typing shows 
 	page.on("load", () => loads++);
 	await mark(page);
 	await page.waitForTimeout(4_500);
-	await serve(request, { webBuild: "0123456789ab" });
+	await serve(request, {
+		webBuild: "0123456789ab",
+		previous: [next2.root],
+	});
 	await mockPost(request, "restart");
 	await expect(toast).toBeVisible({ timeout: 20_000 });
 	await mark(page);
