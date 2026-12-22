@@ -163,6 +163,31 @@ describe("app messaging, ACLs, idempotency, needs-you & wakeability", () => {
 			).rejects.toMatchObject({ code: "forbidden" });
 		}));
 
+	test("verified operator send keeps its human framing when the login makes another request during delivery", () =>
+		withRig(async (t) => {
+			const a = t.connect({ sessionId: "race1" }),
+				{ registry, router } = t.service,
+				deliver = router.deliver.bind(router);
+			router.deliver = (message, sender, target) => {
+				registry.user(USER.login, "ipad");
+				return deliver(message, sender, target);
+			};
+			const sent = await t.service.app.send(USER, {
+				ids: [a.agent.id],
+				body: "status?",
+			});
+			if (sent.dryRun) throw new Error("expected send");
+			expect(a.pushes[0]!.text).toContain(
+				"[human operator - me@example.com] status?",
+			);
+			expect(
+				registry.messageFraming(
+					sent.message.id,
+					registry.senderOf(sent.message),
+				),
+			).toBe("verified");
+		}));
+
 	test("replies to user, clientId idempotency, pull-only skill queuing & queued user sender framing", () =>
 		withRig(async (t) => {
 			const a = t.connect({ sessionId: "r1" }),

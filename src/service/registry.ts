@@ -132,6 +132,7 @@ export class Registry {
 	private agents = new Map<string, Agent>();
 	private repoUrls = new Map<string, string | null>();
 	private users = new Map<string, Agent>();
+	private userAgents = new WeakSet<Agent>();
 	sharedVersion: () => number = () => 0;
 	private viewCache = new WeakMap<Agent, { key: string; pub: PublicAgent }>();
 	private needs = new Map<string, NeedsYou>();
@@ -2054,6 +2055,7 @@ export class Registry {
 			meta,
 		});
 		this.users.set(id, agent);
+		this.userAgents.add(agent);
 		return agent;
 	}
 
@@ -2077,7 +2079,7 @@ export class Registry {
 	}
 
 	userFraming(agent: Agent): "verified" | "unverified" | null {
-		if (this.users.get(agent.id) !== agent) return null;
+		if (!this.userAgents.has(agent)) return null;
 		return agent.meta.verified === "1" ? "verified" : "unverified";
 	}
 
