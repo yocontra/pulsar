@@ -3,9 +3,9 @@ import { useStickToBottomContext } from "use-stick-to-bottom";
 import { useLiveEvent, type useTranscript } from "../data/index.ts";
 import { route } from "../lib/router.ts";
 import { JumpToLatest } from "./ConversationView.tsx";
+import { latestStart, SPAN, startLost } from "./window.ts";
 
 const NONE: ReadonlySet<string> = new Set();
-const WINDOW = 300;
 
 export function useTranscriptWindow(
 	id: string,
@@ -76,7 +76,7 @@ export function useTranscriptWindow(
 			if (addedTabIndex) target?.removeAttribute("tabindex");
 		};
 	}, [anchor, id, anchorRetry]);
-	const [start, setStart] = useState(() => Math.max(0, events.length - WINDOW));
+	const [start, setStart] = useState(() => latestStart(events.length));
 	const [streaming, setStreaming] = useState<ReadonlySet<string>>(NONE);
 	const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const atEnd = useRef(true);
@@ -89,7 +89,7 @@ export function useTranscriptWindow(
 
 	useEffect(() => {
 		atEnd.current = true;
-		setStart(Math.max(0, events.length - WINDOW));
+		setStart(latestStart(events.length));
 		setStreaming(NONE);
 		let lastStale = 0;
 		const stale = () => {
@@ -104,7 +104,8 @@ export function useTranscriptWindow(
 		};
 	}, [id]);
 	useEffect(() => {
-		if (atEnd.current) setStart(Math.max(0, events.length - WINDOW));
+		if (startLost(start, events.length)) atEnd.current = true;
+		if (atEnd.current) setStart(latestStart(events.length));
 	}, [events.length]);
 	const [show, setShow] = useState<string | null>(null);
 	useEffect(() => {
@@ -122,7 +123,7 @@ export function useTranscriptWindow(
 		setShow(null);
 		atEnd.current = false;
 		setStart(
-			Math.max(0, Math.min(i - Math.floor(WINDOW / 2), events.length - WINDOW)),
+			Math.max(0, Math.min(i - Math.floor(SPAN / 2), events.length - SPAN)),
 		);
 	}, [show, events]);
 	useLiveEvent("transcript", ({ agentId, events: batch }) => {
@@ -214,15 +215,18 @@ export function useTranscriptWindow(
 		}
 	};
 
-	const begin = atEnd.current ? Math.max(0, events.length - WINDOW) : start;
+	const begin =
+		atEnd.current || startLost(start, events.length)
+			? latestStart(events.length)
+			: start;
 	useLayoutEffect(() => {
 		adjustPlace();
 	});
 	const windowed = useMemo(
-		() => events.slice(begin, begin + WINDOW),
+		() => events.slice(begin, begin + SPAN),
 		[events, begin],
 	);
-	const behind = begin + WINDOW < events.length;
+	const behind = begin + SPAN < events.length;
 	return {
 		windowed,
 		streaming,
@@ -271,7 +275,7 @@ export function useTranscriptWindow(
 			<FollowTracker
 				atEnd={atEnd}
 				behind={behind}
-				onLatest={() => setStart(Math.max(0, events.length - WINDOW))}
+				onLatest={() => setStart(latestStart(events.length))}
 			/>
 		),
 	};
