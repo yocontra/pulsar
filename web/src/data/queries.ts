@@ -225,14 +225,14 @@ export function transcriptDef(
 		agentId: string,
 		fn: (events: TranscriptEvent[]) => void,
 	) => () => void,
-	stream?: () => string | null,
+	stream?: (agentId: string) => string | null,
 	followed?: (streamId: string, agentId: string) => void,
 ): LiveDef<TranscriptData> {
 	const queryKey = keys.transcript(agentId);
 	return {
 		queryKey,
 		queryFn: async () => {
-			const id = stream?.() ?? null;
+			const id = stream?.(agentId) ?? null;
 			const touched = new Map<string, TranscriptEvent>();
 			const off = watch?.(agentId, (events) => {
 				for (const event of events) touched.set(event.id, event);

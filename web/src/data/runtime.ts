@@ -54,7 +54,7 @@ export const prefetchAgent = createPrefetcher(
 	queryClient,
 	() => live.flush(),
 	watchTranscript,
-	() => live.streamId,
+	(id) => live.streamFor(id, true),
 	followedTranscript,
 );
 

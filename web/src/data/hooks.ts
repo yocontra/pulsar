@@ -212,7 +212,7 @@ export function useTranscript(agentId: string | null, settled = false) {
 		agentId ?? "",
 		() => live.flush(),
 		watchTranscript,
-		() => live.streamId,
+		(id) => live.streamFor(id),
 		followedTranscript,
 	);
 	const q = useLive<TranscriptData>(def, {

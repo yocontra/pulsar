@@ -79,6 +79,10 @@ export class LiveSync {
 	private acked = new Set<string>();
 	private ackedKey = "";
 	private ackedSession: Subscription["session"] = null;
+	/** The session the daemon follows, as far as this client knows. */
+	private followed: Subscription["session"] = null;
+	/** Sessions that read a page and then lost the stream, or never had it. */
+	private missed = new Set<string>();
 	private subscriptionEpoch = 0;
 	private subTimer: unknown;
 	private inflight: {
@@ -214,6 +218,42 @@ export class LiveSync {
 		}
 	}
 
+	/**
+	 * The stream ID to send with a page read of `agentId`. The daemon moves the
+	 * stream to that session, so a mounted session that is not the current one
+	 * reads without it. An opening session is not mounted yet and needs it: the
+	 * events between its page and its subscription arrive on the stream.
+	 */
+	streamFor(agentId: string, opening = false): string | null {
+		if (!this.streamId) return null;
+		if (
+			!opening &&
+			this.mounted.has(hashKey(keys.transcript(agentId))) &&
+			this.current().sub.session !== agentId
+		) {
+			this.missed.add(agentId);
+			return null;
+		}
+		this.follow(agentId);
+		this.missed.delete(agentId);
+		return this.streamId;
+	}
+
+	private follow(session: Subscription["session"]) {
+		if (this.followed && this.followed !== session)
+			this.missed.add(this.followed);
+		this.followed = session;
+	}
+
+	/** A subscription brings no snapshot: read what the session missed. */
+	private caughtUp(session: Subscription["session"]) {
+		this.follow(session);
+		if (!session || this.current().sub.session !== session) return;
+		const queryKey = keys.transcript(session);
+		if (this.mounted.has(hashKey(queryKey)) && this.missed.delete(session))
+			void this.client.invalidateQueries({ queryKey });
+	}
+
 	async followedTranscript(streamId: string, agentId: string): Promise<void> {
 		if (this.streamId !== streamId) return;
 		const { sub } = this.current();
@@ -224,15 +264,6 @@ export class LiveSync {
 			return;
 		this.clearAck();
 		await this.flush();
-		if (
-			sub.session &&
-			sub.session !== agentId &&
-			this.streamId === streamId &&
-			this.current().sub.session === sub.session
-		)
-			void this.client.invalidateQueries({
-				queryKey: keys.transcript(sub.session),
-			});
 	}
 
 	private track(q: Query) {
@@ -289,6 +320,7 @@ export class LiveSync {
 					return;
 				this.ackedKey = key;
 				this.ackedSession = sub.session;
+				this.caughtUp(sub.session);
 				const desired = this.current();
 				this.setAcked(
 					subscriptionKey(desired.sub) === key ? desired.covered : covered,
