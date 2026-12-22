@@ -7,6 +7,7 @@ import {
 import { fail } from "../rpc.ts";
 import { acpImageDirectory } from "../transcripts/acp-images.ts";
 import type { PulsarService } from "./index.ts";
+import { OutgoingPreviews } from "./outgoing-previews.ts";
 import { protect } from "./sensitive-policy.ts";
 
 export async function protectSession(
@@ -75,9 +76,13 @@ export async function protectSession(
 			"catch_up_shown",
 			"outgoing_previews",
 			"outgoing_media",
-			"uploaded_images",
 		])
 			store.run(`DELETE FROM ${table} WHERE agent=?`, id);
+		store.run(
+			"DELETE FROM uploaded_images WHERE agent IN (?,?)",
+			id,
+			`preview:${id}`,
+		);
 		store.run(
 			"DELETE FROM receipts WHERE message_id IN (SELECT id FROM messages WHERE from_id=?)",
 			id,
@@ -97,5 +102,6 @@ export async function protectSession(
 		acpImageDirectory(path),
 	])
 		await rm(target, { recursive: true, force: true });
+	await new OutgoingPreviews(store).forget(id);
 	return { harness, cwd, resume: sessionId };
 }

@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { attachedLine } from "../src/attached-text.ts";
 import { LiveHistory } from "../src/service/live-history.ts";
+import { OutgoingPreviews } from "../src/service/outgoing-previews.ts";
+import { protectSession } from "../src/service/protect-session.ts";
 import { checkLaunchPolicy, protect } from "../src/service/sensitive-policy.ts";
 import { until, withEnv, withTempDir } from "./helpers.ts";
-import { createHttpRig } from "./http-harness.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 test("live history replaces streaming chunks and bounds retained events", () => {
 	const history = new LiveHistory();
@@ -133,6 +137,78 @@ for await(const line of createInterface({input:process.stdin})){
 		),
 	20000,
 );
+
+test("protecting a session removes its archived outgoing attachments and upload grants", async () =>
+	withTempDir("ps-protect-", (dir) =>
+		withEnv({ PULSAR_HOME: join(dir, "state") }, async () => {
+			const rig = createServiceRig();
+			try {
+				const { service, store } = rig,
+					owner = "me@example.com",
+					marker = `secret-${crypto.randomUUID()}`,
+					png = Buffer.concat([
+						Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+						Buffer.from(marker),
+					]),
+					upload = "a".repeat(24),
+					path = join(dir, `up_${upload}-pic.png`);
+				let close = () => {};
+				const conn = rig.attachExtension(
+					{
+						sessionId: "protect-1",
+						cwd: dir,
+						meta: { acpProtect: "1", acpResume: "1" },
+					},
+					(event) => {
+						if (event === "acp.protect") close();
+					},
+				);
+				close = conn.close;
+				await conn.call("set_status", { status: "idle" });
+				const id = conn.agent.id,
+					grant = {
+						path,
+						mimeType: "image/png",
+						size: png.length,
+						sha256: createHash("sha256").update(png).digest("hex"),
+						expiresAt: Date.now() + 60_000,
+					};
+				await writeFile(path, png);
+				store.saveUploadedImage(upload, owner, id, grant);
+				store.saveUploadedImage("b".repeat(24), owner, `preview:${id}`, grant);
+				await new OutgoingPreviews(store).remember(id, owner, {
+					id: "m_protect",
+					threadId: "t_protect",
+					fromId: `user:${owner}`,
+					fromName: "user",
+					to: id,
+					body: `Look\n\n${attachedLine({ path, type: "image/png", size: png.length })}`,
+					priority: "normal",
+					replyTo: null,
+					expectReply: false,
+					createdAt: Date.now(),
+				});
+				const archived = async () =>
+					(
+						await readdir(join(dir, "state"), {
+							recursive: true,
+							withFileTypes: true,
+						}).catch(() => [])
+					).filter((f) => f.isFile() && f.name === grant.sha256).length;
+				const grants = () =>
+					store.one("SELECT count(*) AS n FROM uploaded_images")?.n;
+				expect([await archived(), grants()]).toEqual([1, 2]);
+				await protectSession(service, owner, id, 0);
+				expect([await archived(), grants()]).toEqual([0, 0]);
+				expect(
+					(await readdir(join(dir, "state", "outgoing")).catch(() => []))
+						.length,
+				).toBe(0);
+			} finally {
+				rig.close();
+			}
+		}),
+	));
 
 test("Kiro steering requires a matching injection, including early acknowledgments", async () => {
 	const { KiroSteering } = await import("../src/harnesses/kiro-steering.ts");

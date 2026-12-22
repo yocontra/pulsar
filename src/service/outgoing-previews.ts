@@ -94,6 +94,12 @@ export class OutgoingPreviews {
 		}
 	}
 
+	async forget(agent: string) {
+		const source = archive(this.store, agent);
+		for (const target of [source, acpImageDirectory(source)])
+			await rm(target, { recursive: true, force: true });
+	}
+
 	events(agent: string, events: TranscriptEvent[]): TranscriptEvent[] {
 		return events.map((e) => {
 			if (
