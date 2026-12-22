@@ -15,7 +15,7 @@ import {
 	type StreamdownProps,
 } from "streamdown";
 import { API_HEADER } from "../api/types.ts";
-import { savedMedia, saveMedia } from "../data/saved.ts";
+import { heldMedia, mediaSaver, savedMedia } from "../data/saved.ts";
 import "streamdown/styles.css";
 import { CodeBlock } from "./CodeBlock.tsx";
 import { dollarGuard } from "./dollars.ts";
@@ -373,6 +373,15 @@ export type ApiImage = {
 export const isTranscriptMedia = (pathname: string) =>
 	/^\/api\/v1\/agents\/[^/]+\/transcript\/images\/[^/]+$/.test(pathname);
 
+const REVOKE_MS = 60_000;
+function revokeLater(url: string) {
+	setTimeout(() => {
+		// The lightbox can still show an image after its thumbnail unmounts.
+		if (document.querySelector(`[src="${url}"]`)) revokeLater(url);
+		else URL.revokeObjectURL(url);
+	}, REVOKE_MS);
+}
+
 export function useApiImage(url: string | undefined): ApiImage {
 	return useApiBlob(url, /^image\/(png|jpeg|gif|webp)$/);
 }
@@ -403,14 +412,25 @@ export function useApiBlob(url: string | undefined, allow: RegExp): ApiImage {
 			return;
 		}
 		let live = true;
-		let blobUrl: string | undefined;
+		const blobUrls: string[] = [];
 		const abort = new AbortController();
 		const show = (b: Blob) => {
 			if (!live || !ok.test(b.type)) return;
-			if (blobUrl) URL.revokeObjectURL(blobUrl);
-			blobUrl = URL.createObjectURL(b);
-			setState({ src: blobUrl });
+			const src = URL.createObjectURL(b);
+			blobUrls.push(src);
+			setState({ src });
 		};
+		const close = () => {
+			live = false;
+			abort.abort();
+			for (const src of blobUrls) revokeLater(src);
+		};
+		const held = heldMedia(abs.href);
+		if (held && ok.test(held.type)) {
+			show(held);
+			return close;
+		}
+		const save = mediaSaver();
 		let fresh = false;
 		void savedMedia(abs.href)
 			.then((b) => {
@@ -426,7 +446,7 @@ export function useApiBlob(url: string | undefined, allow: RegExp): ApiImage {
 			.then(async (r) => {
 				if (!live) return;
 				if (!r.ok) {
-					if (r.status >= 500 && blobUrl) return;
+					if (r.status >= 500 && blobUrls.length) return;
 					fresh = true;
 					if (r.status === 404)
 						dispatchEvent(new Event("pulsar:transcript-stale"));
@@ -449,17 +469,11 @@ export function useApiBlob(url: string | undefined, allow: RegExp): ApiImage {
 					return;
 				}
 				fresh = true;
-				saveMedia(abs.href, b);
+				save(abs.href, b);
 				show(b);
 			})
-			.catch(() => live && !blobUrl && setState({ error: "failed" }));
-		return () => {
-			live = false;
-			abort.abort();
-			const done = blobUrl;
-			if (!done) return;
-			setTimeout(() => URL.revokeObjectURL(done), 60_000);
-		};
+			.catch(() => live && !blobUrls.length && setState({ error: "failed" }));
+		return close;
 	}, [url, source]);
 	return state;
 }

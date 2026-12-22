@@ -29,6 +29,9 @@ const page = Object.assign(new EventTarget(), { hidden: false });
 const g = globalThis as Record<string, unknown>;
 const real = { indexedDB: g.indexedDB, document: g.document };
 const client = new QueryClient();
+let startSaved: typeof import("../src/data/saved.ts").startSaved;
+let heldMedia: typeof import("../src/data/saved.ts").heldMedia;
+let mediaSaver: typeof import("../src/data/saved.ts").mediaSaver;
 const owner = {
 	machineId: "m1",
 	you: { login: "op@example.com" },
@@ -60,7 +63,9 @@ beforeAll(async () => {
 			return r;
 		},
 	};
-	const { startSaved } = await import("../src/data/saved.ts");
+	({ startSaved, heldMedia, mediaSaver } = await import(
+		"../src/data/saved.ts"
+	));
 	await startSaved(client);
 	jest.useFakeTimers();
 });
@@ -149,4 +154,30 @@ test("a pending save never restores data that was cleared", () => {
 	jest.advanceTimersByTime(20_000);
 	expect(rows.size).toBe(0);
 	expect(puts.length).toBe(1);
+});
+
+test("held media stays under its byte limit and is cleared with the rest", () => {
+	const MB = 1024 * 1024;
+	const image = (n: number) =>
+		new Blob([new Uint8Array(n * MB)], { type: "image/png" });
+	mediaSaver()("a", image(10));
+	mediaSaver()("b", image(10));
+	mediaSaver()("b", image(10));
+	mediaSaver()("c", image(10));
+	expect(heldMedia("a")?.size).toBe(10 * MB);
+	// "b" is now the oldest.
+	mediaSaver()("d", image(10));
+	expect(["a", "b", "c", "d"].filter((u) => heldMedia(u))).toEqual([
+		"a",
+		"c",
+		"d",
+	]);
+
+	const late = mediaSaver();
+	failure.value = { kind: "forbidden" } as typeof failure.value;
+	failure.value = null;
+	client.setQueryData(keys.hello(), owner);
+	late("e", image(1));
+	expect(["a", "c", "d", "e"].filter((u) => heldMedia(u))).toEqual([]);
+	expect(rows.size).toBe(0);
 });

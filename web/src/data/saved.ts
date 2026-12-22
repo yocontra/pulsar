@@ -109,7 +109,46 @@ function trim() {
 		c.continue();
 	};
 }
-export function saveMedia(url: string, blob: Blob) {
+const MEDIA_LIMIT = 32 * 1024 * 1024;
+const media = new Map<string, Blob>();
+let mediaSize = 0;
+let mediaCleared = 0;
+function clearMedia() {
+	media.clear();
+	mediaSize = 0;
+	mediaCleared++;
+}
+/** Media this page already loaded. It stays in memory only, up to a byte limit. */
+export function heldMedia(url: string) {
+	const blob = media.get(url);
+	if (blob) {
+		media.delete(url);
+		media.set(url, blob);
+	}
+	return blob;
+}
+function holdMedia(url: string, blob: Blob) {
+	// One large PDF must not push out every image.
+	if (blob.size > MEDIA_LIMIT / 2) return;
+	mediaSize += blob.size - (media.get(url)?.size ?? 0);
+	media.delete(url);
+	media.set(url, blob);
+	for (const [oldest, { size }] of media) {
+		if (mediaSize <= MEDIA_LIMIT) break;
+		media.delete(oldest);
+		mediaSize -= size;
+	}
+}
+/** Call before a download. A download that ends after forget() saves nothing. */
+export function mediaSaver() {
+	const cleared = mediaCleared;
+	return (url: string, blob: Blob) => {
+		if (cleared !== mediaCleared) return;
+		holdMedia(url, blob);
+		saveMedia(url, blob);
+	};
+}
+function saveMedia(url: string, blob: Blob) {
 	if (!identity) return;
 	try {
 		put({
@@ -167,6 +206,7 @@ export async function startSaved(client: QueryClient) {
 		// The same operator can come back before a timer ends.
 		for (const hash of [...pending.keys()]) drop(hash);
 		identity = null;
+		clearMedia();
 		removeStorage(ACCOUNT);
 		clearSnapshot();
 		db?.transaction(TABLE, "readwrite").objectStore(TABLE).clear();
