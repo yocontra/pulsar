@@ -901,13 +901,18 @@ export async function mergeBranchOrPr(
 	cwd: string | null,
 	p: GitMergeParams,
 ): Promise<GitMergeResult> {
-	const s = await gitStatus("", cwd, { pr: true });
+	const s = await gitStatus("", cwd, { pr: false });
 	writable(s);
 	const dir = cwd as string;
 	const root = s.root as string;
 	const branch = s.branch;
 	if (!branch) refuse("Detached HEAD: check out a branch before merging.");
 	if (s.onDefault) refuse("Cannot merge the default branch into itself.");
+	const repos = await prRepos(reader(dir, root), s.remote, branch);
+	const found = repos ? await lookupPr(dir, root, repos, true) : null;
+	if (found?.gh === "error")
+		refuse("Could not check for an open PR (gh failed). Try again.");
+	const pr = found?.pr ?? null;
 	const method = p.method ?? "squash";
 	const target = s.defaultBranch ?? "main";
 	const { linked, mainRoot } = await resolveWorktreeOrigin(root);
@@ -929,11 +934,10 @@ export async function mergeBranchOrPr(
 	let prNumber: number | null = null;
 	let mergedRemote = false;
 
-	if (s.pr && (s.pr.state === "open" || s.pr.state === "draft")) {
-		if (s.pr.state === "draft")
+	if (pr && (pr.state === "open" || pr.state === "draft")) {
+		if (pr.state === "draft")
 			refuse("PR is a draft. Mark it ready for review before merging.");
-		const repos = await prRepos(reader(dir, root), s.remote, branch);
-		const args = ["pr", "merge", String(s.pr.number), `--${method}`];
+		const args = ["pr", "merge", String(pr.number), `--${method}`];
 		if (repos) args.push("--repo", repos.base);
 		if (deleteBranch && !linked && !removeWorktree)
 			args.push("--delete-branch");
@@ -943,7 +947,7 @@ export async function mergeBranchOrPr(
 		});
 		if (!res.ok) fail(res, "gh pr merge");
 		via = "gh";
-		prNumber = s.pr.number;
+		prNumber = pr.number;
 		mergedRemote = true;
 	} else {
 		const rUrl = s.remote
@@ -1029,10 +1033,12 @@ export async function mergeBranchOrPr(
 				"-m",
 				`Merge ${branch} (squash)`,
 			]);
-			if (!cm.ok) fail(cm, "commit squash merge");
+			if (!cm.ok)
+				await abortMerge(cm, ["reset", "--merge"], "commit squash merge");
 		} else if (method === "rebase") {
 			const ff = await targetGit(["merge", "--ff-only", branch]);
-			if (!ff.ok) fail(ff, "fast-forward merge");
+			if (!ff.ok)
+				await abortMerge(ff, ["reset", "--merge"], "fast-forward merge");
 		} else {
 			const mg = await targetGit(["merge", "--no-ff", "--no-edit", branch]);
 			if (!mg.ok) await abortMerge(mg, ["merge", "--abort"], "merge");

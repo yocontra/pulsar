@@ -14,6 +14,7 @@ import {
 	createPr,
 	forgetPr,
 	gitStatus,
+	mergeBranchOrPr,
 	parsePorcelain,
 	prDetails,
 	push,
@@ -345,6 +346,48 @@ describe("push & PR", () => {
 			r.comments.length,
 			checkOf({ status: "COMPLETED", conclusion: "SKIPPED" }).state,
 		]).toEqual([3, "changes_requested", "fail", 1, "skipped"]);
+	});
+});
+
+describe("merge", () => {
+	test("refuses when the PR lookup fails & restores the branch when the squash commit fails", async () => {
+		const d = project().d;
+		g(d, "switch", "-q", "-c", "feat");
+		appendFileSync(join(d, "a.txt"), "four\n");
+		g(d, "commit", "-qam", "c1");
+		const main = g(d, "rev-parse", "main"),
+			broken = tmpFolder();
+		writeFileSync(
+			join(broken, "gh"),
+			'#!/usr/bin/env bun\nconsole.error("HTTP 502: Bad Gateway");\nprocess.exit(1);\n',
+		);
+		chmodSync(join(broken, "gh"), 0o755);
+		process.env.PATH = `${broken}${delimiter}${PATH}`;
+		try {
+			expect(await code(mergeBranchOrPr(d, { deleteBranch: true }))).toBe(
+				"git_refused",
+			);
+		} finally {
+			process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
+			forgetPr((await gitStatus("a", d, { pr: false })).root!);
+		}
+		expect([
+			g(d, "branch", "--show-current").trim(),
+			g(d, "rev-parse", "main"),
+		]).toEqual(["feat", main]);
+
+		const d2 = gitRepo();
+		g(d2, "switch", "-q", "-c", "feat");
+		appendFileSync(join(d2, "a.txt"), "four\n");
+		g(d2, "commit", "-qam", "c1");
+		const hook = join(d2, ".git/hooks/pre-commit");
+		writeFileSync(hook, "#!/bin/sh\necho lint failed >&2\nexit 1\n");
+		chmodSync(hook, 0o755);
+		expect(await errMsg(mergeBranchOrPr(d2, {}))).toContain("lint failed");
+		expect([
+			g(d2, "branch", "--show-current").trim(),
+			g(d2, "status", "--porcelain"),
+		]).toEqual(["feat", ""]);
 	});
 });
 
