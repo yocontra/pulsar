@@ -186,7 +186,9 @@ Bar material: `rgba(249,249,249,.78)` light and `rgba(29,29,31,.72)` dark, with
 
 The root follows Dynamic Type through `font: -apple-system-body`, which is
 17 px at the default size. Every size below is in `rem`, so the whole scale
-follows the user's text-size setting. Numbers that count or tick use
+follows the user's text-size setting. On the phone, caption, footnote,
+secondary, body, prose and code have px floors (12/13/14/15/16/13 px) in
+`tokens.css`, so they stop shrinking at the smallest text sizes. Numbers that count or tick use
 `font-variant-numeric: tabular-nums`.
 
 | Style | Size / line | Weight | rem |

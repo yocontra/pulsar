@@ -495,6 +495,14 @@ function MarkdownImage({
 
 export const components: StreamdownProps["components"] = {
 	img: MarkdownImage,
+	// Streamdown's text-primary utility outranks the .ds-conv a rule, and the
+	// primary fill fails AA as text on the dark theme.
+	a: ({ className, ...props }) => (
+		<defaultComponents.a
+			{...props}
+			className={`${className ?? ""} text-[color:var(--ds-link)]`}
+		/>
+	),
 	pre: (props) => {
 		const [child] = props.node?.children ?? [];
 		if (child?.type === "element" && child.tagName === "code") {

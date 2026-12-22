@@ -93,14 +93,21 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		const codexId = codex.id;
 		await page.route("**/api/v1/recent*", async (route) => {
 			const res = await route.fetch();
-			const body = (await res.json()) as { items: { id: string }[] };
+			const body = (await res.json()) as {
+				items: { id: string; state: string }[];
+			};
 			await route.fulfill({
 				response: res,
 				json: {
 					// The phone rail ranks by activity even when the server returns a different order.
+					// Live row updates replace these rows with the server's, and the mock marks
+					// random online agents active every 700 ms, so keep only offline ones beside
+					// codex: they never overtake it.
 					items: [
 						{ ...codex, lastSeen: Date.now() },
-						...body.items.filter((x) => x.id !== codexId),
+						...body.items.filter(
+							(x) => x.id !== codexId && x.state === "offline",
+						),
 					].slice(0, 10),
 				},
 			});
