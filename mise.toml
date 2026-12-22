@@ -1,0 +1,9 @@
+# Tool versions for local runs and CI. CI's test matrix overrides node with
+# MISE_NODE_VERSION; engines.node in package.json stays the floor.
+min_version = "2026.12.14"
+
+[tools]
+bun = "1.4.4"
+node = "24.24.0"
+hk = "2.18.0"
+typos = "1.53.0"

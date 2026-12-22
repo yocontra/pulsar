@@ -1,0 +1,32 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+// Check-only: nothing is rewritten or staged for you. `bun run format` fixes
+// Biome findings.
+local linters = new Mapping<String, Step> {
+  ["typos"] = (Builtins.typos) {
+    fix = null
+    check_diff = null
+    check = "typos --force-exclude {{ files }}"
+  }
+  ["biome"] {
+    glob = List("**/*.ts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.json", "**/*.css", "**/*.astro")
+    check = "bunx biome check --files-ignore-unknown=true --no-errors-on-unmatched {{ files }}"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    stash = "none"
+    steps = linters
+  }
+  ["pre-push"] {
+    steps {
+      ["typecheck"] { check = "bun run typecheck" }
+      ["lint"] { check = "bun run lint" }
+    }
+  }
+  ["check"] {
+    steps = linters
+  }
+}

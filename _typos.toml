@@ -1,0 +1,24 @@
+# typos runs check-only in the hk hooks. Fixtures, patches and vendored art
+# carry third-party text; the words below are deliberate (test data, regex
+# fragments, short variable names and protocol terms).
+[files]
+extend-exclude = ["patches/", "test/fixtures/", "*.svg", "bun.lock"]
+
+[default.extend-words]
+anc = "anc"
+authenticat = "authenticat"
+ba = "ba"
+cose = "cose"
+ded = "ded"
+dout = "dout"
+fo = "fo"
+frist = "frist"
+nd = "nd"
+nin = "nin"
+nto = "nto"
+pn = "pn"
+sigit = "sigit"
+thr = "thr"
+unparseable = "unparseable"
+whos = "whos"
+wrk = "wrk"
