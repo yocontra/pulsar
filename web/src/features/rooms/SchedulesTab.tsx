@@ -71,8 +71,8 @@ export function SchedulesTab({
 			"POST",
 			`Created schedule ${name.trim()}`,
 		);
-		setName("");
 		if (!created) return;
+		setName("");
 		setShowNew(false);
 		setTarget("");
 		setPrompt("");
