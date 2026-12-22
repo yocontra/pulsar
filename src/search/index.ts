@@ -350,10 +350,15 @@ export class MessageIndex {
 
 	find(
 		query: Query,
-		opts: { agentId?: string | null; limit?: number } = {},
+		opts: {
+			agentId?: string | null;
+			limit?: number;
+			accept?: (agentId: string) => boolean;
+		} = {},
 	): FoundDoc[] {
 		const agentId = opts.agentId ?? null;
-		const ids = this.engine.find(query, agentId);
+		let ids = this.engine.find(query, agentId);
+		if (opts.accept) ids = this.accepted(ids, opts.accept);
 		if (ids.length === 0) return [];
 		const rows = this.db
 			.prepare(
@@ -370,6 +375,27 @@ export class MessageIndex {
 			.map(toDoc)
 			.filter((d) => matches(query, d.text))
 			.sort((a, b) => b.ts - a.ts);
+	}
+
+	private accepted(ids: number[], accept: (agentId: string) => boolean) {
+		const verdicts = new Map<string, boolean>();
+		return (
+			this.db
+				.prepare(
+					"SELECT id, agent_id FROM search_docs WHERE id IN (SELECT value FROM json_each(?))",
+				)
+				.all(JSON.stringify(ids)) as Row[]
+		)
+			.filter((r) => {
+				const agentId = String(r.agent_id);
+				let ok = verdicts.get(agentId);
+				if (ok === undefined) {
+					ok = accept(agentId);
+					verdicts.set(agentId, ok);
+				}
+				return ok;
+			})
+			.map((r) => Number(r.id));
 	}
 
 	private dropRows(rows: Row[], fixedAgentId?: string) {

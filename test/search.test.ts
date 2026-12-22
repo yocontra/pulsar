@@ -5,6 +5,7 @@ import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { MessageSearchResponse } from "../src/http/wire.ts";
 import {
+	CANDIDATES,
 	type Doc,
 	hasFts5,
 	INDEX_VERSION,
@@ -256,6 +257,27 @@ describe("message search service", () => {
 		service = rig.service;
 	});
 	afterAll(() => rig.close());
+
+	test("messages of departed agents do not use the candidate rows", async () => {
+		const live = addAgent(
+			"crowd-live",
+			piLine("c0", "user", "quokka live", Date.now() - 864e5),
+		);
+		await service.messages.backfillAgent(live.id);
+		const index = new MessageIndex(store.db);
+		index.upsert(
+			Array.from({ length: CANDIDATES + 1 }, (_, i) =>
+				doc(`g${i}`, "quokka departed", { agentId: "pi:departed" }),
+			),
+		);
+		expect(service.messages.local("quokka").hits.map((h) => h.agentId)).toEqual(
+			[live.id],
+		);
+		// The old messages stay, because the session can resume.
+		expect(index.find(q("quokka"), { agentId: "pi:departed" })).toHaveLength(
+			CANDIDATES,
+		);
+	});
 
 	test("backfill, live redaction, HTTP ranking/ACL & saved=1", async () => {
 		const bf = addAgent(

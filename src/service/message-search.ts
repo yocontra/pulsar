@@ -388,8 +388,7 @@ export class MessageSearch {
 		}
 		const limit = clamp(opts.limit ?? MAX_HITS, MAX_HITS);
 		const scored = this.index
-			.find(query)
-			.filter((d) => this.liveAgent(d.agentId))
+			.find(query, { accept: (agentId) => Boolean(this.liveAgent(agentId)) })
 			.map((d) => ({ d, s: score(query, d, now) }))
 			.sort((a, b) => b.s - a.s || b.d.ts - a.d.ts);
 		const perAgent = new Map<string, number>();
