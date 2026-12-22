@@ -38,7 +38,9 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 			name: "mock",
 			script: "web/mock/server.ts",
 			portEnv: "PULSAR_MOCK_PORT",
-			env: { PULSAR_MOCK_STEADY: "1" },
+			// Without LIVE=0, random sessions become active all the time. They then
+			// move the rows of a test, or come first in a lookup by name.
+			env: { PULSAR_MOCK_STEADY: "1", PULSAR_MOCK_LIVE: "0" },
 		},
 	},
 	projects: [
