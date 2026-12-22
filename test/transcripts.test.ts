@@ -5,10 +5,12 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	truncateSync,
 	writeFileSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
@@ -220,6 +222,89 @@ describe("tailer & service transcripts", () => {
 		const older = (await tailer.read("long", first.cursor))!;
 		expect([...older.events, ...first.events].map((e) => e.id)).toEqual(
 			parseFile("pi", file).map((e) => e.id),
+		);
+	});
+
+	const watchReads = async (
+		file: string,
+		onRead: (bytes: number, reads: number) => void,
+	) => {
+		const fh = await open(file, "r");
+		const proto = Object.getPrototypeOf(fh);
+		await fh.close();
+		const read = proto.read;
+		let reads = 0;
+		proto.read = async function (...args: unknown[]) {
+			const out = await read.apply(this, args);
+			onRead(out.bytesRead, ++reads);
+			return out;
+		};
+		return () => {
+			proto.read = read;
+		};
+	};
+
+	test("a growing page window reads each byte once and splits no character", async () => {
+		const file = join(dir, "wide.jsonl");
+		// The odd line length moves every window edge through the 4-byte characters.
+		writeFileSync(
+			file,
+			Array.from({ length: 90 }, (_, i) =>
+				line(`w${i}`, `${"x".repeat(i % 5)}${"\u{1F680}é".repeat(40)}`),
+			).join(""),
+		);
+		const whole = parseFile("pi", file);
+		const size = readFileSync(file).length;
+		appendFileSync(file, line("partial", "\u{1F680}").slice(0, -4));
+		sources.set("w", fileSource(file));
+		make({ pageBytes: 257, pageEvents: 500, pollMs: 60_000 });
+		let bytes = 0;
+		const restore = await watchReads(file, (n) => {
+			bytes += n;
+		});
+		try {
+			const page = (await tailer.read("w", String(size)))!;
+			expect(page).toEqual({ events: whole, cursor: null });
+			expect(bytes).toBe(size);
+			const latest = (await tailer.read("w"))!;
+			expect(latest.events).toEqual(whole.slice(-60));
+		} finally {
+			restore();
+		}
+	});
+
+	test("a file replaced or cut while a page grows gives no mixed lines", async () => {
+		const file = join(dir, "moving.jsonl");
+		const text = (tag: string) =>
+			Array.from({ length: 40 }, (_, i) =>
+				line(`${tag}${i}`, `${tag} ${"y".repeat(100)}`),
+			).join("");
+		const during = async (change: () => void) => {
+			writeFileSync(file, text("old"));
+			sources.set("m", fileSource(file));
+			make({ pageBytes: 1024, pageEvents: 500, pollMs: 60_000 });
+			const size = readFileSync(file).length;
+			const restore = await watchReads(file, (_, reads) => {
+				if (reads === 1) change();
+			});
+			try {
+				return (await tailer.read("m", String(size)))!.events.map((e) => e.id);
+			} finally {
+				restore();
+			}
+		};
+		const old = Array.from({ length: 40 }, (_, i) => `old${i}`);
+		// Windows refuses to rename over an open file.
+		if (process.platform !== "win32")
+			expect(
+				await during(() => {
+					writeFileSync(`${file}.new`, `${line("n", "z")}${text("new")}`);
+					renameSync(`${file}.new`, file);
+				}),
+			).toEqual(old);
+		const two = `${line("old0", `old ${"y".repeat(100)}`)}`.length * 2;
+		expect(await during(() => truncateSync(file, two + 10))).toEqual(
+			old.slice(0, 2),
 		);
 	});
 

@@ -1,5 +1,5 @@
 import { type FSWatcher, type Stats, watch } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { type FileHandle, open, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { debugLog } from "../log.ts";
 import { isAcpPdf, readAcpMedia } from "./acp-images.ts";
@@ -82,22 +82,38 @@ const NEWLINE = 0x0a;
 export const MAX_READ = 4 * 1024 * 1024;
 export const MAX_LIVE_LINE = 64 * 1024 * 1024;
 
-async function readRange(path: string, start: number, end: number) {
+async function readHandle(fh: FileHandle, start: number, end: number) {
 	const len = Math.max(0, end - start);
 	const buf = Buffer.alloc(len);
-	if (!len) return buf;
+	let done = 0;
+	while (done < len) {
+		const { bytesRead } = await fh.read(buf, done, len - done, start + done);
+		if (bytesRead <= 0) break;
+		done += bytesRead;
+	}
+	return done === len ? buf : buf.subarray(0, done);
+}
+
+async function readRange(path: string, start: number, end: number) {
+	if (end <= start) return Buffer.alloc(0);
 	const fh = await open(path, "r");
 	try {
-		let done = 0;
-		while (done < len) {
-			const { bytesRead } = await fh.read(buf, done, len - done, start + done);
-			if (bytesRead <= 0) break;
-			done += bytesRead;
-		}
-		return done === len ? buf : buf.subarray(0, done);
+		return await readHandle(fh, start, end);
 	} finally {
 		await fh.close();
 	}
+}
+
+// `held` starts at `at`. A short read means the file was cut there, so the bytes
+// after it no longer exist.
+async function prependRange(
+	fh: FileHandle,
+	start: number,
+	at: number,
+	held: Buffer,
+) {
+	const added = await readHandle(fh, start, at);
+	return added.length < at - start ? added : Buffer.concat([added, held]);
 }
 
 const statOrNull = (path: string): Promise<Stats | null> =>
@@ -475,8 +491,11 @@ class Watcher {
 	private async prime(resolved: ResolvedTranscript) {
 		const path = this.path!;
 		let from = Math.max(this.start, this.offset - this.opts.pageBytes);
+		let held: Buffer | null = null;
 		if (from > this.start) {
-			const nl = (await readRange(path, from, this.offset)).indexOf(NEWLINE);
+			held = await readRange(path, from, this.offset);
+			const nl = held.indexOf(NEWLINE);
+			held = held.subarray(nl >= 0 ? nl + 1 : held.length);
 			from = nl >= 0 ? from + nl + 1 : this.offset;
 		}
 		this.state = newParseState({
@@ -484,7 +503,8 @@ class Watcher {
 			cwd: resolved.cwd ?? null,
 		});
 		try {
-			const text = (await readRange(path, from, this.offset)).toString("utf8");
+			held ??= await readRange(path, from, this.offset);
+			const text = held.toString("utf8");
 			if (text && (await isValidSource(resolved)))
 				resolved.parse(text, this.state);
 		} catch (e) {
@@ -776,16 +796,47 @@ export class TranscriptTailer {
 			if (!/^\d+$/.test(cursor) || end < start || end > st.size)
 				throw new RangeError(`bad transcript cursor: ${cursor}`);
 		}
+		// One handle for the whole page: a file that replaces this one while the
+		// window grows must not be joined to the bytes already read.
+		const fh = await open(path, "r");
+		try {
+			return await this.readPage(
+				fh,
+				agentId,
+				resolved,
+				{ path, ino: st.ino },
+				start,
+				end,
+				!cursor,
+			);
+		} finally {
+			await fh.close();
+		}
+	}
+
+	private async readPage(
+		fh: FileHandle,
+		agentId: string,
+		resolved: ResolvedTranscript,
+		file: { path: string; ino: number },
+		start: number,
+		end: number,
+		latest: boolean,
+	): Promise<TranscriptPage> {
 		const { pageBytes, maxPageBytes } = this.opts;
 		// The initial render only needs the latest turns. Keep bulk pages for
 		// explicit scrollback and preserve caller-specified smaller limits.
-		const pageEvents = cursor
-			? this.opts.pageEvents
-			: Math.min(60, this.opts.pageEvents);
+		const pageEvents = latest
+			? Math.min(60, this.opts.pageEvents)
+			: this.opts.pageEvents;
+		let held: Buffer = Buffer.alloc(0);
+		let heldFrom = end;
 		for (let window = pageBytes; ; ) {
 			let from = Math.max(start, end - window);
+			held = await prependRange(fh, from, heldFrom, held);
+			heldFrom = from;
 			if (from > start) {
-				const nl = (await readRange(path, from, end - 1)).indexOf(NEWLINE);
+				const nl = held.subarray(0, end - 1 - from).indexOf(NEWLINE);
 				if (nl < 0) {
 					window *= 2;
 					continue;
@@ -796,9 +847,8 @@ export class TranscriptTailer {
 				atStart: from === start,
 				cwd: resolved.cwd ?? null,
 			});
-			const file = { path, ino: st.ino };
-			const bytes = await readRange(path, from, end);
-			if (!(await isValidSource(resolved))) return empty;
+			const bytes = held.subarray(from - heldFrom);
+			if (!(await isValidSource(resolved))) return { events: [], cursor: null };
 			const parsed = lines(bytes, from).map((line) => {
 				const events = safeParse(resolved.parse, line.text, state);
 				this.images.add(agentId, file, line, state, events);
