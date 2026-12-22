@@ -1026,7 +1026,8 @@ export function RoomWorkspace({
 
 				<textarea
 					ref={inputRef}
-					className="ds-focus-ring w-full min-h-[68px] max-h-[180px] px-2.5 py-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-control-border)] bg-[var(--ds-bg)] text-[var(--ds-text)] text-[length:var(--ds-text-body)] leading-[var(--ds-text-body-lh)] resize-y"
+					// Under 16px, iOS zooms the page when the field takes focus.
+					className={`ds-focus-ring w-full min-h-[68px] max-h-[180px] px-2.5 py-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-control-border)] bg-[var(--ds-bg)] text-[var(--ds-text)] ${mobile ? "text-[length:max(16px,var(--ds-text-body))]" : "text-[length:var(--ds-text-body)]"} leading-[var(--ds-text-body-lh)] resize-y`}
 					aria-label="Room message"
 					placeholder={
 						mobile ? "Message or @mention an agent…" : `Message ${room.title}…`

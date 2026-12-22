@@ -240,7 +240,6 @@
 		.rooms-composer textarea {
 			min-height: 48px;
 			field-sizing: content;
-			font-size: 16px;
 		}
 		.rooms-pinned-strip article > div {
 			flex-wrap: wrap;

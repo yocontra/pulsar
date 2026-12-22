@@ -432,8 +432,6 @@
 		border: var(--hair) solid var(--m-sep);
 		border-radius: 18px;
 		background: var(--m-plain);
-		/* A smaller input makes iOS zoom the entire conversation on focus. */
-		font-size: max(16px, 1rem);
 		line-height: 1.3;
 		color: var(--m-label);
 		box-shadow: none;

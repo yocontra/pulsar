@@ -25,6 +25,13 @@
 	--mono: var(--ds-font-mono);
 }
 
+/* Reserve the offline strip in the same inset used by the toolbar and its
+   scroll padding. Unlayered, so it outranks ios.css's :root --sat. */
+:root:has(#app > .offline-notice) {
+	--offline-height: 28px;
+	--sat: calc(env(safe-area-inset-top, 0px) + var(--offline-height));
+}
+
 @layer base {
 	* {
 		@apply box-border;
@@ -797,11 +804,6 @@
 		}
 	}
 
-	/* Reserve the strip in the same inset used by the toolbar and its scroll padding. */
-	:root:has(#app > .offline-notice) {
-		--offline-height: 28px;
-		--sat: calc(env(safe-area-inset-top, 0px) + var(--offline-height));
-	}
 	.offline-notice {
 		position: fixed;
 		inset: env(safe-area-inset-top, 0px) 0 auto;

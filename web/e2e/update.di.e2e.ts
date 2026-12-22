@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { DIST, resetBuild, serve, stageBuild } from "./builds.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, scrollConversationUp, test } from "./fixtures.ts";
 import { isPhone, mockPost, openComposer } from "./helpers.ts";
 
 test.afterEach(resetBuild);
@@ -41,12 +41,15 @@ test("idle app stages a build without replacing the open document, typing shows 
 	const conversation = page.locator(".ds-scroller > div").last();
 	// Scroll up with the wheel, as a reader does: the conversation follows
 	// the bottom until a user gesture leaves it, and a script-set scrollTop
-	// is not one. Then wait for diagrams and images to finish resizing.
-	await conversation.hover();
-	await page.mouse.wheel(
-		0,
-		-(await conversation.evaluate((el) => el.scrollHeight * (2 / 3))),
-	);
+	// is not one. Mobile WebKit has no mouse.wheel, so the phone dispatches the
+	// wheel event the conversation listens for, then scrolls. Then wait for
+	// diagrams and images to finish resizing.
+	const up = await conversation.evaluate((el) => el.scrollHeight * (2 / 3));
+	if (isPhone()) await scrollConversationUp(conversation, up);
+	else {
+		await conversation.hover();
+		await page.mouse.wheel(0, -up);
+	}
 	const scrollTop = () => conversation.evaluate((el) => el.scrollTop);
 	let before = -1;
 	await expect

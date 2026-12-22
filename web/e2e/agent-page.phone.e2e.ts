@@ -274,6 +274,10 @@ test("long landscape drafts keep the conversation visible", async ({
 	const draft = "Review this change\n".repeat(12);
 	await input.fill(draft);
 	await expect(input).toHaveValue(draft);
+	// Landscape is wide enough for md: utilities; iOS still needs 16px or more.
+	expect(
+		await input.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+	).toBeGreaterThanOrEqual(16);
 	const scroller = page.locator(".ds-scroller > div:first-child");
 	await expect
 		.poll(async () => {

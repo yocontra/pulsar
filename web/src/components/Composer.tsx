@@ -501,7 +501,14 @@ function ComposerImpl({
 		<PromptInputBody>
 			<PromptInputTextarea
 				ref={ta}
-				className="composer-input"
+				// A field under 16px makes iOS zoom the whole page on focus. A class,
+				// not CSS: the Textarea's text-base md:text-sm utilities outrank
+				// component rules.
+				className={
+					compact
+						? "composer-input text-[length:max(16px,1rem)] md:text-[length:max(16px,1rem)]"
+						: "composer-input"
+				}
 				placeholder={placeholder ?? (compact ? "Message" : "Message…")}
 				aria-label="Message"
 				aria-describedby={describedBy}

@@ -1126,20 +1126,6 @@
 		font-size: var(--ds-text-body);
 	}
 
-	.ds-conv--phone,
-	.ds-approval--phone,
-	.prompt-inline--phone {
-		--ds-text-caption: max(12px, 0.706rem);
-		--ds-text-caption-lh: max(16px, 1rem);
-		--ds-text-secondary: max(14px, 0.882rem);
-		--ds-text-secondary-lh: max(19px, 1.18rem);
-		--ds-text-footnote: max(13px, 0.765rem);
-		--ds-text-footnote-lh: max(17px, 1.06rem);
-		--ds-text-body: max(15px, 1rem);
-		--ds-text-body-lh: max(21px, 1.3rem);
-		--ds-text-code: max(13px, 0.794rem);
-		--ds-text-code-lh: max(19px, 1.2rem);
-	}
 	.ds-conv--phone {
 		.ds-code-pre {
 			padding: 10px;
