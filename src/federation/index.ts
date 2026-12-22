@@ -1670,7 +1670,11 @@ export class Federation implements PoolView {
 
 	private tick() {
 		if (this.stopped) return;
-		this.feed.tick();
+		const connected = [...this.state.peers.values()].some(
+			(p) => p.link === "tailnet",
+		);
+		if (connected || this.feed.listening) this.feed.tick();
+		else this.service.registry.live(true); // Still marks dead agents as gone.
 		if ([...this.state.peers.values()].some((p) => this.teamPeer(p.node)))
 			this.teamFeed.tick();
 		const now = Date.now();
@@ -1690,12 +1694,19 @@ export class Federation implements PoolView {
 		}
 	}
 
+	// The feed can be out of date, because it is idle with no connected peer.
+	private peerDigest(peer: Peer) {
+		const feed = this.peerFeed(peer);
+		if (feed === this.feed) feed.tick();
+		return feed.digest(this.machineId);
+	}
+
 	private async heartbeat(peer: Peer) {
 		peer.beating = true;
 		peer.nextHeartbeat = Date.now() + jitter(this.iv.heartbeatMs);
 		try {
 			const [r] = await this.post(peer, [
-				{ type: "digest", digest: this.peerFeed(peer).digest(this.machineId) },
+				{ type: "digest", digest: this.peerDigest(peer) },
 			]);
 			if (!r?.ok) throw new Error(r ? r.message : "no answer");
 			this.heard(peer);
@@ -2287,7 +2298,7 @@ export class Federation implements PoolView {
 					this.gossip(peer, f.digest);
 					return {
 						ok: true,
-						digest: this.peerFeed(peer).digest(this.machineId),
+						digest: this.peerDigest(peer),
 					};
 				}
 				case "deliver":

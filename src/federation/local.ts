@@ -157,6 +157,10 @@ export class LocalFeed {
 		};
 	}
 
+	get listening() {
+		return this.listeners.size > 0;
+	}
+
 	listen(fn: (d: Delta) => void): () => void {
 		this.listeners.add(fn);
 		return () => {
