@@ -455,6 +455,8 @@ test("shell summaries read the exit code from the edge lines only", () => {
 		summary("boom\nExit code: 2", undefined),
 		summary("boom\nExit code: 2", true),
 		summary("Exit code: 0\nfine", false),
+		summary("boom\nExit code: 2", false),
+		summary("boom\nCommand exited with code 1", false),
 	]).toEqual([
 		"Ran `cat notes.md` · exit 0",
 		"Ran `cat notes.md` · exit 0",
@@ -462,5 +464,7 @@ test("shell summaries read the exit code from the edge lines only", () => {
 		"Ran `cat notes.md` · exit 2",
 		"Ran `cat notes.md` · exit 2",
 		"Ran `cat notes.md` · exit 0",
+		"Ran `cat notes.md` · exit 2",
+		"Ran `cat notes.md` · exit 1",
 	]);
 });

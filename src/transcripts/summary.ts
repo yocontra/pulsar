@@ -189,6 +189,15 @@ function exitCode(output: string): number | null {
 	return m ? Number(m[1]) : null;
 }
 
+const EXIT_MARKER =
+	/^\W*(?:(?:process|command) )?(?:exit(?:ed)?(?: with)?(?: code| status)?|return ?code)\W*-?\d+\W*$/i;
+
+/** True when the first or last line holds only an exit-code marker. */
+function exitMarkerLine(output: string): boolean {
+	const rows = output.trim().split("\n");
+	return [rows[0], rows.at(-1)].some((row) => EXIT_MARKER.test(row ?? ""));
+}
+
 function edgeExitCode(output: string): number | null {
 	const rows = output.trim().split("\n");
 	return exitCode(
@@ -209,7 +218,12 @@ function summarizeResult(
 		);
 	if (SHELL.has(name.toLowerCase())) {
 		const code = edgeExitCode(output);
-		if (code !== null && (code === 0 || isError !== false))
+		// A harness that reports "no error" for every finished call still prints
+		// the real code on a line of its own; prose that mentions a code is not one.
+		if (
+			code !== null &&
+			(code === 0 || isError !== false || exitMarkerLine(output))
+		)
 			return `${callSummary} · exit ${code}`;
 		if (isError === true) return `${callSummary} · failed`;
 		if (isError === false) return `${callSummary} · exit 0`;
