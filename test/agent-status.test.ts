@@ -5,6 +5,9 @@ import type { AgentStatus } from "../src/types.ts";
 import { createServiceRig } from "./http-harness.ts";
 
 const T0 = Date.parse("2026-11-18T05:00:00Z");
+// Above every PID limit. Windows reads a small PID as the next lower multiple of 4,
+// so an invented one can name a real process.
+const NO_PROCESS = 2_147_483_644;
 const at = (ms: number) => setSystemTime(new Date(T0 + ms));
 afterEach(() => setSystemTime());
 
@@ -30,7 +33,7 @@ function withService(
 		rig.seedAgent({
 			harness: "omp",
 			sessionId,
-			pid: 4061,
+			pid: NO_PROCESS,
 			cwd: null,
 			project: null,
 			branch: null,
