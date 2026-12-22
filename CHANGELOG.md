@@ -7,6 +7,22 @@
 - Restored phone styles that lost to unlayered CSS after the move to CSS layers. On the phone, text keeps readable minimum sizes at small iOS text sizes. The phone message fields (agent and room) stay at 16px or larger, so iOS no longer zooms the page when you tap them (also in landscape). The offline strip no longer covers the phone header. The wide Home "Recent sessions" heading lines up with its card.
 - Links in rendered Markdown (chat replies, issue cards, notices) use the link color instead of the button fill, so they meet AA contrast in the dark theme.
 - The update e2e test scrolls the conversation without `mouse.wheel` on the phone, which mobile WebKit does not support, and the agent-control e2e test no longer loses its agent from the phone's Recently active rail when the mock marks other agents active, which made it flaky. With these fixes the `e2e (ios)` CI job passes.
+- The background service runs at normal priority. launchd and Task Scheduler gave it a low priority, so on a busy computer replies, timers and hooks ran late. `pulsar setup` and updates apply the change to an installed service.
+- A Codex call now fails when the connection closes, is refused or gets no answer before it opens. Before, the call never ended, and Codex scans and status stopped until the daemon restarted.
+- Long conversations keep their first message in place while new events arrive, so open tool cards stay open and images do not load again. A conversation also no longer shows as empty when its transcript becomes shorter after you scroll up.
+- With two sessions open, they no longer take the live stream from each other.
+- Message search finds results from live agents when many newer matches belong to departed agents.
+
+### Performance
+
+- Pulsar reads the open files of all pi and omp sessions with one `lsof`, not one for each session.
+- Antigravity databases open for a permission check only after a write.
+- Catch up reads a finished conversation again only when its file changes. Sources without a file are read every 30 minutes.
+- Claude tool calls in an active turn no longer wait for a process check.
+- A machine with no connected peer does not build the fleet feed, and the PR refresh reads transcripts only in a folder with a GitHub repository.
+- Transcript pages read each part of the file once, search keeps unchanged documents when a transcript grows, and usage scans keep parsed Antigravity rows.
+- The app saves a live transcript at most every 10 seconds, and when you leave the page. It keeps loaded images in memory, up to 32 MB, and terminals render only changed lines.
+- `daemon.log` moves to `daemon.log.1` at 10 MB. One old file stays.
 
 ## 2.7.3 - 2026-12-21
 
