@@ -68,6 +68,33 @@ const claudeFile = (s: string) =>
 		}) as unknown as Agent;
 
 describe("usage parsers, scanner & pricing", () => {
+	test("expired rows leave on the first scan and then once per hour", async () => {
+		const now = Date.now(),
+			minute = 60_000;
+		const plant = (key: number) =>
+			store.db
+				.prepare("INSERT INTO usage_seen (key, at) VALUES (?, ?)")
+				.run(key, now - 101 * 24 * 60 * minute);
+		const seen = () =>
+			store.db
+				.prepare("SELECT key FROM usage_seen ORDER BY key")
+				.all()
+				.map((r) => Number(r.key));
+		plant(1);
+		await usage.scanner.scan(now);
+		expect(seen()).toEqual([]);
+		plant(2);
+		await usage.scanner.scan(now + minute);
+		await usage.scanner.scan(now + 59 * minute);
+		expect(seen()).toEqual([2]);
+		await usage.scanner.scan(now + 60 * minute);
+		expect(seen()).toEqual([]);
+		plant(3);
+		// A clock that moves back must not stop the prune.
+		await usage.scanner.scan(now);
+		expect(seen()).toEqual([]);
+	});
+
 	test("Claude & Codex parse usage, dedupe & context", () => {
 		const s: FileState = {};
 		expect(

@@ -149,6 +149,7 @@ export class UsageScanner {
 	scannedAt: number | null = null;
 	onStored: (() => void) | null = null;
 	private stored = 0;
+	private prunedAt: number | null = null;
 	private providers: Partial<Record<UsageHarness, Providers>> = {};
 	private claudeMtimes = new Map<string, number>();
 	private claudePlan: string | null = null;
@@ -790,6 +791,13 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 	}
 
 	private prune(now: number) {
+		// Each pass reads whole tables. An hour is enough for a 100-day limit.
+		if (
+			this.prunedAt !== null &&
+			now >= this.prunedAt &&
+			now - this.prunedAt < HOUR
+		)
+			return;
 		const before = now - KEEP_MS;
 		for (const [table, col] of [
 			["usage_hourly", "hour"],
@@ -802,6 +810,7 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 			this.store.db
 				.prepare(`DELETE FROM ${table} WHERE ${col} < ?`)
 				.run(before);
+		this.prunedAt = now;
 	}
 }
 
