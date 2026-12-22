@@ -8,6 +8,7 @@ import {
 	normalizeSend,
 } from "../src/api/client.ts";
 import { visible } from "../src/approval/visible.ts";
+import { restoreEol } from "../src/features/files/FileReader.tsx";
 import { parseHash } from "../src/lib/hash.ts";
 import { parse, serialize, toggle } from "../src/lib/selector.ts";
 import { bundledLanguages, createHighlighter } from "../src/lib/shiki.ts";
@@ -265,5 +266,9 @@ describe("web core helpers", () => {
 		expect(sheets).toEqual([0, 2, 3, 4]);
 		expect(evictSheets(sheets, 3, () => false)).toEqual([0]);
 		expect(sheets).toEqual([2, 3, 4]);
+
+		expect(restoreEol("a\r\nb\r\n", "a\nb\nc\n")).toBe("a\r\nb\r\nc\r\n");
+		expect(restoreEol("a\r\nb\r\n", "a\r\nb\r\n")).toBe("a\r\nb\r\n");
+		expect(restoreEol("a\nb\n", "a\nb\nc\n")).toBe("a\nb\nc\n");
 	});
 });

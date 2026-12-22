@@ -40,6 +40,14 @@ type ReaderP = {
 	truncated?: boolean;
 };
 
+const toLf = (s: string) => s.replace(/\r\n/g, "\n");
+
+export function restoreEol(original: string, draft: string): string {
+	const crlf = original.split("\r\n").length - 1;
+	const lf = original.split("\n").length - 1 - crlf;
+	return crlf > lf ? toLf(draft).replace(/\n/g, "\r\n") : draft;
+}
+
 export function FileReader({
 	agentId,
 	path,
@@ -72,13 +80,17 @@ export function FileReader({
 	const code = useRef<HTMLDivElement>(null);
 	const helpId = useId();
 	const title = path.split("/").at(-1) ?? path;
-	const dirty = editing && draft !== displayText;
+	const dirty = editing && toLf(draft) !== toLf(displayText);
+	const adopted = useRef({ text, hash });
 
 	useEffect(() => {
+		if (editing) return;
+		if (adopted.current.text === text && adopted.current.hash === hash) return;
+		adopted.current = { text, hash };
 		setDisplayText(text);
 		setCurrentHash(hash);
-		if (!editing) setDraft(text);
-	}, [text, hash]);
+		setDraft(text);
+	}, [text, hash, editing]);
 
 	useEffect(() => {
 		if (editing) editorRef.current?.focus();
@@ -166,9 +178,10 @@ export function FileReader({
 		setSaving(true);
 		setSaveError(null);
 		setConflict(false);
+		const content = restoreEol(displayText, draft);
 		const body = {
 			path,
-			content: draft,
+			content,
 			...(!force && currentHash ? { expectedHash: currentHash } : {}),
 			...(force ? { force: true } : {}),
 		};
@@ -179,7 +192,8 @@ export function FileReader({
 				`/agents/${encodeURIComponent(agentId)}/files/write`,
 				body,
 			);
-			setDisplayText(draft);
+			adopted.current = { text, hash };
+			setDisplayText(content);
 			setCurrentHash(res.hash);
 			setEditing(false);
 			for (const queryKey of [
