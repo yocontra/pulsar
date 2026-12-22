@@ -6,7 +6,7 @@
 
 - Restored phone styles that lost to unlayered CSS after the move to CSS layers. On the phone, text keeps readable minimum sizes at small iOS text sizes. The phone message fields (agent and room) stay at 16px or larger, so iOS no longer zooms the page when you tap them (also in landscape). The offline strip no longer covers the phone header. The wide Home "Recent sessions" heading lines up with its card.
 - Links in rendered Markdown (chat replies, issue cards, notices) use the link color instead of the button fill, so they meet AA contrast in the dark theme.
-- The update e2e test scrolls the conversation without `mouse.wheel` on the phone, which mobile WebKit does not support, and the agent-control e2e test keeps its agent ahead of the mock's live activity, which made it flaky. With these fixes the `e2e (ios)` CI job passes.
+- The update e2e test scrolls the conversation without `mouse.wheel` on the phone, which mobile WebKit does not support, and the agent-control e2e test no longer loses its agent from the phone's Recently active rail when the mock marks other agents active, which made it flaky. With these fixes the `e2e (ios)` CI job passes.
 
 ## 2.7.3 - 2026-12-21
 
