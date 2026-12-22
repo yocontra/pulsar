@@ -214,22 +214,26 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		existingId?: string,
 	) => {
 		service.authorize(who(c), "profiles.save");
-		if (existingId && !service.store.getProfile(existingId))
-			fail("not_found", `No profile ${existingId}`);
+		// PATCH merges: an absent key keeps the stored value, an explicit null
+		// clears it. POST replaces the whole profile.
+		const stored = existingId ? service.store.getProfile(existingId) : null;
+		if (existingId && !stored) fail("not_found", `No profile ${existingId}`);
 		const body = parse(ProfileBody, await jsonBody(c));
+		const pick = <T>(value: T | undefined, old: T | undefined, empty: T): T =>
+			value !== undefined ? value : stored && old !== undefined ? old : empty;
 		return c.json({
 			profile: service.store.upsertProfile({
-				...defined({ id: existingId ?? body.id }),
+				...defined({ id: stored?.id ?? body.id }),
 				name: body.name,
-				harness: body.harness ?? null,
-				model: body.model ?? null,
-				effort: body.effort ?? null,
-				mode: body.mode ?? null,
-				worktree: body.worktree ?? false,
-				copyEnv: body.copyEnv ?? true,
-				tags: body.tags ?? [],
-				promptPrefix: body.promptPrefix ?? null,
-				setupCmd: body.setupCmd ?? null,
+				harness: pick(body.harness, stored?.harness, null),
+				model: pick(body.model, stored?.model, null),
+				effort: pick(body.effort, stored?.effort, null),
+				mode: pick(body.mode, stored?.mode, null),
+				worktree: pick(body.worktree, stored?.worktree, false),
+				copyEnv: pick(body.copyEnv, stored?.copyEnv, true),
+				tags: pick(body.tags, stored?.tags, []),
+				promptPrefix: pick(body.promptPrefix, stored?.promptPrefix, null),
+				setupCmd: pick(body.setupCmd, stored?.setupCmd, null),
 			}),
 		});
 	};
