@@ -19,6 +19,7 @@ import {
 	stripMarkdownForSpeech,
 	voicePrefs,
 } from "../src/features/voice/speech.ts";
+import { replyToSpeak } from "../src/features/voice/voice.tsx";
 
 class FakeRecognition implements Recognition {
 	static last: FakeRecognition | null = null;
@@ -219,5 +220,28 @@ describe("voice dictation & TTS", () => {
 		player.stop();
 		expect(player.speaking.value).toBe(false);
 		expect(cancelled).toBeGreaterThanOrEqual(2);
+	});
+
+	test("auto-speak skips replies that were there before the transcript loaded", () => {
+		const old = { id: "old", ts: 10 },
+			earlier = { id: "earlier", ts: 5 },
+			fresh = { id: "new", ts: 20 };
+		expect(replyToSpeak(undefined, null, false, false)).toBeNull();
+		expect(replyToSpeak(undefined, old, false, false)).toEqual({
+			seen: old,
+			speak: false,
+		});
+		expect(replyToSpeak(undefined, null, false, true)).toEqual({
+			seen: null,
+			speak: false,
+		});
+		expect(replyToSpeak(null, fresh, false, true)?.speak).toBe(true);
+		expect(replyToSpeak(old, old, false, true)).toBeNull();
+		expect(replyToSpeak(old, earlier, false, true)).toBeNull();
+		expect(replyToSpeak(old, fresh, true, true)).toBeNull();
+		expect(replyToSpeak(old, fresh, false, true)).toEqual({
+			seen: fresh,
+			speak: true,
+		});
 	});
 });

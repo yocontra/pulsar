@@ -254,9 +254,10 @@ function SessionViewImpl({
 						hasSpeech ? (
 							<Suspense fallback={null}>
 								<VoiceReplyControls
-									events={windowed}
+									events={events}
 									streamingIds={streaming}
 									agentId={agent.id}
+									loaded={!loading}
 								/>
 							</Suspense>
 						) : undefined

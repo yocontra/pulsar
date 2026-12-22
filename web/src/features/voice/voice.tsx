@@ -160,11 +160,30 @@ export interface VoiceTranscriptEvent {
 	role: string;
 	kind: string;
 	text?: string;
+	ts?: number;
+}
+
+export interface SpokenReply {
+	id: string;
+	ts: number;
+}
+
+export function replyToSpeak(
+	seen: SpokenReply | null | undefined,
+	latest: SpokenReply | null,
+	streaming: boolean,
+	loaded: boolean,
+): { seen: SpokenReply | null; speak: boolean } | null {
+	if (seen === undefined)
+		return latest || loaded ? { seen: latest, speak: false } : null;
+	if (!latest || streaming || latest.id === seen?.id) return null;
+	if (seen && latest.ts < seen.ts) return null;
+	return { seen: latest, speak: true };
 }
 
 function latestAssistantText(
 	events: readonly VoiceTranscriptEvent[],
-): { id: string; text: string } | null {
+): { id: string; text: string; ts: number } | null {
 	for (let i = events.length - 1; i >= 0; i--) {
 		const ev = events[i];
 		if (
@@ -174,7 +193,7 @@ function latestAssistantText(
 			typeof ev.text === "string" &&
 			ev.text.trim().length > 0
 		) {
-			return { id: ev.id, text: ev.text };
+			return { id: ev.id, text: ev.text, ts: ev.ts ?? 0 };
 		}
 	}
 	return null;
@@ -184,10 +203,12 @@ function VoiceReplyControlsImpl({
 	events,
 	streamingIds,
 	agentId,
+	loaded = true,
 }: {
 	events: readonly VoiceTranscriptEvent[];
 	streamingIds: ReadonlySet<string>;
 	agentId: string;
+	loaded?: boolean;
 }) {
 	const supported = speechSupported();
 	const prefs = voicePrefs.value;
@@ -196,27 +217,27 @@ function VoiceReplyControlsImpl({
 	const latestId = latest?.id ?? null;
 	const isLatestStreaming = latestId ? streamingIds.has(latestId) : false;
 
-	const seenId = useRef<string | null>(null);
+	const seen = useRef<SpokenReply | null | undefined>(undefined);
 	const initializedAgent = useRef<string | null>(null);
 
 	useEffect(() => {
 		if (initializedAgent.current !== agentId) {
 			initializedAgent.current = agentId;
-			seenId.current = latestId;
+			seen.current = undefined;
 			speechPlayer.stop();
 		}
-	}, [agentId, latestId]);
+	}, [agentId]);
 
 	useEffect(() => () => speechPlayer.stop(), []);
 
 	useEffect(() => {
-		if (!latest || isLatestStreaming) return;
-		if (seenId.current === latest.id) return;
-		seenId.current = latest.id;
-		if (prefs.autoSpeak && supported) {
+		const next = replyToSpeak(seen.current, latest, isLatestStreaming, loaded);
+		if (!next) return;
+		seen.current = next.seen;
+		if (latest && next.speak && prefs.autoSpeak && supported) {
 			speechPlayer.speak(latest.text);
 		}
-	}, [latest, isLatestStreaming, prefs.autoSpeak, supported]);
+	}, [agentId, latest, isLatestStreaming, loaded, prefs.autoSpeak, supported]);
 
 	if (!supported || !speaking) return null;
 	return (
