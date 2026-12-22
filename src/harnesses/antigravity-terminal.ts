@@ -13,6 +13,7 @@ import {
 	type AntigravityPendingPermission,
 	antigravityPendingPermission,
 	antigravityStepStatus,
+	polledAntigravityPermission,
 } from "./antigravity-dialog.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
@@ -217,7 +218,7 @@ export async function antigravityPendingTerminalPermissions(
 	deps: AntigravityTerminalDeps = {},
 ): Promise<ServerPrompt[]> {
 	const pendingPermission =
-		deps.pendingPermission ?? ((s) => antigravityPendingPermission(s));
+		deps.pendingPermission ?? ((s) => polledAntigravityPermission(s));
 	const resolveTarget = deps.target ?? ((a) => antigravityTerminalTarget(a));
 	const readScreen = deps.captureScreen ?? ((t) => capture(t));
 	const out: ServerPrompt[] = [];
@@ -232,7 +233,7 @@ export async function antigravityPendingTerminalPermissions(
 			!ANTIGRAVITY_SESSION_ID.test(agent.sessionId)
 		)
 			continue;
-		const pending = pendingPermission(agent.sessionId);
+		const pending = await pendingPermission(agent.sessionId);
 		if (!pending) continue;
 		const target = await resolveTarget(agent).catch(() => null);
 		if (!target) continue;

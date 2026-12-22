@@ -7,6 +7,7 @@ import {
 	antigravityPendingPermission,
 	antigravityStepStatus,
 	antigravityTerminalWait,
+	polledAntigravityPermission,
 } from "../src/harnesses/antigravity-dialog.ts";
 import {
 	antigravityPendingTerminalPermissions,
@@ -15,6 +16,7 @@ import {
 } from "../src/harnesses/antigravity-terminal.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { ServerInteractions } from "../src/service/server-interactions.ts";
+import { withReadOnlyDb } from "../src/sqlite.ts";
 import { Store } from "../src/store.ts";
 import type { Agent } from "../src/types.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
@@ -119,6 +121,56 @@ Orchestrator (Neon) · ctx ▒········· 5.2% (19k/1M) · quota 62% (3d1
 `;
 
 describe("native Antigravity terminal approvals", () => {
+	test("polling opens the database only after a write", async () => {
+		const dir = join(tmpdir(), `pulsar-agy-poll-${Date.now()}`);
+		cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+		const db = makeConvDb(dir);
+		cleanups.push(() => db.close());
+		let opens = 0;
+		let busy = false;
+		const poll = () =>
+			polledAntigravityPermission(SESSION, dir, (session, folder, none, fn) => {
+				opens++;
+				if (busy) throw new Error("database is locked");
+				return withReadOnlyDb(join(folder, `${session}.db`), fn) ?? none;
+			});
+		const step = (idx: number, status: number) =>
+			db
+				.prepare("INSERT OR REPLACE INTO steps VALUES (?, 132, ?, 0, NULL, ?)")
+				.run(
+					idx,
+					status,
+					step132Payload({
+						status,
+						callId: `call-${idx}`,
+						toolName: "run_command",
+						argsJson: "{}",
+						actions: [{ action: "command", target: "echo hi" }],
+					}),
+				);
+		expect(await poll()).toBeNull();
+		for (let i = 0; i < 5; i++) await poll();
+		expect(opens).toBe(1);
+
+		// Written to the WAL only: the main file does not change.
+		step(1, 9);
+		expect((await poll())?.callId).toBe("call-1");
+		expect((await poll())?.callId).toBe("call-1");
+		expect(opens).toBe(2);
+
+		// After a checkpoint the WAL starts again from its beginning.
+		db.exec("PRAGMA wal_checkpoint(RESTART)");
+		await poll();
+		step(1, 3);
+		expect(await poll()).toBeNull();
+		step(2, 9);
+		busy = true;
+		expect(await poll()).toBeNull();
+		busy = false;
+		// The failed read is not kept, although nothing was written since.
+		expect((await poll())?.callId).toBe("call-2");
+	});
+
 	test("parses SQLite pending permissions, ignores questions, and tracks status transitions", () => {
 		const dir = join(tmpdir(), `pulsar-agy-term-${Date.now()}`);
 		cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
