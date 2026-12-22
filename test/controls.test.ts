@@ -825,3 +825,16 @@ test("pi and OMP switch through their extension and reject busy changes", async 
 		expect(calls).toEqual([["setting", "/model vendor/next"]]);
 	}
 });
+
+test("frontmatter reads keys from a file with CRLF line endings", () => {
+	expect(
+		frontmatter(
+			'---\r\nname: deploy\r\ndescription: >\r\n  Ship it\r\n  now.\r\nuser-invocable: false\r\nargument-hint: "[env]"\r\n---\r\nbody\r\n',
+		),
+	).toEqual({
+		name: "deploy",
+		description: "Ship it now.",
+		"user-invocable": "false",
+		"argument-hint": "[env]",
+	});
+});

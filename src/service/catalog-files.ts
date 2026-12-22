@@ -10,7 +10,10 @@ export function frontmatter(text: string): Record<string, string> {
 	if (!text.startsWith("---")) return out;
 	const end = text.indexOf("\n---", 3);
 	if (end < 0) return out;
-	const lines = text.slice(text.indexOf("\n") + 1, end).split("\n");
+	const lines = text
+		.slice(text.indexOf("\n") + 1, end)
+		.split("\n")
+		.map((line) => line.replace(/\r$/, ""));
 	for (let i = 0; i < lines.length; i++) {
 		const m = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(lines[i]!);
 		if (!m) continue;
