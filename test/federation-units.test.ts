@@ -5,11 +5,14 @@ import { readPoolConfig } from "../src/federation/config.ts";
 import { Federation } from "../src/federation/index.ts";
 import { LocalFeed } from "../src/federation/local.ts";
 import { PoolMembers } from "../src/federation/members.ts";
+import { type FedOutboxCtx, flush } from "../src/federation/outbox.ts";
 import {
+	type FrameResult,
 	MAX_BATCH_BYTES,
 	negotiate,
 	parseHello,
 	protocolRange,
+	type UpFrame,
 } from "../src/federation/protocol.ts";
 import { sendReceiptBatches } from "../src/federation/receipt-batches.ts";
 import { readSse, sseStream } from "../src/federation/sse.ts";
@@ -625,4 +628,91 @@ describe("federation units", () => {
 		);
 		expect([count, acked]).toEqual([4200, true]);
 	}, 10_000);
+
+	test("outbox batches stay under the receiver's byte limit and a 413 does not fail the peer", () =>
+		withSvc(async (s, st) => {
+			const { state, peer } = makePoolPeer();
+			peer.link = "tailnet";
+			const now = Date.now() - 1000;
+			// 64 K CJK chars are 192 KB of UTF-8, so 60 frames are over 8 MB.
+			const body = "\u6f22".repeat(64 * 1024);
+			const ids = Array.from({ length: 60 }, (_, i) => `m_big${i}`);
+			for (const [i, id] of ids.entries()) {
+				st.addMessage({
+					id,
+					threadId: id,
+					fromId: "user:me",
+					fromName: "me",
+					to: "mb/x",
+					body,
+					priority: "normal",
+					replyTo: null,
+					expectReply: false,
+					createdAt: now + i,
+				});
+				st.outboxAdd(peer.machineId, id, ["x"], now + i, now + 86_400_000);
+			}
+			const posts: UpFrame[][] = [];
+			let failed = 0;
+			let answer: (frames: UpFrame[]) => FrameResult[] = (frames) =>
+				frames.map(() => ({ ok: true, receipts: [] }));
+			const ctx = {
+				service: s,
+				state,
+				stopped: false,
+				stateRef: { sendingReceipts: false },
+				log: () => {},
+				post: async (_peer: unknown, frames: UpFrame[]) => {
+					posts.push(frames);
+					return answer(frames);
+				},
+				heard: () => {},
+				failed: () => void failed++,
+				sender: () => null,
+				waiting: () => "waiting",
+				personalPeer: () => true,
+				teamPeer: () => false,
+				teamOperator: () => null,
+				peerHas: () => false,
+				readyReceipt: () => true,
+			} as unknown as FedOutboxCtx;
+
+			await flush(ctx, peer.machineId);
+			expect(posts.length).toBeGreaterThan(1);
+			for (const frames of posts)
+				expect(
+					Buffer.byteLength(JSON.stringify({ frames })),
+				).toBeLessThanOrEqual(MAX_BATCH_BYTES);
+			expect(
+				posts.flat().map((f) => (f.type === "deliver" ? f.message.id : "")),
+			).toEqual(ids);
+			expect(st.outboxFor(peer.machineId)).toHaveLength(0);
+			expect(failed).toBe(0);
+
+			st.addMessage({
+				id: "m_late",
+				threadId: "m_late",
+				fromId: "user:me",
+				fromName: "me",
+				to: "mb/x",
+				body: "late",
+				priority: "normal",
+				replyTo: null,
+				expectReply: false,
+				createdAt: now,
+			});
+			st.outboxAdd(peer.machineId, "m_late", ["x"], now, now + 86_400_000);
+			answer = () => {
+				throw new Error("b answered 413: batch over 8 MB");
+			};
+			await flush(ctx, peer.machineId);
+			expect(failed).toBe(0);
+			expect(st.outboxFor(peer.machineId)).toHaveLength(1);
+			answer = () => {
+				throw new Error("b answered 502: bad gateway");
+			};
+			st.outboxWake(peer.machineId, now);
+			await flush(ctx, peer.machineId);
+			expect(failed).toBe(1);
+		}));
 });

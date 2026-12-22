@@ -13,6 +13,7 @@ import {
 	type FrameResult,
 	fedReceipt,
 	jitter,
+	MAX_BATCH_BYTES,
 	RECEIPTS2,
 	REPLY_REFS,
 	UNKNOWN_RECEIPTS,
@@ -28,6 +29,10 @@ const PERMANENT = new Set([
 	"bad_request",
 	"unsupported",
 ]);
+
+const ENVELOPE_BYTES = Buffer.byteLength('{"frames":[]}');
+// `Federation.post` reports an HTTP refusal as "<peer> answered <status>: ...".
+const TOO_LARGE = / answered 413\b/;
 
 const RECEIPT_STATES = new Set<ReceiptState>(ALL_RECEIPT_STATES);
 
@@ -150,21 +155,34 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 			try {
 				let results: FrameResult[];
 				try {
-					results = await ctx.post(
-						peer,
-						batch.map(({ entry, message }) =>
-							deliveryFrame(
-								ctx,
-								peer,
-								message,
-								entry.targetIds,
-								parseSender(entry.sender) ?? storedSender(ctx, message),
-							),
-						),
+					// The receiver refuses a body over MAX_BATCH_BYTES. Rows that do
+					// not fit stay due and go out in the next pass; the first frame
+					// always goes, or the loop cannot advance.
+					const frames: UpFrame[] = [];
+					let bytes = ENVELOPE_BYTES;
+					for (const { entry, message } of batch) {
+						const frame = deliveryFrame(
+							ctx,
+							peer,
+							message,
+							entry.targetIds,
+							parseSender(entry.sender) ?? storedSender(ctx, message),
+						);
+						const size = Buffer.byteLength(JSON.stringify(frame));
+						if (frames.length && bytes + 1 + size > MAX_BATCH_BYTES) break;
+						bytes += size + Number(frames.length > 0);
+						frames.push(frame);
+					}
+					store.outboxMarkSending(
+						machineId,
+						batch.splice(frames.length).map(({ message }) => message.id),
+						false,
 					);
+					results = await ctx.post(peer, frames);
 				} catch (e) {
 					const error = (e as Error).message;
-					ctx.failed(peer);
+					// A 413 is about this batch, not the peer's health.
+					if (!TOO_LARGE.test(error)) ctx.failed(peer);
 					for (const { entry } of batch) {
 						retry(entry.messageId, entry.attempts, error);
 						markWaiting(ctx, peer, entry.messageId, entry.targetIds);
