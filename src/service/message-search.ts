@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { open } from "node:fs/promises";
 import type {
 	AgentRow,
 	MessageHit,
@@ -105,6 +106,23 @@ export interface LocalHits {
 
 const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
+const TAIL_BYTES = 512;
+
+/** The bytes before `end`: a rewrite that moves the text changes them. */
+async function tailBefore(path: string, end: number): Promise<Buffer | null> {
+	const fh = await open(path, "r").catch(() => null);
+	if (!fh) return null;
+	try {
+		const buf = Buffer.alloc(Math.min(TAIL_BYTES, end));
+		const { bytesRead } = await fh.read(buf, 0, buf.length, end - buf.length);
+		return bytesRead === buf.length ? buf : null;
+	} catch {
+		return null;
+	} finally {
+		await fh.close();
+	}
+}
+
 export class MessageSearch {
 	readonly index: MessageIndex;
 	readonly off: boolean;
@@ -126,6 +144,8 @@ export class MessageSearch {
 	private readonly scopedPages = new Map<string, ScopedPage>();
 	private scopedPageBytes = 0;
 	private readonly polling = new Map<string, Promise<number>>();
+	/** The end of each indexed file at its last pass, to see a rewrite. */
+	private readonly tails = new Map<string, { top: number; bytes: Buffer }>();
 
 	constructor(deps: {
 		store: Store;
@@ -204,12 +224,14 @@ export class MessageSearch {
 			}
 			await yieldLoop();
 		}
+		for (const id of this.tails.keys())
+			if (!this.liveAgent(id)) this.tails.delete(id);
 		return n;
 	}
 
-	private async write(docs: Doc[]) {
+	private async write(docs: Doc[], keepCursor = false) {
 		for (let i = 0; i < docs.length; i += WRITE_CHUNK) {
-			this.index.upsert(docs.slice(i, i + WRITE_CHUNK));
+			this.index.upsert(docs.slice(i, i + WRITE_CHUNK), { keepCursor });
 			await yieldLoop();
 		}
 	}
@@ -347,6 +369,12 @@ export class MessageSearch {
 		}
 		if (state && state.top === src.size) return 0;
 		const top = state?.top ?? 0;
+		const tail = this.tails.get(agentId);
+		const onlyGrew =
+			!!state &&
+			tail?.top === top &&
+			!!(await tailBefore(src.path, top))?.equals(tail.bytes);
+		const bytes = await tailBefore(src.path, src.size);
 		const cutoff = this.now() - RETENTION_MS;
 		let cursor = String(src.size);
 		let read = 0;
@@ -354,7 +382,7 @@ export class MessageSearch {
 			const page = await this.transcripts.page(agentId, cursor);
 			if (!page.available || !this.liveAgent(agentId)) return read;
 			read += page.events.length;
-			await this.write(this.docsFrom(agentId, page.events, cursor));
+			await this.write(this.docsFrom(agentId, page.events, cursor), onlyGrew);
 			const begin = page.cursor;
 			if (!begin || Number(begin) <= top) break;
 			if (!state && pages >= FIRST_PASS_PAGES) break;
@@ -364,6 +392,8 @@ export class MessageSearch {
 			await yieldLoop();
 		}
 		this.index.setState(agentId, { path: src.path, top: src.size });
+		if (bytes) this.tails.set(agentId, { top: src.size, bytes });
+		else this.tails.delete(agentId);
 		return read;
 	}
 

@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	readFileSync,
+	renameSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
@@ -122,6 +127,14 @@ test("FTS5, query/snippet/score, redaction, engines & version bump", async () =>
 				idx.find(q("resume cafe")).map((d) => d.eventId),
 				idx.find(q("authent"), { agentId: "pi:b" }).map((d) => d.eventId),
 			]).toEqual([["e1", "e4"], ["e3"], ["e4"]]);
+			idx.upsert([doc("g1", "partial", { cursor: "4096" })]);
+			// A poll source replaces its cursor; a file that only grew keeps it.
+			idx.upsert([doc("g1", "partial", { cursor: "8192" })]);
+			expect(idx.find(q("partial"))[0]?.cursor).toBe("8192");
+			idx.upsert([doc("g1", "partial", { cursor: "9000" })], {
+				keepCursor: true,
+			});
+			expect(idx.find(q("partial"))[0]?.cursor).toBe("8192");
 			idx.upsert([doc("g1", "partial", { cursor: "4096" })]);
 			idx.upsert([doc("g1", "reply kubernetes")]);
 			expect(idx.find(q("kubernetes"))[0]?.cursor).toBe("4096");
@@ -396,6 +409,64 @@ describe("message search service", () => {
 		await expect(
 			service.messages.saved("axolotl", { kind: "agent", agentId: active.id }),
 		).rejects.toMatchObject({ code: "forbidden" });
+	});
+
+	test("a grown transcript rewrites only new documents; a rewritten one refreshes them", async () => {
+		const row = (id: string, text = `ocelot ${id}`) => piLine(id, "user", text);
+		const agent = addAgent("grow-1", row("g1") + row("g2"));
+		const file = files.get("grow-1")!;
+		const cursors = () =>
+			Object.fromEntries(
+				(
+					store.db
+						.prepare(
+							"SELECT event_id, cursor FROM search_docs WHERE agent_id = ?",
+						)
+						.all(agent.id) as { event_id: string; cursor: string }[]
+				).map((r) => [r.event_id, r.cursor]),
+			);
+		const size = () => String(readFileSync(file).length);
+		const pass = () => service.messages.backfillAgent(agent.id);
+		// Each stored cursor must open a page that holds its document.
+		const reachable = async () => {
+			for (const [id, cursor] of Object.entries(cursors())) {
+				const page = await service.transcripts.page(agent.id, cursor);
+				expect(page.available && page.events.map((e) => e.id)).toContain(id);
+			}
+		};
+
+		await pass();
+		const first = size();
+		appendFileSync(file, row("g3"));
+		await pass();
+		expect(cursors()).toEqual({ g1: first, g2: first, g3: size() });
+		await reachable();
+
+		// Same path and a larger size, but the text moved.
+		writeFileSync(
+			file,
+			row("g0", "x".repeat(2000)) + row("g1") + row("g2") + row("g3"),
+		);
+		await pass();
+		const moved = size();
+		expect(cursors()).toEqual({ g0: moved, g1: moved, g2: moved, g3: moved });
+		await reachable();
+
+		writeFileSync(
+			`${file}.new`,
+			row("n0", "y".repeat(5000)) + row("g1", "ocelot edited") + row("g3"),
+		);
+		renameSync(`${file}.new`, file);
+		await pass();
+		expect(cursors()).toMatchObject({ n0: size(), g1: size(), g3: size() });
+		expect(
+			service.messages.local("ocelot edited").hits.map((h) => h.eventId),
+		).toEqual(["g1"]);
+
+		writeFileSync(file, row("g3"));
+		await pass();
+		expect(cursors()).toEqual({ g3: size() });
+		await reachable();
 	});
 });
 

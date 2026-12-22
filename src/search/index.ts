@@ -297,7 +297,13 @@ export class MessageIndex {
 		return this.engine.kind;
 	}
 
-	upsert(docs: Doc[]) {
+	/**
+	 * `keepCursor` leaves the stored cursor of a document that did not change.
+	 * Use it only when the stored cursors still name the same place, as in a file
+	 * that only grew. The cursors of poll sources can expire, so those need the
+	 * new one.
+	 */
+	upsert(docs: Doc[], opts: { keepCursor?: boolean } = {}) {
 		if (docs.length === 0) return;
 		const get = this.db.prepare(
 			"SELECT id, text, cursor, ts, role, sender FROM search_docs WHERE agent_id = ? AND event_id = ?",
@@ -331,7 +337,7 @@ export class MessageIndex {
 				const cursor = d.cursor ?? (old.cursor as string | null);
 				if (
 					old.text === d.text &&
-					old.cursor === cursor &&
+					(old.cursor === cursor || (opts.keepCursor && old.cursor !== null)) &&
 					old.ts === d.ts &&
 					old.role === d.role &&
 					old.sender === d.from
