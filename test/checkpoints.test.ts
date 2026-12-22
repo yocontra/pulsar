@@ -95,6 +95,24 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		]).toEqual(["v2\n", "new-file\n"]);
 	});
 
+	test("restore removes later files whose path git would quote", async () => {
+		const repo = initRepo(),
+			{ store, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
+		const checkpoints = new CheckpointService(store),
+			{ agent } = attachExtension({
+				sessionId: "s_cp_quote",
+				name: "codex@cp",
+				cwd: repo,
+			});
+		const cp = await checkpoints.createCheckpoint(agent, { strict: true });
+		const later = ["café.txt", " lead space.txt", 'quo"te.txt'];
+		for (const name of later) writeFileSync(join(repo, name), "later\n");
+		const restored = await checkpoints.restoreCheckpoint(agent, cp!.id);
+		expect(later.filter((name) => existsSync(join(repo, name)))).toEqual([]);
+		expect(restored.filesRestored).toBe(later.length);
+	});
+
 	test("attributes turn & explicit commits for git why prefix lookup", async () => {
 		const repo = initRepo(),
 			{ store, service, attachExtension, close } = createServiceRig();

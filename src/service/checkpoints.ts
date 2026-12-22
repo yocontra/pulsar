@@ -60,7 +60,7 @@ async function git(
 	args: string[],
 	opts: { env?: NodeJS.ProcessEnv; lane?: Lane } = {},
 ) {
-	return exec("git", ["-C", cwd, ...args], {
+	return exec("git", ["-C", cwd, "-c", "core.quotepath=off", ...args], {
 		cwd,
 		lane: opts.lane ?? "background",
 		timeoutMs: 15_000,
@@ -345,6 +345,7 @@ export class CheckpointService {
 					"diff-tree",
 					"--no-commit-id",
 					"--name-only",
+					"-z",
 					"-r",
 					currentTreeOrHead,
 					targetTree,
@@ -352,10 +353,7 @@ export class CheckpointService {
 				{ lane },
 			);
 			if (changed.ok) {
-				total = changed.stdout
-					.split("\n")
-					.map((l) => l.trim())
-					.filter(Boolean).length;
+				total = changed.stdout.split("\0").filter(Boolean).length;
 			}
 			const added = await git(
 				repoRoot,
@@ -364,6 +362,7 @@ export class CheckpointService {
 					"--no-commit-id",
 					"--name-only",
 					"--diff-filter=A",
+					"-z",
 					"-r",
 					targetTree,
 					currentTreeOrHead,
@@ -372,10 +371,7 @@ export class CheckpointService {
 			);
 			if (added.ok) {
 				const realRoot = await realpath(repoRoot).catch(() => repoRoot);
-				const extras = added.stdout
-					.split("\n")
-					.map((l) => l.trim())
-					.filter(Boolean);
+				const extras = added.stdout.split("\0").filter(Boolean);
 				for (const rel of extras) {
 					const abs = await safeDeleteTarget(realRoot, rel);
 					if (abs) await rm(abs, { recursive: true, force: true });
