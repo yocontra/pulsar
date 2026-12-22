@@ -96,8 +96,10 @@ export async function checkCodexAcp(
 				);
 			for (const value of [other, previous]) {
 				await until(async () => {
+					// Each registration makes a new agent object; the first one keeps its old status.
+					const current = service.registry.get(agent.id) ?? agent;
 					const result = await service.controls.run(
-						agent,
+						current,
 						`/${name} ${value}`,
 						user,
 					);
