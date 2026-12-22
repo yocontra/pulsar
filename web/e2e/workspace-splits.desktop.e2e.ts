@@ -37,9 +37,9 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 		await page.mouse.down();
 		await page.mouse.move(rBox.x + 110, rBox.y + rBox.height / 2, { steps: 5 });
 		await page.mouse.up();
-		expect((await firstPane.boundingBox())!.width).toBeGreaterThan(
-			beforeBox.width + 40,
-		);
+		const grown = (await firstPane.boundingBox())!.width - beforeBox.width;
+		expect(grown).toBeGreaterThan(40);
+		expect(grown).toBeLessThan(150);
 
 		await page.getByRole("button", { name: "Add pane" }).click();
 		await page.getByRole("button", { name: "Grid" }).click();

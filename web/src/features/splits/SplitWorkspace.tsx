@@ -67,6 +67,7 @@ function SplitResizer({
 		startPos: number;
 		sizePx: number;
 		lastDelta: number;
+		applied: number;
 		frame: number;
 	} | null>(null);
 
@@ -78,7 +79,7 @@ function SplitResizer({
 		document.documentElement.classList.remove("d-resizing", "d-resizing-row");
 		if (e.currentTarget.hasPointerCapture(e.pointerId))
 			e.currentTarget.releasePointerCapture(e.pointerId);
-		onResize(d.lastDelta, true);
+		onResize(d.lastDelta - d.applied, true);
 	};
 
 	return (
@@ -106,6 +107,7 @@ function SplitResizer({
 					startPos: orientation === "vertical" ? e.clientX : e.clientY,
 					sizePx,
 					lastDelta: 0,
+					applied: 0,
 					frame: 0,
 				};
 				document.documentElement.classList.add(
@@ -117,10 +119,13 @@ function SplitResizer({
 				if (!d) return;
 				const pos = orientation === "vertical" ? e.clientX : e.clientY;
 				const deltaPct = ((pos - d.startPos) / d.sizePx) * 100;
-				const diff = deltaPct - d.lastDelta;
 				d.lastDelta = deltaPct;
 				cancelAnimationFrame(d.frame);
-				d.frame = requestAnimationFrame(() => onResize(diff, false));
+				d.frame = requestAnimationFrame(() => {
+					const diff = d.lastDelta - d.applied;
+					d.applied = d.lastDelta;
+					onResize(diff, false);
+				});
 			}}
 			onPointerUp={finish}
 			onPointerCancel={finish}
