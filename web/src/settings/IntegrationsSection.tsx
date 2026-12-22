@@ -20,6 +20,22 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 	const [jiraToken, setJiraToken] = useState("");
 
 	const [rules, setRules] = useState<CommandRule[]>([]);
+	// A save replaces the whole list, so it must wait for a loaded list.
+	const [rulesState, setRulesState] = useState<"loading" | "ready" | "failed">(
+		"loading",
+	);
+	const loadRules = (signal?: AbortSignal) => {
+		setRulesState("loading");
+		request<{ rules: CommandRule[] }>("/settings/guardrails", { signal })
+			.then((r) => {
+				if (signal?.aborted) return;
+				setRules(r.rules);
+				setRulesState("ready");
+			})
+			.catch(() => {
+				if (!signal?.aborted) setRulesState("failed");
+			});
+	};
 	const [rulePat, setRulePat] = useState("");
 	const [ruleMatch, setRuleMatch] = useState<CommandRuleMatch>("prefix");
 	const [ruleAction, setRuleAction] = useState<CommandRuleAction>("confirm");
@@ -38,13 +54,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 			.catch(() => {
 				if (!ac.signal.aborted) setFailed(true);
 			});
-		request<{ rules: CommandRule[] }>("/settings/guardrails", {
-			signal: ac.signal,
-		})
-			.then((r) => {
-				if (!ac.signal.aborted) setRules(r.rules);
-			})
-			.catch(() => {});
+		loadRules(ac.signal);
 		return () => ac.abort();
 	}, []);
 
@@ -71,6 +81,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 
 	const saveGuardrails = (nextRules: CommandRule[], label: string) =>
 		runSave(label, "Could not save command guardrails", async () => {
+			if (rulesState !== "ready") throw new Error("The list did not load.");
 			const res = await api.actPost<{ rules: CommandRule[] }>(
 				"settings.guardrails",
 				{},
@@ -353,7 +364,16 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 					</p>
 				</div>
 				<div className="grid gap-2">
-					{rules.length === 0 ? (
+					{rulesState === "failed" ? (
+						<div className="flex items-center gap-2 text-xs text-[var(--ds-text-3)]">
+							<span role="alert">Could not load command guardrails.</span>
+							<Btn cls={btnCls} onClick={() => loadRules()}>
+								Retry
+							</Btn>
+						</div>
+					) : rulesState === "loading" ? (
+						<p className="m-0 text-xs text-[var(--ds-text-3)]">Loading…</p>
+					) : rules.length === 0 ? (
 						<p className="m-0 text-xs text-[var(--ds-text-3)]">
 							No command guardrails configured.
 						</p>
@@ -463,7 +483,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						/>
 						<Btn
 							cls={mobile ? "m-btn" : "d-btn primary"}
-							disabled={busy || !rulePat.trim()}
+							disabled={busy || rulesState !== "ready" || !rulePat.trim()}
 							onClick={() => {
 								const now = Date.now();
 								const next: CommandRule = {

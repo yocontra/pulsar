@@ -100,11 +100,20 @@ test.describe("HITL cards & command guardrails", () => {
 		request,
 		context,
 		browserName,
+		errors,
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
 		await page.setViewportSize(phone ? VIEWPORTS.mini : VIEWPORTS.laptop);
 		await setupPlatformPasskey(page, request, context);
+		// The first load fails: the list must not read as empty, and Add must wait.
+		let failLoad = true;
+		await page.route("**/settings/guardrails*", (route) => {
+			if (!failLoad || route.request().method() !== "GET")
+				return route.fallback();
+			failLoad = false;
+			return route.abort();
+		});
 		if (phone) {
 			await page.goto(`${localhostBase()}/#/settings`);
 			await page.getByRole("button", { name: "Integrations & AI" }).click();
@@ -119,6 +128,17 @@ test.describe("HITL cards & command guardrails", () => {
 		await gr.scrollIntoViewIfNeeded();
 		const rule = phone ? "mkfs" : "drop table";
 		await gr.getByLabel("Guardrail pattern").fill(rule);
+		await expect(gr).toContainText("Could not load command guardrails.");
+		await expect(
+			gr.getByRole("button", { name: "Add guardrail" }),
+		).toBeDisabled();
+		// The aborted request is the only console error allowed here.
+		expect(
+			errors.filter((e) => !/Failed to load resource|Load failed/.test(e)),
+		).toEqual([]);
+		errors.length = 0;
+		await gr.getByRole("button", { name: "Retry" }).click();
+		await expect(gr).not.toContainText("Could not load");
 		if (!phone) {
 			await expect(gr).toContainText("rm -rf /");
 			await gr.getByLabel("Guardrail match").selectOption("contains");
