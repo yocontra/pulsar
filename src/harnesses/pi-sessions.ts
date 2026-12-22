@@ -24,36 +24,105 @@ export function sessionFolderNames(cwd: string, home = homedir()): string[] {
 	return [...new Set(names)];
 }
 
-export type OpenFiles = (pid: number) => Promise<string[]>;
+export type OpenFiles = ((pid: number) => Promise<string[]>) & {
+	/** One read for several processes, or null when the output is incomplete. */
+	many?: (pids: number[]) => Promise<Map<number, string[]> | null>;
+};
 
-const lsofOpenFiles: OpenFiles = async (pid) => {
-	if (process.platform === "win32") return [];
-	const r = await execLsof(["-n", "-P", "-w", "-Fn", "-p", String(pid)], {
+async function lsofFiles(pids: number[]) {
+	const files = new Map<number, string[]>();
+	if (process.platform === "win32") return files;
+	// lsof exits 1 when one of the processes is gone, but still lists the others.
+	const r = await execLsof(["-n", "-P", "-w", "-Fpn", "-p", pids.join(",")], {
 		timeoutMs: 3000,
 		maxBuffer: 4 * 1024 * 1024,
 		lane: "background",
 	});
-	return r.stdout
-		.split("\n")
-		.filter((l) => l.startsWith("n/"))
-		.map((l) => l.slice(1));
+	if (r.timedOut || r.overflow) return null;
+	let list: string[] = [];
+	for (const line of r.stdout.split("\n")) {
+		if (line.startsWith("p")) {
+			list = [];
+			files.set(Number(line.slice(1)), list);
+		} else if (line.startsWith("n/")) list.push(line.slice(1));
+	}
+	return files;
+}
+
+const lsofOpenFiles: OpenFiles = async (pid) => {
+	const files = await lsofFiles([pid]);
+	if (!files) throw new Error("lsof output is incomplete");
+	return files.get(pid) ?? [];
 };
+lsofOpenFiles.many = lsofFiles;
 
 export const openFilesSource: { fn: OpenFiles } = { fn: lsofOpenFiles };
 
 const PID_CACHE_MS = 5000;
 const openByPid = new TtlMissCache<
 	number,
-	{ list: OpenFiles; files: Promise<string[]> }
+	{ list: OpenFiles; files: Promise<string[] | null> }
 >(PID_CACHE_MS, 1000);
 
-function cachedOpenFiles(pid: number, openFiles: OpenFiles): Promise<string[]> {
+// Callers ask for one agent at a time in a loop. A miss also reads the other
+// processes asked for lately, so a pass over all agents starts one lsof.
+const BATCH_RECENT_MS = 2 * 60_000;
+const BATCH_MAX = 200;
+const askedAt = new BoundedMap<number, number>(1000);
+
+function readBatch(pid: number, openFiles: OpenFiles) {
+	const now = Date.now();
+	const pids = [pid];
+	for (const [other, at] of askedAt) {
+		if (now - at > BATCH_RECENT_MS) askedAt.delete(other);
+		else if (
+			other !== pid &&
+			pids.length < BATCH_MAX &&
+			openByPid.get(other)?.list !== openFiles
+		)
+			pids.push(other);
+	}
+	const read =
+		openFiles.many && pids.length > 1
+			? openFiles.many(pids).catch(() => null)
+			: Promise.resolve(null);
+	return { pids, read };
+}
+
+async function cachedOpenFiles(
+	pid: number,
+	openFiles: OpenFiles,
+): Promise<string[]> {
 	let hit = openByPid.get(pid);
 	if (!hit || hit.list !== openFiles) {
-		hit = { list: openFiles, files: openFiles(pid).catch(() => []) };
-		openByPid.set(pid, hit);
+		if (openFiles.many) {
+			const { pids, read } = readBatch(pid, openFiles);
+			for (const p of pids)
+				openByPid.set(p, {
+					list: openFiles,
+					files: read.then((all) => (all ? (all.get(p) ?? []) : null)),
+				});
+			hit = openByPid.get(pid)!;
+		} else {
+			hit = { list: openFiles, files: openFiles(pid).catch(() => null) };
+			openByPid.set(pid, hit);
+		}
 	}
-	return hit.files;
+	askedAt.set(pid, Date.now());
+	const files = await hit.files;
+	if (files) return files;
+	// The batch was cut short or there was none. Never keep an incomplete list: an
+	// empty one makes the caller guess the newest transcript in the folder.
+	const latest = openByPid.get(pid);
+	if (latest && latest !== hit) return (await latest.files) ?? [];
+	const single = {
+		list: openFiles,
+		files: openFiles(pid).catch(() => null),
+	};
+	openByPid.set(pid, single);
+	const alone = await single.files;
+	if (!alone && openByPid.get(pid) === single) openByPid.delete(pid);
+	return alone ?? [];
 }
 
 function primarySessionFile(path: string, root: string) {
@@ -207,7 +276,7 @@ export async function activeOmpKey(
 		"sessions",
 	);
 	const files = fresh
-		? await openFilesSource.fn(pid)
+		? await openFilesSource.fn(pid).catch(() => [])
 		: await cachedOpenFiles(pid, openFilesSource.fn);
 	const held = [...new Set(files)].filter((path) =>
 		primarySessionFile(path, root),
