@@ -246,7 +246,20 @@ function mermaidPalette(): Record<string, string | boolean> {
 }
 
 const diagramSheets: CSSStyleSheet[] = [];
+const sheetIds = new WeakMap<CSSStyleSheet, string>();
 const MAX_SHEETS = 40;
+
+export function evictSheets<T>(
+	sheets: T[],
+	max: number,
+	live: (sheet: T) => boolean,
+): T[] {
+	const over = Math.max(0, sheets.length - max);
+	const dropped = sheets.slice(0, over).filter((s) => !live(s));
+	const kept = sheets.filter((s) => !dropped.includes(s));
+	sheets.splice(0, sheets.length, ...kept);
+	return dropped;
+}
 
 const RENAMED_STYLE = "data-pulsar-css";
 
@@ -299,9 +312,11 @@ function cspSafeSvg(svg: string, id: string, heldRules: string[] = []): string {
 			(sheet.cssRules[i] as CSSStyleRule).style.cssText = css;
 		}
 		diagramSheets.push(sheet);
-		const dropped = diagramSheets.splice(
-			0,
-			Math.max(0, diagramSheets.length - MAX_SHEETS),
+		sheetIds.set(sheet, root.id || id);
+		const dropped = evictSheets(
+			diagramSheets,
+			MAX_SHEETS,
+			(s) => !!document.getElementById(sheetIds.get(s) ?? "")?.isConnected,
 		);
 		document.adoptedStyleSheets = [
 			...document.adoptedStyleSheets.filter((s) => !dropped.includes(s)),

@@ -18,7 +18,7 @@ import {
 	mergeHistory,
 	mergeLive,
 } from "../src/session/items.ts";
-import { isTranscriptMedia } from "../src/session/streamdown.tsx";
+import { evictSheets, isTranscriptMedia } from "../src/session/streamdown.tsx";
 import { makeTranscriptEvent as ev } from "./helpers.tsx";
 
 describe("web core helpers", () => {
@@ -259,5 +259,11 @@ describe("web core helpers", () => {
 	test("selector text alternatives, live diagram sheets & CRLF saves", () => {
 		expect(serialize(parse("q=claude|codex").query)).toBe("~claude|codex");
 		expect(serialize(parse("~claude|codex").query)).toBe("~claude|codex");
+
+		const sheets = Array.from({ length: 5 }, (_, i) => i);
+		expect(evictSheets(sheets, 3, (s) => s === 0)).toEqual([1]);
+		expect(sheets).toEqual([0, 2, 3, 4]);
+		expect(evictSheets(sheets, 3, () => false)).toEqual([0]);
+		expect(sheets).toEqual([2, 3, 4]);
 	});
 });
