@@ -14,7 +14,7 @@ import {
 } from "../src/issues.ts";
 import { matches, parseSelector } from "../src/selector.ts";
 import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
-import { withTempDir } from "./helpers.ts";
+import { withEnv, withTempDir } from "./helpers.ts";
 import { createServiceRig, setupFakeGh } from "./http-harness.ts";
 import { claudeUser, jsonl } from "./transcript-builders.ts";
 
@@ -164,4 +164,83 @@ describe("detection in the daemon", () => {
 				rig.close();
 			}
 		}));
+
+	test("a branch that looks like a tracker key still falls back to the GitHub issue", () =>
+		withTempDir("pulsar-issues-key-", (dir) =>
+			withEnv(
+				{
+					PULSAR_HOME: dir,
+					LINEAR_API_KEY: undefined,
+					JIRA_BASE_URL: undefined,
+					JIRA_EMAIL: undefined,
+					JIRA_API_TOKEN: undefined,
+				},
+				async () => {
+					const repo = gitRepo();
+					g(
+						repo,
+						"remote",
+						"add",
+						"origin",
+						"https://github.com/acme/demo.git",
+					);
+					gh.set({
+						prs: {},
+						issues: {
+							"42": { ...ISSUE, number: 42, title: "Tagged" },
+							"7": { ...ISSUE, number: 7, title: "Detected" },
+						},
+					});
+					const rig = createServiceRig({ machine: "t" });
+					const svc = rig.service;
+					const reg = (sessionId: string, branch: string) =>
+						svc.registry.upsert({
+							harness: "claude",
+							sessionId,
+							pid: null,
+							cwd: repo,
+							project: null,
+							branch,
+							tags: [],
+							meta: {},
+							registered: true,
+						});
+					try {
+						const tagged = reg("s-cve-tag", "fix/CVE-2024-1234"),
+							detected = reg("s-cve-auto", "chore/ES2022-1-target"),
+							missing = reg("s-cve-missing", "release/V2-1"),
+							keyed = reg("s-cve-key", "fix/CVE-2024-1234");
+						tagged.tags.push("issue:42");
+						detected.meta.autoIssue = "7";
+						detected.meta.issueFrom = "message";
+						missing.meta.autoIssue = "9";
+						keyed.tags.push("issue:42", "issue:ENG-12");
+						expect(await svc.issues.details(tagged.id)).toMatchObject({
+							number: 42,
+							source: "tag",
+							issue: { title: "Tagged" },
+						});
+						expect(await svc.issues.details(detected.id)).toMatchObject({
+							number: 7,
+							source: "message",
+							issue: { title: "Detected" },
+						});
+						expect(await svc.issues.details(missing.id)).toMatchObject({
+							number: null,
+							issue: null,
+							source: "branch",
+							message: "Configure Linear or Jira in Settings to view V2-1.",
+						});
+						expect(await svc.issues.details(keyed.id)).toMatchObject({
+							number: null,
+							issue: null,
+							source: "tag",
+							message: "Configure Linear or Jira in Settings to view ENG-12.",
+						});
+					} finally {
+						rig.close();
+					}
+				},
+			),
+		));
 });

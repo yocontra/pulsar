@@ -146,9 +146,10 @@ export class IssueOps {
 		const keyTag = agent.tags.find((t) =>
 			/^issue:[A-Z][A-Z0-9]{1,7}-\d{1,6}$/.test(t),
 		);
-		const extKey =
-			keyTag?.slice(6) ?? externalKeyFromBranch(agent.branch) ?? null;
 		const cur = this.current(agent);
+		const extKey =
+			keyTag?.slice(6) ??
+			(cur?.source === "tag" ? null : externalKeyFromBranch(agent.branch));
 		if (!cur && !extKey) {
 			const msgKey = agent.cwd
 				? externalKeyFromText(await this.firstMessage(agent))
@@ -162,23 +163,38 @@ export class IssueOps {
 				...(ext ?? { number: null, issue: null, reason: "no_github" }),
 			};
 		}
+		let guess: IssueDetails | null = null;
 		if (extKey) {
 			const ext = await readForgeIssue(agent.cwd, { key: extKey });
-			if (ext)
-				return {
+			if (ext) {
+				const found: IssueDetails = {
 					agent: id,
 					source: keyTag ? "tag" : "branch",
 					...ext,
 				};
+				const absent =
+					!ext.issue &&
+					(ext.reason === "not_found" || ext.reason === "no_github");
+				if (keyTag || !cur || !absent) return found;
+				guess = found;
+			}
 		}
 		if (!cur)
 			return { agent: id, number: null, issue: null, reason: "no_issue" };
 		const base = { agent: id, number: cur.n, source: cur.source };
-		if (!agent.cwd) return { ...base, issue: null, reason: "no_github" };
+		const orGuess = (r: IssueDetails): IssueDetails =>
+			guess &&
+			!r.issue &&
+			(r.reason === "not_found" || r.reason === "no_github")
+				? guess
+				: r;
+		if (!agent.cwd)
+			return orGuess({ ...base, issue: null, reason: "no_github" });
 		const gh = await readIssue(agent.cwd, cur.n);
-		if (gh.issue || gh.reason !== "no_github") return { ...base, ...gh };
+		if (gh.issue || gh.reason !== "no_github")
+			return orGuess({ ...base, ...gh });
 		const forge = await readForgeIssue(agent.cwd, { number: cur.n });
-		if (forge) return { ...base, ...forge };
-		return { ...base, ...gh };
+		if (forge) return orGuess({ ...base, ...forge });
+		return orGuess({ ...base, ...gh });
 	}
 }
