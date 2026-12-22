@@ -1,4 +1,4 @@
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { RESERVED_ADDRESS_NAMES, stripAgentPrefix } from "../address.ts";
 import { exec } from "../exec.ts";
@@ -1494,16 +1494,29 @@ export class Registry {
 			let repo = byCwd.get(agent.cwd);
 			if (!repo) {
 				const cwd = agent.cwd;
-				repo = Promise.all([repoOf(cwd), prFromRefs(cwd)]);
+				repo = stat(cwd)
+					.then(
+						() => false,
+						(error) => (error as NodeJS.ErrnoException).code === "ENOENT",
+					)
+					.then((missing) =>
+						missing
+							? [{ slug: null, url: null }, null]
+							: Promise.all([repoOf(cwd), prFromRefs(cwd)]),
+					);
 				byCwd.set(cwd, repo);
 			}
 			const [{ slug, url }, fromRefs] = await repo;
+			// A transcript link counts only for this repository, so do not read the
+			// transcript without one.
 			const pr =
 				fromRefs ??
-				prFromText(
-					(await attachedDriver(agent)?.sessionLog?.(agent)) ?? "",
-					slug,
-				);
+				(slug
+					? prFromText(
+							(await attachedDriver(agent)?.sessionLog?.(agent)) ?? "",
+							slug,
+						)
+					: null);
 			if (this.closed) return;
 			this.repoUrls.set(agent.cwd, url);
 			if (agent.status === "gone") continue;

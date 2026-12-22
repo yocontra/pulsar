@@ -1,13 +1,23 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import {
+	appendFileSync,
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { driverFor } from "../src/harnesses/index.ts";
 import { EventHub } from "../src/http/events.ts";
 import type { Subscription } from "../src/http/wire.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
 import { SubscriptionBody } from "../src/transport/http-schemas.ts";
 import { cleanupReposAsync, g, gitRepo } from "./git-repo.ts";
+import { restoreEnv } from "./helpers.ts";
 import { claudeLine, rootsIn, write } from "./usage-fixtures.ts";
 
 const OWNER = "me@x";
@@ -224,3 +234,60 @@ test("usage scan, git/PR refresh & worktree watch", async () => {
 	await s.waitFor("event: git");
 	await s.cancel();
 });
+
+test("PR refresh reads a transcript only for a GitHub repository", async () => {
+	const repo = gitRepo();
+	const local = gitRepo();
+	const missing = join(dir, "deleted");
+	g(repo, "remote", "add", "origin", "git@github.com:acme/demo.git");
+	const a = agentIn(repo, "with-repo");
+	const b = agentIn(local, "no-remote");
+	const c = agentIn(missing, "no-folder");
+	c.meta.autoPr = "9";
+	c.tags.push("pr:9");
+	const read: string[] = [];
+	const log = spyOn(driverFor(a.harness)!, "sessionLog").mockImplementation(
+		(agent) => {
+			read.push(agent.sessionId!);
+			return '{"prRepository":"acme/demo","prNumber":12}';
+		},
+	);
+	try {
+		await service.registry.refreshPrs();
+	} finally {
+		log.mockRestore();
+	}
+	expect(read).toEqual([a.sessionId!]);
+	expect(a.tags).toContain("pr:12");
+	expect(b.tags).not.toContain("pr:12");
+	expect(c.tags).not.toContain("pr:9");
+	expect(c.repoUrl ?? null).toBeNull();
+});
+
+test.skipIf(process.platform === "win32")(
+	"PR refresh runs no git for a deleted folder",
+	async () => {
+		const missing = join(dir, "deleted");
+		agentIn(missing, "no-folder");
+		const bin = join(dir, "bin");
+		const calls = join(dir, "calls");
+		mkdirSync(bin);
+		writeFileSync(calls, "");
+		writeFileSync(
+			join(bin, "git"),
+			`#!/bin/sh\necho "$@" >> '${calls}'\nexit 1\n`,
+		);
+		chmodSync(join(bin, "git"), 0o755);
+		const path = process.env.PATH;
+		process.env.PATH = `${bin}${delimiter}${path}`;
+		try {
+			await service.registry.refreshPrs();
+			expect(readFileSync(calls, "utf8")).not.toContain(missing);
+			agentIn(dir, "folder");
+			await service.registry.refreshPrs();
+			expect(readFileSync(calls, "utf8")).toContain(dir);
+		} finally {
+			restoreEnv("PATH", path);
+		}
+	},
+);
