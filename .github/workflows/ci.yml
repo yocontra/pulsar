@@ -16,18 +16,27 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: ["22", "24"]
     runs-on: ${{ matrix.os }}
+    env:
+      # mise.toml pins node 24; the matrix overrides it per job.
+      MISE_NODE_VERSION: ${{ matrix.node }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: ${{ matrix.node }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun node
+          minimum_release_age: 0s
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint
+      # Report-only: type-aware oxlint next to Biome until its findings are fixed.
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        continue-on-error: true
+        run: bun run lint:type-aware
       - run: bun run build
       # Integration files also start daemons and harness subprocesses.
       - run: bun run test
@@ -93,15 +102,17 @@ jobs:
       PULSAR_E2E_WORKERS: ${{ matrix.workers }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: "24"
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun node
+          minimum_release_age: 0s
       - run: bun install --frozen-lockfile
       - run: bun run build:web
       - id: browsers
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .playwright-browsers
           key: playwright-${{ runner.os }}-${{ matrix.suite }}-${{ hashFiles('bun.lock') }}
@@ -111,7 +122,7 @@ jobs:
         run: bunx playwright install-deps ${{ matrix.browsers }}
       - run: bunx playwright test -c ${{ matrix.config }} ${{ matrix.args }}
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-results-${{ matrix.suite }}
           path: web/test-results

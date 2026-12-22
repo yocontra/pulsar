@@ -28,11 +28,13 @@ jobs:
             packages: "@agentclientprotocol/codex-acp@2.12.0"
             args: "--acp"
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: "24"
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun node
+          minimum_release_age: 0s
       - run: bun install --frozen-lockfile
       - run: npm install --prefix "$RUNNER_TEMP/native" ${{ matrix.packages }}
       - run: PATH="$RUNNER_TEMP/native/node_modules/.bin:$PATH" bun scripts/live/codex-resume.ts ${{ matrix.args }}
