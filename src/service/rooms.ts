@@ -173,9 +173,11 @@ export class RoomService {
 		const sinceSeq =
 			this.d.store.getRoomMember(slug, readerId)?.lastReadSeq ?? 0;
 		return (
-			this.d.store
-				.listRoomMessages(slug, { sinceSeq, limit: 20 })
-				.find((m) => m.fromId !== readerId) ?? null
+			this.d.store.listRoomMessages(slug, {
+				sinceSeq,
+				limit: 1,
+				notFromId: readerId,
+			})[0] ?? null
 		);
 	}
 
@@ -185,9 +187,11 @@ export class RoomService {
 			const member = this.d.store.getRoomMember(room.slug, readerId);
 			if (!member && room.kind !== "swarm") continue;
 			const sinceSeq = member?.lastReadSeq ?? 0;
-			const unread = this.d.store
-				.listRoomMessages(room.slug, { sinceSeq, limit: 50 })
-				.filter((m) => m.fromId !== readerId).length;
+			const unread = this.d.store.listRoomMessages(room.slug, {
+				sinceSeq,
+				limit: 50,
+				notFromId: readerId,
+			}).length;
 			const pinned = this.d.store.listRoomMessages(room.slug, {
 				pinnedOnly: true,
 				limit: 10,

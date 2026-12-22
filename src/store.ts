@@ -2239,6 +2239,7 @@ export class Store {
 			beforeSeq?: number;
 			limit?: number;
 			pinnedOnly?: boolean;
+			notFromId?: string;
 		},
 	): RoomMessageInfo[] {
 		const conds: [unknown, string, SqlParam?][] = [
@@ -2246,11 +2247,15 @@ export class Store {
 			[opts?.sinceSeq !== undefined, "seq>?", opts?.sinceSeq],
 			[opts?.beforeSeq !== undefined, "seq<?", opts?.beforeSeq],
 			[opts?.pinnedOnly, "pinned=1"],
+			[opts?.notFromId !== undefined, "from_id<>?", opts?.notFromId],
 		];
 		const active = conds.filter(([ok]) => ok);
-		const t = `WHERE ${active.map((c) => c[1]).join(" AND ")} ORDER BY seq DESC LIMIT ?`;
+		const forward =
+			opts?.sinceSeq !== undefined && opts.beforeSeq === undefined;
+		const t = `WHERE ${active.map((c) => c[1]).join(" AND ")} ORDER BY seq ${forward ? "ASC" : "DESC"} LIMIT ?`;
 		const args = active.flatMap((c) => (c.length > 2 ? [c[2]!] : []));
-		return this.l("room_messages", t, ...args, opts?.limit ?? 100).reverse();
+		const rows = this.l("room_messages", t, ...args, opts?.limit ?? 100);
+		return forward ? rows : rows.reverse();
 	}
 	getRoomMessage(id: string) {
 		return this.g("room_messages", "id=?", id);

@@ -734,12 +734,11 @@ export class Mailbox {
 			target = parsed.slug;
 			const existing =
 				typeof p.sinceSeq === "number"
-					? this.d.store
-							.listRoomMessages(parsed.slug, {
-								sinceSeq: Math.max(0, Math.trunc(p.sinceSeq)),
-								limit: 20,
-							})
-							.find((m) => m.fromId !== me.id)
+					? this.d.store.listRoomMessages(parsed.slug, {
+							sinceSeq: Math.max(0, Math.trunc(p.sinceSeq)),
+							limit: 1,
+							notFromId: me.id,
+						})[0]
 					: p.afterNow === false
 						? this.rooms.unreadSince(parsed.slug, me.id)
 						: null;

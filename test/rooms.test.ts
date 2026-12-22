@@ -163,6 +163,53 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		]);
 	});
 
+	test("room wait and read return the oldest unread messages of a long backlog", async () => {
+		const { service, store, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
+		const ext = (sessionId: string, name: string) =>
+				attachExtension({ sessionId, name, cwd: process.cwd() }),
+			coord = ext("s_log_coord", "log-coord"),
+			reader = ext("s_log_reader", "log-reader"),
+			post = (from: typeof coord, body: string) =>
+				service.handle(from.caller, "send", { to: "room:backlog", body }),
+			wait = async (p: Record<string, unknown>) =>
+				(
+					(await service.handle(reader.caller, "wait", {
+						for: "room:backlog",
+						timeoutSeconds: 1,
+						...p,
+					})) as { roomMessage?: { seq: number } }
+				).roomMessage?.seq,
+			readSeq = () =>
+				store.getRoomMember("backlog", reader.agent.id)?.lastReadSeq;
+		await post(coord, "first");
+		await service.handle(coord.caller, "rooms.join", {
+			slug: "backlog",
+			member: `agent:${reader.agent.id}`,
+		});
+		for (let i = 2; i <= 25; i++) await post(reader, `own ${i}`);
+		for (let i = 26; i <= 60; i++) await post(coord, `update ${i}`);
+
+		expect([await wait({ sinceSeq: 1 }), readSeq()]).toEqual([26, 26]);
+		expect([await wait({ afterNow: false }), readSeq()]).toEqual([27, 27]);
+		const page = (await service.handle(reader.caller, "rooms.get", {
+			slug: "backlog",
+			sinceSeq: 27,
+			limit: 5,
+		})) as RoomDetail;
+		expect(page.messages.map((m) => m.seq)).toEqual([28, 29, 30, 31, 32]);
+		expect(readSeq()).toBe(32);
+		expect(
+			(
+				(await service.handle(reader.caller, "rooms.get", {
+					slug: "backlog",
+					limit: 3,
+					markRead: false,
+				})) as RoomDetail
+			).messages.map((m) => m.seq),
+		).toEqual([58, 59, 60]);
+	});
+
 	test(
 		"MCP room tools, wait after_now/since_seq/wake, and bare inbox",
 		() =>
