@@ -46,6 +46,27 @@ test("an image that this page already loaded does not download again", async ({
 			return route.fulfill({ contentType: "image/png", body: PNG });
 		},
 	);
+	// The mock gives every session images of its own.
+	await page.route(
+		(url) =>
+			url.pathname === `/api/v1/agents/${encodeURIComponent(other)}/transcript`,
+		(route) =>
+			route.fulfill({
+				json: {
+					events: [
+						{
+							id: "plain",
+							ts: Date.now() - 60_000,
+							role: "user",
+							kind: "text",
+							text: "No image here",
+						},
+					],
+					cursor: null,
+					available: true,
+				},
+			}),
+	);
 	const open = (agent: string) =>
 		page.evaluate(
 			(h) => {
@@ -64,6 +85,7 @@ test("an image that this page already loaded does not download again", async ({
 	await shown();
 	expect(downloads).toBe(1);
 	await open(other);
+	await expect(page.locator(".transcript")).toContainText("No image here");
 	await expect(image).toHaveCount(0);
 	await open(id);
 	await shown();
