@@ -38,7 +38,7 @@ export function parse(input: string): { query: Query; error: string | null } {
 			continue;
 		}
 		if (key === "q" || key === "text") {
-			q.text.push(...values);
+			q.text.push(values.join("|"));
 			continue;
 		}
 		const chip = q.chips.find((c) => c.key === key);

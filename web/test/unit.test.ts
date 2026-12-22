@@ -255,4 +255,9 @@ describe("web core helpers", () => {
 			false,
 		]);
 	});
+
+	test("selector text alternatives, live diagram sheets & CRLF saves", () => {
+		expect(serialize(parse("q=claude|codex").query)).toBe("~claude|codex");
+		expect(serialize(parse("~claude|codex").query)).toBe("~claude|codex");
+	});
 });
