@@ -106,7 +106,9 @@ describe("Lock-free checkpoints & commit attribution", () => {
 				cwd: repo,
 			});
 		const cp = await checkpoints.createCheckpoint(agent, { strict: true });
-		const later = ["café.txt", " lead space.txt", 'quo"te.txt'];
+		// Windows does not allow a double quote in a file name.
+		const later = ["café.txt", " lead space.txt"];
+		if (process.platform !== "win32") later.push('quo"te.txt');
 		for (const name of later) writeFileSync(join(repo, name), "later\n");
 		const restored = await checkpoints.restoreCheckpoint(agent, cp!.id);
 		expect(later.filter((name) => existsSync(join(repo, name)))).toEqual([]);
