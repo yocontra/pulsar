@@ -1656,7 +1656,7 @@ export class Store {
 		);
 	}
 	search(agentId: string | null, query: string, limit = 50) {
-		const like = `%${query.replace(/[%_]/g, "\\$&")}%`;
+		const like = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
 		const q = agentId
 			? `SELECT DISTINCT m.* FROM messages m LEFT JOIN receipts r ON r.message_id = m.id WHERE (m.from_id = ? OR r.agent_id = ?) AND m.body LIKE ? ESCAPE '\\' ORDER BY m.created_at DESC LIMIT ?`
 			: "SELECT * FROM messages WHERE body LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?";

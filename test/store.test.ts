@@ -288,4 +288,28 @@ describe("Store migrations, schema, queries & observatory", () => {
 			obs.close();
 		}
 	});
+
+	test("message search treats a backslash in the query as a literal", () => {
+		const mem = new Store(":memory:");
+		const bodies = [
+			"see C:\\temp\\x",
+			"see C:tempx",
+			"100% done",
+			"ends with \\",
+		];
+		bodies.forEach((body, i) => {
+			mem.addMessage(message({ id: `m${i}`, body, createdAt: i }));
+		});
+		const found = (query: string) => mem.search(null, query).map((m) => m.body);
+		try {
+			expect(found("C:\\temp")).toEqual([bodies[0]!]);
+			expect(found("\\")).toEqual([bodies[3]!, bodies[0]!]);
+			expect(found("0%")).toEqual([bodies[2]!]);
+			expect(mem.search("pi:a", "with \\").map((m) => m.body)).toEqual([
+				bodies[3]!,
+			]);
+		} finally {
+			mem.close();
+		}
+	});
 });
