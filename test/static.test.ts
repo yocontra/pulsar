@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -115,5 +116,29 @@ describe("negotiate & serveStatic", () => {
 			expect((await get(p)).status).toBe(404);
 		for (const p of ["/%E0%A4%A", "/a%00.js"])
 			expect((await get(p)).status).toBe(400);
+	});
+
+	test("a variant that does not fit the cache budget keeps its Content-Encoding", async () => {
+		const MB = 1024 * 1024;
+		const big = brotliCompressSync(randomBytes(Math.round(1.5 * MB)));
+		writeFileSync(join(root, "_app", "big.js"), Buffer.alloc(MB, "a"));
+		writeFileSync(join(root, "_app", "big.js.br"), big);
+		expect((await get("/_app/big.js")).headers["Content-Encoding"]).toBe(
+			undefined,
+		);
+		// Fill the 32 MB budget so that the br variant of big.js cannot be kept.
+		for (const name of ["fill1.js", "fill2.js"]) {
+			writeFileSync(join(root, "_app", name), Buffer.alloc(15.4 * MB));
+			expect((await get(`/_app/${name}`)).status).toBe(200);
+		}
+		for (let i = 0; i < 2; i++) {
+			const br = await get("/_app/big.js", "br");
+			expect(br.headers["Content-Encoding"]).toBe("br");
+			expect(br.headers.ETag).toEndWith('-br"');
+			expect(bytes(br.body).equals(big)).toBe(true);
+		}
+		const plain = await get("/_app/big.js");
+		expect(plain.headers["Content-Encoding"]).toBeUndefined();
+		expect(plain.body?.byteLength).toBe(MB);
 	});
 });

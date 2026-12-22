@@ -241,10 +241,14 @@ export async function serveStatic(
 			const enc = negotiate(req.acceptEncoding, cached.available);
 			const key: Encoding | "identity" = enc ?? "identity";
 			let variant = cached.variants.get(key);
+			// The encoding of the bytes in `variant`, also when the variant does
+			// not fit the cache budget and is not stored.
+			let served = enc;
 			if (!variant) {
 				const s = enc ? await stat(cached.file + SUFFIX[enc]) : null;
 				if (enc && (!s || s.mtimeMs < cached.mtimeMs)) {
 					variant = cached.variants.get("identity");
+					served = null;
 				} else {
 					variant = await loadVariant(cached.file, cached.immutable, enc, s);
 					if (
@@ -257,12 +261,7 @@ export async function serveStatic(
 				}
 			}
 			if (variant)
-				return respondStatic(
-					cached,
-					cached.variants.get(key) === variant ? enc : null,
-					variant,
-					req.ifNoneMatch,
-				);
+				return respondStatic(cached, served, variant, req.ifNoneMatch);
 		} else cacheDelete(cacheKey, cached);
 	}
 
