@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { dirname } from "node:path";
 import { ensureDir, isPipe, socketPathFor } from "../src/paths.ts";
 import { connectPulsar, PulsarClient } from "../src/sdk.ts";
+import { SendBody } from "../src/transport/http-schemas.ts";
 import { SocketTransport } from "../src/transport/socket.ts";
 import { registration, until } from "./helpers.ts";
 import { createHttpRig, createServiceRig } from "./http-harness.ts";
@@ -121,5 +122,51 @@ describe("pulsar/client SDK", () => {
 		await until(() => events.some((e) => e.event === "ready"), 3000);
 		expect(Array.isArray((await client.listHitl()).items)).toBe(true);
 		expect(Array.isArray((await client.listGuardrails()).rules)).toBe(true);
+	});
+
+	test("HTTP mode sends only what /agents and /send accept", async () => {
+		const rig = await createHttpRig({
+			prefix: "sdk-http-strict",
+			tempDir: true,
+			machine: "http-sdk-box",
+			node: "http-sdk-box",
+		});
+		cleanups.push(rig.close);
+		const { agent } = rig.attachExtension({
+			sessionId: "sdk-h2",
+			name: "http-strict",
+		});
+		const sent: unknown[] = [];
+		const client = new PulsarClient({
+			baseUrl: rig.http.url,
+			fetch: ((url: string, init?: RequestInit) => {
+				if (String(url).endsWith("/send"))
+					sent.push(JSON.parse(String(init?.body)));
+				return fetch(url, init);
+			}) as typeof fetch,
+		});
+		const page = await client.listAgents({ includeGone: true });
+		expect("items" in page && page.items.some((a) => a.id === agent.id)).toBe(
+			true,
+		);
+		const r = await client.send({
+			to: `agent:${agent.id}`,
+			body: "hello over http",
+			title: "socket only",
+			goal: null,
+			kind: "room",
+			members: ["agent:x"],
+			pinned: true,
+			payload: { kind: "confirm" } as never,
+		});
+		expect(r.message?.body).toBe("hello over http");
+		expect(sent).toHaveLength(1);
+		expect(SendBody.safeParse(sent[0]).success).toBe(true);
+		expect(sent[0]).toEqual({
+			to: `agent:${agent.id}`,
+			body: "hello over http",
+			priority: "normal",
+			expectReply: false,
+		});
 	});
 });

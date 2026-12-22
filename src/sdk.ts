@@ -78,11 +78,17 @@ export interface SendMessageInput {
 	body: string;
 	priority?: Priority;
 	expectReply?: boolean;
+	/** Socket mode only: the HTTP `/send` route has no such key, so HTTP mode drops it. */
 	payload?: HitlPayload;
+	/** Room option. Socket mode only; HTTP mode drops it. */
 	title?: string;
+	/** Room option. Socket mode only; HTTP mode drops it. */
 	goal?: string | null;
+	/** Room option. Socket mode only; HTTP mode drops it. */
 	kind?: RoomKind;
+	/** Room option. Socket mode only; HTTP mode drops it. */
 	members?: string[];
+	/** Room option. Socket mode only; HTTP mode drops it. */
 	pinned?: boolean;
 }
 
@@ -267,7 +273,7 @@ export class PulsarClient {
 		includeGone?: boolean;
 	}): Promise<PublicAgent[] | AgentsPage> {
 		return this.dual(
-			`/agents${this.qs({ selector: opts?.selector, archived: opts?.includeGone ? "1" : undefined })}`,
+			`/agents${this.qs({ selector: opts?.selector, archived: opts?.includeGone ? "include" : undefined })}`,
 			"list",
 			{
 				selector: opts?.selector ?? "*",
@@ -285,8 +291,10 @@ export class PulsarClient {
 	}
 
 	async send(input: SendMessageInput): Promise<SdkSendResult> {
+		// `/send` has a strict schema: post only the keys it accepts.
 		return this.dual<SdkSendResult>("/send", "send", input, {
-			...input,
+			to: input.to,
+			body: input.body,
 			priority: input.priority ?? "normal",
 			expectReply: input.expectReply ?? false,
 		});
