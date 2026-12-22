@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
-import { mkdir, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { chmod, mkdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import { claudeSessionHook } from "../src/hook.ts";
 import { socketPathFor } from "../src/paths.ts";
-import { restoreEnv, startDaemon, until } from "./helpers.ts";
+import { ClaudeTurnStops } from "../src/service/registry.ts";
+import { Store } from "../src/store.ts";
+import { restoreEnv, startDaemon, until, withTempDir } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
 test("Claude Stop binds to parent session/PID/prompt and survives restart unless process birth changed", async () => {
@@ -129,3 +132,78 @@ test("Claude Stop binds to parent session/PID/prompt and survives restart unless
 		started.cleanup();
 	}
 });
+
+// Windows reads the start time with PowerShell, so a `ps` on PATH counts nothing.
+test.skipIf(process.platform === "win32")(
+	"a tool boundary runs ps only when it can change the turn",
+	() =>
+		withTempDir("turn-stops-", async (home) => {
+			const calls = join(home, "calls");
+			const ps = join(home, "ps");
+			const prev = {
+				PATH: process.env.PATH,
+				CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+			};
+			const store = new Store(":memory:");
+			// The start time of this process is cached, so use another one.
+			const child = spawn(process.execPath, [
+				"-e",
+				"setInterval(() => {}, 1e6)",
+			]);
+			const pid = child.pid!;
+			try {
+				await writeFile(calls, "");
+				await writeFile(
+					ps,
+					`#!/bin/sh\necho x >> '${calls}'\nPATH=/usr/bin:/bin exec ps "$@"\n`,
+				);
+				await chmod(ps, 0o755);
+				process.env.PATH = `${home}${delimiter}${prev.PATH}`;
+				process.env.CLAUDE_CONFIG_DIR = home;
+				const sessionId = crypto.randomUUID();
+				await mkdir(join(home, "sessions"));
+				await writeFile(
+					join(home, "sessions", `${pid}.json`),
+					JSON.stringify({ pid, sessionId }),
+				);
+				const agent = agentRecord({ sessionId, pid, status: "busy" });
+				const stops = new ClaudeTurnStops(store, () => false);
+				const prompt = crypto.randomUUID();
+				const observe = async (event: string, permissionMode?: string) => {
+					const before = (await readFile(calls, "utf8")).length;
+					const stop = await stops.observe(agent, {
+						sessionId,
+						pid,
+						prompt,
+						event,
+						permissionMode,
+					});
+					const ran = (await readFile(calls, "utf8")).length > before;
+					return { stop, ran };
+				};
+				const quiet = { stop: false, ran: false };
+				const checked = { stop: false, ran: true };
+
+				expect(await observe("UserPromptSubmit", "default")).toEqual(checked);
+				for (let i = 0; i < 10; i++) {
+					expect(await observe("PreToolUse", "default")).toEqual(quiet);
+					expect(await observe("PostToolUse")).toEqual(quiet);
+				}
+				expect(await observe("PreToolUse", "plan")).toEqual(checked);
+				expect(agent.meta.claudeTurnMode).toBe("plan");
+				expect(await observe("PostToolUse", "plan")).toEqual(quiet);
+
+				expect(await stops.request(agent)).toMatchObject({ result: "pending" });
+				const stopped = { stop: true, ran: true };
+				expect(await observe("PreToolUse", "plan")).toEqual(stopped);
+				expect(await observe("PostToolUse", "plan")).toEqual(stopped);
+				expect(await observe("Stop")).toEqual(checked);
+				expect(agent.meta.claudeTurnMode).toBeUndefined();
+			} finally {
+				child.kill();
+				restoreEnv("PATH", prev.PATH);
+				restoreEnv("CLAUDE_CONFIG_DIR", prev.CLAUDE_CONFIG_DIR);
+				store.close();
+			}
+		}),
+);

@@ -2461,15 +2461,24 @@ export class ClaudeTurnStops {
 			(turn?.pid !== pid || turn.prompt !== prompt || !(ending || boundary))
 		)
 			return false;
+		const mode =
+			typeof input.permissionMode === "string" &&
+			claudeModes.has(input.permissionMode)
+				? input.permissionMode
+				: undefined;
+		// This tool call cannot stop the turn or change its mode, so do not make
+		// Claude wait for the process check.
+		if (
+			boundary &&
+			turn?.state === "active" &&
+			(!mode || mode === agent.meta.claudeTurnMode)
+		)
+			return false;
 		const birth = await nativeBirth(pid, sessionId);
 		if (!birth || this.closed() || this.turns.get(agent.id) !== turn)
 			return false;
 		if (starting) {
-			if (
-				typeof input.permissionMode === "string" &&
-				claudeModes.has(input.permissionMode)
-			)
-				agent.meta.claudeTurnMode = input.permissionMode;
+			if (mode) agent.meta.claudeTurnMode = mode;
 			else delete agent.meta.claudeTurnMode;
 			if (turn?.prompt === prompt && turn.pid === pid && turn.birth === birth) {
 				this.verified.add(turn);
@@ -2496,11 +2505,7 @@ export class ClaudeTurnStops {
 				delete agent.meta.claudeTurnMode;
 				this.forget(agent.id);
 			} else {
-				if (
-					typeof input.permissionMode === "string" &&
-					claudeModes.has(input.permissionMode)
-				)
-					agent.meta.claudeTurnMode = input.permissionMode;
+				if (mode) agent.meta.claudeTurnMode = mode;
 				if (turn.state === "active") return false;
 				if (turn.state !== "stopped") this.save(agent.id, turn, "stopped");
 				return true;
