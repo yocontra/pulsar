@@ -31,6 +31,7 @@ import { isAutoTag } from "../tags.ts";
 import { isPane } from "../tmux.ts";
 import type { Agent, Priority } from "../types.ts";
 import { LIMITS } from "./limits.ts";
+import { decodeCursor, encodeCursor, stablePage } from "./paging.ts";
 import { isRemote } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 import { conversationScope } from "./session-history.ts";
@@ -71,17 +72,7 @@ export const FACET_KEYS = [
 	"tag",
 ] as const satisfies readonly FacetKey[];
 
-export function encodeCursor(offset: number): string {
-	return Buffer.from(`o${offset}`).toString("base64url");
-}
-
-export function decodeCursor(cursor: string | undefined | null): number {
-	if (!cursor) return 0;
-	const text = Buffer.from(cursor, "base64url").toString();
-	const n = /^o(\d{1,9})$/.exec(text)?.[1];
-	if (n === undefined) fail("bad_request", "bad cursor");
-	return Number(n);
-}
+export { decodeCursor, encodeCursor };
 
 function page<T>(all: T[], cursor: string | undefined, limit: number): Page<T> {
 	const offset = decodeCursor(cursor);
@@ -93,6 +84,10 @@ function page<T>(all: T[], cursor: string | undefined, limit: number): Page<T> {
 		nextCursor: next < all.length ? encodeCursor(next) : null,
 	};
 }
+
+const nodeKey = (n: TreeNode) => n.id;
+const childrenScope = (id: string, q: { filter?: string; sort?: TreeSort }) =>
+	`children:${id}:${q.filter ?? ""}:${q.sort ?? ""}`;
 
 const enc = encodeURIComponent;
 const machineNodeId = (machineId: string) => `m:${enc(machineId)}`;
@@ -599,8 +594,10 @@ export class Views {
 			() => {
 				const group = q.group ?? "machines";
 				const matched = this.matching(filterSelector(q.filter));
-				const top = page(
+				const top = stablePage(
 					this.treeNodes(group, q.filter, q.sort, matched, true),
+					nodeKey,
+					`tree:${group}:${q.filter ?? ""}:${q.sort ?? ""}`,
 					q.cursor,
 					q.limit ?? 50,
 				);
@@ -622,8 +619,10 @@ export class Views {
 				const expanded: Record<string, Page<TreeNode>> = {};
 				for (const id of [...ids].slice(0, 10)) {
 					try {
-						expanded[id] = page(
+						expanded[id] = stablePage(
 							this.childNodes(id, q.filter, q.sort, matched, true),
+							nodeKey,
+							childrenScope(id, q),
 							undefined,
 							100,
 						);
@@ -691,8 +690,10 @@ export class Views {
 		nodeId: string,
 		q: { filter?: string; sort?: TreeSort; cursor?: string; limit?: number },
 	): Page<TreeNode> {
-		return page(
+		return stablePage(
 			this.childNodes(nodeId, q.filter, q.sort),
+			nodeKey,
+			childrenScope(nodeId, q),
 			q.cursor,
 			q.limit ?? 100,
 		);

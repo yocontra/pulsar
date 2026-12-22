@@ -23,6 +23,7 @@ import {
 	cleanAnswer,
 	needsDetail as interactionDetail,
 } from "../../src/service/interactions.ts";
+import { stablePage } from "../../src/service/paging.ts";
 import {
 	type ApprovalBinding,
 	proverLabel,
@@ -325,6 +326,7 @@ function wakeTotals(list: { wake: W.Wake }[]): Record<W.Wake, number> {
 	return t;
 }
 
+const nodeKey = (n: { id: string }) => n.id;
 const encodeCursor = (offset: number) =>
 	Buffer.from(`o${offset}`).toString("base64url");
 function decodeCursor(cursor: string | null | undefined): number {
@@ -1375,16 +1377,20 @@ const buildMockHello = (req: Request) => {
 		...(servedBuild() ? { webBuild: servedBuild() } : {}),
 	};
 };
-const treePage = (c: Parameters<typeof intParam>[0]) =>
-	page(
-		treeNodes(
-			enumParam(c, "group", ["machines", "projects"] as const) ?? "machines",
-			c instanceof URLSearchParams ? c.get("filter") : c.req.query("filter"),
-			enumParam(c, "sort", TREE_SORTS),
-		),
-		c instanceof URLSearchParams ? c.get("cursor") : c.req.query("cursor"),
+const treePage = (c: Parameters<typeof intParam>[0]) => {
+	const query = (k: string) =>
+		c instanceof URLSearchParams ? c.get(k) : c.req.query(k);
+	const group =
+		enumParam(c, "group", ["machines", "projects"] as const) ?? "machines";
+	const sort = enumParam(c, "sort", TREE_SORTS);
+	return stablePage(
+		treeNodes(group, query("filter"), sort),
+		nodeKey,
+		`tree:${group}:${query("filter") ?? ""}:${sort ?? ""}`,
+		query("cursor"),
 		intParam(c, "limit", 50, 500),
 	);
+};
 const recentItems = (limit: number) => ({
 	items: sortAgents(
 		agents.filter((a) => a.status !== "offline" && !a.softArchived),
@@ -1435,19 +1441,18 @@ app.post("/sessions/:id/revoke", (c) => {
 	return c.json({ ok: true });
 });
 app.get("/tree", (c) => c.json(treePage(c)));
-app.get("/tree/:id/children", (c) =>
-	c.json(
-		page(
-			childNodes(
-				c.req.param("id"),
-				c.req.query("filter"),
-				enumParam(c, "sort", TREE_SORTS),
-			),
+app.get("/tree/:id/children", (c) => {
+	const sort = enumParam(c, "sort", TREE_SORTS);
+	return c.json(
+		stablePage(
+			childNodes(c.req.param("id"), c.req.query("filter"), sort),
+			nodeKey,
+			`children:${c.req.param("id")}:${c.req.query("filter") ?? ""}:${sort ?? ""}`,
 			c.req.query("cursor"),
 			intParam(c, "limit", 100, 1000),
 		),
-	),
-);
+	);
+});
 app.get("/catch-up", (c) =>
 	c.json({
 		requests: attention().items,
