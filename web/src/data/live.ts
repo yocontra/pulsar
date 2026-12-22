@@ -324,7 +324,12 @@ export class LiveSync {
 				this.eachData<ListData<TreeNode>>(
 					(k) =>
 						k[0] === "tree" && k[1] === e.data.group && k[2] === e.data.filter,
-					(d) => applyListUpdate(d, e.data),
+					(d, k) =>
+						applyListUpdate(
+							d,
+							e.data,
+							e.data.sort && k[3] === e.data.sort ? () => true : undefined,
+						),
 				);
 				for (const n of e.data.items) if (n.agent) this.patchAgent(n.agent);
 				break;
@@ -338,7 +343,11 @@ export class LiveSync {
 						applyListUpdate(
 							d,
 							e.data,
-							k[3] === "recent" ? (n) => !!n.agent : undefined,
+							e.data.sort && k[3] === e.data.sort
+								? () => true
+								: !e.data.sort && k[3] === "recent"
+									? (n) => !!n.agent
+									: undefined,
 						),
 				);
 				for (const n of e.data.items) if (n.agent) this.patchAgent(n.agent);

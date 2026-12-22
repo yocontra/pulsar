@@ -6,6 +6,7 @@ import { EventHub } from "../src/http/events.ts";
 import type { Subscription } from "../src/http/wire.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
+import { SubscriptionBody } from "../src/transport/http-schemas.ts";
 import { cleanupReposAsync, g, gitRepo } from "./git-repo.ts";
 import { claudeLine, rootsIn, write } from "./usage-fixtures.ts";
 
@@ -128,6 +129,69 @@ test("sessionRekey & sessionNotice target matching viewers with child isolation"
 	expect(events).toContain(`"agentId":"${qualChild}"`);
 	expect(events).not.toContain("Parent only");
 	await cw.cancel();
+});
+
+test("tree and children topics order rows by the subscription sort", async () => {
+	expect(
+		SubscriptionBody.parse({ window: { group: "projects", sort: "recent" } })
+			.window?.sort,
+	).toBe("recent");
+	const now = Date.now();
+	for (const [project, at] of [
+		["alpha", now - 120_000],
+		["zeta", now - 1000],
+	] as const) {
+		const a = service.registry.upsert({
+			harness: "pi",
+			sessionId: `sort-${project}`,
+			pid: null,
+			cwd: dir,
+			project,
+			branch: "main",
+			tags: [],
+			meta: {},
+			registered: false,
+		});
+		service.registry.recordActivity(a.id, at);
+	}
+	const read = async (event: string, sub: Subscription) => {
+		const s = await openStream();
+		hub.setSubscription(s.streamId, OWNER, sub);
+		await s.waitFor(`event: ${event}\n`);
+		const text = await s.drain(10);
+		await s.cancel();
+		const line = new RegExp(`event: ${event}\\ndata: (.*)`).exec(text)![1]!;
+		const data = JSON.parse(line) as {
+			sort?: string;
+			items: { id: string; label: string }[];
+		};
+		return {
+			ids: data.items.map((n) => n.id),
+			sort: data.sort,
+			labels: data.items.map((n) => n.label),
+		};
+	};
+	const projects = (sort?: "recent") =>
+		read("tree", { ...NONE, window: { group: "projects", sort } });
+	const [plain, recent] = [await projects(), await projects("recent")];
+	expect([plain.labels, plain.sort]).toEqual([["alpha", "zeta"], undefined]);
+	expect([recent.labels, recent.sort]).toEqual([["zeta", "alpha"], "recent"]);
+
+	const machine = (
+		await read("tree", { ...NONE, window: { group: "machines" } })
+	).ids[0]!;
+	const under = (sort?: "recent") =>
+		read("children", {
+			...NONE,
+			expanded: [machine],
+			window: { group: "machines", sort },
+		});
+	const [kids, recentKids] = [await under(), await under("recent")];
+	expect([kids.labels, kids.sort]).toEqual([["alpha", "zeta"], undefined]);
+	expect([recentKids.labels, recentKids.sort]).toEqual([
+		["zeta", "alpha"],
+		"recent",
+	]);
 });
 
 test("usage scan, git/PR refresh & worktree watch", async () => {

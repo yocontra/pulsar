@@ -4,6 +4,7 @@ import type {
 	ChangesMode,
 	Subscription,
 	TreeGroup,
+	TreeSort,
 } from "../api/types.ts";
 
 export interface Mounted {
@@ -27,7 +28,10 @@ export function deriveSubscription(mounted: Mounted[]): {
 	const tree = of("tree")[0];
 	const group = tree?.key[1] as TreeGroup | undefined;
 	const filter = (tree?.key[2] as string | undefined) ?? "";
-	const window = group ? { group, ...(filter ? { filter } : {}) } : null;
+	const sort = tree?.key[3] as TreeSort | undefined;
+	const window = group
+		? { group, ...(filter ? { filter } : {}), ...(sort ? { sort } : {}) }
+		: null;
 	for (const m of of("tree"))
 		if (m.key[1] === group && m.key[2] === filter) cover(m);
 

@@ -5,6 +5,7 @@ import {
 	type AgentSort,
 	encodeCursor,
 	type TreeGroup,
+	type TreeSort,
 } from "../service/views.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import type {
@@ -130,8 +131,11 @@ function topicsOf(sub: Subscription, login: string): string[] {
 		topicKey("launches"),
 	];
 	const filter = sub.window?.filter ?? "";
-	if (sub.window) keys.push(topicKey("tree", sub.window.group, filter));
-	for (const id of sub.expanded) keys.push(topicKey("children", id, filter));
+	const sort = sub.window?.sort ? [sub.window.sort] : [];
+	if (sub.window)
+		keys.push(topicKey("tree", sub.window.group, filter, ...sort));
+	for (const id of sub.expanded)
+		keys.push(topicKey("children", id, filter, ...sort));
 	if (sub.session)
 		keys.push(
 			topicKey("agent", sub.session),
@@ -733,20 +737,26 @@ export class EventHub {
 			case "tree":
 				return items(
 					"tree",
-					{ group: a, filter: b },
+					{ group: a, filter: b, ...(c ? { sort: c } : {}) },
 					views.treeNodes(
 						a as TreeGroup,
 						b || undefined,
-						undefined,
+						(c || undefined) as TreeSort | undefined,
 						getRows?.(),
 					),
 				);
 			case "children":
 				return items(
 					"children",
-					{ nodeId: a, filter: b },
+					{ nodeId: a, filter: b, ...(c ? { sort: c } : {}) },
 					safe(
-						() => views.childNodes(a, b || undefined, undefined, getRows?.()),
+						() =>
+							views.childNodes(
+								a,
+								b || undefined,
+								(c || undefined) as TreeSort | undefined,
+								getRows?.(),
+							),
 						[],
 					),
 				);

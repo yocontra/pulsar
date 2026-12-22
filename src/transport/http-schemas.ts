@@ -236,6 +236,7 @@ export const SubscriptionBody = strictObj({
 		.object({
 			group: z.enum(["machines", "projects"]),
 			filter: optionalText(2000),
+			sort: TreeSort.optional(),
 		})
 		.nullable()
 		.default(null),

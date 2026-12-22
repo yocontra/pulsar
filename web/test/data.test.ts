@@ -473,4 +473,66 @@ describe("LiveSync, patching, mutations & SSE", () => {
 			ids(applyListUpdate(paged, update(["c", "b", "a"]), isLeaf)),
 		).toEqual(["b", "a"]);
 	});
+
+	test("tree and children events reorder held rows only for the sort the server used", () => {
+		const { client, live } = rig();
+		const held = (ids: string[], nextCursor: string | null = null) => ({
+			items: ids.map((id) => ({ ...leaf(id), agent: null })),
+			nextCursor,
+			total: 3,
+		});
+		const update = (ids: string[], sort?: "recent" | "name") => ({
+			filter: "",
+			full: false as const,
+			items: [],
+			removed: [],
+			order: ids.map((id) => `n:${id}`),
+			total: 3,
+			...(sort ? { sort } : {}),
+		});
+		const kt = keys.tree("projects", "", "recent"),
+			kc = keys.children("m1", "", "recent"),
+			kp = keys.children("m2", "", "recent");
+		const labels = (k: readonly unknown[]) =>
+			client.getQueryData<ListData<TreeNode>>(k)!.items.map((n) => n.label);
+		client.setQueryData(kt, held(["a", "b", "c"]));
+		client.setQueryData(kc, held(["a", "b", "c"]));
+		client.setQueryData(kp, held(["a", "b"], "next"));
+		const tree = (ids: string[], sort?: "recent" | "name") =>
+			live.onEvent({
+				type: "tree",
+				data: { group: "projects", ...update(ids, sort) },
+			});
+		const children = (
+			nodeId: string,
+			ids: string[],
+			sort?: "recent" | "name",
+		) =>
+			live.onEvent({
+				type: "children",
+				data: { nodeId, ...update(ids, sort) },
+			});
+		tree(["c", "a", "b"], "recent");
+		children("m1", ["c", "a", "b"], "recent");
+		children("m2", ["c", "b", "a"], "recent");
+		expect([labels(kt), labels(kc), labels(kp)]).toEqual([
+			["c", "a", "b"],
+			["c", "a", "b"],
+			["b", "a"],
+		]);
+		tree(["a", "b", "c"]);
+		tree(["a", "b", "c"], "name");
+		children("m1", ["a", "b", "c"]);
+		client.setQueryData(kp, { ...held([]), items: [leaf("a"), leaf("b")] });
+		children("m2", ["b", "a"], "name");
+		expect([labels(kt), labels(kc), labels(kp)]).toEqual([
+			["c", "a", "b"],
+			["c", "a", "b"],
+			["a", "b"],
+		]);
+		expect(deriveSubscription([{ key: kt, seq: 1 }]).sub.window).toEqual({
+			group: "projects",
+			sort: "recent",
+		});
+	});
 });

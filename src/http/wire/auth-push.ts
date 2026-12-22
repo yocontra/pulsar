@@ -1,5 +1,11 @@
 import type { PushPolicy } from "../../push/policy.ts";
-import type { AgentRow, AgentSort, NeedsYou, TreeGroup } from "./agents.ts";
+import type {
+	AgentRow,
+	AgentSort,
+	NeedsYou,
+	TreeGroup,
+	TreeSort,
+} from "./agents.ts";
 import type { GuardrailHit, HitlRequestInfo } from "./collab.ts";
 import type { ChangesMode } from "./workspace.ts";
 
@@ -300,7 +306,7 @@ export interface PasskeyRegisterResponse extends PasskeyInfo {
 
 export interface Subscription {
 	expanded: string[];
-	window: { group: TreeGroup; filter?: string } | null;
+	window: { group: TreeGroup; filter?: string; sort?: TreeSort } | null;
 	session: string | null;
 	query: string | null;
 	results: {

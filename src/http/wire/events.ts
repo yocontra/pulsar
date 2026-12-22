@@ -5,6 +5,7 @@ import type {
 	TranscriptEvent,
 	TreeGroup,
 	TreeNode,
+	TreeSort,
 	Wake,
 } from "./agents.ts";
 import type {
@@ -51,8 +52,16 @@ export interface ServerEvents {
 		agent?: string;
 	};
 	attention: AttentionList & { full: boolean };
-	tree: ListUpdate<TreeNode> & { group: TreeGroup; filter: string };
-	children: ListUpdate<TreeNode> & { nodeId: string; filter: string };
+	tree: ListUpdate<TreeNode> & {
+		group: TreeGroup;
+		filter: string;
+		sort?: TreeSort;
+	};
+	children: ListUpdate<TreeNode> & {
+		nodeId: string;
+		filter: string;
+		sort?: TreeSort;
+	};
 	agent: { id: string; agent: AgentRow | null; full: boolean };
 	query: {
 		selector: string;
