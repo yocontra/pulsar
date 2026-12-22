@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import type { Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 
@@ -17,6 +18,8 @@ export interface SpawnPtyOptions {
 	cols: number;
 	rows: number;
 	env: NodeJS.ProcessEnv;
+	/** python3 binary for the PTY bridge. Default: search the host. */
+	python?: string;
 	onData: (chunk: string) => void;
 	onExit: (code: number | null) => void;
 	onError: (err: Error) => void;
@@ -129,19 +132,25 @@ const PTY_BRIDGE_PY = [
 	"sys.exit(max(0, min(255, code)) if code >= 0 else 128 + (-code))",
 ].join("\n");
 
-async function findPython3(): Promise<string | null> {
-	const candidates = [
+export async function findPython3(
+	candidates = [
 		"/opt/homebrew/bin/python3",
 		"/usr/local/bin/python3",
 		"/usr/bin/python3",
-	];
-	for (const p of candidates) {
+	],
+	pathEnv = process.env.PATH ?? "",
+): Promise<string | null> {
+	const onPath = pathEnv
+		.split(delimiter)
+		.filter(Boolean)
+		.map((dir) => join(dir, "python3"));
+	for (const p of [...candidates, ...onPath]) {
 		try {
 			await access(p, constants.X_OK);
 			return p;
 		} catch {}
 	}
-	return "python3";
+	return null;
 }
 
 function killProcess(child: ChildProcess): Promise<void> {
@@ -195,7 +204,7 @@ function spawnRawChild(opts: SpawnPtyOptions): PtyHandle {
 
 export async function spawnPtyShell(opts: SpawnPtyOptions): Promise<PtyHandle> {
 	if (process.platform === "win32") return spawnRawChild(opts);
-	const python = await findPython3();
+	const python = opts.python ?? (await findPython3());
 	if (!python) return spawnRawChild(opts);
 
 	return new Promise<PtyHandle>((resolve) => {
@@ -258,11 +267,16 @@ export async function spawnPtyShell(opts: SpawnPtyOptions): Promise<PtyHandle> {
 			resolve(value);
 		};
 
+		// A child that did not start still emits `close`. After the switch to
+		// the raw shell, its events must not reach the session.
+		let replaced = false;
 		const onPreSpawnError = (err: Error) => {
+			if (replaced) return;
 			if (settled) {
 				opts.onError(err);
 				return;
 			}
+			replaced = true;
 			settle(spawnRawChild(opts));
 		};
 
@@ -282,6 +296,7 @@ export async function spawnPtyShell(opts: SpawnPtyOptions): Promise<PtyHandle> {
 			if (text) opts.onData(text);
 		});
 		child.on("close", (code) => {
+			if (replaced) return;
 			const tailOut = stdoutDecoder.end();
 			if (tailOut) opts.onData(tailOut);
 			const tailErr = stderrDecoder.end();
