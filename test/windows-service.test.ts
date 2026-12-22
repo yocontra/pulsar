@@ -44,6 +44,7 @@ describe("Windows background service", () => {
 		expect(x).toContain("<LogonTrigger>");
 		expect(x).toContain("<RestartOnFailure>");
 		expect(x).toContain("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>");
+		expect(x).toContain("<Priority>5</Priority>");
 		expect(x).toContain("<Command>wscript.exe</Command>");
 		expect(x).toContain("<LogonType>InteractiveToken</LogonType>");
 

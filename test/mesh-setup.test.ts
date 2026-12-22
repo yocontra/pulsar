@@ -165,6 +165,9 @@ describe("service files, mesh on, doctor & Headscale", () => {
 		const plist = launchdPlist(env);
 		expect(plist).toContain(`<string>${LAUNCHD_LABEL}</string>`);
 		expect(plist).not.toContain("ignored");
+		expect(plist).toMatch(
+			/<key>ProcessType<\/key>\s*<string>Interactive<\/string>/,
+		);
 		expect(plistArgs(plist)).toEqual([
 			process.execPath,
 			join(env.installDir, "dist", "cli.js"),
@@ -177,6 +180,16 @@ describe("service files, mesh on, doctor & Headscale", () => {
 		state = "waiting";
 		expect(await serviceNeedsRepair(env)).toBe("stopped");
 		state = "running";
+		writeFileSync(
+			first.file,
+			plist.replace(
+				/\t<key>ProcessType<\/key>\s*<string>Interactive<\/string>\n/,
+				"",
+			),
+		);
+		expect(await serviceNeedsRepair(env)).toBe("outdated");
+		expect((await installService(env)).change).toBe("updated");
+		expect(readFileSync(first.file, "utf8")).toBe(plist);
 		env.node = "/usr/local/bin/node";
 		expect(await serviceNeedsRepair(env)).toBe("outdated");
 		expect((await installService(env)).change).toBe("updated");

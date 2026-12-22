@@ -181,6 +181,8 @@ const xml = (s: string) =>
 		.replace(/>/g, "&gt;")
 		.replace(/"/g, "&quot;");
 
+// Without ProcessType, launchd runs the daemon at utility priority, so a busy
+// machine delays every timer and reply in it.
 export function launchdPlist(env: ServiceEnv): string {
 	const args = serviceArgs(env)
 		.map((a) => `\t\t<string>${xml(a)}</string>`)
@@ -208,6 +210,8 @@ ${args}
 	</dict>
 	<key>ThrottleInterval</key>
 	<integer>10</integer>
+	<key>ProcessType</key>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>${log}</string>
 	<key>StandardErrorPath</key>
@@ -287,6 +291,7 @@ export function windowsLauncher(env: ServiceEnv): string {
 	].join("\r\n");
 }
 
+// A task without Priority runs below normal, with low I/O priority.
 export function taskXml(env: ServiceEnv, launcher: string): string {
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -298,6 +303,7 @@ export function taskXml(env: ServiceEnv, launcher: string): string {
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
     <RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
     <Enabled>true</Enabled>
   </Settings>
