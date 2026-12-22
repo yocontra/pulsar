@@ -112,7 +112,13 @@ test.describe("Groups, tasks and automations", () => {
 		else expect(await contrastFailures(page, ".rooms-page *")).toEqual([]);
 		await scope().getByRole("button", { name: "@all", exact: true }).click();
 		const msg = "@all Verify token refresh lock ordering before merge.";
-		await scope().getByRole("textbox", { name: "Room message" }).fill(msg);
+		const field = scope().getByRole("textbox", { name: "Room message" });
+		// Under 16px, iOS zooms the page when the field takes focus.
+		if (phone)
+			expect(
+				await field.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+			).toBeGreaterThanOrEqual(16);
+		await field.fill(msg);
 		await scope().getByRole("checkbox", { name: "Pin as brief" }).check();
 		await scope().getByRole("button", { name: "Send", exact: true }).click();
 		await expect(scope().locator(".rooms-pinned-strip")).toContainText(
