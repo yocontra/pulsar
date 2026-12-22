@@ -24,6 +24,7 @@ import {
 } from "../src/data/mutations.ts";
 import { observeLive } from "../src/data/observe.ts";
 import {
+	applyListUpdate,
 	applyTranscriptLive,
 	applyTranscriptPage,
 	type ListData,
@@ -445,5 +446,31 @@ describe("LiveSync, patching, mutations & SSE", () => {
 			failureKind(403, { error: { code: "not_owner", message: "" } }),
 			retryAfterMs({ headers: new Headers({ "Retry-After": "999" }) }, 500),
 		]).toEqual(["forbidden", 15_000]);
+	});
+
+	test("list updates move held rows to the server order", () => {
+		const [a, b, c] = ["a", "b", "c"].map((id) => leaf(id));
+		const isLeaf = (n: TreeNode) => !!n.agent;
+		const update = (ids: string[], order = ids.map((id) => `n:${id}`)) => ({
+			full: false,
+			items: [],
+			removed: [],
+			order,
+			total: order.length,
+		});
+		const held = { items: [a!, b!, c!], nextCursor: null, total: 3 };
+		const ids = (d: ListData<TreeNode>) => d.items.map((n) => n.label);
+		expect(ids(applyListUpdate(held, update(["b", "a", "c"]), isLeaf))).toEqual(
+			["b", "a", "c"],
+		);
+		expect(ids(applyListUpdate(held, update(["b", "a", "c"])))).toEqual([
+			"a",
+			"b",
+			"c",
+		]);
+		const paged = { items: [a!, b!], nextCursor: "next", total: 3 };
+		expect(
+			ids(applyListUpdate(paged, update(["c", "b", "a"]), isLeaf)),
+		).toEqual(["b", "a"]);
 	});
 });

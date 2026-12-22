@@ -334,7 +334,12 @@ export class LiveSync {
 						k[0] === "children" &&
 						k[1] === e.data.nodeId &&
 						k[2] === e.data.filter,
-					(d) => applyListUpdate(d, e.data),
+					(d, k) =>
+						applyListUpdate(
+							d,
+							e.data,
+							k[3] === "recent" ? (n) => !!n.agent : undefined,
+						),
 				);
 				for (const n of e.data.items) if (n.agent) this.patchAgent(n.agent);
 				break;
@@ -489,12 +494,12 @@ export class LiveSync {
 
 	private eachData<T>(
 		match: (key: readonly unknown[]) => boolean,
-		fn: (d: T) => T,
+		fn: (d: T, key: readonly unknown[]) => T,
 	) {
 		for (const q of this.client.getQueryCache().getAll()) {
 			if (!match(q.queryKey) || q.state.data === undefined) continue;
 			const prev = q.state.data as T;
-			const next = fn(prev);
+			const next = fn(prev, q.queryKey);
 			if (next !== prev) this.client.setQueryData(q.queryKey, next);
 		}
 	}

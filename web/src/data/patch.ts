@@ -15,6 +15,7 @@ export type ListData<T> = Page<T>;
 export function applyListUpdate<T extends { id: string }>(
 	held: ListData<T>,
 	u: ListUpdate<T>,
+	reorder?: (item: T) => boolean,
 ): ListData<T> {
 	const changed = new Map(u.items.map((n) => [n.id, n]));
 	const order = u.full ? u.items.map((n) => n.id) : u.order;
@@ -48,6 +49,21 @@ export function applyListUpdate<T extends { id: string }>(
 		}
 		items = [...items.slice(0, after + 1), node, ...items.slice(after + 1)];
 		heldIds.add(id);
+	}
+	if (reorder) {
+		const slots: number[] = [];
+		items.forEach((n, i) => {
+			if (position.has(n.id) && reorder(n)) slots.push(i);
+		});
+		const sorted = slots
+			.map((i) => items[i]!)
+			.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
+		if (slots.some((slot, i) => items[slot] !== sorted[i])) {
+			items = [...items];
+			slots.forEach((slot, i) => {
+				items[slot] = sorted[i]!;
+			});
+		}
 	}
 	return { items, nextCursor: held.nextCursor, total: u.total };
 }
