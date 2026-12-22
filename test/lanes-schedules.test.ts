@@ -9,7 +9,7 @@ import { LanesService } from "../src/service/lanes.ts";
 import { SchedulesService } from "../src/service/schedules.ts";
 import { WorkflowsService } from "../src/service/workflows.ts";
 import { Store } from "../src/store.ts";
-import { startDaemon, withTempDir } from "./helpers.ts";
+import { startDaemon, until, withTempDir } from "./helpers.ts";
 import { createHttpRig } from "./http-harness.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
@@ -199,6 +199,49 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 			}
 		});
 	});
+
+	test.skipIf(process.platform === "win32")(
+		"a workflow timeout settles the run and ends a subprocess that holds the pipes",
+		async () => {
+			const store = new Store(":memory:");
+			cleanups.push(() => store.close());
+			await withTempDir("pulsar-wf-", async (home) => {
+				const prev = process.env.PULSAR_HOME;
+				process.env.PULSAR_HOME = home;
+				try {
+					const wf = new WorkflowsService({ store });
+					await wf.save(
+						"hang",
+						[
+							'import { spawn } from "node:child_process";',
+							'const child = spawn("sleep", ["9"], { stdio: "inherit" });',
+							'console.log("PID=" + child.pid);',
+							"setInterval(() => {}, 1000);",
+						].join("\n"),
+					);
+					const started = Date.now();
+					const run = await wf.run("hang", {}, { timeoutMs: 2000 });
+					expect(run.status).toBe("timeout");
+					expect(Date.now() - started).toBeLessThan(6000);
+					expect(store.listWorkflowRuns("hang", 1)[0]?.status).toBe("timeout");
+					const pid = Number(/PID=(\d+)/.exec(run.stdout)?.[1]);
+					expect(pid).toBeGreaterThan(0);
+					await until(() => {
+						try {
+							process.kill(pid, 0);
+							return false;
+						} catch {
+							return true;
+						}
+					});
+				} finally {
+					if (prev === undefined) delete process.env.PULSAR_HOME;
+					else process.env.PULSAR_HOME = prev;
+				}
+			});
+		},
+		15_000,
+	);
 
 	test("HTTP bearer gate & MCP lane/Wave-0/wait lifecycle", async () => {
 		const rig = await createHttpRig({ prefix: "lanes-http" });

@@ -15,8 +15,19 @@ import {
 	detectEnvFiles,
 	detectPackageManager,
 	detectRepoScripts,
+	runConfiguredSetupCommand,
 	runRepoScript,
 } from "../src/service/workspace-detect.ts";
+import { until } from "./helpers.ts";
+
+const alive = (pid: number) => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+};
 
 let root = "";
 beforeEach(() => {
@@ -115,4 +126,24 @@ describe("workspace detection", () => {
 			await runRepoScript(root, "pkg:fail", { timeoutMs: 10_000 }),
 		).toMatchObject({ ok: false, exitCode: 3 });
 	});
+
+	test.skipIf(process.platform === "win32")(
+		"a timeout ends the run and the descendants that hold the pipes",
+		async () => {
+			const run = await runConfiguredSetupCommand(
+				root,
+				"sleep 9 & echo $!; wait",
+				300,
+			);
+			const pid = Number(run.stdout.trim());
+			expect(run).toMatchObject({
+				ok: false,
+				stderr: expect.stringContaining("timed out after 300ms"),
+			});
+			expect(run.durationMs).toBeLessThan(4000);
+			expect(pid).toBeGreaterThan(0);
+			await until(() => !alive(pid));
+		},
+		15_000,
+	);
 });

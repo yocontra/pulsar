@@ -4,6 +4,7 @@ import { basename, join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { RepoScript, ScriptRunResult } from "../http/wire.ts";
 import { fail } from "../rpc.ts";
+import { KILL_GRACE_MS, killGroup, OWN_GROUP } from "./process-group.ts";
 
 export type PackageManager = "bun" | "pnpm" | "yarn" | "npm";
 
@@ -271,6 +272,7 @@ function runBoundedCommand(
 			cwd,
 			stdio: ["ignore", "pipe", "pipe"],
 			env: process.env,
+			detached: OWN_GROUP,
 		});
 		const makeBuf = () => ({
 			text: "",
@@ -281,12 +283,20 @@ function runBoundedCommand(
 		const out = makeBuf();
 		const err = makeBuf();
 		let timedOut = false;
+		let killed = false;
 		let settled = false;
 
 		const timer = setTimeout(() => {
 			timedOut = true;
-			child.kill("SIGTERM");
-			setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+			killGroup(child, "SIGTERM");
+			setTimeout(() => {
+				if (settled) return;
+				killed = true;
+				killGroup(child, "SIGKILL");
+				// A descendant outside the group can hold the pipes, and then
+				// `close` does not come.
+				setTimeout(() => finish(null), KILL_GRACE_MS).unref();
+			}, 2000).unref();
 		}, timeoutMs);
 
 		child.stdout?.on("data", (chunk: Buffer) =>
@@ -300,6 +310,10 @@ function runBoundedCommand(
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
+			if (timedOut) {
+				child.stdout?.destroy();
+				child.stderr?.destroy();
+			}
 			const stderrText = timedOut
 				? `${err.text}${err.text ? "\n" : ""}Command timed out after ${timeoutMs}ms.`
 				: err.text;
@@ -315,6 +329,9 @@ function runBoundedCommand(
 		child.on("error", (error) => {
 			appendCapped(err, Buffer.from(error.message), maxBytes);
 			finish(null);
+		});
+		child.on("exit", (code) => {
+			if (killed) finish(code);
 		});
 		child.on("close", (code) => finish(code));
 	});

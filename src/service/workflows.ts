@@ -8,6 +8,7 @@ import { workflowsDir } from "../paths.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { writeFileAtomic } from "../util.ts";
+import { KILL_GRACE_MS, killGroup, OWN_GROUP } from "./process-group.ts";
 
 const EXTS = [".ts", ".mts", ".js", ".mjs"] as const;
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -143,6 +144,7 @@ export class WorkflowsService {
 					PULSAR_WORKFLOW_ARGS: JSON.stringify(args),
 				},
 				stdio: ["ignore", "pipe", "pipe"],
+				detached: OWN_GROUP,
 			});
 
 			const append = (cur: string, chunk: Buffer) => {
@@ -158,7 +160,10 @@ export class WorkflowsService {
 
 			const timer = setTimeout(() => {
 				timedOut = true;
-				child.kill("SIGKILL");
+				killGroup(child, "SIGKILL");
+				// A subprocess outside the group can hold the pipes, and then
+				// `close` does not come.
+				setTimeout(() => finish("timeout", null), KILL_GRACE_MS).unref?.();
 			}, timeoutMs);
 			timer.unref?.();
 
@@ -169,6 +174,10 @@ export class WorkflowsService {
 				if (settled) return;
 				settled = true;
 				clearTimeout(timer);
+				if (timedOut) {
+					child.stdout.destroy();
+					child.stderr.destroy();
+				}
 				const updated = this.store.updateWorkflowRun(id, {
 					status,
 					exitCode,
@@ -195,6 +204,9 @@ export class WorkflowsService {
 			child.on("error", (err) => {
 				stderr = append(stderr, Buffer.from(err.message));
 				finish("error", null);
+			});
+			child.on("exit", (code) => {
+				if (timedOut) finish("timeout", code ?? null);
 			});
 			child.on("close", (code) => {
 				finish(
