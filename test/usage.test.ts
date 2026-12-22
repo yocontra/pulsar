@@ -449,3 +449,27 @@ test("pi and omp backfill auxiliary entries without replaying assistant spend", 
 		});
 	}
 });
+
+test("Codex limits backfill ends when a line fills the whole read window", async () => {
+	const file = join(
+		rootsIn(dir).codex!,
+		"2026",
+		"11",
+		"20",
+		`rollout-x-${randomUUID()}.jsonl`,
+	);
+	write(file, [
+		...codexLines(T, "gpt-5.5", [[100, 0, 10]]),
+		JSON.stringify({ type: "response_item", payload: "x".repeat(300_000) }),
+	]);
+	await usage.scanner.scan();
+	store.db.exec("DELETE FROM meta WHERE key = 'usage.limitsBackfilled'");
+	const done = await Promise.race([
+		usage.scanner.scan().then(() => true),
+		new Promise<boolean>((r) => setTimeout(r, 2000, false)),
+	]);
+	expect([done, !!store.metaGet("usage.limitsBackfilled")]).toEqual([
+		true,
+		true,
+	]);
+});

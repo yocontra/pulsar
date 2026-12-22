@@ -364,8 +364,9 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 						if (rec) batch.answer(rec, f.harness);
 					}
 					if (f.harness !== "codex" || seen > 0 || from <= end - cap) break;
-					to = from + cut;
+					to = cut < buf.length ? from + cut : from;
 				}
+			} catch {
 			} finally {
 				await fh.close();
 			}
