@@ -22,8 +22,12 @@ import { step as transcriptStep } from "./transcript.ts";
 
 export interface SseDeps {
 	attention: () => W.AttentionList;
-	treeNodes: (group: W.TreeGroup, filter?: string) => W.TreeNode[];
-	childNodes: (id: string, filter?: string) => W.TreeNode[];
+	treeNodes: (
+		group: W.TreeGroup,
+		filter?: string,
+		sort?: W.TreeSort,
+	) => W.TreeNode[];
+	childNodes: (id: string, filter?: string, sort?: W.TreeSort) => W.TreeNode[];
 	row: (a: MockAgent) => W.AgentRow;
 	matching: (selector: string) => MockAgent[];
 	wakeTotals: (rows: MockAgent[]) => Record<W.Wake, number>;
@@ -85,8 +89,11 @@ const topicKey = (kind: TopicKind, ...args: string[]) =>
 function topicsOf(sub: W.Subscription): string[] {
 	const keys = [topicKey("attention")];
 	const filter = sub.window?.filter ?? "";
-	if (sub.window) keys.push(topicKey("tree", sub.window.group, filter));
-	for (const id of sub.expanded) keys.push(topicKey("children", id, filter));
+	const sort = sub.window?.sort ? [sub.window.sort] : [];
+	if (sub.window)
+		keys.push(topicKey("tree", sub.window.group, filter, ...sort));
+	for (const id of sub.expanded)
+		keys.push(topicKey("children", id, filter, ...sort));
 	if (sub.session)
 		keys.push(
 			topicKey("agent", sub.session),
@@ -185,14 +192,26 @@ export function compute(key: string): Computed | null {
 		case "tree":
 			return list(
 				"tree",
-				{ group: a, filter: b },
-				deps.treeNodes(a as W.TreeGroup, b || undefined),
+				{ group: a, filter: b, ...(c ? { sort: c } : {}) },
+				deps.treeNodes(
+					a as W.TreeGroup,
+					b || undefined,
+					(c || undefined) as W.TreeSort | undefined,
+				),
 			);
 		case "children":
 			return list(
 				"children",
-				{ nodeId: a, filter: b },
-				safe(() => deps.childNodes(a, b || undefined), []),
+				{ nodeId: a, filter: b, ...(c ? { sort: c } : {}) },
+				safe(
+					() =>
+						deps.childNodes(
+							a,
+							b || undefined,
+							(c || undefined) as W.TreeSort | undefined,
+						),
+					[],
+				),
 			);
 		case "agent": {
 			const ag = agentById.get(a);
