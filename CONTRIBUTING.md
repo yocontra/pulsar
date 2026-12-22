@@ -5,10 +5,14 @@ The daemon connects agents on a machine. The CLI, MCP servers, harness extension
 ## Setup
 
 ```bash
+mise install && hk install --mise   # pinned bun, node, hk and typos; git hooks
 bun install --frozen-lockfile
 bun run build    # build the CLI, extensions, and web app
-bun run check    # typecheck, lint, and run the tests
+bun run check    # typecheck (tsrs), lint (Biome), and run the tests
+bun run lint:type-aware   # type-aware oxlint, report-only for now
 ```
+
+The hk hooks only check. Before a commit they run typos and Biome on the staged files; before a push they run the typecheck and lint.
 
 `bun run test` runs each test file under `test/` and `web/test/` in its own `bun test` process, using half the cores locally. CI runs two files at a time because integration tests start additional processes. Set `PULSAR_TEST_JOBS` to choose a worker count.
 
