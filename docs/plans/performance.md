@@ -4,7 +4,7 @@
 
 Implemented, except fix 9.
 
-- **Fix 9 is dropped.** In a test with Claude Code 2.1.356, an async Stop hook never reported before `claude -p` exited. A synchronous one did.
+- **Fix 9 is dropped.** In a test with Claude Code 2.1.356, an async Stop hook never reported before `claude -p` exited (0 of 5 runs). A synchronous one always did (5 of 5).
 - **Fix 1:** a test launchd job ran at priority 31 with `ProcessType` and 20 without. The Windows setting is not tested on Windows.
 - **Fix 3:** a repeat pass over 60 omp processes took 0.14 s. The first pass, one process at a time, took 5.0 s.
 - **Fix 8:** the reduction depends on the session. It is about 40 times at 4 updates per second, but about 2.3 times for the audit's sample session, so the target of 10 times is not always met.
