@@ -18,7 +18,13 @@ function list(version: string, table: string): BuiltinList {
 			.trim()
 			.split("\n")
 			.map((row) => {
-				const [name = "", description = "", args, flag] = row.split("|");
+				// Args can contain "|" (`[on|off]`); only a last field after the
+				// args that is exactly "d" or "t" is the flag.
+				const [name = "", description = "", ...rest] = row.split("|");
+				const last = rest.at(-1);
+				const flag =
+					rest.length > 1 && (last === "d" || last === "t") ? last : undefined;
+				const args = (flag ? rest.slice(0, -1) : rest).join("|");
 				return {
 					name,
 					description,
