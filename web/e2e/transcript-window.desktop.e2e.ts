@@ -58,8 +58,12 @@ test("an open tool card stays open when an event arrives in a long turn", async 
 		ready: true,
 	});
 	const card = page.locator(".ds-tool", { hasText: "step-159" }).last();
-	await page.locator(".ds-work-group > summary").last().click();
-	await expect(card).toBeVisible();
+	// The group can render again while the page still loads, and then it is closed.
+	await expect(async () => {
+		if (!(await card.isVisible()))
+			await page.locator(".ds-work-group > summary").last().click();
+		await expect(card).toBeVisible({ timeout: 1000 });
+	}).toPass();
 	await expect.poll(() => fromEnd(page)).toBeLessThan(2);
 	if ((await card.getAttribute("data-state")) !== "open")
 		await card.locator(".ds-tool-head").click();
