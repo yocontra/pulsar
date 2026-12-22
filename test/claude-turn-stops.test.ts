@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import { claudeSessionHook } from "../src/hook.ts";
@@ -21,8 +21,15 @@ test("Claude Stop binds to parent session/PID/prompt and survives restart unless
 			agentRecord({ id, sessionId, pid, harness: "claude", status: "busy" }),
 		);
 	const sessionFile = join(home, "sessions", `${pid}.json`);
-	const writePidSession = (sid: string) =>
-		writeFile(sessionFile, JSON.stringify({ pid, sessionId: sid }));
+	// Each write gets a new mtime. The session cache keys on mtime, size and
+	// inode, and Windows can keep the same mtime for two fast writes of the
+	// same size, so the hook would read the old session.
+	let stamp = Date.now() / 1000;
+	const writePidSession = async (sid: string) => {
+		await writeFile(sessionFile, JSON.stringify({ pid, sessionId: sid }));
+		stamp += 1;
+		await utimes(sessionFile, stamp, stamp);
+	};
 	const hook = async (event: string, prompt: string, child?: string) => {
 		let response: unknown;
 		await claudeSessionHook(
