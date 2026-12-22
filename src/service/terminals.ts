@@ -30,7 +30,9 @@ import { clampInt } from "./util.ts";
 
 const DEFAULT_MAX_SESSIONS = 12;
 const DEFAULT_IDLE_TTL_MS = 30 * 60_000;
+const DEFAULT_ORPHAN_GRACE_MS = 60_000;
 const DEFAULT_SCROLLBACK_BYTES = 256 * 1024;
+const DEFAULT_MAX_LOG_BYTES = 4 * 1024 * 1024;
 const MAX_INPUT_BYTES = 16 * 1024;
 const DEFAULT_COLS = 100;
 const DEFAULT_ROWS = 28;
@@ -41,7 +43,10 @@ export interface TerminalManagerOptions {
 	useTmux?: boolean;
 	maxSessions?: number;
 	idleTtlMs?: number;
+	/** How long an attach terminal lives after its last stream goes away. */
+	orphanGraceMs?: number;
 	maxScrollbackBytes?: number;
+	maxLogBytes?: number;
 }
 
 export interface TerminalPollResult {
@@ -80,13 +85,25 @@ interface ManagedTerminal {
 	totalChars: number;
 	subscribers: Set<Subscriber>;
 	pty?: PtyHandle;
+	readingLog: boolean;
+	pollTimer?: ReturnType<typeof setInterval>;
+	orphanTimer?: ReturnType<typeof setTimeout>;
+	closeInternal: (exitCode?: number | null) => Promise<void>;
+}
+
+// One tmux pipe per pane: tmux keeps a single pipe for a pane, so all attach
+// terminals on the pane read the same log.
+interface PanePipe {
+	pane: string;
+	sessions: Set<ManagedTerminal>;
+	ready: Promise<void>;
+	started: boolean;
 	tempDir?: string;
 	logPath?: string;
 	logOffset: number;
-	readingLog: boolean;
+	reading: boolean;
 	watcher?: FSWatcher;
 	pollTimer?: ReturnType<typeof setInterval>;
-	closeInternal: (exitCode?: number | null) => Promise<void>;
 }
 
 function defaultShell(): string {
@@ -112,7 +129,11 @@ function toPublic(s: ManagedTerminal): TerminalSessionInfo {
 	};
 }
 
-function cleanupMedia(s: ManagedTerminal) {
+function cleanupMedia(s: {
+	pollTimer?: ReturnType<typeof setInterval>;
+	watcher?: FSWatcher;
+	tempDir?: string;
+}) {
 	if (s.pollTimer) {
 		clearInterval(s.pollTimer);
 		s.pollTimer = undefined;
@@ -130,9 +151,13 @@ function cleanupMedia(s: ManagedTerminal) {
 
 export class TerminalManager {
 	private readonly sessions = new Map<string, ManagedTerminal>();
+	private readonly pipes = new Map<string, PanePipe>();
+	private readonly pipeStops = new Map<string, Promise<unknown>>();
 	private readonly maxSessions: number;
 	private readonly idleTtlMs: number;
+	private readonly orphanGraceMs: number;
 	private readonly maxScrollbackBytes: number;
+	private readonly maxLogBytes: number;
 	private readonly tmuxOpts?: TmuxOptions;
 	private readonly useTmux: boolean;
 	private gcTimer: ReturnType<typeof setInterval> | null = null;
@@ -143,19 +168,16 @@ export class TerminalManager {
 		this.useTmux = opts.useTmux ?? true;
 		this.maxSessions = opts.maxSessions ?? DEFAULT_MAX_SESSIONS;
 		this.idleTtlMs = opts.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
+		this.orphanGraceMs = opts.orphanGraceMs ?? DEFAULT_ORPHAN_GRACE_MS;
 		this.maxScrollbackBytes =
 			opts.maxScrollbackBytes ?? DEFAULT_SCROLLBACK_BYTES;
+		this.maxLogBytes = opts.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
 	}
 
 	private ensureGc() {
 		if (this.gcTimer) return;
 		this.gcTimer = setInterval(() => {
-			const cutoff = Date.now() - this.idleTtlMs;
-			for (const s of [...this.sessions.values()]) {
-				if (s.lastActivityAt < cutoff && s.subscribers.size === 0) {
-					void this.disposeSession(s.id, null);
-				}
-			}
+			this.sweepIdle();
 			if (this.sessions.size === 0 && this.gcTimer) {
 				clearInterval(this.gcTimer);
 				this.gcTimer = null;
@@ -164,9 +186,36 @@ export class TerminalManager {
 		this.gcTimer.unref?.();
 	}
 
+	sweepIdle() {
+		const cutoff = Date.now() - this.idleTtlMs;
+		for (const s of [...this.sessions.values()]) {
+			if (s.lastActivityAt < cutoff && s.subscribers.size === 0) {
+				void this.disposeSession(s.id, null);
+			}
+		}
+	}
+
+	// Only the client moves `lastActivityAt`. Pane output does not, or an
+	// abandoned terminal on a busy pane is never collected.
+	private touch(s: ManagedTerminal) {
+		s.lastActivityAt = Date.now();
+		clearTimeout(s.orphanTimer);
+		s.orphanTimer = undefined;
+	}
+
+	private streamLeft(s: ManagedTerminal) {
+		this.touch(s);
+		if (s.mode !== "attach" || s.subscribers.size || this.orphanGraceMs <= 0)
+			return;
+		s.orphanTimer = setTimeout(() => {
+			if (this.sessions.get(s.id) === s && s.subscribers.size === 0)
+				void this.disposeSession(s.id, null);
+		}, this.orphanGraceMs);
+		s.orphanTimer.unref?.();
+	}
+
 	private appendChunk(s: ManagedTerminal, chunk: string) {
 		if (!chunk) return;
-		s.lastActivityAt = Date.now();
 		s.totalChars += chunk.length;
 		s.buffer += chunk;
 		if (s.buffer.length > this.maxScrollbackBytes) {
@@ -206,6 +255,7 @@ export class TerminalManager {
 		const s = this.sessions.get(termId);
 		if (!s) return;
 		this.sessions.delete(termId);
+		clearTimeout(s.orphanTimer);
 		this.markExit(s, exitCode);
 		try {
 			await s.closeInternal(exitCode);
@@ -288,7 +338,6 @@ export class TerminalManager {
 			buffer: "",
 			totalChars: 0,
 			subscribers: new Set(),
-			logOffset: 0,
 			readingLog: false,
 			closeInternal: async () => {},
 		};
@@ -362,35 +411,73 @@ export class TerminalManager {
 			s.buffer = normalized.slice(-this.maxScrollbackBytes);
 			s.totalChars = s.buffer.length;
 		}
+		let pipe = this.pipes.get(pane);
+		if (!pipe) {
+			const created: PanePipe = {
+				pane,
+				sessions: new Set(),
+				ready: Promise.resolve(),
+				started: false,
+				logOffset: 0,
+				reading: false,
+			};
+			created.ready = this.startPipe(created);
+			this.pipes.set(pane, created);
+			pipe = created;
+		}
+		const joined = pipe;
+		joined.sessions.add(s);
+		s.closeInternal = () => this.releasePipe(s, joined);
+		try {
+			await joined.ready;
+		} catch (err) {
+			await this.releasePipe(s, joined);
+			throw err;
+		}
+	}
+
+	private async startPipe(pipe: PanePipe) {
+		const { pane } = pipe;
+		await this.pipeStops.get(pane);
 		const dir = await mkdtemp(join(tmpdir(), "pulsar-term-"));
 		const logPath = join(dir, "pty.log");
 		await writeFile(logPath, "", { mode: 0o600 });
-		s.tempDir = dir;
-		s.logPath = logPath;
-		s.logOffset = 0;
+		pipe.tempDir = dir;
+		pipe.logPath = logPath;
 
+		// `pipe-pane -o` only toggles: with a stale pipe on the pane it closes
+		// that pipe and opens none. Close first, so that this call opens one.
+		await pipePaneStop(pane, this.tmuxOpts).catch(() => {});
 		const piped = await pipePaneStart(pane, logPath, this.tmuxOpts);
-		if (!piped.ok) {
-			await rm(dir, { recursive: true, force: true });
-			fail("unreachable", `Could not stream pane: ${piped.error}`);
-		}
+		if (!piped.ok) fail("unreachable", `Could not stream pane: ${piped.error}`);
+		pipe.started = true;
 
 		let aliveTicks = 0;
 		const logDecoder = new StringDecoder("utf8");
 		const flush = async () => {
-			if (s.readingLog || !s.alive || !s.logPath) return;
-			s.readingLog = true;
+			if (pipe.reading || !pipe.logPath) return;
+			pipe.reading = true;
 			try {
-				const st = await stat(s.logPath).catch(() => null);
-				if (st && st.size > s.logOffset) {
-					const fh = await open(s.logPath, "r");
+				const st = await stat(pipe.logPath).catch(() => null);
+				if (st && st.size > pipe.logOffset) {
+					const fh = await open(pipe.logPath, "r+");
 					try {
-						const toRead = Math.min(st.size - s.logOffset, 64 * 1024);
+						const toRead = Math.min(st.size - pipe.logOffset, 64 * 1024);
 						const buf = Buffer.allocUnsafe(toRead);
-						const { bytesRead } = await fh.read(buf, 0, toRead, s.logOffset);
+						const { bytesRead } = await fh.read(buf, 0, toRead, pipe.logOffset);
 						if (bytesRead > 0) {
-							s.logOffset += bytesRead;
-							this.appendChunk(s, logDecoder.write(buf.subarray(0, bytesRead)));
+							pipe.logOffset += bytesRead;
+							const chunk = logDecoder.write(buf.subarray(0, bytesRead));
+							for (const s of pipe.sessions)
+								if (s.alive) this.appendChunk(s, chunk);
+						}
+						// tmux appends, so an empty file is a valid place to continue.
+						if (
+							pipe.logOffset >= this.maxLogBytes &&
+							(await fh.stat()).size === pipe.logOffset
+						) {
+							await fh.truncate(0);
+							pipe.logOffset = 0;
 						}
 					} finally {
 						await fh.close();
@@ -399,28 +486,48 @@ export class TerminalManager {
 					aliveTicks += 1;
 					if (aliveTicks % 8 === 0) {
 						const pid = await panePid(pane, this.tmuxOpts);
-						if (!pid) this.markExit(s, 0);
+						if (!pid) {
+							for (const s of pipe.sessions) this.markExit(s, 0);
+							this.dropPipe(pipe);
+						}
 					}
 				}
 			} catch {
 			} finally {
-				s.readingLog = false;
+				pipe.reading = false;
 			}
 		};
 
 		try {
-			s.watcher = watch(dir, () => void flush());
-			s.watcher.on("error", (err) => {
+			pipe.watcher = watch(dir, () => void flush());
+			pipe.watcher.on("error", (err) => {
 				daemonLog(`terminal watcher error: ${String(err)}`);
 			});
 		} catch {}
-		s.pollTimer = setInterval(() => void flush(), 120);
-		s.pollTimer.unref?.();
+		pipe.pollTimer = setInterval(() => void flush(), 120);
+		pipe.pollTimer.unref?.();
+	}
 
-		s.closeInternal = async () => {
-			await pipePaneStop(pane, this.tmuxOpts).catch(() => {});
-			cleanupMedia(s);
-		};
+	private dropPipe(pipe: PanePipe) {
+		if (this.pipes.get(pipe.pane) === pipe) this.pipes.delete(pipe.pane);
+		pipe.logPath = undefined;
+		cleanupMedia(pipe);
+	}
+
+	// Stop the tmux pipe only when the last terminal on the pane goes away.
+	private async releasePipe(s: ManagedTerminal, pipe: PanePipe) {
+		if (!pipe.sessions.delete(s) || pipe.sessions.size) return;
+		this.dropPipe(pipe);
+		// A newer record for this pane owns the tmux pipe now.
+		if (!pipe.started || this.pipes.has(pipe.pane)) return;
+		const stop = pipePaneStop(pipe.pane, this.tmuxOpts)
+			.catch(() => {})
+			.finally(() => {
+				if (this.pipeStops.get(pipe.pane) === stop)
+					this.pipeStops.delete(pipe.pane);
+			});
+		this.pipeStops.set(pipe.pane, stop);
+		await stop;
 	}
 
 	private async startPtyShell(
@@ -474,7 +581,8 @@ export class TerminalManager {
 		ownerLogin: string,
 	): TerminalPollResult {
 		const s = this.getOwned(termId, ownerLogin);
-		s.lastPoll = s.lastActivityAt = Date.now();
+		this.touch(s);
+		s.lastPoll = s.lastActivityAt;
 		const baseOffset = s.totalChars - s.buffer.length;
 		const chunk =
 			cursor <= baseOffset ? s.buffer : s.buffer.slice(cursor - baseOffset);
@@ -497,7 +605,7 @@ export class TerminalManager {
 		}
 		const s = this.getOwned(termId, ownerLogin);
 		if (!s.alive) fail("gone", "Terminal session has already exited.");
-		s.lastActivityAt = Date.now();
+		this.touch(s);
 		if (s.tmuxPane) {
 			const res = await sendRawBytes(s.tmuxPane, data, {
 				...this.tmuxOpts,
@@ -531,7 +639,7 @@ export class TerminalManager {
 		const s = this.getOwned(termId, ownerLogin);
 		s.cols = c;
 		s.rows = r;
-		s.lastActivityAt = Date.now();
+		this.touch(s);
 		if (s.tmuxPane && s.alive && !s.expectedPid)
 			await resizePane(s.tmuxPane, c, r, this.tmuxOpts);
 		else if (s.pty && s.alive) s.pty.resize(c, r);
@@ -571,6 +679,7 @@ export class TerminalManager {
 				if (sub) {
 					s.subscribers.delete(sub);
 					sub = null;
+					this.streamLeft(s);
 				}
 				if (ping) {
 					clearInterval(ping);
@@ -585,6 +694,7 @@ export class TerminalManager {
 					else finish("exit", { exitCode: ev.exitCode ?? null });
 				};
 				s.subscribers.add(sub);
+				this.touch(s);
 				ping = setInterval(() => raw(": ping\n\n"), SSE_PING_MS);
 				ping.unref?.();
 			},

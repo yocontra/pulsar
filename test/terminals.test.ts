@@ -332,6 +332,114 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		await rig.service.closeTerminal(user, sh.id);
 	});
 
+	async function tmuxRig(terminals: Record<string, unknown> = {}) {
+		try {
+			await execFileAsync("tmux", ["-V"]);
+		} catch {
+			return null;
+		}
+		const ws = mkWs("pulsar-term-tmux-"),
+			socket = `pulsar-term-test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+			rig = createServiceRig({
+				service: {
+					launch: { tmux: { socket } },
+					terminals: { tmux: { socket }, useTmux: true, ...terminals },
+				},
+			});
+		cleanups.push(async () => {
+			rig.close();
+			await execFileAsync("tmux", ["-L", socket, "kill-server"]).catch(
+				() => {},
+			);
+		});
+		const started = await newSession("agent-live", ws, ["/bin/sh"], {
+			socket,
+			width: 100,
+			height: 30,
+		});
+		if (!started.ok) return null;
+		const { agent } = rig.attachExtension({
+			sessionId: "s_tmux_shared",
+			name: "claude@tmux",
+			cwd: ws,
+		});
+		agent.meta.tmux = started.pane;
+		const open = async () =>
+				(await rig.service.openTerminal(user, agent.id, { mode: "attach" }))
+					.terminal,
+			seen = (id: string, text: string) =>
+				until(
+					() =>
+						rig.service.terminals
+							.pollLocal(id, 0, user.login)
+							.chunk.includes(text),
+					5000,
+				);
+		return { rig, open, seen };
+	}
+
+	test("attach terminals on one pane share the tmux pipe until the last one closes", async () => {
+		const t = await tmuxRig();
+		if (!t) return;
+		const a = await t.open(),
+			b = await t.open();
+		await t.rig.service.writeTerminal(user, a.id, "echo both-$((40+2))\r");
+		await Promise.all([t.seen(a.id, "both-42"), t.seen(b.id, "both-42")]);
+
+		await t.rig.service.closeTerminal(user, b.id);
+		await t.rig.service.writeTerminal(user, a.id, "echo left-$((40+3))\r");
+		await t.seen(a.id, "left-43");
+
+		const c = await t.open();
+		await t.rig.service.closeTerminal(user, a.id);
+		await t.rig.service.writeTerminal(user, c.id, "echo last-$((40+4))\r");
+		await t.seen(c.id, "last-44");
+	});
+
+	test("abandoned attach terminals are collected while the pane prints and the pipe log stays capped", async () => {
+		const t = await tmuxRig({
+			idleTtlMs: 400,
+			orphanGraceMs: 150,
+			maxLogBytes: 2048,
+		});
+		if (!t) return;
+		const terminals = t.rig.service.terminals,
+			count = async () => (await terminals.list(user.login)).length;
+
+		const idle = await t.open();
+		await t.rig.service.writeTerminal(
+			user,
+			idle.id,
+			"while :; do printf 'tick-%s-%0300d\\n' $((40+5)) 0; sleep 0.05; done &\r",
+		);
+		await t.seen(idle.id, "tick-45");
+		const before = terminals.pollLocal(idle.id, 0, user.login).cursor;
+		// Output passes the log cap several times and still arrives.
+		await until(
+			() => terminals.pollLocal(idle.id, 0, user.login).cursor - before > 8192,
+			8000,
+		);
+		await new Promise((r) => setTimeout(r, 700));
+		terminals.sweepIdle();
+		await until(async () => (await count()) === 0, 2000);
+
+		// A viewer that leaves and does not return loses its session soon.
+		const left = await t.open();
+		await readSseUntil(t.rig.service.streamTerminal(user, left.id), (b) =>
+			b.includes("event: ready"),
+		);
+		await until(async () => (await count()) === 0, 2000);
+
+		// A viewer that still uses the session keeps it.
+		const kept = await t.open();
+		await readSseUntil(t.rig.service.streamTerminal(user, kept.id), (b) =>
+			b.includes("event: ready"),
+		);
+		terminals.pollLocal(kept.id, 0, user.login);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(await count()).toBe(1);
+	});
+
 	test("tmux-free shell uses a real POSIX PTY with TTY detection and SIGWINCH resize", async () => {
 		if (process.platform === "win32") return;
 		const ws = mkWs("pulsar-term-pty-");
