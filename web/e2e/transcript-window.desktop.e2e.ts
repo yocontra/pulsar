@@ -7,6 +7,9 @@ const scroller = (p: Page) => p.locator(".ds-scroller > div").first();
 const fromEnd = (p: Page) =>
 	scroller(p).evaluate((s) => s.scrollHeight - s.scrollTop - s.clientHeight);
 
+/** This mock session stays idle, and the mock adds no turns to it by itself. */
+const STILL = "fixture=blocks";
+
 /** Serves one transcript page to each read. The live stream stays real. */
 async function servePage(page: Page, events: () => TranscriptEvent[]) {
 	await page.route(/\/api\/v1\/agents\/[^/]+\/transcript(\?|$)/, (route) =>
@@ -54,23 +57,18 @@ test("an open tool card stays open when an event arrives in a long turn", async 
 		] as TranscriptEvent[];
 	}).flat();
 	await servePage(page, () => turn);
-	const id = await openAgent(page, request, "status=idle machine=edge-19", {
+	const id = await openAgent(page, request, STILL, {
 		ready: true,
 	});
 	const card = page.locator(".ds-tool", { hasText: "step-159" }).last();
-	// The group can render again while the page still loads, and then it is
-	// closed. Each step is short and the block repeats until the card is open
-	// at the end of the list in one pass.
-	const group = page.locator(".ds-work-group", { has: card }).last();
-	await expect(async () => {
-		if (!(await card.isVisible()))
-			await group.locator("> summary").click({ timeout: 1000 });
-		await expect(card).toBeVisible({ timeout: 1000 });
-		if ((await card.getAttribute("data-state", { timeout: 1000 })) !== "open")
-			await card.locator(".ds-tool-head").click({ timeout: 1000 });
-		await expect(card).toHaveAttribute("data-state", "open", { timeout: 1000 });
-		expect(await fromEnd(page)).toBeLessThan(2);
-	}).toPass();
+	// The cards show without a group for a moment while the page loads.
+	const group = page.locator(".ds-work-group", { has: card });
+	await group.locator(":scope > summary").click();
+	await expect(group).toHaveAttribute("open");
+	await expect.poll(() => fromEnd(page)).toBeLessThan(2);
+	if ((await card.getAttribute("data-state")) !== "open")
+		await card.locator(".ds-tool-head").click();
+	await expect(card).toHaveAttribute("data-state", "open");
 	await card.evaluate((el) => el.setAttribute("data-e2e-same", ""));
 
 	const text = `after ${Date.now().toString(36)}`;
@@ -88,7 +86,7 @@ test("a transcript that shrinks after a scroll-up still shows its messages", asy
 	const from = Date.now() - 3_600_000;
 	let events = texts("old", 400, from);
 	await servePage(page, () => events);
-	await openAgent(page, request, "status=idle machine=edge-19", {
+	await openAgent(page, request, STILL, {
 		ready: true,
 	});
 	const conversation = page.locator(".transcript");
