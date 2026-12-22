@@ -198,6 +198,7 @@ describe("turn rules, CatchUp, notifications & pushes", () => {
 					requested.push(id);
 					return { available: true, events: snapshot, cursor: null };
 				},
+				source: async () => null,
 			},
 			f2Store = new Store(":memory:");
 		cleanups.push(() => f2Store.close());

@@ -10,6 +10,8 @@ import type { Transcripts } from "./transcripts.ts";
 import { startsTurn, summarizeTurn } from "./turn-summary.ts";
 
 const REFRESH_MS = 60_000;
+// A poll source has no revision to compare.
+const POLL_REFRESH_MS = 30 * 60_000;
 const UNKNOWN_SETTLE_MS = 5_000;
 const SEED_BATCH = 64;
 const SCAN_PAGES = 3;
@@ -74,6 +76,9 @@ export function catchUpConversation(agent: Agent): string {
 		: (archiveAddress(agent) ?? agent.id);
 }
 
+type Source = Pick<Transcripts, "page" | "source">;
+type Settled = { at: number; revision?: string };
+
 type StoredTurn = CatchUpItem & { resultAt?: number };
 
 const parseTurn = (v: unknown) => JSON.parse(String(v)) as StoredTurn;
@@ -81,6 +86,10 @@ const parseTurn = (v: unknown) => JSON.parse(String(v)) as StoredTurn;
 export class CatchUp {
 	private seeding: Promise<void> | null = null;
 	private readonly refreshed = new Map<string, number>();
+	// Finished conversations whose last scan read everything. Kept in memory, so
+	// each process scans every conversation at least once.
+	private readonly settled = new Map<string, Settled>();
+	private readonly starts = new Map<string, Settled>();
 	private readonly unavailable = new Map<string, string>();
 	private readonly store: Store;
 	private readonly now: () => number;
@@ -123,14 +132,14 @@ export class CatchUp {
 		failed = false,
 		conversation?: string,
 	) {
-		this.save(
-			agent,
-			conversation ?? catchUpConversation(agent),
-			at,
-			summary,
-			failed,
-			false,
-		);
+		const id = conversation ?? catchUpConversation(agent);
+		this.unsettle(id);
+		this.save(agent, id, at, summary, failed, false);
+	}
+
+	private unsettle(id: string) {
+		this.settled.delete(id);
+		this.starts.delete(id);
 	}
 
 	private save(
@@ -218,11 +227,7 @@ export class CatchUp {
 		);
 	}
 
-	async seed(
-		agents: Agent[],
-		transcripts: Pick<Transcripts, "page">,
-		as: Principal,
-	) {
+	async seed(agents: Agent[], transcripts: Source, as: Principal) {
 		if (this.seeding) return this.seeding;
 		const now = this.now();
 		const candidates = new Map<string, Candidate>();
@@ -250,9 +255,13 @@ export class CatchUp {
 				status: "gone",
 			});
 		}
-		const due = [...candidates].filter(
-			([id]) => now - (this.refreshed.get(id) ?? -Infinity) >= REFRESH_MS,
-		);
+		const due = [...candidates].filter(([id, agent]) => {
+			if (agent.status !== "gone") this.unsettle(id);
+			const settled = this.settled.get(id);
+			if (settled && !settled.revision && now - settled.at < POLL_REFRESH_MS)
+				return false;
+			return now - (this.refreshed.get(id) ?? -Infinity) >= REFRESH_MS;
+		});
 		if (!due.length) return;
 		const pending = due.slice(0, SEED_BATCH);
 		const worker = async () => {
@@ -260,10 +269,14 @@ export class CatchUp {
 				const [id, agent] = entry;
 				const status = await this.scan(agent, id, transcripts, as, now);
 				if (status !== "more") {
+					this.starts.delete(id);
 					this.refreshed.delete(id);
 					this.refreshed.set(id, this.now());
-					if (this.refreshed.size > 10_000)
-						this.refreshed.delete(this.refreshed.keys().next().value!);
+					if (this.refreshed.size > 10_000) {
+						const oldest = this.refreshed.keys().next().value!;
+						this.refreshed.delete(oldest);
+						this.settled.delete(oldest);
+					}
 				}
 			}
 		};
@@ -278,11 +291,26 @@ export class CatchUp {
 	private async scan(
 		agent: Candidate,
 		id: string,
-		transcripts: Pick<Transcripts, "page">,
+		transcripts: Source,
 		as: Principal,
 		now: number,
 	): Promise<"done" | "more"> {
+		const target = splitAddress(agent.id) ? id : agent.id;
 		const state = this.checkpoint(id);
+		if (agent.status === "gone") {
+			const source = await transcripts.source(target, true).catch(() => null);
+			const revision = source?.kind === "file" ? source.revision : undefined;
+			if (revision && this.settled.get(id)?.revision === revision)
+				return "done";
+			// A scan can take more than one call. Only the state from before its
+			// first page shows that it read everything, and a scan that began while
+			// the agent was busy left out the newest turn.
+			if (!state.scan || (state.scan.cursor === null && !state.scan.skip)) {
+				if (source) this.starts.set(id, { at: now, revision });
+				else this.starts.delete(id);
+			}
+		}
+		this.settled.delete(id);
 		const firstKnown = state.covered
 			? undefined
 			: this.store.one(
@@ -306,7 +334,6 @@ export class CatchUp {
 		};
 		if (floor && !state.scan)
 			this.writeCheckpoint(id, agent, { ...state, scan });
-		const target = splitAddress(agent.id) ? id : agent.id;
 		try {
 			for (let i = 0; i < SCAN_PAGES; i++) {
 				const page = await transcripts.page(target, scan.cursor, as);
@@ -410,6 +437,8 @@ export class CatchUp {
 							incomplete: true,
 						}),
 					});
+					const start = this.starts.get(id);
+					if (start && !next) this.settled.set(id, start);
 					return next ? "more" : "done";
 				}
 				if (scan.seen.includes(page.cursor) || scan.cursor === page.cursor)
