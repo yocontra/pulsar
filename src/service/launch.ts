@@ -963,6 +963,14 @@ export class Launches {
 			!(await this.setupWorktree(run, user, worktree, profileSetupCmd))
 		)
 			return;
+		// The worktree has only the folders of the base commit. tmux starts the
+		// shell in a fallback folder when the folder is missing.
+		if (worktree && !(await stat(s.cwd).catch(() => null))?.isDirectory())
+			return this.fail(
+				run,
+				user,
+				`The folder ${relative(worktree.path, s.cwd)} is not in ${worktree.base}, so the worktree does not have it.`,
+			);
 		const { model, effort } = run.params;
 		const configured = !!(model || effort);
 		const args = configured

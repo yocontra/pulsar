@@ -335,6 +335,24 @@ describe.skipIf(!HAS_TMUX)(
 			using _r = reg(await wait(wt, "waiting", 8000));
 			expect(git(wtPath, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/x");
 			await wait(wt, "done");
+
+			// A subfolder that the base commit does not have is not in the worktree.
+			mkdirSync(join(repo, "scratch"));
+			const lost = await lh(
+				lp({
+					cwd: join(repo, "scratch"),
+					workspace: "worktree",
+					branch: "feat/y",
+				}),
+			);
+			try {
+				expect(await wait(lost, "failed", 8000)).toMatchObject({
+					agentId: null,
+					error: expect.stringContaining("scratch"),
+				});
+			} finally {
+				kill(lost.session);
+			}
 		});
 
 		test("relay ACLs, partition follow, settings verification & HTTP launch SSE", async () => {
