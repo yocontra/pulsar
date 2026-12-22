@@ -128,6 +128,41 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		]).toEqual([true, true]);
 	});
 
+	test("rooms.create on an existing room keeps the fields it does not send", async () => {
+		const { service, store, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
+		const ext = (sessionId: string, name: string) =>
+				attachExtension({ sessionId, name, cwd: process.cwd() }),
+			coord = ext("s_keep_coord", "keep-coord"),
+			worker = ext("s_keep_worker", "keep-worker"),
+			create = async (p: Record<string, unknown>) =>
+				(
+					(await service.handle(coord.caller, "rooms.create", {
+						slug: "keep-swarm",
+						...p,
+					})) as { room: RoomSummary }
+				).room;
+		await create({ title: "My Swarm", kind: "swarm", goal: "Ship it" });
+		const updated = await create({ members: [`agent:${worker.agent.id}`] });
+		expect([updated.title, updated.kind, updated.goal]).toEqual([
+			"My Swarm",
+			"swarm",
+			"Ship it",
+		]);
+		expect([
+			store.getRoomMember("keep-swarm", coord.agent.id)?.role,
+			store.getRoomMember("keep-swarm", worker.agent.id)?.role,
+		]).toEqual(["coordinator", "worker"]);
+		expect((await create({ goal: null })).goal ?? null).toBeNull();
+		store.archiveRoom("keep-swarm");
+		const renamed = await create({ title: "Renamed" });
+		expect([renamed.title, renamed.kind, renamed.archived]).toEqual([
+			"Renamed",
+			"swarm",
+			false,
+		]);
+	});
+
 	test(
 		"MCP room tools, wait after_now/since_seq/wake, and bare inbox",
 		() =>

@@ -268,25 +268,40 @@ export class RoomService {
 		},
 	): Promise<RoomSummary> {
 		const slug = normalizeRoomSlug(params.slug);
-		if (params.createOnly && this.d.store.getRoom(slug))
+		const existing = this.d.store.getRoom(slug);
+		if (params.createOnly && existing)
 			fail(
 				"conflict",
 				"This group address is already in use. Choose another slug.",
 			);
-		const kind: RoomKind = params.kind ?? "room";
-		const { room, created } = this.d.store.upsertRoom({
-			slug,
-			title: params.title?.trim() || defaultTitle(slug),
-			goal: params.goal !== undefined ? params.goal?.trim() || null : null,
-			kind,
-			createdBy: sender.id,
-			createdByName: sender.name,
-		});
-		this.upsertMember(
-			slug,
-			sender,
-			this.roleForSender(sender, kind === "swarm"),
-		);
+		const goal =
+			params.goal !== undefined ? params.goal?.trim() || null : undefined;
+		const created = !existing;
+		const room = existing
+			? this.d.store.updateRoom(
+					slug,
+					defined({
+						title: params.title?.trim() || undefined,
+						goal,
+						kind: params.kind,
+						archived: false,
+					}),
+				)!
+			: this.d.store.upsertRoom({
+					slug,
+					title: params.title?.trim() || defaultTitle(slug),
+					goal: goal ?? null,
+					kind: params.kind ?? "room",
+					createdBy: sender.id,
+					createdByName: sender.name,
+				}).room;
+		const kind = room.kind;
+		if (created || !this.d.store.getRoomMember(slug, sender.id))
+			this.upsertMember(
+				slug,
+				sender,
+				this.roleForSender(sender, kind === "swarm"),
+			);
 		if (params.members?.length)
 			await this.addSpecsToRoom(
 				slug,
