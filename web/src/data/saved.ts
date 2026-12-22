@@ -15,6 +15,9 @@ const ACCOUNT = "pulsar.cache.account.v1";
 const TTL = 7 * 86400000;
 const LIMIT = 24 * 1024 * 1024;
 const TABLE = "resources";
+const SAVE_MS = 250;
+// A live transcript changes many times a minute, and each save writes all of it.
+const TRANSCRIPT_SAVE_MS = 10_000;
 // Only cache personal reads. Never persist proof, approval, or session data.
 const reads = new Set([
 	"rooms",
@@ -142,7 +145,27 @@ export async function startSaved(client: QueryClient) {
 		if (identity && (!hello.peek() || ownerOf(hello.peek()) !== identity))
 			hello.value = saved.host;
 	}
+	const pending = new Map<
+		string,
+		{ timer: ReturnType<typeof setTimeout>; save: () => void }
+	>();
+	const drop = (hash: string) => {
+		clearTimeout(pending.get(hash)?.timer);
+		pending.delete(hash);
+	};
+	const flush = () => {
+		for (const [hash, { save }] of [...pending]) {
+			drop(hash);
+			save();
+		}
+	};
+	addEventListener("pagehide", flush);
+	document.addEventListener("visibilitychange", () => {
+		if (document.hidden) flush();
+	});
 	const forget = () => {
+		// The same operator can come back before a timer ends.
+		for (const hash of [...pending.keys()]) drop(hash);
 		identity = null;
 		removeStorage(ACCOUNT);
 		clearSnapshot();
@@ -156,9 +179,10 @@ export async function startSaved(client: QueryClient) {
 			});
 		}
 	});
-	const saving = new Set<string>();
+	const savedAt = new WeakMap<object, number>();
 	const cache = client.getQueryCache();
 	cache.subscribe((event) => {
+		if (event.type === "removed") drop(event.query.queryHash);
 		if (event.type !== "updated") return;
 		const q = event.query;
 		const { data, status, error } = q.state;
@@ -167,6 +191,7 @@ export async function startSaved(client: QueryClient) {
 			error instanceof ApiError &&
 			[401, 403, 404].includes(error.status)
 		) {
+			drop(q.queryHash);
 			db?.transaction(TABLE, "readwrite")
 				.objectStore(TABLE)
 				.delete(JSON.stringify(q.queryKey));
@@ -197,22 +222,17 @@ export async function startSaved(client: QueryClient) {
 			!owner ||
 			!db ||
 			!reads.has(String(q.queryKey[0])) ||
-			saving.has(q.queryHash)
+			pending.has(q.queryHash)
 		)
 			return;
-		saving.add(q.queryHash);
 		// Coalesce streamed deltas, and never write a local optimistic bubble.
-		setTimeout(() => {
-			saving.delete(q.queryHash);
-			if (
-				owner !== identity ||
-				q.state.status !== "success" ||
-				cache.get(q.queryHash) !== q
-			)
-				return;
+		const save = () => {
+			// A refetch that failed keeps the data. Lost access drops this save.
+			if (owner !== identity || q.state.data === undefined) return;
 			try {
 				const data = savedData(q.queryKey, q.state.data);
 				if (data === undefined) return;
+				savedAt.set(q, Date.now());
 				put({
 					key: q.queryKey,
 					owner,
@@ -221,7 +241,22 @@ export async function startSaved(client: QueryClient) {
 					size: JSON.stringify(data).length * 2,
 				});
 			} catch {}
-		}, 250);
+		};
+		// A throttle, not a debounce: a busy session must still save.
+		const wait =
+			q.queryKey[0] === "transcript"
+				? (savedAt.get(q) ?? 0) + TRANSCRIPT_SAVE_MS - Date.now()
+				: 0;
+		pending.set(q.queryHash, {
+			save,
+			timer: setTimeout(
+				() => {
+					pending.delete(q.queryHash);
+					save();
+				},
+				Math.min(TRANSCRIPT_SAVE_MS, Math.max(SAVE_MS, wait)),
+			),
+		});
 	});
 	try {
 		db = await open();
