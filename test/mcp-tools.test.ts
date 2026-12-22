@@ -4,6 +4,7 @@ import {
 	describe,
 	expect,
 	setDefaultTimeout,
+	spyOn,
 	test,
 } from "bun:test";
 import { execFile } from "node:child_process";
@@ -12,8 +13,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { runWorkflowCommand } from "../src/cli/workflows.ts";
 import { DaemonClient } from "../src/client.ts";
 import type { Daemon } from "../src/daemon.ts";
+import { registerCoordinationTools } from "../src/mcp/coordination.ts";
+import type { McpToolCtx, PulsarToolSession } from "../src/mcp/shared.ts";
 import {
 	type DeliveredMessage,
 	type Message,
@@ -280,5 +284,90 @@ describe("MCP tools, respond, await_reply & identity", () => {
 		expect((await aw.call("set_identity")).text).toContain(
 			`handed-off: to ${c2.rawId}`,
 		);
+	});
+});
+
+describe("workflow runs outlast the default RPC timeout", () => {
+	// The daemon holds `workflows.run` until the script ends (120 s limit).
+	const DAEMON_LIMIT_MS = 120_000;
+	const run = {
+		id: "wr_1",
+		name: "slow",
+		status: "ok",
+		exitCode: 0,
+		stdout: "done",
+		stderr: "",
+	};
+	type LaneRun = (
+		s: PulsarToolSession,
+		a: { action: string; workflow?: string },
+	) => Promise<{ content: { text: string }[] }>;
+	const laneTool = () => {
+		let lane: LaneRun | undefined;
+		registerCoordinationTools({
+			tool: (name: string, _def: unknown, fn: unknown) => {
+				if (name === "lane") lane = fn as LaneRun;
+			},
+			withInboxNote: async (_s: unknown, body: string) => ({
+				content: [{ type: "text" as const, text: body }],
+			}),
+		} as unknown as McpToolCtx);
+		return lane!;
+	};
+
+	test("lane action=run_workflow", async () => {
+		const timeouts: (number | undefined)[] = [];
+		const session = (
+			call: (timeoutMs?: number) => unknown,
+		): PulsarToolSession => ({
+			me: null,
+			call: (async (_m: string, _p: unknown, timeoutMs?: number) =>
+				call(timeoutMs)) as PulsarToolSession["call"],
+		});
+		const ok = await laneTool()(
+			session((t) => {
+				timeouts.push(t);
+				return { run };
+			}),
+			{ action: "run_workflow", workflow: "slow" },
+		);
+		expect(ok.content[0]!.text).toContain("workflow:slow (wr_1) -> ok");
+		expect(timeouts[0]).toBeGreaterThan(DAEMON_LIMIT_MS);
+
+		const late = laneTool()(
+			session((t) => {
+				throw new Error(
+					`Pulsar daemon did not answer workflows.run in ${t} ms`,
+				);
+			}),
+			{ action: "run_workflow", workflow: "slow" },
+		);
+		await expect(late).rejects.toThrow(/action=workflows/);
+	});
+
+	test("pulsar workflow run", async () => {
+		const timeouts: (number | undefined)[] = [];
+		const real = DaemonClient.prototype.call;
+		const call = spyOn(DaemonClient.prototype, "call");
+		const log = spyOn(console, "log").mockImplementation(() => {});
+		try {
+			call.mockImplementation(function (
+				this: DaemonClient,
+				method: string,
+				params?: unknown,
+				timeoutMs?: number,
+			) {
+				if (method !== "workflows.run")
+					return real.call(this, method, params, timeoutMs);
+				timeouts.push(timeoutMs);
+				return Promise.resolve({ run });
+			} as never);
+			await runWorkflowCommand(["run", "slow"]);
+		} finally {
+			call.mockRestore();
+			log.mockRestore();
+		}
+		expect(timeouts).toHaveLength(1);
+		expect(timeouts[0]).toBeGreaterThan(DAEMON_LIMIT_MS);
 	});
 });

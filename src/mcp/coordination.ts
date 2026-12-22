@@ -20,6 +20,10 @@ import { schema as $ } from "../mcp-server.ts";
 import { defined } from "../util.ts";
 import type { McpToolCtx } from "./shared.ts";
 
+// The daemon holds `workflows.run` until the script ends (120 s limit), so
+// the call must wait longer than the 30 s RPC default.
+const WORKFLOW_RUN_TIMEOUT_MS = 130_000;
+
 function formatClaimResult(
 	slug: string,
 	task: LaneTaskInfo | null,
@@ -356,10 +360,19 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						const args = a.args_json?.trim()
 							? (JSON.parse(a.args_json) as Record<string, unknown>)
 							: {};
-						const r = await s.call<{ run: WorkflowRunInfo }>("workflows.run", {
-							name,
-							args,
-						});
+						const r = await s
+							.call<{ run: WorkflowRunInfo }>(
+								"workflows.run",
+								{ name, args },
+								WORKFLOW_RUN_TIMEOUT_MS,
+							)
+							.catch((e: Error) => {
+								if (!e.message.includes("did not answer workflows.run"))
+									throw e;
+								throw new Error(
+									`workflow:${name} gave no result in ${WORKFLOW_RUN_TIMEOUT_MS / 1000} s and can still be running. Do not start it again; read its result with lane action=workflows.`,
+								);
+							});
 						const out = r.run.stdout.trim() || r.run.stderr.trim();
 						return `workflow:${r.run.name} (${r.run.id}) -> ${r.run.status} (exit ${r.run.exitCode ?? "?"})${out ? `\n${out.slice(0, 2000)}` : ""}`;
 					}
