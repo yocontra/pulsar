@@ -153,6 +153,67 @@ test("FTS5, query/snippet/score, redaction, engines & version bump", async () =>
 	});
 });
 
+test("FTS5 finds words that folding changes, also after one rebuild of an old index", async () => {
+	const texts = ["открой файл", "검색 결과", "κείμενο εδώ", "ещё résumé"],
+		terms = ["файл", "검색", "κείμενο", "ещё", "résumé"],
+		hits = (idx: MessageIndex) =>
+			terms.map((t) => idx.find(q(t)).map((d) => d.eventId));
+	await withStore(async (store) => {
+		const idx = new MessageIndex(store.db, { engine: "fts5" });
+		idx.upsert(texts.map((t, i) => doc(`e${i}`, t)));
+		expect(hits(idx)).toEqual([["e0"], ["e1"], ["e2"], ["e3"], ["e3"]]);
+		idx.upsert([doc("e0", "закрой окно")]);
+		idx.removeEvents("pi:a", ["e1"]);
+		expect(await idx.prune(1)).toBe(0);
+		expect([...hits(idx), idx.find(q("окно")).length]).toEqual([
+			[],
+			[],
+			["e2"],
+			["e3"],
+			["e3"],
+			1,
+		]);
+		expect(() =>
+			store.db.exec(
+				"INSERT INTO search_fts (search_fts) VALUES ('integrity-check')",
+			),
+		).not.toThrow();
+	});
+
+	await withStore((store) => {
+		store.db.exec(
+			"CREATE VIRTUAL TABLE search_fts USING fts5(text, agent_id, content='search_docs', content_rowid='id', tokenize='unicode61 remove_diacritics 2')",
+		);
+		const add = store.db.prepare(
+			"INSERT INTO search_docs (agent_id, event_id, ts, role, sender, text, cursor) VALUES ('pi:a', ?, ?, 'agent', NULL, ?, NULL)",
+		);
+		texts.forEach((t, i) => {
+			add.run(`e${i}`, Date.now(), t);
+		});
+		store.db.exec("INSERT INTO search_fts (search_fts) VALUES ('rebuild')");
+		store.db
+			.prepare(
+				"INSERT OR REPLACE INTO meta (key, value) VALUES ('search_index_version', ?)",
+			)
+			.run(String(INDEX_VERSION));
+		const idx = new MessageIndex(store.db, { engine: "fts5" });
+		expect([idx.kind, idx.count(), hits(idx)]).toEqual([
+			"fts5",
+			texts.length,
+			[["e0"], ["e1"], ["e2"], ["e3"], ["e3"]],
+		]);
+		new MessageIndex(store.db, { engine: "memory" }).upsert([
+			doc("m1", "новый файл"),
+		]);
+		expect(
+			new MessageIndex(store.db, { engine: "fts5" })
+				.find(q("файл"))
+				.map((d) => d.eventId)
+				.sort(),
+		).toEqual(["e0", "m1"]);
+	});
+});
+
 describe("message search service", () => {
 	let rig: Awaited<ReturnType<typeof createHttpRig>>,
 		dir: string,

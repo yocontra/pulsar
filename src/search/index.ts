@@ -74,6 +74,12 @@ function agentPhrase(agentId: string): string {
 	return `"${words(agentId).join(" ").replaceAll('"', '""')}"`;
 }
 
+// The index holds folded words, the same form the query terms have. The raw
+// text would go through the tokenizer only, which keeps marks that fold()
+// removes ("файл" against "фаил"), so such words would never match.
+const folded = (text: string) => words(text).join(" ");
+const REBUILD_CHUNK = 500;
+
 class FtsEngine implements Engine {
 	readonly kind = "fts5" as const;
 	private readonly db: DatabaseSync;
@@ -87,24 +93,67 @@ class FtsEngine implements Engine {
 				)
 				.get(),
 		);
+		// Older tables read the raw text from search_docs: drop them, so the index
+		// is built again from folded text.
 		if (
 			existed &&
-			!(db.prepare("PRAGMA table_info(search_fts)").all() as Row[]).some(
+			(!(db.prepare("PRAGMA table_info(search_fts)").all() as Row[]).some(
 				(c) => c.name === "agent_id",
-			)
+			) ||
+				/content\s*=\s*'search_docs'/.test(
+					String(
+						(
+							db
+								.prepare(
+									"SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'search_fts'",
+								)
+								.get() as Row
+						).sql,
+					),
+				))
 		) {
+			// The flag stays until the rebuild is done, so a stop in between
+			// repeats it on the next start.
+			db.exec(
+				"INSERT OR REPLACE INTO meta (key, value) VALUES ('search_fts_stale', '1')",
+			);
 			db.exec("DROP TABLE search_fts");
 			existed = false;
 		}
 		db.exec(
-			"CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(text, agent_id, content='search_docs', content_rowid='id', tokenize='unicode61 remove_diacritics 2')",
+			"CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(text, agent_id, content='', tokenize='unicode61 remove_diacritics 2')",
 		);
 		const stale = db
 			.prepare("SELECT value FROM meta WHERE key = 'search_fts_stale'")
 			.get() as Row | undefined;
 		if (!existed || stale) {
-			db.exec("INSERT INTO search_fts(search_fts) VALUES ('rebuild')");
+			this.rebuild();
 			db.exec("DELETE FROM meta WHERE key = 'search_fts_stale'");
+		}
+	}
+
+	private rebuild() {
+		this.db.exec("SAVEPOINT search_rebuild");
+		try {
+			this.reset();
+			const page = this.db.prepare(
+				"SELECT id, text, agent_id FROM search_docs WHERE id > ? ORDER BY id LIMIT ?",
+			);
+			const add = this.db.prepare(
+				"INSERT INTO search_fts (rowid, text, agent_id) VALUES (?, ?, ?)",
+			);
+			for (let after = 0; ; ) {
+				const rows = page.all(after, REBUILD_CHUNK) as Row[];
+				for (const r of rows)
+					add.run(Number(r.id), folded(String(r.text)), String(r.agent_id));
+				if (rows.length < REBUILD_CHUNK) break;
+				after = Number(rows[rows.length - 1]!.id);
+			}
+			this.db.exec("RELEASE search_rebuild");
+		} catch (e) {
+			this.db.exec("ROLLBACK TO search_rebuild");
+			this.db.exec("RELEASE search_rebuild");
+			throw e;
 		}
 	}
 
@@ -114,7 +163,7 @@ class FtsEngine implements Engine {
 			.prepare(
 				"INSERT INTO search_fts (rowid, text, agent_id) VALUES (?, ?, ?)",
 			)
-			.run(id, row.text, row.agentId);
+			.run(id, folded(row.text), row.agentId);
 	}
 
 	drop(id: number, row: Indexed) {
@@ -122,7 +171,7 @@ class FtsEngine implements Engine {
 			.prepare(
 				"INSERT INTO search_fts (search_fts, rowid, text, agent_id) VALUES ('delete', ?, ?, ?)",
 			)
-			.run(id, row.text, row.agentId);
+			.run(id, folded(row.text), row.agentId);
 	}
 
 	reset() {
