@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { AgentProfile } from "../src/types.ts";
+import type { AgentProfile } from "../src/http/wire/ops.ts";
 import { createHttpRig } from "./http-harness.ts";
 
 describe("PATCH /profiles/:id", () => {

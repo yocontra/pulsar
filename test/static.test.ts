@@ -139,6 +139,6 @@ describe("negotiate & serveStatic", () => {
 		}
 		const plain = await get("/_app/big.js");
 		expect(plain.headers["Content-Encoding"]).toBeUndefined();
-		expect(plain.body?.byteLength).toBe(MB);
+		expect(bytes(plain.body).byteLength).toBe(MB);
 	});
 });
