@@ -118,7 +118,14 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 		const facts = { ...baseFacts, commits };
 		const touched = await runGit(
 			root,
-			["diff", "--name-only", "-z", base, "HEAD"],
+			[
+				"log",
+				"--format=",
+				"--name-only",
+				"-z",
+				"--no-renames",
+				`${base}..HEAD`,
+			],
 			read,
 		);
 		if (!touched.ok) return failed(facts, "listing the committed paths");

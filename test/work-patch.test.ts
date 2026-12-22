@@ -141,3 +141,26 @@ test("workPatch handles no upstream, non-git, broken git object, and default-bra
 	expect(broken?.failed).toBeTruthy();
 	expect(broken?.uncommittedPatch).toBe("");
 });
+
+test("workPatch excludes a secret that unpushed commits add and then remove", async () => {
+	const origin = tmp();
+	git(origin, "init", "-q", "--bare", "-b", "main");
+	const src = tmp();
+	git(src, "clone", "-q", origin, ".");
+	writeFileSync(join(src, "a.txt"), "one\n");
+	git(src, "add", ".");
+	git(src, "commit", "-q", "-m", "base");
+	git(src, "push", "-q", "-u", "origin", "main");
+
+	writeFileSync(join(src, ".env"), "TOKEN=secret\n");
+	writeFileSync(join(src, "b.txt"), "kept\n");
+	git(src, "add", ".");
+	git(src, "commit", "-q", "-m", "add env");
+	git(src, "rm", "-q", ".env");
+	git(src, "commit", "-q", "-m", "remove env");
+
+	const w = await workPatch(src);
+	expect(w).toMatchObject({ commits: 2, excluded: [".env"] });
+	expect(w!.commitsPatch).toContain("kept");
+	expect(w!.commitsPatch).not.toContain("TOKEN=secret");
+});
