@@ -103,7 +103,7 @@ function PromptInlineImpl({
 				{ap ? (
 					<ApprovalCard item={item} mobile={mobile} inline />
 				) : hitl ? (
-					<HitlCard item={item} mobile={mobile} />
+					<HitlCard key={hitl.id} item={item} mobile={mobile} />
 				) : null}
 			</Suspense>
 		</div>
