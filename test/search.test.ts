@@ -153,7 +153,7 @@ test("FTS5, query/snippet/score, redaction, engines & version bump", async () =>
 	});
 });
 
-test("FTS5 finds words that folding changes, also after one rebuild of an old index", async () => {
+test("FTS5 finds words that folding changes, also in an index built before the fix", async () => {
 	const texts = ["открой файл", "검색 결과", "κείμενο εδώ", "ещё résumé"],
 		terms = ["файл", "검색", "κείμενο", "ещё", "résumé"],
 		hits = (idx: MessageIndex) =>
@@ -162,6 +162,7 @@ test("FTS5 finds words that folding changes, also after one rebuild of an old in
 		const idx = new MessageIndex(store.db, { engine: "fts5" });
 		idx.upsert(texts.map((t, i) => doc(`e${i}`, t)));
 		expect(hits(idx)).toEqual([["e0"], ["e1"], ["e2"], ["e3"], ["e3"]]);
+		expect(idx.find(q("открой файл")).map((d) => d.eventId)).toEqual(["e0"]);
 		idx.upsert([doc("e0", "закрой окно")]);
 		idx.removeEvents("pi:a", ["e1"]);
 		expect(await idx.prune(1)).toBe(0);

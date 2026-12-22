@@ -8,10 +8,10 @@ Confidence: the skeptics disproved 0 of 45 and the referees rejected 0. That is 
 
 ## Status
 
-Implemented on 2026-12-22. 42 of the 45 findings are fixed in this plan's commits, each with a regression test unless noted.
+Implemented on 2026-12-22. 42 of the 45 findings are fixed in this plan's commits, each with a regression test unless noted. The other 3 have other owners.
 
-- **Other owners:** BUG-017 and BUG-038 are fixed by `docs/plans/performance.md` (fixes 2 and 5). BUG-035 is fixed by `docs/plans/ui-ux-fixes.md` (DC-33), on the client only.
-- **Decisions taken:** BUG-031 rebuilds the search index once on the next start. BUG-024 makes the SDK send only the keys that `/send` accepts. BUG-044 makes `PATCH /profiles/:id` merge with the stored profile.
+- **Other owners:** BUG-017 and BUG-038 are owned by `docs/plans/performance.md` (fixes 2 and 5). BUG-035 is owned by `docs/plans/ui-ux-fixes.md` (DC-33), on the client only. This plan's commits do not fix them.
+- **Decisions taken:** BUG-031 is fixed in the query, which now also matches the word forms as typed; the index is not rebuilt, because a rebuild blocked the daemon for 19 s on a real database. BUG-024 makes the SDK send only the keys that `/send` accepts. BUG-044 makes `PATCH /profiles/:id` merge with the stored profile.
 - **Differences from the entries below:** BUG-004 fails the launch after worktree setup and has no plan-time check. BUG-012 marks registry-made user objects instead of a field compare. BUG-036 resets the card with a key; the server does not yet reject unknown `choiceIds`. BUG-041 has no "changed on disk" notice. BUG-034 also sends the tree sort in the live subscription; the mock SSE does not use it.
 - **No automated test:** BUG-036, BUG-041 and BUG-045. The e2e assertion added for BUG-040 was not run.
 

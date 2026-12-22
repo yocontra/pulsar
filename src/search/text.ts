@@ -23,6 +23,8 @@ function spans(text: string): { word: string; start: number; end: number }[] {
 
 export interface Query {
 	terms: string[];
+	/** Per term: the forms as typed (lower case), when folding changed them. */
+	raw?: string[][];
 	prefix: boolean;
 	phrase: string;
 }
@@ -31,7 +33,17 @@ export function parseQuery(q: string): Query | null {
 	const terms = [...new Set(words(q))].slice(0, MAX_TERMS);
 	if (!terms.some((t) => [...t].length >= MIN_WORD)) return null;
 	const prefix = /[\p{L}\p{N}]$/u.test(q) && words(q).at(-1) === terms.at(-1);
-	return { terms, prefix, phrase: terms.join(" ") };
+	// The FTS5 tokenizer keeps marks that fold() removes ("файл", "검색"), so the
+	// index holds the word as written. Keep those forms to match them too.
+	const typed = new Map<string, Set<string>>();
+	for (const m of q.matchAll(WORD)) {
+		const lower = m[0].toLowerCase(),
+			key = fold(m[0]);
+		for (const form of [lower.normalize("NFC"), lower.normalize("NFD")])
+			if (form !== key) typed.set(key, (typed.get(key) ?? new Set()).add(form));
+	}
+	const raw = terms.map((t) => [...(typed.get(t) ?? [])]);
+	return { terms, raw, prefix, phrase: terms.join(" ") };
 }
 
 function matchesTerm(query: Query, i: number, word: string): boolean {
@@ -41,14 +53,17 @@ function matchesTerm(query: Query, i: number, word: string): boolean {
 }
 
 export function ftsExpression(query: Query): string {
+	// FTS5 takes a space as AND between plain phrases only, not beside "(…)".
+	const and = query.raw?.some((r) => r.length) ? " AND " : " ";
 	return query.terms
 		.map((t, i) => {
-			const quoted = `"${t.replaceAll('"', '""')}"`;
-			return query.prefix && i === query.terms.length - 1
-				? `${quoted}*`
-				: quoted;
+			const star = query.prefix && i === query.terms.length - 1 ? "*" : "";
+			const forms = [t, ...(query.raw?.[i] ?? [])].map(
+				(f) => `"${f.replaceAll('"', '""')}"${star}`,
+			);
+			return forms.length > 1 ? `(${forms.join(" OR ")})` : forms[0]!;
 		})
-		.join(" ");
+		.join(and);
 }
 
 export function matches(query: Query, text: string): boolean {
