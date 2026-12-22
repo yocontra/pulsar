@@ -58,6 +58,9 @@ export class SessionHistory {
 	constructor(store: Store, machine: string) {
 		this.store = store;
 		this.machine = machine;
+		store.db.function("pulsar_lower", { deterministic: true }, (text) =>
+			String(text ?? "").toLowerCase(),
+		);
 	}
 	private readonly store: Store;
 	private readonly machine: string;
@@ -181,7 +184,7 @@ export class SessionHistory {
 				json_extract(binding,'$.lastSeen') AS lastSeen
 			FROM session_history
 			WHERE id NOT IN (SELECT value FROM json_each(?))
-				AND NOT EXISTS (SELECT 1 FROM json_each(?) t WHERE instr(lower(json_extract(binding,'$.name') || ' ' || coalesce(json_extract(binding,'$.project'),'') || ' ' || coalesce(json_extract(binding,'$.meta.acpTitle'),'') || ' ' || session_history.id),t.value)=0)
+				AND NOT EXISTS (SELECT 1 FROM json_each(?) t WHERE instr(pulsar_lower(json_extract(binding,'$.name') || ' ' || coalesce(json_extract(binding,'$.project'),'') || ' ' || coalesce(json_extract(binding,'$.meta.acpTitle'),'') || ' ' || session_history.id),t.value)=0)
 			AND (? IS NULL OR lastSeen < ? OR (lastSeen = ? AND id > ?))
 			ORDER BY lastSeen DESC, id LIMIT ?`,
 			JSON.stringify(liveIds),
