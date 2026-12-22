@@ -127,11 +127,12 @@ test("FTS5, query/snippet/score, redaction, engines & version bump", async () =>
 				idx.find(q("resume cafe")).map((d) => d.eventId),
 				idx.find(q("authent"), { agentId: "pi:b" }).map((d) => d.eventId),
 			]).toEqual([["e1", "e4"], ["e3"], ["e4"]]);
-			idx.upsert([doc("g1", "partial", { cursor: "4096" })]);
+			const ts = Date.now();
+			idx.upsert([doc("g1", "partial", { ts, cursor: "4096" })]);
 			// A poll source replaces its cursor; a file that only grew keeps it.
-			idx.upsert([doc("g1", "partial", { cursor: "8192" })]);
+			idx.upsert([doc("g1", "partial", { ts, cursor: "8192" })]);
 			expect(idx.find(q("partial"))[0]?.cursor).toBe("8192");
-			idx.upsert([doc("g1", "partial", { cursor: "9000" })], {
+			idx.upsert([doc("g1", "partial", { ts, cursor: "9000" })], {
 				keepCursor: true,
 			});
 			expect(idx.find(q("partial"))[0]?.cursor).toBe("8192");
