@@ -162,4 +162,30 @@ describe("VtScreen", () => {
 		expect(vt.plainText()).toBe("$ echo hi\nhi\n$");
 		expect(vt.cursorRow).toBe(2);
 	});
+
+	test("scrollback lines keep their id and spans when old lines drop off the top", () => {
+		const vt = new VtScreen(40, 5, { maxScrollback: 20 });
+		for (let i = 0; i < 60; i++) vt.write(`line ${i}\r\n`);
+		const text = (l: { spans: { text: string }[] }) =>
+			l.spans.map((s) => s.text).join("");
+		const before = new Map(vt.renderLines(true).map((l) => [text(l), l]));
+		vt.write("next\r\nlast\r\n");
+		const after = vt.renderLines(true);
+		expect(text(after[0]!)).toBe("line 38");
+		expect(after.map((l) => l.id)).toEqual(after.map((_, i) => 38 + i));
+		for (const line of after.slice(0, 18)) {
+			const old = before.get(text(line))!;
+			expect(line.id).toBe(old.id);
+			expect(line.spans).toBe(old.spans);
+		}
+		// A row on the screen can still change.
+		vt.write("\x1b[2Aedited");
+		expect(vt.renderLines(false).map(text)).toContain("edited");
+
+		vt.resize(40, 10);
+		vt.resize(40, 5);
+		vt.write("a\r\nb\r\nc\r\nd\r\n");
+		const ids = vt.renderLines(true).map((l) => l.id);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
 });

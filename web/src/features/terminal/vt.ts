@@ -6,6 +6,8 @@ export interface VtSpan extends AnsiSpan {
 }
 
 export interface VtRenderedLine {
+	/** Line number since the start. It stays when old lines leave the scrollback. */
+	id: number;
 	spans: VtSpan[];
 	isCursorRow: boolean;
 }
@@ -27,6 +29,8 @@ interface Cell extends CellAttr {
 interface ScreenBuffer {
 	grid: Cell[][];
 	scrollback: Cell[][];
+	/** Lines that already left the scrollback. */
+	dropped: number;
 	row: number;
 	col: number;
 	pendingWrap: boolean;
@@ -106,6 +110,7 @@ function createBuffer(cols: number, rows: number): ScreenBuffer {
 	return {
 		grid: makeGrid(cols, rows),
 		scrollback: [],
+		dropped: 0,
 		row: 0,
 		col: 0,
 		pendingWrap: false,
@@ -185,6 +190,8 @@ export class VtScreen {
 	private active: ScreenBuffer;
 	private attr: CellAttr = {};
 	private pending = "";
+	/** Rows do not change after they enter the scrollback. */
+	private scrollbackSpans = new WeakMap<Cell[], VtSpan[]>();
 
 	cursorVisible = true;
 	bracketedPaste = false;
@@ -265,7 +272,10 @@ export class VtScreen {
 					buf.scrollback.push(buf.grid[r]!);
 				}
 				if (buf.scrollback.length > this.maxScrollback) {
-					buf.scrollback.splice(0, buf.scrollback.length - this.maxScrollback);
+					buf.dropped += buf.scrollback.splice(
+						0,
+						buf.scrollback.length - this.maxScrollback,
+					).length;
 				}
 			}
 			buf.grid = resizeGrid(buf.grid, nextCols, nextRows, startRow);
@@ -379,6 +389,7 @@ export class VtScreen {
 				b.scrollback.push(removed);
 				if (b.scrollback.length > this.maxScrollback) {
 					b.scrollback.shift();
+					b.dropped++;
 				}
 			}
 			b.grid.splice(bottom, 0, makeRow(this._cols));
@@ -814,45 +825,59 @@ export class VtScreen {
 		const b = this.active;
 		const limit = this.activeLineLimit();
 		const drawCursor = showCursor && this.cursorVisible;
-		const rows: { cells: Cell[]; isCursorRow: boolean }[] = [];
+		const lines: VtRenderedLine[] = [];
+		const add = (spans: VtSpan[], isCursorRow: boolean) =>
+			lines.push({ id: b.dropped + lines.length, spans, isCursorRow });
 
 		if (!this.inAltScreen) {
-			for (const sb of b.scrollback) {
-				rows.push({ cells: sb, isCursorRow: false });
+			for (const cells of b.scrollback) {
+				let spans = this.scrollbackSpans.get(cells);
+				if (!spans) {
+					spans = this.rowSpans(cells, false, false);
+					this.scrollbackSpans.set(cells, spans);
+				}
+				add(spans, false);
 			}
 		}
 		for (let r = 0; r < limit; r++) {
-			rows.push({ cells: b.grid[r]!, isCursorRow: r === b.row });
+			const isCursorRow = r === b.row;
+			add(this.rowSpans(b.grid[r]!, isCursorRow, drawCursor), isCursorRow);
 		}
+		return lines;
+	}
 
-		return rows.map(({ cells, isCursorRow }) => {
-			const trimLen = trimmedRowLength(cells);
-			const end =
-				isCursorRow && drawCursor
-					? Math.min(this._cols, Math.max(trimLen, b.col + 1))
-					: trimLen;
-			const spans: VtSpan[] = [];
-			for (let c = 0; c < end; c++) {
-				const cell = cells[c] ?? blankCell();
-				const isCursor = isCursorRow && drawCursor && c === b.col;
-				const prev = spans[spans.length - 1];
-				if (!isCursor && prev && !prev.cursor && sameAttr(prev, cell)) {
-					prev.text += cell.ch;
-				} else {
-					const span: VtSpan = { text: cell.ch };
-					if (cell.fg !== undefined) span.fg = cell.fg;
-					if (cell.bg !== undefined) span.bg = cell.bg;
-					if (cell.bold) span.bold = true;
-					if (cell.dim) span.dim = true;
-					if (cell.italic) span.italic = true;
-					if (cell.underline) span.underline = true;
-					if (cell.inverse) span.inverse = true;
-					if (isCursor) span.cursor = true;
-					spans.push(span);
-				}
+	private rowSpans(
+		cells: Cell[],
+		isCursorRow: boolean,
+		drawCursor: boolean,
+	): VtSpan[] {
+		const b = this.active;
+		const trimLen = trimmedRowLength(cells);
+		const end =
+			isCursorRow && drawCursor
+				? Math.min(this._cols, Math.max(trimLen, b.col + 1))
+				: trimLen;
+		const spans: VtSpan[] = [];
+		for (let c = 0; c < end; c++) {
+			const cell = cells[c] ?? blankCell();
+			const isCursor = isCursorRow && drawCursor && c === b.col;
+			const prev = spans[spans.length - 1];
+			if (!isCursor && prev && !prev.cursor && sameAttr(prev, cell)) {
+				prev.text += cell.ch;
+			} else {
+				const span: VtSpan = { text: cell.ch };
+				if (cell.fg !== undefined) span.fg = cell.fg;
+				if (cell.bg !== undefined) span.bg = cell.bg;
+				if (cell.bold) span.bold = true;
+				if (cell.dim) span.dim = true;
+				if (cell.italic) span.italic = true;
+				if (cell.underline) span.underline = true;
+				if (cell.inverse) span.inverse = true;
+				if (isCursor) span.cursor = true;
+				spans.push(span);
 			}
-			return { spans, isCursorRow };
-		});
+		}
+		return spans;
 	}
 
 	plainText(): string {

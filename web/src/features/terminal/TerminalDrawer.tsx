@@ -1,6 +1,7 @@
 import { CheckIcon, CopyIcon, Trash2Icon, XIcon } from "lucide-react";
 import {
 	type KeyboardEvent,
+	memo,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -142,6 +143,20 @@ function vtSpanClass(s: VtSpan): string | undefined {
 	if (s.cursor) parts.push("d-term-cursor");
 	return parts.length ? parts.join(" ") : undefined;
 }
+
+const TermLine = memo(function TermLine({ spans }: { spans: VtSpan[] }) {
+	return (
+		<div>
+			{spans.length === 0
+				? "\u00a0"
+				: spans.map((s, j) => (
+						<span key={j} className={vtSpanClass(s)}>
+							{s.text}
+						</span>
+					))}
+		</div>
+	);
+});
 
 function TerminalDrawerImpl({
 	agentId,
@@ -734,16 +749,8 @@ function TerminalDrawerImpl({
 						role="log"
 						aria-live="off"
 					>
-						{renderedLines.map((line, idx) => (
-							<div key={idx}>
-								{line.spans.length === 0
-									? "\u00a0"
-									: line.spans.map((s, j) => (
-											<span key={j} className={vtSpanClass(s)}>
-												{s.text}
-											</span>
-										))}
-							</div>
+						{renderedLines.map((line) => (
+							<TermLine key={line.id} spans={line.spans} />
 						))}
 					</div>
 				)}
