@@ -26,7 +26,7 @@ node_ok() {
 }
 
 install_node() {
-	local os arch dir url
+	local os arch name dir url
 	case "$(uname -s)" in
 		Darwin) os=darwin ;;
 		Linux) os=linux ;;
@@ -37,12 +37,21 @@ install_node() {
 		arm64 | aarch64) arch=arm64 ;;
 		*) die "unsupported CPU $(uname -m)" ;;
 	esac
-	dir="$DATA/node-v${NODE_VERSION}-${os}-${arch}"
-	if [ ! -x "$dir/bin/node" ]; then
-		url="https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-${os}-${arch}.tar.gz"
+	name="node-v${NODE_VERSION}-${os}-${arch}"
+	dir="$DATA/$name"
+	# A download cut off midway must not leave a Node that later runs use again:
+	# extract beside the final folder, then move the whole tree into place.
+	if ! node_ok "$dir/bin/node" || [ ! -x "$dir/bin/npx" ]; then
+		url="https://nodejs.org/dist/v${NODE_VERSION}/${name}.tar.gz"
 		say "installing a private Node.js ${NODE_VERSION} into ${dir}"
 		mkdir -p "$DATA"
-		curl -fsSL "$url" | tar -xz -C "$DATA"
+		NODE_TMP="$(mktemp -d "$DATA/node.XXXXXX")"
+		trap 'rm -rf "$NODE_TMP"' EXIT
+		curl -fsSL "$url" | tar -xz -C "$NODE_TMP"
+		rm -rf "$dir"
+		mv "$NODE_TMP/$name" "$dir"
+		rm -rf "$NODE_TMP"
+		trap - EXIT
 	fi
 	export PATH="$dir/bin:$PATH"
 }
