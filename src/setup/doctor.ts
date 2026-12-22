@@ -278,7 +278,6 @@ async function doctorChecks(
 		}
 		return v;
 	};
-	const configuredLabels: string[] = [];
 	const found = detected.map(async (c): Promise<DiagHarness> => {
 		if (c.id === "kiro") {
 			const login = await exec("kiro-cli", ["whoami"], { timeoutMs: 5000 });
@@ -286,8 +285,7 @@ async function doctorChecks(
 				note("Kiro CLI needs authentication", "Run kiro-cli login");
 		}
 		const configured = c.configured();
-		if (configured) configuredLabels.push(c.label);
-		else
+		if (!configured)
 			note(
 				`${c.label}: found, not configured`,
 				`run \`pulsar setup --client ${c.id}\``,
@@ -299,21 +297,23 @@ async function doctorChecks(
 			configured,
 		};
 	});
+	const acpFound = Promise.all(
+		ACP_PROVIDERS.map(async (provider) => {
+			const bin = findBin(provider.binary);
+			return bin ? { provider, version: await versionOf(bin) } : null;
+		}),
+	);
+	facts.harnesses = await Promise.all(found);
+	const configuredLabels = facts.harnesses
+		.filter((h) => h.configured)
+		.map((h) => h.label);
 	if (configuredLabels.length)
 		ok(`agents configured: ${configuredLabels.join(", ")}`);
-	const acp = (
-		await Promise.all(
-			ACP_PROVIDERS.map(async (provider) => {
-				const bin = findBin(provider.binary);
-				return bin ? { provider, version: await versionOf(bin) } : null;
-			}),
-		)
-	).filter((item) => item !== null);
+	const acp = (await acpFound).filter((item) => item !== null);
 	if (acp.length)
 		ok(
 			`ACP: ${acp.map(({ provider, version }) => `${provider.id}${version ? ` ${version}` : ""}`).join(", ")} (start with \`pulsar acp <name>\`)`,
 		);
-	facts.harnesses = await Promise.all(found);
 	const { builtinsFor } = await import("../harnesses/builtins.ts");
 	for (const h of facts.harnesses) {
 		const list = builtinsFor(h.id, h.version);

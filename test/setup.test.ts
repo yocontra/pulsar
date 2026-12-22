@@ -346,4 +346,55 @@ describe("pulsar setup", () => {
 			run(mkHome(), ["mesh"]).out.includes("mesh off · `pulsar mesh on`"),
 		]).toEqual([1, true, true, 0, true]);
 	}, 90_000);
+
+	test("--no-approvals forgets the hook undo, doctor lists Kiro & uninstall survives bad Claude settings", () => {
+		const port = () => ({
+				PULSAR_HTTP_PORT: String(20_000 + Math.floor(Math.random() * 20_000)),
+			}),
+			claudeHome = mkHome(),
+			claude = (...more: string[]) =>
+				run(
+					claudeHome,
+					["setup", "--yes", "--client", "claude", "--no-mcp", ...more],
+					{ PULSAR_DEV_IDENTITY: "dev@example.com", ...port() },
+				).code,
+			undoes = () =>
+				run(claudeHome, ["setup", "--uninstall", "--dry-run"]).out.includes(
+					"the PermissionRequest hook",
+				);
+		mkdirSync(join(claudeHome, ".claude"));
+		writeFileSync(
+			join(claudeHome, ".claude", "settings.json"),
+			JSON.stringify({ theme: "dark" }),
+		);
+		expect([claude(), undoes(), claude("--no-approvals"), undoes()]).toEqual([
+			0,
+			true,
+			0,
+			false,
+		]);
+
+		const kiro = mkHome();
+		mkdirSync(join(kiro, ".kiro"));
+		expect(run(kiro, ["setup", "--yes", "--client", "kiro"], port()).code).toBe(
+			0,
+		);
+		expect(run(kiro, ["doctor"], port()).out).toContain(
+			"agents configured: Kiro CLI",
+		);
+
+		const broken = fakeHome();
+		expect(
+			run(broken, ["setup", "--yes", "--client", "cursor"], port()).code,
+		).toBe(0);
+		mkdirSync(join(broken, ".claude"));
+		writeFileSync(join(broken, ".claude", "settings.json"), "{ broken");
+		const gone = run(broken, ["setup", "--uninstall", "--yes"], port());
+		expect([
+			gone.code,
+			gone.out.includes("Invalid JSON"),
+			readJson(join(broken, ".cursor", "mcp.json")).mcpServers?.pulsar,
+			existsSync(join(broken, ".pulsar-install")),
+		]).toEqual([0, true, undefined, false]);
+	}, 120_000);
 });

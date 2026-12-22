@@ -89,8 +89,16 @@ async function uninstall(yes: boolean, dryRun: boolean) {
 	console.log(`  - remove ${tilde(installRoot())}`);
 	if (dryRun) return 0;
 	const run = async () => {
-		await (await import("./desktop.ts")).disableDesktop();
-		(await import("./claude-limits.ts")).configureClaudeLimits(true, false);
+		try {
+			await (await import("./desktop.ts")).disableDesktop();
+		} catch (e) {
+			console.log(`  ${s.sym.warn} ${s.harness("desktop")} ${s.warn(err(e))}`);
+		}
+		try {
+			(await import("./claude-limits.ts")).configureClaudeLimits(true, false);
+		} catch (e) {
+			console.log(`  ${s.sym.warn} ${s.harness("claude")} ${s.warn(err(e))}`);
+		}
 		if (service) {
 			try {
 				await removeService(serviceEnv());
@@ -510,7 +518,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	}
 	const removed = new Set(dropHooks.map((item) => JSON.stringify(item.undo)));
 	for (const old of previous?.undo ?? [])
-		if (!removed.has(JSON.stringify(old)))
+		if (!removed.has(JSON.stringify(old.undo)))
 			recordUndo(state, old.client, old.undo);
 	saveState(state);
 
