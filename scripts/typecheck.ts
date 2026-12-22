@@ -3,8 +3,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const TSC = join(ROOT, "node_modules/.bin/tsc");
-const CACHE = join(ROOT, ".cache", "tsc");
+const TSRS = join(ROOT, "node_modules/.bin/tsrs");
+const CACHE = join(ROOT, ".cache", "tsrs");
 mkdirSync(CACHE, { recursive: true });
 const PROJECTS = [
 	"tsconfig.json",
@@ -20,7 +20,7 @@ const results = await Promise.all(
 				(resolve) => {
 					const slug = p.replaceAll("/", "-").replace(/\.json$/, "");
 					const child = spawn(
-						TSC,
+						TSRS,
 						[
 							"--noEmit",
 							"--incremental",
@@ -49,6 +49,6 @@ let failed = false;
 for (const r of results) {
 	if (r.ok) continue;
 	failed = true;
-	console.log(`tsc -p ${r.project}:\n${r.output.trimEnd()}\n`);
+	console.log(`tsrs -p ${r.project}:\n${r.output.trimEnd()}\n`);
 }
 process.exit(failed ? 1 : 0);

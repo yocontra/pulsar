@@ -1537,7 +1537,11 @@ export class Launches {
 						installed?.has("pulsar") &&
 						installed.has(binary);
 					const native = !("managed" in entry) && installed?.has(entry.bin);
-					const mode = acp ? "acp" : native ? "native" : undefined;
+					const mode: "acp" | "native" | undefined = acp
+						? "acp"
+						: native
+							? "native"
+							: undefined;
 					return {
 						id,
 						label: entry.label,
