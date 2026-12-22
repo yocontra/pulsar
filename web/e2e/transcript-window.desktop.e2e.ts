@@ -58,16 +58,19 @@ test("an open tool card stays open when an event arrives in a long turn", async 
 		ready: true,
 	});
 	const card = page.locator(".ds-tool", { hasText: "step-159" }).last();
-	// The group can render again while the page still loads, and then it is closed.
+	// The group can render again while the page still loads, and then it is
+	// closed. Each step is short and the block repeats until the card is open
+	// at the end of the list in one pass.
+	const group = page.locator(".ds-work-group", { has: card }).last();
 	await expect(async () => {
 		if (!(await card.isVisible()))
-			await page.locator(".ds-work-group > summary").last().click();
+			await group.locator("> summary").click({ timeout: 1000 });
 		await expect(card).toBeVisible({ timeout: 1000 });
+		if ((await card.getAttribute("data-state", { timeout: 1000 })) !== "open")
+			await card.locator(".ds-tool-head").click({ timeout: 1000 });
+		await expect(card).toHaveAttribute("data-state", "open", { timeout: 1000 });
+		expect(await fromEnd(page)).toBeLessThan(2);
 	}).toPass();
-	await expect.poll(() => fromEnd(page)).toBeLessThan(2);
-	if ((await card.getAttribute("data-state")) !== "open")
-		await card.locator(".ds-tool-head").click();
-	await expect(card).toHaveAttribute("data-state", "open");
 	await card.evaluate((el) => el.setAttribute("data-e2e-same", ""));
 
 	const text = `after ${Date.now().toString(36)}`;
