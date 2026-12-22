@@ -41,6 +41,10 @@ export interface FedReceiveCtx {
 	teamPeer(node: TailnetNode): boolean;
 }
 
+// Deliveries in progress, by receiving machine and message id. A retry that
+// arrives during the first attempt waits for it and does not deliver again.
+const delivering = new Map<string, Promise<unknown>>();
+
 export async function receiveFrame(
 	ctx: FedReceiveCtx,
 	peer: Peer,
@@ -290,91 +294,128 @@ export async function receiveFrame(
 			receipts2,
 			unknownReceipts,
 		);
+	const parent = copy.replyTo ? store.getMessage(copy.replyTo) : null;
+	const deliverTo = async (message: Message, ids: string[]) => {
+		const receipts: Receipt[] = [];
+		const names: string[] = [];
+		const aliases = registry.nativeSubagentAliases();
+		for (const id of ids) {
+			const agent = isLocalSubagentId(id)
+				? await ctx.subagentTarget(id)
+				: aliases.has(id)
+					? undefined
+					: registry.get(id);
+			if (agent && agent.status !== "gone") {
+				receipts.push(await router.deliver(message, sender, agent));
+				names.push(agent.name);
+				continue;
+			}
+			const human = registry.human(id);
+			if (human) {
+				receipts.push(
+					writeReceipt(store, message.id, human, "queued", null, null),
+				);
+				names.push(human.name);
+				continue;
+			}
+			if (parent && parent.fromId === id && !id.startsWith("system:")) {
+				const saved = store.loadIdentity(id);
+				const offline: Agent = agent ?? {
+					...registry.senderOf({ fromId: id, fromName: parent.fromName }),
+					id,
+					name: saved?.name ?? parent.fromName,
+					inbound: saved?.inbound ?? "accept",
+					status: "gone",
+				};
+				receipts.push(writeOfflineReceipt(store, message.id, offline));
+				names.push(offline.name);
+				continue;
+			}
+			receipts.push(
+				writeReceipt(
+					store,
+					message.id,
+					{ ...ctx.sender(`${ctx.machineId}/${id}`, id)!, id },
+					"failed",
+					"pool",
+					`no live agent ${id} on ${ctx.service.machine}`,
+				),
+			);
+		}
+		ctx.service.events.emit("message", { message, recipients: names });
+		if (parent) {
+			const target = registry.get(parent.fromId);
+			waiters.resolveReplies(
+				parent.id,
+				target
+					? registry.deliveredTo(message, target, sender)
+					: delivered(message, sender),
+			);
+		}
+		return receipts;
+	};
+	const key = `${ctx.machineId}\0${copy.id}`;
+	const run = <T>(work: () => Promise<T>) => {
+		const attempt = work().finally(() => {
+			if (delivering.get(key) === attempt) delivering.delete(key);
+		});
+		delivering.set(key, attempt);
+		return attempt;
+	};
+	const track = (message: Message, ready: Receipt[]) => {
+		if (privateRecipient) return;
+		store.trackSet({
+			messageId: message.id,
+			machineId: peer.machineId,
+			targets,
+			sig: receiptSig(ready),
+			until: message.tracked
+				? now + ctx.service.deliveries.config.ttlMs + 60_000
+				: now + 30 * 60_000,
+		});
+	};
 	if (!isNew) {
 		if (
 			store.originOf(stored.id) !== peer.machineId ||
 			store.originOperator(stored.id) !== operator
 		)
 			return fail("conflict", `message id ${copy.id} is already taken`);
+		// The first attempt stored the message and then possibly stopped before
+		// it reached each target (an error, or a daemon restart). Finish the
+		// targets that have no receipt, or the sender takes this answer as
+		// delivered and they never get the message.
+		while (delivering.has(key)) await delivering.get(key)!.catch(() => {});
+		const redelivered = await run(async () => {
+			const have = new Set(store.receiptsFor(stored.id).map((r) => r.agentId));
+			const missing: string[] = [];
+			for (const id of targets) {
+				if (have.has(id)) continue;
+				// A subagent receipt can be under the id of its connected session.
+				const agent = isLocalSubagentId(id)
+					? await ctx.subagentTarget(id)
+					: undefined;
+				if (!agent || !have.has(agent.id)) missing.push(id);
+			}
+			if (missing.length) await deliverTo(stored, missing);
+			return missing.length > 0;
+		});
 		const wanted = new Set(targets);
-		return {
-			ok: true,
-			duplicate: true,
-			receipts: store
-				.receiptsFor(stored.id)
-				.filter(
-					(r) => wanted.has(r.agentId) && ctx.readyReceipt(peer.machineId, r),
-				)
-				.map(wireReceipt),
-		};
+		const ready = store
+			.receiptsFor(stored.id)
+			.filter(
+				(r) => wanted.has(r.agentId) && ctx.readyReceipt(peer.machineId, r),
+			);
+		if (
+			redelivered ||
+			!store.tracked(now).some((t) => t.messageId === stored.id)
+		)
+			track(stored, ready);
+		return { ok: true, duplicate: true, receipts: ready.map(wireReceipt) };
 	}
 
-	const parent = copy.replyTo ? store.getMessage(copy.replyTo) : null;
 	if (parent) store.markReplied(sender.id, parent.id, now);
-	const receipts: Receipt[] = [];
-	const names: string[] = [];
-	const aliases = registry.nativeSubagentAliases();
-	for (const id of targets) {
-		const agent = isLocalSubagentId(id)
-			? await ctx.subagentTarget(id)
-			: aliases.has(id)
-				? undefined
-				: registry.get(id);
-		if (agent && agent.status !== "gone") {
-			receipts.push(await router.deliver(copy, sender, agent));
-			names.push(agent.name);
-			continue;
-		}
-		const human = registry.human(id);
-		if (human) {
-			receipts.push(writeReceipt(store, copy.id, human, "queued", null, null));
-			names.push(human.name);
-			continue;
-		}
-		if (parent && parent.fromId === id && !id.startsWith("system:")) {
-			const saved = store.loadIdentity(id);
-			const offline: Agent = agent ?? {
-				...registry.senderOf({ fromId: id, fromName: parent.fromName }),
-				id,
-				name: saved?.name ?? parent.fromName,
-				inbound: saved?.inbound ?? "accept",
-				status: "gone",
-			};
-			receipts.push(writeOfflineReceipt(store, copy.id, offline));
-			names.push(offline.name);
-			continue;
-		}
-		receipts.push(
-			writeReceipt(
-				store,
-				copy.id,
-				{ ...ctx.sender(`${ctx.machineId}/${id}`, id)!, id },
-				"failed",
-				"pool",
-				`no live agent ${id} on ${ctx.service.machine}`,
-			),
-		);
-	}
-	ctx.service.events.emit("message", { message: copy, recipients: names });
-	if (parent) {
-		const target = registry.get(parent.fromId);
-		waiters.resolveReplies(
-			parent.id,
-			target
-				? registry.deliveredTo(copy, target, sender)
-				: delivered(copy, sender),
-		);
-	}
+	const receipts = await run(() => deliverTo(copy, targets));
 	const ready = receipts.filter((r) => ctx.readyReceipt(peer.machineId, r));
-	if (!privateRecipient)
-		store.trackSet({
-			messageId: copy.id,
-			machineId: peer.machineId,
-			targets,
-			sig: receiptSig(ready),
-			until: copy.tracked
-				? now + ctx.service.deliveries.config.ttlMs + 60_000
-				: now + 30 * 60_000,
-		});
+	track(copy, ready);
 	return { ok: true, receipts: ready.map(wireReceipt) };
 }

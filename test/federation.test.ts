@@ -1457,4 +1457,98 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			);
 		expect([await hello("phone"), await hello("a")]).toEqual([true, false]);
 	});
+
+	test("a retried delivery reaches the targets that the first attempt missed", async () => {
+		const id = "m-retry-partial";
+		const [first, second] = [agents.a1!.agent.id, agents.a2!.agent.id];
+		const frame = {
+			...deliverF(
+				id,
+				first,
+				agents.b1!.agent.id,
+				"both of you",
+				fromAgent(agents.b1!.agent.id),
+			),
+			targets: [first, second],
+		};
+		const router = a.service.router;
+		const real = router.deliver;
+		const delivered: string[] = [];
+		router.deliver = async (message, sender, target) => {
+			if (message.id !== id) return real.call(router, message, sender, target);
+			if (delivered.length === 1 && target.id === second) {
+				delivered.push("fail");
+				throw new Error("delivery broke after the first target");
+			}
+			delivered.push(target.id);
+			return real.call(router, message, sender, target);
+		};
+		const receiptIds = () =>
+			a.store
+				.receiptsFor(id)
+				.map((r) => r.agentId)
+				.sort();
+		try {
+			expect(await fedFrames("b", "a", [frame])).toMatchObject([
+				{ ok: false, code: "internal" },
+			]);
+			expect(receiptIds()).toEqual([first]);
+
+			// The sending node retries the same message id from its outbox.
+			const retry = (await fedFrames("b", "a", [frame])) as J[];
+			expect(retry).toMatchObject([{ ok: true, duplicate: true }]);
+			expect((retry[0]!.receipts as J[]).map((r) => r.agentId).sort()).toEqual(
+				[first, second].sort(),
+			);
+			expect(receiptIds()).toEqual([first, second].sort());
+			expect(delivered).toEqual([first, "fail", second]);
+			expect(
+				a.store.tracked(Date.now()).find((t) => t.messageId === id)?.targets,
+			).toEqual([first, second]);
+
+			// A later duplicate delivers nothing again.
+			expect(await fedFrames("b", "a", [frame, frame])).toMatchObject([
+				{ ok: true, duplicate: true },
+				{ ok: true, duplicate: true },
+			]);
+			expect(delivered).toEqual([first, "fail", second]);
+		} finally {
+			router.deliver = real;
+		}
+		await waitPush(agents.a2!, id);
+		for (const ag of [agents.a1!, agents.a2!])
+			expect(ag.pushes.filter((p) => p.message.id === id)).toHaveLength(1);
+
+		// A retry that arrives while the first attempt still runs waits for it.
+		const slow = {
+			...frame,
+			message: { ...frame.message, id: "m-retry-slow" },
+		};
+		const seen: string[] = [];
+		const gate = Promise.withResolvers<void>();
+		router.deliver = async (message, sender, target) => {
+			if (message.id === slow.message.id) {
+				seen.push(target.id);
+				if (seen.length === 1) await gate.promise;
+			}
+			return real.call(router, message, sender, target);
+		};
+		try {
+			const both = Promise.all([
+				fedFrames("b", "a", [slow]),
+				fedFrames("b", "a", [slow]),
+			]);
+			await until(() => seen.length === 1, 3000);
+			await new Promise((r) => setTimeout(r, 50));
+			expect(seen).toEqual([first]);
+			gate.resolve();
+			const answers = (await both).flat() as J[];
+			expect(answers.map((r) => r.ok)).toEqual([true, true]);
+			expect(answers.filter((r) => r.duplicate)).toHaveLength(1);
+			expect(seen).toEqual([first, second]);
+		} finally {
+			gate.resolve();
+			router.deliver = real;
+		}
+	});
 });
