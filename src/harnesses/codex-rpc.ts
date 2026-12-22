@@ -107,6 +107,7 @@ class PooledCodexClient {
 	private closedError: Error | null = null;
 	readonly ready: Promise<void>;
 	private onUpgrade: (() => void) | null = null;
+	private onRefused: ((e: Error) => void) | null = null;
 
 	constructor(
 		key: string,
@@ -117,8 +118,9 @@ class PooledCodexClient {
 		this.key = key;
 		const sock = connect(path);
 		this.sock = sock;
-		const opened = new Promise<void>((resolve) => {
+		const opened = new Promise<void>((resolve, reject) => {
 			this.onUpgrade = resolve;
+			this.onRefused = reject;
 		});
 		const timer = setTimeout(() => {
 			this.fail(new Error("codex app-server timed out"));
@@ -143,6 +145,7 @@ class PooledCodexClient {
 				this.buf = this.buf.subarray(end + 4);
 				this.onUpgrade?.();
 				this.onUpgrade = null;
+				this.onRefused = null;
 			}
 			const { texts, rest } = takeFrames(this.buf);
 			this.buf = rest;
@@ -200,7 +203,10 @@ class PooledCodexClient {
 			clearTimeout(this.idleTimer);
 			this.idleTimer = null;
 		}
+		// Before the upgrade nothing is pending yet, so `ready` waits on this alone.
+		this.onRefused?.(err);
 		this.onUpgrade = null;
+		this.onRefused = null;
 		for (const entry of this.pending.values()) entry.reject(err);
 		this.pending.clear();
 		this.sock.destroy();
