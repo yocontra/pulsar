@@ -98,8 +98,9 @@ test.describe("Agent control, checkpoints & attribution", () => {
 				response: res,
 				json: {
 					// The phone rail ranks by activity even when the server returns a different order.
+					// The mock marks random agents active every 700 ms, so stay ahead of them.
 					items: [
-						{ ...codex, lastSeen: Date.now() },
+						{ ...codex, lastSeen: Date.now() + 3_600_000 },
 						...body.items.filter((x) => x.id !== codexId),
 					].slice(0, 10),
 				},
