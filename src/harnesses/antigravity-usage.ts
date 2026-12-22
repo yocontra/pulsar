@@ -124,7 +124,29 @@ export function antigravityModel(
 	}
 }
 
-export function antigravityUsage(path: string, session: string) {
+/** One parsed generation. `model` is null when the row did not parse. */
+export interface AntigravityGeneration {
+	idx: number;
+	size: number;
+	model: string | null;
+	context: FileState["context"];
+	record: UsageRecord | null;
+}
+
+/** Rows before the first changed one that are read again each time. */
+const RECHECK = 8;
+
+/**
+ * Reads the usage of one session. `prior` is the `rows` of an earlier read:
+ * rows it already holds are not read again. A session can be rewound and use
+ * an index again, so a shorter table drops `prior`, and so does a recent row
+ * that now holds a different response.
+ */
+export function antigravityUsage(
+	path: string,
+	session: string,
+	prior: AntigravityGeneration[] = [],
+) {
 	return withReadOnlyDbAsync(path, async (db) => {
 		db.exec("BEGIN");
 		if (
@@ -134,36 +156,35 @@ export function antigravityUsage(path: string, session: string) {
 		)
 			return null;
 
-		const rows = db
+		const found = db
 			.prepare("SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx")
-			.all();
+			.all()
+			.map((r) => ({ idx: Number(r.idx), size: Number(r.size) }));
 		const clock = db.prepare(
 			"SELECT metadata FROM steps WHERE idx=? AND length(metadata)<=65536",
 		);
-		const records: UsageRecord[] = [];
-		const state: FileState = {};
-		let yieldAt = performance.now() + 8;
-		for (const row of rows) {
-			if (performance.now() >= yieldAt) {
-				await new Promise<void>((resolve) => setImmediate(resolve));
-				yieldAt = performance.now() + 8;
-			}
+		const parse = (idx: number, size: number): AntigravityGeneration => {
+			const out: AntigravityGeneration = {
+				idx,
+				size,
+				model: null,
+				context: undefined,
+				record: null,
+			};
 			try {
-				const g = generation(db, Number(row.idx), Number(row.size));
-				if (!g?.model || g.step === null) continue;
-				state.model = g.model;
+				const g = generation(db, idx, size);
+				if (!g?.model || g.step === null) return out;
+				out.model = g.model;
 				const used = g.context.get(1),
 					window = g.context.get(4);
-				state.context =
-					typeof used === "number"
-						? { used, window: count(window) || null }
-						: undefined;
+				if (typeof used === "number")
+					out.context = { used, window: count(window) || null };
 				const time = message(
 					message(clock.get(g.step)?.metadata as Uint8Array | undefined).get(1),
 				);
 				const t =
 					count(time.get(1)) * 1000 + Math.floor(count(time.get(2)) / 1000000);
-				if (!t || !g.usage.size) continue;
+				if (!t || !g.usage.size) return out;
 				const u = g.usage;
 				const id = utf8(u.get(7)) || utf8(u.get(11));
 				const rec = {
@@ -174,12 +195,59 @@ export function antigravityUsage(path: string, session: string) {
 					cacheRead: count(u.get(5)),
 					cacheWrite5m: count(u.get(4)),
 					cacheWrite1h: 0,
-					dedupeId: id || `${session}/${row.idx}`,
+					dedupeId: id || `${session}/${idx}`,
 				};
 				if (rec.input || rec.output || rec.cacheRead || rec.cacheWrite5m)
-					records.push(rec);
+					out.record = rec;
 			} catch {}
+			return out;
+		};
+
+		let yieldAt = performance.now() + 8;
+		const read = async (held: AntigravityGeneration[]) => {
+			let same = 0;
+			while (
+				same < held.length &&
+				held[same]!.idx === found[same]!.idx &&
+				held[same]!.size === found[same]!.size
+			)
+				same++;
+			const rows: AntigravityGeneration[] = [];
+			for (const [i, { idx, size }] of found.entries()) {
+				const old = i < same ? held[i]! : null;
+				// The step clock of a row can arrive after the row does.
+				if (old?.record && i < same - RECHECK) {
+					rows.push(old);
+					continue;
+				}
+				if (performance.now() >= yieldAt) {
+					await new Promise<void>((resolve) => setImmediate(resolve));
+					yieldAt = performance.now() + 8;
+				}
+				const row = parse(idx, size);
+				if (
+					old?.record &&
+					(old.record.dedupeId !== row.record?.dedupeId ||
+						old.record.t !== row.record?.t)
+				)
+					return null;
+				rows.push(row);
+			}
+			return rows;
+		};
+		const rows =
+			(prior.length <= found.length ? await read(prior) : null) ??
+			(await read([]))!;
+
+		const records: UsageRecord[] = [];
+		const state: FileState = {};
+		for (const row of rows) {
+			if (row.model !== null) {
+				state.model = row.model;
+				state.context = row.context;
+			}
+			if (row.record) records.push(row.record);
 		}
-		return { records, state };
+		return { records, state, rows };
 	});
 }

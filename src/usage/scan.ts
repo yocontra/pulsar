@@ -5,7 +5,10 @@ import {
 	antigravityConversations,
 } from "../harnesses/antigravity-ident.ts";
 import { savedAntigravitySummary } from "../harnesses/antigravity-status.ts";
-import { antigravityUsage } from "../harnesses/antigravity-usage.ts";
+import {
+	type AntigravityGeneration,
+	antigravityUsage,
+} from "../harnesses/antigravity-usage.ts";
 import { usageHarnesses } from "../harnesses/catalog.ts";
 import {
 	KIMI_CHILD,
@@ -99,6 +102,7 @@ const BACKFILL_BYTES = 256 * 1024;
 const BACKFILL_CODEX_BYTES = 8 << 20;
 const BACKFILL_KEY = "usage.limitsBackfilled";
 const LOCAL_RETAG_KEY = "usage.localRetagged";
+const ANTIGRAVITY_ROWS = 20_000;
 const DEFAULTS = priceTable({});
 const OPENCODE_CURSOR_KEY = "usage.opencodeLimitCursor";
 const OPENCODE_ASK_KEY = "usage.opencodeAsk";
@@ -150,6 +154,11 @@ export class UsageScanner {
 	onStored: (() => void) | null = null;
 	private stored = 0;
 	private prunedAt: number | null = null;
+	/** Parsed rows of the active Antigravity sessions, least recent first. */
+	private antigravity = new Map<
+		string,
+		{ rows: AntigravityGeneration[]; fullAt: number; usedAt: number }
+	>();
 	private providers: Partial<Record<UsageHarness, Providers>> = {};
 	private claudeMtimes = new Map<string, number>();
 	private claudePlan: string | null = null;
@@ -284,7 +293,7 @@ export class UsageScanner {
 			await this.readFile(f, k, since);
 		}
 		if (roots.antigravity)
-			await this.readAntigravity(roots.antigravity, known, since);
+			await this.readAntigravity(roots.antigravity, known, since, now);
 		if (roots.gooseDb)
 			this.stored += await scanGooseUsage(
 				this.store,
@@ -632,7 +641,9 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 		directory: string,
 		known: Map<string, FileRow>,
 		since: number,
+		now: number,
 	) {
+		const live = new Set<string>();
 		for (const file of await dir(directory)) {
 			if (!file.isFile() || !file.name.endsWith(".db")) continue;
 			const session = file.name.slice(0, -3);
@@ -643,6 +654,7 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				stat(`${path}-wal`).catch(() => null),
 			]);
 			if (!db) continue;
+			live.add(path);
 			const mtime = Math.max(db.mtimeMs, wal?.mtimeMs ?? 0);
 			const size = db.size + (wal?.size ?? 0);
 			const prior = known.get(path);
@@ -651,13 +663,24 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				(prior?.offset === -1 && prior.mtime === mtime && prior.size === size)
 			)
 				continue;
+			// A full read each hour also finds an old row edited to the same length.
+			const cached = this.antigravity.get(path);
+			const held =
+				cached && Math.abs(now - cached.fullAt) < HOUR ? cached : null;
+			this.antigravity.delete(path);
 			let result: Awaited<ReturnType<typeof antigravityUsage>>;
 			try {
-				result = await antigravityUsage(path, session);
+				result = await antigravityUsage(path, session, held?.rows);
 			} catch {
 				continue;
 			}
 			if (!result) continue;
+			this.antigravity.set(path, {
+				rows: result.rows,
+				fullAt: held?.fullAt ?? now,
+				usedAt: now,
+			});
+			this.trimAntigravity();
 			result.state.cwd =
 				savedAntigravitySummary(directory, session).cwd ?? undefined;
 			replaceAntigravityUsage(
@@ -668,6 +691,19 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 			);
 			this.stored++;
 			this.onCommit?.();
+		}
+		for (const [path, { usedAt }] of this.antigravity)
+			if (!live.has(path) || Math.abs(now - usedAt) >= HOUR)
+				this.antigravity.delete(path);
+	}
+
+	private trimAntigravity() {
+		let total = 0;
+		for (const { rows } of this.antigravity.values()) total += rows.length;
+		for (const [path, { rows }] of this.antigravity) {
+			if (total <= ANTIGRAVITY_ROWS) return;
+			this.antigravity.delete(path);
+			total -= rows.length;
 		}
 	}
 

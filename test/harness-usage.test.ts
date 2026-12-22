@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, utimes, writeFile } from "node:fs/promises";
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { antigravityModel } from "../src/harnesses/antigravity-usage.ts";
+import {
+	antigravityModel,
+	antigravityUsage,
+} from "../src/harnesses/antigravity-usage.ts";
 import { Store } from "../src/store.ts";
 import type { Agent } from "../src/types.ts";
 import { scanGooseUsage } from "../src/usage/goose.ts";
@@ -388,6 +391,161 @@ describe("harness usage scanners", () => {
 				});
 			} finally {
 				db.close();
+				store.close();
+			}
+		}));
+
+	test("cached Antigravity rows give the same usage as a full parse", () =>
+		withTempDir("pulsar-native-cache-", async (root) => {
+			const session = "44444444-4444-4444-8444-444444444444";
+			const path = join(root, `${session}.db`);
+			const db = new DatabaseSync(path);
+			const store = new Store(join(root, "pulsar.db"));
+			try {
+				db.exec(
+					"PRAGMA journal_mode=WAL; CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY,data BLOB); CREATE TABLE steps(idx INTEGER PRIMARY KEY,metadata BLOB); CREATE TABLE trajectory_meta(cascade_id TEXT)",
+				);
+				db.prepare("INSERT INTO trajectory_meta VALUES(?)").run(session);
+				const now = Date.now();
+				const clock = (idx: number, ago = 0) =>
+					db
+						.prepare("INSERT OR REPLACE INTO steps VALUES(?,?)")
+						.run(
+							1000 + idx,
+							Uint8Array.from(field(1, num(1, Math.floor(now / 1000) - ago))),
+						);
+				const add = (idx: number, id: string, input = 100, used = 1000) => {
+					const meta = [
+						...field(4, [...num(2, input), ...num(3, 7), ...field(7, id)]),
+						...field(9, field(10, [...num(1, used), ...num(4, 200_000)])),
+						...field(19, "gemini-4-neon"),
+					];
+					db.prepare("INSERT OR REPLACE INTO gen_metadata VALUES(?,?)").run(
+						idx,
+						Uint8Array.from([
+							...field(2, varint(1000 + idx)),
+							...field(1, meta),
+						]),
+					);
+				};
+				const put = (
+					idx: number,
+					id: string,
+					input?: number,
+					used?: number,
+				) => {
+					add(idx, id, input, used);
+					clock(idx);
+				};
+				const roots = () => ({ ...rootsIn(root), antigravity: root });
+				const usage = new Usage(store, { roots });
+				const stored = (from: Store) => [
+					from.db
+						.prepare(
+							"SELECT hour,model,session,input,output,records FROM usage_hourly ORDER BY hour,model",
+						)
+						.all(),
+					from.db
+						.prepare(
+							"SELECT response,at,input FROM usage_native_responses ORDER BY response",
+						)
+						.all(),
+					from.db
+						.prepare("SELECT state FROM usage_files WHERE path=?")
+						.all(path),
+				];
+				let at = now;
+				const tick = (ms: number) => {
+					at += ms;
+					return at;
+				};
+				let copies = 0;
+				// The scanner that keeps its rows must agree with one that never had any.
+				const check = async () => {
+					const later = new Date(tick(1000));
+					await utimes(path, later, later);
+					await usage.scanner.scan(at);
+					const other = new Store(join(root, `full-${copies++}.sqlite`));
+					try {
+						await new Usage(other, { roots }).scanner.scan(at);
+						expect(stored(store)).toEqual(stored(other));
+					} finally {
+						other.close();
+					}
+				};
+
+				for (let i = 0; i < 40; i++) put(i, `a${i}`);
+				await check();
+				put(40, "a40", 100, 2000);
+				await check();
+				// The last row grows in place.
+				put(40, "a40", 101, 2001);
+				await check();
+				// An old row changes size.
+				put(5, "a5", 70_000);
+				await check();
+				// The row comes first and its step clock comes later.
+				add(41, "a41");
+				for (let i = 42; i < 60; i++) put(i, `a${i}`);
+				await check();
+				clock(41);
+				await check();
+				// A rewind to a shorter table.
+				db.exec("DELETE FROM gen_metadata WHERE idx >= 30");
+				await check();
+				// A rewind that uses the same indexes again, with rows of the same
+				// length, and passes the old row count before the next scan.
+				for (let i = 12; i < 30; i++) put(i, `b${i}`);
+				for (let i = 30; i < 33; i++) put(i, `b${i}`);
+				await check();
+				// A last row with no usage still sets the model and the context.
+				put(33, "b33", 0, 9000);
+				await check();
+				// A gap that new rows hide from the row count.
+				db.exec("DELETE FROM gen_metadata WHERE idx = 3");
+				put(34, "b34");
+				put(35, "b35");
+				await check();
+
+				const full = (await antigravityUsage(path, session))!;
+				const proto = Object.getPrototypeOf(db) as DatabaseSync;
+				const prepare = proto.prepare;
+				let parsed = 0;
+				proto.prepare = function (this: DatabaseSync, sql: string) {
+					if (sql.startsWith("SELECT substr(data")) parsed++;
+					return prepare.call(this, sql);
+				};
+				try {
+					put(36, "b36");
+					const next = (await antigravityUsage(path, session, full.rows))!;
+					expect(next.records).toHaveLength(full.records.length + 1);
+					expect(parsed).toBe(9);
+				} finally {
+					proto.prepare = prepare;
+				}
+
+				const cache = (
+					usage.scanner as unknown as { antigravity: Map<string, unknown> }
+				).antigravity;
+				await check();
+				expect([...cache.keys()]).toEqual([path]);
+				// An old row edited to the same length is found by the first scan of
+				// a changed file an hour after the last full read.
+				put(1, "z1");
+				await usage.scanner.scan(tick(3_600_000));
+				await check();
+				// Nothing changed for an hour: the rows are released.
+				await usage.scanner.scan(tick(3_600_000));
+				expect(cache.size).toBe(0);
+				await check();
+				expect(cache.size).toBe(1);
+				db.close();
+				for (const s of ["", "-wal", "-shm"])
+					await rm(`${path}${s}`, { force: true });
+				await usage.scanner.scan(tick(1000));
+				expect(cache.size).toBe(0);
+			} finally {
+				if (db.isOpen) db.close();
 				store.close();
 			}
 		}));
