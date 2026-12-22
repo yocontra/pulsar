@@ -15,6 +15,7 @@ import { driverFor } from "../src/harnesses/index.ts";
 import { hostSessionId, locatePiStyle } from "../src/harnesses/pi-sessions.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { Caller, Principal } from "../src/service/index.ts";
+import { callEvent, resultEvents } from "../src/transcripts/summary.ts";
 import {
 	dedupe,
 	MAX_READ,
@@ -438,4 +439,28 @@ test("Codex shows delivered agent text as a peer and links the exact sending cal
 		read({ type: "function_call_output", call_id, output: "" });
 	expect(result("first")[0]?.relatedChildKey).toBeUndefined();
 	expect(result("second")[0]?.relatedChildKey).toBe(thread);
+});
+
+test("shell summaries read the exit code from the edge lines only", () => {
+	const state = newParseState({ atStart: true, cwd: "/work/demo" }),
+		base = { id: "x", ts: 1 } as Parameters<typeof callEvent>[1],
+		summary = (output: string, isError: boolean | undefined) => {
+			callEvent(state, base, "Bash", "c1", { command: "cat notes.md" });
+			return resultEvents(state, base, "c1", output, isError)[0]?.tool?.summary;
+		};
+	expect([
+		summary("# notes\nthe job failed with exit code 137\ndone", false),
+		summary("# notes\nthe job failed with exit code 137", false),
+		summary("# notes\nthe job failed with exit code 137\ndone", true),
+		summary("boom\nExit code: 2", undefined),
+		summary("boom\nExit code: 2", true),
+		summary("Exit code: 0\nfine", false),
+	]).toEqual([
+		"Ran `cat notes.md` · exit 0",
+		"Ran `cat notes.md` · exit 0",
+		"Ran `cat notes.md` · failed",
+		"Ran `cat notes.md` · exit 2",
+		"Ran `cat notes.md` · exit 2",
+		"Ran `cat notes.md` · exit 0",
+	]);
 });

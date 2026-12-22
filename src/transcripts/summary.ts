@@ -189,6 +189,13 @@ function exitCode(output: string): number | null {
 	return m ? Number(m[1]) : null;
 }
 
+function edgeExitCode(output: string): number | null {
+	const rows = output.trim().split("\n");
+	return exitCode(
+		rows.length > 1 ? `${rows[0]}\n${rows.at(-1)}` : (rows[0] ?? ""),
+	);
+}
+
 function summarizeResult(
 	name: string,
 	callSummary: string,
@@ -201,8 +208,9 @@ function summarizeResult(
 			" · ",
 		);
 	if (SHELL.has(name.toLowerCase())) {
-		const code = exitCode(output);
-		if (code !== null) return `${callSummary} · exit ${code}`;
+		const code = edgeExitCode(output);
+		if (code !== null && (code === 0 || isError !== false))
+			return `${callSummary} · exit ${code}`;
 		if (isError === true) return `${callSummary} · failed`;
 		if (isError === false) return `${callSummary} · exit 0`;
 		return callSummary;
@@ -280,10 +288,7 @@ export function toolDetail(
 	const bg = kind === "shell" ? BACKGROUND.exec(head.trimStart()) : null;
 	if (bg) d.background = cut(bg[1]!, 80);
 	if (kind === "shell") {
-		const rows = output.trim().split("\n");
-		const edges =
-			rows.length > 1 ? `${rows[0]}\n${rows.at(-1)}` : (rows[0] ?? "");
-		const code = exitCode(edges);
+		const code = edgeExitCode(output);
 		if (code !== null) d.exitCode = code;
 		d.lines = nonEmpty(output);
 	} else if (!isError) {
