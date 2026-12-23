@@ -99,7 +99,10 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 	});
 	await expect(draft).toHaveValue(/Take over the work of apparish-auth/);
 	await expect(draft).not.toHaveValue(/https?:/);
-	await page.getByLabel("Existing destination").selectOption(target);
+	await page
+		.getByRole("radiogroup", { name: "Destination" })
+		.locator(`[data-id="${target}"]`)
+		.click();
 	const sends: Array<{ clientId: string; body: string }> = [];
 	await page.route("**/api/v1/send", async (route) => {
 		sends.push(route.request().postDataJSON());
@@ -107,10 +110,10 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 		if (sends.length === 1) await route.abort();
 		else await route.fulfill({ response });
 	});
-	await page.getByRole("button", { name: "Send reviewed handoff" }).click();
+	await page.getByRole("button", { name: "Send handoff" }).click();
 	await expect.poll(() => sends.length).toBe(1);
 	await page.reload();
-	await page.getByRole("button", { name: "Retry same send" }).click();
+	await page.getByRole("button", { name: "Send again" }).click();
 	await expect.poll(() => sends).toHaveLength(2);
 	expect(sends[1]).toEqual(sends[0]);
 	await page
@@ -127,7 +130,7 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 	await withPasskey(page, request, context);
 	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(source)}`);
 	await page.getByRole("button", { name: "Hand off", exact: true }).click();
-	await page.getByRole("button", { name: "Choose a new agent" }).click();
+	await page.getByRole("button", { name: /^New agent…/ }).click();
 	const ld = page.getByTestId("launch-draft");
 	await ld
 		.getByRole("textbox", { name: "First message" })
@@ -149,7 +152,7 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 	await page.getByRole("button", { name: "Start agent" }).click();
 	await proveInSheet(page);
 	await expect(
-		page.getByRole("button", { name: "Check launch status" }),
+		page.getByRole("button", { name: "Check if it started" }),
 	).toBeVisible();
 	const receipt = page.waitForRequest((e) =>
 		e.url().includes("/api/v1/launches/receipt?"),

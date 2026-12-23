@@ -43,7 +43,7 @@ test("mobile home paginates machines, opens group composer, and opens PR out", a
 		.locator('[data-tree-node="m:studio"] ion-item')
 		.dispatchEvent("contextmenu");
 	await page
-		.getByRole("button", { name: "Message Everyone on studio" })
+		.getByRole("button", { name: "Message everyone on studio" })
 		.click();
 	await expect(page.locator("ion-modal h1")).toHaveText("Everyone on studio");
 	await page.goBack();
@@ -73,7 +73,7 @@ test("mobile home paginates machines, opens group composer, and opens PR out", a
 	});
 	await page.getByRole("button", { name: "More" }).last().click();
 	await page.getByRole("menuitem", { name: "Project…" }).click();
-	await page.getByRole("menuitem", { name: "Open Pull Request #1402" }).click();
+	await page.getByRole("menuitem", { name: "Open pull request #1402" }).click();
 	expect(
 		await page.evaluate(
 			() => (window as unknown as { __opened: unknown[] }).__opened,

@@ -1,20 +1,29 @@
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import { stamp } from "../lib/format.ts";
 import { observer } from "../lib/signals.ts";
 import { hello } from "../lib/store.ts";
 import { proveHuman, proven } from "./state.ts";
 
-export function proveStatus(): { ok: boolean; text: string } {
+/** The name of the passkey check, on the dialog and on the controls that open it. */
+export const PROVE_TITLE = "Confirm it's you";
+
+export function proveStatus(): {
+	ok: boolean;
+	text: string;
+	/** Short state for a visible label: "Confirmed until 3:40 PM". */
+	short: string;
+} {
 	const h = hello.value;
 	const session = h?.session;
 	const name = h?.you?.name ?? h?.you?.login ?? "you";
-	if (!proven.value && !session) return { ok: false, text: "Not proven" };
-	const until = session
-		? ` · until ${new Date(session.expiresAt).toLocaleTimeString([], {
-				hour: "numeric",
-				minute: "2-digit",
-			})}`
-		: "";
-	return { ok: true, text: `Proven as ${name} · this device${until}` };
+	if (!proven.value && !session)
+		return { ok: false, text: "Not confirmed", short: PROVE_TITLE };
+	const until = session ? `until ${stamp(session.expiresAt)}` : "";
+	return {
+		ok: true,
+		text: `Confirmed as ${name} · this device${until ? ` · ${until}` : ""}`,
+		short: until ? `Confirmed ${until}` : "Confirmed",
+	};
 }
 
 function DesktopItemImpl() {
@@ -24,7 +33,7 @@ function DesktopItemImpl() {
 			type="button"
 			className={`d-btn ghost sm prove-nav${s.ok ? " ok" : ""}`}
 			title={s.text}
-			aria-label={`Prove Human: ${s.text}`}
+			aria-label={`${PROVE_TITLE}: ${s.text}`}
 			onClick={() => void proveHuman("manual")}
 		>
 			{s.ok ? (
@@ -32,7 +41,7 @@ function DesktopItemImpl() {
 			) : (
 				<ShieldAlertIcon aria-hidden="true" />
 			)}
-			Prove Human
+			<span className="prove-nav-label">{s.short}</span>
 		</button>
 	);
 }

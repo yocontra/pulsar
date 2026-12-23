@@ -4,6 +4,7 @@ import {
 	ActionsGroup,
 	ActionsLabel,
 } from "konsta/react";
+import { CheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ActionsRequest } from "./actions.ts";
 
@@ -98,9 +99,24 @@ export default function ActionsSheet({ req }: { req: ActionsRequest }) {
 							type="button"
 							disabled={b.disabled}
 							colors={b.role === "destructive" ? DANGER : undefined}
+							aria-current={b.selected ? "true" : undefined}
 							onClick={() => close(b.handler)}
 						>
-							{b.text}
+							{b.selected || (b.disabled && b.why) ? (
+								<span className="p-action-row">
+									<span className="p-action-text">
+										{b.text}
+										{b.disabled && b.why && (
+											<span className="p-action-why">{b.why}</span>
+										)}
+									</span>
+									{b.selected && (
+										<CheckIcon className="p-action-check" aria-hidden="true" />
+									)}
+								</span>
+							) : (
+								b.text
+							)}
 						</ActionsButton>
 					))}
 				</ActionsGroup>

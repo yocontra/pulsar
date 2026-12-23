@@ -1,5 +1,5 @@
 import { GitBranchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { post } from "../../api/client.ts";
 import type {
 	AgentRow,
@@ -9,6 +9,7 @@ import type {
 } from "../../api/types.ts";
 import { useChanges } from "../../changes/data.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { ErrorState } from "../../ds/index.ts";
 import { branchFrom, draftMessage } from "./model.ts";
 import { GitStat, MOBILE_FOOT_CLS } from "./PrCard.tsx";
 import type { CommitChoice } from "./run.ts";
@@ -20,8 +21,18 @@ const LETTER: Record<ChangedFile["status"], string> = {
 	renamed: "R",
 	copied: "C",
 	typechange: "T",
-	conflicted: "U",
-	untracked: "U",
+	conflicted: "!",
+	untracked: "?",
+};
+const STATUS_WORD: Record<ChangedFile["status"], string> = {
+	modified: "Modified",
+	added: "Added",
+	deleted: "Deleted",
+	renamed: "Renamed",
+	copied: "Copied",
+	typechange: "Type changed",
+	conflicted: "Conflicted",
+	untracked: "Untracked",
 };
 const LETTER_CLS: Record<ChangedFile["status"], string> = {
 	added: "text-(--ds-success-text)",
@@ -34,20 +45,22 @@ const LETTER_CLS: Record<ChangedFile["status"], string> = {
 	typechange: "text-(--ds-busy-text)",
 };
 const FILE_ROW_CLS =
-	"g-file-row flex items-center gap-2 min-h-[26px] px-1.5 rounded-md hover:bg-accent";
+	"g-file-row flex items-center gap-2 min-w-0 min-h-[26px] px-1.5 rounded-md hover:bg-accent";
 
 function FileCells({ f, on }: { f: ChangedFile; on: boolean }) {
 	const slash = f.path.lastIndexOf("/");
 	return (
 		<>
 			<span
-				className={`w-3.5 flex-none font-mono text-[11px] font-bold text-center ${LETTER_CLS[f.status]}`}
-				title={f.status}
+				className={`w-3.5 flex-none font-mono text-[length:var(--ds-text-caption)] font-bold text-center ${LETTER_CLS[f.status]}`}
+				role="img"
+				aria-label={STATUS_WORD[f.status]}
+				title={STATUS_WORD[f.status]}
 			>
 				{LETTER[f.status]}
 			</span>
 			<span
-				className={`g-path flex-1 ds-ellipsis font-mono text-[12px]${on ? "" : " text-muted-foreground line-through"}`}
+				className={`g-path flex-1 min-w-0 ds-ellipsis font-mono text-[length:var(--ds-text-caption)]${on ? "" : " text-muted-foreground line-through"}`}
 				title={f.path}
 			>
 				{slash >= 0 && (
@@ -63,7 +76,9 @@ function FileCells({ f, on }: { f: ChangedFile; on: boolean }) {
 					{f.removed != null && <span className="g-del">−{f.removed}</span>}
 				</span>
 			) : (
-				<span className="text-[11px] text-[var(--ds-text-3)]">Excluded</span>
+				<span className="flex-none text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
+					Excluded
+				</span>
 			)}
 		</>
 	);
@@ -106,7 +121,8 @@ export function CommitForm({
 	onCommit: (c: CommitChoice) => void;
 	onCancel: () => void;
 }) {
-	const changes = useChanges(agent.id, "worktree").data;
+	const changesQuery = useChanges(agent.id, "worktree");
+	const changes = changesQuery.data;
 	const files = changes?.available ? changes.files : [];
 	const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
 	const [editing, setEditing] = useState(false);
@@ -138,6 +154,9 @@ export function CommitForm({
 		: !message.trim()
 			? "Write a commit message."
 			: null;
+	const why =
+		missing ?? (branchMode && !branch.trim() ? "Name the new branch." : null);
+	const whyId = useId();
 	const choice = (over: Partial<CommitChoice> = {}): CommitChoice => ({
 		files: chosen.map((f) => f.path),
 		message: message.trim(),
@@ -201,20 +220,20 @@ export function CommitForm({
 			return n;
 		});
 
-	const rootCls = `g-commit grid gap-2.5 text-[13px]${mobile ? " mobile" : ""}`;
+	const rootCls = `g-commit grid gap-2.5 min-w-0 text-[length:var(--ds-text-secondary)]${mobile ? " mobile" : ""}`;
 	const footCls = mobile ? MOBILE_FOOT_CLS : "d-pop-foot";
 	if (askDefault)
 		return (
 			<div className={rootCls}>
 				<div
-					className="flex gap-2.5 p-3 rounded-[var(--ds-radius-md)] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)]"
+					className="flex gap-2.5 p-3 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] text-[var(--ds-text)]"
 					role="alert"
 				>
 					<TriangleAlertIcon
-						className="size-[18px] flex-none"
+						className="size-[18px] flex-none text-[var(--ds-text-2)]"
 						aria-hidden="true"
 					/>
-					<div>
+					<div className="min-w-0 [overflow-wrap:anywhere]">
 						<strong>Run on the default branch?</strong>
 						<p className="mt-1 mb-0 text-[var(--ds-text-2)]">
 							This commits straight to {status.branch}. A new branch keeps it
@@ -253,24 +272,22 @@ export function CommitForm({
 
 	return (
 		<div className={rootCls}>
-			<div className="flex items-center gap-2 px-2.5 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)]">
+			<div className="flex flex-wrap items-center gap-2 min-w-0 px-2.5 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)]">
 				<GitBranchIcon
-					className="size-[15px] text-[var(--ds-text-3)]"
+					className="size-[15px] flex-none text-[var(--ds-text-3)]"
 					aria-hidden="true"
 				/>
 				<span
-					className="g-branch font-mono text-[12.5px] ds-ellipsis"
+					className="g-branch flex-1 min-w-0 font-mono text-[length:var(--ds-text-footnote)] ds-ellipsis"
 					title={detached ? undefined : (status.branch ?? undefined)}
 				>
 					{detached ? "Detached HEAD" : status.branch}
 				</span>
 				{status.onDefault && (
-					<span className="ds-pill ds-tone-warn g-chip warn">
-						Default branch
-					</span>
+					<span className="ds-pill g-chip warn flex-none">Default branch</span>
 				)}
 				{detached && (
-					<span className="ds-pill ds-tone-warn g-chip warn">
+					<span className="ds-pill g-chip warn flex-none">
 						Commit on a new branch
 					</span>
 				)}
@@ -300,7 +317,7 @@ export function CommitForm({
 						}
 					/>
 				)}
-				<span className="g-files-title flex-1 font-semibold text-xs text-(--ds-text-2)">
+				<span className="g-files-title flex-1 min-w-0 font-semibold text-[length:var(--ds-text-caption)] text-(--ds-text-2)">
 					{chosen.length === files.length
 						? `${files.length} ${files.length === 1 ? "file" : "files"}`
 						: `${chosen.length} of ${files.length} files`}
@@ -319,7 +336,24 @@ export function CommitForm({
 				className="g-files h-[176px] m-0 p-1 overflow-y-auto list-none border border-border rounded-[var(--ds-radius-md)] bg-muted"
 				aria-label="Files"
 			>
-				{!changes && (
+				{!changes && changesQuery.isError && (
+					<li>
+						<ErrorState
+							inline
+							what="load the changed files"
+							error={changesQuery.error}
+							onRetry={() => changesQuery.refetch()}
+						/>
+					</li>
+				)}
+				{changes && !files.length && (
+					<li className="px-1.5 py-2 text-[var(--ds-text-3)]">
+						{changes.available
+							? "No changed files."
+							: "The changed files are not available."}
+					</li>
+				)}
+				{!changes && !changesQuery.isError && (
 					<li>
 						<ContentSkeleton
 							label="Loading files"
@@ -351,9 +385,9 @@ export function CommitForm({
 					);
 				})}
 			</ul>
-			<div className="flex items-center gap-2">
+			<div className="flex flex-wrap items-center gap-x-2 min-w-0">
 				<label
-					className="flex-1 font-semibold text-xs text-(--ds-text-2)"
+					className="flex-1 font-semibold text-[length:var(--ds-text-caption)] text-(--ds-text-2)"
 					htmlFor={`g-msg-${mobile ? "m" : "d"}`}
 				>
 					Commit message
@@ -402,7 +436,7 @@ export function CommitForm({
 					type="button"
 					className={btn(branchMode ? "primary" : "plain")}
 					disabled={!!missing || (branchMode && !branch.trim())}
-					title={missing ?? undefined}
+					aria-describedby={why ? whyId : undefined}
 					onClick={commitNew}
 				>
 					Commit on new branch
@@ -412,13 +446,21 @@ export function CommitForm({
 						type="button"
 						className={btn("primary")}
 						disabled={!!missing}
-						title={missing ?? undefined}
+						aria-describedby={why ? whyId : undefined}
 						onClick={commitHere}
 					>
 						Commit
 					</button>
 				)}
 			</div>
+			{why && (
+				<p
+					id={whyId}
+					className={`m-0 text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ${mobile ? "text-center" : "text-right"}`}
+				>
+					{why}
+				</p>
+			)}
 		</div>
 	);
 }

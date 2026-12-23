@@ -415,3 +415,34 @@ hosted task browser and settings index already separate primary actions
 from details. Keep their overall layouts. Test both narrow and wide panes
 whenever a shared style changes. Check light and dark appearance, long
 labels, the empty state, loading geometry, and the route back.
+
+## UI and UX audit, December 2026
+
+This pass followed [the fix plan](../docs/plans/ui-ux-fixes.md). The audit
+opened 57 routes and states in six variants (desktop light, dark and
+1100 px; phone light, dark and Larger Text) against the mock fleet. Run it
+again with `bun run shots:audit`.
+
+| Area | Problem | Design decision |
+| --- | --- | --- |
+| Shared parts | Feature pages had their own headers, buttons, segmented controls, selects and error rows. | One part for each, exported from `src/ds/index.ts` and listed in DESIGN.md "Shared parts". `web/test/design-rules.test.ts` fails on a native `<select>`, a browser dialog, or px text on the phone. |
+| States | A failed load looked like an empty list, and raw error text reached the screen. | Keep "not loaded", "failed" and "empty" apart. `ErrorState` names what failed and has "Try again". `apiErrorText` writes the sentence; it keeps reasons the daemon wrote for the user. |
+| Destructive actions | Some actions ran on one tap; two used `window.confirm`. | `confirmAction`: a dialog on desktop and an action sheet on the phone, with the object in the title and a red confirm button. |
+| Routing | Desktop Settings had no URL. Unknown links showed Agents. | `#/settings/<section>` opens the layer. Unknown and phone-only links show "Page not found". The tab title follows the route. |
+| Session header | At 1100 px the status and Stop left the screen while counters kept their space. | Status and Stop never collapse. Issue, usage and cost live in a Details panel; other actions fold into More. |
+| Changes | The panel left about 200 px for the conversation. | The conversation keeps 420 px. Below that the panel is a drawer with a scrim. |
+| Approvals | The card explained "Allow for session" after the button and said "Face ID" on desktop. The command was syntax-highlighted. | State the effect above the buttons at body size, name the check by device, and show the command in one color. Buttons wrap. |
+| Inbox | Desktop rows left out the command and repeated a button. | Both shells show agent, tool, command or path, and age. The row is the control. The phone adds swipe actions and a type icon. |
+| Horizontal scroll | Chip rows, long values and menus made pages and sheets scroll sideways, mostly at Larger Text. | Rows wrap or truncate. Only code, diffs, terminals and data tables scroll, inside their own box, marked `data-hscroll`. `web/e2e/overflow.both.e2e.ts` checks each main route. |
+| Words | Room, lane, board, broadcast, slugs and selector syntax reached the user. | Group, Tasks, "Message agents", "Confirm it's you". Pickers replace fields that asked for ids. |
+| Phone type | Px sizes ignored Dynamic Type; targets were under 44 pt. | Rem tokens on phone surfaces and `--ds-hit` targets. The capture asserts a 17 px root and 23 px at Larger Text. |
+| CLI | `pulsar send --help` failed with a parser error; help was one wide wall. | Every command prints its own usage. Help is grouped by task in 80 columns. `ls`, `fleet`, `doctor` and `setup --dry-run` have short, labelled output. |
+
+Rooms, Flight Deck and Tasks got only the fixes that block use now, because
+[consolidation.md](../docs/plans/consolidation.md) retires them.
+
+Not done, with the reason: phone edge swipe-back (needs a check on a
+device); undo for "Mark read" (the daemon cannot mark updates unread); a
+neutral caution tone for limits (a token decision); phone pages for
+providers and machines (new routes); sentences written at the source for
+diagnostics and queue codes (daemon work).

@@ -69,7 +69,10 @@ function ChangesStat({ agentId }: { agentId: string }) {
 					sideOffset={6}
 				>
 					{top.map((f) => (
-						<div key={f.path} className="flex gap-2 font-mono text-[11.5px]">
+						<div
+							key={f.path}
+							className="flex gap-2 font-mono text-[length:var(--ds-text-caption)]"
+						>
 							<span className="flex-1 ds-ellipsis">{f.path}</span>
 							<span className="g-add">+{f.added ?? 0}</span>
 							<span className="g-del">−{f.removed ?? 0}</span>
@@ -223,9 +226,10 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 							</DropdownMenu.Trigger>
 							<DropdownMenu.Portal>
 								<DropdownMenu.Content
-									className="d-menu z-[60] min-w-[240px]"
+									className="d-menu !relative z-[60] min-w-[240px] max-w-[calc(100vw-16px)]"
 									align="end"
 									sideOffset={6}
+									collisionPadding={8}
 								>
 									{items.map(({ step, label }) => {
 										const Icon = ICON[step];

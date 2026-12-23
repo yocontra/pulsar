@@ -1,6 +1,6 @@
 import { ArrowUpIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, ProveCancelled } from "../api/client.ts";
+import { api, ProveCancelled } from "../api/client.ts";
 import type {
 	AgentRow,
 	Priority,
@@ -10,6 +10,7 @@ import type {
 import { localId, newClientId, sendMessage } from "../data/mutations.ts";
 import { sendDirect } from "../data/outbox.ts";
 import { localSend } from "../data/pending.ts";
+import { apiErrorText } from "../lib/api-error.ts";
 import {
 	ComposerDraft,
 	directDraftKey,
@@ -327,7 +328,7 @@ function ComposerImpl({
 			if (active.current !== draft || pending.current !== attempt) return;
 			setPhase("idle");
 			if (err instanceof ProveCancelled || shown) return;
-			setError(err instanceof ApiError ? err.message : "Send failed");
+			setError(apiErrorText(err, "send the message"));
 			setFailed(req);
 		}
 	};
@@ -347,12 +348,14 @@ function ComposerImpl({
 			setPhase("idle");
 			if (r.result === "ok")
 				return setRan({ command: line.split(" ")[0]!, detail: r.detail });
-			setError(`${line.split(" ")[0]} didn't run: ${r.detail ?? r.result}`);
+			setError(
+				`${line.split(" ")[0]} didn't run. ${r.detail ?? "The agent did not accept it."}`,
+			);
 		} catch (err) {
 			if (active.current !== draft) return;
 			setPhase("idle");
 			if (!(err instanceof ProveCancelled))
-				setError(err instanceof ApiError ? err.message : "Couldn't run it");
+				setError(apiErrorText(err, `run ${line.split(" ")[0]}`));
 		}
 	};
 
@@ -471,14 +474,23 @@ function ComposerImpl({
 	const chat =
 		target.kind === "agent" ||
 		(target.kind === "ids" && (viaParent || !!target.workspaceAgent));
+	// One delivery control on desktop (the chip) for every target. On the phone
+	// a chat shows the chip; other targets pick the delivery in the "+" menu.
 	const Timing = compact ? PhoneDelivery : PriorityChip;
-	const timing = chat ? (
-		<Timing choices={choices} value={priority} onChange={setPriority} />
-	) : null;
+	const timing =
+		chat || !compact ? (
+			<Timing choices={choices} value={priority} onChange={setPriority} />
+		) : null;
 
 	const submitBtn = !stopMode && (
 		<PromptInputSubmit
-			className={compact ? "send-btn m-send" : "send-btn"}
+			// The phone button is a circle, and grey when it is off. Utilities,
+			// not CSS: the button's own rounded-md and bg-primary outrank component rules.
+			className={
+				compact
+					? "send-btn m-send rounded-full! disabled:bg-[var(--ds-surface-3)]! disabled:text-[var(--ds-text-3)]! disabled:opacity-100!"
+					: "send-btn"
+			}
 			pending={pendingSubmit}
 			aria-label={sendLabel}
 			title={
@@ -518,7 +530,11 @@ function ComposerImpl({
 	);
 
 	return (
-		<div className={`composer${compact ? " m-composer" : ""}`}>
+		<div
+			className={`composer${compact ? " m-composer" : ""}`}
+			// A prompt of this agent waits: the menus must not cover it (composer.css).
+			data-prompt={prompt ? "" : undefined}
+		>
 			{header}
 			<div className="goal-slot empty:hidden" />
 			{deepLinkNotice && (
@@ -546,7 +562,7 @@ function ComposerImpl({
 			)}
 			{compact ? (
 				<ComposerActionsProvider value={actionsApi}>
-					<div className="flex items-center gap-2 px-0.5 pb-1.5 empty:hidden">
+					<div className="flex items-center gap-2 min-w-0 px-0.5 pb-1.5 empty:hidden">
 						<Slot name="composer.controls" {...slot} />
 						{timing}
 					</div>
@@ -579,13 +595,7 @@ function ComposerImpl({
 					<PromptInputFooter className="composer-bar">
 						<PromptInputTools className="composer-tools">
 							<Slot name="composer.left" {...slot} />
-							{timing ?? (
-								<PriorityPicker
-									value={priority}
-									onChange={setPriority}
-									choices={choices}
-								/>
-							)}
+							{timing}
 							<label className="check d-toggle">
 								<input
 									type="checkbox"
@@ -611,7 +621,7 @@ function ComposerImpl({
 			)}
 			{ran && !error && (
 				<p
-					className="whitespace-pre-wrap overflow-auto max-h-[20dvh] mt-1 mb-0 text-[var(--ds-text-3)] text-[12px]"
+					className="whitespace-pre-wrap [overflow-wrap:anywhere] overflow-x-hidden overflow-y-auto max-h-[20dvh] mt-1 mb-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)]"
 					role="status"
 				>
 					{ran.detail || (

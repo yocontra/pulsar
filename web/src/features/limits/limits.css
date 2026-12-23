@@ -59,4 +59,22 @@
 		outline: none;
 		box-shadow: var(--ds-focus-ring);
 	}
+	/* Phone: the pill keeps its size and the tap area grows to 44 pt. The
+	   height follows the text, so Larger Text does not clip it. */
+	&.is-phone {
+		position: relative;
+		height: auto;
+		min-height: 22px;
+		min-width: 0;
+		max-width: 100%;
+		padding-block: 2px;
+		span {
+			@apply overflow-hidden text-ellipsis;
+		}
+		&::after {
+			content: "";
+			position: absolute;
+			inset: calc(50% - var(--ds-hit) / 2) 0;
+		}
+	}
 }

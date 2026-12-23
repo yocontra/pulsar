@@ -5,7 +5,7 @@ export type Route =
 	| { view: "node"; id: string }
 	| { view: "ids"; ids: string[] }
 	| { view: "broadcast"; selector: string }
-	| { view: "needs" }
+	| { view: "needs"; section?: "updates" }
 	| { view: "approval"; id: string }
 	| {
 			view: "changes";
@@ -20,7 +20,9 @@ export type Route =
 			name: string;
 			arg?: string;
 			params?: Record<string, string>;
-	  };
+	  }
+	// A link that names no page. `path` is the hash after "#/", kept as typed.
+	| { view: "notfound"; path: string };
 
 const BUILT_IN = new Set([
 	"a",
@@ -83,7 +85,11 @@ export function parseHash(hash: string): Route {
 		case "broadcast":
 			return { view: "broadcast", selector: params.get("s") ?? "*" };
 		case "needs":
-			return { view: "needs" };
+			// `#/needs/updates` opens the Updates section. The address stays
+			// `#/needs`: the section is not a page of its own.
+			return arg === "updates"
+				? { view: "needs", section: "updates" }
+				: { view: "needs" };
 		case "approval":
 			return arg ? { view: "approval", id: arg } : { view: "home" };
 		case "changes": {
@@ -102,11 +108,16 @@ export function parseHash(hash: string): Route {
 		}
 		case "settings":
 			return arg ? { view: "settings", section: arg } : { view: "settings" };
-		case "ask":
-			return { view: "home" };
+		case "ask": {
+			// Ask is retired. Its links open Search, with the question if any.
+			const q = params.get("q");
+			return { view: "page", name: "search", ...(q ? { params: { q } } : {}) };
+		}
 		default: {
 			const name = parts[0] ?? "";
-			if (!pageNames.has(name)) return { view: "home" };
+			if (!name) return { view: "home" };
+			if (!pageNames.has(name))
+				return { view: "notfound", path: h.replace(/^\/+/, "") };
 			const p = Object.fromEntries(params);
 			return {
 				view: "page",
@@ -154,6 +165,8 @@ export function hrefFor(r: Route): string {
 			const qs = new URLSearchParams(r.params ?? {}).toString();
 			return `#/${e(r.name)}${r.arg ? `/${e(r.arg)}` : ""}${qs ? `?${qs}` : ""}`;
 		}
+		case "notfound":
+			return `#/${r.path}`;
 	}
 }
 

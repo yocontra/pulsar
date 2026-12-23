@@ -9,7 +9,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { TreeNode } from "../api/types.ts";
 import { sessionless } from "../approval/sessionless.ts";
-import { Kbd } from "../ds/index.ts";
+import { baseRoute, openSettings } from "../lib/layer-route.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { pageFor, pageProps, Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, type Route, route } from "../lib/router.ts";
@@ -17,6 +17,7 @@ import { observer } from "../lib/signals.ts";
 import { activePaneId, setPaneRoute, splitPanes } from "../lib/splits.ts";
 import {
 	attention,
+	attentionRead,
 	filter,
 	hello,
 	resetTree,
@@ -31,7 +32,6 @@ import {
 	ScopeView,
 	showPalette,
 	showQr,
-	showSettings,
 } from "./chrome.tsx";
 import { Home } from "./desktop/Home.tsx";
 import { SideResizer } from "./desktop/SideResizer.tsx";
@@ -39,8 +39,14 @@ import { SessionSkeleton } from "./desktop/skeletons.tsx";
 import { Toasts } from "./Toasts.tsx";
 import { Tree } from "./Tree.tsx";
 import { DesktopRow } from "./TreeDesktop.tsx";
+import { Kbd } from "./ui/kbd.tsx";
 import { Btn } from "./ui/kit.tsx";
+import { Skeleton } from "./ui/skeleton.tsx";
 
+// A link that leads nowhere is rare: its view is not part of the first download.
+const NotFound = lazy<object>(() =>
+	import("./ui/states.tsx").then((m) => ({ default: m.NotFound })),
+);
 const SessionDesktop = lazy<{
 	id: string;
 	approval?: boolean;
@@ -110,10 +116,13 @@ function MainPaneImpl({ r }: { r: Route }) {
 			return <NeedsList mobile={false} />;
 		case "page": {
 			const Page = pageFor(r)?.desktop;
-			return Page ? <Page {...pageProps(r)} /> : <Home />;
+			return Page ? <Page {...pageProps(r)} /> : <NotFound />;
 		}
-		default:
+		case "home":
 			return <Home />;
+		// Unknown links, and pages that only the phone has.
+		default:
+			return <NotFound />;
 	}
 }
 
@@ -186,8 +195,21 @@ function FilterBoxImpl() {
 
 const EARLY_KEYS = 20;
 
+const AGENTS_VIEWS = new Set<Route["view"]>([
+	"home",
+	"agent",
+	"subagent",
+	"approval",
+	"changes",
+	"node",
+	"ids",
+]);
+
 function DesktopImpl() {
 	const r = route.value;
+	// Settings and Search open as layers: the page behind them stays.
+	const b = baseRoute.value;
+	const main: Route = b.view === "broadcast" ? { view: "home" } : b;
 	const h = hello.value!;
 	const filterRef = useRef<HTMLDivElement>(null);
 	const [menu, setMenu] = useState<{
@@ -216,15 +238,15 @@ function DesktopImpl() {
 	const sel = selection.value;
 	const panes = splitPanes.value;
 	const inSplit = panes.length > 1;
-	const lastRouteHref = useRef(hrefFor(r));
+	const lastRouteHref = useRef(hrefFor(b));
 	useEffect(() => {
-		const href = hrefFor(r);
+		const href = hrefFor(b);
 		if (href === lastRouteHref.current) return;
 		lastRouteHref.current = href;
-		if (splitPanes.peek().length > 1 && r.view !== "broadcast") {
-			setPaneRoute(activePaneId.peek(), r);
+		if (splitPanes.peek().length > 1 && b.view !== "broadcast") {
+			setPaneRoute(activePaneId.peek(), b);
 		}
-	}, [r]);
+	}, [b]);
 	return (
 		<div className="d-app">
 			<aside className="d-side" aria-label="Pool">
@@ -247,7 +269,7 @@ function DesktopImpl() {
 				<nav className="d-nav" aria-label="Main">
 					<Btn
 						cls="d-nav-item"
-						aria-current={r.view === "home" ? "page" : undefined}
+						aria-current={AGENTS_VIEWS.has(main.view) ? "page" : undefined}
 						onClick={() => navigate({ view: "home" })}
 					>
 						<HouseIcon /> Agents
@@ -255,18 +277,32 @@ function DesktopImpl() {
 					<Btn
 						cls="d-nav-item"
 						aria-current={
-							r.view === "needs" || (r.view === "page" && r.name === "catch-up")
+							main.view === "needs" ||
+							(main.view === "page" && main.name === "catch-up")
 								? "page"
 								: undefined
 						}
 						onClick={() => navigate({ view: "needs" })}
 					>
 						<InboxIcon /> Inbox{" "}
-						{attention.value.length > 0 && (
+						{attention.value.length > 0 ? (
 							<span className="ds-needs-badge ml-auto">
 								{attention.value.length}
 							</span>
-						)}
+						) : attentionRead.value === "pending" ? (
+							<Skeleton
+								className="ml-auto w-5 h-4 rounded-full"
+								data-testid="inbox-count-loading"
+							/>
+						) : attentionRead.value === "error" ? (
+							<span
+								className="ds-count ml-auto"
+								title="Couldn't load the Inbox count"
+							>
+								<span aria-hidden="true">?</span>
+								<span className="sr-only">Count not loaded</span>
+							</span>
+						) : null}
 					</Btn>
 					<Btn cls="d-nav-item" onClick={() => (showPalette.value = true)}>
 						<SearchIcon /> Search <Kbd keys={["mod", "K"]} />
@@ -285,7 +321,7 @@ function DesktopImpl() {
 						role="region"
 						aria-label="Selection"
 					>
-						<span className="flex-1 text-[13px] font-[550] whitespace-nowrap">
+						<span className="flex-1 min-w-0 truncate text-[13px] font-[550]">
 							{sel.size} selected
 						</span>
 						<Btn cls="d-btn sm" onClick={() => (selection.value = new Set())}>
@@ -307,7 +343,7 @@ function DesktopImpl() {
 						cls="d-btn ghost sm icon"
 						aria-label="Settings"
 						title="Settings"
-						onClick={() => (showSettings.value = true)}
+						onClick={() => openSettings()}
 					>
 						<SettingsIcon />
 					</Btn>
@@ -322,7 +358,7 @@ function DesktopImpl() {
 						)}
 					/>
 				) : (
-					<MainPane r={r.view === "broadcast" ? { view: "home" } : r} />
+					<MainPane r={main} />
 				)}
 			</main>
 			{r.view === "broadcast" && (

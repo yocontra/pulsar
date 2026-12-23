@@ -49,7 +49,7 @@ export interface StepDeps {
 	progress: (p: Phase) => void;
 	refresh: () => void;
 	live: () => boolean;
-	failed: (e: unknown, f: Failure) => void;
+	failed: (e: unknown, f: Failure, step: Step) => void;
 	now?: () => number;
 }
 
@@ -138,7 +138,7 @@ export async function runSteps(
 				i--;
 				continue;
 			}
-			d.failed(e, f);
+			d.failed(e, f, step);
 			return idle;
 		}
 		if (!d.live()) return last;

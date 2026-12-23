@@ -1,13 +1,11 @@
 @reference "tailwindcss";
 
 @container usage (max-width: 640px) {
-	.usage-controls .usage-seg[aria-label="Period"],
-	.usage-title,
-	.usage-title + .usage-sep {
+	.usage-seg-period {
 		@apply hidden;
 	}
 	.usage-compact {
-		@apply block;
+		@apply inline-flex;
 	}
 }
 .usage-top {
@@ -22,8 +20,29 @@
 	grid-template-columns: auto minmax(0, 1fr);
 	grid-template-rows: 224px auto;
 }
+/* Each label sits on its own grid line: same position, from chartTicks(). */
 .usage-chart-y {
-	@apply flex flex-col justify-between pt-0.5 tabular-nums text-right text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)];
+	@apply relative tabular-nums text-right text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)];
+	& .usage-chart-y-size {
+		@apply block h-0 invisible whitespace-nowrap;
+	}
+	& .usage-tick {
+		@apply absolute right-0 whitespace-nowrap leading-none;
+		transform: translateY(-50%);
+	}
+}
+.usage-chart-legend {
+	@apply flex flex-wrap gap-x-3 gap-y-1 m-0 mb-2 p-0 list-none min-w-0 text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)];
+	& li {
+		@apply inline-flex items-center gap-1.5 min-w-0 [overflow-wrap:anywhere];
+	}
+}
+/* Under the chart on the phone. */
+.p-usage-chart :is(.usage-chart-legend, .usage-excluded) {
+	margin: 8px 0 0;
+}
+.usage-chart-key {
+	@apply flex-none w-2 h-2 rounded-full;
 }
 .usage-chart-plot {
 	@apply relative touch-pan-y;
@@ -69,7 +88,7 @@
 	}
 }
 .usage-tip {
-	@apply absolute z-2 min-w-[140px] py-[var(--ds-space-2)] px-[var(--ds-space-3)] pointer-events-none border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[length:var(--ds-text-caption)];
+	@apply absolute z-2 min-w-[140px] max-w-[min(18rem,calc(100%-12px))] [overflow-wrap:anywhere] py-[var(--ds-space-2)] px-[var(--ds-space-3)] pointer-events-none border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[length:var(--ds-text-caption)];
 	top: var(--ds-space-2);
 	box-shadow: var(--ds-shadow-md);
 	&[data-side="right"] {
@@ -96,6 +115,8 @@
 		@apply grid-cols-2;
 	}
 	& > div {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		padding: var(--ds-space-3);
 		@apply rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-surface)];
 		box-shadow: var(--ds-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.04));
@@ -119,7 +140,7 @@
 		background: var(--ds-success);
 	}
 	& [data-part="2"] {
-		background: var(--ds-needs);
+		background: color-mix(in srgb, var(--ds-primary) 45%, transparent);
 	}
 	& [data-part="3"] {
 		background: var(--ds-peer);
@@ -135,9 +156,47 @@
 }
 .usage-price-grid {
 	@apply grid gap-[var(--ds-space-2)];
-	grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(8rem, 100%), 1fr));
 	& input[aria-invalid="true"] {
 		border-color: var(--ds-danger);
+	}
+}
+.usage-field-error {
+	@apply text-[var(--ds-danger-text)];
+}
+.usage-link {
+	@apply inline-flex items-center p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer text-left;
+	min-height: var(--ds-hit);
+	&:disabled {
+		@apply text-[var(--ds-text-4)] cursor-default;
+	}
+}
+.usage-filters {
+	@apply flex flex-wrap items-center gap-x-[var(--ds-space-4)] gap-y-[var(--ds-space-2)] min-w-0 py-[var(--ds-space-2)] px-[var(--ds-space-4)];
+	border-bottom: 1px solid var(--ds-border);
+	& .usage-filter {
+		@apply inline-flex items-center gap-[var(--ds-space-2)] min-w-0 max-w-full text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)];
+	}
+	& .ds-select {
+		max-width: 16rem;
+	}
+}
+.usage-sub {
+	@apply flex flex-col items-start gap-0.5 min-w-0 [overflow-wrap:anywhere];
+	& p {
+		@apply m-0;
+	}
+}
+.usage-gaps {
+	@apply flex items-start gap-[var(--ds-space-2)] m-0;
+	& svg {
+		@apply flex-none w-4 h-4 mt-0.5 text-[var(--ds-text-3)];
+	}
+	& ul {
+		@apply m-0 p-0 list-none;
+	}
+	& :is(p, ul) {
+		@apply m-0 min-w-0 [overflow-wrap:anywhere];
 	}
 }
 :is(.usage-price-grid, .usage-add-price) {
@@ -157,6 +216,7 @@
 	margin-block-start: var(--ds-space-1);
 }
 .usage-cost-breakdown {
+	overflow-wrap: anywhere;
 	& table {
 		@apply w-full my-2 tabular-nums;
 	}
@@ -175,5 +235,8 @@
 	background: color-mix(in srgb, var(--ds-text-3) 60%, transparent);
 }
 .usage-agent[data-high="true"] .usage-bar span {
-	background: var(--ds-needs);
+	background: var(--ds-text);
+}
+.usage-model-totals {
+	grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
 }

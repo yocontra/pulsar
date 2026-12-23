@@ -2,6 +2,7 @@ import {
 	billableTokens,
 	cacheWrites,
 	isLocalModel,
+	modelName,
 	priceFor,
 	processed,
 	tokenCosts,
@@ -77,6 +78,124 @@ export function usageSourceLabel(metric: Metric, rows: UsageRow[]) {
 			),
 		),
 	]);
+}
+
+const costSourceOf = (r: UsageRow): UsageCostSource =>
+	r.costSource ??
+	(isLocalModel(r.model)
+		? "local"
+		: r.cost === null
+			? "unavailable"
+			: "estimated");
+
+function nameList(names: string[], max = 3) {
+	const shown = names.slice(0, max);
+	const more = names.length - shown.length;
+	return shown.join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
+
+/**
+ * The sentences under the total. `main` says where the number comes from;
+ * `excluded` says what the number leaves out, so nobody reads "no price" as
+ * a statement about the whole total.
+ */
+export function usageSummary(
+	metric: Metric,
+	rows: UsageRow[],
+	sessions: number,
+): { main: string; excluded: string | null } {
+	const count = `${sessions.toLocaleString("en-US")} ${sessions === 1 ? "session" : "sessions"}.`;
+	if (metric === "tokens") {
+		const missing = rows.some((r) => r.tokenSource === "unavailable");
+		return {
+			main: `${count} Token counts come from the agents.`,
+			excluded: missing ? "Some sessions report no token counts." : null,
+		};
+	}
+	const sources = new Set(rows.map(costSourceOf));
+	const basis =
+		sources.has("estimated") && sources.has("reported")
+			? " Estimated from API prices and costs that agents report."
+			: sources.has("estimated")
+				? " Estimated from API prices."
+				: sources.has("reported")
+					? " Costs come from the agents."
+					: "";
+	const local = sources.has("local") ? " Local models cost $0." : "";
+	const unpriced = [
+		...new Set(
+			rows
+				.filter((r) => costSourceOf(r) === "unavailable")
+				.map((r) => modelName(r.model)),
+		),
+	].sort();
+	return {
+		main: count + basis + local,
+		excluded: unpriced.length
+			? `Not included: ${nameList(unpriced)} (no price set).`
+			: null,
+	};
+}
+
+/** Why a machine is not in the totals, in plain words. */
+export function machineGap(error: string | null | undefined): string {
+	if (/asleep/i.test(error ?? "")) return "is asleep";
+	if (/offline|unreachable|not connected/i.test(error ?? ""))
+		return "is offline";
+	return "did not answer";
+}
+
+export interface ChartTick {
+	value: number;
+	/** Distance from the top of the plot, 0 to 1. Grid line and label use it. */
+	pos: number;
+	label: string;
+}
+
+/**
+ * The y scale of the usage chart. One list gives the grid lines and the
+ * labels, so a label cannot sit on another value's line. `headroom` is the
+ * part of the plot above the top value. Fewer ticks when two labels would
+ * read the same.
+ */
+export function chartTicks(
+	top: number,
+	format: (n: number, top: number) => string,
+	headroom = 0,
+): ChartTick[] {
+	const at = (f: number): ChartTick => ({
+		value: top * f,
+		pos: 1 - f * (1 - headroom),
+		label: format(top * f, top),
+	});
+	if (top <= 0) return [at(0)];
+	for (const fractions of [
+		[0, 0.25, 0.5, 0.75, 1],
+		[0, 0.5, 1],
+	]) {
+		const ticks = fractions.map(at);
+		if (new Set(ticks.map((t) => t.label)).size === ticks.length) return ticks;
+	}
+	return [at(0), at(1)];
+}
+
+export function niceMax(v: number): number {
+	if (v <= 0) return 0;
+	const p = 10 ** Math.floor(Math.log10(v));
+	for (const m of [1, 2, 5, 10]) if (v <= m * p) return m * p;
+	return 10 * p;
+}
+
+/** Money for an axis tick: no cents when every tick is a whole dollar. */
+export function axisMoney(n: number, top: number): string {
+	if (n === 0) return "$0";
+	const step = top / 4;
+	const whole = (x: number) => Math.abs(x - Math.round(x)) < 1e-9;
+	const digits = whole(step) ? 0 : whole(step * 100) ? 2 : 4;
+	return `$${n.toLocaleString("en-US", {
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits,
+	})}`;
 }
 
 export const ZERO: UsageTokens = {

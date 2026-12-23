@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { LimitSettings } from "../../api/types.ts";
 import { queryClient } from "../../data/hooks.ts";
+import { apiErrorText } from "../../ds/index.ts";
+import { SetCard, SetRow, SetSwitch } from "../../settings/kit.tsx";
 import {
 	DEFAULT_SETTINGS,
 	limitsKey,
@@ -10,8 +12,9 @@ import {
 } from "./model.ts";
 
 export const HELP =
-	"A notification when a limit passes a threshold or is reached, once per limit window. Codex, Claude Code, Google Antigravity and OpenCode Go report percentages; Pi and OMP only report a reached limit.";
+	"Pulsar notifies you when a limit passes one of these percentages or is reached, one time for each limit period. Codex, Claude Code, Google Antigravity and OpenCode Go report percentages; Pi and OMP only report a reached limit.";
 export const THRESHOLD_HELP = "Up to 3 values from 1 to 99, like 80, 95.";
+export const OFF_HELP = "Turn on usage limit warnings to change this.";
 
 export const show = (t: number[]) => t.map((n) => `${n}%`).join(", ");
 
@@ -27,8 +30,8 @@ export function useSettings() {
 			const r = await api.setUsageLimits(change);
 			queryClient.setQueryData(limitsKey, r);
 			return true;
-		} catch {
-			setError("Try saving again.");
+		} catch (e) {
+			setError(apiErrorText(e, "save the usage limit setting"));
 			return false;
 		}
 	};
@@ -48,50 +51,44 @@ export function DesktopSection() {
 		if (t.join() !== settings.thresholds.join()) void save({ thresholds: t });
 		else setError(null);
 	};
+	const helpId = useId();
+	const off = loaded && !settings.enabled;
 	return (
-		<ul className="d-card d-set-card" data-section="usage-limits">
-			<li className="d-set-row">
-				<span className="d-set-text">
-					<span className="d-set-label">Usage limit warnings</span>
-					<span
-						className={error ? "d-set-help text-destructive" : "d-set-help"}
-						role={error ? "alert" : undefined}
-					>
-						{error ?? HELP}
-					</span>
-				</span>
-				<input
-					type="checkbox"
-					role="switch"
-					className="d-switch"
-					aria-label="Usage limit warnings"
-					aria-checked={settings.enabled}
+		<SetCard section="usage-limits">
+			<SetRow
+				label="Usage limit warnings"
+				help={error ?? HELP}
+				alert={Boolean(error)}
+			>
+				<SetSwitch
+					label="Usage limit warnings"
 					checked={settings.enabled}
 					disabled={!loaded}
-					onChange={(e) => void save({ enabled: e.currentTarget.checked })}
+					onChange={(on) => void save({ enabled: on })}
 				/>
-			</li>
-			<li className="d-set-row">
-				<span className="d-set-text">
-					<span className="d-set-label">Warn at</span>
-					<span className="d-set-help">{THRESHOLD_HELP}</span>
-				</span>
+			</SetRow>
+			<SetRow
+				label="Warn at"
+				helpId={helpId}
+				help={off ? OFF_HELP : THRESHOLD_HELP}
+			>
 				<input
-					className="flex-none w-32 h-[26px] px-2 border border-[var(--d-line-strong)] rounded-[6px] bg-[var(--d-raised)] text-[var(--d-fg)] font-[inherit] text-[13px] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[var(--d-focus)] focus-visible:outline-offset-1"
+					className="ds-input !w-32 flex-none"
 					aria-label="Warn at these percentages"
+					aria-describedby={helpId}
 					inputMode="numeric"
 					value={text}
 					disabled={!loaded || !settings.enabled}
-					title={
-						settings.enabled ? undefined : "Turn on usage limit warnings first"
+					onChange={(e) =>
+						// Only numbers and their separators can be typed.
+						setText(e.currentTarget.value.replace(/[^\d,%\s]/g, ""))
 					}
-					onChange={(e) => setText(e.currentTarget.value)}
 					onBlur={commit}
 					onKeyDown={(e) => {
 						if (e.key === "Enter") commit();
 					}}
 				/>
-			</li>
-		</ul>
+			</SetRow>
+		</SetCard>
 	);
 }

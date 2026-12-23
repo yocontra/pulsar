@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftIcon, CheckIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 import { request } from "../../api/client.ts";
 import type { CatchUpItem, TranscriptEvent } from "../../api/types.ts";
 import { canOpenChanges, useChangesPeek } from "../../changes/data.ts";
 import { ReviewLines } from "../../changes/ReviewLines.tsx";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
 import { useAgent, useSubagent } from "../../data/hooks.ts";
 import { queryClient } from "../../data/runtime.ts";
+import { ErrorState, LoadingRows, PageHeader } from "../../ds/index.ts";
 import { useChildMessageRoute } from "../../lib/child-message-route.ts";
 import { addAgentDraftText } from "../../lib/composer-draft.ts";
 import { navigate } from "../../lib/router.ts";
@@ -114,17 +114,32 @@ function Review({
 
 	return (
 		<>
-			<div className="px-[18px] py-4 mb-4 border border-[var(--d-line,var(--ds-border))] rounded-[var(--ds-radius-lg)] bg-[var(--d-raised,var(--ds-surface))] shadow-[var(--ds-shadow-xs)]">
-				<div className="mb-2.5">
-					<h2 className="mt-0 mb-0.5 text-[17px] font-[650]">{item.name}</h2>
-					<p className="d-card-sub">
-						{[item.project, item.machine].filter(Boolean).join(" · ")}
-					</p>
-				</div>
-				<p className="m-0 whitespace-pre-wrap text-[14px] leading-[1.55] text-[var(--ds-text)]">
-					{item.text}
+			<div className="cu-review">
+				<h2>{item.name}</h2>
+				<p className="d-card-sub mb-2.5">
+					{[item.project, item.machine].filter(Boolean).join(" · ")}
 				</p>
+				<p className="cu-review-text">{item.text}</p>
 			</div>
+			<div className="cu-actions">
+				{recipient && (
+					<Btn cls="ds-btn is-primary" onClick={() => followUp(recipient)}>
+						Draft follow-up
+					</Btn>
+				)}
+				<Btn cls="ds-btn" onClick={() => openResult(item, true)}>
+					Open conversation
+				</Btn>
+				<Btn cls="ds-btn" disabled={marking} onClick={() => void markRead()}>
+					<CheckIcon aria-hidden="true" />
+					Mark read
+				</Btn>
+			</div>
+			{error && (
+				<p className="ds-alert mb-4" role="alert">
+					{error}
+				</p>
+			)}
 			{changes && patches.length ? (
 				<TurnChanges
 					changes={{ ...changes, files: patches }}
@@ -135,8 +150,8 @@ function Review({
 			) : (
 				<p className="d-card-sub my-3">
 					{events
-						? "This turn has no recorded file diffs."
-						: "The original turn is unavailable."}
+						? "This update has no recorded file diffs."
+						: "The original conversation is unavailable."}
 				</p>
 			)}
 			{events && (
@@ -148,27 +163,6 @@ function Review({
 				/>
 			)}
 			{agent && !isChild && <CurrentDiff id={agent.id} />}
-			<div className="flex flex-wrap items-center gap-2 pt-3.5 mt-4 border-t border-[var(--d-line,var(--ds-border))]">
-				<Btn onClick={() => openResult(item, true)}>Open result</Btn>
-				{recipient && (
-					<Btn cls="d-btn primary" onClick={() => followUp(recipient)}>
-						Draft follow-up
-					</Btn>
-				)}
-				<Btn
-					cls="d-btn ghost"
-					disabled={marking}
-					onClick={() => void markRead()}
-				>
-					<CheckIcon aria-hidden="true" />
-					Mark read
-				</Btn>
-			</div>
-			{error && (
-				<p className="ds-banner error" role="alert">
-					{error}
-				</p>
-			)}
 		</>
 	);
 }
@@ -194,30 +188,25 @@ export function TurnReview({
 		queryClient,
 	);
 	return (
-		<section className={CATCHUP_PAGE}>
-			<Btn cls="d-btn sm ghost mb-3.5" onClick={returnToQueue}>
-				<ArrowLeftIcon aria-hidden="true" />
-				Back to Catch up
-			</Btn>
+		<>
 			{showHeader && (
-				<header className="d-page-head mb-5">
-					<h1 className="d-title">Review turn</h1>
-				</header>
+				<PageHeader
+					title="Review update"
+					onBack={returnToQueue}
+					backLabel="Back to Inbox"
+				/>
 			)}
-			{query.isPending && (
-				<ContentSkeleton label="Loading original turn" layout="messages" />
-			)}
-			{query.isError && (
-				<div className="ds-banner error mb-4" role="alert">
-					<span>
-						Couldn’t load the original turn.{" "}
-						<Btn cls="link" onClick={() => void query.refetch()}>
-							Retry
-						</Btn>
-					</span>
-				</div>
-			)}
-			{query.data && <Review key={at} {...query.data} />}
-		</section>
+			<section className={CATCHUP_PAGE}>
+				{query.isPending && <LoadingRows rows={4} label="Loading update" />}
+				{query.isError && (
+					<ErrorState
+						what="load this update"
+						error={query.error}
+						onRetry={() => query.refetch()}
+					/>
+				)}
+				{query.data && <Review key={at} {...query.data} />}
+			</section>
+		</>
 	);
 }

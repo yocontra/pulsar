@@ -17,7 +17,7 @@ async function openFind(page: Page) {
 		.click();
 	await page
 		.getByRole("menu")
-		.getByRole("menuitem", { name: "Find in Messages" })
+		.getByRole("menuitem", { name: "Find in messages" })
 		.click();
 }
 async function runPoolQuery(page: Page, query: string) {
@@ -27,7 +27,7 @@ async function runPoolQuery(page: Page, query: string) {
 		return page;
 	}
 	await page.locator("button.d-nav-item", { hasText: "Search" }).click();
-	const dialog = page.getByRole("dialog", { name: "Search the pool" });
+	const dialog = page.getByRole("dialog", { name: "Search", exact: true });
 	await dialog.getByLabel("Search").fill(query);
 	return dialog;
 }

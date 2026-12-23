@@ -30,21 +30,7 @@ import {
 	splitSizes,
 	toggleMaximizePane,
 } from "../../lib/splits.ts";
-import { findAgent } from "../../lib/store.ts";
-
-function paneTitle(pane: SplitPane): string {
-	if (pane.title) return pane.title;
-	const r = pane.route;
-	if (r.view === "home") return "Agents";
-	if (r.view === "needs") return "Inbox";
-	if (r.view === "agent" || r.view === "approval" || r.view === "changes")
-		return findAgent(r.id)?.name ?? r.id;
-	if (r.view === "subagent") return r.id.split("/sub:")[1] ?? r.id;
-	if (r.view === "node") return r.id;
-	if (r.view === "ids") return `${r.ids.length} agents`;
-	if (r.view === "page") return r.name.replace(/-/g, " ");
-	return "Pulsar";
-}
+import { paneTitle } from "./pane-title.ts";
 
 interface ResizerProps {
 	orientation: "vertical" | "horizontal";
@@ -187,10 +173,6 @@ function SplitWorkspaceImpl({
 			>
 				<div className="d-pane-bar flex items-center gap-1.5 h-8 pl-2.5 pr-2 border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)] flex-none min-w-0">
 					<span
-						className="d-pane-dot size-[7px] rounded-full bg-[var(--ds-text-4)] flex-none"
-						aria-hidden="true"
-					/>
-					<span
 						className="text-[length:var(--ds-text-caption)] font-semibold text-[var(--ds-text)] ds-ellipsis min-w-0"
 						title={title}
 					>
@@ -277,7 +259,7 @@ function SplitWorkspaceImpl({
 	return (
 		<div className="ds-stack flex-1 min-h-0 overflow-hidden">
 			<div
-				className="d-split-bar flex items-center gap-[var(--ds-space-2)] py-1.5 px-2.5 border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)] flex-none min-w-0 overflow-x-auto"
+				className="d-split-bar flex items-center gap-[var(--ds-space-2)] py-1.5 px-2.5 border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)] flex-none min-w-0 flex-wrap"
 				role="toolbar"
 				aria-label="Split workspace"
 			>
@@ -307,7 +289,9 @@ function SplitWorkspaceImpl({
 					cls="d-btn sm"
 					disabled={panes.length >= MAX_PANES}
 					title={
-						panes.length >= MAX_PANES ? "Maximum 4 panes" : "Add split pane"
+						panes.length >= MAX_PANES
+							? `A split holds at most ${MAX_PANES} panes`
+							: "Add split pane"
 					}
 					onClick={() => addSplitPane()}
 				>

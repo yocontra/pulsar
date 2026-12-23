@@ -10,6 +10,7 @@ import type {
 	GitReviewThread,
 } from "../../api/types.ts";
 import { queryClient } from "../../data/hooks.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
 import { toast } from "../../lib/toast.ts";
 
 const reviewKey = (id: string) => ["git", "review", id] as const;
@@ -72,6 +73,13 @@ const DONE: Record<keyof Writes, (p: never) => string> = {
 				: "Review submitted",
 };
 
+const FAILED: Record<keyof Writes, string> = {
+	comment: "add the comment",
+	reply: "add the reply",
+	resolve: "change the thread",
+	review: "submit the review",
+};
+
 export async function write<K extends keyof Writes>(
 	agentId: string,
 	what: K,
@@ -84,13 +92,12 @@ export async function write<K extends keyof Writes>(
 		return true;
 	} catch (e) {
 		if (e instanceof ProveCancelled) return false;
-		void toast("Action failed", {
-			tone: "error",
-			description:
-				(e as Error)?.name === "NotAllowedError"
-					? "The passkey check was cancelled."
-					: (e as Error).message,
-		});
+		void toast(
+			(e as Error)?.name === "NotAllowedError"
+				? `Couldn't ${FAILED[what]}. The passkey check was cancelled.`
+				: apiErrorText(e, FAILED[what]),
+			{ tone: "error" },
+		);
 		if (e instanceof ApiError && e.code === "git_refused") refresh(agentId);
 		return false;
 	}

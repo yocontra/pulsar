@@ -1,8 +1,9 @@
-import { SearchIcon } from "lucide-react";
+import { SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type { AttentionItem } from "../api/types.ts";
 import { attentionType } from "../approval/attention.ts";
 import "./list-filter.css";
+import { requestDetail } from "./requestText.ts";
 
 export function FilterSkeleton() {
 	return (
@@ -30,14 +31,31 @@ export function useListFilter<T>(
 				aria-label={label}
 				value={query}
 				onChange={(e) => setQuery(e.target.value)}
+				onKeyDown={(e) => {
+					if (e.key !== "Escape" || !query) return;
+					e.stopPropagation();
+					setQuery("");
+				}}
 			/>
 			<span role="status">
-				{term ? `${matches.length} of ` : ""}
-				{items.length}
+				{term
+					? `${matches.length} of ${items.length} shown`
+					: `${items.length} ${items.length === 1 ? "item" : "items"}`}
 			</span>
+			{query && (
+				<button
+					type="button"
+					className="list-filter-clear"
+					aria-label="Clear filter"
+					title="Clear filter"
+					onClick={() => setQuery("")}
+				>
+					<XIcon aria-hidden="true" />
+				</button>
+			)}
 		</div>
 	);
-	return { field, matches };
+	return { field, matches, term, clear: () => setQuery("") };
 }
 
 export function useRequestFilter(items: AttentionItem[]) {
@@ -47,6 +65,7 @@ export function useRequestFilter(items: AttentionItem[]) {
 			item.agent.machine,
 			item.title,
 			item.approval?.tool,
+			requestDetail(item),
 			attentionType(item),
 		].join(" "),
 	);

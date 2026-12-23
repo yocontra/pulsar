@@ -71,3 +71,19 @@ export async function dismissToast(id?: ToastId) {
 	if (!toasterWanted.value) return;
 	(await sonner).dismiss(id);
 }
+
+/**
+ * A toast with an Undo action, for bulk or low-risk changes that do not need
+ * a confirm. Do the action first, then show this; `undo` puts it back.
+ */
+export function undoToast(
+	message: string,
+	undo: () => void,
+	opts: Omit<ToastOptions, "action"> = {},
+): Promise<ToastId> {
+	return toast(message, {
+		duration: 8000,
+		...opts,
+		action: { label: "Undo", onClick: undo },
+	});
+}

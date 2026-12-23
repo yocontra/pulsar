@@ -27,6 +27,9 @@ import {
 	loadMore,
 	nodes,
 	noteInteraction,
+	offlineView,
+	refreshAll,
+	retry,
 	setExpanded,
 	streamState,
 	toggleExpanded,
@@ -54,6 +57,7 @@ import {
 	statusText,
 } from "./rows.tsx";
 import type { SearchInputProps } from "./SearchField.tsx";
+import { Refresher, Swipe } from "./Swipe.tsx";
 import { SkeletonRows } from "./skeletons.tsx";
 import { TabShell } from "./ui/PageShell.tsx";
 
@@ -78,62 +82,6 @@ const SectionRow = memo(function SectionRow({
 		</div>
 	);
 });
-
-type SwipeOpt = { label: string; color: string; run: () => void };
-
-function Swipe({
-	lz,
-	start,
-	end,
-	onFull,
-	children,
-}: {
-	lz: LazyIonic | null;
-	start?: SwipeOpt[];
-	end?: SwipeOpt[];
-	onFull?: () => void;
-	children: React.ReactNode;
-}) {
-	if (!lz || (!start?.length && !end?.length)) return <>{children}</>;
-	const close = (e: React.SyntheticEvent) =>
-		void (
-			e.currentTarget.closest(
-				"ion-item-sliding",
-			) as HTMLIonItemSlidingElement | null
-		)?.close();
-	const opts = (
-		side: "start" | "end",
-		list: SwipeOpt[] | undefined,
-		expand?: () => void,
-	) =>
-		list?.length ? (
-			<lz.IonItemOptions
-				side={side}
-				onIonSwipe={expand ? () => expand() : undefined}
-			>
-				{list.map((o, i) => (
-					<lz.IonItemOption
-						key={o.label}
-						color={o.color}
-						expandable={!!expand && i === 0}
-						onClick={(e: React.MouseEvent) => {
-							close(e);
-							o.run();
-						}}
-					>
-						{o.label}
-					</lz.IonItemOption>
-				))}
-			</lz.IonItemOptions>
-		) : null;
-	return (
-		<lz.IonItemSliding>
-			{children}
-			{opts("start", start)}
-			{opts("end", end, onFull)}
-		</lz.IonItemSliding>
-	);
-}
 
 function NodeCell({
 	needsBadge,
@@ -539,6 +487,8 @@ function useOnline() {
 function ConnectionBannerImpl() {
 	const online = useOnline();
 	const s = streamState.value;
+	// The app's one offline strip (App.tsx) covers the saved-data view.
+	if (offlineView()) return null;
 	const c = !online
 		? "offline"
 		: s === "retrying" || s === "closed"
@@ -552,7 +502,7 @@ function ConnectionBannerImpl() {
 				<strong>{c === "offline" ? "Offline" : "Reconnecting…"}</strong>{" "}
 				{c === "offline"
 					? "Pulsar updates when your connection is back."
-					: "What you see may be a few seconds old."}
+					: "Updates are paused."}
 			</span>
 		</div>
 	);
@@ -623,6 +573,43 @@ const ActiveFleetRail = lazy(() =>
 	import("./RecentSessions.tsx").then((m) => ({ default: m.ActiveFleetRail })),
 );
 
+const SLOW_MS = 8000;
+
+/** True once `active` has lasted `ms`: a load that needs a word and a retry. */
+function useSlow(active: boolean, ms = SLOW_MS) {
+	const [slow, setSlow] = useState(false);
+	useEffect(() => {
+		if (!active) return setSlow(false);
+		const t = setTimeout(() => setSlow(true), ms);
+		return () => clearTimeout(t);
+	}, [active, ms]);
+	return slow;
+}
+
+function SlowLoad() {
+	const [busy, setBusy] = useState(false);
+	return (
+		<div className="p-banner p-slow" role="status" data-testid="slow-load">
+			<span>
+				<strong>Slow connection.</strong> Still loading.
+			</span>
+			<button
+				type="button"
+				className="ds-btn"
+				disabled={busy}
+				onClick={() => {
+					setBusy(true);
+					void retry()
+						.catch(() => {})
+						.finally(() => setBusy(false));
+				}}
+			>
+				{busy ? "Trying…" : "Try again"}
+			</button>
+		</div>
+	);
+}
+
 const CompactHomeList = observer(function CompactHomeList() {
 	const top = branches.get("");
 	const loading =
@@ -630,7 +617,14 @@ const CompactHomeList = observer(function CompactHomeList() {
 		!hello.value ||
 		!top ||
 		(top.loading && top.ids.length === 0);
-	return loading ? <SkeletonRows count={9} section /> : <HomeList />;
+	const slow = useSlow(loading);
+	if (!loading) return <HomeList />;
+	return (
+		<>
+			{slow && <SlowLoad />}
+			<SkeletonRows count={9} section />
+		</>
+	);
 });
 
 const Outbox = lazy(() =>
@@ -638,6 +632,8 @@ const Outbox = lazy(() =>
 );
 function HomeImpl() {
 	const wide = splitTouch.value;
+	const lz = useIonicLazy();
+	const stale = offlineView();
 	return (
 		<TabShell
 			title={HOME_TITLE}
@@ -645,7 +641,11 @@ function HomeImpl() {
 			below={wide ? undefined : <HomeSearch />}
 			end={<Slot name="sidebar.header" mobile />}
 		>
-			<div className="p-home-body" onTouchStart={noteInteraction}>
+			<Refresher lz={lz} onRefresh={() => (stale ? retry() : refreshAll())} />
+			<div
+				className={`p-home-body${stale ? " is-stale" : ""}`}
+				onTouchStart={noteInteraction}
+			>
 				<div className="p-home-head">
 					<ConnectionBanner />
 					<Suspense fallback={null}>
@@ -654,7 +654,7 @@ function HomeImpl() {
 					<InstallHint />
 				</div>
 				{!filter.value.trim() && (
-					<div className="px-4 pt-2">
+					<div className="p-home-scopes">
 						<AgentScopes />
 					</div>
 				)}

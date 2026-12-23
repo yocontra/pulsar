@@ -3,6 +3,7 @@ import { GroupSelection } from "../components/GroupSelection.tsx";
 import { useAgents } from "../components/ScopeView.tsx";
 import { num, plural } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
+import "./agent.css";
 import { AgentRowView, RowShell } from "./rows.tsx";
 import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
 import { PageShell } from "./ui/PageShell.tsx";
@@ -40,7 +41,7 @@ export default function IdsPage({ ids }: { ids: string[] }) {
 			}
 		>
 			<GroupedList
-				title="Separate messages"
+				title="Each agent gets its own copy"
 				label="Agents"
 				footer={
 					<span data-testid="ids-footer">

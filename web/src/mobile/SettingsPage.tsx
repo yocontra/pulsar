@@ -1,3 +1,4 @@
+import { BlockTitle } from "konsta/react";
 import {
 	ActivityIcon,
 	AudioLinesIcon,
@@ -12,11 +13,19 @@ import {
 	WorkflowIcon,
 } from "lucide-react";
 import { lazy, Suspense } from "react";
-import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
+import type { Link, PasskeyInfo, UserSessionInfo } from "../api/types.ts";
+import { useListFilter } from "../components/ListFilter.tsx";
 import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../components/ui/kit.tsx";
+import {
+	confirmAction,
+	EmptyState,
+	ErrorState,
+	NotFound,
+	StatusDot,
+	timeText,
+} from "../ds/index.ts";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
-import { clock } from "../lib/format.ts";
 import { shownSettingsSections } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -24,11 +33,10 @@ import { branches, can, hello, nodes } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
 import { ProvePhoneRow } from "../prove/ProvePhoneRow.tsx";
-import { settingsGroups } from "../settings/groups.ts";
+import { resolveSection, settingsGroups } from "../settings/groups.ts";
 import { PUSH_TEXT, useSettings } from "../settings/useSettings.ts";
 import "./settings.css";
 import { Bar, linkWord } from "./rows.tsx";
-import { showActions } from "./ui/actions.ts";
 import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
 import { PageShell, TabShell } from "./ui/PageShell.tsx";
 import {
@@ -57,20 +65,17 @@ const VoiceSettingsPhone = lazy(() =>
 );
 
 async function confirm(
-	header: string,
-	sub: string,
-	action: string,
+	title: string,
+	body: string,
+	confirmLabel: string,
 	run: () => void,
 ) {
-	await showActions({
-		header,
-		subHeader: sub,
-		buttons: [
-			{ text: action, role: "destructive", handler: run },
-			{ text: "Cancel", role: "cancel" },
-		],
-	});
+	if (await confirmAction({ title, body, confirmLabel, destructive: true }))
+		run();
 }
+
+// A machine with a problem comes first; the normal state shows no word.
+const linkRank = (link: Link | null) => (linkWord(link) ? 0 : 1);
 
 function SkeletonItem() {
 	return (
@@ -109,6 +114,10 @@ function SettingsPageImpl({ section }: { section?: string }) {
 		push,
 		busy,
 		sessions,
+		keysFailed,
+		sessionsFailed,
+		retryKeys,
+		retrySessions,
 		revoke,
 		node,
 		removeNow,
@@ -118,19 +127,26 @@ function SettingsPageImpl({ section }: { section?: string }) {
 	const h = hello.value;
 	const machines = (branches.get("")?.ids ?? [])
 		.map((id) => nodes.get(id))
-		.filter((n) => n?.kind === "machine");
+		.filter((n) => n?.kind === "machine")
+		.map((n) => n!)
+		.sort((a, b) => linkRank(a.link) - linkRank(b.link));
+	const machineFilter = useListFilter(
+		machines,
+		"Filter machines",
+		(n) => `${n.label} ${linkWord(n.link) ?? ""}`,
+	);
 	const removeKey = (k: PasskeyInfo) =>
 		void confirm(
 			`Remove “${k.label}”?`,
-			"That device must prove you're human again before it can approve requests.",
-			"Remove Passkey",
+			"That device must confirm it's you again before it can approve requests.",
+			"Remove passkey",
 			() => void removeNow(k),
 		);
 	const signOut = (x: UserSessionInfo) =>
 		void confirm(
 			`Sign out ${x.device}?`,
 			`It needs Face ID or Touch ID again to send as you on ${x.node}.`,
-			"Sign Out",
+			"Sign out",
 			() => void revoke(x),
 		);
 	const extra = shownSettingsSections(true);
@@ -143,13 +159,13 @@ function SettingsPageImpl({ section }: { section?: string }) {
 		},
 		{
 			id: "keys",
-			title: "Proven Devices",
+			title: "Proven devices",
 			summary: keys ? String(keys.length) : "Passkeys",
 			visible: can("approvals"),
 		},
 		{
 			id: "sessions",
-			title: "Signed-In Browsers",
+			title: "Signed-in browsers",
 			summary: sessions ? String(sessions.length) : "Sessions",
 		},
 		{
@@ -171,15 +187,35 @@ function SettingsPageImpl({ section }: { section?: string }) {
 							: "",
 		})),
 		{ id: "voice", title: "Voice", summary: "Playback" },
-		{ id: "control", title: "Agent Control", summary: "Policy and profiles" },
+		{ id: "control", title: "Agent control", summary: "Policy and profiles" },
 		{
 			id: "integrations",
-			title: "Integrations & AI",
+			title: "Integrations",
 			summary: "Keys and rules",
 		},
 	].filter((x) => !("visible" in x) || x.visible);
+	// A link may name an extension section without its "x-".
+	if (section && !section.startsWith("desktop:"))
+		section =
+			resolveSection(
+				section,
+				pages.map((x) => x.id),
+			) ?? section;
 	const selected = pages.find((x) => x.id === section);
 	if (section) {
+		const desktop = section.startsWith("desktop:") && !!h && !h.sharedAccess;
+		if (h && !selected && !desktop)
+			return (
+				<PageShell
+					title="Page not found"
+					route={{ view: "settings", section }}
+					className="p-settings"
+					testId="settings-detail"
+					large={false}
+				>
+					<NotFound heading={false} />
+				</PageShell>
+			);
 		const Comp =
 			section === "voice"
 				? VoiceSettingsPhone
@@ -191,7 +227,7 @@ function SettingsPageImpl({ section }: { section?: string }) {
 		const Body = extra.find((x) => `x-${x.id}` === section)?.phone;
 		return (
 			<PageShell
-				title={selected?.title ?? "Settings"}
+				title={selected?.title ?? (desktop ? "Remote desktop" : "Settings")}
 				route={{ view: "settings", section }}
 				className="p-settings"
 				testId="settings-detail"
@@ -199,124 +235,137 @@ function SettingsPageImpl({ section }: { section?: string }) {
 			>
 				{section === "push" && can("push") && (
 					<GroupedList
-						title="Notifications"
+						label="Notifications"
 						footer={push ? PUSH_TEXT[push] : undefined}
 					>
-						<ToggleRow
-							icon={
-								<RowIcon tone="red">
-									<BellIcon />
-								</RowIcon>
-							}
-							title="Operator push notifications"
-							checked={push === "on"}
-							disabled={busy || (push !== "on" && push !== "off")}
-							onChange={() => void togglePush()}
-							setting="approval-alerts"
-						/>
-						{push === "on" && <OperatorSettings />}
-					</GroupedList>
-				)}
-				{section === "keys" && can("approvals") && (
-					<GroupedList
-						title="Proven Devices"
-						footer={
-							<>
-								Open Prove Human on a device to register its passkey on {node}.
-							</>
-						}
-					>
-						{keys === null ? (
-							<SkeletonItem />
-						) : keys.length === 0 ? (
+						{push === null || push === "on" || push === "off" ? (
+							<ToggleRow
+								icon={
+									<RowIcon tone="red">
+										<BellIcon />
+									</RowIcon>
+								}
+								title="Allow notifications"
+								checked={push === "on"}
+								disabled={busy || push === null}
+								onChange={() => void togglePush()}
+								setting="approval-alerts"
+							/>
+						) : (
+							// No switch that cannot be turned on: the footer says why.
 							<ValueRow
 								icon={
-									<RowIcon tone="green">
-										<FingerprintIcon />
+									<RowIcon tone="gray">
+										<BellIcon />
 									</RowIcon>
 								}
 								title={
-									<span className="p-li-muted">
-										No device has proven you're human on {node} yet
-									</span>
+									push === "needs-install"
+										? "Add Pulsar to the Home Screen first"
+										: "Notifications are not available"
 								}
 							/>
-						) : (
-							keys.map((k) => (
-								<ValueRow
-									key={k.id}
-									icon={
-										<RowIcon tone="green">
-											<FingerprintIcon />
-										</RowIcon>
-									}
-									title={k.label}
-									sub={
-										<>
-											Added {new Date(k.createdAt).toLocaleDateString()}
-											{k.lastUsedAt ? ` · Used ${clock(k.lastUsedAt)}` : ""}
-										</>
-									}
-									after={
-										<Btn
-											cls="p-set-action is-danger"
-											aria-label={`Remove passkey ${k.label}`}
-											onClick={() => removeKey(k)}
-										>
-											Remove
-										</Btn>
-									}
-								/>
-							))
 						)}
+						{push === "on" && <OperatorSettings />}
 					</GroupedList>
 				)}
-				{section === "sessions" && (
-					<GroupedList
-						title="Signed-In Browsers"
-						footer="Browsers can act on your behalf for 12 hours on computers or 7 days on phones and tablets."
-					>
-						{sessions === null ? (
-							<SkeletonItem />
-						) : sessions.length === 0 ? (
-							<ValueRow
-								icon={
-									<RowIcon tone="blue">
-										<GlobeIcon />
-									</RowIcon>
-								}
-								title={<span className="p-li-muted">None</span>}
-							/>
-						) : (
-							sessions.map((x) => (
-								<ValueRow
-									key={x.id}
-									icon={
-										<RowIcon tone="blue">
-											<GlobeIcon />
-										</RowIcon>
-									}
-									title={`${x.device}${x.id === h?.session?.id ? " (This Browser)" : ""}`}
-									sub={`${x.node} · Until ${new Date(
-										x.expiresAt,
-									).toLocaleString([], {
-										dateStyle: "medium",
-										timeStyle: "short",
-									})}`}
-									after={
-										<Btn
-											cls="p-set-action is-danger"
-											aria-label={`Sign out ${x.device} on ${x.node}`}
-											onClick={() => signOut(x)}
-										>
-											Sign Out
-										</Btn>
-									}
-								/>
-							))
-						)}
-					</GroupedList>
-				)}
+				{section === "keys" &&
+					can("approvals") &&
+					(keysFailed ? (
+						<ErrorState what="load proven devices" onRetry={retryKeys} />
+					) : keys?.length === 0 ? (
+						<EmptyState
+							text={`No device has confirmed it's you on ${node} yet. Open "Confirm it's you" on a device to register its passkey.`}
+						/>
+					) : (
+						<GroupedList
+							label="Proven devices"
+							footer={
+								<>
+									Open "Confirm it's you" on a device to register its passkey on{" "}
+									{node}.
+								</>
+							}
+						>
+							{keys === null ? (
+								<SkeletonItem />
+							) : (
+								keys.map((k) => (
+									<ValueRow
+										key={k.id}
+										icon={
+											<RowIcon tone="green">
+												<FingerprintIcon />
+											</RowIcon>
+										}
+										title={k.label}
+										sub={
+											<>
+												Added {new Date(k.createdAt).toLocaleDateString()}
+												{k.lastUsedAt
+													? ` · Used ${timeText(k.lastUsedAt, "clock")}`
+													: ""}
+											</>
+										}
+										after={
+											<Btn
+												cls="p-set-action is-danger"
+												aria-label={`Remove passkey ${k.label}`}
+												onClick={() => removeKey(k)}
+											>
+												Remove
+											</Btn>
+										}
+									/>
+								))
+							)}
+						</GroupedList>
+					))}
+				{section === "sessions" &&
+					(sessionsFailed ? (
+						<ErrorState
+							what="load signed-in browsers"
+							onRetry={retrySessions}
+						/>
+					) : sessions?.length === 0 ? (
+						<EmptyState text="No browser is signed in. A browser can act for you for 12 hours on a computer or 7 days on a phone or tablet." />
+					) : (
+						<GroupedList
+							label="Signed-in browsers"
+							footer="Browsers can act on your behalf for 12 hours on computers or 7 days on phones and tablets."
+						>
+							{sessions === null ? (
+								<SkeletonItem />
+							) : (
+								sessions.map((x) => (
+									<ValueRow
+										key={x.id}
+										icon={
+											<RowIcon tone="blue">
+												<GlobeIcon />
+											</RowIcon>
+										}
+										title={`${x.device}${x.id === h?.session?.id ? " (this browser)" : ""}`}
+										sub={`${x.node} · Until ${new Date(
+											x.expiresAt,
+										).toLocaleString([], {
+											dateStyle: "medium",
+											timeStyle: "short",
+										})}`}
+										after={
+											<Btn
+												cls="p-set-action is-danger"
+												aria-label={`Sign out ${x.device} on ${x.node}`}
+												onClick={() => signOut(x)}
+											>
+												Sign out
+											</Btn>
+										}
+									/>
+								))
+							)}
+						</GroupedList>
+					))}
 				{(section === "machines" || section.startsWith("desktop:")) &&
 					h &&
 					!h.sharedAccess && (
@@ -325,31 +374,46 @@ function SettingsPageImpl({ section }: { section?: string }) {
 						</Suspense>
 					)}
 				{section === "machines" && machines.length > 0 && (
-					<GroupedList
-						title="Machines"
-						footer="Every machine on your Tailscale account that runs Pulsar joins on its own."
-					>
-						{machines.map((n) => {
-							const word = linkWord(n!.link);
-							return (
-								<ValueRow
-									key={n!.id}
-									icon={
-										<RowIcon tone={word ? "gray" : "blue"}>
-											<MonitorIcon />
-										</RowIcon>
-									}
-									title={n!.label}
-									after={
-										n!.link === "local" ? "This Machine" : (word ?? "Connected")
-									}
-								/>
-							);
-						})}
-					</GroupedList>
+					<>
+						{machines.length > 15 && machineFilter.field}
+						{machineFilter.matches.length === 0 ? (
+							<EmptyState text="No machine matches the filter." />
+						) : (
+							<GroupedList
+								label="Machines"
+								title={h && !h.sharedAccess ? "All machines" : undefined}
+								footer="Every machine on your Tailscale account that runs Pulsar joins on its own."
+							>
+								{machineFilter.matches.map((n) => {
+									const word = linkWord(n.link);
+									return (
+										<ValueRow
+											key={n.id}
+											icon={
+												<RowIcon tone={word ? "gray" : "blue"}>
+													<MonitorIcon />
+												</RowIcon>
+											}
+											title={n.label}
+											after={
+												word ? (
+													<span className="p-set-status">
+														<StatusDot state="offline" />
+														{word}
+													</span>
+												) : n.link === "local" ? (
+													"This machine"
+												) : undefined
+											}
+										/>
+									);
+								})}
+							</GroupedList>
+						)}
+					</>
 				)}
 				{Body && (
-					<GroupedList title={selected?.title}>
+					<GroupedList label={selected?.title}>
 						<Body />
 					</GroupedList>
 				)}
@@ -360,45 +424,44 @@ function SettingsPageImpl({ section }: { section?: string }) {
 						</Suspense>
 					</div>
 				)}
-				{!selected &&
-					(h ? (
-						<p className="p-4">This setting is unavailable.</p>
-					) : (
-						<GroupedList label="Loading settings" role="status">
-							<SkeletonItem />
-						</GroupedList>
-					))}
+				{!selected && !h && (
+					<GroupedList label="Loading settings" role="status">
+						<SkeletonItem />
+					</GroupedList>
+				)}
 			</PageShell>
 		);
 	}
 	return (
 		<TabShell title="Settings" className="p-settings" testId="settings">
-			<GroupedList label="Prove Human">
+			<GroupedList label="Confirm it's you">
 				<ProvePhoneRow />
 			</GroupedList>
 
-			<div className="p-theme-picker">
-				<h2>Appearance</h2>
-				<div role="radiogroup" aria-label="Appearance">
-					{APPEARANCES.map(([value, label]) => (
-						<label key={value}>
-							<input
-								type="radio"
-								name="appearance"
-								value={value}
-								checked={appearance.value === value}
-								onChange={() => setAppearance(value)}
-							/>
-							<span
-								className="p-theme-preview"
-								data-scheme={value}
-								aria-hidden="true"
-							/>
-							{label}
-						</label>
-					))}
+			<section aria-label="Appearance">
+				<BlockTitle>Appearance</BlockTitle>
+				<div className="p-theme-picker">
+					<div role="radiogroup" aria-label="Appearance">
+						{APPEARANCES.map(([value, label]) => (
+							<label key={value}>
+								<input
+									type="radio"
+									name="appearance"
+									value={value}
+									checked={appearance.value === value}
+									onChange={() => setAppearance(value)}
+								/>
+								<span
+									className="p-theme-preview"
+									data-scheme={value}
+									aria-hidden="true"
+								/>
+								{label}
+							</label>
+						))}
+					</div>
 				</div>
-			</div>
+			</section>
 
 			<GroupedList
 				label="Subagents"

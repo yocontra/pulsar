@@ -1,7 +1,7 @@
 import { CloudIcon, MessagesSquareIcon } from "lucide-react";
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { useRecentWork } from "../components/recentWork.ts";
-import { AgentAvatar } from "../ds/index.ts";
+import { AgentAvatar, ErrorState } from "../ds/index.ts";
 import { activityLine } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
 import { observer, type Signal } from "../lib/signals.ts";
@@ -12,6 +12,7 @@ import {
 	loadMore,
 	nodes,
 	recentRead,
+	refreshAll,
 	setExpanded,
 	treeVersion,
 } from "../lib/store.ts";
@@ -146,12 +147,10 @@ export default observer(function RecentSessions({
 						})}
 					</div>
 				</div>
+			) : recentRead.value === "error" ? (
+				<ErrorState what="load sessions" onRetry={refreshAll} inline />
 			) : (
-				<p className="p-recent-empty">
-					{recentRead.value === "error"
-						? "Couldn’t load sessions."
-						: "No recent sessions."}
-				</p>
+				<p className="p-recent-empty">No recent sessions.</p>
 			)}
 		</section>
 	);
@@ -167,11 +166,13 @@ export const ActiveFleetRail = observer(function ActiveFleetRail() {
 		<section className="p-fleet-deck" aria-label="Recently active">
 			<div className="p-section is-first p-deck-head" role="presentation">
 				<h2>
-					<span className="p-deck-led" aria-hidden="true" />
 					Recently active
+					<span className="p-deck-led" aria-hidden="true" />
 				</h2>
 			</div>
-			<div className="p-active-rail">
+			{/* A deliberate carousel: cards snap, and the last one in view is cut
+			    by a fade so the row reads as scrollable. */}
+			<div className="p-active-rail" data-hscroll>
 				{items.map((item) => {
 					if (!("agent" in item))
 						return (

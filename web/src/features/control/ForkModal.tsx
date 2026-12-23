@@ -1,10 +1,11 @@
 import { BookmarkIcon, GitForkIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { launchable } from "../../../../src/harnesses/catalog.ts";
-import { errorText, ProveCancelled } from "../../api/client.ts";
+import { ProveCancelled } from "../../api/client.ts";
 import type { AgentRow } from "../../api/types.ts";
 import { harnessName } from "../../components/ui/agent-avatar.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
+import { apiErrorText, Select } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
 import { refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
@@ -30,6 +31,7 @@ export function ForkBody({
 	const [prompt, setPrompt] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const harnessId = useId();
 
 	useEffect(() => {
 		setForkRef(initialRef ?? "");
@@ -59,7 +61,7 @@ export function ForkBody({
 			if (res.agentId) navigate({ view: "agent", id: res.agentId });
 		} catch (err) {
 			if (err instanceof ProveCancelled) return;
-			setError(errorText(err, "Could not fork agent."));
+			setError(apiErrorText(err, "fork the agent"));
 		} finally {
 			setSubmitting(false);
 		}
@@ -76,8 +78,8 @@ export function ForkBody({
 			</p>
 			{forkRef && (
 				<div className="flex items-center gap-2 px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-primary-soft)] border border-border text-foreground text-[length:var(--ds-text-secondary)] min-w-0 [&_code]:font-mono [&_code]:font-semibold">
-					<BookmarkIcon className="size-3.5" aria-hidden="true" />
-					<span>
+					<BookmarkIcon className="size-3.5 flex-none" aria-hidden="true" />
+					<span className="min-w-0 [overflow-wrap:anywhere]">
 						From checkpoint <code>{forkRef}</code>
 					</span>
 					<Btn
@@ -102,10 +104,11 @@ export function ForkBody({
 						maxLength={80}
 					/>
 				</label>
-				<label className="ds-field">
+				<label className="ds-field" htmlFor={harnessId}>
 					Harness
-					<select
-						className="ds-input"
+					<Select
+						id={harnessId}
+						wrapClassName="w-full"
 						value={harness}
 						onChange={(e) => setHarness(e.currentTarget.value)}
 					>
@@ -115,9 +118,9 @@ export function ForkBody({
 							</option>
 						))}
 						{!launchable.some((h) => h.id === harness) && (
-							<option value={harness}>{harness}</option>
+							<option value={harness}>{harnessName(harness)}</option>
 						)}
-					</select>
+					</Select>
 				</label>
 			</div>
 			<label className="ds-field">

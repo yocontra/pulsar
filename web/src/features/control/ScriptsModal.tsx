@@ -1,7 +1,8 @@
 import { CheckIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import { errorText, ProveCancelled } from "../../api/client.ts";
+import { ProveCancelled } from "../../api/client.ts";
 import type { AgentRow, RepoScript, ScriptRunResult } from "../../api/types.ts";
+import { apiErrorText } from "../../ds/index.ts";
 import { controlApi } from "./api.ts";
 import {
 	BusyButton,
@@ -30,7 +31,7 @@ export function ScriptsBody({
 	} = useAsyncLoad(
 		(signal) => controlApi.agentScripts(agent.id, signal),
 		[agent.id],
-		"Could not load repository scripts.",
+		"load the scripts",
 	);
 	const scripts = data?.scripts ?? null;
 	const [runningId, setRunningId] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export function ScriptsBody({
 			if (err instanceof ProveCancelled) return;
 			setRunErrors((prev) => ({
 				...prev,
-				[script.id]: errorText(err, "Script execution failed."),
+				[script.id]: apiErrorText(err, "run the script"),
 			}));
 		} finally {
 			setRunningId(null);
@@ -61,7 +62,7 @@ export function ScriptsBody({
 
 	return (
 		<div className={`ds-stack gap-3${mobile ? " ctrl-mobile" : ""}`}>
-			<p className="ds-muted m-0">
+			<p className="ds-muted m-0 [overflow-wrap:anywhere]">
 				Detected scripts in{" "}
 				<code>{agent.project ?? agent.cwd ?? "workspace"}</code>. Running a
 				script requires passkey confirmation.
@@ -82,9 +83,11 @@ export function ScriptsBody({
 						return (
 							<li key={s.id} className={CTRL_CARD}>
 								<div className={CTRL_TOP}>
-									<div className="ds-stack gap-1 flex-1">
+									<div className="ds-stack min-w-0 gap-1 flex-1">
 										<div className="ds-row flex-wrap font-semibold text-[var(--ds-text)]">
-											<span>{s.name}</span>
+											<span className="min-w-0 [overflow-wrap:anywhere]">
+												{s.name}
+											</span>
 											<span className="ds-pill font-mono">{s.runner}</span>
 											<span className="ds-pill font-mono">{s.source}</span>
 										</div>

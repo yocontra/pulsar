@@ -19,9 +19,11 @@ test("wide Home opens a recent session beside the tree and explains empty recent
 	const recent = page.getByRole("region", { name: "Recent sessions" });
 	const first = recent.locator("[data-agent]").first();
 	await expect(first).toHaveAttribute("data-agent", session.id);
-	expect((await recent.getByRole("heading").boundingBox())?.x).toBe(
-		(await first.boundingBox())?.x,
-	);
+	// Every Home section header starts 4 px inside the edge of its rows.
+	expect(
+		(await recent.getByRole("heading").boundingBox())!.x -
+			(await first.boundingBox())!.x,
+	).toBe(4);
 
 	await first.tap();
 	await expect(page).toHaveURL(`/#/a/${encodeURIComponent(session.id)}`);

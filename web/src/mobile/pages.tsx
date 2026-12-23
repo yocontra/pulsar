@@ -5,6 +5,7 @@ import type { Route } from "../lib/router.ts";
 import Home from "./Home.tsx";
 import { withLazyIonCss } from "./ionCss.ts";
 import { TABS } from "./tabs.ts";
+import { NotFoundPage } from "./ui/NotFoundPage.tsx";
 
 const page = <P extends object>(
 	load: () => Promise<{ default: React.ComponentType<P> }>,
@@ -83,9 +84,11 @@ export function PageFor({ route }: { route: Route }) {
 					<Page {...pageProps(route)} />
 				</WithLazyIonCss>
 			) : (
-				<Home />
+				<NotFoundPage route={route} />
 			);
 		}
+		case "notfound":
+			return <NotFoundPage route={route} />;
 		default:
 			return <PageWait />;
 	}

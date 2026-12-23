@@ -1,8 +1,9 @@
 import { GitForkIcon, PlusIcon, Undo2Icon } from "lucide-react";
 import { useState } from "react";
-import { errorText, ProveCancelled } from "../../api/client.ts";
+import { ProveCancelled } from "../../api/client.ts";
 import type { AgentRow, TurnCheckpoint } from "../../api/types.ts";
 import { Btn } from "../../components/ui/kit.tsx";
+import { apiErrorText } from "../../ds/index.ts";
 import { ago, fullDate } from "../../lib/format.ts";
 import { refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
@@ -25,7 +26,7 @@ export function CheckpointsBody({
 	} = useAsyncLoad(
 		(signal) => controlApi.agentCheckpoints(agent.id, signal),
 		[agent.id],
-		"Could not load checkpoints.",
+		"load the checkpoints",
 	);
 	const items = data?.items ?? null;
 	const [label, setLabel] = useState("");
@@ -58,7 +59,7 @@ export function CheckpointsBody({
 			reload();
 		} catch (err) {
 			if (err instanceof ProveCancelled) return;
-			setActionError(errorText(err, "Could not create checkpoint."));
+			setActionError(apiErrorText(err, "create the checkpoint"));
 		} finally {
 			setCreating(false);
 		}
@@ -77,7 +78,7 @@ export function CheckpointsBody({
 			void refreshAll();
 		} catch (err) {
 			if (err instanceof ProveCancelled) return;
-			setActionError(errorText(err, "Could not restore checkpoint."));
+			setActionError(apiErrorText(err, "restore the checkpoint"));
 		} finally {
 			setRestoringId(null);
 		}
@@ -133,8 +134,8 @@ export function CheckpointsBody({
 						const restoring = restoringId === cp.id;
 						return (
 							<li key={cp.id} className={CTRL_CARD}>
-								<div className="flex items-center justify-between gap-2 min-w-0">
-									<div className="ds-row flex-wrap gap-1.5">
+								<div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+									<div className="ds-row min-w-0 flex-wrap gap-1.5">
 										<code className="font-mono text-[length:var(--ds-text-secondary)] font-semibold text-[var(--ds-text)] [overflow-wrap:anywhere]">
 											{cp.id}
 										</code>

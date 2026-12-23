@@ -64,7 +64,7 @@ const screens = (phone: boolean): Screen[] => [
 			else await p.keyboard.press("ControlOrMeta+Shift+b");
 			await p.getByTestId("match-count").waitFor();
 		},
-		phone ? "Broadcast" : undefined,
+		phone ? "Message agents" : undefined,
 	],
 ];
 const nearGap = (
@@ -210,6 +210,11 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 	await A.expectBarInside(page.locator(".d-main .composer"), "composer");
 	await page.setViewportSize({ width: 1440, height: 900 });
 	const project = page.locator('[data-node="m:studio/p:apparish"]');
+	// The tree opens the project of the open agent: the count of waiting
+	// agents is on a closed project only.
+	await expect(project).toHaveAttribute("aria-expanded", "true");
+	await expect(project.locator(".ds-needs-badge")).toHaveCount(0);
+	await project.locator(".chev").click();
 	await expect(project.locator(".ds-needs-badge")).toBeVisible();
 	await project.locator(".chev").click();
 	const row = page.locator(".d-row.agent:has(.ds-status--plain)").first();
@@ -263,6 +268,8 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 	await page.locator('[data-node="m:studio"]').waitFor();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	expect(await side()).toBe(360);
+	// Settings is in the URL, so the reload opened it again over the sidebar.
+	await page.evaluate(() => (location.hash = "#/"));
 	await h.dblclick();
 	expect(await side()).toBe(296);
 });

@@ -1,5 +1,11 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { agentId, expect, localhostBase, test } from "./fixtures.ts";
+import {
+	agentId,
+	expect,
+	localhostBase,
+	openHeaderDetails,
+	test,
+} from "./fixtures.ts";
 import { isPhone, mockPost, openAgent } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
@@ -16,6 +22,7 @@ async function openIssue(page: Page) {
 		await page.getByRole("menuitem", { name: "Issue #1378" }).click();
 		return page.getByTestId("issue-sheet");
 	}
+	await openHeaderDetails(page);
 	await page
 		.locator(".d-session-head")
 		.getByRole("button", { name: "Issue #1378" })

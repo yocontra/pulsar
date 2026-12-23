@@ -10,8 +10,11 @@ import { num, rollupOf } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
 import { computed, signal } from "../lib/signals.ts";
 import {
+	agentNode,
 	branches,
 	expanded,
+	filter,
+	findAgent,
 	loadMore,
 	nodes,
 	type Pin,
@@ -204,6 +207,59 @@ export function buildRows(mobile: boolean): Row[] {
 }
 
 export const focusKey = signal<string | null>(null);
+
+/** The agent whose tree row must be shown; null when there is none. */
+export const revealWant = signal<string | null>(null);
+
+/** Ask the sidebar tree to open the branch of this agent and show its row. */
+export function revealAgent(agentId: string) {
+	revealWant.value = agentId.split("/sub:")[0] || null;
+}
+
+const branchReady = (id: string) => {
+	const b = branches.get(id);
+	return b && !(b.loading && b.ids.length === 0) ? b : null;
+};
+
+/**
+ * One step of a reveal: opens the next closed ancestor of the agent.
+ * Returns the row key when the row is in the tree, "wait" while data loads,
+ * and "stop" when the tree cannot show the agent (a filter is on, or the
+ * agent is not on a loaded page).
+ */
+export function revealStep(agentId: string): string | "wait" | "stop" {
+	if (filter.peek()) return "stop";
+	const known = agentNode(agentId);
+	const a = known?.agent ?? findAgent(agentId);
+	if (!a) return "wait";
+	const top = branchReady("");
+	if (!top) return "wait";
+	const kids = (ids: string[]) =>
+		ids.map((id) => nodes.get(id)).filter((n): n is TreeNode => !!n);
+	const machine = kids(top.ids).find(
+		(n) => n.kind === "machine" && n.machineId === a.machineId,
+	);
+	if (!machine) return "stop";
+	const open = (id: string) => {
+		if (!expanded.peek().has(id)) setExpanded(id, true);
+	};
+	if (isOffline(machine)) open(OFFLINE);
+	let parent = machine;
+	for (let depth = 0; depth < 3; depth++) {
+		open(parent.id);
+		const branch = branchReady(parent.id);
+		if (!branch) return "wait";
+		const children = kids(branch.ids);
+		const hit = children.find((n) => n.agent?.id === agentId);
+		if (hit) return hit.id;
+		const next = children.find(
+			(n) => n.kind === "project" && n.project === (a.project ?? null),
+		);
+		if (!next) return "stop";
+		parent = next;
+	}
+	return "stop";
+}
 export const desktopRows = computed(() => buildRows(false));
 export const mobileRows = computed(() => buildRows(true));
 

@@ -67,7 +67,12 @@ test.describe("queue strip", () => {
 			.getByRole("button", { name: "Save", exact: true })
 			.click();
 		await row(page, "Run the billing and auth tests next")
-			.getByRole("button", { name: /^Cancel/ })
+			.getByRole("button", { name: /^Remove:/ })
+			.click();
+		// A single click removes nothing: the confirm comes first.
+		await expect(strip(page).locator(".q-title")).toHaveText("Queued (3)");
+		await page
+			.getByRole("button", { name: "Remove message", exact: true })
 			.click();
 		await expect(strip(page).locator(".q-title")).toHaveText("Queued (2)");
 

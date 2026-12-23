@@ -32,7 +32,7 @@ export const SHORTCUTS: ShortcutMeta[] = [
 	},
 	{
 		id: "broadcast",
-		label: "Broadcast",
+		label: "Message agents",
 		group: "Anywhere",
 		defaultKeys: ["mod", "shift", "B"],
 		allowWhileTyping: true,
@@ -59,7 +59,7 @@ export const SHORTCUTS: ShortcutMeta[] = [
 	},
 	{
 		id: "toggleTerminal",
-		label: "Toggle docked terminal",
+		label: "Toggle terminal",
 		group: "Agent & Panes",
 		defaultKeys: ["mod", "J"],
 		allowWhileTyping: true,

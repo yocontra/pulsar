@@ -1,7 +1,9 @@
 import { MicIcon, SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Btn } from "../../components/ui/kit.tsx";
+import { Select } from "../../components/ui/select.tsx";
 import { setInputValue } from "../../lib/composer-draft.ts";
+import { lazy } from "../../lib/lazy.tsx";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
 import { observer } from "../../lib/signals.ts";
 import { toast } from "../../lib/toast.ts";
@@ -137,7 +139,10 @@ export function MicButton(p: ComposerSlotProps) {
 		>
 			<MicIcon aria-hidden="true" />
 			{active && (
-				<span className="text-[12px] tabular-nums font-semibold" role="status">
+				<span
+					className="text-[length:var(--ds-text-caption)] tabular-nums font-semibold"
+					role="status"
+				>
 					{clock(now - d.startedAt)}
 				</span>
 			)}
@@ -145,15 +150,11 @@ export function MicButton(p: ComposerSlotProps) {
 	);
 }
 
-const RATES = [0.85, 1, 1.25, 1.5] as const;
+export const RATES = [0.85, 1, 1.25, 1.5] as const;
 const PILL =
-	"inline-flex items-center gap-[5px] min-h-[26px] px-[10px] py-[3px] rounded-full border border-border bg-muted text-[var(--ds-text-2)] font-[inherit] text-[12px] font-medium cursor-pointer [&_svg]:size-3.5 [&_svg]:shrink-0";
-const PILL_ON =
-	"text-primary border-[color-mix(in_srgb,var(--ds-primary)_42%,transparent)] bg-[color-mix(in_srgb,var(--ds-primary)_14%,transparent)]";
+	"inline-flex items-center gap-[5px] min-h-[max(26px,var(--ds-hit))] px-[10px] py-[3px] rounded-full border border-border bg-muted text-[var(--ds-text-2)] font-[inherit] text-[length:var(--ds-text-caption)] font-medium cursor-pointer [&_svg]:size-3.5 [&_svg]:shrink-0";
 const PILL_SPEAK =
 	"text-destructive border-[color-mix(in_srgb,var(--ds-danger)_40%,transparent)] bg-[color-mix(in_srgb,var(--ds-danger)_14%,transparent)]";
-const SELECT = "max-w-[220px] h-8 min-h-8 pl-2.5 pr-[26px] box-border";
-const SET_ROW = "flex items-center justify-between gap-2.5 text-[14px]";
 
 export interface VoiceTranscriptEvent {
 	id: string;
@@ -253,7 +254,7 @@ function VoiceReplyControlsImpl({
 
 export const VoiceReplyControls = observer(VoiceReplyControlsImpl);
 
-function useAvailableVoices(): SpeechVoiceLike[] {
+export function useAvailableVoices(): SpeechVoiceLike[] {
 	const [voices, setVoices] = useState<SpeechVoiceLike[]>(() =>
 		speechPlayer.listVoices(),
 	);
@@ -268,7 +269,7 @@ function useAvailableVoices(): SpeechVoiceLike[] {
 	return voices;
 }
 
-function VoiceSettingsImpl({ mobile }: { mobile: boolean }) {
+function VoiceSettingsImpl() {
 	const supported = speechSupported();
 	const prefs = voicePrefs.value;
 	const speaking = speechPlayer.speaking.value;
@@ -276,45 +277,34 @@ function VoiceSettingsImpl({ mobile }: { mobile: boolean }) {
 
 	if (!supported)
 		return (
-			<p
-				className={
-					mobile ? "m-0 text-[13px] text-[var(--fg-3,#6b7280)]" : "d-set-desc"
-				}
-			>
-				Speech synthesis is unavailable in this browser.
-				{!mobile &&
-					" Composer microphone dictation still works wherever speech recognition is supported."}
+			<p className="d-set-desc">
+				Speech synthesis is unavailable in this browser. Composer microphone
+				dictation still works wherever speech recognition is supported.
 			</p>
 		);
 
-	const row = (label: string, control: ReactNode, help?: string) =>
-		mobile ? (
-			<div className={SET_ROW}>
-				<span>{label}</span>
-				{control}
-			</div>
-		) : (
-			<li className="d-set-row">
-				{help ? (
-					<span className="d-set-text">
-						<span className="d-set-label">{label}</span>
-						<span className="d-set-help">{help}</span>
-					</span>
-				) : (
+	const row = (label: string, control: ReactNode, help?: string) => (
+		<li className="d-set-row">
+			{help ? (
+				<span className="d-set-text">
 					<span className="d-set-label">{label}</span>
-				)}
-				{control}
-			</li>
-		);
+					<span className="d-set-help">{help}</span>
+				</span>
+			) : (
+				<span className="d-set-label">{label}</span>
+			)}
+			{control}
+		</li>
+	);
 
-	const rows = (
-		<>
+	return (
+		<ul className="d-card d-set-card">
 			{row(
 				"Read new replies aloud automatically",
 				<input
 					type="checkbox"
 					role="switch"
-					className={mobile ? "voice-toggle" : "d-switch"}
+					className="d-switch"
 					aria-label="Read new replies aloud automatically"
 					aria-checked={prefs.autoSpeak}
 					checked={prefs.autoSpeak}
@@ -327,20 +317,12 @@ function VoiceSettingsImpl({ mobile }: { mobile: boolean }) {
 				"Read completed replies aloud on this device.",
 			)}
 			{row(
-				mobile ? "Speed" : "Speech speed",
-				<div
-					className={mobile ? "flex flex-wrap gap-1.5" : "d-seg"}
-					role="radiogroup"
-					aria-label="Speech speed"
-				>
+				"Speech speed",
+				<div className="d-seg" role="radiogroup" aria-label="Speech speed">
 					{RATES.map((rate) => (
 						<Btn
 							key={rate}
-							cls={
-								mobile
-									? `${PILL}${prefs.rate === rate ? ` ${PILL_ON}` : ""}`
-									: ""
-							}
+							cls=""
 							role="radio"
 							aria-checked={prefs.rate === rate}
 							onClick={() => setVoicePrefs({ rate })}
@@ -353,8 +335,8 @@ function VoiceSettingsImpl({ mobile }: { mobile: boolean }) {
 			{voices.length > 0 &&
 				row(
 					"Voice",
-					<select
-						className={mobile ? SELECT : `d-input ${SELECT}`}
+					<Select
+						wrapClassName="max-w-[220px]"
 						aria-label="Voice"
 						value={prefs.voiceURI}
 						onChange={(e) => setVoicePrefs({ voiceURI: e.currentTarget.value })}
@@ -365,12 +347,12 @@ function VoiceSettingsImpl({ mobile }: { mobile: boolean }) {
 								{v.name} ({v.lang})
 							</option>
 						))}
-					</select>,
+					</Select>,
 				)}
 			{row(
-				mobile ? "Preview" : "Voice playback",
+				"Voice playback",
 				<Btn
-					cls={mobile ? PILL : "d-btn sm"}
+					cls="d-btn sm"
 					onClick={() =>
 						speaking
 							? speechPlayer.stop()
@@ -381,19 +363,11 @@ function VoiceSettingsImpl({ mobile }: { mobile: boolean }) {
 				</Btn>,
 				"Preview your current speed and voice selection.",
 			)}
-		</>
-	);
-
-	return mobile ? (
-		<div className="voice-options">{rows}</div>
-	) : (
-		<ul className="d-card d-set-card">{rows}</ul>
+		</ul>
 	);
 }
 
-export const VoiceSettingsDesktop = observer(() => (
-	<VoiceSettingsImpl mobile={false} />
-));
-export const VoiceSettingsPhone = observer(() => (
-	<VoiceSettingsImpl mobile={true} />
-));
+export const VoiceSettingsDesktop = observer(VoiceSettingsImpl);
+export const VoiceSettingsPhone = lazy(
+	() => import("./VoiceSettingsPhone.tsx"),
+);

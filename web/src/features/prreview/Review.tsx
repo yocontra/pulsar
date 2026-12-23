@@ -20,6 +20,15 @@ import { parsePatch } from "../../changes/patch.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
+import { SkeletonText } from "../../components/ui/skeleton.tsx";
+import {
+	DisabledReason,
+	EmptyState,
+	ErrorState,
+	LoadingRows,
+	num,
+	SegmentedControl,
+} from "../../ds/index.ts";
 import { ago } from "../../lib/format.ts";
 import { DiffBody, type DiffRow, type DiffSide } from "../../session/Diff.tsx";
 import { langForPath, useTokens } from "../../session/highlight.tsx";
@@ -76,10 +85,13 @@ const btnCls = (
 				: "d-btn";
 
 const BODY_CLS =
-	"m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-[1.5] text-foreground";
-const EMPTY_CLS = "prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]";
-const BY_CLS = "flex flex-wrap items-baseline gap-2 m-0 mb-1 text-[12.5px]";
-const WHEN_CLS = "text-muted-foreground text-[11.5px] [&_a]:text-inherit";
+	"m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[length:var(--ds-text-secondary)] leading-[1.5] text-foreground";
+const EMPTY_CLS =
+	"prv-empty m-0 px-5 py-4 text-muted-foreground text-[length:var(--ds-text-secondary)]";
+const BY_CLS =
+	"flex flex-wrap items-baseline gap-2 m-0 mb-1 text-[length:var(--ds-text-footnote)]";
+const WHEN_CLS =
+	"text-muted-foreground text-[length:var(--ds-text-caption)] [&_a]:text-inherit";
 const FOOT_CLS = "flex flex-wrap gap-2 mt-2.5";
 
 function StaleBanner({
@@ -94,7 +106,7 @@ function StaleBanner({
 	onUse: () => void;
 }) {
 	return (
-		<div className="prv-note ds-warn" role="alert">
+		<div className="prv-note" role="alert">
 			{text}
 			<Btn cls="d-btn sm" disabled={disabled} onClick={onUse}>
 				{action}
@@ -138,7 +150,7 @@ export function Busy({
 }) {
 	return busy ? (
 		<span
-			className="inline-flex items-center gap-1.5 h-7 px-2.5 border border-border rounded-lg bg-muted text-(--ds-text-2) text-[12.5px] [&_svg]:size-3.5"
+			className="inline-flex items-center gap-1.5 h-7 px-2.5 border border-border rounded-lg bg-muted text-(--ds-text-2) text-[length:var(--ds-text-footnote)] [&_svg]:size-3.5"
 			role="status"
 		>
 			<LoaderCircleIcon aria-hidden="true" className="g-spin" />
@@ -157,22 +169,22 @@ export function PrHead({ r }: { r: GitPrReview }) {
 				aria-hidden="true"
 				className={`g-pr-ico ${pr.state}`}
 			/>
-			<div>
+			<div className="min-w-0">
 				<h2>
 					<ExtLink href={pr.url || null}>
 						{pr.title}{" "}
 						<span className="text-muted-foreground font-normal whitespace-nowrap">
-							#{pr.number}
+							<span className="prv-num">#{pr.number}</span>
 							{pr.url && <ExternalLinkIcon aria-hidden="true" />}
 						</span>
 					</ExtLink>
 				</h2>
-				<p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 mb-0 text-[12.5px] text-(--ds-text-2)">
+				<p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 mb-0 text-[length:var(--ds-text-footnote)] text-(--ds-text-2)">
 					<span className={`ds-pill font-semibold ${PR_STATE_TONE[pr.state]}`}>
 						{PR_STATE[pr.state]}
 					</span>
 					{r.author && <span>{r.author}</span>}
-					<span className="font-mono text-[11.5px]">
+					<span className="font-mono text-[length:var(--ds-text-caption)] min-w-0 [overflow-wrap:anywhere]">
 						{pr.head} → {pr.base}
 					</span>
 					{r.review && (
@@ -186,16 +198,65 @@ export function PrHead({ r }: { r: GitPrReview }) {
 	);
 }
 
-export function noPrText(r: GitPrReview | undefined, error: unknown): string {
-	if (error) return "Couldn't read this PR.";
-	if (!r) return "Loading…";
+export function noPrText(r: GitPrReview): string {
 	if (r.message && r.reason) return r.message;
 	return (r.reason && PR_REASON_TEXT[r.reason]) || "No PR for this branch.";
 }
 
+/**
+ * What the page shows in place of a review: the skeleton of the real page, a
+ * failed load with a retry, or "no agent" / "no PR" with a way back.
+ */
+export function ReviewMissing({
+	agent,
+	r,
+	error,
+	onRetry,
+	onBack,
+}: {
+	agent: AgentRow | null | undefined;
+	r: GitPrReview | undefined;
+	error: unknown;
+	onRetry: () => unknown;
+	onBack: () => void;
+}) {
+	if (!agent)
+		return (
+			<EmptyState
+				text="This agent is gone."
+				action={{ label: "Go to Agents", href: "#/" }}
+			/>
+		);
+	if (r)
+		return (
+			<EmptyState
+				icon={<GitPullRequestIcon />}
+				text={noPrText(r)}
+				action={{ label: `Back to ${agent.name}`, onClick: onBack }}
+			/>
+		);
+	if (error)
+		return (
+			<ErrorState
+				what="load this pull request"
+				error={error}
+				onRetry={onRetry}
+			/>
+		);
+	return (
+		<div className="prv-loading grid gap-4" data-testid="prv-loading">
+			<div className="grid gap-2" aria-hidden="true">
+				<SkeletonText w={9} />
+				<SkeletonText w={5} />
+			</div>
+			<LoadingRows rows={3} label="Loading pull request" />
+		</div>
+	);
+}
+
 export function ThreadsTruncated({ r }: { r: GitPrReview }) {
 	return r.threadsTruncated ? (
-		<p className="prv-note ds-warn" role="note">
+		<p className="prv-note" role="note">
 			Not every review thread or comment is shown here.{" "}
 			<ExtLink href={r.pr?.url || null}>See them all on GitHub</ExtLink> before
 			you approve.
@@ -218,24 +279,31 @@ export function Summary({
 	const sum = checksSummary(r.checks);
 	return (
 		<div className="prv-overview grid gap-4">
-			<ul
-				className="prv-stats flex flex-wrap gap-x-4 gap-y-1.5 m-0 p-0 list-none text-[13px] text-[var(--ds-text-2)]"
-				aria-label="At a glance"
-			>
+			<ul className="prv-stats m-0 p-0 list-none" aria-label="At a glance">
 				<li>
-					<Btn cls="g-link" onClick={onFiles}>
-						{r.files.length}
-						{r.truncated ? "+" : ""} {r.files.length === 1 ? "file" : "files"}
+					<Btn cls="prv-stat" onClick={onFiles}>
+						<strong className="ds-num">
+							{num(r.files.length)}
+							{r.truncated ? "+" : ""}
+						</strong>
+						<span>{r.files.length === 1 ? "file" : "files"}</span>
 					</Btn>
 				</li>
 				<li>
-					{open}
-					{r.threadsTruncated ? "+" : ""} open{" "}
-					{open === 1 && !r.threadsTruncated ? "thread" : "threads"}
+					<Btn cls="prv-stat" onClick={onFiles}>
+						<strong className="ds-num">
+							{num(open)}
+							{r.threadsTruncated ? "+" : ""}
+						</strong>
+						<span>
+							open {open === 1 && !r.threadsTruncated ? "thread" : "threads"}
+						</span>
+					</Btn>
 				</li>
-				<li className={`g-sum ${sum.tone}`}>
-					<Btn cls="prv-check-link" onClick={onChecks}>
-						{sum.text}
+				<li>
+					<Btn cls="prv-stat" onClick={onChecks}>
+						<strong className={`g-sum ${sum.tone}`}>{sum.text}</strong>
+						<span>checks</span>
 					</Btn>
 				</li>
 			</ul>
@@ -286,19 +354,21 @@ export function Summary({
 				)}
 			</section>
 			{r.message && (
-				<p className="m-0 text-[12.5px] text-(--ds-text-2)">{r.message}</p>
+				<p className="m-0 text-[length:var(--ds-text-footnote)] text-(--ds-text-2)">
+					{r.message}
+				</p>
 			)}
 		</div>
 	);
 }
 
 export function Checks({ checks }: { checks: GitCheck[] }) {
-	if (!checks.length) return <p className={EMPTY_CLS}>No checks reported</p>;
+	if (!checks.length) return <EmptyState text="No checks reported." />;
 	const rank = { fail: 0, pending: 1, pass: 2, skipped: 3 };
 	return (
 		<CheckList
 			checks={[...checks].sort((a, b) => rank[a.state] - rank[b.state])}
-			className="grid gap-2 m-0 p-0 list-none text-[13px]"
+			className="grid gap-2 m-0 p-0 list-none text-[length:var(--ds-text-secondary)]"
 		/>
 	);
 }
@@ -443,7 +513,7 @@ export function Thread({
 						))}
 					</ul>
 					{t.moreComments ? (
-						<p className="m-0 text-[12.5px] text-(--ds-text-2)">
+						<p className="m-0 text-[length:var(--ds-text-footnote)] text-(--ds-text-2)">
 							<ExtLink href={first?.url ?? null}>
 								{t.moreComments} more{" "}
 								{t.moreComments === 1 ? "comment" : "comments"} on GitHub
@@ -718,7 +788,7 @@ export function FileReview({
 				</Btn>
 			)}
 			{needsAnchor && (
-				<div className="prv-note ds-warn" role="status">
+				<div className="prv-note" role="status">
 					<strong>
 						{note.head !== r.head
 							? "Choose a line in the updated PR for your saved comment."
@@ -728,7 +798,7 @@ export function FileReview({
 				</div>
 			)}
 			{mobile && parsed && r.head && (
-				<p className="m-0 px-4 py-1.5 text-[13px] text-muted-foreground">
+				<p className="m-0 px-4 py-1.5 text-[length:var(--ds-text-secondary)] text-muted-foreground">
 					Tap a line number to comment.
 				</p>
 			)}
@@ -847,7 +917,7 @@ export function ReviewForm({
 				/>
 			)}
 			{!target.head && (
-				<p className="prv-note ds-warn" role="status">
+				<p className="prv-note" role="status">
 					The commit to review is unavailable.
 				</p>
 			)}
@@ -866,43 +936,24 @@ export function ReviewForm({
 					})
 				}
 			/>
-			<div className="grid gap-2" role="radiogroup" aria-label="Verdict">
-				{EVENTS.map((e) => {
-					const off = own && e.event !== "comment";
-					return (
-						<label
-							key={e.event}
-							className={`prv-event flex items-start gap-2 text-[13px] ${off ? "off text-muted-foreground cursor-not-allowed" : "cursor-pointer"}`}
-							title={
-								off
-									? "You can't approve or request changes on your own PR."
-									: undefined
-							}
-						>
-							<input
-								className="mt-[3px]"
-								type="radio"
-								name="prv-event"
-								value={e.event}
-								checked={event === e.event}
-								disabled={off || busy}
-								onChange={() =>
-									onDraft({
-										...draft,
-										head: draft.head ?? target.head,
-										event: e.event,
-									})
-								}
-							/>
-							<span className="grid gap-px">
-								<strong>{e.label}</strong>
-								<span className="ds-muted text-xs">
-									{off ? "Not on your own PR." : e.hint}
-								</span>
-							</span>
-						</label>
-					);
-				})}
+			<div className="grid gap-1.5 min-w-0">
+				<SegmentedControl
+					label="Verdict"
+					full
+					value={event}
+					options={EVENTS.map((e) => ({
+						value: e.event,
+						label: e.label,
+						disabled: busy || (own && e.event !== "comment"),
+					}))}
+					onChange={(next) =>
+						onDraft({ ...draft, head: draft.head ?? target.head, event: next })
+					}
+				/>
+				<p className="prv-hint m-0">
+					{EVENTS.find((e) => e.event === event)?.hint}
+					{own && " You can't approve or request changes on your own PR."}
+				</p>
 			</div>
 			<div
 				className={
@@ -915,30 +966,44 @@ export function ReviewForm({
 					Cancel
 				</Btn>
 				<Busy busy={busy} label="Submitting…">
-					<Btn
-						cls={btnCls(mobile, "primary")}
-						disabled={
-							needsText || stale || !target.head || (own && event !== "comment")
+					<DisabledReason
+						reason={
+							needsText &&
+							(event === "request_changes"
+								? "Write a summary to request changes."
+								: "Write a summary to comment.")
 						}
-						title={needsText ? "Write a summary first." : undefined}
-						onClick={async () => {
-							if (!target.head || stale) return;
-							setBusy(true);
-							const ok = await write(agentId, "review", {
-								number: target.number,
-								head: target.head,
-								event,
-								body,
-							});
-							setBusy(false);
-							if (ok) {
-								onDraft(EMPTY_REVIEW_DRAFT, draft);
-								onDone();
-							}
-						}}
 					>
-						Submit review
-					</Btn>
+						{(describedBy) => (
+							<Btn
+								cls={btnCls(mobile, "primary")}
+								disabled={
+									needsText ||
+									stale ||
+									!target.head ||
+									(own && event !== "comment")
+								}
+								aria-describedby={describedBy}
+								onClick={async () => {
+									if (!target.head || stale) return;
+									setBusy(true);
+									const ok = await write(agentId, "review", {
+										number: target.number,
+										head: target.head,
+										event,
+										body,
+									});
+									setBusy(false);
+									if (ok) {
+										onDraft(EMPTY_REVIEW_DRAFT, draft);
+										onDone();
+									}
+								}}
+							>
+								Submit review
+							</Btn>
+						)}
+					</DisabledReason>
 				</Busy>
 			</div>
 		</div>

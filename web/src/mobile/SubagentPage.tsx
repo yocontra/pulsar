@@ -27,7 +27,7 @@ function SubagentMoreMenu({ sub }: { sub: SubagentRow }) {
 	const btn = useRef<HTMLIonButtonElement | null>(null);
 	const items: MenuItem[] = [
 		{
-			label: "Find in Messages",
+			label: "Find in messages",
 			icon: <SearchIcon className="size-5" aria-hidden="true" />,
 			disabled: !can("search") || !sub.hasTranscript,
 			onSelect: () => openFind(sub.id, "", null, btn.current),

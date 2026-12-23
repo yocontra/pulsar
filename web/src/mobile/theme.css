@@ -178,7 +178,8 @@ ion-buttons ion-button svg {
 	color: var(--p-tint);
 	cursor: pointer;
 }
-.p-section button::after {
+/* A full-width button already fills the row; a wider hit area would make the page scroll sideways. */
+.p-section button:not(.w-full)::after {
 	content: "";
 	position: absolute;
 	inset: -12px -8px -10px 0;
@@ -635,6 +636,8 @@ ion-buttons ion-button svg {
 	background: var(--p-fill);
 	color: var(--p-label);
 	font: var(--p-foot) / 1.45 var(--p-mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .p-step {
@@ -959,7 +962,7 @@ ion-button.p-back svg {
 	stroke-width: 2.4;
 }
 ion-button.p-back span {
-	max-width: 7.5rem;
+	max-width: min(7.5rem, 26vw);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -1080,8 +1083,62 @@ html.md .p-overlay .p-sheet-body {
 	padding-top: 16px;
 }
 
-.p-row.is-needs .p-sub:has(.p-request-meta) {
+/* ------------------------------------------------------------ inbox rows
+   A request row (NeedsPage): the agent's avatar with the request type as a
+   badge, the agent's name, then the tool and the command or path. Nothing
+   here can push the row wider than the list: the name and the command wrap
+   to two lines, and the age moves under the name when the line is short. */
+.p-attn.p-cell .p-row.is-needs {
+	min-height: 3.882rem;
+	padding-block: 10px;
+}
+.p-req-lead {
+	position: relative;
+	display: grid;
+}
+.p-req-badge {
+	position: absolute;
+	right: -4px;
+	bottom: -4px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	background: var(--ds-needs-badge, #b25000);
+	color: var(--ds-on-needs, #fff);
+	box-shadow: 0 0 0 2px var(--p-cell);
+}
+.p-req-badge svg {
+	width: 11px;
+	height: 11px;
+	stroke-width: 2.4;
+}
+.p-row.is-needs .p-line1 {
 	height: auto;
+	min-height: var(--p-body-lh);
+	flex-wrap: wrap;
+	column-gap: 8px;
+}
+.p-row.is-needs .p-line1 > .p-title {
+	flex: 1 1 11rem;
+	height: auto;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.p-row.is-needs .p-sub {
+	height: auto;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.p-row.is-needs .p-sub:has(.p-request-meta) {
+	display: block;
 }
 .p-request-meta,
 .p-request-detail {
@@ -1091,7 +1148,88 @@ html.md .p-overlay .p-sheet-body {
 }
 .p-request-meta {
 	font-size: var(--p-foot);
+	white-space: nowrap;
 }
 .p-request-detail {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 	color: var(--p-label);
+	overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ tab titles
+   A tab root with no bar row of its own (Inbox, Settings) shows its name as
+   the page's large title. ui.css keeps it for screen readers only where the
+   search row heads the page (Agents). */
+ion-content.p-tab-bare > .p-tab-title {
+	position: static;
+	width: auto;
+	height: auto;
+	overflow: visible;
+	clip-path: none;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	margin: 6px 16px 10px;
+	font-size: 2rem; /* 34 */
+	line-height: 1.2;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	color: var(--p-label);
+}
+
+/* ------------------------------------------------------------ Dynamic Type
+   Text follows the text-size setting; shapes do not (iOS). Konsta sizes its
+   list titles in px and its switch and group corners in rem: turn that
+   round. Its utilities read --spacing and --radius-3xl, so the px values go
+   in there. */
+html.ios :is(.k-block-title, .k-list-item .text-\[17px\]) {
+	font-size: var(--p-body);
+}
+.k-toggle {
+	--spacing: 4px;
+}
+html.ios .k-list {
+	--radius-3xl: 12px;
+}
+.k-list .k-toggle {
+	flex: none;
+}
+
+/* Larger Text (text-size.ts marks it): what shares a line at 17 px stacks.
+   Agent rows put the status under the name, which may take two lines; the
+   back button is a chevron only, so the title keeps the bar. */
+html[data-text-size="large"] .p-row.is-agent {
+	align-items: flex-start;
+}
+html[data-text-size="large"] .p-row.is-agent .p-line1 {
+	height: auto;
+	flex-wrap: wrap;
+}
+html[data-text-size="large"] .p-row.is-agent .p-line1 > .p-title {
+	flex: 1 0 100%;
+	height: auto;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+html[data-text-size="large"] ion-button.p-back:not(.is-md) span {
+	display: none;
+}
+
+/* Settings and status lists: a status shape before its word, and an action
+   row in the tint (iOS draws action rows in the link color). */
+.p-set-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+.p-li-action {
+	color: var(--p-tint);
+}
+.p-li-action.is-danger {
+	color: var(--ds-danger-text);
 }

@@ -28,6 +28,7 @@ import { observer } from "../lib/signals.ts";
 import { attention, can, recent } from "../lib/store.ts";
 import { showHelp, showQr, showSettings } from "./chrome.tsx";
 import { Layer } from "./desktop/Layer.tsx";
+import { requestDetail } from "./requestText.ts";
 import { needsLine } from "./TreeDesktop.tsx";
 import { Btn } from "./ui/kit.tsx";
 
@@ -57,6 +58,12 @@ type Item = {
 	trail?: ReactNode;
 	go: () => void;
 };
+
+// "mbp-b, dev-vm-02 and 10 more": at most two names in the sentence.
+const someNames = (names: string[]) =>
+	names.length <= 2
+		? names.join(" and ")
+		: `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 
 const ICO = "w-6 h-[18px] text-[var(--d-fg-2)] flex-none stroke-[1.75]";
 
@@ -155,8 +162,8 @@ const Palette = observer(function Palette({
 			items.push({
 				key: `att-${i.id}`,
 				group: "Inbox",
-				label: needsLine(i),
-				sub: `${i.agent.name} · ${i.agent.machine}`,
+				label: i.agent.name,
+				sub: [needsLine(i), requestDetail(i)].filter(Boolean).join(" · "),
 				icon: <AgentAvatar harness={i.agent.harness} size="sm" />,
 				trail: agentTrail(i.agent),
 				go: done(() => void openAttention(i)),
@@ -166,14 +173,14 @@ const Palette = observer(function Palette({
 				key: `rec-${a.id}`,
 				group: "Recent",
 				label: a.name,
-				sub: a.activity ?? a.machine,
+				sub: [a.machine, a.activity].filter(Boolean).join(" · "),
 				icon: <AgentAvatar harness={a.harness} size="sm" />,
 				trail: agentTrail(a),
 				go: done(() => navigate({ view: "agent", id: a.id })),
 			});
 		const actions: [string, ReactNode, ReactNode, () => void][] = [
 			[
-				"Broadcast to everyone",
+				"Message agents",
 				<MegaphoneIcon key="i" className={ICO} />,
 				<Kbd key="k" keys={["mod", "shift", "B"]} />,
 				done(() => navigate({ view: "broadcast", selector: "*" })),
@@ -289,7 +296,40 @@ const Palette = observer(function Palette({
 					icon: r.icon ?? <SearchIcon className={ICO} />,
 					go: done(r.run),
 				});
+		// Saved-message search is a row in the list: the arrow keys reach it.
+		const savedSearch = can("search") && can("search-saved") && searchable(q);
+		const again = () => input.current?.focus();
+		if (savedSearch && (archive === undefined || archive === "error"))
+			items.push({
+				key: "saved-search",
+				group: "Saved messages",
+				label:
+					archive === "error"
+						? "Try the saved message search again"
+						: `Search saved messages for “${q.trim()}”`,
+				icon: <SearchIcon className={ICO} />,
+				go: () => {
+					searchArchive();
+					again();
+				},
+			});
+		else if (savedSearch && typeof archive === "object" && archive.nextCursor)
+			items.push({
+				key: "saved-search-older",
+				group: "Saved messages",
+				label: loadingMore
+					? "Searching older saved messages…"
+					: moreFailed
+						? "Try the search of older saved messages again"
+						: "Search older saved messages",
+				icon: <SearchIcon className={ICO} />,
+				go: () => {
+					searchArchive(true);
+					again();
+				},
+			});
 	}
+	const results = items.filter((it) => !it.key.startsWith("saved-search"));
 	const sel = Math.max(
 		0,
 		items.findIndex((it) => it.key === selected),
@@ -328,7 +368,7 @@ const Palette = observer(function Palette({
 	let lastGroup = "";
 	return (
 		<Layer
-			title="Search the pool"
+			title="Search"
 			hideTitle
 			onClose={onClose}
 			placement="top"
@@ -391,7 +431,7 @@ const Palette = observer(function Palette({
 									tabIndex={-1}
 									aria-selected={i === sel}
 									data-idx={i}
-									className={`row relative flex items-center gap-3 w-full h-11 px-3 border-0 rounded-lg bg-transparent text-[var(--d-fg)] text-left !shadow-none !outline-none ${i === sel ? "focused !bg-[var(--ds-surface-selected)] before:content-[''] before:absolute before:left-0 before:inset-y-2 before:w-[2.5px] before:rounded-[2px] before:bg-[var(--ds-accent)]" : ""}`}
+									className={`row relative flex items-center gap-3 w-full h-11 px-3 border-0 rounded-lg bg-transparent text-[var(--d-fg)] text-left !shadow-none !outline-none ${i === sel ? "focused !bg-[var(--ds-surface-selected)] before:content-[''] before:absolute before:left-0 before:inset-y-2 before:w-[2.5px] before:rounded-[2px] before:bg-[var(--d-focus)]" : ""}`}
 									onClick={it.go}
 									onMouseMove={() => i !== sel && setSelected(it.key)}
 								>
@@ -420,82 +460,59 @@ const Palette = observer(function Palette({
 					<div className={PAL_NOTE} role="status">
 						Searching…
 					</div>
-				) : failed || partial.length ? (
-					<div className={PAL_NOTE} role="status">
-						{failed
-							? "Some results could not load."
-							: `Could not search ${partial.join(", ")}.`}{" "}
-						<Btn
-							cls="d-btn sm"
-							onClick={() => {
-								reset();
-								retry((n) => n + 1);
-								input.current?.focus();
-							}}
-						>
-							Retry
-						</Btn>
+				) : (
+					<>
+						{q.trim() && results.length === 0 && (
+							<div className={PAL_NOTE} role="status">
+								No matches for “{q.trim()}”.
+							</div>
+						)}
+						{(failed || partial.length > 0) && (
+							<div
+								className="d-pal-note"
+								role="status"
+								title={partial.length > 2 ? partial.join(", ") : undefined}
+							>
+								<span>
+									{failed
+										? "Some results did not load."
+										: `${plural(partial.length, "machine")} did not answer: ${someNames(partial)}.`}
+								</span>
+								<Btn
+									cls="d-btn sm"
+									onClick={() => {
+										reset();
+										retry((n) => n + 1);
+										input.current?.focus();
+									}}
+								>
+									Try again
+								</Btn>
+							</div>
+						)}
+					</>
+				)}
+				{archive === "loading" ? (
+					<div className="d-pal-note" role="status">
+						Searching saved messages…
 					</div>
-				) : q.trim() && items.length === 0 && !archive ? (
-					<div className={PAL_NOTE} role="status">
-						No matches for “{q}”.
-					</div>
+				) : typeof archive === "object" ? (
+					<>
+						{!archive.items.length && !archive.nextCursor && (
+							<div className="d-pal-note" role="status">
+								{archive.limited
+									? "No matches in the conversations searched."
+									: "No saved messages match."}
+							</div>
+						)}
+						{(archive.savedCoverage || archive.limited) && (
+							<div className="d-pal-note">
+								<SavedCoverage coverage={archive.savedCoverage} />
+							</div>
+						)}
+					</>
 				) : null}
 			</div>
-			{can("search") &&
-				can("search-saved") &&
-				searchable(q) &&
-				(typeof archive !== "object" ||
-					archive.limited ||
-					archive.savedCoverage ||
-					!archive.items.length) && (
-					<div className="d-pal-foot">
-						{archive === "loading" ? (
-							<span role="status">Searching saved messages…</span>
-						) : typeof archive === "object" ? (
-							<>
-								{!archive.items.length && !archive.nextCursor && (
-									<span role="status">
-										{archive.limited
-											? "No matches in searched conversations."
-											: "No saved messages match."}
-									</span>
-								)}
-								{(archive.savedCoverage || archive.limited) && (
-									<SavedCoverage coverage={archive.savedCoverage} />
-								)}
-								{archive.nextCursor && (
-									<Btn
-										cls="d-btn sm"
-										disabled={loadingMore}
-										onClick={() => {
-											searchArchive(true);
-											input.current?.focus();
-										}}
-									>
-										{loadingMore
-											? "Searching…"
-											: moreFailed
-												? "Retry older saved messages"
-												: "Search older saved messages"}
-									</Btn>
-								)}
-							</>
-						) : (
-							<Btn
-								cls="d-btn sm"
-								onClick={() => {
-									searchArchive();
-									input.current?.focus();
-								}}
-							>
-								{archive === "error"
-									? "Retry saved message search"
-									: "Search saved messages"}
-							</Btn>
-						)}
-					</div>
-				)}
 			<footer className="d-pal-foot" aria-hidden="true">
 				<span>
 					<Kbd keys={["up", "down"]} /> Move

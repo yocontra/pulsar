@@ -2,14 +2,14 @@ import { BellRingIcon, MessageSquareIcon } from "lucide-react";
 import { observer } from "../../lib/signals.ts";
 import { NoteRow, RowIcon, ToggleRow } from "../../mobile/ui/rows.tsx";
 import { inApp, mode, wantsSound } from "./prefs.ts";
-import { useAgentActivity } from "./Section.tsx";
+import { ACTIVITY_LABEL, useAgentActivity } from "./Section.tsx";
 
 function PhoneImpl() {
 	const { error, toggle } = useAgentActivity();
 	return (
 		<>
 			<ToggleRow
-				title="In-App Notifications"
+				title={ACTIVITY_LABEL.inApp}
 				icon={
 					<RowIcon tone="blue">
 						<MessageSquareIcon />
@@ -20,7 +20,7 @@ function PhoneImpl() {
 				setting="in-app-notifications"
 			/>
 			<ToggleRow
-				title="Play activity sounds"
+				title={ACTIVITY_LABEL.sound}
 				icon={
 					<RowIcon tone="red">
 						<BellRingIcon />

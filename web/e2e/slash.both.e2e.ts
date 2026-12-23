@@ -161,9 +161,9 @@ test("slash commands run, Send as text sends prose, Prove Human gates unproven, 
 	const unproven = page.locator(".composer").last();
 	await unproven.locator(".composer-input").fill("/recap");
 	await send(unproven);
-	await expect(page.getByRole("dialog", { name: "Prove Human" })).toContainText(
-		"run a command in its terminal",
-	);
+	await expect(
+		page.getByRole("dialog", { name: "Confirm it's you" }),
+	).toContainText("run a command in its terminal");
 });
 
 for (const [current, policyLive, expected] of [
@@ -210,11 +210,12 @@ for (const [current, policyLive, expected] of [
 			name: /Default work mode/,
 		});
 		await expect(option).toBeVisible();
-		if (isPhone())
-			await expect(option).toHaveText(
-				current === "default" ? "Default work mode ✓" : "Default work mode",
-			);
-		else
+		if (isPhone()) {
+			if (current === "default")
+				await expect(option).toHaveAttribute("aria-current", "true");
+			else await expect(option).not.toHaveAttribute("aria-current", "true");
+			await expect(option).toHaveText("Default work mode");
+		} else
 			await expect(option).toHaveAttribute(
 				"aria-checked",
 				String(current === "default"),

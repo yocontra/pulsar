@@ -15,6 +15,14 @@ import {
 	defineCustomElement as defineModal,
 	IonModal as ModalEl,
 } from "@ionic/core/components/ion-modal.js";
+import {
+	defineCustomElement as defineRefresher,
+	IonRefresher as RefresherEl,
+} from "@ionic/core/components/ion-refresher.js";
+import {
+	defineCustomElement as defineRefresherContent,
+	IonRefresherContent as RefresherContentEl,
+} from "@ionic/core/components/ion-refresher-content.js";
 import { createComponent } from "@stencil/react-output-target/runtime";
 import React from "react";
 
@@ -54,6 +62,25 @@ export const IonItemOption = createComponent<InstanceType<typeof ItemOptionEl>>(
 		defineCustomElement: defineItemOption,
 	},
 );
+export const IonRefresher = createComponent<
+	InstanceType<typeof RefresherEl>,
+	{ onIonRefresh: string }
+>({
+	tagName: "ion-refresher",
+	elementClass: RefresherEl,
+	react: React,
+	events: { onIonRefresh: "ionRefresh" },
+	defineCustomElement: defineRefresher,
+});
+export const IonRefresherContent = createComponent<
+	InstanceType<typeof RefresherContentEl>
+>({
+	tagName: "ion-refresher-content",
+	elementClass: RefresherContentEl,
+	react: React,
+	events: {},
+	defineCustomElement: defineRefresherContent,
+});
 export const IonModal = createComponent<
 	InstanceType<typeof ModalEl>,
 	{

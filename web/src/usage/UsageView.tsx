@@ -1,8 +1,17 @@
-import { InfoIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChartColumnIcon, InfoIcon } from "lucide-react";
+import { useEffect, useMemo } from "react";
 import type { UsagePeriod, UsageReport, UsageRow } from "../api/types.ts";
 import { Skeleton, SkeletonText } from "../components/ui/skeleton.tsx";
-import { AgentAvatar, harnessName, plural } from "../ds/index.ts";
+import {
+	AgentAvatar,
+	EmptyState,
+	ErrorState,
+	harnessName,
+	PageHeader,
+	SectionHeader,
+	SegmentedControl,
+	Select,
+} from "../ds/index.ts";
 import Limits from "../features/limits/Limits.tsx";
 import {
 	breakdownItems,
@@ -12,6 +21,7 @@ import {
 } from "./data.ts";
 import { ModelSheet, PricesSheet, type SheetFrame } from "./ModelSheet.tsx";
 import {
+	axisMoney,
 	bucketLabel,
 	compact,
 	costByType,
@@ -21,87 +31,54 @@ import {
 	harnessesOf,
 	METRICS,
 	type Metric,
+	machineGap,
 	money,
 	PERIODS,
 	percent,
-	usageSourceLabel,
+	usageSummary,
 } from "./model.ts";
 import { seriesColor, UsageChart } from "./UsageChart.tsx";
 import "./usage.css";
 
 const USAGE_BODY =
 	"flex flex-col gap-6 px-4 pt-5 pb-8 overflow-y-auto min-h-0 transition-opacity duration-[var(--ds-dur)] ease-out";
-const selectCls =
-	"usage-select ds-focus-ring ds-ellipsis min-w-0 max-w-[14em] h-[var(--ds-hit)] px-2 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text)] [font:inherit] text-[length:var(--ds-text-body)] cursor-pointer hover:bg-[var(--ds-surface-hover)]";
 const isTyping = (t: EventTarget | null) =>
 	t instanceof HTMLElement &&
 	(t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-function Segmented<T extends string>({
-	label,
-	value,
-	options,
-	onChange,
+export function UsageLoadError({
+	onRetry,
+	cached,
+	error,
 }: {
-	label: string;
-	value: T;
-	options: { value: T; label: string; title?: string }[];
-	onChange: (v: T) => void;
+	onRetry: () => unknown;
+	cached?: boolean;
+	error?: unknown;
 }) {
 	return (
-		<div
-			className="usage-seg inline-flex rounded-[var(--ds-radius-sm)] border border-[var(--ds-border-subtle)] bg-[var(--ds-control)] p-[2px]"
-			role="radiogroup"
-			aria-label={label}
-		>
-			{options.map((o) => (
-				<button
-					key={o.value}
-					type="button"
-					role="radio"
-					aria-checked={value === o.value}
-					title={o.title}
-					className={`ds-focus-ring min-h-[calc(var(--ds-hit)-4px)] rounded-[calc(var(--ds-radius-sm)-2px)] border-0 px-2 text-[length:var(--ds-text-secondary)] cursor-pointer ${value === o.value ? "on bg-[var(--ds-surface)] text-[var(--ds-text)] shadow-[var(--ds-shadow-xs)]" : "bg-transparent text-[var(--ds-text-2)]"}`}
-					onClick={() => onChange(o.value)}
-				>
-					{o.label}
-				</button>
-			))}
+		<div className="usage-load-error mx-4 mt-3 min-w-0">
+			<ErrorState what="load usage" error={error} onRetry={onRetry} inline />
+			{cached && (
+				<p className="ds-muted m-0 mt-1 text-[length:var(--ds-text-secondary)]">
+					The numbers below are saved data.
+				</p>
+			)}
 		</div>
 	);
 }
 
-export function UsageLoadError({
-	onRetry,
-	cached,
-}: {
-	onRetry: () => void;
-	cached?: boolean;
-}) {
-	return (
-		<p
-			className="mx-4 mt-3 mb-0 text-[length:var(--ds-text-secondary)] text-[var(--ds-danger-text)]"
-			role="alert"
-		>
-			Couldn't load usage.{cached && " Showing saved data."}{" "}
-			<button
-				type="button"
-				className="p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer"
-				onClick={onRetry}
-			>
-				Try again
-			</button>
-		</p>
-	);
-}
-
 export function UsageEmptyText({ report }: { report: UsageReport }) {
+	if (report.scanning && !report.scannedAt)
+		return (
+			<p className="my-10 text-center text-[var(--ds-text-3)]" role="status">
+				Reading session files…
+			</p>
+		);
 	return (
-		<p className="my-10 text-center text-[var(--ds-text-3)]" role="status">
-			{report.scanning && !report.scannedAt
-				? "Reading session files…"
-				: "No usage yet."}
-		</p>
+		<EmptyState
+			icon={<ChartColumnIcon />}
+			text="No usage yet. It shows here after an agent's first reply."
+		/>
 	);
 }
 
@@ -110,20 +87,23 @@ export function UsageSummaryHeader({
 	sessions,
 	metric,
 	rows,
-	unpricedRecords,
-	unpricedModels,
+	onPrices,
 	figureCls,
 	subCls,
+	excluded = true,
 }: {
 	figure: string;
 	sessions: number;
 	metric: Metric;
 	rows: UsageRow[];
-	unpricedRecords: number;
-	unpricedModels: string[];
+	onPrices?: () => void;
 	figureCls: string;
 	subCls: string;
+	/** False when the page shows `UsageExcluded` in another place. */
+	excluded?: boolean;
 }) {
+	const summary = usageSummary(metric, rows, sessions);
+	if (!excluded) summary.excluded = null;
 	return (
 		<>
 			<p
@@ -132,15 +112,39 @@ export function UsageSummaryHeader({
 			>
 				{figure}
 			</p>
-			<p
-				className={`usage-sub relative mt-1 flex items-center gap-1 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-3)] ${subCls}`}
+			<div
+				className={`usage-sub mt-1 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-3)] ${subCls}`}
 			>
-				{plural(sessions, "session")} · {usageSourceLabel(metric, rows)}
-				{metric === "cost" && unpricedRecords > 0 && (
-					<Unpriced records={unpricedRecords} models={unpricedModels} />
+				<p>{summary.main}</p>
+				{summary.excluded && <p>{summary.excluded}</p>}
+				{summary.excluded && metric === "cost" && onPrices && (
+					<button type="button" className="usage-link" onClick={onPrices}>
+						Set model prices
+					</button>
 				)}
-			</p>
+			</div>
 		</>
+	);
+}
+
+/** What the total leaves out, with the way to fix it. The phone shows it
+ * under the chart: above it, the chart moved down when the data arrived. */
+export function UsageExcluded({
+	text,
+	onPrices,
+}: {
+	text: string;
+	onPrices?: () => void;
+}) {
+	return (
+		<div className="usage-excluded text-[length:var(--ds-text-secondary)] text-[var(--ds-text-3)]">
+			<p className="m-0">{text}</p>
+			{onPrices && (
+				<button type="button" className="usage-link" onClick={onPrices}>
+					Set model prices
+				</button>
+			)}
+		</div>
 	);
 }
 
@@ -201,28 +205,52 @@ export function UsageView() {
 	const mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
 	return (
 		<div className="usage usage-desktop relative flex min-h-0 flex-1 flex-col text-[var(--ds-text)] [container:usage/inline-size]">
-			<header className="ds-page-head">
-				<nav
-					className="flex min-w-0 flex-1 items-center gap-1"
-					aria-label="Usage filters"
-				>
-					<h1 className="usage-title m-0 text-[length:var(--ds-text-headline)] font-semibold">
-						Usage
-					</h1>
-					<span
-						className="usage-sep text-[var(--ds-text-4)]"
-						aria-hidden="true"
-					>
-						›
-					</span>
-					<select
-						className={selectCls}
+			<PageHeader
+				title="Usage"
+				actions={
+					<>
+						<SegmentedControl
+							className="usage-seg-period"
+							label="Period"
+							value={prefs.period}
+							options={PERIODS}
+							onChange={(period) => update({ period })}
+						/>
+						<Select
+							wrapClassName="usage-compact hidden"
+							aria-label="Period"
+							title={`${mod}Shift+1 to 4`}
+							value={prefs.period}
+							onChange={(e) =>
+								update({ period: e.currentTarget.value as UsagePeriod })
+							}
+							options={PERIODS}
+						/>
+						<SegmentedControl
+							label="Show"
+							value={prefs.metric}
+							options={METRICS}
+							onChange={(metric) => update({ metric })}
+						/>
+						<button
+							type="button"
+							className="ds-btn"
+							onClick={() => setPrices(true)}
+						>
+							Model prices
+						</button>
+					</>
+				}
+			/>
+			<div className="usage-filters" role="group" aria-label="Usage filters">
+				<div className="usage-filter">
+					<span aria-hidden="true">Machine</span>
+					<Select
 						aria-label="Machine"
 						value={filters.machine ?? ""}
 						onChange={(e) => {
 							const value = e.currentTarget.value;
-							if (value === "\0prices") setPrices(true);
-							else setFilters((f) => ({ ...f, machine: value || null }));
+							setFilters((f) => ({ ...f, machine: value || null }));
 						}}
 					>
 						<option value="">All machines</option>
@@ -231,24 +259,16 @@ export function UsageView() {
 								{m.name}
 							</option>
 						))}
-						<option value={"\0prices"}>Model prices…</option>
-					</select>
-					<span
-						className="usage-sep text-[var(--ds-text-4)]"
-						aria-hidden="true"
-					>
-						›
-					</span>
-					<select
-						className={selectCls}
+					</Select>
+				</div>
+				<div className="usage-filter">
+					<span aria-hidden="true">Harness</span>
+					<Select
 						aria-label="Harness"
 						value={filters.harness ?? ""}
 						onChange={(e) => {
 							const value = e.currentTarget.value;
-							setFilters((f) => ({
-								...f,
-								harness: value || null,
-							}));
+							setFilters((f) => ({ ...f, harness: value || null }));
 						}}
 					>
 						<option value="">All harnesses</option>
@@ -257,45 +277,15 @@ export function UsageView() {
 								{harnessName(h)}
 							</option>
 						))}
-					</select>
-				</nav>
-				<div className="usage-controls flex flex-none items-center gap-2">
-					<Segmented
-						label="Period"
-						value={prefs.period}
-						options={PERIODS.map((p, i) => ({
-							...p,
-							title: `${p.label} (${mod}Shift+${i + 1})`,
-						}))}
-						onChange={(period) => update({ period })}
-					/>
-					<select
-						className={`${selectCls} usage-compact hidden`}
-						aria-label="Period"
-						value={prefs.period}
-						onChange={(e) =>
-							update({ period: e.currentTarget.value as UsagePeriod })
-						}
-					>
-						{PERIODS.map((p) => (
-							<option key={p.value} value={p.value}>
-								{p.label}
-							</option>
-						))}
-					</select>
-					<Segmented
-						label="Show"
-						value={prefs.metric}
-						options={METRICS.map((m) => ({
-							...m,
-							title: `${m.label} (${m.key})`,
-						}))}
-						onChange={(metric) => update({ metric })}
-					/>
+					</Select>
 				</div>
-			</header>
+			</div>
 			{q.isError && (
-				<UsageLoadError cached={!!report} onRetry={() => void q.refetch()} />
+				<UsageLoadError
+					cached={!!report}
+					error={q.error}
+					onRetry={() => q.refetch()}
+				/>
 			)}
 			{!report && !q.isError && <UsageSkeleton />}
 			{report && (
@@ -306,6 +296,7 @@ export function UsageView() {
 					breakdown={prefs.breakdown}
 					onBreakdown={(breakdown) => update({ breakdown })}
 					onModel={page.setModel}
+					onPrices={() => setPrices(true)}
 					dim={q.isPlaceholderData}
 				/>
 			)}
@@ -321,6 +312,7 @@ function Body({
 	breakdown,
 	onBreakdown,
 	onModel,
+	onPrices,
 	dim,
 }: {
 	report: UsageReport;
@@ -329,6 +321,7 @@ function Body({
 	breakdown: "model" | "day";
 	onBreakdown: (b: "model" | "day") => void;
 	onModel: (model: string) => void;
+	onPrices: () => void;
 	dim: boolean;
 }) {
 	const {
@@ -360,8 +353,7 @@ function Body({
 						sessions={t.sessions}
 						metric={metric}
 						rows={rows}
-						unpricedRecords={t.unpricedRecords}
-						unpricedModels={t.unpricedModels}
+						onPrices={onPrices}
 						figureCls="text-[36px] leading-[40px]"
 						subCls="mb-4"
 					/>
@@ -381,21 +373,33 @@ function Body({
 								/>
 								<AgentAvatar harness={h.key} size="xs" />
 								<span className="ds-ellipsis">{harnessName(h.key)}</span>
-								<span className="ds-num">{groupAmount(h, metric, fmt)}</span>
-								<span className="col-[3/-1] text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
+								{metric === "cost" && !h.priced ? (
+									<button
+										type="button"
+										className="usage-link"
+										title="Set a price for this harness's models"
+										onClick={onPrices}
+									>
+										No price
+									</button>
+								) : (
+									<span className="ds-num">{groupAmount(h, metric, fmt)}</span>
+								)}
+								<span className="col-[3/-1] min-w-0 text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] [overflow-wrap:anywhere]">
 									{harnessSubtitle(h, metric)}
 								</span>
 							</li>
 						))}
 					</ul>
 				</div>
-				<div className="usage-chart-wrap">
-					<h2 className="ds-label-cap m-0 mb-2">{chartLabel}</h2>
+				<div className="usage-chart-wrap min-w-0">
+					<SectionHeader title={chartLabel} />
 					<UsageChart
 						buckets={chart.buckets}
 						series={chart.series}
 						label={chartLabel}
 						format={fmt}
+						axisFormat={metric === "cost" ? axisMoney : undefined}
 						bucketLabel={(b) => bucketLabel(b, report.bucket)}
 						name={harnessName}
 					/>
@@ -404,9 +408,7 @@ function Body({
 			<MachineErrors errors={errors} />
 			<Limits report={report} filters={filters} />
 			<section aria-labelledby="usage-totals">
-				<h2 className="ds-label-cap m-0 mb-2" id="usage-totals">
-					Totals
-				</h2>
+				<SectionHeader title="Totals" id="usage-totals" />
 				<dl className="usage-totals">
 					{totalItems.map(([k, v]) => (
 						<div key={k}>
@@ -418,23 +420,24 @@ function Body({
 			</section>
 			<TypeShares report={report} rows={rows} metric={metric} />
 			<section className="usage-breakdown" aria-labelledby="usage-bd">
-				<div className="mb-2 flex items-center justify-between">
-					<h2 className="ds-label-cap m-0" id="usage-bd">
-						Breakdown
-					</h2>
-					<Segmented
-						label="Breakdown by"
-						value={breakdown}
-						options={[
-							{ value: "model", label: "Model" },
-							{
-								value: "day",
-								label: report.bucket === "hour" ? "Hour" : "Day",
-							},
-						]}
-						onChange={onBreakdown}
-					/>
-				</div>
+				<SectionHeader
+					title="Breakdown"
+					id="usage-bd"
+					actions={
+						<SegmentedControl
+							label="Breakdown by"
+							value={breakdown}
+							options={[
+								{ value: "model", label: "Model" },
+								{
+									value: "day",
+									label: report.bucket === "hour" ? "Hour" : "Day",
+								},
+							]}
+							onChange={onBreakdown}
+						/>
+					}
+				/>
 				<ul className="m-0 list-none p-0">
 					{breakdownItems(rows, metric, report.bucket, breakdown, fmt).map(
 						(item) => {
@@ -460,6 +463,7 @@ function Body({
 										<button
 											type="button"
 											className="usage-row ds-focus-ring"
+											title={item.key}
 											onClick={() => onModel(item.key)}
 										>
 											{inner}
@@ -480,49 +484,19 @@ function Body({
 export function MachineErrors({ errors }: { errors: UsageReport["machines"] }) {
 	if (!errors.length) return null;
 	return (
-		<ul
-			className="m-0 list-none rounded-[var(--ds-radius-sm)] bg-[var(--ds-needs-soft,var(--ds-surface-2))] px-3 py-2 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]"
-			aria-label="Machines not counted"
-		>
-			{errors.map((m) => (
-				<li key={m.id}>
-					{m.error?.startsWith(m.name) ? m.error : `${m.name}: ${m.error}`}
-				</li>
-			))}
-		</ul>
-	);
-}
-
-export function Unpriced({
-	records,
-	models,
-}: {
-	records: number;
-	models: string[];
-}) {
-	const [open, setOpen] = useState(false);
-	return (
-		<span className="inline-flex">
-			<button
-				type="button"
-				className="inline-grid place-items-center border-0 bg-transparent p-0.5 text-[var(--ds-text-3)] cursor-pointer [&_svg]:h-3.5 [&_svg]:w-3.5"
-				aria-expanded={open}
-				aria-label="About unpriced usage"
-				title="About unpriced usage"
-				onClick={() => setOpen((o) => !o)}
-			>
-				<InfoIcon aria-hidden="true" />
-			</button>
-			{open && (
-				<span
-					className="absolute inset-x-0 top-full z-[3] mt-1 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-surface)] px-3 py-2 text-[var(--ds-text-2)] shadow-[var(--ds-shadow-md)]"
-					role="note"
-				>
-					{plural(records, "response")} from models with no price are left out:{" "}
-					{models.join(", ")}. Set a price from the model's row.
-				</span>
-			)}
-		</span>
+		<div className="usage-gaps ds-banner">
+			<InfoIcon aria-hidden="true" />
+			<div className="min-w-0">
+				<p>Not counted, so the totals may be low:</p>
+				<ul aria-label="Machines not counted">
+					{errors.map((m) => (
+						<li key={m.id}>
+							{m.name} {machineGap(m.error)}
+						</li>
+					))}
+				</ul>
+			</div>
+		</div>
 	);
 }
 
@@ -584,9 +558,10 @@ export function TypeShares({
 	const fmt = metric === "cost" ? money : compact;
 	return (
 		<section aria-labelledby="usage-types">
-			<h2 className="ds-label-cap m-0 mb-2" id="usage-types">
-				{metric === "cost" ? "Cost by type" : "Tokens by type"}
-			</h2>
+			<SectionHeader
+				title={metric === "cost" ? "Cost by type" : "Tokens by type"}
+				id="usage-types"
+			/>
 			<div
 				className="usage-stack flex h-2 overflow-hidden rounded-full bg-[var(--ds-surface-2)]"
 				aria-hidden="true"
@@ -599,7 +574,7 @@ export function TypeShares({
 					/>
 				))}
 			</div>
-			<ul className="usage-legend m-0 mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[length:var(--ds-text-secondary)]">
+			<ul className="usage-legend m-0 mt-2 flex min-w-0 list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[length:var(--ds-text-secondary)] [overflow-wrap:anywhere]">
 				{parts.map(([k, v], i) => (
 					<li key={k}>
 						<span
@@ -652,10 +627,13 @@ export function UsageSkeleton() {
 					))}
 				</div>
 				<div className="usage-chart-wrap">
-					<h2 className="ds-label-cap m-0 mb-2">
-						<span className="ds-sr">Usage chart</span>
-						<SkeletonText w={3} />
-					</h2>
+					{/* The box of SectionHeader, so the chart does not move. */}
+					<div className="ds-section-head">
+						<h2 className="ds-section-title">
+							<span className="ds-sr">Usage chart</span>
+							<SkeletonText w={3} />
+						</h2>
+					</div>
 					<ChartSkeleton />
 				</div>
 			</section>

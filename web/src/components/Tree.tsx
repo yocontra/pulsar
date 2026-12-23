@@ -2,9 +2,25 @@ import type { ComponentType } from "react";
 import { useEffect, useRef } from "react";
 import type { TreeNode } from "../api/types.ts";
 import { observer } from "../lib/signals.ts";
-import { filter, loadMore, nodes, noteInteraction } from "../lib/store.ts";
+import {
+	expanded,
+	filter,
+	loadMore,
+	nodes,
+	noteInteraction,
+	treeVersion,
+} from "../lib/store.ts";
 import { useVirtualizer } from "../lib/virtual.ts";
-import { desktopRows, focusKey, noMatch, type Row } from "./treeRows.ts";
+import { showPalette } from "./chrome.tsx";
+import {
+	desktopRows,
+	focusKey,
+	noMatch,
+	type Row,
+	revealStep,
+	revealWant,
+} from "./treeRows.ts";
+import { EmptyState } from "./ui/empty-state.tsx";
 
 export * from "./treeRows.ts";
 
@@ -73,6 +89,22 @@ function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 		if (i >= 0) v.scrollToIndex(i, { align: "auto" });
 	}, [fk]);
 
+	// Show the open agent's row once per request. Keyboard focus stays put.
+	const want = revealWant.value;
+	const version = treeVersion.value;
+	const open = expanded.value;
+	useEffect(() => {
+		if (!want) return;
+		const step = revealStep(want);
+		if (step === "wait") return;
+		if (step !== "stop") {
+			const i = rows.findIndex((r) => r.key === step);
+			if (i < 0) return;
+			v.scrollToIndex(i, { align: "auto" });
+		}
+		revealWant.value = null;
+	}, [want, version, open, rows]);
+
 	const tree = (
 		<div className="tree-inner" style={{ height: `${v.getTotalSize()}px` }}>
 			{items.map((it) => {
@@ -105,7 +137,29 @@ function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 		>
 			{tree}
 			{noMatch(rows, filter.value) && (
-				<p className="d-tree-empty">Nothing matches “{filter.value}”.</p>
+				<div className="d-tree-empty">
+					<EmptyState
+						text={`No machine, project or agent matches “${filter.value}”.`}
+						action={{
+							label: "Clear filter",
+							onClick: () =>
+								document
+									.querySelector<HTMLButtonElement>(
+										'.d-filter button[aria-label="Clear filter"]',
+									)
+									?.click(),
+						}}
+					/>
+					<button
+						type="button"
+						className="d-btn sm"
+						onClick={() => {
+							showPalette.value = true;
+						}}
+					>
+						Search everywhere
+					</button>
+				</div>
 			)}
 		</div>
 	);

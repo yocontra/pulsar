@@ -4,11 +4,12 @@ import {
 	SearchIcon,
 	ShieldAlertIcon,
 } from "lucide-react";
-import { Kbd, Skeleton } from "../../ds/index.ts";
 import { PageWait } from "../../lib/lazy.tsx";
 import { slotEntries } from "../../lib/registry.tsx";
 import type { Route } from "../../lib/router.ts";
 import { D_H, TOP_SKELETON_ROWS } from "../Tree.tsx";
+import { Kbd } from "../ui/kbd.tsx";
+import { Skeleton } from "../ui/skeleton.tsx";
 import { SessionSkeleton } from "./skeletons.tsx";
 
 const WIDTHS = [0.42, 0.3, 0.5, 0.36, 0.46, 0.28, 0.4, 0.34];
@@ -102,7 +103,7 @@ export function ShellSkeleton({ view = "home" }: { view?: Route["view"] }) {
 					<span className="spacer" />
 					<span className="d-btn ghost sm prove-nav">
 						<ShieldAlertIcon />
-						Prove Human
+						Confirm it's you
 					</span>
 					<span className="d-btn ghost sm icon invisible d-skel-slot" />
 				</footer>

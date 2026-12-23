@@ -21,49 +21,55 @@
 		transform: rotate(180deg);
 	}
 	[data-tone="issue"] {
-		@apply text-[var(--ds-needs-text)] bg-[var(--ds-needs-soft)];
+		color: var(--ds-danger-text);
+		background: var(--ds-danger-soft);
 	}
 	[data-tone="ready"] {
 		@apply text-[var(--ds-success-text)] bg-[var(--ds-success-soft)];
 	}
+	/* Long machine and provider names wrap; nothing scrolls sideways. */
+	.ds-btn {
+		height: auto;
+		min-height: var(--ds-hit);
+		max-width: 100%;
+		white-space: normal;
+		text-align: start;
+		line-height: 1.25;
+	}
+	p {
+		margin: 0;
+	}
+	[role="alert"] {
+		color: var(--ds-danger-text);
+	}
 }
-.hosted-button,
-.hosted-toolbar select {
-	@apply inline-flex items-center justify-center gap-[0.4rem] min-h-[2.35rem] no-underline cursor-pointer;
-	padding: 0.45rem 0.65rem;
-	border: 1px solid var(--ds-border-strong);
-	border-radius: 0.55rem;
-	color: inherit;
-	background: var(--ds-surface);
-	font: inherit;
-	font-weight: 550;
+.hosted-about {
+	color: var(--ds-text-2);
+	text-align: center;
 }
-.hosted-button:disabled {
-	@apply opacity-60 cursor-default;
-}
-.hosted-button:not(:disabled):hover {
-	background: var(--ds-surface-2);
+.hosted-head {
+	max-width: 75rem;
+	margin-inline: auto;
+	padding: var(--ds-space-5) var(--ds-space-5) 0;
 }
 .hosted-action {
-	@apply w-full;
-	:is(input, select, textarea) {
-		@apply w-full min-w-0 min-h-10;
-		padding: 0.45rem 0.55rem;
+	@apply w-full min-w-0;
+	:is(input, textarea) {
+		@apply w-full min-w-0;
+		min-height: var(--ds-hit);
+		padding: var(--ds-space-2);
 		border: 1px solid var(--ds-border-strong);
-		border-radius: 0.45rem;
+		border-radius: var(--ds-radius-md);
 		@apply text-inherit bg-[var(--ds-surface)] [font:inherit];
 	}
 	textarea {
 		@apply min-h-28 resize-y;
 	}
-}
-@media (max-width: 480px) {
-	.hosted-view {
-		:is(input, textarea, select) {
-			@apply text-base;
-		}
-		.hosted-button {
-			@apply min-h-11;
-		}
+	.ds-select {
+		width: 100%;
 	}
+}
+/* Stops iOS zoom on focus. */
+[data-platform="phone"] .hosted-view :is(input, textarea) {
+	font-size: max(16px, var(--ds-text-body));
 }

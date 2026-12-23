@@ -1,5 +1,5 @@
 import { lazy, type ReactNode, Suspense } from "react";
-import { InlineCode, langForPath, MarkHidden } from "../session/highlight.tsx";
+import { MarkHidden, marked } from "../session/highlight.tsx";
 import { Exact, Marked } from "./exact.tsx";
 
 const Diff = lazy(() =>
@@ -15,10 +15,12 @@ interface View {
 	used: string[];
 }
 
+// One text color: approval arguments are never syntax-highlighted
+// (web/DESIGN.md, "Approval details"). Only the hidden-character marks differ.
 function Code({ code, lang }: { code: string; lang: string }) {
 	return (
 		<pre className="ds-ap-code m-0 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-code-bg)] shadow-[inset_0_0_0_1px_var(--ds-code-border)] font-mono text-[length:var(--ds-text-code)] leading-[var(--ds-text-code-lh)] text-[var(--ds-syn-fg)] whitespace-pre-wrap [overflow-wrap:anywhere] max-h-80 overflow-y-auto [unicode-bidi:isolate] [direction:ltr] [&_code]:[font:inherit] [&_code]:bg-transparent [&_code]:p-0">
-			<InlineCode code={code} lang={lang} />
+			<code data-lang={lang}>{marked(code)}</code>
 		</pre>
 	);
 }
@@ -36,21 +38,13 @@ function PathLine({ label, value }: { label: string; value: string }) {
 	);
 }
 
-function DiffView({
-	path,
-	before,
-	after,
-}: {
-	path: string;
-	before: string;
-	after: string;
-}) {
+function DiffView({ before, after }: { before: string; after: string }) {
 	return (
 		<Suspense fallback={<Code code={after} lang="text" />}>
 			<Diff
 				before={before}
 				after={after}
-				lang={langForPath(path)}
+				lang={null}
 				className="max-h-[360px] overflow-auto"
 			/>
 		</Suspense>
@@ -99,7 +93,7 @@ function viewFor(tool: string, input: Input): View | null {
 				body: (
 					<>
 						<PathLine label="File" value={path} />
-						<DiffView path={path} before={before} after={after} />
+						<DiffView before={before} after={after} />
 					</>
 				),
 				used: ["file_path", "old_string", "new_string"],
@@ -140,7 +134,7 @@ function viewFor(tool: string, input: Input): View | null {
 					<>
 						<PathLine label="File" value={path} />
 						{diffs.map((d, i) => (
-							<DiffView key={i} path={path} before={d.before} after={d.after} />
+							<DiffView key={i} before={d.before} after={d.after} />
 						))}
 					</>
 				),
@@ -166,7 +160,7 @@ function viewFor(tool: string, input: Input): View | null {
 				body: (
 					<>
 						<PathLine label="New file" value={path} />
-						<DiffView path={path} before="" after={content} />
+						<DiffView before="" after={content} />
 					</>
 				),
 				used:
@@ -198,7 +192,6 @@ function viewFor(tool: string, input: Input): View | null {
 						{edits.map((e, i) => (
 							<DiffView
 								key={i}
-								path={path}
 								before={e.old_string as string}
 								after={e.new_string as string}
 							/>

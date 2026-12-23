@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api, ProveCancelled, post } from "../../api/client.ts";
 import type { AgentRow, GitStatus, GitSuggestResult } from "../../api/types.ts";
 import { keys, queryClient, useCovered } from "../../data/hooks.ts";
+import { apiErrorText } from "../../ds/index.ts";
 import { toast } from "../../lib/toast.ts";
 import { type Step, working } from "./model.ts";
 import {
@@ -64,6 +65,17 @@ const STEP_NAME: Record<Step, string> = {
 	commit: "commit",
 	push: "push",
 	pr: "PR",
+};
+
+const FAILED: Record<Step, string> = {
+	commit: "Commit failed",
+	push: "Push failed",
+	pr: "Could not create the PR",
+};
+const FAILED_WHAT: Record<Step, string> = {
+	commit: "commit the changes",
+	push: "push the branch",
+	pr: "create the pull request",
 };
 
 export interface Confirm {
@@ -174,13 +186,13 @@ export function useGitRunner(agent: AgentRow, status: GitStatus | undefined) {
 			progress: setPhase,
 			refresh: () => refreshGit(agent.id),
 			live: () => live.current,
-			failed: (e, f) =>
-				void toast("Action failed", {
+			failed: (e, f, step) =>
+				void toast(FAILED[step], {
 					tone: "error",
 					description:
 						f === "not_allowed"
 							? "The passkey check was cancelled."
-							: (e as Error).message,
+							: apiErrorText(e, FAILED_WHAT[step]),
 				}),
 		});
 		if (live.current) setPhase(end);

@@ -69,7 +69,7 @@
 			}
 		}
 		pre {
-			@apply my-1 p-2 rounded-[var(--ds-radius-md)] max-h-72 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] bg-[var(--ds-surface-active)];
+			@apply my-1 p-2 rounded-[var(--ds-radius-md)] max-h-72 overflow-x-hidden overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] bg-[var(--ds-surface-active)];
 			max-inline-size: var(--ds-code-measure);
 		}
 	}

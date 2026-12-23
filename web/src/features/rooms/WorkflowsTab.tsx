@@ -1,7 +1,7 @@
 import { WorkflowIcon } from "lucide-react";
 import { api } from "../../api/client.ts";
 import type { WorkflowInfo, WorkflowRunInfo } from "../../api/types.ts";
-import { ago } from "../../ds/index.ts";
+import { ago, EmptyState } from "../../ds/index.ts";
 import { useFlightDeckAction } from "./FlightDeckBody.tsx";
 import { pillTone, runLabel } from "./LanesTab.tsx";
 
@@ -30,19 +30,19 @@ export function WorkflowsTab({
 					`/workflows/${encodeURIComponent(name)}/run`,
 					{ name, args: {} },
 				),
-			(res) => `Workflow ${name} finished (${res.run.status})`,
-			"Workflow failed.",
+			(res) => `Workflow ${name} finished: ${runLabel(res.run.status)}`,
+			"run the workflow",
 		);
 	}
 
 	return (
 		<>
-			<div className="ds-muted">
+			<div className="ds-muted min-w-0 [overflow-wrap:anywhere]">
 				Run a script from <code>~/.local/state/pulsar/workflows/</code>.
 			</div>
 			<div className="ds-stack gap-2">
 				{workflows.length === 0 ? (
-					<div className="fd-card ds-muted">No workflow scripts saved yet.</div>
+					<EmptyState text="No workflow scripts saved yet." />
 				) : (
 					workflows.map((w) => (
 						<div key={w.name} className="fd-card" data-workflow-name={w.name}>
@@ -85,8 +85,7 @@ export function WorkflowsTab({
 						<div key={r.id} className="fd-card">
 							<div className="fd-card-head">
 								<div>
-									<span className="fd-title">{r.name}</span>{" "}
-									<code className="fd-path">{r.id}</code>
+									<span className="fd-title">{r.name}</span>
 								</div>
 								<span className={pillTone(r.status)}>
 									{runLabel(r.status)}{" "}
@@ -101,7 +100,7 @@ export function WorkflowsTab({
 											key={i}
 											role="group"
 											aria-label={i ? "Standard error" : "Standard output"}
-											className="m-0 p-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] font-mono text-[length:var(--ds-text-caption)] overflow-x-auto whitespace-pre-wrap break-words"
+											className="m-0 p-2 min-w-0 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] font-mono text-[length:var(--ds-text-caption)] overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere]"
 										>
 											{output.trim()}
 										</pre>

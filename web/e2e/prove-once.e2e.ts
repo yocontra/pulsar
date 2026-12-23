@@ -11,7 +11,8 @@ import {
 import { apiGet, mockRealtime } from "./helpers.ts";
 
 const phone = () => test.info().project.name.endsWith("phone");
-const sheet = (page: Page) => page.getByRole("dialog", { name: "Prove Human" });
+const sheet = (page: Page) =>
+	page.getByRole("dialog", { name: "Confirm it's you" });
 const ceremonies = (page: Page) =>
 	page.evaluate(
 		() => (window as unknown as { __ceremonies: number }).__ceremonies,
@@ -21,10 +22,10 @@ async function expectProven(page: Page, yes: boolean) {
 	await page.evaluate(() => (location.hash = "#/"));
 	if (phone()) await page.getByTestId("tab-settings").click();
 	await expect(
-		page.getByRole("button", { name: /^Prove Human: / }).first(),
+		page.getByRole("button", { name: /^Confirm it's you: / }).first(),
 	).toHaveAttribute(
 		"aria-label",
-		yes ? /^Prove Human: Proven/ : /^Prove Human: Not proven/,
+		yes ? /^Confirm it's you: Confirmed/ : /^Confirm it's you: Not confirmed/,
 	);
 }
 
@@ -34,7 +35,11 @@ async function allowOnce(page: Page, authId: string) {
 	);
 	const card = page.locator(".prompt-inline .approval-card");
 	await expect(card).toBeVisible();
-	await card.getByRole("button", { name: /^Allow once( · Face ID)?$/ }).click();
+	await card
+		.getByRole("button", {
+			name: /^Allow once( · (?:Face ID|Touch ID|passkey))?$/,
+		})
+		.click();
 }
 
 test.describe("Prove Human once", () => {
@@ -84,7 +89,7 @@ test.describe("Prove Human once", () => {
 		);
 		await page
 			.locator('.interaction-card[data-kind="confirm"]')
-			.getByRole("button", { name: /^Yes( · Face ID)?$/ })
+			.getByRole("button", { name: /^Yes( · (?:Face ID|Touch ID|passkey))?$/ })
 			.click();
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			"Confirmed by You",
@@ -127,7 +132,7 @@ test.describe("Prove Human once", () => {
 		await expectProven(page, true);
 		if (phone()) await second.getByTestId("tab-settings").click();
 		await second
-			.getByRole("button", { name: /^Prove Human: / })
+			.getByRole("button", { name: /^Confirm it's you: / })
 			.first()
 			.click();
 		await sheet(second)

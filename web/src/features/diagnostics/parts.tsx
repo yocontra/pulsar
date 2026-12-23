@@ -8,11 +8,16 @@ import {
 	LoaderCircleIcon,
 	TriangleAlertIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { ApiError } from "../../api/client.ts";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DiagCheck, DiagLevel } from "../../api/types.ts";
 import { useNow } from "../../data/clock.ts";
-import { ago } from "../../ds/index.ts";
+import {
+	ago,
+	EmptyState,
+	ErrorState,
+	LoadingRows,
+	SegmentedControl,
+} from "../../ds/index.ts";
 import { showToast } from "../../lib/store.ts";
 import {
 	certLabel,
@@ -20,7 +25,9 @@ import {
 	fixParts,
 	GROUP_LABEL,
 	type Health,
+	hasProblem,
 	type MachineRow,
+	plainCheck,
 	spans,
 	TAILSCALE_LABEL,
 	uptime,
@@ -71,7 +78,6 @@ export function LevelIcon({ level }: { level: DiagLevel }) {
 
 const STATUS_TONE: Partial<Record<Health, string>> = {
 	ok: "ds-tone-ok",
-	notes: "ds-tone-warn",
 	problems: "ds-tone-danger",
 };
 
@@ -98,7 +104,7 @@ export function StatusIcon({ tone }: { tone: Health }) {
 
 export function SelfBadge({ self }: { self: boolean }) {
 	return self ? (
-		<span className="ds-pill flex-none text-[11px] font-medium">
+		<span className="ds-pill flex-none text-[length:var(--ds-text-caption)] font-medium">
 			This machine
 		</span>
 	) : null;
@@ -122,7 +128,7 @@ function CopyButton({ text }: { text: string }) {
 	return (
 		<button
 			type="button"
-			className="diag-copy ds-btn-reset ds-focus-ring inline-flex flex-none items-center gap-1 min-h-[28px] px-2 rounded-md text-xs font-semibold text-[var(--ds-accent-text,var(--ds-text-2))] hover:bg-[var(--ds-surface-2)] [&_svg]:size-3.5"
+			className="diag-copy ds-btn-reset ds-focus-ring inline-flex flex-none items-center gap-1 min-h-[28px] px-2 rounded-md text-xs font-semibold text-[var(--ds-link,var(--ds-text-2))] hover:bg-[var(--ds-surface-2)] [&_svg]:size-3.5"
 			aria-label={`Copy ${text}`}
 			onClick={() => void copy()}
 		>
@@ -169,7 +175,7 @@ export function CheckBody({
 	return (
 		<span className="diag-check-body ds-stack gap-[3px] [overflow-wrap:anywhere]">
 			<span className="diag-check-text text-[var(--ds-text)]">
-				<Text text={c.text} />
+				<Text text={plainCheck(c.text)} />
 			</span>
 			{detail && (
 				<span className="text-[0.86em] text-[var(--ds-text-3)]">
@@ -229,7 +235,7 @@ export function machineLine(m: MachineRow, now: number): string {
 }
 
 const PROGRESS =
-	"inline-flex items-center gap-1.5 text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] whitespace-nowrap [&_svg]:size-[15px]";
+	"inline-flex min-w-0 items-center gap-1.5 text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] [&_svg]:size-[15px] [&_svg]:flex-none";
 
 export function CheckStatus({ d }: { d: Diagnostics }) {
 	const now = useNow();
@@ -255,12 +261,11 @@ export function CheckStatus({ d }: { d: Diagnostics }) {
 	);
 }
 
+/** The fleet note is a count; each machine says how to upgrade itself. */
 export function skewText(d: Diagnostics): string | null {
-	const behind = d.machines.filter((m) => m.upgrade);
-	if (!behind.length) return null;
-	return `Machines run different Pulsar versions (newest ${d.newest}). ${behind
-		.map((m) => `Upgrade pulsar on ${m.name}.`)
-		.join(" ")}`;
+	const n = d.machines.filter((m) => m.upgrade).length;
+	if (!n) return null;
+	return `${n} machine${n === 1 ? " runs" : "s run"} an older Pulsar${d.newest ? ` (newest ${d.newest})` : ""}.`;
 }
 
 export function DiagnosticsListStatus({
@@ -270,20 +275,38 @@ export function DiagnosticsListStatus({
 	list: Diagnostics["list"];
 	inset?: boolean;
 }) {
-	const pad = inset ? " mx-4 mt-4" : "";
+	const pad = inset ? "mx-4 mt-4" : undefined;
+	if (list.data) return null;
+	if (list.isError)
+		return (
+			<ErrorState
+				className={pad}
+				what="load diagnostics"
+				error={list.error}
+				onRetry={() => list.refetch()}
+			/>
+		);
+	return <LoadingRows rows={3} label="Finding machines" className={pad} />;
+}
+
+// A notice, not a request: neutral, so amber keeps its one meaning.
+const NOTICE =
+	"flex items-start gap-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] px-3 py-2 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)] [overflow-wrap:anywhere] [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:flex-none";
+
+export function Notice({
+	className = "",
+	label,
+	children,
+}: {
+	className?: string;
+	label?: string;
+	children: ReactNode;
+}) {
 	return (
-		<>
-			{list.isError && !list.data && (
-				<p className={`diag-error${pad}`} role="alert">
-					{list.error instanceof ApiError
-						? list.error.message
-						: "Couldn't load diagnostics."}
-				</p>
-			)}
-			{!list.data && !list.isError && (
-				<p className={`ds-muted my-4${pad}`}>Finding machines…</p>
-			)}
-		</>
+		<div className={`${NOTICE} ${className}`} role="note" aria-label={label}>
+			<TriangleAlertIcon aria-hidden="true" />
+			<span className="min-w-0">{children}</span>
+		</div>
 	);
 }
 
@@ -297,14 +320,83 @@ export function DiagnosticsSkew({
 	const skew = skewText(d);
 	if (!skew) return null;
 	return (
-		<div
-			className={`diag-skew ds-warn flex items-start gap-2 [overflow-wrap:anywhere] [&_svg]:flex-none [&_svg]:size-4 [&_svg]:mt-0.5${inset ? " mx-4 mt-4" : ""}`}
-			role="note"
-			aria-label="Version skew"
+		<Notice
+			className={`diag-skew${inset ? " mx-4 mt-4" : ""}`}
+			label="Version skew"
 		>
-			<TriangleAlertIcon aria-hidden="true" />
-			<span>{skew}</span>
+			{skew}
+		</Notice>
+	);
+}
+
+export type Shown = "all" | "problems";
+
+/** The machines to list, and the bar that picks them and checks again. */
+export function useShown(d: Diagnostics) {
+	const [shown, setShown] = useState<Shown>("all");
+	const problems = d.machines.filter(hasProblem);
+	return {
+		shown,
+		setShown,
+		problems: problems.length,
+		machines: shown === "problems" ? problems : d.machines,
+	};
+}
+
+export function DiagnosticsBar({
+	d,
+	shown,
+	setShown,
+	problems,
+	inset = false,
+}: {
+	d: Diagnostics;
+	shown: Shown;
+	setShown: (s: Shown) => void;
+	problems: number;
+	inset?: boolean;
+}) {
+	if (!d.machines.length) return null;
+	return (
+		<div
+			className={`diag-bar flex min-w-0 flex-wrap items-center gap-2${inset ? " mx-4 mt-4" : ""}`}
+		>
+			<SegmentedControl<Shown>
+				label="Machines shown"
+				value={shown}
+				onChange={setShown}
+				options={[
+					{ value: "all", label: "All machines", count: d.machines.length },
+					{ value: "problems", label: "Problems only", count: problems },
+				]}
+			/>
+			<span className="flex-1" />
+			<CheckAgain d={d} />
 		</div>
+	);
+}
+
+export function CheckAgain({ d }: { d: Diagnostics }) {
+	return (
+		<button
+			type="button"
+			className="ds-btn is-sm flex-none"
+			data-testid="diag-check-again"
+			disabled={d.checking}
+			onClick={d.checkAgain}
+		>
+			Check again
+		</button>
+	);
+}
+
+export function NoProblems({ onAll }: { onAll: () => void }) {
+	return (
+		<EmptyState
+			icon={<CircleCheckIcon />}
+			text="No machine has a problem."
+			action={{ label: "Show all machines", onClick: onAll }}
+		/>
 	);
 }
 

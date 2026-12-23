@@ -61,6 +61,17 @@
 .m-composer > :is(.mention-menu, .slash-menu) {
 	@apply inset-x-2.5;
 	bottom: calc(100% + 6px);
+	max-height: min(20rem, 45dvh);
+}
+/* A pending approval must stay in view. Desktop: the menu takes its own space
+   above the field (the conversation gets shorter and keeps its end in view),
+   so it cannot lie over the card. Phone: the menu is short. */
+.composer[data-prompt]:not(.m-composer) > :is(.mention-menu, .slash-menu) {
+	@apply static order-first;
+	max-height: min(13rem, 30dvh);
+}
+.m-composer[data-prompt] > :is(.mention-menu, .slash-menu) {
+	max-height: min(11rem, 28dvh);
 }
 :is(.mention-item, .slash-item) {
 	@apply flex items-center gap-2 min-h-[30px] rounded-lg text-xs cursor-pointer text-[var(--ds-text)];
@@ -76,8 +87,29 @@
 		@apply opacity-55 cursor-default;
 	}
 }
+.slash-item-head {
+	@apply flex-none min-w-0 max-w-[60%] truncate;
+}
+.slash-item-desc {
+	@apply flex-1 min-w-0 truncate text-[var(--ds-text-3)];
+}
 .m-composer :is(.mention-item, .slash-item) {
-	@apply min-h-10 text-sm;
+	min-height: var(--ds-hit);
+	font-size: var(--ds-text-secondary);
+	line-height: var(--ds-text-secondary-lh);
+}
+/* Phone: the name on line 1, the description on up to two lines below. */
+.m-composer .slash-item {
+	@apply flex-wrap gap-y-0.5;
+}
+.m-composer .slash-item-head {
+	@apply flex-[1_1_0] max-w-none;
+}
+.m-composer .slash-item-desc {
+	@apply order-3 basis-full whitespace-normal [overflow-wrap:anywhere];
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 }
 .mention-item svg {
 	@apply flex-none w-3.5 h-3.5 text-[var(--ds-text-3)];

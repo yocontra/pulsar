@@ -60,7 +60,7 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		}
 		await profiles.getByRole("button", { name: "Implementer" }).click();
 		await expect(
-			page.getByRole("checkbox", { name: /Copy \.env files/i }),
+			page.getByRole("switch", { name: /Copy \.env files/i }),
 		).toBeChecked();
 		await expect(
 			page.getByText(/2 \.env files detected: \.env, \.env\.local/),
@@ -180,7 +180,15 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		await expect(titleLoc()).toHaveText(forkName);
 		if (phone) {
 			await page.evaluate(() => (location.hash = "#/"));
-			await page.getByRole("button", { name: /Archived \(/ }).click();
+			// A tap while Home slides back in is dropped, so tap until it opens.
+			const archived = page.getByRole("button", { name: /Archived \(/ });
+			await expect(async () => {
+				if ((await archived.getAttribute("aria-expanded")) !== "true")
+					await archived.click();
+				await expect(archived).toHaveAttribute("aria-expanded", "true", {
+					timeout: 1000,
+				});
+			}).toPass();
 			await page
 				.getByRole("button", { name: "Unarchive billing-cleanup", exact: true })
 				.click();
@@ -207,7 +215,9 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		const strip = page
 			.getByRole("complementary", { name: "Changes" })
 			.locator(".cv-obs");
-		await expect(strip.getByText("cp_auth_1")).toBeVisible();
+		// The strip shows the commit of the checkpoint, not its id.
+		await expect(strip.getByText("Latest checkpoint")).toBeVisible();
+		await expect(strip).not.toContainText("cp_auth_1");
 		await strip.locator("a.cv-obs-jump").first().click();
 		await expect(page).toHaveURL(/\?e=/);
 
@@ -217,9 +227,9 @@ test.describe("Agent control, checkpoints & attribution", () => {
 			.getByRole("button", { name: "Agent control", exact: true })
 			.click();
 		await expect(
-			dialog.getByRole("radio", { name: /Auto-owned/ }),
+			dialog.getByRole("radio", { name: /Allow their own agents/ }),
 		).toBeChecked();
-		await dialog.getByRole("radio", { name: /Confirm/ }).check();
+		await dialog.getByRole("radio", { name: /Ask me first/ }).check();
 		await dialog.getByRole("button", { name: "Save policy" }).click();
 		await expect(page.getByText("Agent control policy updated")).toBeVisible();
 		await dialog.getByRole("button", { name: "New profile" }).click();

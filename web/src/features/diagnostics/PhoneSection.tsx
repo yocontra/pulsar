@@ -10,7 +10,7 @@ export default function PhoneSection() {
 					<StethoscopeIcon />
 				</RowIcon>
 			}
-			title="Check Every Machine"
+			title="Check every machine"
 			onClick={() => navigate({ view: "page", name: "diagnostics" })}
 			setting="diagnostics"
 		/>

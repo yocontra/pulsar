@@ -5,31 +5,57 @@ import {
 	PlusIcon,
 	Trash2Icon,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
-import { api, errorText, request } from "../../api/client.ts";
-import type { ScheduleInfo, ScheduleRunInfo } from "../../api/types.ts";
-import { ago } from "../../ds/index.ts";
+import { type FormEvent, useId, useState } from "react";
+import { api, request } from "../../api/client.ts";
+import type {
+	AgentRow,
+	LaneSummary,
+	RoomSummary,
+	ScheduleInfo,
+	ScheduleRunInfo,
+	WorkflowInfo,
+} from "../../api/types.ts";
+import {
+	ago,
+	confirmAction,
+	EmptyState,
+	ErrorState,
+	harnessName,
+	Select,
+	stamp,
+} from "../../ds/index.ts";
 import { sentence } from "../../lib/format.ts";
-import { showToast } from "../../lib/store.ts";
+import { everyText, targetText } from "./copy.ts";
 import { useFlightDeckAction } from "./FlightDeckBody.tsx";
 import { FdForm, pillTone, runLabel } from "./LanesTab.tsx";
+import { knownAgents } from "./useRooms.ts";
 
 export function SchedulesTab({
 	workflow,
 	schedules,
+	workflows,
+	groups,
+	agents: fetchedAgents,
+	taskLists,
 	busy,
 	setBusy,
 	loadAll,
 }: {
 	workflow?: string;
 	schedules: ScheduleInfo[];
+	workflows: WorkflowInfo[];
+	groups: RoomSummary[];
+	agents: AgentRow[];
+	taskLists: LaneSummary[];
 	busy: boolean;
 	setBusy: (b: boolean) => void;
 	loadAll: () => Promise<void>;
 }) {
+	// Per schedule: not loaded (no entry), the runs, or the load error.
 	const [runsBySched, setRunsBySched] = useState<
-		Record<string, ScheduleRunInfo[]>
+		Record<string, ScheduleRunInfo[] | { error: unknown }>
 	>({});
+	const uid = useId();
 	const [expandedSched, setExpandedSched] = useState<string | null>(null);
 	const [showNew, setShowNew] = useState(Boolean(workflow));
 	const [name, setName] = useState(workflow ?? "");
@@ -45,12 +71,69 @@ export function SchedulesTab({
 		path: string,
 		method: "POST" | "DELETE",
 		okMsg: string,
+		what: string,
 	) =>
 		runAction(
 			() => api.actPost("schedules.manage", {}, path, payload, { method }),
 			okMsg,
-			"Schedule action failed.",
+			what,
 		);
+
+	const agents = knownAgents(fetchedAgents);
+	const names = {
+		agents: new Map(agents.map((a) => [a.id, a.name])),
+		groups: new Map(groups.map((g) => [g.slug, g.title])),
+		lists: new Map(taskLists.map((l) => [l.slug, l.title])),
+	};
+	const targetGroups = [
+		{
+			label: "Agents",
+			options: agents.map((a) => ({
+				value: `agent:${a.id}`,
+				label: `${a.name} (${harnessName(a.harness)}) · ${a.machine}`,
+			})),
+		},
+		{
+			label: "Groups",
+			options: groups.map((g) => ({ value: `room:${g.slug}`, label: g.title })),
+		},
+		{
+			label: "Task lists",
+			options: taskLists.map((l) => ({
+				value: `lane:${l.slug}`,
+				label: l.title,
+			})),
+		},
+		{
+			label: "Workflows",
+			options: workflows.map((w) => ({
+				value: `workflow:${w.name}`,
+				label: w.name,
+			})),
+		},
+	].filter((g) => g.options.length);
+	const targetKnown = targetGroups.some((g) =>
+		g.options.some((o) => o.value === target),
+	);
+
+	async function deleteSchedule(s: ScheduleInfo) {
+		if (
+			!(await confirmAction({
+				title: `Delete schedule “${s.name}”?`,
+				body: "It stops running. Its run history is removed.",
+				confirmLabel: "Delete schedule",
+				destructive: true,
+			}))
+		)
+			return;
+		await actSchedule(
+			{ action: "delete", id: s.id },
+			`/schedules/${encodeURIComponent(s.id)}`,
+			"DELETE",
+			`Deleted ${s.name}`,
+			"delete the schedule",
+		);
+	}
 
 	async function createSchedule(e: FormEvent) {
 		e.preventDefault();
@@ -69,7 +152,8 @@ export function SchedulesTab({
 			},
 			"/schedules",
 			"POST",
-			`Created schedule ${name.trim()}`,
+			`Created the schedule “${name.trim()}”`,
+			"create the schedule",
 		);
 		if (!created) return;
 		setName("");
@@ -78,23 +162,29 @@ export function SchedulesTab({
 		setPrompt("");
 	}
 
-	async function toggleRuns(id: string) {
-		if (expandedSched === id) return setExpandedSched(null);
+	const toggleRuns = (id: string) =>
+		expandedSched === id ? setExpandedSched(null) : toggleRunsOpen(id);
+	async function toggleRunsOpen(id: string) {
 		setExpandedSched(id);
+		setRunsBySched((cur) => {
+			if (Array.isArray(cur[id]) || !cur[id]) return cur;
+			const { [id]: _failed, ...rest } = cur;
+			return rest;
+		});
 		try {
 			const r = await request<{ items: ScheduleRunInfo[] }>(
 				`/schedules/${encodeURIComponent(id)}/runs`,
 			);
 			setRunsBySched((cur) => ({ ...cur, [id]: r.items }));
-		} catch (e) {
-			showToast(errorText(e, "Failed to load schedule runs."), "warn");
+		} catch (error) {
+			setRunsBySched((cur) => ({ ...cur, [id]: { error } }));
 		}
 	}
 
 	return (
 		<>
-			<div className="flex items-center justify-between gap-2 flex-wrap">
-				<span className="ds-muted">Schedules skip busy agents.</span>
+			<div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
+				<span className="ds-muted min-w-0">Schedules skip busy agents.</span>
 				<button
 					type="button"
 					className="ds-btn is-primary"
@@ -123,10 +213,11 @@ export function SchedulesTab({
 								required
 							/>
 						</label>
-						<label className="ds-field">
+						<label className="ds-field" htmlFor={`${uid}-kind`}>
 							Kind
-							<select
-								className="ds-input"
+							<Select
+								id={`${uid}-kind`}
+								wrapClassName="w-full"
 								value={kind}
 								onChange={(e) =>
 									setKind(e.target.value === "cron" ? "cron" : "heartbeat")
@@ -134,7 +225,7 @@ export function SchedulesTab({
 							>
 								<option value="heartbeat">Interval</option>
 								<option value="cron">Cron</option>
-							</select>
+							</Select>
 						</label>
 						{kind === "cron" ? (
 							<label className="ds-field">
@@ -163,16 +254,29 @@ export function SchedulesTab({
 						)}
 					</div>
 					<div className="fd-form-row">
-						<label className="ds-field">
-							Target address
-							<input
-								type="text"
-								className="ds-input"
-								placeholder="agent:name, room:group, workflow:name"
+						<label className="ds-field" htmlFor={`${uid}-target`}>
+							Send to
+							<Select
+								id={`${uid}-target`}
+								wrapClassName="w-full"
 								value={target}
 								onChange={(e) => setTarget(e.target.value)}
 								required
-							/>
+							>
+								<option value="">Choose where to send it</option>
+								{target && !targetKnown && (
+									<option value={target}>{targetText(target, names)}</option>
+								)}
+								{targetGroups.map((g) => (
+									<optgroup key={g.label} label={g.label}>
+										{g.options.map((o) => (
+											<option key={o.value} value={o.value}>
+												{o.label}
+											</option>
+										))}
+									</optgroup>
+								))}
+							</Select>
 						</label>
 						<label className="ds-field">
 							Prompt
@@ -189,7 +293,7 @@ export function SchedulesTab({
 
 			<div className="ds-stack gap-2">
 				{schedules.length === 0 ? (
-					<div className="fd-card ds-muted">No schedules configured.</div>
+					<EmptyState text="No schedules yet." />
 				) : (
 					schedules.map((s) => {
 						const active = s.status === "active";
@@ -199,10 +303,14 @@ export function SchedulesTab({
 									<div>
 										<div className="fd-title">{s.name}</div>
 										<div className="fd-sub">
-											{s.kind === "cron"
-												? `Cron "${s.expr}"`
-												: `Every ${s.intervalSec}s`}{" "}
-											· Target <code>{s.target}</code>
+											{s.kind === "cron" ? (
+												<>
+													Cron <code>{s.expr}</code>
+												</>
+											) : (
+												everyText(s.intervalSec ?? 0)
+											)}{" "}
+											· {targetText(s.target, names)}
 										</div>
 									</div>
 									<div className="fd-pills">
@@ -219,9 +327,7 @@ export function SchedulesTab({
 								<div className="fd-prompt">{s.prompt}</div>
 								<div className="fd-sub">
 									{s.lastRunAt ? `Last run ${ago(s.lastRunAt)}` : "No runs yet"}
-									{s.nextRunAt
-										? ` · Next ${new Date(s.nextRunAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
-										: ""}
+									{s.nextRunAt ? ` · Next ${stamp(s.nextRunAt)}` : ""}
 								</div>
 								<div className="fd-actions">
 									<button
@@ -233,6 +339,7 @@ export function SchedulesTab({
 												`/schedules/${encodeURIComponent(s.id)}/action`,
 												"POST",
 												active ? `Paused ${s.name}` : `Resumed ${s.name}`,
+												active ? "pause the schedule" : "resume the schedule",
 											)
 										}
 									>
@@ -245,13 +352,14 @@ export function SchedulesTab({
 									</button>
 									<button
 										type="button"
-										className="ds-btn is-primary"
+										className="ds-btn"
 										onClick={() =>
 											void actSchedule(
 												{ action: "trigger", id: s.id },
 												`/schedules/${encodeURIComponent(s.id)}/action`,
 												"POST",
-												`Triggered ${s.name}`,
+												`Started ${s.name}`,
+												"run the schedule",
 											)
 										}
 									>
@@ -270,39 +378,17 @@ export function SchedulesTab({
 										type="button"
 										className="ds-btn is-danger"
 										aria-label={`Delete ${s.name}`}
-										onClick={() =>
-											void actSchedule(
-												{ action: "delete", id: s.id },
-												`/schedules/${encodeURIComponent(s.id)}`,
-												"DELETE",
-												`Deleted ${s.name}`,
-											)
-										}
+										onClick={() => void deleteSchedule(s)}
 									>
 										<Trash2Icon className="size-3.5" aria-hidden="true" />
 										<span>Delete</span>
 									</button>
 								</div>
 								{expandedSched === s.id && (
-									<div className="ds-stack gap-2">
-										{(runsBySched[s.id] ?? []).length === 0 ? (
-											<div className="ds-muted">No runs recorded yet.</div>
-										) : (
-											(runsBySched[s.id] ?? []).map((r) => (
-												<div key={r.id} className="fd-task">
-													<div className="fd-card-head">
-														<span className={pillTone(r.status)}>
-															{runLabel(r.status)}
-														</span>
-														<span className="ds-muted">
-															{sentence(ago(r.startedAt))}
-														</span>
-													</div>
-													{r.detail && <div className="fd-sub">{r.detail}</div>}
-												</div>
-											))
-										)}
-									</div>
+									<ScheduleRuns
+										runs={runsBySched[s.id]}
+										onRetry={() => toggleRunsOpen(s.id)}
+									/>
 								)}
 							</div>
 						);
@@ -310,5 +396,38 @@ export function SchedulesTab({
 				)}
 			</div>
 		</>
+	);
+}
+
+function ScheduleRuns({
+	runs,
+	onRetry,
+}: {
+	runs: ScheduleRunInfo[] | { error: unknown } | undefined;
+	onRetry: () => unknown;
+}) {
+	if (!runs) return <div className="ds-muted">Loading runs…</div>;
+	if (!Array.isArray(runs))
+		return (
+			<ErrorState
+				inline
+				what="load the runs"
+				error={runs.error}
+				onRetry={onRetry}
+			/>
+		);
+	if (!runs.length) return <div className="ds-muted">No runs yet.</div>;
+	return (
+		<div className="ds-stack gap-2">
+			{runs.map((r) => (
+				<div key={r.id} className="fd-task">
+					<div className="fd-card-head">
+						<span className={pillTone(r.status)}>{runLabel(r.status)}</span>
+						<span className="ds-muted">{sentence(ago(r.startedAt))}</span>
+					</div>
+					{r.detail && <div className="fd-sub">{r.detail}</div>}
+				</div>
+			))}
+		</div>
 	);
 }

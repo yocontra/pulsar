@@ -1,5 +1,4 @@
 import {
-	ArrowUpIcon,
 	CircleDotIcon,
 	FolderGitIcon,
 	FolderIcon,
@@ -33,14 +32,17 @@ import {
 	PromptInput,
 	PromptInputBody,
 	PromptInputFooter,
-	PromptInputSubmit,
 	PromptInputTextarea,
 	PromptInputTools,
 } from "../../components/ai-elements/prompt-input.tsx";
-import { HarnessGlyph } from "../../components/ui/agent-avatar.tsx";
+import {
+	HarnessGlyph,
+	harnessName,
+} from "../../components/ui/agent-avatar.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Kbd } from "../../components/ui/kbd.tsx";
 import { AgentStatus } from "../../components/ui/status.tsx";
+import { EmptyState, Select } from "../../ds/index.ts";
 import { addAgentDraftText } from "../../lib/composer-draft.ts";
 import { hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
@@ -56,6 +58,7 @@ import {
 	recordHandoff,
 	saveHandoff,
 } from "../handoff/model.ts";
+import { ModeSwitch } from "./ModeSwitch.tsx";
 import { consumeDraftSeed } from "./open.ts";
 import { Picker, type PickerOption } from "./Picker.tsx";
 import {
@@ -77,7 +80,7 @@ const looksLikePath = (q: string) =>
 const baseName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 const session = () => globalThis.sessionStorage;
 const FORGES = [
-	["all", "All"],
+	["all", "All sources"],
 	["github", "GitHub"],
 	["gitlab", "GitLab"],
 	["linear", "Linear"],
@@ -164,23 +167,14 @@ function IssuePicker({
 			role="region"
 			aria-label="Start from issue"
 		>
-			<div
-				className="ld-issue-filters flex items-center flex-wrap gap-1.5"
-				role="group"
-				aria-label="Forge"
-			>
-				{FORGES.map(([p, label]) => (
-					<button
-						key={p}
-						type="button"
-						className={`inline-flex items-center justify-center h-[26px] px-2.5 border rounded-full text-[12px] leading-none cursor-pointer ${provider === p ? "bg-[var(--ds-accent)] border-[var(--ds-accent)] text-[var(--ds-accent-ink)]" : "border-[var(--ds-border)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]"}`}
-						aria-pressed={provider === p}
-						onClick={() => onProvider(p)}
-					>
-						{label}
-					</button>
-				))}
-			</div>
+			<Select
+				aria-label="Issue source"
+				value={provider}
+				onChange={(e) =>
+					onProvider(e.currentTarget.value as ForgeProvider | "all")
+				}
+				options={FORGES.map(([value, label]) => ({ value, label }))}
+			/>
 			{loading ? (
 				<ContentSkeleton
 					layout="rows"
@@ -188,25 +182,24 @@ function IssuePicker({
 					label="Loading issues"
 				/>
 			) : issues.length === 0 ? (
-				<p className="m-0 ds-muted text-[12.5px]">
-					No open issues found for this workspace.
-				</p>
+				<EmptyState text="No open issues found for this workspace." />
 			) : (
 				<ul className="list-none m-0 p-0 max-h-[200px] overflow-y-auto grid gap-1">
 					{issues.map((item) => (
-						<li key={item.id}>
+						<li key={item.id} className="min-w-0">
 							<button
 								type="button"
-								className="ld-issue-row w-full grid grid-cols-[58px_72px_minmax(0,1fr)] items-center gap-2 px-2 py-1.5 border-0 rounded-lg bg-transparent text-[var(--ds-text)] text-[12.5px] text-left cursor-pointer hover:bg-[var(--ds-surface-hover)]"
+								className="ld-issue-row w-full min-w-0 flex items-center gap-2 min-h-(--ds-hit) px-2 py-1.5 border-0 rounded-lg bg-transparent text-(--ds-text) text-(length:--ds-text-secondary) text-left cursor-pointer hover:bg-(--ds-surface-hover)"
 								onClick={() => onPick(item)}
 							>
-								<span className="ds-pill justify-center uppercase text-[10px] font-semibold">
-									{item.provider}
+								<span className="ds-pill flex-none text-(length:--ds-text-caption)">
+									{FORGES.find(([p]) => p === item.provider)?.[1] ??
+										item.provider}
 								</span>
-								<span className="font-mono text-[11.5px] ds-num text-[var(--ds-accent-text)] ds-ellipsis">
+								<span className="flex-none max-w-[35%] font-mono ds-num text-(--ds-text-2) ds-ellipsis">
 									{item.key}
 								</span>
-								<span className="ld-issue-title ds-ellipsis min-w-0">
+								<span className="ld-issue-title ds-ellipsis flex-1 min-w-0">
 									{item.title}
 								</span>
 							</button>
@@ -309,8 +302,11 @@ function TmuxNote({
 		<p
 			className={`inline-flex items-center gap-1.5 text-[var(--ds-text-2)] ${className}`}
 		>
-			<TerminalIcon className="size-3.5" aria-hidden="true" />
-			<code>tmux attach -t {sessionName}</code>
+			<TerminalIcon className="size-3.5 flex-none" aria-hidden="true" />
+			<span className="min-w-0 [overflow-wrap:anywhere]">
+				To check in a terminal on that machine, run{" "}
+				<code>tmux attach -t {sessionName}</code>
+			</span>
 		</p>
 	);
 }
@@ -382,7 +378,7 @@ function DraftImpl({
 	const [machines, setMachines] = useState<string[]>([]);
 	const [opts, setOpts] = useState<LaunchOptions | null>(null);
 	const [optsError, setOptsError] = useState<string | null>(null);
-	const settingsId = useId();
+	const whyId = useId();
 	const [issuePickerOpen, setIssuePickerOpen] = useState(false);
 	const [issueProvider, setIssueProvider] = useState<ForgeProvider | "all">(
 		"all",
@@ -400,6 +396,9 @@ function DraftImpl({
 		handoff?.body ??
 		"";
 	const promptRef = useRef(initialPrompt);
+	// Text that came back from the Sensitive screen stays out of storage
+	// until the operator edits it here.
+	const heldRef = useRef(false);
 	const [hasText, setHasText] = useState(!!initialPrompt.trim());
 	const ta = useRef<HTMLTextAreaElement>(null);
 	const { launch, error, setError } = run;
@@ -419,13 +418,13 @@ function DraftImpl({
 					shared,
 					profile: profileId,
 					settings,
-					prompt: promptRef.current,
+					prompt: heldRef.current ? "" : promptRef.current,
 				},
 				session(),
 			);
 	};
 
-	useEffect(persistDraft, [form]);
+	useEffect(persistDraft, [form, sensitive]);
 
 	useLiveEffect(
 		(live, signal) =>
@@ -604,7 +603,7 @@ function DraftImpl({
 			? "This handoff draft is no longer available in this tab."
 			: handoff && !hasText
 				? "Review the handoff before starting."
-				: why;
+				: (why ?? (hasText ? null : "Write a first message to start."));
 	const changedWorkspace =
 		handoff &&
 		(opts?.machineId !== handoff.sourceMachine ||
@@ -698,6 +697,7 @@ function DraftImpl({
 					v !== harness && patch({ harness: v as LaunchHarness, settings: {} })
 				}
 				testId="launch-harness"
+				rowLabel={mobile}
 			/>
 			<Picker
 				label="Workspace"
@@ -710,29 +710,8 @@ function DraftImpl({
 				]}
 				onChange={(v) => patch({ workspace: v as "current" | "worktree" })}
 				testId="launch-workspace"
+				rowLabel={mobile}
 			/>
-			{!handoff && !busy && (
-				<button
-					type="button"
-					className="lp-chip"
-					onClick={() => {
-						removeStorage(draftStorageKey, session());
-						setSensitive(true);
-					}}
-				>
-					Sensitive
-				</button>
-			)}
-			{hello.value?.features.includes("session-sharing") && (
-				<label className="lp-chip">
-					<input
-						type="checkbox"
-						checked={shared}
-						onChange={(e) => patch({ shared: e.target.checked })}
-					/>{" "}
-					Share session
-				</label>
-			)}
 			{workspace === "worktree" && (
 				<>
 					<Picker
@@ -749,20 +728,89 @@ function DraftImpl({
 						loading={refsLoading ? "Loading branches…" : null}
 						onChange={(b) => patch({ base: b })}
 						testId="launch-base"
+						rowLabel={mobile}
 					/>
-					<label className="lp-chip">
+					<label className="lp-chip ld-toggle">
+						<span className="ds-ellipsis">Copy .env files</span>
 						<input
 							type="checkbox"
+							role="switch"
+							className="ld-switch"
+							aria-checked={copyEnv}
 							checked={copyEnv}
 							onChange={(e) => patch({ copyEnv: e.target.checked })}
-						/>{" "}
-						Copy .env files
+						/>
 					</label>
 				</>
 			)}
+			{settingsOptions &&
+				!busy &&
+				(["model", "effort"] as const).map((kind) => {
+					const name = kind === "model" ? "Model" : "Effort";
+					const list = settingsOptions[kind] ?? [];
+					const now = settings[kind]?.trim() ?? "";
+					return (
+						<Picker
+							key={kind}
+							label={name}
+							mobile={mobile}
+							rowLabel={mobile}
+							value={now}
+							display={
+								list.find((o) => o.value === now)?.label ||
+								now ||
+								(mobile ? "Default" : `Default ${kind}`)
+							}
+							options={[
+								{ value: "", label: "Provider default" },
+								...list.map(({ value, label }) => ({ value, label })),
+							]}
+							search={
+								kind === "model"
+									? "Search or type a model…"
+									: "Search or type an effort…"
+							}
+							empty="No match. You can use what you typed."
+							onChange={(v) => patch({ settings: { ...settings, [kind]: v } })}
+							extra={(q, close) =>
+								q ? (
+									<button
+										type="button"
+										className={EXTRA_CLS}
+										onClick={() => {
+											patch({
+												settings: { ...settings, [kind]: q.slice(0, 128) },
+											});
+											close();
+										}}
+									>
+										Use {q}
+									</button>
+								) : null
+							}
+							testId={`launch-${kind}`}
+						/>
+					);
+				})}
+			{hello.value?.features.includes("session-sharing") && (
+				<label
+					className="lp-chip ld-toggle"
+					title="Everyone admitted by this server can read and direct this agent."
+				>
+					<span className="ds-ellipsis">Share session</span>
+					<input
+						type="checkbox"
+						role="switch"
+						className="ld-switch"
+						aria-checked={shared}
+						checked={shared}
+						onChange={(e) => patch({ shared: e.target.checked })}
+					/>
+				</label>
+			)}
 			<button
 				type="button"
-				className="lp-chip"
+				className="lp-chip ld-issue-btn"
 				aria-expanded={issuePickerOpen}
 				onClick={() => setIssuePickerOpen((v) => !v)}
 			>
@@ -774,11 +822,11 @@ function DraftImpl({
 
 	const sendButton = busy ? (
 		<span
-			className="ld-progress inline-flex items-center gap-1.5 min-h-[32px] text-(--ds-busy-text) text-[12.5px] whitespace-nowrap [&_svg]:size-3.5"
+			className="ld-progress inline-flex items-center gap-1.5 min-w-0 min-h-[32px] text-(--ds-busy-text) text-(length:--ds-text-secondary) [&_svg]:size-3.5 [&_svg]:flex-none"
 			role="status"
 		>
 			<Loader2Icon className="animate-spin" aria-hidden="true" />
-			<span className="ld-progress-text">
+			<span className="ld-progress-text ds-ellipsis">
 				{launch ? stepText(launch) : "Starting…"}
 			</span>
 			{launch && (
@@ -786,17 +834,14 @@ function DraftImpl({
 			)}
 		</span>
 	) : (
-		<span className="inline-flex" title={draftWhy ?? undefined}>
-			<PromptInputSubmit
-				className={`send-btn${mobile ? " m-send" : ""}`}
-				aria-label="Start agent"
-				disabled={!!draftWhy || awaitingReceipt}
-			>
-				{mobile ? (
-					<ArrowUpIcon className="size-[18px]" strokeWidth={2.6} />
-				) : undefined}
-			</PromptInputSubmit>
-		</span>
+		<button
+			type="submit"
+			className="ds-btn is-primary ld-start"
+			disabled={!!draftWhy || awaitingReceipt}
+			aria-describedby={draftWhy ? whyId : undefined}
+		>
+			Start agent
+		</button>
 	);
 
 	if (sensitive)
@@ -805,7 +850,13 @@ function DraftImpl({
 				<Sensitive
 					cwd={cwd ?? ""}
 					harness={harness ?? "kiro"}
-					back={() => setSensitive(false)}
+					draft={promptRef.current}
+					back={(text) => {
+						heldRef.current = !!text;
+						promptRef.current = text;
+						setHasText(!!text.trim());
+						setSensitive(false);
+					}}
 				/>
 			</Suspense>
 		);
@@ -815,8 +866,21 @@ function DraftImpl({
 			data-testid="launch-draft"
 		>
 			<div className="ld-body flex-1 min-h-0 flex flex-col items-center justify-center gap-[18px] px-4 py-6">
+				{!handoff && !busy && (
+					<ModeSwitch
+						value="standard"
+						onChange={(mode) => {
+							if (mode !== "sensitive") return;
+							// The draft moves to the sensitive screen in memory only.
+							removeStorage(draftStorageKey, session());
+							setSensitive(true);
+						}}
+					/>
+				)}
 				<div className="ld-target max-w-[760px] text-center">
-					<h1 className="ld-headline m-0 text-2xl sm:text-[30px] leading-[1.35] font-normal tracking-(--ds-tracking-title) text-foreground">
+					<div
+						className={`ld-headline m-0 font-normal text-foreground${mobile ? "" : " text-2xl sm:text-[30px] leading-[1.35] tracking-(--ds-tracking-title)"}`}
+					>
 						<span className="text-(--ds-text-2)">
 							{mobile ? "Project" : "Start an agent in"}
 						</span>{" "}
@@ -865,7 +929,7 @@ function DraftImpl({
 							}}
 							testId="launch-machine"
 						/>
-					</h1>
+					</div>
 				</div>
 				{profiles.length > 0 && (
 					<div
@@ -890,15 +954,6 @@ function DraftImpl({
 									type="button"
 									className="ld-profile"
 									aria-pressed={active}
-									title={
-										[
-											p.harness,
-											p.worktree ? "worktree" : "current",
-											p.tags.join(", "),
-										]
-											.filter(Boolean)
-											.join(" · ") || p.name
-									}
 									onClick={() => dispatch({ type: "profile", profile: p })}
 								>
 									{p.harness ? (
@@ -910,7 +965,7 @@ function DraftImpl({
 										<strong>{p.name}</strong>
 										<small>
 											{[
-												p.harness,
+												p.harness && harnessName(p.harness),
 												p.model,
 												p.worktree ? "New worktree" : "Current checkout",
 											]
@@ -924,12 +979,12 @@ function DraftImpl({
 					</div>
 				)}
 				{selectedProfile && selectedProfile.tags.length > 0 && (
-					<p className="m-0 text-center text-xs ds-muted">
+					<p className="ld-note">
 						Profile tags: {selectedProfile.tags.join(", ")}
 					</p>
 				)}
 				{mobile && (
-					<div className="ld-chips flex flex-wrap justify-center gap-2">
+					<div className="ld-chips" role="group" aria-label="Options">
 						{controls}
 					</div>
 				)}
@@ -950,61 +1005,17 @@ function DraftImpl({
 					/>
 				)}
 				{workspace === "worktree" && envFiles !== null && (
-					<p className="m-0 text-center text-xs ds-muted">
+					<p className="ld-note">
 						{envFiles.length > 0
 							? `${envFiles.length} .env ${envFiles.length === 1 ? "file" : "files"} detected: ${envFiles.join(", ")}`
 							: "No .env files found"}
 					</p>
 				)}
 				{shared && (
-					<p className="m-0 max-w-[560px] text-center text-xs ds-muted">
+					<p className="ld-note">
 						Everyone admitted by this server can read the full history, direct
 						this agent, and approve actions with its host access.
 					</p>
-				)}
-				{settingsOptions && !busy && (
-					<details
-						className="text-sm my-3"
-						key={JSON.stringify([machine, harness])}
-						open={settings.model || settings.effort ? true : undefined}
-					>
-						<summary className="cursor-pointer">First-turn settings</summary>
-						<p className="muted">
-							Leave blank for the provider default or choose settings to
-							validate before the first message.
-						</p>
-						{(["model", "effort"] as const).map((kind) => (
-							<label
-								key={kind}
-								className="ds-field inline-grid my-1.5 mr-3 text-sm text-[var(--ds-text)]"
-							>
-								{kind === "model" ? "Model ID" : "Reasoning effort"}
-								<input
-									type="text"
-									className="ds-input text-[max(16px,0.875rem)]"
-									maxLength={128}
-									autoCapitalize="none"
-									autoComplete="off"
-									spellCheck={false}
-									value={settings[kind] ?? ""}
-									placeholder="Provider default"
-									list={`${settingsId}-${kind}`}
-									onChange={(e) =>
-										patch({
-											settings: { ...settings, [kind]: e.currentTarget.value },
-										})
-									}
-								/>
-								<datalist id={`${settingsId}-${kind}`}>
-									{settingsOptions[kind]?.map(({ value, label }) => (
-										<option key={value} value={value}>
-											{label}
-										</option>
-									))}
-								</datalist>
-							</label>
-						))}
-					</details>
 				)}
 				{launch && launch.step !== "failed" && (
 					<div className="max-w-[560px] text-center" aria-live="polite">
@@ -1036,10 +1047,7 @@ function DraftImpl({
 					<TmuxNote sessionName={launch.session} />
 				)}
 				{error && (
-					<p
-						className="m-0 max-w-[560px] text-center text-[var(--ds-danger-text)] text-[13px]"
-						role="alert"
-					>
+					<p className="ld-error" role="alert">
 						{error}{" "}
 						{launch?.nativeFallback && run.attempt ? (
 							<button
@@ -1060,7 +1068,7 @@ function DraftImpl({
 										: void run.check()
 								}
 							>
-								{run.missing ? "Retry same launch" : "Check launch status"}
+								{run.missing ? "Try again" : "Check if it started"}
 							</button>
 						) : launch?.uncertain ? (
 							<>
@@ -1083,7 +1091,7 @@ function DraftImpl({
 										setError("");
 									}}
 								>
-									Dismiss recovery
+									Dismiss
 								</button>
 							</>
 						) : (
@@ -1109,12 +1117,13 @@ function DraftImpl({
 						<PromptInputTextarea
 							ref={ta}
 							className="composer-input"
-							placeholder="Ask anything"
-							defaultValue={initialPrompt}
+							placeholder="First message for the agent"
+							defaultValue={promptRef.current}
 							aria-label="First message"
 							disabled={busy}
 							onChange={(e) => {
 								const body = e.currentTarget.value;
+								heldRef.current = false;
 								promptRef.current = body;
 								setHasText(!!body.trim());
 								persistDraft();
@@ -1134,22 +1143,21 @@ function DraftImpl({
 							{changedWorkspace && (
 								<span>
 									The new agent works in another folder: it gets the source's
-									changes as a patch from inspect_agent.
+									changes as a patch.
 								</span>
 							)}
 						</div>
 					)}
 					{mobile ? (
-						sendButton
+						<span className="ld-start-row">{sendButton}</span>
 					) : (
 						<PromptInputFooter className="composer-bar">
 							<PromptInputTools className="composer-tools">
 								{controls}
 							</PromptInputTools>
-							{!busy && (
+							{!busy && hasText && (
 								<span className="composer-hint hide-mobile">
-									<Kbd keys={["mod", "enter"]} />{" "}
-									{hasText ? "Start" : "Start without a message"}
+									<Kbd keys={["mod", "enter"]} />
 								</span>
 							)}
 							{sendButton}
@@ -1157,11 +1165,14 @@ function DraftImpl({
 					)}
 				</PromptInput>
 				{destinations.length > 0 && (
-					<label className="flex justify-center items-center mt-3 text-xs ds-muted gap-2">
-						Continue in
-						<select
+					<div className="ld-continue">
+						<span className="flex-none" aria-hidden="true">
+							Continue in
+						</span>
+						<Select
 							value=""
-							className="ds-input max-w-[60%]"
+							aria-label="Continue in an existing conversation"
+							wrapClassName="min-w-0"
 							onChange={(e) => {
 								const dest = destinations.find(
 									(a) => a.id === e.currentTarget.value,
@@ -1189,11 +1200,11 @@ function DraftImpl({
 									{a.branch ? ` · ${a.branch}` : ""}
 								</option>
 							))}
-						</select>
-					</label>
+						</Select>
+					</div>
 				)}
 				{draftWhy && !busy && !error && (
-					<p className="m-0 px-1 text-xs ds-muted" data-testid="launch-why">
+					<p className="ld-why" id={whyId} data-testid="launch-why">
 						{draftWhy}
 					</p>
 				)}

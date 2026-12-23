@@ -13,13 +13,15 @@
 					@apply underline;
 				}
 			}
+			/* Preflight makes svg a block: keep the link icon on the title line. */
 			svg {
-				@apply w-[13px] h-[13px] ml-1 text-[var(--ds-text-3)];
+				@apply inline-block align-[-1px] w-[13px] h-[13px] ml-1 text-[var(--ds-text-3)];
 			}
 		}
 	}
-	.prv-stats .g-link {
-		@apply p-0 [font:inherit];
+	/* The phone bar already shows the number. */
+	.prv-phone .prv-num {
+		@apply hidden;
 	}
 	.prv-verdict {
 		@apply font-medium;
@@ -33,29 +35,16 @@
 			color: var(--ds-text-2);
 		}
 	}
-	.prv-tab {
-		@apply inline-flex items-center gap-1.5 h-9 py-0 px-3 border-0 border-b-2 border-transparent bg-transparent text-[13px] cursor-pointer text-[var(--ds-text-2)] [font:inherit];
-		transition:
-			color var(--ds-dur-fast) var(--ds-ease),
-			border-color var(--ds-dur-fast) var(--ds-ease);
-		&:hover {
-			color: var(--ds-text);
-		}
-		&.on {
-			color: var(--ds-text);
-			border-bottom-color: var(--ds-accent, var(--ds-text));
-			@apply font-semibold;
-		}
-		&:focus-visible {
-			outline: 2px solid var(--ds-focus);
-			outline-offset: -2px;
-		}
-	}
 	.prv-sec .prv-empty {
 		@apply p-0;
 	}
-	.prv-note.ds-warn {
-		color: var(--ds-needs-text);
+	.prv-note {
+		@apply m-0 py-2 px-3 min-w-0 rounded-[var(--ds-radius-md)] [overflow-wrap:anywhere];
+		border: 1px solid var(--ds-border);
+		background: var(--ds-surface-2);
+		color: var(--ds-text);
+		font-size: var(--ds-text-secondary);
+		line-height: var(--ds-text-secondary-lh);
 		a {
 			@apply text-inherit underline;
 		}
@@ -92,7 +81,7 @@
 	.prv-add {
 		@apply absolute left-0.5 top-1/2 grid place-items-center w-5 h-[18px] p-0 border-0 rounded text-white opacity-0 cursor-pointer z-1;
 		transform: translateY(-50%);
-		background: var(--ds-accent, #3b82f6);
+		background: var(--ds-primary);
 		svg {
 			@apply w-3 h-3;
 		}
@@ -102,7 +91,8 @@
 		}
 	}
 	.ds-diff-after {
-		@apply col-span-full whitespace-normal text-[13px];
+		@apply col-span-full whitespace-normal;
+		font-size: var(--ds-text-secondary);
 		font-family: var(--ds-font-sans);
 	}
 	.prv-comment + .prv-comment {
@@ -112,9 +102,27 @@
 	:is(.prv-box, .prv-form) .g-textarea {
 		@apply w-full box-border resize-y;
 	}
+	.prv-walk {
+		@apply flex flex-wrap gap-1.5 min-w-0;
+		.d-btn {
+			@apply min-w-0 max-w-full;
+			min-height: var(--ds-hit);
+		}
+	}
+	.prv-hint {
+		color: var(--ds-text-2);
+		font-size: var(--ds-text-footnote);
+		line-height: var(--ds-text-footnote-lh);
+	}
+	.prv-form {
+		@apply min-w-0;
+	}
 	.prv-phone {
-		@apply grid gap-3.5;
+		@apply grid gap-3.5 min-w-0;
 		padding: 14px 16px 32px;
+		> * {
+			@apply min-w-0;
+		}
 		.prv-add {
 			@apply left-0 top-0 w-[68px] h-full rounded-none bg-transparent opacity-100;
 			transform: none;
@@ -122,11 +130,12 @@
 				@apply hidden;
 			}
 			&:active {
-				background: color-mix(in srgb, var(--ds-accent) 18%, transparent);
+				background: color-mix(in srgb, var(--ds-primary) 18%, transparent);
 			}
 		}
 		.ds-diff-ln {
-			@apply w-[34px] pr-1 text-[11px];
+			@apply w-[34px] pr-1;
+			font-size: var(--ds-text-caption);
 		}
 		.prv-at-line {
 			@apply p-2;
@@ -135,7 +144,17 @@
 			@apply text-sm;
 		}
 		:is(.prv-thread-foot, .prv-box-foot) .m-btn {
-			@apply min-h-9;
+			min-height: var(--ds-hit);
+		}
+	}
+	.prv-submit-bar {
+		@apply sticky bottom-0 z-2 grid;
+		margin: 0 -16px -32px;
+		padding: 8px 16px calc(8px + var(--sab, 0px));
+		background: var(--ds-bg);
+		border-top: 0.5px solid var(--ds-border);
+		.m-btn {
+			min-height: var(--ds-hit);
 		}
 	}
 	.prv-phone-file {
@@ -144,7 +163,7 @@
 			@apply py-0 px-4;
 		}
 	}
-	.prv-panel.files > .prv-note.ds-warn {
+	.prv-panel.files > .prv-note {
 		@apply mt-3 mx-4 mb-0;
 	}
 	.prv-pop {
@@ -156,35 +175,43 @@
 		.prv-stats {
 			display: grid;
 			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: 6px;
+			gap: 8px;
 		}
 		.prv-stats li {
-			border-radius: var(--ds-radius-lg);
-			border: 1px solid var(--ds-border);
-			background: var(--ds-surface);
-			text-align: center;
 			display: grid;
-			align-items: center;
+			min-width: 0;
+		}
+		/* One look for the three counters: value on top, label under it. */
+		.prv-stat {
+			display: grid;
+			align-content: center;
+			justify-items: center;
+			gap: 2px;
+			min-width: 0;
+			min-height: max(56px, var(--ds-hit));
+			padding: 8px 12px;
+			border: 1px solid var(--ds-border);
+			border-radius: var(--ds-radius-lg);
+			background: var(--ds-surface);
+			color: var(--ds-text-2);
+			font: inherit;
+			font-size: var(--ds-text-caption);
 			line-height: 1.3;
-			font-size: var(--ds-text-secondary);
-			font-weight: 550;
-			overflow-wrap: anywhere;
-			min-height: 52px;
-		}
-		.prv-stats button {
 			text-align: center;
-			justify-content: center;
-			width: 100%;
-			height: 100%;
+			overflow-wrap: anywhere;
 			cursor: pointer;
-			background: none;
-			border: 0;
-			color: inherit;
-			text-decoration: underline;
-			text-underline-offset: 4px;
 		}
-		.prv-stats li:first-child {
-			color: var(--ds-link);
+		.prv-stat:hover {
+			background: var(--ds-surface-hover);
+		}
+		.prv-stat:focus-visible {
+			outline: 2px solid var(--ds-focus);
+			outline-offset: 1px;
+		}
+		.prv-stat strong {
+			color: var(--ds-text);
+			font-size: var(--ds-text-headline);
+			font-weight: var(--ds-weight-semibold, 600);
 		}
 		.prv-sec {
 			border-radius: var(--ds-radius-lg);
@@ -223,4 +250,13 @@
 	.prv-progress progress::-webkit-progress-value {
 		background: var(--ds-success);
 	}
+}
+
+/* Unlayered, so it wins over the shared part: on the phone the three verdict
+   labels do not fit one line each at Larger Text. They wrap, not truncate. */
+.prv-form.mobile .ds-seg-label {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: center;
+	line-height: 1.15;
 }

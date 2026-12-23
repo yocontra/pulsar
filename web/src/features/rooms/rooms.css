@@ -16,6 +16,9 @@
 	}
 	.rooms-split {
 		@apply flex-1 grid min-w-0 min-h-0;
+		> * {
+			min-width: 0;
+		}
 		grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
 		@media (max-width: 860px) {
 			grid-template-columns: minmax(0, 1fr);
@@ -38,8 +41,22 @@
 	.rooms-item-clamp {
 		@apply line-clamp-2 [overflow-wrap:anywhere];
 	}
+	/* The open goal is capped, so it cannot push the messages out of view. */
+	.rooms-goal-text.is-open {
+		max-height: min(9.5em, 30vh);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+	.rooms-pinned-list {
+		grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+	}
+	.rooms-mentions {
+		max-height: 62px;
+	}
 	.rooms-pick-chip {
-		@apply inline-flex items-center gap-[5px] min-h-7 cursor-pointer;
+		@apply inline-flex items-center gap-[5px] min-h-7 min-w-0 max-w-full cursor-pointer;
+		overflow-wrap: anywhere;
+		text-align: left;
 		padding: 2px 9px 2px 4px;
 		@apply rounded-[var(--ds-radius-full)] border border-[var(--ds-control-border)] bg-[var(--ds-surface)] text-[var(--ds-text)] text-[length:var(--ds-text-caption)] font-[var(--ds-weight-medium)];
 		&:hover:not(:disabled) {
@@ -102,36 +119,18 @@
 		}
 	}
 	.rooms-phone-list .rooms-filters {
-		[role="tablist"] {
-			width: 100%;
-			display: grid;
-			grid-template-columns: repeat(4, minmax(0, 1fr));
-			gap: 2px;
-			background: var(--ds-surface-3);
-			border-radius: 14px;
-			padding: 3px;
-		}
 		.rooms-tab {
-			justify-content: center;
-			border: none;
-			background: none;
-			padding: 0 10px;
-			min-height: 40px;
-			font-size: var(--ds-text-caption);
-		}
-		.is-active {
-			background: var(--ds-surface);
-			color: var(--ds-text);
-			border-radius: 11px;
-			box-shadow: 0 1px 4px #0002;
+			height: auto;
+			min-height: var(--ds-hit);
+			padding: 0 14px;
 		}
 		label {
 			margin-left: auto;
-			min-height: 36px;
+			min-height: var(--ds-hit);
 		}
 		input {
-			width: 18px;
-			height: 18px;
+			width: 1.25rem;
+			height: 1.25rem;
 		}
 	}
 	.rooms-item.ds-card {
@@ -171,7 +170,7 @@
 		summary {
 			width: fit-content;
 			list-style: none;
-			max-width: calc(100% - 76px);
+			max-width: calc(100% - 6rem);
 		}
 		summary::-webkit-details-marker {
 			display: none;
@@ -202,54 +201,45 @@
 		.rooms-goal-banner {
 			background: var(--ds-primary-soft);
 			border: 0;
-			padding: 12px;
+			padding: 6px 6px 6px 12px;
 			line-height: 1.4;
 		}
-		.rooms-goal-banner > div {
-			display: grid;
+		.rooms-goal-text.is-open {
+			padding-top: 6px;
 		}
-		.rooms-goal-banner .ds-btn {
-			min-height: 38px;
-		}
-		.rooms-goal-banner > div > div:last-child {
-			justify-content: flex-end;
-		}
-		.rooms-roster > span {
-			height: auto;
-			min-height: 42px;
-		}
+		.rooms-goal-banner .ds-btn,
 		.rooms-roster button,
 		.rooms-msg-act,
 		.rooms-composer button,
 		.rooms-pinned-strip button {
-			min-height: 38px;
+			min-height: var(--ds-hit);
 		}
-		.rooms-roster span button {
-			min-width: 32px;
+		.rooms-roster > span {
+			height: auto;
+			min-height: var(--ds-hit);
+		}
+		.rooms-remove {
+			width: var(--ds-hit);
+			height: var(--ds-hit);
+		}
+		.rooms-mentions {
+			max-height: calc(var(--ds-hit) * 1.5);
 		}
 		.rooms-composer [type="submit"] {
-			min-height: 44px;
 			margin-left: auto;
 			border-radius: 22px;
 			padding: 0 18px;
 		}
+		.rooms-composer label {
+			min-height: var(--ds-hit);
+		}
 		.rooms-composer input {
-			width: 19px;
-			height: 19px;
+			width: 1.25rem;
+			height: 1.25rem;
 		}
 		.rooms-composer textarea {
 			min-height: 48px;
-			field-sizing: content;
-		}
-		.rooms-pinned-strip article > div {
-			flex-wrap: wrap;
-			overflow-wrap: anywhere;
-		}
-		.rooms-pinned-strip > div {
-			scroll-snap-type: x proximity;
-		}
-		.rooms-pinned-strip article {
-			scroll-snap-align: start;
+			resize: none;
 		}
 	}
 }

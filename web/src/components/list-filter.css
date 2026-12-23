@@ -13,6 +13,7 @@
 			width: 17px;
 			flex: none;
 		}
+		min-width: 0;
 		input {
 			min-width: 0;
 			flex: 1;
@@ -22,8 +23,38 @@
 			outline: none;
 			font: inherit;
 			min-height: 38px;
+			&::-webkit-search-cancel-button {
+				display: none;
+			}
+		}
+		/* One ring: the shell's :focus-visible outline must not add a second. */
+		input:focus-visible {
+			outline: none;
+			box-shadow: none;
+		}
+		.list-filter-clear {
+			display: grid;
+			place-items: center;
+			flex: none;
+			width: var(--ds-hit, 28px);
+			height: var(--ds-hit, 28px);
+			margin-right: -8px;
+			padding: 0;
+			border: 0;
+			border-radius: var(--ds-radius-md);
+			background: none;
+			color: var(--ds-text-3);
+			&:hover {
+				color: var(--ds-text);
+				background: var(--ds-surface-hover);
+			}
+			svg {
+				width: 15px;
+			}
 		}
 		span {
+			flex: none;
+			white-space: nowrap;
 			font: var(--ds-text-caption) var(--ds-font-sans, system-ui);
 			font-variant-numeric: tabular-nums;
 		}
@@ -31,9 +62,12 @@
 			box-shadow: var(--ds-focus-ring);
 		}
 	}
+	.d-app .list-filter input:focus-visible {
+		outline: none;
+	}
 	[data-platform="phone"] .list-filter {
 		margin: 16px 16px 0;
-		font-size: 16px;
+		font-size: 1rem;
 		input {
 			min-height: 44px;
 		}

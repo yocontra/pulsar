@@ -52,7 +52,7 @@ test.describe("Groups, tasks and automations", () => {
 			const members = scope.locator(".rooms-tools summary");
 			await members.click();
 			await expect(
-				scope.getByRole("group", { name: "Room roster" }),
+				scope.getByRole("group", { name: "Group members" }),
 			).toBeVisible();
 			await members.click();
 			await scope.getByRole("button", { name: "Latest", exact: true }).click();
@@ -87,6 +87,48 @@ test.describe("Groups, tasks and automations", () => {
 		if (phone) await expectNoHorizontalOverflow(page, VIEWPORTS.mini.width);
 	});
 
+	test("destructive group actions ask first, and a group opens at its latest message", async ({
+		page,
+	}) => {
+		const phone = isPhone();
+		const writes: string[] = [];
+		page.on("request", (r) => {
+			if (r.method() !== "GET" && /api\/v1\/rooms/.test(r.url()))
+				writes.push(r.url());
+		});
+		await page.goto("/#/rooms/swarm-auth-migration");
+		const scope = phone
+			? topPage(page)
+			: page.getByRole("main", { name: "Groups" });
+		await expect(scope.locator(".rooms-msg").last()).toBeInViewport();
+		if (phone) {
+			await scope.getByRole("button", { name: "Group actions" }).click();
+			await page
+				.getByRole("button", { name: "Archive group", exact: true })
+				.click();
+		} else
+			await scope.getByRole("button", { name: "Archive", exact: true }).click();
+		// Desktop: a dialog named by the question. Phone: a sheet with it on top.
+		const asks = (question: RegExp) =>
+			phone
+				? page.getByText(question)
+				: page.getByRole("alertdialog", { name: question });
+		await expect(asks(/^Archive “.+”\?$/)).toBeVisible();
+		await page.getByRole("button", { name: "Cancel", exact: true }).click();
+		if (!phone) {
+			await scope.getByRole("button", { name: "Clear", exact: true }).click();
+			await expect(asks(/^Clear the goal of “.+”\?$/)).toBeVisible();
+			await page.getByRole("button", { name: "Cancel", exact: true }).click();
+			await scope
+				.getByRole("button", { name: /^Remove / })
+				.first()
+				.click();
+			await expect(asks(/^Remove .+ from “.+”\?$/)).toBeVisible();
+			await page.getByRole("button", { name: "Cancel", exact: true }).click();
+		}
+		expect(writes).toEqual([]);
+	});
+
 	test("group mentions, pins, panel and direct review", async ({
 		page,
 		request,
@@ -112,7 +154,7 @@ test.describe("Groups, tasks and automations", () => {
 		else expect(await contrastFailures(page, ".rooms-page *")).toEqual([]);
 		await scope().getByRole("button", { name: "@all", exact: true }).click();
 		const msg = "@all Verify token refresh lock ordering before merge.";
-		const field = scope().getByRole("textbox", { name: "Room message" });
+		const field = scope().getByRole("textbox", { name: "Group message" });
 		// Under 16px, iOS zooms the page when the field takes focus.
 		if (phone)
 			expect(
@@ -179,7 +221,10 @@ test.describe("Groups, tasks and automations", () => {
 				`/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`,
 			);
 			await page.locator(".transcript .ev:visible").first().waitFor();
-			await page.getByRole("button", { name: "More actions" }).click();
+			// Tree rows have "More actions for <name>"; this is the session's.
+			await page
+				.getByRole("button", { name: "More actions", exact: true })
+				.click();
 			await page.getByRole("menuitem", { name: "Request review" }).click();
 			const review = page.getByRole("dialog", { name: "Request review" });
 			await expect(
@@ -217,7 +262,6 @@ test.describe("Groups, tasks and automations", () => {
 		await expect(verifyCard.locator(".ds-pill.ds-tone-ok")).toHaveText("Done");
 		if (!phone) {
 			await view.getByRole("button", { name: "New list" }).click();
-			await view.getByLabel("Slug").fill("kernel-sync");
 			await view.getByLabel("Title").fill("Kernel Sync");
 			await view.getByRole("button", { name: "Create list" }).click();
 			await expect(
@@ -240,6 +284,13 @@ test.describe("Groups, tasks and automations", () => {
 		for (const b of ["Pause", "Resume", "Run now", "Runs"])
 			await sched.getByRole("button", { name: b }).click();
 		await expect(sched).toContainText("triggered lane:auth-rollout");
+		// Delete asks first: one click or tap changes nothing.
+		await sched.getByRole("button", { name: /^Delete/ }).click();
+		await expect(
+			page.getByText("Delete schedule “", { exact: false }).first(),
+		).toBeVisible();
+		await page.getByRole("button", { name: "Cancel", exact: true }).click();
+		await expect(sched).toBeVisible();
 		await view.getByRole("tab", { name: /^Workflows/ }).click();
 		await view
 			.locator('[data-workflow-name="release-check"]')

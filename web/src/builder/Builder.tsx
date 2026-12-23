@@ -2,13 +2,14 @@ import { PlusIcon, SearchIcon, SendIcon, XIcon } from "lucide-react";
 import {
 	type ReactNode,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { receiptLabel } from "../../../src/receipt-label.ts";
-import { ApiError, api, ProveCancelled } from "../api/client.ts";
+import { api, ProveCancelled } from "../api/client.ts";
 import type {
 	AgentRow,
 	AgentsPage,
@@ -35,7 +36,7 @@ import {
 import { Layer } from "../components/desktop/Layer.tsx";
 import { useReceipts } from "../data/hooks.ts";
 import { newClientId, sendMessage } from "../data/mutations.ts";
-import { AgentAvatar, harnessName } from "../ds/index.ts";
+import { AgentAvatar, apiErrorText, harnessName } from "../ds/index.ts";
 import { subscribeDeepLink } from "../lib/deeplink.ts";
 import {
 	num,
@@ -109,11 +110,31 @@ const CLS = {
 };
 
 const WAKE = {
-	wakes: { word: "Wake now", cls: "g-wake" },
-	"inbox-only": { word: "To inbox", cls: "g-inbox" },
-	held: { word: "Held", cls: "g-held" },
-	refuses: { word: "Refuse", cls: "g-refused" },
-	queued: { word: "Queued", cls: "g-queued" },
+	wakes: {
+		word: "Wake now",
+		cls: "g-wake",
+		why: "The agent gets the message now.",
+	},
+	"inbox-only": {
+		word: "To inbox",
+		cls: "g-inbox",
+		why: "The message waits in the inbox. The agent is not interrupted.",
+	},
+	held: {
+		word: "Held",
+		cls: "g-held",
+		why: "The message is kept until the agent accepts messages.",
+	},
+	refuses: {
+		word: "Will refuse",
+		cls: "g-refused",
+		why: "The agent does not accept messages. It gets nothing.",
+	},
+	queued: {
+		word: "Offline, will wait",
+		cls: "g-queued",
+		why: "The agent is offline. The message waits until it is back.",
+	},
 } as const;
 type WakeKey = keyof typeof WAKE;
 
@@ -370,7 +391,7 @@ function BuilderImpl({
 			}
 			setSendState({
 				phase: "idle",
-				error: err instanceof ApiError ? err.message : "Send failed",
+				error: apiErrorText(err, "send the message"),
 				failed: request,
 			});
 		}
@@ -449,23 +470,23 @@ function BuilderImpl({
 			arg: sent.id,
 		};
 		return (
-			<BroadcastFrame mobile={mobile} title="Broadcast results">
+			<BroadcastFrame mobile={mobile} title="Message results">
 				<div
 					className={`${bcCls} bc-results overflow-y-auto [&_.bc-audience]:flex-none [&_.bc-audience]:overflow-visible`}
 				>
 					<header className={CLS.head}>
-						<p className="ds-label-cap m-0">Broadcast results</p>
+						{!mobile && <p className="ds-label-cap m-0">Message results</p>}
 						<h2 className="bc-sentence">
 							Sent to {plural(sent.total, "agent")}
 						</h2>
-						{sent.req.to && sent.req.to !== "*" && (
+						{!mobile && sent.req.to && sent.req.to !== "*" && (
 							<p className={CLS.sel}>
 								<code>{sent.req.to}</code>
 							</p>
 						)}
 					</header>
 					<a
-						className="d-btn"
+						className="ds-btn bc-report-link"
 						href={hrefFor(report)}
 						onClick={(e) => {
 							if (
@@ -482,12 +503,7 @@ function BuilderImpl({
 					>
 						View recipients and follow up
 					</a>
-					<ResultsBoard
-						messageId={sent.id}
-						total={sent.total}
-						known={known}
-						mobile={mobile}
-					/>
+					<ResultsBoard messageId={sent.id} total={sent.total} known={known} />
 					<section className="bc-replies px-7 pb-3" aria-label="Replies">
 						<Receipts
 							messageId={sent.id}
@@ -501,13 +517,13 @@ function BuilderImpl({
 						<span className="flex-1" />
 						<button
 							type="button"
-							className={mobile ? "m-btn gray" : "d-btn"}
+							className={mobile ? "m-btn gray" : "ds-btn"}
 							onClick={() => {
 								setSent(null);
 								setBody("");
 							}}
 						>
-							New broadcast
+							New message
 						</button>
 					</footer>
 				</div>
@@ -521,7 +537,7 @@ function BuilderImpl({
 	return (
 		<BroadcastFrame
 			mobile={mobile}
-			title="Broadcast"
+			title="Message agents"
 			dismissable={phase !== "sending"}
 			onEscape={() => {
 				if (who === null && !selOpen) return false;
@@ -547,7 +563,7 @@ function BuilderImpl({
 		>
 			<div className={bcCls}>
 				<header className={CLS.head}>
-					{!mobile && <p className="ds-label-cap m-0">Broadcast</p>}
+					{!mobile && <p className="ds-label-cap m-0">Message agents</p>}
 					<h2 className="bc-sentence" id="bc-sentence">
 						<span className="text-foreground">Send to</span>{" "}
 						{subject ? (
@@ -571,7 +587,9 @@ function BuilderImpl({
 									t.kind === "chip" &&
 									(FACETS as readonly string[]).includes(t.key)
 										? setWho(t.key)
-										: setSelOpen(true)
+										: mobile
+											? setWho("")
+											: setSelOpen(true)
 								}
 								onRemove={() => remove(t)}
 							/>
@@ -587,49 +605,52 @@ function BuilderImpl({
 							{everyone ? "Narrow it down" : "Add"}
 						</button>
 					</h2>
-					<div className={CLS.sel}>
-						<code title="The exact selector">{selector}</code>
-						<button
-							type="button"
-							className="px-1 py-0.5 border-0 rounded bg-transparent text-(--ds-link) [font:inherit] cursor-pointer hover:underline ds-focus-ring"
-							aria-expanded={selOpen}
-							onClick={() => setSelOpen(!selOpen || !!selectorError)}
-						>
-							{selOpen ? "Done" : "Edit selector"}
-						</button>
-						{selOpen && (
-							<label className="flex items-center gap-2.5 basis-full">
-								<input
-									className="d-input flex-1 font-mono text-[12.5px]"
-									value={advanced ?? selector}
-									aria-label="Selector"
-									spellCheck={false}
-									// biome-ignore lint/a11y/noAutofocus: opened to type in it
-									autoFocus
-									onFocus={() => setAdvanced(advanced ?? selector)}
-									onChange={(e) => {
-										const v = e.currentTarget.value;
-										setAdvanced(v);
-										const p = parse(v);
-										if (!p.error) setQuery(p.query);
-									}}
-									onBlur={() => {
-										if (!selectorError) setAdvanced(null);
-									}}
-								/>
-								<span
-									className={`validity text-(length:--ds-text-footnote) ${selectorError ? "bad text-(--ds-danger-text)" : "text-(--ds-success-text)"}`}
-									data-testid="validity"
-								>
-									{selectorError
-										? selectorError
-										: total === undefined
-											? ""
-											: `Valid, ${num(total)}`}
-								</span>
-							</label>
-						)}
-					</div>
+					{/* The filter text is a desktop tool. The phone keeps to chips,
+					    except to repair a link whose filter cannot be read. */}
+					{(!mobile || !!selectorError) && (
+						<div className={CLS.sel}>
+							<button
+								type="button"
+								className="bc-sel-toggle px-1 py-0.5 border-0 rounded bg-transparent text-(--ds-link) [font:inherit] cursor-pointer hover:underline ds-focus-ring"
+								aria-expanded={selOpen}
+								onClick={() => setSelOpen(!selOpen || !!selectorError)}
+							>
+								{selOpen ? "Done" : "Edit filter as text"}
+							</button>
+							{selOpen && (
+								<label className="flex flex-wrap items-center gap-2.5 basis-full min-w-0">
+									<input
+										className="d-input flex-1 min-w-0 font-mono text-(length:--ds-text-footnote)"
+										value={advanced ?? selector}
+										aria-label="Filter as text"
+										spellCheck={false}
+										// biome-ignore lint/a11y/noAutofocus: opened to type in it
+										autoFocus
+										onFocus={() => setAdvanced(advanced ?? selector)}
+										onChange={(e) => {
+											const v = e.currentTarget.value;
+											setAdvanced(v);
+											const p = parse(v);
+											if (!p.error) setQuery(p.query);
+										}}
+										onBlur={() => {
+											if (!selectorError) setAdvanced(null);
+										}}
+									/>
+									<span
+										className={`validity text-(length:--ds-text-footnote) ${selectorError ? "bad text-(--ds-danger-text)" : "text-(--ds-success-text)"}`}
+										data-testid="validity"
+									>
+										{selectorError
+											? selectorError
+											: total === undefined
+												? ""
+												: `Valid, ${num(total)}`}
+									</span>
+								</label>
+							)}
+						</div>
+					)}
 					{who !== null && (
 						<WhoPanel
 							focus={who}
@@ -670,7 +691,7 @@ function BuilderImpl({
 						}
 						items={items}
 						priority={priority}
-						mobile={mobile}
+						onNarrow={() => setWho("machine")}
 					/>
 				</section>
 				<footer className={CLS.compose}>
@@ -685,7 +706,7 @@ function BuilderImpl({
 						id="bc-body"
 						rows={mobile ? 2 : 3}
 						value={body}
-						aria-label="Broadcast message"
+						aria-label="Message to agents"
 						placeholder={
 							everyone
 								? "Message everyone…"
@@ -711,10 +732,11 @@ function BuilderImpl({
 								{PRIORITY_HINT[priority]}
 							</span>
 						</div>
-						<label className="inline-flex items-center gap-[7px] text-(--ds-text-2) text-(length:--ds-text-secondary) cursor-pointer">
+						<label className="bc-expect inline-flex items-center gap-[7px] min-w-0 text-(--ds-text-2) text-(length:--ds-text-secondary) cursor-pointer">
 							<input
 								type="checkbox"
-								className={mobile ? undefined : "d-check"}
+								role={mobile ? "switch" : undefined}
+								className={mobile ? "bc-switch" : "d-check"}
 								checked={expectReply}
 								onChange={(e) => setExpectReply(e.currentTarget.checked)}
 							/>
@@ -722,7 +744,7 @@ function BuilderImpl({
 						</label>
 						<button
 							type="button"
-							className={`${mobile ? "m-btn wide" : "d-btn primary"} bc-send-btn gap-2`}
+							className={`${mobile ? "m-btn wide" : "ds-btn is-primary"} bc-send-btn gap-2`}
 							disabled={phase !== "idle" || !total || !!selectorError}
 							onClick={startSend}
 						>
@@ -734,7 +756,7 @@ function BuilderImpl({
 									: `Send to ${total === undefined ? "…" : num(total)}`}
 							{!mobile && (
 								<span
-									className="px-[5px] py-px rounded bg-[color-mix(in_oklch,var(--ds-surface)_18%,transparent)] font-sans text-[11px] leading-[1.4]"
+									className="px-[5px] py-px rounded bg-[color-mix(in_oklch,var(--ds-surface)_18%,transparent)] font-sans text-(length:--ds-text-caption) leading-[1.4]"
 									aria-hidden="true"
 								>
 									⌘↩
@@ -765,9 +787,11 @@ function BuilderImpl({
 									resolveToken: sendState.preview.resolveToken,
 								})
 							}
-							inlineClassName="confirm-inline flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-(--ds-needs-soft) text-foreground [&_.spacer]:flex-1"
-							cancelClassName={mobile ? "m-btn gray small" : "d-btn sm"}
-							confirmClassName={mobile ? "m-btn small" : "d-btn sm primary"}
+							inlineClassName="confirm-inline flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-(--ds-needs-soft) text-foreground [&_.spacer]:flex-1"
+							cancelClassName={mobile ? "m-btn gray small" : "ds-btn is-sm"}
+							confirmClassName={
+								mobile ? "m-btn small" : "ds-btn is-sm is-primary"
+							}
 							wakeSummary={false}
 							spacer
 							confirmFirst={false}
@@ -820,23 +844,65 @@ function LegendList({
 	items,
 }: {
 	ariaLabel: string;
-	items: { key: string; cls: string; count: number; word: string }[];
+	items: {
+		key: string;
+		cls: string;
+		count: number;
+		word: string;
+		why?: string;
+	}[];
 }) {
+	const [open, setOpen] = useState(false);
+	const id = useId();
+	const explained = items.filter((it) => it.why);
 	return (
-		<ul
-			className="bc-legend flex flex-wrap gap-x-3.5 gap-y-1 m-0 p-0 list-none text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num"
-			aria-label={ariaLabel}
-		>
-			{items.map((it) => (
-				<li key={it.key} className="inline-flex items-center gap-1.5">
-					<span
-						className={`bc-glyph !static !border-0 size-2.5 ${it.cls}`}
-						aria-hidden="true"
-					/>
-					{num(it.count)} {it.word.toLowerCase()}
-				</li>
-			))}
-		</ul>
+		<div className="bc-legend-wrap flex flex-wrap items-center gap-x-3.5 gap-y-1 min-w-0">
+			<ul
+				className="bc-legend flex flex-wrap gap-x-3.5 gap-y-1 min-w-0 m-0 p-0 list-none text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num"
+				aria-label={ariaLabel}
+			>
+				{items.map((it) => (
+					<li
+						key={it.key}
+						className="inline-flex items-center gap-1.5"
+						title={it.why}
+					>
+						<span
+							className={`bc-glyph !static !border-0 size-2.5 ${it.cls}`}
+							aria-hidden="true"
+						/>
+						{num(it.count)} {it.word.toLowerCase()}
+					</li>
+				))}
+			</ul>
+			{explained.length > 0 && (
+				<button
+					type="button"
+					className="bc-legend-help"
+					aria-expanded={open}
+					aria-controls={id}
+					onClick={() => setOpen(!open)}
+				>
+					{open ? "Hide meanings" : "What do these mean?"}
+				</button>
+			)}
+			{open && (
+				<dl className="bc-legend-why" id={id}>
+					{explained.map((it) => (
+						<div key={it.key}>
+							<dt>
+								<span
+									className={`bc-glyph !static !border-0 size-2.5 ${it.cls}`}
+									aria-hidden="true"
+								/>
+								{it.word}
+							</dt>
+							<dd>{it.why}</dd>
+						</div>
+					))}
+				</dl>
+			)}
+		</div>
 	);
 }
 
@@ -851,7 +917,7 @@ interface MachineCardFace {
 function CardHead({ label, count }: { label: string; count?: number }) {
 	return (
 		<span className="flex items-baseline justify-between gap-2">
-			<span className="font-semibold text-[length:var(--ds-text-body)] ds-ellipsis">
+			<span className="min-w-0 font-semibold text-[length:var(--ds-text-body)] ds-ellipsis">
 				{label}
 			</span>
 			{count !== undefined && (
@@ -867,12 +933,13 @@ function MachineCards({
 	cards,
 	moreMachines,
 	moreAgents,
-	moreNote,
+	onMore,
 }: {
 	cards: { machine: string; count: number; faces: MachineCardFace[] }[];
 	moreMachines: number;
 	moreAgents?: number;
-	moreNote?: string;
+	/** Opens the machine filter. Without it the tile is plain text. */
+	onMore?: () => void;
 }) {
 	return (
 		<ul className={CLS.map}>
@@ -907,14 +974,23 @@ function MachineCards({
 				);
 			})}
 			{moreMachines > 0 && (moreAgents === undefined || moreAgents > 0) && (
-				<li className="bc-card is-more">
-					<CardHead
-						label={plural(moreMachines, "more machine")}
-						count={moreAgents}
-					/>
-					{moreNote && (
-						<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)] leading-[var(--ds-text-footnote-lh)]">
-							{moreNote}
+				<li className="bc-more">
+					{onMore ? (
+						<button type="button" className="bc-card is-more" onClick={onMore}>
+							<CardHead
+								label={plural(moreMachines, "more machine")}
+								count={moreAgents}
+							/>
+							<span className="text-[var(--ds-link)] text-[length:var(--ds-text-footnote)] leading-[var(--ds-text-footnote-lh)]">
+								Choose machines
+							</span>
+						</button>
+					) : (
+						<span className="bc-card is-more">
+							<CardHead
+								label={plural(moreMachines, "more machine")}
+								count={moreAgents}
+							/>
 						</span>
 					)}
 				</li>
@@ -931,6 +1007,7 @@ function WakeLegend({ counts }: { counts: Partial<Record<WakeKey, number>> }) {
 			cls: WAKE[k].cls,
 			count: counts[k] ?? 0,
 			word: WAKE[k].word,
+			why: WAKE[k].why,
 		}));
 	return <LegendList ariaLabel="What happens on send" items={items} />;
 }
@@ -942,7 +1019,7 @@ function AudienceMapImpl({
 	chosen,
 	items,
 	priority,
-	mobile,
+	onNarrow,
 }: {
 	selector: string;
 	total: number | undefined;
@@ -950,12 +1027,12 @@ function AudienceMapImpl({
 	chosen: string[] | null;
 	items: AgentRow[];
 	priority: Priority;
-	mobile: boolean;
+	onNarrow: () => void;
 }) {
 	const values = (machineFacet?.values ?? []).filter(
 		(v) => v.count > 0 && (!chosen || chosen.includes(v.value)),
 	);
-	const shown = values.slice(0, mobile ? values.length : CARDS);
+	const shown = values.slice(0, CARDS);
 	const byMachine = groupBy(items, (a) => a.machine ?? "");
 	const [samples, setSamples] = useState<Record<string, AgentRow[]>>({});
 	const missing = shown
@@ -991,7 +1068,7 @@ function AudienceMapImpl({
 				className="bc-empty mt-2 mb-0 p-[18px] rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-center"
 				role="status"
 			>
-				Remove part of the search to match more agents.
+				No agents match. Remove a filter to reach more agents.
 			</p>
 		);
 	if (total === undefined || !machineFacet)
@@ -1029,7 +1106,7 @@ function AudienceMapImpl({
 			}))}
 			moreMachines={rest.length + (chosen ? 0 : machineFacet.more)}
 			moreAgents={total - shown.reduce((s, v) => s + v.count, 0)}
-			moreNote="Add a machine to narrow the selection."
+			onMore={onNarrow}
 		/>
 	);
 }
@@ -1038,18 +1115,16 @@ function ResultsBoardImpl({
 	messageId,
 	total,
 	known,
-	mobile,
 }: {
 	messageId: string;
 	total: number;
 	known: Map<string, AgentRow>;
-	mobile: boolean;
 }) {
 	const { data: r } = useReceipts(messageId);
 	const machines = [
 		...groupBy(r?.items ?? [], (it) => it.machine).entries(),
 	].sort((a, b) => b[1].length - a[1].length);
-	const shown = mobile ? machines : machines.slice(0, CARDS);
+	const shown = machines.slice(0, CARDS);
 	const totals = r?.totals ?? { queued: total };
 	return (
 		<section className={CLS.audience} aria-label="Delivery">
@@ -1154,8 +1229,12 @@ function WhoPanelImpl({
 					value={addText}
 					placeholder={
 						everyone
-							? "Narrow it down: a name, ~text or key=value"
-							: "Add: a name, ~text or key=value"
+							? mobile
+								? "Narrow it down: an agent name"
+								: "Narrow it down: a name, ~text or key=value"
+							: mobile
+								? "Add an agent name"
+								: "Add: a name, ~text or key=value"
 					}
 					aria-label="Add filter"
 					// biome-ignore lint/a11y/noAutofocus: opened to type in it
@@ -1171,10 +1250,10 @@ function WhoPanelImpl({
 						<section
 							className={`bc-facet${f === focus ? " is-focus" : ""}`}
 							key={f}
-							aria-label={`${f} facet`}
+							aria-label={FACET_NAMES[f]}
 							data-facet-section={f}
 						>
-							<header className="flex items-center gap-2 mb-1.5">
+							<header className="flex items-center gap-2 min-w-0 mb-1.5">
 								<span
 									className={`ds-label-cap ${f === focus ? "text-(--ds-link)" : ""}`}
 								>
@@ -1183,7 +1262,7 @@ function WhoPanelImpl({
 								{mobile ? (
 									<button
 										type="button"
-										className="link ml-auto min-h-[44px] px-1 border-0 bg-transparent text-(--m-tint,var(--ds-link)) [font:inherit]"
+										className="link ml-auto min-h-[var(--ds-hit)] px-1 border-0 bg-transparent text-(--m-tint,var(--ds-link)) [font:inherit]"
 										onClick={() => onPicker(f)}
 									>
 										All {data ? num(distinctOf(data)) : ""} ›
@@ -1193,14 +1272,14 @@ function WhoPanelImpl({
 										<label className="inline-flex items-center gap-1 ml-auto text-muted-foreground [&_svg]:size-[13px]">
 											<SearchIcon aria-hidden="true" />
 											<input
-												className="w-[140px] border-0 bg-transparent text-foreground text-(length:--ds-text-footnote) outline-0"
+												className="w-[140px] min-w-0 border-0 bg-transparent text-foreground text-(length:--ds-text-footnote) outline-0"
 												value={q}
 												placeholder={
 													data
 														? `Search ${plural(distinctOf(data), FACET_NAMES[f].toLowerCase())}`
 														: "Search"
 												}
-												aria-label={`Search ${f}`}
+												aria-label={`Search ${FACET_NAMES[f].toLowerCase()}`}
 												onChange={(e) => onSearch(f, e.currentTarget.value)}
 											/>
 										</label>
@@ -1254,7 +1333,7 @@ function WhoPanelImpl({
 										);
 									})}
 								{data && data.values.length === 0 && (
-									<span className="text-[var(--d-fg-3)] text-[12.5px] leading-7">
+									<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)] leading-7">
 										No matches
 									</span>
 								)}

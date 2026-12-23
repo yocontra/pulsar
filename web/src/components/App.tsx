@@ -1,8 +1,13 @@
+import { lastLive } from "../lib/last-live.ts";
 import { DESKTOP_LAYOUT } from "../lib/layout.ts";
 import { lazy } from "../lib/lazy.tsx";
-import { observer, signal } from "../lib/signals.ts";
-import { offlineView } from "../lib/store.ts";
+import { documentTitle } from "../lib/route-title.ts";
+import { route } from "../lib/router.ts";
+import { effect, observer, signal } from "../lib/signals.ts";
+import { offlineView, retry } from "../lib/store.ts";
 import { proveAsk } from "../prove/state.ts";
+import { ConfirmHost } from "./ui/ConfirmHost.tsx";
+import { ConnectionNotice } from "./ui/connection-notice.tsx";
 
 function BootShell() {
 	return (
@@ -31,6 +36,13 @@ mq.addEventListener("change", () => {
 	isDesktop.value = mq.matches;
 });
 
+// Keep the unread count that features/notify puts in front of the title.
+const COUNT_PREFIX = /^\(\d+\+?\) /;
+effect(() => {
+	const prefix = document.title.match(COUNT_PREFIX)?.[0] ?? "";
+	document.title = prefix + documentTitle(route.value);
+});
+
 const ProveSheet = lazy<{ mobile: boolean }>(
 	() => import("../prove/ProveSheet.tsx"),
 	undefined,
@@ -41,10 +53,14 @@ function AppImpl() {
 	return (
 		<>
 			{isDesktop.value ? <Desktop /> : <Mobile />}
+			{isDesktop.value && <ConfirmHost />}
 			{offlineView() && (
-				<div className="offline-notice" role="status">
-					Offline · Showing saved data
-				</div>
+				<ConnectionNotice
+					className="offline-notice"
+					state="offline"
+					updatedAt={lastLive()}
+					onRetry={retry}
+				/>
 			)}
 			{proveAsk.value && <ProveSheet mobile={!isDesktop.value} />}
 		</>

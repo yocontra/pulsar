@@ -61,6 +61,10 @@ test.describe("real daemon @real", () => {
 		await page
 			.getByRole("button", { name: "Share session", exact: true })
 			.click();
+		await page
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Share session", exact: true })
+			.click();
 		await proveInSheet(page);
 		await expect.poll(getSharing).toMatchObject({ shared: true });
 
@@ -104,8 +108,12 @@ test.describe("real daemon @real", () => {
 		await peer.close();
 
 		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-		await page.getByRole("button", { name: "Shared", exact: true }).click();
-		if (await page.getByRole("dialog", { name: "Prove Human" }).isVisible())
+		await page
+			.getByRole("button", { name: "Stop sharing", exact: true })
+			.click();
+		if (
+			await page.getByRole("dialog", { name: "Confirm it's you" }).isVisible()
+		)
 			await proveInSheet(page);
 		await expect.poll(getSharing).toMatchObject({ shared: false });
 	});
@@ -191,7 +199,7 @@ test.describe("real daemon @real", () => {
 		);
 		await view.locator(".composer-input").fill("which caller is hot?");
 		await page.keyboard.press("ControlOrMeta+Enter");
-		const prove = page.getByRole("dialog", { name: "Prove Human" });
+		const prove = page.getByRole("dialog", { name: "Confirm it's you" });
 		if (await prove.isVisible().catch(() => false))
 			await prove.getByRole("button", { name: "Send without proving" }).click();
 		expect(
@@ -294,10 +302,12 @@ test.describe("real daemon @real", () => {
 		await realPasskey(page, request, context);
 		await openRealHome(page, request, REAL_LOCAL);
 		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-		const nav = page.getByRole("button", { name: /^Prove Human: / }).first();
-		if (/Not proven/.test((await nav.getAttribute("aria-label")) ?? "")) {
+		const nav = page
+			.getByRole("button", { name: /^Confirm it's you: / })
+			.first();
+		if (/Not confirmed/.test((await nav.getAttribute("aria-label")) ?? "")) {
 			await nav.click();
-			const sheet = page.getByRole("dialog", { name: "Prove Human" });
+			const sheet = page.getByRole("dialog", { name: "Confirm it's you" });
 			await sheet.getByRole("button", { name: /^Prove with/ }).click();
 			await sheet.getByRole("button", { name: "Close" }).click();
 		}
@@ -342,7 +352,7 @@ test.describe("real daemon @real", () => {
 		await expect(page.getByTestId("match-count")).toHaveText(
 			"3 agents on 1 machine",
 		);
-		await page.getByLabel("Broadcast message").fill("api freeze in 10 min");
+		await page.getByLabel("Message to agents").fill("api freeze in 10 min");
 		await page.getByRole("button", { name: /^Send to 3/ }).click();
 		await page.getByRole("button", { name: "Confirm send to 3" }).click();
 		await expect(page.locator(".receipt-summary")).toContainText(

@@ -24,7 +24,8 @@ export const stack = signal<Route[]>(
 export const motion = signal<"push" | "pop" | "none">("none");
 
 onPageName(() => {
-	if (route.value.view !== "home" || !globalThis.location) return;
+	const v = route.value.view;
+	if ((v !== "home" && v !== "notfound") || !globalThis.location) return;
 	const r = parseHash(location.hash);
 	if (r.view !== "page") return;
 	route.value = r;
@@ -33,22 +34,39 @@ onPageName(() => {
 let pendingPop: "pop" | "none" | null = null;
 let pendingHome = false;
 let overlayBack: (() => void) | null = null;
+// Pops this module asked for, to drop the history entry of a closed overlay.
+// The event comes later: an overlay that opened in between (a confirm after a
+// menu) must not be closed by it.
+let ownPops = 0;
+const pushOverlay = () =>
+	history.pushState({ ...history.state, depth, pulsarOverlay: true }, "");
 
 export function holdOverlayBack(onBack: () => void): () => void {
-	if (!history.state?.pulsarOverlay)
-		history.pushState({ ...history.state, depth, pulsarOverlay: true }, "");
+	if (!history.state?.pulsarOverlay) pushOverlay();
 	overlayBack = onBack;
 	return () => {
 		if (overlayBack !== onBack) return;
 		overlayBack = null;
-		if (history.state?.pulsarOverlay) history.back();
+		if (history.state?.pulsarOverlay) {
+			ownPops++;
+			history.back();
+		}
 	};
 }
 
 addEventListener("popstate", (e) => {
-	const closeOverlay = overlayBack;
-	overlayBack = null;
-	closeOverlay?.();
+	if (ownPops > 0) {
+		ownPops--;
+		// The entry of the closed overlay is gone: the open one gets its own.
+		if (overlayBack)
+			queueMicrotask(() => {
+				if (overlayBack && !history.state?.pulsarOverlay) pushOverlay();
+			});
+	} else {
+		const closeOverlay = overlayBack;
+		overlayBack = null;
+		closeOverlay?.();
+	}
 	const next = parseHash(location.hash);
 	const state = (e as Event & { state?: unknown }).state;
 	let d = depthOf(state);

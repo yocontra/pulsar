@@ -98,7 +98,7 @@ export default function ComposerPlus({
 		})),
 		...(hidePriorities ? [] : deliveryItems(priorities, priority, onPriority)),
 		{
-			label: "Expect a Reply",
+			label: "Expect a reply",
 			icon: <MessageSquareReplyIcon className={icon} aria-hidden="true" />,
 			active: expectReply,
 			onSelect: () => onExpectReply(!expectReply),

@@ -126,7 +126,7 @@ describe("web registry, slots, settings, commands, and pages", () => {
 			for (const off of cOffs) off();
 		}
 
-		expect(parseHash("#/usage")).toEqual({ view: "home" });
+		expect(parseHash("#/usage")).toEqual({ view: "notfound", path: "usage" });
 		const Desk = () => <p>usage</p>;
 		const off = registerPage({ name: "usage", desktop: Desk });
 		try {

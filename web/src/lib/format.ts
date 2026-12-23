@@ -128,9 +128,53 @@ export function timer(since: number, now = Date.now()) {
 
 export function clock(ts: number) {
 	return new Date(ts).toLocaleTimeString([], {
-		hour: "2-digit",
+		hour: "numeric",
 		minute: "2-digit",
 	});
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * A clock time that is safe at any age: "5:44 AM" in the last day,
+ * "Dec 3, 5:44 AM" when older, with the year when it is not this year.
+ * Use this, not `clock()`, for any time that can be more than a day old.
+ */
+export function stamp(
+	ts: number | string | null | undefined,
+	now = Date.now(),
+): string {
+	if (ts == null || ts === "") return "";
+	const t = typeof ts === "string" ? Date.parse(ts) : ts;
+	if (!Number.isFinite(t)) return "";
+	if (Math.abs(now - t) < DAY_MS) return clock(t);
+	const d = new Date(t);
+	const date = d.toLocaleDateString([], {
+		month: "short",
+		day: "numeric",
+		...(d.getFullYear() === new Date(now).getFullYear()
+			? {}
+			: { year: "numeric" }),
+	});
+	return `${date}, ${clock(t)}`;
+}
+
+/**
+ * The one time format for UI text. "relative" (default): `ago()` in the last
+ * day ("4 min ago"), then `stamp()`. "short": `since()` for dense rows ("4m").
+ * "clock": `stamp()`. Returns "" for a missing or invalid time.
+ */
+export function timeText(
+	ts: number | string | null | undefined,
+	style: "relative" | "short" | "clock" = "relative",
+	now = Date.now(),
+): string {
+	if (ts == null || ts === "") return "";
+	const t = typeof ts === "string" ? Date.parse(ts) : ts;
+	if (!Number.isFinite(t)) return "";
+	if (style === "clock") return stamp(t, now);
+	if (style === "short") return age(t, now);
+	return now - t < DAY_MS ? ago(t, now) : stamp(t, now);
 }
 
 export function shortModel(model: string | null) {
@@ -173,8 +217,8 @@ export const RECEIPT_WORDS: Record<ReceiptState, string> = {
 	delivered: "In its conversation",
 	read: "Read",
 	replied: "Replied",
-	held: "Held",
-	refused: "Refused",
+	held: "Kept for later",
+	refused: "Not accepted",
 	failed: "Failed",
 	acked: "Working on it",
 	done: "Done",

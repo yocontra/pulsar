@@ -78,7 +78,7 @@ test("chunk unreachable and SSE disconnect recover on reconnect without reload",
 	await goOffTailnet(page, false);
 	await mockPost(request, "restart");
 	const notice = page.getByRole("status").filter({
-		hasText: "Offline · Showing saved data",
+		hasText: /Offline · (Showing saved data|Saved data from)/,
 	});
 	await expect(notice).toBeVisible();
 	await expect(o.lazyShown()).toBeVisible();

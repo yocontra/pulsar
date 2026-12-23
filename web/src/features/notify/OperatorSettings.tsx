@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
 	PUSH_DAYS,
 	PUSH_INTERVALS,
@@ -7,6 +7,8 @@ import {
 import { api } from "../../api/client.ts";
 import type { PushSettingsRequest } from "../../api/types.ts";
 import { live, queryClient } from "../../data/runtime.ts";
+import { apiErrorText, ErrorState, Select } from "../../ds/index.ts";
+import { SetSubhead } from "../../settings/kit.tsx";
 import {
 	type DevicePush,
 	nextDelivery,
@@ -34,6 +36,8 @@ export function OperatorSettings() {
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const zoneId = useId();
+	const minutesId = useId();
 	useEffect(() => {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const refresh = () => {
@@ -74,9 +78,13 @@ export function OperatorSettings() {
 				settings: result,
 				state: result.subscribed ? "on" : "off",
 			});
-		} catch {
+		} catch (e) {
+			// Only a rejected schedule is the user's to fix.
+			const status = (e as { status?: unknown } | null)?.status;
 			setError(
-				"Choose different start and end times and select at least one day.",
+				status === 400 || status === 422
+					? "Choose different start and end times and select at least one day."
+					: apiErrorText(e, "save the notification settings"),
 			);
 		} finally {
 			setBusy(false);
@@ -84,44 +92,55 @@ export function OperatorSettings() {
 	}
 	const p = settings?.policy;
 	const due = p && nextDelivery(settings, device.dataUpdatedAt);
-	const row = "flex items-center justify-between gap-3 py-2";
+	const row =
+		"flex min-h-[var(--ds-hit)] min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2";
+	const name = "min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]";
+	const note =
+		"m-0 py-1 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)] [overflow-wrap:anywhere]";
+	const toggle = (label: string, on: boolean, set: (on: boolean) => void) => (
+		<label className={row}>
+			<span className={name}>{label}</span>
+			<input
+				type="checkbox"
+				role="switch"
+				className="d-switch"
+				aria-checked={on}
+				checked={on}
+				onChange={(e) => set(e.target.checked)}
+			/>
+		</label>
+	);
 	return (
-		<li className="list-none px-4 py-2">
-			<fieldset disabled={busy} className="min-w-0">
-				{(error || device.isError) && (
-					<p role="alert">
-						{error || "Could not refresh notification settings."}{" "}
-						<button
-							type="button"
-							onClick={() => {
-								setError("");
-								void device.refetch();
-							}}
-						>
-							Reload settings
-						</button>
-					</p>
-				)}
+		<li className="list-none min-w-0 px-4 py-2">
+			{device.isError && !error && (
+				<ErrorState
+					inline
+					what="load the notification settings"
+					error={device.error}
+					onRetry={() => device.refetch()}
+				/>
+			)}
+			{error && (
+				<p className="ds-alert" role="alert">
+					{error}
+				</p>
+			)}
+			<fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
 				{settings && !p?.days && (
-					<p>Update the Pulsar daemon to customize these notifications.</p>
+					<p className={note}>
+						Update Pulsar on this computer to change these notifications.
+					</p>
 				)}
 				{settings && p?.days && (
 					<>
-						<label className={row}>
-							Limit delivery to a schedule
-							<input
-								type="checkbox"
-								role="switch"
-								aria-checked={p.quiet}
-								checked={p.quiet}
-								onChange={(e) =>
-									void save({ policy: { quiet: e.target.checked } })
-								}
-							/>
-						</label>
+						{toggle(
+							"Limit delivery to a schedule",
+							p.quiet,
+							(quiet) => void save({ policy: { quiet } }),
+						)}
 						{!p.quiet && (
-							<p className="text-sm text-muted-foreground">
-								Pushes can arrive any day, at any time.
+							<p className={note}>
+								Notifications can arrive on any day, at any time.
 							</p>
 						)}
 						{p.quiet && (
@@ -140,7 +159,7 @@ export function OperatorSettings() {
 												aria-label={day}
 												aria-pressed={selected}
 												disabled={selected && p.days.length === 1}
-												className={`h-11 rounded-lg text-xs font-medium cursor-pointer ${selected ? "bg-[var(--ds-accent)] text-[var(--ds-accent-ink)]" : "border border-border bg-muted"}`}
+												className={`h-11 min-w-0 cursor-pointer overflow-hidden rounded-lg px-0 text-xs font-medium ${selected ? "border border-transparent bg-[var(--ds-primary)] text-[var(--ds-on-primary)]" : "border border-[var(--ds-border)] bg-[var(--ds-surface-2)] text-[var(--ds-text)]"}`}
 												onClick={() =>
 													void save({
 														policy: {
@@ -158,9 +177,12 @@ export function OperatorSettings() {
 								</div>
 								{(["end", "start"] as const).map((k) => (
 									<label className={row} key={k}>
-										{k === "end" ? "Send from" : "Send until"}
+										<span className={name}>
+											{k === "end" ? "Send from" : "Send until"}
+										</span>
 										<input
 											type="time"
+											className="ds-input !w-auto flex-none"
 											value={p[k]}
 											onChange={(e) => {
 												if (e.target.value)
@@ -170,14 +192,13 @@ export function OperatorSettings() {
 									</label>
 								))}
 								{p.end > p.start && (
-									<p className="text-sm text-muted-foreground">
-										Delivery ends the next day.
-									</p>
+									<p className={note}>Delivery ends the next day.</p>
 								)}
-								<label className={row}>
-									Time zone
-									<select
-										className="max-w-[65%]"
+								<label className={row} htmlFor={zoneId}>
+									<span className="flex-none">Time zone</span>
+									<Select
+										id={zoneId}
+										wrapClassName="min-w-0 flex-1 basis-40 max-w-[20rem]"
 										value={p.followDevice ? "device" : p.timeZone}
 										onChange={(e) =>
 											void save({
@@ -189,7 +210,7 @@ export function OperatorSettings() {
 											})
 										}
 									>
-										<option value="device">Device ({zone})</option>
+										<option value="device">This device ({zone})</option>
 										{Array.from(
 											new Set([
 												"UTC",
@@ -203,13 +224,13 @@ export function OperatorSettings() {
 													{z}
 												</option>
 											))}
-									</select>
+									</Select>
 								</label>
 							</>
 						)}
-						<p className="text-sm text-muted-foreground" aria-live="polite">
+						<p className={note} aria-live="polite">
 							{due
-								? "Next possible push on " +
+								? "The next notification can arrive on " +
 									new Intl.DateTimeFormat(undefined, {
 										timeZone: p.timeZone,
 										timeStyle: "short",
@@ -218,30 +239,26 @@ export function OperatorSettings() {
 								: "Pulsar groups new alerts for delivery."}
 						</p>
 						{sections.map(([heading, keys]) => (
-							<section key={heading}>
-								<h4 className="mt-4 mb-1 font-semibold">{heading}</h4>
+							<section key={heading} className="min-w-0">
+								<SetSubhead>{heading}</SetSubhead>
 								{keys.map((k) => (
-									<label key={k} className={row}>
-										{labels[k]}
-										<input
-											type="checkbox"
-											role="switch"
-											aria-checked={p.categories[k]}
-											checked={p.categories[k]}
-											onChange={(e) =>
-												void save({
-													policy: { categories: { [k]: e.target.checked } },
-												})
-											}
-										/>
-									</label>
+									<div key={k}>
+										{toggle(
+											labels[k],
+											p.categories[k],
+											(on) =>
+												void save({ policy: { categories: { [k]: on } } }),
+										)}
+									</div>
 								))}
 							</section>
 						))}
-						<h4 className="mt-4 mb-1 font-semibold">Grouping and privacy</h4>
-						<label className={row}>
-							Combine notifications every
-							<select
+						<SetSubhead>Grouping and privacy</SetSubhead>
+						<label className={row} htmlFor={minutesId}>
+							<span className={name}>Combine notifications every</span>
+							<Select
+								id={minutesId}
+								wrapClassName="flex-none"
 								value={p.minutes}
 								onChange={(e) =>
 									void save({
@@ -256,18 +273,13 @@ export function OperatorSettings() {
 										{n} {n === 1 ? "minute" : "minutes"}
 									</option>
 								))}
-							</select>
+							</Select>
 						</label>
-						<label className={row}>
-							Show lock-screen previews
-							<input
-								type="checkbox"
-								role="switch"
-								aria-checked={settings.previews}
-								checked={settings.previews}
-								onChange={(e) => void save({ previews: e.target.checked })}
-							/>
-						</label>
+						{toggle(
+							"Show lock-screen previews",
+							settings.previews,
+							(previews) => void save({ previews }),
+						)}
 					</>
 				)}
 			</fieldset>

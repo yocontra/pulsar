@@ -19,7 +19,7 @@ registerDualPage(
 		]).then(([{ PageShell }, { HostedView }]) => ({
 			default: ({ params }: PageProps) => (
 				<PageShell
-					title="Hosted agents"
+					title="Hosted tasks"
 					route={{ view: "page", name: "hosted", params }}
 					large={false}
 					testId="hosted"
@@ -31,7 +31,7 @@ registerDualPage(
 );
 registerCommand({
 	id: "hosted.open",
-	label: "Hosted agents",
+	label: "Hosted tasks",
 	group: "Go to",
 	keywords: ["Copilot", "Codex Cloud", "Cursor"],
 	when: offered,

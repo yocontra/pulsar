@@ -107,7 +107,10 @@ function Node({
 
 export default function JsonView({ value }: { value: unknown }) {
 	return (
-		<div className="ds-json mono px-3 py-2 overflow-x-auto font-mono text-[calc(var(--ds-text-code)-0.5px)] leading-[var(--ds-text-code-lh)] text-[var(--ds-syn-fg)]">
+		<div
+			data-hscroll
+			className="ds-json mono px-3 py-2 overflow-x-auto font-mono text-[calc(var(--ds-text-code)-0.5px)] leading-[var(--ds-text-code-lh)] text-[var(--ds-syn-fg)]"
+		>
 			<Node value={value} depth={0} />
 		</div>
 	);

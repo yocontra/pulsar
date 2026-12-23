@@ -167,7 +167,7 @@ test("phone + menu OR desktop paste, drag-drop, preview, and unproven upload pro
 		await expect(
 			menu.getByRole("menuitem", { name: "Don't wake" }),
 		).toHaveCount(0);
-		await menu.getByRole("menuitem", { name: "Expect a Reply" }).click();
+		await menu.getByRole("menuitem", { name: "Expect a reply" }).click();
 		await expect(
 			composer.getByRole("button", { name: "Message options: expect reply" }),
 		).toBeVisible();
@@ -213,7 +213,9 @@ test("phone + menu OR desktop paste, drag-drop, preview, and unproven upload pro
 		.setInputFiles([
 			{ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") },
 		]);
-	await expect(page.getByRole("dialog", { name: "Prove Human" })).toBeVisible();
+	await expect(
+		page.getByRole("dialog", { name: "Confirm it's you" }),
+	).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(c2.getByTestId("attachment")).toHaveCount(0);
 });

@@ -3,9 +3,9 @@ import {
 	ChevronRightIcon,
 	LoaderCircleIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { receiptLabel } from "../../../../src/receipt-label.ts";
-import { api, errorText, ProveCancelled } from "../../api/client.ts";
+import { api, ProveCancelled } from "../../api/client.ts";
 import type {
 	QueueActResult,
 	QueueItem,
@@ -17,6 +17,8 @@ import { useLive } from "../../data/hooks.ts";
 import { keys } from "../../data/keys.ts";
 import type { LiveDef } from "../../data/queries.ts";
 import { queryClient } from "../../data/runtime.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
+import { confirmAction } from "../../lib/confirm.ts";
 import { ago } from "../../lib/format.ts";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
 import { toast } from "../../lib/toast.ts";
@@ -113,7 +115,7 @@ function Strip({ agentId, compact }: { agentId: string; compact: boolean }) {
 				)}
 			</button>
 			{open && (
-				<ul className="flex flex-col max-h-[40vh] m-0 p-0 overflow-y-auto list-none border-t border-border">
+				<ul className="flex flex-col max-h-[40vh] m-0 p-0 overflow-x-hidden overflow-y-auto list-none border-t border-border">
 					{items.map((i) => (
 						<Row key={i.messageId} item={i} />
 					))}
@@ -121,10 +123,10 @@ function Strip({ agentId, compact }: { agentId: string; compact: boolean }) {
 			)}
 			{open && q.data?.partial && (
 				<p
-					className="m-0 px-2.5 py-1.5 border-t border-border text-muted-foreground"
+					className="m-0 px-2.5 py-1.5 border-t border-border text-muted-foreground [overflow-wrap:anywhere]"
 					role="note"
 				>
-					{q.data.partial}
+					Some queued messages could not be loaded.
 				</p>
 			)}
 		</section>
@@ -136,15 +138,26 @@ function Row({ item }: { item: QueueItem }) {
 	const [busy, setBusy] = useState<Action | null>(null);
 	const [draft, setDraft] = useState<string | null>(null);
 	const area = useRef<HTMLTextAreaElement>(null);
+	const whyId = useId();
 	useEffect(() => {
 		if (draft !== null) area.current?.focus();
 	}, [draft !== null]);
 
 	const act = async (action: Action, body?: string) => {
+		if (
+			action === "withdraw" &&
+			!(await confirmAction({
+				title: "Remove this queued message?",
+				body: `“${item.body.length > 80 ? `${item.body.slice(0, 80)}…` : item.body}” will not be sent.`,
+				confirmLabel: "Remove message",
+				destructive: true,
+			}))
+		)
+			return;
 		setBusy(action);
 		try {
 			const r = await run(item, action, body);
-			if (action === "withdraw") toast("Message withdrawn");
+			if (action === "withdraw") toast("Message removed");
 			else if (action === "edit") {
 				setDraft(null);
 				toast("Message updated");
@@ -175,10 +188,17 @@ function Row({ item }: { item: QueueItem }) {
 			else toast("Sent with urgent priority");
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
-				toast("That didn't work", {
-					tone: "error",
-					description: errorText(e, String(e)),
-				});
+				toast(
+					apiErrorText(
+						e,
+						action === "withdraw"
+							? "remove the message"
+							: action === "edit"
+								? "save the message"
+								: "send the message now",
+					),
+					{ tone: "error" },
+				);
 		} finally {
 			setBusy(null);
 			void queryClient.invalidateQueries({
@@ -201,30 +221,37 @@ function Row({ item }: { item: QueueItem }) {
 					aria-hidden="true"
 				/>
 				{action === "withdraw"
-					? "Cancelling"
+					? "Removing"
 					: action === "promote"
 						? "Sending"
 						: "Saving"}
 			</span>
 		) : (
-			<span className="inline-flex" title={enabled ? undefined : why}>
-				<button
-					type="button"
-					className={`q-btn${action === "withdraw" ? " is-danger" : ""}`}
-					disabled={!enabled || busy !== null}
-					aria-label={`${label}: ${item.body.slice(0, 40)}`}
-					onClick={onClick}
-				>
-					{label}
-				</button>
-			</span>
+			<button
+				type="button"
+				className={`q-btn${action === "withdraw" ? " is-danger" : ""}`}
+				disabled={!enabled || busy !== null}
+				aria-label={`${label}: ${item.body.slice(0, 40)}`}
+				aria-describedby={!enabled && why ? whyId : undefined}
+				onClick={onClick}
+			>
+				{label}
+			</button>
 		);
+	// The first reason a control is off, as text: a phone has no hover.
+	const whyNot =
+		(!item.canPromote && item.why.promote) ||
+		(item.mine && !item.canEdit && item.why.edit) ||
+		(!item.canWithdraw && item.why.withdraw) ||
+		null;
 
 	return (
 		<li className="q-row" data-state={item.state}>
-			<div className="flex flex-wrap items-center gap-1.5 col-start-1">
-				<span className="font-medium text-foreground">{item.from.name}</span>
-				<span className={`q-chip is-${item.state}`} title={item.detail ?? ""}>
+			<div className="flex flex-wrap items-center gap-1.5 col-start-1 min-w-0">
+				<span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">
+					{item.from.name}
+				</span>
+				<span className={`q-chip is-${item.state}`}>
 					{STATE_LABEL[item.state]}
 					{item.state === "retrying" && item.attempt > 1
 						? ` (try ${item.attempt})`
@@ -245,6 +272,7 @@ function Row({ item }: { item: QueueItem }) {
 					{ago(item.createdAt, now)}
 				</span>
 			</div>
+			{item.detail && <p className="q-detail">{item.detail}</p>}
 			{draft === null ? (
 				<details className="q-body">
 					<summary title="Read full message">
@@ -284,7 +312,7 @@ function Row({ item }: { item: QueueItem }) {
 									className="q-btn"
 									onClick={() => setDraft(null)}
 								>
-									Don't save
+									Cancel
 								</button>
 								<button
 									type="button"
@@ -314,12 +342,17 @@ function Row({ item }: { item: QueueItem }) {
 						)}
 					{button(
 						"withdraw",
-						"Cancel",
+						"Remove",
 						item.canWithdraw,
 						item.why.withdraw,
 						() => void act("withdraw"),
 					)}
 				</div>
+			)}
+			{draft === null && whyNot && (
+				<p className="q-why" id={whyId}>
+					{whyNot}
+				</p>
 			)}
 		</li>
 	);

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ProveCancelled } from "../api/client.ts";
 import type { AgentModes, AgentRow } from "../api/types.ts";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
+import { apiErrorText } from "../lib/api-error.ts";
 import { toast } from "../lib/toast.ts";
 
 type Proposal = NonNullable<AgentModes["codexPlan"]>;
@@ -70,7 +71,7 @@ export function CodexPlan({
 			if (!(err instanceof ProveCancelled))
 				void toast("Could not start implementation", {
 					tone: "error",
-					description: err instanceof Error ? err.message : undefined,
+					description: apiErrorText(err, "ask for the implementation"),
 				});
 		}
 		setState("idle");

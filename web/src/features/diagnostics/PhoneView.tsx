@@ -11,11 +11,13 @@ import {
 	health,
 	type MachineRow,
 	passed,
+	plainCheck,
 	useDiagnostics,
 } from "./model.ts";
 import {
 	CheckBody,
 	CheckStatus,
+	DiagnosticsBar,
 	DiagnosticsListStatus,
 	DiagnosticsSkew,
 	FleetSummary,
@@ -23,24 +25,26 @@ import {
 	LevelIcon,
 	machineAnchor,
 	machineLine,
+	NoProblems,
 	passedLabel,
 	SelfBadge,
 	StatusIcon,
 	showMachine,
 	Text,
 	useNow,
+	useShown,
 } from "./parts.tsx";
 
-function Summary({ d }: { d: Diagnostics }) {
+function Summary({ d, machines }: { d: Diagnostics; machines: MachineRow[] }) {
 	const now = useNow();
-	if (!d.machines.length) return null;
+	if (!machines.length) return null;
 	return (
 		<GroupedList
 			title="Machines"
 			footer={<CheckStatus d={d} />}
 			className="diag-summary"
 		>
-			{d.machines.map((m) => {
+			{machines.map((m) => {
 				const h = health(m);
 				return (
 					<ListItem
@@ -132,7 +136,7 @@ function Machine({ m }: { m: MachineRow }) {
 							title={
 								<span className="diag-error">
 									<span className="diag-sr ds-sr">No report: </span>
-									{m.error}
+									{plainCheck(m.error)}
 								</span>
 							}
 						/>
@@ -214,16 +218,30 @@ function Machine({ m }: { m: MachineRow }) {
 }
 
 export function DiagnosticsPhoneView({ d }: { d: Diagnostics }) {
-	const { list, machines } = d;
+	const { list } = d;
+	const { shown, setShown, problems, machines } = useShown(d);
 	return (
-		<div className="diag diag-phone ds-stack pb-8 text-[var(--ds-text)]">
+		<div className="diag diag-phone ds-stack min-w-0 pb-8 text-[var(--ds-text)]">
 			<DiagnosticsListStatus list={list} inset />
-			<FleetSummary machines={machines} />
-			<Summary d={d} />
+			<FleetSummary machines={d.machines} />
+			<DiagnosticsBar
+				d={d}
+				shown={shown}
+				setShown={setShown}
+				problems={problems}
+				inset
+			/>
 			<DiagnosticsSkew d={d} inset />
-			{machines.map((m) => (
-				<Machine key={m.machineId} m={m} />
-			))}
+			{shown === "problems" && !machines.length ? (
+				<NoProblems onAll={() => setShown("all")} />
+			) : (
+				<>
+					<Summary d={d} machines={machines} />
+					{machines.map((m) => (
+						<Machine key={m.machineId} m={m} />
+					))}
+				</>
+			)}
 		</div>
 	);
 }

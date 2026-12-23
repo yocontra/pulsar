@@ -15,6 +15,9 @@ import type {
 	CommandEntry,
 } from "../../api/types.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { Select } from "../../components/ui/select.tsx";
+import { ErrorState } from "../../components/ui/states.tsx";
+import { apiErrorText } from "../../lib/api-error.ts";
 import {
 	ComposerListbox,
 	useComposerAutocomplete,
@@ -46,6 +49,7 @@ import {
 	switchMode,
 	toggleYolo,
 	workModes,
+	YOLO_EFFECT,
 } from "./data.ts";
 import "./slash.css";
 
@@ -60,10 +64,12 @@ const SOURCE: Record<CommandEntry["source"], string> = {
 	agent: "Agent",
 };
 
+// A tag marks the exception: a built-in command has none.
 function Badge({ c }: { c: CommandEntry }) {
+	if (c.source === "builtin" && !c.skill) return null;
 	return (
 		<span
-			className={`flex-none px-1.5 rounded-[4px] text-[11px] leading-[18px] ${
+			className={`slash-item-tag flex-none px-1.5 rounded-[4px] text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] ${
 				c.source === "plugin"
 					? "bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)]"
 					: "bg-muted text-muted-foreground"
@@ -89,7 +95,8 @@ function useCatalog(agent: CommandAgent | null | undefined, want: boolean) {
 		agent?.capabilities?.controlsRevision ?? agent?.controlsRevision;
 	const capabilities = `${revision}/${agent?.capabilities?.commands}/${agent?.capabilities?.skills}/${agent?.status}/${agent?.model ?? ""}`;
 	const [cat, setCat] = useState<CommandCatalog | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<{ error: unknown } | null>(null);
+	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
 		if (!agentId || !want) return;
 		let live = true;
@@ -99,13 +106,20 @@ function useCatalog(agent: CommandAgent | null | undefined, want: boolean) {
 				setCat(c);
 				setError(null);
 			},
-			(e: unknown) => live && setError((e as Error).message),
+			(e: unknown) => live && setError({ error: e }),
 		);
 		return () => {
 			live = false;
 		};
-	}, [agentId, capabilities, want]);
-	return { cat: cat?.agentId === agentId ? cat : null, error };
+	}, [agentId, capabilities, want, attempt]);
+	return {
+		cat: cat?.agentId === agentId ? cat : null,
+		error,
+		retry: () => {
+			setError(null);
+			setAttempt((n) => n + 1);
+		},
+	};
 }
 
 const MENU_ID = "composer-slash";
@@ -113,7 +127,7 @@ const MENU_ID = "composer-slash";
 function SlashMenuImpl(p: ComposerSlotProps) {
 	const agent = composerCommandAgent(p.target, p.viaParent);
 	const [text, setText] = useState("");
-	const { cat, error } = useCatalog(agent, text.startsWith("/"));
+	const { cat, error, retry } = useCatalog(agent, text.startsWith("/"));
 	const query =
 		p.textarea.current &&
 		p.textarea.current.selectionStart === p.textarea.current.selectionEnd
@@ -174,7 +188,7 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 			<div className="slash-note" data-testid="slash-note">
 				<TerminalIcon aria-hidden="true" />
 				{choices && choices.length > 0 ? (
-					<select
+					<Select
 						aria-label={`Argument for ${name}`}
 						value={line.slice(name.length).trim()}
 						onChange={(event) => {
@@ -196,19 +210,20 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 								{command?.currentArgument === choice.value && " (current)"}
 							</option>
 						))}
-					</select>
+					</Select>
 				) : (
 					<span>
 						{asText
 							? "Sends as a message."
 							: cat && !cat.runnable
-								? `Can't run commands here: ${cat.reason ?? "unsupported"}`
-								: `Runs ${line.split(" ")[0]} in ${agent.name}'s session (Prove Human).`}
+								? (cat.reason ??
+									"This agent does not take commands from Pulsar.")
+								: `Runs ${line.split(" ")[0]} in ${agent.name}'s session.`}
 					</span>
 				)}
 				<button
 					type="button"
-					className="link"
+					className="link slash-note-action"
 					onMouseDown={(e) => e.preventDefault()}
 					onClick={() => {
 						p.draft.asText.value = !asText;
@@ -230,12 +245,20 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 			listRef={listRef}
 		>
 			{cat && !cat.runnable && (
-				<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[12px]">
+				<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[length:var(--ds-text-caption)] [overflow-wrap:anywhere]">
 					{cat.reason ?? "Pulsar can't run commands for this agent."}
 				</p>
 			)}
 			{error ? (
-				<p className="m-0 p-2 text-muted-foreground text-[12px]">{error}</p>
+				// biome-ignore lint/a11y/noStaticElementInteractions: keeps the focus in the message field, so the menu stays open; the button inside takes the click.
+				<div onMouseDown={(e) => e.preventDefault()}>
+					<ErrorState
+						inline
+						what="load commands"
+						error={error.error}
+						onRetry={retry}
+					/>
+				</div>
 			) : !cat ? (
 				<ContentSkeleton
 					layout="rows"
@@ -243,8 +266,8 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 					label="Loading commands"
 				/>
 			) : !items.length ? (
-				<p className="m-0 p-2 text-muted-foreground text-[12px]">
-					No matching commands.
+				<p className="m-0 p-2 text-muted-foreground text-[length:var(--ds-text-caption)]">
+					{query ? "No matching commands." : "No commands for this agent."}
 				</p>
 			) : (
 				items.map((c, i) => (
@@ -262,13 +285,16 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 						}}
 						onMouseEnter={() => setActive(i)}
 					>
-						<span className="flex-none font-mono font-medium">/{c.name}</span>
-						{c.args && (
-							<span className="flex-none text-[var(--ds-text-3)] font-mono">
-								{c.args}
-							</span>
-						)}
-						<span className="flex-1 text-[var(--ds-text-3)] ds-ellipsis">
+						<span className="slash-item-head">
+							<span className="font-mono font-medium">/{c.name}</span>
+							{c.args && (
+								<span className="text-[var(--ds-text-3)] font-mono">
+									{" "}
+									{c.args}
+								</span>
+							)}
+						</span>
+						<span className="slash-item-desc">
 							{needsTerminal(c)
 								? c.terminalOnly
 									? "Run this command in the agent’s terminal"
@@ -351,7 +377,7 @@ function CommandSheet({
 	useEffect(() => {
 		void import("./sheet.tsx").then(setSheet);
 	}, []);
-	const { cat, error } = useCatalog(agent, true);
+	const { cat, error, retry } = useCatalog(agent, true);
 	if (!Sheet) return null;
 	const recent = cat ? recentFor(cat.harness) : [];
 	const items = cat ? rankCommands(cat.commands, q, recent) : [];
@@ -364,6 +390,7 @@ function CommandSheet({
 			onQuery={setQ}
 			cat={cat}
 			error={error}
+			onRetry={retry}
 			items={items}
 			recent={q ? [] : items.filter((c) => recent.includes(c.name))}
 			onInsert={onInsert}
@@ -552,7 +579,7 @@ function ModeChipImpl(p: ComposerSlotProps) {
 			className={`composer-chip mode-chip${m.live || !m.modes.length ? "" : " is-stale"}${m.current === "plan" ? " is-plan" : ""}${m.nativeYolo || (yolo && m.canYolo) ? " is-yolo" : ""}`}
 			aria-haspopup="menu"
 			aria-expanded={menu}
-			aria-label={title}
+			aria-label={label === "Permissions" ? title : `Mode: ${title}`}
 			title={title}
 			disabled={busy}
 			data-testid="mode-chip"
@@ -579,8 +606,13 @@ function ModeChipImpl(p: ComposerSlotProps) {
 	const root = p.textarea.current?.closest<HTMLElement>(".composer");
 	const docked = (el: ReactNode) => (root ? createPortal(el, root) : el);
 	return (
-		<div className="relative" ref={box}>
+		<div className="relative composer-opt" ref={box}>
 			{goal}
+			{label !== "Permissions" && (
+				<span className="composer-opt-label" aria-hidden="true">
+					Mode
+				</span>
+			)}
 			{chip}
 			{menu &&
 				docked(
@@ -592,17 +624,17 @@ function ModeChipImpl(p: ComposerSlotProps) {
 						data-testid="mode-menu"
 					>
 						{detail && (
-							<p className="m-0 p-2 text-muted-foreground text-[12px]">
+							<p className="m-0 p-2 text-muted-foreground text-[length:var(--ds-text-caption)]">
 								{detail}
 							</p>
 						)}
 						{m.modes.length > 0 && !m.canSwitch && (
-							<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[12px]">
+							<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[length:var(--ds-text-caption)]">
 								{m.reason}
 							</p>
 						)}
 						{m.modes.length > 0 && m.canSwitch && m.note && (
-							<p className="m-0 p-2 text-muted-foreground text-[12px]">
+							<p className="m-0 p-2 text-muted-foreground text-[length:var(--ds-text-caption)]">
 								{m.note}
 							</p>
 						)}
@@ -629,7 +661,7 @@ function ModeChipImpl(p: ComposerSlotProps) {
 									{modeOptionLabel(m, x.label)}
 								</span>
 								{x.hint && (
-									<span className="col-start-2 text-muted-foreground text-[11px]">
+									<span className="col-start-2 text-muted-foreground text-[length:var(--ds-text-caption)]">
 										{x.hint}
 									</span>
 								)}
@@ -661,10 +693,8 @@ function ModeChipImpl(p: ComposerSlotProps) {
 										{yolo && <CheckIcon aria-hidden="true" />}
 									</span>
 									<span className="mode-label">YOLO</span>
-									<span className="col-start-2 text-muted-foreground text-[11px]">
-										{yolo
-											? "Turn off YOLO"
-											: "Allow tools to run without asking"}
+									<span className="col-start-2 text-muted-foreground text-[length:var(--ds-text-caption)]">
+										{yolo ? "Turn off YOLO" : YOLO_EFFECT}
 									</span>
 								</button>
 							</>
@@ -742,13 +772,13 @@ function ModelChip({
 			);
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
-				showToast((e as Error).message, "warn");
+				showToast(apiErrorText(e, "change the model"), "warn");
 		} finally {
 			setPending(false);
 		}
 	}
 	const why = busy ? "Wait for this turn to finish." : error;
-	return (
+	const picker = (
 		<Picker
 			label="Model"
 			variant="model"
@@ -766,10 +796,7 @@ function ModelChip({
 				...o,
 				disabled: !!why,
 				why,
-				sub:
-					o.label === o.value || o.value.includes(" --effort ")
-						? undefined
-						: o.value,
+				keywords: o.value,
 			}))}
 			extra={
 				why && options.length
@@ -779,6 +806,16 @@ function ModelChip({
 			onOpen={load}
 			onChange={choose}
 		/>
+	);
+	return mobile ? (
+		picker
+	) : (
+		<span className="composer-opt">
+			<span className="composer-opt-label" aria-hidden="true">
+				Model
+			</span>
+			{picker}
+		</span>
 	);
 }
 

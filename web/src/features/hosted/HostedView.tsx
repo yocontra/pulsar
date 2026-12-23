@@ -12,9 +12,9 @@ import type {
 	HostedReport,
 } from "../../../../src/hosted/wire.ts";
 import { request } from "../../api/client.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
 import { queryClient } from "../../data/hooks.ts";
+import { ErrorState, LoadingRows, PageHeader, Select } from "../../ds/index.ts";
 import { sentence } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import {
@@ -98,7 +98,7 @@ function taskTone(status: string) {
 }
 
 const BADGE_CLS =
-	"px-[0.4rem] py-[0.15rem] rounded-[var(--ds-radius-sm)] bg-(--ds-surface-2) text-(--ds-text-2) text-(length:--ds-text-caption)";
+	"px-(--ds-space-2) py-(--ds-space-1) rounded-[var(--ds-radius-sm)] bg-(--ds-surface-2) text-(--ds-text-2) text-(length:--ds-text-caption)";
 
 function TaskRow({
 	expanded,
@@ -141,8 +141,8 @@ function TaskRow({
 					if (event.currentTarget.open) setHasOpened(true);
 				}}
 			>
-				<summary className="flex flex-wrap items-center gap-x-[0.65rem] gap-y-[0.4rem] min-h-[2.75rem] px-[0.2rem] py-[0.65rem] hover:bg-(--ds-surface-hover)">
-					<span className="grid flex-1 basis-36 gap-[0.15rem] min-w-0">
+				<summary className="flex flex-wrap items-center gap-x-(--ds-space-3) gap-y-(--ds-space-2) min-h-(--ds-hit) px-(--ds-space-1) py-(--ds-space-3) hover:bg-(--ds-surface-hover)">
+					<span className="grid flex-1 basis-36 gap-(--ds-space-1) min-w-0">
 						<strong className="font-[620]">{task.title}</strong>
 						{task.context && (
 							<span className="text-(--ds-text-2) text-(length:--ds-text-secondary)">
@@ -150,7 +150,7 @@ function TaskRow({
 							</span>
 						)}
 					</span>
-					<span className="flex flex-wrap gap-[0.3rem]">
+					<span className="flex flex-wrap gap-(--ds-space-1) min-w-0">
 						{task.status && (
 							<span
 								className={`${BADGE_CLS}${taskTone(task.status) === "active" ? " text-(--ds-busy-text)" : ""}`}
@@ -167,12 +167,8 @@ function TaskRow({
 					</span>
 					<ChevronDownIcon className="hosted-chevron" aria-hidden="true" />
 				</summary>
-				<div className="grid justify-items-start gap-[0.55rem] p-[0.7rem] mb-2 rounded-[var(--ds-radius-md)] bg-(--ds-surface-2) [&_dl]:m-0 [&_dl]:grid [&_dl]:gap-[0.4rem] [&_dl]:w-full [&_dd]:m-0 [&_dd]:min-w-0">
+				<div className="grid justify-items-start gap-(--ds-space-2) p-(--ds-space-3) mb-2 rounded-[var(--ds-radius-md)] bg-(--ds-surface-2) [&_dl]:m-0 [&_dl]:grid [&_dl]:gap-(--ds-space-2) [&_dl]:w-full [&_dd]:m-0 [&_dd]:min-w-0">
 					<dl>
-						<div>
-							<dt>Task ID</dt>
-							<dd>{task.id}</dd>
-						</div>
 						{task.updatedAt !== null && (
 							<div>
 								<dt>Updated</dt>
@@ -190,7 +186,7 @@ function TaskRow({
 												·{" "}
 												{
 													{
-														reachable: "Current",
+														reachable: "Up to date",
 														stale: "Last known",
 														offline: "Offline",
 														unavailable: "Unavailable",
@@ -228,12 +224,12 @@ function ProviderSources({
 	machines: Map<string, Machine>;
 }) {
 	return (
-		<details className="mt-[0.55rem] border-t border-(--ds-border)">
-			<summary className="flex items-center gap-[0.4rem] min-h-[2.75rem] font-semibold">
+		<details className="mt-(--ds-space-2) border-t border-(--ds-border)">
+			<summary className="flex items-center gap-(--ds-space-2) min-h-(--ds-hit) font-semibold">
 				Connections{" "}
 				<ChevronDownIcon className="hosted-chevron" aria-hidden="true" />
 			</summary>
-			<ul className="m-0 p-0 list-none grid gap-[0.4rem]">
+			<ul className="m-0 p-0 list-none grid gap-(--ds-space-2)">
 				{[...machines.values()].map((m) => {
 					const o = observations.find(
 						(observation) => observation.machineId === m.machineId,
@@ -255,7 +251,7 @@ function ProviderSources({
 					return (
 						<li
 							key={m.machineId}
-							className="grid gap-[0.15rem] p-[0.55rem] rounded-[var(--ds-radius-md)] bg-(--ds-surface-2) [&_:is(span,small)]:text-(--ds-text-2)"
+							className="grid gap-(--ds-space-1) p-(--ds-space-2) rounded-[var(--ds-radius-md)] bg-(--ds-surface-2) [&_:is(span,small)]:text-(--ds-text-2)"
 						>
 							<strong>{m.name}</strong>
 							<span>{label}</span>
@@ -266,7 +262,7 @@ function ProviderSources({
 					);
 				})}
 				{!machines.size && (
-					<li className="grid gap-[0.15rem] p-[0.55rem] rounded-[var(--ds-radius-md)] bg-(--ds-surface-2)">
+					<li className="grid gap-(--ds-space-1) p-(--ds-space-2) rounded-[var(--ds-radius-md)] bg-(--ds-surface-2)">
 						No machines reported hosted status.
 					</li>
 				)}
@@ -299,6 +295,14 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 	const refresh = () => {
 		void query.refetch();
 	};
+	const reload = () => {
+		forceRefresh.current = true;
+		void queryClient.refetchQueries({
+			queryKey: ["hosted-task"],
+			type: "active",
+		});
+		return query.refetch();
+	};
 	const machines = new Map(report?.machines.map((m) => [m.machineId, m]));
 	const canWrite = !!report && !query.isError;
 	const needle = search.trim().toLowerCase();
@@ -327,57 +331,67 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 	}
 
 	return (
-		<div className="hosted-view grid content-start gap-[0.9rem] max-w-[75rem] mx-auto px-[clamp(0.75rem,3vw,1.25rem)] pt-4 pb-6 text-(--ds-text) text-(length:--ds-text-body)">
-			<div className="hosted-toolbar flex flex-wrap gap-[0.45rem] items-center">
-				<label className="flex flex-1 basis-56 max-[480px]:basis-full items-center gap-[0.45rem] min-w-0 ps-[0.65rem] bg-(--ds-surface) border border-(--ds-border) rounded-[var(--ds-radius-lg)]">
-					<SearchIcon aria-hidden="true" />
-					<input
-						className="w-full border-0 bg-transparent text-inherit [font:inherit] py-[0.55rem] pe-[0.55rem] ps-0"
-						type="search"
-						aria-label="Search hosted tasks"
-						placeholder="Search tasks"
-						value={search}
-						onChange={(event) => setSearch(event.target.value)}
+		<div className="hosted-view grid grid-cols-[minmax(0,1fr)] min-w-0 content-start gap-(--ds-space-4) max-w-[75rem] mx-auto px-[clamp(0.75rem,3vw,1.25rem)] pt-4 pb-6 text-(--ds-text) text-(length:--ds-text-body)">
+			{report && (
+				<div className="hosted-toolbar flex flex-wrap gap-(--ds-space-2) items-center">
+					<label className="flex flex-1 basis-56 max-[480px]:basis-full items-center gap-(--ds-space-2) min-w-0 ps-(--ds-space-3) bg-(--ds-surface) border border-(--ds-border) rounded-[var(--ds-radius-lg)]">
+						<SearchIcon aria-hidden="true" />
+						<input
+							className="w-full border-0 bg-transparent text-inherit [font:inherit] py-(--ds-space-2) pe-(--ds-space-2) ps-0"
+							type="search"
+							aria-label="Search hosted tasks"
+							placeholder="Search tasks"
+							value={search}
+							onChange={(event) => setSearch(event.target.value)}
+						/>
+					</label>
+					<Select
+						wrapClassName="max-[480px]:flex-1 min-w-0"
+						aria-label="Filter by provider"
+						value={filter}
+						onChange={(event) =>
+							setFilter(event.currentTarget.value as typeof filter)
+						}
+						options={[
+							{ value: "all", label: "All providers" },
+							...providerIds.map((id) => ({
+								value: id,
+								label: providers[id].name,
+							})),
+						]}
 					/>
-				</label>
-				<select
-					className="max-[480px]:flex-1"
-					aria-label="Filter by provider"
-					value={filter}
-					onChange={(event) => setFilter(event.target.value as typeof filter)}
-				>
-					<option value="all">All providers</option>
-					{providerIds.map((id) => (
-						<option key={id} value={id}>
-							{providers[id].name}
-						</option>
-					))}
-				</select>
-				<Btn
-					cls="hosted-button"
-					onClick={() => {
-						forceRefresh.current = true;
-						refresh();
-						void queryClient.refetchQueries({
-							queryKey: ["hosted-task"],
-							type: "active",
-						});
-					}}
-					disabled={query.isFetching}
-				>
-					<RefreshCwIcon aria-hidden="true" />{" "}
-					{query.isFetching ? "Refreshing…" : "Refresh"}
-				</Btn>
-			</div>
-			<HostedReceipts />
-			{query.isPending && <ContentSkeleton label="Loading hosted agents" />}
-			{query.isError && (
-				<HostedNote tone="issue">
-					{report
-						? "Showing saved tasks with actions paused until the next successful refresh."
-						: "Refresh to load hosted agents again."}
-				</HostedNote>
+					<Btn
+						cls="ds-btn"
+						onClick={() => void reload()}
+						disabled={query.isFetching}
+					>
+						<RefreshCwIcon aria-hidden="true" />{" "}
+						{query.isFetching ? "Refreshing…" : "Refresh"}
+					</Btn>
+				</div>
 			)}
+			<HostedReceipts />
+			{query.isPending && <LoadingRows rows={4} label="Loading hosted tasks" />}
+			{query.isError &&
+				(report ? (
+					<HostedNote tone="issue">
+						Couldn’t refresh hosted tasks. These are saved tasks. Actions are
+						paused until a refresh works.
+					</HostedNote>
+				) : (
+					<>
+						<ErrorState
+							what="load hosted tasks"
+							error={query.error}
+							onRetry={reload}
+						/>
+						<p className="hosted-about">
+							This page shows cloud tasks from{" "}
+							{providerIds.map((id) => providers[id].name).join(", ")} that your
+							machines can read.
+						</p>
+					</>
+				))}
 			{report &&
 				providerIds.map((provider) => {
 					const observations = report.providers.filter(
@@ -410,17 +424,17 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 					const stale = observations.some((o) => o.state === "stale");
 					return (
 						<section
-							className="min-w-0 px-4 py-[0.95rem] border border-(--ds-border) rounded-[var(--ds-radius-lg)] bg-(--ds-surface) shadow-(--ds-shadow-xs,0_1px_2px_rgba(0,0,0,0.04)) [overflow-wrap:anywhere]"
+							className="min-w-0 px-4 py-(--ds-space-4) border border-(--ds-border) rounded-[var(--ds-radius-lg)] bg-(--ds-surface) shadow-(--ds-shadow-xs,0_1px_2px_rgba(0,0,0,0.04)) [overflow-wrap:anywhere]"
 							key={provider}
 							hidden={filter !== "all" && filter !== provider}
 							aria-label={providers[provider].name}
 						>
-							<header className="flex items-center gap-[0.55rem] mb-[0.65rem]">
+							<header className="flex items-center gap-(--ds-space-2) mb-(--ds-space-3) min-w-0">
 								<CloudIcon
-									className="box-content w-[1.1rem] h-[1.1rem] p-[0.45rem] rounded-[var(--ds-radius-md)] text-(--ds-accent-text) bg-(--ds-accent-soft)"
+									className="box-content w-[1.1rem] h-[1.1rem] p-(--ds-space-2) rounded-[var(--ds-radius-md)] text-(--ds-text-2) bg-(--ds-surface-2)"
 									aria-hidden="true"
 								/>
-								<div>
+								<div className="min-w-0">
 									<h2 className="m-0 text-(length:--ds-text-title3) font-[650]">
 										{providers[provider].name}
 									</h2>
@@ -439,7 +453,7 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 								machines={canWrite ? available : []}
 								onAccepted={refresh}
 							/>
-							<ul className="m-0 p-0 list-none not-empty:mt-[0.65rem]">
+							<ul className="m-0 p-0 list-none not-empty:mt-(--ds-space-3)">
 								{items.map((task) => (
 									<TaskRow
 										expanded={
@@ -461,7 +475,7 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 										? "No tasks match your search."
 										: available.length
 											? "No recent tasks."
-											: "No task list available."}
+											: `No machine is connected to ${providers[provider].name}. Connect it on a machine to see its tasks here.`}
 								</p>
 							)}
 							{canWrite &&
@@ -477,7 +491,7 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 									return (
 										<div key={key}>
 											<Btn
-												cls="hosted-button"
+												cls="ds-btn"
 												disabled={!!loading}
 												onClick={() => void older(source, cursor)}
 											>
@@ -486,7 +500,9 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 													: `Load older tasks from ${machine.name}`}
 											</Btn>
 											{pageError === key && (
-												<p role="status">Try loading older tasks again.</p>
+												<p role="alert">
+													Couldn’t load older tasks. Try again.
+												</p>
 											)}
 										</div>
 									);
@@ -504,10 +520,8 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 
 export function HostedDesktop({ params }: PageProps) {
 	return (
-		<main className="min-h-0 overflow-auto [container-type:inline-size]">
-			<h1 className="max-w-[75rem] mt-5 mx-auto mb-0 px-5 text-[length:var(--ds-text-title1)] font-[650]">
-				Hosted agents
-			</h1>
+		<main className="min-h-0 min-w-0 overflow-x-hidden overflow-y-auto [container-type:inline-size]">
+			<PageHeader title="Hosted tasks" className="hosted-head" />
 			<HostedView key={JSON.stringify(params)} params={params} />
 		</main>
 	);

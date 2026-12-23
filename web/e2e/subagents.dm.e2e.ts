@@ -146,7 +146,6 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 	request,
 	context,
 }) => {
-	const phone = isPhone();
 	const id = `${await agentId(request, "name=apparish-auth")}/sub:a1explore`;
 	await resetPasskeys(request);
 	await page.route("**/api/v1/subagents/*", async (r) => {
@@ -183,11 +182,11 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 		.click();
 	await page
 		.getByRole("button", {
-			name: phone ? "Stop Turn" : "Stop this turn",
+			name: "Stop this turn",
 			exact: true,
 		})
 		.click();
-	const proof = page.getByRole("dialog", { name: "Prove Human" });
+	const proof = page.getByRole("dialog", { name: "Confirm it's you" });
 	await proof.getByRole("button", { name: /^Prove with/ }).click();
 	await expect(proof).toBeHidden();
 	try {
@@ -248,9 +247,10 @@ test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
 		).toContainText("4 subagents");
 		return;
 	}
+	// The tree opens the project of the open agent by itself. A click on the
+	// chevron before that would close it again.
 	const app = page.locator('[data-node="m:studio/p:apparish"]');
-	if ((await app.getAttribute("aria-expanded")) !== "true")
-		await app.locator(".chev").click();
+	await expect(app).toHaveAttribute("aria-expanded", "true");
 	const toggle = page.locator(`[data-subs="${auth}"]`);
 	await expect(toggle).toHaveText("1 running subagent");
 	await toggle.click();

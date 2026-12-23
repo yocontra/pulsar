@@ -15,7 +15,16 @@
 	}
 }
 .m-composer .slash-note {
+	@apply flex-wrap;
 	padding: 0 2px 6px;
+	font-size: var(--ds-text-footnote);
+	span {
+		@apply [overflow-wrap:anywhere];
+	}
+	.slash-note-action {
+		@apply inline-flex items-center justify-center px-3 rounded-full no-underline bg-[var(--ds-surface-3)] text-[var(--ds-text)];
+		min-height: var(--ds-hit);
+	}
 }
 
 .mode-chip {
@@ -35,13 +44,13 @@
 	@apply text-[var(--ds-danger-text)] font-semibold;
 }
 .mode-menu {
-	@apply absolute left-0 z-40 min-w-60 p-1 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)];
+	@apply absolute left-0 z-40 min-w-60 max-w-[min(24rem,calc(100vw-24px))] p-1 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)];
 	bottom: calc(100% + 6px);
 	box-shadow: var(--ds-shadow-md);
 }
 .mode-item {
 	@apply grid items-center gap-x-1.5 w-full border-0 rounded-md bg-transparent text-xs text-left cursor-pointer text-[var(--ds-text)];
-	grid-template-columns: 16px 1fr;
+	grid-template-columns: 16px minmax(0, 1fr);
 	padding: 6px 8px;
 	&:hover:not(:disabled) {
 		background: var(--ds-surface-hover);
@@ -123,7 +132,7 @@
 }
 
 .session-goal {
-	@apply mb-1.5 rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface-hover)] text-[var(--ds-text)] text-[13px];
+	@apply mb-1.5 min-w-0 rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface-hover)] text-[var(--ds-text)] text-[length:var(--ds-text-secondary)];
 	summary {
 		@apply flex items-center gap-1.5 px-2.5 min-h-10 cursor-pointer list-none;
 		&::-webkit-details-marker {
@@ -133,7 +142,7 @@
 			@apply size-4 shrink-0;
 		}
 		> span {
-			@apply flex-1;
+			@apply flex-1 min-w-0 truncate;
 		}
 		> strong {
 			@apply text-xs font-semibold;
@@ -162,7 +171,7 @@
 		overflow-wrap: anywhere;
 	}
 	small {
-		@apply text-[11px] tabular-nums text-[var(--ds-text-3)];
+		@apply text-[length:var(--ds-text-caption)] tabular-nums text-[var(--ds-text-3)];
 	}
 	progress {
 		@apply block my-2 w-full h-1;

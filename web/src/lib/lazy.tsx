@@ -149,7 +149,7 @@ function LoadFailed({
 					if (!off || (await reachable())) reloadApp();
 				}}
 			>
-				{phone ? "Try Again" : "Retry"}
+				{phone ? "Try again" : "Retry"}
 			</button>
 			{layer && (
 				<CloseX

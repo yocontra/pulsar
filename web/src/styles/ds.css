@@ -540,3 +540,412 @@
 		}
 	}
 }
+
+/* Shared parts (web/DESIGN.md "Shared parts"). Every part can shrink:
+   min-width 0, and text wraps or truncates, so no part makes its parent
+   scroll sideways. Sizes come from tokens, so the phone gets rem type and
+   44 pt targets from [data-platform="phone"]. */
+@layer components {
+	[data-platform="phone"] .ds-btn {
+		min-height: var(--ds-hit);
+	}
+	a.ds-btn {
+		text-decoration: none;
+	}
+
+	.ds-head {
+		display: flex;
+		align-items: center;
+		gap: var(--ds-space-2);
+		min-width: 0;
+		min-height: max(48px, var(--ds-hit));
+		padding: var(--ds-space-2) var(--ds-space-4);
+		border-bottom: 1px solid var(--ds-border);
+		background: var(--ds-surface);
+		color: var(--ds-text);
+	}
+	.ds-head-titles {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.ds-head-title {
+		margin: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font:
+			var(--ds-weight-semibold) var(--ds-text-headline) / 1.3
+			var(--ds-font-sans);
+	}
+	.ds-head-sub {
+		margin: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--ds-text-3);
+		font-size: var(--ds-text-footnote);
+		line-height: var(--ds-text-footnote-lh);
+	}
+	.ds-head-actions {
+		display: flex;
+		flex: 0 1 auto;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--ds-space-2);
+		min-width: 0;
+	}
+	.ds-head-btn {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: max(28px, var(--ds-hit));
+		height: max(28px, var(--ds-hit));
+		padding: 0;
+		border: 0;
+		border-radius: var(--ds-radius-md);
+		background: transparent;
+		color: var(--ds-text-2);
+		cursor: pointer;
+		& > svg {
+			width: 18px;
+			height: 18px;
+		}
+		&:hover {
+			background: var(--ds-surface-hover);
+			color: var(--ds-text);
+		}
+		&:first-child {
+			margin-inline-start: calc(var(--ds-space-2) * -1);
+		}
+		&:last-child {
+			margin-inline-end: calc(var(--ds-space-2) * -1);
+		}
+	}
+
+	.ds-section-head {
+		display: flex;
+		align-items: center;
+		gap: var(--ds-space-2);
+		min-width: 0;
+		min-height: 28px;
+		margin: var(--ds-space-4) 0 var(--ds-space-2);
+	}
+	.ds-section-title {
+		flex: 0 1 auto;
+		min-width: 0;
+		margin: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--ds-text-2);
+		font:
+			var(--ds-weight-semibold) var(--ds-text-secondary) /
+			var(--ds-text-secondary-lh) var(--ds-font-sans);
+	}
+	.ds-section-count {
+		flex: none;
+		color: var(--ds-text-3);
+		font-size: var(--ds-text-caption);
+	}
+	.ds-section-actions {
+		display: flex;
+		flex: 0 1 auto;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		align-items: center;
+		gap: var(--ds-space-2);
+		min-width: 0;
+		margin-inline-start: auto;
+	}
+
+	.ds-seg {
+		display: inline-flex;
+		max-width: 100%;
+		min-width: 0;
+		padding: 2px;
+		gap: 2px;
+		border-radius: 9px;
+		background: var(--ds-surface-3);
+		vertical-align: middle;
+		&.is-full {
+			display: flex;
+			width: 100%;
+		}
+	}
+	.ds-seg-item {
+		position: relative;
+		display: inline-flex;
+		flex: 0 1 auto;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-width: 0;
+		min-height: 26px;
+		padding: 0 12px;
+		border: 0;
+		border-radius: 7px;
+		background: transparent;
+		color: var(--ds-text-2);
+		cursor: pointer;
+		font:
+			var(--ds-weight-medium) var(--ds-text-secondary) / 1.2 var(--ds-font-sans);
+		.ds-seg.is-full > & {
+			flex: 1 1 0;
+		}
+		&[aria-checked="true"],
+		&[aria-selected="true"] {
+			background: var(
+				--p-seg-on,
+				light-dark(var(--ds-surface), rgba(255, 255, 255, 0.16))
+			);
+			box-shadow: var(--ds-shadow-xs);
+			color: var(--ds-text);
+			font-weight: var(--ds-weight-semibold);
+		}
+		&:disabled {
+			opacity: 0.5;
+			cursor: not-allowed;
+		}
+		&:focus-visible {
+			outline: 2px solid var(--ds-focus);
+			outline-offset: 1px;
+		}
+	}
+	.ds-seg-label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.ds-seg-count {
+		flex: none;
+		color: var(--ds-text-2);
+		font-size: var(--ds-text-caption);
+		font-weight: var(--ds-weight-medium);
+		/* The chosen segment is lighter in dark mode: grey text fails AA there. */
+		[aria-checked="true"] > &,
+		[aria-selected="true"] > & {
+			color: inherit;
+		}
+	}
+	[data-platform="phone"] .ds-seg-item {
+		min-height: 36px;
+		padding: 0 10px;
+		/* 36 pt drawn, 44 pt to touch. */
+		&::after {
+			content: "";
+			position: absolute;
+			inset: calc((var(--ds-hit) - 36px) / -2) 0;
+		}
+	}
+
+	.ds-select {
+		position: relative;
+		display: inline-flex;
+		max-width: 100%;
+		min-width: 0;
+		vertical-align: middle;
+	}
+	.ds-select-control {
+		width: 100%;
+		min-width: 0;
+		min-height: max(30px, var(--ds-hit));
+		padding: 0 28px 0 10px;
+		overflow: hidden;
+		border: 1px solid var(--ds-control-border, var(--ds-border-strong));
+		border-radius: var(--ds-radius-md);
+		background: var(--ds-control, var(--ds-surface));
+		color: var(--ds-text);
+		cursor: pointer;
+		font:
+			var(--ds-weight-medium) var(--ds-text-secondary) / 1.2 var(--ds-font-sans);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		appearance: none;
+		&:hover:not(:disabled) {
+			background: var(--ds-control-hover, var(--ds-surface-hover));
+		}
+		&:focus-visible {
+			outline: 2px solid var(--ds-focus);
+			outline-offset: 1px;
+		}
+		&:disabled {
+			opacity: 0.5;
+			cursor: not-allowed;
+		}
+	}
+	/* 16 px or more, or iOS zooms the page when the control gets focus. */
+	[data-platform="phone"] .ds-select-control {
+		font-size: max(16px, var(--ds-text-body));
+		font-weight: 400;
+	}
+	.ds-select-arrow {
+		position: absolute;
+		top: 50%;
+		right: 9px;
+		width: 14px;
+		height: 14px;
+		transform: translateY(-50%);
+		color: var(--ds-text-3);
+		pointer-events: none;
+	}
+
+	.ds-state {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: var(--ds-space-3);
+		min-width: 0;
+		padding: var(--ds-space-8) var(--ds-space-4);
+		color: var(--ds-text-2);
+		text-align: center;
+		&.is-inline {
+			flex-flow: row wrap;
+			justify-content: space-between;
+			padding: var(--ds-space-2) var(--ds-space-3);
+			border-radius: var(--ds-radius-md);
+			background: var(--ds-danger-soft);
+			color: var(--ds-danger-text);
+			text-align: start;
+			& > .ds-state-text {
+				flex: 1 1 12em;
+				max-width: none;
+			}
+		}
+		& > .ds-btn {
+			flex: none;
+			max-width: 100%;
+		}
+	}
+	.ds-state-icon {
+		display: grid;
+		place-items: center;
+		color: var(--ds-text-3);
+		& > svg {
+			width: 28px;
+			height: 28px;
+		}
+	}
+	.ds-state-title {
+		margin: 0;
+		color: var(--ds-text);
+		font:
+			var(--ds-weight-semibold) var(--ds-text-title3) / 1.25 var(--ds-font-sans);
+		overflow-wrap: anywhere;
+	}
+	.ds-state-text {
+		min-width: 0;
+		max-width: 44ch;
+		margin: 0;
+		font-size: var(--ds-text-body);
+		line-height: var(--ds-text-body-lh);
+		overflow-wrap: anywhere;
+	}
+	.ds-not-found {
+		flex: 1;
+		width: 100%;
+		min-height: min(60vh, 420px);
+	}
+
+	.ds-loading-rows {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.ds-loading-row {
+		display: flex;
+		align-items: center;
+		gap: var(--ds-space-3);
+		min-width: 0;
+		min-height: max(44px, var(--ds-hit));
+		padding: var(--ds-space-2) var(--ds-space-4);
+	}
+	.ds-loading-avatar {
+		flex: none;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--ds-radius-md);
+	}
+	.ds-loading-text {
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.ds-conn-notice {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: var(--ds-space-2);
+		min-width: 0;
+		min-height: 28px;
+		padding: 0 var(--ds-space-3);
+		border-bottom: 1px solid var(--ds-border);
+		background: var(--ds-surface-2);
+		color: var(--ds-text-2);
+		font: var(--ds-weight-semibold) 12px / 1.2 var(--ds-font-sans);
+	}
+	/* The app strip (.offline-notice in app.css) is fixed and ignores the
+	   pointer, so it never blocks what is near it. Keep that; make it neutral
+	   and opaque, and let only the retry control take the pointer. */
+	.offline-notice.ds-conn-notice {
+		background: var(--ds-surface-2);
+		color: var(--ds-text-2);
+		& .ds-conn-notice-retry {
+			pointer-events: auto;
+		}
+		&::before {
+			flex: none;
+			background: var(--ds-offline);
+		}
+	}
+	.ds-conn-notice-text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.ds-conn-notice-retry {
+		position: relative;
+		flex: none;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: var(--ds-link);
+		cursor: pointer;
+		font: inherit;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		&:disabled {
+			opacity: 0.6;
+			cursor: default;
+		}
+		&::after {
+			content: "";
+			position: absolute;
+			inset: -6px -8px;
+		}
+	}
+
+	.ds-confirm :is(h2, p) {
+		overflow-wrap: anywhere;
+	}
+
+	.ds-disabled {
+		display: inline-flex;
+		flex-direction: column;
+		gap: var(--ds-space-1);
+		max-width: 100%;
+		min-width: 0;
+	}
+	.ds-disabled-reason {
+		min-width: 0;
+		color: var(--ds-text-3);
+		font-size: var(--ds-text-caption);
+		line-height: var(--ds-text-caption-lh);
+		overflow-wrap: anywhere;
+	}
+}

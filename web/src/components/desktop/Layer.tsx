@@ -17,6 +17,7 @@ export function Layer({
 	dismissable = true,
 	initialFocus,
 	onEscape,
+	top = false,
 }: {
 	title: string;
 	hideTitle?: boolean;
@@ -29,13 +30,17 @@ export function Layer({
 	dismissable?: boolean;
 	initialFocus?: (e: Event) => void;
 	onEscape?: () => boolean;
+	/** Above every other layer, also when mounted outside them (confirms). */
+	top?: boolean;
 }) {
 	const opener = useRef<HTMLElement | null>(null);
 	const canClose = () => dismissable && inFlight.peek() === 0;
 	const depth = useContext(Depth);
-	const z = depth
-		? { overlay: { zIndex: 50 + depth * 2 }, pop: { zIndex: 51 + depth * 2 } }
-		: null;
+	const z = top
+		? { overlay: { zIndex: 200 }, pop: { zIndex: 201 } }
+		: depth
+			? { overlay: { zIndex: 50 + depth * 2 }, pop: { zIndex: 51 + depth * 2 } }
+			: null;
 	return (
 		<Dialog.Root
 			open

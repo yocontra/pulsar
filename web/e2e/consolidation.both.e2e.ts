@@ -34,11 +34,11 @@ test("Inbox combines updates and decisions without marking either read", async (
 	await expect(
 		page.locator(isPhone() ? ".p-attn" : ".d-card-row.attn").first(),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Updates", exact: true }).click();
+	await page.getByRole("tab", { name: "Updates", exact: true }).click();
 	await expect(
 		page.getByText("Some conversation history is unavailable on studio."),
 	).toBeVisible();
-	await page.getByRole("button", { name: /^Requests/ }).click();
+	await page.getByRole("tab", { name: /^Requests/ }).click();
 	await expect(
 		page.locator(isPhone() ? ".p-attn" : ".d-card-row.attn").first(),
 	).toBeVisible();
@@ -105,7 +105,7 @@ test("Repeat prepares a schedule without running the workflow", async ({
 		.locator('[data-workflow-name="release-check"]')
 		.getByRole("button", { name: /Repeat/ })
 		.click();
-	await expect(page.getByLabel("Target address")).toHaveValue(
+	await expect(page.getByLabel("Send to")).toHaveValue(
 		"workflow:release-check",
 	);
 	expect(posts).toEqual([]);

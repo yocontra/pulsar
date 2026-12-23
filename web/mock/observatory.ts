@@ -679,3 +679,7 @@ export function mountObservatoryRoutes(app: Hono) {
 		} satisfies W.FleetStatus);
 	});
 }
+
+// The same data at start as after a restore, so a test does not need an
+// earlier test in its worker to restore the mock first.
+seedObservatory();

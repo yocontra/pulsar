@@ -11,9 +11,9 @@ Ask for changes instead.
 
 | Import | What | Weight |
 | --- | --- | --- |
-| `src/ds/index.ts` | `AgentAvatar`, `HarnessGlyph`, `harnessKey`, `harnessName`, `StatusDot`, `StatusBadge`, `NeedsBadge`, `CountBadge`, `Skeleton`, `SkeletonText`, `SkeletonAvatar`, `SkeletonGroup`, `Kbd`, format helpers (`plural`, `noun`, `needYou`, `num`, `badgeCount`, `ago`, `since`, `duration`, `clock`, `timer`, `shortModel`, `STATUS_LABEL`), wake copy (`WAKE_TAG`, `WAKE_WHY`, `wakeSummary`) | light, OK on the initial route: no Radix, no Streamdown, no tailwind-merge (classes join with `lib/cx.ts`) |
+| `src/ds/index.ts` | `AgentAvatar`, `HarnessGlyph`, `harnessKey`, `harnessName`, `StatusDot`, `StatusBadge`, `NeedsBadge`, `CountBadge`, `Skeleton`, `SkeletonText`, `SkeletonAvatar`, `SkeletonGroup`, `Kbd`, format helpers (`plural`, `noun`, `needYou`, `num`, `badgeCount`, `ago`, `since`, `timeText`, `stamp`, `duration`, `clock`, `timer`, `shortModel`, `STATUS_LABEL`), the shared parts (see "Shared parts"), wake copy (`WAKE_TAG`, `WAKE_WHY`, `wakeSummary`) | light, OK on the initial route: no Radix, no Streamdown, no tailwind-merge (classes join with `lib/cx.ts`) |
 | `src/ds/conversation.ts` | `Transcript`, `ConversationView`, `JumpToLatest`, `TranscriptSkeleton`, `ToolCard`, `SubagentCard`, `ReasoningRow`, `WorkingRow`, `CodeBlock`, `TerminalBlock`, `CopyButton`, `Diff`, `InlineCode`, `useTokens`, `langForPath`, `ApprovalDetails`, `Exact`, `Marked`, `visible`, `buildItems`, `mergeHistory`, `mergeLive` | heavy (Streamdown, Radix Collapsible, lazy Shiki): import from a lazy route chunk |
-| `src/components/ui/*` | shadcn/Radix primitives (button, badge, dialog, dropdown-menu, select, tooltip, command, hover-card, collapsible, input, textarea, separator, spinner) | desktop; import each file directly |
+| `src/components/ui/*` | primitives (button, input, textarea, spinner) and the files behind the shared parts below | import the shared parts from `src/ds/index.ts`, not from these files. Exception: a module on the first-download path (see `web/test/initial-imports.test.ts`) imports the part's own file, so the barrel does not enter the initial chunk |
 | `src/styles/tokens.css` | every `--ds-*` token, light + dark + forced, phone type scale | loaded by `globals.css` |
 | `src/styles/ionic-theme.css` | `--ion-*` variables from the tokens | the phone imports it after Ionic core CSS |
 
@@ -78,6 +78,55 @@ Ask for changes instead.
 - `<Kbd keys={["mod","K"]} />`: ⌘K on Apple, Ctrl K elsewhere.
 - Copy: always `plural(n, "machine")` → "1 machine", "2 machines";
   `needYou(n)` → "1 needs you", "3 need you".
+
+## Shared parts
+
+One import for all of them. They work in both shells: sizes come from tokens,
+so `<html data-platform="phone">` gives rem type and 44 pt targets. Every part
+can shrink (`min-width: 0`; text truncates or wraps), so none makes its parent
+scroll sideways. Do not make a local variant; ask the design-system owner for
+a change. `web/test/design-rules.test.ts` fails on `window.confirm` / `alert(`,
+on a native `<select>` outside `Select`, and on `text-[Npx]` in phone files.
+Its allow-lists must shrink to empty.
+
+```ts
+import {
+	confirmAction, undoToast, apiErrorText, timeText, stamp, ago, since,
+	LoadingRows, EmptyState, ErrorState, ConnectionNotice, NotFound,
+	PageHeader, SectionHeader, SegmentedControl, Select, DisabledReason,
+} from "../ds/index.ts"; // adjust the relative path
+```
+
+| Part | Props | Use |
+| --- | --- | --- |
+| `confirmAction(opts)` → `Promise<boolean>` | `title` (names the object), `body?`, `confirmLabel` (a verb), `cancelLabel?`, `destructive?` (red confirm) | `if (!(await confirmAction({ title: "Delete schedule “Nightly sync”?", body: "It stops running.", confirmLabel: "Delete schedule", destructive: true }))) return;` Desktop: dialog. Phone: action sheet. The hosts are mounted (`ConfirmHost` in `App.tsx`, `ActionsHost` in `PhoneApp.tsx`). For bulk or low-risk actions use an undo toast: `undoToast("Marked 12 read", restore)`. |
+| `apiErrorText(err, what)` → `string` | `what` completes "Couldn't …" | `showToast(apiErrorText(e, "delete the schedule"), "warn")` → "Couldn't delete the schedule. Pulsar is not running or cannot be reached." The only way to turn an error into UI text. Never print `error.message` or `String(e)`. |
+| `<LoadingRows>` | `rows?` (3), `row?` (the real row with `SkeletonText` / `SkeletonAvatar`), `avatar?`, `label?` | `if (state === "loading") return <LoadingRows rows={4} avatar />;` |
+| `<EmptyState>` | `text` (one sentence), `icon?`, `action?: { label, onClick }` or `{ label, href }` | `<EmptyState icon={<CalendarIcon />} text="No schedules yet." action={{ label: "New schedule", onClick: open }} />` Only when the load succeeded. |
+| `<ErrorState>` | `what`, `error?`, `onRetry?` (may return a promise), `retryLabel?`, `inline?` (one row inside a card or form) | `if (state === "failed") return <ErrorState what="load schedules" error={err} onRetry={refetch} />;` A failed load never renders `EmptyState`: keep "not loaded", "failed" and "empty" as three values. |
+| `<ConnectionNotice>` | `state: "offline" \| "connecting" \| "reconnecting"`, `updatedAt?`, `onRetry?` | Mounted once in `App.tsx`. Do not add a second offline or reconnecting message to a page. |
+| `<NotFound>` | `heading?` | The "Page not found" view with a link to Agents. Both shells render it for unknown links and for pages the shell does not have. For a missing object (agent, group) use `ErrorState`/`EmptyState` with a way back. |
+| `<PageHeader>` | `title`, `subtitle?`, `onBack?`, `backLabel?`, `onClose?`, `closeLabel?`, `actions?` | `<PageHeader title="Usage" onBack={back} actions={<Select … />} />` Desktop pages and panels. A phone route gets the same parts from `PageShell` (`src/mobile/ui/PageShell.tsx`: `title`, `subtitle`, `route` for Back, `end` for actions). Top-level pages (opened from Home) use the large title; pushed detail pages pass `large={false}`. |
+| `<SectionHeader>` | `title` (sentence case), `count?`, `actions?`, `as?` (`h2`), `id?` | `<SectionHeader title="Pending" count={3} />` Inside a phone grouped list use the `title` prop of `GroupedList` instead. |
+| `<SegmentedControl>` | `label` (accessible name), `value`, `options: { value, label, count?, disabled? }[]`, `onChange`, `kind?: "radio" \| "tabs"`, `full?` | `<SegmentedControl label="Period" value={p} options={PERIODS} onChange={setP} />` For 2 to 4 choices; more choices use `Select` or a sheet. Counts go in `count`, not in the label text. Existing phone pages may keep `PhoneSegmented` (`src/mobile/ui/SegmentedControl.tsx`); it now always keeps its `p-seg` class. |
+| `<Select>` | all native `select` props, `options?: { value, label, disabled? }[]` or `<option>` children, `wrapClassName?` | `<Select aria-label="Machine" value={m} onChange={(e) => setM(e.currentTarget.value)} options={machines} />` The only file that may render the native element. |
+| `<DisabledReason>` | `reason?` (falsy: renders the control alone), `children` (node, or `(describedBy) => node`) | `<DisabledReason reason={!online && "The machine is offline."}>{(id) => <button className="ds-btn" disabled={!online} aria-describedby={id}>Stop</button>}</DisabledReason>` Phone lists and sheets: `why` on `MenuItem`, `LinkRow` and `ActionButton`. A `title` tooltip alone is not a reason. |
+| `timeText(ts, style?, now?)` | `style: "relative"` (default) `\| "short" \| "clock"`; `ts` is ms or ISO; returns "" when missing | `timeText(row.updatedAt)` → "4 min ago", then "Dec 3, 5:44 PM" after one day. `"short"` → "4m" for dense rows (`since()`). `"clock"` → `stamp(ts)`: the clock time, with the date when older than one day. Do not use `clock()` alone for a time that can be older than a day, and never show an ISO string. |
+
+Action sheets (`showActions` in `src/mobile/ui/actions.ts`): mark the current
+choice with `selected: true` (a check is drawn; no "✓" in the text) and give a
+disabled button its reason in `why`.
+
+Routes (`src/lib/hash.ts`): `#/settings/<section>` opens Settings on both
+shells; on desktop it is a layer over the page behind (`openSettings(section)`
+and `closeLayerRoute()` in `src/lib/layer-route.ts`). The section id is the
+phone's id (the desktop id without `set-`). `#/search` and `#/ask` open the
+palette on desktop and the Search page on the phone. An unknown link parses to
+`{ view: "notfound" }` and shows `NotFound`. `document.title` follows the
+route; add a page's name to `PAGE_TITLES` in `src/lib/route-title.ts`.
+
+Colors: amber (`--ds-needs*`, `--ds-accent*`) means "needs you" only. Do not
+use it for selection, connection state, warnings or delivery states.
 
 ## Conversation
 

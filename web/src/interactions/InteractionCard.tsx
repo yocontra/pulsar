@@ -123,8 +123,7 @@ export default function InteractionCard({
 				error={error}
 				mobile={mobile}
 				verb="answer"
-				proveLabel="Prove you're human first…"
-				confirmLabel="Confirm with Face ID / Touch ID…"
+				proveLabel="Confirm it's you first…"
 			/>
 		</>
 	);

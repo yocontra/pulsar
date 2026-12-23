@@ -1,11 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircleIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { defs } from "../../data/queries.ts";
 import { queryClient } from "../../data/runtime.ts";
-import { AgentAvatar } from "../../ds/index.ts";
-import { ago } from "../../lib/format.ts";
+import { AgentAvatar, LoadingRows, plural, timeText } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
 import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
 import {
@@ -140,10 +138,34 @@ export function SearchRetry({
 }) {
 	return (
 		<span role="status" className="msr-state is-row">
-			{children}
-			<button type="button" className="text-[var(--ds-link)]" onClick={retry}>
+			<span className="msr-state-text">{children}</span>
+			<button type="button" className="msr-retry" onClick={retry}>
 				Retry
 			</button>
+		</span>
+	);
+}
+
+function Partial({ missing, retry }: { missing: string[]; retry: () => void }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<span className="msr-partial">
+			<SearchRetry retry={retry}>
+				{missing.length
+					? `${plural(missing.length, "machine")} did not answer.`
+					: "Some machines did not answer."}
+			</SearchRetry>
+			{missing.length > 0 && (
+				<button
+					type="button"
+					className="msr-retry msr-details"
+					aria-expanded={open}
+					onClick={() => setOpen(!open)}
+				>
+					{open ? "Hide details" : "Details"}
+				</button>
+			)}
+			{open && <span className="msr-missing">{missing.join(", ")}</span>}
 		</span>
 	);
 }
@@ -182,9 +204,7 @@ export function SearchMessageStatus({
 		);
 	if (result.res.partial)
 		return wrap(
-			<SearchRetry retry={result.retry}>
-				{`Could not search ${result.res.missing?.join(", ") || "one or more machines"}.`}
-			</SearchRetry>,
+			<Partial missing={result.res.missing ?? []} retry={result.retry} />,
 			"msr-state is-partial",
 		);
 	return null;
@@ -213,10 +233,7 @@ export function SessionMatches({
 	if (at.isPending && titlesOnly) return null;
 	if (at.isPending)
 		return (
-			<ContentSkeleton
-				label="Searching agents and conversations"
-				layout="messages"
-			/>
+			<LoadingRows rows={3} avatar label="Searching agents and conversations" />
 		);
 	const agents = titlesOnly
 		? at.data.agents.filter(
@@ -271,11 +288,13 @@ export function HitRow({
 			}
 			title={
 				<strong className="font-semibold">
-					{a?.conversationTitle ?? a?.name ?? hit.agentId}
+					{a?.conversationTitle ?? a?.name ?? "Conversation"}
 				</strong>
 			}
 			after={
-				<time dateTime={new Date(hit.ts).toISOString()}>{ago(hit.ts)}</time>
+				<time dateTime={new Date(hit.ts).toISOString()}>
+					{timeText(hit.ts, "short")}
+				</time>
 			}
 			text={<Snippet hit={hit} />}
 			onClick={() => openHit(hit, q)}
@@ -321,7 +340,7 @@ function SavedGroup({ q, scope }: { q: string; scope: SavedScope }) {
 					key={s.id}
 					title={s.name}
 					text={[s.machine, s.project ?? s.harness].filter(Boolean).join(" · ")}
-					after={ago(s.lastSeen)}
+					after={timeText(s.lastSeen, "short")}
 					linkProps={{
 						type: "button",
 						onClick: () => navigate({ view: "agent", id: s.id }),

@@ -1,10 +1,9 @@
-import { CircleDotIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { observer } from "../../lib/signals.ts";
-import { IssueCard, useAsked } from "./IssueCard.tsx";
+import { IssueCard, issueMark, useAsked, useIssue } from "./IssueCard.tsx";
 import "./issues.css";
 
 type Props = { agent: AgentRow; mobile: boolean; number: string };
@@ -12,17 +11,20 @@ type Props = { agent: AgentRow; mobile: boolean; number: string };
 function IssueDesktop({ agent, number }: Props) {
 	const [open, setOpen] = useState(false);
 	useAsked(agent.id, () => setOpen(true));
+	// Not enabled here: the chip only reads what the open card has loaded.
+	const mark = issueMark(useIssue(agent.id, number, false).data?.issue);
 	if (!useChangesPeek(agent.id).data?.available) return null;
+	const label = `Issue #${number}${mark.state ? ` (${mark.state})` : ""}`;
 	return (
 		<Popover.Root open={open} onOpenChange={setOpen}>
 			<Popover.Trigger asChild>
 				<button
 					type="button"
-					className="d-btn sm i-chip [&>svg]:text-success"
+					className="d-btn sm i-chip"
 					aria-label={`Issue #${number}`}
-					title={`Issue #${number}`}
+					title={label}
 				>
-					<CircleDotIcon aria-hidden="true" />#{number}
+					<mark.Icon aria-hidden="true" className={mark.tone} />#{number}
 				</button>
 			</Popover.Trigger>
 			<Popover.Portal>

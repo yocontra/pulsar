@@ -5,6 +5,7 @@ import { IonButton } from "./ionic.ts";
 import { isMaterial } from "./platform.ts";
 import { pagesOf } from "./stack.tsx";
 import { backTitle } from "./titles.ts";
+import "./text-size.ts";
 
 function BackButtonImpl({
 	route,

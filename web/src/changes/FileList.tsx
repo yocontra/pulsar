@@ -1,14 +1,24 @@
 import type { ChangedFile } from "../api/types.ts";
+import { num } from "../lib/format.ts";
 import { STATUS_LABEL, STATUS_LETTER, splitPath } from "./model.ts";
 
-export function StatusMark({ file }: { file: ChangedFile }) {
+/** The git status letter; `word` also prints the status in words. */
+export function StatusMark({
+	file,
+	word = false,
+}: {
+	file: ChangedFile;
+	word?: boolean;
+}) {
 	return (
 		<span
-			className={`cv-status s-${file.status}`}
-			title={STATUS_LABEL[file.status]}
+			className={`cv-status s-${file.status}${word ? " has-word" : ""}`}
+			title={word ? undefined : STATUS_LABEL[file.status]}
 		>
 			<span aria-hidden="true">{STATUS_LETTER[file.status]}</span>
-			<span className="ds-sr">{STATUS_LABEL[file.status]}</span>
+			<span className={word ? "cv-status-word" : "ds-sr"}>
+				{STATUS_LABEL[file.status]}
+			</span>
 		</span>
 	);
 }
@@ -32,12 +42,12 @@ export function Counts({ file }: { file: ChangedFile }) {
 			</span>
 			{!!file.added && (
 				<span className="add" aria-hidden="true">
-					+{file.added}
+					+{num(file.added)}
 				</span>
 			)}
 			{!!file.removed && (
 				<span className="del" aria-hidden="true">
-					−{file.removed}
+					−{num(file.removed)}
 				</span>
 			)}
 		</span>
@@ -78,7 +88,7 @@ export function FileList({
 								<Dir dir={dir} />
 							</span>
 							{reviewed?.(f) && (
-								<span role="img" aria-label="Reviewed">
+								<span className="flex-none" role="img" aria-label="Reviewed">
 									✓
 								</span>
 							)}

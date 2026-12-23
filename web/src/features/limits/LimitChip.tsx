@@ -33,6 +33,7 @@ export default function LimitChip({
 		? `${l.label} limit reached`
 		: `${l.label} limit: ${pct}%`;
 	const reset = resetText(l.resetsAt);
+	const full = `${harnessName(l.harness)} · ${text}${reset ? ` · ${reset}` : ""}`;
 	return (
 		<>
 			<button
@@ -40,11 +41,18 @@ export default function LimitChip({
 				className={mobile ? "limit-chip is-phone" : "limit-chip"}
 				data-level={levelOf(l, settings.thresholds)}
 				data-testid="limit-chip"
-				title={`${harnessName(l.harness)} · ${text}${reset ? ` · ${reset}` : ""}`}
+				title={full}
+				aria-label={`${full}. Open usage`}
 				onClick={() => navigate({ view: "page", name: "usage" })}
 			>
 				<GaugeIcon aria-hidden="true" />
-				<span>{mobile ? (l.reached ? "Limit" : `${pct}%`) : text}</span>
+				<span>
+					{mobile
+						? l.reached
+							? `${l.label} limit`
+							: `${l.label} ${pct}%`
+						: text}
+				</span>
 			</button>
 			{nudge}
 		</>

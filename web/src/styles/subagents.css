@@ -46,7 +46,7 @@
 		@apply flex items-center gap-1.5 min-w-0 text-[13px];
 		color: var(--d-fg-3, var(--muted-foreground));
 		button {
-			@apply border-0 bg-transparent p-0 cursor-pointer truncate text-inherit [font:inherit];
+			@apply min-w-0 border-0 bg-transparent p-0 cursor-pointer truncate text-inherit [font:inherit];
 			&:hover {
 				color: var(--d-fg, var(--foreground));
 				@apply underline;
@@ -63,7 +63,9 @@
 		}
 	}
 	.sub-stop {
-		@apply inline-grid place-items-center flex-none min-w-8 min-h-8 p-0 border-0 rounded-lg bg-transparent cursor-pointer text-[var(--destructive)];
+		min-width: max(2rem, var(--ds-hit));
+		min-height: max(2rem, var(--ds-hit));
+		@apply inline-grid place-items-center flex-none p-0 border-0 rounded-lg bg-transparent cursor-pointer text-[var(--destructive)];
 		&:hover {
 			background: var(--muted);
 		}
@@ -75,8 +77,8 @@
 		@apply box-border flex-none w-full mx-auto mt-0 mb-2 text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] [overflow-wrap:anywhere];
 		padding-inline: calc(12px + var(--sal, 0px)) calc(12px + var(--sar, 0px));
 		color: var(--d-fg-2, var(--muted-foreground));
-		select {
-			@apply max-w-full text-[var(--foreground)] [font:inherit];
+		.ds-select {
+			@apply max-w-full align-middle;
 			margin-inline-end: 0.5em;
 		}
 		&[data-messaging="unavailable"] {

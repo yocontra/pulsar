@@ -1,6 +1,6 @@
-import { ScanFaceIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useAsksFaceId } from "../approval/faceid.ts";
+import { VerifyMark } from "../approval/VerifyMark.tsx";
 import { btn } from "./buttons.ts";
 import type { InteractionRendererProps, PromptOf } from "./types.ts";
 
@@ -31,7 +31,9 @@ export function PlanReview({
 			<section className="ix-plan-body" aria-label="Plan">
 				<Suspense
 					fallback={
-						<pre className="whitespace-pre-wrap m-0">{prompt.plan}</pre>
+						<pre className="whitespace-pre-wrap [overflow-wrap:anywhere] m-0">
+							{prompt.plan}
+						</pre>
 					}
 				>
 					<Markdown>{prompt.plan}</Markdown>
@@ -73,10 +75,7 @@ export function PlanReview({
 							className={btn(mobile, "primary")}
 							disabled={disabled}
 						>
-							{mobile && asks && (
-								<ScanFaceIcon className="size-5 faceid-mark" />
-							)}{" "}
-							{chosen.label}
+							{mobile && asks && <VerifyMark />} {chosen.label}
 						</button>
 					</div>
 				</form>
@@ -94,10 +93,7 @@ export function PlanReview({
 									: submit({ kind: "plan", choice: c.id })
 							}
 						>
-							{mobile && asks && c.approves && (
-								<ScanFaceIcon className="size-5 faceid-mark" />
-							)}{" "}
-							{c.label}
+							{mobile && asks && c.approves && <VerifyMark />} {c.label}
 							{c.feedback ? "…" : ""}
 						</button>
 					))}

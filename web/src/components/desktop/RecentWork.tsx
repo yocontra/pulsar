@@ -1,12 +1,17 @@
 import { ChevronRightIcon } from "lucide-react";
 import type { AgentRow } from "../../api/types.ts";
 import { useNow } from "../../data/clock.ts";
-import { AgentAvatar, AgentStatus } from "../../ds/index.ts";
+import {
+	AgentAvatar,
+	AgentStatus,
+	EmptyState,
+	ErrorState,
+	LoadingRows,
+} from "../../ds/index.ts";
 import { activityLine } from "../../lib/format.ts";
-import { PageWait } from "../../lib/lazy.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
-import { recentRead } from "../../lib/store.ts";
+import { recentRead, refreshAll } from "../../lib/store.ts";
 
 function AgentCardRow({ a }: { a: AgentRow }) {
 	useNow();
@@ -47,7 +52,9 @@ export default observer(function RecentWork() {
 				<h2 id="home-recent">Recently active</h2>
 			</div>
 			{recentRead.value === "pending" ? (
-				<PageWait />
+				<LoadingRows rows={6} avatar label="Loading recent agents" />
+			) : recentRead.value === "error" && !rec.length ? (
+				<ErrorState what="load recent agents" onRetry={() => refreshAll()} />
 			) : rec.length ? (
 				<ul className="d-card">
 					{rec.map((item) =>
@@ -60,7 +67,10 @@ export default observer(function RecentWork() {
 									className="d-card-row"
 									onClick={() => navigate(item.route)}
 								>
-									<span className="size-8 grid place-items-center rounded-lg bg-[var(--ds-surface-2)]">
+									<span
+										className="size-8 flex-none grid place-items-center rounded-lg bg-[var(--ds-surface-2)]"
+										aria-hidden="true"
+									>
 										{item.kind === "group" ? (
 											<MessagesSquareIcon size={18} />
 										) : (
@@ -70,6 +80,9 @@ export default observer(function RecentWork() {
 									<span className="d-card-text">
 										<span className="d-card-title">{item.title}</span>
 										<span className="d-card-sub">{item.label}</span>
+									</span>
+									<span className="d-card-meta">
+										{item.kind === "group" ? "Group" : "Hosted task"}
 									</span>
 									<ChevronRightIcon
 										className="d-card-chev"
@@ -81,11 +94,7 @@ export default observer(function RecentWork() {
 					)}
 				</ul>
 			) : (
-				<p className="ds-muted">
-					{recentRead.value === "error"
-						? "Couldn’t load recent sessions."
-						: "No recent sessions."}
-				</p>
+				<EmptyState text="No agent was active recently." />
 			)}
 		</section>
 	);

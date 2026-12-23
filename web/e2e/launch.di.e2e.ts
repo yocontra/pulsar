@@ -19,6 +19,14 @@ async function usePath(page: Page, path: string) {
 	await page.getByRole("button", { name: `Use ${path}` }).click();
 }
 
+async function useModel(page: Page, model: string) {
+	await page.getByTestId("launch-model").click();
+	await page
+		.getByRole("searchbox", { name: "Search or type a model…" })
+		.fill(model);
+	await page.getByRole("button", { name: `Use ${model}` }).click();
+}
+
 test("start agent locally, handle trust/fail states, and validate machine settings", async ({
 	page,
 	request,
@@ -31,14 +39,18 @@ test("start agent locally, handle trust/fail states, and validate machine settin
 		await box.fill("hello from the phone");
 		await page.getByRole("button", { name: "Start agent" }).click();
 		await page
-			.getByRole("dialog", { name: "Prove Human" })
+			.getByRole("dialog", { name: "Confirm it's you" })
 			.getByRole("button", { name: /close|cancel/i })
 			.first()
 			.click();
 		await expect(box).toHaveValue("hello from the phone");
 	} else {
 		await setupPasskey(page, request, context);
-		await page.getByRole("button", { name: "New agent" }).click();
+		// Home has its own "New agent" button; this is the one in the sidebar.
+		await page
+			.getByRole("complementary", { name: "Pool" })
+			.getByRole("button", { name: "New agent" })
+			.click();
 		await page.getByTestId("launch-harness").click();
 		await expect(
 			page.getByRole("option", { name: /OMP.*Not found on studio/ }),
@@ -61,6 +73,16 @@ test("start agent locally, handle trust/fail states, and validate machine settin
 
 		await page.keyboard.press("ControlOrMeta+Alt+KeyN");
 		await usePath(page, "~/Projects/trust-me");
+		// An empty first message cannot start an agent.
+		await expect(
+			page.getByRole("button", { name: "Start agent" }),
+		).toBeDisabled();
+		await expect(page.getByTestId("launch-why")).toHaveText(
+			"Write a first message to start.",
+		);
+		await draft(page)
+			.getByRole("textbox", { name: "First message" })
+			.fill("trust this folder");
 		await page.getByRole("button", { name: "Start agent" }).click();
 		await expect(
 			draft(page).locator(".ds-status-text", {
@@ -83,14 +105,13 @@ test("first-turn settings match launch machine and refusal keeps message", async
 	const d = draft(page);
 	await d.getByTestId("launch-harness").click();
 	await page.getByRole("option", { name: /Codex/ }).click();
-	await d.getByText("First-turn settings").click();
-	await d.getByLabel("Model ID").fill("studio-model");
+	await useModel(page, "studio-model");
 	await d
 		.getByRole("textbox", { name: "First message" })
 		.fill("launch settings ready");
 	await d.getByRole("button", { name: "Start agent" }).click();
 	await expect(d.getByRole("alert")).toContainText("your message was not sent");
-	await d.getByLabel("Model ID").fill("desk-model");
+	await useModel(page, "desk-model");
 	await d.getByRole("button", { name: "Start agent" }).click();
 	await expect(page).toHaveURL(/#\/a\//, { timeout: 15_000 });
 });

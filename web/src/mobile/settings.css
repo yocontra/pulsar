@@ -1,15 +1,9 @@
+/* Under the group title that every Settings section uses (GroupedList's). */
 .p-theme-picker {
-	margin: 0 16px;
+	margin: 16px 16px 0;
 	border: 0;
 	padding: 0;
 	min-width: 0;
-	h2 {
-		margin: 0;
-		font-size: var(--p-body);
-		padding: 0 0 9px;
-		color: var(--p-label-2);
-		font-weight: 600;
-	}
 	> div {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -83,4 +77,17 @@
 .p-setting-summary {
 	font-size: var(--p-foot);
 	color: var(--p-label-2);
+	/* A long value gives way to the row's title, never the other way. */
+	min-width: 0;
+	max-width: 9rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* The machines filter sits in the page gutter, above its list. */
+.p-settings .list-filter {
+	margin: 16px 16px 0;
+}
+.p-settings .ds-state {
+	margin-inline: 16px;
 }

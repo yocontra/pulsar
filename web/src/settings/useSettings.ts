@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, ProveCancelled, setSessionToken } from "../api/client.ts";
+import { ProveCancelled, setSessionToken } from "../api/client.ts";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
 import {
 	usePasskeys,
@@ -7,6 +7,7 @@ import {
 	useRevokeSession,
 	useSessions,
 } from "../data/index.ts";
+import { apiErrorText } from "../lib/api-error.ts";
 import { hello, securityVersion, showToast } from "../lib/store.ts";
 import {
 	disablePush,
@@ -16,12 +17,13 @@ import {
 } from "./push.ts";
 
 export const PUSH_TEXT: Record<PushState, string> = {
-	unavailable: "Reopen Settings or reconnect to check notifications.",
+	unavailable:
+		"Pulsar could not check notifications for this browser. Open Settings again when you are connected.",
 	unsupported: "This browser can't receive notifications.",
 	"needs-install":
 		"On iPhone and iPad, add Pulsar to the Home Screen (Share → Add to Home Screen), open it from there, then turn notifications on.",
 	denied: "Allow notifications for this site in your browser settings.",
-	off: "Prove you're human to enable push notifications in this browser.",
+	off: "Turn this on to get notifications in this browser. Pulsar asks for your passkey first.",
 	on: "Choose which events reach this device and when.",
 };
 
@@ -43,10 +45,7 @@ export function useSettings() {
 			await revokeM.mutateAsync(s.id);
 			if (s.id === hello.peek()?.session?.id) setSessionToken(null);
 		} catch (e) {
-			showToast(
-				e instanceof ApiError ? e.message : "Could not sign out",
-				"warn",
-			);
+			showToast(apiErrorText(e, "sign out that browser"), "warn");
 		}
 	};
 	const version = securityVersion.value;
@@ -68,24 +67,11 @@ export function useSettings() {
 			);
 	}, [expired]);
 
-	const [arming, setArming] = useState<string | null>(null);
-	const remove = async (k: PasskeyInfo) => {
-		if (arming !== k.id) {
-			setArming(k.id);
-			return;
-		}
-		await removeNow(k);
-	};
-
 	const removeNow = async (k: PasskeyInfo) => {
-		setArming(null);
 		try {
 			await removeM.mutateAsync(k.id);
 		} catch (e) {
-			showToast(
-				e instanceof ApiError ? e.message : "Could not remove it",
-				"warn",
-			);
+			showToast(apiErrorText(e, "remove that device"), "warn");
 		}
 	};
 
@@ -97,10 +83,8 @@ export function useSettings() {
 		} catch (e) {
 			showToast(
 				e instanceof ProveCancelled
-					? "Not proven, so notifications didn't change."
-					: e instanceof ApiError
-						? e.message
-						: "Could not change notifications",
+					? "Not confirmed, so notifications didn't change."
+					: apiErrorText(e, "change notifications"),
 				"warn",
 			);
 		} finally {
@@ -114,10 +98,13 @@ export function useSettings() {
 		push,
 		busy,
 		sessions,
+		// `keys` and `sessions` are [] after a failed load; these say why.
+		keysFailed: keysQ.isError && !keysQ.data,
+		sessionsFailed: sessionsQ.isError && !sessionsQ.data,
+		retryKeys: () => keysQ.refetch(),
+		retrySessions: () => sessionsQ.refetch(),
 		revoke,
 		node,
-		arming,
-		remove,
 		removeNow,
 		togglePush,
 	};

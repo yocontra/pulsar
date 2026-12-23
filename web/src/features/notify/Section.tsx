@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
+import { apiErrorText } from "../../ds/index.ts";
 import { observer } from "../../lib/signals.ts";
+import { SetCard, SetRow, SetSwitch } from "../../settings/kit.tsx";
 import { inApp, mode, refresh, update, wantsSound } from "./prefs.ts";
+
+export const ACTIVITY_LABEL = {
+	inApp: "In-app notifications",
+	sound: "Play activity sounds",
+} as const;
+
 export function useAgentActivity() {
 	const [error, setError] = useState("");
 	useEffect(() => {
@@ -10,8 +18,8 @@ export function useAgentActivity() {
 		try {
 			await update(patch);
 			setError("");
-		} catch {
-			setError("Try saving again.");
+		} catch (e) {
+			setError(apiErrorText(e, "save the setting"));
 		}
 	};
 	return { error, toggle };
@@ -19,26 +27,24 @@ export function useAgentActivity() {
 function DesktopImpl() {
 	const { error, toggle } = useAgentActivity();
 	return (
-		<ul className="d-card d-set-card" data-section="agent-activity">
+		<SetCard section="agent-activity">
 			{(["inApp", "sound"] as const).map((key) => (
-				<li className="d-set-row" key={key}>
-					<label className="flex w-full items-center justify-between">
-						{key === "inApp" ? "In-app notifications" : "Play activity sounds"}
-						<input
-							type="checkbox"
-							className="d-switch"
-							role="switch"
-							aria-checked={
-								key === "inApp" ? inApp.value : wantsSound(mode.value)
-							}
-							checked={key === "inApp" ? inApp.value : wantsSound(mode.value)}
-							onChange={(e) => void toggle({ [key]: e.target.checked })}
-						/>
-					</label>
-				</li>
+				<SetRow key={key} label={ACTIVITY_LABEL[key]}>
+					<SetSwitch
+						label={ACTIVITY_LABEL[key]}
+						checked={key === "inApp" ? inApp.value : wantsSound(mode.value)}
+						onChange={(on) => void toggle({ [key]: on })}
+					/>
+				</SetRow>
 			))}
-			{error && <li role="alert">{error}</li>}
-		</ul>
+			{error && (
+				<li className="px-4 py-2">
+					<p className="ds-alert" role="alert">
+						{error}
+					</p>
+				</li>
+			)}
+		</SetCard>
 	);
 }
 export const DesktopSection = observer(DesktopImpl);

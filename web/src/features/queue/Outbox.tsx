@@ -1,4 +1,5 @@
 import { cancel, drain, ownerOf, pending } from "../../data/outbox.ts";
+import { confirmAction } from "../../lib/confirm.ts";
 import { observer } from "../../lib/signals.ts";
 import { hello } from "../../lib/store.ts";
 import "./queue.css";
@@ -19,7 +20,7 @@ export const Outbox = observer(function Outbox({
 				<summary className="q-head">
 					<span role="status">{items.length} queued on this device</span>
 				</summary>
-				<ul className="max-h-[24vh] m-0 p-0 overflow-auto list-none">
+				<ul className="max-h-[24vh] m-0 p-0 overflow-x-hidden overflow-y-auto list-none">
 					{items.map((e, i) => {
 						const head =
 							items.findIndex((other) => other.target === e.target) === i;
@@ -37,7 +38,7 @@ export const Outbox = observer(function Outbox({
 												: "Waiting for earlier message")}
 									</span>
 								</div>
-								<div className="flex gap-1">
+								<div className="flex flex-wrap gap-1">
 									{head && (
 										<button
 											type="button"
@@ -50,9 +51,19 @@ export const Outbox = observer(function Outbox({
 									<button
 										type="button"
 										className="q-btn is-danger"
-										onClick={() => void cancel(e)}
+										onClick={async () => {
+											if (
+												await confirmAction({
+													title: "Remove this unsent message?",
+													body: `Your message to ${e.label} will not be sent.`,
+													confirmLabel: "Remove message",
+													destructive: true,
+												})
+											)
+												void cancel(e);
+										}}
 									>
-										Cancel
+										Remove
 									</button>
 								</div>
 							</li>

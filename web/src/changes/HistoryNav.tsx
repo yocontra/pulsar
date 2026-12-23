@@ -7,7 +7,7 @@ export function HistoryNav({ id, next }: { id: string; next?: string | null }) {
 	if (!cursor && !next) return null;
 	return (
 		<nav
-			className="flex flex-wrap gap-2 px-3 py-2"
+			className="cv-history flex flex-wrap gap-2 px-3 py-2"
 			aria-label="Recorded edit history"
 		>
 			{cursor && (

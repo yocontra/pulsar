@@ -2,6 +2,7 @@ import { ListItem, Searchbar } from "konsta/react";
 import { useRef, useState } from "react";
 import type { CommandCatalog, CommandEntry } from "../../api/types.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { ErrorState } from "../../components/ui/states.tsx";
 import { needsTerminal, runsInOneTap } from "../../lib/slash.ts";
 import { GroupedList } from "../../mobile/ui/GroupedList.tsx";
 import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
@@ -52,7 +53,20 @@ function Row({
 					</button>
 				) : undefined
 			}
-			subtitle={`${c.skill ? `${SOURCE[c.source]} skill` : SOURCE[c.source]}${c.args ? ` · ${c.args}` : ""}`}
+			subtitle={
+				[
+					c.skill
+						? c.source === "builtin"
+							? "Skill"
+							: `${SOURCE[c.source]} skill`
+						: c.source === "builtin"
+							? null
+							: SOURCE[c.source],
+					c.args,
+				]
+					.filter(Boolean)
+					.join(" · ") || undefined
+			}
 			text={
 				terminal
 					? c.terminalOnly
@@ -71,7 +85,8 @@ export function CommandSheetView(p: {
 	q: string;
 	onQuery: (q: string) => void;
 	cat: CommandCatalog | null;
-	error: string | null;
+	error: { error: unknown } | null;
+	onRetry: () => void;
 	items: CommandEntry[];
 	recent: CommandEntry[];
 	onInsert: (c: CommandEntry) => void;
@@ -136,19 +151,18 @@ export function CommandSheetView(p: {
 			<div className="slash-sheet">
 				{p.cat && !p.cat.runnable && (
 					<p
-						className="m-0 px-4 py-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[15px]"
+						className="m-0 px-4 py-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[length:var(--ds-text-secondary)] [overflow-wrap:anywhere]"
 						role="status"
 					>
 						{p.cat.reason ?? "Pulsar can't run commands for this agent."}
 					</p>
 				)}
 				{p.error ? (
-					<p
-						className="m-0 px-4 py-2 text-muted-foreground text-[15px]"
-						role="alert"
-					>
-						{p.error}
-					</p>
+					<ErrorState
+						what="load commands"
+						error={p.error.error}
+						onRetry={p.onRetry}
+					/>
 				) : !p.cat ? (
 					<ContentSkeleton
 						layout="rows"
@@ -156,8 +170,8 @@ export function CommandSheetView(p: {
 						label="Loading commands"
 					/>
 				) : !p.items.length ? (
-					<p className="m-0 px-4 py-2 text-muted-foreground text-[15px]">
-						No matching commands.
+					<p className="m-0 px-4 py-2 text-muted-foreground text-[length:var(--ds-text-secondary)]">
+						{p.q ? "No matching commands." : "No commands for this agent."}
 					</p>
 				) : (
 					groups.map(

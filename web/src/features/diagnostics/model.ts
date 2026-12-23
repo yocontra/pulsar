@@ -1,13 +1,14 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { versionSkew } from "../../../../src/diagnostics/checks.ts";
-import { ApiError, api } from "../../api/client.ts";
+import { api } from "../../api/client.ts";
 import type {
 	DiagCheck,
 	DiagLevel,
 	MachineDiagnostics,
 } from "../../api/types.ts";
 import { queryClient, useLiveEvent } from "../../data/hooks.ts";
+import { apiErrorText } from "../../ds/index.ts";
 import { route } from "../../lib/router.ts";
 
 export const diagnosticsKey = ["diagnostics"] as const;
@@ -49,8 +50,9 @@ export function useDiagnostics() {
 		},
 		queryClient,
 	);
-	const recheck = () => {
-		if (!shown()) return;
+	// `asked`: the user pressed "Check again", so the page is shown.
+	const recheck = (asked = false) => {
+		if (!asked && !shown()) return;
 		fresh.current = true;
 		setStartedAt(Date.now());
 		void queryClient.invalidateQueries({ queryKey: diagnosticsKey });
@@ -80,10 +82,7 @@ export function useDiagnostics() {
 				...m,
 				pending: false,
 				checking: false,
-				error:
-					a.error instanceof ApiError
-						? `Couldn't check: ${a.error.message}`
-						: "Couldn't check this machine.",
+				error: apiErrorText(a.error, "check this machine"),
 			};
 		if (a.data) return { ...a.data, checking: false };
 		return { ...m, checking: true };
@@ -91,7 +90,7 @@ export function useDiagnostics() {
 	const { newest, upgrade } = versionSkew(merged);
 	const machines = merged.map((m) => ({
 		...m,
-		upgrade: upgrade.get(m.name) ?? null,
+		upgrade: upgrade.has(m.name) ? upgradeText(m, newest) : null,
 	}));
 	const checking =
 		list.isFetching ||
@@ -103,6 +102,7 @@ export function useDiagnostics() {
 		newest,
 		checking,
 		startedAt,
+		checkAgain: () => recheck(true),
 	};
 }
 
@@ -139,7 +139,31 @@ export function passed(checks: DiagCheck[]): DiagCheck[] {
 	return checks.filter((c) => c.level === "ok");
 }
 
+/** One sentence for a machine that runs an older Pulsar. */
+export function upgradeText(
+	m: { name: string; version: string | null },
+	newest: string | null,
+): string {
+	const runs = m.version ? ` It runs ${m.version}` : "";
+	const top = newest ? `the newest is ${newest}` : "";
+	const detail =
+		runs && top
+			? `${runs}; ${top}.`
+			: runs
+				? `${runs}.`
+				: top
+					? ` ${top}.`
+					: "";
+	return `Upgrade Pulsar on ${m.name}.${detail.replace(/^ the/, " The")}`;
+}
+
 export type Health = "problems" | "notes" | "ok" | "unknown" | "checking";
+
+/** A machine the "Problems only" filter keeps: a failed check, or no report. */
+export function hasProblem(m: MachineRow): boolean {
+	if (m.checking) return false;
+	return !m.report || m.report.checks.some((c) => c.level === "bad");
+}
 
 export function health(m: MachineRow): { tone: Health; label: string } {
 	if (m.checking) return { tone: "checking", label: "Checking…" };
@@ -178,15 +202,35 @@ export const TAILSCALE_LABEL: Record<string, string> = {
 	missing: "Not installed",
 };
 
+// A file path in running text: `~/…` or `/a/b…`, up to a space or a bracket.
+const PATH = /((?:~|(?<![\w.:/]))\/[\w.@-]+(?:\/[\w.@-]+)+\/?(?<!\.))/;
+
 export function spans(text: string): { code: boolean; text: string }[] {
 	return text
 		.split(/(`[^`]+`)/)
 		.filter(Boolean)
-		.map((t) =>
+		.flatMap((t) =>
 			t.length > 2 && t.startsWith("`") && t.endsWith("`")
-				? { code: true, text: t.slice(1, -1) }
-				: { code: false, text: t },
+				? [{ code: true, text: t.slice(1, -1) }]
+				: t
+						.split(PATH)
+						.filter(Boolean)
+						.map((x) => ({ code: PATH.test(x) && x.includes("/"), text: x })),
 		);
+}
+
+/**
+ * A check line from a machine, as a sentence: a capital first letter and a
+ * full stop. The first word stays as it is when it is not a plain word (a
+ * machine name, a path, a version).
+ */
+export function plainCheck(text: string): string {
+	const t = text.trim();
+	if (!t) return t;
+	const first = /^[a-z]+(?=[\s:,]|$)/.test(t)
+		? t.charAt(0).toUpperCase() + t.slice(1)
+		: t;
+	return /[.!?…:]$/.test(first) ? first : `${first}.`;
 }
 
 const PROGRAMS =

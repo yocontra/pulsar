@@ -26,7 +26,7 @@ const MODALS: Modal[] = [
 		open: async (p) => {
 			await ready(p);
 			await p.keyboard.press("ControlOrMeta+k");
-			return dialog(p, "Search the pool");
+			return dialog(p, "Search");
 		},
 	},
 	{
@@ -48,7 +48,7 @@ const MODALS: Modal[] = [
 				return sheet(p);
 			}
 			await p.goto("/#/broadcast?s=*");
-			return dialog(p, "Broadcast");
+			return dialog(p, "Message agents");
 		},
 	},
 	{
@@ -148,8 +148,8 @@ test("focus returns after Escape and send-in-flight blocks dismiss", async ({
 	});
 	await ready(page);
 	await page.goto(`/#/broadcast?s=${encodeURIComponent("name=apparish-auth")}`);
-	const box = mobile ? await sheet(page) : dialog(page, "Broadcast");
-	await page.getByLabel("Broadcast message").fill("rebase on main");
+	const box = mobile ? await sheet(page) : dialog(page, "Message agents");
+	await page.getByLabel("Message to agents").fill("rebase on main");
 	await page.getByRole("button", { name: /^Send to 1/ }).click();
 	await expect(
 		box.getByRole("button", { name: "Close", exact: true }),
@@ -158,6 +158,6 @@ test("focus returns after Escape and send-in-flight blocks dismiss", async ({
 	await expect(box).toBeVisible();
 	release();
 	await expect(
-		(mobile ? box : page).getByRole("dialog", { name: "Broadcast results" }),
+		(mobile ? box : page).getByRole("dialog", { name: "Message results" }),
 	).toBeVisible();
 });

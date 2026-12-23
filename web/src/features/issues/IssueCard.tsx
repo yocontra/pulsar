@@ -17,8 +17,8 @@ import type {
 } from "../../api/types.ts";
 import { MessageResponse } from "../../components/ai-elements/message.tsx";
 import { ExtLink } from "../../components/ExtLink.tsx";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { queryClient } from "../../data/hooks.ts";
+import { ErrorState, LoadingRows } from "../../ds/index.ts";
 import { ago } from "../../lib/format.ts";
 import { can } from "../../lib/store.ts";
 import { openDraft } from "../launch/open.ts";
@@ -54,6 +54,22 @@ export function useAsked(agentId: string, open: () => void) {
 	}, [asked]);
 }
 
+const STATE_ICON = {
+	open: CircleDotIcon,
+	done: CircleCheckIcon,
+	skipped: CircleSlashIcon,
+};
+
+/** Icon and color for the issue chip; neutral until the issue is known. */
+export function issueMark(i: IssueInfo | null | undefined) {
+	const key = i ? stateKey(i) : null;
+	return {
+		Icon: key ? STATE_ICON[key] : CircleDotIcon,
+		tone: key ? ICO_TONE[key] : "text-muted-foreground",
+		state: i ? stateText(i) : "",
+	};
+}
+
 export function stateText(i: IssueInfo): string {
 	if (i.state === "open") return "Open";
 	return i.stateReason === "not_planned" ? "Closed as not planned" : "Closed";
@@ -64,24 +80,34 @@ function stateKey(i: IssueInfo): "open" | "done" | "skipped" {
 	return i.stateReason === "not_planned" ? "skipped" : "done";
 }
 
-const CARD = "i-card grid gap-[10px] text-[13px] text-foreground min-w-0";
+const CARD =
+	"i-card grid gap-[10px] text-[length:var(--ds-text-secondary)] text-foreground min-w-0";
+const CAPTION = "text-[length:var(--ds-text-caption)]";
 const STATE_TONE = {
 	open: "bg-[var(--ds-success-soft)] text-[var(--ds-success-text)]",
-	done: "bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)]",
+	done: "bg-secondary text-[var(--ds-text-2)]",
 	skipped: "bg-secondary text-[var(--ds-text-2)]",
 };
 const ICO_TONE = {
 	open: "text-success",
-	done: "text-[var(--ds-accent)]",
+	done: "text-[var(--ds-text-2)]",
 	skipped: "text-muted-foreground",
 };
 
 const SOURCE: Record<IssueSource, string> = {
-	tag: "Set by the agent",
-	branch: "From the branch name",
+	tag: "Linked by the agent",
+	branch: "Linked by the branch name",
 	pr: "Closed by its pull request",
-	message: "From your first message",
+	message: "Linked by your first message",
 };
+
+// The issue cannot load until the user changes something; not a failed request.
+const SETUP_REASON = new Set([
+	"no_issue",
+	"no_github",
+	"gh_missing",
+	"gh_logged_out",
+]);
 
 export function reasonText(d: IssueDetails, machine?: string): string {
 	const on = machine ? `on ${machine}` : "on the agent's machine";
@@ -96,9 +122,9 @@ export function reasonText(d: IssueDetails, machine?: string): string {
 		case "gh_logged_out":
 			return `gh is not logged in ${on}. Run gh auth login there.`;
 		case "not_found":
-			return d.message ?? `${n} wasn't found in this repo.`;
+			return `${n} wasn't found in this repo.`;
 		default:
-			return d.message ?? `Couldn't load ${n}.`;
+			return `Couldn't load ${n}.`;
 	}
 }
 
@@ -125,32 +151,47 @@ export function IssueCard({
 	const i = d?.issue ?? null;
 	if (!i)
 		return (
-			<div className={`${CARD}${mobile ? " mobile text-[15px]" : ""}`}>
+			<div
+				className={`${CARD}${mobile ? " mobile !text-[length:var(--ds-text-body)]" : ""}`}
+			>
 				{q.isLoading ? (
-					<ContentSkeleton
-						layout="messages"
-						label={`Loading issue #${number}`}
-					/>
+					<LoadingRows rows={3} label={`Loading issue #${number}`} />
+				) : d?.reason && SETUP_REASON.has(d.reason) ? (
+					<>
+						<p className="m-0 text-[var(--ds-text-2)]">
+							{reasonText(d, agent.machine)}
+						</p>
+						<button
+							type="button"
+							className={mobile ? "m-btn gray" : "ds-btn justify-self-start"}
+							onClick={() => void q.refetch()}
+						>
+							Check again
+						</button>
+					</>
 				) : (
-					<p className="flex items-center gap-2 m-0 text-muted-foreground">
-						{d
-							? reasonText(d, agent.machine)
-							: `Couldn't load issue #${number}.`}
-					</p>
+					<ErrorState
+						inline
+						what={
+							d?.reason === "not_found"
+								? `find issue #${number} in this repo`
+								: `load issue #${number}`
+						}
+						error={q.error ?? undefined}
+						onRetry={() => q.refetch()}
+					/>
 				)}
 			</div>
 		);
 	const key = stateKey(i);
-	const Icon = {
-		open: CircleDotIcon,
-		done: CircleCheckIcon,
-		skipped: CircleSlashIcon,
-	}[key];
+	const Icon = STATE_ICON[key];
 	const updated = i.updatedAt ? Date.parse(i.updatedAt) : Number.NaN;
 	const providerLabel = i.provider ? PROVIDER_NAME[i.provider] : "GitHub";
 	const issueRef = i.key ?? `#${i.number}`;
 	return (
-		<div className={`${CARD}${mobile ? " mobile text-[15px]" : ""}`}>
+		<div
+			className={`${CARD}${mobile ? " mobile !text-[length:var(--ds-text-body)]" : ""}`}
+		>
 			<div className="flex gap-2.5">
 				<Icon
 					aria-hidden="true"
@@ -163,9 +204,9 @@ export function IssueCard({
 					>
 						<span className="text-muted-foreground">{issueRef}</span> {i.title}
 					</ExtLink>
-					<span className="text-muted-foreground text-[12px]">
+					<span className={`text-muted-foreground ${CAPTION}`}>
 						<span
-							className={`i-state inline-block px-[7px] py-[1px] rounded-full text-[11px] font-semibold ${STATE_TONE[key]}`}
+							className={`i-state inline-block px-[7px] py-[1px] rounded-full font-semibold ${STATE_TONE[key]}`}
 						>
 							{stateText(i)}
 						</span>
@@ -183,7 +224,7 @@ export function IssueCard({
 					{i.labels.map((l) => (
 						<li
 							key={l.name}
-							className="i-label px-2 py-[1px] border border-[var(--ds-border-subtle)] rounded-full text-[11px] font-semibold leading-[18px] bg-muted text-[var(--ds-text-2)] shadow-[inset_0_0_0_1px_rgb(0_0_0_/_0.08)]"
+							className="i-label px-2 py-[1px] border border-[var(--ds-border-subtle)] rounded-full text-[length:var(--ds-text-caption)] font-semibold leading-[1.5] max-w-full truncate bg-muted text-[var(--ds-text-2)] shadow-[inset_0_0_0_1px_rgb(0_0_0_/_0.08)]"
 							style={
 								l.color
 									? { background: `#${l.color}`, color: onColor(l.color) }
@@ -195,7 +236,7 @@ export function IssueCard({
 					))}
 				</ul>
 			)}
-			<p className="i-assignees m-0 text-[var(--ds-text-2)] text-[12px]">
+			<p className={`i-assignees m-0 text-[var(--ds-text-2)] ${CAPTION}`}>
 				{i.assignees.length
 					? `Assigned to ${i.assignees.join(", ")}`
 					: "No one assigned"}
@@ -204,14 +245,31 @@ export function IssueCard({
 				<div className="i-body pt-2 border-t border-border [overflow-wrap:anywhere] min-w-0 [&_pre]:max-w-full [&_pre]:overflow-x-auto">
 					<MessageResponse>{i.body}</MessageResponse>
 					{i.truncated && (
-						<p className="i-more mt-1 mb-0 text-muted-foreground">…</p>
+						<p className="i-more mt-1 mb-0 text-muted-foreground">
+							{i.url ? (
+								<ExtLink
+									href={i.url}
+									className="text-[var(--ds-link)] font-semibold no-underline hover:underline"
+								>
+									Continue reading on {providerLabel}
+								</ExtLink>
+							) : (
+								`The rest is on ${providerLabel}.`
+							)}
+						</p>
 					)}
 				</div>
 			) : (
 				<p className="m-0 text-muted-foreground">No description.</p>
 			)}
-			<div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground text-[12px]">
-				{d?.source && <span className="i-source">{SOURCE[d.source]}</span>}
+			<div
+				className={`flex flex-wrap items-center justify-between gap-2 min-w-0 text-muted-foreground ${CAPTION}`}
+			>
+				{d?.source && (
+					<span className={`i-source${mobile ? " w-full" : ""}`}>
+						{SOURCE[d.source]}
+					</span>
+				)}
 				{can("launch") && (
 					<button
 						type="button"
@@ -233,7 +291,11 @@ export function IssueCard({
 				{i.url && (
 					<ExtLink
 						href={i.url}
-						className="inline-flex items-center gap-1 ml-auto text-[var(--ds-link)] font-semibold no-underline hover:underline [&_svg]:size-3"
+						className={
+							mobile
+								? "m-btn gray no-underline"
+								: "inline-flex items-center gap-1 ml-auto text-[var(--ds-link)] font-semibold no-underline hover:underline [&_svg]:size-3"
+						}
 					>
 						Open on {providerLabel}
 						<ExternalLinkIcon aria-hidden="true" />

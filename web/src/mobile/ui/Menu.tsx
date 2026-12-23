@@ -31,6 +31,8 @@ export interface MenuItem {
 	active?: boolean;
 	destructive?: boolean;
 	disabled?: boolean;
+	/** Why the item is disabled, shown under its label. */
+	why?: string;
 	navigate?: boolean;
 }
 
@@ -118,6 +120,7 @@ export function Menu({
 						<MenuListItem
 							key={it.label}
 							title={it.label}
+							subtitle={it.disabled ? it.why : undefined}
 							media={it.icon}
 							active={it.active}
 							role="presentation"

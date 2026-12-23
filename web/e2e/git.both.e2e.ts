@@ -189,7 +189,7 @@ test.describe("git actions", () => {
 			);
 			await page.getByRole("button", { name: "More", exact: true }).click();
 			await expect(
-				page.getByRole("menuitem", { name: /^(Git$|Open Branch|Issue #)/ }),
+				page.getByRole("menuitem", { name: /^(Git$|Open branch|Issue #)/ }),
 			).toHaveCount(0);
 			return;
 		}
@@ -234,7 +234,7 @@ test.describe("git actions", () => {
 		await dialog.getByRole("button", { name: "Commit", exact: true }).click();
 		await dialog.getByRole("button", { name: "Commit to main" }).click();
 		await proveInSheet(page);
-		await expectToast(page, "Push rejected: protected branch");
+		await expectToast(page, "Push failed");
 		allow409(errors);
 	});
 });

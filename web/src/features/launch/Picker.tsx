@@ -19,6 +19,8 @@ export interface PickerOption {
 	disabled?: boolean;
 	why?: string;
 	icon?: ReactNode;
+	/** Words the search also matches that the row does not show (a model id). */
+	keywords?: string;
 }
 
 export function Picker({
@@ -38,6 +40,7 @@ export function Picker({
 	disabled,
 	disabledWhy,
 	testId,
+	rowLabel,
 }: {
 	label: string;
 	value: string | null;
@@ -59,10 +62,14 @@ export function Picker({
 	disabled?: boolean;
 	disabledWhy?: string;
 	testId?: string;
+	/** Phone list rows: show the label before the value. */
+	rowLabel?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const [q, setQ] = useState("");
 	const [active, setActive] = useState(0);
+	// Open toward the left when the popover would cross the window's edge.
+	const [end, setEnd] = useState(false);
 	const box = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const listId = useId();
@@ -70,7 +77,7 @@ export function Picker({
 	const words = q.trim().toLowerCase();
 	const shown = words
 		? options.filter((o) =>
-				`${o.label} ${o.sub ?? ""} ${o.badge ?? ""}`
+				`${o.label} ${o.sub ?? ""} ${o.badge ?? ""} ${o.keywords ?? ""}`
 					.toLowerCase()
 					.includes(words),
 			)
@@ -87,7 +94,7 @@ export function Picker({
 				shown.findIndex((o) => o.value === value),
 			),
 		);
-		input.current?.focus();
+		if (!mobile) input.current?.focus();
 	}, [open]);
 	usePopoverDismiss(open && !mobile, [box], close);
 	const pick = (o: PickerOption | undefined) => {
@@ -158,7 +165,7 @@ export function Picker({
 							aria-selected={o.value === value}
 							aria-disabled={o.disabled || undefined}
 							tabIndex={-1}
-							title={o.disabled ? o.why : (o.sub ?? undefined)}
+							title={o.disabled ? undefined : (o.sub ?? undefined)}
 							className={`lp-opt w-full flex items-center gap-2 px-2 py-1.5 border-0 rounded-sm text-left text-inherit [font:inherit] cursor-pointer ${i === active ? "bg-accent" : "bg-transparent"}${o.disabled ? " opacity-50 cursor-not-allowed" : ""}`}
 							onMouseEnter={() => setActive(i)}
 							onClick={() => pick(o)}
@@ -169,19 +176,19 @@ export function Picker({
 								</span>
 							)}
 							<span className="ds-stack flex-1">
-								<span className="flex items-center gap-1.5 ds-ellipsis">
-									{o.label}
+								<span className="flex items-center gap-1.5 min-w-0">
+									<span className="ds-ellipsis">{o.label}</span>
 									{o.badge && (
-										<span className="text-[11px] leading-4 px-1.5 rounded-full bg-(--ds-control) text-(--ds-text-2)">
+										<span className="flex-none max-w-[45%] ds-ellipsis text-(length:--ds-text-caption) px-1.5 rounded-full bg-(--ds-control) text-(--ds-text-2)">
 											{o.badge}
 										</span>
 									)}
 								</span>
-								{o.sub && (
+								{(o.disabled && o.why) || o.sub ? (
 									<span className="text-(length:--ds-text-caption) text-muted-foreground ds-ellipsis">
-										{o.sub}
+										{(o.disabled && o.why) || o.sub}
 									</span>
-								)}
+								) : null}
 							</span>
 							{o.value === value && (
 								<CheckIcon className="lp-check size-3.5 text-(--ds-text-2) flex-none" />
@@ -197,7 +204,7 @@ export function Picker({
 		</>
 	);
 	return (
-		<div className={`lp lp-v-${variant}`} ref={box}>
+		<div className={`lp lp-v-${variant}${end ? " lp-end" : ""}`} ref={box}>
 			<button
 				type="button"
 				className={
@@ -216,21 +223,31 @@ export function Picker({
 				onClick={() => {
 					if (open) return close();
 					onOpen?.();
+					const left = box.current?.getBoundingClientRect().left ?? 0;
+					setEnd(left + 304 > window.innerWidth);
 					setOpen(true);
 				}}
 			>
+				{rowLabel && <span className="lp-row-label">{label}</span>}
 				{icon}
-				<span className="ds-ellipsis">{display ?? chosen?.label ?? label}</span>
+				<span className="lp-value ds-ellipsis">
+					{display ?? chosen?.label ?? label}
+				</span>
 				<ChevronDownIcon className="lp-caret" aria-hidden="true" />
 			</button>
 			{open &&
 				(mobile ? (
 					createPortal(
-						<div className="lp-page" role="dialog" aria-label={label}>
-							<header className="lp-page-head grid grid-cols-[1fr_auto_1fr] items-center h-11">
+						<div
+							className="lp-page"
+							role="dialog"
+							aria-modal="true"
+							aria-label={label}
+						>
+							<header className="lp-page-head grid grid-cols-[1fr_minmax(0,auto)_1fr] items-center min-h-11">
 								<button
 									type="button"
-									className="lp-back inline-flex items-center gap-0.5 justify-self-start border-0 bg-transparent text-primary [font:inherit] text-[17px] p-0"
+									className="lp-back inline-flex items-center gap-0.5 justify-self-start min-h-(--ds-hit) pr-3 border-0 bg-transparent text-primary [font:inherit] text-(length:--ds-text-body) p-0"
 									onClick={close}
 								>
 									{isMaterial ? (
@@ -240,7 +257,9 @@ export function Picker({
 									)}
 									Back
 								</button>
-								<h2 className="m-0 text-[17px] font-semibold">{label}</h2>
+								<h2 className="m-0 min-w-0 ds-ellipsis text-(length:--ds-text-body) font-semibold">
+									{label}
+								</h2>
 							</header>
 							{list}
 						</div>,

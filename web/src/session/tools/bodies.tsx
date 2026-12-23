@@ -66,7 +66,7 @@ const FILE_ICON = (
 );
 const ProseBox = ({ text, scroll }: { text: string; scroll?: boolean }) => (
 	<div
-		className={`min-w-0 px-0.5 [overflow-wrap:anywhere]${scroll ? " max-h-[22rem] overflow-auto" : ""}`}
+		className={`min-w-0 px-0.5 [overflow-wrap:anywhere]${scroll ? " max-h-[22rem] overflow-x-hidden overflow-y-auto" : ""}`}
 	>
 		<MessageResponse>{text}</MessageResponse>
 	</div>
@@ -486,7 +486,10 @@ export function SearchBody(p: BodyProps) {
 							{plural(g.matches.length, "match", "matches")}
 						</span>
 					</div>
-					<ol className="ds-match-lines mono mt-1 py-1.5 overflow-x-auto rounded-[var(--ds-radius-sm)] bg-[var(--ds-code-bg)] shadow-[inset_0_0_0_1px_var(--ds-code-border)] text-[calc(var(--ds-text-code)-0.5px)] leading-[var(--ds-text-code-lh)]">
+					<ol
+						data-hscroll
+						className="ds-match-lines mono mt-1 py-1.5 overflow-x-auto rounded-[var(--ds-radius-sm)] bg-[var(--ds-code-bg)] shadow-[inset_0_0_0_1px_var(--ds-code-border)] text-[calc(var(--ds-text-code)-0.5px)] leading-[var(--ds-text-code-lh)]"
+					>
 						{g.matches.map((m, i) => (
 							<li
 								key={i}
@@ -931,7 +934,7 @@ function SqlResult(p: BodyProps & { truncated?: boolean }) {
 		return <Result {...p} />;
 	return (
 		<>
-			<div className="mcp-rows">
+			<div className="mcp-rows" data-hscroll>
 				<table aria-label="Query result">
 					<thead>
 						<tr>

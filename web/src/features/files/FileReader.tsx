@@ -20,13 +20,14 @@ import type { FileWriteResult } from "../../api/types.ts";
 import { ReviewLines } from "../../changes/ReviewLines.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
 import { keys, queryClient } from "../../data/hooks.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
 import { toast } from "../../lib/toast.ts";
 import { CodeBlock } from "../../session/CodeBlock.tsx";
 import { langForPath } from "../../session/highlight.tsx";
 
 const HIGHLIGHT_MAX = 256 * 1024;
 const ALERT_CLS =
-	"flex flex-wrap items-center justify-between gap-2 my-2.5 px-3 py-2.5 border border-[var(--ds-danger-border)] rounded-lg bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-[13px]";
+	"flex flex-wrap items-center justify-between gap-2 my-2.5 px-3 py-2.5 border border-[var(--ds-danger-border)] rounded-lg bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-[length:var(--ds-text-secondary)] min-w-0 [overflow-wrap:anywhere]";
 const FileCode = memo(CodeBlock);
 
 type Tool = "find" | "line";
@@ -212,7 +213,7 @@ export function FileReader({
 				setConflict(true);
 				return;
 			}
-			setSaveError(e instanceof Error ? e.message : "Couldn't save file.");
+			setSaveError(apiErrorText(e, "save this file"));
 		} finally {
 			setSaving(false);
 		}
@@ -356,7 +357,7 @@ export function FileReader({
 								Cancel
 							</Btn>
 							{dirty && (
-								<span className="ds-pill ds-tone-warn" role="status">
+								<span className="ds-pill" role="status">
 									Unsaved changes
 								</span>
 							)}
@@ -507,7 +508,7 @@ export function FileReader({
 			{editing ? (
 				<textarea
 					ref={editorRef}
-					className="ds-input block w-full min-h-[60vh] mt-2.5 p-3 font-mono text-[13px] leading-[1.55] [tab-size:2] resize-y max-[1023px]:text-base"
+					className="ds-input block w-full min-h-[60vh] mt-2.5 p-3 font-mono text-[length:var(--ds-text-secondary)] leading-[1.55] [tab-size:2] resize-y max-[1023px]:text-base"
 					aria-label={`Edit ${title}`}
 					value={draft}
 					spellCheck={false}

@@ -4,9 +4,10 @@
 	@apply gap-2;
 	&.mobile {
 		.ix-actions {
-			@apply grid grid-cols-2;
+			@apply grid;
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
 			.m-btn {
-				@apply py-0 px-3 whitespace-nowrap;
+				@apply py-0 px-3 min-w-0 [overflow-wrap:anywhere];
 			}
 		}
 		.ix-plan-choices {
@@ -58,5 +59,9 @@
 	@apply flex flex-wrap justify-end gap-2 mt-1;
 }
 .ix-plan-body {
-	@apply py-2 px-3 max-h-[50vh] overflow-auto min-w-0 border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg)];
+	@apply py-2 px-3 max-h-[50vh] overflow-x-hidden overflow-y-auto min-w-0 border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg)];
+}
+
+.interaction-card {
+	overflow-wrap: anywhere;
 }

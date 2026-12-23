@@ -20,7 +20,7 @@ test.afterEach(async ({ request }) => {
 	await mockRealtime(request, { action: "restore" });
 });
 
-test("Usage updates live and Diagnostics polls automatically with no refresh control", async ({
+test("Usage updates live with no refresh control and Diagnostics polls automatically", async ({
 	page,
 	request,
 }) => {
@@ -43,13 +43,24 @@ test("Usage updates live and Diagnostics polls automatically with no refresh con
 	);
 	await mockRealtime(request, { action: "machines" });
 	await fresh;
-	await expect(studio).toContainText("daemon is out of date");
+	await expect(studio).toContainText("Daemon is out of date");
 	await mockPost(request, "diagnostics", { problem: "harness is missing" });
 	const again = page.waitForRequest((r) =>
 		r.url().endsWith("/api/v1/diagnostics/studio?refresh=1"),
 	);
 	await page.clock.fastForward(61_000);
 	await again;
-	await expect(studio).toContainText("harness is missing");
-	expect(await refreshControls(page)).toEqual([]);
+	await expect(studio).toContainText("Harness is missing");
+	// Diagnostics has one manual control: "Check again" runs the checks now.
+	const asked = page.waitForRequest((r) =>
+		r.url().endsWith("/api/v1/diagnostics/studio?refresh=1"),
+	);
+	await view(page, "Diagnostics")
+		.getByTestId("diag-check-again")
+		.first()
+		.click();
+	await asked;
+	expect(new Set(await refreshControls(page))).toEqual(
+		new Set(['label "Check again"']),
+	);
 });

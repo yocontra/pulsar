@@ -9,13 +9,14 @@ import {
 	GitBranchIcon,
 	GitForkIcon,
 	GitPullRequestIcon,
+	InfoIcon,
 	LaptopIcon,
 	SquareIcon,
 	SquareTerminalIcon,
 	TerminalIcon,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { useNow } from "../../data/clock.ts";
@@ -29,14 +30,15 @@ import {
 import { openHandoff } from "../../features/handoff/model.ts";
 import { fileRoute } from "../../lib/file-links.ts";
 import {
+	age,
 	fullDate,
 	shortModel,
 	stateLabel,
 	tagValue,
-	timer,
 } from "../../lib/format.ts";
+import { bindingFor } from "../../lib/keybindings.ts";
 import { branchLink, prLink, repoLink } from "../../lib/links.ts";
-import { Slot } from "../../lib/registry.tsx";
+import { slotEntries } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import {
@@ -90,7 +92,7 @@ function LiveStatusImpl({ agent }: { agent: AgentRow }) {
 		>
 			<span aria-live="polite">{word}</span>
 			{(s === "busy" || s === "needs-you") && (
-				<span className="ds-status-timer">{timer(agent.stateSince)}</span>
+				<span className="ds-status-timer">{age(agent.stateSince)}</span>
 			)}
 		</StatusBadge>
 	);
@@ -100,6 +102,92 @@ const LiveStatus = observer(LiveStatusImpl);
 const AgentControlPanels = lazy(
 	() => import("../../features/control/AgentControlPanels.tsx"),
 );
+
+// Counters and cost go in the Details panel. Actions and warnings stay in the
+// row. In a narrow pane every entry but a warning goes in the panel.
+const DETAIL_IDS = new Set(["issue", "usage", "git.stats"]);
+const WARNING_IDS = new Set(["limits"]);
+const NARROW_PX = 760;
+
+const HeaderSlot = observer(function HeaderSlot({
+	agent,
+	part,
+	narrow,
+}: {
+	agent: AgentRow;
+	part: "row" | "details";
+	narrow: boolean;
+}) {
+	const list = slotEntries(
+		agent.archived ? "archive.header" : "session.header",
+	).filter((e) => {
+		if (e.only === "phone") return false;
+		const details = WARNING_IDS.has(e.id)
+			? false
+			: narrow || DETAIL_IDS.has(e.id);
+		return details === (part === "details");
+	});
+	return (
+		<>
+			{list.map((e) => (
+				<e.component key={e.id} agent={agent} mobile={false} />
+			))}
+		</>
+	);
+});
+
+function useNarrow(el: HTMLElement | null) {
+	const [narrow, setNarrow] = useState(false);
+	useEffect(() => {
+		if (!el || typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(([entry]) => {
+			if (entry) setNarrow(entry.contentRect.width < NARROW_PX);
+		});
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [el]);
+	return narrow;
+}
+
+// Clicks in a popover, dialog or menu that a panel item opened are not
+// "outside": those layers render in a portal.
+const PANEL_CHILD_LAYERS =
+	'[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"]';
+
+function useDetailsPanel(agentId: string | undefined) {
+	const [open, setOpen] = useState(false);
+	const button = useRef<HTMLButtonElement>(null);
+	const panel = useRef<HTMLDivElement>(null);
+	useEffect(() => setOpen(false), [agentId]);
+	useEffect(() => {
+		if (!open) return;
+		const down = (e: PointerEvent) => {
+			const t = e.target instanceof Element ? e.target : null;
+			if (
+				!t ||
+				button.current?.contains(t) ||
+				panel.current?.contains(t) ||
+				t.closest(PANEL_CHILD_LAYERS)
+			)
+				return;
+			setOpen(false);
+		};
+		const key = (e: KeyboardEvent) => {
+			if (e.key !== "Escape") return;
+			e.preventDefault();
+			setOpen(false);
+			if (panel.current?.contains(document.activeElement))
+				button.current?.focus();
+		};
+		addEventListener("pointerdown", down, true);
+		addEventListener("keydown", key);
+		return () => {
+			removeEventListener("pointerdown", down, true);
+			removeEventListener("keydown", key);
+		};
+	}, [open]);
+	return { open, setOpen, button, panel };
+}
 
 const menuItem =
 	"flex items-center gap-2.5 cursor-pointer rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-[var(--d-active)] [&>svg]:size-4";
@@ -123,6 +211,10 @@ function DesktopSessionHeaderImpl({
 	>(null);
 	const [archiving, setArchiving] = useState(false);
 	const agentId = agent?.id;
+	const [head, setHead] = useState<HTMLElement | null>(null);
+	const narrow = useNarrow(head);
+	const details = useDetailsPanel(agentId);
+	const detailsId = useId();
 	const canStop = !!agent?.canStop && can("stop");
 	useEffect(() => {
 		setConfirmId(agentId && takeStopAsk(agentId) && canStop ? agentId : null);
@@ -156,8 +248,20 @@ function DesktopSessionHeaderImpl({
 			setArchiving(false);
 		}
 	};
+	const showPaneTools = !agent.archived && !isSub;
+	const split = () => openInSplit({ view: "agent", id: agent.id }, agent.name);
+	const toggleTerminal = (from: Element | null) =>
+		toggleTerminalDrawer(
+			agent.id,
+			agent.tmux ? "attach" : "shell",
+			from?.closest("[data-pane-id]")?.getAttribute("data-pane-id") ?? null,
+		);
+	const terminalTitle = withKeys(
+		termOpen ? "Hide terminal" : "Show terminal",
+		bindingFor("toggleTerminal"),
+	);
 	return (
-		<header className="d-session-head session-header">
+		<header className="d-session-head session-header" ref={setHead}>
 			<div className="d-sh-top">
 				<AgentAvatar harness={agent.harness} size="md" />
 				<div className="d-sh-id">
@@ -167,7 +271,7 @@ function DesktopSessionHeaderImpl({
 						{agent.lineage && (
 							<button
 								type="button"
-								className="inline-flex max-w-[220px] min-w-0 shrink items-center gap-1 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2 py-0.5 text-xs font-medium text-[var(--ds-text-2)] hover:bg-[var(--ds-control-hover)] hover:text-[var(--ds-text)]"
+								className="d-sh-lineage inline-flex max-w-[220px] min-w-0 shrink items-center gap-1 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2 py-0.5 text-xs font-medium text-[var(--ds-text-2)] hover:bg-[var(--ds-control-hover)] hover:text-[var(--ds-text)]"
 								title={`${LINEAGE_VERB[agent.lineage.kind]} ${agent.lineage.parentName ?? agent.lineage.parentId}`}
 								onClick={() =>
 									navigate({ view: "agent", id: agent.lineage!.parentId })
@@ -182,66 +286,38 @@ function DesktopSessionHeaderImpl({
 					</div>
 				</div>
 				<div className="d-sh-actions">
-					{extra}
-					<Slot
-						name={agent.archived ? "archive.header" : "session.header"}
-						agent={agent}
-						mobile={false}
-					/>
-					{!agent.archived &&
-						!isSub &&
-						(
-							[
-								[
-									Columns2Icon,
-									"Split",
-									"Open in split pane",
-									() =>
-										openInSplit({ view: "agent", id: agent.id }, agent.name),
-								],
-								[
-									SquareTerminalIcon,
-									"Terminal",
-									"Open integrated terminal (Ctrl+`)",
-									(e) =>
-										toggleTerminalDrawer(
-											agent.id,
-											agent.tmux ? "attach" : "shell",
-											e.currentTarget
-												.closest("[data-pane-id]")
-												?.getAttribute("data-pane-id") ?? null,
-										),
-									`d-btn sm${termOpen ? " is-active" : ""}`,
-									termOpen,
-								],
-							] as Array<
-								| [
-										typeof Columns2Icon,
-										string,
-										string,
-										(e: React.MouseEvent<HTMLButtonElement>) => void,
-										string?,
-										boolean?,
-								  ]
-								| false
-								| ""
-							>
-						)
-							.filter((x): x is Exclude<typeof x, false | ""> => Boolean(x))
-							.map(
-								([Icon, label, title, onClick, cls = "d-btn sm", pressed]) => (
-									<Btn
-										key={label}
-										cls={cls}
-										aria-pressed={pressed}
-										title={title}
-										onClick={onClick}
-									>
-										<Icon aria-hidden="true" />
-										<span className="d-btn-label">{label}</span>
-									</Btn>
-								),
-							)}
+					<div className="d-sh-extra">
+						{extra}
+						<HeaderSlot agent={agent} part="row" narrow={narrow} />
+						<Btn
+							ref={details.button}
+							cls={`d-btn sm d-sh-details-btn${details.open ? " is-active" : ""}`}
+							aria-expanded={details.open}
+							aria-controls={detailsId}
+							title="Details: issue, changes, context and cost"
+							onClick={() => details.setOpen((v) => !v)}
+						>
+							<InfoIcon aria-hidden="true" />
+							<span className="d-btn-label">Details</span>
+						</Btn>
+						{showPaneTools && !narrow && (
+							<>
+								<Btn cls="d-btn sm" title="Open in split pane" onClick={split}>
+									<Columns2Icon aria-hidden="true" />
+									<span className="d-btn-label">Split</span>
+								</Btn>
+								<Btn
+									cls={`d-btn sm${termOpen ? " is-active" : ""}`}
+									aria-pressed={termOpen}
+									title={terminalTitle}
+									onClick={(e) => toggleTerminal(e.currentTarget)}
+								>
+									<SquareTerminalIcon aria-hidden="true" />
+									<span className="d-btn-label">Terminal</span>
+								</Btn>
+							</>
+						)}
+					</div>
 					{(!agent.archived || agent.softArchived) && !isSub && (
 						<DropdownMenu.Root modal={false}>
 							<DropdownMenu.Trigger
@@ -259,6 +335,24 @@ function DesktopSessionHeaderImpl({
 								>
 									{!agent.archived && (
 										<>
+											{narrow && (
+												<>
+													<DropdownMenu.Item
+														className={menuItem}
+														onSelect={split}
+													>
+														<Columns2Icon />
+														Open in split pane
+													</DropdownMenu.Item>
+													<DropdownMenu.Item
+														className={menuItem}
+														onSelect={() => toggleTerminal(head)}
+													>
+														<SquareTerminalIcon />
+														{termOpen ? "Hide terminal" : "Show terminal"}
+													</DropdownMenu.Item>
+												</>
+											)}
 											{agent.cwd && (
 												<>
 													<DropdownMenu.Label className="d-kicker px-3 py-2">
@@ -348,6 +442,16 @@ function DesktopSessionHeaderImpl({
 						</Btn>
 					)}
 				</div>
+			</div>
+			<div
+				ref={details.panel}
+				id={detailsId}
+				className="d-sh-details-panel"
+				role="group"
+				aria-label="Session details"
+				hidden={!details.open}
+			>
+				<HeaderSlot agent={agent} part="details" narrow={narrow} />
 			</div>
 			<div className="d-sh-bar">
 				<p className="d-sh-meta">

@@ -18,7 +18,7 @@
 		@apply text-[var(--ds-text)] rounded-[var(--ds-radius-md)];
 		padding: 0 6px;
 		margin: 0 -2px;
-		text-decoration-color: var(--ds-accent);
+		text-decoration-color: var(--ds-primary);
 		text-underline-offset: 6px;
 		text-decoration-thickness: 1.5px;
 		&:is(:hover, [aria-expanded="true"]) {
@@ -58,7 +58,8 @@
 		max-width: calc(100vw - 32px - var(--sal, 0px) - var(--sar, 0px));
 		box-shadow: var(--ds-shadow-lg);
 	}
-	.composer-tools > .lp:nth-last-child(1):nth-child(n + 3) .lp-chip + .lp-pop {
+	.composer-tools > .lp:nth-last-child(1):nth-child(n + 3) .lp-chip + .lp-pop,
+	.lp.lp-end .lp-chip + .lp-pop {
 		@apply left-auto right-0;
 	}
 
@@ -110,17 +111,14 @@
 		.ld-body {
 			@apply overflow-y-auto justify-start pt-8;
 		}
-		.ld-headline {
-			@apply text-[22px];
-		}
 		.ld-composer {
 			padding-bottom: calc(10px + var(--sab));
 		}
-		.ld-progress {
-			@apply text-[13px];
-		}
-		.ld-chips .lp-chip {
-			@apply min-h-11 h-auto py-0 px-3 rounded-full text-sm;
+		/* A hint that wraps is cut by the one-line field at Larger Text. */
+		.ld-composer .composer-input::placeholder {
+			overflow: hidden;
+			white-space: nowrap;
+			text-overflow: ellipsis;
 		}
 	}
 	@media (pointer: coarse) {
@@ -139,7 +137,7 @@
 		background: var(--ds-bg-sunken);
 		padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
 		.lp-search {
-			@apply h-11 py-0 px-4 border-0 rounded-full text-[17px] bg-[var(--ds-surface-3)];
+			@apply min-h-11 py-0 px-4 border-0 rounded-full text-[length:var(--ds-text-body)] bg-[var(--ds-surface-3)];
 			margin: 4px 0 12px;
 		}
 		.lp-list {
@@ -147,7 +145,7 @@
 			flex: 0 1 auto;
 		}
 		.lp-opt {
-			@apply min-h-11 rounded-none gap-3 text-[17px];
+			@apply min-h-11 rounded-none gap-3 text-[length:var(--ds-text-body)];
 			padding: 8px 16px;
 			box-shadow: inset 0 -0.5px 0 var(--ds-hairline);
 			&:last-child {
@@ -164,7 +162,7 @@
 			padding: 12px 16px;
 		}
 		.lp-extra {
-			@apply mt-3 border-0 rounded-3xl text-[17px] bg-[var(--ds-surface)] text-[var(--ds-link)];
+			@apply mt-3 border-0 rounded-3xl text-[length:var(--ds-text-body)] bg-[var(--ds-surface)] text-[var(--ds-link)];
 			padding: 12px 16px;
 		}
 	}
@@ -174,7 +172,7 @@
 			@apply h-16 gap-2;
 			grid-template-columns: auto 1fr;
 			h2 {
-				@apply text-[22px] font-normal;
+				@apply text-[1.375rem] font-normal;
 			}
 		}
 		.lp-back {
@@ -245,6 +243,11 @@
 	.ld-body {
 		justify-content: safe center;
 		overflow-y: auto;
+		/* The body scrolls. A part that could shrink (the options list clips
+		   its corners) was squeezed under the next part on a short screen. */
+		> * {
+			flex-shrink: 0;
+		}
 	}
 	.ld-headline .lp {
 		max-width: 100%;
@@ -264,16 +267,66 @@
 			gap: 6px;
 		}
 		.ld-profiles .lp-chip {
-			min-height: 44px;
+			min-height: var(--ds-hit);
+			font-size: var(--ds-text-secondary);
 		}
+		/* The options are one grouped list: a label on the left, the value or
+		   a switch on the right. Nothing sits side by side, so nothing can be
+		   wider than the phone. */
 		.ld-chips {
-			width: 100%;
-			gap: 6px;
-		}
-		.ld-chips .lp-chip {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			width: min(100%, 680px);
+			overflow: hidden;
+			border: 1px solid var(--ds-border);
+			border-radius: var(--ds-radius-lg);
 			background: var(--ds-surface);
-			border-radius: 14px;
-			max-width: 100%;
+			> * + * {
+				border-top: 1px solid var(--ds-hairline);
+			}
+			.lp {
+				display: flex;
+				min-width: 0;
+			}
+			.lp-chip {
+				width: 100%;
+				max-width: none;
+				height: auto;
+				min-height: var(--ds-hit);
+				padding: 6px 14px;
+				gap: 10px;
+				border: 0;
+				border-radius: 0;
+				background: transparent;
+				font-size: var(--ds-text-body);
+				text-align: left;
+			}
+			.lp-chip > svg:not(.lp-caret) {
+				display: none;
+			}
+			.lp-row-label,
+			.ld-toggle > span,
+			.ld-issue-btn > span {
+				flex: 1 1 auto;
+				min-width: 0;
+				overflow-wrap: anywhere;
+				white-space: normal;
+			}
+			/* The label keeps its words whole; the value gives up room. */
+			.lp-row-label {
+				flex: 0 0 auto;
+				max-width: 60%;
+				margin-right: auto;
+				overflow-wrap: break-word;
+			}
+			.lp-value {
+				flex: 0 1 auto;
+				min-width: 3ch;
+				color: var(--ds-link);
+			}
+			.ld-issue-btn {
+				color: var(--ds-link);
+			}
 		}
 	}
 	.ld-desktop > .ds-stack {
@@ -312,13 +365,310 @@
 			justify-content: flex-end;
 			text-decoration: none;
 			color: var(--ds-link);
-			min-height: 46px;
+			min-height: var(--ds-hit);
 			padding: 0;
 		}
 		.lp-hero-btn .lp-caret {
 			width: 16px;
 			height: 16px;
 			flex: none;
+		}
+	}
+
+	/* Standard / Sensitive: one mode switch, the same on both screens. */
+	.ld-mode {
+		display: grid;
+		justify-items: center;
+		gap: 6px;
+		width: min(100%, 560px);
+		min-width: 0;
+	}
+	.ld-mode-help,
+	.ld-note,
+	.ld-why {
+		margin: 0;
+		max-width: 560px;
+		color: var(--ds-text-2);
+		font-size: var(--ds-text-caption);
+		line-height: 1.4;
+		text-align: center;
+		overflow-wrap: anywhere;
+	}
+	.ld-why {
+		max-width: none;
+		padding: 4px 4px 0;
+		text-align: left;
+	}
+	.ld-error {
+		margin: 0;
+		max-width: 560px;
+		color: var(--ds-danger-text);
+		font-size: var(--ds-text-secondary);
+		text-align: center;
+		overflow-wrap: anywhere;
+		.link {
+			min-height: var(--ds-hit);
+		}
+	}
+	.ld-continue {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		min-width: 0;
+		margin-top: 12px;
+		color: var(--ds-text-2);
+		font-size: var(--ds-text-caption);
+		select {
+			min-width: 0;
+			max-width: 100%;
+		}
+	}
+	.ld-start {
+		flex: none;
+		min-height: var(--ds-hit);
+	}
+	.ld-start-row {
+		display: flex;
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 55%;
+		align-items: flex-end;
+		.ld-start {
+			border-radius: 999px;
+			padding-inline: 14px;
+			font-size: var(--ds-text-secondary);
+		}
+	}
+	/* The chips wrap; the bar must never be wider than the composer. */
+	.ld-composer {
+		.composer-bar {
+			flex-wrap: wrap;
+			row-gap: 6px;
+			min-width: 0;
+		}
+		.composer-tools {
+			flex: 1 1 0;
+			flex-wrap: wrap;
+			min-width: 0;
+		}
+		.composer-tools .lp {
+			min-width: 0;
+			max-width: 100%;
+		}
+	}
+	.ld-toggle {
+		justify-content: space-between;
+		> span {
+			min-width: 0;
+		}
+	}
+	.ld-switch {
+		--sw: 14px;
+		appearance: none;
+		position: relative;
+		flex: none;
+		width: calc(var(--sw) * 1.75 + 4px);
+		height: calc(var(--sw) + 4px);
+		margin: 0;
+		border-radius: 999px;
+		background: var(--ds-border-strong);
+		cursor: pointer;
+		transition: background 150ms ease-out;
+		&::after {
+			content: "";
+			position: absolute;
+			top: 2px;
+			left: 2px;
+			width: var(--sw);
+			height: var(--sw);
+			border-radius: 50%;
+			background: #fff;
+			box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
+			transition: transform 150ms ease-out;
+		}
+		&:checked {
+			background: var(--ds-primary);
+			&::after {
+				transform: translateX(calc(var(--sw) * 0.75));
+			}
+		}
+		&:focus-visible {
+			outline: none;
+			box-shadow: var(--ds-focus-ring);
+		}
+		@media (prefers-reduced-motion: reduce) {
+			transition: none;
+			&::after {
+				transition: none;
+			}
+		}
+	}
+	html[data-platform="phone"] .ld-switch {
+		--sw: 1.6rem;
+	}
+	.ld-issue-row .ds-pill {
+		white-space: nowrap;
+	}
+
+	/* Sensitive screen */
+	.ld-sens {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 12px;
+		width: 100%;
+		max-width: 760px;
+		height: 100%;
+		min-width: 0;
+		margin: 0 auto;
+		padding: 16px;
+		overflow: hidden auto;
+		font-size: var(--ds-text-body);
+		.ld-mode {
+			align-self: center;
+		}
+		.ds-input {
+			font-size: max(16px, var(--ds-text-body));
+		}
+		textarea.ds-input {
+			resize: none;
+		}
+		.ds-btn {
+			min-height: var(--ds-hit);
+			max-width: 100%;
+			white-space: normal;
+		}
+	}
+	.ld-sens-card {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+		padding: 14px;
+		border: 1px solid var(--ds-border);
+		border-radius: var(--ds-radius-lg);
+		background: var(--ds-surface);
+	}
+	.ld-sens-list {
+		display: grid;
+		gap: 6px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		li {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 8px;
+			min-width: 0;
+		}
+	}
+	.ld-sens-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: 8px;
+		min-width: 0;
+		&.is-end {
+			justify-content: flex-end;
+		}
+		.ds-btn[aria-pressed="true"] {
+			border-color: var(--ds-primary);
+			background: var(--ds-primary-soft);
+		}
+	}
+	.ld-sens .ld-toggle {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-height: var(--ds-hit);
+		cursor: pointer;
+	}
+	.ld-sens-hint,
+	.ld-sens-ok {
+		margin: 0;
+		color: var(--ds-text-2);
+		font-size: var(--ds-text-secondary);
+	}
+	.ld-sens-ok {
+		padding: 8px 12px;
+		border-radius: var(--ds-radius-md);
+		background: var(--ds-surface-2);
+		color: var(--ds-text);
+	}
+	.ld-sens-lines {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		gap: 10px;
+		min-height: 8rem;
+		overflow: hidden auto;
+	}
+	.ld-sens-line {
+		display: grid;
+		gap: 2px;
+		max-width: 100%;
+		min-width: 0;
+		p {
+			margin: 0;
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+		}
+		&.is-you {
+			align-self: flex-end;
+			max-width: 85%;
+			padding: 8px 12px;
+			border-radius: var(--ds-radius-lg);
+			background: var(--ds-surface-3);
+		}
+	}
+	.ld-sens-role {
+		color: var(--ds-text-2);
+		font-size: var(--ds-text-caption);
+		font-weight: 600;
+	}
+	.ld-sens-ask {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 10px;
+		padding: 12px 14px;
+		border: 1px solid var(--ds-needs-border, var(--ds-border-strong));
+		border-radius: var(--ds-radius-lg);
+		background: var(--ds-needs-soft);
+	}
+	.ld-sens-ask-title {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.ld-sens-ask-input {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 0;
+	}
+	.ld-sens-raw {
+		margin: 0;
+		max-height: 40vh;
+		padding: 8px 10px;
+		overflow: hidden auto;
+		border-radius: var(--ds-radius-md);
+		background: var(--ds-surface);
+		font-family: var(--ds-font-mono);
+		font-size: var(--ds-text-secondary);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.ld-sens-compose {
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+		min-width: 0;
+		textarea {
+			flex: 1 1 auto;
+		}
+		.ds-disabled {
+			flex: none;
+			max-width: 40%;
 		}
 	}
 }

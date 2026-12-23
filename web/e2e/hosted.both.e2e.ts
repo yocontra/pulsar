@@ -87,7 +87,7 @@ test("hosted tasks support pagination, details, passkey recovery, and phone offl
 		fixture.failRefresh(true);
 		await page.getByRole("button", { name: "Refresh", exact: true }).click();
 		await expect(
-			page.getByText("Showing saved tasks with actions paused"),
+			page.getByText(/These are saved tasks\. Actions are\s+paused/),
 		).toBeVisible();
 		fixture.failRefresh(false);
 		await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -188,9 +188,9 @@ test("hosted tasks support pagination, details, passkey recovery, and phone offl
 	).toBeVisible();
 	await page.reload();
 	await page.getByText("Recent requests", { exact: true }).click();
-	await expect(page.getByText("Outcome unknown")).toBeVisible();
-	await page.getByRole("button", { name: "Check request receipt" }).click();
-	await expect(page.getByText("Task accepted · task-recovered")).toBeVisible();
+	await expect(page.getByText("Status unknown")).toBeVisible();
+	await page.getByRole("button", { name: "Check request status" }).click();
+	await expect(page.getByText("Task accepted", { exact: true })).toBeVisible();
 	expect(intents.map((i) => i.action)).toEqual(["create", "receipt"]);
 	expect(
 		await page.evaluate(() => localStorage.getItem("pulsar:hosted-requests")),

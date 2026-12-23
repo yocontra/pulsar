@@ -181,7 +181,7 @@ test.describe("PR review", () => {
 			.fill("Why move this?");
 		await refresh.getByRole("button", { name: "Comment", exact: true }).click();
 		await proveInSheet(page);
-		await expectToast(page, "line must be part of the diff");
+		await expectToast(page, "Couldn't add the comment");
 
 		await refresh.getByRole("button", { name: "Mark reviewed" }).click();
 		await page.reload();

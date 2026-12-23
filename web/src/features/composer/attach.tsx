@@ -19,7 +19,6 @@ import {
 	ApiError,
 	api,
 	attachmentProgress,
-	errorText,
 	ProveCancelled,
 	uploadAttachment,
 } from "../../api/client.ts";
@@ -29,6 +28,7 @@ import type {
 	FileHit,
 } from "../../api/types.ts";
 import { askStop, useStopping } from "../../data/pending.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
 import { attachedPreviews, humanSize } from "../../lib/attachments.ts";
 import {
 	ComposerListbox,
@@ -212,7 +212,7 @@ async function uploadBatch(
 		for (const f of ok)
 			draft.update(f.key, {
 				state: "failed",
-				error: errorText(e, "Upload failed"),
+				error: apiErrorText(e, "upload the file"),
 			});
 		return;
 	}
@@ -290,7 +290,7 @@ async function putFile(draft: ComposerDraft, key: string, retrying = false) {
 		if (grantLost) uploads.delete(key);
 		draft.update(key, {
 			state: "failed",
-			error: errorText(e, "Upload failed"),
+			error: apiErrorText(e, "upload the file"),
 			abort: null,
 		});
 		return grantLost;
@@ -451,7 +451,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 					{shownMentions.map((m) => (
 						<span
 							key={m}
-							className="inline-flex items-center gap-1 h-6 pl-1.5 pr-1 rounded-[4px] bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)] text-[12px] font-medium self-center [&_svg]:size-[1em]"
+							className="inline-flex items-center gap-1 h-6 pl-1.5 pr-1 rounded-[4px] bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)] text-[length:var(--ds-text-caption)] font-medium self-center [&_svg]:size-[1em]"
 							title={m}
 						>
 							{m.endsWith("/") ? (
@@ -478,7 +478,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 					className="absolute inset-2 z-20 flex items-center justify-center border-2 border-dashed border-[color-mix(in_srgb,var(--ds-primary)_60%,transparent)] rounded-2xl bg-[color-mix(in_srgb,var(--ds-primary)_3.5%,var(--ds-surface))] pointer-events-none in-[.m-composer]:inset-1"
 					aria-hidden="true"
 				>
-					<span className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[var(--ds-border)] rounded-full bg-[var(--ds-surface)] shadow-[var(--ds-shadow-sm)] text-[var(--ds-text)] text-[13px] font-medium [&>svg]:size-3.5">
+					<span className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[var(--ds-border)] rounded-full bg-[var(--ds-surface)] shadow-[var(--ds-shadow-sm)] text-[var(--ds-text)] text-[length:var(--ds-text-secondary)] font-medium [&>svg]:size-3.5">
 						<PaperclipIcon />
 						Drop files to attach
 					</span>
@@ -547,17 +547,17 @@ function Tile({
 					<img src={f.preview} alt="" />
 				</button>
 			) : (
-				<span className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto] gap-x-2 items-center h-full py-1 pl-2.5 pr-7 text-[12px] [&_svg]:row-span-2 [&_svg]:size-[18px] [&_svg]:text-muted-foreground">
+				<span className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto] gap-x-2 items-center h-full py-1 pl-2.5 pr-7 text-[length:var(--ds-text-caption)] [&_svg]:row-span-2 [&_svg]:size-[18px] [&_svg]:text-muted-foreground">
 					<FileIcon aria-hidden="true" />
 					<span className="truncate text-foreground font-medium">{f.name}</span>
-					<span className="text-muted-foreground text-[11px] tabular-nums">
+					<span className="text-muted-foreground text-[length:var(--ds-text-caption)] tabular-nums">
 						{humanSize(f.size)}
 					</span>
 				</span>
 			)}
 			{(busy || (f.state === "failed" && !f.file)) && (
 				<span
-					className="absolute inset-x-0 bottom-0 px-1 py-[1px] bg-[color-mix(in_srgb,var(--ds-bg)_85%,transparent)] text-[var(--ds-text-2)] text-[10px] text-center tabular-nums"
+					className="absolute inset-x-0 bottom-0 px-1 py-[1px] bg-[color-mix(in_srgb,var(--ds-bg)_85%,transparent)] text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] text-center tabular-nums"
 					role="status"
 				>
 					{busy ? status : "Choose again"}
@@ -774,7 +774,7 @@ function useMentions(
 				(e: unknown) => {
 					if ((e as Error).name === "AbortError") return;
 					setItems([]);
-					setReason(errorText(e, "Upload failed"));
+					setReason(apiErrorText(e, "upload the file"));
 					setLoading(false);
 				},
 			);
@@ -800,11 +800,16 @@ function useMentions(
 			listRef={listRef}
 		>
 			{loading && !items.length ? (
-				<p className="m-0 p-2 text-muted-foreground text-[12px]" role="status">
+				<p
+					className="m-0 p-2 text-muted-foreground text-[length:var(--ds-text-caption)]"
+					role="status"
+				>
 					Searching files…
 				</p>
 			) : !items.length ? (
-				<p className="m-0 p-2 text-muted-foreground text-[12px]">{empty}</p>
+				<p className="m-0 p-2 text-muted-foreground text-[length:var(--ds-text-caption)]">
+					{empty}
+				</p>
 			) : (
 				<>
 					{items.map((h, i) => (
@@ -835,7 +840,7 @@ function useMentions(
 						</div>
 					))}
 					{truncated && (
-						<p className="m-0 p-2 text-muted-foreground text-[12px]">
+						<p className="m-0 p-2 text-muted-foreground text-[length:var(--ds-text-caption)]">
 							This folder is large: only its first 200,000 files are searched.
 						</p>
 					)}

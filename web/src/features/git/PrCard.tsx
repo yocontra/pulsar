@@ -11,7 +11,7 @@ import {
 	MessageSquareIcon,
 	XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api, ProveCancelled } from "../../api/client.ts";
 import type {
 	AgentRow,
@@ -24,6 +24,12 @@ import type {
 import { ExtLink } from "../../components/ExtLink.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
+import {
+	apiErrorText,
+	ErrorState,
+	LoadingRows,
+	Select,
+} from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
 import { can } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -40,7 +46,7 @@ export const PR_STATE: Record<GitPr["state"], string> = {
 export const PR_STATE_TONE: Record<GitPr["state"], string> = {
 	open: "ds-tone-ok",
 	draft: "",
-	merged: "ds-tone-accent",
+	merged: "ds-tone-peer",
 	closed: "ds-tone-danger",
 };
 const CHECK_ICON: Record<GitCheck["state"], typeof CheckIcon> = {
@@ -55,7 +61,7 @@ const REVIEW: Record<NonNullable<GitPrDetails["review"]>, string> = {
 	review_required: "Review required",
 };
 export const MOBILE_FOOT_CLS =
-	"flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap";
+	"flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:min-w-0 [&>*]:max-w-full [&>*]:[overflow-wrap:anywhere]";
 export const GitStat = ({
 	added,
 	removed,
@@ -134,12 +140,21 @@ export function PrCard({
 	const [deleteBranch, setDeleteBranch] = useState(true);
 	const [removeWorktree, setRemoveWorktree] = useState(false);
 	const [merging, setMerging] = useState(false);
+	const whyId = useId();
 	if (!pr && q.isLoading)
 		return <ContentSkeleton label="Loading pull request" />;
+	if (!pr && q.isError)
+		return (
+			<ErrorState
+				what="load the pull request"
+				error={q.error}
+				onRetry={() => q.refetch()}
+			/>
+		);
 	if (!pr)
 		return (
-			<div className="ds-card grid gap-3 px-3.5 py-3 text-[13px] text-[var(--ds-text)]">
-				<p className="m-0 text-[var(--ds-text-3)] text-[12.5px]">
+			<div className="ds-card grid gap-3 px-3.5 py-3 text-[length:var(--ds-text-secondary)] text-[var(--ds-text)]">
+				<p className="m-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
 					{d?.message ?? "No PR for this branch."}
 				</p>
 			</div>
@@ -162,7 +177,7 @@ export function PrCard({
 			if (!(e instanceof ProveCancelled))
 				void toast("Merge failed", {
 					tone: "error",
-					description: e instanceof Error ? e.message : String(e),
+					description: apiErrorText(e, "merge the pull request"),
 				});
 		} finally {
 			setMerging(false);
@@ -172,7 +187,7 @@ export function PrCard({
 	const footCls = mobile ? "m-btn gray wide" : "d-btn sm";
 	return (
 		<div
-			className={`ds-card grid gap-3 px-3.5 py-3 text-[13px] text-[var(--ds-text)]${mobile ? " mobile" : ""}`}
+			className={`ds-card grid gap-3 min-w-0 px-3.5 py-3 text-[length:var(--ds-text-secondary)] text-[var(--ds-text)]${mobile ? " mobile" : ""}`}
 		>
 			<div className="flex gap-2.5">
 				<GitPullRequestIcon
@@ -184,7 +199,7 @@ export function PrCard({
 						<span className="ds-muted">#{pr.number}</span> {pr.title}
 						{pr.url && <ExternalLinkIcon aria-hidden="true" />}
 					</ExtLink>
-					<span className="ds-muted text-xs">
+					<span className="ds-muted text-[length:var(--ds-text-caption)] [overflow-wrap:anywhere]">
 						<span
 							className={`ds-pill font-semibold mr-1.5 ${PR_STATE_TONE[pr.state]}`}
 						>
@@ -196,13 +211,22 @@ export function PrCard({
 				</div>
 			</div>
 			<section aria-label="Checks">
-				<h3 className="flex items-center gap-2 mb-1.5 text-xs font-semibold text-[var(--ds-text-2)]">
+				<h3 className="flex items-center gap-2 mb-1.5 text-[length:var(--ds-text-caption)] font-semibold text-[var(--ds-text-2)]">
 					Checks{" "}
 					{sum && <span className={`g-sum ${sum.tone}`}>{sum.text}</span>}
 				</h3>
-				{!d?.checks.length ? (
-					<p className="m-0 ds-muted text-[12.5px]">
-						{!d ? "Loading checks…" : "No checks reported"}
+				{!d && q.isError ? (
+					<ErrorState
+						inline
+						what="load checks"
+						error={q.error}
+						onRetry={() => q.refetch()}
+					/>
+				) : !d ? (
+					<LoadingRows rows={2} label="Loading checks" />
+				) : !d.checks.length ? (
+					<p className="m-0 ds-muted text-[length:var(--ds-text-footnote)]">
+						No checks reported
 					</p>
 				) : (
 					<CheckList checks={d.checks} showTitle />
@@ -210,7 +234,7 @@ export function PrCard({
 			</section>
 			{d && d.comments.length > 0 && (
 				<section aria-label="Review comments">
-					<h3 className="flex items-center gap-2 mb-1.5 text-xs font-semibold text-[var(--ds-text-2)]">
+					<h3 className="flex items-center gap-2 mb-1.5 text-[length:var(--ds-text-caption)] font-semibold text-[var(--ds-text-2)]">
 						Review comments{" "}
 						<span className="g-sum none">{d.comments.length}</span>
 					</h3>
@@ -220,14 +244,14 @@ export function PrCard({
 								key={`${c.author}-${i}`}
 								className="g-comment p-2 rounded-lg bg-[var(--ds-surface-2)]"
 							>
-								<div className="flex flex-wrap items-center gap-1.5 text-xs">
+								<div className="flex flex-wrap items-center gap-1.5 min-w-0 text-[length:var(--ds-text-caption)]">
 									<MessageSquareIcon
 										className="size-[13px] ds-muted"
 										aria-hidden="true"
 									/>
 									<strong>{c.author}</strong>
 									{c.path && (
-										<span className="font-mono text-[11.5px] ds-muted">
+										<span className="min-w-0 font-mono text-[length:var(--ds-text-caption)] ds-muted break-all">
 											{c.path}
 											{c.line ? `:${c.line}` : ""}
 										</span>
@@ -239,7 +263,7 @@ export function PrCard({
 									)}
 								</div>
 								{c.body && (
-									<p className="mt-1 mb-0 whitespace-pre-wrap break-words max-h-[9em] overflow-hidden text-[12.5px] text-[var(--ds-text-2)]">
+									<p className="mt-1 mb-0 whitespace-pre-wrap break-words max-h-[9em] overflow-hidden text-[length:var(--ds-text-footnote)] text-[var(--ds-text-2)]">
 										{c.body}
 									</p>
 								)}
@@ -250,15 +274,14 @@ export function PrCard({
 			)}
 			{mergeOpen && (
 				<div
-					className="grid gap-2 px-3 py-2.5 border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] text-[12.5px]"
+					className="grid gap-2 px-3 py-2.5 border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] text-[length:var(--ds-text-footnote)]"
 					role="region"
 					aria-label="Merge options"
 				>
 					<div className="flex items-center justify-between gap-2">
 						<label htmlFor={`g-merge-m-${mobile ? "p" : "d"}`}>Method</label>
-						<select
+						<Select
 							id={`g-merge-m-${mobile ? "p" : "d"}`}
-							className={mobile ? "g-input" : "d-input"}
 							value={method}
 							onChange={(e) =>
 								setMethod(
@@ -269,7 +292,7 @@ export function PrCard({
 							<option value="squash">Squash &amp; merge</option>
 							<option value="merge">Merge commit</option>
 							<option value="rebase">Rebase &amp; merge</option>
-						</select>
+						</Select>
 					</div>
 					{(
 						[
@@ -279,7 +302,7 @@ export function PrCard({
 					).map(([checked, set, label]) => (
 						<label
 							key={label}
-							className="flex items-center gap-1.5 text-[var(--ds-text-2)]"
+							className="g-opt flex items-center gap-2 min-h-[var(--ds-hit)] text-[var(--ds-text-2)]"
 						>
 							<input
 								type="checkbox"
@@ -356,17 +379,21 @@ export function PrCard({
 					type="button"
 					className={mobile ? "m-btn tinted wide" : "d-btn sm"}
 					disabled={!canAsk}
-					title={
-						canAsk
-							? undefined
-							: "Nothing to fix: no failing checks or comments."
-					}
+					aria-describedby={!canAsk && d ? whyId : undefined}
 					onClick={() => onAsk(text)}
 				>
 					<CircleDotIcon aria-hidden="true" />
-					Ask {agent.name} to fix
+					<span className="truncate">Ask {agent.name} to fix</span>
 				</button>
 			</div>
+			{!canAsk && d && (
+				<p
+					id={whyId}
+					className="m-0 text-right text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]"
+				>
+					Nothing to fix: no failing checks or comments.
+				</p>
+			)}
 		</div>
 	);
 }
@@ -390,9 +417,9 @@ export async function sendFix(agent: AgentRow, body: string): Promise<boolean> {
 	} catch (e) {
 		const { ProveCancelled } = await import("../../api/client.ts");
 		if (e instanceof ProveCancelled) return false;
-		void toast(`Couldn't send to ${agent.name}`, {
+		void toast("Message not sent", {
 			tone: "error",
-			description: (e as Error).message,
+			description: apiErrorText(e, `send the message to ${agent.name}`),
 		});
 		return false;
 	}
@@ -413,7 +440,7 @@ export function AskFixForm({
 	const [sending, setSending] = useState(false);
 	return (
 		<div className={`g-ask grid gap-2.5${mobile ? " mobile" : ""}`}>
-			<p className="m-0 text-[var(--ds-text-2)] text-[12.5px]">
+			<p className="m-0 text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)]">
 				This sends the PR's failing checks and review comments to {agent.name}.
 				Review comments come from GitHub: read them before you send.
 			</p>

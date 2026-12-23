@@ -1,11 +1,12 @@
 import {
+	ChevronRightIcon,
 	ClipboardListIcon,
 	InboxIcon,
 	MessageCircleQuestionIcon,
 	ShieldCheckIcon,
 	SquareTerminalIcon,
 } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, useEffect, useRef } from "react";
 import type { AttentionItem } from "../api/types.ts";
 import {
 	attentionAction,
@@ -17,30 +18,36 @@ import { terminalTitle, terminalWhy } from "../approval/terminal.ts";
 import { visible } from "../approval/visible.ts";
 import { InboxSections } from "../components/InboxSections.tsx";
 import { FilterSkeleton, useRequestFilter } from "../components/ListFilter.tsx";
+import { EmptyState, ErrorState } from "../ds/index.ts";
 import { age } from "../lib/format.ts";
 import { observer } from "../lib/signals.ts";
-import { attention, attentionRead, filter } from "../lib/store.ts";
-import { openNeeds } from "./actions.ts";
+import {
+	attention,
+	attentionRead,
+	filter,
+	offlineView,
+	refreshAll,
+	retry,
+} from "../lib/store.ts";
 import { now } from "./clock.ts";
+import { IonItem } from "./ionic.ts";
+import { type LazyIonic, useIonicLazy } from "./lazyIonic.ts";
+import { useLongPress } from "./longpress.ts";
+import { openNeeds } from "./nav-actions.ts";
+import {
+	canQuickDecide,
+	quickDecide,
+	requestMenu,
+	requestText,
+} from "./needs-quick.ts";
 import { splitTouch } from "./platform.ts";
-import { Bar, RowShell } from "./rows.tsx";
+import { Avatar, Bar, RowShell } from "./rows.tsx";
+import { Refresher, Swipe } from "./Swipe.tsx";
 import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
 import { TabShell } from "./ui/PageShell.tsx";
 
 export function requestLine(item: AttentionItem): ReactNode {
-	const ap = item.approval;
-	if (!ap) return item.title;
-	const input = ap.input as Record<string, unknown>;
-	const pick =
-		(typeof input.command === "string" && input.command) ||
-		(typeof input.CommandLine === "string" && input.CommandLine) ||
-		(typeof input.file_path === "string" && input.file_path) ||
-		(typeof input.Path === "string" && input.Path) ||
-		(typeof input.TargetFile === "string" && input.TargetFile) ||
-		(typeof input.AbsolutePath === "string" && input.AbsolutePath) ||
-		(typeof input.path === "string" && input.path) ||
-		(typeof input.url === "string" && input.url) ||
-		null;
+	const pick = item.approval ? requestText(item) : null;
 	if (!pick) return item.title;
 	const pieces = visible(pick.length > 160 ? pick.slice(0, 160) : pick);
 	return (
@@ -72,6 +79,13 @@ const NeedsAge = observer(function NeedsAge({
 	return <span className="p-quiet">{age(createdAt, now.value)}</span>;
 });
 
+const TYPE_ICON = {
+	permission: ShieldCheckIcon,
+	terminal: SquareTerminalIcon,
+	plan: ClipboardListIcon,
+	question: MessageCircleQuestionIcon,
+} as const;
+
 export const NeedsRowView = memo(function NeedsRowView({
 	item,
 }: {
@@ -81,23 +95,16 @@ export const NeedsRowView = memo(function NeedsRowView({
 	const permission = type === "permission";
 	const terminal = type === "terminal";
 	const why = terminal ? terminalWhy(item) : null;
+	const Icon = TYPE_ICON[type];
 	return (
 		<RowShell
 			kind="needs"
 			lead={
-				<span
-					className={`p-icon is-needs${permission ? "" : " is-asked"}`}
-					aria-hidden="true"
-				>
-					{permission ? (
-						<ShieldCheckIcon />
-					) : terminal ? (
-						<SquareTerminalIcon />
-					) : type === "plan" ? (
-						<ClipboardListIcon />
-					) : (
-						<MessageCircleQuestionIcon />
-					)}
+				<span className="p-req-lead" aria-hidden="true">
+					<Avatar harness={item.agent.harness} />
+					<span className={`p-req-badge is-${type}`}>
+						<Icon />
+					</span>
 				</span>
 			}
 			title={item.agent.name}
@@ -123,20 +130,114 @@ export const NeedsRowView = memo(function NeedsRowView({
 					)}
 				</>
 			}
-			trail={<NeedsAge createdAt={item.createdAt} />}
+			trail={
+				<>
+					<NeedsAge createdAt={item.createdAt} />
+					<span className="p-disclose" aria-hidden="true">
+						<ChevronRightIcon />
+					</span>
+				</>
+			}
 		/>
+	);
+});
+
+/** `aria-current` for the open request. The control that a screen reader
+ * lands on is the button inside ion-item, and Ionic copies only the label to
+ * it, so this sets the state there. */
+function useCurrentItem(selected: boolean) {
+	const ref = useRef<HTMLIonItemElement>(null);
+	useEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		let live = true;
+		let watch: MutationObserver | undefined;
+		const apply = () => {
+			const native = el.shadowRoot?.querySelector(".item-native");
+			if (selected) native?.setAttribute("aria-current", "page");
+			else native?.removeAttribute("aria-current");
+		};
+		void Promise.resolve(el.componentOnReady?.()).then(() => {
+			if (!live || !el.shadowRoot) return;
+			apply();
+			// Ionic can replace the inner control when it renders again.
+			watch = new MutationObserver(apply);
+			watch.observe(el.shadowRoot, { childList: true });
+		});
+		return () => {
+			live = false;
+			watch?.disconnect();
+		};
+	}, [selected]);
+	return ref;
+}
+
+const RequestRow = memo(function RequestRow({
+	item,
+	selected,
+	last,
+	lz,
+}: {
+	item: AttentionItem;
+	selected: boolean;
+	last: boolean;
+	lz: LazyIonic | null;
+}) {
+	const quick = canQuickDecide(item);
+	const lp = useLongPress(() => void requestMenu(item));
+	const ionItem = useCurrentItem(selected);
+	return (
+		<li className="p-attn p-cell" data-agent={attentionTarget(item)}>
+			<div className="p-press" {...lp}>
+				{/* No full swipe: an answer always takes a tap on its button. */}
+				<Swipe
+					lz={lz}
+					start={
+						quick
+							? [
+									{
+										label: "Allow once",
+										color: "primary",
+										run: () => void quickDecide(item, "allow-once"),
+									},
+								]
+							: undefined
+					}
+					end={
+						quick
+							? [
+									{
+										label: "Deny",
+										color: "danger",
+										run: () => void quickDecide(item, "deny"),
+									},
+								]
+							: undefined
+					}
+				>
+					<IonItem
+						ref={ionItem}
+						button
+						detail={false}
+						lines={last ? "none" : "inset"}
+						aria-current={selected ? "page" : undefined}
+						aria-label={`${attentionAction(item)}, ${item.agent.name}, ${item.title}, ${item.agent.machine}`}
+						onClick={() => openNeeds(item)}
+					>
+						<NeedsRowView item={item} />
+					</IonItem>
+				</Swipe>
+			</div>
+		</li>
 	);
 });
 
 function RequestsImpl({ selectedAgent }: { selectedAgent?: string }) {
 	const items = attention.value;
 	const { field, matches } = useRequestFilter(items);
+	const lz = useIonicLazy();
 	if (attentionRead.value === "error")
-		return (
-			<p className="p-empty" role="alert">
-				Couldn’t load requests.
-			</p>
-		);
+		return <ErrorState what="load requests" onRetry={refreshAll} />;
 	if (attentionRead.value === "pending" && !items.length)
 		return (
 			<>
@@ -170,7 +271,7 @@ function RequestsImpl({ selectedAgent }: { selectedAgent?: string }) {
 		<>
 			{field}
 			{items.length > 0 && !matches.length && (
-				<p className="ds-muted text-center">No matching requests</p>
+				<EmptyState text="No request matches the filter." />
 			)}
 			{items.length === 0 ? (
 				<div className="p-empty" data-testid="needs-empty">
@@ -181,25 +282,13 @@ function RequestsImpl({ selectedAgent }: { selectedAgent?: string }) {
 			) : (
 				groups.map(({ label, items: group }) => (
 					<GroupedList key={label} title={label}>
-						{group.map((item) => (
-							<ListItem
+						{group.map((item, i) => (
+							<RequestRow
 								key={item.id}
-								link
-								linkComponent="button"
-								className="p-attn"
-								contentClassName="p-li-button"
-								titleWrapClassName="p-attn-wrap"
-								data-agent={attentionTarget(item)}
-								linkProps={{
-									type: "button",
-									"aria-current":
-										selectedAgent === attentionTarget(item)
-											? "page"
-											: undefined,
-									onClick: () => openNeeds(item),
-									"aria-label": `${attentionAction(item)}, ${item.agent.name}, ${item.title}, ${item.agent.machine}`,
-								}}
-								title={<NeedsRowView item={item} />}
+								item={item}
+								selected={selectedAgent === attentionTarget(item)}
+								last={i === group.length - 1}
+								lz={lz}
 							/>
 						))}
 					</GroupedList>
@@ -211,8 +300,13 @@ function RequestsImpl({ selectedAgent }: { selectedAgent?: string }) {
 export const Requests = observer(RequestsImpl);
 
 const NeedsPage = observer(function NeedsPage() {
+	const lz = useIonicLazy();
 	return (
 		<TabShell title="Inbox" className="p-needs" testId="needs">
+			<Refresher
+				lz={lz}
+				onRefresh={() => (offlineView() ? retry() : refreshAll())}
+			/>
 			<InboxSections mobile>
 				{splitTouch.value && attention.value.length > 0 ? (
 					<div className="p-empty">

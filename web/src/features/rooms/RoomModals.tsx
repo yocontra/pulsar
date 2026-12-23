@@ -1,8 +1,13 @@
-import { type FormEvent, useRef, useState } from "react";
-import { api, errorText } from "../../api/client.ts";
+import { type FormEvent, useId, useRef, useState } from "react";
+import { api } from "../../api/client.ts";
 import type { AgentRow, RoomKind } from "../../api/types.ts";
 import { newClientId } from "../../data/mutations.ts";
-import { AgentAvatar, harnessName } from "../../ds/index.ts";
+import {
+	AgentAvatar,
+	apiErrorText,
+	harnessName,
+	Select,
+} from "../../ds/index.ts";
 import { slugify } from "../../lib/format.ts";
 import { navigate } from "../../lib/router.ts";
 import { showToast } from "../../lib/store.ts";
@@ -39,10 +44,9 @@ export function RoomModalBody({
 	onCreated: (slug: string) => void;
 	mobile?: boolean;
 }) {
+	const uid = useId();
 	const [mode, setMode] = useState(initialMode);
 	const [title, setTitle] = useState("");
-	const [slug, setSlug] = useState("");
-	const [slugEdited, setSlugEdited] = useState(false);
 	const [kind, setKind] = useState<RoomKind>("room");
 	const [goal, setGoal] = useState("");
 	const [selectedIds, setSelectedIds] = useState<string[]>(
@@ -73,19 +77,28 @@ export function RoomModalBody({
 			if (mode === "create") {
 				if (initialMembers && !members)
 					return setError("Select at least one participant.");
-				const finalSlug = (
-					slugEdited ? slug : slug || slugify(title, { allowUnderscore: true })
-				).trim();
-				if (!finalSlug) return setError("Room slug or title is required.");
-				const res = await api.createRoom({
-					createOnly: true,
-					slug: finalSlug,
-					...(t && { title: t }),
-					...(goal.trim() && { goal: goal.trim() }),
-					kind,
-					...(members && { members }),
-				});
-				showToast(`Created group ${res.room.slug}`);
+				// The address comes from the title; the form does not show it.
+				const finalSlug = slugify(t, { allowUnderscore: true });
+				if (!finalSlug)
+					return setError("Enter a title with letters or numbers.");
+				let res: Awaited<ReturnType<typeof api.createRoom>>;
+				try {
+					res = await api.createRoom({
+						createOnly: true,
+						slug: finalSlug,
+						title: t,
+						...(goal.trim() && { goal: goal.trim() }),
+						kind,
+						...(members && { members }),
+					});
+				} catch (err) {
+					if ((err as { status?: number } | null)?.status === 409)
+						return setError(
+							"A group with this title already exists. Choose another title.",
+						);
+					throw err;
+				}
+				showToast(`Created ${res.room.title}`);
 				return onCreated(res.room.slug);
 			}
 			if (mode === "committee") {
@@ -97,7 +110,7 @@ export function RoomModalBody({
 					...(t && { title: t }),
 					...(members && { agentIds: members }),
 				});
-				showToast(`Started panel review in ${res.room.slug}`);
+				showToast("Started the panel review");
 				return onCreated(res.room.slug);
 			}
 			if (!question.trim()) return setError("Review question is required.");
@@ -140,7 +153,12 @@ export function RoomModalBody({
 			onClose();
 			navigate({ view: "agent", id: advisorId });
 		} catch (err) {
-			setError(errorText(err, "Request failed."));
+			setError(
+				apiErrorText(
+					err,
+					mode === "create" ? "create the group" : "start the review",
+				),
+			);
 		} finally {
 			setSubmitting(false);
 		}
@@ -172,42 +190,22 @@ export function RoomModalBody({
 			)}
 			{mode === "create" && (
 				<>
-					<div className="ctrl-field-row">
-						<label className="ds-field">
-							Title
-							<input
-								type="text"
-								className="ds-input"
-								placeholder="Auth migration"
-								value={title}
-								onChange={(e) => {
-									const v = e.currentTarget.value;
-									setTitle(v);
-									if (!slugEdited)
-										setSlug(slugify(v, { allowUnderscore: true }));
-								}}
-							/>
-						</label>
-						<label className="ds-field">
-							Slug
-							<input
-								type="text"
-								className="ds-input font-mono text-[length:var(--ds-text-code)]"
-								placeholder="auth-migration"
-								value={slug}
-								onChange={(e) => {
-									setSlugEdited(true);
-									setSlug(e.currentTarget.value);
-								}}
-								autoCapitalize="none"
-								spellCheck={false}
-							/>
-						</label>
-					</div>
 					<label className="ds-field">
-						Audience and notifications
-						<select
+						Title
+						<input
+							type="text"
 							className="ds-input"
+							placeholder="Auth migration"
+							value={title}
+							onChange={(e) => setTitle(e.currentTarget.value)}
+							required
+						/>
+					</label>
+					<label className="ds-field" htmlFor={`${uid}-kind`}>
+						Audience and notifications
+						<Select
+							id={`${uid}-kind`}
+							wrapClassName="w-full"
 							value={kind}
 							onChange={(e) => setKind(e.currentTarget.value as RoomKind)}
 						>
@@ -215,7 +213,7 @@ export function RoomModalBody({
 							<option value="swarm">
 								Mentions only · visible to nonmembers
 							</option>
-						</select>
+						</Select>
 					</label>
 					<label className="ds-field">
 						Shared goal (optional)
@@ -242,7 +240,7 @@ export function RoomModalBody({
 			{mode === "committee" && targetAgentId && (
 				<p className="ds-muted">
 					Subject ·{" "}
-					{agents.find((a) => a.id === targetAgentId)?.name ?? targetAgentId}
+					{agents.find((a) => a.id === targetAgentId)?.name ?? "another agent"}
 				</p>
 			)}
 			{mode === "committee" && (
@@ -307,10 +305,15 @@ export function RoomModalBody({
 								["Reviewer", advisorId, setAdvisorId, "Select a reviewer"],
 							] as const
 						).map(([label, value, set, emptyLabel]) => (
-							<label key={label} className="ds-field">
+							<label
+								key={label}
+								className="ds-field"
+								htmlFor={`${uid}-${set === setAdvisorId ? "reviewer" : "subject"}`}
+							>
 								{label}
-								<select
-									className="ds-input"
+								<Select
+									id={`${uid}-${set === setAdvisorId ? "reviewer" : "subject"}`}
+									wrapClassName="w-full"
 									value={value}
 									disabled={submitting}
 									required={set === setAdvisorId}
@@ -326,7 +329,7 @@ export function RoomModalBody({
 											{a.name} ({harnessName(a.harness)}) · {a.machine}
 										</option>
 									))}
-								</select>
+								</Select>
 							</label>
 						))}
 					</div>
@@ -378,7 +381,7 @@ function AgentChipPicker({
 	return (
 		<div className="ds-field">
 			<span>{label}</span>
-			<div className="flex items-center gap-1.5 flex-wrap max-h-44 overflow-y-auto">
+			<div className="flex items-center gap-1.5 flex-wrap min-w-0 max-h-44 overflow-y-auto overflow-x-hidden">
 				{agents.map((a) => {
 					const on = selectedIds.includes(a.id);
 					return (
@@ -395,7 +398,7 @@ function AgentChipPicker({
 							onClick={() => onToggle(a.id)}
 						>
 							<AgentAvatar harness={a.harness} size="xs" />
-							<span>
+							<span className="min-w-0">
 								{withHarness ? `${a.name} · ${harnessName(a.harness)}` : a.name}
 							</span>
 						</button>

@@ -12,7 +12,7 @@ export const AgentScopes = observer(function AgentScopes() {
 	return (
 		<nav
 			aria-label="Agent actions"
-			className="flex items-center gap-2 mb-4 overflow-x-auto min-h-10 [&>button]:shrink-0"
+			className="flex flex-wrap items-center gap-2 mb-4 min-h-10 min-w-0"
 		>
 			{can("rooms") && (
 				<button

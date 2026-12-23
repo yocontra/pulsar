@@ -1,9 +1,9 @@
 import {
+	ArchiveIcon,
 	ArrowUpRightIcon,
 	ChevronDownIcon,
 	ChevronRightIcon,
 	EyeIcon,
-	FolderIcon,
 	MessagesSquareIcon,
 	PinIcon,
 	PlusIcon,
@@ -18,11 +18,12 @@ import {
 	Fragment,
 	type ReactNode,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import { api, errorText } from "../../api/client.ts";
+import { api } from "../../api/client.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import "../control/control.css";
 import "./rooms.css";
@@ -37,26 +38,33 @@ import type {
 import {
 	AgentAvatar,
 	ago,
+	apiErrorText,
+	confirmAction,
+	EmptyState,
+	ErrorState,
 	harnessName,
 	plural,
+	Select,
 	StatusDot,
 } from "../../ds/index.ts";
 import { fullDate, sentence } from "../../lib/format.ts";
 import { navigate } from "../../lib/router.ts";
 import { can, showToast } from "../../lib/store.ts";
+import { saveGroupGoal, setGroupArchived } from "./roomActions.ts";
 import { FILTER_TABS, KIND_LABEL, type KindFilter, ROLES } from "./useRooms.ts";
 
 async function runRoomOp(
 	setBusy: (b: boolean) => void,
 	fn: () => Promise<void>,
-	fallbackError: string,
+	// Completes "Couldn't …".
+	what: string,
 	onError: (msg: string) => void = (m) => showToast(m, "warn"),
 ) {
 	setBusy(true);
 	try {
 		await fn();
 	} catch (err) {
-		onError(errorText(err, fallbackError));
+		onError(apiErrorText(err, what));
 	} finally {
 		setBusy(false);
 	}
@@ -100,44 +108,43 @@ export function RoomListPane({
 	activeSlug,
 	onOpen,
 	onCreate,
+	onRetry,
+	filtered = false,
+	onShowAll,
 }: {
 	loading: boolean;
-	error: string | null;
+	error: unknown;
 	rooms: RoomSummary[];
 	activeSlug: string | null;
 	onOpen: (slug: string) => void;
 	onCreate?: () => void;
+	onRetry?: () => unknown;
+	/** The filter hides every group; the list itself is not empty. */
+	filtered?: boolean;
+	onShowAll?: () => void;
 }) {
 	if (loading && !rooms.length)
 		return (
 			<ContentSkeleton
-				label="Loading rooms"
+				label="Loading groups"
 				className="rooms-list ds-stack gap-2"
 				rowClass="ds-card ds-stack gap-1 w-full p-3"
 			/>
 		);
 	if (error)
-		return (
-			<p className="ds-alert" role="alert">
-				{error}
-			</p>
-		);
+		return <ErrorState what="load groups" error={error} onRetry={onRetry} />;
 	if (!rooms.length)
-		return (
-			<div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]">
-				<p>No groups match this filter.</p>
-				{onCreate && (
-					<button
-						type="button"
-						className="ds-btn is-sm"
-						title="Create a group"
-						onClick={onCreate}
-					>
-						<SparklesIcon className="size-3.5" aria-hidden="true" />
-						<span>New group</span>
-					</button>
-				)}
-			</div>
+		return filtered ? (
+			<EmptyState
+				text="No groups match this filter."
+				action={onShowAll && { label: "Show all", onClick: onShowAll }}
+			/>
+		) : (
+			<EmptyState
+				icon={<SparklesIcon />}
+				text="No groups yet. A group lets several agents share messages and tasks."
+				action={onCreate && { label: "New group", onClick: onCreate }}
+			/>
 		);
 	return (
 		<div className="rooms-list ds-stack gap-2">
@@ -276,7 +283,7 @@ export function RoomListItem({
 			type="button"
 			className={`rooms-item ds-card ds-stack gap-1 w-full p-3 text-left text-[var(--ds-text)] cursor-pointer ${selected ? "is-selected " : ""}${room.archived ? "is-archived opacity-[0.78]" : ""}`}
 			aria-current={selected ? "page" : undefined}
-			title={`Open room:${room.slug}`}
+			title={`Open ${room.title}`}
 			data-room-slug={room.slug}
 			onClick={() => onOpen(room.slug)}
 		>
@@ -333,7 +340,7 @@ function MemberRoster({
 		[room.members],
 	);
 	const candidates = useMemo(
-		() => agents.filter((a) => !memberIds.has(a.id)).slice(0, 8),
+		() => agents.filter((a) => !memberIds.has(a.id)),
 		[agents, memberIds],
 	);
 
@@ -347,32 +354,42 @@ function MemberRoster({
 				await api.addRoomMember(room.slug, trimmed, role);
 				setMemberSpec("");
 				setAdding(false);
-				showToast(`Added member to room:${room.slug}`);
+				showToast(`Added a member to ${room.title}`);
 				await onRefresh(room.slug);
 			},
-			"Could not add member.",
+			"add the member",
 			setError,
 		);
 	};
 
-	const removeMember = (m: RoomMemberInfo) =>
-		!busy &&
-		runRoomOp(
+	async function removeMember(m: RoomMemberInfo) {
+		if (busy) return;
+		if (
+			!(await confirmAction({
+				title: `Remove ${m.memberName} from “${room.title}”?`,
+				body: "They stop getting this group's messages.",
+				confirmLabel: "Remove member",
+				destructive: true,
+			}))
+		)
+			return;
+		await runRoomOp(
 			setBusy,
 			async () => {
 				await api.removeRoomMember(room.slug, m.memberId);
 				showToast(`Removed ${m.memberName}`);
 				await onRefresh(room.slug);
 			},
-			"Could not remove member.",
+			"remove the member",
 		);
+	}
 
 	return (
 		<div className="ds-stack gap-2">
 			<div
 				className="rooms-roster flex items-center gap-1.5 flex-wrap min-w-0"
 				role="group"
-				aria-label="Room roster"
+				aria-label="Group members"
 			>
 				{room.members.map((m) => (
 					<span
@@ -387,13 +404,13 @@ function MemberRoster({
 							<StatusDot state={m.status} live={m.status === "busy"} />
 						)}
 						<span className="font-medium ds-ellipsis">{m.memberName}</span>
-						<span className="text-[var(--ds-text-3)] font-mono text-[11px]">
+						<span className="flex-none text-[var(--ds-text-3)]">
 							{sentence(m.role)}
 						</span>
 						{m.role !== "operator" && (
 							<button
 								type="button"
-								className="ds-btn-reset inline-flex items-center justify-center w-[18px] h-[18px] p-0 rounded-full text-[var(--ds-text-3)] hover:enabled:bg-[var(--ds-control-hover)] hover:enabled:text-[var(--ds-danger-text)]"
+								className="rooms-remove ds-btn-reset inline-flex flex-none items-center justify-center w-[18px] h-[18px] p-0 rounded-full text-[var(--ds-text-3)] hover:enabled:bg-[var(--ds-control-hover)] hover:enabled:text-[var(--ds-danger-text)]"
 								aria-label={`Remove ${m.memberName}`}
 								title={`Remove ${m.memberName}`}
 								disabled={busy}
@@ -407,7 +424,7 @@ function MemberRoster({
 				<button
 					type="button"
 					className="inline-flex items-center gap-1 h-7 px-2.5 box-border rounded-full border border-dashed border-[var(--ds-border-strong)] bg-transparent text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] font-medium cursor-pointer hover:bg-[var(--ds-surface-hover)] hover:text-[var(--ds-text)]"
-					title="Add a member to this room"
+					title="Add a member to this group"
 					aria-expanded={adding}
 					onClick={() => {
 						setError(null);
@@ -423,70 +440,66 @@ function MemberRoster({
 				<div
 					className={`ds-stack gap-2 px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] border border-[var(--ds-border-strong)]${mobile ? " is-mobile" : ""}`}
 				>
-					<form
-						className="flex items-center gap-2 flex-wrap"
-						onSubmit={(e) => {
-							e.preventDefault();
-							void addMember(memberSpec);
-						}}
-					>
-						<input
-							type="text"
-							className="ds-input font-mono text-[length:var(--ds-text-code)] flex-1 min-w-[160px]"
-							aria-label="Member address or selector"
-							placeholder="agent:name or select:project=..."
-							value={memberSpec}
-							onChange={(e) => setMemberSpec(e.currentTarget.value)}
-							disabled={busy}
-						/>
-						<select
-							className="ds-input !w-auto min-w-[112px]"
-							aria-label="Member role"
-							value={role}
-							onChange={(e) => setRole(e.currentTarget.value as RoomRole)}
-							disabled={busy}
+					{candidates.length ? (
+						<form
+							className="flex items-center gap-2 flex-wrap min-w-0"
+							onSubmit={(e) => {
+								e.preventDefault();
+								void addMember(memberSpec);
+							}}
 						>
-							{ROLES.map((r) => (
-								<option key={r} value={r}>
-									{r}
-								</option>
-							))}
-						</select>
-						<button
-							type="submit"
-							className="ds-btn is-sm is-primary"
-							title="Add member to room"
-							disabled={busy || !memberSpec.trim()}
-						>
-							Add
-						</button>
-						<button
-							type="button"
-							className="ds-btn is-sm"
-							title="Close member picker"
-							onClick={() => setAdding(false)}
-						>
-							Cancel
-						</button>
-					</form>
-					{candidates.length > 0 && (
-						<div className="flex items-center gap-1.5 flex-wrap">
-							<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
-								Live agents:
+							<Select
+								wrapClassName="flex-[1_1_10rem]"
+								aria-label="Agent to add"
+								value={memberSpec}
+								onChange={(e) => setMemberSpec(e.currentTarget.value)}
+								disabled={busy}
+								required
+							>
+								<option value="">Choose an agent</option>
+								{candidates.map((a) => (
+									<option key={a.id} value={`agent:${a.id}`}>
+										{a.name} ({harnessName(a.harness)}) · {a.machine}
+									</option>
+								))}
+							</Select>
+							<Select
+								wrapClassName="flex-[0_1_9rem]"
+								aria-label="Member role"
+								value={role}
+								onChange={(e) => setRole(e.currentTarget.value as RoomRole)}
+								disabled={busy}
+								options={ROLES.map((r) => ({ value: r, label: sentence(r) }))}
+							/>
+							<button
+								type="submit"
+								className="ds-btn is-sm is-primary"
+								title="Add the member to this group"
+								disabled={busy || !memberSpec}
+							>
+								Add
+							</button>
+							<button
+								type="button"
+								className="ds-btn is-sm"
+								title="Close the member picker"
+								onClick={() => setAdding(false)}
+							>
+								Cancel
+							</button>
+						</form>
+					) : (
+						<div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
+							<span className="ds-muted">
+								No other agents to add right now.
 							</span>
-							{candidates.map((a) => (
-								<button
-									key={a.id}
-									type="button"
-									className="rooms-pick-chip"
-									title={`Add ${a.name} (${harnessName(a.harness)})`}
-									disabled={busy}
-									onClick={() => void addMember(`agent:${a.id}`)}
-								>
-									<AgentAvatar harness={a.harness} size="xs" />
-									<span>{a.name}</span>
-								</button>
-							))}
+							<button
+								type="button"
+								className="ds-btn is-sm"
+								onClick={() => setAdding(false)}
+							>
+								Close
+							</button>
 						</div>
 					)}
 					{error && (
@@ -506,17 +519,23 @@ export function RoomWorkspace({
 	onRefresh,
 	mobile = false,
 	showHeader = true,
+	editGoalRequest = 0,
 }: {
 	detail: RoomDetail;
 	agents: AgentRow[];
 	onRefresh: (slug?: string) => Promise<void>;
 	mobile?: boolean;
 	showHeader?: boolean;
+	/** Raise it to open the goal editor from outside (the phone menu). */
+	editGoalRequest?: number;
 }) {
 	const { room, messages, pinned } = detail;
 	const [editingGoal, setEditingGoal] = useState(false);
 	const [goalDraft, setGoalDraft] = useState(room.goal ?? "");
 	const [savingGoal, setSavingGoal] = useState(false);
+	const [goalOpen, setGoalOpen] = useState(false);
+	const [goalLong, setGoalLong] = useState(false);
+	const goalRef = useRef<HTMLSpanElement | null>(null);
 	const [pinnedOpen, setPinnedOpen] = useState(true);
 	const [body, setBody] = useState("");
 	const [pinOnSend, setPinOnSend] = useState(false);
@@ -527,30 +546,68 @@ export function RoomWorkspace({
 	const [pinBusyId, setPinBusyId] = useState<string | null>(null);
 	const inputRef = useRef<HTMLTextAreaElement | null>(null);
 	const scrollRef = useRef<HTMLDivElement | null>(null);
-	const following = useRef(false);
-	const lastRoomSlug = useRef(room.slug);
+	const following = useRef(true);
+	const openedSlug = useRef<string | null>(null);
 	const latest = messages.at(-1)?.id;
 	const lastMessage = useRef(latest);
 
 	useEffect(() => {
 		setGoalDraft(room.goal ?? "");
 		setEditingGoal(false);
+		setGoalOpen(false);
 	}, [room.slug, room.goal]);
 
 	useEffect(() => {
+		if (editGoalRequest) {
+			setEditingGoal(true);
+			if (scrollRef.current) scrollRef.current.scrollTop = 0;
+		}
+	}, [editGoalRequest]);
+
+	// The goal shows on one line. "Show more" appears only when it is cut.
+	useLayoutEffect(() => {
+		const el = goalRef.current;
+		if (!el || goalOpen) return;
+		const measure = () => setGoalLong(el.scrollWidth > el.clientWidth + 1);
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [room.goal, goalOpen, editingGoal]);
+
+	// A group opens at its latest message, and follows new ones while the
+	// reader stays at the bottom.
+	useLayoutEffect(() => {
 		const el = scrollRef.current;
 		if (!el) return;
-		if (lastRoomSlug.current !== room.slug) {
-			lastRoomSlug.current = room.slug;
-			el.scrollTop = 0;
+		const toEnd = () => {
+			el.scrollTop = el.scrollHeight;
+		};
+		if (openedSlug.current !== room.slug) {
+			openedSlug.current = room.slug;
+			lastMessage.current = latest;
+			following.current = true;
 			setReplyTo(null);
 			setSendError(null);
-		} else if (latest !== lastMessage.current && following.current) {
-			el.scrollTop = el.scrollHeight;
+			toEnd();
+			return;
 		}
+		if (latest !== lastMessage.current && following.current) toEnd();
 		lastMessage.current = latest;
-		following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 40;
 	}, [room.slug, latest]);
+
+	// The phone page can get its height after the first layout, and the
+	// composer can grow: stay at the end while the reader is there.
+	useEffect(() => {
+		const el = scrollRef.current;
+		if (!el || typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(() => {
+			if (following.current) el.scrollTop = el.scrollHeight;
+		});
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
 
 	const messageById = useMemo(
 		() => new Map(messages.map((m) => [m.id, m])),
@@ -575,39 +632,25 @@ export function RoomWorkspace({
 		inputRef.current?.focus();
 	}
 
-	const saveGoal = (next: string | null) =>
-		!savingGoal &&
-		runRoomOp(
-			setSavingGoal,
-			async () => {
-				await api.createRoom({
-					slug: room.slug,
-					title: room.title,
-					kind: room.kind,
-					goal: next,
-				});
-				setEditingGoal(false);
-				showToast(next ? "Updated room goal" : "Cleared room goal");
-				await onRefresh(room.slug);
-			},
-			"Could not update goal.",
-		);
+	async function saveGoal(next: string | null) {
+		if (savingGoal) return;
+		setSavingGoal(true);
+		try {
+			if (await saveGroupGoal(room, next, onRefresh)) setEditingGoal(false);
+		} finally {
+			setSavingGoal(false);
+		}
+	}
 
-	const toggleArchive = () =>
-		!archiving &&
-		runRoomOp(
-			setArchiving,
-			async () => {
-				await api.archiveRoom(room.slug, !room.archived);
-				showToast(
-					room.archived
-						? `Restored room:${room.slug}`
-						: `Archived room:${room.slug}`,
-				);
-				await onRefresh(room.slug);
-			},
-			"Could not update archive status.",
-		);
+	async function toggleArchive() {
+		if (archiving) return;
+		setArchiving(true);
+		try {
+			await setGroupArchived(room, onRefresh);
+		} finally {
+			setArchiving(false);
+		}
+	}
 
 	async function togglePin(msg: RoomMessageInfo) {
 		if (pinBusyId) return;
@@ -616,7 +659,7 @@ export function RoomWorkspace({
 			await api.pinRoomMessage(room.slug, msg.id, !msg.pinned);
 			await onRefresh(room.slug);
 		} catch (err) {
-			showToast(errorText(err, "Could not update pin."), "warn");
+			showToast(apiErrorText(err, "update the pin"), "warn");
 		} finally {
 			setPinBusyId(null);
 		}
@@ -640,7 +683,7 @@ export function RoomWorkspace({
 			setReplyTo(null);
 			await onRefresh(room.slug);
 		} catch (err) {
-			setSendError(errorText(err, "Could not send message."));
+			setSendError(apiErrorText(err, "send the message"));
 		} finally {
 			setSending(false);
 		}
@@ -655,14 +698,14 @@ export function RoomWorkspace({
 		/>
 	);
 	const mentionBtnCls =
-		"inline-flex items-center min-h-[26px] px-[9px] rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-link)] font-mono text-[length:var(--ds-text-caption)] font-medium cursor-pointer hover:bg-[var(--ds-primary-soft)]";
+		"rooms-mention-btn inline-flex items-center min-w-0 max-w-full min-h-[26px] px-[9px] rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-link)] text-[length:var(--ds-text-caption)] font-medium cursor-pointer hover:bg-[var(--ds-primary-soft)]";
 
 	return (
 		<div
-			className={`rooms-workspace ds-stack h-full min-h-0${mobile ? " is-mobile" : ""}`}
+			className={`rooms-workspace ds-stack h-full min-h-0 min-w-0${mobile ? " is-mobile" : ""}`}
 		>
 			<div
-				className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+				className="rooms-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain"
 				ref={scrollRef}
 				onScroll={({ currentTarget: el }) => {
 					following.current =
@@ -674,28 +717,23 @@ export function RoomWorkspace({
 				>
 					{showHeader && (
 						<div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
-							<div className="ds-stack gap-0.5">
-								<div className="flex items-center gap-2 flex-wrap min-w-0">
-									<h2 className="m-0 text-[length:var(--ds-text-title3)] font-semibold text-[var(--ds-text)]">
-										{room.title}
-									</h2>
-									<RoomKindBadges kind={room.kind} archived={room.archived} />
-								</div>
-								<span className="font-mono text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
-									room:{room.slug}
-								</span>
+							<div className="flex items-center gap-2 flex-wrap min-w-0 flex-[1_1_12rem]">
+								<h2 className="m-0 min-w-0 text-[length:var(--ds-text-title3)] font-semibold text-[var(--ds-text)] [overflow-wrap:anywhere]">
+									{room.title}
+								</h2>
+								<RoomKindBadges kind={room.kind} archived={room.archived} />
 							</div>
 							<button
 								type="button"
 								className="ds-btn is-sm"
 								disabled={archiving}
-								title={room.archived ? "Restore room" : "Archive room"}
+								title={room.archived ? "Restore group" : "Archive group"}
 								onClick={() => void toggleArchive()}
 							>
 								{room.archived ? (
 									<ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
 								) : (
-									<FolderIcon className="size-3.5" aria-hidden="true" />
+									<ArchiveIcon className="size-3.5" aria-hidden="true" />
 								)}
 								<span>{room.archived ? "Restore" : "Archive"}</span>
 							</button>
@@ -705,7 +743,7 @@ export function RoomWorkspace({
 					<div className="rooms-goal-banner px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] border border-[var(--ds-border)] min-w-0">
 						{editingGoal ? (
 							<form
-								className="flex items-center gap-2 flex-wrap"
+								className="flex items-center gap-2 flex-wrap min-w-0"
 								onSubmit={(e) => {
 									e.preventDefault();
 									void saveGoal(goalDraft.trim() || null);
@@ -713,8 +751,8 @@ export function RoomWorkspace({
 							>
 								<input
 									type="text"
-									className="ds-input flex-1 min-w-[180px]"
-									aria-label="Room goal"
+									className="ds-input flex-[1_1_10rem] min-w-0"
+									aria-label="Group goal"
 									placeholder="What should this group accomplish?"
 									value={goalDraft}
 									onChange={(e) => setGoalDraft(e.currentTarget.value)}
@@ -742,29 +780,56 @@ export function RoomWorkspace({
 								</button>
 							</form>
 						) : (
-							<div className="flex items-center justify-between gap-2 flex-wrap">
-								<div className="flex items-baseline gap-2 min-w-0 flex-1 text-[length:var(--ds-text-secondary)] text-[var(--ds-text)] [overflow-wrap:anywhere]">
+							<div
+								className={`rooms-goal-row flex items-center gap-2 min-w-0${goalOpen ? " flex-wrap justify-end" : ""}`}
+							>
+								<div
+									className={`rooms-goal-text flex items-baseline gap-2 min-w-0 text-[length:var(--ds-text-secondary)] text-[var(--ds-text)] ${goalOpen ? "is-open basis-full" : "flex-1"}`}
+								>
 									<span className="flex-none text-[length:var(--ds-text-caption)] font-semibold uppercase tracking-[var(--ds-tracking-kicker)] text-[var(--ds-text-3)]">
 										Goal
 									</span>
-									<span>
-										{room.goal || "No shared goal set for this board yet."}
+									<span
+										ref={goalRef}
+										id={`goal-${room.slug}`}
+										className={
+											goalOpen
+												? "min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
+												: "min-w-0 truncate"
+										}
+									>
+										{room.goal || "No shared goal yet."}
 									</span>
 								</div>
-								<div className="flex items-center gap-2 flex-wrap">
-									<button
-										type="button"
-										className="ds-btn is-sm"
-										title="Edit room goal"
-										onClick={() => setEditingGoal(true)}
-									>
-										{room.goal ? "Edit goal" : "Set goal"}
-									</button>
-									{room.goal && (
+								<div className="rooms-goal-acts flex flex-none items-center gap-2">
+									{room.goal && (goalLong || goalOpen) && (
 										<button
 											type="button"
 											className="ds-btn is-sm"
-											title="Clear room goal"
+											aria-expanded={goalOpen}
+											aria-controls={`goal-${room.slug}`}
+											onClick={() => setGoalOpen((v) => !v)}
+										>
+											{goalOpen ? "Show less" : "Show more"}
+										</button>
+									)}
+									{(!mobile || !room.goal) && (
+										<button
+											type="button"
+											className="ds-btn is-sm"
+											title={
+												room.goal ? "Edit the group goal" : "Set a group goal"
+											}
+											onClick={() => setEditingGoal(true)}
+										>
+											{room.goal ? "Edit goal" : "Set goal"}
+										</button>
+									)}
+									{!mobile && room.goal && (
+										<button
+											type="button"
+											className="ds-btn is-sm"
+											title="Clear the group goal"
 											disabled={savingGoal}
 											onClick={() => void saveGoal(null)}
 										>
@@ -833,17 +898,19 @@ export function RoomWorkspace({
 							<span>Pinned briefs ({pinned.length})</span>
 						</button>
 						{pinnedOpen && (
-							<div className="flex gap-2 overflow-x-auto pb-0.5">
+							<div className="rooms-pinned-list grid gap-2 min-w-0">
 								{pinned.map((p) => (
 									<article
 										key={p.id}
-										className="flex-[0_0_min(320px,85%)] ds-stack gap-1 px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] border border-[var(--ds-border)]"
+										className="ds-stack gap-1 min-w-0 px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] border border-[var(--ds-border)]"
 									>
-										<div className="flex items-center gap-1.5 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
-											<span className="font-mono text-[var(--ds-text-3)]">
+										<div className="flex items-center gap-1.5 flex-wrap min-w-0 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
+											<span className="ds-num text-[var(--ds-text-3)]">
 												#{p.seq}
 											</span>
-											<strong>{p.fromName}</strong>
+											<strong className="min-w-0 [overflow-wrap:anywhere]">
+												{p.fromName}
+											</strong>
 											<Timestamp ts={p.createdAt} />
 											<button
 												type="button"
@@ -866,9 +933,9 @@ export function RoomWorkspace({
 				)}
 
 				<div
-					className={`rooms-thread ds-stack gap-2 ${mobile ? "p-3" : "px-4 py-3"}`}
+					className={`rooms-thread ds-stack gap-2 min-w-0 ${mobile ? "p-3" : "px-4 py-3"}`}
 					role="log"
-					aria-label="Room messages"
+					aria-label="Group messages"
 				>
 					{!messages.length ? (
 						<div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]">
@@ -881,7 +948,7 @@ export function RoomWorkspace({
 							return (
 								<article
 									key={m.id}
-									className={`rooms-msg ds-card ds-stack gap-1.5 p-3${m.pinned ? " is-pinned" : ""}${m.fromKind === "operator" ? " is-operator" : ""}`}
+									className={`rooms-msg ds-card ds-stack gap-1.5 min-w-0 p-3${m.pinned ? " is-pinned" : ""}${m.fromKind === "operator" ? " is-operator" : ""}`}
 									data-seq={m.seq}
 								>
 									<header className="flex items-center gap-2 flex-wrap min-w-0">
@@ -892,7 +959,7 @@ export function RoomWorkspace({
 											}
 											size="sm"
 										/>
-										<span className="font-semibold text-[var(--ds-text)] text-[length:var(--ds-text-body)]">
+										<span className="min-w-0 font-semibold text-[var(--ds-text)] text-[length:var(--ds-text-body)] [overflow-wrap:anywhere]">
 											{m.fromName}
 										</span>
 										{m.fromKind === "operator" ? (
@@ -906,7 +973,7 @@ export function RoomWorkspace({
 												</span>
 											)
 										)}
-										<span className="font-mono text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
+										<span className="ds-num text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
 											#{m.seq}
 										</span>
 										<Timestamp ts={m.createdAt} />
@@ -942,7 +1009,7 @@ export function RoomWorkspace({
 											Replying to{" "}
 											{parent
 												? `#${parent.seq} (${parent.fromName})`
-												: m.replyTo}
+												: "an earlier message"}
 										</div>
 									)}
 									<div className="text-[length:var(--ds-text-body)] leading-[var(--ds-text-prose-lh)] text-[var(--ds-text)] whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -956,11 +1023,11 @@ export function RoomWorkspace({
 			</div>
 
 			<form
-				className={`rooms-composer flex-none max-h-[60%] overflow-y-auto ds-stack gap-2 border-t border-[var(--ds-border)] bg-[var(--ds-surface)] ${mobile ? "px-3 pt-2 pb-[calc(var(--ds-space-2)+var(--sab,0px))]" : "px-4 pt-3 pb-[calc(var(--ds-space-3)+var(--sab,0px))]"}`}
+				className={`rooms-composer flex-none min-w-0 max-h-[60%] overflow-y-auto overflow-x-hidden ds-stack gap-2 border-t border-[var(--ds-border)] bg-[var(--ds-surface)] ${mobile ? "px-3 pt-2 pb-[calc(var(--ds-space-2)+var(--sab,0px))]" : "px-4 pt-3 pb-[calc(var(--ds-space-3)+var(--sab,0px))]"}`}
 				onSubmit={(e) => void sendMessage(e)}
 			>
-				<div className="ds-row justify-between flex-wrap gap-2">
-					<span className="ds-muted text-xs">
+				<div className="ds-row justify-between flex-wrap gap-2 min-w-0">
+					<span className="ds-muted min-w-0 text-[length:var(--ds-text-caption)]">
 						{room.kind === "swarm"
 							? "Shared group · Only mentions wake agents"
 							: "Group members · Mention specific agents or notify all"}
@@ -982,7 +1049,7 @@ export function RoomWorkspace({
 					)}
 				</div>
 				<div
-					className="flex items-center gap-1.5 min-w-0 overflow-x-auto flex-none whitespace-nowrap [&>button]:flex-none"
+					className="rooms-mentions flex items-center gap-1.5 flex-wrap flex-none min-w-0 overflow-y-auto"
 					role="toolbar"
 					aria-label="Quick mentions"
 				>
@@ -1002,19 +1069,19 @@ export function RoomWorkspace({
 							title={`Insert @${m.memberName} mention`}
 							onClick={() => insertMention(`@${m.memberName}`)}
 						>
-							@{m.memberName}
+							<span className="truncate">@{m.memberName}</span>
 						</button>
 					))}
 				</div>
 
 				{replyTo && (
-					<div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] border border-[var(--ds-border)] text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
-						<span>
+					<div className="flex items-center justify-between gap-2 min-w-0 px-2.5 py-1 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] border border-[var(--ds-border)] text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
+						<span className="min-w-0 [overflow-wrap:anywhere]">
 							Replying to <strong>#{replyTo.seq}</strong> ({replyTo.fromName})
 						</span>
 						<button
 							type="button"
-							className="ds-btn-reset inline-flex items-center justify-center w-[22px] h-[22px] rounded-full text-[var(--ds-text-2)]"
+							className="rooms-remove ds-btn-reset inline-flex flex-none items-center justify-center w-[22px] h-[22px] rounded-full text-[var(--ds-text-2)]"
 							aria-label="Clear reply target"
 							title="Clear reply target"
 							onClick={() => setReplyTo(null)}
@@ -1027,8 +1094,8 @@ export function RoomWorkspace({
 				<textarea
 					ref={inputRef}
 					// Under 16px, iOS zooms the page when the field takes focus.
-					className={`ds-focus-ring w-full min-h-[68px] max-h-[180px] px-2.5 py-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-control-border)] bg-[var(--ds-bg)] text-[var(--ds-text)] ${mobile ? "text-[length:max(16px,var(--ds-text-body))]" : "text-[length:var(--ds-text-body)]"} leading-[var(--ds-text-body-lh)] resize-y`}
-					aria-label="Room message"
+					className={`ds-focus-ring w-full min-h-[44px] max-h-[180px] [field-sizing:content] px-2.5 py-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-control-border)] bg-[var(--ds-bg)] text-[var(--ds-text)] ${mobile ? "text-[length:max(16px,var(--ds-text-body))]" : "text-[length:var(--ds-text-body)]"} leading-[var(--ds-text-body-lh)] resize-y placeholder:truncate`}
+					aria-label="Group message"
 					placeholder={
 						mobile ? "Message or @mention an agent…" : `Message ${room.title}…`
 					}
@@ -1068,7 +1135,7 @@ export function RoomWorkspace({
 					<button
 						type="submit"
 						className="ds-btn is-primary"
-						title="Send message to room"
+						title="Send the message to this group"
 						disabled={sending || !body.trim()}
 					>
 						<SendIcon className="size-3.5" aria-hidden="true" />

@@ -3,3 +3,17 @@ html.ios .p-sheet .i-card.mobile {
 	border-radius: var(--ds-radius-lg);
 	background: var(--ds-surface);
 }
+/* A heading in the issue text must not outrank the card title. */
+.i-card .i-body :is(h1, h2, h3, h4, h5, h6) {
+	margin: 0.6em 0 0.3em;
+	font-size: 1em;
+	font-weight: 650;
+	line-height: 1.35;
+}
+.i-card .i-body :is(img, table) {
+	max-width: 100%;
+}
+.i-card .i-body table {
+	display: block;
+	overflow-x: auto;
+}

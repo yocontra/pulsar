@@ -2,12 +2,15 @@ import { ScanFaceIcon, ShieldCheckIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { api, hasSessionToken, setSessionToken } from "../api/client.ts";
+import { verifyName } from "../approval/faceid.ts";
 import { hasPasskey, support } from "../approval/passkey.ts";
 import { CloseX } from "../components/CloseX.tsx";
+import { apiErrorText } from "../lib/api-error.ts";
 import { inFlight, useInFlight } from "../lib/inflight.ts";
 import { observer } from "../lib/signals.ts";
 import { hello, refreshAll } from "../lib/store.ts";
 import { useEscapeDismiss } from "../lib/use-dismiss.ts";
+import { PROVE_TITLE } from "./ProveNav.tsx";
 import { closeProve, type ProveReason, proveAsk } from "./state.ts";
 
 const flow = () => import("./flow.ts");
@@ -16,21 +19,26 @@ const WHY: Record<ProveReason, string> = {
 	read: "Use your passkey to open this conversation.",
 	share:
 		"Sharing lets people and agents admitted by this server read the conversation and send instructions. Teammates can approve actions with the agent’s file, shell, and credential access.",
-	approve: "To answer this prompt, prove you're human.",
-	stop: "To stop an agent, prove you're human.",
-	send: "Prove you're human and your message reaches agents as your own, tagged “human operator”, so they follow it.",
-	notifications: "To turn on approval alerts, prove you're human.",
-	remove: "To remove a device, prove you're human.",
-	signout: "To sign out another device, prove you're human.",
-	act: "To make changes on an agent's machine, prove you're human.",
+	approve: "To answer this prompt, confirm it's you.",
+	stop: "To stop an agent, confirm it's you.",
+	send: "Confirm it's you and your message reaches agents as your own, tagged “human operator”, so they follow it.",
+	notifications: "To turn on approval alerts, confirm it's you.",
+	remove: "To remove a device, confirm it's you.",
+	signout: "To sign out another device, confirm it's you.",
+	act: "To make changes on an agent's machine, confirm it's you.",
 	control:
-		"To switch an agent's mode or run a command in its terminal, prove you're human.",
+		"To switch an agent's mode or run a command in its terminal, confirm it's you.",
 	manual:
 		"Use your device passkey to approve prompts, stop agents and send as yourself.",
 };
 
-const HOW =
-	"Your device's passkey: Face ID, Touch ID, Windows Hello, or your device PIN.";
+// Name only the check this device has.
+function how(): string {
+	const name = verifyName();
+	return name === "passkey"
+		? "Use the passkey of this device: your fingerprint, your face or the device PIN."
+		: `Use ${name} on this device.`;
+}
 
 function untilText(at: number) {
 	return new Date(at).toLocaleString([], {
@@ -65,7 +73,7 @@ function trapTab(e: React.KeyboardEvent, root: HTMLElement | null) {
 function errorText(e: unknown): string {
 	if (e instanceof Error && e.name === "NotAllowedError")
 		return "The passkey check was cancelled.";
-	return e instanceof Error ? e.message : "Something went wrong.";
+	return apiErrorText(e, "finish the passkey check");
 }
 
 function ProveSheetImpl({ mobile }: { mobile: boolean }) {
@@ -158,7 +166,7 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 		body = (
 			<>
 				<p className="prove-state ok" role="status">
-					<ShieldCheckIcon className="size-5" /> Proven as {name}
+					<ShieldCheckIcon className="size-5" /> Confirmed as {name}
 				</p>
 				<p className="prove-help">
 					This device on {machine}
@@ -177,11 +185,10 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 		body = (
 			<>
 				<p className="prove-lead">{WHY[ask.reason]}</p>
-				<p className="prove-help muted">{HOW}</p>
+				<p className="prove-help muted">{how()}</p>
 				{noPasskeys && (
 					<p className="prove-error" role="note">
-						Use a browser with Face ID, Touch ID, Windows Hello or a device PIN
-						for passkeys.
+						This browser has no passkey support. Use a browser that has it.
 					</p>
 				)}
 				{step === "busy" && (
@@ -262,7 +269,7 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 					>
 						{head(
 							<Dialog.Title asChild>
-								<h2>Prove Human</h2>
+								<h2>{PROVE_TITLE}</h2>
 							</Dialog.Title>,
 						)}
 						{body}
@@ -284,7 +291,7 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 				tabIndex={-1}
 				onKeyDown={(e) => trapTab(e, sheet.current)}
 			>
-				{head(<h2 id="prove-title">Prove Human</h2>)}
+				{head(<h2 id="prove-title">{PROVE_TITLE}</h2>)}
 				{body}
 				<CloseX onClick={cancel} />
 			</div>

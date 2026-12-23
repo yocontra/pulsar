@@ -1,7 +1,9 @@
 import {
 	ChevronRightIcon,
+	EllipsisIcon,
 	FolderIcon,
 	LaptopIcon,
+	MegaphoneIcon,
 	MonitorOffIcon,
 	PinIcon,
 } from "lucide-react";
@@ -15,7 +17,6 @@ import {
 } from "../approval/attention.ts";
 import { terminalTitle } from "../approval/terminal.ts";
 import { useNow } from "../data/clock.ts";
-import { AgentAvatar, AgentStatus, NeedsBadge, Skeleton } from "../ds/index.ts";
 import { issueOf } from "../features/issues/open.ts";
 import {
 	activityLine,
@@ -38,7 +39,10 @@ import {
 } from "../lib/store.ts";
 import { SubagentsToggle, SubagentTreeRow } from "./SubagentRows.tsx";
 import { openNode, openRow, type RowViewProps } from "./Tree.tsx";
+import { AgentAvatar } from "./ui/agent-avatar.tsx";
 import { Btn } from "./ui/kit.tsx";
+import { Skeleton } from "./ui/skeleton.tsx";
+import { AgentStatus, NeedsBadge } from "./ui/status.tsx";
 
 export const indent = (depth: number) => 4 + depth * 18;
 
@@ -356,6 +360,26 @@ function NodeRowImpl({
 		e.preventDefault();
 		onContext(e, n);
 	};
+	// The same menu as a right click, opened under the button.
+	const more = onContext && (
+		<Btn
+			cls="d-row-act"
+			aria-haspopup="menu"
+			aria-label={`More actions for ${n.label}`}
+			title="More actions"
+			tabIndex={-1}
+			onClick={(e) => {
+				e.stopPropagation();
+				const r = e.currentTarget.getBoundingClientRect();
+				onContext(
+					{ clientX: r.left, clientY: r.bottom + 2 } as React.MouseEvent,
+					n,
+				);
+			}}
+		>
+			<EllipsisIcon aria-hidden="true" />
+		</Btn>
+	);
 	if (n.kind === "agent" && n.agent) {
 		const a = n.agent;
 		const selected = selection.value.has(a.id);
@@ -369,40 +393,42 @@ function NodeRowImpl({
 		const line = activityLine(a);
 		const issue = issueOf(a);
 		return (
-			<button
-				type="button"
+			<div
 				className={`d-row d-two node agent${state}${selected ? " selected" : ""}`}
 				style={pad}
 				role="treeitem"
+				tabIndex={-1}
 				aria-level={depth + 1}
 				aria-selected={selected}
 				aria-current={current ? "page" : undefined}
 				aria-label={`${a.name}, ${a11yState(a)}${issue ? `, issue #${issue}` : ""}${a.activity ? `, ${a.activity}` : ""}`}
 				data-agent={a.id}
-				onClick={click}
 				onContextMenu={ctx}
 			>
-				<AgentAvatar harness={a.harness} size="md" />
-				<span className="d-lines">
-					<span className="d-line1">
-						<span className="d-name" title={`${a.name} on ${a.machine}`}>
-							{a.name}
+				<Btn cls="row-main" onClick={click}>
+					<AgentAvatar harness={a.harness} size="md" />
+					<span className="d-lines">
+						<span className="d-line1">
+							<span className="d-name" title={`${a.name} on ${a.machine}`}>
+								{a.name}
+							</span>
+							<span className="d-trail">
+								<AgentStatus
+									state={a.state}
+									since={a.stateSince}
+									variant={a.state === "needs-you" ? "soft" : "plain"}
+									className="d-row-status"
+								/>
+							</span>
 						</span>
-						<span className="d-trail">
-							<AgentStatus
-								state={a.state}
-								since={a.stateSince}
-								variant={a.state === "needs-you" ? "soft" : "plain"}
-								className="d-row-status"
-							/>
+						<span className="d-line2" title={line}>
+							{issue && <span className="d-issue">#{issue}</span>}
+							{line}
 						</span>
 					</span>
-					<span className="d-line2" title={line}>
-						{issue && <span className="d-issue">#{issue}</span>}
-						{line}
-					</span>
-				</span>
-			</button>
+				</Btn>
+				{more && <span className="d-row-acts">{more}</span>}
+			</div>
 		);
 	}
 	const r = rollupOf(n);
@@ -435,7 +461,7 @@ function NodeRowImpl({
 			>
 				<ChevronRightIcon />
 			</Btn>
-			<Btn cls="row-main" onClick={() => openNode(n)} onDoubleClick={toggle}>
+			<Btn cls="row-main" aria-expanded={open} onClick={toggle}>
 				<Icon className="d-ico" />
 				<span className="d-name" title={n.label}>
 					{n.label}
@@ -451,6 +477,21 @@ function NodeRowImpl({
 					)}
 				</span>
 			</Btn>
+			<span className="d-row-acts">
+				<Btn
+					cls="d-row-act"
+					aria-label={`Message everyone ${n.kind === "machine" ? "on" : "in"} ${n.label}`}
+					title={`Message everyone ${n.kind === "machine" ? "on" : "in"} ${n.label}`}
+					tabIndex={-1}
+					onClick={(e) => {
+						e.stopPropagation();
+						openNode(n);
+					}}
+				>
+					<MegaphoneIcon aria-hidden="true" />
+				</Btn>
+				{more}
+			</span>
 		</div>
 	);
 }

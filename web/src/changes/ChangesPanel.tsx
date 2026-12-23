@@ -18,8 +18,15 @@ import type {
 	TurnCheckpoint,
 } from "../api/types.ts";
 import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
-import { Btn, Ico, Msg } from "../components/ui/kit.tsx";
+import { Btn, Ico } from "../components/ui/kit.tsx";
 import { SkeletonText } from "../components/ui/skeleton.tsx";
+import {
+	EmptyState,
+	ErrorState,
+	num,
+	plural,
+	SegmentedControl,
+} from "../ds/index.ts";
 import { ago, fullDate } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -31,6 +38,10 @@ import { MODE_LABEL, splitPath, unavailableText } from "./model.ts";
 import { changesMode, SHORTCUT_LABEL, setChangesMode } from "./panel-state.ts";
 
 const SPLIT_FROM = 860;
+const COMPARE = (["worktree", "base"] as const).map((value) => ({
+	value,
+	label: MODE_LABEL[value],
+}));
 
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
 	const [w, setW] = useState(0);
@@ -49,21 +60,29 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
 
 function BranchLine({ s }: { s: ChangesSummary }) {
 	return (
-		<p className="cv-branch flex items-center gap-[5px] m-0 min-w-0 text-[12.5px] text-(--ds-text-2) [&_svg]:size-[13px] [&_svg]:flex-none">
+		<p className="cv-branch flex items-center gap-[5px] m-0 min-w-0 text-[length:var(--ds-text-footnote)] text-(--ds-text-2) [&_svg]:size-[13px] [&_svg]:flex-none">
 			<GitBranchIcon aria-hidden="true" />
-			<span className="font-medium text-[var(--ds-text)]">{s.repo}</span>
+			<span className="font-medium text-[var(--ds-text)] ds-ellipsis min-w-0 max-w-[45%]">
+				{s.repo}
+			</span>
 			<span aria-hidden="true">/</span>
-			<span className="font-mono ds-ellipsis">
+			<span className="font-mono ds-ellipsis min-w-0 flex-[0_1_auto]">
 				{s.branch ??
 					(s.head ? `Detached at ${s.head.slice(0, 7)}` : "No commits yet")}
 			</span>
 			{s.upstream && (s.upstream.ahead > 0 || s.upstream.behind > 0) && (
 				<span
-					className="ds-num text-[var(--ds-text-2)]"
+					className="ds-num flex-none text-[var(--ds-text-2)] whitespace-nowrap"
 					title={`${s.upstream.ahead} ahead, ${s.upstream.behind} behind ${s.upstream.ref}`}
 				>
 					{s.upstream.ahead > 0 && `↑${s.upstream.ahead}`}
 					{s.upstream.behind > 0 && ` ↓${s.upstream.behind}`}
+				</span>
+			)}
+			{s.base && s.base.ahead > 0 && (
+				<span className="ds-num ds-ellipsis min-w-0 flex-[0_2_auto]">
+					· {plural(s.base.ahead, "commit")} since{" "}
+					<span className="font-mono">{s.base.ref}</span>
 				</span>
 			)}
 		</p>
@@ -82,7 +101,7 @@ function SectionHead({
 	const { dir, name } = splitPath(file.path);
 	return (
 		<h3 className={`cv-section-head${sticky ? " sticky" : ""}`}>
-			<StatusMark file={file} />
+			<StatusMark file={file} word />
 			<span className="cv-name">
 				<span className="cv-base">{oldPath ? file.path : name}</span>
 				{oldPath ? (
@@ -284,7 +303,7 @@ function ChangesPanelImpl({
 	return (
 		<aside
 			ref={panel}
-			className="cv-panel flex-none w-[var(--cv-w,560px)] max-w-[60vw] min-w-0 flex flex-col min-h-0 border-l border-border bg-card text-foreground shadow-[-8px_0_24px_-16px_rgba(0,0,0,0.25)]"
+			className="cv-panel flex-none w-[var(--cv-w,560px)] max-w-full min-w-0 flex flex-col min-h-0 border-l border-border bg-card text-foreground shadow-[-8px_0_24px_-16px_rgba(0,0,0,0.25)]"
 			aria-label="Changes"
 			onKeyDown={(e) => {
 				const t = e.target as HTMLElement;
@@ -300,13 +319,13 @@ function ChangesPanelImpl({
 		>
 			<header className="cv-head flex-none flex flex-col gap-1.5 py-2.5 pr-3 pl-4 border-b border-border">
 				<div className="flex items-center gap-1.5 min-w-0">
-					<h2 className="flex-1 flex items-baseline gap-2.5 m-0 text-[14px] font-semibold min-w-0">
+					<h2 className="flex-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 m-0 text-[length:var(--ds-text-body)] font-semibold min-w-0">
 						{child ? "Recorded edits" : "Changes"}
 						{s?.available && s.total > 0 && (
-							<span className="cv-total inline-flex gap-1.5 text-[12.5px] font-medium text-(--ds-text-2) ds-num">
-								{s.total} {s.total === 1 ? "file" : "files"}
-								<span className="add">+{s.added}</span>
-								<span className="del">−{s.removed}</span>
+							<span className="cv-total inline-flex flex-wrap gap-x-1.5 text-[length:var(--ds-text-footnote)] font-medium text-(--ds-text-2) ds-num">
+								{plural(s.total, "file")}
+								<span className="add">+{num(s.added)}</span>
+								<span className="del">−{num(s.removed)}</span>
 							</span>
 						)}
 					</h2>
@@ -320,43 +339,26 @@ function ChangesPanelImpl({
 					</Btn>
 				</div>
 				{!child && !s && !q.isError && (
-					<div className="text-[12.5px]" aria-hidden="true">
+					<div
+						className="text-[length:var(--ds-text-footnote)]"
+						aria-hidden="true"
+					>
 						<SkeletonText w={6} />
 					</div>
 				)}
 				{!child && s?.repo && <BranchLine s={s} />}
 				<div className="flex items-center gap-1.5 min-w-0 flex-wrap">
 					{!child && (
-						<div className="cv-modes" role="radiogroup" aria-label="Compare">
-							{(["worktree", "base"] as const).map((m) => (
-								<Btn
-									key={m}
-									role="radio"
-									aria-checked={mode === m}
-									cls={`cv-mode${mode === m ? " on" : ""}`}
-									title={
-										m === "base"
-											? `What the branch changed since ${s?.base?.ref ?? "the default branch"}, plus uncommitted work`
-											: "Staged, unstaged and untracked changes since the last commit"
-									}
-									onClick={() => {
-										setChangesMode(m);
-										if (linked)
-											navigate(
-												{ view: "changes", id, mode: m },
-												{ replace: true },
-											);
-									}}
-								>
-									{MODE_LABEL[m]}
-									{m === "base" && s?.base && s.base.ahead > 0 && (
-										<span className="text-[11px] text-[var(--ds-text-2)] ds-num">
-											{s.base.ahead}
-										</span>
-									)}
-								</Btn>
-							))}
-						</div>
+						<SegmentedControl
+							label="Compare"
+							value={mode}
+							options={COMPARE}
+							onChange={(m) => {
+								setChangesMode(m);
+								if (linked)
+									navigate({ view: "changes", id, mode: m }, { replace: true });
+							}}
+						/>
 					)}
 					<span className="flex-1" />
 					<Btn
@@ -396,10 +398,10 @@ function ChangesPanelImpl({
 					className="cv-obs flex-none border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)]"
 					open
 				>
-					<summary className="flex items-center gap-1.5 px-3.5 py-[7px] text-[12.5px] font-semibold text-foreground cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:-outline-offset-2">
+					<summary className="flex items-center gap-1.5 px-3.5 py-[7px] text-[length:var(--ds-text-footnote)] font-semibold text-foreground cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:-outline-offset-2">
 						<BookmarkIcon className="size-3.5" aria-hidden="true" />
 						<span>Checkpoints &amp; commits</span>
-						<span className="ml-auto text-[11.5px] font-medium text-[var(--ds-text-2)] ds-num">
+						<span className="ml-auto text-[length:var(--ds-text-caption)] font-medium text-[var(--ds-text-2)] ds-num">
 							{checkpoints.length > 0 &&
 								`${checkpoints.length} ${checkpoints.length === 1 ? "checkpoint" : "checkpoints"}`}
 							{checkpoints.length > 0 && commits.length > 0 && " · "}
@@ -407,13 +409,12 @@ function ChangesPanelImpl({
 								`${commits.length} ${commits.length === 1 ? "commit" : "commits"}`}
 						</span>
 					</summary>
-					<div className="flex flex-col gap-1.5 max-h-[180px] overflow-y-auto px-3.5 pt-1 pb-2.5 border-t border-[var(--ds-hairline)] [&_code]:px-1.5 [&_code]:py-px [&_code]:rounded-sm [&_code]:bg-(--ds-control) [&_code]:border [&_code]:border-border [&_code]:text-foreground [&_code]:font-mono [&_code]:text-[11.5px]">
+					<div className="flex flex-col gap-1.5 max-h-[180px] overflow-y-auto px-3.5 pt-1 pb-2.5 border-t border-[var(--ds-hairline)] [&_code]:px-1.5 [&_code]:py-px [&_code]:rounded-sm [&_code]:bg-(--ds-control) [&_code]:border [&_code]:border-border [&_code]:text-foreground [&_code]:font-mono [&_code]:text-[length:var(--ds-text-caption)]">
 						{checkpoints[0] && (
-							<div className="flex items-center flex-wrap gap-1.5 text-[12px] text-[var(--ds-text-2)]">
+							<div className="flex items-center flex-wrap gap-1.5 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
 								<span className="font-medium text-[var(--ds-text)]">
 									Latest checkpoint
 								</span>
-								<code>{checkpoints[0].id}</code>
 								<code>{checkpoints[0].commitSha.slice(0, 7)}</code>
 								<span className="ds-ellipsis text-[var(--ds-text-2)]">
 									{checkpoints[0].filesChanged}{" "}
@@ -425,7 +426,7 @@ function ChangesPanelImpl({
 									</span>
 								)}
 								<span
-									className="ml-auto text-[11.5px] text-[var(--ds-text-3)] ds-num whitespace-nowrap"
+									className="ml-auto text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-num whitespace-nowrap"
 									title={fullDate(checkpoints[0].createdAt)}
 								>
 									{ago(checkpoints[0].createdAt)}
@@ -437,7 +438,7 @@ function ChangesPanelImpl({
 								{commits.map((c) => (
 									<li
 										key={c.sha}
-										className="flex items-center gap-1.5 min-w-0 text-[12px] text-[var(--ds-text)]"
+										className="flex items-center gap-1.5 min-w-0 text-[length:var(--ds-text-caption)] text-[var(--ds-text)]"
 									>
 										<GitCommitHorizontalIcon
 											className="size-3.5 shrink-0"
@@ -450,14 +451,14 @@ function ChangesPanelImpl({
 											{c.summary ?? "Attributed commit"}
 										</span>
 										<span
-											className="ml-auto text-[11.5px] text-[var(--ds-text-3)] ds-num whitespace-nowrap"
+											className="ml-auto text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-num whitespace-nowrap"
 											title={fullDate(c.recordedAt)}
 										>
 											{ago(c.recordedAt)}
 										</span>
 										{c.eventId && (
 											<a
-												className="cv-obs-jump inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-(--ds-control-border) bg-(--ds-control) text-primary text-[11.5px] font-medium no-underline whitespace-nowrap cursor-pointer hover:bg-(--ds-control-hover) focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:outline-offset-1"
+												className="cv-obs-jump inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-(--ds-control-border) bg-(--ds-control) text-primary text-[length:var(--ds-text-caption)] font-medium no-underline whitespace-nowrap cursor-pointer hover:bg-(--ds-control-hover) focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:outline-offset-1"
 												href={`#/a/${encodeURIComponent(id)}?e=${encodeURIComponent(c.eventId)}`}
 												title="Jump to originating turn"
 											>
@@ -475,20 +476,23 @@ function ChangesPanelImpl({
 					</div>
 				</details>
 			)}
-			{!s && q.isError && (
-				<Msg
-					cls="cv-empty"
-					role="alert"
-					text={
-						<>
-							{q.errorText}{" "}
-							<Btn cls="link" onClick={() => q.refetch()}>
-								Retry
-							</Btn>
-						</>
-					}
-				/>
-			)}
+			{!s &&
+				q.isError &&
+				(q.expired ? (
+					<EmptyState
+						text="This edit history link has expired."
+						action={{
+							label: "Show the latest edits",
+							onClick: () => navigate({ view: "changes", id }),
+						}}
+					/>
+				) : (
+					<ErrorState
+						what={child ? "load the recorded edits" : "load the changes"}
+						error={q.error}
+						onRetry={() => q.refetch()}
+					/>
+				))}
 			{!s && !q.isError && (
 				<ContentSkeleton
 					layout="rows"
@@ -497,8 +501,8 @@ function ChangesPanelImpl({
 					label="Loading changes"
 				/>
 			)}
-			{s && !s.available && <Msg cls="cv-empty" text={unavailableText(s)} />}
-			{s?.available && s.total === 0 && <Msg cls="cv-empty" text={title} />}
+			{s && !s.available && <EmptyState text={unavailableText(s)} />}
+			{s?.available && s.total === 0 && <EmptyState text={title} />}
 			{s?.available && files.length > 0 && (
 				<>
 					<div className="flex-none max-h-[34%] overflow-y-auto border-b border-[var(--ds-border)] py-1">
@@ -509,8 +513,8 @@ function ChangesPanelImpl({
 							label="Changed files"
 						/>
 						{s.truncated && (
-							<p className="my-1 mx-3.5 text-[12px] text-[var(--ds-text-2)]">
-								Showing {files.length} of {s.total} files.
+							<p className="my-1 mx-3.5 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
+								Showing {num(files.length)} of {plural(s.total, "file")}.
 							</p>
 						)}
 					</div>
@@ -525,10 +529,7 @@ function ChangesPanelImpl({
 						}
 					>
 						{missingRequested && !expandAll && (
-							<Msg
-								cls="cv-empty"
-								text="This file has no recorded edits in this part of the history."
-							/>
+							<EmptyState text="This file has no recorded edits in this part of the history." />
 						)}
 						{expandAll
 							? files.map((f) => (

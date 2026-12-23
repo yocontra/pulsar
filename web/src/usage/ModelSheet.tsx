@@ -2,6 +2,7 @@ import { XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type { UsagePrice, UsageReport, UsageRow } from "../api/types.ts";
+import { apiErrorText, DisabledReason, SectionHeader } from "../ds/index.ts";
 import { invalidateUsage } from "./data.ts";
 import {
 	ACP_UNATTRIBUTED_MODEL,
@@ -135,7 +136,7 @@ function PriceForm({
 			setSaved(true);
 			onSaved?.();
 		} catch (e) {
-			setError((e as Error).message || "Couldn't save the price.");
+			setError(apiErrorText(e, "save the price"));
 		} finally {
 			setBusy(false);
 		}
@@ -143,7 +144,7 @@ function PriceForm({
 	return (
 		<form
 			className="flex flex-col gap-3 py-2"
-			aria-label={`Price for ${model}`}
+			aria-label={`Price for ${modelName(model)}`}
 			onSubmit={(e) => {
 				e.preventDefault();
 				if (valid && !busy)
@@ -156,49 +157,56 @@ function PriceForm({
 		>
 			<p className="ds-muted m-0">US dollars per million tokens.</p>
 			<div className="usage-price-grid">
-				{FIELDS.map((f) => (
-					<label key={f.key}>
-						<span>{f.label}</span>
-						<input
-							inputMode="decimal"
-							value={v[f.key]}
-							onChange={(e) => {
-								const val = e.currentTarget.value;
-								setV((o) => ({ ...o, [f.key]: val }));
-							}}
-							aria-invalid={
-								v[f.key].trim() !== "" &&
-								!(Number(v[f.key]) >= 0 && Number(v[f.key]) <= 10_000)
-							}
-						/>
-					</label>
-				))}
+				{FIELDS.map((f) => {
+					const bad =
+						v[f.key].trim() !== "" &&
+						!(Number(v[f.key]) >= 0 && Number(v[f.key]) <= 10_000);
+					return (
+						<label key={f.key}>
+							<span>{f.label}</span>
+							<input
+								inputMode="decimal"
+								value={v[f.key]}
+								onChange={(e) => {
+									const val = e.currentTarget.value;
+									setV((o) => ({ ...o, [f.key]: val }));
+								}}
+								aria-invalid={bad}
+							/>
+							{bad && (
+								<span className="usage-field-error">Enter 0 to 10000</span>
+							)}
+						</label>
+					);
+				})}
 			</div>
-			<div className="flex min-h-[var(--ds-hit)] items-center gap-3">
+			<div className="flex min-h-[var(--ds-hit)] min-w-0 flex-wrap items-center gap-3">
 				{busy ? (
 					<span className="text-[var(--ds-text-2)]" role="status">
 						Saving…
 					</span>
 				) : (
-					<button
-						type="submit"
-						className="ds-btn is-primary h-[var(--ds-hit)]"
-						disabled={!valid}
-						title={
-							valid
-								? undefined
-								: "Enter a number from 0 to 10000 in every field"
-						}
+					<DisabledReason
+						reason={!valid && "Enter a number from 0 to 10000 in every field."}
 					>
-						Set price
-					</button>
+						{(describedBy) => (
+							<button
+								type="submit"
+								className="ds-btn is-primary h-[var(--ds-hit)]"
+								disabled={!valid}
+								aria-describedby={describedBy}
+							>
+								Set price
+							</button>
+						)}
+					</DisabledReason>
 				)}
 				{current?.source === "custom" &&
 					current.model === normalizeModel(model) &&
 					!busy && (
 						<button
 							type="button"
-							className="p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer"
+							className="usage-link"
 							onClick={() => void save(null)}
 						>
 							Use default
@@ -251,7 +259,7 @@ export function ModelSheet({
 	const name = modelName(model);
 	return (
 		<Frame title={name} onClose={onClose}>
-			<dl className="usage-totals grid-cols-3 mb-4">
+			<dl className="usage-totals usage-model-totals mb-4">
 				{(
 					[
 						[
@@ -297,7 +305,7 @@ export function ModelSheet({
 				name={() => name}
 				color={() => "var(--ds-primary)"}
 			/>
-			<h3 className="ds-label-cap m-0 mb-2">Price</h3>
+			<SectionHeader title="Price" as="h3" />
 			{model === ACP_UNATTRIBUTED_MODEL ? (
 				<p className="ds-muted">
 					The provider did not report which model used these tokens.
@@ -332,11 +340,29 @@ export function PricesSheet({
 	return (
 		<Frame title="Model prices" onClose={onClose}>
 			<p className="ds-muted">
-				The price applies across machines and includes dated and numbered model
-				versions.
+				Prices are in US dollars per million tokens. A price applies on every
+				machine and to dated and numbered versions of the model.
 			</p>
 			{unpriced.length > 0 && (
-				<p className="ds-muted">No price yet: {unpriced.join(", ")}</p>
+				<section aria-label="Models with no price">
+					<p className="ds-muted m-0">
+						No price yet. Choose a model to set one:
+					</p>
+					<ul className="m-0 flex min-w-0 list-none flex-wrap gap-x-4 p-0">
+						{unpriced.map((m) => (
+							<li key={m} className="min-w-0">
+								<button
+									type="button"
+									className="usage-link [overflow-wrap:anywhere]"
+									title={m}
+									onClick={() => setEditing(m)}
+								>
+									{modelName(m)}
+								</button>
+							</li>
+						))}
+					</ul>
+				</section>
 			)}
 			<ul className="m-0 list-none p-0">
 				{report.prices.map((p) => (
@@ -347,12 +373,14 @@ export function PricesSheet({
 							aria-expanded={editing === p.model}
 							onClick={() => setEditing(editing === p.model ? null : p.model)}
 						>
-							<span className="usage-row-name ds-ellipsis">{p.model}</span>
+							<span className="usage-row-name ds-ellipsis" title={p.model}>
+								{modelName(p.model)}
+							</span>
 							<span className="ds-muted">
 								{p.source === "custom" ? "Edited" : "Default"}
 							</span>
 							<span className="ds-num">
-								${p.input} / ${p.output}
+								In ${p.input} · Out ${p.output}
 							</span>
 						</button>
 						{editing === p.model && <PriceForm model={p.model} current={p} />}
@@ -360,25 +388,22 @@ export function PricesSheet({
 				))}
 			</ul>
 			<form
-				className="usage-add-price mt-3 flex items-end gap-3"
+				className="usage-add-price mt-3 flex min-w-0 items-end gap-3"
 				onSubmit={(e) => {
 					e.preventDefault();
 					if (adding.trim()) setEditing(adding.trim());
 				}}
 			>
-				<label className="flex-1">
-					<span>Add a model</span>
+				<label className="min-w-0 flex-1">
+					<span>Add a model by its name</span>
 					<input
+						className="min-w-0"
 						value={adding}
-						placeholder={unpriced[0] ?? "model id"}
+						placeholder={unpriced[0] ?? "claude-opus-5-6"}
 						onChange={(e) => setAdding(e.currentTarget.value)}
 					/>
 				</label>
-				<button
-					type="submit"
-					className="p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer disabled:text-[var(--ds-text-4)] disabled:cursor-default"
-					disabled={!adding.trim()}
-				>
+				<button type="submit" className="usage-link" disabled={!adding.trim()}>
 					Add
 				</button>
 			</form>

@@ -1,8 +1,8 @@
-import { Button } from "konsta/react";
 import { useState } from "react";
 import type { AgentRow, GitPrReview } from "../../api/types.ts";
 import { FileList } from "../../changes/FileList.tsx";
 import { splitPath } from "../../changes/model.ts";
+import { EmptyState } from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
@@ -21,13 +21,13 @@ import {
 	Checks,
 	EMPTY_REVIEW_DRAFT,
 	FileReview,
-	noPrText,
 	PrFileHead,
 	PrHead,
 	REVIEW_TAB_LABEL,
 	REVIEW_TABS,
 	type ReviewDraft,
 	ReviewForm,
+	ReviewMissing,
 	type ReviewTab,
 	Summary,
 	ThreadsTruncated,
@@ -113,9 +113,6 @@ function Overview({
 		<div className="prv-phone">
 			<PrHead r={r} />
 			<UnanchoredDrafts r={r} />
-			<Button large rounded onClick={onReview}>
-				Submit review
-			</Button>
 			<PhoneSegmented
 				label="Review"
 				role="tablist"
@@ -142,14 +139,12 @@ function Overview({
 				)}
 				{tab === "files" &&
 					(!r.files.length ? (
-						<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">
-							{r.message ?? "No files changed."}
-						</p>
+						<EmptyState text={r.message ?? "No files changed."} />
 					) : (
 						<>
 							<ThreadsTruncated r={r} />
 							{(open > 0 || r.threadsTruncated) && (
-								<p className="m-0 text-[12.5px] text-(--ds-text-2)">
+								<p className="m-0 text-[length:var(--ds-text-footnote)] text-(--ds-text-2)">
 									{open}
 									{r.threadsTruncated ? "+" : ""} open{" "}
 									{open === 1 && !r.threadsTruncated ? "thread" : "threads"}
@@ -170,10 +165,19 @@ function Overview({
 					))}
 				{tab === "checks" && (
 					<>
-						<p className={`g-sum ${sum.tone} m-0 text-[12.5px]`}>{sum.text}</p>
+						<p
+							className={`g-sum ${sum.tone} m-0 text-[length:var(--ds-text-footnote)]`}
+						>
+							{sum.text}
+						</p>
 						<Checks checks={r.checks} />
 					</>
 				)}
+			</div>
+			<div className="prv-submit-bar">
+				<button type="button" className="m-btn" onClick={onReview}>
+					Submit review
+				</button>
 			</div>
 		</div>
 	);
@@ -193,12 +197,22 @@ function FilePage({
 	const f = r.files.find((x) => x.path === path);
 	if (!f)
 		return (
-			<p
-				className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]"
-				role="status"
-			>
-				This file is not in the PR any more.
-			</p>
+			<EmptyState
+				text="This file is not in the pull request any more."
+				action={{
+					label: "Back to the files",
+					onClick: () =>
+						navigate(
+							{
+								view: "page",
+								name: "pr",
+								arg: agent.id,
+								params: { t: "files" },
+							},
+							{ replace: true },
+						),
+				}}
+			/>
 		);
 	return (
 		<div className="prv-phone prv-phone-file">
@@ -252,12 +266,15 @@ function ReviewPhoneImpl({ arg, params }: PageProps) {
 				testId="pr-page"
 			>
 				{!ready ? (
-					<p
-						className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]"
-						role="status"
-					>
-						{agent ? noPrText(r, q.error) : "This agent is gone."}
-					</p>
+					<div className="prv-phone">
+						<ReviewMissing
+							agent={agent}
+							r={r}
+							error={q.error}
+							onRetry={() => q.refetch()}
+							onBack={() => navigate({ view: "agent", id: arg })}
+						/>
+					</div>
 				) : file ? (
 					<FilePage agent={agent!} r={r!} path={file} thread={params.thread} />
 				) : (

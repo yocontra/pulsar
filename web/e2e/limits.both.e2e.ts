@@ -35,7 +35,9 @@ async function openSettings(page: Page, phone: boolean) {
 		await expect(group).toBeVisible();
 		return group;
 	}
-	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	// The section is in the URL: after a reload the dialog is already open.
+	if (!/#\/settings/.test(page.url()))
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page
 		.getByRole("navigation", { name: "Settings sections" })
 		.getByRole("button", { name: "Usage limits" })
@@ -100,7 +102,8 @@ test("Usage lists limits across plans, chip/toast open Usage, and Settings updat
 	});
 	await openAgent(page, request, "name=codex@apparish");
 	const chip = page.getByTestId("limit-chip");
-	await expect(chip).toHaveText(phone ? "88%" : "Weekly limit: 88%");
+	await expect(chip).toHaveText(phone ? "Weekly 88%" : "Weekly limit: 88%");
+	await expect(chip).toHaveAccessibleName(/Weekly limit: 88%/);
 	await tap(chip);
 	await expect(page).toHaveURL(/#\/usage$/);
 

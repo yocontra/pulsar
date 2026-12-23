@@ -1,5 +1,6 @@
-import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
+import { PageHeader } from "../../ds/index.ts";
 import {
 	attention,
 	type Diagnostics,
@@ -8,11 +9,14 @@ import {
 	health,
 	type MachineRow,
 	passed,
+	plainCheck,
 	useDiagnostics,
 } from "./model.ts";
 import {
+	CheckAgain,
 	CheckBody,
 	CheckStatus,
+	DiagnosticsBar,
 	DiagnosticsListStatus,
 	DiagnosticsSkew,
 	FleetSummary,
@@ -20,12 +24,15 @@ import {
 	LevelIcon,
 	machineAnchor,
 	machineLine,
+	NoProblems,
+	Notice,
 	passedLabel,
 	SelfBadge,
 	StatusIcon,
 	showMachine,
 	Text,
 	useNow,
+	useShown,
 } from "./parts.tsx";
 
 function Summary({ machines }: { machines: MachineRow[] }) {
@@ -64,7 +71,7 @@ function Summary({ machines }: { machines: MachineRow[] }) {
 	);
 }
 
-function Machine({ m }: { m: MachineRow }) {
+function Machine({ m, d }: { m: MachineRow; d: Diagnostics }) {
 	const [open, setOpen] = useState(false);
 	const h = health(m);
 	const id = machineAnchor(m);
@@ -99,20 +106,17 @@ function Machine({ m }: { m: MachineRow }) {
 				)}
 			</header>
 			{m.upgrade && (
-				<p
-					className="diag-upgrade ds-warn flex items-start gap-2 [overflow-wrap:anywhere]"
-					role="note"
-				>
-					<TriangleAlertIcon aria-hidden="true" />
-					<span>
-						<Text text={m.upgrade} />
-					</span>
-				</p>
+				<Notice className="diag-upgrade">
+					<Text text={m.upgrade} />
+				</Notice>
 			)}
 			{m.error && (
-				<p className="diag-error m-0 text-[length:var(--ds-text-secondary)] [overflow-wrap:anywhere]">
-					<span className="diag-sr ds-sr">No report: </span>
-					{m.error}
+				<p className="diag-error m-0 flex flex-wrap items-center gap-2 text-[length:var(--ds-text-secondary)] [overflow-wrap:anywhere]">
+					<span className="min-w-0 flex-1 basis-48">
+						<span className="diag-sr ds-sr">No report: </span>
+						{plainCheck(m.error)}
+					</span>
+					<CheckAgain d={d} />
 				</p>
 			)}
 			{m.report && (
@@ -198,24 +202,35 @@ function Machine({ m }: { m: MachineRow }) {
 }
 
 export function DiagnosticsView({ d }: { d: Diagnostics }) {
-	const { list, machines } = d;
+	const { list } = d;
+	const { shown, setShown, problems, machines } = useShown(d);
 	return (
-		<div className="diag diag-desktop ds-stack text-[var(--ds-text)]">
-			<header className="ds-page-head sticky top-0 z-[1] backdrop-blur-sm">
-				<h1 className="m-0 text-[length:var(--ds-text-headline)] font-semibold">
-					Diagnostics
-				</h1>
-				<span className="flex-1" />
-				<CheckStatus d={d} />
-			</header>
-			<div className="mx-auto flex w-full max-w-[880px] flex-col gap-4 px-4 pt-5 pb-6 box-border">
+		<div className="diag diag-desktop ds-stack min-w-0 text-[var(--ds-text)]">
+			<PageHeader
+				title="Diagnostics"
+				className="sticky top-0 z-[1]"
+				actions={<CheckStatus d={d} />}
+			/>
+			<div className="mx-auto flex w-full min-w-0 max-w-[880px] flex-col gap-4 px-4 pt-5 pb-6 box-border">
 				<DiagnosticsListStatus list={list} />
-				<FleetSummary machines={machines} />
-				<Summary machines={machines} />
+				<FleetSummary machines={d.machines} />
+				<DiagnosticsBar
+					d={d}
+					shown={shown}
+					setShown={setShown}
+					problems={problems}
+				/>
 				<DiagnosticsSkew d={d} />
-				{machines.map((m) => (
-					<Machine key={m.machineId} m={m} />
-				))}
+				{shown === "problems" && !machines.length ? (
+					<NoProblems onAll={() => setShown("all")} />
+				) : (
+					<>
+						<Summary machines={machines} />
+						{machines.map((m) => (
+							<Machine key={m.machineId} m={m} d={d} />
+						))}
+					</>
+				)}
 			</div>
 		</div>
 	);

@@ -86,6 +86,24 @@ test.describe("changes", () => {
 	});
 });
 
+test("changes panel keeps the conversation readable at 1100 px (DF-01)", async ({
+	page,
+	request,
+}) => {
+	test.skip(isPhone(), "the phone has no split");
+	const id = await agentId(request, "name=apparish-auth");
+	await page.setViewportSize({ width: 1100, height: 720 });
+	await page.goto(`/#/changes/${encodeURIComponent(id)}`);
+	const panel = page.getByRole("complementary", { name: "Changes" });
+	await expect(panel.locator(".cv-file").first()).toBeVisible();
+	const conversation = await page.locator(".cv-conversation").boundingBox();
+	const box = await panel.boundingBox();
+	expect(conversation!.width).toBeGreaterThanOrEqual(400);
+	expect(box!.x + box!.width).toBeLessThanOrEqual(1100);
+	await panel.getByRole("button", { name: "Close changes" }).click();
+	await expect(panel).toHaveCount(0);
+});
+
 test("quote diff range, directly opened file, and subagent workspace file", async ({
 	page,
 }) => {

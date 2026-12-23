@@ -1,8 +1,8 @@
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ApiError, api, ProveCancelled } from "../../api/client.ts";
+import { api, ProveCancelled } from "../../api/client.ts";
 import type { AgentRow } from "../../api/types.ts";
-import { AgentAvatar } from "../../ds/index.ts";
+import { AgentAvatar, apiErrorText } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
 import { observer, signal } from "../../lib/signals.ts";
 import { filter, hello, refreshAll, showToast } from "../../lib/store.ts";
@@ -80,10 +80,7 @@ export async function unarchiveRow(
 		void refreshAll();
 	} catch (e) {
 		if (!(e instanceof ProveCancelled))
-			showToast(
-				e instanceof ApiError ? e.message : `Could not unarchive ${a.name}`,
-				"warn",
-			);
+			showToast(apiErrorText(e, `unarchive ${a.name}`), "warn");
 	} finally {
 		setBusyId(null);
 	}

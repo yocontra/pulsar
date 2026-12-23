@@ -40,11 +40,11 @@ export const QrModal = lazy<{ onClose: () => void }>(
 	LAYER,
 );
 
-export const SettingsModal = lazy<{ onClose: () => void }>(
-	() => import("../settings/Settings.tsx"),
-	none,
-	LAYER,
-);
+export const SettingsModal = lazy<{
+	onClose: () => void;
+	section?: string;
+	onSection?: (id: string) => void;
+}>(() => import("../settings/Settings.tsx"), none, LAYER);
 
 export const showQr = signal(false);
 export const showSettings = signal(false);

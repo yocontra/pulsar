@@ -1,82 +1,236 @@
 @reference "tailwindcss";
 @layer components {
 	.handoff {
-		@apply grid gap-4 w-full mx-auto p-4 max-w-3xl;
+		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		padding-bottom: calc(24px + var(--sab, 0px));
+		gap: var(--ds-space-4);
+		width: 100%;
+		max-width: 48rem;
+		min-width: 0;
+		margin-inline: auto;
+		padding: var(--ds-space-4);
+		padding-bottom: calc(var(--ds-space-6) + var(--sab, 0px));
 		overflow-wrap: anywhere;
+		font-size: var(--ds-text-body);
+		line-height: var(--ds-text-body-lh);
 		> section,
 		.handoff-source {
-			@apply min-w-0 grid gap-3 p-4 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)];
+			display: grid;
 			grid-template-columns: minmax(0, 1fr);
+			gap: var(--ds-space-3);
+			min-width: 0;
+			padding: var(--ds-space-4);
+			border: 1px solid var(--ds-border);
+			border-radius: var(--ds-radius-lg);
+			background: var(--ds-surface);
 		}
 		.handoff-source {
-			@apply gap-1 text-sm text-[var(--ds-text-2)];
-			background: var(--ds-primary-soft);
-			strong {
-				@apply text-lg text-[var(--ds-text)];
+			grid-template-columns: auto minmax(0, 1fr);
+			align-items: center;
+			color: var(--ds-text-2);
+			> a {
+				grid-column: 1 / -1;
 			}
+		}
+		.handoff-source-text {
+			display: grid;
+			min-width: 0;
+			strong {
+				color: var(--ds-text);
+				font-size: var(--ds-text-title3);
+			}
+		}
+		.handoff-source-label {
+			font-size: var(--ds-text-caption);
+			color: var(--ds-text-3);
 		}
 		p,
 		h2 {
-			@apply m-0;
+			margin: 0;
 		}
 		h2,
 		label[for="handoff-text"] {
-			@apply text-base font-semibold;
-		}
-		label {
-			@apply grid gap-2 text-sm font-medium;
+			font-size: var(--ds-text-title3);
+			font-weight: 600;
 		}
 		textarea,
-		select,
-		input {
-			@apply w-full min-w-0 min-h-11 px-3 py-2 rounded-xl border border-[var(--ds-border-strong)] text-base bg-[var(--ds-bg)] text-[var(--ds-text)];
+		.handoff-search {
+			width: 100%;
+			min-width: 0;
+			min-height: var(--ds-hit);
+			padding: var(--ds-space-2) var(--ds-space-3);
+			border: 1px solid var(--ds-border-strong);
+			border-radius: var(--ds-radius-md);
+			font: inherit;
+			background: var(--ds-bg);
+			color: var(--ds-text);
 			&:focus-visible {
 				outline: 2px solid var(--ds-focus);
 			}
 		}
 		textarea {
-			@apply leading-relaxed resize-y;
+			line-height: 1.55;
+			resize: vertical;
 		}
-		.handoff-hint,
-		p {
-			@apply text-sm text-[var(--ds-text-2)];
+		p,
+		.handoff-count {
+			font-size: var(--ds-text-footnote);
+			line-height: var(--ds-text-footnote-lh);
+			color: var(--ds-text-2);
 		}
-		a {
-			@apply text-[var(--ds-link)] font-medium;
+		.handoff-count {
+			font-variant-numeric: tabular-nums;
 		}
-		button {
-			@apply min-h-11 h-auto whitespace-normal;
+		.handoff-row {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: space-between;
+			gap: var(--ds-space-2);
+			min-width: 0;
 		}
-		button.primary {
-			@apply rounded-xl px-4 bg-[var(--ds-primary)] text-[var(--ds-on-primary)];
+		a:not(.ds-btn) {
+			color: var(--ds-link);
+			font-weight: 500;
+		}
+		code {
+			font-family: var(--ds-font-mono, ui-monospace, monospace);
+			font-size: 0.92em;
+			overflow-wrap: anywhere;
+		}
+		.ds-btn {
+			height: auto;
+			min-height: var(--ds-hit);
+			max-width: 100%;
+			white-space: normal;
+		}
+		.handoff-back {
+			justify-self: start;
 		}
 		[role="status"] {
-			@apply p-3 rounded-xl bg-[var(--ds-surface-2)];
+			padding: var(--ds-space-3);
+			border-radius: var(--ds-radius-md);
+			background: var(--ds-surface-2);
 		}
-		[role="alert"] {
-			@apply text-[var(--ds-danger-text)];
-		}
-		@media (max-width: 480px) {
-			@apply gap-3 p-3;
-			> section {
-				@apply p-3;
-			}
-			button {
-				@apply w-full;
-			}
+		.handoff-error {
+			color: var(--ds-danger-text);
 		}
 	}
-	.handoff-hint span {
-		display: block;
-		font-variant-numeric: tabular-nums;
-		font-size: var(--ds-text-caption);
-		margin-bottom: 4px;
+	.handoff-list {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		min-width: 0;
+		max-height: min(22rem, 50vh);
+		overflow-x: hidden;
+		overflow-y: auto;
+		border: 1px solid var(--ds-border);
+		border-radius: var(--ds-radius-md);
+		background: var(--ds-bg);
+	}
+	.handoff-option {
+		display: flex;
+		align-items: center;
+		gap: var(--ds-space-3);
+		width: 100%;
+		min-width: 0;
+		min-height: max(var(--ds-hit), 44px);
+		padding: var(--ds-space-2) var(--ds-space-3);
+		border: 0;
+		border-bottom: 1px solid var(--ds-border);
+		background: none;
+		color: var(--ds-text);
+		font: inherit;
+		text-align: start;
+		cursor: pointer;
+		&:last-child {
+			border-bottom: 0;
+		}
+		&:hover:not(:disabled),
+		&[aria-checked="true"] {
+			background: var(--ds-surface-2);
+		}
+		&:focus-visible {
+			outline: 2px solid var(--ds-focus);
+			outline-offset: -2px;
+		}
+		&:disabled {
+			cursor: default;
+			opacity: 0.55;
+		}
+		&.is-more {
+			justify-content: center;
+			color: var(--ds-link);
+		}
+		> svg,
+		> .ds-avatar {
+			flex: none;
+		}
+	}
+	.handoff-option-icon,
+	.handoff-option-check {
+		width: 18px;
+		height: 18px;
+	}
+	.handoff-option-check {
+		color: var(--ds-primary);
+	}
+	.handoff-option-text {
+		display: grid;
+		flex: 1 1 0;
+		min-width: 0;
+		strong {
+			font-weight: 600;
+			overflow-wrap: anywhere;
+		}
+		span {
+			font-size: var(--ds-text-footnote);
+			line-height: var(--ds-text-footnote-lh);
+			color: var(--ds-text-2);
+			overflow-wrap: anywhere;
+		}
+	}
+	.handoff-list-note {
+		padding: var(--ds-space-3);
+	}
+	.handoff-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--ds-space-3);
+		min-width: 0;
+	}
+	[data-platform="phone"] .handoff {
+		gap: var(--ds-space-3);
+		padding: var(--ds-space-3);
+		padding-bottom: 0;
+		> section,
+		.handoff-source {
+			padding: var(--ds-space-3);
+		}
+		.handoff-actions {
+			position: sticky;
+			bottom: 0;
+			z-index: 1;
+			margin-inline: calc(-1 * var(--ds-space-3));
+			padding: var(--ds-space-3);
+			padding-bottom: calc(var(--ds-space-3) + var(--sab, 0px));
+			border-top: 1px solid var(--ds-border);
+			background: var(--ds-bg);
+		}
+		.handoff-actions .ds-btn,
+		.handoff-send {
+			width: 100%;
+		}
+		.handoff-send {
+			display: flex;
+			text-align: center;
+		}
 	}
 	.handoff-page.d-page {
 		width: 100%;
 		max-width: 1100px;
+		min-width: 0;
+		overflow-x: hidden;
 		overflow-y: auto;
 		padding: 28px;
 		container-type: inline-size;
@@ -86,20 +240,22 @@
 		}
 	}
 	@container (min-width: 720px) {
-		.handoff {
-			grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
+		.handoff-page .handoff {
+			grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
 			align-items: start;
-			> button,
-			.handoff-source {
+			> .handoff-back,
+			> .handoff-source,
+			> .handoff-actions {
 				grid-column: 1 / -1;
 			}
 			.handoff-source {
-				grid-template-columns: auto 1fr;
-				align-items: center;
-				column-gap: 12px;
+				grid-template-columns: auto minmax(0, 1fr) auto;
+				> a {
+					grid-column: auto;
+				}
 			}
-			.handoff-source a {
-				justify-self: end;
+			.handoff-actions {
+				justify-content: flex-end;
 			}
 			textarea {
 				min-height: clamp(200px, 40vh, 500px);

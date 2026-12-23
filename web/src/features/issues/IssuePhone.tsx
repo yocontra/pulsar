@@ -3,7 +3,7 @@ import type { AgentRow } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { observer } from "../../lib/signals.ts";
 import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
-import { IssueCard, useAsked } from "./IssueCard.tsx";
+import { IssueCard, useAsked, useIssue } from "./IssueCard.tsx";
 import "./issues.css";
 
 type Props = { agent: AgentRow; mobile: boolean; number: string };
@@ -16,13 +16,15 @@ function IssuePhone({ agent, number }: Props) {
 		setOpen(true);
 	};
 	useAsked(agent.id, show);
+	// The same reference as the card: a Linear or Jira key when there is one.
+	const key = useIssue(agent.id, number, false).data?.issue?.key;
 	if (!useChangesPeek(agent.id).data?.available) return null;
 	return mounted ? (
 		<SheetShell
 			open={open}
 			onClose={() => setOpen(false)}
 			onClosed={() => setMounted(false)}
-			title={`Issue #${number}`}
+			title={key ? `Issue ${key}` : `Issue #${number}`}
 			detents={[0, 0.7, 1]}
 			initial={0.7}
 			className="i-modal"

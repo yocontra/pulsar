@@ -15,6 +15,7 @@ import {
 	type TerminalMode,
 	type TerminalSessionInfo,
 } from "../../api/types.ts";
+import { apiErrorText } from "../../ds/index.ts";
 import { copyText } from "../../lib/clipboard.ts";
 import { observer } from "../../lib/signals.ts";
 import {
@@ -30,6 +31,11 @@ import { findAgent } from "../../lib/store.ts";
 import { usePointerResize } from "../../lib/use-pointer-resize.ts";
 import { ansiClass } from "../../session/tools/ansi.ts";
 import { VtScreen, type VtSpan } from "./vt.ts";
+
+const RECONNECT = "Reconnect to see the current terminal prompt.";
+// --ds-hit is 28 px on desktop and 44 px on the phone.
+const HIT = "min-h-[var(--ds-hit)] min-w-[var(--ds-hit)]";
+const KEY = "min-h-[max(40px,var(--ds-hit))] min-w-[max(40px,var(--ds-hit))]";
 
 function toCtrlByte(data: string): string | null {
 	if (data.length !== 1) return null;
@@ -415,8 +421,7 @@ function TerminalDrawerImpl({
 						} catch {}
 					},
 				});
-				if (!cancelled && !exited)
-					throw Error("Reconnect to see the current terminal prompt.");
+				if (!cancelled && !exited) throw Error(RECONNECT);
 			} catch (err) {
 				if (cancelled) return;
 				termIdRef.current = null;
@@ -424,7 +429,9 @@ function TerminalDrawerImpl({
 				pendingInputRef.current = "";
 				setStatus("error");
 				setErrorText(
-					err instanceof Error ? err.message : "Could not open terminal.",
+					err instanceof Error && err.message === RECONNECT
+						? RECONNECT
+						: apiErrorText(err, "open the terminal"),
 				);
 			}
 		})();
@@ -541,7 +548,7 @@ function TerminalDrawerImpl({
 								<button
 									key={m}
 									type="button"
-									className={`d-btn ghost sm${mode === m ? " is-active" : ""}`}
+									className={`d-btn ghost sm ${HIT}${mode === m ? " is-active" : ""}`}
 									aria-pressed={mode === m}
 									title={title}
 									onClick={() => openTerminalDrawer(agentId, m)}
@@ -554,14 +561,29 @@ function TerminalDrawerImpl({
 						<span className="ds-pill flex-none">Shell</span>
 					))}
 				<span
-					className={`${mobile ? "flex-1 " : ""}text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-2)] ds-ellipsis min-w-0`}
+					className={`${mobile ? "flex-1 flex flex-col" : "ds-ellipsis"} min-w-0 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]`}
 					title={session?.cwd ?? undefined}
 				>
-					{session?.agentName ?? agent?.name ?? "Terminal"}
-					{session?.cwd ? ` · ${session.cwd}` : ""}
+					<span
+						className={
+							mobile
+								? "ds-ellipsis text-[length:var(--ds-text-secondary)] font-medium text-[var(--ds-text)]"
+								: undefined
+						}
+					>
+						{session?.agentName ?? agent?.name ?? "Terminal"}
+					</span>
+					{session?.cwd && (
+						<>
+							{!mobile && " · "}
+							<span className={`font-mono${mobile ? " ds-ellipsis" : ""}`}>
+								{session.cwd}
+							</span>
+						</>
+					)}
 				</span>
 				{!mobile && (
-					<span className="text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
+					<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
 						{dims.cols}×{dims.rows}
 					</span>
 				)}
@@ -570,7 +592,7 @@ function TerminalDrawerImpl({
 						className={`ds-pill whitespace-nowrap flex-none ${exitCode === 0 ? "ds-tone-ok" : "ds-tone-danger"}`}
 						title={`Process exited with code ${exitCode}`}
 					>
-						Exited {exitCode}
+						{exitCode === 0 ? "Exited" : `Exited (code ${exitCode})`}
 					</span>
 				)}
 				{!mobile && <span className="spacer" />}
@@ -592,7 +614,7 @@ function TerminalDrawerImpl({
 						)}
 						<button
 							type="button"
-							className="d-btn sm"
+							className={`d-btn sm ${HIT}`}
 							title="Copy terminal output"
 							onClick={() => void copyBuffer()}
 						>
@@ -601,11 +623,13 @@ function TerminalDrawerImpl({
 							) : (
 								<CopyIcon aria-hidden="true" />
 							)}
-							<span>{copied ? "Copied" : "Copy"}</span>
+							<span className={mobile ? "sr-only" : undefined}>
+								{copied ? "Copied" : "Copy"}
+							</span>
 						</button>
 						<button
 							type="button"
-							className="d-btn sm"
+							className={`d-btn sm ${HIT}`}
 							title="Clear terminal screen"
 							onClick={() => {
 								vtRef.current.clear();
@@ -614,13 +638,13 @@ function TerminalDrawerImpl({
 							}}
 						>
 							<Trash2Icon aria-hidden="true" />
-							<span>Clear</span>
+							<span className={mobile ? "sr-only" : undefined}>Clear</span>
 						</button>
 					</>
 				)}
 				<button
 					type="button"
-					className="d-btn sm icon"
+					className={`d-btn sm icon ${HIT}`}
 					aria-label="Close terminal"
 					title="Close terminal"
 					onClick={onClose ?? closeTerminalDrawer}
@@ -720,11 +744,13 @@ function TerminalDrawerImpl({
 						className="m-1 flex flex-wrap items-center gap-2.5 text-[var(--ds-danger-text)] bg-[var(--ds-danger-soft)] px-3 py-2.5 rounded-[var(--ds-radius-md)] font-sans text-[length:var(--ds-text-secondary)]"
 						role="alert"
 					>
-						<span className="flex-1 min-w-0">{errorText}</span>
+						<span className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+							{errorText}
+						</span>
 						{!expectedPid && mode === "attach" && (
 							<button
 								type="button"
-								className="d-btn primary sm"
+								className={`d-btn primary sm ${HIT}`}
 								onClick={() => openTerminalDrawer(agentId, "shell")}
 							>
 								Switch to Shell
@@ -732,7 +758,7 @@ function TerminalDrawerImpl({
 						)}
 						<button
 							type="button"
-							className="d-btn sm"
+							className={`d-btn sm ${HIT}`}
 							title="Retry opening terminal"
 							onClick={() =>
 								expectedPid || mobile
@@ -744,23 +770,38 @@ function TerminalDrawerImpl({
 						</button>
 					</div>
 				) : (
-					<div
-						className="d-term-lines min-w-0 whitespace-pre select-text"
-						role="log"
-						aria-live="off"
-					>
-						{renderedLines.map((line) => (
-							<TermLine key={line.id} spans={line.spans} />
-						))}
-					</div>
+					<>
+						{status === "connecting" && (
+							<p
+								className="m-0 pb-1 font-sans text-[length:var(--ds-text-secondary)] opacity-75"
+								role="status"
+							>
+								Connecting to terminal…
+							</p>
+						)}
+						<div
+							className="d-term-lines min-w-0 whitespace-pre select-text"
+							role="log"
+							aria-live="off"
+						>
+							{renderedLines.map((line) => (
+								<TermLine key={line.id} spans={line.spans} />
+							))}
+						</div>
+					</>
 				)}
 			</div>
 			{(mobile || expectedPid) && (
-				<div className="d-term-keys" role="toolbar" aria-label="Terminal keys">
+				<div
+					className="d-term-keys"
+					role="toolbar"
+					aria-label="Terminal keys"
+					data-hscroll
+				>
 					{mobile && (
 						<button
 							type="button"
-							className={`d-btn sm min-h-10${ctrlArmed ? " primary" : ""}`}
+							className={`d-btn sm ${KEY}${ctrlArmed ? " primary" : ""}`}
 							aria-pressed={ctrlArmed}
 							disabled={status !== "live"}
 							onClick={() => {
@@ -775,7 +816,7 @@ function TerminalDrawerImpl({
 						<button
 							key={k.label}
 							type="button"
-							className="d-btn sm min-h-10 min-w-10"
+							className={`d-btn sm ${KEY}`}
 							aria-label={k.title}
 							disabled={status !== "live"}
 							onClick={() => {

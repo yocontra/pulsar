@@ -11,7 +11,7 @@ export function PhoneSegmented<T extends string>({
 	label,
 	role = "radiogroup",
 	itemRole = "radio",
-	className = "p-seg",
+	className,
 	value,
 	options,
 	onChange,
@@ -30,7 +30,7 @@ export function PhoneSegmented<T extends string>({
 			strong
 			rounded
 			colors={SEG_COLORS}
-			className={className}
+			className={className ? `p-seg ${className}` : "p-seg"}
 			role={role}
 			aria-label={label}
 		>

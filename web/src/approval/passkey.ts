@@ -34,14 +34,14 @@ export async function support(): Promise<Support> {
 
 export class NeedsProof extends Error {
 	constructor() {
-		super("Prove you're human on this device first.");
+		super("Confirm it's you on this device first.");
 	}
 }
 
 export class RemoteNeedsProof extends Error {
 	constructor() {
 		super(
-			"Prove you're human in Pulsar on the other machine to approve this prompt.",
+			"Confirm it's you in Pulsar on the other machine to approve this prompt.",
 		);
 	}
 }

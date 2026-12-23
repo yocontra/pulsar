@@ -1,4 +1,5 @@
 import type { AgentRow, SubagentRow, TreeNode } from "../api/types.ts";
+import { apiErrorText } from "../ds/index.ts";
 import { issueOf, showIssue } from "../features/issues/open.ts";
 import { fileRoute } from "../lib/file-links.ts";
 import { stopResultText, tagValue } from "../lib/format.ts";
@@ -31,7 +32,7 @@ export async function stopAgent(a: AgentRow | SubagentRow) {
 			r.result === "unsupported" ? "warn" : "ok",
 		);
 	} catch (e) {
-		showToast(`Couldn't stop ${a.name}: ${(e as Error).message}`, "warn");
+		showToast(apiErrorText(e, `stop ${a.name}`), "warn");
 	}
 }
 
@@ -45,7 +46,7 @@ export async function confirmStop(
 		subHeader: "Stop the current turn and keep the session open.",
 		buttons: [
 			{
-				text: "Stop Turn",
+				text: "Stop this turn",
 				role: "destructive",
 				handler: () => {
 					if (!signal?.aborted) void stopAgent(a);
@@ -92,9 +93,9 @@ export type AgentButton = ActionButton & { kind: ActionId };
 function linkButtons(a: AgentRow) {
 	const pr = tagValue(a.tags, "pr");
 	const links: [ActionId, string, string | null][] = [
-		["pr", `Open Pull Request #${pr}`, prLink(a.repoUrl, pr)],
-		["branch", "Open Branch", branchLink(a.repoUrl, a.branch)],
-		["repo", "Open Repository", repoLink(a.repoUrl)],
+		["pr", `Open pull request #${pr}`, prLink(a.repoUrl, pr)],
+		["branch", "Open branch", branchLink(a.repoUrl, a.branch)],
+		["repo", "Open repository", repoLink(a.repoUrl)],
 	];
 	return links
 		.filter((l): l is [ActionId, string, string] => l[2] !== null)
@@ -127,7 +128,7 @@ export async function agentMenu(a: AgentRow) {
 			.join(" · "),
 		buttons: [
 			{
-				text: "Open Conversation",
+				text: "Open conversation",
 				handler: () => navigate({ view: "agent", id: a.id }),
 			},
 			...agentButtons(a, !!inRepo),
@@ -186,14 +187,14 @@ export function agentButtons(a: AgentRow, inRepo: boolean): AgentButton[] {
 			: []),
 		{
 			kind: "copy" as const,
-			text: "Copy Name",
+			text: "Copy name",
 			handler: () => void copy(a.name, "name"),
 		},
 		...(canStop(a)
 			? [
 					{
 						kind: "stop" as const,
-						text: "Stop Turn…",
+						text: "Stop turn…",
 						role: "destructive" as const,
 						handler: () => void confirmStop(a),
 					},
@@ -209,7 +210,7 @@ export async function groupMenu(n: TreeNode) {
 		subHeader: n.kind === "machine" ? "Machine" : "Project",
 		buttons: [
 			{
-				text: `Message Everyone on ${n.label}`,
+				text: `Message everyone on ${n.label}`,
 				handler: () => messageGroup(n),
 			},
 			{ text: pinned ? "Unpin" : "Pin", handler: () => togglePin(n) },

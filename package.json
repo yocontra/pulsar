@@ -70,6 +70,7 @@
 		"test:mem": "bun run build && PULSAR_MEM_TEST=1 bun test test/memory.test.ts",
 		"mem": "bun run build && node scripts/mem-report.ts",
 		"test:e2e": "bun run build:web && playwright test -c web/playwright.config.ts && playwright test -c web/playwright.real.config.ts",
+		"shots:audit": "bun run build:web && playwright test -c web/playwright.ui-audit.config.ts",
 		"check": "bun run typecheck && bun run lint && bun run test",
 		"prepublishOnly": "bun run build"
 	},

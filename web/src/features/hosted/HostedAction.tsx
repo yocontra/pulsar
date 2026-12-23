@@ -4,7 +4,7 @@ import {
 	PlusIcon,
 	ReplyIcon,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import type {
 	HostedProvider,
 	HostedWrite,
@@ -12,13 +12,15 @@ import type {
 } from "../../../../src/hosted/wire.ts";
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
 import { Btn } from "../../components/ui/kit.tsx";
+import { apiErrorText, Select } from "../../ds/index.ts";
 import { hello } from "../../lib/store.ts";
 import { rememberHostedRequest } from "./HostedReceipts.tsx";
 import { providers, taskUrl } from "./providers.ts";
 
 export const NOTE_CLS =
-	"m-0 p-[0.55rem] rounded-[var(--ds-radius-md)] text-(--ds-text-2) bg-(--ds-surface-2)";
-const FIELD_CLS = "grid gap-[0.45rem] font-[550]";
+	"m-0 p-(--ds-space-2) rounded-[var(--ds-radius-md)] text-(--ds-text-2) bg-(--ds-surface-2)";
+const FIELD_CLS =
+	"grid grid-cols-[minmax(0,1fr)] gap-(--ds-space-2) min-w-0 font-[550]";
 
 export function HostedNote({
 	tone,
@@ -37,7 +39,7 @@ export function HostedNote({
 export function OpenTaskLink({
 	href,
 	provider,
-	cls = "hosted-button",
+	cls = "ds-btn",
 }: {
 	href: string;
 	provider: HostedProvider;
@@ -66,6 +68,7 @@ export function HostedAction({
 	onRejected?: () => void;
 	unavailable?: string;
 }) {
+	const machineField = useId();
 	const [busy, setBusy] = useState(false);
 	const [open, setOpen] = useState(false);
 	const [selected, setSelected] = useState(
@@ -178,7 +181,7 @@ export function HostedAction({
 			)
 				return;
 			setError(
-				e instanceof Error ? e.message : "Could not get a task receipt.",
+				apiErrorText(e, checking ? "check the task status" : "start the task"),
 			);
 		} finally {
 			setBusy(false);
@@ -196,7 +199,7 @@ export function HostedAction({
 				if (expanded && !selected && onlyMachine) setSelected(onlyMachine);
 			}}
 		>
-			<summary className="hosted-button">
+			<summary className="ds-btn">
 				{id ? (
 					<ReplyIcon aria-hidden="true" />
 				) : (
@@ -206,24 +209,25 @@ export function HostedAction({
 				<ChevronDownIcon className="hosted-chevron" aria-hidden="true" />
 			</summary>
 			<form
-				className="grid gap-[0.45rem] max-w-[34rem] mt-[0.55rem] p-[0.65rem] border border-(--ds-border) rounded-[var(--ds-radius-md)]"
+				className="grid grid-cols-[minmax(0,1fr)] gap-(--ds-space-2) max-w-[34rem] min-w-0 mt-(--ds-space-2) p-(--ds-space-3) border border-(--ds-border) rounded-[var(--ds-radius-md)]"
 				onSubmit={(event) => {
 					void submit(event);
 				}}
 			>
 				<fieldset
-					className="grid gap-[0.45rem] min-w-0 m-0 p-0 border-0"
+					className="grid gap-(--ds-space-2) min-w-0 m-0 p-0 border-0"
 					disabled={
 						busy || !!submission || !canSubmit || receipt?.state === "accepted"
 					}
 				>
-					<label className={FIELD_CLS}>
+					<label className={FIELD_CLS} htmlFor={machineField}>
 						Run from machine
-						<select
+						<Select
+							id={machineField}
 							name="machine"
 							required
 							value={selected}
-							onChange={(event) => setSelected(event.target.value)}
+							onChange={(event) => setSelected(event.currentTarget.value)}
 						>
 							{!machines.some((m) => m.machineId === selected) && (
 								<option value={selected} disabled>
@@ -237,16 +241,20 @@ export function HostedAction({
 									{m.name}
 								</option>
 							))}
-						</select>
+						</Select>
 					</label>
 					{!id && (
 						<>
 							<label className={FIELD_CLS}>
-								{provider === "codex" ? "Environment ID" : "GitHub repository"}
+								{provider === "codex"
+									? "Codex environment"
+									: "GitHub repository"}
 								<input
 									name="context"
 									placeholder={
-										provider === "codex" ? undefined : "owner/repository"
+										provider === "codex"
+											? "Paste the ID from Codex settings"
+											: "owner/repository"
 									}
 									required
 								/>
@@ -270,8 +278,8 @@ export function HostedAction({
 				{error && <HostedNote tone="issue">{error}</HostedNote>}
 				{receipt?.state === "not-found" && (
 					<HostedNote>
-						You can resubmit from the original machine because it has no
-						receipt.
+						The machine has no record of this request. You can send it again
+						from the same machine.
 					</HostedNote>
 				)}
 				{receipt?.state === "unknown" && (
@@ -281,28 +289,26 @@ export function HostedAction({
 					</HostedNote>
 				)}
 				{receipt?.state === "accepted" && (
-					<HostedNote tone="ready">
-						Task accepted{receipt.id ? ` · ${receipt.id}` : ""}.
-					</HostedNote>
+					<HostedNote tone="ready">Task accepted.</HostedNote>
 				)}
 				{receiptUrl && (
 					<OpenTaskLink
 						href={receiptUrl}
 						provider={provider}
-						cls="hosted-button justify-self-start"
+						cls="ds-btn justify-self-start"
 					/>
 				)}
 				{receipt?.state === "rejected" && (
 					<p role="status">
 						{id && receipt.status === 409
 							? "Your prompt is saved until the provider can start another run."
-							: `The provider rejected this request (HTTP ${receipt.status}).`}
+							: "The provider rejected this request. Check the fields, then try again."}
 					</p>
 				)}
 				{receipt?.state !== "accepted" && (
 					<button
 						type="submit"
-						className="hosted-button justify-self-start border-(--ds-accent-text)! text-(--ds-accent-text)!"
+						className="ds-btn is-primary justify-self-start"
 						disabled={
 							busy ||
 							(!checking &&
@@ -316,19 +322,16 @@ export function HostedAction({
 								? "Checking…"
 								: "Sending…"
 							: checking
-								? "Check receipt"
+								? "Check status"
 								: submission
-									? "Submit again on same machine"
+									? "Send again from the same machine"
 									: id
 										? "Send follow-up"
 										: "Start task"}
 					</button>
 				)}
 				{receipt?.state === "accepted" && (
-					<Btn
-						cls="hosted-button justify-self-start"
-						onClick={() => setReceipt(null)}
-					>
+					<Btn cls="ds-btn justify-self-start" onClick={() => setReceipt(null)}>
 						{id ? "Send another follow-up" : "Start another task"}
 					</Btn>
 				)}

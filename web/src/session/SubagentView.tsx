@@ -8,7 +8,7 @@ import { Composer } from "../components/Composer.tsx";
 import { kindWord, SubagentStateWord } from "../components/SubagentRows.tsx";
 import { useNow } from "../data/clock.ts";
 import { useApprovalItem, useSubagent, useTranscript } from "../data/index.ts";
-import { AgentMark } from "../ds/index.ts";
+import { AgentMark, Select } from "../ds/index.ts";
 import { agentColor } from "../lib/agent-color.ts";
 import {
 	setChildMessageRoute,
@@ -190,7 +190,7 @@ export function SubagentView({
 					data-messaging={viaParent ? "parent" : "direct"}
 				>
 					{canChooseRoute && (
-						<select
+						<Select
 							aria-label="Message route"
 							value={forward ? "parent" : "direct"}
 							onChange={(event) =>
@@ -199,7 +199,7 @@ export function SubagentView({
 						>
 							<option value="direct">Send directly</option>
 							<option value="parent">Send via parent</option>
-						</select>
+						</Select>
 					)}
 					{sub.archived
 						? messaging.note
@@ -305,7 +305,7 @@ function SubagentHeader({
 				{sub?.canStop && <SubagentStop sub={sub} />}
 			</div>
 			{sub && (
-				<div className="text-[12px] text-[var(--d-fg-3,var(--muted-foreground))]">
+				<div className="min-w-0 [overflow-wrap:anywhere] text-[length:var(--ds-text-caption)] text-[var(--d-fg-3,var(--muted-foreground))]">
 					{[
 						sub.agentType,
 						sub.model,

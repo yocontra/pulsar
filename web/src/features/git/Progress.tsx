@@ -6,7 +6,7 @@ function Elapsed({ since }: { since: number }) {
 	const now = useNow();
 	const s = Math.max(0, Math.floor((now - since) / 1000));
 	return (
-		<span className="font-mono ds-num text-[var(--ds-text-3)]">
+		<span className="ds-num text-[var(--ds-text-3)]">
 			{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
 		</span>
 	);
@@ -25,12 +25,32 @@ export function Progress({
 		return (
 			<div className="g-progress done" role="status">
 				{phase.href ? (
-					<a href={phase.href} target="_blank" rel="noopener noreferrer">
+					<a
+						className="g-progress-text"
+						href={phase.href}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
 						{phase.text}
 					</a>
 				) : (
-					phase.text
+					<span className="g-progress-text">{phase.text}</span>
 				)}
+			</div>
+		);
+	if (phase.kind === "paused" && mobile)
+		return (
+			<div className="g-paused grid gap-2.5" role="status">
+				<p className="m-0 text-center text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
+					Step {phase.index + 1} of {phase.total}. Tap to continue: the passkey
+					check needs a new tap.
+				</p>
+				<button type="button" className="m-btn" onClick={run.resume}>
+					Continue with {run.stepName[phase.step]}
+				</button>
+				<button type="button" className="m-btn gray" onClick={run.cancel}>
+					Stop
+				</button>
 			</div>
 		);
 	if (phase.kind === "paused")
@@ -39,18 +59,10 @@ export function Progress({
 				<span>
 					Step {phase.index + 1} of {phase.total}
 				</span>
-				<button
-					type="button"
-					className={mobile ? "m-btn small" : "d-btn sm primary"}
-					onClick={run.resume}
-				>
+				<button type="button" className="d-btn sm primary" onClick={run.resume}>
 					Confirm {run.stepName[phase.step]}
 				</button>
-				<button
-					type="button"
-					className={mobile ? "m-btn small gray" : "d-btn sm ghost"}
-					onClick={run.cancel}
-				>
+				<button type="button" className="d-btn sm ghost" onClick={run.cancel}>
 					Stop
 				</button>
 			</div>
@@ -64,7 +76,7 @@ export function Progress({
 			<span>
 				{STEP_LABEL[phase.step]}…
 				{phase.total > 1 && (
-					<span className="font-mono ds-num text-[var(--ds-text-3)]">
+					<span className="ds-num text-[var(--ds-text-3)]">
 						{" "}
 						{phase.index + 1}/{phase.total}
 					</span>

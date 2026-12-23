@@ -1,5 +1,13 @@
 import { FileDiffIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { Btn } from "../components/ui/kit.tsx";
 import { observer } from "../lib/signals.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
@@ -10,7 +18,7 @@ import {
 	PANEL_DEFAULT,
 	PANEL_MIN,
 	PANEL_STEP,
-	panelMax,
+	panelFit,
 	panelWidth,
 	SHORTCUT_LABEL,
 	setChangesOpen,
@@ -20,12 +28,12 @@ import "./changes.css";
 
 const ChangesPanel = lazy(() => import("./ChangesPanel.tsx"));
 
-function ResizerImpl() {
+function Resizer({ value, max }: { value: number; max: number }) {
 	const handlers = usePointerResize({
 		orientation: "vertical",
-		value: panelWidth.value,
+		value,
 		min: PANEL_MIN,
-		max: panelMax(),
+		max,
 		step: PANEL_STEP,
 		invert: true,
 		onChange: (next, commit) => setPanelWidth(next, commit),
@@ -41,7 +49,23 @@ function ResizerImpl() {
 		/>
 	);
 }
-const Resizer = observer(ResizerImpl);
+
+function useHostWidth(ref: React.RefObject<HTMLElement | null>): number {
+	const [w, setW] = useState(0);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		setW(el.clientWidth);
+		if (typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver((entries) => {
+			const e = entries[0];
+			if (e) setW(Math.round(e.contentRect.width));
+		});
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [ref]);
+	return w;
+}
 
 export function useChangesPanel(id: string, force: boolean) {
 	const peek = useChangesPeek(id).data;
@@ -88,19 +112,36 @@ function ChangesSplitImpl({
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
 	}, [canToggle, open, setOpen]);
+	const host = useRef<HTMLDivElement>(null);
+	// The split, not the window, sets the room: the sidebar and split panes
+	// take width too.
+	const fit = panelFit(useHostWidth(host), panelWidth.value);
 	return (
 		<div
-			className={`flex flex-1 min-h-0 min-w-0${open ? " open" : ""}`}
-			style={{ "--cv-w": `${panelWidth.value}px` } as React.CSSProperties}
+			ref={host}
+			className={`cv-split relative flex flex-1 min-h-0 min-w-0${open ? " open" : ""}${open && fit.overlay ? " cv-overlay" : ""}`}
+			style={{ "--cv-w": `${fit.width}px` } as React.CSSProperties}
 		>
-			<div className="ds-stack flex-1 min-h-0">{children}</div>
+			<div className="cv-conversation ds-stack flex-1 min-h-0 min-w-0">
+				{children}
+			</div>
 			{open && (
 				<>
-					<Resizer />
+					{fit.overlay ? (
+						<button
+							type="button"
+							className="cv-scrim"
+							aria-label="Hide changes"
+							tabIndex={-1}
+							onClick={() => setOpen(false)}
+						/>
+					) : (
+						<Resizer value={fit.width} max={fit.max} />
+					)}
 					<Suspense
 						fallback={
 							<aside
-								className="cv-panel flex-none w-[var(--cv-w,560px)] max-w-[60vw] border-l border-[var(--ds-border)] bg-[var(--ds-bg)]"
+								className="cv-panel flex-none w-[var(--cv-w,560px)] max-w-full border-l border-[var(--ds-border)] bg-[var(--ds-bg)]"
 								aria-label="Changes"
 								aria-busy="true"
 							/>
@@ -141,7 +182,7 @@ export function ChangesToggle({
 			{n > 0 && (
 				<>
 					<span
-						className="min-w-[18px] h-[18px] px-[5px] rounded-[9px] bg-[var(--ds-surface-active)] text-[var(--ds-text)] text-[11.5px] font-semibold leading-[18px] text-center ds-num"
+						className="min-w-[18px] h-[18px] px-[5px] rounded-[9px] bg-[var(--ds-surface-active)] text-[var(--ds-text)] text-[length:var(--ds-text-caption)] font-semibold leading-[18px] text-center ds-num"
 						aria-hidden="true"
 					>
 						{n}

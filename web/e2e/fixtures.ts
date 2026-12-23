@@ -163,6 +163,16 @@ export async function agentId(
 	return id;
 }
 
+/** Desktop: open the Details panel of the session header (issue, context, cost). */
+export async function openHeaderDetails(page: Page) {
+	const button = page
+		.locator(".session-header")
+		.first()
+		.getByRole("button", { name: "Details" });
+	if ((await button.getAttribute("aria-expanded")) !== "true")
+		await button.click();
+}
+
 export async function ready(page: Page) {
 	await page.goto("/");
 	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
@@ -256,7 +266,7 @@ export async function addAuthenticator(
 }
 
 export async function proveInSheet(page: Page) {
-	const sheet = page.getByRole("dialog", { name: "Prove Human" });
+	const sheet = page.getByRole("dialog", { name: "Confirm it's you" });
 	await expect(sheet).toBeVisible();
 	await sheet.getByRole("button", { name: /^Prove with/ }).click();
 	await expect(sheet).toHaveCount(0);

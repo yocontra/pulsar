@@ -9,7 +9,6 @@ import { navigate } from "../../lib/router.ts";
 import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import {
 	Breadcrumb,
-	CloseFileViewer,
 	copyPath,
 	EntryIcon,
 	FileBody,
@@ -17,6 +16,7 @@ import {
 	FolderPlaceholder,
 	fullPath,
 	nameOf,
+	SecretMark,
 	useChangedFile,
 	useTarget,
 	useTree,
@@ -36,12 +36,11 @@ function Actions({
 }) {
 	const repoPath = useChangedFile(agentId, agent, content);
 	return (
-		<div className="flex items-center gap-1.5 flex-none">
+		<div className="flex items-center flex-wrap gap-1.5 min-w-0">
 			{repoPath && (
 				<Button
 					tonal
 					rounded
-					small
 					inline
 					className="p-tonal fv-kbtn"
 					onClick={() =>
@@ -60,7 +59,6 @@ function Actions({
 			<Button
 				tonal
 				rounded
-				small
 				inline
 				className="p-tonal fv-kbtn"
 				onClick={() => void copyPath(fullPath(agent, path))}
@@ -102,7 +100,12 @@ function FolderList({ agentId, path }: { agentId: string; path: string }) {
 				</List>
 			</>
 		);
-	const empty = FolderPlaceholder({ isError: q.isError, tree: t });
+	const empty = FolderPlaceholder({
+		isError: q.isError,
+		error: q.error,
+		onRetry: () => q.refetch(),
+		tree: t,
+	});
 	if (empty) return empty;
 	return (
 		<>
@@ -126,12 +129,13 @@ function FolderList({ agentId, path }: { agentId: string; path: string }) {
 						linkProps={{ type: "button" }}
 						media={<EntryIcon e={e} />}
 						title={e.name}
+						after={<SecretMark e={e} />}
 						onClick={() => navigate(fileRoute(agentId, e.path))}
 					/>
 				))}
 			</List>
 			{t!.truncated && (
-				<p className="fv-more m-0 p-4 text-[14px] text-[var(--ds-text-2)]">
+				<p className="fv-more m-0 p-4 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
 					Showing the first {t!.entries.length} entries.
 				</p>
 			)}
@@ -151,6 +155,12 @@ const SecretGate = (onReveal: () => void) => (
 	</Block>
 );
 
+/** The folder a path is in, for the bar's second line. */
+const folderOf = (path: string) => {
+	const i = path.lastIndexOf("/");
+	return i < 0 ? undefined : path.slice(0, i);
+};
+
 export default function FilesPhone(props: PageProps) {
 	const { agentId, path, line, agent, content, isDir, reveal } =
 		useTarget(props);
@@ -161,19 +171,21 @@ export default function FilesPhone(props: PageProps) {
 		<PageShell
 			title={title}
 			route={fileRoute(agentId, path)}
+			subtitle={path ? folderOf(path) : undefined}
 			large={false}
-			end={<CloseFileViewer agentId={agentId} />}
 			className="p-kit"
 			testId="files-page"
 		>
 			<div className="fv fv-phone flex flex-col min-h-0 text-[var(--ds-text)] font-sans [&_.ds-code-line]:scroll-my-24">
-				<div className="fv-head flex items-center flex-wrap gap-x-3 gap-y-2 pt-2.5 pb-0 px-4">
-					<Breadcrumb
-						agentId={agentId}
-						agent={agent}
-						path={path}
-						replace={false}
-					/>
+				<div className="fv-head flex items-center flex-wrap gap-x-3 gap-y-2 min-w-0 pt-2.5 pb-0 px-4">
+					{path && (
+						<Breadcrumb
+							agentId={agentId}
+							agent={agent}
+							path={path}
+							replace={false}
+						/>
+					)}
 					<Actions
 						agentId={agentId}
 						agent={agent}
@@ -190,6 +202,8 @@ export default function FilesPhone(props: PageProps) {
 						line={line}
 						content={content.data}
 						isError={content.isError}
+						error={content.error}
+						onRetry={() => content.refetch()}
 						onReveal={reveal}
 						secret={SecretGate}
 					/>

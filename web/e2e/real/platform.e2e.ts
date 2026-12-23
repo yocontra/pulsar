@@ -27,11 +27,10 @@ test.describe("real daemon platform features @real", () => {
 			name: "New group",
 		});
 		await roomDlg.getByLabel("Title").fill("Real SQLite Swarm");
-		await roomDlg.getByLabel("Slug").fill("real-sqlite-swarm");
 		await roomDlg.getByRole("button", { name: "Create group" }).click();
 		await expect(page).toHaveURL(/#\/rooms\/real-sqlite-swarm$/);
 		await rooms
-			.getByRole("textbox", { name: "Room message" })
+			.getByRole("textbox", { name: "Group message" })
 			.fill("@all Verify SQLite durability.");
 		await rooms.getByRole("checkbox", { name: "Pin as brief" }).check();
 		await rooms.getByRole("button", { name: "Send", exact: true }).click();
@@ -60,8 +59,7 @@ test.describe("real daemon platform features @real", () => {
 		await page.goto(`${REAL_LOCAL}/#/flightdeck`);
 		const fd = page.getByRole("main", { name: "Tasks" });
 		await fd.getByRole("button", { name: "New list" }).click();
-		await fd.getByLabel("Slug").fill("real-lane");
-		await fd.getByLabel("Title").fill("Real Verification Lane");
+		await fd.getByLabel("Title").fill("Real lane");
 		await fd.getByRole("button", { name: "Create list" }).click();
 		await proveInSheet(page);
 		await expect(fd.locator('[data-lane-slug="real-lane"]')).toBeVisible();
@@ -138,6 +136,7 @@ test.describe("real daemon platform features @real", () => {
 		await gr
 			.getByRole("button", { name: "Delete rule rm -rf /tmp/prod" })
 			.click();
+		await page.getByRole("button", { name: "Delete guardrail" }).click();
 		await expect(gr).not.toContainText("rm -rf /tmp/prod");
 	});
 

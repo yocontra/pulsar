@@ -100,7 +100,7 @@ export function TurnEvidence({
 		<>
 			{files.size > 0 && (
 				<section className="mt-4">
-					<h3 className="mt-0 mb-2 text-[13px] font-semibold text-[var(--ds-text-2)]">
+					<h3 className="mt-0 mb-2 text-[length:var(--ds-text-secondary)] font-semibold text-[var(--ds-text-2)]">
 						Confirmed edits without a diff
 					</h3>
 					<ul className="d-card">
@@ -129,7 +129,7 @@ export function TurnEvidence({
 			)}
 			{children.length > 0 && (
 				<section className="mt-4">
-					<h3 className="mt-0 mb-2 text-[13px] font-semibold text-[var(--ds-text-2)]">
+					<h3 className="mt-0 mb-2 text-[length:var(--ds-text-secondary)] font-semibold text-[var(--ds-text-2)]">
 						Subagent contributions
 					</h3>
 					<ul className="d-card">

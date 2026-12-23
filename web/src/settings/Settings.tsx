@@ -1,11 +1,26 @@
-import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
 import { showHelp, showQr } from "../components/chrome.tsx";
 import { Layer } from "../components/desktop/Layer.tsx";
 import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../components/ui/kit.tsx";
 import { restoreWelcome } from "../components/WelcomeCard.tsx";
+import {
+	confirmAction,
+	SectionHeader,
+	SegmentedControl,
+	SkeletonText,
+	timeText,
+} from "../ds/index.ts";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
-import { clock, plural } from "../lib/format.ts";
+import { plural } from "../lib/format.ts";
 import {
 	customKeybindings,
 	hasCustomBindings,
@@ -16,7 +31,15 @@ import { observer } from "../lib/signals.ts";
 import { can, hello, showToast } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
-import { settingsGroups } from "./groups.ts";
+import { resolveSection, settingsGroups } from "./groups.ts";
+import {
+	LeaveButton,
+	SetCard,
+	SetList,
+	SetRow,
+	SetSwitch,
+	SetValue,
+} from "./kit.tsx";
 import { PUSH_TEXT, useSettings } from "./useSettings.ts";
 
 const ControlSettings = lazy(() =>
@@ -32,6 +55,7 @@ const VoiceSettingsDesktop = lazy(() =>
 	})),
 );
 
+// The nav label is also the section heading.
 const SECTIONS = [
 	["set-general", "General"],
 	["set-appearance", "Appearance"],
@@ -45,70 +69,60 @@ const SECTIONS = [
 	["set-integrations", "Integrations"],
 ] as const;
 
-const SET_SEC =
-	"[&_h3]:mt-0 [&_h3]:mb-1.5 [&_h3]:text-[14px] [&_h3]:font-[650]";
-const SET_EMPTY =
-	"m-0 py-3.5 px-4 border border-dashed border-[var(--d-line-strong)] rounded-xl text-[var(--d-fg-2)] text-[13px]";
+const LAZY = {
+	"set-voice": VoiceSettingsDesktop,
+	"set-control": ControlSettings,
+	"set-integrations": IntegrationsSection,
+} as const;
 
-function SetRow({
-	label,
-	help,
+function Section({
+	id,
+	title,
+	hidden,
 	children,
 }: {
-	label: ReactNode;
-	help?: ReactNode;
-	children?: ReactNode;
+	id: string;
+	title: string;
+	hidden?: boolean;
+	children: ReactNode;
 }) {
 	return (
-		<li className="d-set-row">
-			{help ? (
-				<span className="d-set-text">
-					<span className="d-set-label">{label}</span>
-					<span className="d-set-help">{help}</span>
-				</span>
-			) : (
-				<span className="d-set-label">{label}</span>
-			)}
+		<section hidden={hidden} className="min-w-0" aria-labelledby={id}>
+			<SectionHeader as="h3" id={id} title={title} className="!mt-0" />
 			{children}
-		</li>
+		</section>
 	);
 }
 
-function ListState<T>({
-	items,
-	empty,
-	render,
-}: {
-	items: T[] | null;
-	empty: ReactNode;
-	render: (items: T[]) => ReactNode;
-}) {
-	if (items === null)
-		return (
-			<ul className="d-card d-set-card" aria-busy="true">
-				<li className="d-set-row">
-					<span className="d-skel h-3 w-[40%]" />
-				</li>
-			</ul>
-		);
-	if (items.length === 0) return <p className={SET_EMPTY}>{empty}</p>;
-	return <ul className="d-card d-set-card">{render(items)}</ul>;
-}
+const day = (ts: number | string) =>
+	new Date(ts).toLocaleDateString([], { dateStyle: "medium" });
 
-function SettingsImpl({ onClose }: { onClose: () => void }) {
+function SettingsImpl({
+	onClose,
+	section,
+	onSection,
+}: {
+	onClose: () => void;
+	/** The section from `#/settings/<section>` (the id without `set-`). */
+	section?: string;
+	/** Puts a section in the URL. Without it the dialog keeps its own state. */
+	onSection?: (id: string) => void;
+}) {
 	const {
 		keys,
+		keysFailed,
+		retryKeys,
 		push,
 		busy,
 		sessions,
+		sessionsFailed,
+		retrySessions,
 		revoke,
 		node,
-		arming,
-		remove,
+		removeNow,
 		togglePush,
 	} = useSettings();
 	const h = hello.value;
-	const [active, setActive] = useState<string>("set-general");
 	const extra = shownSettingsSections(false);
 	const shown: (readonly [string, string])[] = [
 		...SECTIONS.filter(
@@ -118,17 +132,61 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 		),
 		...extra.map((x) => [`set-x-${x.id}`, x.title] as const),
 	];
+	const [local, setLocal] = useState<string | undefined>(undefined);
+	const wanted = onSection ? section : local;
+	const found = resolveSection(
+		wanted,
+		shown.map(([id]) => id.slice(4)),
+	);
+	const active = `set-${found ?? "general"}`;
+	const title = (id: string) => shown.find(([x]) => x === id)?.[1] ?? "";
 	const pane = useRef<HTMLDivElement>(null);
-	const jump = (id: string) => {
-		setActive(id);
+	useEffect(() => {
 		pane.current?.scrollTo(0, 0);
+	}, [active]);
+	// A link to a section this computer does not have opens General.
+	const missing = Boolean(h && wanted && !found);
+	useEffect(() => {
+		if (missing) showToast("That settings section is not available here.");
+	}, [missing]);
+	const jump = (id: string) => {
+		const next = id.slice(4);
+		if (onSection) onSection(next);
+		else setLocal(next);
 	};
+	const leave = (open: () => void) => () => {
+		onClose();
+		open();
+	};
+
+	const removeKey = async (k: PasskeyInfo) => {
+		const ok = await confirmAction({
+			title: `Remove “${k.label}”?`,
+			body: "That device must confirm it's you again before it can approve requests.",
+			confirmLabel: "Remove device",
+			destructive: true,
+		});
+		if (ok) await removeNow(k);
+	};
+	const signOut = async (x: UserSessionInfo) => {
+		const here = x.id === h?.session?.id;
+		const ok = await confirmAction({
+			title: here ? "Sign out of this browser?" : `Sign out ${x.device}?`,
+			body: here
+				? "You must sign in again to use Pulsar in this browser."
+				: `That browser must sign in again to use Pulsar on ${x.node}.`,
+			confirmLabel: "Sign out",
+			destructive: true,
+		});
+		if (ok) await revoke(x);
+	};
+
 	return (
 		<Layer
 			title="Settings"
 			hideTitle
 			onClose={onClose}
-			className="d-settings !flex-row !w-[min(860px,calc(100vw-64px))] h-[min(600px,calc(100vh-96px))]"
+			className="d-settings !flex-row !w-[min(860px,calc(100vw-64px))] h-[min(680px,calc(100vh-96px))]"
 		>
 			<nav
 				className="w-[200px] overflow-y-auto flex-none py-4 px-2 bg-[var(--d-side)] border-r border-[var(--d-line)] flex flex-col gap-px [--d-fg-3:color-mix(in_srgb,var(--ds-text-3)_65%,var(--ds-text-2))] [&_.d-nav-item[aria-current='true']]:bg-[var(--d-active)] [&_.d-nav-item[aria-current='true']]:text-[var(--d-fg)]"
@@ -145,61 +203,61 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 								aria-current={active === id ? "true" : undefined}
 								onClick={() => jump(id)}
 							>
-								{label}
+								<span className="min-w-0 truncate">{label}</span>
 							</Btn>
 						))}
 					</div>
 				))}
-			</nav>
-			<div className="flex-1 min-w-0 flex flex-col pt-11">
+				{/* Shows that the list goes on when it is taller than the dialog. */}
 				<div
-					className="d-set-scroll flex-1 min-h-0 overflow-y-auto pt-[52px] px-8 pb-10"
+					aria-hidden="true"
+					className="pointer-events-none sticky bottom-0 -mt-6 h-6 flex-none bg-gradient-to-t from-[var(--d-side)] to-transparent"
+				/>
+			</nav>
+			<div className="flex-1 min-w-0 flex flex-col">
+				<div
+					className="d-set-scroll flex-1 min-h-0 overflow-x-hidden overflow-y-auto pt-6 px-8 pb-10"
 					ref={pane}
 				>
-					<section
+					<Section
+						id="set-general"
+						title="General"
 						hidden={active !== "set-general"}
-						className={SET_SEC}
-						aria-labelledby="set-general"
 					>
-						<h3 id="set-general">General</h3>
-						<ul className="d-card d-set-card">
-							<SetRow label="Served by">
-								<span className="text-[var(--d-fg-2)]">{h?.machine}</span>
+						<SetCard>
+							<SetRow label="This computer">
+								{h ? <SetValue>{h.machine}</SetValue> : <SkeletonText w={4} />}
 							</SetRow>
 							{h?.you && (
-								<SetRow label="Operator">
-									<span className="text-[var(--d-fg-2)]">
+								<SetRow label="Signed in as">
+									<SetValue>
 										{h.you.name && h.you.name !== h.you.login
 											? `${h.you.name} (${h.you.login})`
 											: h.you.login}
-									</span>
+									</SetValue>
 								</SetRow>
 							)}
 							<SetRow label="Version">
-								<span className="text-[var(--d-fg-2)]">
-									Pulsar {h?.version}
-								</span>
+								{h ? (
+									<SetValue>Pulsar {h.version}</SetValue>
+								) : (
+									<SkeletonText w={3} />
+								)}
 							</SetRow>
 							<SetRow
 								label="Open on phone"
-								help="Scan a code with a phone on the same Tailscale account."
+								help="Scan a code with a phone on the same Tailscale account. Settings closes."
 							>
-								<Btn
-									cls="d-btn sm"
-									onClick={() => {
-										onClose();
-										showQr.value = true;
-									}}
-								>
+								<LeaveButton onClick={leave(() => (showQr.value = true))}>
 									Show code
-								</Btn>
+								</LeaveButton>
 							</SetRow>
 							<SetRow
 								label="Welcome guide"
-								help="Show the onboarding card on the Agents page again."
+								help="Show the welcome card on the Agents page again."
 							>
 								<Btn
-									cls="d-btn sm"
+									cls="ds-btn is-sm flex-none"
 									onClick={() => {
 										restoreWelcome();
 										showToast("Welcome card restored");
@@ -208,70 +266,63 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 									Show welcome card
 								</Btn>
 							</SetRow>
-						</ul>
-					</section>
-					<section
+						</SetCard>
+					</Section>
+					<Section
+						id="set-appearance"
+						title="Appearance"
 						hidden={active !== "set-appearance"}
-						className={SET_SEC}
-						aria-labelledby="set-appearance"
 					>
-						<h3 id="set-appearance">Appearance</h3>
-						<ul className="d-card d-set-card">
+						<SetCard>
 							<SetRow
 								label="Theme"
 								help="System follows this computer's appearance."
 							>
-								<div
-									className="d-seg"
-									role="radiogroup"
-									aria-label="Appearance"
-								>
-									{APPEARANCES.map(([value, label]) => (
-										<Btn
-											key={value}
-											cls=""
-											role="radio"
-											aria-checked={appearance.value === value}
-											onClick={() => setAppearance(value)}
-										>
-											{label}
-										</Btn>
-									))}
-								</div>
+								<SegmentedControl
+									label="Appearance"
+									value={appearance.value}
+									options={APPEARANCES.map(([value, label]) => ({
+										value,
+										label,
+									}))}
+									onChange={setAppearance}
+								/>
 							</SetRow>
 							<SetRow
 								label="Show idle and finished subagents"
 								help="Show idle subagents and those that finished in the last day on this device."
 							>
-								<input
-									type="checkbox"
-									role="switch"
-									className="d-switch"
-									aria-label="Show idle and finished subagents"
-									aria-checked={showInactive.value}
+								<SetSwitch
+									label="Show idle and finished subagents"
 									checked={showInactive.value}
-									data-setting="show-finished-subagents"
-									onChange={(e) => setShowInactive(e.currentTarget.checked)}
+									setting="show-finished-subagents"
+									onChange={setShowInactive}
 								/>
 							</SetRow>
-						</ul>
-					</section>
-					<section
+						</SetCard>
+					</Section>
+					<Section
+						id="set-shortcuts"
+						title="Shortcuts"
 						hidden={active !== "set-shortcuts"}
-						className={SET_SEC}
-						aria-labelledby="set-shortcuts"
 					>
-						<h3 id="set-shortcuts">Shortcuts</h3>
-						<ul className="d-card d-set-card">
+						<SetCard>
 							<SetRow
 								label="Keyboard shortcuts"
-								help="Remap global hotkeys, or use F6 / Cmd+1..9 to focus split panes and sessions."
+								help="Change the keys for global shortcuts. Settings closes and the shortcut list opens."
 							>
-								<div className="flex items-center gap-2 shrink-0">
+								<div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
 									{hasCustomBindings() && (
 										<Btn
-											cls="d-btn sm"
-											onClick={() => {
+											cls="ds-btn is-sm"
+											onClick={async () => {
+												const ok = await confirmAction({
+													title: "Reset all shortcuts?",
+													body: "Your own key choices go back to the defaults.",
+													confirmLabel: "Reset shortcuts",
+													destructive: true,
+												});
+												if (!ok) return;
 												resetAllBindings();
 												showToast("Shortcuts reset to defaults");
 											}}
@@ -279,60 +330,56 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 											Reset defaults
 										</Btn>
 									)}
-									<Btn
-										cls="d-btn sm"
+									<LeaveButton
 										onClick={() => {
 											void customKeybindings.value;
 											onClose();
 											showHelp.value = true;
 										}}
 									>
-										Customize…
-									</Btn>
+										Customize
+									</LeaveButton>
 								</div>
 							</SetRow>
-						</ul>
-					</section>
+						</SetCard>
+					</Section>
 					{can("push") && (
-						<section
+						<Section
+							id="set-push"
+							title="Notifications"
 							hidden={active !== "set-push"}
-							className={SET_SEC}
-							aria-labelledby="set-push"
 						>
-							<h3 id="set-push">Notifications</h3>
-							<ul className="d-card d-set-card">
+							<SetCard>
 								<SetRow
-									label="Operator push notifications"
+									label="Push notifications"
 									help={push ? PUSH_TEXT[push] : "Checking this browser…"}
 								>
-									<input
-										type="checkbox"
-										role="switch"
-										className="d-switch"
-										aria-label="Operator push notifications"
-										aria-checked={push === "on"}
+									<SetSwitch
+										label="Push notifications"
 										checked={push === "on"}
 										disabled={busy || (push !== "on" && push !== "off")}
-										onChange={togglePush}
+										onChange={() => void togglePush()}
 									/>
 								</SetRow>
 								{push === "on" && <OperatorSettings />}
-							</ul>
-						</section>
+							</SetCard>
+						</Section>
 					)}
 					{can("approvals") && (
-						<section
+						<Section
+							id="set-keys"
+							title="Proven devices"
 							hidden={active !== "set-keys"}
-							className={SET_SEC}
-							aria-labelledby="set-keys"
 						>
-							<h3 id="set-keys">Proven devices</h3>
 							<p className="d-set-desc">
 								Use a proven device to approve a new computer on {node}.
 							</p>
-							<ListState
+							<SetList
 								items={keys}
-								empty={`No device has proven you're human on ${node} yet.`}
+								failed={keysFailed}
+								what="load your devices"
+								onRetry={retryKeys}
+								empty={`No device has confirmed it's you on ${node} yet.`}
 								render={(list) =>
 									list.map((k) => (
 										<SetRow
@@ -340,96 +387,100 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 											label={k.label}
 											help={
 												<>
-													Added {new Date(k.createdAt).toLocaleDateString()}
+													Added {day(k.createdAt)}
 													{k.lastUsedAt
-														? ` · last used ${clock(k.lastUsedAt)}`
+														? ` · last used ${timeText(k.lastUsedAt)}`
 														: ""}
 												</>
 											}
 										>
 											<Btn
-												cls={`d-btn sm ${arming === k.id ? "danger-fill" : "danger"}`}
-												aria-label={
-													arming === k.id
-														? `Confirm: remove passkey ${k.label}; that device must prove you're human again to approve`
-														: `Remove passkey ${k.label}`
-												}
-												onClick={() => remove(k)}
+												cls="ds-btn is-sm is-danger flex-none"
+												aria-label={`Remove passkey ${k.label}`}
+												onClick={() => void removeKey(k)}
 											>
-												{arming === k.id ? "Remove for good" : "Remove"}
+												Remove
 											</Btn>
 										</SetRow>
 									))
 								}
 							/>
-						</section>
+						</Section>
 					)}
-					<section
+					<Section
+						id="set-sessions"
+						title="Signed-in browsers"
 						hidden={active !== "set-sessions"}
-						className={SET_SEC}
-						aria-labelledby="set-sessions"
 					>
-						<h3 id="set-sessions">Signed-in browsers</h3>
 						<p className="d-set-desc">
-							Browsers can act on your behalf for 12 hours on computers or 7
-							days on phones and tablets.
+							A browser stays signed in for 12 hours on a computer, or 7 days on
+							a phone or tablet.
 						</p>
-						<ListState
+						<SetList
 							items={sessions}
-							empty="None yet."
+							failed={sessionsFailed}
+							what="load the signed-in browsers"
+							onRetry={retrySessions}
+							empty="No browser is signed in."
 							render={(list) =>
-								list.map((x) => (
-									<SetRow
-										key={x.id}
-										label={
-											<>
-												{x.device}
-												{x.id === h?.session?.id && (
-													<span className="d-set-tag">This browser</span>
-												)}
-											</>
-										}
-										help={
-											<>
-												on {x.node} · until{" "}
-												{new Date(x.expiresAt).toLocaleString([], {
-													dateStyle: "medium",
-													timeStyle: "short",
-												})}
-											</>
-										}
-									>
-										<Btn
-											cls="d-btn sm"
-											aria-label={`Sign out ${x.device} on ${x.node}`}
-											onClick={() => revoke(x)}
+								list.map((x) => {
+									const here = x.id === h?.session?.id;
+									return (
+										<SetRow
+											key={x.id}
+											label={
+												<>
+													{x.device}
+													{here && (
+														<span className="d-set-tag">This browser</span>
+													)}
+												</>
+											}
+											help={
+												<>
+													On {x.node} · signed in until{" "}
+													{new Date(x.expiresAt).toLocaleString([], {
+														dateStyle: "medium",
+														timeStyle: "short",
+													})}
+												</>
+											}
 										>
-											Sign out
-										</Btn>
-									</SetRow>
-								))
+											<Btn
+												cls="ds-btn is-sm flex-none"
+												aria-label={`Sign out ${x.device} on ${x.node}`}
+												onClick={() => void signOut(x)}
+											>
+												{here ? "Sign out here" : "Sign out"}
+											</Btn>
+										</SetRow>
+									);
+								})
 							}
 						/>
-					</section>
-					<section
+					</Section>
+					<Section
+						id="set-machines"
+						title="Machines"
 						hidden={active !== "set-machines"}
-						className={SET_SEC}
-						aria-labelledby="set-machines"
 					>
-						<h3 id="set-machines">Machines</h3>
 						<p className="d-set-desc">
 							Machines on your Tailscale account join automatically.
 						</p>
-						<ul className="d-card d-set-card">
-							<SetRow label="In the pool">
-								<span className="text-[var(--d-fg-2)]">
-									{h ? plural(h.machines, "machine") : "…"}
-								</span>
+						<SetCard>
+							<SetRow label="Connected machines">
+								{h ? (
+									<SetValue>{plural(h.machines, "machine")}</SetValue>
+								) : (
+									<SkeletonText w={3} />
+								)}
 							</SetRow>
 							<SetRow label="Agents running">
-								<span className="text-[var(--d-fg-2)]">
-									{h ? plural(h.agents, "agent") : "…"}
-								</span>
+								{h ? (
+									<SetValue>{plural(h.agents, "agent")}</SetValue>
+								) : (
+									<SkeletonText w={3} />
+								)}
 							</SetRow>
 							<SetRow
 								label="Add a machine"
@@ -441,43 +492,30 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 									</>
 								}
 							/>
-						</ul>
-					</section>
-					{(
-						[
-							["voice", "Voice", VoiceSettingsDesktop],
-							["control", "Agent control", ControlSettings],
-							["integrations", "Integrations & AI", IntegrationsSection],
-						] as const
-					)
-						.filter(([id]) => active === `set-${id}`)
-						.map(([id, title, Comp]) => (
-							<section
-								key={id}
-								className={SET_SEC}
-								aria-labelledby={`set-${id}`}
-							>
-								<h3 id={`set-${id}`}>{title}</h3>
-								<Suspense
-									fallback={<ContentSkeleton label="Loading settings" />}
-								>
-									<Comp />
-								</Suspense>
-							</section>
-						))}
+						</SetCard>
+					</Section>
+					{(Object.keys(LAZY) as (keyof typeof LAZY)[])
+						.filter((id) => active === id)
+						.map((id) => {
+							const Comp = LAZY[id];
+							return (
+								<Section key={id} id={id} title={title(id)}>
+									<Suspense
+										fallback={<ContentSkeleton label="Loading settings" />}
+									>
+										<Comp />
+									</Suspense>
+								</Section>
+							);
+						})}
 					{extra
 						.filter((x) => active === `set-x-${x.id}`)
 						.map((x) => {
 							const Body = x.desktop!;
 							return (
-								<section
-									key={x.id}
-									className={SET_SEC}
-									aria-labelledby={`set-x-${x.id}`}
-								>
-									<h3 id={`set-x-${x.id}`}>{x.title}</h3>
+								<Section key={x.id} id={`set-x-${x.id}`} title={x.title}>
 									<Body close={onClose} />
-								</section>
+								</Section>
 							);
 						})}
 				</div>

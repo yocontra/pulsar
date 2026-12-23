@@ -23,6 +23,7 @@ export function LinkRow({
 	after,
 	onClick,
 	disabled,
+	why,
 	setting,
 	label,
 	role,
@@ -34,6 +35,8 @@ export function LinkRow({
 	after?: ReactNode;
 	onClick: () => void;
 	disabled?: boolean;
+	/** Why the row is disabled, shown under its title. */
+	why?: string;
 	setting?: string;
 	label?: string;
 	role?: "radio";
@@ -46,8 +49,10 @@ export function LinkRow({
 			linkComponent="button"
 			chevron={chevron}
 			contentClassName="p-li-button"
+			titleWrapClassName="p-li-wrap"
 			media={icon}
 			title={title}
+			text={disabled && why ? why : undefined}
 			after={after}
 			linkProps={{
 				type: "button",
@@ -121,6 +126,7 @@ export function ValueRow({
 		<ListItem
 			media={icon}
 			strongTitle={false}
+			titleWrapClassName="p-li-wrap"
 			title={title}
 			text={sub}
 			after={after}

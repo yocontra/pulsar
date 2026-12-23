@@ -2,34 +2,43 @@ import "./catch-up.css";
 import {
 	CheckCheckIcon,
 	CheckIcon,
-	ChevronRightIcon,
 	CircleCheckIcon,
 	FileDiffIcon,
-	FolderIcon,
+	XIcon,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { request } from "../../api/client.ts";
 import type { AttentionItem, CatchUpItem } from "../../api/types.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../../components/ui/kit.tsx";
 import { useLive } from "../../data/hooks.ts";
-import { age, num } from "../../lib/format.ts";
+import {
+	confirmAction,
+	EmptyState,
+	ErrorState,
+	LoadingRows,
+	PageHeader,
+	SectionHeader,
+	SegmentedControl,
+	Select,
+	timeText,
+} from "../../ds/index.ts";
+import { num } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate, route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
+import { findAgent } from "../../lib/store.ts";
 import {
-	catchUpRoute,
-	openResult,
-	openReview,
-	saveRead,
-} from "./navigation.ts";
+	CHUNK,
+	CONFIRM_ABOVE,
+	GROUP_ROWS,
+	MORE_ROWS,
+	SOLO_ROWS,
+	saveInChunks,
+} from "./bulk.ts";
+import { catchUpRoute, openReview, saveRead } from "./navigation.ts";
 import { TurnReview } from "./TurnReview.tsx";
 
 export const CATCHUP_PAGE =
 	"catch-up mx-auto min-w-0 [overflow-wrap:anywhere] [&_.ds-turnchg]:max-w-full [&_.ds-turnchg]:my-3";
-const COUNT_PILL = "cu-count ds-num";
-const EMPTY_BOX =
-	"flex flex-col items-center text-center gap-1.5 px-6 py-9 border border-[var(--d-line,var(--ds-border))] rounded-[var(--ds-radius-lg)] bg-[var(--d-raised,var(--ds-surface))]";
 
 type FilterMode = "all" | "diffs" | "failed";
 
@@ -66,9 +75,10 @@ function remember(row: HTMLElement) {
 }
 
 export const Feed = observer(function Feed({
-	showHeader = false,
+	agent,
 }: {
-	showHeader?: boolean;
+	/** Show only the updates of this agent and its subagents. */
+	agent?: string;
 }) {
 	const query = useLive({
 		queryKey: ["catch-up"],
@@ -81,30 +91,47 @@ export const Feed = observer(function Feed({
 			}>("/catch-up"),
 		poll: 5000,
 	});
-	const [retryItem, setRetryItem] = useState<CatchUpItem>();
+	const [retryItems, setRetryItems] = useState<CatchUpItem[]>([]);
 	const [bulkBusy, setBulkBusy] = useState(false);
+	const [progress, setProgress] = useState("");
 	const [filterMode, setFilterMode] = useState<FilterMode>("all");
 	const [projectFilter, setProjectFilter] = useState<string | null>(null);
+	const [limits, setLimits] = useState<Record<string, number>>({});
 
 	async function mark(item: CatchUpItem) {
 		try {
 			await saveRead(item);
-			setRetryItem(undefined);
+			setRetryItems([]);
 			await query.refetch();
 		} catch {
-			setRetryItem(item);
+			setRetryItems([item]);
 		}
 	}
 
-	async function markBatch(items: CatchUpItem[]) {
+	// "Read" cannot be reversed on the server, so a large batch asks first.
+	async function markBatch(items: CatchUpItem[], ask = true) {
 		if (!items.length || bulkBusy) return;
+		if (
+			ask &&
+			items.length > CONFIRM_ABOVE &&
+			!(await confirmAction({
+				title: `Mark ${num(items.length)} updates read?`,
+				body: "You cannot undo this.",
+				confirmLabel: "Mark read",
+			}))
+		)
+			return;
 		setBulkBusy(true);
 		try {
-			const settled = await Promise.allSettled(items.map(saveRead));
-			const failedIndex = settled.findIndex((r) => r.status === "rejected");
-			setRetryItem(failedIndex >= 0 ? items[failedIndex] : undefined);
+			const failed = await saveInChunks(items, saveRead, (done, total) =>
+				setProgress(
+					total > CHUNK ? `Marking ${num(done)} of ${num(total)}…` : "",
+				),
+			);
+			setRetryItems(failed);
 			await query.refetch();
 		} finally {
+			setProgress("");
 			setBulkBusy(false);
 		}
 	}
@@ -152,7 +179,11 @@ export const Feed = observer(function Feed({
 		return () => cancelAnimationFrame(frame);
 	}, [visible, data]);
 
-	const allItems = data?.items ?? [];
+	const allItems = (data?.items ?? []).filter(
+		(item) =>
+			!agent || item.id === agent || item.id.startsWith(`${agent}/sub:`),
+	);
+	const agentName = agent ? (findAgent(agent)?.name ?? "one agent") : "";
 	const allGroups = groupResults(allItems);
 	const diffCount = allItems.filter((item) => item.files > 0).length;
 	const failedCount = allItems.filter((item) => item.failed).length;
@@ -175,269 +206,269 @@ export const Feed = observer(function Feed({
 	const sortedProjects = [...allGroups.entries()].sort(
 		(a, b) => b[1].length - a[1].length,
 	);
+	const baseRows = visibleGroups.length > 1 ? GROUP_ROWS : SOLO_ROWS;
 
-	const rememberFrom = (e: React.MouseEvent<HTMLElement>) => {
-		const row = e.currentTarget.closest("li");
-		if (row) remember(row);
-	};
 	const modes = [
-		["all", "All"],
-		...(diffCount > 0 ? [["diffs", "With diffs"] as const] : []),
-		...(failedCount > 0 ? [["failed", "Failed"] as const] : []),
-	] as [FilterMode, string][];
+		{ value: "all" as const, label: "All" },
+		...(diffCount > 0
+			? [{ value: "diffs" as const, label: "With diffs" }]
+			: []),
+		...(failedCount > 0 ? [{ value: "failed" as const, label: "Failed" }] : []),
+	];
+	const filtered = !!activeProject || activeMode !== "all";
+	const settled =
+		!!data &&
+		!data.loading &&
+		!data.coverage?.recovering &&
+		!data.coverage?.unavailable.length;
 
 	return (
 		<section ref={root} className={CATCHUP_PAGE}>
-			{showHeader && (
-				<header className="d-page-head d-deck-hero mb-5">
-					<div className="d-deck-hero-id">
-						<h1 className="d-title">Inbox</h1>
-						<Btn cls="cu-link" onClick={() => navigate({ view: "needs" })}>
-							View requests
-						</Btn>
-					</div>
-				</header>
+			{retryItems.length > 0 && (
+				<ErrorState
+					inline
+					className="mb-4"
+					what={
+						retryItems.length === 1
+							? "save your read position"
+							: `mark ${num(retryItems.length)} updates read`
+					}
+					onRetry={() =>
+						retryItems.length === 1 && retryItems[0]
+							? mark(retryItems[0])
+							: markBatch(retryItems, false)
+					}
+				/>
+			)}
+			{query.isError && (
+				<ErrorState
+					inline={!!data}
+					className="mb-4"
+					what="load updates"
+					error={query.error}
+					onRetry={() => query.refetch()}
+				/>
 			)}
 
-			{(query.isError || retryItem) && (
-				<div className="ds-banner error mb-4" role="alert">
-					<span>
-						{retryItem
-							? "Couldn’t save your read position."
-							: "Couldn’t load updates."}{" "}
-						<Btn
-							cls="link"
-							onClick={() =>
-								retryItem ? void mark(retryItem) : void query.refetch()
-							}
-						>
-							Retry
-						</Btn>
-					</span>
-				</div>
-			)}
+			{query.isPending && <LoadingRows rows={4} label="Loading updates" />}
 
-			{query.isPending && <ContentSkeleton label="Loading updates" />}
+			{agent && (
+				<p className="cu-chip">
+					<span className="truncate">Only {agentName}</span>
+					<button
+						type="button"
+						aria-label="Show updates from all agents"
+						title="Show updates from all agents"
+						onClick={() => navigate(catchUpRoute, { replace: true })}
+					>
+						<XIcon aria-hidden="true" />
+					</button>
+				</p>
+			)}
 
 			{data && (
 				<>
-					{data.items.length > 0 && (
-						<section className="mb-6" aria-label="Unread results">
-							<div className="cu-head">
-								<div className="inline-flex items-center gap-2 min-w-0">
-									<span className="d-head-dot is-clear" aria-hidden="true" />
-									<h2 className="m-0">Unread results</h2>
-									<span className={COUNT_PILL}>
-										{num(filteredItems.length)}
-									</span>
-								</div>
-								<Btn
-									cls="cu-link ml-auto"
-									disabled={bulkBusy || filteredItems.length === 0}
-									onClick={() => void markBatch(filteredItems)}
-								>
-									<CheckCheckIcon aria-hidden="true" />
-									{activeProject || activeMode !== "all"
-										? `Mark ${num(filteredItems.length)} read`
-										: "Mark all read"}
-								</Btn>
-							</div>
+					{allItems.length > 0 && (
+						<section className="mb-6" aria-label="Unread updates">
+							<SectionHeader
+								className="cu-head"
+								title="Unread updates"
+								count={num(filteredItems.length)}
+								actions={
+									<button
+										type="button"
+										className="ds-btn"
+										disabled={bulkBusy || filteredItems.length === 0}
+										onClick={() => void markBatch(filteredItems)}
+									>
+										<CheckCheckIcon aria-hidden="true" />
+										{filtered
+											? `Mark ${num(filteredItems.length)} read`
+											: "Mark all read"}
+									</button>
+								}
+							/>
+							{progress && (
+								<p className="cu-note" role="status">
+									{progress}
+								</p>
+							)}
 
-							{(diffCount > 0 || failedCount > 0 || allGroups.size > 1) && (
+							{(modes.length > 1 || allGroups.size > 1) && (
 								<div className="cu-filters">
-									{(diffCount > 0 || failedCount > 0) && (
-										<div
-											className="d-seg"
-											role="group"
-											aria-label="Filter turns"
-										>
-											{modes.map(([mode, label]) => (
-												<Btn
-													key={mode}
-													cls=""
-													aria-pressed={activeMode === mode}
-													onClick={() => setFilterMode(mode)}
-												>
-													{label}
-												</Btn>
-											))}
-										</div>
+									{modes.length > 1 && (
+										<SegmentedControl
+											label="Filter updates"
+											value={activeMode}
+											options={modes}
+											onChange={setFilterMode}
+										/>
 									)}
 									{allGroups.size > 1 && (
-										<select
+										<Select
+											wrapClassName="cu-select"
 											aria-label="Choose project"
 											value={activeProject ?? ""}
-											onChange={(e) => setProjectFilter(e.target.value || null)}
-										>
-											<option value="">
-												All projects ({num(sortedProjects.length)})
-											</option>
-											{sortedProjects.map(([project, items]) => (
-												<option key={project} value={project}>
-													{project} ({num(items.length)})
-												</option>
-											))}
-										</select>
+											onChange={(e) =>
+												setProjectFilter(e.currentTarget.value || null)
+											}
+											options={[
+												{
+													value: "",
+													label: `All projects (${num(sortedProjects.length)})`,
+												},
+												...sortedProjects.map(([project, items]) => ({
+													value: project,
+													label: `${project} (${num(items.length)})`,
+												})),
+											]}
+										/>
 									)}
 								</div>
 							)}
 							{visibleGroups.length === 0 ? (
-								<div className={EMPTY_BOX}>
-									<p className="m-0 text-[15px] font-[650] text-[var(--ds-text)]">
-										No matching turns
-									</p>
-									<p className="mt-0 mb-1.5 text-[13.5px] text-[var(--ds-text-2)]">
-										No unread turns match this filter.
-									</p>
-									<Btn
-										cls="d-btn sm"
-										onClick={() => {
+								<EmptyState
+									text="No unread updates match this filter."
+									action={{
+										label: "Reset filters",
+										onClick: () => {
 											setFilterMode("all");
 											setProjectFilter(null);
-										}}
-									>
-										Reset filters
-									</Btn>
-								</div>
+										},
+									}}
+								/>
 							) : (
-								visibleGroups.map(([project, items]) => (
-									<section className="[&+&]:mt-[18px]" key={project}>
-										<div className="cu-project">
-											<FolderIcon
-												className="size-3.5 text-[var(--ds-text-3)] flex-none"
-												aria-hidden="true"
-											/>
-											<h3
-												className="m-0 truncate text-[15px] font-semibold"
+								visibleGroups.map(([project, items]) => {
+									const limit = limits[project] ?? baseRows;
+									const rest = items.length - limit;
+									return (
+										<section className="cu-group" key={project}>
+											<SectionHeader
+												as="h3"
+												className="cu-project"
 												title={project}
-											>
-												{project}
-											</h3>
-											<span className={COUNT_PILL}>{num(items.length)}</span>
-											{items.length > 1 && visibleGroups.length > 1 && (
-												<Btn
-													cls="cu-link ml-auto"
-													disabled={bulkBusy}
-													onClick={() => void markBatch(items)}
-												>
-													Mark project read
-												</Btn>
-											)}
-										</div>
-										<ul className="d-card">
-											{items.map((item) => (
-												<li
-													key={item.id}
-													className="flex flex-col"
-													data-conversation={item.id}
-													data-result={item.at}
-												>
-													<Btn
-														cls="d-card-row cu-result"
-														onClick={(e) => {
-															rememberFrom(e);
-															openResult(item);
-														}}
+												count={num(items.length)}
+												actions={
+													items.length > 1 &&
+													visibleGroups.length > 1 && (
+														<button
+															type="button"
+															className="ds-btn"
+															disabled={bulkBusy}
+															onClick={() => void markBatch(items)}
+														>
+															Mark project read
+														</button>
+													)
+												}
+											/>
+											<ul className="cu-list">
+												{items.slice(0, limit).map((item) => (
+													<li
+														key={item.id}
+														className="cu-row"
+														data-conversation={item.id}
+														data-result={item.at}
 													>
-														<div className="ds-stack gap-1.5 w-full">
-															<div className="flex gap-2 items-center">
-																<strong className="line-clamp-2 text-[15px] font-semibold">
-																	{item.name}
-																</strong>
-																<span className="ml-auto text-[var(--ds-text-3)] text-[13px] ds-num whitespace-nowrap">
-																	{age(item.at)}
+														<button
+															type="button"
+															className="cu-result"
+															onClick={(e) => {
+																const row = e.currentTarget.closest("li");
+																if (row) remember(row);
+																openReview(item);
+															}}
+														>
+															<span className="cu-line">
+																<strong className="cu-name">{item.name}</strong>
+																<span className="cu-time ds-num">
+																	{timeText(item.at, "short")}
 																</span>
-																<ChevronRightIcon
-																	className="d-card-chev"
-																	aria-hidden="true"
-																/>
-															</div>
-															<p className="m-0 text-[var(--ds-text-2)] text-[14px] leading-[1.45] line-clamp-3">
-																{item.text}
-															</p>
-															<div className="flex items-center gap-2 min-w-0 text-[13px] text-[var(--ds-text-3)]">
+															</span>
+															<span className="cu-text">{item.text}</span>
+															<span className="cu-meta">
 																{item.failed && (
-																	<span className="ds-pill ds-tone-danger h-5">
+																	<span className="ds-pill ds-tone-danger">
 																		Failed
 																	</span>
 																)}
 																{item.files > 0 && (
-																	<span className="ds-pill ds-tone-primary h-5 font-mono ds-num [&>svg]:size-3">
+																	<span className="ds-pill ds-num [&>svg]:size-3">
 																		<FileDiffIcon aria-hidden="true" />
 																		{num(item.files)}{" "}
 																		{item.files === 1 ? "file" : "files"}
 																	</span>
 																)}
 																<span className="truncate">{item.machine}</span>
-															</div>
-														</div>
-													</Btn>
-													<div className="catch-up-actions">
-														<Btn
-															cls="cu-link"
-															onClick={(e) => {
-																rememberFrom(e);
-																openReview(item);
-															}}
-														>
-															Review turn
-														</Btn>
-														<Btn
-															cls="cu-link"
+															</span>
+														</button>
+														<button
+															type="button"
+															className="ds-btn cu-mark"
+															aria-label="Mark read"
+															title="Mark read"
 															disabled={bulkBusy}
 															onClick={() => void mark(item)}
 														>
 															<CheckIcon aria-hidden="true" />
-															Mark read
-														</Btn>
-													</div>
-												</li>
-											))}
-										</ul>
-									</section>
-								))
+															<span>Mark read</span>
+														</button>
+													</li>
+												))}
+											</ul>
+											{rest > 0 && (
+												<button
+													type="button"
+													className="ds-btn cu-more"
+													onClick={() =>
+														setLimits((old) => ({
+															...old,
+															[project]: limit + MORE_ROWS,
+														}))
+													}
+												>
+													Show {num(Math.min(rest, MORE_ROWS))} more
+													{rest > MORE_ROWS ? ` of ${num(rest)}` : ""}
+												</button>
+											)}
+										</section>
+									);
+								})
 							)}
 						</section>
 					)}
 
 					{data.coverage?.recovering ? (
 						<p className="ds-banner mb-4" role="status">
-							Recovering missed results from {data.coverage.recovering}{" "}
+							Recovering missed updates from {data.coverage.recovering}{" "}
 							{data.coverage.recovering === 1
 								? "conversation"
 								: "conversations"}
 							…
 						</p>
 					) : data.loading ? (
-						<p className="text-[var(--ds-text-3)] text-[13.5px]" role="status">
+						<p className="cu-note" role="status">
 							Checking conversations…
 						</p>
 					) : null}
 
 					{!!data.coverage?.unavailable.length && (
-						<p className="ds-banner warn mb-4" role="status">
+						<p className="ds-banner mb-4" role="status">
 							Some conversation history is unavailable on{" "}
 							{data.coverage.unavailable.join(", ")}.
 						</p>
 					)}
 
-					{!data.loading &&
-						!data.coverage?.recovering &&
-						!data.coverage?.unavailable.length &&
-						!data.items.length && (
-							<div className={EMPTY_BOX}>
-								<CircleCheckIcon
-									className="size-[26px] text-[var(--ds-success-text)] mb-1"
-									aria-hidden="true"
-								/>
-								<p className="m-0 text-[15px] font-[650] text-[var(--ds-text)]">
-									All caught up
-								</p>
-								<p className="mt-0 mb-1.5 text-[13.5px] text-[var(--ds-text-2)]">
-									No unread results.
-								</p>
-							</div>
-						)}
+					{settled && !allItems.length && (
+						<EmptyState
+							icon={<CircleCheckIcon aria-hidden="true" />}
+							text={
+								agent
+									? `No unread updates from ${agentName}.`
+									: "No unread updates."
+							}
+						/>
+					)}
 				</>
 			)}
 		</section>
@@ -450,7 +481,21 @@ export default function CatchUp({ arg, params }: PageProps) {
 			{arg && params.at ? (
 				<TurnReview id={arg} at={params.at} showHeader />
 			) : (
-				<Feed showHeader />
+				<>
+					<PageHeader
+						title="Inbox"
+						actions={
+							<button
+								type="button"
+								className="ds-btn"
+								onClick={() => navigate({ view: "needs" })}
+							>
+								View requests
+							</button>
+						}
+					/>
+					<Feed agent={arg} />
+				</>
 			)}
 		</main>
 	);

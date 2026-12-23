@@ -19,7 +19,7 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 	);
 	await page.goto("/#/catch-up");
 	await expect(
-		page.getByText("Recovering missed results from 2 conversations…"),
+		page.getByText("Recovering missed updates from 2 conversations…"),
 	).toBeVisible();
 	await expect(
 		page.getByText("Some conversation history is unavailable on studio."),
@@ -90,8 +90,11 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 		await expect(
 			page.getByRole("textbox", { name: "Review and edit the handoff" }),
 		).toHaveValue(/\+new text/);
-		await page.getByLabel("Existing destination").selectOption(dest);
-		await page.getByRole("button", { name: "Send reviewed handoff" }).click();
+		await page
+			.getByRole("radiogroup", { name: "Destination" })
+			.locator(`[data-id="${dest}"]`)
+			.click();
+		await page.getByRole("button", { name: "Send handoff" }).click();
 		await expect(
 			page.getByRole("link", { name: "Open destination conversation" }),
 		).toBeVisible();
@@ -141,7 +144,7 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 	await page
 		.locator('li[data-result="100"]')
 		.last()
-		.getByRole("button", { name: "Review turn" })
+		.locator(".cu-result")
 		.click();
 	await page.getByRole("button", { name: "Draft follow-up" }).click();
 	await expect(

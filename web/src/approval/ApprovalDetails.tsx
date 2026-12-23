@@ -103,7 +103,7 @@ export function ApprovalDetails({
 			<WhereLine project={agent.project} cwd={ap.cwd} branch={ap.branch} />
 
 			{showRules && rules && (
-				<p className="m-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)] leading-[var(--ds-text-footnote-lh)] [&_code]:font-mono [&_code]:text-[length:var(--ds-text-footnote)] [&_code]:leading-[1.3] [&_code]:text-[var(--ds-text-2)] [&_code]:[overflow-wrap:anywhere]">
+				<p className="m-0 min-w-0 text-[var(--ds-text-2)] text-[length:var(--ds-text-body)] leading-[var(--ds-text-body-lh)] [overflow-wrap:anywhere] [&_code]:font-mono [&_code]:text-[length:var(--ds-text-code)] [&_code]:text-[var(--ds-text)] [&_code]:[overflow-wrap:anywhere]">
 					{acp ? "Always allow uses" : "Allow for session adds"}{" "}
 					{rules.map((r, i) => (
 						<Fragment key={i}>

@@ -51,7 +51,7 @@ test("client error note, peer timeout, problems-first copy, contrast, and 320px 
 	await page.evaluate(() => (location.hash = "#/diagnostics"));
 	const v = view(page);
 	await expect(v.locator('[data-machine="studio"]')).toContainText(
-		"recent app load errors: 1 report(s); by build: abc123def456: 1",
+		"Recent app load errors: 1 report(s); by build: abc123def456: 1",
 	);
 	await expect(v.locator('[data-machine="mbp-a"] .diag-error')).toContainText(
 		"mbp-a did not answer within 35 s",

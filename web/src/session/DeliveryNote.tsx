@@ -3,6 +3,7 @@ import { receiptLabel } from "../../../src/receipt-label.ts";
 import { sendConfirmed } from "../components/Composer.tsx";
 import { useLive } from "../data/hooks.ts";
 import { defs } from "../data/queries.ts";
+import { apiErrorText } from "../lib/api-error.ts";
 import { RECEIPT_WORDS } from "../lib/format.ts";
 import { noteSent, sentHere } from "../lib/sent.ts";
 
@@ -94,9 +95,7 @@ export function DeliveryNote({
 								setRetried(true);
 							})
 							.catch((error: unknown) =>
-								setRetryError(
-									error instanceof Error ? error.message : "Retry failed.",
-								),
+								setRetryError(apiErrorText(error, "send it again")),
 							)
 							.finally(() => setRetrying(false));
 					}}

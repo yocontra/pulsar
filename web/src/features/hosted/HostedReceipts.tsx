@@ -4,6 +4,7 @@ import type {
 	HostedWriteReceipt,
 } from "../../../../src/hosted/wire.ts";
 import { api, ProveCancelled } from "../../api/client.ts";
+import { apiErrorText } from "../../ds/index.ts";
 import { observer, signal } from "../../lib/signals.ts";
 import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 import { hello } from "../../lib/store.ts";
@@ -63,8 +64,8 @@ function Receipt({ entry }: { entry: Entry }) {
 			? taskUrl(receipt.url, entry.provider)
 			: undefined;
 	const status = {
-		"not-found": "No receipt on the original machine",
-		unknown: "Outcome unknown",
+		"not-found": "The machine has no record of this request",
+		unknown: "Status unknown",
 		rejected: "Request rejected",
 		accepted: "Task accepted",
 	}[receipt.state];
@@ -88,16 +89,14 @@ function Receipt({ entry }: { entry: Entry }) {
 			rememberHostedRequest(entry, result);
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
-				setError(
-					e instanceof Error ? e.message : "Could not check the request.",
-				);
+				setError(apiErrorText(e, "check the request"));
 		} finally {
 			setChecking(false);
 		}
 	}
 
 	return (
-		<li className="grid gap-[0.15rem] p-[0.55rem] rounded-[var(--ds-radius-md)] bg-(--ds-surface-2)">
+		<li className="grid grid-cols-[minmax(0,1fr)] justify-items-start [overflow-wrap:anywhere] gap-(--ds-space-1) p-(--ds-space-2) rounded-[var(--ds-radius-md)] bg-(--ds-surface-2)">
 			<p>
 				<strong>
 					{providers[entry.provider].name} ·{" "}
@@ -105,13 +104,10 @@ function Receipt({ entry }: { entry: Entry }) {
 				</strong>{" "}
 				<span className="text-(--ds-text-2)">on {entry.name}</span>
 			</p>
-			<p role="status">
-				{status}
-				{receipt.state === "accepted" && receipt.id ? ` · ${receipt.id}` : ""}
-			</p>
+			<p role="status">{status}</p>
 			{href && (
 				<a
-					className="hosted-button"
+					className="ds-btn"
 					href={href}
 					target="_blank"
 					rel="noopener noreferrer"
@@ -122,11 +118,11 @@ function Receipt({ entry }: { entry: Entry }) {
 			{(receipt.state === "unknown" || receipt.state === "not-found") && (
 				<button
 					type="button"
-					className="hosted-button"
+					className="ds-btn"
 					disabled={checking}
 					onClick={() => void check()}
 				>
-					{checking ? "Checking…" : "Check request receipt"}
+					{checking ? "Checking…" : "Check request status"}
 				</button>
 			)}
 			{error && <p role="alert">{error}</p>}
@@ -138,11 +134,11 @@ export const HostedReceipts = observer(function HostedReceipts() {
 	const rows = entries.value;
 	if (!rows.length) return null;
 	return (
-		<details className="mt-[0.55rem] border-t border-(--ds-border)">
-			<summary className="flex items-center gap-[0.4rem] min-h-[2.75rem] font-semibold">
+		<details className="mt-(--ds-space-2) border-t border-(--ds-border)">
+			<summary className="flex items-center gap-(--ds-space-2) min-h-(--ds-hit) font-semibold">
 				Recent requests
 			</summary>
-			<ul className="m-0 p-0 list-none grid gap-[0.4rem]">
+			<ul className="m-0 p-0 list-none grid gap-(--ds-space-2)">
 				{rows.map((entry) => (
 					<Receipt key={entry.nonce} entry={entry} />
 				))}

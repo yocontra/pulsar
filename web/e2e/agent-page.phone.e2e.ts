@@ -80,9 +80,9 @@ test("header action breakpoints, iPhone text size, and menu icon sizing", async 
 	const items = page
 		.getByRole("menu", { name: "apparish-auth actions" })
 		.getByRole("menuitem");
-	await expect(items.first()).toHaveText("Find in Messages");
+	await expect(items.first()).toHaveText("Find in messages");
 	const labels = await items.allTextContents();
-	if (labels.includes("Stop Turn…")) expect(labels.at(-1)).toBe("Stop Turn…");
+	if (labels.includes("Stop turn…")) expect(labels.at(-1)).toBe("Stop turn…");
 	expect(
 		await items
 			.first()
@@ -207,12 +207,16 @@ test("settings push a detail page and give one pulse per tap", async ({
 	await page.emulateMedia({ reducedMotion: "no-preference" });
 	await page.setViewportSize({ width: 375, height: 812 });
 	await page.goto("/#/settings");
-	const row = page.getByRole("button", { name: "Agent Control", exact: true });
+	const row = page.getByRole("button", { name: "Agent control", exact: true });
 	await expect(row).toBeVisible();
-	await expect(page.getByRole("radio", { name: /Auto-owned/ })).toHaveCount(0);
+	await expect(
+		page.getByRole("radio", { name: /Allow their own agents/ }),
+	).toHaveCount(0);
 	await row.tap();
 	await expect(page).toHaveURL(/#\/settings\/control$/);
-	await expect(page.getByRole("radio", { name: /Auto-owned/ })).toBeVisible();
+	await expect(
+		page.getByRole("radio", { name: /Allow their own agents/ }),
+	).toBeVisible();
 	await expect(page.locator("body")).toHaveAttribute("data-pulses", "1");
 	await page.getByRole("button", { name: "Back", exact: true }).last().tap();
 	await expect(row).toBeVisible();

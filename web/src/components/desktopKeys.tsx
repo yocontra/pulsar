@@ -97,7 +97,9 @@ function ContextMenuImpl({
 			style={{ left: `${menu.x}px`, top: `${menu.y}px` }}
 		>
 			{item(
-				n.kind === "agent" ? "Open session" : "Message everyone…",
+				n.kind === "agent"
+					? "Open agent"
+					: `Message everyone ${n.kind === "machine" ? "on" : "in"} ${n.label}…`,
 				() => {
 					onClose();
 					navigate(
@@ -127,7 +129,7 @@ function ContextMenuImpl({
 				)}
 			{n.kind !== "agent" &&
 				item(
-					"Open in Broadcast",
+					"Add filters to a message…",
 					() => navigate({ view: "broadcast", selector: n.selector }),
 					MegaphoneIcon,
 				)}
@@ -166,8 +168,13 @@ function ContextMenuImpl({
 				)}
 			<span className="d-menu-sep" role="separator" />
 			{item(pinned ? "Unpin" : "Pin to sidebar", () => togglePin(n), PinIcon)}
-			{item("Copy address", () => copy(a?.address ?? n.id), CopyIcon)}
-			{item("Copy selector", () => copy(n.selector), CodeIcon)}
+			{a &&
+				item(
+					"Copy agent address (for other agents)",
+					() => copy(a.address ?? n.id),
+					CopyIcon,
+				)}
+			{item("Copy filter text", () => copy(n.selector), CodeIcon)}
 		</div>
 	);
 }
@@ -317,7 +324,7 @@ export function installDesktopKeys(
 		}
 		if (
 			document.querySelector(
-				'.d-pop, .d-menu, [role="dialog"][data-state="open"]',
+				'.d-pop, .d-menu, [role="dialog"][data-state="open"], .d-sh-details-panel:not([hidden])',
 			)
 		)
 			return;
@@ -425,8 +432,31 @@ export function installDesktopKeys(
 			case "Enter":
 				if (!focused) break;
 				e.preventDefault();
-				openRow(focused);
+				// Enter opens an agent. On a machine or project it opens the branch.
+				if (node && node.kind !== "agent") toggleExpanded(node.id);
+				else openRow(focused);
 				break;
+			case "F10":
+			case "ContextMenu": {
+				if (!node || (e.key === "F10" && !e.shiftKey)) break;
+				const el = document.querySelector<HTMLElement>(
+					node.agent
+						? `.tree [data-agent="${CSS.escape(node.agent.id)}"]`
+						: `.tree [data-node="${CSS.escape(node.id)}"]`,
+				);
+				if (!el) break;
+				e.preventDefault();
+				const r = el.getBoundingClientRect();
+				el.dispatchEvent(
+					new MouseEvent("contextmenu", {
+						bubbles: true,
+						cancelable: true,
+						clientX: r.left + 24,
+						clientY: r.bottom,
+					}),
+				);
+				break;
+			}
 			case "x":
 			case " ":
 				if (node?.agent) {
@@ -440,6 +470,8 @@ export function installDesktopKeys(
 			case "b":
 				if (selection.value.size)
 					navigate({ view: "ids", ids: [...selection.value] });
+				else if (node && node.kind !== "agent")
+					navigate({ view: "node", id: node.id });
 				break;
 		}
 	};

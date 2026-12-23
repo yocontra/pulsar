@@ -3,7 +3,6 @@ import {
 	CircleMinusIcon,
 	CircleXIcon,
 	ClockIcon,
-	ScanFaceIcon,
 	TimerIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -15,11 +14,13 @@ import type {
 } from "../api/types.ts";
 import { CloseX } from "../components/CloseX.tsx";
 import { useNow } from "../data/clock.ts";
+import { apiErrorText } from "../lib/api-error.ts";
 import { useInFlight } from "../lib/inflight.ts";
 import { back } from "../lib/router.ts";
 import { approvals } from "../lib/store.ts";
 import { proveHuman } from "../prove/state.ts";
 import { answered } from "./attention.ts";
+import { confirmWithLabel, verifyName } from "./faceid.ts";
 import { machineUrl } from "./machine.ts";
 import {
 	awaitingProvider,
@@ -33,6 +34,7 @@ import {
 	signAndDecide,
 	support,
 } from "./passkey.ts";
+import { VerifyMark } from "./VerifyMark.tsx";
 
 function useSecondsLeft(until: number) {
 	const now = useNow();
@@ -115,11 +117,11 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 				const r = await proveHuman("approve");
 				setPhase("idle");
 				if (r === "proven") return sign(decision, extra, done, true);
-				setError("Not proven, so nothing was sent.");
+				setError("Not confirmed, so nothing was sent.");
 				return;
 			}
 			if (err instanceof ProveCancelled) {
-				setError("Not proven, so nothing was sent.");
+				setError("Not confirmed, so nothing was sent.");
 				setPhase("idle");
 				return;
 			}
@@ -136,11 +138,14 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 								: `Already answered: ${resolved.outcome}`,
 						state: resolved.state,
 					});
-				else setError(err.message);
+				else setError(apiErrorText(err, "send your answer"));
 			} else if (proved) setError("Tap your answer again to sign it.");
 			else if (err instanceof Error && err.name !== "NotAllowedError")
-				setError(err.message);
-			else setError("Face ID / Touch ID was cancelled.");
+				setError(apiErrorText(err, "send your answer"));
+			else
+				setError(
+					`${verifyName() === "passkey" ? "The passkey step" : verifyName()} was cancelled.`,
+				);
 		}
 		setPhase("idle");
 	};
@@ -192,7 +197,7 @@ export function MobileSheetHead({
 					"Expired"
 				) : (
 					<>
-						<TimerIcon className="size-3.5" /> {label}
+						<TimerIcon className="size-3.5" aria-hidden="true" /> {label}
 					</>
 				)}
 			</span>
@@ -247,7 +252,7 @@ export function PromptFeedback({
 	mobile,
 	verb,
 	proveLabel,
-	confirmLabel,
+	confirmLabel = `${confirmWithLabel()}…`,
 }: {
 	sup: Support | null;
 	canSign: boolean;
@@ -260,8 +265,9 @@ export function PromptFeedback({
 	mobile: boolean;
 	verb: "approve" | "answer";
 	proveLabel: string;
-	confirmLabel: string;
+	confirmLabel?: string;
 }) {
+	const name = verifyName();
 	const noteCls = mobile ? "m-ap-note" : "";
 	const warnCls = mobile ? "m-ap-note warn" : "warn";
 	return (
@@ -270,7 +276,7 @@ export function PromptFeedback({
 				<p className={warnCls} role="note">
 					{sup === "unsupported"
 						? `This browser doesn't support passkeys, so it can't ${verb}.`
-						: `This device has no Face ID / Touch ID, so it can't ${verb}.`}{" "}
+						: `This device has no ${name}, so it can't ${verb}.`}{" "}
 					{verb === "approve" ? "Approve" : "Answer"} from your phone or a Mac
 					with Touch ID.
 				</p>
@@ -278,7 +284,7 @@ export function PromptFeedback({
 			{busy && (
 				<p className={`passkey-step${mobile ? " m-faceid" : ""}`} role="status">
 					{mobile ? (
-						<ScanFaceIcon className="size-8" />
+						<VerifyMark className="size-8" />
 					) : (
 						<span className="spinner" aria-hidden="true" />
 					)}{" "}
@@ -312,10 +318,10 @@ export function ElsewhereNote({
 			This prompt is on {machine}, which doesn't know this device yet.{" "}
 			{url ? (
 				<a href={url} target="_blank" rel="noreferrer">
-					Prove you're human on {machine}
+					Confirm it's you on {machine}
 				</a>
 			) : (
-				`Open Pulsar on ${machine} and prove you're human there`
+				`Open Pulsar on ${machine} and confirm it's you there`
 			)}
 			, then answer here.
 		</p>

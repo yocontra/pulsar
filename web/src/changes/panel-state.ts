@@ -19,6 +19,36 @@ export function clampPanel(w: number): number {
 	return Math.min(panelMax(), Math.max(PANEL_MIN, Math.round(w)));
 }
 
+/** The conversation beside the panel never gets narrower than this. */
+export const CONVERSATION_MIN = 420;
+const OVERLAY_GAP = 48;
+
+/**
+ * How the panel fits a split that is `host` px wide: beside the conversation
+ * when both keep their minimum width, else as a drawer over it. `max` is the
+ * widest the resize handle may go. `host` 0 means "not measured yet".
+ */
+export function panelFit(
+	host: number,
+	wanted: number,
+): { overlay: boolean; width: number; max: number } {
+	if (host <= 0) return { overlay: false, width: wanted, max: panelMax() };
+	const room = Math.floor(host - CONVERSATION_MIN);
+	if (room < PANEL_MIN) {
+		const width = Math.max(
+			Math.min(PANEL_DEFAULT, host - OVERLAY_GAP),
+			Math.min(host, 280),
+		);
+		return { overlay: true, width, max: width };
+	}
+	const max = Math.min(panelMax(), room);
+	return {
+		overlay: false,
+		width: Math.min(max, Math.max(PANEL_MIN, wanted)),
+		max,
+	};
+}
+
 const storedOpen = read(OPEN_KEY);
 export const changesOpen = signal<boolean>(
 	storedOpen === null ? innerWidth >= WIDE : storedOpen === "1",

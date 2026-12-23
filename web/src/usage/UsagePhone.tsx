@@ -20,6 +20,7 @@ import {
 } from "./data.ts";
 import type { SheetFrame } from "./ModelSheet.tsx";
 import {
+	axisMoney,
 	bucketLabel,
 	type Filters,
 	groupAmount,
@@ -27,14 +28,16 @@ import {
 	METRICS,
 	type Metric,
 	PERIODS,
+	usageSummary,
 } from "./model.ts";
-import { seriesColor, UsageChart } from "./UsageChart.tsx";
+import { seriesColor, UsageChart, UsageLegend } from "./UsageChart.tsx";
 import {
 	ChartSkeleton,
 	MachineErrors,
 	ShareBar,
 	TypeShares,
 	UsageEmptyText,
+	UsageExcluded,
 	UsageLoadError,
 	UsageModals,
 	UsageSummaryHeader,
@@ -81,7 +84,8 @@ export default function UsagePhone() {
 			buttons: items
 				.map(
 					(item): ActionButton => ({
-						text: item.id === current ? `${item.name} ✓` : item.name,
+						text: item.name,
+						selected: item.id === current,
 						handler: () => onPick(item.id),
 					}),
 				)
@@ -112,7 +116,8 @@ export default function UsagePhone() {
 				{q.isError && (
 					<Block>
 						<UsageLoadError
-							onRetry={() => void q.refetch()}
+							onRetry={() => q.refetch()}
+							error={q.error}
 							cached={!!report}
 						/>
 					</Block>
@@ -230,6 +235,7 @@ function Body({
 		summaryFigure,
 		totalItems,
 	} = useUsageMetrics(report, metric, filters);
+	const { excluded } = usageSummary(metric, rows, t.sessions);
 	const filterList = (
 		<>
 			{errors.length > 0 && (
@@ -279,21 +285,34 @@ function Body({
 							sessions={t.sessions}
 							metric={metric}
 							rows={rows}
-							unpricedRecords={t.unpricedRecords}
-							unpricedModels={t.unpricedModels}
+							onPrices={onPrices}
 							figureCls="text-[2.1rem] leading-[1.15]"
 							subCls="mb-0 min-h-[max(2lh,44px)]"
+							excluded={false}
 						/>
 					</Block>
+					{/* The key and the note are under the chart: the chart keeps
+					    the place that the loading shape gave it. */}
 					<Card raised className="p-usage-chart" header={chartLabel}>
 						<UsageChart
 							buckets={chart.buckets}
 							series={chart.series}
 							label={chartLabel}
 							format={fmt}
+							axisFormat={metric === "cost" ? axisMoney : undefined}
 							bucketLabel={(b) => bucketLabel(b, report.bucket)}
 							name={harnessName}
 						/>
+						<UsageLegend
+							keys={chart.series.map((s) => s.key)}
+							name={harnessName}
+						/>
+						{excluded && (
+							<UsageExcluded
+								text={excluded}
+								onPrices={metric === "cost" ? onPrices : undefined}
+							/>
+						)}
 					</Card>
 					{filterList}
 					<Block className="my-4">

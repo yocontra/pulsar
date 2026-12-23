@@ -24,11 +24,12 @@ import {
 	useSubagents,
 } from "../../data/index.ts";
 import { CopyButton, type MessageAction } from "../../ds/conversation.ts";
+import { EmptyState, ErrorState, LoadingRows } from "../../ds/index.ts";
 import { openHandoff } from "../../features/handoff/model.ts";
 import { copyText } from "../../lib/clipboard.ts";
 import { turnLink } from "../../lib/hash.ts";
 import { lazy as lazyChunk } from "../../lib/lazy.tsx";
-import { route } from "../../lib/router.ts";
+import { navigate, route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import {
 	activePaneId,
@@ -43,6 +44,7 @@ import { messageAt } from "../../session/message-action.ts";
 import SessionView from "../../session/SessionView.tsx";
 import { SubagentView } from "../../session/SubagentView.tsx";
 import { SubagentTreeRow } from "../SubagentRows.tsx";
+import { revealAgent } from "../Tree.tsx";
 import { DesktopSessionHeader } from "./SessionHeader.tsx";
 
 const AgentControlPanels = lazy(
@@ -64,7 +66,9 @@ function SessionDesktopImpl({
 	approval?: boolean;
 	changes?: { file: string | null };
 }) {
-	const agent = useAgent(id).data ?? findAgent(id);
+	const read = useAgent(id);
+	const agent = read.data ?? findAgent(id);
+	useEffect(() => revealAgent(id), [id]);
 	const panel = useChangesPanel(id, !!changes);
 	const savedChildren =
 		agent?.archived && subagentsLabel(agent.subagents, true);
@@ -116,6 +120,40 @@ function SessionDesktopImpl({
 			td.agentId === id &&
 			(paneCount <= 1 || !td.paneId || td.paneId === paneId),
 	);
+	if (!agent && read.isError) {
+		const gone = (read.error as { status?: number } | null)?.status === 404;
+		return (
+			<div className="d-session" ref={sessionRef}>
+				<div className="d-scroll">
+					<section
+						className="d-page d-page-left"
+						aria-labelledby="agent-missing-title"
+					>
+						<header className="d-page-head">
+							<h1 id="agent-missing-title" className="d-title">
+								{gone ? "This agent is not here" : "Agent"}
+							</h1>
+						</header>
+						{gone ? (
+							<EmptyState
+								text="The session ended or the link is old."
+								action={{
+									label: "Back to Agents",
+									onClick: () => navigate({ view: "home" }),
+								}}
+							/>
+						) : (
+							<ErrorState
+								what="load this agent"
+								error={read.error}
+								onRetry={() => read.refetch()}
+							/>
+						)}
+					</section>
+				</div>
+			</div>
+		);
+	}
 	return (
 		<DesktopConversation key={id} id={id} agent={agent} rootRef={sessionRef}>
 			{(messageActions) => (
@@ -170,11 +208,14 @@ function SavedChildren({ id, label }: { id: string; label: string }) {
 						/>
 					))
 				) : children.isError ? (
-					<button type="button" onClick={() => void children.refetch()}>
-						Retry loading subagents
-					</button>
+					<ErrorState
+						inline
+						what="load subagents"
+						error={children.error}
+						onRetry={() => children.refetch()}
+					/>
 				) : (
-					<span role="status">Loading subagents…</span>
+					<LoadingRows rows={2} label="Loading subagents" />
 				))}
 		</details>
 	);

@@ -2,8 +2,24 @@
 
 ## Unreleased
 
+### Changed
+
+- The app follows one set of shared parts: one page header, button set, segmented control, select, section header, and one pattern each for loading, empty, error and offline states. A failed load shows what failed and "Try again"; it no longer looks like an empty list.
+- Destructive actions ask first, in a dialog on desktop and an action sheet on the phone: delete a schedule, guardrail or profile, archive a group, remove a queued message, sign out, remove a device, and "Mark read" on more than 20 updates. Browser confirm boxes are gone.
+- Desktop Settings has a link for each section (`#/settings/<section>`), and its sections are grouped as Preferences, Machines, Access, Integrations and Automations. `#/search` and `#/ask` open the palette. An unknown link shows "Page not found" instead of the Agents page. The tab title follows the page.
+- The desktop session header keeps the status and Stop at every width. Issue, usage and cost moved into a Details panel. The Changes panel opens as a drawer when the conversation would get narrower than 420 px.
+- The approval card states what "Allow for session" does above the buttons, names the check by device (Face ID, Touch ID or passkey), and shows the command in one color.
+- Inbox rows show the same facts on desktop and phone: agent, tool, command or path, and age. On the phone, swipe a request to allow it once or deny it, and pull down to refresh Home and Inbox.
+- Pages and sheets no longer scroll sideways on the phone or in a narrow window, also at larger text sizes. Only code, diffs, terminals and data tables scroll inside their own box. An e2e check covers every main route.
+- Words in the app are plainer: Group (not room or board), Tasks (not lane), "Message agents" (not broadcast), "Confirm it's you" (not Prove Human). Ids, slugs and selector syntax are hidden, and pickers replace fields that asked for them.
+- New agent has a labelled "Start agent" button that needs a message, and a Standard/Sensitive switch that keeps the draft. Hand off has one destination list and says why Send is off. Diagnostics has "Check again" and a "Problems only" filter.
+- `pulsar <command> --help` prints that command's usage. Top-level help is grouped by task and fits 80 columns. `pulsar ls` has a header and a count and fits the terminal width, `pulsar fleet` names the account, `pulsar doctor` ends with a summary line, and `pulsar setup --dry-run` prints one line per agent (`-v` for details).
+
 ### Fixed
 
+- The phone Usage chart puts each cost label on its grid line. Before, "$25.00" sat on the $0 line.
+- At larger text sizes the goal of a group no longer covers its messages, and a group opens at its latest message.
+- With the daemon unreachable, the phone shows one notice with the age of the saved data.
 - Restored phone styles that lost to unlayered CSS after the move to CSS layers. On the phone, text keeps readable minimum sizes at small iOS text sizes. The phone message fields (agent and room) stay at 16px or larger, so iOS no longer zooms the page when you tap them (also in landscape). The offline strip no longer covers the phone header. The wide Home "Recent sessions" heading lines up with its card.
 - Links in rendered Markdown (chat replies, issue cards, notices) use the link color instead of the button fill, so they meet AA contrast in the dark theme.
 - The update e2e test scrolls the conversation without `mouse.wheel` on the phone, which mobile WebKit does not support, and the agent-control e2e test no longer loses its agent from the phone's Recently active rail when the mock marks other agents active, which made it flaky. With these fixes the `e2e (ios)` CI job passes.

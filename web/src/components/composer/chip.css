@@ -13,3 +13,16 @@
 		@apply flex-none w-3 h-3;
 	}
 }
+
+/* Desktop: each option chip has a visible name ("Mode", "Model", "Delivery").
+   The phone row has no room for the names; the chips keep them as their
+   accessible names. */
+.composer-opt {
+	@apply inline-flex items-center gap-1.5 min-w-0;
+}
+.composer-opt-label {
+	@apply flex-none text-xs text-[var(--ds-text-3)];
+}
+.m-composer .composer-opt-label {
+	@apply hidden;
+}

@@ -121,7 +121,10 @@ test.describe("interactions", () => {
 					.or(needs.getByRole("region", { name, exact: true })),
 			).toBeVisible();
 		await needs
-			.getByRole("button", { name: /^Answer, .*Reported parent/ })
+			// The phone row starts with the action, the desktop row with the agent.
+			.getByRole("button", {
+				name: /^Answer, .*Reported parent|^Reported parent, Answer, /,
+			})
 			.click();
 		const card = page.locator(".prompt-inline .interaction-card");
 		await card.getByRole("radio", { name: /OAuth/ }).check();
@@ -158,7 +161,9 @@ test.describe("interactions", () => {
 			.getByLabel("Other answer: Which environments get it first?")
 			.fill("canary");
 		await card
-			.getByRole("button", { name: /^Send answer( · Face ID)?$/ })
+			.getByRole("button", {
+				name: /^Send answer( · (?:Face ID|Touch ID|passkey))?$/,
+			})
 			.click();
 		await proveInSheet(page);
 		await expect(page.locator(".prompt-outcome")).toContainText(
@@ -212,7 +217,9 @@ test.describe("interactions", () => {
 		let codexCard = await open(page, codex);
 		await codexCard.getByRole("radio", { name: /staging/ }).check();
 		await codexCard
-			.getByRole("button", { name: /^Send answer( · Face ID)?$/ })
+			.getByRole("button", {
+				name: /^Send answer( · (?:Face ID|Touch ID|passkey))?$/,
+			})
 			.click();
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/Answered: staging by You/,
@@ -261,7 +268,9 @@ test.describe("interactions", () => {
 			"Waiting for an answer in the terminal on",
 		);
 		await expect(
-			codexCard.getByRole("button", { name: /^Send answer( · Face ID)?$/ }),
+			codexCard.getByRole("button", {
+				name: /^Send answer( · (?:Face ID|Touch ID|passkey))?$/,
+			}),
 		).toHaveCount(0);
 		const opened = page.waitForRequest(
 			(r) => r.method() === "POST" && r.url().endsWith("/terminals"),

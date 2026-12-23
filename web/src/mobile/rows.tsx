@@ -7,16 +7,16 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import type { AgentRow, Link, TreeNode } from "../api/types.ts";
+import { AgentAvatar, harnessName } from "../components/ui/agent-avatar.tsx";
 import {
-	AgentAvatar,
 	AgentStatus as DsAgentStatus,
 	NeedsBadge as DsNeedsBadge,
-	harnessName,
-} from "../ds/index.ts";
+} from "../components/ui/status.tsx";
 import { issueOf } from "../features/issues/open.ts";
 import { activityLine, heldFor, num, rollupOf } from "../lib/format.ts";
 import { observer } from "../lib/signals.ts";
 import { now } from "./clock.ts";
+import "./text-size.ts";
 
 type Kind = "agent" | "group" | "needs" | "plain";
 

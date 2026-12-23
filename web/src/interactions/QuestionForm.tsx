@@ -1,7 +1,7 @@
-import { ScanFaceIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type { InteractionQuestion } from "../api/types.ts";
 import { faceIdLabel, useAsksFaceId } from "../approval/faceid.ts";
+import { VerifyMark } from "../approval/VerifyMark.tsx";
 import { btn } from "./buttons.ts";
 import type { InteractionRendererProps, PromptOf } from "./types.ts";
 
@@ -44,7 +44,11 @@ export function QuestionForm({
 				submit({ kind: "question", answers });
 			}}
 		>
-			{prompt.title && <p className="m-0 font-semibold">{prompt.title}</p>}
+			{prompt.title && (
+				<p className="m-0 font-semibold [overflow-wrap:anywhere]">
+					{prompt.title}
+				</p>
+			)}
 			{prompt.questions.map((q, qi) => {
 				const p = get(q);
 				const name = `${base}-q${qi}`;
@@ -175,8 +179,7 @@ export function QuestionForm({
 					disabled={disabled || !complete}
 					aria-label={faceIdLabel("Send answer", asks)}
 				>
-					{mobile && asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
-					Send answer
+					{mobile && asks && <VerifyMark />} Send answer
 				</button>
 			</div>
 		</form>

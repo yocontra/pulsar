@@ -4,7 +4,8 @@ import { Audience } from "./Results.tsx";
 export default function Phone({ arg }: PageProps) {
 	return (
 		<PageShell
-			title="Broadcast results"
+			title="Message results"
+			large={false}
 			route={{ view: "page", name: "broadcast-results", arg }}
 		>
 			<Audience key={arg} id={arg} />

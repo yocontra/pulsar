@@ -2,6 +2,7 @@ import {
 	agentId,
 	expect,
 	localhostBase,
+	openHeaderDetails,
 	proveInSheet,
 	test,
 } from "./fixtures.ts";
@@ -112,6 +113,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			await page.setViewportSize(VIEWPORTS.ipad);
 			await page.goto(`${localhostBase()}/#/new`);
 		} else {
+			await openHeaderDetails(page);
 			await page
 				.locator(".d-session-head")
 				.getByRole("button", { name: "Issue #1378" })
@@ -125,8 +127,8 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 		await draft.getByRole("button", { name: /From issue/ }).click();
 		const picker = draft.getByRole("region", { name: "Start from issue" });
 		await picker
-			.getByRole("button", { name: phone ? "Jira" : "Linear", exact: true })
-			.click();
+			.getByLabel("Issue source")
+			.selectOption(phone ? "jira" : "linear");
 		await picker
 			.getByRole("button", { name: phone ? /OPS-88/ : /ENG-104/ })
 			.click();
@@ -136,7 +138,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 
 		if (phone) {
 			await page.goto(`${localhostBase()}/#/settings`);
-			await page.getByRole("button", { name: "Integrations & AI" }).click();
+			await page.getByRole("button", { name: "Integrations" }).click();
 		} else {
 			await page.getByRole("button", { name: "Settings", exact: true }).click();
 			await page
@@ -148,14 +150,10 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 		const pickerCli = root.getByLabel("Drafting harness");
 		await pickerCli.selectOption("codex");
 		await expect(pickerCli).toHaveValue("codex");
-		await root.locator("summary").filter({ hasText: "Linear" }).click();
+		const linear = root.locator('button[data-provider="linear"]');
+		await linear.click();
 		await root.getByLabel("Linear API key").fill("lin_api_forges_test");
 		await root.getByRole("button", { name: "Save Linear" }).click();
-		await expect(
-			root
-				.locator("summary")
-				.filter({ hasText: "Linear" })
-				.getByText("Connected"),
-		).toBeVisible();
+		await expect(linear.getByText("Connected")).toBeVisible();
 	});
 });

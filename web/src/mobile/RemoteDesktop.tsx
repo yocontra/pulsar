@@ -1,9 +1,11 @@
 import { startAuthentication } from "@simplewebauthn/browser";
-import { MonitorIcon } from "lucide-react";
+import { ExternalLinkIcon, MonitorIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { DesktopState as State } from "../../../src/setup/desktop.ts";
 import { ApiError, request } from "../api/client.ts";
-import { showActions } from "./ui/actions.ts";
+import { apiErrorText, confirmAction, StatusDot } from "../ds/index.ts";
+import { observer } from "../lib/signals.ts";
+import { hello } from "../lib/store.ts";
 import { GroupedList } from "./ui/GroupedList.tsx";
 import { LinkRow, NoteRow, RowIcon, ValueRow } from "./ui/rows.tsx";
 
@@ -57,11 +59,26 @@ export default function RemoteDesktop({ target }: { target: string }) {
 				<GroupedList title="Other Macs">
 					{peers?.length ? (
 						peers.map((m) => (
-							<NoteRow key={m.id}>
-								<a href={m.url} target="_blank" rel="noopener noreferrer">
-									Open {m.name} ↗
-								</a>
-							</NoteRow>
+							<LinkRow
+								key={m.id}
+								icon={
+									<RowIcon tone="blue">
+										<MonitorIcon />
+									</RowIcon>
+								}
+								title={m.name}
+								label={`Open the desktop of ${m.name} in a new tab`}
+								after={
+									<span className="p-set-status">
+										Open
+										<ExternalLinkIcon size={16} aria-hidden="true" />
+									</span>
+								}
+								chevron={false}
+								onClick={() =>
+									window.open(m.url, "_blank", "noopener,noreferrer")
+								}
+							/>
 						))
 					) : (
 						<NoteRow>
@@ -71,7 +88,11 @@ export default function RemoteDesktop({ target }: { target: string }) {
 						</NoteRow>
 					)}
 					{machines && !peers?.length && (
-						<LinkRow title="Check again" chevron={false} onClick={refresh} />
+						<LinkRow
+							title={<span className="p-li-action">Check again</span>}
+							chevron={false}
+							onClick={refresh}
+						/>
 					)}
 				</GroupedList>
 			)}
@@ -89,19 +110,21 @@ function post<T>(path: string, body?: unknown) {
 }
 function statusLabel(state?: State) {
 	if (!state) return "Checking this Mac…";
-	if (!state.canOpen) return state.setup ? "Setup required" : "Needs attention";
+	if (!state.canOpen) return state.setup ? "Setup required" : "Not available";
 	if (!state.managed) return "Ready to connect";
 	return state.connections
 		? `${state.connections} connected`
 		: "Waiting for a connection";
 }
-function LocalDesktop() {
+const LocalDesktop = observer(function LocalDesktop() {
 	const [state, setState] = useState<State>();
 	const [busy, setBusy] = useState("");
 	const [url, setUrl] = useState("");
 	const [error, setError] = useState("");
 	const [tick, refresh] = useRefresh();
 	const [checking, setChecking] = useState(true);
+	// The machine's own name. An address ("100.64.0.7") is not a name.
+	const name = hello.value?.machine ?? "This Mac";
 	useEffect(() => {
 		if (busy) return;
 		const ctrl = new AbortController();
@@ -143,20 +166,29 @@ function LocalDesktop() {
 			clearTimeout(timer);
 		};
 	}, [tick, busy]);
-	function launch() {
-		if (!state?.tailnet) return void act(false);
-		void showActions({
-			header: "Allow tailnet access?",
-			subHeader: warning,
-			buttons: [
-				{
-					text: "Allow for up to 15 minutes",
-					role: "destructive",
-					handler: () => void act(false),
-				},
-				{ text: "Cancel", role: "cancel" },
-			],
-		});
+	async function launch() {
+		if (
+			state?.tailnet &&
+			!(await confirmAction({
+				title: "Allow tailnet access?",
+				body: warning,
+				confirmLabel: "Allow for up to 15 minutes",
+				destructive: true,
+			}))
+		)
+			return;
+		void act(false);
+	}
+	async function stop() {
+		if (
+			await confirmAction({
+				title: `Stop the desktop of ${name}?`,
+				body: "This disconnects everyone who is connected.",
+				confirmLabel: "Stop desktop",
+				destructive: true,
+			})
+		)
+			void act(true);
 	}
 	async function act(stop: boolean) {
 		const wide = state?.tailnet === true;
@@ -203,8 +235,8 @@ function LocalDesktop() {
 					? "Could not confirm stop. Quit TailRemote on the Mac."
 					: e instanceof Error && e.name === "NotAllowedError"
 						? "Verification cancelled."
-						: e instanceof ApiError && e.body?.error?.message
-							? e.message
+						: e instanceof ApiError
+							? apiErrorText(e, "open the desktop")
 							: "Could not verify the connection. Check the desktop status.",
 			);
 		} finally {
@@ -219,6 +251,7 @@ function LocalDesktop() {
 		return () => clearInterval(timer);
 	}, [state?.until]);
 	const expired = !!state?.until && state.until <= now;
+	const problem = !!state && !state.canOpen && !busy && !checking;
 	return (
 		<GroupedList
 			title="Remote desktop"
@@ -234,9 +267,10 @@ function LocalDesktop() {
 						<MonitorIcon />
 					</RowIcon>
 				}
-				title={location.hostname.split(".")[0]}
+				title={name}
 				sub={
-					<span role="status">
+					<span role="status" className="p-set-status">
+						{problem && <StatusDot state="offline" />}
 						{busy || (expired ? "Checking shutdown…" : statusLabel(state))}
 					</span>
 				}
@@ -275,20 +309,24 @@ function LocalDesktop() {
 								: "Open desktop"
 						}
 						disabled={!!busy || checking}
-						onClick={launch}
+						onClick={() => void launch()}
 					/>
 				)
 			)}
 			{state?.managed && (
 				<LinkRow
-					title={<span className="text-(--ds-danger-text)">Stop desktop</span>}
+					title={<span className="p-li-action is-danger">Stop desktop</span>}
 					disabled={!!busy}
 					chevron={false}
-					onClick={() => void act(true)}
+					onClick={() => void stop()}
 				/>
 			)}
 			<LinkRow
-				title={checking ? "Checking…" : "Check again"}
+				title={
+					<span className="p-li-action">
+						{checking ? "Checking…" : "Check again"}
+					</span>
+				}
 				disabled={!!busy || checking}
 				chevron={false}
 				onClick={() => {
@@ -298,4 +336,4 @@ function LocalDesktop() {
 			/>
 		</GroupedList>
 	);
-}
+});

@@ -103,11 +103,21 @@ test.describe("desktop", () => {
 		request,
 	}) => {
 		await ready(page);
-		await page.goto("/#/ask");
+		await page.goto("/#/");
 		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		await page.locator('[data-node="m:studio"] .row-main').click();
+		const studio = page.locator('[data-node="m:studio"]');
+		await studio.locator(".row-main").click();
+		await expect(studio).toHaveAttribute("aria-expanded", "false");
+		await expect(page).toHaveURL(/#\/$/);
+		await studio.locator(".row-main").click();
+		await studio
+			.getByRole("button", { name: "Message everyone on studio" })
+			.click();
 		await expect(page.locator(".scope h1")).toHaveText("Everyone on studio");
-		await page.locator('[data-node="m:studio/p:apparish"] .row-main').click();
+		await page
+			.locator('[data-node="m:studio/p:apparish"]')
+			.getByRole("button", { name: "Message everyone in apparish" })
+			.click();
 		await page
 			.locator(".scope .composer-input")
 			.fill("main is frozen until tagged");
@@ -190,7 +200,14 @@ test.describe("desktop", () => {
 		await expect(page.locator(".tree .focused")).toHaveCount(1);
 		await expect(page).toHaveURL(/#\/broadcast/);
 
-		await page.evaluate(() => localStorage.clear());
+		// A browser with nothing saved: with saved data the app shows that data
+		// and not a failure screen. The app saves its snapshot on a timer, so
+		// stop writes from this document, or a save after the clear wins.
+		await page.evaluate(() => {
+			localStorage.clear();
+			Storage.prototype.setItem = () => {};
+			indexedDB.deleteDatabase("pulsar.reads");
+		});
 		await page.route("**/api/v1/**", (r) => r.abort("internetdisconnected"));
 		await page.goto("/");
 		await expect(page.locator("[data-failure=offline] h1")).toHaveText(

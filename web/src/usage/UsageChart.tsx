@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { harnessKey } from "../ds/index.ts";
-import type { Series } from "./model.ts";
+import { chartTicks, niceMax, type Series } from "./model.ts";
 
 const W = 600;
 const H = 224;
@@ -18,6 +18,7 @@ export function UsageChart({
 	series,
 	label,
 	format,
+	axisFormat = format,
 	bucketLabel,
 	name,
 	color = seriesColor,
@@ -26,6 +27,8 @@ export function UsageChart({
 	series: Series[];
 	label: string;
 	format: (n: number) => string;
+	/** Text of a y-axis tick; `top` is the top value of the scale. */
+	axisFormat?: (n: number, top: number) => string;
 	bucketLabel: (t: number) => string;
 	name: (key: string) => string;
 	color?: (key: string) => string;
@@ -38,6 +41,12 @@ export function UsageChart({
 	const top = niceMax(max);
 	const x = (i: number) => (n <= 1 ? W / 2 : (i / (n - 1)) * W);
 	const y = (v: number) => H - (top > 0 ? (v / top) * (H - PAD_TOP) : 0);
+	// The grid lines and the labels come from this one list.
+	const ticks = chartTicks(top, axisFormat, PAD_TOP / H);
+	const widest = ticks.reduce(
+		(a, t) => (t.label.length > a.length ? t.label : a),
+		"",
+	);
 	const line = (pts: number[]) =>
 		pts
 			.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`)
@@ -51,17 +60,20 @@ export function UsageChart({
 		const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
 		setHover(Math.round(f * (n - 1)));
 	};
-	const ticks = [0.25, 0.5, 0.75, 1];
 	const labelEvery = Math.max(1, Math.ceil(n / 6));
 	return (
 		<figure className="usage-chart" aria-label={label}>
 			<div className="usage-chart-y" aria-hidden="true">
-				{ticks
-					.slice()
-					.reverse()
-					.map((t) => (
-						<span key={t}>{format(top * t)}</span>
-					))}
+				<span className="usage-chart-y-size">{widest}</span>
+				{ticks.map((t) => (
+					<span
+						key={t.value}
+						className="usage-tick"
+						style={{ top: `${t.pos * 100}%` }}
+					>
+						{t.label}
+					</span>
+				))}
 			</div>
 			<div
 				ref={ref}
@@ -98,21 +110,14 @@ export function UsageChart({
 					</defs>
 					{ticks.map((t) => (
 						<line
-							key={t}
+							key={t.value}
 							className="usage-grid"
 							x1={0}
 							x2={W}
-							y1={y(top * t)}
-							y2={y(top * t)}
+							y1={t.pos * H}
+							y2={t.pos * H}
 						/>
 					))}
-					<line
-						className="usage-grid"
-						x1={0}
-						x2={W}
-						y1={H - 0.5}
-						y2={H - 0.5}
-					/>
 					{series.map((s, i) => (
 						<g key={s.key} style={{ color: color(s.key) }}>
 							<path
@@ -179,9 +184,29 @@ export function UsageChart({
 	);
 }
 
-function niceMax(v: number): number {
-	if (v <= 0) return 0;
-	const p = 10 ** Math.floor(Math.log10(v));
-	for (const m of [1, 2, 5, 10]) if (v <= m * p) return m * p;
-	return 10 * p;
+/** The color key of a chart with more than one line. */
+export function UsageLegend({
+	keys,
+	name,
+	color = seriesColor,
+}: {
+	keys: string[];
+	name: (key: string) => string;
+	color?: (key: string) => string;
+}) {
+	if (keys.length < 2) return null;
+	return (
+		<ul className="usage-chart-legend" aria-label="Chart lines">
+			{keys.map((k) => (
+				<li key={k}>
+					<span
+						className="usage-chart-key"
+						style={{ background: color(k) }}
+						aria-hidden="true"
+					/>
+					{name(k)}
+				</li>
+			))}
+		</ul>
+	);
 }

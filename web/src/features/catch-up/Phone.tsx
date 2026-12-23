@@ -7,13 +7,17 @@ import { TurnReview } from "./TurnReview.tsx";
 export default function CatchUpPhone({ arg, params }: PageProps) {
 	if (arg && params.at)
 		return (
-			<PageShell title="Review turn" route={reviewRoute(arg, params.at)}>
+			<PageShell
+				title="Review update"
+				large={false}
+				route={reviewRoute(arg, params.at)}
+			>
 				<TurnReview id={arg} at={params.at} />
 			</PageShell>
 		);
 	return (
-		<PageShell title="Catch up" route={catchUpRoute}>
-			<Feed />
+		<PageShell title="Updates" route={catchUpRoute}>
+			<Feed agent={arg} />
 		</PageShell>
 	);
 }

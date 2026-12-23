@@ -37,7 +37,7 @@ import { useAgent } from "../data/index.ts";
 import { gitOffered, showGit } from "../features/git/open.ts";
 import { openHandoff } from "../features/handoff/model.ts";
 import { openFind } from "../features/search/state.ts";
-import { useSharing } from "../features/sharing/register.tsx";
+import { useSharing } from "../features/sharing/Sharing.tsx";
 import { shortModel } from "../lib/format.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { Slot } from "../lib/registry.tsx";
@@ -144,7 +144,7 @@ const MoreMenu = observer(function MoreMenu({
 	};
 	if (sharing)
 		groups.Sharing.push({
-			label: sharing.shared ? "Make personal" : "Share session",
+			label: sharing.shared ? "Stop sharing" : "Share session",
 			icon: menuIcon(Share2Icon),
 			disabled: sharing.busy,
 			onSelect: () => void sharing.change(),
@@ -220,7 +220,7 @@ const MoreMenu = observer(function MoreMenu({
 		});
 	if (a && findInMore)
 		main.unshift({
-			label: "Find in Messages",
+			label: "Find in messages",
 			icon: menuIcon(SearchIcon),
 			disabled: !can("search") || !a.hasTranscript,
 			onSelect: () => openFind(a.id, "", null, btn.current),
@@ -363,7 +363,11 @@ function AgentPageImpl({ id }: { id: string }) {
 	const [checkpointsOpen, setCheckpointsOpen] = useState(false);
 	const [termOpen, setTermOpen] = useState(false);
 	const [termNonce, setTermNonce] = useState(0);
-	const a = useAgent(id).data ?? findAgent(id);
+	const live = useAgent(id);
+	const a = live.data ?? findAgent(id);
+	// No agent and the read failed: the page shows why, so the bar offers no
+	// actions that need an agent.
+	const missing = !a && live.isError;
 	const openMobileTerminal = () => {
 		setTermNonce((n) => n + 1);
 		setTermOpen(true);
@@ -378,7 +382,7 @@ function AgentPageImpl({ id }: { id: string }) {
 		<>
 			<AgentBar
 				route={{ view: "agent", id }}
-				name={a?.name ?? "Agent"}
+				name={a?.name ?? (missing ? "Agent not available" : "Agent")}
 				sub={
 					a && (
 						<>
@@ -401,7 +405,7 @@ function AgentPageImpl({ id }: { id: string }) {
 				end={
 					a?.archived ? (
 						<Slot name="archive.header" agent={a} mobile />
-					) : (
+					) : missing ? null : (
 						<>
 							{a && <Slot name="session.header" agent={a} mobile />}
 							<ChangesButton id={id} />
@@ -413,18 +417,15 @@ function AgentPageImpl({ id }: { id: string }) {
 					<>
 						{a?.lineage && (
 							<IonToolbar className="p-subs-bar">
-								<div className="px-3 pb-1.5">
+								<div className="p-lineage-row">
 									<Btn
-										cls="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2.5 py-1 text-xs font-medium text-[var(--ds-text-2)] active:bg-[var(--ds-control-hover)]"
+										cls="p-lineage"
 										onClick={() =>
 											navigate({ view: "agent", id: a.lineage!.parentId })
 										}
 									>
-										<GitForkIcon
-											className="size-3 shrink-0"
-											aria-hidden="true"
-										/>
-										<span className="truncate">{lineageText(a.lineage)}</span>
+										<GitForkIcon aria-hidden="true" />
+										<span>{lineageText(a.lineage)}</span>
 									</Btn>
 								</div>
 							</IonToolbar>

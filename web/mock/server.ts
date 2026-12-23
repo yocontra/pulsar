@@ -73,6 +73,7 @@ import {
 	gitPush,
 	gitStatus,
 } from "./git.ts";
+import { mountHostedRoutes } from "./hosted.ts";
 import {
 	ApiError,
 	act,
@@ -2027,6 +2028,14 @@ app.put("/usage/prices", async (c) => {
 		throw badRequest((e as Error).message);
 	}
 });
+// The capture run turns on session sharing. No mock session is shareable.
+app.get("/agents/:id/sharing", (c) => c.json({ available: false }));
+// Settings > Machines asks for these on every visit. The mock Mac has no
+// TailRemote, as most machines do not.
+app.get("/desktop/machines", (c) => c.json([]));
+app.get("/desktop/status", (c) =>
+	c.json({ message: "Install TailRemote on an Apple silicon Mac." }),
+);
 app.get("/usage/limits", (c) => c.json(usageLimits()));
 app.put("/usage/limits", async (c) => {
 	try {
@@ -2325,6 +2334,82 @@ app.post("/send", async (c) =>
 		}),
 	),
 );
+// A sent message with every kind of result, so #/broadcast-results/report-one
+// shows a normal report (the UI audit capture and the overflow check open it).
+function seedReport() {
+	const [id, now] = ["report-one", Date.now() - 12 * 60_000];
+	const message: W.Message = {
+		id,
+		threadId: id,
+		fromId: `user:${LOGIN}`,
+		fromName: "user",
+		to: "project=apparish",
+		body: "Review the auth migration before Friday. Reply with the tables you changed and any step that needs a person.",
+		priority: "normal",
+		replyTo: null,
+		expectReply: true,
+		createdAt: now,
+	};
+	const s: Sent = {
+		message,
+		receipts: new Map(),
+		replies: [],
+		plan: new Map(),
+	};
+	const rows: [W.ReceiptState, string | null, string?][] = [
+		[
+			"replied",
+			null,
+			"Changed users and sessions. The backfill for sessions.device_id needs a person to start it after the deploy.",
+		],
+		["replied", null, "No tables changed on my side."],
+		["read", null],
+		["delivered", "in its conversation"],
+		["held", "held by the agent's inbound policy"],
+		["refused", "the agent refuses messages"],
+		["failed", "harness socket closed"],
+		["queued", "waiting, the machine is offline"],
+	];
+	const targets = agents.filter((a) => a.project === "apparish");
+	for (const [i, [state, detail, reply]] of rows.entries()) {
+		const a = targets[i];
+		if (!a) break;
+		s.receipts.set(a.id, {
+			messageId: id,
+			agentId: a.id,
+			agentName: a.name,
+			state,
+			via: state === "queued" || state === "failed" ? null : "socket",
+			detail,
+			updatedAt: now + (i + 1) * 20_000,
+			machineId: a.machineId,
+			machine: a.machine,
+			harness: a.harness,
+			...(reply ? { reply } : {}),
+		});
+		if (reply)
+			s.replies.push({
+				id: `m_report_reply_${i}`,
+				threadId: id,
+				fromId: a.id,
+				fromName: a.name,
+				to: "user",
+				body: reply,
+				priority: "normal",
+				replyTo: id,
+				expectReply: false,
+				createdAt: now + (i + 1) * 20_000,
+				from: {
+					id: a.id,
+					name: a.name,
+					harness: a.harness,
+					project: a.project,
+				},
+			} as Sent["replies"][number]);
+	}
+	sent.set(id, s);
+}
+seedReport();
 app.get("/messages/:id/receipts", (c) => {
 	const s = sent.get(c.req.param("id"));
 	if (!s) throw notFound(`no message ${c.req.param("id")}`);
@@ -2355,6 +2440,7 @@ app.get(
 );
 mountFlightDeckRoutes(app);
 mountRoomsRoutes(app);
+mountHostedRoutes(app);
 app.get("/events", (c) => openStream(c.req.raw));
 
 const SECURITY_HEADERS: Record<string, string> = {

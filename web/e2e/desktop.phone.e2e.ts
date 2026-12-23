@@ -44,6 +44,11 @@ test("Owner can stop from Machines with no agent selected", async ({
 	});
 	await page.goto("/#/settings/machines");
 	await page.getByText("Stop desktop", { exact: true }).click();
+	// The first tap only asks: nothing stops before the confirm.
+	const sheet = page.getByTestId("actions");
+	await expect(sheet).toContainText("This disconnects everyone");
+	expect(managed).toBe(true);
+	await sheet.getByText("Stop desktop", { exact: true }).click();
 	await expect(page.getByText("Desktop stopped")).toBeVisible();
 });
 test("tailnet warning is visible before launch and cancellation sends nothing", async ({

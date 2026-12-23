@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { ensureSession, post } from "../../api/client.ts";
+import { ToolInput } from "../../approval/ToolInput.tsx";
 import { harnessName } from "../../components/ui/agent-avatar.tsx";
-import { sentence } from "../../lib/format.ts";
+import {
+	apiErrorText,
+	confirmAction,
+	DisabledReason,
+	ErrorState,
+	LoadingRows,
+	SectionHeader,
+} from "../../ds/index.ts";
+import { roleName, splitCard } from "./card.ts";
+import { ModeSwitch } from "./ModeSwitch.tsx";
 
 type Summary = { id: string; harness: string };
 type View = Summary & {
@@ -16,29 +26,50 @@ type View = Summary & {
 		options: { id: string; label: string }[];
 	}[];
 };
+
+const WHAT: Record<string, string> = {
+	discover: "find saved sessions",
+	unlock: "remove the folder restriction",
+	list: "load open sessions",
+	open: "open the sensitive session",
+	read: "reopen the session",
+	send: "send the message",
+	stop: "stop the agent",
+	close: "close the session",
+	answer: "send your answer",
+};
+const folderName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
+
 export default function Sensitive({
 	cwd,
 	harness,
+	draft = "",
 	back,
 }: {
 	cwd: string;
 	harness: string;
-	back: () => void;
+	/** The message typed on the New agent form. It is never stored. */
+	draft?: string;
+	/** Return to the New agent form with the unsent message. */
+	back: (text: string) => void;
 }) {
 	const [live, setLive] = useState<Summary[]>([]);
+	const [listed, setListed] = useState<"loading" | "ok" | "failed">("loading");
 	const [current, setCurrent] = useState<View>();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
-	const [text, setText] = useState("");
+	const [notice, setNotice] = useState("");
+	const [text, setText] = useState(draft);
 	const [dir, setDir] = useState(cwd);
 	const [resume, setResume] = useState("");
-	const [saved, setSaved] = useState<string[]>([]);
+	const [saved, setSaved] = useState<string[] | null>(null);
 	const [lock, setLock] = useState(false);
 	const sequence = useRef(0);
 	async function run(action: string, data: Record<string, unknown> = {}) {
 		const n = ++sequence.current;
 		setBusy(true);
 		setError("");
+		setNotice("");
 		try {
 			await ensureSession("act");
 			const body = { action, id: current?.id, ...data };
@@ -47,22 +78,25 @@ export default function Sensitive({
 			else if (action === "unlock") {
 				await post("/sensitive", body);
 				setLock(false);
-				setError(
-					"Existing sessions stay protected after you remove the folder restriction.",
+				setNotice(
+					"Folder restriction removed. Existing sessions stay protected.",
 				);
-			} else if (action === "list")
+			} else if (action === "list") {
 				setLive(await post<Summary[]>("/sensitive", body));
-			else {
+				setListed("ok");
+			} else {
 				const view = await post<View>("/sensitive", body);
 				if (n === sequence.current) {
 					setCurrent(action === "close" ? undefined : view);
 					if (action === "send" || action === "close") setText("");
 				}
 			}
-		} catch {
-			setError(
-				"Check access, the local workspace and the CLI login before retrying.",
-			);
+		} catch (e) {
+			if (action === "list") setListed("failed");
+			else
+				setError(
+					`${apiErrorText(e, WHAT[action] ?? "do that")}${action === "open" ? " Check the folder and that the CLI is signed in." : ""}`,
+				);
 		} finally {
 			setBusy(false);
 		}
@@ -103,169 +137,301 @@ export default function Sensitive({
 			clearTimeout(timer);
 		};
 	}, [id]);
+	const agent = harnessName(current?.harness ?? harness);
+	const kiro = harness === "kiro";
 	return (
-		<section className="flex flex-col gap-3 p-4 overflow-auto h-full max-w-[760px] mx-auto w-full">
-			<header className="flex items-center justify-between">
-				<h1>Sensitive · {harnessName(current?.harness ?? harness)}</h1>
-				<button type="button" className="lp-chip" onClick={back}>
-					Back
-				</button>
-			</header>
-			<p>
-				Only you can open these sessions on this machine through Pulsar. The
-				provider can keep its own history. Use New agent → Sensitive to return.
-			</p>
-			{error && <p role="alert">{error}</p>}
+		<section className="ld-sens" data-testid="launch-sensitive">
+			<ModeSwitch
+				value="sensitive"
+				onChange={(mode) => mode === "standard" && back(text)}
+			/>
+			{notice && (
+				<p className="ld-sens-ok" role="status">
+					{notice}
+				</p>
+			)}
+			{error && (
+				<p className="ds-alert" role="alert">
+					{error}
+				</p>
+			)}
 			{!current ? (
 				<>
-					{live.map((s) => (
-						<button
-							key={s.id}
-							className="lp-chip"
-							disabled={busy}
-							type="button"
-							onClick={() => run("read", { id: s.id })}
-						>
-							Reopen {harnessName(s.harness)} · {s.id.slice(0, 8)}
-						</button>
-					))}
-					<label>
-						Local workspace
-						<input
-							className="block w-full border p-2"
-							value={dir}
-							onChange={(e) => {
-								setDir(e.target.value);
-								setSaved([]);
-								setResume("");
-							}}
+					{listed === "loading" && live.length === 0 ? (
+						<LoadingRows rows={2} label="Loading open sessions" />
+					) : listed === "failed" ? (
+						<ErrorState
+							inline
+							what="load open sessions"
+							onRetry={() => run("list")}
 						/>
-					</label>
-					<label>
-						Resume session ID (optional)
-						<input
-							className="block w-full border p-2"
-							value={resume}
-							onChange={(e) => setResume(e.target.value)}
-						/>
-					</label>
-					{harness === "kiro" && (
-						<>
-							<button
-								type="button"
-								className="lp-chip"
-								disabled={busy || !dir}
-								onClick={() => run("discover", { cwd: dir })}
-							>
-								Find sensitive Kiro sessions
-							</button>
-							{saved.map((s) => (
-								<button
-									key={s}
-									type="button"
-									className="lp-chip"
-									onClick={() => setResume(s)}
-								>
-									{s}
-								</button>
-							))}
-							<button
-								type="button"
-								className="lp-chip"
-								disabled={busy || !dir}
-								onClick={() => {
-									if (
-										window.confirm(
-											"Allow ordinary sessions in this folder again?",
-										)
-									)
-										void run("unlock", { cwd: dir });
-								}}
-							>
-								Remove folder restriction
-							</button>
-						</>
-					)}
-					{harness === "kiro" && (
-						<label>
+					) : live.length > 0 ? (
+						<div className="ld-sens-card">
+							<SectionHeader title="Open sessions" count={live.length} />
+							<ul className="ld-sens-list">
+								{live.map((s, i) => (
+									<li key={s.id}>
+										<span className="ds-ellipsis">
+											{harnessName(s.harness)} session {i + 1}
+										</span>
+										<button
+											className="ds-btn"
+											disabled={busy}
+											type="button"
+											aria-label={`Reopen ${harnessName(s.harness)} session ${i + 1}`}
+											onClick={() => run("read", { id: s.id })}
+										>
+											Reopen
+										</button>
+									</li>
+								))}
+							</ul>
+						</div>
+					) : null}
+					<div className="ld-sens-card">
+						<SectionHeader title={`New ${harnessName(harness)} session`} />
+						<label className="ds-field">
+							Local workspace
 							<input
-								type="checkbox"
-								checked={lock}
-								onChange={(e) => setLock(e.target.checked)}
-							/>{" "}
-							Require sensitive Kiro launches for this folder and its subfolders
+								className="ds-input font-mono"
+								value={dir}
+								autoCapitalize="none"
+								autoComplete="off"
+								spellCheck={false}
+								placeholder="/path/to/folder"
+								onChange={(e) => {
+									setDir(e.target.value);
+									setSaved(null);
+									setResume("");
+								}}
+							/>
 						</label>
-					)}
-					<button
-						disabled={!dir || busy}
-						className="lp-chip"
-						type="button"
-						onClick={() =>
-							run("open", {
-								harness,
-								cwd: dir,
-								resume: resume || undefined,
-								lock,
-							})
-						}
-					>
-						Open sensitive session
-					</button>
+						{kiro && (
+							<>
+								<div className="ld-sens-actions">
+									<button
+										type="button"
+										className="ds-btn"
+										disabled={busy || !dir}
+										onClick={() => run("discover", { cwd: dir })}
+									>
+										Find saved sessions
+									</button>
+								</div>
+								{saved?.length === 0 && (
+									<p className="ld-sens-hint" role="status">
+										No saved sessions in this folder.
+									</p>
+								)}
+								{saved && saved.length > 0 && (
+									<div
+										className="ld-sens-actions"
+										role="group"
+										aria-label="Saved sessions"
+									>
+										{saved.map((s, i) => (
+											<button
+												key={s}
+												type="button"
+												className="ds-btn"
+												aria-pressed={resume === s}
+												onClick={() => setResume(resume === s ? "" : s)}
+											>
+												Saved session {i + 1}
+											</button>
+										))}
+									</div>
+								)}
+							</>
+						)}
+						<label className="ds-field">
+							Session to resume (optional)
+							<input
+								className="ds-input font-mono"
+								value={resume}
+								autoCapitalize="none"
+								autoComplete="off"
+								spellCheck={false}
+								placeholder="Paste the session ID from the CLI"
+								onChange={(e) => setResume(e.target.value)}
+							/>
+						</label>
+						{kiro && (
+							<label className="ld-toggle">
+								<span>
+									Require sensitive sessions for this folder and its subfolders
+								</span>
+								<input
+									type="checkbox"
+									role="switch"
+									className="ld-switch"
+									aria-checked={lock}
+									checked={lock}
+									onChange={(e) => setLock(e.target.checked)}
+								/>
+							</label>
+						)}
+						<div className="ld-sens-actions is-end">
+							{kiro && (
+								<button
+									type="button"
+									className="ds-btn is-danger"
+									disabled={busy || !dir}
+									onClick={async () => {
+										if (
+											await confirmAction({
+												title: `Remove the folder restriction for “${folderName(dir)}”?`,
+												body: "Standard sessions can start in this folder again. Existing sensitive sessions stay protected.",
+												confirmLabel: "Remove restriction",
+												destructive: true,
+											})
+										)
+											void run("unlock", { cwd: dir });
+									}}
+								>
+									Remove folder restriction
+								</button>
+							)}
+							<DisabledReason
+								reason={!dir && "Enter a local workspace folder."}
+							>
+								{(describedBy) => (
+									<button
+										disabled={!dir || busy}
+										className="ds-btn is-primary"
+										type="button"
+										aria-describedby={describedBy}
+										onClick={() =>
+											run("open", {
+												harness,
+												cwd: dir,
+												resume: resume || undefined,
+												lock,
+											})
+										}
+									>
+										Open sensitive session
+									</button>
+								)}
+							</DisabledReason>
+						</div>
+					</div>
 				</>
 			) : (
 				<>
-					<code className="break-all">{current.sessionId}</code>
-					<div className="flex-1 overflow-auto min-h-32">
+					<SectionHeader
+						title={`${agent} sensitive session`}
+						actions={
+							<button
+								type="button"
+								disabled={busy}
+								className="ds-btn"
+								onClick={() => run("close")}
+							>
+								Close session
+							</button>
+						}
+					/>
+					<div className="ld-sens-lines" role="log" aria-label="Conversation">
+						{current.lines.length === 0 && (
+							<p className="ld-sens-hint">No messages yet.</p>
+						)}
 						{current.lines.map((line, i) => (
-							<p key={i} className="break-words whitespace-pre-wrap mb-2">
-								<strong>{sentence(line.role)} </strong>
-								{line.text}
-							</p>
+							<div
+								key={i}
+								className={`ld-sens-line${line.role === "user" ? " is-you" : ""}`}
+							>
+								<span className="ld-sens-role">
+									{roleName(line.role, agent)}
+								</span>
+								<p>{line.text}</p>
+							</div>
 						))}
 					</div>
-					{current.permissions.map((card) => (
-						<div key={card.id}>
-							{card.title}
-							{[...card.options, { label: "Cancel", id: "" }].map((o) => (
-								<button
-									className="lp-chip"
-									key={o.id}
-									type="button"
-									disabled={busy}
-									onClick={() => run("answer", { key: card.id, choice: o.id })}
-								>
-									{o.label}
-								</button>
-							))}
-						</div>
-					))}
-					<textarea
-						value={text}
-						autoComplete="off"
-						spellCheck={false}
-						className="border p-2"
-						placeholder="Message this session"
-						onChange={(e) => setText(e.target.value)}
-					/>
-					<div className="flex gap-3">
-						<button
-							className="lp-chip"
-							type="button"
-							disabled={
-								busy || current.closed || (!current.active && !text.trim())
+					{current.permissions.map((card) => {
+						const parts = splitCard(card.title);
+						return (
+							<div
+								key={card.id}
+								className="ld-sens-ask"
+								role="group"
+								aria-label={`${agent} asks to run ${parts.tool}`}
+							>
+								<p className="ld-sens-ask-title">
+									{agent} asks to run <strong>{parts.tool}</strong>
+								</p>
+								{parts.input && (
+									<section
+										className="ld-sens-ask-input"
+										aria-label="Exactly what it runs"
+									>
+										<ToolInput tool={parts.tool} input={parts.input} />
+									</section>
+								)}
+								{parts.raw && <pre className="ld-sens-raw">{parts.raw}</pre>}
+								<div className="ld-sens-actions is-end">
+									<button
+										className="ds-btn"
+										type="button"
+										disabled={busy}
+										onClick={() => run("answer", { key: card.id, choice: "" })}
+									>
+										Cancel
+									</button>
+									{card.options.map((o) => (
+										<button
+											className="ds-btn"
+											key={o.id}
+											type="button"
+											disabled={busy}
+											onClick={() =>
+												run("answer", { key: card.id, choice: o.id })
+											}
+										>
+											{o.label}
+										</button>
+									))}
+								</div>
+							</div>
+						);
+					})}
+					<div className="ld-sens-compose">
+						<textarea
+							value={text}
+							rows={3}
+							autoComplete="off"
+							spellCheck={false}
+							className="ds-input"
+							placeholder="Message this session"
+							aria-label="Message this session"
+							disabled={current.closed}
+							onChange={(e) => setText(e.target.value)}
+						/>
+						<DisabledReason
+							reason={
+								current.closed
+									? "This session is closed."
+									: !current.active &&
+										!text.trim() &&
+										"Write a message to send."
 							}
-							onClick={() => run(current.active ? "stop" : "send", { text })}
 						>
-							{current.active ? "Stop" : "Send"}
-						</button>
-						<button
-							type="button"
-							disabled={busy}
-							className="lp-chip"
-							onClick={() => run("close")}
-						>
-							Close session
-						</button>
+							{(describedBy) => (
+								<button
+									className={`ds-btn${current.active ? "" : " is-primary"}`}
+									type="button"
+									aria-describedby={describedBy}
+									disabled={
+										busy || current.closed || (!current.active && !text.trim())
+									}
+									onClick={() =>
+										run(current.active ? "stop" : "send", { text })
+									}
+								>
+									{current.active ? "Stop" : "Send"}
+								</button>
+							)}
+						</DisabledReason>
 					</div>
 				</>
 			)}

@@ -30,7 +30,7 @@ async function inlineCard(page: Page, agent: string): Promise<Locator> {
 
 async function answer(page: Page, card: Locator, yes: boolean) {
 	await card.getByRole("button", { name: yes ? /^Yes\b/ : /^No\b/ }).click();
-	const sheet = page.getByRole("dialog", { name: "Prove Human" });
+	const sheet = page.getByRole("dialog", { name: "Confirm it's you" });
 	await expect(sheet.or(page.locator(".prompt-outcome"))).toBeVisible();
 	if (await sheet.isVisible()) await proveInSheet(page);
 }

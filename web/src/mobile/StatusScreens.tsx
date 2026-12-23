@@ -6,6 +6,7 @@ import {
 	FirstRunStepBody,
 	useFailureScreen,
 } from "../components/StatusShared.tsx";
+import { StatusDot } from "../ds/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -41,7 +42,7 @@ const Failure = observer(function Failure() {
 					disabled={busy}
 					onClick={() => void onRetry()}
 				>
-					{busy ? "Trying Again…" : "Try Again"}
+					{busy ? "Trying again…" : "Try again"}
 				</Button>
 				{(f.kind !== "http" || detail) && (
 					<details className="st-more">
@@ -54,7 +55,7 @@ const Failure = observer(function Failure() {
 				)}
 			</div>
 			{known.length > 0 && (
-				<GroupedList title="Last Known Machines">
+				<GroupedList title="Last known machines">
 					{known.slice(0, 12).map((n) => (
 						<ValueRow
 							key={n.id}
@@ -64,7 +65,12 @@ const Failure = observer(function Failure() {
 								</RowIcon>
 							}
 							title={n.label}
-							after={linkWord(n.link) ?? "Unreachable"}
+							after={
+								<span className="p-set-status">
+									<StatusDot state="offline" />
+									{linkWord(n.link) ?? "Unreachable"}
+								</span>
+							}
 						/>
 					))}
 				</GroupedList>
@@ -126,7 +132,7 @@ const FirstRun = observer(function FirstRun() {
 					onClick={() => navigate({ view: "settings" })}
 				/>
 			</GroupedList>
-			<GroupedList title="Get Started">
+			<GroupedList title="Get started">
 				{FIRST_RUN_STEPS.map((s) => (
 					<Step key={s.n} n={s.n}>
 						<FirstRunStepBody step={s} />

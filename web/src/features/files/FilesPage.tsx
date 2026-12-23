@@ -5,7 +5,7 @@ import {
 	FileDiffIcon,
 	FileIcon,
 	FolderIcon,
-	XIcon,
+	LockIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
@@ -13,9 +13,10 @@ import type { FileContent, FileEntry, FileTree } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { FilterSkeleton, useListFilter } from "../../components/ListFilter.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Btn, Msg } from "../../components/ui/kit.tsx";
+import { Btn } from "../../components/ui/kit.tsx";
 import { queryClient, useLiveEvent } from "../../data/hooks.ts";
 import { useAgent, useSubagent } from "../../data/index.ts";
+import { EmptyState, ErrorState, PageHeader } from "../../ds/index.ts";
 import { humanSize as formatBytes } from "../../lib/attachments.ts";
 import { fileRoute } from "../../lib/file-links.ts";
 import type { PageProps } from "../../lib/registry.tsx";
@@ -114,6 +115,12 @@ export function useChangedFile(
 
 export const nameOf = (p: string) => p.split("/").pop() ?? p;
 
+/** Names that often hold keys or passwords: the list marks them with a lock. */
+export const maySecret = (name: string) =>
+	/^\.env(\.|$)|\.(pem|key|p12|pfx|keystore)$|^id_(rsa|ed25519|ecdsa)$|^\.npmrc$|^\.netrc$|credentials/i.test(
+		name,
+	);
+
 export function fullPath(
 	agent: FileWorkspace | undefined,
 	path: string,
@@ -166,7 +173,7 @@ export function Breadcrumb({
 	const go = (to: string) => navigate(fileRoute(agentId, to), { replace });
 	return (
 		<nav
-			className="fv-crumbs flex items-center flex-wrap gap-0.5 min-w-0 flex-1 text-[13px]"
+			className="fv-crumbs flex items-center flex-wrap gap-0.5 min-w-0 flex-1 text-[length:var(--ds-text-secondary)]"
 			aria-label="Path"
 		>
 			<Btn cls="fv-crumb" onClick={() => go("")}>
@@ -175,7 +182,10 @@ export function Breadcrumb({
 			{segs.map((s, i) => {
 				const to = segs.slice(0, i + 1).join("/");
 				return (
-					<span key={to} className="inline-flex items-center gap-0.5 min-w-0">
+					<span
+						key={to}
+						className="inline-flex items-center gap-0.5 min-w-0 max-w-full"
+					>
 						<ChevronRightIcon
 							className="size-3.5 text-[var(--ds-text-2)] flex-none"
 							aria-hidden="true"
@@ -196,29 +206,17 @@ export function Breadcrumb({
 	);
 }
 
-export function CloseFileViewer({ agentId }: { agentId: string }) {
-	const close = () => {
-		const pages = stack.peek();
-		const origin = pages.findLastIndex(
-			(r) => r.view !== "page" || r.name !== "file" || r.arg !== agentId,
-		);
-		if (origin > 0) backBy(pages.length - 1 - origin);
-		else
-			navigate(
-				{ view: agentId.includes("/sub:") ? "subagent" : "agent", id: agentId },
-				{ replace: true },
-			);
-	};
-	return (
-		<Btn
-			cls="ds-btn fv-close size-[30px] p-0 ds-focus-ring"
-			onClick={close}
-			aria-label="Close file viewer"
-			title="Close file viewer"
-		>
-			<XIcon aria-hidden="true" />
-		</Btn>
+export function closeFileViewer(agentId: string) {
+	const pages = stack.peek();
+	const origin = pages.findLastIndex(
+		(r) => r.view !== "page" || r.name !== "file" || r.arg !== agentId,
 	);
+	if (origin > 0) backBy(pages.length - 1 - origin);
+	else
+		navigate(
+			{ view: agentId.includes("/sub:") ? "subagent" : "agent", id: agentId },
+			{ replace: true },
+		);
 }
 
 function Actions({
@@ -242,7 +240,7 @@ function Actions({
 			mode: "worktree",
 		});
 	return (
-		<div className="flex items-center gap-1.5 flex-none">
+		<div className="flex items-center flex-wrap gap-1.5 min-w-0">
 			{repoPath && (
 				<Btn cls="ds-btn ds-focus-ring" onClick={goChanges}>
 					<FileDiffIcon aria-hidden="true" />
@@ -262,12 +260,19 @@ function Actions({
 
 export function FolderPlaceholder({
 	isError,
+	error,
+	onRetry,
 	tree,
 }: {
 	isError: boolean;
+	error?: unknown;
+	onRetry?: () => unknown;
 	tree: FileTree | undefined;
 }) {
-	if (isError) return <Msg role="alert" text="Couldn't read this folder." />;
+	if (isError && !tree)
+		return (
+			<ErrorState what="read this folder" error={error} onRetry={onRetry} />
+		);
 	if (!tree)
 		return (
 			<>
@@ -281,7 +286,7 @@ export function FolderPlaceholder({
 		);
 	if (!tree.available)
 		return (
-			<Msg
+			<EmptyState
 				text={
 					tree.reason === "not_found"
 						? "This folder isn't in the agent's folder."
@@ -289,7 +294,8 @@ export function FolderPlaceholder({
 				}
 			/>
 		);
-	if (!tree.entries.length) return <Msg text="This folder is empty." />;
+	if (!tree.entries.length)
+		return <EmptyState icon={<FolderIcon />} text="This folder is empty." />;
 	return null;
 }
 
@@ -301,7 +307,12 @@ function FolderList({ agentId, path, replace }: NavP) {
 		"Filter this folder",
 		(e) => e.name,
 	);
-	const empty = FolderPlaceholder({ isError: q.isError, tree: t });
+	const empty = FolderPlaceholder({
+		isError: q.isError,
+		error: q.error,
+		onRetry: () => q.refetch(),
+		tree: t,
+	});
 	if (empty || !t) return empty;
 	return (
 		<>
@@ -321,7 +332,8 @@ function FolderList({ agentId, path, replace }: NavP) {
 							onClick={() => navigate(fileRoute(agentId, e.path), { replace })}
 						>
 							<EntryIcon e={e} />
-							<span className="ds-ellipsis">{e.name}</span>
+							<span className="ds-ellipsis min-w-0">{e.name}</span>
+							<SecretMark e={e} />
 						</Btn>
 					</li>
 				))}
@@ -334,6 +346,14 @@ function FolderList({ agentId, path, replace }: NavP) {
 		</>
 	);
 }
+
+export const SecretMark = ({ e }: { e: FileEntry }) =>
+	e.kind === "file" && maySecret(e.name) ? (
+		<span className="fv-lock" title="May hold secrets">
+			<LockIcon aria-hidden="true" />
+			<span className="ds-sr">May hold secrets</span>
+		</span>
+	) : null;
 
 export const EntryIcon = ({ e }: { e: FileEntry }) =>
 	e.kind === "dir" ? (
@@ -381,7 +401,7 @@ function MediaView({
 			if (url) URL.revokeObjectURL(url);
 		};
 	}, [agentId, path, pdf]);
-	if (failed) return <Msg role="alert" text="Couldn't load this preview." />;
+	if (failed) return <ErrorState what="load this preview" />;
 	if (!src) return <ContentSkeleton layout="preview" label="Loading preview" />;
 	if (pdf)
 		return (
@@ -412,6 +432,8 @@ export function FileBody({
 	line,
 	content,
 	isError,
+	error,
+	onRetry,
 	onReveal,
 	secret,
 }: {
@@ -420,12 +442,16 @@ export function FileBody({
 	line: number | undefined;
 	content: FileContent | undefined;
 	isError: boolean;
+	error?: unknown;
+	onRetry?: () => unknown;
 	onReveal: () => void;
 	secret?: (onReveal: () => void) => ReactNode;
 }) {
-	if (isError) return <Msg role="alert" text="Couldn't read this file." />;
+	if (isError && !content)
+		return <ErrorState what="read this file" error={error} onRetry={onRetry} />;
 	if (!content) return <ContentSkeleton layout="code" label="Loading file" />;
-	if (!content.available) return <Msg text={unavailableText(content.reason)} />;
+	if (!content.available)
+		return <EmptyState text={unavailableText(content.reason)} />;
 	const size = formatBytes(content.size ?? 0);
 	if (content.kind === "image" || content.kind === "pdf")
 		return (
@@ -438,7 +464,7 @@ export function FileBody({
 			/>
 		);
 	if (content.kind === "binary")
-		return <Msg text={`Cannot show binary file (${size}).`} />;
+		return <EmptyState text={`Cannot show binary file (${size}).`} />;
 	if (content.kind === "sensitive" && secret) return secret(onReveal);
 	if (content.kind === "sensitive")
 		return (
@@ -458,7 +484,7 @@ export function FileBody({
 			</div>
 		);
 	if (content.kind === "too_large")
-		return <Msg text={`This image is too large to show (${size}).`} />;
+		return <EmptyState text={`This image is too large to show (${size}).`} />;
 	return (
 		<div className="fv-text [&_.ds-code-line.fv-hl]:bg-[var(--ds-surface-active)]">
 			{content.truncated && (
@@ -561,7 +587,7 @@ function TreeRow({ agentId, e, current, currentIsDir, depth }: TreeP) {
 					<span className="size-3.5 flex-none" />
 				)}
 				<EntryIcon e={e} />
-				<span className="ds-ellipsis">{e.name}</span>
+				<span className="ds-ellipsis min-w-0">{e.name}</span>
 			</Btn>
 			{dir && open && (
 				<TreeFolder
@@ -579,24 +605,34 @@ function TreeRow({ agentId, e, current, currentIsDir, depth }: TreeP) {
 export function FilesDesktop(props: PageProps) {
 	const { agentId, path, line, agent, content, isDir, reveal } =
 		useTarget(props);
+	const row = findAgent(agentId.split("/sub:")[0] ?? agentId);
+	const who = (agent as { name?: string } | undefined)?.name ?? row?.name;
+	const owner = [who, row?.machineId].filter(Boolean).join(" on ");
 	return (
 		<main
 			className="fv flex flex-col min-h-0 flex-1 h-full text-[var(--ds-text)] font-sans [&_.ds-code-line]:scroll-my-24"
 			aria-label="Files"
 		>
-			<header className="fv-head flex items-center flex-wrap gap-x-3 gap-y-2 py-2.5 px-4 border-b border-[var(--ds-border)]">
+			<PageHeader
+				title="Files"
+				subtitle={owner || undefined}
+				onClose={() => closeFileViewer(agentId)}
+				closeLabel="Close file viewer"
+				actions={
+					<Actions
+						agentId={agentId}
+						agent={agent}
+						path={path}
+						content={isDir ? undefined : content.data}
+					/>
+				}
+			/>
+			<div className="fv-head flex items-center min-w-0 py-1.5 px-4 border-b border-[var(--ds-border)]">
 				<Breadcrumb agentId={agentId} agent={agent} path={path} replace />
-				<Actions
-					agentId={agentId}
-					agent={agent}
-					path={path}
-					content={isDir ? undefined : content.data}
-				/>
-				<CloseFileViewer agentId={agentId} />
-			</header>
-			<div className="flex flex-1 min-h-0">
+			</div>
+			<div className="flex flex-1 min-h-0 min-w-0">
 				<aside
-					className="w-[260px] flex-none overflow-auto border-r border-[var(--ds-border)] bg-[var(--ds-bg-sunken,var(--ds-bg))] py-2"
+					className="w-[clamp(180px,24%,260px)] flex-none overflow-x-hidden overflow-y-auto border-r border-[var(--ds-border)] bg-[var(--ds-bg-sunken,var(--ds-bg))] py-2"
 					onKeyDown={(e) => moveFileFocus(e, ".fv-node", true)}
 				>
 					<TreeFolder
@@ -608,7 +644,7 @@ export function FilesDesktop(props: PageProps) {
 					/>
 				</aside>
 				<section
-					className="flex-1 min-w-0 overflow-auto px-4 py-3"
+					className="flex-1 min-w-0 overflow-x-hidden overflow-y-auto px-4 py-3"
 					aria-label={isDir ? "Folder" : "File"}
 				>
 					{isDir ? (
@@ -620,6 +656,8 @@ export function FilesDesktop(props: PageProps) {
 							line={line}
 							content={content.data}
 							isError={content.isError}
+							error={content.error}
+							onRetry={() => content.refetch()}
 							onReveal={reveal}
 						/>
 					)}

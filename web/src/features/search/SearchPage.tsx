@@ -1,5 +1,5 @@
 import { Searchbar } from "konsta/react";
-import { MessageSquareTextIcon } from "lucide-react";
+import { CircleXIcon, MessageSquareTextIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
@@ -32,6 +32,8 @@ function RecentConversations() {
 					key={a.id}
 					link
 					linkComponent="button"
+					innerClassName="min-w-0"
+					titleWrapClassName="min-w-0 [&>div:first-child]:w-full [&>div:first-child]:min-w-0"
 					title={<AgentRowView a={a} withPlace />}
 					onClick={() => navigate({ view: "agent", id: a.id })}
 				/>
@@ -67,15 +69,31 @@ export default observer(function SearchPage({ params }: PageProps) {
 					<label htmlFor="p-search-q" className="sr-only">
 						Search conversations and messages
 					</label>
-					<Searchbar
-						inputId="p-search-q"
-						placeholder="Search conversations"
-						value={q}
-						onInput={(e: React.FormEvent<HTMLInputElement>) =>
-							changeQuery(e.currentTarget.value)
-						}
-						onClear={() => changeQuery("")}
-					/>
+					<div className="p-search-field">
+						<Searchbar
+							inputId="p-search-q"
+							placeholder="Search conversations"
+							value={q}
+							onInput={(e: React.FormEvent<HTMLInputElement>) =>
+								changeQuery(e.currentTarget.value)
+							}
+							clearButton={false}
+						/>
+						{q && (
+							<button
+								type="button"
+								className="p-search-clear"
+								aria-label="Clear search"
+								onPointerDown={(e) => e.preventDefault()}
+								onClick={() => {
+									changeQuery("");
+									document.getElementById("p-search-q")?.focus();
+								}}
+							>
+								<CircleXIcon aria-hidden="true" size={18} />
+							</button>
+						)}
+					</div>
 				</div>
 			}
 		>
@@ -90,7 +108,7 @@ export default observer(function SearchPage({ params }: PageProps) {
 				(off || !!q.trim() || !recent.value.length) && (
 					<div className="p-empty msr-empty">
 						<MessageSquareTextIcon />
-						<h3>Search Messages</h3>
+						<h3>Search messages</h3>
 						<p>
 							{off
 								? "Message search is off on this machine."

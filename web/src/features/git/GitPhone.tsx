@@ -39,7 +39,7 @@ const TITLE: Record<View, string> = {
 	ask: "Ask to fix",
 };
 const ROW_VAL_CLS =
-	"inline-flex items-center justify-end gap-2 min-w-0 text-[0.94rem] text-right";
+	"inline-flex items-center justify-end gap-2 min-w-0 max-w-[62vw] text-[0.94rem] text-right";
 const WHY_CLS = "m-0 text-muted-foreground text-[0.82rem] text-center";
 
 function Overview({
@@ -75,19 +75,21 @@ function Overview({
 				aria-label="Git status"
 			>
 				<ListItem
+					titleWrapClassName="p-li-wrap"
 					title="Branch"
 					after={
 						<span className={ROW_VAL_CLS}>
-							{status.branch ?? "Detached HEAD"}
+							<span className="min-w-0 [overflow-wrap:anywhere]">
+								{status.branch ?? "Detached HEAD"}
+							</span>
 							{status.onDefault && (
-								<span className="ds-pill ds-tone-warn g-chip warn">
-									Default
-								</span>
+								<span className="ds-pill g-chip warn flex-none">Default</span>
 							)}
 						</span>
 					}
 				/>
 				<ListItem
+					titleWrapClassName="p-li-wrap"
 					title="Changes"
 					after={
 						<span className={ROW_VAL_CLS}>
@@ -105,6 +107,7 @@ function Overview({
 					}
 				/>
 				<ListItem
+					titleWrapClassName="p-li-wrap"
 					title="Remote"
 					after={
 						<span
@@ -116,6 +119,7 @@ function Overview({
 				/>
 				{status.pr && (
 					<ListItem
+						titleWrapClassName="p-li-wrap"
 						link
 						linkComponent="button"
 						linkProps={{ type: "button" }}
@@ -161,7 +165,7 @@ function Overview({
 						</Button>
 					)}
 					{quick.disabled && <p className={WHY_CLS}>{quick.disabled}</p>}
-					<div className="flex gap-2 justify-center">
+					<div className="flex flex-wrap gap-2 justify-center">
 						{rows.map((r) =>
 							r.step === "pr" && status.pr && prOpen(status) ? null : (
 								<Button

@@ -80,11 +80,15 @@ export function useChanges(agentId: string, mode: ChangesMode) {
 		q.data?.agent === agentId && !(cursor && q.isError)
 			? checkedSummary(agentId, q.data)
 			: undefined;
-	const errorText =
-		q.error instanceof ApiError && q.error.code === "bad_cursor"
-			? "This edit history link has expired."
-			: "Couldn't read this agent's changes.";
-	return { data: summary, isError: q.isError, refetch: q.refetch, errorText };
+	// An expired link cannot work on a retry: the caller offers the latest edits.
+	const expired = q.error instanceof ApiError && q.error.code === "bad_cursor";
+	return {
+		data: summary,
+		isError: q.isError,
+		error: q.error,
+		expired,
+		refetch: q.refetch,
+	};
 }
 
 function peekOptions(agentId: string) {

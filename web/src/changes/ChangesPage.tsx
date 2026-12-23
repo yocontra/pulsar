@@ -1,17 +1,43 @@
 import { useContext, useState } from "react";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
 import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
-import { Btn, Msg } from "../components/ui/kit.tsx";
+import { Btn } from "../components/ui/kit.tsx";
 import { SkeletonText } from "../components/ui/skeleton.tsx";
 import { useSubagent } from "../data/index.ts";
+import { EmptyState, ErrorState, num, plural } from "../ds/index.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { readStorage, writeStorage } from "../lib/storage.ts";
 import { findAgent } from "../lib/store.ts";
-import { AgentBar } from "../mobile/AgentBar.tsx";
-import { IonContent } from "../mobile/ionic.ts";
+import { PageShell } from "../mobile/ui/PageShell.tsx";
 import { PhoneSegmented } from "../mobile/ui/SegmentedControl.tsx";
 import { ChangesCursor, useChanges } from "./data.ts";
+
+type ChangesQuery = ReturnType<typeof useChanges>;
+
+/** A failed load: an expired history link cannot be retried. */
+function LoadFailed({
+	id,
+	q,
+	what,
+}: {
+	id: string;
+	q: ChangesQuery;
+	what: string;
+}) {
+	return q.expired ? (
+		<EmptyState
+			text="This edit history link has expired."
+			action={{
+				label: "Show the latest edits",
+				onClick: () => navigate({ view: "changes", id }, { replace: true }),
+			}}
+		/>
+	) : (
+		<ErrorState what={what} error={q.error} onRetry={() => q.refetch()} />
+	);
+}
+
 import { FileDiff } from "./FileDiff.tsx";
 import { Counts, Dir, FileList, StatusMark } from "./FileList.tsx";
 import { HistoryNav } from "./HistoryNav.tsx";
@@ -58,24 +84,29 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 					/>
 				)}
 				{!id.includes("/sub:") && !s && !q.isError && (
-					<div className="text-[12.5px]" aria-hidden="true">
+					<div
+						className="text-[length:var(--ds-text-footnote)]"
+						aria-hidden="true"
+					>
 						<SkeletonText w={6} />
 					</div>
 				)}
 				{!id.includes("/sub:") && s?.repo && (
-					<p className="cv-branch flex items-center gap-[5px] m-0 min-w-0 text-[12.5px] text-(--ds-text-2) [&_svg]:size-[13px] [&_svg]:flex-none">
-						<span className="font-medium text-foreground">{s.repo}</span>
+					<p className="cv-branch flex items-center gap-[5px] m-0 min-w-0 text-[length:var(--ds-text-footnote)] text-(--ds-text-2)">
+						<span className="font-medium text-foreground ds-ellipsis min-w-0 max-w-[45%]">
+							{s.repo}
+						</span>
 						<span aria-hidden="true">/</span>
-						<span className="font-mono ds-ellipsis">
+						<span className="font-mono ds-ellipsis min-w-0 flex-[0_1_auto]">
 							{s.branch ??
 								(s.head
 									? `Detached at ${s.head.slice(0, 7)}`
 									: "No commits yet")}
 						</span>
 						{s.available && s.total > 0 && (
-							<span className="cv-total inline-flex gap-1.5 text-[12.5px] font-medium text-(--ds-text-2) ds-num">
-								<span className="add">+{s.added}</span>
-								<span className="del">−{s.removed}</span>
+							<span className="cv-total flex-none inline-flex gap-1.5 font-medium text-(--ds-text-2) ds-num">
+								<span className="add">+{num(s.added)}</span>
+								<span className="del">−{num(s.removed)}</span>
 							</span>
 						)}
 					</p>
@@ -85,19 +116,28 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 				<HistoryNav id={id} next={s?.available ? s.nextCursor : undefined} />
 			)}
 			{!s && q.isError && (
-				<Msg cls="cv-empty" role="alert" text={q.errorText} />
-			)}
-			{!s && !q.isError && (
-				<ContentSkeleton
-					layout="rows"
-					rowClass="cv-file"
-					label="Loading changes"
+				<LoadFailed
+					id={id}
+					q={q}
+					what={
+						id.includes("/sub:")
+							? "load the recorded edits"
+							: "load the changes"
+					}
 				/>
 			)}
-			{s && !s.available && <Msg cls="cv-empty" text={unavailableText(s)} />}
+			{!s && !q.isError && (
+				<div className="cv-card">
+					<ContentSkeleton
+						layout="rows"
+						rowClass="cv-file"
+						label="Loading changes"
+					/>
+				</div>
+			)}
+			{s && !s.available && <EmptyState text={unavailableText(s)} />}
 			{s?.available && s.total === 0 && (
-				<Msg
-					cls="cv-empty"
+				<EmptyState
 					text={
 						id.includes("/sub:")
 							? cursor || s.nextCursor
@@ -111,23 +151,25 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 			)}
 			{s?.available && s.files.length > 0 && (
 				<>
-					<FileList
-						files={s.files}
-						label="Changed files"
-						reviewed={review.reviewed}
-						onSelect={(f) =>
-							navigate({
-								view: "changes",
-								id,
-								file: f.path,
-								...(id.includes("/sub:") ? {} : { mode }),
-								cursor,
-							})
-						}
-					/>
+					<div className="cv-card">
+						<FileList
+							files={s.files}
+							label="Changed files"
+							reviewed={review.reviewed}
+							onSelect={(f) =>
+								navigate({
+									view: "changes",
+									id,
+									file: f.path,
+									...(id.includes("/sub:") ? {} : { mode }),
+									cursor,
+								})
+							}
+						/>
+					</div>
 					{s.truncated && (
-						<p className="my-1 mx-3.5 text-[12px] text-[var(--ds-text-2)]">
-							Showing {s.files.length} of {s.total} files.
+						<p className="my-2 mx-4 text-[length:var(--ds-text-footnote)] text-[var(--ds-text-2)]">
+							Showing {num(s.files.length)} of {plural(s.total, "file")}.
 						</p>
 					)}
 				</>
@@ -151,12 +193,11 @@ function FilePage({
 	const cursor = useContext(ChangesCursor);
 	const review = useFileReview(id, mode, cursor);
 	if (!s && q.isError)
-		return <Msg cls="cv-empty" role="alert" text={q.errorText} />;
+		return <LoadFailed id={id} q={q} what="load this diff" />;
 	if (!s) return <ContentSkeleton layout="code" label="Loading diff" />;
 	if (!file)
 		return (
-			<Msg
-				cls="cv-empty"
+			<EmptyState
 				text={
 					cursor
 						? "This file has no recorded edits in this part of the history."
@@ -171,7 +212,7 @@ function FilePage({
 	return (
 		<div className="cv-phone cv-phone-file">
 			<h2 className="cv-section-head">
-				<StatusMark file={file} />
+				<StatusMark file={file} word />
 				<span className="cv-name">
 					{file.oldPath ? (
 						<span className="cv-dir">from {file.oldPath}</span>
@@ -181,9 +222,10 @@ function FilePage({
 				</span>
 				<Counts file={file} />
 			</h2>
-			<div className="flex flex-wrap gap-2 px-3 pb-2 [&_button]:border [&_button]:border-border [&_button]:rounded-lg [&_button]:px-3 [&_button]:py-1.5 [&_button]:bg-card [&_button]:text-foreground">
+			<FileDiff agentId={id} mode={mode} file={file} layout="unified" />
+			<div className="cv-review-bar">
 				<Btn
-					cls=""
+					cls={review.reviewed(file) ? "m-btn gray" : "m-btn"}
 					aria-pressed={review.reviewed(file)}
 					onClick={() => review.toggle(file)}
 				>
@@ -191,7 +233,7 @@ function FilePage({
 				</Btn>
 				{next && (
 					<Btn
-						cls=""
+						cls="m-btn gray"
 						onClick={() =>
 							navigate({ view: "changes", id, file: next.path, mode, cursor })
 						}
@@ -200,7 +242,6 @@ function FilePage({
 					</Btn>
 				)}
 			</div>
-			<FileDiff agentId={id} mode={mode} file={file} layout="unified" />
 		</div>
 	);
 }
@@ -227,38 +268,33 @@ function ChangesPageImpl({
 		...(cursor ? { cursor } : {}),
 	};
 	return (
-		<>
-			<AgentBar
-				route={route}
-				name={
-					file ? splitPath(file).name : isChild ? "Recorded edits" : "Changes"
-				}
-				sub={file && !isChild ? MODE_LABEL[mode] : a?.name}
-				compactBack={false}
-				className="p-sub-header p-changes-header"
-			/>
-			<IonContent className="p-plain">
-				<ChangesCursor.Provider value={cursor}>
-					{isChild && !child.data?.canReadChanges ? (
-						child.isPending ? (
-							<ContentSkeleton layout="code" label="Loading changes" />
-						) : (
-							<Msg
-								cls="cv-empty"
-								text="Recorded edits are unavailable for this subagent."
-							/>
-						)
-					) : file ? (
-						<>
-							{cursor && <HistoryNav id={id} />}
-							<FilePage id={id} mode={mode} path={file} />
-						</>
+		<PageShell
+			title={
+				file ? splitPath(file).name : isChild ? "Recorded edits" : "Changes"
+			}
+			subtitle={file && !isChild ? MODE_LABEL[mode] : a?.name}
+			route={route}
+			large={false}
+			className="p-kit"
+			testId="changes-page"
+		>
+			<ChangesCursor.Provider value={cursor}>
+				{isChild && !child.data?.canReadChanges ? (
+					child.isPending ? (
+						<ContentSkeleton layout="code" label="Loading changes" />
 					) : (
-						<ListPage id={id} mode={mode} />
-					)}
-				</ChangesCursor.Provider>
-			</IonContent>
-		</>
+						<EmptyState text="Recorded edits are unavailable for this subagent." />
+					)
+				) : file ? (
+					<>
+						{cursor && <HistoryNav id={id} />}
+						<FilePage id={id} mode={mode} path={file} />
+					</>
+				) : (
+					<ListPage id={id} mode={mode} />
+				)}
+			</ChangesCursor.Provider>
+		</PageShell>
 	);
 }
 

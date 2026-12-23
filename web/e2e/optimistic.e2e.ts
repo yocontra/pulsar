@@ -131,7 +131,7 @@ test("pending send stays out of chat, Retry/dedup, broadcast retry, Answering…
 		return route.continue();
 	});
 	await page.goto("/#/broadcast?s=name%3Dapparish-auth");
-	await page.getByLabel("Broadcast message").fill("Check revised audience");
+	await page.getByLabel("Message to agents").fill("Check revised audience");
 	await page.locator(".bc-send-btn").click();
 	await page
 		.getByRole("alertdialog", { name: "Confirm send" })
@@ -161,7 +161,9 @@ test("pending send stays out of chat, Retry/dedup, broadcast retry, Answering…
 	await faults(request, {
 		rules: [{ method: "POST", path: "/approvals/", beforeMs: 1200 }],
 	});
-	await card.getByRole("button", { name: /^Yes( · Face ID)?$/ }).click();
+	await card
+		.getByRole("button", { name: /^Yes( · (?:Face ID|Touch ID|passkey))?$/ })
+		.click();
 	await proveInSheet(page);
 	await expect(card.getByRole("status")).toContainText("Answering…");
 	await expect(page.locator(".prompt-outcome")).toContainText("Confirmed by", {

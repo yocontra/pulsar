@@ -19,9 +19,9 @@ test("folder and request filters can be cleared after a miss", async ({
 	await page.goto("/#/needs");
 	const requests = page.getByRole("searchbox", { name: "Filter requests" });
 	await requests.fill("nonexistent-request-123");
-	await expect(page.getByText("No matching requests")).toBeVisible();
+	await expect(page.getByText("No request matches the filter.")).toBeVisible();
 	await requests.clear();
-	await expect(page.getByText("No matching requests")).toHaveCount(0);
+	await expect(page.getByText("No request matches the filter.")).toHaveCount(0);
 });
 
 test("cold search lists recent conversations on phone", async ({ page }) => {

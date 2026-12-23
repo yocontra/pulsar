@@ -26,8 +26,9 @@
 	&.is-ok {
 		color: var(--ds-success-text);
 	}
+	/* A note is not "needs you": neutral, the "!" shape tells it apart. */
 	&.is-note {
-		color: var(--ds-needs-text);
+		color: var(--ds-text-2);
 	}
 	&.is-bad {
 		color: var(--ds-danger-text);
@@ -50,7 +51,7 @@
 		color: var(--ds-success-text);
 	}
 	&.is-notes {
-		color: var(--ds-needs-text);
+		color: var(--ds-text-2);
 	}
 	&.is-problems {
 		color: var(--ds-danger-text);
@@ -67,9 +68,6 @@
 	}
 }
 .diag-desktop {
-	& .diag-upgrade svg {
-		@apply flex-none w-4 h-4 mt-0.5;
-	}
 	& .diag-error {
 		padding: var(--ds-space-2) var(--ds-space-3);
 		@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)];
@@ -95,13 +93,13 @@
 }
 .diag-phone {
 	& .diag-skew {
-		@apply mt-2 rounded-xl;
+		@apply rounded-xl;
 	}
 	& .diag-status {
 		@apply w-[30px] h-[30px];
 	}
 	& .diag-sum-state {
-		@apply text-[15px];
+		font-size: var(--ds-text-secondary);
 	}
 	& :is(.diag-machine-name, .diag-health) {
 		font-size: inherit;
@@ -126,7 +124,7 @@
 		font-size: inherit;
 	}
 	& .diag-upgrade {
-		color: var(--ds-needs-text);
+		color: var(--ds-text-2);
 	}
 	& .diag-error {
 		color: var(--ds-text-2);
@@ -152,8 +150,8 @@ html.k-material
 }
 .diag-overview {
 	display: grid;
-	grid-template-columns: repeat(4, 1fr);
-	gap: 4px;
+	/* Four across; fewer when Larger Text makes the labels wider. */
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.75rem), 1fr));
 	text-align: center;
 	background: var(--ds-surface);
 	padding: 15px 0;
@@ -161,8 +159,13 @@ html.k-material
 	border: 1px solid var(--ds-border);
 	font-size: var(--ds-text-caption);
 	color: var(--ds-text-2);
-	> div + div {
-		border-left: 1px solid var(--ds-border);
+	overflow: hidden;
+	> div {
+		min-width: 0;
+		padding: 4px 2px;
+		overflow-wrap: anywhere;
+		/* A divider on the left; the card edge clips the first of each row. */
+		box-shadow: -1px 0 0 var(--ds-border);
 	}
 	strong {
 		display: block;
@@ -174,9 +177,6 @@ html.k-material
 	}
 	.is-bad strong {
 		color: var(--ds-danger-text);
-	}
-	.is-note strong {
-		color: var(--ds-accent-text);
 	}
 	.is-ok strong {
 		color: var(--ds-success-text);

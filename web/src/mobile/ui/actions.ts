@@ -6,6 +6,10 @@ export interface ActionButton {
 	role?: "destructive" | "cancel";
 	handler?: () => void;
 	disabled?: boolean;
+	/** The current choice: drawn with a check, not a "✓" in the text. */
+	selected?: boolean;
+	/** Why the button is disabled, shown under its text. */
+	why?: string;
 }
 
 export interface ActionsOptions {

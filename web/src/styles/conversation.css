@@ -4,7 +4,9 @@
 		@apply relative flex flex-auto min-h-0 flex-col overflow-hidden bg-[var(--ds-bg)];
 		isolation: isolate;
 		> div:first-child {
-			@apply flex-auto min-h-0 h-full overflow-y-auto overscroll-contain;
+			/* The column never scrolls sideways: wide content (code, diffs, tables)
+			   scrolls inside its own box. */
+			@apply flex-auto min-h-0 h-full overflow-y-auto overflow-x-hidden overscroll-contain;
 			overflow-anchor: none;
 			scrollbar-gutter: stable;
 			scroll-padding-top: calc(var(--ds-conv-inset-top, 0px) + 8px);
@@ -15,7 +17,7 @@
 		}
 	}
 	.ds-column {
-		@apply flex flex-col gap-[var(--ds-space-4)] w-full mx-auto box-border;
+		@apply flex flex-col gap-[var(--ds-space-4)] w-full min-w-0 mx-auto box-border;
 		max-width: calc(var(--ds-measure) + 2 * var(--ds-gutter));
 		padding: calc(var(--ds-conv-inset-top, 0px) + var(--ds-space-6))
 			var(--ds-gutter)
@@ -40,7 +42,8 @@
 		-webkit-backdrop-filter: var(--ds-material-filter);
 		backdrop-filter: var(--ds-material-filter);
 		color: var(--ds-text);
-		font: var(--ds-weight-medium) 13px / 1 var(--ds-font-sans);
+		font:
+			var(--ds-weight-medium) var(--ds-text-secondary) / 1 var(--ds-font-sans);
 		box-shadow:
 			var(--ds-shadow-lg),
 			inset 0 0 0 1px var(--ds-border-strong);
@@ -301,6 +304,8 @@
 
 	.ds-conv {
 		@apply flex flex-col gap-[var(--ds-space-6)] min-w-0 antialiased;
+		/* A long URL, path or token in prose breaks; it does not widen the column. */
+		overflow-wrap: anywhere;
 		color: var(--ds-text);
 		font-family: var(--ds-font-sans);
 		--ds-text-prose: max(16px, 1rem);
@@ -1193,7 +1198,8 @@
 		}
 		.ds-tool-head {
 			@apply grid content-center;
-			grid-template-columns: 28px fit-content(49%) minmax(0, 1fr) auto 14px;
+			/* The icon tile is 1.75rem: a px track lets it grow over the label. */
+			grid-template-columns: 1.75rem fit-content(49%) minmax(0, 1fr) auto 14px;
 			gap: 2px 7px;
 			padding: 9px 11px;
 			> .ds-tool-icon {
@@ -1436,12 +1442,13 @@
 			}
 		}
 		.countdown {
-			@apply ml-auto rounded-full text-[11px] font-semibold normal-case;
+			@apply ml-auto flex-none rounded-full font-semibold normal-case tabular-nums whitespace-nowrap;
 			padding: 2px 8px;
 			border: 1px solid var(--d-line);
 			background: var(--d-raised);
 			color: var(--d-fg-2);
-			font-family: var(--ds-font-mono);
+			font-family: var(--ds-font-sans);
+			font-size: var(--ds-text-footnote);
 			letter-spacing: 0;
 			&.soon {
 				@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
@@ -1456,11 +1463,18 @@
 			@apply text-[12.5px] leading-[19px] text-[var(--d-fg)];
 		}
 		.approval-actions {
-			@apply gap-2 mt-[18px];
+			@apply gap-2 mt-[18px] min-w-0;
+			/* A narrow column wraps the buttons; they never overlap or clip. */
+			.row2 {
+				@apply flex flex-wrap gap-2;
+				.btn {
+					@apply flex-[1_1_9rem] min-w-0;
+				}
+			}
 			.btn {
-				@apply h-9 rounded-[var(--ds-radius-md)] font-semibold justify-center text-[13.5px] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--d-fg)];
+				@apply h-auto min-h-9 py-1 max-w-full whitespace-normal text-center [overflow-wrap:anywhere] rounded-[var(--ds-radius-md)] font-semibold justify-center text-[13.5px] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--d-fg)];
 				&.primary {
-					@apply h-10 border-transparent text-[14px] bg-[var(--ds-primary)];
+					@apply min-h-10 border-transparent text-[14px] bg-[var(--ds-primary)];
 					box-shadow:
 						inset 0 1px 0 rgba(255, 255, 255, 0.2),
 						var(--ds-shadow-xs);
@@ -1475,14 +1489,6 @@
 				&:disabled {
 					opacity: 0.45;
 				}
-			}
-		}
-		.session-rules {
-			margin: 2px 0 0;
-			@apply text-[var(--d-fg-3)] text-[12px];
-			.exact {
-				@apply inline border-0 rounded-[6px] text-[11.5px] bg-[var(--ds-surface-2)];
-				padding: 2px 7px;
 			}
 		}
 		.warn,
@@ -1503,7 +1509,28 @@
 	.d-approval-loading {
 		@apply h-[240px];
 	}
+	/* "Retry" inside a conversation banner: a real target on the phone. */
+	.conv-retry {
+		@apply inline-flex items-center;
+		min-height: var(--ds-hit);
+	}
+	.conv-missing {
+		@apply self-center;
+	}
 	.prompt-inline--phone {
+		.exact {
+			font-size: var(--ds-text-code);
+			line-height: var(--ds-text-code-lh);
+		}
+		.warn,
+		[role="note"] {
+			font-size: var(--ds-text-secondary);
+			line-height: var(--ds-text-secondary-lh);
+		}
+		.approval-card > p.muted.small {
+			font-size: var(--ds-text-footnote);
+			line-height: var(--ds-text-footnote-lh);
+		}
 		.approval-card {
 			padding: 14px 16px;
 			@apply text-[length:var(--ds-text-body)];
@@ -1519,8 +1546,12 @@
 				@apply min-h-[50px] bg-[var(--ds-primary)] text-[var(--ds-on-primary)];
 			}
 		}
+		.m-ap-actions {
+			@apply min-w-0;
+		}
 		.ix-actions {
-			@apply grid grid-cols-2;
+			@apply grid;
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
 			.m-btn {
 				@apply min-h-[44px];
 			}
@@ -1528,6 +1559,28 @@
 		.ix-plan-choices {
 			@apply grid-cols-1;
 		}
+	}
+	/* The effect of the session button: above the buttons, at body size
+	   (desktop card, phone card and phone sheet). */
+	.approval-card .ap-effect {
+		@apply m-0 min-w-0 text-left text-[var(--ds-text-2)] text-[length:var(--ds-text-body)] leading-[var(--ds-text-body-lh)] [overflow-wrap:anywhere];
+		.exact {
+			@apply inline border-0 rounded-[6px] shadow-none bg-[var(--ds-surface-2)] text-[var(--ds-text)] text-[length:var(--ds-text-code)] leading-[inherit] whitespace-pre-wrap [overflow-wrap:anywhere];
+			padding: 1px 6px;
+			box-decoration-break: clone;
+			-webkit-box-decoration-break: clone;
+		}
+	}
+	/* The phone button row wraps at Larger Text or in a narrow column; a single
+	   button takes the full row. */
+	.approval-card .m-ap-row {
+		@apply flex flex-wrap min-w-0;
+		> .m-btn {
+			@apply flex-[1_1_8rem] min-w-0 max-w-full whitespace-normal text-center [overflow-wrap:anywhere];
+		}
+	}
+	.approval-card .m-btn.wide {
+		@apply min-w-0 max-w-full whitespace-normal text-center [overflow-wrap:anywhere];
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.ds-turn,
@@ -1612,10 +1665,14 @@
 		background: var(--ds-surface);
 		box-shadow: inset 0 0 0 1px var(--ds-border);
 		font-size: var(--ds-text-body);
+		min-width: 0;
+		overflow-wrap: anywhere;
 		> div {
 			display: flex;
+			flex-wrap: wrap;
 			align-items: center;
 			justify-content: space-between;
+			gap: 2px 8px;
 			margin-bottom: 8px;
 		}
 		> div span {
@@ -1630,8 +1687,12 @@
 			display: flex;
 			gap: 9px;
 			align-items: flex-start;
+			min-width: 0;
 			padding: 4px 0;
 			margin: 0;
+			> :not(svg) {
+				min-width: 0;
+			}
 		}
 		svg {
 			width: 17px;
@@ -1714,7 +1775,7 @@
 		}
 	}
 	[data-streamdown="mermaid-block"] {
-		@apply relative gap-0 p-0 border-0 overflow-hidden rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface)];
+		@apply relative gap-0 p-0 border-0 min-w-0 max-w-full overflow-hidden rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface)];
 		margin: 0 0 0.9em;
 		box-shadow: inset 0 0 0 1px var(--ds-code-border);
 		> div:first-child {
@@ -1726,7 +1787,9 @@
 				@apply m-0 text-[0px] normal-case;
 				&::after {
 					content: "Diagram";
-					font: var(--ds-weight-medium) 12px / 1 var(--ds-font-sans);
+					font:
+						var(--ds-weight-medium) var(--ds-text-caption) / 1
+						var(--ds-font-sans);
 					color: var(--ds-text-3);
 				}
 			}

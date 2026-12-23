@@ -1,7 +1,7 @@
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { observer } from "../lib/signals.ts";
 import { LinkRow, RowIcon } from "../mobile/ui/rows.tsx";
-import { proveStatus } from "./ProveNav.tsx";
+import { PROVE_TITLE, proveStatus } from "./ProveNav.tsx";
 import { proveHuman } from "./state.ts";
 
 function PhoneRowImpl() {
@@ -9,13 +9,13 @@ function PhoneRowImpl() {
 	return (
 		<LinkRow
 			icon={
-				<RowIcon tone={s.ok ? "green" : "orange"}>
+				<RowIcon tone={s.ok ? "green" : "gray"}>
 					{s.ok ? <ShieldCheckIcon /> : <ShieldAlertIcon />}
 				</RowIcon>
 			}
-			title="Prove Human"
-			after={s.ok ? "Proven" : "Not Proven"}
-			label={`Prove Human: ${s.text}`}
+			title={PROVE_TITLE}
+			after={s.ok ? "Confirmed" : "Not confirmed"}
+			label={`${PROVE_TITLE}: ${s.text}`}
 			onClick={() => void proveHuman("manual")}
 			setting="prove-human"
 		/>

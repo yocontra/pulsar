@@ -40,20 +40,20 @@ function WelcomeCardImpl() {
 			data-welcome-card
 		>
 			<div className="flex items-start justify-between gap-3">
-				<div className="flex items-start gap-3">
+				<div className="flex items-start gap-3 min-w-0">
 					<span
-						className="inline-flex items-center justify-center size-[34px] rounded-[10px] bg-[color-mix(in_srgb,var(--d-accent)_14%,transparent)] text-[var(--d-accent)] shrink-0 [&>svg]:size-[18px]"
+						className="inline-flex items-center justify-center size-[34px] rounded-[10px] bg-[color-mix(in_srgb,var(--ds-primary)_14%,transparent)] text-[var(--ds-primary)] shrink-0 [&>svg]:size-[18px]"
 						aria-hidden="true"
 					>
 						<SparklesIcon />
 					</span>
-					<div>
+					<div className="min-w-0">
 						<h2 className="m-0 text-[15px] font-semibold text-[var(--d-fg)]">
 							Welcome to Pulsar
 						</h2>
 						<p className="mt-[3px] mb-0 text-[13px] text-[var(--d-fg-2)]">
-							Coordinate agents across machines, rooms, lanes, and live
-							approvals from one deck.
+							See your agents on every machine. Use groups, tasks and approvals
+							from one place.
 						</p>
 					</div>
 				</div>
@@ -90,11 +90,11 @@ function WelcomeCardImpl() {
 				{can("launch") && (
 					<button
 						type="button"
-						className="d-btn sm primary"
+						className="d-btn sm"
 						onClick={() => openDraft()}
 					>
 						<SquarePenIcon aria-hidden="true" />
-						Start a session
+						New agent
 					</button>
 				)}
 				<button

@@ -8,7 +8,7 @@ test("editing a broadcast retires its confirmation and late recipient check", as
 		`/#/broadcast?s=${encodeURIComponent("project=apparish machine=studio")}`,
 	);
 	const [body, send, confirm] = [
-		page.getByLabel("Broadcast message"),
+		page.getByLabel("Message to agents"),
 		page.locator(".bc-send-btn"),
 		page.getByRole("alertdialog", { name: "Confirm send" }),
 	];
@@ -74,7 +74,7 @@ test("saved broadcast pages recipients, persists selection across reload, and op
 	page.on("request", (req) => {
 		if (req.method() === "POST" && req.url().endsWith("/send")) sent++;
 	});
-	await page.route("**/messages/report-one/receipts*", (route) => {
+	await page.route("**/messages/report-routed/receipts*", (route) => {
 		const cursor = new URL(route.request().url()).searchParams.get("cursor");
 		cursors.push(cursor);
 		const row = cursor
@@ -93,7 +93,7 @@ test("saved broadcast pages recipients, persists selection across reload, and op
 				};
 		return route.fulfill({
 			json: {
-				message: { id: "report-one", body: "Review the migration" },
+				message: { id: "report-routed", body: "Review the migration" },
 				total: 2,
 				totals: { replied: 1, held: 1 },
 				items: [row],
@@ -102,21 +102,20 @@ test("saved broadcast pages recipients, persists selection across reload, and op
 			},
 		});
 	});
-	await page.goto("/#/broadcast-results/report-one");
+	await page.goto("/#/broadcast-results/report-routed");
 	await expect(
 		page.getByText("Review the migration", { exact: true }),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Load more recipients" }).click();
+	await page.getByRole("button", { name: "Load more" }).click();
 	const billing = page.getByRole("checkbox", { name: /Billing/ });
-	const replies = page.getByRole("button", { name: "Replies only" });
-	await replies.click();
+	await page.getByRole("radio", { name: /^Replies/ }).click();
 	await expect(billing).toHaveCount(0);
 	await expect(page.getByText("Verified the migration")).toBeVisible();
-	await replies.click();
+	await page.getByRole("radio", { name: /^All/ }).click();
 	await billing.check();
 	expect(cursors).toContain("page-two");
 	await page.reload();
-	await page.getByRole("button", { name: "Load more recipients" }).click();
+	await page.getByRole("button", { name: "Load more" }).click();
 	await expect(billing).toBeChecked();
 	await expectNoHorizontalOverflow(page);
 	await page.getByRole("button", { name: "Write follow-up to 1" }).click();
@@ -131,7 +130,7 @@ test("saved broadcast pages recipients, persists selection across reload, and op
 	expect(sent).toBe(0);
 
 	await page.goto("/#/broadcast?s=name%3Dapparish-auth");
-	await page.getByLabel("Broadcast message").fill("Check the receipt report");
+	await page.getByLabel("Message to agents").fill("Check the receipt report");
 	await page.getByRole("button", { name: /^Send to 1/ }).click();
 	await page
 		.getByRole("link", { name: "View recipients and follow up" })
@@ -143,4 +142,34 @@ test("saved broadcast pages recipients, persists selection across reload, and op
 	await expect(
 		page.getByText("Check the receipt report", { exact: true }),
 	).toBeVisible();
+});
+
+test("a message that is gone offers a new message, not a retry", async ({
+	page,
+	errors,
+}) => {
+	await page.route("**/messages/gone-one/receipts*", (route) =>
+		route.fulfill({
+			status: 404,
+			json: { error: { code: "not_found", message: "message not found" } },
+		}),
+	);
+	await page.goto("/#/broadcast-results/gone-one");
+	await expect(
+		page.getByText("This message is no longer available."),
+	).toBeVisible();
+	await expect(page.getByRole("link", { name: "New message" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+	// The 404 this test serves is the only console error allowed here.
+	expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+	errors.length = 0;
+});
+
+test("the phone sheet does not show the filter text", async ({ page }) => {
+	await page.goto(`/#/broadcast?s=${encodeURIComponent("project=apparish")}`);
+	await expect(page.getByTestId("match-count")).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Edit filter as text" }),
+	).toHaveCount(isPhone() ? 0 : 1);
+	await expectNoHorizontalOverflow(page);
 });

@@ -1,19 +1,25 @@
 import { Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
-import { errorText } from "../../api/client.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../../components/ui/kit.tsx";
+import { ErrorState } from "../../ds/index.ts";
 import "./control.css";
+
+/** A failed load: the thrown value, and what completes "Couldn't …". */
+export interface LoadError {
+	err: unknown;
+	what: string;
+}
 
 export function useAsyncLoad<T>(
 	fetcher: (signal?: AbortSignal) => Promise<T>,
 	deps: readonly unknown[],
-	fallbackError: string,
+	/** Completes "Couldn't …" in the error text. */
+	what: string,
 ) {
 	const [data, setData] = useState<T | null>(null);
 	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<LoadError | null>(null);
 
 	const load = useCallback((signal?: AbortSignal) => {
 		setLoading(true);
@@ -23,7 +29,7 @@ export function useAsyncLoad<T>(
 				if (!signal?.aborted) setData(res);
 			})
 			.catch((err) => {
-				if (!signal?.aborted) setError(errorText(err, fallbackError));
+				if (!signal?.aborted) setError({ err, what });
 			})
 			.finally(() => {
 				if (!signal?.aborted) setLoading(false);
@@ -86,7 +92,7 @@ export const CTRL_CARD =
 export const CTRL_PROFILE_CARD = `${CTRL_CARD} bg-card`;
 export const CTRL_TOP = "flex items-center justify-between gap-2 min-w-0";
 export const CTRL_CMD =
-	"m-0 px-2 py-[5px] rounded-[var(--ds-radius-sm)] bg-[var(--ds-code-bg)] border border-[var(--ds-code-border)] text-[var(--ds-text-2)] font-mono text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] overflow-x-auto whitespace-nowrap";
+	"m-0 min-w-0 max-w-full px-2 py-[5px] rounded-[var(--ds-radius-sm)] bg-[var(--ds-code-bg)] border border-[var(--ds-code-border)] text-[var(--ds-text-2)] font-mono text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] overflow-x-auto whitespace-nowrap";
 export const CTRL_FIELD_ROW = "grid grid-cols-2 max-[480px]:grid-cols-1 gap-3";
 export const CTRL_EMPTY =
 	"ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl";
@@ -101,7 +107,7 @@ export function CtrlGate({
 	children,
 }: {
 	loading: boolean;
-	error: string | null;
+	error: LoadError | null;
 	empty: boolean;
 	loadingText: string;
 	emptyText: string;
@@ -111,16 +117,7 @@ export function CtrlGate({
 	if (loading) return <ContentSkeleton label={loadingText} />;
 	if (error)
 		return (
-			<div className="ds-stack gap-3">
-				<p className="ds-alert" role="alert">
-					{error}
-				</p>
-				<div className="ds-row justify-end flex-wrap pt-1">
-					<Btn cls="ds-btn" onClick={reload}>
-						Retry
-					</Btn>
-				</div>
-			</div>
+			<ErrorState inline what={error.what} error={error.err} onRetry={reload} />
 		);
 	if (empty) return <p className={CTRL_EMPTY}>{emptyText}</p>;
 	return <>{children}</>;
@@ -140,8 +137,8 @@ export function SwitchRow({
 	onChange: (checked: boolean) => void;
 }) {
 	return (
-		<label className="flex items-center justify-between gap-3 px-3 py-2 rounded-[var(--ds-radius-md)] bg-muted border border-border min-h-[44px] cursor-pointer">
-			<span className="ds-stack gap-0.5">
+		<label className="flex min-w-0 items-center justify-between gap-3 px-3 py-2 rounded-[var(--ds-radius-md)] bg-muted border border-border min-h-[44px] cursor-pointer">
+			<span className="ds-stack min-w-0 gap-0.5 [overflow-wrap:anywhere]">
 				<span className="text-[length:var(--ds-text-body)] font-medium text-[var(--ds-text)]">
 					{title}
 				</span>

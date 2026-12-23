@@ -3,11 +3,16 @@ import { Popover } from "radix-ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AgentRow, GitPrReview } from "../../api/types.ts";
 import { FileList } from "../../changes/FileList.tsx";
+import {
+	EmptyState,
+	PageHeader,
+	plural,
+	SegmentedControl,
+} from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { findAgent } from "../../lib/store.ts";
-import { checksSummary } from "../git/PrCard.tsx";
 import { asChanged, openThreads, useReview } from "./data.ts";
 import {
 	type ReviewTarget,
@@ -18,12 +23,13 @@ import {
 	Checks,
 	EMPTY_REVIEW_DRAFT,
 	FileReview,
-	noPrText,
 	PrFileHead,
 	PrHead,
+	REVIEW_TAB_LABEL,
 	REVIEW_TABS,
 	type ReviewDraft,
 	ReviewForm,
+	ReviewMissing,
 	type ReviewTab,
 	Summary,
 	ThreadsTruncated,
@@ -32,6 +38,11 @@ import { ReviewNavigation, UnanchoredDrafts } from "./ReviewNavigation.tsx";
 import "../../changes/changes.css";
 import "../git/git.css";
 import "./prreview.css";
+
+const LAYOUTS = [
+	{ value: "split", label: "Split" },
+	{ value: "unified", label: "Unified" },
+] as const;
 
 function WhenNear({ children }: { children: ReactNode }) {
 	const ref = useRef<HTMLDivElement | null>(null);
@@ -65,17 +76,13 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 			?.scrollIntoView({ block: "start" });
 	};
 	if (!r.files.length)
-		return (
-			<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">
-				{r.message ?? "No files changed."}
-			</p>
-		);
+		return <EmptyState text={r.message ?? "No files changed."} />;
 	return (
 		<>
 			<ThreadsTruncated r={r} />
-			<div className="grid grid-cols-[minmax(200px,260px)_minmax(0,1fr)] items-start min-h-0">
+			<div className="prv-files grid grid-cols-[minmax(180px,260px)_minmax(0,1fr)] items-start min-h-0 min-w-0">
 				<nav
-					className="prv-files-nav sticky top-0 max-h-[calc(100vh-140px)] overflow-auto py-2 border-r border-[var(--ds-border)]"
+					className="prv-files-nav sticky top-0 max-h-[calc(100vh-140px)] min-w-0 overflow-x-hidden overflow-y-auto py-2 border-r border-[var(--ds-border)]"
 					aria-label="Files"
 				>
 					<FileList
@@ -86,28 +93,20 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 						onSelect={(f) => go({ path: f.path })}
 					/>
 					{r.truncated && (
-						<p className="my-1 mx-3.5 text-[12px] text-[var(--ds-text-2)]">
-							Showing the first {r.files.length} files.
+						<p className="my-1 mx-3.5 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
+							Showing the first {plural(r.files.length, "file")}.
 						</p>
 					)}
 				</nav>
 				<div className="grid gap-4 px-4 pt-3 pb-10 min-w-0" ref={pane}>
-					<div className="sticky top-0 z-[2] py-1.5 bg-[var(--ds-bg)] flex flex-wrap justify-between gap-1.5">
+					<div className="sticky top-0 z-[2] py-1.5 bg-[var(--ds-bg)] flex flex-wrap items-center justify-between gap-1.5 min-w-0">
 						<ReviewNavigation r={r} current={current} go={go} />
-						<div className="cv-modes" role="radiogroup" aria-label="Layout">
-							{(["split", "unified"] as const).map((l) => (
-								<button
-									key={l}
-									type="button"
-									role="radio"
-									aria-checked={layout === l}
-									className={`cv-mode${layout === l ? " on" : ""}`}
-									onClick={() => setLayout(l)}
-								>
-									{l === "split" ? "Split" : "Unified"}
-								</button>
-							))}
-						</div>
+						<SegmentedControl
+							label="Layout"
+							value={layout}
+							options={LAYOUTS}
+							onChange={setLayout}
+						/>
 					</div>
 					{r.files.map((f) => {
 						const open = openThreads(r.threads, f.path);
@@ -118,13 +117,13 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 								data-file={f.path}
 								aria-label={f.path}
 							>
-								<h3 className="prv-file-head flex items-center gap-2 m-0 px-3 py-2 bg-[var(--ds-surface-2)] border-b border-[var(--ds-border)] text-[13px] font-medium">
+								<h3 className="prv-file-head flex items-center gap-2 min-w-0 m-0 px-3 py-2 bg-[var(--ds-surface-2)] border-b border-[var(--ds-border)] text-[length:var(--ds-text-secondary)] font-medium">
 									<PrFileHead
 										f={f}
 										showBase
 										extra={
 											open > 0 && (
-												<span className="text-[var(--ds-needs-text)] text-[11.5px] whitespace-nowrap">
+												<span className="flex-none text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] whitespace-nowrap">
 													{open} open
 												</span>
 											)
@@ -198,87 +197,60 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 			? (params.t as ReviewTab)
 			: "summary",
 	);
-	const back = (
-		<button
-			type="button"
-			className="d-btn ghost sm"
-			onClick={() => navigate({ view: "agent", id: arg })}
-		>
-			<ArrowLeftIcon aria-hidden="true" />
-			{agent?.name ?? "Back"}
-		</button>
-	);
+	const toAgent = () => navigate({ view: "agent", id: arg });
 	if (!agent || !r?.pr)
 		return (
 			<main className="prv-page ds-page" aria-label="Pull request review">
-				<header className="flex items-start gap-3 px-5 py-3 border-b border-border [&>.prv-title]:flex-1 [&>.prv-title]:min-w-0">
-					{back}
-				</header>
-				<p
-					className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]"
-					role="status"
-				>
-					{agent ? noPrText(r, q.error) : "This agent is gone."}
-				</p>
+				<PageHeader
+					title="Pull request"
+					subtitle={agent?.name}
+					onBack={agent ? toAgent : undefined}
+					backLabel={agent ? `Back to ${agent.name}` : "Back"}
+				/>
+				<div className="w-full max-w-[880px] mx-auto px-5 py-4 min-w-0">
+					<ReviewMissing
+						agent={agent}
+						r={r}
+						error={q.error}
+						onRetry={() => q.refetch()}
+						onBack={toAgent}
+					/>
+				</div>
 			</main>
 		);
-	const open = openThreads(r.threads);
-	const sum = checksSummary(r.checks);
-	const label: Record<ReviewTab, ReactNode> = {
-		summary: "Summary",
-		files: (
-			<>
-				Files{" "}
-				<span className="text-[11.5px] text-[var(--ds-text-2)] ds-num">
-					{r.files.length}
-				</span>
-				{(open > 0 || r.threadsTruncated) && (
-					<span className="text-[11.5px] text-[var(--ds-needs-text)] ds-num">
-						{open}
-						{r.threadsTruncated ? "+" : ""} open
-					</span>
-				)}
-			</>
-		),
-		checks: (
-			<>
-				Checks <span className={`g-sum ${sum.tone}`}>{sum.text}</span>
-			</>
-		),
-	};
 	return (
 		<main className="prv-page ds-page" aria-label="Pull request review">
-			<header className="flex items-start gap-3 px-5 py-3 border-b border-border [&>.prv-title]:flex-1 [&>.prv-title]:min-w-0">
-				{back}
+			<header className="flex flex-wrap items-start gap-x-3 gap-y-2 px-5 py-3 border-b border-border [&>.prv-title]:flex-[1_1_16rem] [&>.prv-title]:min-w-0">
+				<button
+					type="button"
+					className="d-btn ghost sm max-w-[14rem] min-w-0"
+					aria-label={`Back to ${agent.name}`}
+					onClick={toAgent}
+				>
+					<ArrowLeftIcon aria-hidden="true" />
+					<span className="ds-ellipsis">{agent.name}</span>
+				</button>
 				<PrHead r={r} />
 				<SubmitReview key={`${agent.id}:${r.pr.url}`} agent={agent} r={r} />
 			</header>
 			<UnanchoredDrafts r={r} />
-			<div
-				className="flex gap-1 px-5 border-b border-border"
-				role="tablist"
-				aria-label="Review"
-			>
-				{REVIEW_TABS.map((t) => (
-					<button
-						key={t}
-						type="button"
-						role="tab"
-						id={`prv-tab-${t}`}
-						aria-selected={tab === t}
-						aria-controls="prv-panel"
-						className={`prv-tab${tab === t ? " on" : ""}`}
-						onClick={() => setTab(t)}
-					>
-						{label[t]}
-					</button>
-				))}
+			<div className="px-5 py-2 border-b border-border min-w-0">
+				<SegmentedControl
+					label="Review"
+					kind="tabs"
+					value={tab}
+					options={REVIEW_TABS.map((t) => ({
+						value: t,
+						label: REVIEW_TAB_LABEL[t],
+						...(t === "files" ? { count: r.files.length } : {}),
+					}))}
+					onChange={setTab}
+				/>
 			</div>
 			<section
-				id="prv-panel"
 				role="tabpanel"
-				aria-labelledby={`prv-tab-${tab}`}
-				className={`prv-panel ${tab} min-w-0${tab === "summary" || tab === "checks" ? " px-5 py-4 max-w-[860px]" : ""}`}
+				aria-label={REVIEW_TAB_LABEL[tab]}
+				className={`prv-panel ${tab} min-w-0${tab === "summary" || tab === "checks" ? " w-full max-w-[880px] mx-auto px-5 py-4" : ""}`}
 			>
 				{tab === "summary" && (
 					<Summary

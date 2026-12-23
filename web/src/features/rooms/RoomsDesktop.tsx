@@ -1,7 +1,7 @@
 import { MessagesSquareIcon } from "lucide-react";
 import { Layer } from "../../components/desktop/Layer.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { plural } from "../../ds/index.ts";
+import { ErrorState, plural } from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
@@ -28,7 +28,7 @@ export const RoomsDesktop = observer(function RoomsDesktop({
 	return (
 		<main className="rooms-page ds-page overflow-hidden" aria-label="Groups">
 			<header className="flex-none flex flex-col gap-2 px-4 py-3 border-b border-[var(--ds-border)] bg-[var(--ds-surface)] min-w-0">
-				<div className="rooms-head-top flex items-center justify-between gap-3 flex-wrap">
+				<div className="rooms-head-top flex items-center justify-between gap-3 flex-wrap min-w-0">
 					<div className="flex items-center gap-2 min-w-0">
 						<h1 className="m-0 text-[length:var(--ds-text-title2)] leading-[1.25] font-semibold tracking-[var(--ds-tracking-title)] text-[var(--ds-text)]">
 							Groups
@@ -61,11 +61,14 @@ export const RoomsDesktop = observer(function RoomsDesktop({
 						activeSlug={data.activeSlug}
 						onOpen={openRoom}
 						onCreate={() => data.setModal("create")}
+						onRetry={data.retryRooms}
+						filtered={data.filtered}
+						onShowAll={data.showAll}
 					/>
 				</section>
 
 				<section
-					className="ds-stack flex-1 min-h-0 bg-[var(--ds-bg)]"
+					className="ds-stack flex-1 min-h-0 min-w-0 bg-[var(--ds-bg)]"
 					aria-label="Selected group"
 				>
 					{!data.activeSlug ? (
@@ -77,11 +80,13 @@ export const RoomsDesktop = observer(function RoomsDesktop({
 							<p>Share messages and tasks with several agents.</p>
 						</div>
 					) : data.loadingDetail && !data.detail ? (
-						<ContentSkeleton label="Loading room" layout="messages" />
+						<ContentSkeleton label="Loading group" layout="messages" />
 					) : data.detailError ? (
-						<p className="ds-alert" role="alert">
-							{data.detailError}
-						</p>
+						<ErrorState
+							what="open this group"
+							error={data.detailError}
+							onRetry={data.retryDetail}
+						/>
 					) : data.detail ? (
 						<RoomWorkspace
 							detail={data.detail}

@@ -115,10 +115,14 @@ export function useUsageMetrics(
 		[report, rows, filters],
 	);
 	const harnesses = useMemo(() => byHarness(rows, metric), [rows, metric]);
-	const chart = useMemo(
-		() => series(report, rows, metric),
-		[report, rows, metric],
-	);
+	// A harness with no price has no cost to draw: its flat line at $0 reads
+	// as a second axis. The harness list shows it as "No price".
+	const chart = useMemo(() => {
+		const all = series(report, rows, metric);
+		if (metric !== "cost") return all;
+		const priced = new Set(harnesses.filter((h) => h.priced).map((h) => h.key));
+		return { ...all, series: all.series.filter((s) => priced.has(s.key)) };
+	}, [report, rows, metric, harnesses]);
 	const fmt = metric === "cost" ? money : compact;
 	const errors = report.machines.filter(
 		(m) => m.error && (!filters.machine || filters.machine === m.id),

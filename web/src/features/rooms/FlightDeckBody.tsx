@@ -1,18 +1,21 @@
 import { RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorText, request } from "../../api/client.ts";
+import { api, request } from "../../api/client.ts";
 import type {
+	AgentRow,
 	LaneDetail,
 	LaneSummary,
+	RoomSummary,
 	ScheduleInfo,
 	WorkflowInfo,
 	WorkflowRunInfo,
 } from "../../api/types.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { apiErrorText, ErrorState } from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
-import { flightDeckVersion, showToast } from "../../lib/store.ts";
+import { can, flightDeckVersion, showToast } from "../../lib/store.ts";
 import "./flightdeck.css";
 import { LanesTab } from "./LanesTab.tsx";
 import { SchedulesTab } from "./SchedulesTab.tsx";
@@ -28,7 +31,10 @@ export function useFlightDeckAction(
 	return async <T,>(
 		run: () => Promise<T>,
 		okMsg: string | ((res: T) => string),
-		failMsg: string,
+		// Completes "Couldn't …".
+		what: string,
+		// A full sentence for an error this action knows, or nothing.
+		known?: (e: unknown) => string | undefined,
 	): Promise<T | undefined> => {
 		if (busy) return undefined;
 		setBusy(true);
@@ -39,7 +45,7 @@ export function useFlightDeckAction(
 			return res;
 		} catch (e) {
 			if ((e as { name?: string })?.name !== "ProveCancelled")
-				showToast(errorText(e, failMsg), "warn");
+				showToast(known?.(e) ?? apiErrorText(e, what), "warn");
 			return undefined;
 		} finally {
 			setBusy(false);
@@ -77,8 +83,29 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 	const [loading, setLoading] = useState(true);
 	const [repeat, setRepeat] = useState<string>();
 	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<unknown>(null);
+	const [groups, setGroups] = useState<RoomSummary[]>([]);
 	const generation = useRef(0);
+
+	const [agents, setAgents] = useState<AgentRow[]>([]);
+	const [taskLists, setTaskLists] = useState<LaneSummary[]>([]);
+
+	// Names for headings and pickers, so that no address shows. A failure
+	// here leaves a picker shorter; the page still works.
+	useEffect(() => {
+		let alive = true;
+		const load = <T,>(run: Promise<{ items: T[] }>, set: (v: T[]) => void) =>
+			run.then((res) => alive && set(res.items)).catch(() => {});
+		if (can("rooms")) void load(api.rooms(false), setGroups);
+		if (!tasks) {
+			void load(api.agents({ limit: 80 }), setAgents);
+			void load(request<{ items: LaneSummary[] }>("/lanes"), setTaskLists);
+		}
+		return () => {
+			alive = false;
+		};
+	}, [tasks]);
+	const groupTitle = groups.find((g) => g.slug === group)?.title;
 
 	const loadAll = useCallback(async () => {
 		const requestId = ++generation.current;
@@ -90,7 +117,7 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 					request<{ items: WorkflowRunInfo[] }>("/workflows/runs"),
 				]);
 				if (requestId !== generation.current) return;
-				setFailed(false);
+				setFailed(null);
 				setSchedules(sRes.items);
 				setWorkflows(wRes.items);
 				setWfRuns(wrRes.items);
@@ -98,7 +125,7 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 			}
 			const { items } = await request<{ items: LaneSummary[] }>("/lanes");
 			if (requestId !== generation.current) return;
-			setFailed(false);
+			setFailed(null);
 			const lists = group ? items.filter((l) => l.roomSlug === group) : items;
 			setLanes(lists);
 			const cur = activeSlugRef.current;
@@ -122,8 +149,7 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 			}
 		} catch (e) {
 			if (requestId === generation.current) {
-				setFailed(true);
-				showToast(errorText(e, "Could not load this view."), "warn");
+				setFailed(e ?? true);
 			}
 		} finally {
 			if (requestId === generation.current) setLoading(false);
@@ -139,13 +165,19 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 		<div
 			className={
 				mobile
-					? "fd-phone-body p-3 ds-stack gap-3"
-					: "flex-1 min-h-0 overflow-auto p-4 ds-stack gap-3"
+					? "fd-phone-body p-3 ds-stack gap-3 min-w-0"
+					: "fd-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-4 ds-stack gap-3"
 			}
 		>
-			<div className="flex items-center justify-between gap-2 flex-wrap">
+			<div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
 				{tasks ? (
-					<strong>{group ? `Tasks for ${group}` : "Task lists"}</strong>
+					<strong className="min-w-0 [overflow-wrap:anywhere]">
+						{group
+							? groupTitle
+								? `Tasks for ${groupTitle}`
+								: "Tasks for this group"
+							: "Task lists"}
+					</strong>
 				) : (
 					<div
 						className="fd-tabs flex items-center gap-1 flex-wrap"
@@ -202,12 +234,15 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 			{loading ? (
 				<ContentSkeleton label={`Loading ${title}`} rowClass="fd-card" />
 			) : failed ? (
-				<p className="ds-alert" role="alert">
-					Could not load {title.toLowerCase()}. Use Refresh to retry.
-				</p>
+				<ErrorState
+					what={`load ${title.toLowerCase()}`}
+					error={failed}
+					onRetry={loadAll}
+				/>
 			) : tab === "lanes" ? (
 				<LanesTab
 					group={group}
+					groups={groups}
 					lanes={lanes}
 					activeSlug={activeSlug}
 					detail={detail}
@@ -222,6 +257,10 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 				<SchedulesTab
 					workflow={repeat}
 					schedules={schedules}
+					workflows={workflows}
+					groups={groups}
+					agents={agents}
+					taskLists={taskLists}
 					busy={busy}
 					setBusy={setBusy}
 					loadAll={loadAll}
@@ -252,7 +291,7 @@ export const FlightDeckDesktop = observer(function FlightDeckDesktop({
 			: "Tasks";
 	return (
 		<main className="ds-page fd-page overflow-hidden" aria-label={title}>
-			<header className="flex-none ds-stack gap-2 px-4 py-3 border-b border-[var(--ds-border)] bg-[var(--ds-surface)]">
+			<header className="flex-none ds-stack gap-2 min-w-0 px-4 py-3 border-b border-[var(--ds-border)] bg-[var(--ds-surface)]">
 				<div className="fd-head-top flex items-center justify-between gap-2 flex-wrap">
 					<h1 className="m-0 text-[length:var(--ds-text-title2)] leading-[1.25] font-semibold tracking-[var(--ds-tracking-title)]">
 						{title}

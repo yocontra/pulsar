@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errorText } from "../../api/client.ts";
+import { api } from "../../api/client.ts";
 import type { AgentRow, RoomKind, RoomRole } from "../../api/types.ts";
 import { queryClient } from "../../data/runtime.ts";
 import { navigate } from "../../lib/router.ts";
@@ -36,6 +36,10 @@ export const ROLES: RoomRole[] = [
 	"monitor",
 ];
 
+/** Fetched agents plus the ones the app already knows, for pickers. */
+export const knownAgents = (fetched: AgentRow[] = []) =>
+	collectKnownAgents(fetched);
+
 function collectKnownAgents(fetched: AgentRow[]): AgentRow[] {
 	const byId = new Map<string, AgentRow>();
 	for (const a of fetched) byId.set(a.id, a);
@@ -65,10 +69,7 @@ export function useRoomsData(
 	);
 	const rooms = list.data?.items ?? [];
 	const loadingRooms = list.isPending;
-	const roomsError =
-		list.error && !list.data
-			? errorText(list.error, "Could not load rooms.")
-			: null;
+	const roomsError = list.error && !list.data ? list.error : null;
 	const [liveAgents, setLiveAgents] = useState<AgentRow[]>([]);
 	const [modal, setModal] = useState<ModalMode | null>(() => {
 		const a = params.action;
@@ -129,10 +130,7 @@ export function useRoomsData(
 	);
 	const detail = room.data ?? null;
 	const loadingDetail = !!activeSlug && room.isPending;
-	const detailError =
-		room.error && !room.data
-			? errorText(room.error, `Could not load room:${activeSlug}.`)
-			: null;
+	const detailError = room.error && !room.data ? room.error : null;
 	const agents = useMemo(() => collectKnownAgents(liveAgents), [liveAgents]);
 	const refreshNow = useCallback(async (slug?: string) => {
 		await Promise.all([
@@ -153,10 +151,14 @@ export function useRoomsData(
 		filteredRooms,
 		loadingRooms,
 		roomsError,
+		retryRooms: () => list.refetch(),
+		filtered: rooms.length > filteredRooms.length,
+		showAll: () => setKindFilter("all"),
 		activeSlug,
 		detail,
 		loadingDetail,
 		detailError,
+		retryDetail: () => room.refetch(),
 		agents,
 		modal,
 		setModal,

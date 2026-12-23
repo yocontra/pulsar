@@ -1,4 +1,4 @@
-import { ApiError, api, ProveCancelled } from "../../api/client.ts";
+import { api, ProveCancelled } from "../../api/client.ts";
 import type {
 	AgentModes,
 	AgentRow,
@@ -6,6 +6,7 @@ import type {
 	ControlResult,
 	YoloResult,
 } from "../../api/types.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
 import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 import { showToast } from "../../lib/store.ts";
 
@@ -65,16 +66,13 @@ export async function switchMode(
 		showToast(
 			r.result === "ok"
 				? `${agent.name} is in ${label} mode${r.detail ? ` (${r.detail})` : ""}`
-				: `Couldn't switch ${agent.name} to ${label}: ${r.detail ?? r.result}`,
+				: `Couldn't switch ${agent.name} to ${label}. ${r.detail ?? "The agent did not accept the change."}`,
 			r.result === "ok" ? "ok" : "warn",
 		);
 		return r;
 	} catch (e) {
 		if (e instanceof ProveCancelled) return null;
-		showToast(
-			`Couldn't switch ${agent.name}'s mode: ${e instanceof ApiError ? e.message : (e as Error).message}`,
-			"warn",
-		);
+		showToast(apiErrorText(e, `switch ${agent.name}'s mode`), "warn");
 		return null;
 	}
 }
@@ -99,7 +97,7 @@ export async function toggleYolo(
 	} catch (e) {
 		if (e instanceof ProveCancelled) return null;
 		showToast(
-			`Couldn't ${enabled ? "enable" : "disable"} YOLO for ${agent.name}: ${e instanceof ApiError ? e.message : (e as Error).message}`,
+			apiErrorText(e, `turn ${enabled ? "on" : "off"} YOLO for ${agent.name}`),
 			"warn",
 		);
 		return null;
@@ -164,15 +162,14 @@ export function modeSummary(m: AgentModes) {
 	return { label, detail };
 }
 
+export const YOLO_EFFECT = "With YOLO on, tools run without asking you.";
+
 export async function chooseMode(agent: AgentRow) {
 	let state: AgentModes;
 	try {
 		state = await api.modes(agent.id);
 	} catch (e) {
-		showToast(
-			`Couldn't read ${agent.name}'s mode: ${(e as Error).message}`,
-			"warn",
-		);
+		showToast(apiErrorText(e, `read ${agent.name}'s mode`), "warn");
 		return;
 	}
 	const { activity, m } = modeControls(agent, state);
@@ -195,12 +192,14 @@ export async function chooseMode(agent: AgentRow) {
 			activity && !yolo ? null : summary.label,
 			summary.detail,
 			m.modes.length > 0 ? (m.canSwitch ? m.note : m.reason) : null,
+			!yolo && m.canYolo ? YOLO_EFFECT : null,
 		]
 			.filter(Boolean)
 			.join(" · "),
 		buttons: [
 			...workModes(m).map((x) => ({
-				text: modeOptionLabel(m, x.label) + (x.id === m.current ? " ✓" : ""),
+				text: modeOptionLabel(m, x.label),
+				selected: x.id === m.current,
 				disabled: !m.canSwitch || x.id === m.current,
 				handler: () => void switchMode(agent, x.id, x.label),
 			})),
@@ -208,14 +207,15 @@ export async function chooseMode(agent: AgentRow) {
 				? [
 						{
 							text: "Turn off YOLO",
-							role: "destructive" as const,
 							handler: () => void toggleYolo(agent, false, m.nativeYolo),
 						},
 					]
 				: m.canYolo
 					? [
 							{
+								// The dangerous choice: tools run without asking.
 								text: "Turn on YOLO",
+								role: "destructive" as const,
 								handler: () => void toggleYolo(agent, true),
 							},
 						]

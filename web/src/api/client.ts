@@ -349,7 +349,7 @@ const ctrl = (op: ActingOp, agentId: string, sub: string, params: object) =>
 
 let sharedAccess = false;
 const REMOTE_PASSKEY_MSG =
-	"Open Pulsar on the other machine and prove you're human to register this device.";
+	"Open Pulsar on the other machine and confirm it's you to register this device.";
 
 type RoomCreateMsgRes = {
 	room: RoomSummary;
@@ -610,7 +610,7 @@ export const api = {
 		const assertion = await authenticatePasskey(
 			ap(agentId, "/stop/options"),
 			{},
-			"Open Pulsar on the agent's machine and prove you're human to register this device.",
+			"Open Pulsar on the agent's machine and confirm it's you to register this device.",
 		);
 		return post<StopResult>(ap(agentId, "/stop"), { assertion });
 	},
@@ -797,7 +797,7 @@ export async function ensureSession(
 
 export class ProveCancelled extends Error {
 	constructor() {
-		super("Not proven: nothing was done.");
+		super("Not confirmed: nothing was done.");
 		this.name = "ProveCancelled";
 	}
 }

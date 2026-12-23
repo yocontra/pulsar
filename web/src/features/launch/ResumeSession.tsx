@@ -50,8 +50,8 @@ export default observer(function ResumeSession({
 			: "Resuming…"
 		: run.attempt
 			? run.missing
-				? "Retry same resume"
-				: "Check resume status"
+				? "Try again"
+				: "Check if it started"
 			: "Resume session";
 	return (
 		<>
@@ -62,7 +62,7 @@ export default observer(function ResumeSession({
 					className={mobile ? "m-btn" : "btn"}
 					onClick={run.clear}
 				>
-					Dismiss recovery
+					Dismiss
 				</button>
 			) : (
 				<button
@@ -75,10 +75,18 @@ export default observer(function ResumeSession({
 				</button>
 			)}
 			{(run.error || launch?.step === "failed") && (
-				<span role="alert"> {run.error || launch?.error}</span>
+				<span
+					role="alert"
+					className="block mt-1 text-(--ds-danger-text) text-(length:--ds-text-caption) [overflow-wrap:anywhere]"
+				>
+					{run.error || launch?.error || "Couldn't resume the session."}
+				</span>
 			)}
 			{launch?.uncertain && launch.session && (
-				<code>tmux attach -t {launch.session}</code>
+				<span className="block mt-1 text-(--ds-text-2) text-(length:--ds-text-caption) [overflow-wrap:anywhere]">
+					To check in a terminal on that machine, run{" "}
+					<code>tmux attach -t {launch.session}</code>
+				</span>
 			)}
 		</>
 	);

@@ -35,26 +35,27 @@ test("Catch up keeps results readable and filters accessible on narrow screens",
 	if (isPhone()) {
 		expect((await row.boundingBox())!.width).toBeGreaterThanOrEqual(340);
 		expect(
-			(await row.locator(".cu-result p").boundingBox())!.width,
+			(await row.locator(".cu-text").boundingBox())!.width,
 		).toBeGreaterThan(190);
 		await page.setViewportSize({ width: 320, height: 680 });
 		expect((await row.boundingBox())!.width).toBeGreaterThanOrEqual(285);
 		const heading = feed.locator(".cu-project").first();
 		expect((await heading.boundingBox())!.height).toBeLessThanOrEqual(48);
-		for (const name of ["Review turn", "Mark read"]) {
-			expect(
-				(await row.getByRole("button", { name }).boundingBox())!.height,
-			).toBeGreaterThanOrEqual(44);
+		for (const control of [
+			row.locator(".cu-result"),
+			row.getByRole("button", { name: "Mark read" }),
+		]) {
+			expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 		}
 	}
 	for (const el of [
 		feed,
 		row,
-		feed.getByRole("group", { name: "Filter turns" }),
-		row.locator(".catch-up-actions"),
+		feed.getByRole("radiogroup", { name: "Filter updates" }),
+		row.locator(".cu-result"),
 	])
 		await expectElementFits(el);
-	await feed.getByRole("button", { name: "Failed", exact: true }).click();
+	await feed.getByRole("radio", { name: "Failed", exact: true }).click();
 	await expect(feed.locator("li[data-result]")).toHaveCount(1);
 	await feed.getByLabel("Choose project").selectOption("docs");
 	await feed.getByRole("button", { name: "Reset filters" }).click();

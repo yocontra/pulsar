@@ -69,7 +69,13 @@ test("offline refresh keeps the conversation and drains the device outbox in ord
 	await send("outbox second");
 	await box
 		.locator("li", { hasText: "drop this" })
-		.getByRole("button", { name: "Cancel" })
+		.getByRole("button", { name: "Remove", exact: true })
+		.click();
+	// The message stays until the confirm. The open dialog hides the page
+	// from the accessibility tree, so this looks at the element.
+	await expect(page.locator(".q-outbox").last()).toContainText("drop this");
+	await page
+		.getByRole("button", { name: "Remove message", exact: true })
 		.click();
 	await expect(box).not.toContainText("drop this");
 	expect(sent).toEqual([]);

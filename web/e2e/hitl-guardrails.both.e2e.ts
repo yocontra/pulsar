@@ -1,5 +1,11 @@
 import type { APIRequestContext } from "@playwright/test";
-import { expect, localhostBase, proveInSheet, test } from "./fixtures.ts";
+import {
+	expect,
+	localhostBase,
+	proveInSheet,
+	ready,
+	test,
+} from "./fixtures.ts";
 import {
 	activeRoot,
 	apiGet,
@@ -116,7 +122,7 @@ test.describe("HITL cards & command guardrails", () => {
 		});
 		if (phone) {
 			await page.goto(`${localhostBase()}/#/settings`);
-			await page.getByRole("button", { name: "Integrations & AI" }).click();
+			await page.getByRole("button", { name: "Integrations" }).click();
 		} else {
 			await page.getByRole("button", { name: "Settings", exact: true }).click();
 			await page
@@ -127,8 +133,8 @@ test.describe("HITL cards & command guardrails", () => {
 		const gr = (phone ? topPage(page) : page).getByTestId("guardrails-section");
 		await gr.scrollIntoViewIfNeeded();
 		const rule = phone ? "mkfs" : "drop table";
-		await gr.getByLabel("Guardrail pattern").fill(rule);
-		await expect(gr).toContainText("Could not load command guardrails.");
+		await expect(gr).toContainText("Couldn't load the guardrails.");
+		await expect(gr.getByLabel("Guardrail pattern")).toBeDisabled();
 		await expect(
 			gr.getByRole("button", { name: "Add guardrail" }),
 		).toBeDisabled();
@@ -137,8 +143,9 @@ test.describe("HITL cards & command guardrails", () => {
 			errors.filter((e) => !/Failed to load resource|Load failed/.test(e)),
 		).toEqual([]);
 		errors.length = 0;
-		await gr.getByRole("button", { name: "Retry" }).click();
-		await expect(gr).not.toContainText("Could not load");
+		await gr.getByRole("button", { name: "Try again" }).click();
+		await expect(gr).not.toContainText("Couldn't load");
+		await gr.getByLabel("Guardrail pattern").fill(rule);
 		if (!phone) {
 			await expect(gr).toContainText("rm -rf /");
 			await gr.getByLabel("Guardrail match").selectOption("contains");
@@ -158,6 +165,51 @@ test.describe("HITL cards & command guardrails", () => {
 			),
 		).toEqual([]);
 		await gr.getByRole("button", { name: `Delete rule ${rule}` }).click();
+		// Delete asks first; the rule stays until the confirm.
+		await expect(gr).toContainText(rule);
+		await page.getByRole("button", { name: "Delete guardrail" }).click();
 		await expect(gr).not.toContainText(rule);
+	});
+
+	test("a failed guardrails load shows an error and locks the form", async ({
+		page,
+		errors,
+	}) => {
+		test.skip(isPhone(), "one component on both shells; desktop has the URL");
+		let fail = true;
+		await page.route("**/api/v1/settings/guardrails", (route) =>
+			fail && route.request().method() === "GET"
+				? route.fulfill({ status: 500, body: "{}" })
+				: route.fallback(),
+		);
+		await ready(page);
+		await page.evaluate(() => (location.hash = "#/settings/integrations"));
+		const gr = page.getByTestId("guardrails-section");
+		const retry = gr.getByRole("button", { name: "Try again" });
+		await expect(retry).toBeVisible();
+		await expect(gr).not.toContainText("No guardrails yet.");
+		await expect(gr.getByLabel("Guardrail pattern")).toBeDisabled();
+		await expect(
+			gr.getByRole("button", { name: "Add guardrail" }),
+		).toBeDisabled();
+		// The failed request is the only console error allowed here.
+		expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual(
+			[],
+		);
+		errors.length = 0;
+		fail = false;
+		await retry.click();
+		await expect(gr).toContainText("rm -rf /");
+		await expect(gr.getByLabel("Guardrail pattern")).toBeEnabled();
+
+		// The section is in the URL, and a nav click changes it.
+		await page
+			.getByRole("navigation", { name: "Settings sections" })
+			.getByRole("button", { name: "Appearance" })
+			.click();
+		await expect(page).toHaveURL(/#\/settings\/appearance$/);
+		await expect(
+			page.locator('section[aria-labelledby="set-appearance"]'),
+		).toBeVisible();
 	});
 });

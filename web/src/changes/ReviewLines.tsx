@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { Btn } from "../components/ui/kit.tsx";
+import { Select } from "../components/ui/select.tsx";
 import { useAgent, useAgents } from "../data/hooks.ts";
 import { keys } from "../data/keys.ts";
 import { queryClient } from "../data/runtime.ts";
@@ -93,7 +94,7 @@ export function ReviewLines({
 
 	return (
 		<form
-			className="flex items-center gap-2 flex-wrap px-2.5 py-1.5 text-[0.8rem] [&_select]:max-w-full [&_select]:text-[var(--ds-text)] [&_select]:bg-[var(--ds-surface)] [&_input]:w-[5.5em] [&_input]:p-[3px] [&_input]:border [&_input]:border-[var(--ds-code-border)] [&_input]:rounded [&_input]:text-inherit [&_input]:bg-transparent"
+			className="cv-review-form flex items-center gap-2 flex-wrap min-w-0 px-2.5 py-1.5 text-[length:var(--ds-text-secondary)] [&_input]:w-[5.5em] [&_input]:p-[3px] [&_input]:border [&_input]:border-[var(--ds-code-border)] [&_input]:rounded [&_input]:text-inherit [&_input]:bg-transparent"
 			aria-label="Review lines"
 			onSubmit={(e) => {
 				e.preventDefault();
@@ -169,7 +170,7 @@ export function ReviewLines({
 					);
 			}}
 		>
-			<span>{source}</span>
+			<span className="min-w-0 [overflow-wrap:anywhere]">{source}</span>
 			<label>
 				From{" "}
 				<input
@@ -202,7 +203,8 @@ export function ReviewLines({
 			</label>
 			{chooseChat ? (
 				<>
-					<select
+					<Select
+						wrapClassName="min-w-0 max-w-full"
 						aria-label="Destination chat"
 						value={otherId}
 						onChange={(e) => {
@@ -220,7 +222,7 @@ export function ReviewLines({
 									{a.name} · {a.project || a.harness} · {a.machineId}
 								</option>
 							))}
-					</select>
+					</Select>
 					{agents.hasNextPage && (
 						<Btn
 							cls="d-btn sm"

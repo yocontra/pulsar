@@ -32,7 +32,7 @@ export function SheetShell({
 	footer,
 	toolbar,
 	scrollBody = false,
-	grabber = false,
+	grabber = detents.filter((d) => d > 0).length > 1,
 	className,
 	modalRef,
 	testId,

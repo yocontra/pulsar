@@ -10,6 +10,7 @@ import type {
 } from "../../api/types.ts";
 import { harnessName } from "../../components/ui/agent-avatar.tsx";
 import { live } from "../../data/runtime.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
 import { signal } from "../../lib/signals.ts";
 import { hello } from "../../lib/store.ts";
 
@@ -240,7 +241,7 @@ export function launchError(e: unknown, machine: string): string {
 			return `${machine} can't be reached right now.`;
 		return e.message;
 	}
-	return (e as Error)?.message || "Something went wrong.";
+	return apiErrorText(e, "start the agent");
 }
 
 export const HARNESS_LABEL = Object.fromEntries(

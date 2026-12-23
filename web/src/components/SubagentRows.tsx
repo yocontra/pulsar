@@ -1,7 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import type { SubagentRow } from "../api/types.ts";
 import { useNow } from "../data/clock.ts";
-import { AgentMark } from "../ds/index.ts";
 import { agentColor } from "../lib/agent-color.ts";
 import { fullDate } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
@@ -13,6 +12,7 @@ import {
 	toggleSubagents,
 } from "../lib/subagents.ts";
 import type { Row } from "./treeRows.ts";
+import { AgentMark } from "./ui/agent-mark.tsx";
 
 const indent = (depth: number) => 4 + depth * 18;
 

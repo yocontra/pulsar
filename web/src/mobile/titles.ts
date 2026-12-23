@@ -1,36 +1,8 @@
+import { routeTitle } from "../lib/route-title.ts";
 import { hrefFor, type Route, stack } from "../lib/router.ts";
-import { findAgent } from "../lib/store.ts";
 import { pagesOf } from "./stack.tsx";
-import { TABS } from "./tabs.ts";
 
-export function pageTitle(r: Route): string {
-	switch (r.view) {
-		case "home":
-			return "Agents";
-		case "agent":
-		case "approval":
-			return findAgent(r.id)?.name ?? "Agent";
-		case "subagent":
-			return "Subagent";
-		case "needs":
-			return "Inbox";
-		case "settings":
-			return "Settings";
-		case "ids":
-			return "Selected";
-		case "changes":
-			return r.file ? (r.file.split("/").pop() ?? "Diff") : "Changes";
-		case "page":
-			if (r.name === "rooms") return r.arg ? r.arg : "Groups";
-			if (r.name === "flightdeck")
-				return r.params?.tab === "schedules" || r.params?.tab === "workflows"
-					? "Automations"
-					: "Tasks";
-			return TABS.find((t) => hrefFor(t.route) === hrefFor(r))?.label ?? "";
-		default:
-			return TABS.find((t) => hrefFor(t.route) === hrefFor(r))?.label ?? "";
-	}
-}
+export const pageTitle = routeTitle;
 
 export function backTitle(r: Route): string {
 	const pages = pagesOf(stack.value);

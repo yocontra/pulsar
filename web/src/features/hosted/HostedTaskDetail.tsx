@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
 	HostedTaskDetail as Detail,
 	HostedProvider,
@@ -8,11 +8,12 @@ import type {
 import { request } from "../../api/client.ts";
 import { Btn } from "../../components/ui/kit.tsx";
 import { queryClient } from "../../data/hooks.ts";
+import { Select } from "../../ds/index.ts";
 import { HostedAction, HostedNote, OpenTaskLink } from "./HostedAction.tsx";
 import { taskUrl } from "./providers.ts";
 
 const BOX_CLS =
-	"max-w-full m-0 p-[0.65rem] border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[var(--ds-text)]";
+	"max-w-full m-0 p-(--ds-space-3) border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[var(--ds-text)]";
 
 export function HostedTaskDetail({
 	provider,
@@ -29,6 +30,7 @@ export function HostedTaskDetail({
 	onAccepted: () => void;
 	active: boolean;
 }) {
+	const field = useId();
 	const [machine, setMachine] = useState(sources[0]?.machineId ?? "");
 	const [requested, setRequested] = useState("");
 	const online = sources.some((s) => s.machineId === machine);
@@ -72,7 +74,7 @@ export function HostedTaskDetail({
 	);
 	const unavailable =
 		detail?.state === "unavailable" && detail.reason === "source-unreachable"
-			? "Choose a connected machine or retry this one."
+			? "That machine cannot be reached. Choose a connected machine, or try again."
 			: "Only the task information above is available.";
 
 	function load() {
@@ -81,21 +83,23 @@ export function HostedTaskDetail({
 	}
 
 	return (
-		<div className="grid gap-[0.45rem] w-full text-[var(--ds-text-2)]">
+		<div className="grid grid-cols-[minmax(0,1fr)] gap-(--ds-space-2) w-full min-w-0 text-[var(--ds-text-2)]">
 			{!sources.length && !requested ? (
-				<p>No current connection to load provider details.</p>
+				<p>No connected machine can load more details now.</p>
 			) : (
-				<div className="flex flex-wrap items-end gap-[0.4rem]">
-					<label className="grid gap-[0.2rem]">
+				<div className="flex flex-wrap items-end gap-(--ds-space-2)">
+					<label className="grid gap-(--ds-space-1) min-w-0" htmlFor={field}>
 						Details from
-						<select
-							className="max-w-full min-h-[2.35rem] px-[0.5rem] py-[0.35rem] border border-(--ds-border-strong) rounded-[var(--ds-radius-md)] bg-(--ds-surface) text-(--ds-text)"
+						<Select
+							id={field}
 							value={machine}
-							onChange={(event) => setMachine(event.target.value)}
+							onChange={(event) => setMachine(event.currentTarget.value)}
 						>
 							{!online && (
 								<option value={machine}>
-									{machine ? "Previous source unavailable" : "Choose a machine"}
+									{machine
+										? "Previous machine unavailable"
+										: "Choose a machine"}
 								</option>
 							)}
 							{sources.map((source) => (
@@ -103,10 +107,10 @@ export function HostedTaskDetail({
 									{source.name}
 								</option>
 							))}
-						</select>
+						</Select>
 					</label>
 					<Btn
-						cls="hosted-button"
+						cls="ds-btn"
 						disabled={!online || query.isFetching}
 						onClick={load}
 					>

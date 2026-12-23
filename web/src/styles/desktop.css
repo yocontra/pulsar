@@ -112,7 +112,7 @@
 				inset 0 0 0 1px var(--d-line),
 				var(--ds-shadow-xs);
 			> svg {
-				color: var(--ds-accent);
+				color: var(--d-fg);
 			}
 		}
 		> svg {
@@ -168,7 +168,7 @@
 			color: var(--d-fg-3);
 		}
 		.chev {
-			@apply flex-none grid place-items-center w-5 h-5 -mr-0.5 border-0 rounded-[5px] bg-transparent p-0 text-[var(--d-fg-3)];
+			@apply flex-none grid place-items-center w-7 h-7 -ml-1 -mr-1.5 border-0 rounded-[5px] bg-transparent p-0 text-[var(--d-fg-3)];
 			&:hover {
 				@apply bg-[var(--d-active)] text-[var(--d-fg)];
 			}
@@ -182,6 +182,30 @@
 		}
 		.row-main {
 			@apply flex items-center gap-2 flex-1 min-w-0 h-full border-0 bg-transparent text-left p-0 text-inherit;
+		}
+		/* Row actions lie over the end of the row and show on hover, on
+		   keyboard focus of the row, and when one of them has focus. */
+		.d-row-acts {
+			@apply absolute right-1 top-1/2 flex items-center gap-0.5 rounded-md opacity-0;
+			transform: translateY(-50%);
+			background: var(--d-hover);
+		}
+		&:hover .d-row-acts,
+		&.focused .d-row-acts,
+		.d-row-acts:focus-within {
+			@apply opacity-100;
+		}
+		&.current .d-row-acts {
+			background: var(--d-raised);
+		}
+		.d-row-act {
+			@apply grid place-items-center w-7 h-7 border-0 rounded-md bg-transparent p-0 text-[var(--d-fg-2)];
+			&:hover {
+				@apply bg-[var(--d-active)] text-[var(--d-fg)];
+			}
+			svg {
+				@apply w-3.5 h-3.5;
+			}
 		}
 		&.d-two {
 			@apply items-center;
@@ -447,7 +471,6 @@
 	.d-brand-sub {
 		@apply inline-flex items-center gap-[5px] h-4 text-[11px] truncate;
 		color: var(--d-fg-3);
-		font-family: var(--ds-font-mono);
 	}
 	.d-nav {
 		@apply flex flex-col gap-px flex-none;
@@ -517,9 +540,10 @@
 		}
 	}
 	.d-conn {
-		@apply inline-flex items-center gap-[7px] text-[11.5px];
+		@apply inline-flex items-center gap-[7px] flex-none text-[11.5px] whitespace-nowrap;
+		min-width: max-content;
 		color: var(--d-fg-3);
-		font-family: var(--ds-font-mono);
+		font-family: var(--d-font);
 		font-weight: 550;
 		&.live .d-conn-dot {
 			background: var(--d-success);
@@ -527,18 +551,25 @@
 		}
 	}
 	.d-conn-dot {
-		@apply w-[7px] h-[7px] rounded-full bg-[var(--d-needs)];
+		@apply w-[7px] h-[7px] rounded-full flex-none;
+		background: var(--ds-offline, var(--d-fg-3));
 	}
 
 	.d-scroll {
 		@apply flex-1 min-h-0 overflow-y-auto;
 	}
 	.d-page {
-		@apply max-w-[780px] mx-auto;
+		@apply max-w-[780px] mx-auto min-w-0;
 		padding: 48px 40px 64px;
-		&.d-home-deck {
+		&.d-home-deck,
+		&.d-page-left {
 			@apply max-w-[1180px];
 			padding: 28px 36px 56px;
+		}
+		/* The title sits where the Agents title sits; the body keeps a
+		   reading measure. */
+		&.d-page-left > * {
+			max-width: 708px;
 		}
 	}
 	.d-home-scroll {
@@ -560,6 +591,15 @@
 	.d-deck-hero {
 		@apply flex items-end justify-between gap-4 flex-wrap;
 	}
+	.d-fleet {
+		@apply gap-y-1 min-w-0;
+	}
+	.d-fleet-needs {
+		@apply inline-flex items-center gap-1.5 font-medium no-underline text-[var(--d-needs-fg)];
+		&:hover {
+			@apply underline underline-offset-[3px];
+		}
+	}
 	.d-deck-hero-id {
 		@apply min-w-0;
 	}
@@ -578,7 +618,6 @@
 	.d-kicker {
 		@apply mt-0 mx-0 mb-1.5 text-[11px] leading-4 font-semibold uppercase;
 		color: var(--d-fg-3);
-		font-family: var(--ds-font-mono);
 		letter-spacing: var(--ds-tracking-kicker, 0.06em);
 	}
 	.d-title {
@@ -630,19 +669,18 @@
 		padding: 10px 16px;
 		&:hover {
 			background: var(--d-hover);
-			.d-card-cta {
-				background: var(--d-raised);
-				border-color: var(--d-line-strong);
-			}
 		}
 		> :is(.d-card-age, .d-card-meta, .ds-status) {
 			@apply self-start inline-flex items-center h-5 leading-5 relative top-px;
 		}
+		> .d-card-meta {
+			@apply block;
+		}
 		> .d-card-chev {
 			@apply self-start mt-0.5;
 		}
-		&.attn > .d-card-age {
-			@apply self-center top-0;
+		&.attn > :is(.d-card-age, .d-card-chev) {
+			@apply self-center top-0 mt-0;
 		}
 	}
 	.d-card-text {
@@ -655,9 +693,38 @@
 	.d-card-sub {
 		@apply text-[13px] leading-[18px] truncate flex items-center m-0 text-[var(--d-fg-2)];
 	}
+	/* Inbox request line: the tool and machine keep their width, the command
+	   or path takes the rest and truncates. */
+	.d-req {
+		@apply min-w-0;
+		> :is(.d-req-tool, .d-req-where) {
+			@apply flex-none max-w-[40%] truncate;
+		}
+		.d-req-tool {
+			@apply font-medium text-[var(--d-fg)];
+		}
+		> :is(.d-req-cmd, .d-req-text) {
+			@apply min-w-0 truncate;
+			flex: 0 1 auto;
+		}
+		.d-req-cmd {
+			font-family: var(--ds-font-mono);
+			@apply text-xs text-[var(--d-fg)];
+		}
+		.d-req-mark {
+			color: var(--d-fg-3);
+		}
+	}
 	.d-card-age,
 	.d-card-meta {
-		@apply text-[12.5px] tabular-nums flex-none text-[var(--d-fg-3)];
+		@apply text-[12.5px] tabular-nums text-[var(--d-fg-3)];
+	}
+	.d-card-age {
+		@apply flex-none;
+	}
+	.d-card-meta {
+		@apply min-w-0 max-w-[30%] truncate;
+		flex: 0 1 auto;
 	}
 	.d-card-chev {
 		@apply w-4 h-4 flex-none text-[var(--d-fg-3)];
@@ -769,7 +836,7 @@
 		@apply flex items-center flex-wrap gap-2;
 	}
 	.d-welcome-cli {
-		@apply flex items-center flex-wrap gap-2 text-[12.5px] rounded-[var(--ds-radius-lg)] border border-[var(--d-line)] bg-[var(--d-surface-2,rgba(128,128,128,0.08))] text-[var(--d-fg-2)];
+		@apply flex items-center flex-wrap gap-2 min-w-0 text-[12.5px] rounded-[var(--ds-radius-lg)] border border-[var(--d-line)] bg-[var(--d-surface-2,rgba(128,128,128,0.08))] text-[var(--d-fg-2)];
 		padding: 7px 8px 7px 12px;
 		code {
 			@apply text-xs text-[var(--d-fg)];
@@ -807,19 +874,21 @@
 		}
 	}
 	.d-overlaps-item {
-		@apply grid gap-1.5;
+		@apply grid gap-1.5 min-w-0;
+		grid-template-columns: minmax(0, 1fr);
 	}
 	.d-overlaps-label {
 		@apply text-[11.5px] font-medium uppercase tracking-[0.04em] text-[var(--d-fg-3)];
 	}
 	.d-overlaps-path {
-		@apply m-0 font-mono text-[12.5px] text-[var(--d-fg)];
+		@apply m-0 min-w-0 font-mono text-[12.5px] text-[var(--d-fg)];
+		overflow-wrap: anywhere;
 	}
 	.d-overlaps-actions {
 		@apply flex items-center flex-wrap gap-2;
 	}
 	.d-app .d-session-head {
-		@apply flex flex-col items-stretch justify-start gap-0 h-[88px] box-border p-0 flex-none;
+		@apply relative z-5 flex flex-col items-stretch justify-start gap-0 h-[88px] box-border p-0 flex-none;
 		border-bottom: 1px solid var(--d-line);
 		background: var(--d-raised);
 		&.loading::after {
@@ -844,21 +913,32 @@
 	.d-sh-avatar-skel {
 		@apply w-8 h-8 rounded-[var(--ds-radius-md)] flex-none;
 	}
+	/* The name gives way first, then the secondary actions. The status, More
+	   and Stop keep their size. */
 	.d-sh-id {
-		@apply flex-1 min-w-[84px] overflow-hidden;
+		@apply overflow-hidden;
+		flex: 1 100 auto;
+		min-width: min-content;
 	}
 	.d-sh-line1 {
 		@apply flex items-center gap-2.5 min-w-0;
 		> .ds-status {
-			@apply relative top-0.5 min-w-0 truncate;
-			flex-shrink: 2;
+			@apply relative top-0.5 flex-none;
 		}
 		h1 {
-			@apply m-0 min-w-[84px] max-w-full text-[15px] leading-5 truncate;
-			flex: 0 1 auto;
+			@apply m-0 min-w-0 max-w-full text-[15px] leading-5 truncate;
 			font-weight: 650;
 			letter-spacing: -0.005em;
 		}
+	}
+	.d-sh-top .d-sh-line1 {
+		display: grid;
+		grid-template-columns:
+			minmax(84px, max-content) max-content
+			minmax(0, auto);
+	}
+	.d-sh-lineage {
+		justify-self: start;
 	}
 	.ds-status-timer {
 		@apply text-inherit opacity-80 tabular-nums;
@@ -903,6 +983,9 @@
 	.d-sh-actions {
 		@apply flex items-center gap-[5px] ml-auto min-w-0;
 		flex: 0 1 auto;
+		> :not(.d-sh-extra) {
+			@apply flex-none;
+		}
 		.d-btn.sm {
 			padding: 0 7px;
 			@apply gap-[5px];
@@ -914,8 +997,34 @@
 			box-shadow: var(--ds-shadow-xs);
 		}
 	}
+	.d-sh-extra {
+		@apply flex items-center gap-[5px] min-w-0;
+		flex: 0 1 auto;
+		justify-content: flex-end;
+		overflow-x: clip;
+		> * {
+			@apply flex-none;
+		}
+	}
+	.d-session-head:not(:has(.d-sh-details-panel > *)) .d-sh-details-btn {
+		@apply hidden;
+	}
+	.d-sh-details-panel {
+		@apply absolute z-10 right-3 top-[46px] flex flex-wrap items-center gap-x-3 gap-y-2 box-border rounded-[var(--ds-radius-lg)] border border-[var(--ds-border-strong)] bg-[var(--d-raised)];
+		max-width: min(520px, calc(100% - 24px));
+		padding: 10px 12px;
+		box-shadow: var(--d-shadow-pop);
+		&[hidden] {
+			@apply hidden;
+		}
+		> * {
+			@apply min-w-0 max-w-full;
+		}
+	}
 	.d-sh-model {
-		@apply inline-flex items-center h-6 rounded-full text-xs font-medium flex-none ml-auto min-w-0 overflow-hidden whitespace-nowrap bg-[var(--ds-surface-2)] text-[var(--d-fg-2)];
+		@apply inline-flex items-center h-6 rounded-full text-xs font-medium ml-auto min-w-0 overflow-hidden whitespace-nowrap bg-[var(--ds-surface-2)] text-[var(--d-fg-2)];
+		flex: 0 1 auto;
+		text-overflow: ellipsis;
 		padding: 0 9px;
 		box-shadow: inset 0 0 0 1px var(--ds-border);
 	}
@@ -1008,7 +1117,8 @@
 
 	@media (min-width: 1024px) and (pointer: fine) {
 		.toast {
-			@apply inline-flex items-center gap-2 h-9 py-0 px-4 rounded-[var(--ds-radius-lg)];
+			@apply inline-flex items-center gap-2 min-h-9 py-1.5 px-4 rounded-[var(--ds-radius-lg)];
+			max-width: calc(100vw - var(--d-side-w, 296px) - 48px);
 			left: calc(50% + var(--d-side-w, 296px) / 2);
 			bottom: calc(24px + var(--sab, 0px));
 			background: light-dark(oklch(0.22 0.006 285), oklch(0.32 0.006 285));
@@ -1021,6 +1131,7 @@
 				"Segoe UI",
 				Roboto,
 				sans-serif;
+			line-height: 1.3;
 			box-shadow:
 				0 0 0 1px light-dark(transparent, oklch(1 0 0 / 0.08)),
 				0 10px 30px -8px light-dark(oklch(0 0 0 / 0.35), oklch(0 0 0 / 0.6));
@@ -1080,7 +1191,7 @@
 			color: var(--d-danger);
 		}
 		& :is(.r-held, .r-refused) {
-			color: var(--d-needs-fg);
+			color: var(--d-fg-2);
 		}
 		& :is(.r-replied, .r-read, .r-delivered) {
 			color: var(--d-busy);
@@ -1103,8 +1214,15 @@
 			@apply w-7 h-7;
 		}
 	}
+	/* The last line fades at the bottom edge; it is not cut in half. */
+	.d-main .ds-scroller::after {
+		content: "";
+		@apply absolute left-0 right-3 z-1 h-4 pointer-events-none;
+		bottom: var(--ds-conv-inset-bottom, 0px);
+		background: linear-gradient(to bottom, transparent, var(--d-bg));
+	}
 	.d-tree-empty {
-		@apply m-0 text-[13px] leading-[18px] text-[var(--d-fg-3)] [overflow-wrap:anywhere];
+		@apply flex flex-col items-center gap-2 m-0 text-[13px] leading-[18px] text-[var(--d-fg-3)] [overflow-wrap:anywhere];
 		padding: 6px 11px;
 	}
 
@@ -1132,13 +1250,19 @@
 		}
 	}
 	@container sh (max-width: 960px) {
-		.d-session-head .g-head-stat {
+		.d-session-head .d-sh-top .g-head-stat,
+		.d-session-head .d-sh-lineage {
 			@apply hidden;
 		}
 	}
-	@container sh (max-width: 820px) {
-		.d-session-head .usage-agent > span:last-child {
-			@apply hidden;
+	@container sh (max-width: 520px) {
+		.d-sh-top .d-sh-line1 {
+			grid-template-columns:
+				minmax(48px, max-content) minmax(0, max-content)
+				minmax(0, auto);
+			> .ds-status {
+				@apply min-w-0 truncate;
+			}
 		}
 	}
 	@container sh (max-width: 720px) {
@@ -1147,8 +1271,40 @@
 		}
 	}
 
+	.d-pal-note {
+		@apply flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 min-w-0 text-center text-[12.5px] leading-[18px] text-[var(--d-fg-3)];
+		padding: 8px 16px;
+		> span {
+			@apply min-w-0;
+			overflow-wrap: anywhere;
+		}
+	}
+	/* Shortcuts dialog: the change control shows on the row in use only. A
+	   fade at the bottom edge shows that the list can scroll. */
+	.d-help-row {
+		.d-help-acts {
+			@apply opacity-0;
+		}
+		&:hover .d-help-acts,
+		.d-help-acts:focus-within,
+		.d-help-acts:has(.is-active) {
+			@apply opacity-100;
+		}
+		.d-btn.sm.icon {
+			@apply w-6 h-6;
+		}
+	}
+	.d-help .d-pop-body {
+		@apply pb-0;
+		&::after {
+			content: "";
+			@apply sticky bottom-0 block h-6 pointer-events-none;
+			background: linear-gradient(to bottom, transparent, var(--d-raised));
+		}
+	}
 	.d-pal-foot {
 		display: flex;
+		min-width: 0;
 		align-items: center;
 		gap: 16px;
 		height: 40px;
@@ -1253,7 +1409,8 @@
 	.d-saved-children {
 		flex: none;
 		max-height: 35vh;
-		overflow: auto;
+		overflow-x: hidden;
+		overflow-y: auto;
 		border-bottom: 1px solid var(--ds-border);
 		padding: 6px 12px;
 		& summary {

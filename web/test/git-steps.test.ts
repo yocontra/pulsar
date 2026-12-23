@@ -39,6 +39,7 @@ function harness(
 	const phases: Phase[] = [];
 	const asked: string[] = [];
 	const failures: Failure[] = [];
+	const failedSteps: Step[] = [];
 	const deps: StepDeps = {
 		remote: false,
 		working: false,
@@ -71,11 +72,14 @@ function harness(
 		progress: (p) => phases.push(p),
 		refresh: () => {},
 		live: () => true,
-		failed: (_e, f) => failures.push(f),
+		failed: (_e, f, step) => {
+			failures.push(f);
+			failedSteps.push(step);
+		},
 		now: () => 0,
 		...over,
 	};
-	return { deps, calls, phases, asked, failures };
+	return { deps, calls, phases, asked, failures, failedSteps };
 }
 
 describe("runSteps", () => {
@@ -181,6 +185,7 @@ describe("runSteps", () => {
 			kind: "idle",
 		});
 		expect(err.failures).toEqual(["other"]);
+		expect(err.failedSteps).toEqual(["push"]);
 
 		const cancel = harness({}, { 1: new Coded("cancelled") });
 		expect(await runSteps(["push"], undefined, cancel.deps)).toEqual({

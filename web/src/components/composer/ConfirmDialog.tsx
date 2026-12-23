@@ -1,10 +1,11 @@
-import { ApiError, api } from "../../api/client.ts";
+import { api } from "../../api/client.ts";
 import type {
 	ReceiptState,
 	SendRequest,
 	SendResult,
 	Wake,
 } from "../../api/types.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
 import { num, plural } from "../../lib/format.ts";
 import { Layer } from "../desktop/Layer.tsx";
 
@@ -77,9 +78,7 @@ export async function preflightSend(opts: {
 		else opts.onConfirm(preview);
 	} catch (err) {
 		if (opts.isCurrent())
-			opts.onError(
-				err instanceof ApiError ? err.message : "Couldn't check the recipients",
-			);
+			opts.onError(apiErrorText(err, "check the recipients"));
 	}
 }
 

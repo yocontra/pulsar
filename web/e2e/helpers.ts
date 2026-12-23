@@ -256,7 +256,13 @@ export async function refreshControls(page: Page): Promise<string[]> {
 		const re = new RegExp(src, "i");
 		const icon = /\blucide-(refresh|rotate-c)/;
 		const bad: string[] = [];
-		if (document.querySelector("ion-refresher")) bad.push("ion-refresher");
+		// Home and Inbox have pull to refresh (web/DESIGN.md). They stay in the
+		// DOM under a pushed page, so only the page on top counts.
+		const top = [
+			...document.querySelectorAll("ion-nav > .ion-page:not(.ion-page-hidden)"),
+		].at(-1);
+		if ((top ?? document).querySelector("ion-refresher"))
+			bad.push("ion-refresher");
 		const controls = document.querySelectorAll(
 			'button, a[href], [role="button"], [role="menuitem"], [role="link"], ion-button, ion-item[button]',
 		);

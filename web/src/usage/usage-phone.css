@@ -6,7 +6,12 @@
 		margin-inline: -4px;
 	}
 	& :is(.usage-chart-y, .usage-chart-x) {
-		font-size: max(12px, 0.75rem);
+		font-size: 0.75rem;
+	}
+	/* Half the date labels: they collide at 390 px with larger text. */
+	& .usage-chart-x span:nth-child(even):not(.is-last),
+	& .usage-chart-x span:nth-last-child(2):has(+ .is-last:nth-child(even)) {
+		display: none;
 	}
 }
 .p-usage-types {
@@ -70,5 +75,15 @@
 	}
 	& :is(.usage-price-grid input, .usage-add-price label) {
 		min-width: 0;
+	}
+}
+.p-usage-session {
+	padding-bottom: 16px;
+	font-size: var(--ds-text-body);
+	& .p-usage-model {
+		@apply whitespace-normal [overflow-wrap:anywhere];
+	}
+	& .ds-state {
+		margin: 16px;
 	}
 }

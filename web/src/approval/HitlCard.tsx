@@ -8,9 +8,10 @@ import {
 	SendIcon,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { api, errorText, ProveCancelled } from "../api/client.ts";
+import { api, ProveCancelled } from "../api/client.ts";
 import type { AttentionItem, HitlRequestInfo } from "../api/types.ts";
 import { Btn } from "../components/ui/kit.tsx";
+import { apiErrorText } from "../lib/api-error.ts";
 import { toast } from "../lib/toast.ts";
 
 const PILL =
@@ -89,7 +90,7 @@ export default function HitlCard({
 			if (!(e instanceof ProveCancelled))
 				void toast("Could not send response", {
 					tone: "error",
-					description: errorText(e, "Request failed."),
+					description: apiErrorText(e, "send your answer"),
 				});
 		} finally {
 			setBusy(false);
@@ -121,7 +122,7 @@ export default function HitlCard({
 			if (!(e instanceof ProveCancelled))
 				void toast("Secret release failed", {
 					tone: "error",
-					description: errorText(e, "Request failed."),
+					description: apiErrorText(e, "send your answer"),
 				});
 		} finally {
 			setBusy(false);
@@ -145,7 +146,7 @@ export default function HitlCard({
 			<div className="hitl-head flex items-center justify-between gap-2 flex-wrap">
 				<div className="flex items-center gap-2 min-w-0">
 					<KindIcon className="size-4" aria-hidden="true" />
-					<h3 className="m-0 text-[length:var(--ds-text-headline)] font-semibold text-foreground">
+					<h3 className="m-0 min-w-0 [overflow-wrap:anywhere] text-[length:var(--ds-text-headline)] font-semibold text-foreground">
 						{req.title ?? "Agent request"}
 					</h3>
 				</div>
@@ -188,7 +189,7 @@ export default function HitlCard({
 									aria-pressed={active}
 									onClick={() => toggleChoice(opt.id)}
 								>
-									<span className="flex items-center justify-between gap-2 w-full text-[length:var(--ds-text-secondary)] font-medium">
+									<span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full min-w-0 text-left [overflow-wrap:anywhere] text-[length:var(--ds-text-secondary)] font-medium">
 										<span>{opt.label}</span>
 										{opt.recommended && (
 											<span className={`${PILL} ${PILL_REC}`}>Recommended</span>

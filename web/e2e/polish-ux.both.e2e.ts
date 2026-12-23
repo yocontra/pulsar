@@ -26,7 +26,7 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		expect(await contrastFailures(page, "[data-welcome-card] *")).toEqual([]);
 		await welcome.getByRole("button", { name: "Keyboard shortcuts" }).click();
 		const help = page.locator(".d-help");
-		await help.getByRole("button", { name: "Remap Broadcast" }).click();
+		await help.getByRole("button", { name: "Remap Message agents" }).click();
 		await page.keyboard.press("Alt+Shift+KeyM");
 		await help.getByRole("button", { name: "Close" }).click();
 		await page.reload();
@@ -157,7 +157,7 @@ test("a broadcast link can be dismissed without replacing the draft", async ({
 }) => {
 	const to = encodeURIComponent("name=apparish-auth");
 	await page.goto(`/#/broadcast?s=${to}`);
-	const field = page.getByRole("textbox", { name: "Broadcast message" });
+	const field = page.getByRole("textbox", { name: "Message to agents" });
 	await field.fill("Original broadcast");
 	await page.goto(`/?prompt=External%20text&to=${to}`);
 	const banner = page.locator("[data-deeplink-banner]");

@@ -1,6 +1,6 @@
-import { ScanFaceIcon } from "lucide-react";
 import { useState } from "react";
 import { faceIdLabel, useAsksFaceId } from "../approval/faceid.ts";
+import { VerifyMark } from "../approval/VerifyMark.tsx";
 import { btn } from "./buttons.ts";
 import type { InteractionRendererProps, PromptOf } from "./types.ts";
 
@@ -21,7 +21,7 @@ export function ConfirmForm({
 		<div className="ix-confirm">
 			<p className="m-0 font-semibold">{prompt.title}</p>
 			{prompt.message && (
-				<p className="m-0 text-[var(--fg-2)] whitespace-pre-wrap">
+				<p className="m-0 text-[var(--fg-2)] whitespace-pre-wrap [overflow-wrap:anywhere]">
 					{prompt.message}
 				</p>
 			)}
@@ -54,8 +54,7 @@ export function ConfirmForm({
 					aria-label={faceIdLabel("Yes", asks)}
 					onClick={() => submit({ kind: "confirm", confirmed: true })}
 				>
-					{mobile && asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
-					Yes
+					{mobile && asks && <VerifyMark />} Yes
 				</button>
 			</div>
 		</div>
@@ -178,8 +177,7 @@ export function InputForm({
 					disabled={disabled}
 					aria-label={faceIdLabel("Send", asks)}
 				>
-					{mobile && asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
-					Send
+					{mobile && asks && <VerifyMark />} Send
 				</button>
 			</div>
 		</form>

@@ -1,5 +1,5 @@
 import type { UsageReport } from "../src/api/types.ts";
-import { agentId, expect, ready, test } from "./fixtures.ts";
+import { agentId, expect, openHeaderDetails, ready, test } from "./fixtures.ts";
 import { isPhone, mockPost, topPage } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
@@ -44,9 +44,7 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 		await expect(sheet.getByLabel("Session tokens")).toContainText(
 			"Cache reads",
 		);
-		await expect(
-			sheet.getByRole("cell", { name: "1,234,567,890" }),
-		).toBeVisible();
+		await expect(sheet).toContainText("1,234,567,890 tokens");
 		await sheet.getByRole("button", { name: "Close" }).click();
 
 		await page.setViewportSize({ width: 320, height: 700 });
@@ -118,6 +116,28 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 	await expect(
 		u.getByRole("list", { name: "Machines not counted" }),
 	).toContainText("mbp-b is asleep");
+	// PF-01: each y-axis label sits on the grid line of its own value.
+	const gaps = await u
+		.locator(".usage-chart")
+		.first()
+		.evaluate((chart) => {
+			const mid = (el: Element) => {
+				const b = el.getBoundingClientRect();
+				return (b.top + b.bottom) / 2;
+			};
+			const lines = [...chart.querySelectorAll(".usage-grid")].map(mid);
+			return [...chart.querySelectorAll(".usage-tick")].map((tick, i) =>
+				Math.abs(mid(tick) - lines[i]!),
+			);
+		});
+	expect(gaps.length).toBeGreaterThan(1);
+	for (const gap of gaps) expect(gap).toBeLessThanOrEqual(2);
+	await expect(u.locator(".usage-tick").first()).toHaveText("$0");
+	await expect(u.locator(".usage-sub")).not.toContainText("unavailable");
+	await expect(
+		u.getByRole("button", { name: "Model prices", exact: true }),
+	).toBeVisible();
+	await expect(u.locator("option", { hasText: "Model prices" })).toHaveCount(0);
 	await expect(u.getByText("Cache hit rate", { exact: true })).toBeVisible();
 	expect(await contrastFailures(page, ".usage *")).toEqual([]);
 	await page.keyboard.press("t");
@@ -153,7 +173,9 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 
 	await mockPost(request, "usage", { empty: true });
 	await page.reload();
-	await expect(u.getByRole("status")).toHaveText("No usage yet.");
+	await expect(u.locator('[data-state="empty"]')).toContainText(
+		"No usage yet.",
+	);
 	await mockPost(request, "usage", { reset: true });
 	await page.route(/\/api\/v1\/usage(\?|$)/, (r) =>
 		r.fulfill({ status: 503, body: "{}" }),
@@ -172,6 +194,7 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 	await expect(page.locator(".d-session-head .usage-agent")).toContainText(
 		/Context: \d+% used/,
 	);
+	await openHeaderDetails(page);
 	await page.locator(".d-session-head .usage-agent button").click();
 	await expect(page.getByLabel("Session tokens")).toContainText("Cache writes");
 });

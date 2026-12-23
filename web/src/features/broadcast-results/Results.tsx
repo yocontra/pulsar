@@ -1,21 +1,54 @@
 import "./results.css";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { MailXIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { receiptLabel } from "../../../../src/receipt-label.ts";
 import { ApiError, api } from "../../api/client.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import type { ReceiptState } from "../../api/types.ts";
 import { queryClient, useReceipts } from "../../data/hooks.ts";
-import { RECEIPT_WORDS } from "../../lib/format.ts";
+import {
+	EmptyState,
+	ErrorState,
+	LoadingRows,
+	PageHeader,
+	SegmentedControl,
+	timeText,
+} from "../../ds/index.ts";
+import { num, plural, RECEIPT_WORDS } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
-import { navigate } from "../../lib/router.ts";
+import { hrefFor, navigate } from "../../lib/router.ts";
+
+const SUMMARY_ORDER: ReceiptState[] = [
+	"replied",
+	"done",
+	"acked",
+	"read",
+	"delivered",
+	"sent",
+	"queued",
+	"held",
+	"refused",
+	"nacked",
+	"failed",
+	"unknown",
+];
+// The state word alone does not say why a message did not arrive.
+const STATE_WHY: Partial<Record<ReceiptState, string>> = {
+	queued: "Waits until the agent is online again.",
+	held: "Kept in the agent's inbox until the agent accepts messages.",
+	refused: "The agent does not accept messages like this one.",
+	failed: "The message did not arrive.",
+	unknown: "Pulsar could not confirm that the message arrived.",
+};
+type Show = "all" | "replies";
 
 const DETAIL_CLS =
-	"max-w-[46rem] m-auto pb-[var(--ds-gutter)] [overflow-wrap:anywhere] [.ion-page_&]:p-[var(--ds-gutter)]";
+	"w-full min-w-0 max-w-[46rem] m-auto pb-[var(--ds-gutter)] [overflow-wrap:anywhere] [.ion-page_&]:p-[var(--ds-gutter)]";
 
 export function Audience({ id }: { id: string }) {
 	const live = useReceipts(id);
 	const heading = useId();
-	const [repliesOnly, setRepliesOnly] = useState(false);
+	const [show, setShow] = useState<Show>("all");
 	const older = useInfiniteQuery(
 		{
 			queryKey: ["broadcast-recipients", id, live.data?.nextCursor],
@@ -45,116 +78,174 @@ export function Audience({ id }: { id: string }) {
 			else sessionStorage.removeItem(selectionKey);
 		} catch {}
 	};
-	if (!live.data)
-		return live.error ? (
+	if (!live.data) {
+		if (!live.error)
+			return (
+				<div className={DETAIL_CLS}>
+					<LoadingRows rows={4} label="Loading results" />
+				</div>
+			);
+		// A message that is gone stays gone: no retry, a next step instead.
+		const gone =
+			live.error instanceof ApiError &&
+			(live.error.code === "not_found" || live.error.status === 404);
+		return (
 			<div className={DETAIL_CLS}>
-				<p role="alert">
-					{live.error instanceof ApiError && live.error.code === "not_found"
-						? "This broadcast is unavailable."
-						: "Couldn’t load broadcast results."}
-				</p>
-				<button
-					type="button"
-					className="d-btn"
-					onClick={() => void live.refetch()}
-				>
-					Retry loading receipts
-				</button>
+				{gone ? (
+					<EmptyState
+						icon={<MailXIcon />}
+						text="This message is no longer available. It was removed, or the link is wrong."
+						action={{
+							label: "New message",
+							href: hrefFor({ view: "broadcast", selector: "*" }),
+						}}
+					/>
+				) : (
+					<ErrorState
+						what="load the results"
+						error={live.error}
+						onRetry={() => live.refetch()}
+					/>
+				)}
 			</div>
-		) : (
-			<ContentSkeleton label="Loading receipts" layout="messages" />
 		);
+	}
 	const rows = new Map(live.data.items.map((row) => [row.agentId, row]));
 	for (const page of older.data?.pages ?? [])
 		for (const row of page.items)
 			if (!rows.has(row.agentId)) rows.set(row.agentId, row);
 	const loaded = Array.from(rows.values());
 	const replies = loaded.filter((row) => row.reply);
-	const visible = repliesOnly ? replies : loaded;
+	const visible = show === "replies" ? replies : loaded;
+	const visibleIds = visible.map((row) => row.agentId);
+	const allShown =
+		visibleIds.length > 0 && visibleIds.every((x) => selected.includes(x));
+	const totals = live.data.totals ?? {};
+	const summary = SUMMARY_ORDER.filter((k) => totals[k]);
+	const sentAt = timeText(live.data.message.createdAt);
+	const more = older.data ? older.hasNextPage : !!live.data.nextCursor;
 	return (
 		<div className={`broadcast-report ${DETAIL_CLS}`}>
-			<blockquote className="m-0 mb-6 px-4 py-3 rounded-r-[var(--ds-radius-md)] border-s-[3px] border-[var(--ds-accent)] bg-muted whitespace-pre-wrap">
-				{live.data.message.body}
-			</blockquote>
+			<blockquote className="br-quote">{live.data.message.body}</blockquote>
+			{sentAt && <p className="br-sent">Sent {sentAt}</p>}
 			<div className="br-title">
-				<h2 id={heading}>Recipients · {live.data.total}</h2>
+				<h2 id={heading}>{plural(live.data.total, "agent")}</h2>
+				<SegmentedControl
+					label="Show"
+					value={show}
+					onChange={setShow}
+					options={[
+						{ value: "all", label: "All" },
+						{ value: "replies", label: "Replies", count: replies.length },
+					]}
+				/>
+			</div>
+			{summary.length > 0 && (
+				<ul className="br-summary" aria-label="Delivery">
+					{summary.map((k) => (
+						<li key={k} title={STATE_WHY[k]}>
+							<span className="ds-num">{num(totals[k] ?? 0)}</span>{" "}
+							{RECEIPT_WORDS[k].toLowerCase()}
+						</li>
+					))}
+				</ul>
+			)}
+			<p className="br-count" role="status">
+				{more
+					? `Showing ${num(loaded.length)} of ${num(live.data.total)}.`
+					: ""}
+			</p>
+			{show === "replies" && !replies.length && (
+				<p className="ds-muted">
+					{more ? "No replies in the agents shown." : "No replies yet."}
+				</p>
+			)}
+			{visible.length > 1 && (
+				<label className="br-all">
+					<input
+						type="checkbox"
+						checked={allShown}
+						onChange={(e) =>
+							saveSelection(
+								e.target.checked
+									? [...new Set([...selected, ...visibleIds])]
+									: selected.filter((x) => !visibleIds.includes(x)),
+							)
+						}
+					/>
+					Select all shown
+				</label>
+			)}
+			<ul className="br-list" aria-labelledby={heading}>
+				{visible.map((row) => {
+					const label = receiptLabel(row);
+					const why =
+						STATE_WHY[label === "unconfirmed" ? "unknown" : row.state];
+					return (
+						<li key={row.agentId}>
+							<label className="br-row">
+								<input
+									type="checkbox"
+									checked={selected.includes(row.agentId)}
+									onChange={(e) =>
+										saveSelection(
+											e.target.checked
+												? [...selected, row.agentId]
+												: selected.filter((x) => x !== row.agentId),
+										)
+									}
+								/>
+								<span className="br-person">
+									<span className="br-who">
+										<strong>{row.agentName}</strong>
+										<small>{row.machine}</small>
+									</span>
+									<small className="br-state" data-state={label}>
+										{label === "unconfirmed"
+											? "Delivery unknown"
+											: RECEIPT_WORDS[row.state]}
+									</small>
+									{why && !row.reply && <small className="br-why">{why}</small>}
+									{row.reply && <span className="br-reply">{row.reply}</span>}
+								</span>
+							</label>
+						</li>
+					);
+				})}
+			</ul>
+			{older.isError && (
+				<ErrorState
+					inline
+					what="load more agents"
+					error={older.error}
+					onRetry={() => older.fetchNextPage()}
+				/>
+			)}
+			{more && !older.isError && (
 				<button
 					type="button"
 					className="ds-btn"
-					aria-pressed={repliesOnly}
-					onClick={() => setRepliesOnly(!repliesOnly)}
-				>
-					Replies only
-				</button>
-			</div>
-			<p className="br-count" role="status">
-				{loaded.length} loaded · {replies.length} with replies
-			</p>
-			{repliesOnly && !replies.length && (
-				<p className="ds-muted">No replies in the loaded recipients.</p>
-			)}
-			<ul className="list-none m-0 mb-3 p-0" aria-labelledby={heading}>
-				{visible.map((row) => (
-					<li key={row.agentId}>
-						<label className="flex items-baseline gap-3 min-h-[44px] py-[0.65rem] border-b border-border">
-							<input
-								className="flex-none"
-								type="checkbox"
-								checked={selected.includes(row.agentId)}
-								onChange={(e) =>
-									saveSelection(
-										e.target.checked
-											? [...selected, row.agentId]
-											: selected.filter((x) => x !== row.agentId),
-									)
-								}
-							/>
-							<span className="br-person">
-								<strong>{row.agentName}</strong>
-								<small className="block text-[var(--ds-text-2)]">
-									{row.machine}
-								</small>
-								<small className="br-state" data-state={receiptLabel(row)}>
-									{receiptLabel(row) === "unconfirmed"
-										? "Delivery unknown"
-										: RECEIPT_WORDS[row.state]}
-								</small>
-								{row.reply && <span className="br-reply">{row.reply}</span>}
-							</span>
-						</label>
-					</li>
-				))}
-			</ul>
-			{older.isError && <p role="alert">Couldn’t load more recipients.</p>}
-			{(older.data ? older.hasNextPage : live.data.nextCursor) && (
-				<button
-					type="button"
-					className="d-btn"
 					disabled={older.isFetching}
 					onClick={() => void older.fetchNextPage()}
 				>
-					{older.isFetchingNextPage
-						? "Loading more recipients…"
-						: older.isError
-							? "Retry more recipients"
-							: "Load more recipients"}
+					{older.isFetchingNextPage ? "Loading…" : "Load more"}
 				</button>
 			)}
 			{selected.length > 0 && (
-				<footer className="sticky bottom-0 flex flex-wrap gap-2 py-[0.65rem] border-t border-[var(--ds-border-subtle)] bg-background [&_.d-btn]:min-h-[44px]">
+				<footer className="br-foot">
 					<button
 						type="button"
-						className="d-btn"
+						className="ds-btn"
 						onClick={() => saveSelection([])}
 					>
 						Clear selection
 					</button>
 					<button
 						type="button"
-						className="d-btn primary"
+						className="ds-btn is-primary"
 						onClick={() => navigate({ view: "ids", ids: selected })}
 					>
-						Write follow-up to {selected.length}
+						Write follow-up to {num(selected.length)}
 					</button>
 				</footer>
 			)}
@@ -163,11 +254,15 @@ export function Audience({ id }: { id: string }) {
 }
 export default function Results({ arg }: PageProps) {
 	return (
-		<main className="overflow-auto px-[var(--ds-gutter)]">
-			<h1 className="max-w-[46rem] my-[var(--ds-gutter)] mx-auto">
-				Broadcast results
-			</h1>
-			<Audience key={arg} id={arg} />
+		<main className="br-page">
+			<PageHeader
+				title="Message results"
+				onBack={() => navigate({ view: "home" })}
+				backLabel="Back to Agents"
+			/>
+			<div className="br-scroll">
+				<Audience key={arg} id={arg} />
+			</div>
 		</main>
 	);
 }

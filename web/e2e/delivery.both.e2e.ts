@@ -16,7 +16,7 @@ test("chat delivery shares the Mode row and keeps the draft", async ({
 	await expect(mode).toBeVisible();
 	const chip = dock.getByRole("button", { name: /^Delivery: / });
 	await expect(chip).toHaveText("Next turn");
-	await expect(dock.getByRole("radiogroup", { name: "Priority" })).toHaveCount(
+	await expect(dock.getByRole("radiogroup", { name: "Delivery" })).toHaveCount(
 		0,
 	);
 	const field = dock.locator(".composer-input");

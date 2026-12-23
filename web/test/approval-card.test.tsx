@@ -5,6 +5,7 @@ import {
 	projectName,
 	WhereLine,
 } from "../src/approval/ApprovalDetails.tsx";
+import { verifyName } from "../src/approval/faceid.ts";
 import { QuestionForm } from "../src/interactions/QuestionForm.tsx";
 import { MarkHidden, Tok } from "../src/session/highlight.tsx";
 import { makeApproval, html as renderHtml } from "./helpers.tsx";
@@ -46,6 +47,9 @@ describe("approval & question cards", () => {
 	test("Bash markers, highlighted tokens, WhereLine, Edit, unknown tool, and QuestionForm", () => {
 		const h = html(base);
 		expect(h.indexOf("Clean and rebuild")).toBeLessThan(h.indexOf("rm -rf"));
+		// Approval arguments have one text color (web/DESIGN.md).
+		expect(h).toContain("rm -rf dist &amp;&amp; bun build");
+		expect(h).not.toContain("color:");
 		expect(h).toContain('class="mk mk-ctl">&lt;U+202E&gt;');
 		expect(h).toContain('class="mk mk-ctl">&lt;U+200B&gt;');
 		expect(h).not.toMatch(/‮|​|>\/Users\/me\/Projects\/apparish</);
@@ -108,6 +112,26 @@ describe("approval & question cards", () => {
 		);
 		expect(q).toMatch(/>Color<[\s\S]*Use red for the test\.[\s\S]*>Green</);
 	});
+});
+
+test("the verification step is named by device, not by shell", () => {
+	const nav = (userAgent: string, platform: string, maxTouchPoints = 0) =>
+		verifyName({ userAgent, platform, maxTouchPoints });
+	expect(nav("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)", "iPhone", 5)).toBe(
+		"Face ID",
+	);
+	expect(nav("Mozilla/5.0 (Macintosh; Intel Mac OS X)", "MacIntel", 5)).toBe(
+		"Face ID",
+	);
+	expect(nav("Mozilla/5.0 (Macintosh; Intel Mac OS X)", "MacIntel")).toBe(
+		"Touch ID",
+	);
+	expect(nav("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32")).toBe(
+		"passkey",
+	);
+	expect(
+		nav("Mozilla/5.0 (Linux; Android 15; Pixel 9)", "Linux armv8l", 5),
+	).toBe("passkey");
 });
 
 test("phone provider links expose the real host and isolate the opener", async () => {

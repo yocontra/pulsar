@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { withMockSession } from "./helpers.ts";
+import { isPhone, withMockSession } from "./helpers.ts";
 
 test("sensitive chat keeps prompts out of browser storage", async ({
 	page,
@@ -25,8 +25,11 @@ test("sensitive chat keeps prompts out of browser storage", async ({
 						},
 		});
 	});
-	await page.getByRole("button", { name: "New agent" }).click();
-	await page.getByRole("button", { name: "Sensitive", exact: true }).click();
+	// Desktop Home has its own "New agent" buttons; this is the sidebar one.
+	await (isPhone() ? page : page.getByRole("complementary", { name: "Pool" }))
+		.getByRole("button", { name: "New agent" })
+		.click();
+	await page.getByRole("radio", { name: "Sensitive", exact: true }).click();
 	await page.getByLabel("Local workspace").fill("/workspace");
 	await page.getByRole("button", { name: "Open sensitive session" }).click();
 	await page.getByPlaceholder("Message this session").fill(marker);
@@ -37,4 +40,16 @@ test("sensitive chat keeps prompts out of browser storage", async ({
 	).not.toContain(marker);
 	await page.getByRole("button", { name: "Close session" }).click();
 	await expect(page.getByText(marker)).toHaveCount(0);
+
+	// An unsent message goes back to the standard form, but not to storage.
+	const unsent = crypto.randomUUID();
+	await page.getByRole("button", { name: "Open sensitive session" }).click();
+	await page.getByPlaceholder("Message this session").fill(unsent);
+	await page.getByRole("radio", { name: "Standard", exact: true }).click();
+	await expect(
+		page.getByRole("textbox", { name: "First message" }),
+	).toHaveValue(unsent);
+	expect(
+		await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
+	).not.toContain(unsent);
 });

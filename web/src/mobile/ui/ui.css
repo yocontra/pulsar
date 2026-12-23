@@ -221,7 +221,7 @@ html[data-platform="phone"]
 	color: #fff;
 	background: #141417;
 	box-shadow: 0 8px 24px #0003;
-	font-size: 14px;
+	font-size: 0.824rem;
 	line-height: 1.35;
 	transform-origin: center top;
 }
@@ -312,7 +312,7 @@ html.md ion-header.p-bar ion-toolbar {
 }
 html.md ion-header.p-bar ion-title {
 	font-family: Roboto, system-ui, sans-serif;
-	font-size: 22px;
+	font-size: 1.294rem;
 	font-weight: 400;
 }
 html.md ion-header.p-bar {
@@ -390,14 +390,22 @@ html.md ion-modal.p-sheet .p-sheet-content {
 	--p-seg-on: light-dark(var(--ds-surface), rgba(255, 250, 240, 0.2));
 }
 @layer components {
+	.p-seg {
+		min-width: 0;
+		max-width: 100%;
+	}
 	.p-seg .k-button {
+		min-width: 0;
+		overflow: hidden;
 		color: var(--ds-text) !important;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.p-sheet-head {
 		position: relative;
 		display: grid;
 		flex: none;
-		grid-template-columns: 1fr auto 1fr;
+		grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
 		align-items: center;
 		gap: 8px;
 		min-height: 56px;
@@ -406,9 +414,10 @@ html.md ion-modal.p-sheet .p-sheet-content {
 		touch-action: none;
 	}
 	.p-sheet-head h2 {
+		min-width: 0;
 		margin: 0;
 		overflow: hidden;
-		font-size: 17px;
+		font-size: 1rem;
 		font-weight: 600;
 		text-align: center;
 		text-overflow: ellipsis;
@@ -428,7 +437,7 @@ html.md ion-modal.p-sheet .p-sheet-content {
 		background: none;
 		color: var(--ds-link);
 		font: inherit;
-		font-size: 17px;
+		font-size: 1rem;
 	}
 	.p-sheet-back.is-arrow {
 		display: grid;
@@ -467,7 +476,7 @@ html.md ion-modal.p-sheet .p-sheet-content {
 	html.md .p-sheet-head h2 {
 		flex: 1;
 		font-family: Roboto, system-ui, sans-serif;
-		font-size: 22px;
+		font-size: 1.294rem;
 		font-weight: 400;
 		text-align: start;
 	}
@@ -521,7 +530,7 @@ html.md ion-modal.p-sheet .p-sheet-content {
 		background: var(--ds-primary);
 		color: var(--ds-on-primary);
 		font-family: Roboto, system-ui, sans-serif;
-		font-size: 14px;
+		font-size: 0.824rem;
 		font-weight: 500;
 		letter-spacing: 0.1px;
 	}
@@ -569,7 +578,7 @@ html.k-ios .prove-backdrop.mobile .prove-sheet {
 }
 html.k-ios .prove-backdrop.mobile .prove-head h2 {
 	padding-inline: 40px;
-	font-size: 17px;
+	font-size: 1rem;
 	font-weight: 600;
 	text-align: center;
 }
@@ -594,7 +603,7 @@ html.k-material .prove-backdrop.mobile .prove-sheet::before {
 }
 html.k-material .prove-backdrop.mobile .prove-head h2 {
 	font-family: Roboto, system-ui, sans-serif;
-	font-size: 22px;
+	font-size: 1.294rem;
 	font-weight: 400;
 }
 html.k-material .prove-backdrop.mobile .prove-sheet > .close-x {
@@ -632,9 +641,37 @@ html.md .p-tonal {
    (Needs You, Settings, Diagnostics, status screens). */
 
 /* A link row is a <button>: full width, text from the start. */
+/* Konsta gives some rows side margins (Material media rows): the button
+   fills what is left, it does not add its margins to 100%. */
 .p-li-button {
 	width: 100%;
 	text-align: start;
+}
+/* Material rows with an icon have side margins, and Konsta's `w-full` put
+   them on top of 100%: the row ran past the list by its margin. */
+@supports (width: -webkit-fill-available) {
+	button.p-li-button,
+	html.k-material .k-list-item > :is(button, a)[class~="mr-safe-2"] {
+		width: -webkit-fill-available;
+	}
+}
+@supports (width: stretch) {
+	button.p-li-button,
+	html.k-material .k-list-item > :is(button, a)[class~="mr-safe-2"] {
+		width: stretch;
+	}
+}
+/* The value beside a row title: Konsta does not let it shrink, so a long one
+   pushed past the list at Larger Text. The title wraps first; when it cannot
+   get narrower, the value takes the space that is left and wraps too. */
+.p-li-wrap > div:first-child {
+	flex-shrink: 1000;
+}
+.p-li-wrap > div:nth-child(2) {
+	flex-shrink: 1;
+	min-width: 0;
+	text-align: end;
+	overflow-wrap: anywhere;
 }
 button.p-li-button:disabled,
 .p-li-disabled {
@@ -747,8 +784,15 @@ html.k-material .k-list-item .p-set-icon svg {
 .p-menu .p-menu-danger a {
 	color: var(--ds-danger-text);
 }
+/* The row is a full-width button. Konsta's side margins came on top of that
+   width, so the highlight was cut at the popover edge. */
+html.k-ios .p-menu .k-list-item > button {
+	width: calc(100% - 1rem);
+	margin-inline: 0.5rem;
+}
 /* Material 3 menu: flat 48 px rows edge to edge, not separate pills. */
-html.k-material .p-menu .k-list-item {
+html.k-material .p-menu .k-list-item,
+html.k-material .p-menu .k-list-item > button {
 	min-height: 48px;
 	margin-inline: 0;
 	border-radius: 0;
@@ -927,4 +971,32 @@ ion-app:has(> .p-workspace) > ion-nav {
 		height: 24px;
 		border-radius: 7px;
 	}
+}
+
+/* Action sheet rows with a current choice or a reason for a disabled row. */
+.p-action-row {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-width: 0;
+	max-width: 100%;
+}
+.p-action-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.p-action-why {
+	color: var(--ds-text-3);
+	font-size: var(--ds-text-footnote);
+	line-height: var(--ds-text-footnote-lh);
+	white-space: normal;
+}
+.p-action-check {
+	flex: none;
+	width: 1.1rem;
+	height: 1.1rem;
 }

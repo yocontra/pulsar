@@ -35,12 +35,48 @@
 }
 html.md .p-home-search input {
 	font-family: Roboto, system-ui, sans-serif;
-	font-size: 16px;
+	/* 16 px or more: a smaller field zooms the page. */
+	font-size: max(16px, 0.941rem);
 }
-/* Unlayered to beat theme.css's .p-section padding: Recent sessions lines up
-   with its inset card. */
-.p-section.p-recent-heading {
+/* Unlayered to beat theme.css's .p-section padding: every Home section
+   header starts 20 px from the edge (the 16 px gutter + the header's 4). */
+.p-section.p-recent-heading,
+.p-fleet-deck .p-section.p-deck-head {
+	padding-inline: 20px;
+}
+/* "Archived" is a full-width button in its header: the same 20 px. */
+.p-home .p-section > button.w-full {
 	padding-inline: 16px;
+}
+/* The action chips (AgentScopes) wrap to a second row. They never scroll
+   sideways or run past the edge, at any text size. Not layered, to outrank
+   the component's own utilities. */
+.p-home-scopes {
+	padding: 8px 16px 0;
+	min-width: 0;
+}
+.p-home-scopes > nav {
+	flex-wrap: wrap;
+	overflow: visible;
+	min-width: 0;
+}
+.p-home-scopes > nav > button {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+}
+/* Saved-data view (offline strip in App.tsx): nothing on Home claims to be
+   live. The "live" light goes and status marks turn grey. */
+.p-home-body.is-stale .p-deck-led {
+	display: none;
+}
+.p-home-body.is-stale :is(.ds-avatar-status, .ds-status-dot) {
+	filter: grayscale(1);
+	opacity: 0.55;
+}
+.p-home-body.is-stale .p-trail .p-state {
+	color: var(--p-label-3);
+	font-weight: 400;
 }
 
 @layer components {
@@ -89,8 +125,8 @@ html.md .p-home-search input {
 	}
 	html.md .p-home .p-section h2 {
 		font-family: Roboto, system-ui, sans-serif;
-		font-size: 14px;
-		line-height: 20px;
+		font-size: 0.824rem; /* 14 */
+		line-height: 1.43;
 		font-weight: 500;
 		letter-spacing: 0.01em;
 		color: var(--p-label-2);
@@ -122,26 +158,36 @@ html.md .p-home-search input {
 		width: 100%;
 	}
 	.p-active-machine,
-	.p-active-name,
 	.p-active-sub {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	/* Names share a prefix ("claude@…"): two lines keep the part that tells
+	   two agents apart. */
+	.p-active-name {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+	}
 
 	.p-active-name,
 	.p-active-sub {
-		display: block;
 		width: 100%;
+	}
+	.p-active-sub {
+		display: block;
+	}
+	.p-active-machine {
+		min-width: 0;
 	}
 	.p-fleet-deck {
 		margin-top: 2px;
 		width: 100%;
 		max-width: 100%;
 		overflow: hidden;
-	}
-	.p-fleet-deck .p-section.p-deck-head {
-		padding-inline: 16px;
 	}
 	.p-deck-head h2 {
 		display: inline-flex;
@@ -168,6 +214,13 @@ html.md .p-home-search input {
 		box-sizing: border-box;
 		scroll-snap-type: x proximity;
 		scrollbar-width: none;
+		/* The right edge fades: more cards follow. */
+		-webkit-mask-image: linear-gradient(
+			to right,
+			#000 calc(100% - 28px),
+			transparent
+		);
+		mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 	}
 	.p-active-rail::-webkit-scrollbar {
 		display: none;
@@ -189,7 +242,7 @@ html.md .p-home-search input {
 	.p-active-machine {
 		color: var(--p-label-2);
 		font-size: max(12px, var(--p-cap));
-		line-height: 14px;
+		line-height: 1.2;
 	}
 	.p-active-name {
 		font-size: var(--p-sub);
@@ -278,7 +331,8 @@ html.md .p-home-search input {
 		border-radius: 999px;
 		outline: none;
 		appearance: none;
-		font-size: 17px;
+		/* 16 px or more: iOS zooms the page on a smaller field. */
+		font-size: max(16px, 1rem);
 	}
 	.p-search-plain input::placeholder {
 		color: var(--p-label-3);
@@ -312,10 +366,9 @@ html.md .p-home-search input {
 		width: 100%;
 		min-width: 0;
 	}
+	/* The composer is the agent page's floating dock (agent.css). */
 	.p-ids-dock {
-		padding: 8px calc(12px + var(--sar)) calc(8px + var(--sab))
-			calc(12px + var(--sal));
-		background: var(--ds-bg-sunken);
+		background: var(--p-bg);
 	}
 
 	/* Search restores the saved offset as the unfiltered rows mount. */
@@ -353,4 +406,17 @@ html.md .p-home-search input {
 		height: calc(56px + 1.25 * var(--p-sub) + 1.3 * var(--p-cap));
 		box-sizing: border-box;
 	}
+}
+
+/* A first load that takes long: a line and a retry above the skeleton. */
+.p-banner.p-slow {
+	flex-wrap: wrap;
+	justify-content: space-between;
+}
+.p-banner.p-slow > span {
+	flex: 1 1 10rem;
+	min-width: 0;
+}
+.p-banner.p-slow .ds-btn {
+	flex: none;
 }

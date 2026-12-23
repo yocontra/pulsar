@@ -1,9 +1,9 @@
 @reference "tailwindcss";
 
 .q-strip {
-	@apply w-full mt-2 mx-3 mb-0;
+	@apply w-full min-w-0 mt-2 mx-3 mb-0;
 	max-width: calc(100% - 24px);
-	border: 1px solid color-mix(in srgb, var(--ds-accent) 28%, var(--ds-border));
+	border: 1px solid var(--ds-border-strong, var(--ds-border));
 	border-radius: var(--ds-radius-lg, 12px);
 	background: var(--ds-surface);
 	box-shadow: var(--ds-shadow-xs);
@@ -42,8 +42,9 @@
 	&:is(.is-idle, .is-sending) {
 		@apply bg-[var(--ds-busy-soft)] text-[var(--ds-busy-text)];
 	}
+	/* Held and retrying are not "needs you": neutral, a little stronger. */
 	&:is(.is-held, .is-retrying) {
-		@apply bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)];
+		@apply bg-[var(--ds-surface-3)] text-[var(--ds-text)] font-medium;
 	}
 	&.is-offline {
 		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
@@ -64,6 +65,11 @@
 			@apply whitespace-pre-wrap [overflow-wrap:anywhere];
 		}
 	}
+}
+.q-detail,
+.q-why {
+	@apply col-span-full m-0 min-w-0 text-[var(--ds-text-2)] [overflow-wrap:anywhere];
+	font-size: var(--ds-text-caption, 12px);
 }
 .q-actions {
 	@apply flex flex-wrap justify-end gap-1 col-start-2;
@@ -101,17 +107,23 @@
 	.q-strip {
 		@apply mt-0 mx-0 mb-2 max-w-full;
 	}
-	.q-head {
-		@apply min-h-10;
+	.q-head,
+	.q-body summary {
+		min-height: var(--ds-hit);
+	}
+	.q-body summary {
+		@apply flex items-center;
 	}
 	.q-btn {
-		@apply h-8 py-0 px-2.5;
+		@apply h-auto py-0 px-3;
+		min-height: var(--ds-hit);
+		font-size: var(--ds-text-footnote);
 	}
 	.q-row {
 		@apply grid-cols-1;
 	}
 	.q-actions {
-		@apply col-start-1 row-auto justify-start;
+		@apply col-start-1 row-auto justify-start gap-2;
 	}
 }
 

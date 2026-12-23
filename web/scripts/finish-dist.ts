@@ -88,6 +88,16 @@ const shellModules = new Set([
 	"javascript",
 	"diff",
 	"json",
+	// Small lazy parts of the shell: the phone action sheet (menus and
+	// confirms), the desktop confirm, the slash sheet, the palette and the
+	// passkey steps. Without them a cold offline start failed at the first
+	// screen that uses one.
+	"actions",
+	"confirm-dialog",
+	"sheet",
+	"palette",
+	"provider",
+	"flow",
 ]);
 const coreRoots = files.filter((f) => {
 	const name = /^_app\/([^.]+)\.[^/]+\.js$/.exec(relative(DIST, f))?.[1];

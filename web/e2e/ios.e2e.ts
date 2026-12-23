@@ -114,23 +114,25 @@ async function openSession(page: Page, name = "codex@apparish") {
 }
 
 test.describe("ios gestures", () => {
-	test("Send now, sideways drag, swipe actions Open/Pin, and no pull-to-refresh", async ({
+	test("Send now, sideways drag, swipe actions Open/Pin, and pull to refresh", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 375, height: 812 });
 		await home(page);
-		await expect(page.locator("ion-refresher")).toHaveCount(0);
+		// Home has pull to refresh (web/DESIGN.md): a pull from the top of the
+		// list asks the server again.
+		await expect(page.getByTestId("pull-refresh")).toHaveCount(1);
 		let trees = 0;
 		page.on("request", (r) => {
 			if (/\/api\/v1\/tree\b/.test(r.url())) trees++;
 		});
 		await drag(page, { x: 190, y: 230 }, { x: 190, y: 560 }, 20, 30);
+		await expect.poll(() => trees).toBeGreaterThan(0);
 		await page.waitForTimeout(600);
-		expect(trees).toBe(0);
 
 		const sheet = page.getByTestId("actions");
 		await longPress(node(page, "m:studio").locator("ion-item"), sheet);
-		await expect(sheet).toContainText("Message Everyone on studio");
+		await expect(sheet).toContainText("Message everyone on studio");
 		await sheet.getByRole("button", { name: "Cancel" }).tap();
 
 		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
@@ -241,9 +243,11 @@ test.describe("ios gestures", () => {
 			);
 			await page
 				.locator(".prompt-inline .approval-card")
-				.getByRole("button", { name: /^Allow once( · Face ID)?$/ })
+				.getByRole("button", {
+					name: /^Allow once( · (?:Face ID|Touch ID|passkey))?$/,
+				})
 				.tap();
-			const prove = page.getByRole("dialog", { name: "Prove Human" });
+			const prove = page.getByRole("dialog", { name: "Confirm it's you" });
 			await prove.getByRole("button", { name: "Prove with passkey" }).tap();
 			await expect(prove).toHaveCount(0);
 			await expect(page.locator(".prompt-outcome")).toContainText(

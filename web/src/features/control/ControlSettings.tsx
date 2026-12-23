@@ -1,20 +1,28 @@
 import { PlusIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { launchable } from "../../../../src/harnesses/catalog.ts";
-import { errorText, ProveCancelled } from "../../api/client.ts";
+import { ProveCancelled } from "../../api/client.ts";
 import type { AgentControlPolicy, AgentProfile } from "../../api/types.ts";
 import { harnessName } from "../../components/ui/agent-avatar.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
+import {
+	apiErrorText,
+	confirmAction,
+	DisabledReason,
+	ErrorState,
+	SectionHeader,
+	Select,
+	SkeletonGroup,
+	SkeletonText,
+} from "../../ds/index.ts";
 import { showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
 import {
-	BusyButton,
 	CTRL_CMD,
 	CTRL_EMPTY,
 	CTRL_FIELD_ROW,
 	CTRL_PROFILE_CARD,
-	CTRL_TOP,
 	SwitchRow,
 } from "./shared.tsx";
 
@@ -25,18 +33,18 @@ const POLICIES: {
 }[] = [
 	{
 		value: "confirm",
-		title: "Confirm",
-		desc: "Confirm — ask you in Inbox before agent control acts",
+		title: "Ask me first",
+		desc: "Ask you in the Inbox before an agent controls another agent.",
 	},
 	{
 		value: "auto-owned",
-		title: "Auto-owned",
-		desc: "Agents can launch sessions and control descendants, but restores and unrelated sessions need approval.",
+		title: "Allow their own agents",
+		desc: "Agents can start sessions and control the agents they started. A restore, or control of any other session, needs your approval.",
 	},
 	{
 		value: "deny",
-		title: "Deny",
-		desc: "Deny — block agent-to-agent control calls",
+		title: "Block",
+		desc: "Block all agent-to-agent control.",
 	},
 ];
 
@@ -128,7 +136,7 @@ const ROW_FIELDS: Array<{
 	},
 	{
 		key: "tags",
-		label: "Tags (comma-separated)",
+		label: "Tags (separate with commas)",
 		placeholder: "role:reviewer, focus:tests",
 		maxLength: 200,
 	},
@@ -142,16 +150,17 @@ const SWITCH_FIELDS: Array<{
 	{
 		key: "worktree",
 		title: "New worktree",
-		sub: "Isolate sessions using this profile in a fresh git worktree",
+		sub: "Give each session with this profile its own git worktree.",
 	},
 	{
 		key: "copyEnv",
 		title: "Copy .env files",
-		sub: "Copy detected .env* files when creating a worktree",
+		sub: "Copy the .env files into the new worktree.",
 	},
 ];
 
 export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
+	const harnessId = useId();
 	const [policy, setPolicy] = useState<AgentControlPolicy | null>(null);
 	const [draftPolicy, setDraftPolicy] =
 		useState<AgentControlPolicy>("auto-owned");
@@ -165,43 +174,54 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 	const [formError, setFormError] = useState<string | null>(null);
 	const [deletingId, setDeletingId] = useState<string | null>(null);
 
-	useEffect(() => {
-		const ac = new AbortController();
-		controlApi
-			.getControlPolicy(ac.signal)
+	const loadPolicy = useCallback((signal?: AbortSignal) => {
+		setPolicyError(null);
+		return controlApi
+			.getControlPolicy(signal)
 			.then((res) => {
-				if (ac.signal.aborted) return;
+				if (signal?.aborted) return;
 				setPolicy(res.policy);
 				setDraftPolicy(res.policy);
 			})
 			.catch((e) => {
-				if (!ac.signal.aborted)
-					setPolicyError(errorText(e, "Could not load control policy."));
+				if (!signal?.aborted)
+					setPolicyError(apiErrorText(e, "load the control policy"));
 			});
-		controlApi
-			.listProfiles(ac.signal)
+	}, []);
+	const loadProfiles = useCallback((signal?: AbortSignal) => {
+		setProfilesError(null);
+		return controlApi
+			.listProfiles(signal)
 			.then((res) => {
-				if (!ac.signal.aborted) setProfiles(res.items);
+				if (!signal?.aborted) setProfiles(res.items);
 			})
 			.catch((e) => {
-				if (!ac.signal.aborted)
-					setProfilesError(errorText(e, "Could not load profiles."));
+				if (!signal?.aborted)
+					setProfilesError(apiErrorText(e, "load the profiles"));
 			});
-		return () => ac.abort();
 	}, []);
 
-	async function savePolicy() {
-		if (savingPolicy) return;
+	useEffect(() => {
+		const ac = new AbortController();
+		void loadPolicy(ac.signal);
+		void loadProfiles(ac.signal);
+		return () => ac.abort();
+	}, [loadPolicy, loadProfiles]);
+
+	async function savePolicy(next: AgentControlPolicy) {
+		if (savingPolicy || policy === null || next === policy) return;
 		setSavingPolicy(true);
 		setPolicyError(null);
 		try {
-			const res = await controlApi.setControlPolicy(draftPolicy);
+			const res = await controlApi.setControlPolicy(next);
 			setPolicy(res.policy);
 			setDraftPolicy(res.policy);
 			showToast("Agent control policy updated");
 		} catch (e) {
+			// The phone saves on selection: show the saved choice again.
+			if (mobile) setDraftPolicy(policy);
 			if (e instanceof ProveCancelled) return;
-			setPolicyError(errorText(e, "Could not update control policy."));
+			setPolicyError(apiErrorText(e, "update the control policy"));
 		} finally {
 			setSavingPolicy(false);
 		}
@@ -246,7 +266,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 			setEditing(null);
 			showToast(`Saved profile "${res.profile.name}"`);
 		} catch (err) {
-			setFormError(errorText(err, "Could not save profile."));
+			setFormError(apiErrorText(err, "save the profile"));
 		} finally {
 			setSavingProfile(false);
 		}
@@ -254,6 +274,13 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 
 	async function deleteProfile(p: AgentProfile) {
 		if (deletingId) return;
+		const ok = await confirmAction({
+			title: `Delete the profile “${p.name}”?`,
+			body: "Sessions that already run keep their settings.",
+			confirmLabel: "Delete profile",
+			destructive: true,
+		});
+		if (!ok) return;
 		setDeletingId(p.id);
 		setProfilesError(null);
 		try {
@@ -262,109 +289,162 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 			if (editing?.id === p.id) setEditing(null);
 			showToast(`Deleted profile "${p.name}"`);
 		} catch (err) {
-			setProfilesError(errorText(err, "Could not delete profile."));
+			setProfilesError(apiErrorText(err, "delete the profile"));
 		} finally {
 			setDeletingId(null);
 		}
 	}
 
+	const policyFailed = policy === null && policyError !== null;
 	return (
-		<div className={`ds-stack gap-4${mobile ? " ctrl-mobile" : ""}`}>
-			<div className="ds-stack gap-3">
-				<div className={CTRL_TOP}>
-					<div>
-						<div className="font-medium text-[var(--ds-text-2)]">
-							Agent control policy
-						</div>
-						<p className="ds-muted m-0">
-							Controls when agents can spawn, fork, stop, or archive other
-							agents via <code>manage_agent</code>.
-						</p>
-					</div>
-				</div>
-				{policyError && (
-					<p className="ds-alert" role="alert">
-						{policyError}
-					</p>
-				)}
-				<div
-					className="ds-stack gap-2"
-					role="radiogroup"
-					aria-label="Agent control policy"
-				>
-					{POLICIES.map((opt) => {
-						const selected = draftPolicy === opt.value;
-						return (
-							<label
-								key={opt.value}
-								className={`flex items-start gap-3 p-3 rounded-[var(--ds-radius-lg)] border cursor-pointer text-left min-h-[44px] focus-visible:outline-none focus-visible:shadow-[var(--ds-focus-ring)] ${
-									selected
-										? "border-primary bg-[var(--ds-primary-soft)]"
-										: "border-border bg-card hover:bg-accent"
-								}`}
-							>
-								<input
-									type="radio"
-									className="mt-[3px] accent-primary flex-none"
-									name={mobile ? "control-policy-mobile" : "control-policy"}
-									value={opt.value}
-									checked={selected}
-									disabled={policy === null || savingPolicy}
-									onChange={() => setDraftPolicy(opt.value)}
-								/>
-								<span className="ds-stack gap-0.5">
-									<span className="font-semibold text-[var(--ds-text)]">
-										{opt.title}
-									</span>
-									<span className="text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
-										{opt.desc}
-									</span>
-								</span>
-							</label>
-						);
-					})}
-				</div>
-				<div className="ds-row justify-end flex-wrap pt-1">
-					<BusyButton
-						className="ds-btn is-primary"
-						busy={savingPolicy}
-						disabled={policy === null || draftPolicy === policy}
-						busyLabel="Saving…"
-						label="Save policy"
-						onClick={() => void savePolicy()}
+		<div className={`ds-stack min-w-0 gap-4${mobile ? " ctrl-mobile" : ""}`}>
+			<div className="ds-stack min-w-0 gap-3">
+				<div className="min-w-0">
+					<SectionHeader
+						as="h4"
+						title="Agent control policy"
+						className="!mt-0 !mb-1"
 					/>
+					<p className="ds-muted m-0">
+						Choose when an agent can start, fork, stop or archive other agents.
+					</p>
 				</div>
+				{policyFailed ? (
+					<ErrorState
+						inline
+						what="load the control policy"
+						onRetry={() => loadPolicy()}
+					/>
+				) : (
+					policyError && (
+						<p className="ds-alert" role="alert">
+							{policyError}
+						</p>
+					)
+				)}
+				{policy === null && !policyFailed && (
+					<SkeletonGroup
+						label="Loading the control policy"
+						className="ds-stack gap-2"
+					>
+						{POLICIES.map((opt) => (
+							<div
+								key={opt.value}
+								className="ds-stack min-h-[44px] gap-1 rounded-[var(--ds-radius-lg)] border border-border p-3"
+							>
+								<SkeletonText w={3} />
+								<SkeletonText w={8} />
+							</div>
+						))}
+					</SkeletonGroup>
+				)}
+				{policy !== null && (
+					<div
+						className="ds-stack gap-2"
+						role="radiogroup"
+						aria-label="Agent control policy"
+					>
+						{POLICIES.map((opt) => {
+							const selected = draftPolicy === opt.value;
+							return (
+								<label
+									key={opt.value}
+									className={`flex min-w-0 items-start gap-3 p-3 rounded-[var(--ds-radius-lg)] border cursor-pointer text-left min-h-[44px] focus-visible:outline-none focus-visible:shadow-[var(--ds-focus-ring)] ${
+										selected
+											? "border-primary bg-[var(--ds-primary-soft)]"
+											: "border-border bg-card hover:bg-accent"
+									}`}
+								>
+									<input
+										type="radio"
+										className="mt-[3px] accent-primary flex-none"
+										name={mobile ? "control-policy-mobile" : "control-policy"}
+										value={opt.value}
+										checked={selected}
+										disabled={savingPolicy}
+										onChange={() => {
+											setDraftPolicy(opt.value);
+											// The phone has no Save button: a choice saves at once.
+											if (mobile) void savePolicy(opt.value);
+										}}
+									/>
+									<span className="ds-stack min-w-0 gap-0.5 [overflow-wrap:anywhere]">
+										<span className="font-semibold text-[var(--ds-text)]">
+											{opt.title}
+										</span>
+										<span className="text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
+											{opt.desc}
+										</span>
+									</span>
+								</label>
+							);
+						})}
+					</div>
+				)}
+				{!mobile && policy !== null && (
+					<div className="ds-row justify-end flex-wrap pt-1">
+						<DisabledReason
+							reason={
+								draftPolicy === policy &&
+								!savingPolicy &&
+								"Choose a different option to change the policy."
+							}
+						>
+							{(describedBy) => (
+								<button
+									type="button"
+									className="ds-btn is-primary"
+									disabled={savingPolicy || draftPolicy === policy}
+									aria-describedby={describedBy}
+									onClick={() => void savePolicy(draftPolicy)}
+								>
+									{savingPolicy ? "Saving…" : "Save policy"}
+								</button>
+							)}
+						</DisabledReason>
+					</div>
+				)}
 			</div>
 
-			<div className="ds-stack gap-3">
-				<div className={CTRL_TOP}>
-					<div>
-						<div className="font-medium text-[var(--ds-text-2)]">
-							Agent profiles
-						</div>
-						<p className="ds-muted m-0">
-							Reusable launch presets for harness, worktree, tags, and setup.
-						</p>
-					</div>
-					{!editing && (
-						<Btn
-							cls="ds-btn is-sm"
-							onClick={() => {
-								setFormError(null);
-								setEditing(emptyDraft());
-							}}
-						>
-							<PlusIcon className="size-3.5" aria-hidden="true" />
-							New profile
-						</Btn>
-					)}
+			<div className="ds-stack min-w-0 gap-3">
+				<div className="min-w-0">
+					<SectionHeader
+						as="h4"
+						title="Agent profiles"
+						className="!mt-0 !mb-1"
+						actions={
+							!editing && (
+								<Btn
+									cls="ds-btn is-sm"
+									onClick={() => {
+										setFormError(null);
+										setEditing(emptyDraft());
+									}}
+								>
+									<PlusIcon className="size-3.5" aria-hidden="true" />
+									New profile
+								</Btn>
+							)
+						}
+					/>
+					<p className="ds-muted m-0">
+						A profile saves the settings for a new agent: the harness, a
+						worktree, tags and a setup command.
+					</p>
 				</div>
 
-				{profilesError && (
-					<p className="ds-alert" role="alert">
-						{profilesError}
-					</p>
-				)}
+				{profilesError &&
+					(profiles === null ? (
+						<ErrorState
+							inline
+							what="load the profiles"
+							onRetry={() => loadProfiles()}
+						/>
+					) : (
+						<p className="ds-alert" role="alert">
+							{profilesError}
+						</p>
+					))}
 
 				{editing && (
 					<form
@@ -380,22 +460,23 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 								maxLength={64}
 								required
 							/>
-							<label className="ds-field">
+							<label className="ds-field" htmlFor={harnessId}>
 								Harness
-								<select
-									className="ds-input"
+								<Select
+									id={harnessId}
+									wrapClassName="w-full"
 									value={editing.harness}
 									onChange={(e) =>
 										setEditing({ ...editing, harness: e.currentTarget.value })
 									}
-								>
-									<option value="">Default harness</option>
-									{launchable.map((h) => (
-										<option key={h.id} value={h.id}>
-											{harnessName(h.id)}
-										</option>
-									))}
-								</select>
+									options={[
+										{ value: "", label: "Default harness" },
+										...launchable.map((h) => ({
+											value: h.id,
+											label: harnessName(h.id),
+										})),
+									]}
+								/>
 							</label>
 						</div>
 						<div className={CTRL_FIELD_ROW}>
@@ -430,7 +511,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 										promptPrefix: e.currentTarget.value,
 									})
 								}
-								placeholder="Prepended instructions for every launch with this profile"
+								placeholder="Instructions to put before the first message"
 							/>
 						</label>
 						<TextField
@@ -467,7 +548,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 					</form>
 				)}
 
-				{profiles === null ? (
+				{profiles === null && profilesError ? null : profiles === null ? (
 					<ContentSkeleton
 						label="Loading profiles"
 						rowClass={CTRL_PROFILE_CARD}
@@ -477,9 +558,9 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 				) : (
 					profiles.map((p) => (
 						<div key={p.id} className={CTRL_PROFILE_CARD}>
-							<div className="flex items-start justify-between gap-3">
-								<div className="ds-stack gap-3">
-									<div className="font-semibold text-[var(--ds-text)]">
+							<div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+								<div className="ds-stack min-w-0 flex-1 basis-48 gap-3">
+									<div className="font-semibold text-[var(--ds-text)] [overflow-wrap:anywhere]">
 										{p.name}
 									</div>
 									<div className="flex flex-wrap gap-1.5 mt-0.5">
@@ -487,7 +568,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 											<span className="ds-pill">{harnessName(p.harness)}</span>
 										)}
 										<span className="ds-pill">
-											{p.worktree ? "Worktree" : "Current"}
+											{p.worktree ? "New worktree" : "Current folder"}
 										</span>
 										{p.worktree && (
 											<span className="ds-pill">
@@ -495,10 +576,13 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 											</span>
 										)}
 										{p.effort && (
-											<span className="ds-pill">Effort · {p.effort}</span>
+											<span className="ds-pill">Effort: {p.effort}</span>
 										)}
 										{p.tags.map((t) => (
-											<span key={t} className="ds-pill">
+											<span
+												key={t}
+												className="ds-pill max-w-full !whitespace-normal [overflow-wrap:anywhere]"
+											>
 												{t}
 											</span>
 										))}
@@ -509,7 +593,9 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 										</pre>
 									)}
 									{p.promptPrefix && (
-										<p className="ds-muted m-0">{p.promptPrefix}</p>
+										<p className="ds-muted m-0 [overflow-wrap:anywhere]">
+											{p.promptPrefix}
+										</p>
 									)}
 								</div>
 								<div className="ds-row justify-end flex-wrap pt-1">

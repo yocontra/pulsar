@@ -100,14 +100,14 @@ export default function Limits({
 				>
 					{h === "claude" ? (
 						<>
-							Claude Code limits unavailable. Run{" "}
-							<code>pulsar setup --claude-limits</code> on the host, then
+							Claude Code limits are not available. Run{" "}
+							<code>pulsar setup --claude-limits</code> on that machine, then
 							restart Claude Code.
 						</>
 					) : (
 						<>
-							Antigravity limits unavailable. Check{" "}
-							<code>agy usage --json</code> on the host.
+							Antigravity limits are not available. Check{" "}
+							<code>agy usage --json</code> on that machine.
 						</>
 					)}
 				</p>

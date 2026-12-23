@@ -1,4 +1,5 @@
 import { Popover } from "radix-ui";
+import { ErrorState, LoadingRows } from "../ds/index.ts";
 import { useAgentUsage } from "./data.ts";
 import {
 	cacheRateLabel,
@@ -12,27 +13,16 @@ import {
 } from "./model.ts";
 import "./usage.css";
 
-function sessionCost(amount: number) {
+export function sessionCost(amount: number) {
 	return amount >= 1000
 		? amount.toLocaleString("en-US", { style: "currency", currency: "USD" })
 		: money(amount);
 }
 
-export default function AgentUsage({
-	agentId,
-	expanded = false,
-}: {
-	agentId: string;
-	expanded?: boolean;
-}) {
-	const q = useAgentUsage(agentId);
-	const u = q.data;
-	if (!u)
-		return expanded ? (
-			<p role="status">
-				{q.isError ? "Session usage unavailable." : "Loading session usage…"}
-			</p>
-		) : null;
+type SessionUsage = NonNullable<ReturnType<typeof useAgentUsage>["data"]>;
+
+/** The session's numbers and labels, for the header chip and the sheets. */
+export function sessionUsageFacts(u: SessionUsage, expanded: boolean) {
 	const c = u.context;
 	const pct = c?.window
 		? Math.min(100, Math.round((c.used / c.window) * 100))
@@ -76,13 +66,65 @@ export default function AgentUsage({
 				? label
 				: `${sessionCost(u.cost)} · ${scopeLabel}`;
 	const tokenParts: [string, number, string][] = [
-		["Uncached input", u.tokens.input, "primary"],
-		["Cache reads", u.tokens.cacheRead, "success"],
-		["Cache writes", cacheWrites(u.tokens), "needs"],
-		["Output", u.tokens.output, "peer"],
+		["Uncached input", u.tokens.input, "var(--ds-primary)"],
+		["Cache reads", u.tokens.cacheRead, "var(--ds-success)"],
+		[
+			"Cache writes",
+			cacheWrites(u.tokens),
+			"color-mix(in srgb, var(--ds-primary) 45%, transparent)",
+		],
+		["Output", u.tokens.output, "var(--ds-peer)"],
 	];
 	if (u.tokens.inputUnspecified)
-		tokenParts.push(["Unsplit input", u.tokens.inputUnspecified, "text-3"]);
+		tokenParts.push([
+			"Unsplit input",
+			u.tokens.inputUnspecified,
+			"var(--ds-text-3)",
+		]);
+	return {
+		c,
+		pct,
+		total,
+		hasModelTokens,
+		providerTotal,
+		period,
+		costLabel,
+		tokenParts,
+	};
+}
+
+export default function AgentUsage({
+	agentId,
+	expanded = false,
+}: {
+	agentId: string;
+	expanded?: boolean;
+}) {
+	const q = useAgentUsage(agentId);
+	const u = q.data;
+	if (!u)
+		return expanded ? (
+			q.isError ? (
+				<ErrorState
+					what="load session usage"
+					error={q.error}
+					onRetry={() => q.refetch()}
+					inline
+				/>
+			) : (
+				<LoadingRows rows={3} label="Loading session usage" />
+			)
+		) : null;
+	const {
+		c,
+		pct,
+		total,
+		hasModelTokens,
+		providerTotal,
+		period,
+		costLabel,
+		tokenParts,
+	} = sessionUsageFacts(u, expanded);
 	const breakdown = (
 		<>
 			{period && <p>{period}</p>}
@@ -105,10 +147,7 @@ export default function AgentUsage({
 						aria-hidden="true"
 					>
 						{tokenParts.map(([name, n, color]) => (
-							<span
-								key={name}
-								style={{ flex: n, background: `var(--ds-${color})` }}
-							/>
+							<span key={name} style={{ flex: n, background: color }} />
 						))}
 					</div>
 					<dl className="grid grid-cols-2 gap-x-4 gap-y-1">
@@ -116,8 +155,8 @@ export default function AgentUsage({
 							<div key={name}>
 								<dt className="flex items-center gap-1">
 									<span
-										className="size-2 rounded-full"
-										style={{ background: `var(--ds-${color})` }}
+										className="size-2 flex-none rounded-full"
+										style={{ background: color }}
 									/>
 									{name}
 								</dt>
@@ -148,7 +187,7 @@ export default function AgentUsage({
 									<td>{row.totalTokens?.toLocaleString() ?? "—"}</td>
 								)}
 								<td>
-									{row.cost === null ? "Unpriced" : sessionCost(row.cost)}
+									{row.cost === null ? "No price" : sessionCost(row.cost)}
 								</td>
 							</tr>
 						))}

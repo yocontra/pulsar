@@ -1,12 +1,12 @@
-import { ArrowUpRightIcon, FolderIcon, PlusIcon } from "lucide-react";
+import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { api, errorText } from "../../api/client.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { ErrorState, plural } from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
-import { showToast } from "../../lib/store.ts";
 import { IonButton } from "../../mobile/ionic.ts";
+import { showActions } from "../../mobile/ui/actions.ts";
 import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
 import "../control/control.css";
@@ -18,6 +18,7 @@ import {
 	RoomListPane,
 	RoomWorkspace,
 } from "./RoomWorkspace.tsx";
+import { saveGroupGoal, setGroupArchived } from "./roomActions.ts";
 import { useRoomsData } from "./useRooms.ts";
 
 export const RoomsPhone = observer(function RoomsPhone({
@@ -25,36 +26,67 @@ export const RoomsPhone = observer(function RoomsPhone({
 	params,
 }: PageProps) {
 	const data = useRoomsData(arg, params, true);
-	const [archiving, setArchiving] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [editGoal, setEditGoal] = useState(0);
 
 	const openRoom = (slug: string) =>
 		navigate({ view: "page", name: "rooms", arg: slug });
 
 	const detailRoom = data.detail?.room;
 
-	async function togglePhoneArchive() {
-		if (!detailRoom || archiving) return;
-		setArchiving(true);
+	// One menu for the group's actions. The destructive ones ask again.
+	async function openGroupMenu() {
+		const room = detailRoom;
+		if (!room || busy) return;
+		let pick: "edit" | "clear" | "archive" | undefined;
+		await showActions({
+			header: room.title,
+			buttons: [
+				{
+					text: room.goal ? "Edit goal" : "Set goal",
+					handler: () => {
+						pick = "edit";
+					},
+				},
+				...(room.goal
+					? [
+							{
+								text: "Clear goal",
+								role: "destructive" as const,
+								handler: () => {
+									pick = "clear";
+								},
+							},
+						]
+					: []),
+				{
+					text: room.archived ? "Restore group" : "Archive group",
+					...(room.archived ? {} : { role: "destructive" as const }),
+					handler: () => {
+						pick = "archive";
+					},
+				},
+				{ text: "Cancel", role: "cancel" },
+			],
+		});
+		if (pick === "edit") return setEditGoal((n) => n + 1);
+		if (!pick) return;
+		setBusy(true);
 		try {
-			await api.archiveRoom(detailRoom.slug, !detailRoom.archived);
-			showToast(
-				detailRoom.archived
-					? `Restored room:${detailRoom.slug}`
-					: `Archived room:${detailRoom.slug}`,
-			);
-			await data.refreshNow(detailRoom.slug);
-		} catch (err) {
-			showToast(errorText(err, "Could not update archive status."), "warn");
+			if (pick === "clear") await saveGroupGoal(room, null, data.refreshNow);
+			else await setGroupArchived(room, data.refreshNow);
 		} finally {
-			setArchiving(false);
+			setBusy(false);
 		}
 	}
 
 	if (arg) {
 		return (
 			<PageShell
-				title={detailRoom?.title ?? arg}
-				subtitle={`room:${arg}`}
+				title={detailRoom?.title ?? "Group"}
+				subtitle={
+					detailRoom ? plural(detailRoom.members.length, "member") : undefined
+				}
 				route={{ view: "page", name: "rooms", arg }}
 				large={false}
 				scrollY={false}
@@ -63,28 +95,24 @@ export const RoomsPhone = observer(function RoomsPhone({
 				end={
 					detailRoom ? (
 						<IonButton
-							aria-label={detailRoom.archived ? "Restore room" : "Archive room"}
-							title={detailRoom.archived ? "Restore room" : "Archive room"}
-							disabled={archiving}
-							onClick={() => void togglePhoneArchive()}
+							aria-label="Group actions"
+							title="Group actions"
+							disabled={busy}
+							onClick={() => void openGroupMenu()}
 						>
-							{detailRoom.archived ? (
-								<ArrowUpRightIcon aria-hidden="true" />
-							) : (
-								<FolderIcon aria-hidden="true" />
-							)}
+							<EllipsisIcon aria-hidden="true" />
 						</IonButton>
 					) : undefined
 				}
 			>
 				{data.loadingDetail && !data.detail ? (
-					<ContentSkeleton label="Loading room" layout="messages" />
+					<ContentSkeleton label="Loading group" layout="messages" />
 				) : data.detailError ? (
-					<div className="p-4">
-						<p className="ds-alert" role="alert">
-							{data.detailError}
-						</p>
-					</div>
+					<ErrorState
+						what="open this group"
+						error={data.detailError}
+						onRetry={data.retryDetail}
+					/>
 				) : data.detail ? (
 					<RoomWorkspace
 						detail={data.detail}
@@ -92,6 +120,7 @@ export const RoomsPhone = observer(function RoomsPhone({
 						onRefresh={data.refreshNow}
 						mobile
 						showHeader={false}
+						editGoalRequest={editGoal}
 					/>
 				) : null}
 			</PageShell>
@@ -134,6 +163,10 @@ export const RoomsPhone = observer(function RoomsPhone({
 						rooms={data.filteredRooms}
 						activeSlug={null}
 						onOpen={openRoom}
+						onCreate={() => data.setModal("create")}
+						onRetry={data.retryRooms}
+						filtered={data.filtered}
+						onShowAll={data.showAll}
 					/>
 				</div>
 			</PageShell>

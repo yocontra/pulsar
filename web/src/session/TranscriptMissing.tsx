@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../api/client.ts";
 import { harnessName } from "../components/ui/agent-avatar.tsx";
+import { EmptyState } from "../components/ui/states.tsx";
 import type { TranscriptMissing } from "../data/patch.ts";
+import { apiErrorText } from "../lib/api-error.ts";
 import { e2eNumber } from "../lib/e2e.ts";
 import { TranscriptSkeleton } from "./ConversationView.tsx";
 
@@ -19,6 +21,15 @@ export function ConversationLoadError({
 	onRetry: () => void;
 }) {
 	const offline = error instanceof ApiError && error.code === "unreachable";
+	// Not there: "Retry" cannot help. Say so in plain words and give a way out.
+	if (error instanceof ApiError && error.status === 404 && !offline)
+		return (
+			<EmptyState
+				className="conv-missing"
+				text="This conversation is not available. The session ended or the link is old."
+				action={{ label: "Back to Agents", href: "#/" }}
+			/>
+		);
 	return (
 		<div
 			className={`ds-banner ${offline ? "warn" : "error"} banner`}
@@ -26,11 +37,9 @@ export function ConversationLoadError({
 		>
 			{offline
 				? `${machine || "The session machine"} is unreachable.`
-				: error instanceof ApiError
-					? error.message
-					: fallback}{" "}
+				: apiErrorText(error, fallback.replace(/^Couldn't /, ""))}{" "}
 			{offline && offlineHint && `${offlineHint} `}
-			<button type="button" className="link" onClick={onRetry}>
+			<button type="button" className="link conv-retry" onClick={onRetry}>
 				Retry
 			</button>
 		</div>
@@ -88,7 +97,7 @@ export function TranscriptMissingNotice({
 			data-transcript-missing={missing}
 		>
 			No transcript yet. {why} It shows here once it's found.{" "}
-			<button type="button" className="link" onClick={onRetry}>
+			<button type="button" className="link conv-retry" onClick={onRetry}>
 				Retry
 			</button>
 		</div>

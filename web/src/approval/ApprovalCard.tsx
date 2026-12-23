@@ -1,5 +1,5 @@
-import { ScanFaceIcon, ShieldIcon } from "lucide-react";
-import { Fragment, lazy, Suspense, useId, useState } from "react";
+import { ShieldIcon } from "lucide-react";
+import { Fragment, lazy, Suspense, useState } from "react";
 import type { ApprovalDecision, AttentionItem } from "../api/types.ts";
 import { Btn } from "../components/ui/kit.tsx";
 import { can } from "../lib/store.ts";
@@ -13,6 +13,7 @@ import {
 	PromptFeedback,
 	usePromptCard,
 } from "./promptCard.tsx";
+import { VerifyMark } from "./VerifyMark.tsx";
 
 const InteractionCard = lazy(
 	() => import("../interactions/InteractionCard.tsx"),
@@ -60,7 +61,6 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 		ap.input.sessionRuleWarning
 			? ap.input.sessionRuleWarning
 			: null;
-	const noRuleId = useId();
 	const asks = useAsksFaceId(ap);
 	const canApprove = sup === "platform";
 	const busy = phase !== "idle";
@@ -87,11 +87,23 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 			error={error}
 			mobile={mobile}
 			verb="approve"
-			proveLabel="Prove you're human to answer…"
-			confirmLabel={
-				mobile ? "Confirm with Face ID" : "Confirm with Face ID / Touch ID…"
-			}
+			proveLabel="Confirm it's you to answer…"
 		/>
+	);
+	// The effect of the session button, above the buttons and at body size:
+	// the rule is wider than the command on the card.
+	const sessionEffect = canSession && (
+		<p className="ap-effect" data-testid="session-effect">
+			{persistent
+				? "“Always allow” saves this rule: "
+				: "“Allow for session” also allows, until this session ends: "}
+			{ap.sessionRules!.map((r, i) => (
+				<Fragment key={i}>
+					{i ? ", " : ""}
+					<Exact value={r} />
+				</Fragment>
+			))}
+		</p>
 	);
 	const noteInput = (
 		<textarea
@@ -127,12 +139,13 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 								disabled={busy}
 								onClick={() => decide("deny")}
 							>
-								{asks && <ScanFaceIcon className="size-5 faceid-mark" />} Deny
+								{asks && <VerifyMark />} Deny
 							</Btn>
 						</div>
 					</div>
 				) : (
 					<>
+						{sessionEffect}
 						<Btn
 							cls="m-btn wide m-allow"
 							disabled={!canApprove || busy}
@@ -142,27 +155,23 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 								asks,
 							)}
 						>
-							{asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
-							{turnGrant ? "Allow for Turn" : "Allow Once"}
+							{asks && <VerifyMark />}{" "}
+							{turnGrant ? "Allow for turn" : "Allow once"}
 						</Btn>
 						<div className="m-ap-row">
-							<Btn
-								cls="m-btn tinted"
-								disabled={!canApprove || !canSession || busy}
-								onClick={() => decide("allow-session")}
-								aria-describedby={canSession ? undefined : noRuleId}
-							>
-								{canSession
-									? persistent
-										? "Always allow"
-										: "Allow for Session"
-									: "No Session Rule"}
-							</Btn>
+							{canSession && (
+								<Btn
+									cls="m-btn tinted"
+									disabled={!canApprove || busy}
+									onClick={() => decide("allow-session")}
+								>
+									{persistent ? "Always allow" : "Allow for session"}
+								</Btn>
+							)}
 							<Btn
 								cls="m-btn danger"
 								disabled={!canApprove || busy}
 								onClick={() => setDenying(true)}
-								aria-label="Deny + note…"
 							>
 								Deny…
 							</Btn>
@@ -172,11 +181,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 								{ruleWarning}
 							</p>
 						)}
-						{!canSession && (
-							<p className="m-ap-note" id={noRuleId}>
-								{NO_RULE}
-							</p>
-						)}
+						{!canSession && <p className="m-ap-note">{NO_RULE}</p>}
 					</>
 				)}
 				{feedback}
@@ -197,7 +202,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 							role="timer"
 							aria-label={`Expires in ${label}`}
 						>
-							{expired ? "Expired" : `Expires ${label}`}
+							{expired ? "Expired" : `Expires in ${label}`}
 						</span>
 					</header>
 					{guardrail}
@@ -205,7 +210,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 						approval={ap}
 						agent={a}
 						variant="phone"
-						showRules={canSession}
+						showRules={false}
 					/>
 					<div className="m-ap-actions m-ap-actions--inline">{actionsBody}</div>
 				</article>
@@ -230,7 +235,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 						approval={ap}
 						agent={a}
 						variant="phone"
-						showRules={canSession && !outcome}
+						showRules={false}
 					/>
 				</div>
 				<footer className="m-ap-actions">{actionsBody}</footer>
@@ -251,7 +256,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					role="timer"
 					aria-label={`Expires in ${label}`}
 				>
-					{outcome ? "" : expired ? "Expired" : `Expires ${label}`}
+					{outcome ? "" : expired ? "Expired" : `Expires in ${label}`}
 				</span>
 			</header>
 			{guardrail}
@@ -277,6 +282,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 			) : (
 				<>
 					<div className="approval-actions">
+						{sessionEffect}
 						<Btn
 							cls="btn primary wide"
 							disabled={!canApprove || busy}
@@ -285,54 +291,31 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 							{faceIdLabel(turnGrant ? "Allow for turn" : "Allow once", asks)}
 						</Btn>
 						<div className="row2">
-							<Btn
-								cls="btn"
-								disabled={!canApprove || !canSession || busy}
-								title={
-									canSession
-										? persistent
-											? ap.sessionRules!.join(", ")
-											: `Adds for this session: ${ap.sessionRules!.join(", ")}`
-										: undefined
-								}
-								aria-describedby={canSession ? undefined : noRuleId}
-								onClick={() => decide("allow-session")}
-							>
-								{canSession
-									? persistent
-										? "Always allow"
-										: "Allow for session"
-									: "No session rule"}
-							</Btn>
+							{canSession && (
+								<Btn
+									cls="btn"
+									disabled={!canApprove || busy}
+									onClick={() => decide("allow-session")}
+								>
+									{persistent ? "Always allow" : "Allow for session"}
+								</Btn>
+							)}
 							<Btn
 								cls="btn danger-outline"
 								disabled={!canApprove || busy}
 								onClick={() => setDenying(!denying)}
 							>
-								Deny + note…
+								Deny…
 							</Btn>
 						</div>
 						{canSession ? (
-							<>
-								<p className="muted mono small session-rules">
-									{persistent ? "Provider rule" : "For session"}:{" "}
-									{ap.sessionRules!.map((r, i) => (
-										<Fragment key={i}>
-											{i ? ", " : ""}
-											<Exact value={r} />
-										</Fragment>
-									))}
+							ruleWarning && (
+								<p className="warn" role="note">
+									{ruleWarning}
 								</p>
-								{ruleWarning && (
-									<p className="warn" role="note">
-										{ruleWarning}
-									</p>
-								)}
-							</>
+							)
 						) : (
-							<p className="muted small" id={noRuleId}>
-								{NO_RULE}
-							</p>
+							<p className="muted small">{NO_RULE}</p>
 						)}
 						{denying && (
 							<div className="deny-note">

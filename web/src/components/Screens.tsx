@@ -1,9 +1,15 @@
-import { CheckIcon, SmartphoneIcon } from "lucide-react";
+import {
+	CheckIcon,
+	PencilIcon,
+	RotateCcwIcon,
+	SmartphoneIcon,
+	XIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FailureKind } from "../api/client.ts";
 import { groupAttention } from "../approval/attention.ts";
 import { useRequestFilter } from "../components/ListFilter.tsx";
-import { Kbd } from "../ds/index.ts";
+import { EmptyState, ErrorState, Kbd, LoadingRows } from "../ds/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { age, plural, rollupOf } from "../lib/format.ts";
 import {
@@ -21,7 +27,13 @@ import {
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { FAILURE_ICONS, FIRST_RUN_STEPS } from "../lib/status-copy.ts";
-import { attention, attentionRead, hello, lastKnown } from "../lib/store.ts";
+import {
+	attention,
+	attentionRead,
+	hello,
+	lastKnown,
+	refreshAll,
+} from "../lib/store.ts";
 import { showHelp, showPalette, showSettings } from "./chrome.tsx";
 import { Layer } from "./desktop/Layer.tsx";
 import { NeedsRow } from "./desktop/NeedsRow.tsx";
@@ -31,15 +43,17 @@ import {
 	FirstRunStepBody,
 	useFailureScreen,
 } from "./StatusShared.tsx";
-import { ContentSkeleton } from "./ui/ContentSkeleton.tsx";
 import { Btn } from "./ui/kit.tsx";
 
 const SCREEN_PAD =
 	"d-screen min-h-dvh flex flex-col items-center justify-center px-[calc(24px+var(--sar,0px))] py-[calc(48px+var(--sat,0px))] pb-[calc(48px+var(--sab,0px))] pl-[calc(24px+var(--sal,0px))]";
 const HELP_ROW =
-	"flex items-center justify-between gap-2 min-h-[34px] py-1 border-b border-[var(--d-line)]";
-const HELP_DD =
-	"m-0 grid grid-cols-[auto_minmax(64px,auto)] items-center justify-items-end gap-2 shrink-0";
+	"d-help-row flex items-center justify-between gap-2 h-9 border-b border-[var(--d-line)] min-w-0";
+const HELP_DT = "min-w-0 truncate text-[var(--d-fg)] text-[13px]";
+const HELP_DD = "m-0 flex items-center justify-end gap-1.5 shrink-0";
+const GROUP_LABEL: Record<string, string> = {
+	"Agent & Panes": "Agent and panes",
+};
 
 function FailureScreenImpl({
 	kind,
@@ -71,7 +85,7 @@ function FailureScreenImpl({
 				{(kind !== "http" || detail) && (
 					<details className="st-more">
 						<summary>{f.moreLabel}</summary>
-						<div className="text-[var(--d-fg-2)] text-[14px] leading-[21px] text-left [&>:first-child]:mt-0 [&_p]:mt-2 [&_p]:mb-0 [&_ul]:m-0 [&_pre]:mt-2 [&_pre]:mb-0 [&_pre]:px-3 [&_pre]:py-2.5 [&_pre]:rounded-[var(--ds-radius-md)] [&_pre]:bg-[var(--ds-surface)] [&_pre]:shadow-[0_0_0_1px_var(--d-line)] [&_pre]:text-[var(--d-fg)] [&_pre]:[font:12.5px/19px_var(--ds-font-mono)] [&_.st-code]:mt-2.5 [&_.st-code]:text-[var(--d-fg-3)]">
+						<div className="text-[var(--d-fg-2)] text-[14px] leading-[21px] text-left [&>:first-child]:mt-0 [&_p]:mt-2 [&_p]:mb-0 [&_ul]:m-0 [&_pre]:mt-2 [&_pre]:mb-0 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:px-3 [&_pre]:py-2.5 [&_pre]:rounded-[var(--ds-radius-md)] [&_pre]:bg-[var(--ds-surface)] [&_pre]:shadow-[0_0_0_1px_var(--d-line)] [&_pre]:text-[var(--d-fg)] [&_pre]:[font:12.5px/19px_var(--ds-font-mono)] [&_.st-code]:mt-2.5 [&_.st-code]:text-[var(--d-fg-3)]">
 							<FailureMore kind={kind} />
 							{detail && <p className="st-code">{detail}</p>}
 						</div>
@@ -182,10 +196,13 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 
 function NeedsListImpl(_: { mobile: boolean }) {
 	const items = attention.value;
-	const { field, matches } = useRequestFilter(items);
+	const { field, matches, clear } = useRequestFilter(items);
 	return (
 		<div className="d-scroll">
-			<section className="d-page needs-list" aria-labelledby="needs-title">
+			<section
+				className="d-page d-page-left needs-list"
+				aria-labelledby="needs-title"
+			>
 				<header className="d-page-head">
 					<h1 id="needs-title" className="d-title">
 						Inbox
@@ -193,14 +210,17 @@ function NeedsListImpl(_: { mobile: boolean }) {
 				</header>
 				<InboxSections>
 					{attentionRead.value === "pending" ? (
-						<ContentSkeleton label="Loading requests" layout="messages" />
-					) : attentionRead.value === "error" ? (
-						<p role="alert">Couldn’t load requests.</p>
+						<LoadingRows rows={4} avatar label="Loading requests" />
+					) : attentionRead.value === "error" && items.length === 0 ? (
+						<ErrorState what="load requests" onRetry={() => refreshAll()} />
 					) : (
 						<>
 							{field}
 							{items.length > 0 && !matches.length && (
-								<p className="ds-muted text-center">No matching requests</p>
+								<EmptyState
+									text="No request matches the filter."
+									action={{ label: "Clear filter", onClick: clear }}
+								/>
 							)}
 							{items.length === 0 ? (
 								<div className="d-card d-allclear" role="status">
@@ -259,12 +279,19 @@ const STATIC_SHORTCUTS: [string, [string[][], string][]][] = [
 		[
 			[[["J"], ["K"]], "Move down, up"],
 			[[["H"], ["L"]], "Collapse, expand"],
-			[[["enter"]], "Open"],
+			[[["enter"]], "Open the agent, or open the branch"],
 			[[["X"]], "Select an agent"],
-			[[["B"]], "Message the selection"],
+			[[["B"]], "Message the selection, or the machine in focus"],
+			[[["shift", "F10"]], "Show the actions of a row"],
 		],
 	],
-	["Agent & Panes", [[[["mod", "enter"]], "Send message"]]],
+	[
+		"Agent & Panes",
+		[
+			[[["mod", "enter"]], "Send message"],
+			[[["ctrl", "`"]], "Show or hide the terminal (fixed keys)"],
+		],
+	],
 ];
 
 function HelpImpl({ onClose }: { onClose: () => void }) {
@@ -308,9 +335,9 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 		>
 			<div className="d-pop-body">
 				<div className="flex items-center justify-between gap-3 mb-3 pb-2.5 border-b border-[var(--d-line)]">
-					<span className="text-[var(--d-fg-2)] text-[12px]">
-						Click <strong>Remap</strong> on an action, then press your new key
-						combo.
+					<span className="text-[var(--d-fg-2)] text-[12px] min-w-0">
+						To change a shortcut, select the pencil on its row. Then press the
+						new keys.
 					</span>
 					{hasCustom && (
 						<Btn cls="d-btn sm" onClick={() => resetAllBindings()}>
@@ -326,7 +353,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 						return (
 							<section key={group} className="d-help-group">
 								<h3 className="mt-1 mb-1.5 text-[var(--d-fg-3)] text-[12px] font-semibold">
-									{group}
+									{GROUP_LABEL[group] ?? group}
 								</h3>
 								<dl className="mt-0 mb-3">
 									{remappable.map((s) => {
@@ -334,14 +361,42 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 										const active = capturing === s.id;
 										return (
 											<div key={s.id} className={HELP_ROW}>
-												<dt className="text-[var(--d-fg)] text-[13px]">
+												<dt className={HELP_DT} title={s.label}>
 													{s.label}
 												</dt>
 												<dd className={HELP_DD}>
+													<span className="d-help-acts inline-flex items-center gap-0.5">
+														{isCustomBinding(s.id) && !active && (
+															<Btn
+																cls="d-btn ghost sm icon"
+																aria-label={`Reset ${s.label} shortcut`}
+																title="Reset to the default keys"
+																onClick={() => resetBinding(s.id)}
+															>
+																<RotateCcwIcon aria-hidden="true" />
+															</Btn>
+														)}
+														<Btn
+															cls={`d-btn ghost sm icon${active ? " is-active" : ""}`}
+															aria-label={
+																active
+																	? `Cancel remap for ${s.label}`
+																	: `Remap ${s.label}`
+															}
+															title={active ? "Cancel" : "Change the keys"}
+															onClick={() => setCapturing(active ? null : s.id)}
+														>
+															{active ? (
+																<XIcon aria-hidden="true" />
+															) : (
+																<PencilIcon aria-hidden="true" />
+															)}
+														</Btn>
+													</span>
 													<span className="d-help-keys inline-flex items-center gap-1">
 														{active ? (
 															<span
-																className="d-help-capture text-[12px] font-semibold text-[var(--d-accent)] px-1.5 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--d-accent)_12%,transparent)]"
+																className="d-help-capture text-[12px] font-semibold text-[var(--ds-link)] px-1.5 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--d-focus)_12%,transparent)]"
 																role="status"
 															>
 																Press keys…
@@ -350,30 +405,8 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 															<Kbd keys={keys} spoken />
 														) : (
 															<span className="text-[12px] text-[var(--d-fg-3)]">
-																Unbound
+																No keys
 															</span>
-														)}
-													</span>
-													<span className="inline-flex items-center justify-end gap-1 min-w-16">
-														<Btn
-															cls={`d-btn sm${active ? " is-active text-[var(--d-accent)]" : ""}`}
-															aria-label={
-																active
-																	? `Cancel remap for ${s.label}`
-																	: `Remap ${s.label}`
-															}
-															onClick={() => setCapturing(active ? null : s.id)}
-														>
-															{active ? "Cancel" : "Remap"}
-														</Btn>
-														{isCustomBinding(s.id) && !active && (
-															<Btn
-																cls="d-btn sm"
-																aria-label={`Reset ${s.label} shortcut`}
-																onClick={() => resetBinding(s.id)}
-															>
-																Reset
-															</Btn>
 														)}
 													</span>
 												</dd>
@@ -382,17 +415,15 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 									})}
 									{staticRows.map(([combos, d]) => (
 										<div key={d} className={HELP_ROW}>
-											<dt className="text-[var(--d-fg)] text-[13px]">{d}</dt>
+											<dt className={HELP_DT} title={d}>
+												{d}
+											</dt>
 											<dd className={HELP_DD}>
 												<span className="d-help-keys inline-flex items-center gap-1">
 													{combos.map((c) => (
 														<Kbd key={c.join("+")} keys={c} spoken />
 													))}
 												</span>
-												<span
-													className="inline-flex items-center justify-end gap-1 min-w-16"
-													aria-hidden="true"
-												/>
 											</dd>
 										</div>
 									))}
