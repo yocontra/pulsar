@@ -1,7 +1,7 @@
 import { BookmarkIcon, GitForkIcon, TerminalIcon } from "lucide-react";
 import { type ComponentProps, useEffect, useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
-import { Layer } from "../../components/desktop/Layer.tsx";
+import { Layer } from "../../ds/Layer.tsx";
 import { lazy } from "../../lib/lazy.tsx";
 import type { SheetShell as SheetShellType } from "../../mobile/ui/SheetShell.tsx";
 

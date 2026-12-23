@@ -5,9 +5,9 @@ import type {
 	SendResult,
 	Wake,
 } from "../../api/types.ts";
+import { Layer } from "../../ds/Layer.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import { num, plural } from "../../lib/format.ts";
-import { Layer } from "../desktop/Layer.tsx";
 
 export type Tier = "direct" | "inline" | "dialog";
 

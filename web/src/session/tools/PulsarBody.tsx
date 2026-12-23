@@ -20,7 +20,7 @@ import {
 	sentText,
 } from "../../../../src/transcripts/pulsar.ts";
 import { MessageResponse } from "../../components/ai-elements/message.tsx";
-import { AgentAvatar } from "../../components/ui/agent-avatar.tsx";
+import { AgentAvatar } from "../../ds/ui/agent-avatar.tsx";
 import { sentence } from "../../lib/format.ts";
 import { hrefFor } from "../../lib/hash.ts";
 import { Args, type BodyProps, Result, StateNote } from "./bodies.tsx";

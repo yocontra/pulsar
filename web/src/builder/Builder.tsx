@@ -35,11 +35,11 @@ import {
 	PRIORITIES,
 	PriorityChip,
 } from "../components/composer/PriorityPicker.tsx";
-import { Layer } from "../components/desktop/Layer.tsx";
-import { Switch } from "../components/ui/switch.tsx";
 import { useReceipts } from "../data/hooks.ts";
 import { newClientId, sendMessage } from "../data/mutations.ts";
 import { AgentAvatar, apiErrorText, harnessName } from "../ds/index.ts";
+import { Layer } from "../ds/Layer.tsx";
+import { Switch } from "../ds/ui/switch.tsx";
 import { CloseX } from "../lib/CloseX.tsx";
 import { subscribeDeepLink } from "../lib/deeplink.ts";
 import {

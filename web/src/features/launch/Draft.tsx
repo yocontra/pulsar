@@ -35,14 +35,11 @@ import {
 	PromptInputTextarea,
 	PromptInputTools,
 } from "../../components/ai-elements/prompt-input.tsx";
-import {
-	HarnessGlyph,
-	harnessName,
-} from "../../components/ui/agent-avatar.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Kbd } from "../../components/ui/kbd.tsx";
-import { AgentStatus } from "../../components/ui/status.tsx";
 import { EmptyState, Select, Switch } from "../../ds/index.ts";
+import { HarnessGlyph, harnessName } from "../../ds/ui/agent-avatar.tsx";
+import { Kbd } from "../../ds/ui/kbd.tsx";
+import { AgentStatus } from "../../ds/ui/status.tsx";
 import { addAgentDraftText } from "../../lib/composer-draft.ts";
 import { hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";

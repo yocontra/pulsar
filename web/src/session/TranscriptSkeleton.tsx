@@ -1,4 +1,4 @@
-import { SkeletonText } from "../components/ui/skeleton.tsx";
+import { SkeletonText } from "../ds/ui/skeleton.tsx";
 import type { Variant } from "./Transcript.tsx";
 
 export function TranscriptSkeleton({ variant }: { variant: Variant }) {

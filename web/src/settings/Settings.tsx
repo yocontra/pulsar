@@ -8,7 +8,6 @@ import {
 } from "react";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
 import { showHelp, showQr } from "../components/chrome.tsx";
-import { Layer } from "../components/desktop/Layer.tsx";
 import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../components/ui/kit.tsx";
 import { restoreWelcome } from "../components/WelcomeCard.tsx";
@@ -19,6 +18,7 @@ import {
 	SkeletonText,
 	timeText,
 } from "../ds/index.ts";
+import { Layer } from "../ds/Layer.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { plural } from "../lib/format.ts";
 import {

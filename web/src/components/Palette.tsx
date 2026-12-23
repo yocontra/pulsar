@@ -15,6 +15,7 @@ import type { SearchResponse } from "../api/types.ts";
 import { openAttention } from "../approval/focus.ts";
 import { requestDetail } from "../approval/requestText.ts";
 import { AgentAvatar, AgentStatus, Kbd } from "../ds/index.ts";
+import { Layer } from "../ds/Layer.tsx";
 import { searchable } from "../features/search/api.ts";
 import { SavedCoverage } from "../features/search/SavedCoverage.tsx";
 import { plural } from "../lib/format.ts";
@@ -28,7 +29,6 @@ import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { attention, can, recent } from "../lib/store.ts";
 import { showHelp, showQr, showSettings } from "./chrome.tsx";
-import { Layer } from "./desktop/Layer.tsx";
 import { needsLine } from "./TreeDesktop.tsx";
 import { Btn } from "./ui/kit.tsx";
 

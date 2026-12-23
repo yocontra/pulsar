@@ -1,7 +1,7 @@
 import { FolderIcon, GitBranchIcon } from "lucide-react";
 import { Fragment } from "react";
 import type { Approval } from "../api/types.ts";
-import { AgentAvatar } from "../components/ui/agent-avatar.tsx";
+import { AgentAvatar } from "../ds/ui/agent-avatar.tsx";
 import { Exact, Marked } from "./exact.tsx";
 import { ToolInput } from "./ToolInput.tsx";
 

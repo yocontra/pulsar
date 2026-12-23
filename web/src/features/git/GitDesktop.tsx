@@ -7,7 +7,7 @@ import {
 import { DropdownMenu, Tooltip } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
-import { Layer } from "../../components/desktop/Layer.tsx";
+import { Layer } from "../../ds/Layer.tsx";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { CommitForm } from "./CommitForm.tsx";

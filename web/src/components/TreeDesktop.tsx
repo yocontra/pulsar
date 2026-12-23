@@ -17,6 +17,9 @@ import {
 } from "../approval/attention.ts";
 import { terminalTitle } from "../approval/terminal.ts";
 import { useNow } from "../data/clock.ts";
+import { AgentAvatar } from "../ds/ui/agent-avatar.tsx";
+import { Skeleton } from "../ds/ui/skeleton.tsx";
+import { AgentStatus, NeedsBadge } from "../ds/ui/status.tsx";
 import { issueOf } from "../features/issues/open.ts";
 import {
 	activityLine,
@@ -39,10 +42,7 @@ import {
 } from "../lib/store.ts";
 import { SubagentsToggle, SubagentTreeRow } from "./SubagentRows.tsx";
 import { openNode, openRow, type RowViewProps } from "./Tree.tsx";
-import { AgentAvatar } from "./ui/agent-avatar.tsx";
 import { Btn } from "./ui/kit.tsx";
-import { Skeleton } from "./ui/skeleton.tsx";
-import { AgentStatus, NeedsBadge } from "./ui/status.tsx";
 
 export const indent = (depth: number) => 4 + depth * 18;
 

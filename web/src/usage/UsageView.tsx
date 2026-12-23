@@ -1,7 +1,6 @@
 import { ChartColumnIcon, InfoIcon } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import type { UsagePeriod, UsageReport, UsageRow } from "../api/types.ts";
-import { Skeleton, SkeletonText } from "../components/ui/skeleton.tsx";
 import {
 	AgentAvatar,
 	EmptyState,
@@ -12,6 +11,7 @@ import {
 	SegmentedControl,
 	Select,
 } from "../ds/index.ts";
+import { Skeleton, SkeletonText } from "../ds/ui/skeleton.tsx";
 import Limits from "../features/limits/Limits.tsx";
 import {
 	breakdownItems,

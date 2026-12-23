@@ -1,5 +1,5 @@
 import { encode } from "uqr";
-import { Layer } from "../components/desktop/Layer.tsx";
+import { Layer } from "../ds/Layer.tsx";
 import { observer } from "../lib/signals.ts";
 import { hello } from "../lib/store.ts";
 

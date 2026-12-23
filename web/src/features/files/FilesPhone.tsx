@@ -2,7 +2,7 @@ import { Block, Button, List, ListItem } from "konsta/react";
 import { CopyIcon, FileDiffIcon } from "lucide-react";
 import type { FileContent } from "../../api/types.ts";
 import { FilterSkeleton, useListFilter } from "../../components/ListFilter.tsx";
-import { Skeleton, SkeletonText } from "../../components/ui/skeleton.tsx";
+import { Skeleton, SkeletonText } from "../../ds/ui/skeleton.tsx";
 import { fileRoute } from "../../lib/file-links.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";

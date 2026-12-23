@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { AgentRow, GitStatus } from "../../api/types.ts";
 import { canShowChanges, useChangesPeek } from "../../changes/data.ts";
 import { toggleChanges } from "../../changes/panel-state.ts";
-import { Layer } from "../../components/desktop/Layer.tsx";
+import { Layer } from "../../ds/Layer.tsx";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { AskFixForm, PR_STATE, PrCard } from "./PrCard.tsx";

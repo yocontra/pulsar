@@ -10,6 +10,7 @@ import type { FailureKind } from "../api/client.ts";
 import { groupAttention } from "../approval/attention.ts";
 import { useRequestFilter } from "../approval/useRequestFilter.ts";
 import { EmptyState, ErrorState, Kbd, LoadingRows } from "../ds/index.ts";
+import { Layer } from "../ds/Layer.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { age, plural, rollupOf } from "../lib/format.ts";
 import {
@@ -35,7 +36,6 @@ import {
 	refreshAll,
 } from "../lib/store.ts";
 import { showHelp, showPalette, showSettings } from "./chrome.tsx";
-import { Layer } from "./desktop/Layer.tsx";
 import { NeedsRow } from "./desktop/NeedsRow.tsx";
 import { InboxSections } from "./InboxSections.tsx";
 import {

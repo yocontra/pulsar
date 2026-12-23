@@ -1,4 +1,4 @@
-import { Select } from "../../components/ui/select.tsx";
+import { Select } from "../../ds/ui/select.tsx";
 import { observer } from "../../lib/signals.ts";
 import { GroupedList } from "../../mobile/ui/GroupedList.tsx";
 import {

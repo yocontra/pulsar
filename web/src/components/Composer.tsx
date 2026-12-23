@@ -6,6 +6,7 @@ import type { Priority, SendRequest, SendResult } from "../api/types.ts";
 import { localId, newClientId, sendMessage } from "../data/mutations.ts";
 import { sendDirect } from "../data/outbox.ts";
 import { localSend } from "../data/pending.ts";
+import { Kbd, withKeys } from "../ds/ui/kbd.tsx";
 import { apiErrorText } from "../lib/api-error.ts";
 import {
 	ComposerDraft,
@@ -53,7 +54,6 @@ import {
 	PriorityPicker,
 } from "./composer/PriorityPicker.tsx";
 import { Receipts } from "./composer/Receipts.tsx";
-import { Kbd, withKeys } from "./ui/kbd.tsx";
 
 export type { Target };
 

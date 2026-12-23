@@ -1,9 +1,9 @@
 import { lazy, Suspense } from "react";
+import { Layer } from "../../ds/Layer.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { approvalItem } from "../../lib/store.ts";
 import { Home } from "./Home.tsx";
-import { Layer } from "./Layer.tsx";
 
 const ApprovalCard = lazy(() => import("../../approval/ApprovalCard.tsx"));
 
