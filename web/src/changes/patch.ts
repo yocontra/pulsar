@@ -1,4 +1,4 @@
-import type { DiffItem, DiffRow } from "../session/Diff.tsx";
+import type { DiffItem, DiffRow } from "../render/Diff.tsx";
 
 export interface ParsedPatch {
 	items: DiffItem[];
