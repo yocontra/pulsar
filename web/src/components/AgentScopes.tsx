@@ -4,8 +4,8 @@ import {
 	MegaphoneIcon,
 	MessagesSquareIcon,
 } from "lucide-react";
+import { observer } from "../base/signals.ts";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { can } from "../lib/store.ts";
 
 export const AgentScopes = observer(function AgentScopes() {

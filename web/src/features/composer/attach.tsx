@@ -27,6 +27,7 @@ import type {
 	AttachmentUpload,
 	FileHit,
 } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
 import { askStop, useStopping } from "../../data/pending.ts";
 import { apiErrorText } from "../../lib/api-error.ts";
 import { attachedPreviews, humanSize } from "../../lib/attachments.ts";
@@ -42,7 +43,6 @@ import {
 } from "../../lib/composer-draft.ts";
 import { useComposerAction } from "../../lib/composer-menu.tsx";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
-import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import "./composer.css";

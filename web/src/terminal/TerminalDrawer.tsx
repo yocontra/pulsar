@@ -15,9 +15,9 @@ import {
 	type TerminalMode,
 	type TerminalSessionInfo,
 } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { apiErrorText } from "../ds/index.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	closeTerminalDrawer,
 	openTerminalDrawer,

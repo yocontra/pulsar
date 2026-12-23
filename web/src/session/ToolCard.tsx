@@ -40,11 +40,11 @@ import {
 	readableToolText,
 } from "../../../src/transcripts/tool-text.ts";
 import type { TranscriptEvent } from "../api/types.ts";
+import type { Item } from "../data/items.ts";
 import { sentence } from "../lib/format.ts";
-import { InlineCode } from "./highlight.tsx";
-import type { Item } from "./items.ts";
+import { stripAnsi } from "../render/ansi.ts";
+import { InlineCode } from "../render/highlight.tsx";
 import { MessageParticipant } from "./subagent-colors.tsx";
-import { stripAnsi } from "./tools/ansi.ts";
 import type { BodyProps } from "./tools/bodies.tsx";
 import { HARNESS_TOOL_CARDS } from "./tools/harness-cards.ts";
 import { mcpView } from "./tools/mcp.ts";

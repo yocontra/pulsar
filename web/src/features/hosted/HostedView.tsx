@@ -12,9 +12,9 @@ import type {
 	HostedReport,
 } from "../../../../src/hosted/wire.ts";
 import { request } from "../../api/client.ts";
-import { Btn } from "../../components/ui/kit.tsx";
 import { queryClient } from "../../data/hooks.ts";
 import { ErrorState, LoadingRows, PageHeader, Select } from "../../ds/index.ts";
+import { Btn } from "../../ds/ui/kit.tsx";
 import { sentence } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import {

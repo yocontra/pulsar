@@ -5,7 +5,7 @@ import {
 	toolLabel,
 } from "../../../../src/transcripts/describe.ts";
 import { asStr, pick, rec } from "../../../../src/transcripts/shared.ts";
-import { langLabel } from "../highlight.tsx";
+import { langLabel } from "../../render/highlight.tsx";
 
 const names = new Map(
 	Object.entries({

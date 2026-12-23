@@ -1,13 +1,13 @@
 import { SquarePenIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { observer } from "../base/signals.ts";
 import { AgentScopes } from "../components/AgentScopes.tsx";
 import { Kbd } from "../ds/ui/kbd.tsx";
 import { NeedsBadge } from "../ds/ui/status.tsx";
-import { openDraft } from "../features/launch/open.ts";
+import { openDraft } from "../lib/draft-seed.ts";
 import { num, plural, rollupOf } from "../lib/format.ts";
 import { lazy, PageWait } from "../lib/lazy.tsx";
 import { hrefFor } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	attention,
 	attentionRead,

@@ -6,8 +6,8 @@ import type {
 	ControlResult,
 	YoloResult,
 } from "../../api/types.ts";
+import { readJsonStorage, writeJsonStorage } from "../../base/storage.ts";
 import { apiErrorText } from "../../lib/api-error.ts";
-import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 import { showToast } from "../../lib/store.ts";
 
 const CATALOG_MS = 30_000;

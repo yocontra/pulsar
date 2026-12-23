@@ -1,13 +1,13 @@
-import { ConfirmHost } from "./components/ui/ConfirmHost.tsx";
-import { ConnectionNotice } from "./components/ui/connection-notice.tsx";
+import { proveAsk } from "./api/prove-state.ts";
+import { effect, observer, signal } from "./base/signals.ts";
+import { ConfirmHost } from "./ds/ui/ConfirmHost.tsx";
+import { ConnectionNotice } from "./ds/ui/connection-notice.tsx";
 import { lastLive } from "./lib/last-live.ts";
 import { DESKTOP_LAYOUT } from "./lib/layout.ts";
 import { lazy } from "./lib/lazy.tsx";
 import { documentTitle } from "./lib/route-title.ts";
 import { route } from "./lib/router.ts";
-import { effect, observer, signal } from "./lib/signals.ts";
 import { offlineView, retry } from "./lib/store.ts";
-import { proveAsk } from "./prove/state.ts";
 
 function BootShell() {
 	return (

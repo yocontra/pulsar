@@ -21,12 +21,12 @@ import {
 import { messageContent } from "../../../../src/transcripts/tool-text.ts";
 import type { ToolDetail } from "../../api/types.ts";
 import { parsePatch } from "../../changes/patch.ts";
-import { MessageResponse } from "../../components/ai-elements/message.tsx";
 import { plural } from "../../lib/format.ts";
+import { CodeBlock, TerminalBlock } from "../../render/CodeBlock.tsx";
+import { Diff, DiffBody } from "../../render/Diff.tsx";
+import { langForPath, useTokens } from "../../render/highlight.tsx";
+import { MessageResponse } from "../../render/message.tsx";
 import { Checklist } from "../Checklist.tsx";
-import { CodeBlock, TerminalBlock } from "../CodeBlock.tsx";
-import { Diff, DiffBody } from "../Diff.tsx";
-import { langForPath, useTokens } from "../highlight.tsx";
 import { CommandBody } from "./CommandBody.tsx";
 import { browserStep, mcpView } from "./mcp.ts";
 import { readCells } from "./notebook.ts";

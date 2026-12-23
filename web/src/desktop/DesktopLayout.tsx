@@ -8,16 +8,16 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { TreeNode } from "../api/types.ts";
-import { sessionless } from "../approval/sessionless.ts";
+import { observer } from "../base/signals.ts";
 import { Toasts } from "../components/Toasts.tsx";
-import { Btn } from "../components/ui/kit.tsx";
 import { Kbd } from "../ds/ui/kbd.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { Skeleton } from "../ds/ui/skeleton.tsx";
 import { baseRoute, openSettings } from "../lib/layer-route.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { pageFor, pageProps, Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, type Route, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
+import { sessionless } from "../lib/sessionless.ts";
 import { activePaneId, setPaneRoute, splitPanes } from "../lib/splits.ts";
 import {
 	attention,
@@ -45,7 +45,7 @@ import { DesktopRow } from "./TreeDesktop.tsx";
 
 // A link that leads nowhere is rare: its view is not part of the first download.
 const NotFound = lazy<object>(() =>
-	import("../components/ui/states.tsx").then((m) => ({ default: m.NotFound })),
+	import("../ds/ui/states.tsx").then((m) => ({ default: m.NotFound })),
 );
 const SessionDesktop = lazy<{
 	id: string;

@@ -1,8 +1,8 @@
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import { proveHuman, proven } from "../api/prove-state.ts";
+import { observer } from "../base/signals.ts";
 import { stamp } from "../lib/format.ts";
-import { observer } from "../lib/signals.ts";
 import { hello } from "../lib/store.ts";
-import { proveHuman, proven } from "./state.ts";
 
 /** The name of the passkey check, on the dialog and on the controls that open it. */
 export const PROVE_TITLE = "Confirm it's you";

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { AgentRow, Approval } from "../src/api/types.ts";
-import { harnessKey, harnessName } from "../src/components/ui/agent-avatar.tsx";
+import { editTexts } from "../src/data/items.ts";
+import { harnessKey, harnessName } from "../src/ds/ui/agent-avatar.tsx";
 import { harnessUi } from "../src/harnesses/index.ts";
 import {
 	activityLine,
@@ -16,9 +17,8 @@ import {
 import { createHighlighter } from "../src/lib/shiki.ts";
 import { wakeSummary } from "../src/lib/wake.ts";
 import { agentButtons } from "../src/mobile/actions.ts";
-import { diffRows } from "../src/session/Diff.tsx";
-import { langForPath, langLabel } from "../src/session/highlight.tsx";
-import { editTexts } from "../src/session/items.ts";
+import { diffRows } from "../src/render/Diff.tsx";
+import { langForPath, langLabel } from "../src/render/highlight.tsx";
 import { peerFrom, userAuthor } from "../src/session/messages.ts";
 import { toolKind, toolLabel } from "../src/session/ToolCard.tsx";
 import { seriesColor } from "../src/usage/UsageChart.tsx";

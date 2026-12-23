@@ -5,9 +5,9 @@ import {
 	ClockIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { observer } from "../base/signals.ts";
 import { useNow } from "../data/clock.ts";
 import { hrefFor, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { attention } from "../lib/store.ts";
 import { nextAttention } from "./attention.ts";
 import { openAttention } from "./focus.ts";

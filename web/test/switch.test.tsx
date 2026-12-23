@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Switch } from "../src/components/ui/switch.tsx";
+import { Switch } from "../src/ds/ui/switch.tsx";
 
 test("Switch is a named checkbox with the switch role and its state", () => {
 	const on = renderToStaticMarkup(

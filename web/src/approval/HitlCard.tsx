@@ -10,7 +10,7 @@ import {
 import { type FormEvent, useState } from "react";
 import { api, ProveCancelled } from "../api/client.ts";
 import type { AttentionItem, HitlRequestInfo } from "../api/types.ts";
-import { Btn } from "../components/ui/kit.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { apiErrorText } from "../lib/api-error.ts";
 import { toast } from "../lib/toast.ts";
 

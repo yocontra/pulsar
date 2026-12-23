@@ -1,5 +1,5 @@
+import { signal } from "../base/signals.ts";
 import { SPLIT_TOUCH_LAYOUT } from "../lib/layout.ts";
-import { signal } from "../lib/signals.ts";
 
 const wide = matchMedia(SPLIT_TOUCH_LAYOUT);
 const tall = matchMedia("(min-height: 480px)");

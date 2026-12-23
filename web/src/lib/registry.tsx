@@ -5,10 +5,10 @@ import type {
 	SubagentRow,
 	TranscriptEvent,
 } from "../api/types.ts";
+import { observer, type Signal, signal } from "../base/signals.ts";
 import type { ComposerDraft } from "./composer-draft.ts";
 import { type Route, registerPageName } from "./hash.ts";
 import { lazy, PageWait } from "./lazy.tsx";
-import { observer, type Signal, signal } from "./signals.ts";
 import type { Target } from "./target.ts";
 
 interface Entry {

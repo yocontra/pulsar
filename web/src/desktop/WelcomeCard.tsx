@@ -5,10 +5,10 @@ import {
 	SquarePenIcon,
 	XIcon,
 } from "lucide-react";
-import { openDraft } from "../features/launch/open.ts";
+import { observer, signal } from "../base/signals.ts";
+import { readStorage, removeStorage, writeStorage } from "../base/storage.ts";
 import { copyText } from "../lib/clipboard.ts";
-import { observer, signal } from "../lib/signals.ts";
-import { readStorage, removeStorage, writeStorage } from "../lib/storage.ts";
+import { openDraft } from "../lib/draft-seed.ts";
 import { can } from "../lib/store.ts";
 import { showHelp } from "./chrome.tsx";
 

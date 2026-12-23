@@ -3,10 +3,10 @@ import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { pulsarTool } from "../../src/transcripts/pulsar.ts";
 import { galleryEvents } from "../mock/blocks.ts";
-import { buildItems, type Item } from "../src/session/items.ts";
+import { buildItems, type Item } from "../src/data/items.ts";
 import { text as baseText, html } from "./helpers.tsx";
 
-mock.module("../src/components/ai-elements/message.tsx", () => ({
+mock.module("../src/render/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
 		<div className="md">{children}</div>
 	),

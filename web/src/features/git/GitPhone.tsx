@@ -6,8 +6,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRow, GitStatus } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
 import { useChangesPeek } from "../../changes/data.ts";
-import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { IonButton } from "../../mobile-ui/ionic.ts";
 import { SheetShell } from "../../mobile-ui/SheetShell.tsx";

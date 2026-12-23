@@ -133,8 +133,8 @@ All are static, except 12, which needs a browser trace.
 | # | Severity | Problem | Fix |
 |---|---|---|---|
 | 11 | Low to medium | `src/service/message-search.ts:390`: 87% of indexed documents belong to departed agents, and search removes them after its 300-row limit, so live results are lost | Filter by live agent before the limit. Do not delete old documents yet: that removes older messages of resumed sessions from search |
-| 12 | Low to medium | `web/src/features/terminal/TerminalDrawer.tsx:485`: each output frame rebuilds up to 2,000 lines | Give rows stable keys and memoize them. Do not add `content-visibility`, because it can move the scroll position. Get a browser trace first |
-| 13 | Low after 5 | `web/src/session/streamdown.tsx:400`: images download again on each mount | Use an in-memory cache with a byte limit, cleared by `forget()`. Keep `no-store`, so that images do not stay on disk after access ends |
+| 12 | Low to medium | `web/src/terminal/TerminalDrawer.tsx:485`: each output frame rebuilds up to 2,000 lines | Give rows stable keys and memoize them. Do not add `content-visibility`, because it can move the scroll position. Get a browser trace first |
+| 13 | Low after 5 | `web/src/render/streamdown.tsx:400`: images download again on each mount | Use an in-memory cache with a byte limit, cleared by `forget()`. Keep `no-store`, so that images do not stay on disk after access ends |
 | 14 | Low | `src/federation/index.ts:1673`: builds the full fleet every 500 ms with no peer connected | Skip the build, but still call `registry.live(true)` to find dead agents. Do this after fix 2. Test a reconnect with an old `since` |
 | 15 | Low | `src/service/registry.ts:1486`: `refresh:prs` reads transcripts before it knows that a repository exists | Check the repository first |
 | 16 | Low | `src/transcripts/tailer.ts:785`: reads each window twice | Keep one buffer and read only the new part. This saves I/O (about 3.5 times), not CPU |

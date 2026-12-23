@@ -95,7 +95,7 @@ export function useSharing(agent: AgentRow | null) {
 				id: agent.id,
 				revision: state.revision,
 			});
-			const { openDraft } = await import("../launch/open.ts");
+			const { openDraft } = await import("../../lib/draft-seed.ts");
 			openDraft({ sensitive: true });
 		} catch {
 			void toast(

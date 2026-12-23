@@ -15,8 +15,8 @@ import type {
 	ProjectOverlaps,
 	TreeNode,
 } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { Composer, type Target } from "../components/Composer.tsx";
-import { Btn } from "../components/ui/kit.tsx";
 import { useLive } from "../data/hooks.ts";
 import { useAgents as useLiveAgents } from "../data/index.ts";
 import {
@@ -29,11 +29,11 @@ import {
 	WAKE_TAG,
 	WAKE_WHY,
 } from "../ds/index.ts";
+import { Btn } from "../ds/ui/kit.tsx";
 import { CloseX } from "../lib/CloseX.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { num, plural, rollupOf, sentence, wakeTotals } from "../lib/format.ts";
 import { back, hrefFor, navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { nodes, treeVersion } from "../lib/store.ts";
 import { GroupSelection } from "./GroupSelection.tsx";
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { AgentRow } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { lazy, PageWait } from "../lib/lazy.tsx";
-import { observer } from "../lib/signals.ts";
 import { can } from "../lib/store.ts";
 
 const Create = lazy<{ agents: AgentRow[]; close: () => void; mobile: boolean }>(

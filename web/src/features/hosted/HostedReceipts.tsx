@@ -4,9 +4,9 @@ import type {
 	HostedWriteReceipt,
 } from "../../../../src/hosted/wire.ts";
 import { api, ProveCancelled } from "../../api/client.ts";
+import { observer, signal } from "../../base/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../../base/storage.ts";
 import { apiErrorText } from "../../ds/index.ts";
-import { observer, signal } from "../../lib/signals.ts";
-import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 import { hello } from "../../lib/store.ts";
 import { providers, taskUrl } from "./providers.ts";
 

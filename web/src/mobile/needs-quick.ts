@@ -1,9 +1,9 @@
 import type { AttentionItem } from "../api/types.ts";
 import { attentionAction, attentionType } from "../approval/attention.ts";
-import { visible } from "../approval/visible.ts";
 import { confirmAction } from "../ds/index.ts";
 import { showActions } from "../lib/actions.ts";
 import { showToast } from "../lib/store.ts";
+import { visible } from "../lib/visible.ts";
 import { openNeeds } from "./nav-actions.ts";
 
 /** The longest request text that the Allow confirm shows in full. */

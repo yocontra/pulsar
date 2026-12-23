@@ -1,6 +1,6 @@
+import { observer } from "../../base/signals.ts";
 import { cancel, drain, ownerOf, pending } from "../../data/outbox.ts";
 import { confirmAction } from "../../lib/confirm.ts";
-import { observer } from "../../lib/signals.ts";
 import { hello } from "../../lib/store.ts";
 import "./queue.css";
 

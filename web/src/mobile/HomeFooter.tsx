@@ -1,6 +1,6 @@
+import { observer } from "../base/signals.ts";
 import { ArchivedMobileSection } from "../features/control/ArchivedMobileSection.tsx";
 import { num } from "../lib/format.ts";
-import { observer } from "../lib/signals.ts";
 import { branches, filter, nodes } from "../lib/store.ts";
 
 export default observer(function HomeFooter() {

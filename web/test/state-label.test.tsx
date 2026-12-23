@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentStatus } from "../src/components/ui/status.tsx";
+import { AgentStatus } from "../src/ds/ui/status.tsx";
 import { heldFor, stateLabel } from "../src/lib/format.ts";
 
 const NOW = Date.parse("2026-11-18T12:00:00Z");

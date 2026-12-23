@@ -1,10 +1,10 @@
 import { CloudIcon, MessagesSquareIcon } from "lucide-react";
 import type { AgentRow, TreeNode } from "../api/types.ts";
+import { observer, type Signal } from "../base/signals.ts";
 import { useRecentWork } from "../components/recentWork.ts";
 import { AgentAvatar, ErrorState } from "../ds/index.ts";
 import { activityLine } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
-import { observer, type Signal } from "../lib/signals.ts";
 import {
 	branches,
 	expanded,

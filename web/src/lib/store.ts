@@ -13,12 +13,13 @@ import type {
 	Subscription,
 	TreeNode,
 } from "../api/types.ts";
+import { effect, signal } from "../base/signals.ts";
+import { readJsonStorage, writeStorage } from "../base/storage.ts";
 import {
 	type EndedApprovalRecord,
 	selectApprovalItem,
 } from "./approval-item.ts";
 import { reachable, reloadApp } from "./reach.ts";
-import { effect, signal } from "./signals.ts";
 import {
 	clearSnapshot,
 	makeSnapshot,
@@ -26,7 +27,6 @@ import {
 	type SnapshotBranch,
 	writeSnapshot,
 } from "./snapshot.ts";
-import { readJsonStorage, writeStorage } from "./storage.ts";
 
 /** The part of `data/bridge.ts` that the store calls. The entry point gives
  * the loader, so this file does not import the data layer. */

@@ -221,7 +221,7 @@ Contrast: `web/test/ds.test.ts` checks every text/background token pair at
 `.transcript-image`, `.tool-images`.
 
 Markdown goes through Streamdown with the hardened config in
-`src/session/streamdown.tsx` (sanitize, harden, link and image policy). Don't
+`src/render/streamdown.tsx` (sanitize, harden, link and image policy). Don't
 render agent text any other way.
 
 ## Shared test helpers

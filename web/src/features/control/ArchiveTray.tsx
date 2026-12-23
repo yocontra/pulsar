@@ -2,9 +2,9 @@ import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, ProveCancelled } from "../../api/client.ts";
 import type { AgentRow } from "../../api/types.ts";
+import { observer, signal } from "../../base/signals.ts";
 import { AgentAvatar, apiErrorText } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
-import { observer, signal } from "../../lib/signals.ts";
 import { filter, hello, refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
 

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { signal } from "./signals.ts";
+import { signal } from "../base/signals.ts";
 
 export const inFlight = signal(0);
 

@@ -1,12 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client.ts";
 import type { Hello } from "../api/types.ts";
-import { clearSnapshot } from "../lib/snapshot.ts";
 import {
 	readJsonStorage,
 	removeStorage,
 	writeJsonStorage,
-} from "../lib/storage.ts";
+} from "../base/storage.ts";
+import { clearSnapshot } from "../lib/snapshot.ts";
 import { failure, hello } from "../lib/store.ts";
 import { ownerOf } from "./outbox.ts";
 import { isLocal, type TranscriptData } from "./patch.ts";

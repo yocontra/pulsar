@@ -1,8 +1,8 @@
 import { Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { ErrorState } from "../../ds/index.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import { Switch } from "../../ds/ui/switch.tsx";
 import "./control.css";
 

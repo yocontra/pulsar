@@ -7,19 +7,19 @@ import {
 	mobilePlatform,
 	normalizeSend,
 } from "../src/api/client.ts";
-import { visible } from "../src/approval/visible.ts";
-import { restoreEol } from "../src/features/files/FileReader.tsx";
-import { parseHash } from "../src/lib/hash.ts";
-import { parse, serialize, toggle } from "../src/lib/selector.ts";
-import { bundledLanguages, createHighlighter } from "../src/lib/shiki.ts";
-import { dollarGuard } from "../src/session/dollars.ts";
 import {
 	buildItems,
 	chronological,
 	mergeHistory,
 	mergeLive,
-} from "../src/session/items.ts";
-import { evictSheets, isTranscriptMedia } from "../src/session/streamdown.tsx";
+} from "../src/data/items.ts";
+import { restoreEol } from "../src/features/files/FileReader.tsx";
+import { parseHash } from "../src/lib/hash.ts";
+import { parse, serialize, toggle } from "../src/lib/selector.ts";
+import { bundledLanguages, createHighlighter } from "../src/lib/shiki.ts";
+import { visible } from "../src/lib/visible.ts";
+import { dollarGuard } from "../src/render/dollars.ts";
+import { evictSheets, isTranscriptMedia } from "../src/render/streamdown.tsx";
 import { makeTranscriptEvent as ev } from "./helpers.tsx";
 
 describe("web core helpers", () => {

@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
+import { observer } from "../base/signals.ts";
 import { inFlight } from "../lib/inflight.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { back, navigate, type Route, stack } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { approvalItem } from "../lib/store.ts";
 
 const Builder = lazy(() => import("../builder/Builder.tsx"));

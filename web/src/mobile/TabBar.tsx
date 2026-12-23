@@ -1,9 +1,9 @@
 import { Icon, Tabbar, TabbarLink, ToolbarPane } from "konsta/react";
 import { InboxIcon, LayoutListIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { observer } from "../base/signals.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { hrefFor, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { attention, filter } from "../lib/store.ts";
 import { splitTouch } from "../mobile-ui/platform.ts";
 import {

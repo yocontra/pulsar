@@ -1,13 +1,13 @@
 import type { TerminalMode } from "../api/types.ts";
-import { hrefFor, navigate, type Route, route } from "./router.ts";
-import { batch, signal } from "./signals.ts";
+import { batch, signal } from "../base/signals.ts";
 import {
 	readJsonStorage,
 	readStorage,
 	removeStorage,
 	writeJsonStorage,
 	writeStorage,
-} from "./storage.ts";
+} from "../base/storage.ts";
+import { hrefFor, navigate, type Route, route } from "./router.ts";
 
 export type SplitLayout = "horizontal" | "vertical" | "grid";
 

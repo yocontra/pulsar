@@ -98,7 +98,7 @@
 ### Added
 
 - Tmux-free PTY terminal backend (`src/service/pty.ts`) using Python's standard-library POSIX `pty` module with `TIOCSWINSZ` resize and `SIGWINCH` forwarding, removing the native addon and `tmux` requirement.
-- CSP-clean VT screen emulator (`web/src/features/terminal/vt.ts`) replacing `@xterm/xterm` and `@xterm/addon-fit`, with full-height mobile terminal layout, single-row toolbar, touch keybar, and `Project > Terminal` mobile menu access.
+- CSP-clean VT screen emulator (`web/src/terminal/vt.ts`) replacing `@xterm/xterm` and `@xterm/addon-fit`, with full-height mobile terminal layout, single-row toolbar, touch keybar, and `Project > Terminal` mobile menu access.
 
 ### Changed
 

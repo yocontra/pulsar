@@ -9,6 +9,7 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import { request } from "../../api/client.ts";
 import type { AttentionItem, CatchUpItem } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
 import { useLive } from "../../data/hooks.ts";
 import {
 	confirmAction,
@@ -24,7 +25,6 @@ import {
 import { num } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate, route } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { findAgent } from "../../lib/store.ts";
 import {
 	CHUNK,

@@ -1,5 +1,5 @@
 import { folderLabel } from "../../../../src/transcripts/command.ts";
-import { TerminalBlock } from "../CodeBlock.tsx";
+import { TerminalBlock } from "../../render/CodeBlock.tsx";
 
 export function CommandBlock({
 	command,

@@ -1,12 +1,12 @@
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
+import { observer } from "../base/signals.ts";
 import { subagentStateText } from "../components/SubagentRows.tsx";
 import { useNow } from "../data/clock.ts";
 import { useSubagents } from "../data/index.ts";
 import { AgentMark } from "../ds/index.ts";
 import { agentColor } from "../lib/agent-color.ts";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	orderSubagents,
 	showInactive,

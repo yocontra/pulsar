@@ -22,18 +22,18 @@ import type {
 	GitPrDetails,
 } from "../../api/types.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../../components/ui/kit.tsx";
 import {
 	apiErrorText,
 	ErrorState,
 	LoadingRows,
 	Select,
 } from "../../ds/index.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
+import { Btn } from "../../ds/ui/kit.tsx";
+import { openDraft } from "../../lib/draft-seed.ts";
 import { navigate } from "../../lib/router.ts";
 import { can } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import { openDraft } from "../launch/open.ts";
 import { fixRequest } from "./model.ts";
 import { refreshGit, usePrDetails } from "./run.ts";
 

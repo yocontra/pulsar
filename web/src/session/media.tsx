@@ -15,9 +15,13 @@ import {
 	useState,
 } from "react";
 import type { TranscriptEvent } from "../api/types.ts";
-import { Btn } from "../components/ui/kit.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { CloseX } from "../lib/CloseX.tsx";
-import { ImageUnavailable, useApiBlob, useApiImage } from "./streamdown.tsx";
+import {
+	ImageUnavailable,
+	useApiBlob,
+	useApiImage,
+} from "../render/streamdown.tsx";
 
 type Image = NonNullable<TranscriptEvent["images"]>[number];
 type Doc = NonNullable<TranscriptEvent["documents"]>[number];

@@ -1,7 +1,7 @@
 import { ShieldIcon } from "lucide-react";
 import { Fragment, lazy, Suspense, useState } from "react";
 import type { ApprovalDecision, AttentionItem } from "../api/types.ts";
-import { Btn } from "../components/ui/kit.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { can } from "../lib/store.ts";
 import { ApprovalDetails, Exact } from "./ApprovalDetails.tsx";
 import { faceIdLabel, useAsksFaceId } from "./faceid.ts";

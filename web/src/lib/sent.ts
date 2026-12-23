@@ -1,4 +1,4 @@
-import { signal } from "./signals.ts";
+import { signal } from "../base/signals.ts";
 
 const KEY = "pulsar.sentHere";
 const sentVersion = signal(0);

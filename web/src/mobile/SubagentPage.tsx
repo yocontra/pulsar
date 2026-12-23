@@ -1,6 +1,7 @@
 import { EllipsisIcon, FolderTreeIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type { SubagentRow } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { ChangesButton } from "../changes/ChangesButton.tsx";
 import { useSubagent } from "../data/index.ts";
 import { AgentMark } from "../ds/index.ts";
@@ -9,7 +10,6 @@ import { agentColor } from "../lib/agent-color.ts";
 import { fileRoute } from "../lib/file-links.ts";
 import { Slot } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { can } from "../lib/store.ts";
 import { subagentStateWord } from "../lib/subagents.ts";
 import { useMedia } from "../lib/use-media.ts";

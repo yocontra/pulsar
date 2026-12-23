@@ -7,8 +7,8 @@ import {
 	filePath,
 	isFileHref,
 	resolvePath,
-} from "../src/session/file-ref.tsx";
-import { components, rehypePlugins } from "../src/session/streamdown.tsx";
+} from "../src/render/file-ref.tsx";
+import { components, rehypePlugins } from "../src/render/streamdown.tsx";
 
 const render = (md: string) =>
 	renderToStaticMarkup(

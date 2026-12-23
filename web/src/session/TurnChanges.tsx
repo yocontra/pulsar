@@ -1,8 +1,8 @@
 import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
 import { lazy, memo, type ReactNode, Suspense, useState } from "react";
 import { plural } from "../lib/format.ts";
-import { DiffBody } from "./Diff.tsx";
-import { langForPath, useTokens } from "./highlight.tsx";
+import { DiffBody } from "../render/Diff.tsx";
+import { langForPath, useTokens } from "../render/highlight.tsx";
 import type { TurnChanges as Changes, TurnFile } from "./turn-changes.ts";
 import "./turn-changes.css";
 

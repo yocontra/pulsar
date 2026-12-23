@@ -6,12 +6,12 @@ import {
 } from "lucide-react";
 import { lazy, memo, Suspense, useEffect, useState } from "react";
 import type { AgentRow, TreeNode } from "../api/types.ts";
+import { observer, signal } from "../base/signals.ts";
+import { readStorage, writeStorage } from "../base/storage.ts";
 import { AgentScopes } from "../components/AgentScopes.tsx";
-import { Btn } from "../components/ui/kit.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { Slot } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
-import { observer, signal } from "../lib/signals.ts";
-import { readStorage, writeStorage } from "../lib/storage.ts";
 import {
 	branches,
 	expanded,

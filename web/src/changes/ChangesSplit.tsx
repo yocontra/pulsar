@@ -8,8 +8,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Btn } from "../components/ui/kit.tsx";
-import { observer } from "../lib/signals.ts";
+import { observer } from "../base/signals.ts";
+import { Btn } from "../ds/ui/kit.tsx";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { canOpenChanges, canShowChanges, useChangesPeek } from "./data.ts";
 import {

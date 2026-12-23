@@ -14,9 +14,10 @@ import type {
 	CommandCatalog,
 	CommandEntry,
 } from "../../api/types.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { ErrorState } from "../../components/ui/states.tsx";
+import { observer } from "../../base/signals.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import { Select } from "../../ds/ui/select.tsx";
+import { ErrorState } from "../../ds/ui/states.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import {
 	ComposerListbox,
@@ -26,7 +27,6 @@ import { setInputValue } from "../../lib/composer-draft.ts";
 import { useComposerAction } from "../../lib/composer-menu.tsx";
 import { shortModel } from "../../lib/format.ts";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
-import { observer } from "../../lib/signals.ts";
 import {
 	commandLine,
 	composerCommandAgent,

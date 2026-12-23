@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { GitPrReview } from "../../api/types.ts";
-import { readStorage } from "../../lib/storage.ts";
+import { readStorage } from "../../base/storage.ts";
 
 const updates = new EventTarget();
 const fallback = new Map<string, string>();

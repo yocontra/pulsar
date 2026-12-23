@@ -8,8 +8,8 @@ import type {
 	GitSuggestResult,
 } from "../../api/types.ts";
 import { useChanges } from "../../changes/data.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { ErrorState } from "../../ds/index.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import { branchFrom, draftMessage } from "./model.ts";
 import { GitStat, MOBILE_FOOT_CLS } from "./PrCard.tsx";
 import type { CommitChoice } from "./run.ts";

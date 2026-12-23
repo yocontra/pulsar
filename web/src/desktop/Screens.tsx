@@ -9,14 +9,15 @@ import { useEffect, useState } from "react";
 import type { FailureKind } from "../api/client.ts";
 import { groupAttention } from "../approval/attention.ts";
 import { useRequestFilter } from "../approval/useRequestFilter.ts";
+import { observer } from "../base/signals.ts";
 import {
 	FailureMore,
 	FirstRunStepBody,
 	useFailureScreen,
 } from "../components/StatusShared.tsx";
-import { Btn } from "../components/ui/kit.tsx";
 import { EmptyState, ErrorState, Kbd, LoadingRows } from "../ds/index.ts";
 import { Layer } from "../ds/Layer.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { age, plural, rollupOf } from "../lib/format.ts";
 import {
@@ -32,7 +33,6 @@ import {
 	setBinding,
 } from "../lib/keybindings.ts";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { FAILURE_ICONS, FIRST_RUN_STEPS } from "../lib/status-copy.ts";
 import {
 	attention,

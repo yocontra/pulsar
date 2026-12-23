@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CodeBlock, TerminalBlock } from "../src/session/CodeBlock.tsx";
+import { CodeBlock, TerminalBlock } from "../src/render/CodeBlock.tsx";
 import {
 	FORMAT_MAX,
 	formatCode,
 	formatJson,
 	splitChain,
-} from "../src/session/format.ts";
+} from "../src/render/format.ts";
 
 describe("code formatting & blocks", () => {
 	test("formatCode, formatJson, splitChain, and CodeBlock/TerminalBlock rendering", async () => {

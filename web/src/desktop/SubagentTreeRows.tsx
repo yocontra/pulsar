@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from "lucide-react";
 import { SubagentStateWord } from "../components/SubagentRows.tsx";
-import { AgentMark } from "../components/ui/agent-mark.tsx";
 import { useNow } from "../data/clock.ts";
+import { AgentMark } from "../ds/ui/agent-mark.tsx";
 import { agentColor } from "../lib/agent-color.ts";
 import { navigate } from "../lib/router.ts";
 import {

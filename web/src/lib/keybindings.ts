@@ -1,5 +1,9 @@
-import { signal } from "./signals.ts";
-import { readJsonStorage, removeStorage, writeJsonStorage } from "./storage.ts";
+import { signal } from "../base/signals.ts";
+import {
+	readJsonStorage,
+	removeStorage,
+	writeJsonStorage,
+} from "../base/storage.ts";
 
 export type ShortcutActionId =
 	| "palette"

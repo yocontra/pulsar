@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fileRoute, insideFolder } from "../src/lib/file-links.ts";
 import { hrefFor, parseHash, registerPageName } from "../src/lib/hash.ts";
-import { FileRef, FileRefAgent } from "../src/session/file-ref.tsx";
+import { FileRef, FileRefAgent } from "../src/render/file-ref.tsx";
 
 describe("file links & FileRef", () => {
 	test("fileRoute round-trips, insideFolder resolves paths, FileRef chooses open vs copy", () => {

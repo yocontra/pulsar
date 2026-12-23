@@ -1,11 +1,11 @@
 import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { observer } from "../../base/signals.ts";
 import { ErrorState, plural } from "../../ds/index.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import { showActions } from "../../lib/actions.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { IonButton } from "../../mobile-ui/ionic.ts";
 import { PageShell } from "../../mobile-ui/PageShell.tsx";
 import { SheetShell } from "../../mobile-ui/SheetShell.tsx";

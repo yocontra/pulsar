@@ -1,5 +1,5 @@
 import { BellRingIcon, MessageSquareIcon } from "lucide-react";
-import { observer } from "../../lib/signals.ts";
+import { observer } from "../../base/signals.ts";
 import { NoteRow, RowIcon, ToggleRow } from "../../mobile-ui/rows.tsx";
 import { inApp, mode, wantsSound } from "./prefs.ts";
 import { ACTIVITY_LABEL, useAgentActivity } from "./Section.tsx";

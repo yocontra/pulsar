@@ -16,11 +16,10 @@ import {
 } from "../approval/attention.ts";
 import { terminalTitle, terminalWhy } from "../approval/terminal.ts";
 import { useRequestFilter } from "../approval/useRequestFilter.ts";
-import { visible } from "../approval/visible.ts";
+import { observer } from "../base/signals.ts";
 import { FilterSkeleton } from "../components/ListFilter.tsx";
 import { EmptyState, ErrorState } from "../ds/index.ts";
 import { age } from "../lib/format.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	attention,
 	attentionRead,
@@ -29,6 +28,7 @@ import {
 	refreshAll,
 	retry,
 } from "../lib/store.ts";
+import { visible } from "../lib/visible.ts";
 import { Avatar, Bar, RowShell } from "../mobile-ui/agent-rows.tsx";
 import { now } from "../mobile-ui/clock.ts";
 import { GroupedList, ListItem } from "../mobile-ui/GroupedList.tsx";

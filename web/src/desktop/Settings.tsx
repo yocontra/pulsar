@@ -7,8 +7,7 @@ import {
 	useState,
 } from "react";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
-import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../components/ui/kit.tsx";
+import { observer } from "../base/signals.ts";
 import {
 	confirmAction,
 	SectionHeader,
@@ -17,6 +16,8 @@ import {
 	timeText,
 } from "../ds/index.ts";
 import { Layer } from "../ds/Layer.tsx";
+import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { plural } from "../lib/format.ts";
 import {
@@ -25,7 +26,6 @@ import {
 	resetAllBindings,
 } from "../lib/keybindings.ts";
 import { shownSettingsSections } from "../lib/registry.tsx";
-import { observer } from "../lib/signals.ts";
 import { can, hello, showToast } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";

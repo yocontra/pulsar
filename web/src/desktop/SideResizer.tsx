@@ -1,3 +1,4 @@
+import { observer } from "../base/signals.ts";
 import {
 	clampSide,
 	resetSideWidth,
@@ -7,7 +8,6 @@ import {
 	sideMax,
 	sideWidth,
 } from "../lib/sidebar.ts";
-import { observer } from "../lib/signals.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 
 function SideResizerImpl() {

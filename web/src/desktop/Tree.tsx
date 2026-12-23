@@ -1,8 +1,8 @@
 import type { ComponentType } from "react";
 import { useEffect, useRef } from "react";
 import type { TreeNode } from "../api/types.ts";
-import { EmptyState } from "../components/ui/empty-state.tsx";
-import { observer } from "../lib/signals.ts";
+import { observer } from "../base/signals.ts";
+import { EmptyState } from "../ds/ui/empty-state.tsx";
 import {
 	expanded,
 	filter,

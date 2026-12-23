@@ -1,6 +1,6 @@
 import type { FailureKind } from "../api/client.ts";
+import { signal } from "../base/signals.ts";
 import { lazy } from "../lib/lazy.tsx";
-import { signal } from "../lib/signals.ts";
 
 const none = () => <span hidden />;
 const LAYER = { layer: true };

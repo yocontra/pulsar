@@ -6,9 +6,9 @@ import type {
 	TreeNode,
 } from "../api/types.ts";
 import { openAttention } from "../approval/focus.ts";
+import { computed, signal } from "../base/signals.ts";
 import { num, rollupOf } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
-import { computed, signal } from "../lib/signals.ts";
 import {
 	agentNode,
 	branches,

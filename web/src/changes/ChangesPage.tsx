@@ -1,13 +1,13 @@
 import { useContext, useState } from "react";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
-import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../components/ui/kit.tsx";
+import { observer } from "../base/signals.ts";
+import { readStorage, writeStorage } from "../base/storage.ts";
 import { useSubagent } from "../data/index.ts";
 import { EmptyState, ErrorState, num, plural } from "../ds/index.ts";
+import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { SkeletonText } from "../ds/ui/skeleton.tsx";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
-import { readStorage, writeStorage } from "../lib/storage.ts";
 import { findAgent } from "../lib/store.ts";
 import { PageShell } from "../mobile-ui/PageShell.tsx";
 import { PhoneSegmented } from "../mobile-ui/SegmentedControl.tsx";

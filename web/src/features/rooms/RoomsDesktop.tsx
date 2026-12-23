@@ -1,10 +1,10 @@
 import { MessagesSquareIcon } from "lucide-react";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { observer } from "../../base/signals.ts";
 import { ErrorState, plural } from "../../ds/index.ts";
 import { Layer } from "../../ds/Layer.tsx";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { modalTitle, RoomModalBody } from "./RoomModals.tsx";
 import "../control/control.css";
 import "./rooms.css";

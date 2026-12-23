@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { observer } from "../base/signals.ts";
 import {
 	baseRoute,
 	closeLayerRoute,
@@ -7,7 +8,6 @@ import {
 } from "../lib/layer-route.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	failure,
 	hello,

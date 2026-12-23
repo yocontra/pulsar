@@ -1,10 +1,10 @@
+import { observer } from "../../base/signals.ts";
 import { lazy, PageWait } from "../../lib/lazy.tsx";
 import {
 	registerSettingsSection,
 	registerSlot,
 	type SlotProps,
 } from "../../lib/registry.tsx";
-import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
 const none = () => <></>;

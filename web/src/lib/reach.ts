@@ -1,4 +1,4 @@
-import { readStorage, writeStorage } from "./storage.ts";
+import { readStorage, writeStorage } from "../base/storage.ts";
 
 declare global {
 	interface Window {

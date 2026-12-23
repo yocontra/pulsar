@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { hasPasskey, rememberPasskey } from "../src/approval/passkey.ts";
+import { hasPasskey, rememberPasskey } from "../src/data/passkey.ts";
 import { prove } from "../src/prove/flow.ts";
 
 const store = new Map<string, string>();

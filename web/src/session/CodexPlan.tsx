@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, ProveCancelled } from "../api/client.ts";
 import type { AgentModes, AgentRow } from "../api/types.ts";
-import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { apiErrorText } from "../lib/api-error.ts";
 import { toast } from "../lib/toast.ts";
+import { MessageResponse } from "../render/message.tsx";
 
 type Proposal = NonNullable<AgentModes["codexPlan"]>;
 

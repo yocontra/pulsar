@@ -14,8 +14,8 @@ import type {
 	SendResponse,
 	SendResult,
 } from "../api/types.ts";
+import { signal } from "../base/signals.ts";
 import { noteSent } from "../lib/sent.ts";
-import { signal } from "../lib/signals.ts";
 import { failure, hello } from "../lib/store.ts";
 import { keys } from "./keys.ts";
 import { queryClient } from "./runtime.ts";

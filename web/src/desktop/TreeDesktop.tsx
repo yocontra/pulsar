@@ -16,12 +16,12 @@ import {
 	attentionType,
 } from "../approval/attention.ts";
 import { terminalTitle } from "../approval/terminal.ts";
-import { Btn } from "../components/ui/kit.tsx";
+import { observer, signal } from "../base/signals.ts";
 import { useNow } from "../data/clock.ts";
 import { AgentAvatar } from "../ds/ui/agent-avatar.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { Skeleton } from "../ds/ui/skeleton.tsx";
 import { AgentStatus, NeedsBadge } from "../ds/ui/status.tsx";
-import { issueOf } from "../features/issues/open.ts";
 import {
 	activityLine,
 	age,
@@ -31,8 +31,8 @@ import {
 	sentence,
 	stateLabel,
 } from "../lib/format.ts";
+import { issueOf } from "../lib/issue-link.ts";
 import { route } from "../lib/router.ts";
-import { observer, signal } from "../lib/signals.ts";
 import {
 	expanded,
 	hello,

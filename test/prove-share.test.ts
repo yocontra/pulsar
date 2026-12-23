@@ -3,7 +3,7 @@ import {
 	type ChannelLike,
 	shareToken,
 	type TokenShare,
-} from "../web/src/prove/share.ts";
+} from "../web/src/api/token-share.ts";
 
 function hub() {
 	const members = new Set<ChannelLike>();

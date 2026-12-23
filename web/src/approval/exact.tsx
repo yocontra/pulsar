@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { visible } from "./visible.ts";
+import { visible } from "../lib/visible.ts";
 
 export function Exact({ value }: { value: unknown }) {
 	const text =

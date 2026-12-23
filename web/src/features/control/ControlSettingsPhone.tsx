@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { launchable } from "../../../../src/harness-catalog/catalog.ts";
 import { ProveCancelled } from "../../api/client.ts";
 import type { AgentControlPolicy, AgentProfile } from "../../api/types.ts";
+import { observer, signal } from "../../base/signals.ts";
 import {
 	apiErrorText,
 	confirmAction,
@@ -11,7 +12,6 @@ import {
 import { harnessName } from "../../ds/ui/agent-avatar.tsx";
 import { showActions } from "../../lib/actions.ts";
 import { back, navigate } from "../../lib/router.ts";
-import { observer, signal } from "../../lib/signals.ts";
 import { showToast } from "../../lib/store.ts";
 import { GroupedList } from "../../mobile-ui/GroupedList.tsx";
 import { LinkRow, NoteRow, ToggleRow } from "../../mobile-ui/rows.tsx";

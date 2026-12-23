@@ -1,8 +1,8 @@
 import type { AgentRow } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
+import { issueOf } from "../../lib/issue-link.ts";
 import { lazy } from "../../lib/lazy.tsx";
 import { registerSlot, type SlotProps } from "../../lib/registry.tsx";
-import { observer } from "../../lib/signals.ts";
-import { issueOf } from "./open.ts";
 
 type Props = { agent: AgentRow; mobile: boolean; number: string };
 const none = () => <></>;

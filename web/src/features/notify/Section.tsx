@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import { observer } from "../../base/signals.ts";
 import { apiErrorText } from "../../ds/index.ts";
-import { observer } from "../../lib/signals.ts";
 import { SetCard, SetRow, SetSwitch } from "../../settings/kit.tsx";
 import { inApp, mode, refresh, update, wantsSound } from "./prefs.ts";
 

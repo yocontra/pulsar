@@ -1,5 +1,5 @@
+import { signal } from "../base/signals.ts";
 import { isPhoneShell } from "./platform.ts";
-import { signal } from "./signals.ts";
 
 export interface ConfirmOptions {
 	/** Names the object: "Delete schedule “Nightly sync”?" */

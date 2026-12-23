@@ -1,5 +1,5 @@
 import type { TranscriptEvent, TranscriptPush } from "../api/types.ts";
-import type { Item } from "./items.ts";
+import type { Item } from "../data/items.ts";
 
 export type ChatMessage =
 	| { kind: "user"; id: string; ev: TranscriptEvent }

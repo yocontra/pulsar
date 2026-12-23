@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { AgentRow, TerminalMode } from "../api/types.ts";
 import { focusPrompt } from "../approval/focus.ts";
+import { observer } from "../base/signals.ts";
 import {
 	ChangesSplit,
 	ChangesToggle,
@@ -28,7 +29,6 @@ import { copyText } from "../lib/clipboard.ts";
 import { turnLink } from "../lib/hash.ts";
 import { lazy as lazyChunk } from "../lib/lazy.tsx";
 import { navigate, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	activePaneId,
 	splitPanes,
@@ -55,7 +55,7 @@ const TerminalDrawer = lazyChunk<{
 	agentId: string;
 	mode: TerminalMode;
 	nonce: number;
-}>(() => import("../features/terminal/TerminalDrawer.tsx"));
+}>(() => import("../terminal/TerminalDrawer.tsx"));
 
 function SessionDesktopImpl({
 	id,

@@ -15,14 +15,14 @@ import type {
 	IssueInfo,
 	IssueSource,
 } from "../../api/types.ts";
-import { MessageResponse } from "../../components/ai-elements/message.tsx";
 import { ExtLink } from "../../components/ExtLink.tsx";
 import { queryClient } from "../../data/hooks.ts";
 import { ErrorState, LoadingRows } from "../../ds/index.ts";
+import { openDraft } from "../../lib/draft-seed.ts";
 import { ago } from "../../lib/format.ts";
+import { issueAsk } from "../../lib/issue-link.ts";
 import { can } from "../../lib/store.ts";
-import { openDraft } from "../launch/open.ts";
-import { issueAsk } from "./open.ts";
+import { MessageResponse } from "../../render/message.tsx";
 
 const PROVIDER_NAME: Record<ForgeProvider, string> = {
 	github: "GitHub",

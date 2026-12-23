@@ -1,5 +1,9 @@
 import type { AgentRow, AttentionItem, Hello, TreeNode } from "../api/types.ts";
-import { readJsonStorage, removeStorage, writeStorage } from "./storage.ts";
+import {
+	readJsonStorage,
+	removeStorage,
+	writeStorage,
+} from "../base/storage.ts";
 
 export interface SnapshotBranch {
 	ids: string[];

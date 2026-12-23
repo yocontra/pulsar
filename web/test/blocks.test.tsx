@@ -5,18 +5,18 @@ import type { ReactNode } from "react";
 import { HARNESSES } from "../../src/harness-catalog/catalog.ts";
 import { describeCall } from "../../src/transcripts/describe.ts";
 import { galleryEvents } from "../mock/blocks.ts";
-import { buildItems, type Item } from "../src/session/items.ts";
+import { buildItems, type Item } from "../src/data/items.ts";
 import { html, text } from "./helpers.tsx";
 
-mock.module("../src/components/ai-elements/message.tsx", () => ({
+mock.module("../src/render/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
 		<div className="md">{children}</div>
 	),
 }));
 const { ToolCard } = await import("../src/session/ToolCard.tsx"),
 	{ ReasoningRow, SystemRow } = await import("../src/session/Transcript.tsx"),
-	{ default: AnsiText } = await import("../src/session/tools/Ansi.tsx"),
-	{ parseAnsi, stripAnsi } = await import("../src/session/tools/ansi.ts"),
+	{ default: AnsiText } = await import("../src/render/Ansi.tsx"),
+	{ parseAnsi, stripAnsi } = await import("../src/render/ansi.ts"),
 	{
 		default: ToolBody,
 		editPairs,
@@ -33,9 +33,7 @@ const { ToolCard } = await import("../src/session/ToolCard.tsx"),
 	{ HARNESS_TOOL_CARDS } = await import(
 		"../src/session/tools/harness-cards.ts"
 	),
-	{ HarnessGlyph, harnessKey } = await import(
-		"../src/components/ui/agent-avatar.tsx"
-	);
+	{ HarnessGlyph, harnessKey } = await import("../src/ds/ui/agent-avatar.tsx");
 
 const events = galleryEvents((id) => `/img/${id}`),
 	tools = buildItems(events).filter(
