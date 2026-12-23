@@ -8,7 +8,7 @@ The biggest cut is the decision before work starts. A user should be able to ask
 
 ## What the evidence supports
 
-The [route definitions](../../web/src/lib/hash.ts), [phone tabs](../../web/src/mobile/tabs.ts), [feature registrations](../../web/src/features), and [swarm guide](../swarm.md) present different maps of the same product. For example, the desktop has separate shortcuts for Rooms and Flight Deck. Someone following the swarm guide must use both to see the discussion and task state for one job.
+The [route definitions](../../web/src/lib/hash.ts), [phone tabs](../../web/src/mobile-ui/tabs.ts), [feature registrations](../../web/src/features), and [swarm guide](../swarm.md) present different maps of the same product. For example, the desktop has separate shortcuts for Rooms and Flight Deck. Someone following the swarm guide must use both to see the discussion and task state for one job.
 
 Retained records on a single machine cannot establish page visits, team usage, or which features are safe to delete. Start by removing choices and duplicate interfaces. Keep existing data and automation callable.
 

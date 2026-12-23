@@ -32,7 +32,6 @@ import { observer } from "../lib/signals.ts";
 import { branches, can, hello, nodes } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
-import { ProvePhoneRow } from "../prove/ProvePhoneRow.tsx";
 import {
 	resolveSection,
 	settingsGroups,
@@ -40,17 +39,18 @@ import {
 	subPageTitle,
 } from "../settings/groups.ts";
 import { PUSH_TEXT, useSettings } from "../settings/useSettings.ts";
+import { ProvePhoneRow } from "./ProvePhoneRow.tsx";
 import "./settings.css";
-import { Bar, linkWord } from "./rows.tsx";
-import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
-import { PageShell, TabShell } from "./ui/PageShell.tsx";
+import { Bar, linkWord } from "../mobile-ui/agent-rows.tsx";
+import { GroupedList, ListItem } from "../mobile-ui/GroupedList.tsx";
+import { PageShell, TabShell } from "../mobile-ui/PageShell.tsx";
 import {
 	LinkRow,
 	RowIcon,
 	ToggleRow,
 	type Tone,
 	ValueRow,
-} from "./ui/rows.tsx";
+} from "../mobile-ui/rows.tsx";
 
 const RemoteDesktop = lazy(() => import("./RemoteDesktop.tsx"));
 const ControlSettings = lazy(

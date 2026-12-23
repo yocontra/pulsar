@@ -8,7 +8,7 @@ import {
 } from "../ds/index.ts";
 
 // The one set of parts for a Settings section on the desktop. Phone sections
-// use the grouped-list rows in src/mobile/ui/rows.tsx.
+// use the grouped-list rows in src/mobile-ui/rows.tsx.
 
 /** A card of rows. */
 export function SetCard({

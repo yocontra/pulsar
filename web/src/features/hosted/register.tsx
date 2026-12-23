@@ -14,7 +14,7 @@ registerDualPage(
 	() => import("./HostedView.tsx").then((m) => ({ default: m.HostedDesktop })),
 	() =>
 		Promise.all([
-			import("../../mobile/ui/PageShell.tsx"),
+			import("../../mobile-ui/PageShell.tsx"),
 			import("./HostedView.tsx"),
 		]).then(([{ PageShell }, { HostedView }]) => ({
 			default: ({ params }: PageProps) => (

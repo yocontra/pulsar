@@ -5,9 +5,9 @@ import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can, recent } from "../../lib/store.ts";
-import { AgentRowView } from "../../mobile/rows.tsx";
-import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
+import { AgentRowView } from "../../mobile-ui/agent-rows.tsx";
+import { GroupedList, ListItem } from "../../mobile-ui/GroupedList.tsx";
+import { PageShell } from "../../mobile-ui/PageShell.tsx";
 import { searchable } from "./api.ts";
 import {
 	HitRow,

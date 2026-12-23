@@ -36,9 +36,12 @@ function offenders(
 		.sort();
 }
 
-// Phone surfaces: the phone shell (with its CSS, for @apply) and *Phone*.tsx.
+// Phone surfaces: the phone shell and kit (with their CSS, for @apply) and
+// *Phone*.tsx.
 const isPhoneFile = (rel: string) =>
-	rel.startsWith("mobile/") || /(^|\/)[A-Za-z]*Phone[A-Za-z]*\.tsx$/.test(rel);
+	rel.startsWith("mobile/") ||
+	rel.startsWith("mobile-ui/") ||
+	/(^|\/)[A-Za-z]*Phone[A-Za-z]*\.tsx$/.test(rel);
 const isCode = (rel: string) => !rel.endsWith(".css");
 
 // Use confirmAction() from src/ds/index.ts.
@@ -66,8 +69,8 @@ const AMBER_BUDGET: Record<string, number> = {
 	"features/launch/Draft.tsx": 1,
 	"features/launch/launch.css": 2,
 	"mobile/theme.css": 19,
-	"mobile/ui/TabBar.tsx": 2,
-	"mobile/ui/ui.css": 2,
+	"mobile/TabBar.tsx": 2,
+	"mobile-ui/ui.css": 2,
 	"styles/app.css": 6,
 	"styles/conversation.css": 9,
 	"styles/desktop.css": 11,

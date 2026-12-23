@@ -1,8 +1,8 @@
 import { ChevronDownIcon } from "lucide-react";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
+import { GroupedList, ListItem } from "../../mobile-ui/GroupedList.tsx";
+import { PageShell } from "../../mobile-ui/PageShell.tsx";
 import {
 	type Diagnostics,
 	health,

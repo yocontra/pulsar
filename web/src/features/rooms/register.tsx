@@ -21,7 +21,7 @@ registerDualPage(
 		})),
 	() =>
 		Promise.all([
-			import("../../mobile/ui/PageShell.tsx"),
+			import("../../mobile-ui/PageShell.tsx"),
 			import("./FlightDeckBody.tsx"),
 		]).then(([{ PageShell }, { FlightDeckBody, parseFlightDeckTab }]) => ({
 			default: ({ params }: PageProps) => (

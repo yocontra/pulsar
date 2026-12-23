@@ -1,5 +1,5 @@
 import type { PageProps } from "../../lib/registry.tsx";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
+import { PageShell } from "../../mobile-ui/PageShell.tsx";
 import { Draft } from "./Draft.tsx";
 
 export default function DraftPhone({ params }: PageProps) {

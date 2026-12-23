@@ -3,7 +3,7 @@ import { back, hrefFor, type Route, stack } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { IonButton } from "./ionic.ts";
 import { isMaterial } from "./platform.ts";
-import { pagesOf } from "./stack.tsx";
+import { pagesOf } from "./stack-pages.ts";
 import { backTitle } from "./titles.ts";
 import "./text-size.ts";
 

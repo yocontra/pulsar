@@ -14,7 +14,7 @@ import {
 	subagentsLabel,
 	visibleSubagents,
 } from "../lib/subagents.ts";
-import { IonToolbar } from "./ionic.ts";
+import { IonToolbar } from "../mobile-ui/ionic.ts";
 
 function SubagentsSectionImpl({
 	agentId,

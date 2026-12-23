@@ -30,9 +30,13 @@ import {
 	refreshAll,
 	retry,
 } from "../lib/store.ts";
-import { now } from "./clock.ts";
-import { IonItem } from "./ionic.ts";
-import { type LazyIonic, useIonicLazy } from "./lazyIonic.ts";
+import { Avatar, Bar, RowShell } from "../mobile-ui/agent-rows.tsx";
+import { now } from "../mobile-ui/clock.ts";
+import { GroupedList, ListItem } from "../mobile-ui/GroupedList.tsx";
+import { IonItem } from "../mobile-ui/ionic.ts";
+import { type LazyIonic, useIonicLazy } from "../mobile-ui/lazyIonic.ts";
+import { TabShell } from "../mobile-ui/PageShell.tsx";
+import { splitTouch } from "../mobile-ui/platform.ts";
 import { useLongPress } from "./longpress.ts";
 import { openNeeds } from "./nav-actions.ts";
 import {
@@ -41,11 +45,7 @@ import {
 	requestMenu,
 	requestText,
 } from "./needs-quick.ts";
-import { splitTouch } from "./platform.ts";
-import { Avatar, Bar, RowShell } from "./rows.tsx";
 import { Refresher, Swipe } from "./Swipe.tsx";
-import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
-import { TabShell } from "./ui/PageShell.tsx";
 
 export function requestLine(item: AttentionItem): ReactNode {
 	const pick = item.approval ? requestText(item) : null;

@@ -63,7 +63,7 @@
 		@apply left-auto right-0;
 	}
 
-	/* The phone picker: the body of a sheet (mobile/ui/PickerSheet.tsx). */
+	/* The phone picker: the body of a sheet (mobile-ui/PickerSheet.tsx). */
 	.lp-page {
 		@apply text-left text-base tracking-normal text-[var(--ds-text)];
 		padding: 0 12px;

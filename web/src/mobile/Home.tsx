@@ -45,21 +45,21 @@ const confirmStop = (a: AgentRow) =>
 	void actions().then((m) => m.confirmStop(a));
 
 import "./home.css";
-import { IonItem } from "./ionic.ts";
-import { type LazyIonic, useIonicLazy } from "./lazyIonic.ts";
-import { useLongPress } from "./longpress.ts";
-import { isMaterial, splitTouch } from "./platform.ts";
 import {
 	AgentRowView,
 	GroupRowView,
 	PinRowView,
 	RowShell,
 	statusText,
-} from "./rows.tsx";
+} from "../mobile-ui/agent-rows.tsx";
+import { IonItem } from "../mobile-ui/ionic.ts";
+import { type LazyIonic, useIonicLazy } from "../mobile-ui/lazyIonic.ts";
+import { TabShell } from "../mobile-ui/PageShell.tsx";
+import { isMaterial, splitTouch } from "../mobile-ui/platform.ts";
+import { useLongPress } from "./longpress.ts";
 import type { SearchInputProps } from "./SearchField.tsx";
 import { Refresher, Swipe } from "./Swipe.tsx";
 import { SkeletonRows } from "./skeletons.tsx";
-import { TabShell } from "./ui/PageShell.tsx";
 
 const HOME_TITLE = "Agents";
 

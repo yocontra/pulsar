@@ -6,8 +6,8 @@ import { ApiError, request } from "../api/client.ts";
 import { apiErrorText, confirmAction, StatusDot } from "../ds/index.ts";
 import { observer } from "../lib/signals.ts";
 import { hello } from "../lib/store.ts";
-import { GroupedList } from "./ui/GroupedList.tsx";
-import { LinkRow, NoteRow, RowIcon, ValueRow } from "./ui/rows.tsx";
+import { GroupedList } from "../mobile-ui/GroupedList.tsx";
+import { LinkRow, NoteRow, RowIcon, ValueRow } from "../mobile-ui/rows.tsx";
 
 // Resume checks after switching back from the viewer or reconnecting Tailscale.
 // Never repeat a launch, verification or stop request in the background.

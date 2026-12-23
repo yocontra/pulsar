@@ -4,8 +4,8 @@ import type { CommandCatalog, CommandEntry } from "../../api/types.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { ErrorState } from "../../components/ui/states.tsx";
 import { needsTerminal, runsInOneTap } from "../../lib/slash.ts";
-import { GroupedList } from "../../mobile/ui/GroupedList.tsx";
-import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
+import { GroupedList } from "../../mobile-ui/GroupedList.tsx";
+import { SheetShell } from "../../mobile-ui/SheetShell.tsx";
 
 const SOURCE: Record<CommandEntry["source"], string> = {
 	builtin: "Built-in",

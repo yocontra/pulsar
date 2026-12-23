@@ -3,7 +3,7 @@ import { type ComponentProps, useEffect, useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
 import { Layer } from "../../ds/Layer.tsx";
 import { lazy } from "../../lib/lazy.tsx";
-import type { SheetShell as SheetShellType } from "../../mobile/ui/SheetShell.tsx";
+import type { SheetShell as SheetShellType } from "../../mobile-ui/SheetShell.tsx";
 
 import { CheckpointsBody } from "./CheckpointsModal.tsx";
 import { ForkBody } from "./ForkModal.tsx";
@@ -15,7 +15,7 @@ export { toggleAgentArchive } from "./api.ts";
 export { ControlSettings } from "./ControlSettings.tsx";
 
 const MobileSheetShell = lazy<ComponentProps<typeof SheetShellType>>(() =>
-	import("../../mobile/ui/SheetShell.tsx").then((m) => ({
+	import("../../mobile-ui/SheetShell.tsx").then((m) => ({
 		default: m.SheetShell,
 	})),
 );

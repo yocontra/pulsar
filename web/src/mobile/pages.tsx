@@ -2,10 +2,10 @@ import { lazy, PageWait } from "../lib/lazy.tsx";
 import { prefetch } from "../lib/prefetch.ts";
 import { pageFor, pageProps } from "../lib/registry.tsx";
 import type { Route } from "../lib/router.ts";
+import { withLazyIonCss } from "../mobile-ui/ionCss.ts";
+import { NotFoundPage } from "../mobile-ui/NotFoundPage.tsx";
+import { TABS } from "../mobile-ui/tabs.ts";
 import Home from "./Home.tsx";
-import { withLazyIonCss } from "./ionCss.ts";
-import { TABS } from "./tabs.ts";
-import { NotFoundPage } from "./ui/NotFoundPage.tsx";
 
 const page = <P extends object>(
 	load: () => Promise<{ default: React.ComponentType<P> }>,

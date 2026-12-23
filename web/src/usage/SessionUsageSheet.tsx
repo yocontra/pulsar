@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { ErrorState, LoadingRows } from "../ds/index.ts";
-import { GroupedList } from "../mobile/ui/GroupedList.tsx";
-import { NoteRow, ValueRow } from "../mobile/ui/rows.tsx";
-import { SheetShell } from "../mobile/ui/SheetShell.tsx";
+import { GroupedList } from "../mobile-ui/GroupedList.tsx";
+import { NoteRow, ValueRow } from "../mobile-ui/rows.tsx";
+import { SheetShell } from "../mobile-ui/SheetShell.tsx";
 import { sessionCost, sessionUsageFacts } from "./AgentUsage.tsx";
 import { useAgentUsage } from "./data.ts";
 import { cacheRateLabel, modelName } from "./model.ts";

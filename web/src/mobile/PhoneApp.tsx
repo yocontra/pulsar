@@ -2,8 +2,8 @@ import { DESKTOP_LAYOUT } from "../lib/layout.ts";
 import "./ionic.css";
 import "../styles/ionic-theme.css";
 import "./theme.css";
-import "./ui/konsta.css";
-import "./ui/ui.css";
+import "../mobile-ui/konsta.css";
+import "../mobile-ui/ui.css";
 import "./posture.css";
 import { defineCustomElement as defineRippleEffect } from "@ionic/core/components/ion-ripple-effect.js";
 import { KonstaProvider } from "konsta/react";
@@ -14,14 +14,14 @@ import { route, seatHome } from "../lib/router.ts";
 import { effect, observer } from "../lib/signals.ts";
 import { failure, hello, offlineView, toast } from "../lib/store.ts";
 import { toast as showToast } from "../lib/toast.ts";
-import { withLazyIonCss } from "./ionCss.ts";
-import { IonApp, setupIonicReact } from "./ionic.ts";
-import { prefetchIonicLazy } from "./lazyIonic.ts";
+import { ActionsHost } from "../mobile-ui/ActionsHost.tsx";
+import { withLazyIonCss } from "../mobile-ui/ionCss.ts";
+import { IonApp, setupIonicReact } from "../mobile-ui/ionic.ts";
+import { prefetchIonicLazy } from "../mobile-ui/lazyIonic.ts";
+import { mode } from "../mobile-ui/platform.ts";
 import { preloadPages } from "./pages.tsx";
-import { mode } from "./platform.ts";
 import { PhoneNav } from "./stack.tsx";
-import { ActionsHost } from "./ui/ActionsHost.tsx";
-import { TabBar } from "./ui/TabBar.tsx";
+import { TabBar } from "./TabBar.tsx";
 
 setupIonicReact({
 	mode,

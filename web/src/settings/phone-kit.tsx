@@ -1,11 +1,11 @@
 import { CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ErrorState } from "../ds/index.ts";
-import { Bar } from "../mobile/rows.tsx";
-import { ListItem } from "../mobile/ui/GroupedList.tsx";
-import { LinkRow } from "../mobile/ui/rows.tsx";
+import { Bar } from "../mobile-ui/agent-rows.tsx";
+import { ListItem } from "../mobile-ui/GroupedList.tsx";
+import { LinkRow } from "../mobile-ui/rows.tsx";
 
-// Rows that a phone Settings section needs on top of src/mobile/ui/rows.tsx.
+// Rows that a phone Settings section needs on top of src/mobile-ui/rows.tsx.
 // They go inside a `GroupedList`, so every section has the same card, inset
 // and row height.
 

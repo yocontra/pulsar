@@ -9,7 +9,7 @@ import {
 import { useRef, useState } from "react";
 import type { Priority } from "../api/types.ts";
 import type { ComposerAction } from "../lib/composer-menu.tsx";
-import { Menu, type MenuItem } from "./ui/Menu.tsx";
+import { Menu, type MenuItem } from "../mobile-ui/Menu.tsx";
 
 const PRIORITY_ICON = {
 	urgent: ZapIcon,

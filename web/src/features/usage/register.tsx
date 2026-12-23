@@ -85,7 +85,7 @@ if (typeof window !== "undefined")
 
 const PhoneUsage = lazy<object>(
 	() =>
-		import("../../mobile/ionic.ts").then(({ IonButton }) => ({
+		import("../../mobile-ui/ionic.ts").then(({ IonButton }) => ({
 			default: () => (
 				<IonButton data-testid="open-usage" aria-label="Usage" onClick={open}>
 					<ChartColumnIcon />

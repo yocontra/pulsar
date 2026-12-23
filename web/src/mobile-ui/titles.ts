@@ -1,6 +1,6 @@
 import { routeTitle } from "../lib/route-title.ts";
 import { hrefFor, type Route, stack } from "../lib/router.ts";
-import { pagesOf } from "./stack.tsx";
+import { pagesOf } from "./stack-pages.ts";
 
 export const pageTitle = routeTitle;
 

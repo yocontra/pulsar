@@ -9,8 +9,8 @@ import type { AgentRow, GitStatus } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
-import { IonButton } from "../../mobile/ionic.ts";
-import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
+import { IonButton } from "../../mobile-ui/ionic.ts";
+import { SheetShell } from "../../mobile-ui/SheetShell.tsx";
 import { CommitForm } from "./CommitForm.tsx";
 import {
 	gitRemoteText,

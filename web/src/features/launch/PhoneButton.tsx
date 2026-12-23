@@ -1,6 +1,6 @@
 import { PlusIcon } from "lucide-react";
-import { IonButton } from "../../mobile/ionic.ts";
-import { isMaterial } from "../../mobile/platform.ts";
+import { IonButton } from "../../mobile-ui/ionic.ts";
+import { isMaterial } from "../../mobile-ui/platform.ts";
 import { openDraft } from "./open.ts";
 
 export default function PhoneButton() {

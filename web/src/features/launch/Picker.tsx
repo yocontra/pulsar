@@ -13,7 +13,7 @@ import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { usePopoverDismiss } from "../../lib/use-dismiss.ts";
 
 // The phone sheet (Ionic) stays out of the first download.
-const PickerSheet = lazy(() => import("../../mobile/ui/PickerSheet.tsx"));
+const PickerSheet = lazy(() => import("../../mobile-ui/PickerSheet.tsx"));
 
 export interface PickerOption {
 	value: string;

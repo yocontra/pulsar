@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import type { Route } from "../lib/router.ts";
-import { BackButton } from "./BackButton.tsx";
-import { IonButtons, IonHeader, IonTitle, IonToolbar } from "./ionic.ts";
+import { BackButton } from "../mobile-ui/BackButton.tsx";
+import {
+	IonButtons,
+	IonHeader,
+	IonTitle,
+	IonToolbar,
+} from "../mobile-ui/ionic.ts";
 import "./agent.css";
 
 export function AgentBar({

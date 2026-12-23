@@ -35,7 +35,7 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 - Severity: P0 at Larger Text (blocks the task: no message is visible), P1 at default
 - Evidence: `shots/phone-large-text/room.png`; `web/src/features/rooms/RoomWorkspace.tsx:745-775` (goal text and two buttons in one flex row), `web/src/features/rooms/rooms.css:201-216`, `web/src/features/rooms/RoomWorkspace.tsx:959` (composer `max-h-[60%]`), `web/src/features/rooms/RoomsPhone.tsx:60` (`scrollY={false}`)
 - Problem: At Larger Text the "Edit goal" and "Clear" buttons keep their width, so the goal text wraps into a column about 70 px wide, one word fragment per line ("Coordin / ate JWT / refresh / mutex,"). The banner then takes all the space between the nav bar and the composer. The composer takes the bottom 42 %. No message, no member row and no pinned brief can be seen, and the page itself does not scroll. The nav title is also cut to "Auth Migration …".
-- Fix: In `rooms.css` (`.rooms-workspace.is-mobile .rooms-goal-banner`): stack the goal text above the buttons (`grid-template-columns: 1fr`), clamp the goal to 2 lines with a "More" disclosure, and move "Edit goal" / "Clear" into a menu (`mobile/ui/ActionsSheet.tsx`) opened from the banner or the nav bar. Give the header block (`goal + members + pinned`) a max height of about 30 % and let it collapse when the message list scrolls.
+- Fix: In `rooms.css` (`.rooms-workspace.is-mobile .rooms-goal-banner`): stack the goal text above the buttons (`grid-template-columns: 1fr`), clamp the goal to 2 lines with a "More" disclosure, and move "Edit goal" / "Clear" into a menu (`mobile-ui/ActionsSheet.tsx`) opened from the banner or the nav bar. Give the header block (`goal + members + pinned`) a max height of about 30 % and let it collapse when the message list scrolls.
 - Owner: feature:rooms
 - Verify: Screenshot `room` at 23 px root: at least 3 messages visible, goal text is at most 2 lines, no word breaks inside a word. e2e: `.rooms-msg` count in viewport >= 1 at 23 px root.
 
@@ -55,18 +55,18 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 ### PF-04: Changes, dark mode: the selected segment label is dark text on a dark thumb
 - Screen: changes / phone / dark
 - Severity: P1 (contrast failure on the current selection)
-- Evidence: `shots/phone-dark/changes.png` ("Working tree"); `web/src/changes/ChangesPage.tsx:43-45` (`className="w-full"`), `web/src/mobile/ui/SegmentedControl.tsx:14` (default `className = "p-seg"` is replaced, not merged), `web/src/mobile/ui/ui.css:393-395` (`.p-seg .k-button { color: var(--ds-text) !important }`), compare `web/src/features/prreview/ReviewPhone.tsx:123` (`"p-seg prv-seg w-full"`, correct in `shots/phone-dark/pr.png`)
+- Evidence: `shots/phone-dark/changes.png` ("Working tree"); `web/src/changes/ChangesPage.tsx:43-45` (`className="w-full"`), `web/src/mobile-ui/SegmentedControl.tsx:14` (default `className = "p-seg"` is replaced, not merged), `web/src/mobile-ui/ui.css:393-395` (`.p-seg .k-button { color: var(--ds-text) !important }`), compare `web/src/features/prreview/ReviewPhone.tsx:123` (`"p-seg prv-seg w-full"`, correct in `shots/phone-dark/pr.png`)
 - Problem: The Changes page passes `className="w-full"`, which removes the `p-seg` class. The text colour rule is lost, so the selected segment shows near-black text on a dark grey thumb. The user cannot read which compare mode is active.
 - Fix: In `SegmentedControl.tsx` always apply `p-seg` and append the caller's class (`className={cx("p-seg", className)}`). Then `ChangesPage.tsx` can keep `w-full`.
-- Owner: shell-phone (mobile/ui) + feature:changes
+- Owner: shell-phone (mobile-ui) + feature:changes
 - Verify: Screenshot `changes` in `phone-dark`: selected label is light text. Add the pair to `web/test/ds.test.ts`. e2e: computed colour of `[aria-checked=true]` equals `--ds-text`.
 
 ### PF-05: Dynamic Type is half applied: many rows are in px and do not grow
 - Screen: catch-up, changes, file, diagnostics, pr, broadcast-results, usage / phone / large text
 - Severity: P1 (accessibility; also makes hierarchy invert)
-- Evidence: `shots/phone-large-text/catch-up.png` (rows same size as default, title 77 % larger), `shots/phone-large-text/changes.png`, `shots/phone-large-text/file.png`, `shots/phone-large-text/diagnostics.png` (machine name "studio" is now smaller than its subtitle "Pulsar 2.1.0 · checked 22s ago"), `shots/phone-large-text/pr.png` (description body small, "DESCRIPTION" label and chips large), `shots/phone-large-text/usage.png` (segment labels stay small inside taller pills), `shots/phone-large-text/broadcast-results.png` (button label small); `web/src/features/catch-up/catch-up.css:33-51,75,86` and `web/src/features/catch-up/CatchUp.tsx:286-371` (`text-[15px]`, `text-[14px]`, `text-[13px]`), `web/src/changes/ChangesPage.tsx:61-76` (`text-[12.5px]`), `web/src/features/prreview/ReviewPhone.tsx:145,152,173` (`text-[13px]`, `text-[12.5px]`), `web/src/mobile/ui/ui.css:411,431` (sheet title 17px)
+- Evidence: `shots/phone-large-text/catch-up.png` (rows same size as default, title 77 % larger), `shots/phone-large-text/changes.png`, `shots/phone-large-text/file.png`, `shots/phone-large-text/diagnostics.png` (machine name "studio" is now smaller than its subtitle "Pulsar 2.1.0 · checked 22s ago"), `shots/phone-large-text/pr.png` (description body small, "DESCRIPTION" label and chips large), `shots/phone-large-text/usage.png` (segment labels stay small inside taller pills), `shots/phone-large-text/broadcast-results.png` (button label small); `web/src/features/catch-up/catch-up.css:33-51,75,86` and `web/src/features/catch-up/CatchUp.tsx:286-371` (`text-[15px]`, `text-[14px]`, `text-[13px]`), `web/src/changes/ChangesPage.tsx:61-76` (`text-[12.5px]`), `web/src/features/prreview/ReviewPhone.tsx:145,152,173` (`text-[13px]`, `text-[12.5px]`), `web/src/mobile-ui/ui.css:411,431` (sheet title 17px)
 - Problem: `web/DESIGN.md:187-189` says every phone size is in rem and follows the user's text size. Nav bars, titles and token-based text do. Konsta list row titles, the Catch up feed, the Changes list, PR body text and several buttons use px and stay fixed. At Larger Text the page looks broken: big titles over small content, and in Diagnostics the secondary line is bigger than the primary line.
-- Fix: Replace px font sizes in the listed files with the phone tokens (`--ds-text-body`, `--ds-text-secondary`, `--ds-text-footnote`, `--ds-text-caption`). Set the Konsta list title and segmented label size from tokens in `web/src/mobile/ui/konsta.css` / `ui.css`. Add a lint rule or e2e check that no phone text node has a px-defined size.
+- Fix: Replace px font sizes in the listed files with the phone tokens (`--ds-text-body`, `--ds-text-secondary`, `--ds-text-footnote`, `--ds-text-caption`). Set the Konsta list title and segmented label size from tokens in `web/src/mobile-ui/konsta.css` / `ui.css`. Add a lint rule or e2e check that no phone text node has a px-defined size.
 - Owner: design-system (Konsta theme, tokens) + feature:catch-up, feature:changes, feature:prreview
 - Verify: Capture each route at 17 px and 23 px root; every text node's computed size must scale by 23/17 (script it in `capture.mjs`).
 
@@ -102,7 +102,7 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 - Severity: P1
 - Evidence: `shots/phone-light/room.png` (folder icon top right, "Clear" in the goal card); `web/src/features/rooms/RoomsPhone.tsx:35-51,63-77` (folder icon = archive, immediate; toast `Archived room:${slug}`), `web/src/features/rooms/RoomWorkspace.tsx:763-772` ("Clear" calls `saveGoal(null)` at once), `web/src/features/rooms/RoomWorkspace.tsx:396-402` (18 px "x" removes a member at once)
 - Problem: The folder icon in the nav bar means "project" on Home and "folder" in Files. Here one tap archives the group with no confirmation. "Clear" deletes the shared goal at once. The small "x" on a member removes the member at once. None of the three has undo. The toast shows the raw address "Archived room:swarm-auth-migration".
-- Fix: Replace the nav button with a "…" menu (`mobile/ui/Menu.tsx`) holding "Archive group" (archive-box icon), "Edit goal", "Clear goal". Confirm archive, clear and remove-member in an action sheet, or give each an Undo toast. Toast copy: "Archived Auth Migration Swarm".
+- Fix: Replace the nav button with a "…" menu (`mobile-ui/Menu.tsx`) holding "Archive group" (archive-box icon), "Edit goal", "Clear goal". Confirm archive, clear and remove-member in an action sheet, or give each an Undo toast. Toast copy: "Archived Auth Migration Swarm".
 - Owner: feature:rooms
 - Verify: e2e: tap the nav action, expect a menu; "Archive group" shows a confirm sheet or an Undo toast; toast text has no "room:".
 
@@ -174,7 +174,7 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 - Severity: P1
 - Evidence: `shots/phone-light/hosted.png`, `shots/phone-dark/hosted.png` (the mock API returned 404, so this is the real error state); `web/src/features/hosted/HostedView.tsx:374-380` ("Refresh to load hosted agents again."), `:343-355` (native select), `web/src/features/hosted/hosted.css:23-25,30-40`
 - Problem: The page shows a search field, a provider filter, a Refresh button and an amber strip "Refresh to load hosted agents again." It does not say the load failed or why, and the strip has no button. The search field and the filter stay active with nothing to search. The native select ignores the CSS height in Safari, so it is about half the height of the Refresh button beside it and looks unstyled. The page never explains what a hosted agent is. When no provider is connected, each provider card says "No live connection · 0 tasks" and "No task list available." with no next step (`HostedView.tsx:428-433,458-465`).
-- Fix: Error block in the content area: "Couldn't load hosted agents" + reason if known + "Try again" button (danger tone, not amber). Hide or disable search and filter until data exists. Replace the select with a filter chip that opens an action sheet (`mobile/ui/ActionsSheet.tsx`). For a provider with no connection, say what to do ("Connect <provider> on a machine" + link to Settings > Integrations) in place of "No task list available."
+- Fix: Error block in the content area: "Couldn't load hosted agents" + reason if known + "Try again" button (danger tone, not amber). Hide or disable search and filter until data exists. Replace the select with a filter chip that opens an action sheet (`mobile-ui/ActionsSheet.tsx`). For a provider with no connection, say what to do ("Connect <provider> on a machine" + link to Settings > Integrations) in place of "No task list available."
 - Owner: feature:hosted
 - Verify: Screenshot `hosted` with the API blocked: a sentence with "Couldn't load" and a "Try again" button; no enabled search field.
 
@@ -302,7 +302,7 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 ### PF-31: Nav bars and titles are not one system
 - Screen: all routes in scope vs `home`, `needs`, `settings`, `agent` / phone
 - Severity: P2 (consistency)
-- Evidence: large title: `shots/phone-light/catch-up.png`, `rooms.png`, `flightdeck.png`, `usage.png`, `broadcast-results.png`, `handoff.png`; inline centred title: `diagnostics.png`, `new.png`, `hosted.png`, `file.png`; inline title + subtitle: `room.png`, `pr.png`; left-aligned title + subtitle: `changes.png`; back chevron with no label: `shots/phone-light/agent.png`; `web/src/mobile/ui/PageShell.tsx:35` (`large = true` default, each page chooses), `web/src/features/hosted/register.tsx:24`, `web/src/features/launch/DraftPhone.tsx:10`, `web/src/features/diagnostics/PhoneView.tsx:237`
+- Evidence: large title: `shots/phone-light/catch-up.png`, `rooms.png`, `flightdeck.png`, `usage.png`, `broadcast-results.png`, `handoff.png`; inline centred title: `diagnostics.png`, `new.png`, `hosted.png`, `file.png`; inline title + subtitle: `room.png`, `pr.png`; left-aligned title + subtitle: `changes.png`; back chevron with no label: `shots/phone-light/agent.png`; `web/src/mobile-ui/PageShell.tsx:35` (`large = true` default, each page chooses), `web/src/features/hosted/register.tsx:24`, `web/src/features/launch/DraftPhone.tsx:10`, `web/src/features/diagnostics/PhoneView.tsx:237`
 - Problem: Sibling pages opened from the same chip row on Home ("Groups", "Tasks", "Hosted") do not match: two have a large title, one has a small centred title. Usage (large) and Diagnostics (inline) are both report pages. The route `rooms` is titled "Groups" and `flightdeck` is titled "Tasks". Content gutters differ too: 16 px on Catch up and Diagnostics, 12 px (rem) on Groups, Tasks, Hosted and Hand off, so the large title does not line up with the content under it (`shots/phone-light/flightdeck.png`: title at x=49, "Task lists" at x=30).
 - Fix: Rule in `PageShell`: top-level destinations (opened from Home) use a large title; pushed detail pages use an inline title with an optional subtitle. One gutter token (`--ds-gutter`, 16 px) for all pages.
 - Owner: shell-phone
@@ -313,7 +313,7 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 - Severity: P2
 - Evidence: `shots/phone-light/catch-up.png` (18 px bold + green dot + count pill; project row with folder icon), `flightdeck.png` ("Task lists" bold black; "PENDING (1)" caps), `diagnostics.png` ("Machines" grey title-size), `pr.png` ("DESCRIPTION" caps inside the card), `handoff.png` ("Destination" bold inside the card, "FROM" caps), `home.png` ("MACHINES" caps above the card); `web/src/features/catch-up/catch-up.css:33-37`, `web/src/features/rooms/FlightDeckBody.tsx:148`
 - Problem: The user cannot learn one pattern for "this is a section". This extends known issue 2 (Home) to the feature pages.
-- Fix: One phone section header: the `title` prop of `GroupedList` (`web/src/mobile/ui/GroupedList.tsx:23`, Konsta `BlockTitle`), used above cards on every page; counts as a trailing neutral badge.
+- Fix: One phone section header: the `title` prop of `GroupedList` (`web/src/mobile-ui/GroupedList.tsx:23`, Konsta `BlockTitle`), used above cards on every page; counts as a trailing neutral badge.
 - Owner: shell-phone / design-system
 - Verify: Grep: feature pages use the shared header; screenshot grid shows one style.
 
@@ -321,13 +321,13 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 - Screen: all routes in scope / phone
 - Severity: P2
 - Evidence:
-  - Segmented/filter: Konsta capsule (`usage.png`, `pr.png`, `changes.png`; `web/src/mobile/ui/SegmentedControl.tsx:29-32`); hand-made grid (`rooms.png`; `web/src/features/rooms/rooms.css:104-127`); desktop `d-seg` (`web/src/features/catch-up/CatchUp.tsx:249-264`); `fd-tab` (`web/src/features/rooms/FlightDeckBody.tsx:150-175`); native `<select>` as a filter (`catch-up.png`, `hosted.png`). The Inbox uses a fifth look: a rounded-rectangle control "Requests (26) | Updates" (`shots/phone-light/needs.png`). `web/DESIGN.md:229` asks for radius 9 with a 7 thumb; the shared `PhoneSegmented` is a full capsule.
+  - Segmented/filter: Konsta capsule (`usage.png`, `pr.png`, `changes.png`; `web/src/mobile-ui/SegmentedControl.tsx:29-32`); hand-made grid (`rooms.png`; `web/src/features/rooms/rooms.css:104-127`); desktop `d-seg` (`web/src/features/catch-up/CatchUp.tsx:249-264`); `fd-tab` (`web/src/features/rooms/FlightDeckBody.tsx:150-175`); native `<select>` as a filter (`catch-up.png`, `hosted.png`). The Inbox uses a fifth look: a rounded-rectangle control "Requests (26) | Updates" (`shots/phone-light/needs.png`). `web/DESIGN.md:229` asks for radius 9 with a 7 thumb; the shared `PhoneSegmented` is a full capsule.
   - Buttons: `ds-btn` rounded rectangles (`room.png`, `flightdeck.png`), `d-btn` grey (`broadcast-results.png`, `handoff.png` "Copy instructions"), Konsta capsule (`pr.png` "Submit review", `file.png` "Copy path"), `hosted-button` (`hosted.png`), text links (`catch-up.png`). Filled primaries are capsule on PR, rounded rectangle on Tasks, square on New agent.
-  - On/off: browser checkbox in `rooms.png` ("Show archived"), `room.png` ("Pin as brief"), `new.png` ("Share session"), broadcast rows; Settings uses an iOS switch for the same kind of choice ("Show inactive subagents", `shots/phone-light/settings.png`; `ToggleRow` in `web/src/mobile/ui/rows.tsx:72`).
+  - On/off: browser checkbox in `rooms.png` ("Show archived"), `room.png` ("Pin as brief"), `new.png` ("Share session"), broadcast rows; Settings uses an iOS switch for the same kind of choice ("Show inactive subagents", `shots/phone-light/settings.png`; `ToggleRow` in `web/src/mobile-ui/rows.tsx:72`).
   - Relative time: "41m" (`catch-up.png`; `web/src/lib/format.ts:109`), "8 min ago" / "1 h ago" (`rooms.png`; `web/src/lib/format.ts:53`), "22s ago" (`diagnostics.png`), "Nov 19" (`pr.png`).
   - Cards: radius and border differ between Catch up (`d-card`), Groups (`ds-card`), Tasks (`fd-card`, with a blue selected state), Usage/Diagnostics/Files (Konsta inset, large radius), Hand off.
 - Problem: Each feature brought its desktop primitives into the phone shell, so the phone app is five small design systems side by side.
-- Fix: A short phone kit contract in `web/DESIGN.md`: `PhoneSegmented` for 2-4 choices, filter chip + sheet for more, phone button variants (filled capsule, tinted, plain, destructive) in `mobile/ui`, `ToggleRow` for on/off, one `ago()` format, one card (inset grouped, radius 12). Then migrate the features in this list.
+- Fix: A short phone kit contract in `web/DESIGN.md`: `PhoneSegmented` for 2-4 choices, filter chip + sheet for more, phone button variants (filled capsule, tinted, plain, destructive) in `mobile-ui`, `ToggleRow` for on/off, one `ago()` format, one card (inset grouped, radius 12). Then migrate the features in this list.
 - Owner: design-system + shell-phone
 - Verify: Grep: no `d-btn`, `d-seg`, `ds-btn is-sm`, `<select` or `type="checkbox"` inside phone-rendered feature components; screenshot grid.
 
@@ -336,7 +336,7 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 - Severity: P2
 - Evidence: `web/src/features/rooms/RoomsPhone.tsx:80-87` (`ds-alert` with `data.detailError`), `web/src/features/rooms/RoomWorkspace.tsx:119-124`, `:1045-1049` (`sendError`), `web/src/features/rooms/FlightDeckBody.tsx:202-207` ("Could not load tasks. Use Refresh to retry." while the Refresh button is in another row), `web/src/features/handoff/Handoff.tsx:406`, `web/src/changes/ChangesPage.tsx:87-89`, `web/src/components/ui/ContentSkeleton.tsx:7-27` (generic card/row shapes)
 - Problem: `web/DESIGN.md:281-282` asks for skeletons shaped like the real row. These pages use one generic skeleton. Errors are one sentence, some with the server's text, and the retry control is somewhere else or missing. None of these pages has pull-to-refresh, although Home does.
-- Fix: A shared phone `ErrorState` (icon, sentence, "Try again") and `EmptyState` in `mobile/ui`. Row-shaped skeletons per page. Pull-to-refresh in `PageShell` when a `onRefresh` prop is given.
+- Fix: A shared phone `ErrorState` (icon, sentence, "Try again") and `EmptyState` in `mobile-ui`. Row-shaped skeletons per page. Pull-to-refresh in `PageShell` when a `onRefresh` prop is given.
 - Owner: shell-phone + features
 - Verify: Capture each route with the API blocked (the `offline` mode in `capture.mjs` exists only for Home today; extend it to these routes): an error block with a retry button is visible in the content area.
 
@@ -373,7 +373,7 @@ These features have no route in the capture set. All findings in this section ar
 - Severity: P1
 - Evidence: web/src/features/sharing/register.tsx:71-73, web/src/mobile/AgentPage.tsx:152-158
 - Problem: The phone More menu calls `sharing.protect`, which opens a browser `window.confirm` for an action that closes the agent and removes its local archive. In an installed PWA this is a plain system box with no red button, and it can be suppressed.
-- Fix: In `useSharing.protect`, replace `window.confirm` with `showActions` (mobile/ui/actions.ts): header "Make this agent sensitive?", the same body as subHeader, a destructive "Close and reopen as sensitive" button, and Cancel. Keep `window.confirm` off the phone path.
+- Fix: In `useSharing.protect`, replace `window.confirm` with `showActions` (lib/actions.ts): header "Make this agent sensitive?", the same body as subHeader, a destructive "Close and reopen as sensitive" button, and Cancel. Keep `window.confirm` off the phone path.
 - Owner: feature:sharing
 - Verify: e2e on the iPhone profile: tap More → Sharing… → Make sensitive, then assert `[data-testid="actions"]` is visible and no `dialog` event fires.
 
@@ -407,7 +407,7 @@ These features have no route in the capture set. All findings in this section ar
 ### PF-41: "Open <Mac>" is a small link inside a note row, and the title is a hostname slug
 - Screen: RemoteDesktop / Settings → Machines / phone / both
 - Severity: P2
-- Evidence: web/src/mobile/RemoteDesktop.tsx:60-64, :237; web/src/mobile/ui/ui.css:670-675
+- Evidence: web/src/mobile/RemoteDesktop.tsx:60-64, :237; web/src/mobile-ui/ui.css:670-675
 - Problem: The main action for another Mac is a plain `<a>` inside `NoteRow`, so it has note styling (0.8125rem, secondary color) and only the text is tappable. The local row title is `location.hostname.split(".")[0]`, a raw host slug (or the first octet when the app is opened by IP).
 - Fix: Render each peer as a `LinkRow` (title = machine name, after = "Open", external icon) so the full 44 pt row is the target. Use the machine name from `hello` for the local row title.
 - Owner: shell-phone
@@ -461,9 +461,9 @@ These features have no route in the capture set. All findings in this section ar
 ### PF-47: Action sheets show the current choice with a "✓" typed into the label
 - Screen: limits "Warn at" sheet and Mode sheet / phone / both
 - Severity: P2
-- Evidence: web/src/features/limits/PhoneSection.tsx:15-18; web/src/features/slash/data.ts:202-206; web/src/mobile/ui/ActionsSheet.tsx:95-105
+- Evidence: web/src/features/limits/PhoneSection.tsx:15-18; web/src/features/slash/data.ts:202-206; web/src/mobile-ui/ActionsSheet.tsx:95-105
 - Problem: `ActionsSheet` has no selected state, so callers append " ✓" to the button text. VoiceOver reads "check mark", the text is not aligned like a native checkmark, and a custom threshold that is not a preset shows no selection at all. The current mode is also disabled with no visible reason.
-- Fix: Add `selected?: boolean` to `ActionsButton` in mobile/ui/actions.ts and draw a trailing check icon with `aria-checked`/`aria-current` in ActionsSheet.tsx. Remove the "✓" strings. For a custom threshold, add a selected "Custom (60%, 85%)" row.
+- Fix: Add `selected?: boolean` to `ActionsButton` in lib/actions.ts and draw a trailing check icon with `aria-checked`/`aria-current` in ActionsSheet.tsx. Remove the "✓" strings. For a custom threshold, add a selected "Custom (60%, 85%)" row.
 - Owner: design-system
 - Verify: Screenshot of both sheets; e2e assert the selected button has `aria-current="true"` and no "✓" in its text.
 
@@ -479,7 +479,7 @@ These features have no route in the capture set. All findings in this section ar
 ### PF-49: Git "Confirm push" step uses 34 px buttons and does not say why it paused
 - Screen: git / Git sheet progress / phone / both
 - Severity: P1
-- Evidence: web/src/features/git/Progress.tsx:36-57, :9, :67; web/src/mobile/ui/ui.css:550-554; web/src/features/git/run.ts:216-222
+- Evidence: web/src/features/git/Progress.tsx:36-57, :9, :67; web/src/mobile-ui/ui.css:550-554; web/src/features/git/run.ts:216-222
 - Problem: On iPhone every later step needs a tap (`needsTap`). The paused pill shows "Step 2 of 3", "Confirm push" and "Stop" as `.m-btn.small`, which is 34 px high, with no text that says a passkey check needs a new tap. The step counter and timer use `font-mono`, which is for code only.
 - Fix: On the phone render the paused state as a full block: one line "Tap to continue: the passkey check needs a new tap", a full-size `.m-btn` "Continue with push", and a gray `.m-btn` "Stop". Replace `font-mono` with `tabular-nums`.
 - Owner: feature:git
@@ -585,9 +585,9 @@ These features have no route in the capture set. All findings in this section ar
 - Verify: Screenshot at the largest text size; e2e: mock a 500 and assert the Retry button.
 
 ### PF-61: Shared sheet parts: no grabber by default, px titles, and disabled items with no reason slot
-- Screen: mobile/ui primitives (SheetShell, Menu, rows, ActionsSheet) / phone / both
+- Screen: mobile-ui primitives (SheetShell, Menu, rows, ActionsSheet) / phone / both
 - Severity: P2
-- Evidence: web/src/mobile/ui/SheetShell.tsx:35, :83; web/src/features/issues/IssuePhone.tsx:21-30; web/src/features/git/GitPhone.tsx:269-279; web/src/usage/SessionUsageSheet.tsx:14-21; web/src/mobile/ui/ui.css:411, :431, :639-643; web/src/mobile/ui/Menu.tsx:33, :131; web/src/mobile/ui/ActionsSheet.tsx:99; web/src/mobile/AgentPage.tsx:174-178, :222-226; web/src/features/git/GitPhone.tsx:249-252
+- Evidence: web/src/mobile-ui/SheetShell.tsx:35, :83; web/src/features/issues/IssuePhone.tsx:21-30; web/src/features/git/GitPhone.tsx:269-279; web/src/usage/SessionUsageSheet.tsx:14-21; web/src/mobile-ui/ui.css:411, :431, :639-643; web/src/mobile-ui/Menu.tsx:33, :131; web/src/mobile-ui/ActionsSheet.tsx:99; web/src/mobile/AgentPage.tsx:174-178, :222-226; web/src/features/git/GitPhone.tsx:249-252
 - Problem: `SheetShell` sets `handle: isMaterial || grabber` and `grabber` is false by default, so on iOS only the slash sheet has a grabber; the Issue, Git and Session usage sheets have detents but no handle. The sheet title and Back are `font-size: 17px` (px, not rem). `MenuItem`, `LinkRow` and the actions buttons take `disabled` but have no reason text, so "Git", "Find in Messages" and the git nav button go grey with no explanation.
 - Fix: Default `grabber` to true when the sheet has more than one detent. Change the two font sizes to `1rem`. Add `why?: string` to `MenuItem`, `LinkRow` and `ActionsButton` and render it as a secondary line.
 - Owner: design-system

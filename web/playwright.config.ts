@@ -124,7 +124,7 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 		},
 		{
 			// The phone on Android: Ionic's Material mode and Konsta's Material
-			// theme (mobile/platform.ts picks them from the user agent).
+			// theme (mobile-ui/platform.ts picks them from the user agent).
 			name: "android",
 			testMatch: /(?:android|phone|\.both)\.e2e\.ts$/,
 			testIgnore: /\/real\//,

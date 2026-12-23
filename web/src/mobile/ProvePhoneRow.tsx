@@ -1,8 +1,8 @@
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { observer } from "../lib/signals.ts";
-import { LinkRow, RowIcon } from "../mobile/ui/rows.tsx";
-import { PROVE_TITLE, proveStatus } from "./ProveNav.tsx";
-import { proveHuman } from "./state.ts";
+import { LinkRow, RowIcon } from "../mobile-ui/rows.tsx";
+import { PROVE_TITLE, proveStatus } from "../prove/ProveNav.tsx";
+import { proveHuman } from "../prove/state.ts";
 
 function PhoneRowImpl() {
 	const s = proveStatus();

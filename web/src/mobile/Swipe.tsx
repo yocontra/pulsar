@@ -1,4 +1,4 @@
-import type { LazyIonic } from "./lazyIonic.ts";
+import type { LazyIonic } from "../mobile-ui/lazyIonic.ts";
 
 export type SwipeOpt = { label: string; color: string; run: () => void };
 

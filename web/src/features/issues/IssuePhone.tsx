@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { observer } from "../../lib/signals.ts";
-import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
+import { SheetShell } from "../../mobile-ui/SheetShell.tsx";
 import { IssueCard, useAsked, useIssue } from "./IssueCard.tsx";
 import "./issues.css";
 

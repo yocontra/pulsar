@@ -16,9 +16,9 @@ import {
 	setExpanded,
 	treeVersion,
 } from "../lib/store.ts";
-import { IonItem } from "./ionic.ts";
-import { splitTouch } from "./platform.ts";
-import { AgentRowView, RowShell } from "./rows.tsx";
+import { AgentRowView, RowShell } from "../mobile-ui/agent-rows.tsx";
+import { IonItem } from "../mobile-ui/ionic.ts";
+import { splitTouch } from "../mobile-ui/platform.ts";
 
 function revealRecent(agent: AgentRow, searchText: Signal<string>) {
 	const ancestors: string[] = [];

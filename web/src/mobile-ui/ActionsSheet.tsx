@@ -6,7 +6,7 @@ import {
 } from "konsta/react";
 import { CheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ActionsRequest } from "../../lib/actions.ts";
+import type { ActionsRequest } from "../lib/actions.ts";
 
 const DANGER = {
 	textIos: "text-[var(--ds-danger)]",
