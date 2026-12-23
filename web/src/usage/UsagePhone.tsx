@@ -5,9 +5,9 @@ import { AgentAvatar, harnessName } from "../ds/index.ts";
 import { Skeleton, SkeletonGroup, SkeletonText } from "../ds/ui/skeleton.tsx";
 import Limits from "../features/limits/Limits.tsx";
 import { type ActionButton, showActions } from "../lib/actions.ts";
-import { PageShell } from "../mobile/ui/PageShell.tsx";
-import { PhoneSegmented } from "../mobile/ui/SegmentedControl.tsx";
-import { SheetShell } from "../mobile/ui/SheetShell.tsx";
+import { PageShell } from "../mobile-ui/PageShell.tsx";
+import { PhoneSegmented } from "../mobile-ui/SegmentedControl.tsx";
+import { SheetShell } from "../mobile-ui/SheetShell.tsx";
 import {
 	breakdownItems,
 	harnessSubtitle,

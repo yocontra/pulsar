@@ -110,12 +110,12 @@ import {
 | `<ErrorState>` | `what`, `error?`, `onRetry?` (may return a promise), `retryLabel?`, `inline?` (one row inside a card or form) | `if (state === "failed") return <ErrorState what="load schedules" error={err} onRetry={refetch} />;` A failed load never renders `EmptyState`: keep "not loaded", "failed" and "empty" as three values. |
 | `<ConnectionNotice>` | `state: "offline" \| "connecting" \| "reconnecting"`, `updatedAt?`, `onRetry?` | Mounted once in `App.tsx`. Do not add a second offline or reconnecting message to a page. |
 | `<NotFound>` | `heading?` | The "Page not found" view with a link to Agents. Both shells render it for unknown links and for pages the shell does not have. For a missing object (agent, group) use `ErrorState`/`EmptyState` with a way back. |
-| `<PageHeader>` | `title`, `subtitle?`, `onBack?`, `backLabel?`, `onClose?`, `closeLabel?`, `actions?` | `<PageHeader title="Usage" onBack={back} actions={<Select … />} />` Desktop pages and panels. A phone route gets the same parts from `PageShell` (`src/mobile/ui/PageShell.tsx`: `title`, `subtitle`, `route` for Back, `end` for actions). Top-level pages (opened from Home) use the large title; pushed detail pages pass `large={false}`. |
+| `<PageHeader>` | `title`, `subtitle?`, `onBack?`, `backLabel?`, `onClose?`, `closeLabel?`, `actions?` | `<PageHeader title="Usage" onBack={back} actions={<Select … />} />` Desktop pages and panels. A phone route gets the same parts from `PageShell` (`src/mobile-ui/PageShell.tsx`: `title`, `subtitle`, `route` for Back, `end` for actions). Top-level pages (opened from Home) use the large title; pushed detail pages pass `large={false}`. |
 | `<SectionHeader>` | `title` (sentence case), `count?`, `actions?`, `as?` (`h2`), `id?` | `<SectionHeader title="Pending" count={3} />` Inside a phone grouped list use the `title` prop of `GroupedList` instead. |
-| `<SegmentedControl>` | `label` (accessible name), `value`, `options: { value, label, count?, disabled? }[]`, `onChange`, `kind?: "radio" \| "tabs"`, `full?` | `<SegmentedControl label="Period" value={p} options={PERIODS} onChange={setP} />` For 2 to 4 choices; more choices use `Select` or a sheet. Counts go in `count`, not in the label text. Existing phone pages may keep `PhoneSegmented` (`src/mobile/ui/SegmentedControl.tsx`); it now always keeps its `p-seg` class. |
+| `<SegmentedControl>` | `label` (accessible name), `value`, `options: { value, label, count?, disabled? }[]`, `onChange`, `kind?: "radio" \| "tabs"`, `full?` | `<SegmentedControl label="Period" value={p} options={PERIODS} onChange={setP} />` For 2 to 4 choices; more choices use `Select` or a sheet. Counts go in `count`, not in the label text. Existing phone pages may keep `PhoneSegmented` (`src/mobile-ui/SegmentedControl.tsx`); it now always keeps its `p-seg` class. |
 | `<Select>` | all native `select` props, `options?: { value, label, disabled? }[]` or `<option>` children, `wrapClassName?` | `<Select aria-label="Machine" value={m} onChange={(e) => setM(e.currentTarget.value)} options={machines} />` The only file that may render the native element. |
 | `<DisabledReason>` | `reason?` (falsy: renders the control alone), `children` (node, or `(describedBy) => node`) | `<DisabledReason reason={!online && "The machine is offline."}>{(id) => <button className="ds-btn" disabled={!online} aria-describedby={id}>Stop</button>}</DisabledReason>` Phone lists and sheets: `why` on `MenuItem`, `LinkRow` and `ActionButton`. A `title` tooltip alone is not a reason. |
-| `<Switch>` | `checked`, `onChange(on)`, `label?` (accessible name when there is no visible `<label>`), `disabled?`, other `input` props | `<label>Share session <Switch checked={on} onChange={setOn} /></label>` The only file that may render `role="switch"`. A phone grouped list uses `ToggleRow` (`src/mobile/ui/rows.tsx`). |
+| `<Switch>` | `checked`, `onChange(on)`, `label?` (accessible name when there is no visible `<label>`), `disabled?`, other `input` props | `<label>Share session <Switch checked={on} onChange={setOn} /></label>` The only file that may render `role="switch"`. A phone grouped list uses `ToggleRow` (`src/mobile-ui/rows.tsx`). |
 | `timeText(ts, style?, now?)` | `style: "relative"` (default) `\| "short" \| "clock"`; `ts` is ms or ISO; returns "" when missing | `timeText(row.updatedAt)` → "4 min ago", then "Dec 3, 5:44 PM" after one day. `"short"` → "4m" for dense rows (`since()`). `"clock"` → `stamp(ts)`: the clock time, with the date when older than one day. Do not use `clock()` alone for a time that can be older than a day, and never show an ISO string. |
 
 Buttons: one system for each shell, one primary color (`--ds-primary`).
@@ -139,7 +139,7 @@ Buttons: one system for each shell, one primary color (`--ds-primary`).
   `design-rules.test.ts` fails when one comes back.
 
 Pickers on the phone: `Picker` (`src/features/launch/Picker.tsx`) opens
-`PickerSheet` (`src/mobile/ui/PickerSheet.tsx`), a `SheetShell` with a grabber
+`PickerSheet` (`src/mobile-ui/PickerSheet.tsx`), a `SheetShell` with a grabber
 and the search field in the toolbar. The search field does not take focus on
 open, so the keyboard does not cover the list.
 
@@ -158,7 +158,7 @@ route; add a page's name to `PAGE_TITLES` in `src/lib/route-title.ts`.
 Settings sections: a desktop section is built from `src/settings/kit.tsx`
 (`SetCard`, `SetRow`, `SetSwitch`, …). A phone section is only `GroupedList`s
 of rows: `LinkRow`, `ToggleRow`, `ValueRow`, `NoteRow` from
-`src/mobile/ui/rows.tsx`, plus `FieldRow` (a text field), `RadioRow` (one
+`src/mobile-ui/rows.tsx`, plus `FieldRow` (a text field), `RadioRow` (one
 choice; the group's footer explains the current one), `ActionRow` (Save, Add,
 Delete), `RowValue`, `SkeletonRows` and `ErrorRow` from
 `src/settings/phone-kit.tsx`. No bordered cards, native selects, `<details>`

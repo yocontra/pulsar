@@ -5,10 +5,10 @@ import { AgentAvatar, ErrorState, timeText } from "../../ds/index.ts";
 import { num, plural } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { IonButton } from "../../mobile/ionic.ts";
-import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
-import { PhoneSegmented } from "../../mobile/ui/SegmentedControl.tsx";
+import { GroupedList, ListItem } from "../../mobile-ui/GroupedList.tsx";
+import { IonButton } from "../../mobile-ui/ionic.ts";
+import { PageShell } from "../../mobile-ui/PageShell.tsx";
+import { PhoneSegmented } from "../../mobile-ui/SegmentedControl.tsx";
 import { Unready } from "./Results.tsx";
 import {
 	BUCKET_LABEL,

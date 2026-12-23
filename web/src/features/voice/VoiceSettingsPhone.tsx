@@ -1,13 +1,13 @@
 import { Select } from "../../ds/ui/select.tsx";
 import { observer } from "../../lib/signals.ts";
-import { GroupedList } from "../../mobile/ui/GroupedList.tsx";
+import { GroupedList } from "../../mobile-ui/GroupedList.tsx";
 import {
 	LinkRow,
 	NoteRow,
 	ToggleRow,
 	ValueRow,
-} from "../../mobile/ui/rows.tsx";
-import { PhoneSegmented } from "../../mobile/ui/SegmentedControl.tsx";
+} from "../../mobile-ui/rows.tsx";
+import { PhoneSegmented } from "../../mobile-ui/SegmentedControl.tsx";
 import {
 	setVoicePrefs,
 	speechPlayer,

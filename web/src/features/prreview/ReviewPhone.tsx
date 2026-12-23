@@ -7,9 +7,9 @@ import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { findAgent } from "../../lib/store.ts";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
-import { PhoneSegmented } from "../../mobile/ui/SegmentedControl.tsx";
-import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
+import { PageShell } from "../../mobile-ui/PageShell.tsx";
+import { PhoneSegmented } from "../../mobile-ui/SegmentedControl.tsx";
+import { SheetShell } from "../../mobile-ui/SheetShell.tsx";
 import { checksSummary } from "../git/PrCard.tsx";
 import { asChanged, openThreads, useReview } from "./data.ts";
 import {

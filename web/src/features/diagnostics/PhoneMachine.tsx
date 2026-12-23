@@ -3,7 +3,7 @@ import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { EmptyState } from "../../ds/index.ts";
 import { navigate, type Route } from "../../lib/router.ts";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
+import { PageShell } from "../../mobile-ui/PageShell.tsx";
 import {
 	attention,
 	GROUP_LABEL,

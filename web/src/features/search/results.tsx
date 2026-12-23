@@ -5,7 +5,7 @@ import { defs } from "../../data/queries.ts";
 import { queryClient } from "../../data/runtime.ts";
 import { AgentAvatar, LoadingRows, plural, timeText } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
-import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
+import { GroupedList, ListItem } from "../../mobile-ui/GroupedList.tsx";
 import {
 	type MessageHit,
 	type MessageSearchResponse,

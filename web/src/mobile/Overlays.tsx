@@ -11,8 +11,8 @@ const ScopeView = lazy<{ id: string; mobile: boolean }>(() =>
 	import("../components/ScopeView.tsx").then((m) => ({ default: m.ScopeView })),
 );
 
+import { SheetShell } from "../mobile-ui/SheetShell.tsx";
 import { isOverlay } from "./stack.tsx";
-import { SheetShell } from "./ui/SheetShell.tsx";
 
 function overlays(s: Route[]): { route: Route; depth: number }[] {
 	const out: { route: Route; depth: number }[] = [];

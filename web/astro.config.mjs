@@ -71,17 +71,17 @@ function ionicReactPure() {
 /**
  * Ionic's components carry their styles for both modes (`ios`, `md`) as
  * strings in their JS. The phone picks one mode per device
- * (mobile/platform.ts), so each mode's strings move out of the components
+ * (mobile-ui/platform.ts), so each mode's strings move out of the components
  * into per-mode registries (`virtual:ionic-css/<mode>-<eager|lazy>`), and a
  * device downloads only its own. Each component's style getter reads the
  * registry (globalThis.__pulsarIonCss) when its first instance connects;
- * mobile/ionCss.ts loads the eager registry before the phone renders and
+ * mobile-ui/ionCss.ts loads the eager registry before the phone renders and
  * the lazy one with the after-first-paint Ionic module (lazyIonic.ts).
  *
  * A registry holds only the styles of components left in the bundle after
  * tree-shaking: its content is filled in at renderChunk, when every chunk's
  * rendered code is known (and before chunk hashes are computed). "lazy" is
- * what only the chunk holding mobile/ionic-lazy.tsx uses; everything else is "eager".
+ * what only the chunk holding mobile-ui/ionic-lazy.tsx uses; everything else is "eager".
  * Build only: the dev server keeps the styles inline.
  */
 function ionicModeStyles() {
@@ -143,7 +143,7 @@ function ionicModeStyles() {
 			const used = { eager: new Set(), lazy: new Set() };
 			for (const c of Object.values(meta.chunks)) {
 				const lazy = c.moduleIds.some((id) =>
-					/\/mobile\/ionic-lazy\.tsx$/.test(id),
+					/\/mobile-ui\/ionic-lazy\.tsx$/.test(id),
 				);
 				for (const mod of Object.values(c.modules))
 					for (const k of (mod.code ?? "").matchAll(
@@ -304,7 +304,7 @@ export default defineConfig({
 									{
 										name: "app",
 										test: (id) =>
-											/\/web\/src\/(main\.tsx|components\/(App|Toasts|SubagentRows)\.(ts|tsx)|components\/treeRows\.ts|lib\/(format|hash|lazy|router|signals|store|status|catalog|ds|prefetch|storage)\.(ts|tsx)|data\/clock\.ts|approval\/(visible|sessionless|terminal)\.ts|api\/client\.ts|base\/(signals|storage|text)\.ts|lib\/(visible|sessionless)\.ts)$/.test(
+											/\/web\/src\/(main\.tsx|components\/(App|Toasts|SubagentRows)\.(ts|tsx)|components\/treeRows\.ts|lib\/(actions|format|hash|lazy|router|signals|store|status|catalog|ds|prefetch|storage)\.(ts|tsx)|data\/clock\.ts|approval\/(visible|sessionless|terminal)\.ts|api\/client\.ts|base\/(signals|storage|text)\.ts|lib\/(visible|sessionless)\.ts)$/.test(
 												id,
 											) ||
 											/\/src\/receipt-label\.ts$/.test(id) ||
@@ -323,6 +323,16 @@ export default defineConfig({
 												id,
 											) ||
 											/node_modules\/@tanstack\/(react-query|query-core)\//.test(
+												id,
+											),
+									},
+									// Two small modules that the phone shell and its lazy pages
+									// share, as one chunk: apart they are two requests on the
+									// phone's first route.
+									{
+										name: "phone-shared",
+										test: (id) =>
+											/\/web\/src\/(mobile-ui\/text-size\.ts|mobile\/nav-actions\.ts)$/.test(
 												id,
 											),
 									},

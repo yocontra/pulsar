@@ -118,7 +118,7 @@
 		@apply min-w-0;
 	}
 	/* Phone: a toast on this page sits under the page bar, not on Back.
-	   (The phone toaster sets these with !important in mobile/ui/ui.css.) */
+	   (The phone toaster sets these with !important in mobile-ui/ui.css.) */
 	html[data-platform="phone"]:has(
 			.ion-page:not(.ion-page-hidden) [data-testid="pr-page"]
 		)

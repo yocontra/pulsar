@@ -1,6 +1,6 @@
 import { StethoscopeIcon } from "lucide-react";
 import { navigate } from "../../lib/router.ts";
-import { LinkRow, RowIcon } from "../../mobile/ui/rows.tsx";
+import { LinkRow, RowIcon } from "../../mobile-ui/rows.tsx";
 
 export default function PhoneSection() {
 	return (

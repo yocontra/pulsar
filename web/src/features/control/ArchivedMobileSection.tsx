@@ -2,7 +2,7 @@ import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { AgentAvatar } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
-import { IonItem } from "../../mobile/ionic.ts";
+import { IonItem } from "../../mobile-ui/ionic.ts";
 import {
 	agentSubtitle,
 	unarchiveRow,

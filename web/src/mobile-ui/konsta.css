@@ -1,0 +1,15 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "../styles/konsta.css";
+@import "../styles/tw-config.css";
+/* globals.css already emits utilities for the rest of the app: keep the two
+   lists the same (the phone primitives and the tab bar). */
+@source "./{ActionsHost,ActionsSheet,GroupedList,Menu,NotFoundPage,PageShell,PickerSheet,SegmentedControl,SheetShell,rows}.tsx";
+@source "../mobile/TabBar.tsx";
+
+:root {
+	--k-safe-area-top: var(--sat);
+	--k-safe-area-bottom: var(--sab);
+	--k-safe-area-left: var(--sal);
+	--k-safe-area-right: var(--sar);
+}

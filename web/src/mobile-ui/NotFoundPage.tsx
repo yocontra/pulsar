@@ -1,10 +1,10 @@
-import { lazy } from "../../lib/lazy.tsx";
-import type { Route } from "../../lib/router.ts";
+import { lazy } from "../lib/lazy.tsx";
+import type { Route } from "../lib/router.ts";
 import { PageShell } from "./PageShell.tsx";
 
 // Rare: the text and button are not part of the first download.
 const NotFound = lazy<{ heading?: boolean }>(() =>
-	import("../../ds/ui/states.tsx").then((m) => ({
+	import("../ds/ui/states.tsx").then((m) => ({
 		default: m.NotFound,
 	})),
 );

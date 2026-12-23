@@ -12,7 +12,8 @@
 @import "./tw-config.css";
 @source "../../../node_modules/streamdown/dist/*.js";
 @source "../../../node_modules/@streamdown/math/dist/*.js";
-@source not "../mobile/ui";
+@source not "../mobile-ui/{ActionsHost,ActionsSheet,GroupedList,Menu,NotFoundPage,PageShell,PickerSheet,SegmentedControl,SheetShell,rows}.tsx";
+@source not "../mobile/TabBar.tsx";
 
 @layer base {
 	* {

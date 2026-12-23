@@ -12,10 +12,10 @@ import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { FAILURE_ICONS, FIRST_RUN_STEPS } from "../lib/status-copy.ts";
 import { failure, hello, lastKnown } from "../lib/store.ts";
-import { IonContent } from "./ionic.ts";
-import { linkWord } from "./rows.tsx";
-import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
-import { LinkRow, RowIcon, ValueRow } from "./ui/rows.tsx";
+import { linkWord } from "../mobile-ui/agent-rows.tsx";
+import { GroupedList, ListItem } from "../mobile-ui/GroupedList.tsx";
+import { IonContent } from "../mobile-ui/ionic.ts";
+import { LinkRow, RowIcon, ValueRow } from "../mobile-ui/rows.tsx";
 
 const Failure = observer(function Failure() {
 	const f = failure.value;

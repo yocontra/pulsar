@@ -13,11 +13,11 @@ import { observer } from "../lib/signals.ts";
 import { can } from "../lib/store.ts";
 import { subagentStateWord } from "../lib/subagents.ts";
 import { useMedia } from "../lib/use-media.ts";
+import { IonButton } from "../mobile-ui/ionic.ts";
+import { Menu, type MenuItem } from "../mobile-ui/Menu.tsx";
 import { SubagentStop } from "../session/SubagentStop.tsx";
 import { SubagentView } from "../session/SubagentView.tsx";
 import { AgentBar } from "./AgentBar.tsx";
-import { IonButton } from "./ionic.ts";
-import { Menu, type MenuItem } from "./ui/Menu.tsx";
 import { useMessageMenu } from "./use-message-menu.ts";
 
 const NARROW_SUB_BAR = "(max-width: 400px)";

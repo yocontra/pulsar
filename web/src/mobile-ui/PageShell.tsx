@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
-import type { Route } from "../../lib/router.ts";
-import { BackButton } from "../BackButton.tsx";
+import type { Route } from "../lib/router.ts";
+import { BackButton } from "./BackButton.tsx";
 import {
 	IonButtons,
 	IonContent,
 	IonHeader,
 	IonTitle,
 	IonToolbar,
-} from "../ionic.ts";
-import { isMaterial } from "../platform.ts";
+} from "./ionic.ts";
+import { isMaterial } from "./platform.ts";
 
 export interface PageShellProps {
 	title: string;

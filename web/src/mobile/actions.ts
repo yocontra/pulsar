@@ -6,8 +6,8 @@ import { stopResultText, tagValue } from "../lib/format.ts";
 import { branchLink, prLink, repoLink } from "../lib/links.ts";
 import { navigate } from "../lib/router.ts";
 import { agentNode, showToast, togglePin } from "../lib/store.ts";
+import { harnessName } from "../mobile-ui/agent-rows.tsx";
 import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
-import { harnessName } from "./rows.tsx";
 
 export {
 	canStop,

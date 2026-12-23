@@ -9,8 +9,8 @@ import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { readStorage, writeStorage } from "../lib/storage.ts";
 import { findAgent } from "../lib/store.ts";
-import { PageShell } from "../mobile/ui/PageShell.tsx";
-import { PhoneSegmented } from "../mobile/ui/SegmentedControl.tsx";
+import { PageShell } from "../mobile-ui/PageShell.tsx";
+import { PhoneSegmented } from "../mobile-ui/SegmentedControl.tsx";
 import { ChangesCursor, useChanges } from "./data.ts";
 
 type ChangesQuery = ReturnType<typeof useChanges>;

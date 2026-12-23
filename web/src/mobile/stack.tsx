@@ -2,41 +2,15 @@ import { useEffect, useRef } from "react";
 import { sessionless } from "../approval/sessionless.ts";
 import { back, hrefFor, motion, type Route, stack } from "../lib/router.ts";
 import { effect } from "../lib/signals.ts";
-import { IonNav } from "./ionic.ts";
-import { loadIonicLazy } from "./lazyIonic.ts";
+import { IonNav } from "../mobile-ui/ionic.ts";
+import { loadIonicLazy } from "../mobile-ui/lazyIonic.ts";
+import { pagesOf } from "../mobile-ui/stack-pages.ts";
 import { PageFor, preloadPage } from "./pages.tsx";
-import { tabStart } from "./tabs.ts";
 
 export const isOverlay = (r: Route) =>
 	r.view === "node" ||
 	r.view === "broadcast" ||
 	(r.view === "approval" && sessionless(r.id));
-
-function pageOf(r: Route): Route | null {
-	if (r.view === "approval")
-		return sessionless(r.id)
-			? null
-			: {
-					view: r.id.includes("/sub:") ? "subagent" : "agent",
-					id: r.id,
-				};
-	if (r.view === "node" || r.view === "broadcast") return null;
-	if ((r.view === "agent" || r.view === "subagent") && r.event)
-		return { view: r.view, id: r.id };
-	return r;
-}
-
-export function pagesOf(s: Route[]): Route[] {
-	const out: Route[] = [];
-	for (const r of s.slice(tabStart(s))) {
-		const p = pageOf(r);
-		if (!p) continue;
-		const prev = out[out.length - 1];
-		if (prev && hrefFor(prev) === hrefFor(p)) continue;
-		out.push(p);
-	}
-	return out;
-}
 
 const component = (r: Route) => () => <PageFor route={r} />;
 

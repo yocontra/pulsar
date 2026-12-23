@@ -1,5 +1,5 @@
-import { IonItem } from "./ionic.ts";
-import { RowShell } from "./rows.tsx";
+import { RowShell } from "../mobile-ui/agent-rows.tsx";
+import { IonItem } from "../mobile-ui/ionic.ts";
 
 const W = [46, 34, 58, 40, 52, 30, 44, 62, 38, 50];
 

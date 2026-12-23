@@ -1,7 +1,7 @@
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
-import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
+import { GroupedList, ListItem } from "../../mobile-ui/GroupedList.tsx";
 import {
 	HitRow,
 	SavedSessions,

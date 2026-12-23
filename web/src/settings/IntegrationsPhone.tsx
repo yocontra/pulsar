@@ -3,8 +3,8 @@ import { ErrorState, StatusDot } from "../ds/index.ts";
 import { showActions } from "../lib/actions.ts";
 import { back, navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
-import { GroupedList } from "../mobile/ui/GroupedList.tsx";
-import { LinkRow, ValueRow } from "../mobile/ui/rows.tsx";
+import { GroupedList } from "../mobile-ui/GroupedList.tsx";
+import { LinkRow, ValueRow } from "../mobile-ui/rows.tsx";
 import {
 	draftHelp,
 	forgeState,

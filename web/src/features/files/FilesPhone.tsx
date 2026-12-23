@@ -6,7 +6,7 @@ import { Skeleton, SkeletonText } from "../../ds/ui/skeleton.tsx";
 import { fileRoute } from "../../lib/file-links.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
+import { PageShell } from "../../mobile-ui/PageShell.tsx";
 import {
 	Breadcrumb,
 	copyPath,

@@ -3,12 +3,12 @@ import type { AgentRow } from "../../api/types.ts";
 import { Layer } from "../../ds/Layer.tsx";
 import { lazy, PageWait } from "../../lib/lazy.tsx";
 import { navigate } from "../../lib/router.ts";
-import type { SheetShell } from "../../mobile/ui/SheetShell.tsx";
+import type { SheetShell } from "../../mobile-ui/SheetShell.tsx";
 import { RoomModalBody } from "./RoomModals.tsx";
 
 const Sheet = lazy<ComponentProps<typeof SheetShell>>(
 	() =>
-		import("../../mobile/ui/SheetShell.tsx").then((m) => ({
+		import("../../mobile-ui/SheetShell.tsx").then((m) => ({
 			default: m.SheetShell,
 		})),
 	PageWait,

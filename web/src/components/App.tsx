@@ -24,7 +24,7 @@ const Mobile = lazy<object>(
 	() =>
 		Promise.all([
 			import("../mobile/PhoneApp.tsx"),
-			import("../mobile/ionCss.ts").then((m) => m.loadEagerIonCss()),
+			import("../mobile-ui/ionCss.ts").then((m) => m.loadEagerIonCss()),
 		]).then(([m]) => m),
 	BootShell,
 );

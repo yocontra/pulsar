@@ -4,9 +4,9 @@ import { useAgents } from "../components/ScopeView.tsx";
 import { num, plural } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
 import "./agent.css";
-import { AgentRowView, RowShell } from "./rows.tsx";
-import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
-import { PageShell } from "./ui/PageShell.tsx";
+import { AgentRowView, RowShell } from "../mobile-ui/agent-rows.tsx";
+import { GroupedList, ListItem } from "../mobile-ui/GroupedList.tsx";
+import { PageShell } from "../mobile-ui/PageShell.tsx";
 
 const SHOWN = 12;
 

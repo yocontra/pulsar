@@ -1,7 +1,7 @@
 import { ListItem } from "konsta/react";
 import { BellRingIcon, GaugeIcon } from "lucide-react";
 import { useId } from "react";
-import { NoteRow, RowIcon, ToggleRow } from "../../mobile/ui/rows.tsx";
+import { NoteRow, RowIcon, ToggleRow } from "../../mobile-ui/rows.tsx";
 import { HELP, useSettings } from "./Section.tsx";
 import { ThresholdFields, useThresholdEdit } from "./ThresholdFields.tsx";
 import { OFF_HELP, THRESHOLD_HELP } from "./thresholds.ts";
