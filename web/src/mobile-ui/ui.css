@@ -167,6 +167,13 @@ html.ios ion-header.p-tab-bar ion-toolbar {
 	min-width: 0;
 	/* The enclosing page toolbar already clears both display edges. */
 	padding-inline: 16px;
+	/* Room under the status bar, and more where no inset gives any (a browser
+	   window, the front screen of a folding phone). */
+	padding-top: max(8px, calc(16px - var(--sat)));
+}
+/* Level with the sidebar's own top row. */
+ion-app:has(> .p-workspace) .p-tab-row {
+	padding-top: max(0px, calc(12px - var(--sat)));
 }
 .p-tab-row-main {
 	flex: 1;

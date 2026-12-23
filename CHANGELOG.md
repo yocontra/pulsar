@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Home on the phone has more room above the search field, also on the front screen of an iPhone Duo.
+- Cards on the phone (Inbox, Settings and others) are as wide as the page where the screen has side insets, such as the front screen of an iPhone Duo or an iPhone in landscape. They had the inset twice.
 - On a wide phone or tablet (iPhone Duo, iPad), Settings is an icon beside Agents and Inbox. The row at the bottom of the sidebar is gone, and the list uses that space.
 - The phone Inbox has one color for each type of request, with a count tile for each type that goes to its group, and more room above the title. On a wide screen, "Open the oldest request" starts with the request that waits longest.
 - The sheet of a project or machine on the phone shows its name, its agents and the message field without a drag. The full row of an agent opens it.

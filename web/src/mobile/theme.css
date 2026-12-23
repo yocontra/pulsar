@@ -1042,6 +1042,10 @@ ion-content > :not([slot="fixed"]) {
 	--sar: 0px;
 	--ion-safe-area-left: 0px;
 	--ion-safe-area-right: 0px;
+	/* konsta.css sets these from --sal/--sar on :root, so they keep the root's
+	   value here: without this each card had the insets twice. */
+	--k-safe-area-left: 0px;
+	--k-safe-area-right: 0px;
 }
 ion-header.header-translucent ion-toolbar {
 	--opacity: 1;
