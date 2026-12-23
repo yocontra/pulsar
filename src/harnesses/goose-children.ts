@@ -16,12 +16,12 @@ import {
 	type TranscriptPage,
 } from "../transcripts/types.ts";
 import type { Agent } from "../types.ts";
-import { gooseUsagePath } from "../usage/goose.ts";
 import {
 	hash,
 	MAX_CHILDREN,
 	managedAcpSubagentDriver,
 } from "./acp-child-index.ts";
+import { gooseUsagePath } from "./goose-paths.ts";
 import { isPathInside, subagentRow, withReadOnlyDbAsync } from "./shared.ts";
 import type { FoundSubagent } from "./types.ts";
 

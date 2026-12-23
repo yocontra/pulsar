@@ -190,3 +190,14 @@ export function safeJsonParse<T = unknown>(raw: unknown): T | null {
 		return null;
 	}
 }
+
+export type Json = Record<string, unknown>;
+
+export const obj = (v: unknown): Json | null =>
+	v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null;
+
+export const fin = (v: unknown) =>
+	typeof v === "number" && Number.isFinite(v) ? v : null;
+
+export const count = (v: unknown) =>
+	typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;

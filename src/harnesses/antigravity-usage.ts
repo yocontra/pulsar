@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { FileState, UsageRecord } from "../usage/parse.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
 } from "./antigravity-ident.ts";
 import { message, utf8 } from "./antigravity-proto.ts";
 import { withReadOnlyDb, withReadOnlyDbAsync } from "./shared.ts";
+import type { FileState, UsageRecord } from "./usage-record.ts";
 
 function varint(bytes: Uint8Array, offset: number) {
 	let value = 0;

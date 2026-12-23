@@ -19,10 +19,10 @@ import {
 } from "../src/harnesses/acp-questions.ts";
 import { normalizeAcpToolMedia } from "../src/harnesses/acp-tool-media.ts";
 import { vibeSteeringCommand } from "../src/harnesses/acp-vibe-steering.ts";
+import { VibeAcpUsage } from "../src/harnesses/acp-vibe-usage.ts";
 import { antigravityCommands } from "../src/harnesses/antigravity-commands.ts";
 import type { CommandEntry } from "../src/http/wire.ts";
 import { Catalogs } from "../src/service/catalog.ts";
-import { VibeAcpUsage } from "../src/usage/acp-vibe.ts";
 import {
 	buildItems,
 	mergeHistory,

@@ -1,6 +1,5 @@
 import { stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { gooseUsagePath } from "../harnesses/goose-paths.ts";
 import { openReadOnlyDb } from "../sqlite.ts";
 import type { Store } from "../store.ts";
 import {
@@ -12,17 +11,7 @@ import {
 	withTransaction,
 } from "./shared.ts";
 
-export function gooseUsagePath() {
-	const configured = process.env.GOOSE_PATH_ROOT;
-	const dir =
-		configured && isAbsolute(configured)
-			? join(configured, "data")
-			: join(
-					process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-					"goose",
-				);
-	return join(dir, "sessions", "sessions.db");
-}
+export { gooseUsagePath };
 
 const HOUR = 3_600_000;
 const WINDOW_BATCH = 1024;

@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { attachedLine } from "../src/attached-text.ts";
-import { LiveHistory } from "../src/service/live-history.ts";
 import { OutgoingPreviews } from "../src/service/outgoing-previews.ts";
 import { protectSession } from "../src/service/protect-session.ts";
 import { checkLaunchPolicy, protect } from "../src/service/sensitive-policy.ts";
+import { LiveHistory } from "../src/transcripts/live-history.ts";
 import { until, withEnv, withTempDir } from "./helpers.ts";
 import { createHttpRig, createServiceRig } from "./http-harness.ts";
 

@@ -1,48 +1,15 @@
+import type {
+	CodexTotals,
+	FileState,
+	UsageRecord,
+} from "../harnesses/usage-record.ts";
 import type { LimitState } from "../http/wire.ts";
 import { parseJsonSafe } from "../util.ts";
 import { LIMIT_MARKERS, limitsOf } from "./limits.ts";
 import { hasHaikuContextTier } from "./prices.ts";
 import { type Json, obj, str, time } from "./shared.ts";
 
-export interface UsageRecord {
-	piAuxiliary?: true;
-	sessionId?: string;
-	t: number;
-	model: string;
-	input: number;
-	inputUnspecified?: number;
-	cacheRead: number;
-	cacheWrite5m: number;
-	cacheWrite1h: number;
-	cacheWriteUnspecified?: number;
-	output: number;
-	longRequests?: UsageRecord[];
-	claudeSession?: string;
-	claudeAdjustment?: {
-		sessionId?: string;
-		executor: UsageRecord;
-		advisors: UsageRecord[];
-	};
-	dedupeId?: string;
-	account?: string;
-	provider?: string;
-}
-
-export interface FileState {
-	cwd?: string;
-	model?: string;
-	provider?: string;
-	total?: CodexTotals;
-	context?: { used: number; window: number | null };
-	claudeIterations?: true;
-	piAuxiliary?: true;
-	piReplayUntil?: number;
-	claudeContextReplay?: boolean;
-	claudeReplayUntil?: number;
-	fileId?: string;
-	kimiStep?: string;
-	kimiUsage?: UsageRecord;
-}
+export type { FileState, UsageRecord };
 
 export type UsageHarness =
 	typeof import("../harness-catalog/catalog.ts").usageHarnesses[number];
@@ -191,13 +158,6 @@ function claudeIterations(
 	if (CLAUDE_KEYS.every((key) => delta[key] === 0) && !advisors.length) return;
 	return { executor: delta, advisors };
 }
-
-type CodexTotals = {
-	input: number;
-	cached: number;
-	write: number;
-	output: number;
-};
 
 const codexTotals = (u: Json | null): CodexTotals | null =>
 	u

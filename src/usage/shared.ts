@@ -3,18 +3,9 @@ import type { Store } from "../store.ts";
 import { parseJsonSafe } from "../util.ts";
 import type { FileState } from "./parse.ts";
 
-export type Json = Record<string, unknown>;
-
-export const obj = (v: unknown): Json | null =>
-	v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null;
+export { count, fin, type Json, obj } from "../util.ts";
 
 export const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-
-export const fin = (v: unknown) =>
-	typeof v === "number" && Number.isFinite(v) ? v : null;
-
-export const count = (v: unknown) =>
-	typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
 
 export function time(v: unknown): number | null {
 	if (typeof v === "number" && Number.isFinite(v)) return v;

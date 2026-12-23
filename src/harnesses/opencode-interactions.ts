@@ -4,7 +4,7 @@ import {
 	type ProcessInfo,
 	processSnapshot,
 } from "../processes.ts";
-import { cleanPrompt } from "../service/interactions.ts";
+import { cleanPrompt } from "./interactions.ts";
 import { opencodeRequest, opencodeServiceRunning } from "./opencode-api.ts";
 import type { ServerPrompt, ServerReply } from "./types.ts";
 

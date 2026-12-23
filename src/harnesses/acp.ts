@@ -22,20 +22,13 @@ import { gitInfoAsync } from "../git.ts";
 import type { InterruptResult } from "../http/wire.ts";
 import { ensureDir, stateDir } from "../paths.ts";
 import { parsePush } from "../push-frame.ts";
-import type {
-	InteractionRequest,
-	InteractionResult,
-} from "../service/approvals.ts";
-import { LiveHistory } from "../service/live-history.ts";
 import { autoTags, envTags } from "../tags.ts";
 import { acpImageDirectory } from "../transcripts/acp-images.ts";
+import { LiveHistory } from "../transcripts/live-history.ts";
 import { pushEvent } from "../transcripts/summary.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { PROTOCOL_VERSION, type Registration } from "../types.ts";
 import type { UploadedImage } from "../upload-images.ts";
-import { AcpUsageWriter, loadAcpUsage } from "../usage/acp.ts";
-import { acpTurnUsage, supportsAcpTurnUsage } from "../usage/acp-turn.ts";
-import { VibeAcpUsage } from "../usage/acp-vibe.ts";
 import { VERSION } from "../version.ts";
 import {
 	AcpAddressedChildren,
@@ -123,16 +116,23 @@ import {
 	acpTranscriptPath,
 	acpUsagePath,
 } from "./acp-transcript.ts";
+import { acpTurnUsage, supportsAcpTurnUsage } from "./acp-turn-usage.ts";
+import { AcpUsageWriter, loadAcpUsage } from "./acp-usage.ts";
 import { applyVibeChild } from "./acp-vibe-children.ts";
 import {
 	VIBE_CHILD_HISTORY,
 	VIBE_CHILD_RESTORE_METHOD,
 } from "./acp-vibe-steering.ts";
+import { VibeAcpUsage } from "./acp-vibe-usage.ts";
 import { antigravitySkillPrompt } from "./antigravity-commands.ts";
 import {
 	confirmedToolMedia,
 	recoverAntigravityToolMedia,
 } from "./antigravity-tool-media.ts";
+import type {
+	InteractionRequest,
+	InteractionResult,
+} from "./interaction-types.ts";
 import type { KiloEvents } from "./kilo-events.ts";
 import { kiloLineage } from "./kilo-tool-scope.ts";
 import type { KimiKapAgent } from "./kimi-kap-agent.ts";

@@ -1,4 +1,4 @@
-import { count, obj } from "./shared.ts";
+import { count, obj } from "../util.ts";
 
 type Counters = {
 	input: number;

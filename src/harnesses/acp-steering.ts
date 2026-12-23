@@ -6,7 +6,6 @@ import type {
 } from "@agentclientprotocol/sdk";
 import type { DaemonClient } from "../client.ts";
 import type { UploadedImage } from "../upload-images.ts";
-import type { VibeAcpUsage } from "../usage/acp-vibe.ts";
 import { diracTaskJournal, diracWhisperReceipt } from "./acp-dirac-steering.ts";
 import type { PiAcpSteering } from "./acp-pi-steering.ts";
 import { QwenSteeringInput } from "./acp-qwen-steering.ts";
@@ -14,6 +13,7 @@ import {
 	VIBE_STEER_CAPABILITY,
 	VIBE_STEER_METHOD,
 } from "./acp-vibe-steering.ts";
+import type { VibeAcpUsage } from "./acp-vibe-usage.ts";
 
 const SETUP_TIMEOUT_MS = 30_000;
 

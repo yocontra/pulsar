@@ -1,4 +1,5 @@
 import { lstat, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { headAsync } from "../util.ts";
 
@@ -79,4 +80,11 @@ export async function readKimiAgents(directory: string, sessionId: string) {
 		}
 	} catch {}
 	return result;
+}
+
+export function kimiUsageDir() {
+	return join(
+		process.env.KIMI_CODE_HOME || join(homedir(), ".kimi-code"),
+		"sessions",
+	);
 }
