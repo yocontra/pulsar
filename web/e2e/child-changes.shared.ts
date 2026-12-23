@@ -126,14 +126,16 @@ export function childChangesTest(phoneOverride?: boolean) {
 			localStorage.setItem("pulsar.changes.open", "0"),
 		);
 		await page.goto(`/?history=1#/s/${address}`);
+		// Without a count: the saved state still has one, and its panel closes
+		// again when the new answer has no changes.
 		await expect(
 			page
-				.getByRole("button", { name: /^Changes/ })
+				.getByRole("button", { name: "Changes", exact: true })
 				.filter({ visible: true })
 				.first(),
 		).toBeVisible();
 		await page
-			.getByRole("button", { name: /^Changes/ })
+			.getByRole("button", { name: "Changes", exact: true })
 			.filter({ visible: true })
 			.first()
 			.click();
