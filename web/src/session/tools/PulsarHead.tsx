@@ -16,8 +16,8 @@ import {
 	pulsarTool,
 } from "../../../../src/transcripts/pulsar.ts";
 import { AgentAvatar, harnessName } from "../../components/ui/agent-avatar.tsx";
-import type { ToolCard, ToolHeadProps } from "../../harnesses/types.ts";
 import { sentence } from "../../lib/format.ts";
+import type { ToolCard, ToolHeadProps } from "./card-types.ts";
 import { useKnownMessage } from "./pulsar-messages.ts";
 
 export function Chip({ chip }: { chip: LineChip }) {

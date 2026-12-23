@@ -1,7 +1,7 @@
 import "./window-shim.ts";
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { AgentRow, AttentionItem, TreeNode } from "../src/api/types.ts";
-import { requestDetail } from "../src/components/requestText.ts";
+import { requestDetail } from "../src/approval/requestText.ts";
 import {
 	revealAgent,
 	revealStep,

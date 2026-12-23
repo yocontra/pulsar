@@ -1,14 +1,16 @@
-import type { ComponentType, ReactNode } from "react";
-import type { ToolKind } from "../../../src/transcripts/describe.ts";
-import type { Approval } from "../api/types.ts";
-import type { RendererMap } from "../interactions/types.ts";
-import type { BodyProps } from "../session/tools/bodies.tsx";
+import type { ComponentType } from "react";
+import type {
+	AgentRow,
+	Approval,
+	InteractionAnswer,
+	InteractionKind,
+	InteractionPrompt,
+} from "../api/types.ts";
 
 export interface HarnessUi {
 	id: string;
 	name?: string;
 	icon?: HarnessIcon;
-	toolCards?: ToolCardMap;
 	interactions?: RendererMap;
 	title?(approval: Approval): string | null;
 }
@@ -22,22 +24,28 @@ export type HarnessIcon =
 			evenOdd?: boolean;
 	  };
 
-export interface ToolCard {
-	kind?: ToolKind;
-	Body?: ComponentType<BodyProps>;
-	Head?: ComponentType<ToolHeadProps>;
-	icon?: ReactNode;
-	className?: string;
+export interface InteractionRendererProps<
+	P extends InteractionPrompt = InteractionPrompt,
+> {
+	approval: Approval;
+	prompt: P;
+	agent?: AgentRow;
+	mobile: boolean;
+	disabled: boolean;
+	submit: (answer: InteractionAnswer) => void;
 }
 
-export interface ToolHeadProps {
-	name: string;
-	input: unknown;
-	output: string;
-	isError: boolean;
-	done: boolean;
-	ms?: number;
-	stateFacts?: string[];
-}
+export type InteractionRenderer<
+	P extends InteractionPrompt = InteractionPrompt,
+> = ComponentType<InteractionRendererProps<P>>;
 
-export type ToolCardMap = Readonly<Record<string, ToolCard>>;
+export type PromptOf<K extends InteractionPrompt["kind"]> = Extract<
+	InteractionPrompt,
+	{ kind: K }
+>;
+
+export type RendererMap = {
+	[K in Exclude<InteractionKind, "permission">]?: InteractionRenderer<
+		Extract<InteractionPrompt, { kind: K }>
+	>;
+};

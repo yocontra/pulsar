@@ -8,12 +8,12 @@ import {
 import type { AttentionItem } from "../../api/types.ts";
 import { attentionAction, attentionType } from "../../approval/attention.ts";
 import { openAttention } from "../../approval/focus.ts";
+import { requestDetail } from "../../approval/requestText.ts";
 import { terminalTitle, terminalWhy } from "../../approval/terminal.ts";
 import { visible } from "../../approval/visible.ts";
 import { useNow } from "../../data/clock.ts";
 import { AgentAvatar } from "../../ds/index.ts";
 import { age, fullDate } from "../../lib/format.ts";
-import { requestDetail } from "../requestText.ts";
 
 // The command or path as plain text. Control characters show as marks, so a
 // hidden character in a request cannot pass unseen.
