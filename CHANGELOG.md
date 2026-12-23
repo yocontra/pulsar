@@ -5,6 +5,7 @@
 ### Changed
 
 - Home on the phone has more room above the search field, also on the front screen of an iPhone Duo.
+- The terminal is one dark surface with a slim bar: the name, the connection state, the folder, and small icon buttons. On the phone all its keys fit in one row that stays on the keyboard, and the cursor blinks while your keys go to the terminal.
 - Cards on the phone (Inbox, Settings and others) are as wide as the page where the screen has side insets, such as the front screen of an iPhone Duo or an iPhone in landscape. They had the inset twice.
 - On a wide phone or tablet (iPhone Duo, iPad), Settings is an icon beside Agents and Inbox. The row at the bottom of the sidebar is gone, and the list uses that space.
 - The phone Inbox has one color for each type of request, with a count tile for each type that goes to its group, and more room above the title. On a wide screen, "Open the oldest request" starts with the request that waits longest.

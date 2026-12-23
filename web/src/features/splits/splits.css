@@ -6,7 +6,7 @@
 		user-select: none !important;
 		-webkit-user-select: none !important;
 	}
-	:is(.d-split-bar, .d-term-bar) .ds-btn.is-active {
+	.d-split-bar .ds-btn.is-active {
 		background: var(--ds-surface);
 		color: var(--ds-text);
 		border-color: var(--ds-border-strong);
@@ -88,23 +88,199 @@
 			height: 2px;
 		}
 	}
+	/* The terminal is one dark surface in both themes: bar, screen and keys. */
+	.d-term-drawer {
+		--term-line: color-mix(in srgb, var(--ds-term-text) 11%, transparent);
+		--term-key: color-mix(in srgb, var(--ds-term-text) 11%, var(--ds-term-bg));
+		--term-press: color-mix(
+			in srgb,
+			var(--ds-term-text) 24%,
+			var(--ds-term-bg)
+		);
+		position: relative;
+		z-index: 2;
+		display: flex;
+		flex-direction: column;
+		flex: none;
+		min-width: 0;
+		overflow: hidden;
+		background: var(--ds-term-bg);
+		color: var(--ds-term-text);
+		border-top: 1px solid var(--ds-border-strong);
+		button {
+			border: 0;
+			color: inherit;
+			font: inherit;
+			cursor: pointer;
+			-webkit-tap-highlight-color: transparent;
+			&:focus-visible {
+				outline: 2px solid var(--ds-term-text);
+				outline-offset: -2px;
+			}
+			&:disabled {
+				opacity: 0.4;
+				cursor: default;
+			}
+		}
+	}
+	.d-term-bar {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		flex: none;
+		min-height: 36px;
+		padding: 0 6px 0 12px;
+		border-bottom: 1px solid var(--term-line);
+		font-family: var(--ds-font-sans);
+		font-size: 12px;
+	}
+	.d-term-id {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		b {
+			min-width: 0;
+			font-size: 13px;
+			font-weight: 600;
+		}
+		:is(b, .d-term-path) {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+	}
+	.d-term-meta {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		min-width: 0;
+		color: var(--ds-term-dim);
+		white-space: nowrap;
+	}
+	.d-term-path {
+		min-width: 0;
+		font-family: var(--ds-font-mono);
+		font-size: 0.92em;
+	}
+	.d-term-dims {
+		flex: none;
+		opacity: 0.75;
+		font-variant-numeric: tabular-nums;
+	}
+	.d-term-state {
+		flex: none;
+		&::before {
+			content: "";
+			display: inline-block;
+			width: 7px;
+			height: 7px;
+			margin-inline-end: 6px;
+			border-radius: 50%;
+			background: currentColor;
+		}
+		&.is-on::before {
+			background: var(--ds-success);
+		}
+		&.is-off::before {
+			background: var(--ds-danger);
+		}
+		&.is-wait::before {
+			animation: d-term-pulse 1.1s ease-in-out infinite alternate;
+		}
+	}
+	@keyframes d-term-pulse {
+		to {
+			opacity: 0.25;
+		}
+	}
+	.d-term-modes {
+		display: flex;
+		flex: none;
+		margin: 0 6px 0 8px;
+		padding: 2px;
+		border: 0;
+		border-radius: 8px;
+		background: var(--term-key);
+		button {
+			position: relative;
+			height: 22px;
+			padding: 0 10px;
+			border-radius: 6px;
+			background: none;
+			color: var(--ds-term-dim);
+			font-weight: 500;
+			&[aria-pressed="true"] {
+				background: var(--term-press);
+				color: var(--ds-term-text);
+			}
+		}
+	}
+	.d-term-btn {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 28px;
+		height: 28px;
+		border-radius: 7px;
+		background: none;
+		.d-term-drawer & {
+			color: var(--ds-term-dim);
+			font-family: var(--ds-font-mono);
+		}
+		.d-term-drawer &:hover:not(:disabled) {
+			background: var(--term-key);
+			color: var(--ds-term-text);
+		}
+		.d-term-drawer &:active:not(:disabled) {
+			background: var(--term-press);
+		}
+		svg {
+			width: 15px;
+			height: 15px;
+		}
+	}
 	.d-term-screen {
 		position: relative;
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
-		padding: 8px 10px;
-		background: var(--ds-term-bg);
-		color: var(--ds-term-text);
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: var(--term-press) transparent;
+		padding: 10px 12px;
 		font-family: var(--ds-font-mono);
 		font-size: var(--ds-text-code);
 		line-height: 18px;
 		cursor: text;
+		::selection {
+			background: color-mix(in srgb, var(--ds-primary) 65%, transparent);
+			color: var(--ds-term-text);
+		}
 	}
+	/* The cursor is solid only while keys go to this terminal. */
 	.d-term-cursor {
-		background: var(--ds-term-text);
-		color: var(--ds-term-bg);
 		border-radius: 1px;
+		box-shadow: inset 0 0 0 1px var(--ds-term-dim);
+		.d-term-screen:focus-within & {
+			background: var(--ds-term-text);
+			color: var(--ds-term-bg);
+			box-shadow: none;
+			animation: d-term-blink 1.1s step-end infinite;
+		}
+	}
+	@keyframes d-term-blink {
+		50% {
+			background: color-mix(in srgb, var(--ds-term-text) 30%, transparent);
+			color: var(--ds-term-text);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.d-term-state.is-wait::before,
+		.d-term-screen:focus-within .d-term-cursor {
+			animation: none;
+		}
 	}
 	.ansi-inv {
 		background: var(--ds-term-text);
@@ -113,12 +289,121 @@
 	.d-term-lines > div {
 		min-height: 18px;
 	}
+	.d-term-note {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 10px;
+		margin: 0 0 8px;
+		color: var(--ds-term-dim);
+		font: 13px / 1.4 var(--ds-font-sans);
+		cursor: default;
+		&.is-error {
+			padding: 10px 12px;
+			border-radius: 10px;
+			background: color-mix(in srgb, var(--ds-danger) 20%, var(--ds-term-bg));
+			color: var(--ds-term-text);
+			> span {
+				flex: 1 1 12rem;
+				min-width: 0;
+				overflow-wrap: anywhere;
+			}
+		}
+	}
+	.d-term-lines + .d-term-note {
+		margin: 8px 0 0;
+	}
+	.d-term-action {
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 8px;
+		background: var(--term-press);
+		font-weight: 600;
+	}
+	.d-term-keys {
+		display: flex;
+		gap: 5px;
+		flex: none;
+		padding: 6px 8px;
+		border-top: 1px solid var(--term-line);
+		button {
+			position: relative;
+			display: grid;
+			place-items: center;
+			flex: 1 1 0;
+			min-width: 0;
+			max-width: 72px;
+			height: 32px;
+			padding: 0;
+			border-radius: 7px;
+			background: var(--term-key);
+			font: 500 13px / 1 var(--ds-font-sans);
+			/* The tap area is taller than the key. */
+			&::after {
+				content: "";
+				position: absolute;
+				inset: -6px -2px;
+			}
+			&:active:not(:disabled) {
+				background: var(--term-press);
+			}
+			&[aria-pressed="true"] {
+				background: var(--ds-term-text);
+				color: var(--ds-term-bg);
+			}
+		}
+		svg {
+			width: 16px;
+			height: 16px;
+		}
+	}
+	/* The keyboard covers the home indicator. */
+	html[data-vv] .d-term-drawer.is-mobile {
+		--sab: 0px;
+	}
 	.d-term-drawer.is-mobile {
 		flex: 1;
 		min-height: 0;
-		max-height: none;
 		border-top: 0;
-		padding-top: var(--sat, 0px);
+		padding: var(--sat, 0px) var(--sar, 0px) 0 var(--sal, 0px);
+		.d-term-bar {
+			min-height: 52px;
+			padding: 0 6px 0 14px;
+		}
+		.d-term-id {
+			flex-direction: column;
+			gap: 1px;
+			b {
+				max-width: 100%;
+				font-size: 15px;
+				line-height: 19px;
+			}
+		}
+		.d-term-meta {
+			max-width: 100%;
+			gap: 8px;
+			line-height: 16px;
+		}
+		.d-term-btn {
+			width: 40px;
+			height: 44px;
+			svg {
+				width: 18px;
+				height: 18px;
+			}
+		}
+		.d-term-modes button {
+			height: 26px;
+			&::after {
+				content: "";
+				position: absolute;
+				inset: -9px 0;
+			}
+		}
+		.d-term-action {
+			height: 36px;
+			padding: 0 14px;
+		}
 		.d-term-screen {
 			font-size: 12px;
 			line-height: 16px;
@@ -126,20 +411,17 @@
 		.d-term-lines > div {
 			min-height: 16px;
 		}
-	}
-	.d-term-keys {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		overflow-x: auto;
-		flex: none;
-		padding: 8px calc(10px + var(--sar, 0px))
-			max(8px, calc(var(--sab, 0px) + 4px)) calc(10px + var(--sal, 0px));
-		background: var(--ds-surface-2);
-		border-top: 1px solid var(--ds-border);
-		scrollbar-width: none;
-		& > button {
-			flex: none;
+		/* On the keyboard when it is open, else clear of the home indicator. */
+		.d-term-keys {
+			justify-content: center;
+			padding-bottom: max(
+				6px,
+				calc(var(--sab, 0px) - 10px),
+				calc(var(--kb, 0px) + 6px)
+			);
+			button {
+				height: 34px;
+			}
 		}
 	}
 	.d-app .d-split-pane .d-session-head {

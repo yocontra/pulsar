@@ -1,4 +1,15 @@
-import { CheckIcon, CopyIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+	ArrowDownIcon,
+	ArrowLeftIcon,
+	ArrowRightIcon,
+	ArrowUpIcon,
+	CheckIcon,
+	CopyIcon,
+	CornerDownLeftIcon,
+	EraserIcon,
+	type LucideIcon,
+	XIcon,
+} from "lucide-react";
 import {
 	type CSSProperties,
 	type KeyboardEvent,
@@ -37,9 +48,10 @@ import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 const RECONNECT =
 	"The connection to the terminal ended. Reconnect to open it again.";
 const SLOW_MS = 5000;
-// --ds-hit is 28 px on desktop and 44 px on the phone.
-const HIT = "min-h-[var(--ds-hit)] min-w-[var(--ds-hit)]";
-const KEY = "min-h-[max(40px,var(--ds-hit))] min-w-[max(40px,var(--ds-hit))]";
+
+// The home folder as "~": the end of the path is the part that matters.
+const shortPath = (path: string) =>
+	path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
 
 function toCtrlByte(data: string): string | null {
 	if (data.length !== 1) return null;
@@ -520,24 +532,40 @@ function TerminalDrawerImpl({
 	const rightSeq = vtRef.current.appCursor ? "\x1bOC" : "\x1b[C";
 	const leftSeq = vtRef.current.appCursor ? "\x1bOD" : "\x1b[D";
 
-	const accessoryKeys =
+	type Key = { label: string; title: string; seq: string; icon?: LucideIcon };
+	const accessoryKeys: Key[] =
 		expectedPid && !mobile
 			? [
-					{ label: "↑", title: "ArrowUp", seq: upSeq },
-					{ label: "↓", title: "ArrowDown", seq: downSeq },
-					{ label: "Tab", title: "Tab", seq: "\t" },
 					{ label: "Esc", title: "Escape", seq: "\x1b" },
-					{ label: "Enter", title: "Enter", seq: "\r" },
+					{ label: "Tab", title: "Tab", seq: "\t" },
+					{ label: "↑", title: "ArrowUp", seq: upSeq, icon: ArrowUpIcon },
+					{ label: "↓", title: "ArrowDown", seq: downSeq, icon: ArrowDownIcon },
+					{ label: "⏎", title: "Enter", seq: "\r", icon: CornerDownLeftIcon },
 				]
 			: [
+					{ label: "^C", title: "Interrupt", seq: "\x03" },
 					{ label: "Esc", title: "Escape", seq: "\x1b" },
 					{ label: "Tab", title: "Tab", seq: "\t" },
-					{ label: "Ctrl+C", title: "Interrupt", seq: "\x03" },
-					{ label: "↑", title: "Arrow Up", seq: upSeq },
-					{ label: "↓", title: "Arrow Down", seq: downSeq },
-					{ label: "←", title: "Arrow Left", seq: leftSeq },
-					{ label: "→", title: "Arrow Right", seq: rightSeq },
-					{ label: "Enter", title: "Enter", seq: "\r" },
+					{
+						label: "←",
+						title: "Arrow Left",
+						seq: leftSeq,
+						icon: ArrowLeftIcon,
+					},
+					{ label: "↑", title: "Arrow Up", seq: upSeq, icon: ArrowUpIcon },
+					{
+						label: "↓",
+						title: "Arrow Down",
+						seq: downSeq,
+						icon: ArrowDownIcon,
+					},
+					{
+						label: "→",
+						title: "Arrow Right",
+						seq: rightSeq,
+						icon: ArrowRightIcon,
+					},
+					{ label: "⏎", title: "Enter", seq: "\r", icon: CornerDownLeftIcon },
 				];
 
 	const waiting =
@@ -562,20 +590,23 @@ function TerminalDrawerImpl({
 					: "Starting the shell…";
 	const state =
 		status === "exited"
-			? null
+			? {
+					text: exitCode ? `Exited (code ${exitCode})` : "Exited",
+					tone: exitCode ? "is-off" : "",
+				}
 			: status === "error"
-				? { text: "Not connected", tone: "ds-tone-danger" }
+				? { text: "Not connected", tone: "is-off" }
 				: status === "connecting"
-					? { text: "Opening", tone: "" }
+					? { text: "Opening", tone: "is-wait" }
 					: waiting && !attached
-						? { text: "Starting", tone: "" }
-						: { text: "Connected", tone: "ds-tone-ok" };
+						? { text: "Starting", tone: "is-wait" }
+						: { text: "Connected", tone: "is-on" };
 
 	const renderedLines = vtRef.current.renderLines(status === "live");
 
 	return (
 		<section
-			className={`d-term-drawer${mobile ? " is-mobile" : ""} relative z-[2] ${mobile ? "flex-1 min-h-0" : "flex-none min-h-[180px]"} flex flex-col border-t border-[var(--ds-border-strong)] bg-[var(--ds-term-bg)] text-[var(--ds-term-text)]`}
+			className={`d-term-drawer${mobile ? " is-mobile" : ""}`}
 			aria-label="Integrated terminal"
 			style={
 				mobile
@@ -594,99 +625,62 @@ function TerminalDrawerImpl({
 					{...resizeHandlers}
 				/>
 			)}
-			<div
-				className={`d-term-bar flex ${mobile ? "flex-nowrap" : "flex-wrap"} items-center gap-x-1.5 gap-y-1 py-1.5 px-2.5 bg-[var(--ds-surface-2)] text-[var(--ds-text)] border-b border-[var(--ds-border)] flex-none min-w-0`}
-				role="toolbar"
-				aria-label="Terminal controls"
-			>
-				{!expectedPid &&
-					(showModeToggle ? (
-						<div
-							className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] border border-[var(--ds-border)] flex-none"
-							role="group"
-							aria-label="Terminal mode"
-						>
-							{(
-								[
-									["attach", "Attach", "Attach to agent terminal"],
-									["shell", "Shell", "Open interactive shell"],
-								] as const
-							).map(([m, label, title]) => (
-								<button
-									key={m}
-									type="button"
-									className={`ds-btn is-ghost is-sm ${HIT}${mode === m ? " is-active" : ""}`}
-									aria-pressed={mode === m}
-									title={title}
-									onClick={() => switchMode(m)}
-								>
-									{label}
-								</button>
-							))}
-						</div>
-					) : (
-						<span className="ds-pill flex-none">Shell</span>
-					))}
-				<span
-					className={`${mobile ? "flex-1 flex flex-col" : "ds-ellipsis"} min-w-0 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]`}
-					title={session?.cwd ?? undefined}
-				>
-					<span
-						className={
-							mobile
-								? "ds-ellipsis text-[length:var(--ds-text-secondary)] font-medium text-[var(--ds-text)]"
-								: undefined
-						}
-					>
-						{session?.agentName ?? agent?.name ?? "Terminal"}
-					</span>
-					{session?.cwd && (
-						<>
-							{!mobile && " · "}
-							<span className={`font-mono${mobile ? " ds-ellipsis" : ""}`}>
-								{session.cwd}
+			<div className="d-term-bar" role="toolbar" aria-label="Terminal controls">
+				<div className="d-term-id" title={session?.cwd ?? undefined}>
+					<b>{session?.agentName ?? agent?.name ?? "Terminal"}</b>
+					<span className="d-term-meta">
+						<span className={`d-term-state ${state.tone}`}>{state.text}</span>
+						{session?.cwd && (
+							<span className="d-term-path">{shortPath(session.cwd)}</span>
+						)}
+						{!mobile && (
+							<span className="d-term-dims">
+								{dims.cols}×{dims.rows}
 							</span>
-						</>
-					)}
-				</span>
-				{!mobile && (
-					<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
-						{dims.cols}×{dims.rows}
+						)}
 					</span>
+				</div>
+				{!expectedPid && showModeToggle && (
+					<fieldset className="d-term-modes" aria-label="Terminal mode">
+						{(
+							[
+								["attach", "Attach", "Attach to agent terminal"],
+								["shell", "Shell", "Open interactive shell"],
+							] as const
+						).map(([m, label, title]) => (
+							<button
+								key={m}
+								type="button"
+								aria-pressed={mode === m}
+								title={title}
+								onClick={() => switchMode(m)}
+							>
+								{label}
+							</button>
+						))}
+					</fieldset>
 				)}
-				{state && (
-					<span className={`ds-pill whitespace-nowrap flex-none ${state.tone}`}>
-						{state.text}
-					</span>
-				)}
-				{status === "exited" && exitCode !== null && (
-					<span
-						className={`ds-pill whitespace-nowrap flex-none ${exitCode === 0 ? "ds-tone-ok" : "ds-tone-danger"}`}
-						title={`Process exited with code ${exitCode}`}
-					>
-						{exitCode === 0 ? "Exited" : `Exited (code ${exitCode})`}
-					</span>
-				)}
-				{!mobile && <span className="spacer" />}
 				{!expectedPid && (
 					<>
 						{!mobile && (
 							<button
 								type="button"
-								className="ds-btn is-sm"
+								className="d-term-btn"
 								disabled={status !== "live"}
+								aria-label="Ctrl+C"
 								title="Send Ctrl+C interrupt"
 								onClick={() => {
 									sendInput("\x03");
 									focusInput();
 								}}
 							>
-								Ctrl+C
+								^C
 							</button>
 						)}
 						<button
 							type="button"
-							className={`ds-btn is-sm ${HIT}`}
+							className="d-term-btn"
+							aria-label={copied ? "Copied" : "Copy"}
 							title="Copy terminal output"
 							onClick={() => void copyBuffer()}
 						>
@@ -695,13 +689,11 @@ function TerminalDrawerImpl({
 							) : (
 								<CopyIcon aria-hidden="true" />
 							)}
-							<span className={mobile ? "sr-only" : undefined}>
-								{copied ? "Copied" : "Copy"}
-							</span>
 						</button>
 						<button
 							type="button"
-							className={`ds-btn is-sm ${HIT}`}
+							className="d-term-btn"
+							aria-label="Clear"
 							title="Clear terminal screen"
 							onClick={() => {
 								vtRef.current.clear();
@@ -709,14 +701,13 @@ function TerminalDrawerImpl({
 								focusInput();
 							}}
 						>
-							<Trash2Icon aria-hidden="true" />
-							<span className={mobile ? "sr-only" : undefined}>Clear</span>
+							<EraserIcon aria-hidden="true" />
 						</button>
 					</>
 				)}
 				<button
 					type="button"
-					className={`ds-btn is-sm is-icon ${HIT}`}
+					className="d-term-btn"
 					aria-label="Close terminal"
 					title="Close terminal"
 					onClick={onClose ?? closeTerminalDrawer}
@@ -815,17 +806,12 @@ function TerminalDrawerImpl({
 					}}
 				/>
 				{errorText ? (
-					<div
-						className="m-1 flex flex-wrap items-center gap-2.5 text-[var(--ds-danger-text)] bg-[var(--ds-danger-soft)] px-3 py-2.5 rounded-[var(--ds-radius-md)] font-sans text-[length:var(--ds-text-secondary)]"
-						role="alert"
-					>
-						<span className="flex-1 min-w-0 [overflow-wrap:anywhere]">
-							{errorText}
-						</span>
+					<div className="d-term-note is-error" role="alert">
+						<span>{errorText}</span>
 						{!expectedPid && mode === "attach" && (
 							<button
 								type="button"
-								className={`ds-btn is-primary is-sm ${HIT}`}
+								className="d-term-action"
 								onClick={() => switchMode("shell")}
 							>
 								Switch to Shell
@@ -833,7 +819,7 @@ function TerminalDrawerImpl({
 						)}
 						<button
 							type="button"
-							className={`ds-btn is-sm ${HIT}`}
+							className="d-term-action"
 							title="Retry opening terminal"
 							onClick={() => setRetry((n) => n + 1)}
 						>
@@ -843,10 +829,7 @@ function TerminalDrawerImpl({
 				) : (
 					<>
 						{waiting && (
-							<p
-								className="m-0 pb-1 flex items-center gap-2 font-sans text-[length:var(--ds-text-secondary)]"
-								role="status"
-							>
+							<p className="d-term-note" role="status">
 								{!proveAsk.value && (status === "connecting" || !attached) && (
 									<span className="spinner" aria-hidden="true" />
 								)}
@@ -863,11 +846,11 @@ function TerminalDrawerImpl({
 							))}
 						</div>
 						{status === "exited" && (
-							<p className="m-0 pt-2 flex flex-wrap items-center gap-2.5 font-sans text-[length:var(--ds-text-secondary)]">
+							<p className="d-term-note">
 								{attached ? "The terminal closed." : "The shell ended."}
 								<button
 									type="button"
-									className={`ds-btn is-sm ${HIT}`}
+									className="d-term-action"
 									onClick={() => setRetry((n) => n + 1)}
 								>
 									Open again
@@ -882,14 +865,12 @@ function TerminalDrawerImpl({
 					className="d-term-keys"
 					role="toolbar"
 					aria-label="Terminal keys"
-					data-hscroll
 					// Keep the focus in the input, so the phone keyboard stays open.
 					onMouseDown={(e) => e.preventDefault()}
 				>
 					{mobile && (
 						<button
 							type="button"
-							className={`ds-btn is-sm ${KEY}${ctrlArmed ? " is-primary" : ""}`}
 							aria-pressed={ctrlArmed}
 							disabled={status !== "live"}
 							onClick={() => {
@@ -904,7 +885,6 @@ function TerminalDrawerImpl({
 						<button
 							key={k.label}
 							type="button"
-							className={`ds-btn is-sm ${KEY}`}
 							aria-label={k.title}
 							disabled={status !== "live"}
 							onClick={() => {
@@ -912,7 +892,7 @@ function TerminalDrawerImpl({
 								focusInput();
 							}}
 						>
-							{k.label}
+							{k.icon ? <k.icon aria-hidden="true" /> : k.label}
 						</button>
 					))}
 				</div>

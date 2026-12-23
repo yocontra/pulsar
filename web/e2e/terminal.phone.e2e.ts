@@ -91,3 +91,34 @@ test("phone terminal shows each step until the shell has output", async ({
 	await expect(term.getByRole("alert")).toContainText("connection");
 	await expect(term.getByRole("button", { name: "Reconnect" })).toBeVisible();
 });
+
+test("phone terminal keys fit in one row, above the keyboard", async ({
+	page,
+	request,
+}) => {
+	await page.setViewportSize({ width: 375, height: 700 });
+	const term = await openTerminal(page, request);
+	await expect(term.getByRole("log")).toContainText("pulsar terminal ready");
+	await page.evaluate(() => {
+		document.documentElement.style.setProperty("--vvh", "400px");
+		document.documentElement.toggleAttribute("data-vv", true);
+	});
+	const keys = term.getByRole("toolbar", { name: "Terminal keys" });
+	await expect
+		.poll(async () => {
+			const b = (await keys.boundingBox())!;
+			return Math.round(b.y + b.height);
+		})
+		.toBe(400);
+	const boxes = await keys.getByRole("button").evaluateAll((els) =>
+		els.map((el) => {
+			const r = el.getBoundingClientRect();
+			return { left: r.left, right: r.right, top: r.top, height: r.height };
+		}),
+	);
+	expect(boxes).toHaveLength(9);
+	expect(new Set(boxes.map((b) => Math.round(b.top))).size).toBe(1);
+	expect(Math.min(...boxes.map((b) => b.left))).toBeGreaterThanOrEqual(0);
+	expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(375);
+	expect(Math.max(...boxes.map((b) => b.height))).toBeLessThanOrEqual(36);
+});
