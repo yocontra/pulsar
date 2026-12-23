@@ -1,8 +1,8 @@
 import { ArrowRightLeftIcon } from "lucide-react";
 import { harnessName } from "../../ds/index.ts";
+import { openHandoff } from "../../session/handoff.ts";
 import { useAgentUsage } from "../../usage/data.ts";
 import { blockingLimit, resetText } from "../limits/text.ts";
-import { openHandoff } from "./model.ts";
 import "../limits/limits.css";
 
 export default function LimitNudge({

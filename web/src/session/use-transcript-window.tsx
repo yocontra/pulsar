@@ -39,7 +39,7 @@ export function useTranscriptWindow(
 		let target: HTMLElement | null = null;
 		let visibility: IntersectionObserver | undefined;
 		let addedTabIndex = false;
-		void import("../features/search/reveal.ts")
+		void import("./reveal.ts")
 			.then(({ reveal }) => reveal(root, id, anchor, abort.signal))
 			.then((el) => {
 				if (abort.signal.aborted) return;

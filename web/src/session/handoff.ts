@@ -1,12 +1,12 @@
-import { redactSecrets } from "../../../../src/search/redact.ts";
-import type { AgentRow } from "../../api/types.ts";
-import { navigate } from "../../lib/router.ts";
+import { redactSecrets } from "../../../src/search/redact.ts";
+import type { AgentRow } from "../api/types.ts";
+import { navigate } from "../lib/router.ts";
 import {
 	readJsonStorage,
 	readStorage,
 	writeJsonStorage,
 	writeStorage,
-} from "../../lib/storage.ts";
+} from "../lib/storage.ts";
 
 export function conversation(id: string, event?: string) {
 	return {

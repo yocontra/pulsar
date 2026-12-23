@@ -257,7 +257,7 @@ Recommended: recapture the phone variants with `html { font-size: 17px }` forced
 ### PF-26: Usage: the source line reads as a contradiction, the info button is 18 px, the legend is far away
 - Screen: usage / phone / all
 - Severity: P2
-- Evidence: `shots/phone-light/usage.png` ("$245.62" then "35 sessions · API estimate · Cost unavailable · Local inference"); `web/src/usage/UsageView.tsx:135-142`, `:506-515` (button `p-0.5` around a 14 px icon), `web/src/usage/UsagePhone.tsx:288-324` (chart, then filters, then limits, then the "By harness" list that explains the line colours)
+- Evidence: `shots/phone-light/usage.png` ("$245.62" then "35 sessions · API estimate · Cost unavailable · Local inference"); `web/src/features/usage/UsageView.tsx:135-142`, `:506-515` (button `p-0.5` around a 14 px icon), `web/src/features/usage/UsagePhone.tsx:288-324` (chart, then filters, then limits, then the "By harness" list that explains the line colours)
 - Problem: Under a dollar total the line says "Cost unavailable". It is a list of price sources, but it reads as a status. The only help is an "i" icon with an 18 x 18 px target. The chart shows three lines (one clear, two flat on the baseline) with no legend; the colour key is two sections lower.
 - Fix: Reword: "35 sessions · some usage has no price" with the whole line as the tap target (44 pt) opening the explanation. Add a compact legend under the chart title.
 - Owner: feature:usage
@@ -646,7 +646,7 @@ These features have no route in the capture set. All findings in this section ar
 | new | `web/src/features/launch/DraftPhone.tsx` | desktop `Draft` with a `mobile` flag | PF-14, PF-15, PF-16 |
 | changes | `web/src/changes/ChangesPage.tsx` | phone page, own header style | PF-04, PF-29 |
 
-Pages that are built for the phone and are in good shape overall: usage (`web/src/usage/UsagePhone.tsx`: real skeleton, grouped lists, sheets; only PF-01 and PF-26), diagnostics (`web/src/features/diagnostics/PhoneView.tsx`), file (`web/src/features/files/FilesPhone.tsx`), pr (`web/src/features/prreview/ReviewPhone.tsx`).
+Pages that are built for the phone and are in good shape overall: usage (`web/src/features/usage/UsagePhone.tsx`: real skeleton, grouped lists, sheets; only PF-01 and PF-26), diagnostics (`web/src/features/diagnostics/PhoneView.tsx`), file (`web/src/features/files/FilesPhone.tsx`), pr (`web/src/features/prreview/ReviewPhone.tsx`).
 
 ## Method notes
 

@@ -1,7 +1,7 @@
-import { keys } from "../../data/keys.ts";
-import type { TranscriptData } from "../../data/patch.ts";
-import { fetchEarlierTranscript } from "../../data/queries.ts";
-import { queryClient } from "../../data/runtime.ts";
+import { keys } from "../data/keys.ts";
+import type { TranscriptData } from "../data/patch.ts";
+import { fetchEarlierTranscript } from "../data/queries.ts";
+import { queryClient } from "../data/runtime.ts";
 
 function held(agentId: string): TranscriptData | undefined {
 	return queryClient.getQueryData<TranscriptData>(keys.transcript(agentId));

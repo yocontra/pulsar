@@ -329,10 +329,12 @@ export default defineConfig({
 									// Two small modules that the phone shell and its lazy pages
 									// share, as one chunk: apart they are two requests on the
 									// phone's first route.
+									// confirm-stop.ts (the phone's stop confirmation) is here too:
+									// as a lazy chunk of its own it is one more file in dist/web.
 									{
 										name: "phone-shared",
 										test: (id) =>
-											/\/web\/src\/(mobile-ui\/text-size\.ts|mobile\/nav-actions\.ts)$/.test(
+											/\/web\/src\/(mobile-ui\/text-size\.ts|mobile\/nav-actions\.ts|components\/confirm-stop\.ts)$/.test(
 												id,
 											),
 									},

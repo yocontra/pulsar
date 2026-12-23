@@ -54,7 +54,7 @@ import {
 	loadHandoff,
 	recordHandoff,
 	saveHandoff,
-} from "../handoff/model.ts";
+} from "../../session/handoff.ts";
 import { ModeSwitch } from "./ModeSwitch.tsx";
 import { consumeDraftSeed } from "./open.ts";
 import { Picker, type PickerOption } from "./Picker.tsx";

@@ -1,4 +1,5 @@
 import { SquarePenIcon } from "lucide-react";
+import { lazy as reactLazy } from "react";
 import { lazy } from "../../lib/lazy.tsx";
 import {
 	registerCommand,
@@ -38,6 +39,11 @@ registerSlot("sidebar.header", {
 registerSlot("home.fab", {
 	id: "launch.new",
 	component: observer(() => (can("launch") ? <PhoneFab /> : null)),
+});
+
+registerSlot("session.resume", {
+	id: "launch.resume",
+	component: reactLazy(() => import("./ResumeSession.tsx")),
 });
 
 registerDualPage(

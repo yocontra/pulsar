@@ -8,13 +8,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
+import { clearHighlight, highlight, reveal } from "../../session/reveal.ts";
 import {
 	findSessionMessages,
 	type MessageHit,
 	queryWords,
 	searchable,
 } from "./api.ts";
-import { clearHighlight, highlight, reveal } from "./reveal.ts";
 import { closeFind, type FindState, find, openFind } from "./state.ts";
 import "./search.css";
 

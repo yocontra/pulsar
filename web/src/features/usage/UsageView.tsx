@@ -1,6 +1,6 @@
 import { ChartColumnIcon, InfoIcon } from "lucide-react";
 import { useEffect, useMemo } from "react";
-import type { UsagePeriod, UsageReport, UsageRow } from "../api/types.ts";
+import type { UsagePeriod, UsageReport, UsageRow } from "../../api/types.ts";
 import {
 	AgentAvatar,
 	EmptyState,
@@ -10,16 +10,19 @@ import {
 	SectionHeader,
 	SegmentedControl,
 	Select,
-} from "../ds/index.ts";
-import { Skeleton, SkeletonText } from "../ds/ui/skeleton.tsx";
-import Limits from "../features/limits/Limits.tsx";
+} from "../../ds/index.ts";
+import { Skeleton, SkeletonText } from "../../ds/ui/skeleton.tsx";
 import {
 	breakdownItems,
 	harnessSubtitle,
 	useUsageMetrics,
 	useUsagePage,
-} from "./data.ts";
-import { ModelSheet, PricesSheet, type SheetFrame } from "./ModelSheet.tsx";
+} from "../../usage/data.ts";
+import {
+	ModelSheet,
+	PricesSheet,
+	type SheetFrame,
+} from "../../usage/ModelSheet.tsx";
 import {
 	axisMoney,
 	bucketLabel,
@@ -36,9 +39,10 @@ import {
 	PERIODS,
 	percent,
 	usageSummary,
-} from "./model.ts";
-import { seriesColor, UsageChart } from "./UsageChart.tsx";
-import "./usage.css";
+} from "../../usage/model.ts";
+import { seriesColor, UsageChart } from "../../usage/UsageChart.tsx";
+import Limits from "../limits/Limits.tsx";
+import "../../usage/usage.css";
 
 const USAGE_BODY =
 	"flex flex-col gap-6 px-4 pt-5 pb-8 overflow-y-auto min-h-0 transition-opacity duration-[var(--ds-dur)] ease-out";

@@ -4,11 +4,6 @@ import type { AgentRow } from "../api/types.ts";
 import { PromptInline, promptCallId } from "../approval/PromptInline.tsx";
 import { Composer } from "../components/Composer.tsx";
 import { useAgent, useLiveEvent, useTranscript } from "../data/index.ts";
-import {
-	conversation,
-	handoffLinks,
-	openHandoff,
-} from "../features/handoff/model.ts";
 import { Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -24,6 +19,7 @@ import {
 import { CodexPlan, useCodexPlan } from "./CodexPlan.tsx";
 import { CommandDraft } from "./CommandDraft.ts";
 import { ConversationView, TranscriptSkeleton } from "./ConversationView.tsx";
+import { conversation, handoffLinks, openHandoff } from "./handoff.ts";
 import { Transcript, type TranscriptProps } from "./Transcript.tsx";
 import {
 	ConversationLoadError,
@@ -33,11 +29,6 @@ import { useSessionNotice } from "./use-session-notice.ts";
 import { useTranscriptWindow } from "./use-transcript-window.tsx";
 
 const TerminalCard = lazy(() => import("../approval/TerminalCard.tsx"));
-const VoiceReplyControls = lazy(() =>
-	import("../features/voice/voice.tsx").then((m) => ({
-		default: m.VoiceReplyControls,
-	})),
-);
 
 function SessionViewImpl({
 	id,
@@ -253,7 +244,8 @@ function SessionViewImpl({
 					header={
 						hasSpeech ? (
 							<Suspense fallback={null}>
-								<VoiceReplyControls
+								<Slot
+									name="session.voice"
 									events={events}
 									streamingIds={streaming}
 									agentId={agent.id}
@@ -267,10 +259,6 @@ function SessionViewImpl({
 		</section>
 	);
 }
-
-const ResumeSession = lazy(
-	() => import("../features/launch/ResumeSession.tsx"),
-);
 
 function ArchivedSession({
 	agent,
@@ -293,7 +281,7 @@ function ArchivedSession({
 				))}
 				{agent.capabilities?.resume && (
 					<Suspense fallback={null}>
-						<ResumeSession agent={agent} mobile={mobile} />
+						<Slot name="session.resume" agent={agent} mobile={mobile} />
 					</Suspense>
 				)}
 			</div>

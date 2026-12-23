@@ -14,10 +14,10 @@ const none = () => <></>;
 const { desktop: UsageDesktop } = registerDualPage(
 	"usage",
 	() =>
-		import("../../usage/UsageView.tsx").then((m) => ({
+		import("./UsageView.tsx").then((m) => ({
 			default: m.UsageDesktop,
 		})),
-	() => import("../../usage/UsagePhone.tsx"),
+	() => import("./UsagePhone.tsx"),
 );
 const AgentUsage = lazy<{ agentId: string }>(
 	() => import("../../usage/AgentUsage.tsx"),

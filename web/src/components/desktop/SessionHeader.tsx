@@ -28,7 +28,6 @@ import {
 	StatusBadge,
 } from "../../ds/index.ts";
 import { withKeys } from "../../ds/ui/kbd.tsx";
-import { openHandoff } from "../../features/handoff/model.ts";
 import { fileRoute } from "../../lib/file-links.ts";
 import {
 	age,
@@ -48,6 +47,7 @@ import {
 	toggleTerminalDrawer,
 } from "../../lib/splits.ts";
 import { can, offlineView } from "../../lib/store.ts";
+import { openHandoff } from "../../session/handoff.ts";
 import { ExtLink } from "../ExtLink.tsx";
 import { Btn } from "../ui/kit.tsx";
 import { StopConfirm } from "./StopConfirm.tsx";

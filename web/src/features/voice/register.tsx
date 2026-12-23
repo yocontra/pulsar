@@ -1,6 +1,10 @@
-import type { ComponentType } from "react";
+import { type ComponentType, lazy as reactLazy } from "react";
 import { lazy } from "../../lib/lazy.tsx";
-import { type ComposerSlotProps, registerSlot } from "../../lib/registry.tsx";
+import {
+	type ComposerSlotProps,
+	registerSlot,
+	type SlotProps,
+} from "../../lib/registry.tsx";
 
 const Mic = lazy<ComposerSlotProps>(
 	() =>
@@ -9,6 +13,15 @@ const Mic = lazy<ComposerSlotProps>(
 		})),
 	() => <></>,
 );
+
+registerSlot("session.voice", {
+	id: "voice.reply",
+	component: reactLazy<ComponentType<SlotProps["session.voice"]>>(() =>
+		import("./voice.tsx").then((m) => ({
+			default: m.VoiceReplyControls,
+		})),
+	),
+});
 
 if (
 	typeof window !== "undefined" &&

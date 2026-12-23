@@ -31,11 +31,6 @@ import type { PageProps } from "../../lib/registry.tsx";
 import { back, hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { approvalItem, can, showToast } from "../../lib/store.ts";
-import { BUCKET_TONE, bucketOf } from "../broadcast-results/summary.ts";
-import { reviewRoute } from "../catch-up/navigation.ts";
-import { newNonce } from "../launch/state.ts";
-import { useLimits } from "../limits/model.ts";
-import { handoffBody, handoffParts, noteOf } from "./message.ts";
 import {
 	conversation,
 	type HandoffSource,
@@ -43,7 +38,12 @@ import {
 	recordHandoff,
 	sameWorkspace,
 	saveHandoff,
-} from "./model.ts";
+} from "../../session/handoff.ts";
+import { BUCKET_TONE, bucketOf } from "../broadcast-results/summary.ts";
+import { reviewRoute } from "../catch-up/navigation.ts";
+import { newNonce } from "../launch/state.ts";
+import { useLimits } from "../limits/model.ts";
+import { handoffBody, handoffParts, noteOf } from "./message.ts";
 
 type Attempt = {
 	id: string;

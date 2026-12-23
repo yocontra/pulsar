@@ -3,6 +3,7 @@ import type {
 	AgentRow,
 	MessageSearchResponse,
 	SubagentRow,
+	TranscriptEvent,
 } from "../api/types.ts";
 import type { ComposerDraft } from "./composer-draft.ts";
 import { type Route, registerPageName } from "./hash.ts";
@@ -52,6 +53,13 @@ export interface SlotProps {
 	"archive.header": { agent: AgentRow; mobile: boolean };
 	"subagent.header": { agent: SubagentRow; mobile: boolean };
 	"session.archive": { agent: AgentRow };
+	"session.resume": { agent: AgentRow; mobile: boolean };
+	"session.voice": {
+		events: readonly TranscriptEvent[];
+		streamingIds: ReadonlySet<string>;
+		agentId: string;
+		loaded: boolean;
+	};
 	"composer.left": ComposerSlotProps;
 	"composer.right": ComposerSlotProps;
 	"composer.end": ComposerSlotProps;
@@ -74,6 +82,8 @@ const slots: { [K in SlotName]: Registry<SlotEntry<K>> } = {
 	"archive.header": new Registry(),
 	"subagent.header": new Registry(),
 	"session.archive": new Registry(),
+	"session.resume": new Registry(),
+	"session.voice": new Registry(),
 	"composer.left": new Registry(),
 	"composer.right": new Registry(),
 	"composer.top": new Registry(),

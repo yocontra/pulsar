@@ -29,10 +29,12 @@ export const SubagentStop = observer(function SubagentStop({
 	useEffect(() => {
 		if (!mobile || !confirming) return;
 		const abort = new AbortController();
-		void import("../mobile/actions.ts").then(async ({ confirmStop }) => {
-			await confirmStop(confirming, abort.signal);
-			if (!abort.signal.aborted) setTarget(null);
-		});
+		void import("../components/confirm-stop.ts").then(
+			async ({ confirmStop }) => {
+				await confirmStop(confirming, abort.signal);
+				if (!abort.signal.aborted) setTarget(null);
+			},
+		);
 		return () => abort.abort();
 	}, [mobile, confirming]);
 	if (!available) return null;
