@@ -2,8 +2,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { boundedCommands } from "../command-choices.ts";
 import type { CommandEntry } from "../http/wire.ts";
-import { projectDirs, skillFilesIn } from "../service/catalog-files.ts";
 import { antigravityCommands } from "./antigravity-commands.ts";
+import { projectDirs, skillFilesIn } from "./catalog-files.ts";
 
 type LocalSkill = CommandEntry & { path: string };
 type Command = {

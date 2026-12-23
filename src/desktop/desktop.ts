@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { ensureStateDir, stateDir } from "../paths.ts";
+import { confirm } from "../setup-kit/confirm.ts";
+import { loadState, saveDeclined } from "../setup-kit/state.ts";
 import {
 	candidates,
 	desktopAudience,
@@ -23,8 +25,6 @@ import {
 	verifyApp,
 	version,
 } from "./desktop-install.ts";
-import { loadState, saveDeclined } from "./state.ts";
-import { confirm } from "./steps.ts";
 
 const config = z.object({
 	host: z.string(),

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { setupDesktop } from "../src/setup/desktop.ts";
+import { setupDesktop } from "../src/desktop/desktop.ts";
 import {
 	candidates,
 	desktopAudience,
 	exclusive,
 	viewer,
-} from "../src/setup/desktop-access.ts";
+} from "../src/desktop/desktop-access.ts";
 
 const host = ["100.80.0.1", "fd7a:115c:a1e0::1"];
 const trusted = ["100.80.0.2", "fd7a:115c:a1e0::2"];

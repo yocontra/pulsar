@@ -15,8 +15,7 @@ import {
 	type SetupContext,
 	skillFor,
 	type Undo,
-} from "../setup/actions.ts";
-import { claudeLimitsAction } from "../setup/claude-limits.ts";
+} from "../setup-kit/actions.ts";
 import {
 	editJson,
 	exists,
@@ -25,7 +24,7 @@ import {
 	runCli,
 	tryCli,
 	which,
-} from "../setup/files.ts";
+} from "../setup-kit/files.ts";
 import { isPane, panePid as panePidOf, sendKeys } from "../tmux.ts";
 import { claudeTurnFailed } from "../transcripts/turn-outcome.ts";
 import { type Agent, type AgentStatus, deliverNow } from "../types.ts";
@@ -47,6 +46,7 @@ import {
 	readClaudeSession as readClaudeSessionAsync,
 } from "./claude-ident.ts";
 import { classifyClaude, decideClaude } from "./claude-interactions.ts";
+import { claudeLimitsAction } from "./claude-limits-setup.ts";
 import {
 	claudeSessionDir,
 	claudeSubagentStamp,

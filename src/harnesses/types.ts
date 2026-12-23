@@ -5,7 +5,7 @@ import type {
 	SubagentKind,
 	SubagentState,
 } from "../http/wire.ts";
-import type { Action, SetupContext } from "../setup/actions.ts";
+import type { Action, SetupContext } from "../setup-kit/actions.ts";
 import type {
 	NoticeColor,
 	ParseState,

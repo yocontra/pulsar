@@ -5,11 +5,11 @@ import {
 	type HarnessManifest,
 	type McpConfig,
 } from "../harness-catalog/catalog.ts";
-import { jsonAction, mcpCommand } from "../setup/actions.ts";
-import { withAntigravityWake } from "../setup/antigravity.ts";
-import { exists, getPath, readJsonc, which } from "../setup/files.ts";
+import { jsonAction, mcpCommand } from "../setup-kit/actions.ts";
+import { exists, getPath, readJsonc, which } from "../setup-kit/files.ts";
 import type { Agent } from "../types.ts";
 import { antigravity } from "./antigravity.ts";
+import { withAntigravityWake } from "./antigravity-setup.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { identFor } from "./ident.ts";

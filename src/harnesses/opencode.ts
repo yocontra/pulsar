@@ -8,8 +8,8 @@ import {
 	type ProcessInfo,
 	processSnapshot,
 } from "../processes.ts";
-import { jsonAction, skillFor } from "../setup/actions.ts";
-import { exists, getPath, readJsonc, which } from "../setup/files.ts";
+import { jsonAction, skillFor } from "../setup-kit/actions.ts";
+import { exists, getPath, readJsonc, which } from "../setup-kit/files.ts";
 import { type Agent, deliverNow, isFolderGuess } from "../types.ts";
 import { headAsync, statAsync } from "../util.ts";
 import { listOpencodeSubagents } from "./more-subagents.ts";

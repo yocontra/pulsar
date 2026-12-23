@@ -1,4 +1,4 @@
-import { type JsoncParser, useJsonc } from "./files.ts";
+import { type JsoncParser, useJsonc } from "../setup-kit/files.ts";
 
 export async function loadJsonc(): Promise<void> {
 	let m: JsoncParser & { default?: JsoncParser };

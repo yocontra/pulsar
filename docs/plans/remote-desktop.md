@@ -15,7 +15,7 @@ After the mesh step, offer this once on each supported host, including an alread
 
 Explain the actual viewer's capabilities before confirmation, including any clipboard, file transfer and audio access. Do not imply an app or display selection limits the power of keyboard and pointer input. Recommend a separate OS account for shared workstations. Sharing an agent, room or project never grants desktop access. The owner selects the policy independently on every machine.
 
-An explicit local owner choice is required. An unattended run, ordinary upgrade, `--yes`, or agent request cannot enable or widen access. Dry runs only show the proposed steps. Record a decline using [setup state](../../src/setup/state.ts). Offer a way back through `pulsar setup --desktop` and **Settings → This machine → Remote desktop**. Widening access requires independent confirmation on the host. Settings can always request an immediate stop.
+An explicit local owner choice is required. An unattended run, ordinary upgrade, `--yes`, or agent request cannot enable or widen access. Dry runs only show the proposed steps. Record a decline using [setup state](../../src/setup-kit/state.ts). Offer a way back through `pulsar setup --desktop` and **Settings → This machine → Remote desktop**. Widening access requires independent confirmation on the host. Settings can always request an immediate stop.
 
 ## Security check before implementation
 

@@ -6,8 +6,6 @@ import { parseArgs } from "node:util";
 import { CLIENTS } from "../harnesses/index.ts";
 import { meshIsOn } from "../net/config.ts";
 import { installRoot } from "../paths.ts";
-import { style as s } from "../style.ts";
-import { VERSION } from "../version.ts";
 import {
 	type Action,
 	isCurrent,
@@ -16,7 +14,21 @@ import {
 	skillNames,
 	type Undo,
 	undoAction,
-} from "./actions.ts";
+} from "../setup-kit/actions.ts";
+import {
+	binDir,
+	shimIsCurrent,
+	shimPath,
+	writeShim,
+} from "../setup-kit/shim.ts";
+import {
+	loadState,
+	type SetupState,
+	saveState,
+	stateFile,
+} from "../setup-kit/state.ts";
+import { style as s } from "../style.ts";
+import { VERSION } from "../version.ts";
 import { buildIsCurrent, installBuild } from "./build.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { MESH_ON_FLAGS, meshOnOptions } from "./mesh-cli.ts";
@@ -26,8 +38,6 @@ import {
 	tilde,
 	withDaemonClient,
 } from "./shared.ts";
-import { binDir, shimIsCurrent, shimPath, writeShim } from "./shim.ts";
-import { loadState, type SetupState, saveState, stateFile } from "./state.ts";
 import {
 	confirm,
 	runSetupStep,
@@ -90,12 +100,14 @@ async function uninstall(yes: boolean, dryRun: boolean) {
 	if (dryRun) return 0;
 	const run = async () => {
 		try {
-			await (await import("./desktop.ts")).disableDesktop();
+			await (await import("../desktop/desktop.ts")).disableDesktop();
 		} catch (e) {
 			console.log(`  ${s.sym.warn} ${s.harness("desktop")} ${s.warn(err(e))}`);
 		}
 		try {
-			(await import("./claude-limits.ts")).configureClaudeLimits(true, false);
+			(
+				await import("../harnesses/claude-limits-setup.ts")
+			).configureClaudeLimits(true, false);
 		} catch (e) {
 			console.log(`  ${s.sym.warn} ${s.harness("claude")} ${s.warn(err(e))}`);
 		}
@@ -201,12 +213,11 @@ export async function runSetup(argv: string[]): Promise<number> {
 		return 0;
 	}
 	if (values["claude-limits"])
-		return (await import("./claude-limits.ts")).configureClaudeLimits(
-			!!values.uninstall,
-			!!values["dry-run"],
-		);
+		return (
+			await import("../harnesses/claude-limits-setup.ts")
+		).configureClaudeLimits(!!values.uninstall, !!values["dry-run"]);
 	if (values.desktop)
-		return (await import("./desktop.ts")).setupDesktop(
+		return (await import("../desktop/desktop.ts")).setupDesktop(
 			true,
 			!!values.yes,
 			!!values["dry-run"],
@@ -557,7 +568,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	if (meshWasOn && !meshPlanned) {
 		const { offerProveHuman } = await import("./prove.ts");
 		await offerProveHuman({ yes: Boolean(values.yes), prove: false });
-		await (await import("./desktop.ts")).setupDesktop(
+		await (await import("../desktop/desktop.ts")).setupDesktop(
 			false,
 			!!values.yes,
 			false,
@@ -584,7 +595,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		confirmed: true,
 	});
 	if (!mesh)
-		await (await import("./desktop.ts")).setupDesktop(
+		await (await import("../desktop/desktop.ts")).setupDesktop(
 			false,
 			!!values.yes,
 			false,

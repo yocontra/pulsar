@@ -24,16 +24,16 @@ const ENTRIES = [
 
 /** Runtime-reachable modules that hold CLI-only code, and why that is safe. */
 const CLI_ONLY: Record<string, string> = {
-	"setup/state.ts":
+	"setup-kit/state.ts":
 		"Setup preferences and undo records read by setup and mesh CLI commands only",
-	"setup/files.ts":
+	"setup-kit/files.ts":
 		"drivers' `setup` sections (detect, configured, plan): run by `pulsar setup` and doctor only",
-	"setup/actions.ts": "setup plans and undo records: `pulsar setup` only",
-	"setup/fingerprint.ts":
-		"folder hashes for setup's read-only checks: `pulsar setup` only (via setup/actions.ts)",
-	"setup/shim.ts":
-		"the `pulsar` command shim: setup and `--uninstall` only (via setup/actions.ts)",
-	"setup/claude-limits.ts":
+	"setup-kit/actions.ts": "setup plans and undo records: `pulsar setup` only",
+	"setup-kit/fingerprint.ts":
+		"folder hashes for setup's read-only checks: `pulsar setup` only (via setup-kit/actions.ts)",
+	"setup-kit/shim.ts":
+		"the `pulsar` command shim: setup and `--uninstall` only (via setup-kit/actions.ts)",
+	"harnesses/claude-limits-setup.ts":
 		"Claude statusLine setup action and `--claude-limits`: `pulsar setup` only (via harnesses/claude.ts)",
 	"setup/service.ts":
 		"install, remove and status run from `pulsar setup` and doctor; the daemon calls only serviceInstalledAsync and startService, which are async",

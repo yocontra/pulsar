@@ -22,6 +22,10 @@ import { platformCommand } from "../win-command-sync.ts";
 export type JsoncParser = typeof import("jsonc-parser/lib/esm/main.js");
 let jsonc: JsoncParser | null = null;
 
+const HOME = homedir();
+
+export const tilde = (path: string): string => path.replace(HOME, "~");
+
 // launchd omits user install directories from the service PATH.
 export function harnessPath(home = homedir()) {
 	return [

@@ -1,17 +1,6 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-	ANTIGRAVITY_APPROVAL_HOOK_GROUP,
-	ANTIGRAVITY_APPROVAL_HOOK_MARKER,
-	ANTIGRAVITY_HOOK_TIMEOUT_SECONDS,
-	antigravityHookCommand,
-	antigravityHookPath,
-	ANTIGRAVITY_HOOK_EVENTS as EVENTS,
-	ANTIGRAVITY_HOOK_GROUP as GROUP,
-	ANTIGRAVITY_HOOK_MARKER as MARKER,
-} from "../harnesses/antigravity-hook-config.ts";
-import type { HarnessDriver } from "../harnesses/types.ts";
-import {
 	type Action,
 	jsonArrayItemsAction,
 	namedHookIsCurrent,
@@ -20,8 +9,19 @@ import {
 	skillFor,
 	updateNamedHook,
 	updateNamedToolHook,
-} from "./actions.ts";
-import { getPath, readJsonc } from "./files.ts";
+} from "../setup-kit/actions.ts";
+import { getPath, readJsonc } from "../setup-kit/files.ts";
+import {
+	ANTIGRAVITY_APPROVAL_HOOK_GROUP,
+	ANTIGRAVITY_APPROVAL_HOOK_MARKER,
+	ANTIGRAVITY_HOOK_TIMEOUT_SECONDS,
+	antigravityHookCommand,
+	antigravityHookPath,
+	ANTIGRAVITY_HOOK_EVENTS as EVENTS,
+	ANTIGRAVITY_HOOK_GROUP as GROUP,
+	ANTIGRAVITY_HOOK_MARKER as MARKER,
+} from "./antigravity-hook-config.ts";
+import type { HarnessDriver } from "./types.ts";
 
 const AG = ANTIGRAVITY_APPROVAL_HOOK_GROUP;
 const AM = ANTIGRAVITY_APPROVAL_HOOK_MARKER;

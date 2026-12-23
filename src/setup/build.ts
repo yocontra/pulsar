@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { buildRetention } from "../paths.ts";
-import { dirFingerprint } from "./fingerprint.ts";
+import { dirFingerprint } from "../setup-kit/fingerprint.ts";
 
 export { dirFingerprint };
 

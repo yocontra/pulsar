@@ -433,7 +433,7 @@ export const antigravityIdent: HarnessIdent = {
 	},
 	async onSessionReady({ sessionId }) {
 		if (!sessionId || !hasEnvRoot(sessionId)) return;
-		const { startNativeWake } = await import("../native-wake.ts");
+		const { startNativeWake } = await import("./native-wake.ts");
 		await startNativeWake("antigravity", sessionId, undefined, true);
 	},
 	async identify({ pid, sessionId, cwd, env }) {

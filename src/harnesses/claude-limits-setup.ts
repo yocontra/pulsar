@@ -1,10 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { configDir } from "../harnesses/claude-ident.ts";
-import type { Action } from "./actions.ts";
-import { editJson, getPath, readJsonc } from "./files.ts";
-import { tilde } from "./shared.ts";
-import { shimPath } from "./shim.ts";
+import type { Action } from "../setup-kit/actions.ts";
+import { editJson, getPath, readJsonc, tilde } from "../setup-kit/files.ts";
+import { shimPath } from "../setup-kit/shim.ts";
+import { configDir } from "./claude-ident.ts";
 
 export function claudeLimitsCommand(bin = shimPath()): string {
 	const quoted = `'${bin.replaceAll("'", "'\\''")}'`;

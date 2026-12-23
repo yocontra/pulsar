@@ -300,7 +300,7 @@ One change in `src/setup/`.
 
 - **Trigger:** Run `pulsar setup --uninstall --yes` while `~/.claude/settings.json` has a JSON syntax error: `configureClaudeLimits(true, false)` calls `readJsonc(file, true)`, which throws "Invalid JSON in ...". A throw from `disableDesktop()` has the same effect.
 - **Impact:** The two calls are outside any try/catch, so `run()` rejects before the service, the recorded undos, the install root and `setup.json` are removed. Each later step is wrapped to tolerate failure, so the uninstall is blocked by an unrelated file.
-- **Referee:** `configureClaudeLimits(true, false)` calls `readJsonc(file, true)` at src/setup/claude-limits.ts:55, which throws on a parse error (src/setup/files.ts:110; an absent file is safe), and the call at index.ts:93 is outside any try/catch, while each later step tolerates failure. A throw there rejects `run()` before the service removal, the undo loop and both `rmSync` calls. The `disableDesktop()` half is not proven (`rm` uses `force`), but a throw from `stopDesktop` would have the same effect.
+- **Referee:** `configureClaudeLimits(true, false)` calls `readJsonc(file, true)` at src/harnesses/claude-limits-setup.ts:55, which throws on a parse error (src/setup-kit/files.ts:110; an absent file is safe), and the call at index.ts:93 is outside any try/catch, while each later step tolerates failure. A throw there rejects `run()` before the service removal, the undo loop and both `rmSync` calls. The `disableDesktop()` half is not proven (`rm` uses `force`), but a throw from `stopDesktop` would have the same effect.
 - **Fix:** Wrap each of the two calls in the same try/catch-and-warn pattern as the later steps.
 - **Proof:** a regression test in test/setup.test.ts
 
@@ -381,7 +381,7 @@ Owned by `docs/plans/performance.md` fix 5, which changes the same lines. That f
 
 ### 27. BUG-015: Frontmatter parser drops `key: value` lines in CRLF files
 
-**BUG-015** (Low, confirmed, Data issues) `src/service/catalog-files.ts:13-16`
+**BUG-015** (Low, confirmed, Data issues) `src/harnesses/catalog-files.ts:13-16`
 
 - **Trigger:** A SKILL.md or command .md saved with CRLF line endings, for example `---\r\nname: deploy\r\ndescription: Ship it\r\nuser-invocable: false\r\n---\r\n`. The text is split on "\n" only, each line keeps a trailing "\r", and `(.*)$` cannot match because `.` does not match "\r" and `$` (no `m` flag) only matches at the end of the string.
 - **Impact:** `frontmatter()` returns `{}` for such files (verified in node: the regex returns null for `"user-invocable: false\r"`). `skillFile()` then lists a skill that the author marked `user-invocable: false`, ignores `disable-model-invocation`, uses the folder name in place of `name`, and shows an empty description and no argument hint; `commandsIn()` loses `description` and `argument-hint` the same way.

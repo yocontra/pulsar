@@ -34,7 +34,7 @@ import type {
 } from "../http/wire.ts";
 import { execLsof, processSnapshot } from "../processes.ts";
 import { fail } from "../rpc.ts";
-import { getPath } from "../setup/files.ts";
+import { getPath } from "../setup-kit/files.ts";
 import type { Store } from "../store.ts";
 import { capture, newSession, panePid, type TmuxOptions } from "../tmux.ts";
 import type { Agent, ReceiptState } from "../types.ts";

@@ -15,7 +15,7 @@ import {
 	readJson,
 	skillFile,
 	skillFilesIn,
-} from "../service/catalog-files.ts";
+} from "./catalog-files.ts";
 
 type Skill = CommandEntry & { path: string; manifestPath?: string };
 type Scope = "user" | "project";

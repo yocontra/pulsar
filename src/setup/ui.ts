@@ -1,5 +1,5 @@
+import type { Action, ActionKind } from "../setup-kit/actions.ts";
 import { style as s } from "../style.ts";
-import type { Action, ActionKind } from "./actions.ts";
 
 const LABEL: Record<ActionKind, [string, string]> = {
 	mcp: ["MCP server", "MCP servers"],

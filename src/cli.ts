@@ -133,7 +133,7 @@ function tailAction(action: string): string {
 async function runAcps(rest: string[]) {
 	const { ACP_PROVIDERS } = await import("./harness-catalog/acp-catalog.ts");
 	if (rest.length === 1 && rest[0] === "--list") {
-		const { which } = await import("./setup/files.ts");
+		const { which } = await import("./setup-kit/files.ts");
 		if (style.enabled) {
 			for (const line of style.columns(
 				ACP_PROVIDERS.map((p) => {
@@ -262,12 +262,12 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 	},
 	worker: async (r) => {
 		if (r.length === 1 && r[0] === "desktop-guard" && process.send) {
-			await (await import("./setup/desktop.ts")).guardDesktop();
+			await (await import("./desktop/desktop.ts")).guardDesktop();
 			return;
 		}
 		if (r.length !== 1 || r[0] !== "native-wake" || !process.send)
 			throw new Error("This worker requires a Pulsar session connection.");
-		await (await import("./native-wake.ts")).runNativeWakeWorker();
+		await (await import("./harnesses/native-wake.ts")).runNativeWakeWorker();
 	},
 	mcp: async () => (await import("./mcp.ts")).runMcp(),
 	daemon: async (r) => {
@@ -824,7 +824,7 @@ async function main(argv: string[]) {
 			if (!process.env.ANTIGRAVITY_LS_ADDRESS) return;
 			try {
 				const ok = await withOperatorClient(async () =>
-					(await import("./native-wake.ts")).startNativeWake(
+					(await import("./harnesses/native-wake.ts")).startNativeWake(
 						"antigravity",
 						process.env.ANTIGRAVITY_CONVERSATION_ID ?? null,
 						undefined,

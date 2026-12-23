@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { cliUndo, piPackageIsCurrent } from "../setup/actions.ts";
+import { cliUndo, piPackageIsCurrent } from "../setup-kit/actions.ts";
 import {
 	exists,
 	listDir,
@@ -8,7 +8,7 @@ import {
 	runCli,
 	tryCli,
 	which,
-} from "../setup/files.ts";
+} from "../setup-kit/files.ts";
 import { piTurnFailed } from "../transcripts/turn-outcome.ts";
 import { verifyPiChildTranscript } from "./pi-child-transcript.ts";
 import { piAgentDir } from "./pi-paths.ts";
