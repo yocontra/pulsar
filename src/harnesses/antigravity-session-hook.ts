@@ -1,5 +1,4 @@
 import { DaemonClient } from "../client.ts";
-import { startNativeWake } from "../native-wake.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import {
 	ANTIGRAVITY_HOOK_TIMEOUT_SECONDS,
@@ -12,6 +11,7 @@ import {
 	antigravityRootMismatch,
 	validHookSession,
 } from "./antigravity-wake.ts";
+import { startNativeWake } from "./native-wake.ts";
 
 type HookOutput = {
 	injectSteps?: Array<{ userMessage: string }>;

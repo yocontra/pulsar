@@ -11,8 +11,8 @@ import {
 	harnessIds,
 	PSEUDO_HARNESSES,
 } from "../src/harnesses/index.ts";
-import type { Action, SetupContext } from "../src/setup/actions.ts";
 import { loadJsonc } from "../src/setup/jsonc.ts";
+import type { Action, SetupContext } from "../src/setup-kit/actions.ts";
 import type { Agent } from "../src/types.ts";
 
 let realHome: string | undefined;

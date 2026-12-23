@@ -18,11 +18,11 @@ import type { DiagFacts, DiagHarness } from "../http/wire.ts";
 import { envPort } from "../net/config.ts";
 import type { LagStats } from "../service/jobs.ts";
 import type { PoolMachine } from "../service/pool.ts";
+import { getPath, readJsonc, which } from "../setup-kit/files.ts";
 import { style } from "../style.ts";
 import type { AppStatus } from "../types.ts";
 import { newer } from "../util.ts";
 import { VERSION } from "../version.ts";
-import { getPath, readJsonc, which } from "./files.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { appWaitingLine, type MeshFacts } from "./mesh-doctor.ts";
 import { APPROVAL_HOOKS, withDaemonClient } from "./shared.ts";
@@ -257,7 +257,7 @@ async function doctorChecks(
 		return facts;
 	}
 	checks.group = "daemon";
-	const desktop = await import("./desktop.ts");
+	const desktop = await import("../desktop/desktop.ts");
 	if (await desktop.configured()) {
 		const state = await desktop.desktopState();
 		if (state.canOpen) ok(`Desktop: ${state.message}`);
@@ -425,7 +425,7 @@ async function doctorChecks(
 			ANTIGRAVITY_ALLOW_RULES,
 			antigravitySettingsPath,
 			installedAntigravityApprovalHook,
-		} = await import("./antigravity.ts");
+		} = await import("../harnesses/antigravity-setup.ts");
 		const hookFile = antigravityHookPath();
 		const hooksGroup = getPath(readJsonc(hookFile), [ANTIGRAVITY_HOOK_GROUP]);
 		const commands: string[] = [];
@@ -502,7 +502,7 @@ async function doctorChecks(
 	}
 
 	checks.group = "daemon";
-	const { shimStatus } = await import("./shim.ts");
+	const { shimStatus } = await import("../setup-kit/shim.ts");
 	const operatorPath = commandPath(opts.json === true, paths?.path ?? null);
 	if (operatorPath === null)
 		note(

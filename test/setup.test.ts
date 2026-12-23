@@ -276,7 +276,8 @@ describe("pulsar setup", () => {
 		);
 		writeFileSync(
 			join(cfg, "rules", "pulsar-wake.md"),
-			(await import("../src/setup/antigravity.ts")).PREVIOUS_WAKE_RULES[0],
+			(await import("../src/harnesses/antigravity-setup.ts"))
+				.PREVIOUS_WAKE_RULES[0],
 		);
 		const install = {
 			PULSAR_INSTALL_ROOT: join(agy, "install path with 'quote"),

@@ -1,7 +1,7 @@
 import { startAuthentication } from "@simplewebauthn/browser";
 import { ExternalLinkIcon, MonitorIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { DesktopState as State } from "../../../src/setup/desktop.ts";
+import type { DesktopState as State } from "../../../src/desktop/desktop.ts";
 import { ApiError, request } from "../api/client.ts";
 import { apiErrorText, confirmAction, StatusDot } from "../ds/index.ts";
 import { observer } from "../lib/signals.ts";

@@ -1,4 +1,3 @@
-import { fail } from "../../rpc.ts";
 import {
 	DesktopNotReady,
 	desktopRevision,
@@ -6,7 +5,8 @@ import {
 	openDesktop,
 	stopDesktop,
 	watchDesktop,
-} from "../../setup/desktop.ts";
+} from "../../desktop/desktop.ts";
+import { fail } from "../../rpc.ts";
 import {
 	type HttpRouteContext,
 	jsonBody,

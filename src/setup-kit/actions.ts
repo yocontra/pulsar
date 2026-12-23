@@ -11,9 +11,8 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { editJson, getPath, readJsonc, tryCli } from "./files.ts";
+import { editJson, getPath, readJsonc, tilde, tryCli } from "./files.ts";
 import { dirFingerprint } from "./fingerprint.ts";
-import { tilde } from "./shared.ts";
 import { removeShim } from "./shim.ts";
 
 export interface SetupContext {

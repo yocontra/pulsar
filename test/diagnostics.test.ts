@@ -30,8 +30,8 @@ import {
 	parseBinLines,
 	parseVersion,
 } from "../src/setup/doctor.ts";
-import { which } from "../src/setup/files.ts";
-import { shimStatus, writeShim } from "../src/setup/shim.ts";
+import { which } from "../src/setup-kit/files.ts";
+import { shimStatus, writeShim } from "../src/setup-kit/shim.ts";
 import { VERSION } from "../src/version.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
 

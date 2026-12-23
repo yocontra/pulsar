@@ -8,7 +8,7 @@ import {
 } from "../harnesses/opencode-api.ts";
 import type { LimitState } from "../http/wire.ts";
 import { freshProcessSnapshot } from "../processes.ts";
-import { harnessPath, which } from "../setup/files.ts";
+import { harnessPath, which } from "../setup-kit/files.ts";
 import { withReadOnlyDb } from "../sqlite.ts";
 import { parseJsonSafe } from "../util.ts";
 import { answeredKey, claudeWindow } from "./limits.ts";

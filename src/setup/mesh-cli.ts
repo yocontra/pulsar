@@ -3,14 +3,15 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { DaemonClient } from "../client.ts";
-import type { TlsFiles } from "../net/tls.ts";
-import { installRoot } from "../paths.ts";
-import { style } from "../style.ts";
-import { VERSION } from "../version.ts";
 import {
 	installedAntigravityApprovalHook,
 	removeAntigravityApprovalHook,
-} from "./antigravity.ts";
+} from "../harnesses/antigravity-setup.ts";
+import type { TlsFiles } from "../net/tls.ts";
+import { installRoot } from "../paths.ts";
+import { loadState, type SetupState, saveState } from "../setup-kit/state.ts";
+import { style } from "../style.ts";
+import { VERSION } from "../version.ts";
 import { loadJsonc } from "./jsonc.ts";
 import {
 	APPROVAL_HOOKS,
@@ -18,7 +19,6 @@ import {
 	recordUndo,
 	tilde,
 } from "./shared.ts";
-import { loadState, type SetupState, saveState } from "./state.ts";
 import {
 	claudeApprovalsStep,
 	confirm,

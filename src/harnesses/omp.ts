@@ -5,8 +5,14 @@ import {
 	jsonAction,
 	mcpCommand,
 	ompPluginIsCurrent,
-} from "../setup/actions.ts";
-import { exists, getPath, readJsonc, runCli, which } from "../setup/files.ts";
+} from "../setup-kit/actions.ts";
+import {
+	exists,
+	getPath,
+	readJsonc,
+	runCli,
+	which,
+} from "../setup-kit/files.ts";
 import { piTurnFailed } from "../transcripts/turn-outcome.ts";
 import {
 	listOmpSubagents,

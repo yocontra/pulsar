@@ -19,9 +19,9 @@ import { delimiter, join } from "node:path";
 import {
 	claudeLimitsAction,
 	configureClaudeLimits,
-} from "../src/setup/claude-limits.ts";
-import { harnessPath, which } from "../src/setup/files.ts";
+} from "../src/harnesses/claude-limits-setup.ts";
 import { loadJsonc } from "../src/setup/jsonc.ts";
+import { harnessPath, which } from "../src/setup-kit/files.ts";
 import { Store } from "../src/store.ts";
 import { captureClaudeStatus } from "../src/usage/claude-status.ts";
 import { Usage } from "../src/usage/index.ts";

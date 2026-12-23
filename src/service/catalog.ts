@@ -3,10 +3,6 @@ import { basename, join, relative, sep } from "node:path";
 import { exec } from "../exec.ts";
 import { antigravityCommands } from "../harnesses/antigravity-commands.ts";
 import { builtinsFor } from "../harnesses/builtins.ts";
-import type { ApiResult } from "../harnesses/opencode-api.ts";
-import type { CommandEntry, CommandSource } from "../http/wire.ts";
-import { which } from "../setup/files.ts";
-import type { Agent } from "../types.ts";
 import {
 	entries,
 	frontmatter,
@@ -15,9 +11,13 @@ import {
 	readJson,
 	readText,
 	skillFilesIn,
-} from "./catalog-files.ts";
+} from "../harnesses/catalog-files.ts";
+import type { ApiResult } from "../harnesses/opencode-api.ts";
+import type { CommandEntry, CommandSource } from "../http/wire.ts";
+import { which } from "../setup-kit/files.ts";
+import type { Agent } from "../types.ts";
 
-export { frontmatter } from "./catalog-files.ts";
+export { frontmatter } from "../harnesses/catalog-files.ts";
 
 import { defined } from "./util.ts";
 

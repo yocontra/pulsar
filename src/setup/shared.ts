@@ -1,12 +1,9 @@
-import { homedir } from "node:os";
 import { DaemonClient } from "../client.ts";
+import type { SetupContext, Undo } from "../setup-kit/actions.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import { VERSION } from "../version.ts";
-import type { SetupContext, Undo } from "./actions.ts";
 
-const HOME = homedir();
-
-export const tilde = (path: string): string => path.replace(HOME, "~");
+export { tilde } from "../setup-kit/files.ts";
 
 export const firstLine = (text: string): string =>
 	text.trim().split("\n")[0] ?? "";

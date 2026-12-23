@@ -1,7 +1,10 @@
 import { createInterface } from "node:readline/promises";
 import { meshIsOn } from "../net/config.ts";
+import type { SetupContext, Undo } from "../setup-kit/actions.ts";
+import { confirm } from "../setup-kit/confirm.ts";
 import { style } from "../style.ts";
-import type { SetupContext, Undo } from "./actions.ts";
+
+export { confirm };
 
 export interface StepContext {
 	yes: boolean;
@@ -110,27 +113,6 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 
 export const claudeApprovalsStep: SetupStep = approvalsStep(APPROVAL_HOOKS[0]!);
 export const SETUP_STEPS: SetupStep[] = [claudeApprovalsStep];
-
-export async function confirm(
-	question: string,
-	byDefault = true,
-): Promise<boolean> {
-	const rl = createInterface({ input: process.stdin, output: process.stdout });
-	try {
-		const answer = (
-			await rl.question(
-				`${style.bold(question)} ${style.dim(byDefault ? "[Y/n]" : "[y/N]")} `,
-			)
-		)
-			.trim()
-			.toLowerCase();
-		return answer === "" ? byDefault : answer === "y" || answer === "yes";
-	} catch {
-		return false;
-	} finally {
-		rl.close();
-	}
-}
 
 export function stepContext(
 	yes: boolean,

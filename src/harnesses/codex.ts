@@ -2,7 +2,7 @@ import { access, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { lazyCrypto } from "../lazy.ts";
 import { pidAlive } from "../processes.ts";
-import { type Action, cliUndo, skillFor } from "../setup/actions.ts";
+import { type Action, cliUndo, skillFor } from "../setup-kit/actions.ts";
 import {
 	exists,
 	runCli,
@@ -10,7 +10,7 @@ import {
 	tomlSection,
 	tryCli,
 	which,
-} from "../setup/files.ts";
+} from "../setup-kit/files.ts";
 import { withReadOnlyDb } from "../sqlite.ts";
 import { codexTurnFailed } from "../transcripts/turn-outcome.ts";
 import { MAX_BLOCK_SECONDS } from "../types.ts";

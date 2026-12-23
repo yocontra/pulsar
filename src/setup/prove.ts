@@ -59,7 +59,7 @@ export async function offerProveHuman(opts: {
 		return await withDaemonClient(async (client) => {
 			const existing = await listPasskeys(client);
 			if (!opts.prove && existing.length > 0) return false;
-			const { loadState, saveDeclined } = await import("./state.ts");
+			const { loadState, saveDeclined } = await import("../setup-kit/state.ts");
 			if (!opts.prove && loadState()?.declined?.includes("passkey"))
 				return false;
 			if (

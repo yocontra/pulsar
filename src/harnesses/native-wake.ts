@@ -1,11 +1,11 @@
 import { fork } from "node:child_process";
-import { DaemonClient } from "./client.ts";
+import { DaemonClient } from "../client.ts";
+import type { PublicAgent } from "../types.ts";
 import {
 	antigravityBinding,
 	type NativeBinding,
 	serveAntigravityWake,
-} from "./harnesses/antigravity-wake.ts";
-import type { PublicAgent } from "./types.ts";
+} from "./antigravity-wake.ts";
 
 function safeDisconnect() {
 	if (process.connected) {

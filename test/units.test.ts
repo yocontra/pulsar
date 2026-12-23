@@ -31,7 +31,7 @@ import {
 } from "../src/prs.ts";
 import { cleanRepoUrl, remoteWebUrl } from "../src/repo-url.ts";
 import { type Frame, readFrames } from "../src/rpc.ts";
-import { setTomlKey } from "../src/setup/files.ts";
+import { setTomlKey } from "../src/setup-kit/files.ts";
 import { Store } from "../src/store.ts";
 import type { Agent, Message, Receipt } from "../src/types.ts";
 import { restoreEnv } from "./helpers.ts";

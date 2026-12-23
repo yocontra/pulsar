@@ -23,7 +23,7 @@ import {
 	shimScript,
 	shimTarget,
 	writeShim,
-} from "../src/setup/shim.ts";
+} from "../src/setup-kit/shim.ts";
 import { platformCommand } from "../src/win-command-sync.ts";
 
 const dirs: string[] = [];

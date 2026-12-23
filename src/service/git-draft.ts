@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { harnessPath, which } from "../setup/files.ts";
+import { harnessPath, which } from "../setup-kit/files.ts";
 
 // Only allow fixed, non-interactive commands. Never pass a diff in argv or run in the repository.
 const commands = [

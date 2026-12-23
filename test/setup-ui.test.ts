@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOGO_SECONDS, logoFrame, logoMode } from "../src/setup/logo.ts";
-import { loadState, saveDeclined, saveState } from "../src/setup/state.ts";
 import { byClient, kindSummary, rows } from "../src/setup/ui.ts";
+import { loadState, saveDeclined, saveState } from "../src/setup-kit/state.ts";
 import { stripAnsi } from "../src/style.ts";
 
 const ESC = String.fromCharCode(27);
