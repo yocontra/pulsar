@@ -31,7 +31,13 @@ export async function startDaemon(opts: DaemonOptions = {}) {
 	process.env.PULSAR_HOME = home;
 	const cleanup = () => {
 		restoreEnv("PULSAR_HOME", previous);
-		rmSync(home, { recursive: true, force: true });
+		// Windows keeps the folder busy until each child process has closed.
+		rmSync(home, {
+			recursive: true,
+			force: true,
+			maxRetries: 20,
+			retryDelay: 50,
+		});
 	};
 	try {
 		const daemon = new Daemon({
