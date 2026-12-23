@@ -1,5 +1,6 @@
 import { CheckIcon, CopyIcon, Trash2Icon, XIcon } from "lucide-react";
 import {
+	type CSSProperties,
 	type KeyboardEvent,
 	memo,
 	useEffect,
@@ -9,6 +10,7 @@ import {
 } from "react";
 import "../features/splits/splits.css";
 import { ApiError, api, authHeaders } from "../api/client.ts";
+import { proveAsk } from "../api/prove-state.ts";
 import { readSseStream } from "../api/sse.ts";
 import {
 	API_BASE,
@@ -30,9 +32,11 @@ import {
 import { findAgent } from "../lib/store.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { ansiClass } from "../render/ansi.ts";
-import { VtScreen, type VtSpan } from "./vt.ts";
+import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 
-const RECONNECT = "Reconnect to see the current terminal prompt.";
+const RECONNECT =
+	"The connection to the terminal ended. Reconnect to open it again.";
+const SLOW_MS = 5000;
 // --ds-hit is 28 px on desktop and 44 px on the phone.
 const HIT = "min-h-[var(--ds-hit)] min-w-[var(--ds-hit)]";
 const KEY = "min-h-[max(40px,var(--ds-hit))] min-w-[max(40px,var(--ds-hit))]";
@@ -142,7 +146,12 @@ function keyToBytes(
 }
 
 function vtSpanClass(s: VtSpan): string | undefined {
-	const base = ansiClass(s);
+	const { fg, bg } = onBackground(s);
+	const base = ansiClass({
+		...s,
+		fg: fg && !s.cursor ? undefined : s.fg,
+		bg: bg && !s.cursor ? undefined : s.bg,
+	});
 	const parts: string[] = [];
 	if (base) parts.push(base);
 	if (s.inverse) parts.push("ansi-inv");
@@ -150,14 +159,35 @@ function vtSpanClass(s: VtSpan): string | undefined {
 	return parts.length ? parts.join(" ") : undefined;
 }
 
+function vtSpanStyle(s: VtSpan): CSSProperties | undefined {
+	if (s.cursor) return undefined;
+	const { fg, bg } = onBackground(s);
+	if (!fg && !bg) return undefined;
+	return s.inverse
+		? { ...(bg && { color: bg }), ...(fg && { backgroundColor: fg }) }
+		: { ...(fg && { color: fg }), ...(bg && { backgroundColor: bg }) };
+}
+
+// Prompt themes use symbols from special fonts (Powerline, Nerd Fonts) in the
+// private-use area. Without the font each one is an empty box, so draw the
+// separators with block characters and leave the other symbols blank.
+const PROMPT_SYMBOLS: Record<string, string> = {
+	"\ue0b0": "\u258c",
+	"\ue0b1": "\u2502",
+	"\ue0b2": "\u2590",
+	"\ue0b3": "\u2502",
+};
+const promptText = (text: string) =>
+	text.replace(/[\ue000-\uf8ff]/g, (ch) => PROMPT_SYMBOLS[ch] ?? " ");
+
 const TermLine = memo(function TermLine({ spans }: { spans: VtSpan[] }) {
 	return (
 		<div>
 			{spans.length === 0
 				? "\u00a0"
 				: spans.map((s, j) => (
-						<span key={j} className={vtSpanClass(s)}>
-							{s.text}
+						<span key={j} className={vtSpanClass(s)} style={vtSpanStyle(s)}>
+							{promptText(s.text)}
 						</span>
 					))}
 		</div>
@@ -170,10 +200,13 @@ function TerminalDrawerImpl({
 	nonce,
 	expectedPid,
 	mobile = false,
+	onMode,
 	onClose,
 }: {
 	expectedPid?: number;
 	mobile?: boolean;
+	/** Changes the mode where the desktop drawer state is not used. */
+	onMode?: (mode: TerminalMode) => void;
 	onClose?: () => void;
 	agentId: string;
 	mode: TerminalMode;
@@ -184,6 +217,7 @@ function TerminalDrawerImpl({
 	const [status, setStatus] = useState<
 		"connecting" | "live" | "exited" | "error"
 	>("connecting");
+	const [slow, setSlow] = useState(false);
 	const [errorText, setErrorText] = useState<string | null>(null);
 	const [exitCode, setExitCode] = useState<number | null>(null);
 	const [copied, setCopied] = useState(false);
@@ -215,6 +249,8 @@ function TerminalDrawerImpl({
 
 	const agent = findAgent(agentId);
 	const hasTmux = Boolean(agent?.tmux);
+	const switchMode =
+		onMode ?? ((m: TerminalMode) => openTerminalDrawer(agentId, m));
 	const showModeToggle = !expectedPid && (hasTmux || mode === "attach");
 
 	const scheduleRender = () => {
@@ -504,6 +540,37 @@ function TerminalDrawerImpl({
 					{ label: "Enter", title: "Enter", seq: "\r" },
 				];
 
+	const waiting =
+		status === "connecting" || (status === "live" && !vtRef.current.hasText());
+	useEffect(() => {
+		setSlow(false);
+		if (!waiting) return;
+		const t = setTimeout(() => setSlow(true), SLOW_MS);
+		return () => clearTimeout(t);
+	}, [waiting, status]);
+	const attached = mode === "attach";
+	const waitText = proveAsk.value
+		? "Confirm it's you to open the terminal."
+		: status === "connecting"
+			? slow
+				? "Still opening the terminal. The machine is slow to answer."
+				: "Opening the terminal…"
+			: attached
+				? "Connected. The terminal has no output yet."
+				: slow
+					? "Still starting the shell. Your shell startup files can take some seconds."
+					: "Starting the shell…";
+	const state =
+		status === "exited"
+			? null
+			: status === "error"
+				? { text: "Not connected", tone: "ds-tone-danger" }
+				: status === "connecting"
+					? { text: "Opening", tone: "" }
+					: waiting && !attached
+						? { text: "Starting", tone: "" }
+						: { text: "Connected", tone: "ds-tone-ok" };
+
 	const renderedLines = vtRef.current.renderLines(status === "live");
 
 	return (
@@ -551,7 +618,7 @@ function TerminalDrawerImpl({
 									className={`ds-btn is-ghost is-sm ${HIT}${mode === m ? " is-active" : ""}`}
 									aria-pressed={mode === m}
 									title={title}
-									onClick={() => openTerminalDrawer(agentId, m)}
+									onClick={() => switchMode(m)}
 								>
 									{label}
 								</button>
@@ -585,6 +652,11 @@ function TerminalDrawerImpl({
 				{!mobile && (
 					<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
 						{dims.cols}×{dims.rows}
+					</span>
+				)}
+				{state && (
+					<span className={`ds-pill whitespace-nowrap flex-none ${state.tone}`}>
+						{state.text}
 					</span>
 				)}
 				{status === "exited" && exitCode !== null && (
@@ -652,10 +724,13 @@ function TerminalDrawerImpl({
 					<XIcon aria-hidden="true" />
 				</button>
 			</div>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the click only moves the focus to the text input, which the keyboard can reach. */}
 			<div
 				className="d-term-screen"
 				ref={screenRef}
-				onPointerUp={() => !window.getSelection()?.toString() && focusInput()}
+				// Not on pointerup: after a tap the browser sends a mousedown that takes
+				// the focus away again, and the phone keyboard closes.
+				onClick={() => !window.getSelection()?.toString() && focusInput()}
 			>
 				<span
 					ref={measureRef}
@@ -751,7 +826,7 @@ function TerminalDrawerImpl({
 							<button
 								type="button"
 								className={`ds-btn is-primary is-sm ${HIT}`}
-								onClick={() => openTerminalDrawer(agentId, "shell")}
+								onClick={() => switchMode("shell")}
 							>
 								Switch to Shell
 							</button>
@@ -760,23 +835,22 @@ function TerminalDrawerImpl({
 							type="button"
 							className={`ds-btn is-sm ${HIT}`}
 							title="Retry opening terminal"
-							onClick={() =>
-								expectedPid || mobile
-									? setRetry((n) => n + 1)
-									: openTerminalDrawer(agentId, mode)
-							}
+							onClick={() => setRetry((n) => n + 1)}
 						>
-							Retry
+							{errorText === RECONNECT ? "Reconnect" : "Retry"}
 						</button>
 					</div>
 				) : (
 					<>
-						{status === "connecting" && (
+						{waiting && (
 							<p
-								className="m-0 pb-1 font-sans text-[length:var(--ds-text-secondary)] opacity-75"
+								className="m-0 pb-1 flex items-center gap-2 font-sans text-[length:var(--ds-text-secondary)]"
 								role="status"
 							>
-								Connecting to terminal…
+								{!proveAsk.value && (status === "connecting" || !attached) && (
+									<span className="spinner" aria-hidden="true" />
+								)}
+								{waitText}
 							</p>
 						)}
 						<div
@@ -788,6 +862,18 @@ function TerminalDrawerImpl({
 								<TermLine key={line.id} spans={line.spans} />
 							))}
 						</div>
+						{status === "exited" && (
+							<p className="m-0 pt-2 flex flex-wrap items-center gap-2.5 font-sans text-[length:var(--ds-text-secondary)]">
+								{attached ? "The terminal closed." : "The shell ended."}
+								<button
+									type="button"
+									className={`ds-btn is-sm ${HIT}`}
+									onClick={() => setRetry((n) => n + 1)}
+								>
+									Open again
+								</button>
+							</p>
+						)}
 					</>
 				)}
 			</div>
@@ -797,6 +883,8 @@ function TerminalDrawerImpl({
 					role="toolbar"
 					aria-label="Terminal keys"
 					data-hscroll
+					// Keep the focus in the input, so the phone keyboard stays open.
+					onMouseDown={(e) => e.preventDefault()}
 				>
 					{mobile && (
 						<button

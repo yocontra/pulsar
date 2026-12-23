@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { VtScreen } from "../src/terminal/vt.ts";
+import { cssColor, VtScreen } from "../src/terminal/vt.ts";
 
 describe("VtScreen", () => {
 	test("handles CR, LF, backspace, tab stops, and auto-wrap", () => {
@@ -99,7 +99,7 @@ describe("VtScreen", () => {
 		expect(vt.cursorCol).toBe(8);
 	});
 
-	test("handles SGR 16-color, attributes, 256-color, truecolor, and inverse without inline styles", () => {
+	test("handles SGR 16-color, attributes, 256-color, truecolor, and inverse", () => {
 		const vt = new VtScreen(40, 5);
 		vt.write(
 			"\x1b[32;1mhi\x1b[0m \x1b[38;5;196mred\x1b[0m \x1b[38;2;0;255;0mgrn\x1b[0m \x1b[7minv\x1b[27m",
@@ -111,8 +111,9 @@ describe("VtScreen", () => {
 		const inv = line.spans.find((s) => s.text === "inv");
 
 		expect(hi).toMatchObject({ fg: 2, bold: true });
-		expect(red?.fg).toBe(9);
-		expect(grn?.fg).toBe(10);
+		expect(cssColor(red?.fg)).toBe("#ff0000");
+		expect(cssColor(grn?.fg)).toBe("#00ff00");
+		expect(cssColor(hi?.fg)).toBeUndefined();
 		expect(inv?.inverse).toBe(true);
 	});
 

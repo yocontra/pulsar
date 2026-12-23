@@ -15,7 +15,7 @@ export function PromptTerminal({ agent }: { agent: AttentionItem["agent"] }) {
 
 	if (open) {
 		return (
-			<Suspense fallback={<p>Connecting to terminal…</p>}>
+			<Suspense fallback={<p>Opening the terminal…</p>}>
 				<Terminal
 					key={agent.id}
 					agentId={agent.id}

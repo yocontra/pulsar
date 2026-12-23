@@ -363,6 +363,7 @@ function AgentPageImpl({ id }: { id: string }) {
 	const [checkpointsOpen, setCheckpointsOpen] = useState(false);
 	const [termOpen, setTermOpen] = useState(false);
 	const [termNonce, setTermNonce] = useState(0);
+	const [termMode, setTermMode] = useState<"attach" | "shell" | null>(null);
 	const live = useAgent(id);
 	const a = live.data ?? findAgent(id);
 	// No agent and the read failed: the page shows why, so the bar offers no
@@ -370,6 +371,7 @@ function AgentPageImpl({ id }: { id: string }) {
 	const missing = !a && live.isError;
 	const openMobileTerminal = () => {
 		setTermNonce((n) => n + 1);
+		setTermMode(null);
 		setTermOpen(true);
 	};
 	const messageMenu = useMessageMenu(
@@ -460,13 +462,14 @@ function AgentPageImpl({ id }: { id: string }) {
 					<Suspense
 						fallback={
 							<p className="p-4 text-[var(--ds-term-text)]">
-								Connecting to terminal…
+								Opening the terminal…
 							</p>
 						}
 					>
 						<TerminalDrawer
 							agentId={a.id}
-							mode={a.tmux ? "attach" : "shell"}
+							mode={termMode ?? (a.tmux ? "attach" : "shell")}
+							onMode={setTermMode}
 							nonce={termNonce}
 							mobile
 							onClose={() => setTermOpen(false)}

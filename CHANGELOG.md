@@ -35,6 +35,10 @@
 
 ### Fixed
 
+- The terminal on the phone takes what you type. A tap opened the keyboard and then took the focus away at once, so no key reached the shell. The Attach and Shell buttons and "Switch to Shell" now also work on the phone.
+- The terminal shows what it is doing: confirm it's you, opening, starting the shell, slow start, connected, ended, or not connected, each with the next step. Before, the screen was blank while the shell started.
+- The terminal shows the true colors of your prompt instead of the nearest of 16 colors, and prompt symbols that need a special font are no longer empty boxes.
+- A terminal for a folder that does not exist anymore says so, and the shell uses UTF-8 when Pulsar runs as a service.
 - "Mark all read" and "Mark project read" in Updates now read every update of each agent. Before, an agent with more than one unread update kept its next update in the list.
 - On the phone, a drag from the left edge of an agent or subagent page goes back. A sideways drag in the conversation still does not move the page.
 - At larger text sizes the phone composer shows the full mode, model and delivery values, and lists line up with the search field above them.

@@ -44,58 +44,65 @@ interface ScreenBuffer {
 const ESC = "\u001b";
 const BEL = "\u0007";
 
-// Standard 16-color ANSI reference RGBs so 256-color and 24-bit RGB SGR codes
-// preserve hue/brightness when mapped onto Pulsar's .ansi-fg-0 .. .ansi-fg-15 classes.
-const ANSI_PALETTE: readonly (readonly [number, number, number])[] = [
-	[0, 0, 0],
-	[194, 54, 33],
-	[37, 188, 36],
-	[173, 173, 39],
-	[73, 46, 225],
-	[211, 56, 211],
-	[51, 187, 200],
-	[203, 204, 205],
-	[129, 131, 131],
-	[252, 57, 31],
-	[49, 231, 34],
-	[234, 236, 35],
-	[88, 51, 255],
-	[249, 53, 248],
-	[20, 240, 240],
-	[255, 255, 255],
-];
-
 const CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const;
 
-function quantizeRgb(r: number, g: number, b: number): number {
-	let bestIdx = 7;
-	let bestDist = Infinity;
-	for (let i = 0; i < ANSI_PALETTE.length; i++) {
-		const [pr, pg, pb] = ANSI_PALETTE[i]!;
-		const dr = r - pr;
-		const dg = g - pg;
-		const db = b - pb;
-		const dist = dr * dr + dg * dg + db * db;
-		if (dist < bestDist) {
-			bestDist = dist;
-			bestIdx = i;
-		}
-	}
-	return bestIdx;
-}
+/** Colors from 0 to 15 are palette classes. A larger number is RGB with this bit. */
+const RGB = 0x1000000;
 
-function quantize256(n: number): number {
+const byte = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+
+const rgbColor = (r: number, g: number, b: number): number =>
+	RGB | (byte(r) << 16) | (byte(g) << 8) | byte(b);
+
+function color256(n: number): number {
 	if (!Number.isFinite(n) || n < 0) return 7;
 	if (n < 16) return n;
 	if (n < 232) {
 		const idx = n - 16;
-		const r = CUBE_LEVELS[Math.floor(idx / 36) % 6]!;
-		const g = CUBE_LEVELS[Math.floor(idx / 6) % 6]!;
-		const b = CUBE_LEVELS[idx % 6]!;
-		return quantizeRgb(r, g, b);
+		return rgbColor(
+			CUBE_LEVELS[Math.floor(idx / 36) % 6]!,
+			CUBE_LEVELS[Math.floor(idx / 6) % 6]!,
+			CUBE_LEVELS[idx % 6]!,
+		);
 	}
 	const gray = 8 + Math.min(23, n - 232) * 10;
-	return quantizeRgb(gray, gray, gray);
+	return rgbColor(gray, gray, gray);
+}
+
+// The colors that a program expects for 0 to 15 when it draws text on them.
+const PALETTE = [
+	"#15171c",
+	"#c2453a",
+	"#4fa35a",
+	"#c79a2e",
+	"#3f7fd6",
+	"#a65bc0",
+	"#3aa3b0",
+	"#c9ccd3",
+	"#6b6f78",
+	"#ff8a80",
+	"#8fdc97",
+	"#f0cf6b",
+	"#82b4ff",
+	"#d9a2ee",
+	"#7fdbe6",
+	"#ffffff",
+];
+
+/** The colors of text on a colored background, such as a prompt segment. */
+export function onBackground(s: VtSpan): { fg?: string; bg?: string } {
+	const css = (c: number | undefined) =>
+		c === undefined ? undefined : (cssColor(c) ?? PALETTE[c]);
+	return s.bg === undefined && !(s.inverse && s.fg !== undefined)
+		? { fg: cssColor(s.fg) }
+		: { fg: css(s.fg), bg: css(s.bg) };
+}
+
+/** The CSS color of an RGB cell, or undefined for a palette color. */
+export function cssColor(c: number | undefined): string | undefined {
+	return c !== undefined && c >= RGB
+		? `#${(c - RGB).toString(16).padStart(6, "0")}`
+		: undefined;
 }
 
 const blankCell = (): Cell => ({ ch: " " });
@@ -758,14 +765,14 @@ export class VtScreen {
 				if (head === 38 || head === 48) {
 					const target = head === 38 ? "fg" : "bg";
 					if (sub[1] === 5 && sub[2] !== undefined) {
-						this.attr = { ...this.attr, [target]: quantize256(sub[2]) };
+						this.attr = { ...this.attr, [target]: color256(sub[2]) };
 					} else if (sub[1] === 2) {
 						// Handle both 38:2:r:g:b and 38:2:colorspace:r:g:b forms.
 						const offset = sub.length >= 6 ? 3 : 2;
 						const r = sub[offset] ?? 0;
 						const g = sub[offset + 1] ?? 0;
 						const bl = sub[offset + 2] ?? 0;
-						this.attr = { ...this.attr, [target]: quantizeRgb(r, g, bl) };
+						this.attr = { ...this.attr, [target]: rgbColor(r, g, bl) };
 					}
 					continue;
 				}
@@ -794,14 +801,14 @@ export class VtScreen {
 				if (mode === 5) {
 					const n = Number(tokens[i + 2]);
 					if (Number.isFinite(n)) {
-						this.attr = { ...this.attr, [target]: quantize256(n) };
+						this.attr = { ...this.attr, [target]: color256(n) };
 					}
 					i += 2;
 				} else if (mode === 2) {
 					const r = Number(tokens[i + 2]) || 0;
 					const g = Number(tokens[i + 3]) || 0;
 					const bl = Number(tokens[i + 4]) || 0;
-					this.attr = { ...this.attr, [target]: quantizeRgb(r, g, bl) };
+					this.attr = { ...this.attr, [target]: rgbColor(r, g, bl) };
 					i += 4;
 				}
 			}
@@ -878,6 +885,14 @@ export class VtScreen {
 			}
 		}
 		return spans;
+	}
+
+	/** True when a program wrote something that the user can see. */
+	hasText(): boolean {
+		const b = this.active;
+		return (
+			b.scrollback.length > 0 || b.grid.some((row) => trimmedRowLength(row) > 0)
+		);
 	}
 
 	plainText(): string {

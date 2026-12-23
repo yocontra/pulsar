@@ -278,7 +278,7 @@ describe("Integrated PTY terminals & attach metadata", () => {
 				mode: "attach",
 				expectedPid: expectedPid + 1,
 			}),
-		).rejects.toThrow("original terminal");
+		).rejects.toThrow("does not run in that terminal anymore");
 		const { terminal: prompt } = await rig.service.openTerminal(
 			user,
 			agent.id,
@@ -452,11 +452,15 @@ describe("Integrated PTY terminals & attach metadata", () => {
 			name: "pty-shell",
 			cwd: ws,
 		});
-		const { terminal } = await rig.service.openTerminal(user, agent.id, {
-			mode: "shell",
-			cols: 88,
-			rows: 26,
-		});
+		// Not the developer's shell: its startup files can take many seconds.
+		const login = process.env.SHELL;
+		process.env.SHELL = "/bin/sh";
+		const { terminal } = await rig.service
+			.openTerminal(user, agent.id, { mode: "shell", cols: 88, rows: 26 })
+			.finally(() => {
+				if (login === undefined) delete process.env.SHELL;
+				else process.env.SHELL = login;
+			});
 		const ac = new AbortController();
 		const waitOut = readSseUntil(
 			rig.service.streamTerminal(user, terminal.id, ac.signal),
@@ -479,5 +483,21 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		expect(out).toContain("IS_TTY=YES");
 		expect(out).toContain("SIZE=36 120");
 		await rig.service.closeTerminal(user, terminal.id);
+	});
+
+	test("a shell in a folder that is gone says so", async () => {
+		const ws = mkWs("pulsar-term-gone-");
+		const rig = createServiceRig({
+			service: { terminals: { useTmux: false } },
+		});
+		cleanups.push(rig.close);
+		const { agent } = rig.attachExtension({
+			sessionId: "s_gone",
+			name: "gone-shell",
+			cwd: join(ws, "gone"),
+		});
+		await expect(
+			rig.service.openTerminal(user, agent.id, { mode: "shell" }),
+		).rejects.toThrow(/does not exist anymore/);
 	});
 });

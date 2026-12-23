@@ -290,7 +290,9 @@ export class TerminalManager {
 			if (!rootPid)
 				fail(
 					"failed_precondition",
-					"The original terminal is unavailable or synchronized.",
+					pane && agent.pid === params.expectedPid && agent.status !== "gone"
+						? "The agent's tmux pane cannot take input now. It can be in scroll (copy) mode, synchronized with other panes, or closed. Leave that mode, then retry."
+						: "The agent does not run in that terminal anymore. Open the agent again, then retry.",
 				);
 			tmuxRootPid = rootPid;
 		}
@@ -536,12 +538,32 @@ export class TerminalManager {
 		cols: number,
 		rows: number,
 	) {
+		if (!(await stat(cwd).catch(() => null))?.isDirectory())
+			fail("failed_precondition", `The folder ${cwd} does not exist anymore.`);
 		const shell = defaultShell();
-		const env = {
+		const env: NodeJS.ProcessEnv = {
+			// A service has no locale, and then the shell cannot print UTF-8.
+			...(!process.env.LC_ALL &&
+				!process.env.LC_CTYPE && {
+					LANG: process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8",
+				}),
 			...process.env,
 			TERM: "xterm-256color",
 			COLORTERM: "truecolor",
 		};
+		// A daemon that was started by hand has the variables of that terminal. This
+		// shell is a different one, and startup files must not take it for iTerm.
+		for (const k of [
+			"ITERM_SESSION_ID",
+			"TERM_SESSION_ID",
+			"TERM_PROGRAM",
+			"TERM_PROGRAM_VERSION",
+			"LC_TERMINAL",
+			"LC_TERMINAL_VERSION",
+			"TMUX",
+			"TMUX_PANE",
+		])
+			delete env[k];
 		const pty = await spawnPtyShell({
 			shell,
 			cwd,

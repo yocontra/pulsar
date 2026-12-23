@@ -41,7 +41,7 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 			script: "web/e2e/real/daemon.ts",
 			portEnv: "PULSAR_REAL_PORT",
 			// Never a real Touch ID prompt from the test daemon (docs/presence.md).
-			env: { PULSAR_NATIVE_PRESENCE: "off" },
+			env: { PULSAR_NATIVE_PRESENCE: "off", SHELL: "/bin/sh" },
 			// Agents registered, control and TLS servers listening.
 			readyLine: "real daemon: app",
 			// Its control port vouches for the app port (e2e/infra.ts).
