@@ -74,7 +74,7 @@ test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple
 	await expect(page.locator(".transcript")).toBeVisible();
 	// WebKit reports an error when a page load stops an import.
 	await expect
-		.poll(() => scripts.size === 0 && Date.now() - lastScript > 500)
+		.poll(() => scripts.size === 0 && Date.now() - lastScript > 1_500)
 		.toBe(true);
 
 	await page.route(/\/ionic-lazy\./, () => new Promise(() => {}));

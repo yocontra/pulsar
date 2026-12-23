@@ -190,8 +190,15 @@ test.describe("interactions", () => {
 		await change(request, { action: "restore" });
 		await change(request, { action: "interaction", id, kind: "plan" });
 		const planCard = await open(page, id);
-		await planCard.getByRole("button", { name: "Keep planning…" }).click();
-		await planCard.getByLabel("Feedback for the agent").fill("Add a load test");
+		const feedback = planCard.getByLabel("Feedback for the agent");
+		// A live update can replace the card and close the form again.
+		await expect(async () => {
+			if (!(await feedback.isVisible()))
+				await planCard
+					.getByRole("button", { name: "Keep planning…" })
+					.click({ timeout: 2_000 });
+			await feedback.fill("Add a load test", { timeout: 2_000 });
+		}).toPass({ timeout: 15_000 });
 		await planCard.getByRole("button", { name: "Keep planning" }).click();
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/^Keep planning by You /,
