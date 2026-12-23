@@ -1,7 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { sha256hex } from "../canonical.ts";
-import { capture, paneOf, panePid, sendKeys } from "../tmux.ts";
+import { capture, panePid, sendKeys } from "../tmux.ts";
 import type { Agent } from "../types.ts";
+import { paneOf } from "./pane.ts";
 import { stripAnsi } from "./screens.ts";
 import type { ServerPrompt, ServerReply } from "./types.ts";
 

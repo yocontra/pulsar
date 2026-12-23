@@ -45,7 +45,7 @@ export interface FileState {
 }
 
 export type UsageHarness =
-	typeof import("../harnesses/catalog.ts").usageHarnesses[number];
+	typeof import("../harness-catalog/catalog.ts").usageHarnesses[number];
 
 const num = (v: unknown) =>
 	typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;

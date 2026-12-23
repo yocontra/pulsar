@@ -1,6 +1,6 @@
+import { HARNESSES } from "../harness-catalog/catalog.ts";
 import { type ProcessInfo, processTable } from "../processes.ts";
 import { antigravityIdent } from "./antigravity-ident.ts";
-import { HARNESSES } from "./catalog.ts";
 import { claudeIdent } from "./claude-ident.ts";
 import { codexIdent } from "./codex-ident.ts";
 import { opencodeIdent } from "./opencode-ident.ts";

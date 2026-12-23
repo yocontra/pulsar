@@ -1,8 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { capture, paneOf, sendKeys, writablePanePid } from "../tmux.ts";
+import { capture, sendKeys, writablePanePid } from "../tmux.ts";
 import type { Agent } from "../types.ts";
 import { tailAsync } from "../util.ts";
 import { codexThreadIds } from "./codex-ident.ts";
+import { paneOf } from "./pane.ts";
 import type { ServerPrompt, ServerReply } from "./types.ts";
 
 export type TerminalCommand = {

@@ -16,10 +16,10 @@ import { canonicalJson, sha256hex } from "../canonical.ts";
 import { bundledCliEntry } from "../client.ts";
 import { exec } from "../exec.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
-import { ACP_PROVIDERS } from "../harnesses/acp-catalog.ts";
+import { ACP_PROVIDERS } from "../harness-catalog/acp-catalog.ts";
+import { launchable } from "../harness-catalog/catalog.ts";
 import { validAcpModeId } from "../harnesses/acp-controls.ts";
 import { ACP_LAUNCH_AUTH_ENV } from "../harnesses/acp-identity.ts";
-import { launchable } from "../harnesses/catalog.ts";
 import { driverFor } from "../harnesses/index.ts";
 import { piAgentDir } from "../harnesses/pi-paths.ts";
 import type {

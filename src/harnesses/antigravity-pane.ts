@@ -2,7 +2,6 @@ import { freshProcessSnapshot } from "../processes.ts";
 import {
 	capture,
 	isPane,
-	paneOf,
 	panePid,
 	pasteText,
 	sendKeys,
@@ -14,6 +13,7 @@ import {
 	antigravityProcess,
 	nativeAntigravityProcess,
 } from "./antigravity-ident.ts";
+import { paneOf } from "./pane.ts";
 import { readScreen } from "./screens.ts";
 import type { DeliveryResult, InterruptOutcome } from "./types.ts";
 

@@ -1,10 +1,10 @@
-import { ownsSteering } from "../harnesses/acp-steer-receipt.ts";
 import type {
 	QueueActResult,
 	QueueItem,
 	QueueList,
 	QueueState,
 } from "../http/wire.ts";
+import { ownsSteering } from "../receipt-label.ts";
 import { fail, refuse } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent, Message, Receipt } from "../types.ts";

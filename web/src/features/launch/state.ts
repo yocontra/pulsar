@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { launchable } from "../../../../src/harnesses/catalog.ts";
+import { launchable } from "../../../../src/harness-catalog/catalog.ts";
 import { ApiError, api, ProveCancelled, request } from "../../api/client.ts";
 import type {
 	LaunchHarness,

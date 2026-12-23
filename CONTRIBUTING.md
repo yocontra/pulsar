@@ -40,8 +40,8 @@ The source runs directly with Node 22.13+ or Bun (`node src/cli.ts ls`). It uses
 
 ## Adding a harness
 
-1. For an ACP executable, add its ID, installed binary, fixed arguments and protocol source to `src/harnesses/acp-catalog.ts`. Pulsar derives managed launch choices, identity and display names from that entry. Regenerate the provider table with `bun scripts/acp-guide.ts` and test the installed executable.
-2. For an attached MCP client, add a manifest in `src/harnesses/catalog.ts`. A standard JSON stdio config uses the shared setup, detection and uninstall code. A native driver can also supply live discovery, delivery, controls or transcript reading through `HarnessDriver`. Keep native process and session identification in a lightweight identity module. The client process must not load the daemon implementation.
+1. For an ACP executable, add its ID, installed binary, fixed arguments and protocol source to `src/harness-catalog/acp-catalog.ts`. Pulsar derives managed launch choices, identity and display names from that entry. Regenerate the provider table with `bun scripts/acp-guide.ts` and test the installed executable.
+2. For an attached MCP client, add a manifest in `src/harness-catalog/catalog.ts`. A standard JSON stdio config uses the shared setup, detection and uninstall code. A native driver can also supply live discovery, delivery, controls or transcript reading through `HarnessDriver`. Keep native process and session identification in a lightweight identity module. The client process must not load the daemon implementation.
 3. Add the provider’s SVG symbol to `web/public/harness-marks.svg` using its catalog ID, or supply its mark in its web harness adapter. Run `bun run check`. `test/harnesses.test.ts` checks every driver against the contract.
 4. Describe any setup requirements or limits that affect users in [Harness controls](docs/adapters.md) or [ACP providers](docs/acp.md). Record the versions, test environment, and results in the pull request. Use the changelog for release history.
 
@@ -61,7 +61,7 @@ Put registrations in `web/src/features/<name>/register.tsx`. The app loads this 
 
 - **Actions that change a machine.** Register the handler with `service.acting.register` and call it through `service.acting.run`. For remote actions, the home machine verifies a passkey assertion for the operation, target, and parameters. The web client's `api.acting` handles the challenge. [Acting operations](src/service/acting.ts)
 - **Git.** Use `runGit` or `runGh` for noninteractive commands in the agent's worktree. Use `mode: "read"` for reads while an agent is working. [Git runner](src/git-write.ts)
-- **tmux.** Resolve a session's pane with `paneOf(agent)`. Use `sendKeys`, `capture`, and `panePid` to interact with that pane. [tmux integration](src/tmux.ts)
+- **tmux.** Resolve a session's pane with `paneOf(agent)` from [`src/harnesses/pane.ts`](src/harnesses/pane.ts). Use `sendKeys`, `capture`, and `panePid` to interact with that pane. [tmux integration](src/tmux.ts)
 - **Session status.** Subscribe to `agent:status` on `service.events` to observe transitions, including idle after the settle time. [Service events](src/service/events.ts)
 
 ## Checking memory use

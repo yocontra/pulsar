@@ -12,7 +12,7 @@ import {
 	clientErrorNote,
 } from "../diagnostics/client-errors.ts";
 import { exec } from "../exec.ts";
-import { ACP_PROVIDERS } from "../harnesses/acp-catalog.ts";
+import { ACP_PROVIDERS } from "../harness-catalog/acp-catalog.ts";
 import { CLIENTS } from "../harnesses/index.ts";
 import type { DiagFacts, DiagHarness } from "../http/wire.ts";
 import { envPort } from "../net/config.ts";

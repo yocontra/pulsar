@@ -11,8 +11,7 @@ import type {
 	ChangesSummary,
 	FileDiff,
 } from "../http/wire.ts";
-import { defined } from "../service/util.ts";
-import { BoundedMap } from "../util.ts";
+import { BoundedMap, defined } from "../util.ts";
 
 const MAX_FILES = 500;
 const MAX_KNOWN = 5000;

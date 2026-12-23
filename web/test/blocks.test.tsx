@@ -2,7 +2,7 @@ import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
-import { HARNESSES } from "../../src/harnesses/catalog.ts";
+import { HARNESSES } from "../../src/harness-catalog/catalog.ts";
 import { describeCall } from "../../src/transcripts/describe.ts";
 import { galleryEvents } from "../mock/blocks.ts";
 import { buildItems, type Item } from "../src/session/items.ts";

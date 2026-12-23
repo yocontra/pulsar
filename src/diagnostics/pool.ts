@@ -1,10 +1,34 @@
-import type { PoolDiagnostics } from "../federation/diagnostics.ts";
-import type { DiagnosticsReport, MachineDiagnostics } from "../http/wire.ts";
+import type {
+	DiagnosticsReport,
+	LocalDiagnostics,
+	MachineDiagnostics,
+} from "../http/wire.ts";
 import { fail } from "../rpc.ts";
-import type { Principal } from "../service/caller.ts";
+import type { Principal } from "../types.ts";
 import { VERSION } from "../version.ts";
 import { versionSkew } from "./checks.ts";
 import type { LocalDiagnosticsRunner } from "./local.ts";
+
+export interface RemoteDiagnosticsPeer {
+	machineId: string;
+	name: string;
+	helloVersion: string | null;
+	away: string | null;
+}
+
+export interface RemoteDiagnosticsRow extends RemoteDiagnosticsPeer {
+	report: LocalDiagnostics | null;
+	error: string | null;
+}
+
+export interface PoolDiagnostics {
+	peers(): RemoteDiagnosticsPeer[];
+	one(
+		machineId: string,
+		fresh: boolean,
+		as?: Principal,
+	): Promise<RemoteDiagnosticsRow | null>;
+}
 
 type Self = { id: string; name: string };
 

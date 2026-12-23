@@ -21,8 +21,7 @@ import type {
 } from "./http/wire.ts";
 import { githubSlug } from "./prs.ts";
 import { fail as rpcFail } from "./rpc.ts";
-import { defined } from "./service/util.ts";
-import { BoundedMap } from "./util.ts";
+import { BoundedMap, defined } from "./util.ts";
 
 const COMMIT_TIMEOUT_MS = 120_000;
 const PUSH_TIMEOUT_MS = 150_000;

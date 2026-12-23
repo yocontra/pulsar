@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { defined } from "../service/util.ts";
+import { defined } from "../util.ts";
 
 export type PresenceOutcome = "granted" | "denied" | "unavailable" | "timeout";
 

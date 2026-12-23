@@ -3,14 +3,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	capture,
-	isPane,
-	paneOf,
-	panePid,
-	pasteText,
-	sendKeys,
-} from "../src/tmux.ts";
+import { paneOf } from "../src/harnesses/pane.ts";
+import { capture, isPane, panePid, pasteText, sendKeys } from "../src/tmux.ts";
 import type { Agent } from "../src/types.ts";
 
 const HAS_TMUX = Boolean(Bun.which("tmux"));

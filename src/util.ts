@@ -181,3 +181,12 @@ export class BoundedMap<K, V> extends Map<K, V> {
 		return super.set(key, value);
 	}
 }
+
+export function safeJsonParse<T = unknown>(raw: unknown): T | null {
+	if (typeof raw !== "string" || !raw) return null;
+	try {
+		return JSON.parse(raw) as T;
+	} catch {
+		return null;
+	}
+}

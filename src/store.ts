@@ -6,11 +6,6 @@ import type {
 	StatementSync,
 } from "node:sqlite";
 import { attachedUploadId, splitAttached } from "./attached-text.ts";
-import {
-	ACP_STEER_OWNED,
-	PI_STEER_OWNED,
-} from "./harnesses/acp-steer-receipt.ts";
-import type { ProviderDelivery } from "./harnesses/types.ts";
 import type {
 	AgentControlPolicy,
 	AgentLineage,
@@ -32,17 +27,19 @@ import type {
 	WorkflowRunInfo,
 } from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
-import type { OutgoingPreview } from "./service/outgoing-previews.ts";
-import { safeJsonParse } from "./service/util.ts";
+import { ACP_STEER_OWNED, PI_STEER_OWNED } from "./receipt-label.ts";
 import { loadSqlite } from "./sqlite.ts";
+import type { AcpMediaRef } from "./transcripts/acp-images.ts";
 import {
 	type Agent,
 	FINAL_STATES,
 	type Message,
+	type ProviderDelivery,
 	type Receipt,
 	type ReceiptState,
 } from "./types.ts";
 import { retainedImageRefs, type UploadedImage } from "./upload-images.ts";
+import { safeJsonParse } from "./util.ts";
 
 const { DatabaseSync } = loadSqlite();
 
@@ -68,6 +65,12 @@ CREATE TABLE IF NOT EXISTS identities (
 	agent_id TEXT PRIMARY KEY, name TEXT, tags TEXT NOT NULL DEFAULT '[]',
 	summary TEXT, inbound TEXT, updated_at INTEGER NOT NULL
 );`;
+
+export interface OutgoingPreview extends AcpMediaRef {
+	upload: string;
+	name: string;
+	pathDigest: string;
+}
 
 export interface EnsureStep {
 	ensure: (db: DatabaseSyncType) => void;

@@ -29,6 +29,7 @@ import {
 	opencodeRequest,
 	opencodeServiceRunning,
 } from "../harnesses/opencode-api.ts";
+import { paneOf } from "../harnesses/pane.ts";
 import {
 	readScreen,
 	type Screen,
@@ -46,13 +47,7 @@ import type {
 import { processSnapshot } from "../processes.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
-import {
-	capture,
-	paneOf,
-	panePid,
-	sendKeys,
-	type TmuxResult,
-} from "../tmux.ts";
+import { capture, panePid, sendKeys, type TmuxResult } from "../tmux.ts";
 import { type Agent, isFolderGuess } from "../types.ts";
 import { BoundedMap } from "../util.ts";
 import type { Acting, VerifiedUser } from "./acting.ts";

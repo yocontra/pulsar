@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { HANDOFF_ARGV, handoffArgv } from "../src/handoff-argv.ts";
-import { HARNESSES } from "../src/harnesses/catalog.ts";
+import { HARNESSES } from "../src/harness-catalog/catalog.ts";
 
 test("pulsar handoff --to <harness> starts a known harness binary with the message as its last argument", () => {
 	for (const [id, argv] of Object.entries(HANDOFF_ARGV)) {
