@@ -9,6 +9,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { TreeNode } from "../api/types.ts";
 import { sessionless } from "../approval/sessionless.ts";
+import { Toasts } from "../components/Toasts.tsx";
+import { Btn } from "../components/ui/kit.tsx";
 import { Kbd } from "../ds/ui/kbd.tsx";
 import { Skeleton } from "../ds/ui/skeleton.tsx";
 import { baseRoute, openSettings } from "../lib/layer-route.ts";
@@ -35,27 +37,25 @@ import {
 	showPalette,
 	showQr,
 } from "./chrome.tsx";
-import { Home } from "./desktop/Home.tsx";
-import { SideResizer } from "./desktop/SideResizer.tsx";
-import { SessionSkeleton } from "./desktop/skeletons.tsx";
-import { Toasts } from "./Toasts.tsx";
+import { Home } from "./Home.tsx";
+import { SideResizer } from "./SideResizer.tsx";
+import { SessionSkeleton } from "./skeletons.tsx";
 import { Tree } from "./Tree.tsx";
 import { DesktopRow } from "./TreeDesktop.tsx";
-import { Btn } from "./ui/kit.tsx";
 
 // A link that leads nowhere is rare: its view is not part of the first download.
 const NotFound = lazy<object>(() =>
-	import("./ui/states.tsx").then((m) => ({ default: m.NotFound })),
+	import("../components/ui/states.tsx").then((m) => ({ default: m.NotFound })),
 );
 const SessionDesktop = lazy<{
 	id: string;
 	approval?: boolean;
 	changes?: { file: string | null; cursor?: string };
-}>(() => import("./desktop/SessionDesktop.tsx"), SessionSkeleton);
+}>(() => import("./SessionDesktop.tsx"), SessionSkeleton);
 
 const PromptDialog = lazy<{ id: string }>(
 	() =>
-		import("./desktop/SessionDesktop.tsx").then((m) => ({
+		import("./SessionDesktop.tsx").then((m) => ({
 			default: m.PromptDialog,
 		})),
 	() => <Home />,
@@ -66,7 +66,7 @@ const SubagentDesktop = lazy<{
 	changes?: { file: string | null; cursor?: string };
 }>(
 	() =>
-		import("./desktop/SessionDesktop.tsx").then((m) => ({
+		import("./SessionDesktop.tsx").then((m) => ({
 			default: m.SubagentDesktop,
 		})),
 	SessionSkeleton,

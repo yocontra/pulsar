@@ -647,13 +647,13 @@ function ComposerImpl({
 
 const PhoneDelivery = lazy<Parameters<typeof PriorityChip>[0]>(
 	() =>
-		import("../mobile/ComposerPlus.tsx").then((m) => ({
+		import("./composer/ComposerPlus.tsx").then((m) => ({
 			default: m.PhoneDelivery,
 		})),
 	() => <span className="composer-chip w-24 ds-sk" aria-hidden="true" />,
 );
 const ComposerPlus = lazy(
-	() => import("../mobile/ComposerPlus.tsx"),
+	() => import("./composer/ComposerPlus.tsx"),
 	() => (
 		<div className="m-prio">
 			<button

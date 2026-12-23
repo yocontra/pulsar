@@ -16,6 +16,7 @@ import {
 	attentionType,
 } from "../approval/attention.ts";
 import { terminalTitle } from "../approval/terminal.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { useNow } from "../data/clock.ts";
 import { AgentAvatar } from "../ds/ui/agent-avatar.tsx";
 import { Skeleton } from "../ds/ui/skeleton.tsx";
@@ -40,9 +41,8 @@ import {
 	toggleExpanded,
 	toggleSelect,
 } from "../lib/store.ts";
-import { SubagentsToggle, SubagentTreeRow } from "./SubagentRows.tsx";
+import { SubagentsToggle, SubagentTreeRow } from "./SubagentTreeRows.tsx";
 import { openNode, openRow, type RowViewProps } from "./Tree.tsx";
-import { Btn } from "./ui/kit.tsx";
 
 export const indent = (depth: number) => 4 + depth * 18;
 

@@ -4,13 +4,13 @@ import {
 	SearchIcon,
 	ShieldAlertIcon,
 } from "lucide-react";
-import { Kbd } from "../../ds/ui/kbd.tsx";
-import { Skeleton } from "../../ds/ui/skeleton.tsx";
-import { PageWait } from "../../lib/lazy.tsx";
-import { slotEntries } from "../../lib/registry.tsx";
-import type { Route } from "../../lib/router.ts";
-import { D_H, TOP_SKELETON_ROWS } from "../Tree.tsx";
+import { Kbd } from "../ds/ui/kbd.tsx";
+import { Skeleton } from "../ds/ui/skeleton.tsx";
+import { PageWait } from "../lib/lazy.tsx";
+import { slotEntries } from "../lib/registry.tsx";
+import type { Route } from "../lib/router.ts";
 import { SessionSkeleton } from "./skeletons.tsx";
+import { D_H, TOP_SKELETON_ROWS } from "./Tree.tsx";
 
 const WIDTHS = [0.42, 0.3, 0.5, 0.36, 0.46, 0.28, 0.4, 0.34];
 

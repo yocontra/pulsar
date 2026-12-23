@@ -1,9 +1,9 @@
-import type { AgentRow, SubagentRow } from "../../api/types.ts";
-import { stopAgentTurn, useStopping } from "../../data/index.ts";
-import { Layer } from "../../ds/Layer.tsx";
-import { apiErrorText } from "../../lib/api-error.ts";
-import { stopResultText } from "../../lib/format.ts";
-import { showToast } from "../../lib/store.ts";
+import type { AgentRow, SubagentRow } from "../api/types.ts";
+import { stopAgentTurn, useStopping } from "../data/index.ts";
+import { Layer } from "../ds/Layer.tsx";
+import { apiErrorText } from "../lib/api-error.ts";
+import { stopResultText } from "../lib/format.ts";
+import { showToast } from "../lib/store.ts";
 
 export function StopConfirm({
 	agent,

@@ -14,10 +14,10 @@ export const Builder = lazy(
 export const ApprovalCard = lazy(() => import("../approval/ApprovalCard.tsx"));
 export const Palette = lazy(() => import("./Palette.tsx"), none, LAYER);
 export const ScopeView = lazy<{ id: string; mobile: boolean }>(() =>
-	import("./ScopeView.tsx").then((m) => ({ default: m.ScopeView })),
+	import("../shell/ScopeView.tsx").then((m) => ({ default: m.ScopeView })),
 );
 export const IdsView = lazy<{ ids: string[]; mobile: boolean }>(() =>
-	import("./ScopeView.tsx").then((m) => ({ default: m.IdsView })),
+	import("../shell/ScopeView.tsx").then((m) => ({ default: m.IdsView })),
 );
 export const screens = () => import("./Screens.tsx");
 export const FailureScreen = lazy<{ kind: FailureKind; detail?: string }>(() =>
@@ -44,7 +44,7 @@ export const SettingsModal = lazy<{
 	onClose: () => void;
 	section?: string;
 	onSection?: (id: string) => void;
-}>(() => import("../settings/Settings.tsx"), none, LAYER);
+}>(() => import("./Settings.tsx"), none, LAYER);
 
 export const showQr = signal(false);
 export const showSettings = signal(false);

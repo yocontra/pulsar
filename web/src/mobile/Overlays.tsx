@@ -8,7 +8,7 @@ import { approvalItem } from "../lib/store.ts";
 const Builder = lazy(() => import("../builder/Builder.tsx"));
 const ApprovalCard = lazy(() => import("../approval/ApprovalCard.tsx"));
 const ScopeView = lazy<{ id: string; mobile: boolean }>(() =>
-	import("../components/ScopeView.tsx").then((m) => ({ default: m.ScopeView })),
+	import("../shell/ScopeView.tsx").then((m) => ({ default: m.ScopeView })),
 );
 
 import { SheetShell } from "../mobile-ui/SheetShell.tsx";

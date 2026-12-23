@@ -9,6 +9,12 @@ import { useEffect, useState } from "react";
 import type { FailureKind } from "../api/client.ts";
 import { groupAttention } from "../approval/attention.ts";
 import { useRequestFilter } from "../approval/useRequestFilter.ts";
+import {
+	FailureMore,
+	FirstRunStepBody,
+	useFailureScreen,
+} from "../components/StatusShared.tsx";
+import { Btn } from "../components/ui/kit.tsx";
 import { EmptyState, ErrorState, Kbd, LoadingRows } from "../ds/index.ts";
 import { Layer } from "../ds/Layer.tsx";
 import { copyText } from "../lib/clipboard.ts";
@@ -35,15 +41,9 @@ import {
 	lastKnown,
 	refreshAll,
 } from "../lib/store.ts";
+import { InboxSections } from "../shell/InboxSections.tsx";
 import { showHelp, showPalette, showSettings } from "./chrome.tsx";
-import { NeedsRow } from "./desktop/NeedsRow.tsx";
-import { InboxSections } from "./InboxSections.tsx";
-import {
-	FailureMore,
-	FirstRunStepBody,
-	useFailureScreen,
-} from "./StatusShared.tsx";
-import { Btn } from "./ui/kit.tsx";
+import { NeedsRow } from "./NeedsRow.tsx";
 
 const SCREEN_PAD =
 	"d-screen min-h-dvh flex flex-col items-center justify-center px-[calc(24px+var(--sar,0px))] py-[calc(48px+var(--sat,0px))] pb-[calc(48px+var(--sab,0px))] pl-[calc(24px+var(--sal,0px))]";

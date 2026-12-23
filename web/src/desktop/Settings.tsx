@@ -7,10 +7,8 @@ import {
 	useState,
 } from "react";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
-import { showHelp, showQr } from "../components/chrome.tsx";
 import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../components/ui/kit.tsx";
-import { restoreWelcome } from "../components/WelcomeCard.tsx";
 import {
 	confirmAction,
 	SectionHeader,
@@ -31,7 +29,11 @@ import { observer } from "../lib/signals.ts";
 import { can, hello, showToast } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
-import { resolveSection, settingsGroups, splitSection } from "./groups.ts";
+import {
+	resolveSection,
+	settingsGroups,
+	splitSection,
+} from "../settings/groups.ts";
 import {
 	LeaveButton,
 	SetCard,
@@ -39,8 +41,10 @@ import {
 	SetRow,
 	SetSwitch,
 	SetValue,
-} from "./kit.tsx";
-import { PUSH_TEXT, useSettings } from "./useSettings.ts";
+} from "../settings/kit.tsx";
+import { PUSH_TEXT, useSettings } from "../settings/useSettings.ts";
+import { showHelp, showQr } from "./chrome.tsx";
+import { restoreWelcome } from "./WelcomeCard.tsx";
 
 const ControlSettings = lazy(() =>
 	import("../features/control/AgentControlPanels.tsx").then((m) => ({

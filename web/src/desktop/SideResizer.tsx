@@ -6,9 +6,9 @@ import {
 	setSideWidth,
 	sideMax,
 	sideWidth,
-} from "../../lib/sidebar.ts";
-import { observer } from "../../lib/signals.ts";
-import { usePointerResize } from "../../lib/use-pointer-resize.ts";
+} from "../lib/sidebar.ts";
+import { observer } from "../lib/signals.ts";
+import { usePointerResize } from "../lib/use-pointer-resize.ts";
 
 function SideResizerImpl() {
 	const w = sideWidth.value;

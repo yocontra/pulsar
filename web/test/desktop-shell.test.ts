@@ -3,17 +3,13 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { AgentRow, AttentionItem, TreeNode } from "../src/api/types.ts";
 import { requestDetail } from "../src/approval/requestText.ts";
 import {
-	revealAgent,
-	revealStep,
-	revealWant,
-} from "../src/components/treeRows.ts";
-import {
 	branches,
 	expanded,
 	filter,
 	nodes,
 	putNode,
 } from "../src/lib/store.ts";
+import { revealAgent, revealStep, revealWant } from "../src/shell/treeRows.ts";
 
 const request = (input: Record<string, unknown> | null): AttentionItem =>
 	({

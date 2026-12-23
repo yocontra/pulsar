@@ -1,13 +1,13 @@
-import { lastLive } from "../lib/last-live.ts";
-import { DESKTOP_LAYOUT } from "../lib/layout.ts";
-import { lazy } from "../lib/lazy.tsx";
-import { documentTitle } from "../lib/route-title.ts";
-import { route } from "../lib/router.ts";
-import { effect, observer, signal } from "../lib/signals.ts";
-import { offlineView, retry } from "../lib/store.ts";
-import { proveAsk } from "../prove/state.ts";
-import { ConfirmHost } from "./ui/ConfirmHost.tsx";
-import { ConnectionNotice } from "./ui/connection-notice.tsx";
+import { ConfirmHost } from "./components/ui/ConfirmHost.tsx";
+import { ConnectionNotice } from "./components/ui/connection-notice.tsx";
+import { lastLive } from "./lib/last-live.ts";
+import { DESKTOP_LAYOUT } from "./lib/layout.ts";
+import { lazy } from "./lib/lazy.tsx";
+import { documentTitle } from "./lib/route-title.ts";
+import { route } from "./lib/router.ts";
+import { effect, observer, signal } from "./lib/signals.ts";
+import { offlineView, retry } from "./lib/store.ts";
+import { proveAsk } from "./prove/state.ts";
 
 function BootShell() {
 	return (
@@ -19,12 +19,12 @@ function BootShell() {
 		</div>
 	);
 }
-const Desktop = lazy(() => import("./DesktopApp.tsx"), BootShell);
+const Desktop = lazy(() => import("./desktop/DesktopApp.tsx"), BootShell);
 const Mobile = lazy<object>(
 	() =>
 		Promise.all([
-			import("../mobile/PhoneApp.tsx"),
-			import("../mobile-ui/ionCss.ts").then((m) => m.loadEagerIonCss()),
+			import("./mobile/PhoneApp.tsx"),
+			import("./mobile-ui/ionCss.ts").then((m) => m.loadEagerIonCss()),
 		]).then(([m]) => m),
 	BootShell,
 );
@@ -44,7 +44,7 @@ effect(() => {
 });
 
 const ProveSheet = lazy<{ mobile: boolean }>(
-	() => import("../prove/ProveSheet.tsx"),
+	() => import("./prove/ProveSheet.tsx"),
 	undefined,
 	{ layer: true },
 );

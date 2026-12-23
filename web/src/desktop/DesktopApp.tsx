@@ -27,7 +27,7 @@ import {
 	showSettings,
 } from "./chrome.tsx";
 import Desktop from "./DesktopLayout.tsx";
-import { ShellSkeleton } from "./desktop/ShellSkeleton.tsx";
+import { ShellSkeleton } from "./ShellSkeleton.tsx";
 
 // The route holds the open section (`#/settings/<section>`). The section id
 // is the phone's id: the desktop id without its "set-" prefix.
@@ -36,7 +36,7 @@ const SettingsModal = lazy<{
 	section?: string;
 	onSection?: (section: string) => void;
 }>(
-	() => import("../settings/Settings.tsx"),
+	() => import("./Settings.tsx"),
 	() => <span hidden />,
 	{ layer: true },
 );

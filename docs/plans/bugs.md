@@ -26,7 +26,7 @@ Implemented on 2026-12-22. All 45 findings are fixed: 43 in this plan's commits 
 
 ## Not audited
 
-- `web/src`: 130 files in `features/`, `components/` and `mobile/` (13,400 lines). The largest are `components/TreeDesktop.tsx`, `mobile/SettingsPage.tsx`, `components/desktop/SessionHeader.tsx`, `components/Screens.tsx`, `components/desktop/SessionDesktop.tsx`, `components/DesktopLayout.tsx`, `features/diagnostics/parts.tsx`, `mobile/RemoteDesktop.tsx`, `features/prreview/ReviewDesktop.tsx` and `features/prreview/ReviewPhone.tsx`. These can hold logic bugs.
+- `web/src`: 130 files in `features/`, `components/` and `mobile/` (13,400 lines). The largest are `desktop/TreeDesktop.tsx`, `mobile/SettingsPage.tsx`, `desktop/SessionHeader.tsx`, `desktop/Screens.tsx`, `desktop/SessionDesktop.tsx`, `desktop/DesktopLayout.tsx`, `features/diagnostics/parts.tsx`, `mobile/RemoteDesktop.tsx`, `features/prreview/ReviewDesktop.tsx` and `features/prreview/ReviewPhone.tsx`. These can hold logic bugs.
 - `scripts/live/` (14 files), all test code (`test/`, `web/test`, `web/e2e`, `web/mock`), `docs/`, `patches/` and CSS.
 - Security. This audit looked for correctness bugs only. Use `/security:security` for a security audit.
 - No test or daemon ran. All findings come from reading the code, except BUG-017, which a hunter reproduced.
@@ -49,7 +49,7 @@ Owned by `docs/plans/performance.md` fix 2. Do not fix it twice.
 
 Overlaps UI finding DC-33 in `docs/plans/ui-ux-fixes.md`. Fix once. **Operator decision:** client guard only, or also change the server to add/update/delete by id.
 
-**BUG-035** (High, confirmed, Error handling (swallowed error, data loss)) `web/src/settings/IntegrationsSection.tsx:41-47 (writes at 72-82, 382, 399, 481)`
+**BUG-035** (High, confirmed, Error handling (swallowed error, data loss)) `web/src/desktop/IntegrationsSection.tsx:41-47 (writes at 72-82, 382, 399, 481)`
 
 - **Trigger:** Open Settings > Integrations while `GET /settings/guardrails` fails (offline blip, timeout, 5xx) or before it resolves; `.catch(() => {})` leaves `rules` at `[]`. The "Add guardrail" button is gated only by `busy || !rulePat.trim()`, so the operator adds a rule and `saveGuardrails([...rules, next])` PUTs a list that holds only the new rule.
 - **Impact:** The server does a full replace (`this.guardrails.saveAll(raw)`, src/service/index.ts:1339-1345), so every existing deny/confirm guardrail is deleted and a success toast is shown. Commands that were blocked or needed confirmation now run unguarded.

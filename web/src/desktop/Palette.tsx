@@ -14,6 +14,7 @@ import { api } from "../api/client.ts";
 import type { SearchResponse } from "../api/types.ts";
 import { openAttention } from "../approval/focus.ts";
 import { requestDetail } from "../approval/requestText.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { AgentAvatar, AgentStatus, Kbd } from "../ds/index.ts";
 import { Layer } from "../ds/Layer.tsx";
 import { searchable } from "../features/search/api.ts";
@@ -30,7 +31,6 @@ import { observer } from "../lib/signals.ts";
 import { attention, can, recent } from "../lib/store.ts";
 import { showHelp, showQr, showSettings } from "./chrome.tsx";
 import { needsLine } from "./TreeDesktop.tsx";
-import { Btn } from "./ui/kit.tsx";
 
 const PAL_NOTE = "px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]";
 

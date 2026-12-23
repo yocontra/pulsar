@@ -41,6 +41,7 @@ function offenders(
 const isPhoneFile = (rel: string) =>
 	rel.startsWith("mobile/") ||
 	rel.startsWith("mobile-ui/") ||
+	rel === "components/composer/ComposerPlus.tsx" ||
 	/(^|\/)[A-Za-z]*Phone[A-Za-z]*\.tsx$/.test(rel);
 const isCode = (rel: string) => !rel.endsWith(".css");
 
@@ -65,7 +66,7 @@ const AMBER_BUDGET: Record<string, number> = {
 	"approval/HitlCard.tsx": 2,
 	"approval/interactions/QuestionForm.tsx": 2,
 	"approval/interactions/interactions.css": 4,
-	"components/desktop/NeedsRow.tsx": 1,
+	"desktop/NeedsRow.tsx": 1,
 	"features/launch/Draft.tsx": 1,
 	"features/launch/launch.css": 2,
 	"mobile/theme.css": 19,

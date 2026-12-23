@@ -1,5 +1,5 @@
-import { Skeleton } from "../../ds/ui/skeleton.tsx";
-import { TranscriptSkeleton } from "../../session/TranscriptSkeleton.tsx";
+import { Skeleton } from "../ds/ui/skeleton.tsx";
+import { TranscriptSkeleton } from "../session/TranscriptSkeleton.tsx";
 
 export function SessionHeaderSkeleton() {
 	return (

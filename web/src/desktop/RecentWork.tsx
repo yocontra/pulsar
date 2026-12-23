@@ -1,17 +1,17 @@
 import { ChevronRightIcon } from "lucide-react";
-import type { AgentRow } from "../../api/types.ts";
-import { useNow } from "../../data/clock.ts";
+import type { AgentRow } from "../api/types.ts";
+import { useNow } from "../data/clock.ts";
 import {
 	AgentAvatar,
 	AgentStatus,
 	EmptyState,
 	ErrorState,
 	LoadingRows,
-} from "../../ds/index.ts";
-import { activityLine } from "../../lib/format.ts";
-import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
-import { recentRead, refreshAll } from "../../lib/store.ts";
+} from "../ds/index.ts";
+import { activityLine } from "../lib/format.ts";
+import { navigate } from "../lib/router.ts";
+import { observer } from "../lib/signals.ts";
+import { recentRead, refreshAll } from "../lib/store.ts";
 
 function AgentCardRow({ a }: { a: AgentRow }) {
 	useNow();
@@ -43,7 +43,7 @@ function AgentCardRow({ a }: { a: AgentRow }) {
 }
 
 import { CloudIcon, MessagesSquareIcon } from "lucide-react";
-import { useRecentWork } from "../recentWork.ts";
+import { useRecentWork } from "../components/recentWork.ts";
 export default observer(function RecentWork() {
 	const rec = useRecentWork(20);
 	return (
