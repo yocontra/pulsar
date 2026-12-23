@@ -135,7 +135,7 @@ test.describe("real daemon @real", () => {
 		await page.goto("/#/needs");
 		await expect(
 			page.locator(".needs-list").getByRole("button", {
-				name: /Which README section should the lock note go in\?.*docs-writer on studio/,
+				name: /^docs-writer, Answer, studio, Which README section should the lock note go in\?/,
 			}),
 		).toBeVisible();
 

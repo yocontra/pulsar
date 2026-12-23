@@ -71,7 +71,7 @@ test.describe("presence checks @real", () => {
 		await page.goto(`${REAL_LOCAL}/#/needs`);
 		await presence(request, "third@example.com", "terminal");
 		const needs = page.locator(".needs-list").getByRole("button", {
-			name: /Confirm: make third@example\.com the pool owner.*operator on studio/,
+			name: /^operator, Answer, studio, Confirm: make third@example\.com the pool owner/,
 		});
 		await expect(needs).toBeVisible();
 		await needs.click();

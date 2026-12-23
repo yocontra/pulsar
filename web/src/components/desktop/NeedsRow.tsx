@@ -56,7 +56,7 @@ export function NeedsRow({ item }: { item: AttentionItem }) {
 		? `${terminalTitle(a.machine)}${why ? `. ${why}` : ""}`
 		: permission
 			? `${tool}, ${a.machine}, ${detail ?? item.title}`
-			: `${attentionAction(item)}, ${item.title}`;
+			: `${attentionAction(item)}, ${a.machine}, ${item.title}`;
 	return (
 		<li>
 			<button
@@ -94,6 +94,8 @@ export function NeedsRow({ item }: { item: AttentionItem }) {
 						) : (
 							<>
 								<span className="d-req-tool">{attentionAction(item)}</span>
+								<span className="d-dot-sep" aria-hidden="true" />
+								<span className="d-req-where">{a.machine}</span>
 								<span className="d-dot-sep" aria-hidden="true" />
 								<span className="d-req-text">{item.title}</span>
 							</>
