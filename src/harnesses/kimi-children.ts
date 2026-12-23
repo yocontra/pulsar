@@ -13,7 +13,6 @@ import {
 } from "../transcripts/summary.ts";
 import type { ParseState, TranscriptEvent } from "../transcripts/types.ts";
 import type { Agent } from "../types.ts";
-import { kimiUsageDir } from "../usage/kimi.ts";
 import { tailAsync } from "../util.ts";
 import {
 	listAcpAndNativeChildren,
@@ -23,6 +22,7 @@ import {
 	KIMI_CHILD,
 	KIMI_SESSION,
 	kimiTaskTitle,
+	kimiUsageDir,
 	readKimiAgents,
 } from "./kimi-state.ts";
 import { sortSubagentRows, subagentRow } from "./shared.ts";

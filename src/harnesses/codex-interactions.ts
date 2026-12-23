@@ -1,9 +1,9 @@
 import type { InteractionPrompt } from "../http/wire.ts";
-import { cleanPrompt } from "../service/interactions.ts";
 import type { Agent } from "../types.ts";
 import { statAsync, tailAsync } from "../util.ts";
 import { type CodexPlan, codexPlanIn } from "./codex-plan-review.ts";
 import { type TerminalCommand, terminalCommandIn } from "./codex-terminal.ts";
+import { cleanPrompt } from "./interactions.ts";
 import type { ServerPrompt } from "./types.ts";
 
 interface Line {

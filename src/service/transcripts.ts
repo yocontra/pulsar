@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { acpTranscript } from "../harnesses/acp-transcript.ts";
 import { driverFor } from "../harnesses/index.ts";
 import { fail } from "../rpc.ts";
+import { LiveHistory } from "../transcripts/live-history.ts";
 import {
 	type ResolvedTranscript,
 	type TranscriptListener,
@@ -15,7 +16,6 @@ import type {
 import type { Agent } from "../types.ts";
 import type { Principal } from "./caller.ts";
 import { OPERATOR_ID } from "./caller.ts";
-import { LiveHistory } from "./live-history.ts";
 import type { OutgoingPreviews } from "./outgoing-previews.ts";
 import { isLocalSubagentId, type RemoteTranscripts } from "./pool.ts";
 

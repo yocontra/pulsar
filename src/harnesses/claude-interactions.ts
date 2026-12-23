@@ -3,7 +3,7 @@ import type {
 	InteractionPrompt,
 	PlanChoice,
 } from "../http/wire.ts";
-import { cleanPrompt } from "../service/interactions.ts";
+import { cleanPrompt } from "./interactions.ts";
 import type { HookDecision } from "./types.ts";
 
 const PLAN_CHOICES: PlanChoice[] = [

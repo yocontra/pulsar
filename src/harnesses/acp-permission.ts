@@ -1,5 +1,5 @@
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
-import { cleanPrompt } from "../service/interactions.ts";
+import { cleanPrompt } from "./interactions.ts";
 
 export function antigravityPermissionChild(
 	toolCallId: unknown,

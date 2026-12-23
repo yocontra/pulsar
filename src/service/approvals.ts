@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { canonicalJson, sha256hex } from "../canonical.ts";
 import type {
+	InteractionRequest,
+	InteractionResult,
+} from "../harnesses/interaction-types.ts";
+import type {
 	HarnessDriver,
 	HookDecision,
 	LocalAnswerCheck,
@@ -62,24 +66,7 @@ export const NATIVE_PROMPT_CLOSED = Symbol("native-prompt-closed");
 
 export type InteractionAdapter = NonNullable<HarnessDriver["interactions"]>;
 
-export interface InteractionRequest {
-	ref: string;
-	kind: InteractionKind;
-	tool: string;
-	input: Record<string, unknown>;
-	prompt: InteractionPrompt | null;
-	sessionRules: string[] | null;
-	timeoutMs: number | null;
-	readOnly?: boolean;
-	manualOnly?: boolean;
-	allowOnce?: boolean;
-}
-
-export interface InteractionResult {
-	decision: ApprovalDecision;
-	answer: InteractionAnswer | null;
-	note: string | null;
-}
+export type { InteractionRequest, InteractionResult };
 
 export interface ApprovalRequest {
 	sessionId: string;

@@ -1,17 +1,11 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { kimiUsageDir } from "../harnesses/kimi-state.ts";
 import { parseJsonSafe } from "../util.ts";
 import type { FileState, UsageRecord } from "./parse.ts";
 import { count, obj, validModel } from "./shared.ts";
 
 const STEP_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export function kimiUsageDir() {
-	return join(
-		process.env.KIMI_CODE_HOME || join(homedir(), ".kimi-code"),
-		"sessions",
-	);
-}
+export { kimiUsageDir };
 
 function counts(v: unknown) {
 	const u = obj(v);

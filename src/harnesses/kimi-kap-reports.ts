@@ -1,8 +1,12 @@
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { kimiUsageDir } from "../usage/kimi.ts";
 import type { KimiKapClient } from "./kimi-kap-client.ts";
-import { KIMI_CHILD, KIMI_SESSION, readKimiAgents } from "./kimi-state.ts";
+import {
+	KIMI_CHILD,
+	KIMI_SESSION,
+	kimiUsageDir,
+	readKimiAgents,
+} from "./kimi-state.ts";
 
 type Client = Pick<KimiKapClient, "request">;
 const PAGE_SIZE = 12;

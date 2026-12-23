@@ -1,5 +1,5 @@
 import { fail } from "../rpc.ts";
-import type { TranscriptEvent, TranscriptPage } from "../transcripts/types.ts";
+import type { TranscriptEvent, TranscriptPage } from "./types.ts";
 
 // The bridge retains a second bounded window for reconnects. Replace streamed
 // chunks by event ID so reconnects and replay cannot duplicate a turn.
