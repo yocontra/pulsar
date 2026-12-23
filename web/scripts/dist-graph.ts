@@ -27,6 +27,16 @@ export function entryStyles(dist = DIST): string[] {
 	].map((m) => join(dist, m[1]!));
 }
 
+// The "/" is for an import that directly follows a comment: Rolldown writes
+// `/* empty css */import{a}from"./x.js"` with nothing between the two.
+export function staticImports(src: string): string[] {
+	return [
+		...src.matchAll(
+			/(?:^|[;\s}/])import\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"']+\.js)["']/g,
+		),
+	].map((m) => m[1]!);
+}
+
 export function closure(starts: string[]): Set<string> {
 	const seen = new Set<string>();
 	const queue = [...starts];
@@ -34,12 +44,8 @@ export function closure(starts: string[]): Set<string> {
 		const f = queue.pop()!;
 		if (seen.has(f)) continue;
 		seen.add(f);
-		const src = readFileSync(f, "utf8");
-		for (const m of src.matchAll(
-			/(?:^|[;\s}])import\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"']+\.js)["']/g,
-		)) {
-			queue.push(resolve(join(f, ".."), m[1]!));
-		}
+		for (const spec of staticImports(readFileSync(f, "utf8")))
+			queue.push(resolve(join(f, ".."), spec));
 	}
 	return seen;
 }
