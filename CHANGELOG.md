@@ -11,6 +11,7 @@
 - A Codex call now fails when the connection closes, is refused or gets no answer before it opens. Before, the call never ended, and Codex scans and status stopped until the daemon restarted.
 - Long conversations keep their first message in place while new events arrive, so open tool cards stay open and images do not load again. A conversation also no longer shows as empty when its transcript becomes shorter after you scroll up.
 - With two sessions open, they no longer take the live stream from each other.
+- On the phone, screen readers see the rows of the session tree as tree items at once. Before, a row could lose that role until the app drew it again.
 - Message search finds results from live agents when many newer matches belong to departed agents.
 
 ### Performance

@@ -1,9 +1,19 @@
+import type { Request } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 
 test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple work", async ({
 	page,
 	request,
 }, info) => {
+	const scripts = new Set<Request>();
+	let lastScript = 0;
+	page.on("request", (r) => {
+		if (r.resourceType() === "script") scripts.add(r);
+	});
+	for (const end of ["requestfinished", "requestfailed"] as const)
+		page.on(end as "requestfinished", (r) => {
+			if (scripts.delete(r)) lastScript = Date.now();
+		});
 	await ready(page);
 	const add = page.getByRole("button", { name: "New agent" });
 	await expect(add).toBeVisible();
@@ -58,8 +68,14 @@ test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple
 	const list = page.getByRole("region", { name: "Agents" });
 	await expect(list.locator(".p-ids-row")).toHaveCount(2);
 	await expect(page.getByTestId("ids-footer")).toHaveText("2 agents");
-	await list.locator(".p-ids-row").first().click();
+	// The placeholder rows have the same class, but only a loaded row is a button.
+	await list.locator(".p-ids-row button").first().click();
 	await expect(page).toHaveURL(/#\/a\//);
+	await expect(page.locator(".transcript")).toBeVisible();
+	// WebKit reports an error when a page load stops an import.
+	await expect
+		.poll(() => scripts.size === 0 && Date.now() - lastScript > 500)
+		.toBe(true);
 
 	await page.route(/\/ionic-lazy\./, () => new Promise(() => {}));
 	await page.goto("/");
@@ -67,6 +83,10 @@ test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple
 	expect(
 		await page.evaluate(() => !!customElements.get("ion-ripple-effect")),
 	).toBe(true);
+	// ion-item must keep the role from its first render, without a second one.
+	await expect(page.locator('[data-node="m:studio/p:apparish"]')).toHaveRole(
+		"treeitem",
+	);
 	await page.getByRole("treeitem", { name: /^apparish, project/ }).click();
 	await expect(
 		page.getByRole("treeitem", { name: /^apparish, project.*expanded/ }),
