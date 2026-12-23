@@ -15,9 +15,10 @@ import {
 	groupAttention,
 } from "../approval/attention.ts";
 import { terminalTitle, terminalWhy } from "../approval/terminal.ts";
+import { useRequestFilter } from "../approval/useRequestFilter.ts";
 import { visible } from "../approval/visible.ts";
 import { InboxSections } from "../components/InboxSections.tsx";
-import { FilterSkeleton, useRequestFilter } from "../components/ListFilter.tsx";
+import { FilterSkeleton } from "../components/ListFilter.tsx";
 import { EmptyState, ErrorState } from "../ds/index.ts";
 import { age } from "../lib/format.ts";
 import { observer } from "../lib/signals.ts";

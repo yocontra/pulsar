@@ -1,4 +1,3 @@
-import { lazyBody } from "./lazy.ts";
 import type { HarnessUi } from "./types.ts";
 
 export const antigravity: HarnessUi = {
@@ -11,10 +10,4 @@ export const antigravity: HarnessUi = {
 	},
 	name: "Google Antigravity",
 	icon: { symbol: "antigravity" },
-	toolCards: {
-		run_command: { Body: lazyBody("CommandBody") },
-		ask_question: { Body: lazyBody("QuestionBody") },
-		update_steps: { Body: lazyBody("TodoBody") },
-		send_message: { Body: lazyBody("MessageBody") },
-	},
 };

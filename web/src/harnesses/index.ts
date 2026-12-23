@@ -10,13 +10,7 @@ import { pi } from "./pi.ts";
 import type { HarnessUi } from "./types.ts";
 import { vscode } from "./vscode.ts";
 
-export type {
-	HarnessIcon,
-	HarnessUi,
-	ToolCard,
-	ToolCardMap,
-	ToolHeadProps,
-} from "./types.ts";
+export type { HarnessIcon, HarnessUi } from "./types.ts";
 
 const custom: readonly HarnessUi[] = [
 	antigravity,

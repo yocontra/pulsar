@@ -1,9 +1,6 @@
 import { SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import type { AttentionItem } from "../api/types.ts";
-import { attentionType } from "../approval/attention.ts";
 import "./list-filter.css";
-import { requestDetail } from "./requestText.ts";
 
 export function FilterSkeleton() {
 	return (
@@ -56,17 +53,4 @@ export function useListFilter<T>(
 		</div>
 	);
 	return { field, matches, term, clear: () => setQuery("") };
-}
-
-export function useRequestFilter(items: AttentionItem[]) {
-	return useListFilter(items, "Filter requests", (item) =>
-		[
-			item.agent.name,
-			item.agent.machine,
-			item.title,
-			item.approval?.tool,
-			requestDetail(item),
-			attentionType(item),
-		].join(" "),
-	);
 }

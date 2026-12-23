@@ -40,13 +40,13 @@ import {
 	readableToolText,
 } from "../../../src/transcripts/tool-text.ts";
 import type { TranscriptEvent } from "../api/types.ts";
-import { harnessUi } from "../harnesses/index.ts";
 import { sentence } from "../lib/format.ts";
 import { InlineCode } from "./highlight.tsx";
 import type { Item } from "./items.ts";
 import { MessageParticipant } from "./subagent-colors.tsx";
 import { stripAnsi } from "./tools/ansi.ts";
 import type { BodyProps } from "./tools/bodies.tsx";
+import { HARNESS_TOOL_CARDS } from "./tools/harness-cards.ts";
 import { mcpView } from "./tools/mcp.ts";
 import { pulsarCard } from "./tools/PulsarHead.tsx";
 
@@ -300,7 +300,9 @@ export function ToolCard({
 			edits,
 		],
 	);
-	const custom = harnessUi(harness).toolCards?.[name] ?? pulsarCard(name);
+	const custom =
+		(harness ? HARNESS_TOOL_CARDS.get(harness) : undefined)?.[name] ??
+		pulsarCard(name);
 	const kind = edits?.length ? "edit" : (custom?.kind ?? line.kind);
 	const mcp = useMemo(
 		() => (kind === "mcp" && !custom ? mcpView(name, input) : null),

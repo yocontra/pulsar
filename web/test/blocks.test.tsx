@@ -30,6 +30,9 @@ const { ToolCard } = await import("../src/session/ToolCard.tsx"),
 	{ readCells } = await import("../src/session/tools/notebook.ts"),
 	{ DocumentCard, docFacts, size } = await import("../src/session/media.tsx"),
 	{ HARNESS_UI, harnessUi } = await import("../src/harnesses/index.ts"),
+	{ HARNESS_TOOL_CARDS } = await import(
+		"../src/session/tools/harness-cards.ts"
+	),
 	{ HarnessGlyph, harnessKey } = await import(
 		"../src/components/ui/agent-avatar.tsx"
 	);
@@ -268,7 +271,7 @@ describe("chat blocks & harness adapters", () => {
 				'fill="currentColor"',
 			),
 			html(<HarnessGlyph harness="aider" />).includes(">A<"),
-			harnessUi("omp").toolCards?.task?.kind,
+			HARNESS_TOOL_CARDS.get("omp")?.task?.kind,
 		]).toEqual([true, { id: "aider" }, true, true, "task"]);
 	});
 });

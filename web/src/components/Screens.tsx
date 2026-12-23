@@ -8,7 +8,7 @@ import {
 import { useEffect, useState } from "react";
 import type { FailureKind } from "../api/client.ts";
 import { groupAttention } from "../approval/attention.ts";
-import { useRequestFilter } from "../components/ListFilter.tsx";
+import { useRequestFilter } from "../approval/useRequestFilter.ts";
 import { EmptyState, ErrorState, Kbd, LoadingRows } from "../ds/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { age, plural, rollupOf } from "../lib/format.ts";
