@@ -865,7 +865,7 @@ function ComposerStopImpl(p: ComposerSlotProps) {
 			disabled={stopping}
 			onClick={() =>
 				p.compact
-					? void import("../../mobile/actions.ts").then((m) =>
+					? void import("../../components/confirm-stop.ts").then((m) =>
 							m.confirmStop(agent),
 						)
 					: askStop(agent.id)

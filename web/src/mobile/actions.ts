@@ -1,8 +1,8 @@
-import type { AgentRow, SubagentRow, TreeNode } from "../api/types.ts";
-import { apiErrorText } from "../ds/index.ts";
+import type { AgentRow, TreeNode } from "../api/types.ts";
+import { confirmStop } from "../components/confirm-stop.ts";
 import { issueOf, showIssue } from "../features/issues/open.ts";
 import { fileRoute } from "../lib/file-links.ts";
-import { stopResultText, tagValue } from "../lib/format.ts";
+import { tagValue } from "../lib/format.ts";
 import { branchLink, prLink, repoLink } from "../lib/links.ts";
 import { navigate } from "../lib/router.ts";
 import { agentNode, showToast, togglePin } from "../lib/store.ts";
@@ -16,53 +16,9 @@ export {
 	openNeeds,
 } from "./nav-actions.ts";
 
-import {
-	type ActionButton,
-	actionsRequest,
-	showActions,
-} from "../lib/actions.ts";
+import { type ActionButton, showActions } from "../lib/actions.ts";
 
-export async function stopAgent(a: AgentRow | SubagentRow) {
-	showToast(`Stopping ${a.name}'s turn…`, "ok", 0);
-	try {
-		const { stopAgentTurn } = await import("../data/index.ts");
-		const r = await stopAgentTurn(a);
-		showToast(
-			stopResultText(a.name, r),
-			r.result === "unsupported" ? "warn" : "ok",
-		);
-	} catch (e) {
-		showToast(apiErrorText(e, `stop ${a.name}`), "warn");
-	}
-}
-
-export async function confirmStop(
-	a: AgentRow | SubagentRow,
-	signal?: AbortSignal,
-) {
-	if (signal?.aborted) return;
-	const closed = showActions({
-		header: `Stop ${a.name}'s turn?`,
-		subHeader: "Stop the current turn and keep the session open.",
-		buttons: [
-			{
-				text: "Stop this turn",
-				role: "destructive",
-				handler: () => {
-					if (!signal?.aborted) void stopAgent(a);
-				},
-			},
-			{ text: "Cancel", role: "cancel" as const },
-		],
-	});
-	const dismiss = actionsRequest.peek()?.done;
-	if (dismiss) signal?.addEventListener("abort", dismiss, { once: true });
-	try {
-		await closed;
-	} finally {
-		if (dismiss) signal?.removeEventListener("abort", dismiss);
-	}
-}
+export { confirmStop };
 
 async function copy(text: string, what: string) {
 	try {

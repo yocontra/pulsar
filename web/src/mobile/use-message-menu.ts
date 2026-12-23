@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
-import { openHandoff } from "../features/handoff/model.ts";
 import { showActions } from "../lib/actions.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { turnLink } from "../lib/hash.ts";
 import { can } from "../lib/store.ts";
+import { openHandoff } from "../session/handoff.ts";
 import { messageAt } from "../session/message-action.ts";
 
 export function useMessageMenu(id: string, onCheckpoints?: () => void) {

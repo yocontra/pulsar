@@ -1,6 +1,6 @@
 import { redactSecrets } from "../../../../src/search/redact.ts";
 import { handoffInstructions } from "../../../../src/service/inspect.ts";
-import type { HandoffSource } from "./model.ts";
+import type { HandoffSource } from "../../session/handoff.ts";
 
 /**
  * The two parts of a handoff: the instructions the next agent's tools need,
