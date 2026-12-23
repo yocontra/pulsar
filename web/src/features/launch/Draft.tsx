@@ -28,6 +28,12 @@ import type {
 	LaunchRefs,
 	LaunchSettings,
 } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
+import {
+	readJsonStorage,
+	removeStorage,
+	writeJsonStorage,
+} from "../../base/storage.ts";
 import {
 	PromptInput,
 	PromptInputBody,
@@ -35,19 +41,14 @@ import {
 	PromptInputTextarea,
 	PromptInputTools,
 } from "../../components/ai-elements/prompt-input.tsx";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { EmptyState, Select, Switch } from "../../ds/index.ts";
 import { HarnessGlyph, harnessName } from "../../ds/ui/agent-avatar.tsx";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import { Kbd } from "../../ds/ui/kbd.tsx";
 import { AgentStatus } from "../../ds/ui/status.tsx";
 import { addAgentDraftText } from "../../lib/composer-draft.ts";
+import { consumeDraftSeed } from "../../lib/draft-seed.ts";
 import { hrefFor, navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
-import {
-	readJsonStorage,
-	removeStorage,
-	writeJsonStorage,
-} from "../../lib/storage.ts";
 import { can, hello, recent } from "../../lib/store.ts";
 import {
 	conversation,
@@ -56,7 +57,6 @@ import {
 	saveHandoff,
 } from "../../session/handoff.ts";
 import { ModeSwitch } from "./ModeSwitch.tsx";
-import { consumeDraftSeed } from "./open.ts";
 import { Picker, type PickerOption } from "./Picker.tsx";
 import {
 	HARNESS_LABEL,

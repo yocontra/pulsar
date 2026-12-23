@@ -15,13 +15,13 @@ import {
 } from "lucide-react";
 import type { TreeNode } from "../api/types.ts";
 import { openAttention } from "../approval/focus.ts";
+import { observer } from "../base/signals.ts";
 import { askStop } from "../data/pending.ts";
-import { issueOf, showIssue } from "../features/issues/open.ts";
-import { openDraft } from "../features/launch/open.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { openDraft } from "../lib/draft-seed.ts";
+import { issueOf, showIssue } from "../lib/issue-link.ts";
 import { bindingFor, matchesBinding } from "../lib/keybindings.ts";
 import { back, navigate, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	openInSplit,
 	openTerminalDrawer,

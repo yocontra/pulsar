@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { toast as SonnerToast } from "sonner";
-import { signal } from "./signals.ts";
+import { signal } from "../base/signals.ts";
 
 type ToastTone = "info" | "success" | "warning" | "error";
 

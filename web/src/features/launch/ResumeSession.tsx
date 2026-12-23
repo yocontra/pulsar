@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 import type { AgentRow, LaunchHarness } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
 import { useAgent } from "../../data/index.ts";
 import { copyText } from "../../lib/clipboard.ts";
 import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { newNonce, stepText, useLaunchAttempt } from "./state.ts";
 

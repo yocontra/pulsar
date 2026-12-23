@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildItems } from "../src/session/items.ts";
+import { buildItems } from "../src/data/items.ts";
 import { toMessages } from "../src/session/messages.ts";
 import { latestStart, SPAN, startLost } from "../src/session/window.ts";
 import { makeTranscriptEvent as ev } from "./helpers.tsx";

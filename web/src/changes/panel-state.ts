@@ -1,5 +1,5 @@
-import { signal } from "../lib/signals.ts";
-import { readStorage, writeStorage } from "../lib/storage.ts";
+import { signal } from "../base/signals.ts";
+import { readStorage, writeStorage } from "../base/storage.ts";
 
 const OPEN_KEY = "pulsar.changes.open";
 const WIDTH_KEY = "pulsar.changes.width";

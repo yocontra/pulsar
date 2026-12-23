@@ -8,9 +8,9 @@ import type {
 	SubagentRow,
 	TreeNode,
 } from "../api/types.ts";
+import { batch, effect } from "../base/signals.ts";
 import { reachable, rememberMachine } from "../lib/reach.ts";
 import { navigate, route } from "../lib/router.ts";
-import { batch, effect } from "../lib/signals.ts";
 import * as store from "../lib/store.ts";
 import { putSubagents, subOpen } from "../lib/subagents.ts";
 import { keys } from "./keys.ts";

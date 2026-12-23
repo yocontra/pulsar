@@ -5,7 +5,7 @@ import { galleryEvents } from "../mock/blocks.ts";
 import type { TranscriptEvent } from "../src/api/types.ts";
 import { html as renderHtml } from "./helpers.tsx";
 
-mock.module("../src/components/ai-elements/message.tsx", () => ({
+mock.module("../src/render/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
 		<div className="md">{children}</div>
 	),

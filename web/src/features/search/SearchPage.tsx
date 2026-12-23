@@ -1,9 +1,9 @@
 import { Searchbar } from "konsta/react";
 import { CircleXIcon, MessageSquareTextIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { observer } from "../../base/signals.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { can, recent } from "../../lib/store.ts";
 import { AgentRowView } from "../../mobile-ui/agent-rows.tsx";
 import { GroupedList, ListItem } from "../../mobile-ui/GroupedList.tsx";

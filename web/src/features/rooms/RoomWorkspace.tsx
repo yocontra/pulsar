@@ -24,7 +24,7 @@ import {
 	useState,
 } from "react";
 import { api } from "../../api/client.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import "../control/control.css";
 import "./rooms.css";
 import type {

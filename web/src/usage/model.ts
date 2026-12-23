@@ -16,7 +16,7 @@ import type {
 	UsageTokenSource,
 	UsageTokens,
 } from "../api/types.ts";
-import { readJsonStorage, writeJsonStorage } from "../lib/storage.ts";
+import { readJsonStorage, writeJsonStorage } from "../base/storage.ts";
 
 export {
 	ACP_UNATTRIBUTED_MODEL,

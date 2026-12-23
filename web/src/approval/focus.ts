@@ -1,6 +1,6 @@
 import type { AttentionItem } from "../api/types.ts";
+import { signal } from "../base/signals.ts";
 import type { Route } from "../lib/hash.ts";
-import { signal } from "../lib/signals.ts";
 import { attentionTarget } from "./attention.ts";
 
 export const promptFocus = signal<{

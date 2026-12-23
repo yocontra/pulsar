@@ -10,11 +10,11 @@ import type {
 	WorkflowInfo,
 	WorkflowRunInfo,
 } from "../../api/types.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { observer } from "../../base/signals.ts";
 import { apiErrorText, ErrorState } from "../../ds/index.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { can, flightDeckVersion, showToast } from "../../lib/store.ts";
 import "./flightdeck.css";
 import { LanesTab } from "./LanesTab.tsx";

@@ -2,11 +2,11 @@ import { lazy, Suspense, useEffect, useMemo } from "react";
 import { proveHuman, proven } from "../api/prove-state.ts";
 import type { AgentRow } from "../api/types.ts";
 import { PromptInline, promptCallId } from "../approval/PromptInline.tsx";
+import { observer } from "../base/signals.ts";
 import { Composer } from "../components/Composer.tsx";
 import { useAgent, useLiveEvent, useTranscript } from "../data/index.ts";
 import { Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	approvalItem,
 	can,

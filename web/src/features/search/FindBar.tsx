@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { observer } from "../../lib/signals.ts";
+import { observer } from "../../base/signals.ts";
 import { can } from "../../lib/store.ts";
 import { clearHighlight, highlight, reveal } from "../../session/reveal.ts";
 import {

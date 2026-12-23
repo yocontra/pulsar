@@ -1,4 +1,4 @@
-import { signal } from "../../lib/signals.ts";
+import { signal } from "../../base/signals.ts";
 
 export const gitAsk = signal<string | null>(null);
 

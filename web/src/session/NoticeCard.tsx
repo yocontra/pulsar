@@ -2,10 +2,10 @@ import { BellIcon } from "lucide-react";
 import { type ReactNode, type Ref, useContext, useState } from "react";
 import { taskStatusTitle } from "../../../src/transcripts/system-title.ts";
 import type { TranscriptEvent, TranscriptNotice } from "../api/types.ts";
-import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { AgentMark } from "../ds/index.ts";
 import { agentColor, nameKey } from "../lib/agent-color.ts";
 import { clock, fullDate } from "../lib/format.ts";
+import { MessageResponse } from "../render/message.tsx";
 import { peerFrom } from "./messages.ts";
 import { SubagentColors } from "./subagent-colors.tsx";
 

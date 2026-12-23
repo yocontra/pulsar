@@ -3,8 +3,8 @@ import {
 	type TurnNotifyMode,
 } from "../../../../src/http/wire/auth-push.ts";
 import { api } from "../../api/client.ts";
-import { signal } from "../../lib/signals.ts";
-import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
+import { signal } from "../../base/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../../base/storage.ts";
 
 const KEY = "pulsar.agentActivity";
 

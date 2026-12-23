@@ -13,11 +13,11 @@ import type { FileContent, FileEntry, FileTree } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { STATUS_LABEL } from "../../changes/model.ts";
 import { FilterSkeleton, useListFilter } from "../../components/ListFilter.tsx";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../../components/ui/kit.tsx";
 import { queryClient, useLiveEvent } from "../../data/hooks.ts";
 import { useAgent, useSubagent } from "../../data/index.ts";
 import { EmptyState, ErrorState, PageHeader } from "../../ds/index.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
+import { Btn } from "../../ds/ui/kit.tsx";
 import {
 	Skeleton,
 	SkeletonGroup,

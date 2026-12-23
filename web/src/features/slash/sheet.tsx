@@ -1,8 +1,8 @@
 import { ListItem, Searchbar } from "konsta/react";
 import { useRef, useState } from "react";
 import type { CommandCatalog, CommandEntry } from "../../api/types.ts";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { ErrorState } from "../../components/ui/states.tsx";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
+import { ErrorState } from "../../ds/ui/states.tsx";
 import { needsTerminal, runsInOneTap } from "../../lib/slash.ts";
 import { GroupedList } from "../../mobile-ui/GroupedList.tsx";
 import { SheetShell } from "../../mobile-ui/SheetShell.tsx";

@@ -3,10 +3,10 @@ import type {
 	SubagentRow,
 	SubagentState,
 } from "../api/types.ts";
+import { signal } from "../base/signals.ts";
+import { readStorage, writeStorage } from "../base/storage.ts";
 import { nameKey } from "./agent-color.ts";
 import { heldFor, plural, stateLabel } from "./format.ts";
-import { signal } from "./signals.ts";
-import { readStorage, writeStorage } from "./storage.ts";
 
 const SHOW_KEY = "pulsar.showFinishedSubagents";
 

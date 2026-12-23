@@ -1,5 +1,5 @@
+import { effect, signal } from "../base/signals.ts";
 import { navigate, type Route, route } from "./router.ts";
-import { effect, signal } from "./signals.ts";
 
 // Desktop only. Settings and Search have a URL but open as a layer over the
 // page behind them. The phone renders both as pages and does not use this.

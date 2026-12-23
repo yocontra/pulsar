@@ -1,5 +1,5 @@
+import { signal } from "../base/signals.ts";
 import { hrefFor, onPageName, parseHash, type Route } from "./hash.ts";
-import { signal } from "./signals.ts";
 
 export { hrefFor, parseHash, type Route };
 

@@ -2,16 +2,16 @@ import { ScanFaceIcon, ShieldCheckIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { api, hasSessionToken, setSessionToken } from "../api/client.ts";
+import { closeProve, type ProveReason, proveAsk } from "../api/prove-state.ts";
 import { verifyName } from "../approval/faceid.ts";
+import { observer } from "../base/signals.ts";
 import { hasPasskey, support } from "../data/passkey.ts";
 import { apiErrorText } from "../lib/api-error.ts";
 import { CloseX } from "../lib/CloseX.tsx";
 import { inFlight, useInFlight } from "../lib/inflight.ts";
-import { observer } from "../lib/signals.ts";
 import { hello, refreshAll } from "../lib/store.ts";
 import { useEscapeDismiss } from "../lib/use-dismiss.ts";
 import { PROVE_TITLE } from "./ProveNav.tsx";
-import { closeProve, type ProveReason, proveAsk } from "./state.ts";
 
 const flow = () => import("./flow.ts");
 

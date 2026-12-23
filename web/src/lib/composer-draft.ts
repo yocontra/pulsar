@@ -1,6 +1,6 @@
 import type { AgentRow, AttachmentSaved } from "../api/types.ts";
+import { signal } from "../base/signals.ts";
 import { attachedLine } from "./attachments.ts";
-import { signal } from "./signals.ts";
 import { can } from "./store.ts";
 
 export interface DraftFile {

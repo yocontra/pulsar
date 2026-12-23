@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import type { AgentRow, Link, TreeNode } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { AgentAvatar, harnessName } from "../ds/ui/agent-avatar.tsx";
 import {
 	AgentStatus as DsAgentStatus,
@@ -14,7 +15,6 @@ import {
 } from "../ds/ui/status.tsx";
 import { activityLine, heldFor, num, rollupOf } from "../lib/format.ts";
 import { issueOf } from "../lib/issue-link.ts";
-import { observer } from "../lib/signals.ts";
 import { now } from "./clock.ts";
 import "./text-size.ts";
 

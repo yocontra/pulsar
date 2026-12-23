@@ -18,8 +18,6 @@ import { Counts, StatusMark } from "../../changes/FileList.tsx";
 import { splitPath } from "../../changes/model.ts";
 import { parsePatch } from "../../changes/patch.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../../components/ui/kit.tsx";
 import {
 	DisabledReason,
 	EmptyState,
@@ -28,10 +26,12 @@ import {
 	num,
 	SegmentedControl,
 } from "../../ds/index.ts";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
+import { Btn } from "../../ds/ui/kit.tsx";
 import { SkeletonText } from "../../ds/ui/skeleton.tsx";
 import { ago } from "../../lib/format.ts";
-import { DiffBody, type DiffRow, type DiffSide } from "../../session/Diff.tsx";
-import { langForPath, useTokens } from "../../session/highlight.tsx";
+import { DiffBody, type DiffRow, type DiffSide } from "../../render/Diff.tsx";
+import { langForPath, useTokens } from "../../render/highlight.tsx";
 import {
 	CheckList,
 	checksSummary,

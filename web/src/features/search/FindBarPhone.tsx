@@ -1,5 +1,5 @@
 import { SearchIcon } from "lucide-react";
-import { observer } from "../../lib/signals.ts";
+import { observer } from "../../base/signals.ts";
 import { IonButton } from "../../mobile-ui/ionic.ts";
 import { FindOverlayPortal, useFindButton } from "./FindBar.tsx";
 

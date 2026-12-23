@@ -1,5 +1,5 @@
-import { signal } from "../../lib/signals.ts";
-import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
+import { signal } from "../../base/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../../base/storage.ts";
 
 export const VOICE_PREFS_KEY = "pulsar.voice.v1";
 export const MAX_SPEECH_CHARS = 2400;

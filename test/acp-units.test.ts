@@ -23,11 +23,7 @@ import { VibeAcpUsage } from "../src/harnesses/acp-vibe-usage.ts";
 import { antigravityCommands } from "../src/harnesses/antigravity-commands.ts";
 import type { CommandEntry } from "../src/http/wire.ts";
 import { Catalogs } from "../src/service/catalog.ts";
-import {
-	buildItems,
-	mergeHistory,
-	mergeLive,
-} from "../web/src/session/items.ts";
+import { buildItems, mergeHistory, mergeLive } from "../web/src/data/items.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
 import { withTempDir } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";

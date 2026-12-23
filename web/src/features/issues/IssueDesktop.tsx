@@ -1,8 +1,8 @@
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
 import { useChangesPeek } from "../../changes/data.ts";
-import { observer } from "../../lib/signals.ts";
 import { IssueCard, issueMark, useAsked, useIssue } from "./IssueCard.tsx";
 import "./issues.css";
 

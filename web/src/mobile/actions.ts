@@ -1,8 +1,8 @@
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { confirmStop } from "../components/confirm-stop.ts";
-import { issueOf, showIssue } from "../features/issues/open.ts";
 import { fileRoute } from "../lib/file-links.ts";
 import { tagValue } from "../lib/format.ts";
+import { issueOf, showIssue } from "../lib/issue-link.ts";
 import { branchLink, prLink, repoLink } from "../lib/links.ts";
 import { navigate } from "../lib/router.ts";
 import { agentNode, showToast, togglePin } from "../lib/store.ts";

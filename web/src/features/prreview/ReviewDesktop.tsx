@@ -2,6 +2,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AgentRow, GitPrReview } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
 import { FileList } from "../../changes/FileList.tsx";
 import {
 	EmptyState,
@@ -11,7 +12,6 @@ import {
 } from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { findAgent } from "../../lib/store.ts";
 import { asChanged, openThreads, useReview } from "./data.ts";
 import {

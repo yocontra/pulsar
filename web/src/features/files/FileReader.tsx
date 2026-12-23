@@ -18,12 +18,12 @@ import {
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
 import type { FileWriteResult } from "../../api/types.ts";
 import { ReviewLines } from "../../changes/ReviewLines.tsx";
-import { Btn } from "../../components/ui/kit.tsx";
 import { keys, queryClient } from "../../data/hooks.ts";
+import { Btn } from "../../ds/ui/kit.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import { toast } from "../../lib/toast.ts";
-import { CodeBlock } from "../../session/CodeBlock.tsx";
-import { langForPath } from "../../session/highlight.tsx";
+import { CodeBlock } from "../../render/CodeBlock.tsx";
+import { langForPath } from "../../render/highlight.tsx";
 
 const HIGHLIGHT_MAX = 256 * 1024;
 const ALERT_CLS =

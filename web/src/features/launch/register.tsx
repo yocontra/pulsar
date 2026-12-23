@@ -1,5 +1,7 @@
 import { SquarePenIcon } from "lucide-react";
 import { lazy as reactLazy } from "react";
+import { observer } from "../../base/signals.ts";
+import { openDraft } from "../../lib/draft-seed.ts";
 import { lazy } from "../../lib/lazy.tsx";
 import {
 	registerCommand,
@@ -7,9 +9,7 @@ import {
 	registerPaletteProvider,
 	registerSlot,
 } from "../../lib/registry.tsx";
-import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
-import { openDraft } from "./open.ts";
 
 const none = () => <></>;
 const PhoneButton = lazy(() => import("./PhoneButton.tsx"), none);

@@ -1,8 +1,8 @@
 import { type ReactNode, useState } from "react";
+import { observer } from "../base/signals.ts";
 import { SegmentedControl } from "../ds/index.ts";
 import { lazy, PageWait } from "../lib/lazy.tsx";
 import { route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { attention, attentionRead, can } from "../lib/store.ts";
 
 const Feed = lazy<object>(

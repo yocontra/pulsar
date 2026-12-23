@@ -1,6 +1,6 @@
 import { Fab } from "konsta/react";
 import { PlusIcon } from "lucide-react";
-import { openDraft } from "./open.ts";
+import { openDraft } from "../../lib/draft-seed.ts";
 
 export default function PhoneFab() {
 	return (

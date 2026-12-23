@@ -1,5 +1,5 @@
-import { signal } from "./signals.ts";
-import { readStorage, removeStorage, writeStorage } from "./storage.ts";
+import { signal } from "../base/signals.ts";
+import { readStorage, removeStorage, writeStorage } from "../base/storage.ts";
 
 const KEY = "pulsar.sideWidth";
 export const SIDE_DEFAULT = 296;

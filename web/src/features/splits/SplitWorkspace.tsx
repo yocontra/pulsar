@@ -8,10 +8,10 @@ import {
 	XIcon,
 } from "lucide-react";
 import { Fragment, type ReactNode, useRef } from "react";
-import { Btn } from "../../components/ui/kit.tsx";
+import { Btn } from "../../ds/ui/kit.tsx";
 import "./splits.css";
+import { observer } from "../../base/signals.ts";
 import type { Route } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import {
 	activePaneId,
 	addSplitPane,

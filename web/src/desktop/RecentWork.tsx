@@ -1,5 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import type { AgentRow } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { useNow } from "../data/clock.ts";
 import {
 	AgentAvatar,
@@ -10,7 +11,6 @@ import {
 } from "../ds/index.ts";
 import { activityLine } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { recentRead, refreshAll } from "../lib/store.ts";
 
 function AgentCardRow({ a }: { a: AgentRow }) {

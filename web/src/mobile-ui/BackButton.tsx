@@ -1,6 +1,6 @@
 import { ArrowLeftIcon, ChevronLeftIcon } from "lucide-react";
+import { observer } from "../base/signals.ts";
 import { back, hrefFor, type Route, stack } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { IonButton } from "./ionic.ts";
 import { isMaterial } from "./platform.ts";
 import { pagesOf } from "./stack-pages.ts";

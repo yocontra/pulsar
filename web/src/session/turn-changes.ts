@@ -13,8 +13,8 @@ export {
 } from "../../../src/transcripts/edit-pieces.ts";
 
 import type { TranscriptEvent } from "../api/types.ts";
-import type { DiffItem } from "./Diff.tsx";
-import type { Item } from "./items.ts";
+import type { Item } from "../data/items.ts";
+import type { DiffItem } from "../render/Diff.tsx";
 import type { ChatMessage } from "./messages.ts";
 
 export interface TurnFile {

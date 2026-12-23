@@ -8,6 +8,7 @@ import {
 import { useEffect, useId, useState } from "react";
 import { api, SendCancelled } from "../../api/client.ts";
 import type { ReceiptState } from "../../api/types.ts";
+import { observer } from "../../base/signals.ts";
 import {
 	useAgent,
 	useAgents,
@@ -29,7 +30,6 @@ import {
 import { RECEIPT_WORDS } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { back, hrefFor, navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { approvalItem, can, showToast } from "../../lib/store.ts";
 import {
 	conversation,

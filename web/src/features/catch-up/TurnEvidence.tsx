@@ -8,8 +8,8 @@ import {
 	shortPath,
 } from "../../../../src/transcripts/describe.ts";
 import type { TranscriptEvent } from "../../api/types.ts";
+import { buildItems } from "../../data/items.ts";
 import { hrefFor } from "../../lib/router.ts";
-import { buildItems } from "../../session/items.ts";
 import { SubagentLink } from "../../session/SubagentLink.tsx";
 import type { TurnFile } from "../../session/turn-changes.ts";
 

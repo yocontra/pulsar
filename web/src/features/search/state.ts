@@ -1,5 +1,5 @@
+import { signal } from "../../base/signals.ts";
 import { navigate } from "../../lib/router.ts";
-import { signal } from "../../lib/signals.ts";
 import type { MessageHit } from "./api.ts";
 
 export interface FindState {

@@ -5,7 +5,7 @@ import { btn } from "./buttons.ts";
 import type { InteractionRendererProps, PromptOf } from "./types.ts";
 
 const Markdown = lazy(() =>
-	import("../../components/ai-elements/message.tsx").then((m) => ({
+	import("../../render/message.tsx").then((m) => ({
 		default: m.MessageResponse,
 	})),
 );

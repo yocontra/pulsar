@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { observer } from "../base/signals.ts";
 import { ErrorState, Select } from "../ds/index.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	draftHelp,
 	forgeState,

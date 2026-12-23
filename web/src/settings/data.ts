@@ -1,7 +1,7 @@
 import { api, ProveCancelled, request } from "../api/client.ts";
 import type { CommandRule, IntegrationsStatus } from "../api/types.ts";
+import { signal } from "../base/signals.ts";
 import { apiErrorText } from "../ds/index.ts";
-import { signal } from "../lib/signals.ts";
 import { toast } from "../lib/toast.ts";
 
 // One copy of the saved integrations and guardrails. The phone shows them on

@@ -1,4 +1,5 @@
 import { ChartColumnIcon } from "lucide-react";
+import { observer } from "../../base/signals.ts";
 import { lazy } from "../../lib/lazy.tsx";
 import {
 	registerCommand,
@@ -7,7 +8,6 @@ import {
 	type SlotProps,
 } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
 const none = () => <></>;

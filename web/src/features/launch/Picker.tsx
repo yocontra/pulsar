@@ -9,7 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import { usePopoverDismiss } from "../../lib/use-dismiss.ts";
 
 // The phone sheet (Ionic) stays out of the first download.

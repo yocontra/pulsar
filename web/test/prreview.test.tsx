@@ -8,7 +8,7 @@ import {
 	threadIndex,
 } from "../src/features/prreview/data.ts";
 import { hrefFor, parseHash, registerPageName } from "../src/lib/hash.ts";
-import { DiffBody } from "../src/session/Diff.tsx";
+import { DiffBody } from "../src/render/Diff.tsx";
 
 const PATCH = "@@ -10,3 +10,4 @@ fn\n a\n-b\n+B\n+C\n c\n@@ -40 +41 @@\n-x\n+y";
 

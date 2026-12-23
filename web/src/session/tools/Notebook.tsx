@@ -1,5 +1,5 @@
-import { MessageResponse } from "../../components/ai-elements/message.tsx";
-import { CodeBlock } from "../CodeBlock.tsx";
+import { CodeBlock } from "../../render/CodeBlock.tsx";
+import { MessageResponse } from "../../render/message.tsx";
 import type { Cell } from "./notebook.ts";
 
 export default function NotebookCells({

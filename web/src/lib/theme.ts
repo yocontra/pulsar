@@ -1,5 +1,5 @@
-import { signal } from "./signals.ts";
-import { readStorage, writeStorage } from "./storage.ts";
+import { signal } from "../base/signals.ts";
+import { readStorage, writeStorage } from "../base/storage.ts";
 
 export type Appearance = "system" | "light" | "dark";
 export const APPEARANCES: readonly [Appearance, string][] = [

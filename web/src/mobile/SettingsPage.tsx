@@ -14,9 +14,8 @@ import {
 } from "lucide-react";
 import { lazy, Suspense } from "react";
 import type { Link, PasskeyInfo, UserSessionInfo } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { useListFilter } from "../components/ListFilter.tsx";
-import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
-import { Btn } from "../components/ui/kit.tsx";
 import {
 	confirmAction,
 	EmptyState,
@@ -25,10 +24,11 @@ import {
 	StatusDot,
 	timeText,
 } from "../ds/index.ts";
+import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { shownSettingsSections } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { branches, can, hello, nodes } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";

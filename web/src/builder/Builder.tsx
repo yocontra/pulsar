@@ -10,6 +10,7 @@ import {
 } from "react";
 import { receiptLabel } from "../../../src/receipt-label.ts";
 import { api, ProveCancelled } from "../api/client.ts";
+import { proveAsk } from "../api/prove-state.ts";
 import type {
 	AgentRow,
 	AgentsPage,
@@ -19,6 +20,8 @@ import type {
 	SendRequest,
 	SendResult,
 } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../base/storage.ts";
 import {
 	DeepLinkBanner,
 	PRIORITY_HINT,
@@ -61,10 +64,7 @@ import {
 	serialize,
 	toggle,
 } from "../lib/selector.ts";
-import { observer } from "../lib/signals.ts";
-import { readJsonStorage, writeJsonStorage } from "../lib/storage.ts";
 import { builderQuery, builderResults, queryCount } from "../lib/store.ts";
-import { proveAsk } from "../prove/state.ts";
 import { describe, type Token } from "./describe.ts";
 import "./broadcast.css";
 

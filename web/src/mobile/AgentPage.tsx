@@ -30,10 +30,11 @@ import {
 } from "react";
 import type { AgentRow, Approval } from "../api/types.ts";
 import { focusPrompt, promptOnScreen } from "../approval/focus.ts";
+import { observer } from "../base/signals.ts";
 import { ChangesButton } from "../changes/ChangesButton.tsx";
 import { useChangesPeek } from "../changes/data.ts";
-import { Btn } from "../components/ui/kit.tsx";
 import { useAgent } from "../data/index.ts";
+import { Btn } from "../ds/ui/kit.tsx";
 import { gitOffered, showGit } from "../features/git/open.ts";
 import { openFind } from "../features/search/state.ts";
 import { useSharing } from "../features/sharing/Sharing.tsx";
@@ -41,7 +42,6 @@ import { shortModel } from "../lib/format.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { Slot } from "../lib/registry.tsx";
 import { navigate, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	approvalItem,
 	can,
@@ -90,7 +90,7 @@ const AgentControlPanels = reactLazy(
 );
 
 const TerminalDrawer = reactLazy(
-	() => import("../features/terminal/TerminalDrawer.tsx"),
+	() => import("../terminal/TerminalDrawer.tsx"),
 );
 
 const LINEAGE_VERB = {

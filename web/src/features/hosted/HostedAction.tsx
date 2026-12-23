@@ -11,8 +11,8 @@ import type {
 	HostedWriteReceipt,
 } from "../../../../src/hosted/wire.ts";
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
-import { Btn } from "../../components/ui/kit.tsx";
 import { apiErrorText, Select } from "../../ds/index.ts";
+import { Btn } from "../../ds/ui/kit.tsx";
 import { hello } from "../../lib/store.ts";
 import { rememberHostedRequest } from "./HostedReceipts.tsx";
 import { providers, taskUrl } from "./providers.ts";

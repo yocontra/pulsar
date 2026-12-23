@@ -1,6 +1,6 @@
 import { encode } from "uqr";
+import { observer } from "../base/signals.ts";
 import { Layer } from "../ds/Layer.tsx";
-import { observer } from "../lib/signals.ts";
 import { hello } from "../lib/store.ts";
 
 function QrModalImpl({ onClose }: { onClose: () => void }) {

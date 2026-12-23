@@ -1,6 +1,6 @@
 import { SquarePenIcon } from "lucide-react";
+import { openDraft } from "../../lib/draft-seed.ts";
 import type { PaletteResult } from "../../lib/registry.tsx";
-import { openDraft } from "./open.ts";
 import { launchOptions } from "./state.ts";
 
 export async function searchProjects(

@@ -1,6 +1,7 @@
 import { Button } from "konsta/react";
 import { MonitorIcon, TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { observer } from "../base/signals.ts";
 import {
 	FailureMore,
 	FirstRunStepBody,
@@ -9,7 +10,6 @@ import {
 import { StatusDot } from "../ds/index.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { FAILURE_ICONS, FIRST_RUN_STEPS } from "../lib/status-copy.ts";
 import { failure, hello, lastKnown } from "../lib/store.ts";
 import { linkWord } from "../mobile-ui/agent-rows.tsx";

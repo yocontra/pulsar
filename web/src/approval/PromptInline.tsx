@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { AttentionItem } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { answered } from "./attention.ts";
 import { promptFocus, promptOnScreen } from "./focus.ts";
 import { OutcomeLine } from "./OutcomeLine.tsx";

@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
+import { observer } from "../base/signals.ts";
 import { lazy } from "../lib/lazy.tsx";
-import { observer } from "../lib/signals.ts";
 import { toasterWanted } from "../lib/toast.ts";
 
 const ToasterHost = lazy<{ mobile: boolean }>(

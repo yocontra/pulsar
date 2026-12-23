@@ -7,7 +7,7 @@ import {
 } from "../src/approval/ApprovalDetails.tsx";
 import { verifyName } from "../src/approval/faceid.ts";
 import { QuestionForm } from "../src/approval/interactions/QuestionForm.tsx";
-import { MarkHidden, Tok } from "../src/session/highlight.tsx";
+import { MarkHidden, Tok } from "../src/render/highlight.tsx";
 import { makeApproval, html as renderHtml } from "./helpers.tsx";
 
 const base = makeApproval({

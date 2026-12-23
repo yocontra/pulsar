@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { VtScreen } from "../src/features/terminal/vt.ts";
+import { VtScreen } from "../src/terminal/vt.ts";
 
 describe("VtScreen", () => {
 	test("handles CR, LF, backspace, tab stops, and auto-wrap", () => {

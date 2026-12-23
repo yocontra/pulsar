@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { ApiError } from "../api/client.ts";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
-import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
-import { Btn, Msg } from "../components/ui/kit.tsx";
+import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
+import { Btn, Msg } from "../ds/ui/kit.tsx";
 import { DiffBody, type DiffRow, type DiffSide } from "../render/Diff.tsx";
 import { langForPath, useTokens } from "../render/highlight.tsx";
 import { useChangeFile } from "./data.ts";

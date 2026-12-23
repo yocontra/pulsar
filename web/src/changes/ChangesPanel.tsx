@@ -17,8 +17,7 @@ import type {
 	CommitAttribution,
 	TurnCheckpoint,
 } from "../api/types.ts";
-import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
-import { Btn, Ico } from "../components/ui/kit.tsx";
+import { observer } from "../base/signals.ts";
 import {
 	EmptyState,
 	ErrorState,
@@ -26,10 +25,11 @@ import {
 	plural,
 	SegmentedControl,
 } from "../ds/index.ts";
+import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
+import { Btn, Ico } from "../ds/ui/kit.tsx";
 import { SkeletonText } from "../ds/ui/skeleton.tsx";
 import { ago, fullDate } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import { ChangesCursor, useChanges } from "./data.ts";
 import { FileDiff } from "./FileDiff.tsx";
 import { Counts, Dir, FileList, StatusMark } from "./FileList.tsx";

@@ -18,10 +18,10 @@ import {
 import { DropdownMenu } from "radix-ui";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { AgentRow } from "../api/types.ts";
+import { observer } from "../base/signals.ts";
 import { useChangesPeek } from "../changes/data.ts";
 import { ExtLink } from "../components/ExtLink.tsx";
 import { StopConfirm } from "../components/StopConfirm.tsx";
-import { Btn } from "../components/ui/kit.tsx";
 import { useNow } from "../data/clock.ts";
 import { takeStopAsk, useStopping } from "../data/index.ts";
 import {
@@ -31,6 +31,7 @@ import {
 	StatusBadge,
 } from "../ds/index.ts";
 import { withKeys } from "../ds/ui/kbd.tsx";
+import { Btn } from "../ds/ui/kit.tsx";
 import { fileRoute } from "../lib/file-links.ts";
 import {
 	age,
@@ -43,7 +44,6 @@ import { bindingFor } from "../lib/keybindings.ts";
 import { branchLink, prLink, repoLink } from "../lib/links.ts";
 import { slotEntries } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
 import {
 	openInSplit,
 	terminalDrawer,

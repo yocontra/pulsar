@@ -8,10 +8,10 @@ import type {
 	LaunchRefs,
 	LaunchState,
 } from "../../api/types.ts";
+import { signal } from "../../base/signals.ts";
 import { live } from "../../data/runtime.ts";
 import { harnessName } from "../../ds/ui/agent-avatar.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
-import { signal } from "../../lib/signals.ts";
 import { hello } from "../../lib/store.ts";
 
 const enc = encodeURIComponent;

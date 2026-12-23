@@ -8,7 +8,7 @@ import {
 } from "../../../../src/transcripts/command.ts";
 import { addAgentDraftText } from "../../lib/composer-draft.ts";
 import { duration } from "../../lib/format.ts";
-import { CodeBlock } from "../CodeBlock.tsx";
+import { CodeBlock } from "../../render/CodeBlock.tsx";
 import { CommandDraft } from "../CommandDraft.ts";
 import {
 	type BodyProps,
