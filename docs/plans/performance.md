@@ -11,7 +11,7 @@ Implemented, except fix 9.
 - **Fix 12:** with a full scrollback, main-thread time fell from 32 to 9 ms per frame.
 - **Still open:** the one-day measurement on the real service, and the items in "Open measurements".
 
-**Plan for review.** Audit of v2.7.3 (`491ebea8`) on 2026-12-22. No fix is implemented.
+**The plan as written.** Audit of v2.7.3 (`491ebea8`) on 2026-12-22, before the fixes. The status is above.
 
 Five read-only audits covered background jobs, the data layer, hook and MCP processes, HTTP and federation, and the web client. Two more passes tried to disprove those 19 findings. All survived, but most fixes changed. The fixes below are the corrected ones. Fixes 1, 4 and 20 came from the lead audit and did not get that second check. There was no full referee pass; the lead read the code for fixes 2, 3, 5, 6, 7, 10 and 14 again.
 
