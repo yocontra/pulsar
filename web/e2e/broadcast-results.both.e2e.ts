@@ -66,6 +66,8 @@ test("saved broadcast pages recipients, persists selection across reload, and op
 	page,
 	request,
 }) => {
+	// Two reloads and a send: more than 30 s on a slow iOS runner.
+	test.setTimeout(60_000);
 	const phone = isPhone();
 	if (phone) await page.setViewportSize({ width: 320, height: 680 });
 	const [target, second] = [
