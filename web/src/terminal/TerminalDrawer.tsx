@@ -7,17 +7,17 @@ import {
 	useRef,
 	useState,
 } from "react";
-import "../splits/splits.css";
-import { ApiError, api, authHeaders } from "../../api/client.ts";
-import { readSseStream } from "../../api/sse.ts";
+import "../features/splits/splits.css";
+import { ApiError, api, authHeaders } from "../api/client.ts";
+import { readSseStream } from "../api/sse.ts";
 import {
 	API_BASE,
 	type TerminalMode,
 	type TerminalSessionInfo,
-} from "../../api/types.ts";
-import { apiErrorText } from "../../ds/index.ts";
-import { copyText } from "../../lib/clipboard.ts";
-import { observer } from "../../lib/signals.ts";
+} from "../api/types.ts";
+import { apiErrorText } from "../ds/index.ts";
+import { copyText } from "../lib/clipboard.ts";
+import { observer } from "../lib/signals.ts";
 import {
 	closeTerminalDrawer,
 	openTerminalDrawer,
@@ -26,10 +26,10 @@ import {
 	TERM_HEIGHT_MAX,
 	TERM_HEIGHT_MIN,
 	termHeight,
-} from "../../lib/splits.ts";
-import { findAgent } from "../../lib/store.ts";
-import { usePointerResize } from "../../lib/use-pointer-resize.ts";
-import { ansiClass } from "../../session/tools/ansi.ts";
+} from "../lib/splits.ts";
+import { findAgent } from "../lib/store.ts";
+import { usePointerResize } from "../lib/use-pointer-resize.ts";
+import { ansiClass } from "../render/ansi.ts";
 import { VtScreen, type VtSpan } from "./vt.ts";
 
 const RECONNECT = "Reconnect to see the current terminal prompt.";
