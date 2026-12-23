@@ -4,7 +4,7 @@ import { PageShell } from "./PageShell.tsx";
 
 // Rare: the text and button are not part of the first download.
 const NotFound = lazy<{ heading?: boolean }>(() =>
-	import("../../components/ui/states.tsx").then((m) => ({
+	import("../../ds/ui/states.tsx").then((m) => ({
 		default: m.NotFound,
 	})),
 );

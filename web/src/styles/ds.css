@@ -981,7 +981,7 @@
 		overflow-wrap: anywhere;
 	}
 
-	/* The switch (components/ui/switch.tsx): one look in both shells. */
+	/* The switch (ds/ui/switch.tsx): one look in both shells. */
 	.ds-switch {
 		--_sw: 16px;
 		appearance: none;

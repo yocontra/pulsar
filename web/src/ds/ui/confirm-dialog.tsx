@@ -1,5 +1,5 @@
 import type { ConfirmRequest } from "../../lib/confirm.ts";
-import { Layer } from "../desktop/Layer.tsx";
+import { Layer } from "../Layer.tsx";
 
 export default function ConfirmDialog({ req }: { req: ConfirmRequest }) {
 	return (

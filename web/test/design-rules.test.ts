@@ -104,7 +104,7 @@ describe("design rules", () => {
 	test('role="switch" only in the shared Switch', () => {
 		const found = offenders(
 			/role="switch"/,
-			(rel) => isCode(rel) && rel !== "components/ui/switch.tsx",
+			(rel) => isCode(rel) && rel !== "ds/ui/switch.tsx",
 		);
 		expect(found).toEqual([]);
 	});
@@ -120,7 +120,7 @@ describe("design rules", () => {
 	test("native <select> only in the shared Select", () => {
 		const found = offenders(
 			/<select\b/,
-			(rel) => isCode(rel) && rel !== "components/ui/select.tsx",
+			(rel) => isCode(rel) && rel !== "ds/ui/select.tsx",
 		);
 		expect(found.filter((f) => !NATIVE_SELECT_ALLOWED.includes(f))).toEqual([]);
 	});

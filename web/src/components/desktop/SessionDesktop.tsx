@@ -23,7 +23,6 @@ import {
 	useSubagent,
 	useSubagents,
 } from "../../data/index.ts";
-import { CopyButton, type MessageAction } from "../../ds/conversation.ts";
 import { EmptyState, ErrorState, LoadingRows } from "../../ds/index.ts";
 import { openHandoff } from "../../features/handoff/model.ts";
 import { copyText } from "../../lib/clipboard.ts";
@@ -40,6 +39,7 @@ import {
 import { can, findAgent } from "../../lib/store.ts";
 import { orderSubagents, subagentsLabel } from "../../lib/subagents.ts";
 import { useMenuDismiss } from "../../lib/use-dismiss.ts";
+import { CopyButton, type MessageAction } from "../../session/conversation.ts";
 import { messageAt } from "../../session/message-action.ts";
 import SessionView from "../../session/SessionView.tsx";
 import { SubagentView } from "../../session/SubagentView.tsx";

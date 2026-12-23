@@ -7,11 +7,11 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import type { AgentRow, Link, TreeNode } from "../api/types.ts";
-import { AgentAvatar, harnessName } from "../components/ui/agent-avatar.tsx";
+import { AgentAvatar, harnessName } from "../ds/ui/agent-avatar.tsx";
 import {
 	AgentStatus as DsAgentStatus,
 	NeedsBadge as DsNeedsBadge,
-} from "../components/ui/status.tsx";
+} from "../ds/ui/status.tsx";
 import { activityLine, heldFor, num, rollupOf } from "../lib/format.ts";
 import { issueOf } from "../lib/issue-link.ts";
 import { observer } from "../lib/signals.ts";

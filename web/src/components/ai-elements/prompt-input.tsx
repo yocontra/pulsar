@@ -10,8 +10,8 @@ import {
 	InputGroupAddon,
 	InputGroupButton,
 	InputGroupTextarea,
-} from "@/components/ui/input-group";
-import { Spinner } from "@/components/ui/spinner";
+} from "@/ds/ui/input-group";
+import { Spinner } from "@/ds/ui/spinner";
 import { cn } from "@/lib/utils";
 
 type PromptInputProps = Omit<ComponentProps<"form">, "onSubmit"> & {

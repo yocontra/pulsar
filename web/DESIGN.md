@@ -4,7 +4,7 @@ One system for both apps. The phone (Ionic React, iOS mode) and the desktop
 (shadcn/ui + Radix, Tailwind v4) share the tokens, the primitives and the
 conversation. Owner: the design-system worktree. Shells consume; they don't
 edit `src/styles/tokens.css`, `src/styles/ds.css`, `src/styles/conversation.css`,
-`src/components/ui/*`, `src/session/*` or `src/approval/ApprovalDetails.tsx`.
+`src/ds/ui/*`, `src/session/*` or `src/approval/ApprovalDetails.tsx`.
 Ask for changes instead.
 
 ## Entry points
@@ -12,8 +12,8 @@ Ask for changes instead.
 | Import | What | Weight |
 | --- | --- | --- |
 | `src/ds/index.ts` | `AgentAvatar`, `HarnessGlyph`, `harnessKey`, `harnessName`, `StatusDot`, `StatusBadge`, `NeedsBadge`, `CountBadge`, `Skeleton`, `SkeletonText`, `SkeletonAvatar`, `SkeletonGroup`, `Kbd`, format helpers (`plural`, `noun`, `needYou`, `num`, `badgeCount`, `ago`, `since`, `timeText`, `stamp`, `duration`, `clock`, `timer`, `shortModel`, `STATUS_LABEL`), the shared parts (see "Shared parts"), wake copy (`WAKE_TAG`, `WAKE_WHY`, `wakeSummary`) | light, OK on the initial route: no Radix, no Streamdown, no tailwind-merge (classes join with `lib/cx.ts`) |
-| `src/ds/conversation.ts` | `Transcript`, `ConversationView`, `JumpToLatest`, `TranscriptSkeleton`, `ToolCard`, `SubagentCard`, `ReasoningRow`, `WorkingRow`, `CodeBlock`, `TerminalBlock`, `CopyButton`, `Diff`, `InlineCode`, `useTokens`, `langForPath`, `ApprovalDetails`, `Exact`, `Marked`, `visible`, `buildItems`, `mergeHistory`, `mergeLive` | heavy (Streamdown, Radix Collapsible, lazy Shiki): import from a lazy route chunk |
-| `src/components/ui/*` | primitives (button, input, textarea, spinner) and the files behind the shared parts below | import the shared parts from `src/ds/index.ts`, not from these files. Exception: a module on the first-download path (see `web/test/initial-imports.test.ts`) imports the part's own file, so the barrel does not enter the initial chunk |
+| `src/session/conversation.ts` | `Transcript`, `ConversationView`, `JumpToLatest`, `TranscriptSkeleton`, `ToolCard`, `SubagentCard`, `ReasoningRow`, `WorkingRow`, `CodeBlock`, `TerminalBlock`, `CopyButton`, `Diff`, `InlineCode`, `useTokens`, `langForPath`, `ApprovalDetails`, `Exact`, `Marked`, `visible`, `buildItems`, `mergeHistory`, `mergeLive` | heavy (Streamdown, Radix Collapsible, lazy Shiki): import from a lazy route chunk |
+| `src/ds/ui/*` | primitives (button, input, textarea, spinner) and the files behind the shared parts below | import the shared parts from `src/ds/index.ts`, not from these files. Exception: a module on the first-download path (see `web/test/initial-imports.test.ts`) imports the part's own file, so the barrel does not enter the initial chunk |
 | `src/styles/tokens.css` | every `--ds-*` token, light + dark + forced, phone type scale | loaded by `globals.css` |
 | `src/styles/ionic-theme.css` | `--ion-*` variables from the tokens | the phone imports it after Ionic core CSS |
 
@@ -126,7 +126,7 @@ Buttons: one system for each shell, one primary color (`--ds-primary`).
   `is-danger-fill` (the confirm button of a destructive dialog), `is-ghost`
   (no border, for toolbars), `is-icon` (square; give it `aria-label`). A
   toolbar that has a pressed button styles `is-active` in its own CSS. `Btn` in
-  `src/components/ui/kit.tsx` is a `<button type="button">` with `ds-btn`.
+  `src/ds/ui/kit.tsx` is a `<button type="button">` with `ds-btn`.
 - Phone shell (pages and sheets built on Konsta): Konsta `Button`, and `m-btn`
   in the shared forms that a sheet shows (`gray`, `tinted`, `danger`,
   `small`, `wide`). `ui.css` gives the two the same shape.
