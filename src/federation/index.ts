@@ -1,4 +1,3 @@
-import type { Identity } from "../http/identity.ts";
 import type {
 	AgentRow,
 	AskRequest,
@@ -15,6 +14,13 @@ import type {
 	SubagentList,
 	Wake,
 } from "../http/wire.ts";
+import type { Identity } from "../net/identity.ts";
+import {
+	type Tailnet,
+	type TailnetNode,
+	type TailnetStatus,
+	tailnetRpId,
+} from "../net/tailnet.ts";
 import { RpcError } from "../rpc.ts";
 import type { RelayedAct } from "../service/acting.ts";
 import { authorize } from "../service/authorize.ts";
@@ -86,17 +92,11 @@ import { isOldNode, parseAddress, peerAct, runPool } from "./shared.ts";
 import { readSse, sseStream } from "./sse.ts";
 import { type Peer, PoolState, upgradeReason } from "./state.ts";
 import { cleanSubagentList } from "./subagents.ts";
-import {
-	type Tailnet,
-	type TailnetNode,
-	type TailnetStatus,
-	tailnetRpId,
-} from "./tailnet.ts";
 import { RemoteTerminalsRelay } from "./terminals.ts";
 import { RemoteTranscriptReader } from "./transcripts.ts";
 import { RemoteUsage } from "./usage.ts";
 
-export type { Tailnet, TailnetNode, TailnetStatus } from "./tailnet.ts";
+export type { Tailnet, TailnetNode, TailnetStatus } from "../net/tailnet.ts";
 
 export interface FederationIntervals {
 	discoverMs: number;

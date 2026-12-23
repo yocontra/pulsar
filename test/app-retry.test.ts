@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { Tailnet, TailnetStatus } from "../src/federation/tailnet.ts";
-import type { RemoteApp, RemoteOptions } from "../src/http/start.ts";
-import { TailscaleNotReady, watchAddresses } from "../src/http/start.ts";
+import type { Tailnet, TailnetStatus } from "../src/net/tailnet.ts";
 import { takeOver } from "../src/run-daemon.ts";
 import { appWaitingLine } from "../src/setup/mesh-doctor.ts";
 import type { HttpTransport } from "../src/transport/http.ts";
+import type { RemoteApp, RemoteOptions } from "../src/transport/start.ts";
+import { TailscaleNotReady, watchAddresses } from "../src/transport/start.ts";
 import type { AppStatus } from "../src/types.ts";
 import { operator, startDaemon, until } from "./helpers.ts";
 

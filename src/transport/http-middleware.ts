@@ -2,8 +2,8 @@ import { Http2ServerRequest } from "node:http2";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { isOwner } from "../federation/members.ts";
-import { type Identity, IdentityUnavailable } from "../http/identity.ts";
 import { operatorName } from "../human-tag.ts";
+import { type Identity, IdentityUnavailable } from "../net/identity.ts";
 import { RpcError } from "../rpc.ts";
 import type { PulsarService } from "../service/index.ts";
 import {

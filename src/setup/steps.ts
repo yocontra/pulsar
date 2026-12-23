@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline/promises";
-import { meshIsOn } from "../http/config.ts";
+import { meshIsOn } from "../net/config.ts";
 import { style } from "../style.ts";
 import type { SetupContext, Undo } from "./actions.ts";
 

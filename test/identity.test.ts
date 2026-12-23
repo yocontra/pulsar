@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { join } from "node:path";
-import { remoteConfig } from "../src/http/config.ts";
+import { remoteConfig } from "../src/net/config.ts";
 import {
 	certsDisabled,
 	ENABLE_HTTPS_HINT,
@@ -17,8 +17,8 @@ import {
 	StaticIdentity,
 	TailscaleIdentity,
 	whoisTarget,
-} from "../src/http/identity.ts";
-import { discoverLocalApi, localApiGet } from "../src/http/localapi.ts";
+} from "../src/net/identity.ts";
+import { discoverLocalApi, localApiGet } from "../src/net/localapi.ts";
 import { checkBindAddress } from "../src/transport/http.ts";
 import { withTempDir } from "./helpers.ts";
 

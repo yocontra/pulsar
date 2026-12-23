@@ -76,7 +76,7 @@ const { DaemonClient } = await import("../../../src/client.ts");
 const { socketPath } = await import("../../../src/paths.ts");
 const { PROTOCOL_VERSION } = await import("../../../src/types.ts");
 const { HttpTransport } = await import("../../../src/transport/http.ts");
-const { StaticIdentity } = await import("../../../src/http/identity.ts");
+const { StaticIdentity } = await import("../../../src/net/identity.ts");
 type Registration = import("../../../src/types.ts").Registration;
 type DeliveredMessage = import("../../../src/types.ts").DeliveredMessage;
 

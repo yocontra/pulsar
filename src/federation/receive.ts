@@ -1,3 +1,4 @@
+import type { TailnetNode } from "../net/tailnet.ts";
 import { authorize } from "../service/authorize.ts";
 import type { Principal } from "../service/caller.ts";
 import { mayHavePendingPeerReply } from "../service/delivery.ts";
@@ -24,7 +25,6 @@ import {
 	type UpFrame,
 } from "./protocol.ts";
 import type { Peer } from "./state.ts";
-import type { TailnetNode } from "./tailnet.ts";
 
 export interface FedReceiveCtx {
 	service: PulsarService;

@@ -3,11 +3,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
+import type { Hello } from "../src/http/wire.ts";
 import {
 	type IdentityProvider,
 	IdentityUnavailable,
-} from "../src/http/identity.ts";
-import type { Hello } from "../src/http/wire.ts";
+} from "../src/net/identity.ts";
 import type { Caller } from "../src/service/caller.ts";
 import type { PulsarService } from "../src/service/index.ts";
 import type { TreeNode } from "../src/service/views.ts";

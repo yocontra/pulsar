@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EventHub } from "../src/http/events.ts";
 import type { LimitState } from "../src/http/wire.ts";
 import { Store } from "../src/store.ts";
+import { EventHub } from "../src/transport/events.ts";
 import type { Agent } from "../src/types.ts";
 import { Usage } from "../src/usage/index.ts";
 import {

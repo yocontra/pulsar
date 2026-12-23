@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
+import type { TailnetNode } from "../net/tailnet.ts";
 import { receiptLabel } from "../receipt-label.ts";
 import { RpcError } from "../rpc.ts";
 import type { PulsarService } from "../service/index.ts";
@@ -21,7 +22,6 @@ import {
 } from "./protocol.ts";
 import { type ReceiptUpdate, sendReceiptBatches } from "./receipt-batches.ts";
 import type { Peer, PoolState } from "./state.ts";
-import type { TailnetNode } from "./tailnet.ts";
 
 const PERMANENT = new Set([
 	"rate_limited",

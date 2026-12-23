@@ -6,18 +6,14 @@ import {
 	negotiate,
 	parseHello,
 } from "../federation/protocol.ts";
-import {
-	isTailnetName,
-	magicDnsSuffix,
-	tailnetRpId,
-} from "../federation/tailnet.ts";
-import { appUrl, DEFAULT_PORT } from "../http/config.ts";
+import type { Hello } from "../http/wire.ts";
+import { appUrl, DEFAULT_PORT } from "../net/config.ts";
 import {
 	type ControlPlane,
 	controlFromSuffix,
 	controlLabel,
 	readControlPlane,
-} from "../http/control.ts";
+} from "../net/control.ts";
 import {
 	BRING_CERT_HINT,
 	certsDisabled,
@@ -26,9 +22,9 @@ import {
 	parseStatusSelf,
 	type TailscaleRunner,
 	type TailscaleSelf,
-} from "../http/identity.ts";
-import { inspectCert, type TlsFiles, trustCa } from "../http/tls.ts";
-import type { Hello } from "../http/wire.ts";
+} from "../net/identity.ts";
+import { isTailnetName, magicDnsSuffix, tailnetRpId } from "../net/tailnet.ts";
+import { inspectCert, type TlsFiles, trustCa } from "../net/tls.ts";
 import type { PoolMachine } from "../service/pool.ts";
 import { style } from "../style.ts";
 import {

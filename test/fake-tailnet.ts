@@ -1,9 +1,9 @@
+import type { Identity, IdentityProvider } from "../src/net/identity.ts";
 import type {
 	Tailnet,
 	TailnetNode,
 	TailnetStatus,
-} from "../src/federation/tailnet.ts";
-import type { Identity, IdentityProvider } from "../src/http/identity.ts";
+} from "../src/net/tailnet.ts";
 
 export interface FakeApp {
 	fetch(req: Request, env?: unknown): Response | Promise<Response>;

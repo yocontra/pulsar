@@ -17,14 +17,14 @@ import {
 import { sendReceiptBatches } from "../src/federation/receipt-batches.ts";
 import { readSse, sseStream } from "../src/federation/sse.ts";
 import { cleanFedAgent, PoolState } from "../src/federation/state.ts";
+import { RemoteTranscriptReader } from "../src/federation/transcripts.ts";
 import {
 	isTailnetName,
 	magicDnsSuffix,
 	parseStatus,
 	TailscaleTailnet,
 	tailnetRpId,
-} from "../src/federation/tailnet.ts";
-import { RemoteTranscriptReader } from "../src/federation/transcripts.ts";
+} from "../src/net/tailnet.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { probePeerPulsar } from "../src/setup/mesh.ts";
 import { Store } from "../src/store.ts";

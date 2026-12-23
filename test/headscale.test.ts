@@ -17,13 +17,13 @@ import {
 	controlFromSuffix,
 	controlLabel,
 	readControlPlane,
-} from "../src/http/control.ts";
+} from "../src/net/control.ts";
 import {
 	type Identity,
 	parseWhois,
 	type RunResult,
-} from "../src/http/identity.ts";
-import { inspectCert, watchTlsFiles } from "../src/http/tls.ts";
+} from "../src/net/identity.ts";
+import { inspectCert, watchTlsFiles } from "../src/net/tls.ts";
 import {
 	probePeerPulsar,
 	readTailscale,

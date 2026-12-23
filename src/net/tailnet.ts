@@ -3,7 +3,7 @@ import {
 	isTailscaleAddr,
 	runTailscale,
 	type TailscaleRunner,
-} from "../http/identity.ts";
+} from "./identity.ts";
 
 export interface TailnetNode {
 	nodeId: string;

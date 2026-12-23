@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { StaticIdentity } from "../../src/http/identity.ts";
 import type { LaunchState } from "../../src/http/wire.ts";
+import { StaticIdentity } from "../../src/net/identity.ts";
 import { socketPath } from "../../src/paths.ts";
 import { PulsarService } from "../../src/service/index.ts";
 import { Store } from "../../src/store.ts";

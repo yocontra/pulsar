@@ -1,9 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import type { EventHub } from "../http/events.ts";
-import type { Identity } from "../http/identity.ts";
 import { TURN_NOTIFY_MODES, type UserSessionInfo } from "../http/wire.ts";
+import type { Identity } from "../net/identity.ts";
 import { PUSH_CATEGORIES, validZone } from "../push/policy.ts";
 import { fail } from "../rpc.ts";
 import { ACTING_OPS } from "../service/authorize.ts";
@@ -13,6 +12,7 @@ import { LIMITS } from "../service/limits.ts";
 import { FACET_KEYS } from "../service/views.ts";
 import { RECEIPT_STATES } from "../types.ts";
 import { MAX_UPLOAD_IMAGES, UPLOAD_IMAGE_ID } from "../upload-images.ts";
+import type { EventHub } from "./events.ts";
 
 export interface FedHandler {
 	handle(req: Request, who: Identity | null): Promise<Response>;

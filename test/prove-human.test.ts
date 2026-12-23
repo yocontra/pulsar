@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
-import type { Identity } from "../src/http/identity.ts";
 import type { Hello, PasskeyRegisterResponse } from "../src/http/wire.ts";
+import type { Identity } from "../src/net/identity.ts";
 import {
 	findProvenPasskey,
 	snapshotPasskeys,

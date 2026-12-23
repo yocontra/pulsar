@@ -51,7 +51,7 @@ export async function offerProveHuman(opts: {
 		(opts.yes && !opts.prove)
 	)
 		return false;
-	const { appUrlOrReason } = await import("../http/config.ts");
+	const { appUrlOrReason } = await import("../net/config.ts");
 	const r = await appUrlOrReason();
 	if ("reason" in r) return false;
 	const url = `${r.url.replace(/\/?$/, "/")}#/prove`;

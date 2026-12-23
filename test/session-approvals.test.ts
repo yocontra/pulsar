@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Identity } from "../src/http/identity.ts";
 import type {
 	Approval,
 	DecideResponse,
 	PasskeyRegisterResponse,
 	SessionVerifyResponse,
 } from "../src/http/wire.ts";
+import type { Identity } from "../src/net/identity.ts";
 import type { HookDecision } from "../src/service/approvals.ts";
 import type { Caller } from "../src/service/caller.ts";
 import type { PulsarService } from "../src/service/index.ts";

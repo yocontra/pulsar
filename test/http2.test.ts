@@ -6,7 +6,7 @@ import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
-import { StaticIdentity } from "../src/http/identity.ts";
+import { StaticIdentity } from "../src/net/identity.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 

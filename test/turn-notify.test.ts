@@ -3,7 +3,6 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
-import { EventHub } from "../src/http/events.ts";
 import type { PushPayload } from "../src/http/wire.ts";
 import type { Principal } from "../src/service/caller.ts";
 import { CatchUp } from "../src/service/catch-up.ts";
@@ -18,6 +17,7 @@ import {
 	turnError,
 } from "../src/transcripts/turn-outcome.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
+import { EventHub } from "../src/transport/events.ts";
 import type { Agent } from "../src/types.ts";
 import { until, withTempDir } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";

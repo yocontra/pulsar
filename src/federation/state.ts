@@ -10,6 +10,7 @@ import type {
 	TurnSummary,
 	Wake,
 } from "../http/wire.ts";
+import type { TailnetNode } from "../net/tailnet.ts";
 import { cleanRepoUrl } from "../repo-url.ts";
 import {
 	type ChildStatus,
@@ -32,7 +33,6 @@ import {
 	type FedHello,
 } from "./protocol.ts";
 import { cleanCounts } from "./subagents.ts";
-import type { TailnetNode } from "./tailnet.ts";
 
 export interface Peer {
 	machineId: string;
