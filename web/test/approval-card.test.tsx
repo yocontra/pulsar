@@ -6,7 +6,7 @@ import {
 	WhereLine,
 } from "../src/approval/ApprovalDetails.tsx";
 import { verifyName } from "../src/approval/faceid.ts";
-import { QuestionForm } from "../src/interactions/QuestionForm.tsx";
+import { QuestionForm } from "../src/approval/interactions/QuestionForm.tsx";
 import { MarkHidden, Tok } from "../src/session/highlight.tsx";
 import { makeApproval, html as renderHtml } from "./helpers.tsx";
 
@@ -135,7 +135,9 @@ test("the verification step is named by device, not by shell", () => {
 });
 
 test("phone provider links expose the real host and isolate the opener", async () => {
-	const { ConfirmForm } = await import("../src/interactions/DialogForms.tsx");
+	const { ConfirmForm } = await import(
+		"../src/approval/interactions/DialogForms.tsx"
+	);
 	const form = (url: string) =>
 		renderHtml(
 			<ConfirmForm

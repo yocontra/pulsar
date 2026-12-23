@@ -16,7 +16,7 @@ import {
 import { VerifyMark } from "./VerifyMark.tsx";
 
 const InteractionCard = lazy(
-	() => import("../interactions/InteractionCard.tsx"),
+	() => import("./interactions/InteractionCard.tsx"),
 );
 
 const NO_RULE =

@@ -3,4 +3,4 @@ export type {
 	InteractionRendererProps,
 	PromptOf,
 	RendererMap,
-} from "../harnesses/types.ts";
+} from "../../harnesses/types.ts";

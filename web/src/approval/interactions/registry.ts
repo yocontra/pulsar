@@ -1,5 +1,5 @@
-import type { Approval, InteractionPrompt } from "../api/types.ts";
-import { harnessUi } from "../harnesses/index.ts";
+import type { Approval, InteractionPrompt } from "../../api/types.ts";
+import { harnessUi } from "../../harnesses/index.ts";
 import { ConfirmForm, InputForm, SelectForm } from "./DialogForms.tsx";
 import { PlanReview } from "./PlanReview.tsx";
 import { QuestionForm } from "./QuestionForm.tsx";

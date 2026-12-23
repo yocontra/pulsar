@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
-import type { InteractionQuestion } from "../api/types.ts";
-import { faceIdLabel, useAsksFaceId } from "../approval/faceid.ts";
-import { VerifyMark } from "../approval/VerifyMark.tsx";
+import type { InteractionQuestion } from "../../api/types.ts";
+import { faceIdLabel, useAsksFaceId } from "../faceid.ts";
+import { VerifyMark } from "../VerifyMark.tsx";
 import { btn } from "./buttons.ts";
 import type { InteractionRendererProps, PromptOf } from "./types.ts";
 
