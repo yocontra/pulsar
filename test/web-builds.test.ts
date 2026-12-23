@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
+import { StaticIdentity } from "../src/net/identity.ts";
 import {
 	KEEP_BUILD_MS,
 	KEEP_BUILDS,

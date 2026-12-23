@@ -1,3 +1,4 @@
+import type { HitlPayload } from "../../types.ts";
 import type { AgentState } from "./agents.ts";
 
 export type RoomKind = "room" | "swarm" | "committee";
@@ -256,41 +257,13 @@ export interface WorkflowRunInfo {
 
 export type HitlKind = "choices" | "visual" | "secret";
 
-export interface HitlChoiceOption {
-	id: string;
-	label: string;
-	description?: string;
-	recommended?: boolean;
-}
-
-export interface HitlChoicesPayload {
-	kind: "choices";
-	title?: string;
-	options: HitlChoiceOption[];
-	multi?: boolean;
-	allowCustom?: boolean;
-}
-
-export interface HitlVisualPayload {
-	kind: "visual";
-	title?: string;
-	format: "html" | "svg" | "markdown";
-	content: string;
-}
-
-export interface HitlSecretPayload {
-	kind: "secret";
-	title?: string;
-	name: string;
-	reason?: string;
-	envVar?: string;
-	ttlSec?: number;
-}
-
-export type HitlPayload =
-	| HitlChoicesPayload
-	| HitlVisualPayload
-	| HitlSecretPayload;
+export type {
+	HitlChoiceOption,
+	HitlChoicesPayload,
+	HitlPayload,
+	HitlSecretPayload,
+	HitlVisualPayload,
+} from "../../types.ts";
 
 export type HitlStatus = "pending" | "answered" | "dismissed" | "expired";
 

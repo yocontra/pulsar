@@ -14,8 +14,8 @@ import {
 import { exec } from "../exec.ts";
 import { ACP_PROVIDERS } from "../harnesses/acp-catalog.ts";
 import { CLIENTS } from "../harnesses/index.ts";
-import { envPort } from "../http/config.ts";
 import type { DiagFacts, DiagHarness } from "../http/wire.ts";
+import { envPort } from "../net/config.ts";
 import type { LagStats } from "../service/jobs.ts";
 import type { PoolMachine } from "../service/pool.ts";
 import { style } from "../style.ts";
@@ -515,7 +515,7 @@ async function doctorChecks(
 
 	checks.group = "approvals";
 	const { meshIsOn, readSettings, remoteConfig, tailnetUrl, tlsSetting } =
-		await import("../http/config.ts");
+		await import("../net/config.ts");
 	const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
 		"./passkey-hint.ts"
 	);
@@ -576,7 +576,7 @@ async function doctorChecks(
 	checks.group = "remote access";
 	if (remote.mode === "tailscale") {
 		const { BRING_CERT_HINT, ENABLE_HTTPS_HINT, runTailscale, tailscaleSelf } =
-			await import("../http/identity.ts");
+			await import("../net/identity.ts");
 		const self = await tailscaleSelf();
 		const ownCert = tlsSetting(readSettings()) !== null;
 		if (!self)
@@ -584,8 +584,8 @@ async function doctorChecks(
 		else if (!self.ownerLogin)
 			bad("remote access: this node has no Tailscale user (a tagged node)");
 		else if (!ownCert && !self.certDomains.includes(self.dnsName)) {
-			const { readControlPlane } = await import("../http/control.ts");
-			const { magicDnsSuffix } = await import("../federation/tailnet.ts");
+			const { readControlPlane } = await import("../net/control.ts");
+			const { magicDnsSuffix } = await import("../net/tailnet.ts");
 			const control = await readControlPlane(
 				runTailscale,
 				magicDnsSuffix(self.dnsName),
@@ -641,10 +641,10 @@ async function queryDaemonStatus<T>(
 async function runMeshChecks(checks: CheckList): Promise<MeshFacts | null> {
 	const { ok, bad, note } = checks;
 	const { readSettings, remoteConfig, tlsSetting } = await import(
-		"../http/config.ts"
+		"../net/config.ts"
 	);
 	const settings = readSettings();
-	const { runTailscale } = await import("../http/identity.ts");
+	const { runTailscale } = await import("../net/identity.ts");
 	const { meshChecks } = await import("./mesh-doctor.ts");
 	const { runCommand, serviceEnv } = await import("./service.ts");
 	const remote = remoteConfig();

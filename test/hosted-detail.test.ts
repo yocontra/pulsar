@@ -3,7 +3,7 @@ import { delimiter, join } from "node:path";
 import { RemoteHosted } from "../src/federation/hosted.ts";
 import { cleanHostedDetail, viewHostedDetail } from "../src/hosted/details.ts";
 import type { HostedReport } from "../src/hosted/wire.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
+import { StaticIdentity } from "../src/net/identity.ts";
 import { PulsarService } from "../src/service/index.ts";
 import type { PoolMachine } from "../src/service/pool.ts";
 import { Store } from "../src/store.ts";

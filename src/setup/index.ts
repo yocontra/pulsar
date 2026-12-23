@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { CLIENTS } from "../harnesses/index.ts";
-import { meshIsOn } from "../http/config.ts";
+import { meshIsOn } from "../net/config.ts";
 import { installRoot } from "../paths.ts";
 import { style as s } from "../style.ts";
 import { VERSION } from "../version.ts";

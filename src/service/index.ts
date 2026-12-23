@@ -11,7 +11,6 @@ import { diagnosticsList, machineDiagnostics } from "../diagnostics/pool.ts";
 import { execStats } from "../exec.ts";
 import { PoolAdmin, type PoolVerb } from "../federation/admin.ts";
 import { PoolMembers } from "../federation/members.ts";
-import { type TailnetStatus, TailscaleTailnet } from "../federation/tailnet.ts";
 import { laneDetailText } from "../format.ts";
 import { gitInfoAsync } from "../git.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
@@ -55,6 +54,7 @@ import {
 	hostMachineName,
 	tailscaleName,
 } from "../machine.ts";
+import { type TailnetStatus, TailscaleTailnet } from "../net/tailnet.ts";
 import { inspectRoot, stateDir } from "../paths.ts";
 import { nativeProvider, type PresenceProvider } from "../presence/native.ts";
 import { pidAlive } from "../processes.ts";

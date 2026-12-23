@@ -5,16 +5,16 @@ import {
 	type RemoteConfig,
 	readSettingsAsync,
 	remoteConfig,
-} from "./http/config.ts";
+} from "./net/config.ts";
 
 export { DaemonLock };
 
-import type { RemoteApp, RemoteOptions } from "./http/start.ts";
 import { daemonLog, flushLog } from "./log.ts";
 import { checkedSocketPath, dbPath, ensureDir, socketPath } from "./paths.ts";
 import { PulsarService, type ServiceOptions } from "./service/index.ts";
 import { Store } from "./store.ts";
 import { SocketTransport } from "./transport/socket.ts";
+import type { RemoteApp, RemoteOptions } from "./transport/start.ts";
 import type { Agent, AppStatus } from "./types.ts";
 
 export { LIMITS } from "./service/limits.ts";
@@ -105,7 +105,7 @@ export class Daemon {
 		this.startRemoteFn =
 			opts.startRemote ??
 			(async (service, cfg, o) =>
-				(await import("./http/start.ts")).startRemote(service, cfg, o));
+				(await import("./transport/start.ts")).startRemote(service, cfg, o));
 		this.retryMs = opts.appRetryMs ?? appRetryMs;
 	}
 
@@ -185,7 +185,7 @@ export class Daemon {
 			if (this.stopping) return;
 			const delay = this.retryMs(this.attempt);
 			const error = (e as Error).message;
-			const { TailscaleNotReady } = await import("./http/start.ts");
+			const { TailscaleNotReady } = await import("./transport/start.ts");
 			if (this.stopping) return;
 			const since = this.app.state === "retrying" ? this.app.since : Date.now();
 			this.attempt++;

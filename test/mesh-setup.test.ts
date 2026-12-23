@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunResult, TailscaleRunner } from "../src/http/identity.ts";
+import type { RunResult, TailscaleRunner } from "../src/net/identity.ts";
 import { meshOutro, runMeshSetup } from "../src/setup/mesh.ts";
 import { meshChecks } from "../src/setup/mesh-doctor.ts";
 import {

@@ -1,17 +1,12 @@
 import { join } from "node:path";
 import { Federation } from "../federation/index.ts";
-import {
-	magicDnsSuffix,
-	type Tailnet,
-	TailscaleTailnet,
-	tailnetRpId,
-} from "../federation/tailnet.ts";
 import { daemonLog } from "../log.ts";
-import { stateDir } from "../paths.ts";
-import type { PulsarService } from "../service/index.ts";
-import { HttpTransport } from "../transport/http.ts";
-import { type RemoteConfig, readSettingsAsync, tlsSetting } from "./config.ts";
-import { readControlPlane } from "./control.ts";
+import {
+	type RemoteConfig,
+	readSettingsAsync,
+	tlsSetting,
+} from "../net/config.ts";
+import { readControlPlane } from "../net/control.ts";
 import {
 	BRING_CERT_HINT,
 	ENABLE_HTTPS_HINT,
@@ -21,8 +16,17 @@ import {
 	StaticIdentity,
 	TailscaleIdentity,
 	tailscaleSelfOrWhy,
-} from "./identity.ts";
-import { inspectCert, trustCa, watchTlsFiles } from "./tls.ts";
+} from "../net/identity.ts";
+import {
+	magicDnsSuffix,
+	type Tailnet,
+	TailscaleTailnet,
+	tailnetRpId,
+} from "../net/tailnet.ts";
+import { inspectCert, trustCa, watchTlsFiles } from "../net/tls.ts";
+import { stateDir } from "../paths.ts";
+import type { PulsarService } from "../service/index.ts";
+import { HttpTransport } from "./http.ts";
 
 const RENEW_MS = 24 * 3600_000;
 

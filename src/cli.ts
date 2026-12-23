@@ -733,7 +733,7 @@ async function main(argv: string[]) {
 		}
 		case "qr": {
 			const { appUrlOrReason, meshIsOn, MESH_OFF } = await import(
-				"./http/config.ts"
+				"./net/config.ts"
 			);
 			if (!meshIsOn()) {
 				if (!process.stdin.isTTY || !process.stdout.isTTY) fail(MESH_OFF);
@@ -756,7 +756,7 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "ui": {
-			const { appUrlOrReason } = await import("./http/config.ts");
+			const { appUrlOrReason } = await import("./net/config.ts");
 			const r = await appUrlOrReason();
 			if ("reason" in r) fail(r.reason);
 			const { runCommand } = await import("./setup/service.ts");

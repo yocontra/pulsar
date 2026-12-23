@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { DaemonClient } from "../client.ts";
-import type { TlsFiles } from "../http/tls.ts";
+import type { TlsFiles } from "../net/tls.ts";
 import { installRoot } from "../paths.ts";
 import { style } from "../style.ts";
 import { VERSION } from "../version.ts";
@@ -222,9 +222,9 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 
 	const { meshOutro, runMeshSetup } = await import("./mesh.ts");
 	const { envPort, readSettings, tlsSetting, writeSettings } = await import(
-		"../http/config.ts"
+		"../net/config.ts"
 	);
-	const { runTailscale } = await import("../http/identity.ts");
+	const { runTailscale } = await import("../net/identity.ts");
 	const { runCommand, serviceEnv } = await import("./service.ts");
 	const r = await runMeshSetup({
 		tailscale: runTailscale,
@@ -301,7 +301,7 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	const { readServiceRecord, removeService, serviceEnv } = await import(
 		"./service.ts"
 	);
-	const { readSettings, writeSettings } = await import("../http/config.ts");
+	const { readSettings, writeSettings } = await import("../net/config.ts");
 	const service = readServiceRecord();
 	await loadJsonc();
 	const installedHooks = await installedApprovalHooks();
@@ -372,7 +372,7 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 
 export async function meshStatus(client: DaemonClient | null): Promise<number> {
 	const { appUrlOrReason, readSettings, remoteConfig } = await import(
-		"../http/config.ts"
+		"../net/config.ts"
 	);
 	const cfg = remoteConfig();
 	if (cfg.mode === "off") {

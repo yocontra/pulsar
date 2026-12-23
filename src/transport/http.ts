@@ -24,9 +24,9 @@ import {
 	parseClientError,
 } from "../diagnostics/client-errors-schema.ts";
 import { isOwner } from "../federation/members.ts";
-import { tailnetRpId } from "../federation/tailnet.ts";
 import { hostedRequest } from "../hosted/wire.ts";
-import { EventHub, type HubOptions } from "../http/events.ts";
+import type { Feature, UserSessionInfo } from "../http/wire.ts";
+import { daemonLog } from "../log.ts";
 import {
 	type Identity,
 	type IdentityProvider,
@@ -34,15 +34,15 @@ import {
 	isLoopbackAddr,
 	isTailscaleAddr,
 	normalizeAddr,
-} from "../http/identity.ts";
-import type { Feature, UserSessionInfo } from "../http/wire.ts";
-import { daemonLog } from "../log.ts";
+} from "../net/identity.ts";
+import { tailnetRpId } from "../net/tailnet.ts";
 import { installRoot, retainedBuilds } from "../paths.ts";
 import { fail } from "../rpc.ts";
 import { principalLabel } from "../service/caller.ts";
 import type { PulsarService, RelyingParty } from "../service/index.ts";
 import { defined } from "../service/util.ts";
 import { decodeCursor, encodeCursor } from "../service/views.ts";
+import { EventHub, type HubOptions } from "./events.ts";
 import { installHttpMiddleware } from "./http-middleware.ts";
 import {
 	type Env,

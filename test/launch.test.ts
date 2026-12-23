@@ -16,8 +16,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { LaunchHarness, LaunchState } from "../src/http/wire.ts";
+import { StaticIdentity } from "../src/net/identity.ts";
 import {
 	harnessCommand,
 	type LaunchDeps,

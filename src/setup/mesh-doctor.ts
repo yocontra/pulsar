@@ -1,14 +1,14 @@
 import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { controlLabel } from "../http/control.ts";
+import { controlLabel } from "../net/control.ts";
 import {
 	BRING_CERT_HINT,
 	isTailscaleAddr,
 	normalizeAddr,
 	type TailscaleRunner,
 	tailscaleCertPaths,
-} from "../http/identity.ts";
-import { inspectCert, type TlsFiles } from "../http/tls.ts";
+} from "../net/identity.ts";
+import { inspectCert, type TlsFiles } from "../net/tls.ts";
 import type { PoolMachine } from "../service/pool.ts";
 import type { AppStatus } from "../types.ts";
 import {

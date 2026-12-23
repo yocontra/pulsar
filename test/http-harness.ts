@@ -3,13 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { readSse } from "../src/federation/sse.ts";
-import { type IdentityProvider, StaticIdentity } from "../src/http/identity.ts";
 import type {
 	AttachmentManifest,
 	AttachmentUpload,
 	SessionOptionsResponse,
 	SessionVerifyResponse,
 } from "../src/http/wire.ts";
+import { type IdentityProvider, StaticIdentity } from "../src/net/identity.ts";
 import type { Caller } from "../src/service/caller.ts";
 import { PulsarService, type ServiceOptions } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";

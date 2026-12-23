@@ -11,10 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
-import { EventHub } from "../src/http/events.ts";
 import type { Subscription } from "../src/http/wire.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
+import { EventHub } from "../src/transport/events.ts";
 import { SubscriptionBody } from "../src/transport/http-schemas.ts";
 import { cleanupReposAsync, g, gitRepo } from "./git-repo.ts";
 import { restoreEnv } from "./helpers.ts";

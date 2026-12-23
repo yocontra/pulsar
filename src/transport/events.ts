@@ -1,4 +1,12 @@
 import { randomBytes } from "node:crypto";
+import type {
+	AgentRow,
+	ChangesMode,
+	ChangesSummary,
+	QueueItem,
+	SubagentRow,
+	Subscription,
+} from "../http/wire.ts";
 import type { PulsarService } from "../service/index.ts";
 import { isAddress } from "../service/pool.ts";
 import { machineSilent } from "../service/queue.ts";
@@ -9,16 +17,8 @@ import {
 	type TreeSort,
 } from "../service/views.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
-import type {
-	AgentRow,
-	ChangesMode,
-	ChangesSummary,
-	QueueItem,
-	SubagentRow,
-	Subscription,
-} from "./wire.ts";
 
-export type { Subscription } from "./wire.ts";
+export type { Subscription } from "../http/wire.ts";
 
 export const EMPTY_SUBSCRIPTION: Subscription = {
 	expanded: [],

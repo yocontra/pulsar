@@ -1,3 +1,4 @@
+import type { TailnetStatus } from "../net/tailnet.ts";
 import { RpcError } from "../rpc.ts";
 import type { Caller, Principal } from "../service/caller.ts";
 import { principalLabel } from "../service/caller.ts";
@@ -9,7 +10,6 @@ import {
 } from "../service/presence.ts";
 import type { Store } from "../store.ts";
 import type { PoolMembers } from "./members.ts";
-import type { TailnetStatus } from "./tailnet.ts";
 
 export type PoolVerb = "allow" | "deny" | "forget" | "owner";
 

@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
-import type { Identity } from "../http/identity.ts";
+import type { Identity } from "../net/identity.ts";
+import type { TailnetNode } from "../net/tailnet.ts";
 import type { PoolMemberRow, Store } from "../store.ts";
-import type { TailnetNode } from "./tailnet.ts";
 
 const OWNER_KEY = "pool_owner";
 

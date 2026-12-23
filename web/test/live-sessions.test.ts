@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 /**
- * One stream with one session slot, as in src/http/events.ts: a subscription or
+ * One stream with one session slot, as in src/transport/events.ts: a subscription or
  * a page read with a stream ID moves the slot, live events reach only the
  * session in the slot, and a new subscription gets no transcript snapshot.
  */
