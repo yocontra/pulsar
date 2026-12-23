@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import type { AttentionItem } from "../api/types.ts";
 
-const Terminal = lazy(() => import("../features/terminal/TerminalDrawer.tsx"));
+const Terminal = lazy(() => import("../terminal/TerminalDrawer.tsx"));
 
 export function PromptTerminal({ agent }: { agent: AttentionItem["agent"] }) {
 	const [open, setOpen] = useState(false);

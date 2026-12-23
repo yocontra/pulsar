@@ -1,4 +1,4 @@
-import type { AnsiSpan } from "../../session/tools/ansi.ts";
+import type { AnsiSpan } from "../render/ansi.ts";
 
 export interface VtSpan extends AnsiSpan {
 	inverse?: boolean;
