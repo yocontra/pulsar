@@ -42,7 +42,7 @@ const registers = readdirSync(join(SRC, "features")).flatMap((d) =>
 const first = closure([
 	"main.tsx",
 	...registers,
-	"components/DesktopApp.tsx",
+	"desktop/DesktopApp.tsx",
 	"mobile/PhoneApp.tsx",
 ]);
 const names = [...first.keys()].map((f) => relative(SRC, f));

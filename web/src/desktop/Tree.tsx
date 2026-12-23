@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { useEffect, useRef } from "react";
 import type { TreeNode } from "../api/types.ts";
+import { EmptyState } from "../components/ui/empty-state.tsx";
 import { observer } from "../lib/signals.ts";
 import {
 	expanded,
@@ -11,7 +12,6 @@ import {
 	treeVersion,
 } from "../lib/store.ts";
 import { useVirtualizer } from "../lib/virtual.ts";
-import { showPalette } from "./chrome.tsx";
 import {
 	desktopRows,
 	focusKey,
@@ -19,10 +19,10 @@ import {
 	type Row,
 	revealStep,
 	revealWant,
-} from "./treeRows.ts";
-import { EmptyState } from "./ui/empty-state.tsx";
+} from "../shell/treeRows.ts";
+import { showPalette } from "./chrome.tsx";
 
-export * from "./treeRows.ts";
+export * from "../shell/treeRows.ts";
 
 export interface RowViewProps {
 	row: Row;

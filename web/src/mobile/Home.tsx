@@ -7,14 +7,7 @@ import {
 import { lazy, memo, Suspense, useEffect, useState } from "react";
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { AgentScopes } from "../components/AgentScopes.tsx";
-import {
-	mobileRows,
-	noMatch,
-	OFFLINE,
-	type Row,
-} from "../components/treeRows.ts";
 import { Btn } from "../components/ui/kit.tsx";
-
 import { Slot } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import { observer, signal } from "../lib/signals.ts";
@@ -36,6 +29,7 @@ import {
 	togglePin,
 	treeVersion,
 } from "../lib/store.ts";
+import { mobileRows, noMatch, OFFLINE, type Row } from "../shell/treeRows.ts";
 import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
 
 const actions = () => import("./actions.ts");

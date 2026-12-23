@@ -1,7 +1,7 @@
 import "./features.ts";
 import { createRoot } from "react-dom/client";
+import { App } from "./App.tsx";
 import { api, request, setSessionToken } from "./api/client.ts";
-import { App } from "./components/App.tsx";
 import { reportLoad } from "./lib/load-report.ts";
 import {
 	registerCommand,

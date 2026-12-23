@@ -1,7 +1,7 @@
 import { SquareIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { SubagentRow } from "../api/types.ts";
-import { StopConfirm } from "../components/desktop/StopConfirm.tsx";
+import { StopConfirm } from "../components/StopConfirm.tsx";
 import { useStopping } from "../data/index.ts";
 import { route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";

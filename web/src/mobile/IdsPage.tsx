@@ -1,8 +1,8 @@
 import { Composer } from "../components/Composer.tsx";
-import { GroupSelection } from "../components/GroupSelection.tsx";
-import { useAgents } from "../components/ScopeView.tsx";
 import { num, plural } from "../lib/format.ts";
 import { navigate } from "../lib/router.ts";
+import { GroupSelection } from "../shell/GroupSelection.tsx";
+import { useAgents } from "../shell/ScopeView.tsx";
 import "./agent.css";
 import { AgentRowView, RowShell } from "../mobile-ui/agent-rows.tsx";
 import { GroupedList, ListItem } from "../mobile-ui/GroupedList.tsx";

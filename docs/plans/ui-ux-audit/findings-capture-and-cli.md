@@ -5,7 +5,7 @@ Same format as the other findings files. The CLI commands ran from `dist/cli.js`
 ### X-01: Desktop cold links to Settings, Search and unknown routes show Agents home
 - Screen: `#/settings`, `#/settings/<section>`, `#/search`, `#/ask`, any unknown route / desktop
 - Severity: P1
-- Evidence: `web/src/components/DesktopLayout.tsx:111-116` (a page with no desktop component, and the default case, both return `<Home />`); `web/src/features/search/register.tsx:87` (phone only). A probe that waited 7 s on each link found no dialog and the "Agents" heading. The gear button opens Settings with an empty hash.
+- Evidence: `web/src/desktop/DesktopLayout.tsx:111-116` (a page with no desktop component, and the default case, both return `<Home />`); `web/src/features/search/register.tsx:87` (phone only). A probe that waited 7 s on each link found no dialog and the "Agents" heading. The gear button opens Settings with an empty hash.
 - Problem: A link to a setting, or a refresh while Settings is open, lands on Agents with no message. A mistyped or retired link looks like a working page.
 - Fix: Open the Settings layer from the `settings` route and write the section to the hash. Open the palette for `search` and `ask`. Add a "Page not found" view for the default case.
 - Owner: shell-desktop
@@ -26,7 +26,7 @@ Same format as the other findings files. The CLI commands ran from `dist/cli.js`
 - Evidence: `shots/desktop-light/needs.png` (12 rows titled "Wants to run Bash/Write/Edit", each with a "Review permission" button, no command); `shots/phone-light/needs.png` (agent name, tool, command or path)
 - Problem: On desktop the user cannot tell requests apart without opening each one. The repeated button adds weight and no information.
 - Fix: Use the phone's content on both: agent, tool, command or path, age. Make the row the control and remove the button.
-- Owner: shell-desktop (`web/src/components/desktop/NeedsRow.tsx`)
+- Owner: shell-desktop (`web/src/desktop/NeedsRow.tsx`)
 - Verify: e2e compares the text of the first row on both shells.
 
 ### X-04: Phone send button is a hard-edged square
@@ -44,7 +44,7 @@ Same format as the other findings files. The CLI commands ran from `dist/cli.js`
 - Evidence: `shots/desktop-light/agent.png` ("7", "#1378", "+18233 -17912", "#1402", share, menu, search, "Context · 90K", "$1.32 · API estimate", split, terminal, more, plus a floating "Hand off")
 - Problem: Nothing leads. Several controls are an icon or a number with no name. DC-01 is what happens to this row at 1100 px.
 - Fix: See workstream 4: keep name, status and Stop; move the counters and cost into one "Details" popover.
-- Owner: shell-desktop (`web/src/components/desktop/SessionHeader.tsx`)
+- Owner: shell-desktop (`web/src/desktop/SessionHeader.tsx`)
 - Verify: every header button has an accessible name; Stop and status are visible at 1100 px.
 
 ### X-06: Phone Settings has no title and two header styles

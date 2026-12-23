@@ -25,7 +25,7 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-01: Saved-data view shows two notices that disagree, and one says the data is "a few seconds old"
 - Screen: offline (all tabs) / phone / light, dark, large text
 - Severity: P0
-- Evidence: shots/phone-light/offline.png, shots/phone-large-text/offline.png; `web/src/components/App.tsx:44-48`; `web/src/mobile/Home.tsx:539-559`; `web/src/mobile/RecentSessions.tsx:167-172`
+- Evidence: shots/phone-light/offline.png, shots/phone-large-text/offline.png; `web/src/App.tsx:44-48`; `web/src/mobile/Home.tsx:539-559`; `web/src/mobile/RecentSessions.tsx:167-172`
 - Problem: When the phone has a network but cannot reach the daemon (Mac asleep, Tailscale off: the usual case), the user sees a strip "Offline · Showing saved data" and, below it, a card "Reconnecting… What you see may be a few seconds old." The data can be hours old. The "RECENTLY ACTIVE" header keeps its green live dot and the agent avatars keep their live status dots. There is no "last updated" time.
 - Fix: Show one notice. In `Home.tsx` `ConnectionBanner`, return `null` when `offlineView()` is true, or make it the only notice with the text "Offline. Last updated <time>." Add the time of the saved data to the strip (`App.tsx:44-48`, data from `web/src/data/saved.ts`). Hide `.p-deck-led` and show statuses in a muted style while `offlineView()` is true.
 - Owner: shell-phone
@@ -117,10 +117,10 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-11: The composer always shows three option chips with no labels; at large text they read "Man…", "fable…"
 - Screen: agent, agent-top, agent-needs, approval / phone / all themes
 - Severity: P2
-- Evidence: shots/phone-light/agent.png, shots/phone-large-text/agent.png; `web/src/features/slash/slash.tsx:552`, `web/src/mobile/ComposerPlus.tsx:53`, `web/src/components/composer/PriorityPicker.tsx:52`; `web/src/mobile/agent.css:187-199`
+- Evidence: shots/phone-light/agent.png, shots/phone-large-text/agent.png; `web/src/features/slash/slash.tsx:552`, `web/src/components/composer/ComposerPlus.tsx:53`, `web/src/components/composer/PriorityPicker.tsx:52`; `web/src/mobile/agent.css:187-199`
 - Problem: "Manual", "fable-5.2", "Next turn" sit above the message field all the time and take about 40 pt of height on a small screen. A new user cannot tell that they mean permission mode, model and delivery time. At large text two of the three are cut.
 - Fix: Move the three options into the "+" menu (ComposerPlus) and show a chip only when a value is not the default. If they stay, let the row scroll sideways and do not truncate the text.
-- Owner: feature:composer (`web/src/components/Composer.tsx`, `web/src/mobile/ComposerPlus.tsx`)
+- Owner: feature:composer (`web/src/components/Composer.tsx`, `web/src/components/composer/ComposerPlus.tsx`)
 - Verify: Large-text screenshot of `agent`: no chip text ends with "…". Default-state screenshot: the composer is one row high.
 
 ### PC-12: The slash menu covers the approval actions, and its rows cut the descriptions to one or two letters
@@ -191,7 +191,7 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-19: The Updates section is the desktop Catch-up feed inside the phone tab: a second design system in one screen
 - Screen: needs-updates / phone / all themes
 - Severity: P1
-- Evidence: shots/phone-light/needs-updates.png, shots/phone-large-text/needs-updates.png; `web/src/components/InboxSections.tsx:51-54`; `web/src/features/catch-up/CatchUp.tsx:225-243` and `:267` (native `<select>`)
+- Evidence: shots/phone-light/needs-updates.png, shots/phone-large-text/needs-updates.png; `web/src/shell/InboxSections.tsx:51-54`; `web/src/features/catch-up/CatchUp.tsx:225-243` and `:267` (native `<select>`)
 - Problem: Requests uses inset grouped rows with 16 pt margins. Updates uses square-cornered cards, a different inset, a native select with a small radius ("All projects (77)"), a text link "Mark all read", and a full-width "Review turn | Mark read" button pair under every item. The two sections of one tab look like two apps. The button pair doubles the height of each item.
 - Fix: `web/DESIGN-REVIEW.md:413-417` says to keep the Catch-up layout, so keep the structure (project groups, item, two actions) and change only the parts: when `mobile` is true use `GroupedList` per project and `ListItem` rows with the phone inset and 12 px radius; move "Mark read" to a swipe action (tap = review); replace the native select with the phone menu (`web/src/mobile-ui/Menu.tsx`). That review was made before Catch up moved into the Inbox tab next to Requests; the mismatch is new.
 - Owner: feature:catch-up
@@ -209,10 +209,10 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-21: The Requests/Updates switch is a custom control: 38 pt high, and in dark mode the selected part is darker than the track
 - Screen: needs, needs-updates, needs-filter-empty / phone / dark (contrast), all themes (size)
 - Severity: P2
-- Evidence: shots/phone-dark/needs.png, shots/phone-dark/needs-filter-empty.png; `web/src/components/InboxSections.tsx:29-41` (`min-h-9` = 38 px at a 17 px root; `aria-pressed:bg-[var(--ds-surface)]` on a `--ds-surface-2` track); earlier decision: `web/DESIGN-REVIEW.md:350-351`
+- Evidence: shots/phone-dark/needs.png, shots/phone-dark/needs-filter-empty.png; `web/src/shell/InboxSections.tsx:29-41` (`min-h-9` = 38 px at a 17 px root; `aria-pressed:bg-[var(--ds-surface)]` on a `--ds-surface-2` track); earlier decision: `web/DESIGN-REVIEW.md:350-351`
 - Problem: The phone has a segmented control component (`web/src/mobile-ui/SegmentedControl.tsx`), but the Inbox builds its own from two buttons. In dark mode the selected segment is darker than the track, which reverses the iOS convention and repeats a defect that the phone review fixed before. The count is in brackets inside the label ("Requests (26)") while the tab bar already shows 26.
 - Fix: Use `ui/SegmentedControl.tsx` when `mobile` is true. Put it in the header (`TabShell below=`) so it stays in view while the list scrolls.
-- Owner: feature:inbox (`web/src/components/InboxSections.tsx`)
+- Owner: feature:inbox (`web/src/shell/InboxSections.tsx`)
 - Verify: Dark screenshot of `needs`: the selected segment is lighter than the track. e2e: the segment height is >= 44 px or its hit area is.
 
 ### PC-22: The Inbox filter, its empty result and its load error are bare
@@ -260,7 +260,7 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-26: Voice, Agent Control and Integrations use three other visual systems inside Settings
 - Screen: settings-voice, settings-control, settings-integrations / phone / all themes
 - Severity: P1
-- Evidence: shots/phone-light/settings-voice.png, shots/phone-light/settings-control.png, shots/phone-light/settings-integrations.png; `web/src/mobile/SettingsPage.tsx:356-361` (feature components in a `p-3` div); `web/src/features/voice/voice.css:82-90` (own 50 x 31 px switch, while the Settings root uses `ToggleRow` from `web/src/mobile-ui/rows.tsx:72`); `web/src/settings/IntegrationsSection.tsx:163` (native select), `:237-238` and `:273-274` (default `<details>` triangles for Linear and Jira)
+- Evidence: shots/phone-light/settings-voice.png, shots/phone-light/settings-control.png, shots/phone-light/settings-integrations.png; `web/src/mobile/SettingsPage.tsx:356-361` (feature components in a `p-3` div); `web/src/features/voice/voice.css:82-90` (own 50 x 31 px switch, while the Settings root uses `ToggleRow` from `web/src/mobile-ui/rows.tsx:72`); `web/src/desktop/IntegrationsSection.tsx:163` (native select), `:237-238` and `:273-274` (default `<details>` triangles for Linear and Jira)
 - Problem: Push, Devices, Browsers and Machines are iOS inset grouped lists. Voice is a single card with its own switch and a capsule button. Agent Control is the desktop panel with bordered cards and radio dots. Integrations has bordered cards, a native select about 28 pt high and browser-default disclosure triangles. The user sees four styles of card, three styles of header and two switches in one section of the app (this extends known issue 6).
 - Fix: Voice: keep the structure that `web/DESIGN-REVIEW.md:411` chose (grouped switch, segmented speed, preview action) and change only the parts: render it with `GroupedList` / `ToggleRow` / `ValueRow` from `web/src/mobile/ui/` so the card, the switch and the inset match the other pages. Control: one radio group list with a footer text per option. Integrations: rows with a status value and a pushed detail page per provider; no native select or `<details>`.
 - Owner: feature:voice, feature:control, feature:integrations (one owner each; shell-phone supplies the row parts)
@@ -269,7 +269,7 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-27: A guardrail rule is deleted with one tap; "Delete" looks the same as "Disable"
 - Screen: settings-integrations / phone / all themes
 - Severity: P1
-- Evidence: shots/phone-light/settings-integrations.png; `web/src/settings/IntegrationsSection.tsx:380-406` (`Delete` calls `saveGuardrails(rules.filter(…))` directly; both buttons use the same `btnCls`)
+- Evidence: shots/phone-light/settings-integrations.png; `web/src/desktop/IntegrationsSection.tsx:380-406` (`Delete` calls `saveGuardrails(rules.filter(…))` directly; both buttons use the same `btnCls`)
 - Problem: Guardrail rules such as "rm -rf / · deny" are safety rules. "Disable" and "Delete" are two equal tinted buttons side by side. "Delete" removes the rule immediately. Other destructive actions in Settings (Remove device, Sign Out) ask in an action sheet (`web/src/mobile/SettingsPage.tsx:59-73`).
 - Fix: Make "Delete" a destructive (red) action and ask in the same action sheet. Better: move Delete to a swipe action or the rule's detail page, and keep only a switch for enable/disable on the row.
 - Owner: feature:integrations
@@ -370,10 +370,10 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-38: Scope sheets show the raw selector, use another segmented style, and have no edge in dark mode
 - Screen: node-machine, node-project / phone / all themes
 - Severity: P2
-- Evidence: shots/phone-light/node-project.png, shots/phone-dark/node-machine.png, shots/phone-large-text/node-project.png; `web/src/components/ScopeView.tsx:430-439` (`selector-line`), `:407` (`seg d-seg scope-toggle`), `:161` (`link name` buttons)
+- Evidence: shots/phone-light/node-project.png, shots/phone-dark/node-machine.png, shots/phone-large-text/node-project.png; `web/src/shell/ScopeView.tsx:430-439` (`selector-line`), `:407` (`seg d-seg scope-toggle`), `:161` (`link name` buttons)
 - Problem: Under the title "Everyone on studio" the sheet prints `machine=studio project=apparish` in monospace. The "On studio | On all 141 machines" switch uses the desktop `d-seg` style. "Overlapping edits" is a full-bleed row while the agent list is an inset card. In dark mode the sheet has almost the same colour as the dimmed page behind it, so its top edge is hard to see. At large text the title is cut ("Everyone in appari…").
 - Fix: Hide the selector line when `mobile` is true. Use `ui/SegmentedControl.tsx`. Put "Overlapping edits" in an inset group. Give the sheet an elevated surface in dark mode (one step lighter than the page, as iOS sheets have). Let the title wrap to two lines.
-- Owner: feature:scope (`web/src/components/ScopeView.tsx`) with shell-phone (`web/src/mobile-ui/SheetShell.tsx` surface)
+- Owner: feature:scope (`web/src/shell/ScopeView.tsx`) with shell-phone (`web/src/mobile-ui/SheetShell.tsx` surface)
 - Verify: Dark screenshot of `node-machine`: the sheet is lighter than the page behind it; no monospace selector.
 
 ## Cross-screen
@@ -381,7 +381,7 @@ Derived files (not evidence, only half-scale contact sheets that I made to view 
 ### PC-39: Controls below the 44 pt target (computed for a 17 px root)
 - Screen: needs, tree-filter, agent-missing, broadcast, settings-integrations, settings-voice, ids, home / phone / all themes
 - Severity: P2
-- Evidence: metrics file shots/metrics-desktop-light_desktop-dark_phone-light_phone-dark.json (`small` lists; values there are at a 13 px root); `web/src/components/InboxSections.tsx:40` (`min-h-9` = 38 px); `web/src/session/TranscriptMissing.tsx:33` and `web/src/features/search/results.tsx:170-188` (inline "Retry" text links, about 20 px high); `web/src/builder/Builder.tsx:592-595` ("Edit selector", `py-0.5`), `:714-717` (native checkbox); `web/src/settings/IntegrationsSection.tsx:163`, `:238` (select about 28 px, `<summary>` about 21 px); `web/src/features/voice/voice.tsx:335` (`h-8` select = 34 px); Home scope chips "Groups / Tasks / Hosted / Message agents" (about 30 px high; this extends known issue 2)
+- Evidence: metrics file shots/metrics-desktop-light_desktop-dark_phone-light_phone-dark.json (`small` lists; values there are at a 13 px root); `web/src/shell/InboxSections.tsx:40` (`min-h-9` = 38 px); `web/src/session/TranscriptMissing.tsx:33` and `web/src/features/search/results.tsx:170-188` (inline "Retry" text links, about 20 px high); `web/src/builder/Builder.tsx:592-595` ("Edit selector", `py-0.5`), `:714-717` (native checkbox); `web/src/desktop/IntegrationsSection.tsx:163`, `:238` (select about 28 px, `<summary>` about 21 px); `web/src/features/voice/voice.tsx:335` (`h-8` select = 34 px); Home scope chips "Groups / Tasks / Hosted / Message agents" (about 30 px high; this extends known issue 2)
 - Problem: Several real controls are 20 to 38 pt high with no enlarged hit area. `web/DESIGN.md:54` sets 44 px for phone. The composer chips and the sheet close button are correct examples: they add an invisible hit area (`web/src/mobile/agent.css:195-199`, `web/src/styles/app.css:711-716`).
 - Fix: Add the same `::after { inset: -N px }` hit area or `min-height: var(--ds-hit)` to each control in the list. For inline "Retry" links, use a row button.
 - Owner: design-system for the shared rule; each feature for its control

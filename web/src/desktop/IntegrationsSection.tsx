@@ -11,7 +11,7 @@ import {
 	loadIntegrations,
 	saveIntegrations,
 	saving,
-} from "./data.ts";
+} from "../settings/data.ts";
 
 /** One issue tracker: a row that opens its form. */
 function Provider({

@@ -9,53 +9,53 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { AgentRow, TerminalMode } from "../../api/types.ts";
-import { focusPrompt } from "../../approval/focus.ts";
+import type { AgentRow, TerminalMode } from "../api/types.ts";
+import { focusPrompt } from "../approval/focus.ts";
 import {
 	ChangesSplit,
 	ChangesToggle,
 	useChangesPanel,
-} from "../../changes/ChangesSplit.tsx";
-import { ChangesCursor } from "../../changes/data.ts";
+} from "../changes/ChangesSplit.tsx";
+import { ChangesCursor } from "../changes/data.ts";
 import {
 	useAgent,
 	useApprovalItem,
 	useSubagent,
 	useSubagents,
-} from "../../data/index.ts";
-import { EmptyState, ErrorState, LoadingRows } from "../../ds/index.ts";
-import { copyText } from "../../lib/clipboard.ts";
-import { turnLink } from "../../lib/hash.ts";
-import { lazy as lazyChunk } from "../../lib/lazy.tsx";
-import { navigate, route } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
+} from "../data/index.ts";
+import { EmptyState, ErrorState, LoadingRows } from "../ds/index.ts";
+import { copyText } from "../lib/clipboard.ts";
+import { turnLink } from "../lib/hash.ts";
+import { lazy as lazyChunk } from "../lib/lazy.tsx";
+import { navigate, route } from "../lib/router.ts";
+import { observer } from "../lib/signals.ts";
 import {
 	activePaneId,
 	splitPanes,
 	terminalDrawer,
 	toggleTerminalDrawer,
-} from "../../lib/splits.ts";
-import { can, findAgent } from "../../lib/store.ts";
-import { orderSubagents, subagentsLabel } from "../../lib/subagents.ts";
-import { useMenuDismiss } from "../../lib/use-dismiss.ts";
-import { CopyButton, type MessageAction } from "../../session/conversation.ts";
-import { openHandoff } from "../../session/handoff.ts";
-import { messageAt } from "../../session/message-action.ts";
-import SessionView from "../../session/SessionView.tsx";
-import { SubagentView } from "../../session/SubagentView.tsx";
-import { SubagentTreeRow } from "../SubagentRows.tsx";
-import { revealAgent } from "../Tree.tsx";
+} from "../lib/splits.ts";
+import { can, findAgent } from "../lib/store.ts";
+import { orderSubagents, subagentsLabel } from "../lib/subagents.ts";
+import { useMenuDismiss } from "../lib/use-dismiss.ts";
+import { CopyButton, type MessageAction } from "../session/conversation.ts";
+import { openHandoff } from "../session/handoff.ts";
+import { messageAt } from "../session/message-action.ts";
+import SessionView from "../session/SessionView.tsx";
+import { SubagentView } from "../session/SubagentView.tsx";
 import { DesktopSessionHeader } from "./SessionHeader.tsx";
+import { SubagentTreeRow } from "./SubagentTreeRows.tsx";
+import { revealAgent } from "./Tree.tsx";
 
 const AgentControlPanels = lazy(
-	() => import("../../features/control/AgentControlPanels.tsx"),
+	() => import("../features/control/AgentControlPanels.tsx"),
 );
 
 const TerminalDrawer = lazyChunk<{
 	agentId: string;
 	mode: TerminalMode;
 	nonce: number;
-}>(() => import("../../features/terminal/TerminalDrawer.tsx"));
+}>(() => import("../features/terminal/TerminalDrawer.tsx"));
 
 function SessionDesktopImpl({
 	id,
@@ -246,7 +246,7 @@ function DesktopConversation({
 							type="button"
 							className="ds-btn is-ghost is-sm"
 							onClick={() =>
-								void import("../../features/voice/speech.ts").then(
+								void import("../features/voice/speech.ts").then(
 									({ speechPlayer }) => speechPlayer.speak(m.text),
 								)
 							}

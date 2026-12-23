@@ -1,12 +1,13 @@
 import { SquarePenIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Kbd } from "../../ds/ui/kbd.tsx";
-import { NeedsBadge } from "../../ds/ui/status.tsx";
-import { openDraft } from "../../features/launch/open.ts";
-import { num, plural, rollupOf } from "../../lib/format.ts";
-import { lazy, PageWait } from "../../lib/lazy.tsx";
-import { hrefFor } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
+import { AgentScopes } from "../components/AgentScopes.tsx";
+import { Kbd } from "../ds/ui/kbd.tsx";
+import { NeedsBadge } from "../ds/ui/status.tsx";
+import { openDraft } from "../features/launch/open.ts";
+import { num, plural, rollupOf } from "../lib/format.ts";
+import { lazy, PageWait } from "../lib/lazy.tsx";
+import { hrefFor } from "../lib/router.ts";
+import { observer } from "../lib/signals.ts";
 import {
 	attention,
 	attentionRead,
@@ -16,17 +17,16 @@ import {
 	hello,
 	nodes,
 	treeVersion,
-} from "../../lib/store.ts";
-import { AgentScopes } from "../AgentScopes.tsx";
-import { showHelp, showPalette } from "../chrome.tsx";
+} from "../lib/store.ts";
+import { showHelp, showPalette } from "./chrome.tsx";
 
 const WelcomeCard = lazy<object>(
-	() => import("../WelcomeCard.tsx"),
+	() => import("./WelcomeCard.tsx"),
 	() => <></>,
 );
 
 const Outbox = lazy<object>(() =>
-	import("../../features/queue/Outbox.tsx").then((m) => ({
+	import("../features/queue/Outbox.tsx").then((m) => ({
 		default: m.Outbox,
 	})),
 );
@@ -56,7 +56,7 @@ function NewAgentKeys() {
 	useEffect(() => {
 		let stop: (() => void) | undefined;
 		let live = true;
-		void import("../../lib/keybindings.ts").then((m) => {
+		void import("../lib/keybindings.ts").then((m) => {
 			if (!live) return;
 			const read = () => setKeys(m.bindingFor("newAgent"));
 			read();

@@ -17,40 +17,40 @@ import {
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
-import type { AgentRow } from "../../api/types.ts";
-import { useChangesPeek } from "../../changes/data.ts";
-import { useNow } from "../../data/clock.ts";
-import { takeStopAsk, useStopping } from "../../data/index.ts";
+import type { AgentRow } from "../api/types.ts";
+import { useChangesPeek } from "../changes/data.ts";
+import { ExtLink } from "../components/ExtLink.tsx";
+import { StopConfirm } from "../components/StopConfirm.tsx";
+import { Btn } from "../components/ui/kit.tsx";
+import { useNow } from "../data/clock.ts";
+import { takeStopAsk, useStopping } from "../data/index.ts";
 import {
 	AgentAvatar,
 	harnessName,
 	STATUS_LABEL,
 	StatusBadge,
-} from "../../ds/index.ts";
-import { withKeys } from "../../ds/ui/kbd.tsx";
-import { fileRoute } from "../../lib/file-links.ts";
+} from "../ds/index.ts";
+import { withKeys } from "../ds/ui/kbd.tsx";
+import { fileRoute } from "../lib/file-links.ts";
 import {
 	age,
 	fullDate,
 	shortModel,
 	stateLabel,
 	tagValue,
-} from "../../lib/format.ts";
-import { bindingFor } from "../../lib/keybindings.ts";
-import { branchLink, prLink, repoLink } from "../../lib/links.ts";
-import { slotEntries } from "../../lib/registry.tsx";
-import { navigate } from "../../lib/router.ts";
-import { observer } from "../../lib/signals.ts";
+} from "../lib/format.ts";
+import { bindingFor } from "../lib/keybindings.ts";
+import { branchLink, prLink, repoLink } from "../lib/links.ts";
+import { slotEntries } from "../lib/registry.tsx";
+import { navigate } from "../lib/router.ts";
+import { observer } from "../lib/signals.ts";
 import {
 	openInSplit,
 	terminalDrawer,
 	toggleTerminalDrawer,
-} from "../../lib/splits.ts";
-import { can, offlineView } from "../../lib/store.ts";
-import { openHandoff } from "../../session/handoff.ts";
-import { ExtLink } from "../ExtLink.tsx";
-import { Btn } from "../ui/kit.tsx";
-import { StopConfirm } from "./StopConfirm.tsx";
+} from "../lib/splits.ts";
+import { can, offlineView } from "../lib/store.ts";
+import { openHandoff } from "../session/handoff.ts";
 import { SessionHeaderSkeleton } from "./skeletons.tsx";
 
 function LiveStatusImpl({ agent }: { agent: AgentRow }) {
@@ -99,7 +99,7 @@ function LiveStatusImpl({ agent }: { agent: AgentRow }) {
 const LiveStatus = observer(LiveStatusImpl);
 
 const AgentControlPanels = lazy(
-	() => import("../../features/control/AgentControlPanels.tsx"),
+	() => import("../features/control/AgentControlPanels.tsx"),
 );
 
 // Counters and cost go in the Details panel. Actions and warnings stay in the
@@ -240,7 +240,7 @@ function DesktopSessionHeaderImpl({
 		setArchiving(true);
 		try {
 			const { toggleAgentArchive } = await import(
-				"../../features/control/AgentControlPanels.tsx"
+				"../features/control/AgentControlPanels.tsx"
 			);
 			await toggleAgentArchive(agent);
 		} finally {

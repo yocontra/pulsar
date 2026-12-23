@@ -17,7 +17,6 @@ import {
 import { terminalTitle, terminalWhy } from "../approval/terminal.ts";
 import { useRequestFilter } from "../approval/useRequestFilter.ts";
 import { visible } from "../approval/visible.ts";
-import { InboxSections } from "../components/InboxSections.tsx";
 import { FilterSkeleton } from "../components/ListFilter.tsx";
 import { EmptyState, ErrorState } from "../ds/index.ts";
 import { age } from "../lib/format.ts";
@@ -37,6 +36,7 @@ import { IonItem } from "../mobile-ui/ionic.ts";
 import { type LazyIonic, useIonicLazy } from "../mobile-ui/lazyIonic.ts";
 import { TabShell } from "../mobile-ui/PageShell.tsx";
 import { splitTouch } from "../mobile-ui/platform.ts";
+import { InboxSections } from "../shell/InboxSections.tsx";
 import { useLongPress } from "./longpress.ts";
 import { openNeeds } from "./nav-actions.ts";
 import {
