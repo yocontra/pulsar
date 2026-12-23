@@ -300,7 +300,7 @@ One change in `src/setup/`.
 
 - **Trigger:** Run `pulsar setup --uninstall --yes` while `~/.claude/settings.json` has a JSON syntax error: `configureClaudeLimits(true, false)` calls `readJsonc(file, true)`, which throws "Invalid JSON in ...". A throw from `disableDesktop()` has the same effect.
 - **Impact:** The two calls are outside any try/catch, so `run()` rejects before the service, the recorded undos, the install root and `setup.json` are removed. Each later step is wrapped to tolerate failure, so the uninstall is blocked by an unrelated file.
-- **Referee:** `configureClaudeLimits(true, false)` calls `readJsonc(file, true)` at src/harnesses/claude-limits-setup.ts:55, which throws on a parse error (src/setup-kit/files.ts:110; an absent file is safe), and the call at index.ts:93 is outside any try/catch, while each later step tolerates failure. A throw there rejects `run()` before the service removal, the undo loop and both `rmSync` calls. The `disableDesktop()` half is not proven (`rm` uses `force`), but a throw from `stopDesktop` would have the same effect.
+- **Referee:** `configureClaudeLimits(true, false)` calls `readJsonc(file, true)` at src/harnesses/claude-limits-setup.ts:54, which throws on a parse error (src/setup-kit/files.ts:114; an absent file is safe), and the call at index.ts:93 is outside any try/catch, while each later step tolerates failure. A throw there rejects `run()` before the service removal, the undo loop and both `rmSync` calls. The `disableDesktop()` half is not proven (`rm` uses `force`), but a throw from `stopDesktop` would have the same effect.
 - **Fix:** Wrap each of the two calls in the same try/catch-and-warn pattern as the later steps.
 - **Proof:** a regression test in test/setup.test.ts
 
