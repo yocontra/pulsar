@@ -1,15 +1,11 @@
 import type { TailnetStatus } from "../net/tailnet.ts";
 import { RpcError } from "../rpc.ts";
-import type { Caller, Principal } from "../service/caller.ts";
-import { principalLabel } from "../service/caller.ts";
-import type { EventBus } from "../service/events.ts";
-import {
-	type Confirmed,
-	type Presence,
-	spendConfirmed,
-} from "../service/presence.ts";
 import type { Store } from "../store.ts";
-import type { PoolMembers } from "./members.ts";
+import type { Caller, Principal } from "./caller.ts";
+import { principalLabel } from "./caller.ts";
+import type { EventBus } from "./events.ts";
+import type { PoolMembers } from "./pool-members.ts";
+import { type Confirmed, type Presence, spendConfirmed } from "./presence.ts";
 
 export type PoolVerb = "allow" | "deny" | "forget" | "owner";
 

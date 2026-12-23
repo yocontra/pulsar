@@ -9,8 +9,6 @@ import {
 } from "../diagnostics/local.ts";
 import { diagnosticsList, machineDiagnostics } from "../diagnostics/pool.ts";
 import { execStats } from "../exec.ts";
-import { PoolAdmin, type PoolVerb } from "../federation/admin.ts";
-import { PoolMembers } from "../federation/members.ts";
 import { laneDetailText } from "../format.ts";
 import { gitInfoAsync } from "../git.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
@@ -133,6 +131,8 @@ import {
 	splitAddress,
 	splitSubagentId,
 } from "./pool.ts";
+import { PoolAdmin, type PoolVerb } from "./pool-admin.ts";
+import { PoolMembers } from "./pool-members.ts";
 import { PrReviewOps } from "./pr-review.ts";
 import { Presence } from "./presence.ts";
 import { Push, type PushOptions } from "./push.ts";

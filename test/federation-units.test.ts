@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { readPoolConfig } from "../src/federation/config.ts";
 import { Federation } from "../src/federation/index.ts";
 import { LocalFeed } from "../src/federation/local.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { type FedOutboxCtx, flush } from "../src/federation/outbox.ts";
 import {
 	type FrameResult,
@@ -26,6 +25,7 @@ import {
 	tailnetRpId,
 } from "../src/net/tailnet.ts";
 import { PulsarService } from "../src/service/index.ts";
+import { PoolMembers } from "../src/service/pool-members.ts";
 import { probePeerPulsar } from "../src/setup/mesh.ts";
 import { Store } from "../src/store.ts";
 import { withTempDir } from "./helpers.ts";

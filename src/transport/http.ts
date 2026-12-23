@@ -23,7 +23,6 @@ import {
 	CLIENT_ERROR_MAX_BYTES,
 	parseClientError,
 } from "../diagnostics/client-errors-schema.ts";
-import { isOwner } from "../federation/members.ts";
 import { hostedRequest } from "../hosted/wire.ts";
 import type { Feature, UserSessionInfo } from "../http/wire.ts";
 import { daemonLog } from "../log.ts";
@@ -40,6 +39,7 @@ import { installRoot, retainedBuilds } from "../paths.ts";
 import { fail } from "../rpc.ts";
 import { principalLabel } from "../service/caller.ts";
 import type { PulsarService, RelyingParty } from "../service/index.ts";
+import { isOwner } from "../service/pool-members.ts";
 import { defined } from "../service/util.ts";
 import { decodeCursor, encodeCursor } from "../service/views.ts";
 import { EventHub, type HubOptions } from "./events.ts";

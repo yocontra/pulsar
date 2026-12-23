@@ -11,7 +11,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isOwner, PoolMembers } from "../src/federation/members.ts";
 import {
 	classifyControlUrl,
 	controlFromSuffix,
@@ -24,6 +23,7 @@ import {
 	type RunResult,
 } from "../src/net/identity.ts";
 import { inspectCert, watchTlsFiles } from "../src/net/tls.ts";
+import { isOwner, PoolMembers } from "../src/service/pool-members.ts";
 import {
 	probePeerPulsar,
 	readTailscale,
