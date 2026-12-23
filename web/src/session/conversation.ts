@@ -9,28 +9,28 @@ export {
 	type CodeTone,
 	CopyButton,
 	TerminalBlock,
-} from "../session/CodeBlock.tsx";
+} from "./CodeBlock.tsx";
 export {
 	ConversationView,
 	JumpToLatest,
 	TranscriptSkeleton,
-} from "../session/ConversationView.tsx";
-export { Diff, diffRows } from "../session/Diff.tsx";
+} from "./ConversationView.tsx";
+export { Diff, diffRows } from "./Diff.tsx";
 export {
 	InlineCode,
 	langForPath,
 	langLabel,
 	tokenize,
 	useTokens,
-} from "../session/highlight.tsx";
+} from "./highlight.tsx";
 export {
 	buildItems,
 	editTexts,
 	type Item,
 	mergeHistory,
 	mergeLive,
-} from "../session/items.ts";
-export { peerFrom, userAuthor } from "../session/messages.ts";
+} from "./items.ts";
+export { peerFrom, userAuthor } from "./messages.ts";
 export {
 	DiffStat,
 	PathText,
@@ -38,7 +38,7 @@ export {
 	type ToolKind,
 	toolKind,
 	toolLabel,
-} from "../session/ToolCard.tsx";
+} from "./ToolCard.tsx";
 export {
 	type MessageAction,
 	ReasoningRow,
@@ -48,4 +48,4 @@ export {
 	type TranscriptProps,
 	type Variant,
 	WorkingRow,
-} from "../session/Transcript.tsx";
+} from "./Transcript.tsx";

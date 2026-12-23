@@ -53,11 +53,11 @@ describe("first download", () => {
 		// download. Import the part's own file on this path.
 		for (const late of [
 			"ds/index.ts",
-			"components/ui/states.tsx",
-			"components/ui/segmented.tsx",
-			"components/ui/page-header.tsx",
-			"components/ui/select.tsx",
-			"components/ui/confirm-dialog.tsx",
+			"ds/ui/states.tsx",
+			"ds/ui/segmented.tsx",
+			"ds/ui/page-header.tsx",
+			"ds/ui/select.tsx",
+			"ds/ui/confirm-dialog.tsx",
 			"lib/keybindings.ts",
 		])
 			expect(names, late).not.toContain(late);
