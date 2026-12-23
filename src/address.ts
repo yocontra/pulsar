@@ -1,3 +1,4 @@
+import { agentAddr } from "./agent-addr.ts";
 import { fail } from "./rpc.ts";
 import { parseSelector, type Selector } from "./selector.ts";
 import type { Agent } from "./types.ts";
@@ -131,10 +132,6 @@ export function parseWaitTarget(raw: string): WaitTarget {
 	badAddress(
 		`Invalid wait target "${text}". Use "message", "idle:agent:<name-or-id>", "reply:<message_id>", "room:<slug>", "lane:<slug>", "lane:<slug>:ready", or "lane:<slug>:done".`,
 	);
-}
-
-export function agentAddr(idOrName: string): string {
-	return idOrName.startsWith("agent:") ? idOrName : `agent:${idOrName}`;
 }
 
 export function roomAddr(slug: string): string {

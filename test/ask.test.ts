@@ -4,13 +4,9 @@ import { join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { AgentRow } from "../src/http/wire.ts";
-import {
-	callTouches,
-	parseQuestion,
-	rank,
-	workFrom,
-} from "../src/service/ask-core.ts";
+import { parseQuestion, rank } from "../src/service/ask-core.ts";
 import type { PulsarService } from "../src/service/index.ts";
+import { callTouches, workFrom } from "../src/transcripts/touches.ts";
 import {
 	newParseState,
 	type TranscriptEvent,

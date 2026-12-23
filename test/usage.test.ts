@@ -17,7 +17,7 @@ import {
 	priceFor,
 	priceTable,
 	tagLocal,
-} from "../src/usage/prices.ts";
+} from "../src/usage-prices.ts";
 import {
 	append,
 	claudeLine,

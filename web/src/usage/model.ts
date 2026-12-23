@@ -6,7 +6,7 @@ import {
 	priceFor,
 	processed,
 	tokenCosts,
-} from "../../../src/usage/prices.ts";
+} from "../../../src/usage-prices.ts";
 import type {
 	UsageCostSource,
 	UsagePeriod,
@@ -25,7 +25,7 @@ export {
 	modelName,
 	normalizeModel,
 	processed,
-} from "../../../src/usage/prices.ts";
+} from "../../../src/usage-prices.ts";
 
 export const LOCAL_LABEL = "Local · $0";
 export type Metric = "cost" | "tokens";

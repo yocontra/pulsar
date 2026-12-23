@@ -4,7 +4,7 @@ import {
 	supportsAcpTurnUsage,
 } from "../harnesses/acp-turn-usage.ts";
 import type { Store } from "../store.ts";
-import { ACP_UNATTRIBUTED_MODEL } from "./prices.ts";
+import { ACP_UNATTRIBUTED_MODEL } from "../usage-prices.ts";
 import {
 	prepareUpsertUsageHourly,
 	runUpsertUsageHourly,

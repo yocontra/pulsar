@@ -6,7 +6,7 @@ import type {
 import { fail } from "../rpc.ts";
 import type { Principal } from "../types.ts";
 import { VERSION } from "../version.ts";
-import { versionSkew } from "./checks.ts";
+import { versionSkew } from "../version-skew.ts";
 import type { LocalDiagnosticsRunner } from "./local.ts";
 
 export interface RemoteDiagnosticsPeer {

@@ -1,5 +1,5 @@
+import { confirmedTouches } from "../transcripts/touches.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
-import { confirmedTouches } from "./ask-core.ts";
 import { clean, clip, SUMMARY_MAX, type TurnSummary } from "./push-copy.ts";
 
 export function startsTurn(e: TranscriptEvent): boolean {

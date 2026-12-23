@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+	cleanAnswer,
+	cleanPrompt,
+	SECRET,
+} from "../src/harnesses/interactions.ts";
 import type { InteractionAnswer } from "../src/http/wire.ts";
 import type {
 	ApprovalRequest,
@@ -6,11 +11,6 @@ import type {
 } from "../src/service/approvals.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
 import type { PulsarService } from "../src/service/index.ts";
-import {
-	cleanAnswer,
-	cleanPrompt,
-	SECRET,
-} from "../src/service/interactions.ts";
 import { errorCodeOf } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";

@@ -14,8 +14,9 @@ import {
 	socketFileBase,
 } from "./paths.ts";
 import { serviceInstalledAsync } from "./setup/service.ts";
-import { newer, writeFileAtomic } from "./util.ts";
+import { writeFileAtomic } from "./util.ts";
 import { VERSION } from "./version.ts";
+import { newer } from "./version-skew.ts";
 
 const GC_EVERY_MS = 5 * 60_000;
 

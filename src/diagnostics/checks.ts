@@ -6,7 +6,7 @@ import type {
 	LocalDiagnostics,
 } from "../http/wire.ts";
 import { type Style, style } from "../style.ts";
-import { clean, newer } from "../util.ts";
+import { clean } from "../util.ts";
 
 const MARK: Record<DiagLevel, string> = { ok: "✓", note: "·", bad: "✗" };
 
@@ -234,21 +234,4 @@ export function cleanLocalDiagnostics(v: unknown): LocalDiagnostics | null {
 		facts: cleanFacts(r.facts),
 		checkedAt: Math.max(0, num(r.checkedAt, 1e15) ?? 0),
 	};
-}
-
-export function versionSkew(
-	machines: { name: string; version: string | null }[],
-): { newest: string | null; upgrade: Map<string, string> } {
-	let newest: string | null = null;
-	for (const m of machines)
-		if (m.version && (!newest || newer(m.version, newest))) newest = m.version;
-	const upgrade = new Map<string, string>();
-	if (newest)
-		for (const m of machines)
-			if (m.version && newer(newest, m.version))
-				upgrade.set(
-					m.name,
-					`upgrade pulsar on ${m.name} (${m.version}; newest is ${newest})`,
-				);
-	return { newest, upgrade };
 }

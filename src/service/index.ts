@@ -14,6 +14,7 @@ import { gitInfoAsync } from "../git.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
 import { conversationTitle } from "../harnesses/acp-session-info.ts";
 import { attachedDriver, DRIVERS, driverFor } from "../harnesses/index.ts";
+import { cleanPrompt, KINDS } from "../harnesses/interactions.ts";
 import { KIMI_CHILD, KIMI_SESSION } from "../harnesses/kimi-state.ts";
 import { paneOf } from "../harnesses/pane.ts";
 import { activeOmpKey } from "../harnesses/pi-sessions.ts";
@@ -109,7 +110,6 @@ import { GitOps } from "./git.ts";
 import { type CommandRuleInput, GuardrailsService } from "./guardrails.ts";
 import { HitlService } from "./hitl.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
-import { cleanPrompt, KINDS } from "./interactions.ts";
 import { Interest } from "./interest.ts";
 import { IssueOps } from "./issues.ts";
 import { Jobs, LagMonitor } from "./jobs.ts";
@@ -203,8 +203,6 @@ export {
 	actDigest,
 } from "./acting.ts";
 export {
-	ACTING_OPS,
-	type ActingOp,
 	ALL_OPS,
 	authorize,
 	authorizeForwarded,

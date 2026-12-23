@@ -1,4 +1,5 @@
 import { conversationTitle } from "../harnesses/acp-session-info.ts";
+import { cleanAnswer, cleanPrompt, KINDS } from "../harnesses/interactions.ts";
 import { OMP_CHILD_KEY, ompRootId } from "../harnesses/omp-child-id.ts";
 import type {
 	Approval,
@@ -17,7 +18,6 @@ import {
 	changedChildren,
 	observedAgent,
 } from "../service/child-status.ts";
-import { cleanAnswer, cleanPrompt, KINDS } from "../service/interactions.ts";
 import {
 	isLocalSubagentId,
 	type PoolMachine,

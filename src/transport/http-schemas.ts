@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import { ACTING_OPS } from "../http/wire/acting.ts";
 import { TURN_NOTIFY_MODES, type UserSessionInfo } from "../http/wire.ts";
 import type { Identity } from "../net/identity.ts";
 import { PUSH_CATEGORIES, validZone } from "../push/policy.ts";
 import { fail } from "../rpc.ts";
-import { ACTING_OPS } from "../service/authorize.ts";
 import type { Principal } from "../service/caller.ts";
 import type { PulsarService, RelyingParty } from "../service/index.ts";
 import { LIMITS } from "../service/limits.ts";

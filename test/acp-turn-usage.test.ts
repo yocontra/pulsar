@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { acpTurnUsage, supportsAcpTurnUsage } from "../src/usage/acp-turn.ts";
 import { cleanAgentUsage, cleanLocalUsage } from "../src/usage/index.ts";
-import { ACP_UNATTRIBUTED_MODEL } from "../src/usage/prices.ts";
+import { ACP_UNATTRIBUTED_MODEL } from "../src/usage-prices.ts";
 import {
 	agentClient,
 	registration,

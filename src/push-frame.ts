@@ -1,4 +1,5 @@
-import { agentAddr, stripAgentPrefix } from "./address.ts";
+import { stripAgentPrefix } from "./address.ts";
+import { agentAddr } from "./agent-addr.ts";
 import { HUMAN_TAG, neutralizeHumanTag, operatorName } from "./human-tag.ts";
 import type { Agent, Message } from "./types.ts";
 

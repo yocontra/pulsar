@@ -1,4 +1,5 @@
-import { agentAddr, stripAgentPrefix } from "../../address.ts";
+import { stripAgentPrefix } from "../../address.ts";
+import { agentAddr } from "../../agent-addr.ts";
 import { sessionNotice } from "../../harnesses/acp-session-info.ts";
 import { fail } from "../../rpc.ts";
 import type { Agent } from "../../types.ts";

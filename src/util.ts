@@ -10,26 +10,6 @@ import {
 import { dirname } from "node:path";
 import { exec, type Lane } from "./exec.ts";
 
-export function newer(a: string, b: string): boolean {
-	const parse = (v: string) => {
-		const [core, pre] = v.split("-", 2);
-		return {
-			nums: (core ?? "").split(".").map((n) => Number(n) || 0),
-			pre: pre ?? null,
-		};
-	};
-	const x = parse(a);
-	const y = parse(b);
-	for (let i = 0; i < 3; i++) {
-		const d = (x.nums[i] ?? 0) - (y.nums[i] ?? 0);
-		if (d !== 0) return d > 0;
-	}
-	if (x.pre === y.pre) return false;
-	if (x.pre === null) return true;
-	if (y.pre === null) return false;
-	return x.pre > y.pre;
-}
-
 async function sliceAsync(
 	file: string,
 	len: number,

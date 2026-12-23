@@ -1,7 +1,8 @@
 import { canonicalJson, sha256hex } from "../canonical.ts";
+import type { ActingOp } from "../http/wire/acting.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
-import { type ActingOp, authorize, isActingOp } from "./authorize.ts";
+import { authorize, isActingOp } from "./authorize.ts";
 import { type Principal, principalLabel } from "./caller.ts";
 import type { Passkeys, RelyingParty } from "./passkeys.ts";
 import { isLocalSubagentId, splitAddress, splitSubagentId } from "./pool.ts";

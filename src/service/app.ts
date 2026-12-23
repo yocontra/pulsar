@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { agentAddr, parseAddress, selectAddr } from "../address.ts";
+import { parseAddress, selectAddr } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import { driverFor } from "../harnesses/index.ts";
 import type {
 	AgentRow,

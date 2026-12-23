@@ -1,8 +1,8 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { ACTING_OPS } from "../../http/wire/acting.ts";
 import type { AgentRow, Approval, AttentionItem } from "../../http/wire.ts";
 import { fail } from "../../rpc.ts";
-import { ACTING_OPS } from "../../service/authorize.ts";
 import { principalLabel } from "../../service/caller.ts";
 import type { PulsarService, RelyingParty } from "../../service/index.ts";
 import { LIMITS } from "../../service/limits.ts";

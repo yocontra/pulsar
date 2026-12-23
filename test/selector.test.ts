@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { matches, parseSelector } from "../src/selector.ts";
 import type { PublicAgent } from "../src/types.ts";
-import { newer } from "../src/util.ts";
+import { newer } from "../src/version-skew.ts";
 
 const agent = (over: Partial<PublicAgent>): PublicAgent => ({
 	id: "claude:1",

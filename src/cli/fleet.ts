@@ -1,4 +1,4 @@
-import { agentAddr } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import { clip } from "../cli-format.ts";
 import type { FleetStatus } from "../http/wire.ts";
 import type { Style } from "../style.ts";

@@ -6,7 +6,7 @@ import {
 	type Price,
 	priceFor,
 	priceTable,
-} from "../src/usage/prices.ts";
+} from "../src/usage-prices.ts";
 
 const table = priceTable({});
 const price = (model: string) => priceFor(model, table);

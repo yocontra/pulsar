@@ -7,7 +7,7 @@ import {
 	type Price,
 	priceFor,
 	priceTable,
-} from "../../src/usage/prices.ts";
+} from "../../src/usage-prices.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

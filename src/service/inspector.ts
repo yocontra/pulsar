@@ -9,14 +9,20 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
-import { agentAddr } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import { worktreeRoot } from "../git-write.ts";
+import { handoffInstructions } from "../handoff-text.ts";
 import type {
 	AgentRow,
 	ChangesSummary,
 	CommitAttribution,
 	TurnCheckpoint,
 } from "../http/wire.ts";
+import {
+	cutMiddle,
+	INSPECT_LIMITS,
+	type InspectTarget,
+} from "../inspect-views.ts";
 import { fail, RpcError } from "../rpc.ts";
 import { todos } from "../transcripts/describe.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
@@ -26,15 +32,11 @@ import {
 	briefText,
 	checkpointsText,
 	cursorOf,
-	cutMiddle,
 	formatChecklist,
-	handoffInstructions,
-	INSPECT_LIMITS,
 	INSPECT_VIEWS,
 	type InspectFile,
 	type InspectResult,
 	type InspectSurface,
-	type InspectTarget,
 	type InspectView,
 	ordered,
 	type Place,

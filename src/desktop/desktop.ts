@@ -7,6 +7,7 @@ import { z } from "zod";
 import { ensureStateDir, stateDir } from "../paths.ts";
 import { confirm } from "../setup-kit/confirm.ts";
 import { loadState, saveDeclined } from "../setup-kit/state.ts";
+import type { DesktopState } from "../types.ts";
 import {
 	candidates,
 	desktopAudience,
@@ -150,16 +151,6 @@ async function hostStatus(url: string) {
 	return info;
 }
 export class DesktopNotReady extends Error {}
-export interface DesktopState {
-	message: string;
-	tailnet?: boolean;
-	canOpen?: boolean;
-	managed?: boolean;
-	connections?: number;
-	until?: number;
-	retry?: boolean;
-	setup?: boolean;
-}
 async function inspect(
 	c: Config,
 	node?: string,

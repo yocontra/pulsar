@@ -5,8 +5,8 @@ import {
 	Federation,
 	type FederationIntervals,
 } from "../src/federation/index.ts";
+import type { ActingOp } from "../src/http/wire/acting.ts";
 import type { ActTarget } from "../src/service/acting.ts";
-import type { ActingOp } from "../src/service/authorize.ts";
 import type { Caller } from "../src/service/caller.ts";
 import { PulsarService, type ServiceOptions } from "../src/service/index.ts";
 import { PoolMembers } from "../src/service/pool-members.ts";
