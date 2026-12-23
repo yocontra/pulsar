@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../api/client.ts";
-import { harnessName } from "../components/ui/agent-avatar.tsx";
 import { EmptyState } from "../components/ui/states.tsx";
 import type { TranscriptMissing } from "../data/patch.ts";
+import { harnessName } from "../ds/ui/agent-avatar.tsx";
 import { apiErrorText } from "../lib/api-error.ts";
 import { e2eNumber } from "../lib/e2e.ts";
 import { TranscriptSkeleton } from "./ConversationView.tsx";

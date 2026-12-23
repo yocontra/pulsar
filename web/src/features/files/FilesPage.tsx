@@ -15,14 +15,14 @@ import { STATUS_LABEL } from "../../changes/model.ts";
 import { FilterSkeleton, useListFilter } from "../../components/ListFilter.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
+import { queryClient, useLiveEvent } from "../../data/hooks.ts";
+import { useAgent, useSubagent } from "../../data/index.ts";
+import { EmptyState, ErrorState, PageHeader } from "../../ds/index.ts";
 import {
 	Skeleton,
 	SkeletonGroup,
 	SkeletonText,
-} from "../../components/ui/skeleton.tsx";
-import { queryClient, useLiveEvent } from "../../data/hooks.ts";
-import { useAgent, useSubagent } from "../../data/index.ts";
-import { EmptyState, ErrorState, PageHeader } from "../../ds/index.ts";
+} from "../../ds/ui/skeleton.tsx";
 import { humanSize as formatBytes } from "../../lib/attachments.ts";
 import { fileRoute } from "../../lib/file-links.ts";
 import { plural } from "../../lib/format.ts";

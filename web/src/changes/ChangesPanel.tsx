@@ -19,7 +19,6 @@ import type {
 } from "../api/types.ts";
 import { ContentSkeleton } from "../components/ui/ContentSkeleton.tsx";
 import { Btn, Ico } from "../components/ui/kit.tsx";
-import { SkeletonText } from "../components/ui/skeleton.tsx";
 import {
 	EmptyState,
 	ErrorState,
@@ -27,6 +26,7 @@ import {
 	plural,
 	SegmentedControl,
 } from "../ds/index.ts";
+import { SkeletonText } from "../ds/ui/skeleton.tsx";
 import { ago, fullDate } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";

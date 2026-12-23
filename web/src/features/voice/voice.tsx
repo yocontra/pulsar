@@ -1,8 +1,8 @@
 import { MicIcon, SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Btn } from "../../components/ui/kit.tsx";
-import { Select } from "../../components/ui/select.tsx";
-import { Switch } from "../../components/ui/switch.tsx";
+import { Select } from "../../ds/ui/select.tsx";
+import { Switch } from "../../ds/ui/switch.tsx";
 import { setInputValue } from "../../lib/composer-draft.ts";
 import { lazy } from "../../lib/lazy.tsx";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";

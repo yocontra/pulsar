@@ -3,7 +3,6 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { launchable } from "../../../../src/harness-catalog/catalog.ts";
 import { ProveCancelled } from "../../api/client.ts";
 import type { AgentControlPolicy, AgentProfile } from "../../api/types.ts";
-import { harnessName } from "../../components/ui/agent-avatar.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
 import {
@@ -16,6 +15,7 @@ import {
 	SkeletonGroup,
 	SkeletonText,
 } from "../../ds/index.ts";
+import { harnessName } from "../../ds/ui/agent-avatar.tsx";
 import { observer } from "../../lib/signals.ts";
 import { showToast } from "../../lib/store.ts";
 import {

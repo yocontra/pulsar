@@ -15,8 +15,8 @@ import type {
 	CommandEntry,
 } from "../../api/types.ts";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Select } from "../../components/ui/select.tsx";
 import { ErrorState } from "../../components/ui/states.tsx";
+import { Select } from "../../ds/ui/select.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import {
 	ComposerListbox,

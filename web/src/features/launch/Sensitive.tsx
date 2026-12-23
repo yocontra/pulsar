@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ensureSession, post } from "../../api/client.ts";
 import { ToolInput } from "../../approval/ToolInput.tsx";
-import { harnessName } from "../../components/ui/agent-avatar.tsx";
 import {
 	apiErrorText,
 	confirmAction,
@@ -11,6 +10,7 @@ import {
 	SectionHeader,
 	Switch,
 } from "../../ds/index.ts";
+import { harnessName } from "../../ds/ui/agent-avatar.tsx";
 import { roleName, splitCard } from "./card.ts";
 import { ModeSwitch } from "./ModeSwitch.tsx";
 

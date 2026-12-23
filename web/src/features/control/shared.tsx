@@ -2,8 +2,8 @@ import { Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
-import { Switch } from "../../components/ui/switch.tsx";
 import { ErrorState } from "../../ds/index.ts";
+import { Switch } from "../../ds/ui/switch.tsx";
 import "./control.css";
 
 /** A failed load: the thrown value, and what completes "Couldn't …". */

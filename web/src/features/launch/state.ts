@@ -8,8 +8,8 @@ import type {
 	LaunchRefs,
 	LaunchState,
 } from "../../api/types.ts";
-import { harnessName } from "../../components/ui/agent-avatar.tsx";
 import { live } from "../../data/runtime.ts";
+import { harnessName } from "../../ds/ui/agent-avatar.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import { signal } from "../../lib/signals.ts";
 import { hello } from "../../lib/store.ts";

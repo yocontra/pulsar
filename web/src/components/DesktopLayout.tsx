@@ -9,6 +9,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { TreeNode } from "../api/types.ts";
 import { sessionless } from "../approval/sessionless.ts";
+import { Kbd } from "../ds/ui/kbd.tsx";
+import { Skeleton } from "../ds/ui/skeleton.tsx";
 import { baseRoute, openSettings } from "../lib/layer-route.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { pageFor, pageProps, Slot } from "../lib/registry.tsx";
@@ -39,9 +41,7 @@ import { SessionSkeleton } from "./desktop/skeletons.tsx";
 import { Toasts } from "./Toasts.tsx";
 import { Tree } from "./Tree.tsx";
 import { DesktopRow } from "./TreeDesktop.tsx";
-import { Kbd } from "./ui/kbd.tsx";
 import { Btn } from "./ui/kit.tsx";
-import { Skeleton } from "./ui/skeleton.tsx";
 
 // A link that leads nowhere is rare: its view is not part of the first download.
 const NotFound = lazy<object>(() =>

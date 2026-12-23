@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import type { AgentRow } from "../../api/types.ts";
-import { Layer } from "../../components/desktop/Layer.tsx";
+import { Layer } from "../../ds/Layer.tsx";
 import { lazy, PageWait } from "../../lib/lazy.tsx";
 import { navigate } from "../../lib/router.ts";
 import type { SheetShell } from "../../mobile/ui/SheetShell.tsx";

@@ -1,12 +1,8 @@
 import { Block, BlockTitle, Card, List, ListItem } from "konsta/react";
 import { useState } from "react";
 import type { UsageReport } from "../api/types.ts";
-import {
-	Skeleton,
-	SkeletonGroup,
-	SkeletonText,
-} from "../components/ui/skeleton.tsx";
 import { AgentAvatar, harnessName } from "../ds/index.ts";
+import { Skeleton, SkeletonGroup, SkeletonText } from "../ds/ui/skeleton.tsx";
 import Limits from "../features/limits/Limits.tsx";
 import { type ActionButton, showActions } from "../lib/actions.ts";
 import { PageShell } from "../mobile/ui/PageShell.tsx";
