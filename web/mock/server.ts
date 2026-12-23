@@ -1488,7 +1488,7 @@ app.post("/catch-up/read", async (c) => {
 	const { id, at } = (await c.req.json()) as { id: string; at: number };
 	const prev = mockRead.get(id) ?? null;
 	mockRead.set(id, Math.max(at, prev ?? 0));
-	return c.json({ ok: true, prev });
+	return c.json({ ok: true, prev, at });
 });
 app.post("/catch-up/unread", async (c) => {
 	const { items } = (await c.req.json()) as {

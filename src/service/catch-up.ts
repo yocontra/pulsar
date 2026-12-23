@@ -574,7 +574,35 @@ export class CatchUp {
 	 * position from before (null: nothing was read), which `unread` takes back.
 	 */
 	read(login: string, agent: string, at: number): number | null {
+		return this.readTo(login, agent, at).prev;
+	}
+
+	/**
+	 * As `read`. With `all`, also marks the later turns of the agent that the
+	 * list can show: the list shows one turn of an agent at a time, so a
+	 * "mark all read" that stops at the shown turn leaves the next one unread.
+	 * `at` is the new read position, which `unread` needs.
+	 */
+	readTo(
+		login: string,
+		agent: string,
+		at: number,
+		all = false,
+	): { prev: number | null; at: number } {
 		const before = this.cursor(login, agent);
+		if (all) {
+			const last = this.store.one(
+				`SELECT MAX(t.at) AS at FROM catch_up_turn t
+				LEFT JOIN catch_up_checkpoint c ON c.agent=t.agent
+				WHERE t.agent=? AND t.at>=? AND (c.barrier IS NULL OR t.at<=c.barrier)
+				AND EXISTS (SELECT 1 FROM catch_up_turn WHERE agent=? AND at=?)`,
+				agent,
+				at,
+				agent,
+				at,
+			);
+			if (last?.at != null) at = Number(last.at);
+		}
 		this.store.run(
 			`INSERT INTO catch_up_read
 			SELECT ?,agent,at FROM catch_up_turn WHERE agent=? AND at=?
@@ -591,7 +619,7 @@ export class CatchUp {
 			login,
 			agent,
 		);
-		return before;
+		return { prev: before, at };
 	}
 
 	private cursor(login: string, agent: string): number | null {
@@ -610,11 +638,17 @@ export class CatchUp {
 	 */
 	unread(
 		login: string,
-		items: readonly { id: string; at: number; prev: number | null }[],
+		items: readonly {
+			id: string;
+			at: number;
+			prev: number | null;
+			/** The turn to show again, when it is not the one at `at`. */
+			shown?: number;
+		}[],
 	): number {
 		let restored = 0;
 		this.store.transaction(() => {
-			for (const { id, at, prev } of items) {
+			for (const { id, at, prev, shown } of items) {
 				if (this.cursor(login, id) !== at) continue;
 				if (prev !== null && prev >= at) continue;
 				if (prev === null)
@@ -635,7 +669,7 @@ export class CatchUp {
 					SELECT ?,agent,at FROM catch_up_turn WHERE agent=? AND at=?`,
 					login,
 					id,
-					at,
+					shown ?? at,
 				);
 				restored++;
 			}

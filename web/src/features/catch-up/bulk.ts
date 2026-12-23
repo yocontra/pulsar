@@ -12,6 +12,8 @@ export interface ReadUndo {
 	at: number;
 	/** The read position from before; null when nothing was read. */
 	prev: number | null;
+	/** The update that was shown, when the read went past it to later ones. */
+	shown?: number;
 }
 
 /**

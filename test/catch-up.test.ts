@@ -290,6 +290,25 @@ describe("CatchUp read and unread", () => {
 		expect(shown("other@x")).toEqual([[ID, 20]]);
 	});
 
+	test("a read of all leaves no later turn of the agent unread, and undo shows the same turn", () => {
+		feed.read(ME, ID, 10);
+		add(30);
+		add(40);
+		// One turn of an agent shows at a time: the oldest unread one.
+		expect(shown()).toEqual([[ID, 20]]);
+		expect(feed.readTo(ME, ID, 20, true)).toEqual({ prev: 10, at: 40 });
+		expect(shown()).toEqual([]);
+		expect(shown("other@x")).toEqual([[ID, 40]]);
+		expect(feed.unread(ME, [{ id: ID, at: 40, prev: 10, shown: 20 }])).toBe(1);
+		expect(shown()).toEqual([[ID, 20]]);
+		// A read of one turn still stops there.
+		expect(feed.readTo(ME, ID, 20)).toEqual({ prev: 10, at: 20 });
+		expect(shown()).toEqual([[ID, 30]]);
+		// A turn that does not exist reads nothing.
+		expect(feed.readTo(ME, ID, 35, true)).toEqual({ prev: 20, at: 35 });
+		expect(shown()).toEqual([[ID, 30]]);
+	});
+
 	test("unread restores a batch in one call", () => {
 		const two = agentRecord({
 			id: "claude:two",

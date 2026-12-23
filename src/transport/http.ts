@@ -516,17 +516,20 @@ export class HttpTransport {
 		api.post("/catch-up/read", async (c) => {
 			const me = who(c);
 			this.service.authorize(me, "attention");
-			const { id, at } = parse(
+			const { id, at, all } = parse(
 				z
 					.object({
 						id: z.string().min(1).max(1024),
 						at: z.number().int().nonnegative(),
+						all: z.boolean().optional(),
 					})
 					.strict(),
 				await jsonBody(c),
 			);
-			const prev = this.service.catchUp.read(me.login, id, at);
-			return c.json({ ok: true, prev });
+			return c.json({
+				ok: true,
+				...this.service.catchUp.readTo(me.login, id, at, all),
+			});
 		});
 		api.post("/catch-up/unread", async (c) => {
 			const me = who(c);
@@ -541,6 +544,7 @@ export class HttpTransport {
 										id: z.string().min(1).max(1024),
 										at: z.number().int().nonnegative(),
 										prev: z.number().int().nonnegative().nullable(),
+										shown: z.number().int().nonnegative().optional(),
 									})
 									.strict(),
 							)

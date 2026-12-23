@@ -29,6 +29,7 @@
 
 ### Fixed
 
+- "Mark all read" and "Mark project read" in Updates now read every update of each agent. Before, an agent with more than one unread update kept its next update in the list.
 - On the phone, a drag from the left edge of an agent or subagent page goes back. A sideways drag in the conversation still does not move the page.
 - At larger text sizes the phone composer shows the full mode, model and delivery values, and lists line up with the search field above them.
 - The "Resume session" bar gives the terminal command a sentence and a Copy button.

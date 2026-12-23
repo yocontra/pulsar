@@ -34,7 +34,12 @@ import {
 	runInChunks,
 	SOLO_ROWS,
 } from "./bulk.ts";
-import { catchUpRoute, openReview, saveRead } from "./navigation.ts";
+import {
+	catchUpRoute,
+	openReview,
+	saveAllRead,
+	saveRead,
+} from "./navigation.ts";
 import { readDone } from "./read.ts";
 import { TurnReview } from "./TurnReview.tsx";
 
@@ -127,7 +132,7 @@ export const Feed = observer(function Feed({
 		try {
 			const { done, failed } = await runInChunks(
 				items,
-				saveRead,
+				saveAllRead,
 				(done, total) =>
 					setProgress(
 						total > CHUNK ? `Marking ${num(done)} of ${num(total)}…` : "",

@@ -32,13 +32,24 @@ export function openResult(item: CatchUpItem, replace = false) {
 }
 
 let selected: CatchUpItem | undefined;
-export async function saveRead(item: CatchUpItem): Promise<ReadUndo> {
-	const r = await post<{ prev?: number | null }>("/catch-up/read", {
+export async function saveRead(
+	item: CatchUpItem,
+	all = false,
+): Promise<ReadUndo> {
+	const r = await post<{ prev?: number | null; at?: number }>(
+		"/catch-up/read",
+		{ id: item.id, at: item.at, ...(all && { all }) },
+	);
+	const at = r.at ?? item.at;
+	return {
 		id: item.id,
-		at: item.at,
-	});
-	return { id: item.id, at: item.at, prev: r.prev ?? null };
+		at,
+		prev: r.prev ?? null,
+		...(at !== item.at && { shown: item.at }),
+	};
 }
+/** For a bulk action: also reads the later updates of the agent. */
+export const saveAllRead = (item: CatchUpItem) => saveRead(item, true);
 export function saveUnread(items: readonly ReadUndo[]) {
 	return post("/catch-up/unread", { items });
 }
