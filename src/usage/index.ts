@@ -20,9 +20,6 @@ import type {
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent, Principal } from "../types.ts";
-import { supportsAcpTurnUsage } from "./acp-turn.ts";
-import { cleanLimits, current, Limits } from "./limits.ts";
-import { preferNative } from "./opencode.ts";
 import {
 	billableTokens,
 	costOf,
@@ -34,7 +31,10 @@ import {
 	priceFor,
 	priceTable,
 	processed,
-} from "./prices.ts";
+} from "../usage-prices.ts";
+import { supportsAcpTurnUsage } from "./acp-turn.ts";
+import { cleanLimits, current, Limits } from "./limits.ts";
+import { preferNative } from "./opencode.ts";
 import { type ScanTuning, type UsageRoots, UsageScanner } from "./scan.ts";
 import { metaJson, obj } from "./shared.ts";
 import { usageSources } from "./sources.ts";

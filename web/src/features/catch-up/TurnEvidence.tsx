@@ -1,12 +1,12 @@
 import { redactSecrets } from "../../../../src/search/redact.ts";
 import {
-	confirmedTouches,
-	workFrom,
-} from "../../../../src/service/ask-core.ts";
-import {
 	describeCall,
 	shortPath,
 } from "../../../../src/transcripts/describe.ts";
+import {
+	confirmedTouches,
+	workFrom,
+} from "../../../../src/transcripts/touches.ts";
 import type { TranscriptEvent } from "../../api/types.ts";
 import { buildItems } from "../../data/items.ts";
 import { hrefFor } from "../../lib/router.ts";

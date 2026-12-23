@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { agentAddr, parseWaitTarget, selectAddr } from "./address.ts";
+import { parseWaitTarget, selectAddr } from "./address.ts";
+import { agentAddr } from "./agent-addr.ts";
 import type { DaemonClient } from "./client.ts";
 import type { WaitAnswer } from "./format.ts";
 import type {

@@ -1,10 +1,5 @@
-import {
-	agentAddr,
-	laneAddr,
-	operatorAddr,
-	roomAddr,
-	scheduleAddr,
-} from "./address.ts";
+import { laneAddr, operatorAddr, roomAddr, scheduleAddr } from "./address.ts";
+import { agentAddr } from "./agent-addr.ts";
 import type {
 	AskResponse,
 	FleetStatus,

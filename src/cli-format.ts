@@ -1,4 +1,4 @@
-import { agentAddr } from "./address.ts";
+import { agentAddr } from "./agent-addr.ts";
 import { recipientLabel as cliRecipient } from "./format.ts";
 import {
 	isOfflineInboxDetail,

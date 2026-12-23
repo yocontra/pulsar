@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { ACTING_OPS } from "../src/http/wire/acting.ts";
 import { observedAgent } from "../src/service/child-status.ts";
 import {
-	ACTING_OPS,
 	ALL_OPS,
 	authorize,
 	authorizeForwarded,

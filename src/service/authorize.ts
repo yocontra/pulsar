@@ -1,3 +1,4 @@
+import { ACTING_OPS, type ActingOp } from "../http/wire/acting.ts";
 import { fail } from "../rpc.ts";
 import type { Principal } from "./caller.ts";
 
@@ -121,40 +122,6 @@ export const OPS = [
 	...SOCKET_LOCAL_OPS,
 ] as const;
 
-export const ACTING_OPS = [
-	"attachments.upload",
-	"files.write",
-	"agents.launch",
-	"hosted.write",
-	"git.commit",
-	"git.push",
-	"git.pr",
-	"git.comment",
-	"git.reply",
-	"git.resolve",
-	"git.review",
-	"git.merge",
-	"queue.withdraw",
-	"queue.promote",
-	"settings.integrations",
-	"agents.mode",
-	"agents.yolo",
-	"agents.plan",
-	"agents.command",
-	"scripts.run",
-	"agents.fork",
-	"agents.archive",
-	"checkpoints.create",
-	"checkpoints.restore",
-	"terminal.open",
-	"lanes.manage",
-	"schedules.manage",
-	"workflows.manage",
-	"hitl.respond",
-	"secrets.release",
-	"settings.guardrails",
-] as const;
-
 const HTTP_USER_OPS = [
 	"tree",
 	"agents",
@@ -188,7 +155,6 @@ export type SocketOp = (typeof OPS)[number];
 export type HttpOp = (typeof HTTP_OPS)[number];
 export type FedOp = (typeof FED_OPS)[number];
 export type Op = SocketOp | HttpOp | FedOp;
-export type ActingOp = (typeof ACTING_OPS)[number];
 
 export const ALL_OPS: readonly Op[] = [...OPS, ...HTTP_OPS, ...FED_OPS];
 

@@ -7,7 +7,6 @@ import {
 	cleanLocalDiagnostics,
 	redact,
 	redactReport,
-	versionSkew,
 } from "../src/diagnostics/checks.ts";
 import {
 	FRESH_MS,
@@ -33,6 +32,7 @@ import {
 import { which } from "../src/setup-kit/files.ts";
 import { shimStatus, writeShim } from "../src/setup-kit/shim.ts";
 import { VERSION } from "../src/version.ts";
+import { versionSkew } from "../src/version-skew.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
 
 const HOME = "/Users/alice",

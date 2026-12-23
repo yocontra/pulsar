@@ -4,9 +4,9 @@ import type {
 	UsageRecord,
 } from "../harnesses/usage-record.ts";
 import type { LimitState } from "../http/wire.ts";
+import { hasHaikuContextTier } from "../usage-prices.ts";
 import { parseJsonSafe } from "../util.ts";
 import { LIMIT_MARKERS, limitsOf } from "./limits.ts";
-import { hasHaikuContextTier } from "./prices.ts";
 import { type Json, obj, str, time } from "./shared.ts";
 
 export type { FileState, UsageRecord };

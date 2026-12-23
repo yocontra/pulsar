@@ -18,6 +18,7 @@ import {
 import type { LimitState } from "../http/wire.ts";
 import { lazyCrypto } from "../lazy.ts";
 import type { Store } from "../store.ts";
+import { priceFor, priceTable } from "../usage-prices.ts";
 import { headAsync, parseJsonSafe } from "../util.ts";
 import { replaceAntigravityUsage } from "./antigravity.ts";
 import { claudeStatusPath } from "./claude-status.ts";
@@ -49,7 +50,6 @@ import {
 	type UsageHarness,
 	type UsageRecord,
 } from "./parse.ts";
-import { priceFor, priceTable } from "./prices.ts";
 import { qwenUsageDir, qwenUsageLine } from "./qwen.ts";
 import {
 	metaJson,

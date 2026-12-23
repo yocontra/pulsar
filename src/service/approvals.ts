@@ -4,6 +4,15 @@ import type {
 	InteractionRequest,
 	InteractionResult,
 } from "../harnesses/interaction-types.ts";
+import {
+	answerApproves,
+	answerHash,
+	answerLabel,
+	cleanAnswer,
+	cleanPrompt,
+	needsDetail,
+	redactAnswer,
+} from "../harnesses/interactions.ts";
 import type {
 	HarnessDriver,
 	HookDecision,
@@ -37,15 +46,6 @@ import {
 } from "./caller.ts";
 import type { EventBus } from "./events.ts";
 import { extractCommandText, type GuardrailsService } from "./guardrails.ts";
-import {
-	answerApproves,
-	answerHash,
-	answerLabel,
-	cleanAnswer,
-	cleanPrompt,
-	needsDetail,
-	redactAnswer,
-} from "./interactions.ts";
 import {
 	type ApprovalBinding,
 	type Passkeys,

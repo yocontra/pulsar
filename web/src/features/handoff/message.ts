@@ -1,5 +1,5 @@
+import { handoffInstructions } from "../../../../src/handoff-text.ts";
 import { redactSecrets } from "../../../../src/search/redact.ts";
-import { handoffInstructions } from "../../../../src/service/inspect.ts";
 import type { HandoffSource } from "../../session/handoff.ts";
 
 /**

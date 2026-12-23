@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-	agentAddr,
 	formatAddress,
 	laneAddr,
 	operatorAddr,
@@ -12,6 +11,7 @@ import {
 	selectAddr,
 	stripAgentPrefix,
 } from "../src/address.ts";
+import { agentAddr } from "../src/agent-addr.ts";
 import { RpcError } from "../src/rpc.ts";
 
 describe("canonical bus addresses", () => {

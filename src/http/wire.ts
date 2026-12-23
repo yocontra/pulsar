@@ -1,3 +1,4 @@
+export * from "./wire/acting.ts";
 export * from "./wire/agents.ts";
 export * from "./wire/auth-push.ts";
 export * from "./wire/collab.ts";

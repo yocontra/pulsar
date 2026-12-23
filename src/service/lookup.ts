@@ -15,8 +15,9 @@ import type {
 	ProjectOverlaps,
 } from "../http/wire.ts";
 import { isAutoTag } from "../tags.ts";
+import { type AgentWork, workFrom } from "../transcripts/touches.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
-import { type AgentWork, parseQuestion, rank, workFrom } from "./ask-core.ts";
+import { parseQuestion, rank } from "./ask-core.ts";
 import type { Principal } from "./caller.ts";
 import { type PoolView, splitAddress } from "./pool.ts";
 import type { Transcripts } from "./transcripts.ts";

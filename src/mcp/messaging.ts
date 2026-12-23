@@ -1,4 +1,5 @@
-import { agentAddr, parseAddress } from "../address.ts";
+import { parseAddress } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import {
 	agentSendText,
 	messageText,

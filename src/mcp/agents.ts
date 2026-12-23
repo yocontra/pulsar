@@ -1,9 +1,5 @@
-import {
-	agentAddr,
-	formatAddress,
-	parseAddress,
-	parseWaitTarget,
-} from "../address.ts";
+import { formatAddress, parseAddress, parseWaitTarget } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import {
 	agentsText,
 	askText,

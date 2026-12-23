@@ -1,4 +1,4 @@
-import type { ActingOp } from "../../../src/service/authorize.ts";
+import type { ActingOp } from "../../../src/http/wire/acting.ts";
 import { readStorage, removeStorage, writeStorage } from "../base/storage.ts";
 import { sentence } from "../base/text.ts";
 import {

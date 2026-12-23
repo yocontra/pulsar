@@ -5,6 +5,13 @@ import { Hono } from "hono";
 import { canonicalJson } from "../../src/canonical.ts";
 import { checkSentence, fixSentence } from "../../src/diagnostics/checks.ts";
 import { clientErrorNote } from "../../src/diagnostics/client-errors.ts";
+import {
+	answerApproves,
+	answerHash,
+	answerLabel,
+	cleanAnswer,
+	needsDetail as interactionDetail,
+} from "../../src/harnesses/interactions.ts";
 import type * as Wire from "../../src/http/wire.ts";
 import { defaultPolicy, type PushPolicy } from "../../src/push/policy.ts";
 import { generateVapidKeys } from "../../src/push/webpush.ts";
@@ -17,13 +24,6 @@ import {
 } from "../../src/selector.ts";
 import { actDigest } from "../../src/service/acting.ts";
 import { fileWriteParams, looksSecret } from "../../src/service/files.ts";
-import {
-	answerApproves,
-	answerHash,
-	answerLabel,
-	cleanAnswer,
-	needsDetail as interactionDetail,
-} from "../../src/service/interactions.ts";
 import { stablePage } from "../../src/service/paging.ts";
 import {
 	type ApprovalBinding,

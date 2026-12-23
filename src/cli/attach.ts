@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { agentAddr } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import type { TerminalAttachInfo } from "../http/wire.ts";
 import { shQuote } from "../util.ts";
 import {

@@ -23,7 +23,7 @@ import {
 	priceFor,
 	priceTable,
 	tagLocal,
-} from "../src/usage/prices.ts";
+} from "../src/usage-prices.ts";
 import { rootsIn, write } from "./usage-fixtures.ts";
 
 const HOUR = 3_600_000,

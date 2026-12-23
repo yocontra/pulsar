@@ -2,7 +2,12 @@ import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 
-export { isLocalModel, LOCAL_TAG, modelName, tagLocal } from "./prices.ts";
+export {
+	isLocalModel,
+	LOCAL_TAG,
+	modelName,
+	tagLocal,
+} from "../usage-prices.ts";
 
 const LOCAL_NAMES = new Set([
 	"ollama",

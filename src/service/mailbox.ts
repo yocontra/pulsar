@@ -1,9 +1,5 @@
-import {
-	agentAddr,
-	operatorAddr,
-	parseAddress,
-	parseWaitTarget,
-} from "../address.ts";
+import { operatorAddr, parseAddress, parseWaitTarget } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import type { HitlPayload, RoomKind } from "../http/wire.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
 import { fail } from "../rpc.ts";

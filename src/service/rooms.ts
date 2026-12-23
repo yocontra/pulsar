@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { agentAddr, parseAddress, roomAddr } from "../address.ts";
+import { parseAddress, roomAddr } from "../address.ts";
+import { agentAddr } from "../agent-addr.ts";
 import type {
 	InboxRoomSummary,
 	RoomDetail,

@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { versionSkew } from "../../../../src/diagnostics/checks.ts";
+import { versionSkew } from "../../../../src/version-skew.ts";
 import { api } from "../../api/client.ts";
 import type {
 	DiagCheck,

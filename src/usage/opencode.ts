@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
 import { openReadOnlyDb } from "../sqlite.ts";
 import type { Store } from "../store.ts";
-import { ACP_UNATTRIBUTED_MODEL } from "./prices.ts";
+import { ACP_UNATTRIBUTED_MODEL } from "../usage-prices.ts";
 import {
 	count,
 	prepareUpsertUsageHourly,

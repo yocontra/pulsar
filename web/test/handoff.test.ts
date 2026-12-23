@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { handoffInstructions } from "../../src/service/inspect.ts";
+import { handoffInstructions } from "../../src/handoff-text.ts";
 import {
 	handoffBody,
 	handoffMessage,
