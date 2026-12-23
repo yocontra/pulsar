@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
 import { mockPost } from "./helpers.ts";
 
@@ -36,7 +36,15 @@ export async function serve(
 }
 
 const staged: string[] = [];
-export async function resetBuild({ request }: { request: APIRequestContext }) {
+export async function resetBuild({
+	page,
+	request,
+}: {
+	page: Page;
+	request: APIRequestContext;
+}) {
+	// A reloaded page can still load chunks of the build that goes away here.
+	await page.goto("about:blank");
 	await serve(request);
 	for (const dir of staged.splice(0))
 		rmSync(dir, { recursive: true, force: true });
