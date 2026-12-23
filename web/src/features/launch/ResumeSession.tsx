@@ -62,7 +62,7 @@ export default observer(function ResumeSession({
 			{launch?.uncertain ? (
 				<button
 					type="button"
-					className={mobile ? "m-btn" : "btn"}
+					className={mobile ? "m-btn" : "ds-btn"}
 					onClick={run.clear}
 				>
 					Dismiss
@@ -70,7 +70,7 @@ export default observer(function ResumeSession({
 			) : (
 				<button
 					type="button"
-					className={mobile ? "m-btn" : "btn"}
+					className={mobile ? "m-btn" : "ds-btn"}
 					disabled={pending}
 					onClick={() => void resume()}
 				>
@@ -94,7 +94,7 @@ export default observer(function ResumeSession({
 						</code>
 						<button
 							type="button"
-							className={mobile ? "m-btn gray" : "btn"}
+							className={mobile ? "m-btn gray" : "ds-btn"}
 							onClick={() =>
 								void copyText(
 									attachCommand(launch.session ?? ""),

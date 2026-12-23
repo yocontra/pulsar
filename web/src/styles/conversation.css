@@ -1467,13 +1467,19 @@
 			/* A narrow column wraps the buttons; they never overlap or clip. */
 			.row2 {
 				@apply flex flex-wrap gap-2;
-				.btn {
+				.ds-btn {
 					@apply flex-[1_1_9rem] min-w-0;
 				}
 			}
-			.btn {
-				@apply h-auto min-h-9 py-1 max-w-full whitespace-normal text-center [overflow-wrap:anywhere] rounded-[var(--ds-radius-md)] font-semibold justify-center text-[13.5px] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--d-fg)];
-				&.primary {
+			/* The card's own button size and weight on the shared button. */
+			.ds-btn {
+				@apply h-auto min-h-9 py-1 px-2.5 max-w-full whitespace-normal text-center [overflow-wrap:anywhere] rounded-[var(--ds-radius-md)] font-semibold justify-center text-[13.5px] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--d-fg)];
+				font-family: inherit;
+				line-height: inherit;
+				&:hover:not(:disabled) {
+					background: var(--ds-control-hover);
+				}
+				&.is-primary {
 					@apply min-h-10 border-transparent text-[14px] bg-[var(--ds-primary)];
 					box-shadow:
 						inset 0 1px 0 rgba(255, 255, 255, 0.2),
@@ -1483,8 +1489,22 @@
 						background: var(--ds-primary-hover);
 					}
 				}
-				&.danger-outline {
+				&.is-danger {
 					color: var(--ds-danger-text);
+				}
+				&.is-danger-fill:hover:not(:disabled) {
+					background: color-mix(in oklch, var(--danger) 88%, var(--bg));
+				}
+				/* The card keeps the outline of the page, not the button's ring. */
+				&:focus-visible {
+					outline: 2px solid var(--focus);
+					outline-offset: 1px;
+					box-shadow: none;
+				}
+				&.is-primary:focus-visible {
+					box-shadow:
+						inset 0 1px 0 rgba(255, 255, 255, 0.2),
+						var(--ds-shadow-xs);
 				}
 				&:disabled {
 					opacity: 0.45;
@@ -1540,9 +1560,9 @@
 				font-size: var(--ds-text-secondary);
 			}
 		}
-		.approval-actions .btn {
+		.approval-actions .ds-btn {
 			@apply min-h-[44px] rounded-[var(--ds-radius-lg)] text-[length:var(--ds-text-body)];
-			&.primary {
+			&.is-primary {
 				@apply min-h-[50px] bg-[var(--ds-primary)] text-[var(--ds-on-primary)];
 			}
 		}

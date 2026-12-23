@@ -97,6 +97,8 @@ describe("design rules", () => {
 			/(?<![\w-])(?:d-btn|q-btn|hosted-button|d-switch|ld-switch)(?![\w-])/,
 		);
 		expect(found).toEqual([]);
+		// The old form button: a `btn` class in markup or a `.btn` rule.
+		expect(offenders(/["'`]btn[ "'`]|(?<![\w-])\.btn(?![\w-(.])/)).toEqual([]);
 	});
 
 	test('role="switch" only in the shared Switch', () => {

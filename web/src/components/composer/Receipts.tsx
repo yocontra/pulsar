@@ -132,7 +132,7 @@ function ReceiptsImpl({
 				{failed.length > 0 && onResend && (
 					<button
 						type="button"
-						className="btn small ds-btn is-sm"
+						className="ds-btn is-sm"
 						onClick={() => onResend(failed.map((f) => f.agentId))}
 					>
 						Retry {num(failed.length)} failed
@@ -141,7 +141,7 @@ function ReceiptsImpl({
 				{expectReply && nonRepliers.length > 0 && r && (
 					<button
 						type="button"
-						className="btn small ds-btn is-sm"
+						className="ds-btn is-sm"
 						onClick={() =>
 							navigate({ view: "ids", ids: nonRepliers.map((x) => x.agentId) })
 						}

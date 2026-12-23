@@ -263,6 +263,7 @@ export const Feed = observer(function Feed({
 					<span className="truncate">Only {agentName}</span>
 					<button
 						type="button"
+						className="cu-chip-x"
 						aria-label="Show updates from all agents"
 						title="Show updates from all agents"
 						onClick={() => navigate(catchUpRoute, { replace: true })}

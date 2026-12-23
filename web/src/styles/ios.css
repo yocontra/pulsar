@@ -1050,8 +1050,9 @@
 			gap: 8px;
 		}
 
-		.receipt-actions .btn {
+		.receipt-actions .ds-btn {
 			min-height: 32px;
+			line-height: inherit;
 			border: 0;
 			border-radius: 16px;
 			padding: 0 14px;
@@ -1122,8 +1123,11 @@
 			font-size: 0.882rem;
 		}
 
-		.confirm-inline .btn {
+		/* `button.` keeps these sizes over the 44 pt rule of the shared button. */
+		.confirm-inline button.ds-btn {
 			min-height: 34px;
+			font-size: inherit;
+			line-height: inherit;
 			border: 0;
 			border-radius: 17px;
 			padding: 0 14px;
@@ -1132,7 +1136,7 @@
 			font-weight: 600;
 		}
 
-		.confirm-inline .btn.primary {
+		.confirm-inline button.ds-btn.is-primary {
 			background: var(--m-tint-fill);
 			color: #fff;
 		}

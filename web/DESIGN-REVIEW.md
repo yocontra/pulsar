@@ -448,13 +448,16 @@ for integrations, profiles, guardrails and machines, Diagnostics by group,
 the phone list for message results, and plain sentences from the daemon for
 queue, diagnostics and Sensitive errors.
 
-Not done, with the reason: the forms for approvals, questions and the
-composer confirm keep their own button class (only the main color is
-shared; a change there needs its own review of the approval card); usage
-limit fields have no preset chips (the field refuses a wrong value and the
-tests type in it); "Message removed" has no Undo (the daemon cannot restore
-a queued message, and the removal asks first); a refusal from an agent on
-another machine shows the general text (the plain sentence does not cross
-machines yet); the texts of `pulsar doctor` in `src/setup/doctor.ts` are
-not reworded. Swipe-back and the phone pages are verified in the iOS and
-Android browser projects, not on a device.
+A third pass closed three more: "Warn at" in Usage limits is a row of
+removable chips with an Add field on both shells; "Message removed" has
+Undo for your own message (the app sends it again, because the daemon cannot
+restore a queued message; an image is not attached again, and the toast says
+so); and the approval, question, plan and composer-confirm forms use
+`ds-btn` (the `btn` class is gone, and the desktop approval card keeps its
+sizes and colors).
+
+Not done, with the reason: a refusal from an agent on another machine shows
+the general text (the plain sentence does not cross machines yet); the
+texts of `pulsar doctor` in `src/setup/doctor.ts` are not reworded.
+Swipe-back and the phone pages are verified in the iOS and Android browser
+projects, not on a device.

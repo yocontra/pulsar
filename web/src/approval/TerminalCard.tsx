@@ -83,11 +83,11 @@ export default function TerminalCard({
 				)}
 				<PromptTerminal agent={a} />
 				{(attach || command) && (
-					<div className="flex flex-wrap gap-2 mt-3 [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-1.5">
+					<div className="flex flex-wrap gap-2 mt-3">
 						{attach && (
 							<button
 								type="button"
-								className="btn"
+								className="ds-btn"
 								onClick={() => void copy(attach)}
 							>
 								<CopyIcon size={14} aria-hidden="true" /> Copy tmux attach
@@ -97,7 +97,7 @@ export default function TerminalCard({
 						{command && (
 							<button
 								type="button"
-								className="btn"
+								className="ds-btn"
 								onClick={() => void copy(command)}
 							>
 								<CopyIcon size={14} aria-hidden="true" /> Copy command

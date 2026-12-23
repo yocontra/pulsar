@@ -9,6 +9,9 @@
 - On the phone, a picker (model, machine, branch, folder) opens as a sheet that you can drag down or close with a full-size button, and the keyboard opens only when you tap the search field.
 - All on/off switches look and work the same on desktop.
 - A queued message shows one line of text for each reason that an action is not available.
+- Settings > Usage limits: "Warn at" shows each percentage as a chip that you can remove, with a field to add one, on desktop and on the phone. The field takes digits only, and a sentence tells you why a value is refused (not from 1 to 99, already in the list, more than 3 values, or the last value).
+- "Message removed" for your own queued message has "Undo". Undo sends the same text to the same agent with the same delivery mode. If that fails, the app shows the error and puts the text in the message field. The app tells you when it cannot attach the images again.
+- The approval, question, plan and send-confirm forms on desktop use the same button as the other pages. The approval card keeps its sizes and colors.
 - The app follows one set of shared parts: one page header, button set, segmented control, select, section header, and one pattern each for loading, empty, error and offline states. A failed load shows what failed and "Try again"; it no longer looks like an empty list.
 - Destructive actions ask first, in a dialog on desktop and an action sheet on the phone: delete a schedule, guardrail or profile, archive a group, remove a queued message, sign out, remove a device, and "Mark read" on more than 20 updates. Browser confirm boxes are gone.
 - "Mark read" and "Mark all read" in Updates show "Undo" for some seconds. Undo puts the updates back.

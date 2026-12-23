@@ -32,7 +32,7 @@ export function PromptTerminal({ agent }: { agent: AttentionItem["agent"] }) {
 		return (
 			<button
 				type="button"
-				className="btn min-h-11"
+				className="ds-btn min-h-11"
 				onClick={() => setOpen(true)}
 			>
 				Answer in terminal
@@ -48,7 +48,7 @@ export function PromptTerminal({ agent }: { agent: AttentionItem["agent"] }) {
 			</p>
 			<button
 				type="button"
-				className="btn min-h-11"
+				className="ds-btn min-h-11"
 				onClick={() => setOpen(true)}
 			>
 				Open workspace shell

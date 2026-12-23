@@ -323,53 +323,6 @@
 		}
 	}
 
-	.btn {
-		@apply inline-flex items-center gap-1.5 min-h-[28px] whitespace-nowrap border border-[var(--ds-control-border)] bg-[var(--ds-control)] rounded-[var(--radius)];
-		padding: 4px 10px;
-		&:hover:not(:disabled, .primary, .danger, .ghost) {
-			background: var(--ds-control-hover);
-		}
-		&:disabled {
-			@apply opacity-50 cursor-not-allowed;
-		}
-		&.primary {
-			background: var(--ds-primary);
-			color: var(--ds-on-primary);
-			border-color: transparent;
-			&:hover:not(:disabled) {
-				background: var(--ds-primary-hover);
-			}
-			kbd {
-				@apply bg-transparent opacity-60;
-				color: inherit;
-				border-color: currentColor;
-			}
-		}
-		&.danger {
-			background: var(--danger);
-			border-color: var(--danger);
-			color: #fff;
-			&:hover:not(:disabled) {
-				background: color-mix(in oklch, var(--danger) 88%, var(--bg));
-			}
-		}
-		&.danger-outline {
-			color: var(--danger);
-			border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
-		}
-		&.small {
-			@apply min-h-[24px] py-0.5 px-2 text-[length:0.9rem];
-		}
-		&.ghost {
-			@apply border-transparent bg-transparent;
-			&:hover:not(:disabled) {
-				background: var(--ds-surface-hover);
-			}
-		}
-		&.wide {
-			@apply w-full justify-center;
-		}
-	}
 	.icon-btn {
 		@apply border-0 bg-transparent p-1.5 inline-flex rounded-[var(--radius)] text-[var(--fg-2)];
 		&:hover {
@@ -611,9 +564,6 @@
 		@apply flex flex-col gap-1.5 mt-1.5;
 		.row2 {
 			@apply grid grid-cols-2 gap-1.5;
-			.btn {
-				@apply justify-center;
-			}
 		}
 	}
 	.deny-note {

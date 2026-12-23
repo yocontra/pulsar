@@ -284,7 +284,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					<div className="approval-actions">
 						{sessionEffect}
 						<Btn
-							cls="btn primary wide"
+							cls="ds-btn is-primary w-full"
 							disabled={!canApprove || busy}
 							onClick={() => decide("allow-once")}
 						>
@@ -293,7 +293,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 						<div className="row2">
 							{canSession && (
 								<Btn
-									cls="btn"
+									cls="ds-btn"
 									disabled={!canApprove || busy}
 									onClick={() => decide("allow-session")}
 								>
@@ -301,7 +301,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 								</Btn>
 							)}
 							<Btn
-								cls="btn danger-outline"
+								cls="ds-btn is-danger"
 								disabled={!canApprove || busy}
 								onClick={() => setDenying(!denying)}
 							>
@@ -321,7 +321,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 							<div className="deny-note">
 								{noteInput}
 								<Btn
-									cls="btn danger"
+									cls="ds-btn is-danger-fill"
 									disabled={busy}
 									onClick={() => decide("deny")}
 								>

@@ -186,7 +186,7 @@ export function CommandSheetView(p: {
 				{!p.error && p.items.length > limit && (
 					<button
 						type="button"
-						className="btn block mx-auto my-2 min-h-[44px]"
+						className="ds-btn block mx-auto my-2 min-h-[44px]"
 						onClick={() => setLimit(limit + batch)}
 					>
 						Show {Math.min(batch, p.items.length - limit)} more

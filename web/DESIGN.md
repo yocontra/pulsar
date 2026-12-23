@@ -130,11 +130,12 @@ Buttons: one system for each shell, one primary color (`--ds-primary`).
 - Phone shell (pages and sheets built on Konsta): Konsta `Button`, and `m-btn`
   in the shared forms that a sheet shows (`gray`, `tinted`, `danger`,
   `small`, `wide`). `ui.css` gives the two the same shape.
-- `btn` stays only in the approval, question and composer-confirm forms. Its
-  primary is the same blue. Do not use it in new code.
+- The approval, question, plan and composer-confirm forms use `ds-btn` too.
+  The desktop approval card keeps its own sizes (36 px, 40 px for the
+  primary) in `conversation.css`; the phone card uses `m-btn`.
 - Not buttons: `lp-chip` and `composer-chip` (picker triggers) and
   `ds-icon-btn` (a bare icon in a header).
-- `d-btn`, `q-btn`, `hosted-button`, `d-switch` and `ld-switch` are gone;
+- `btn`, `d-btn`, `q-btn`, `hosted-button`, `d-switch` and `ld-switch` are gone;
   `design-rules.test.ts` fails when one comes back.
 
 Pickers on the phone: `Picker` (`src/features/launch/Picker.tsx`) opens

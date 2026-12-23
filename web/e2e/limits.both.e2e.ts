@@ -1,7 +1,11 @@
 import type { Page } from "@playwright/test";
 import { expect, ready, test } from "./fixtures.ts";
-import { isPhone, mockPost, openAgent, topPage } from "./helpers.ts";
-import { contrastFailures } from "./ui-audit.ts";
+import { H, isPhone, mockPost, openAgent, topPage } from "./helpers.ts";
+import {
+	contrastFailures,
+	expectNoSidewaysOverflow,
+	setInsets,
+} from "./ui-audit.ts";
 
 const DAY = 86_400_000;
 const reading = (
@@ -141,28 +145,139 @@ test("Usage lists limits across plans, chip/toast open Usage, and Settings updat
 	await tap(toggle);
 	await on;
 
-	const saved = put((b) => String(b.thresholds) === "70,90");
-	if (phone) {
-		const row = section.locator('[data-setting="usage-limit-thresholds"]');
-		await row.tap();
-		await page
-			.getByTestId("actions")
-			.getByRole("button", { name: "70%, 90%" })
-			.tap();
-		await saved;
-		await expect(row).toContainText("70%, 90%");
-		return;
-	}
-	const input = section.getByRole("textbox", {
-		name: "Warn at these percentages",
+	// "Warn at": removable chips and a field that adds one value.
+	const fields = section.getByTestId("limit-thresholds");
+	const chips = fields.getByRole("listitem");
+	const input = fields.getByRole("textbox", { name: "Add a percentage" });
+	const add = fields.getByRole("button", { name: "Add", exact: true });
+	const why = section.getByRole("alert");
+	let puts = 0;
+	page.on("request", (r) => {
+		if (
+			r.url().endsWith("/api/v1/usage/limits") &&
+			r.method() === "PUT" &&
+			"thresholds" in r.postDataJSON()
+		)
+			puts++;
 	});
-	await input.fill("90, 70");
+	await expect(chips).toHaveText(["80%", "95%"]);
+	await expect(add).toBeDisabled();
+	// Only digits can be typed.
+	await input.pressSequentially("ab-c, %");
+	await expect(input).toHaveValue("");
+	await input.pressSequentially("7x0");
+	await expect(input).toHaveValue("70");
+	const added = put((b) => String(b.thresholds) === "70,80,95");
 	await input.press("Enter");
-	await saved;
+	await added;
+	await expect(chips).toHaveText(["70%", "80%", "95%"]);
+	await expect(input).toHaveValue("");
+
+	// A wrong value is refused with a sentence, and nothing is saved.
+	for (const [value, text] of [
+		["0", "0% is not allowed. Use a number from 1 to 99."],
+		["100", "100% is not allowed. Use a number from 1 to 99."],
+		["80", "80% is already in the list."],
+		["60", "You can have 3 values at most. Remove one first."],
+	] as const) {
+		await input.fill(value);
+		await tap(add);
+		await expect(why).toHaveText(text);
+		await expect(input).toHaveAttribute(
+			"aria-describedby",
+			(await why.getAttribute("id")) ?? "missing",
+		);
+	}
+	await expect(chips).toHaveText(["70%", "80%", "95%"]);
+	expect(puts).toBe(1);
+	await input.fill("");
+	await expect(why).toHaveCount(0);
+
+	const removed = put((b) => String(b.thresholds) === "70,95");
+	const remove = fields.getByRole("button", { name: "Remove 80%" });
+	if (phone) {
+		const box = (await remove.boundingBox())!;
+		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+	}
+	await tap(remove);
+	await removed;
+	await expect(chips).toHaveText(["70%", "95%"]);
+	await tap(fields.getByRole("button", { name: "Remove 70%" }));
+	await expect(chips).toHaveText(["95%"]);
+	await tap(fields.getByRole("button", { name: "Remove 95%" }));
+	await expect(why).toHaveText("Keep one value at least. Add another first.");
+	await expect(chips).toHaveText(["95%"]);
+	await input.fill("70");
+	await tap(add);
+	await expect(chips).toHaveText(["70%", "95%"]);
+
 	await page.reload();
+	const again = await openSettings(page, phone);
 	await expect(
-		(await openSettings(page, false)).getByRole("textbox", {
-			name: "Warn at these percentages",
-		}),
-	).toHaveValue("70, 90");
+		again.getByTestId("limit-thresholds").getByRole("listitem"),
+	).toHaveText(["70%", "95%"]);
+
+	// Off: the reason is text on the page, not a tooltip.
+	const offAgain = put((b) => b.enabled === false);
+	await tap(
+		phone
+			? again.locator('[data-setting="usage-limits"]')
+			: again.getByRole("switch", { name: "Usage limit warnings" }),
+	);
+	await offAgain;
+	await expect(
+		again.getByRole("textbox", { name: "Add a percentage" }),
+	).toBeDisabled();
+	await expect(
+		again.getByRole("button", { name: "Remove 70%" }),
+	).toBeDisabled();
+	await expect(
+		again.getByText("Turn on usage limit warnings to change this."),
+	).toBeVisible();
+});
+
+test("Warn at chips wrap on a narrow phone at Larger Text", async ({
+	page,
+	request,
+}) => {
+	test.skip(!isPhone(), "phone only");
+	await page.setViewportSize({ width: 390, height: 844 });
+	await setInsets(page, { fontSize: 23 });
+	await request.put("/api/v1/usage/limits", {
+		headers: H,
+		data: { enabled: true, thresholds: [50, 80, 95] },
+	});
+	await ready(page);
+	const section = await openSettings(page, true);
+	const fields = section.getByTestId("limit-thresholds");
+	await expect(fields.getByRole("listitem")).toHaveText(["50%", "80%", "95%"]);
+	await fields.getByRole("textbox", { name: "Add a percentage" }).fill("60");
+	await fields.getByRole("button", { name: "Add", exact: true }).tap();
+	await expect(section.getByRole("alert")).toBeVisible();
+	await expectNoSidewaysOverflow(page, "usage limits");
+	// Each remove button is inside its chip, and no chip covers another.
+	const boxes: { x: number; y: number; width: number; height: number }[] = [];
+	for (const chip of await fields.getByRole("listitem").all()) {
+		const [c, x] = [
+			(await chip.boundingBox())!,
+			(await chip.getByRole("button").boundingBox())!,
+		];
+		expect(x.x).toBeGreaterThanOrEqual(c.x);
+		expect(x.x + x.width).toBeLessThanOrEqual(c.x + c.width + 0.5);
+		expect(x.width).toBeGreaterThanOrEqual(44);
+		for (const b of boxes)
+			expect(
+				c.x >= b.x + b.width ||
+					b.x >= c.x + c.width ||
+					c.y >= b.y + b.height ||
+					b.y >= c.y + c.height,
+			).toBe(true);
+		boxes.push(c);
+	}
+	for (const el of await fields.getByRole("button").all()) {
+		const box = (await el.boundingBox())!;
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(390);
+		expect(box.height).toBeGreaterThanOrEqual(44);
+	}
 });

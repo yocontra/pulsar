@@ -23,6 +23,7 @@ import { ago } from "../../lib/format.ts";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
 import { toast } from "../../lib/toast.ts";
 import { Outbox } from "./Outbox.tsx";
+import { removedToast } from "./undo.ts";
 import "./queue.css";
 
 export const STATE_LABEL: Record<QueueState, string> = {
@@ -157,7 +158,7 @@ function Row({ item }: { item: QueueItem }) {
 		setBusy(action);
 		try {
 			const r = await run(item, action, body);
-			if (action === "withdraw") toast("Message removed");
+			if (action === "withdraw") removedToast(item);
 			else if (action === "edit") {
 				setDraft(null);
 				toast("Message updated");

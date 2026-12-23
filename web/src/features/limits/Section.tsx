@@ -1,24 +1,15 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { LimitSettings } from "../../api/types.ts";
 import { queryClient } from "../../data/hooks.ts";
 import { apiErrorText } from "../../ds/index.ts";
 import { SetCard, SetRow, SetSwitch } from "../../settings/kit.tsx";
-import {
-	DEFAULT_SETTINGS,
-	limitsKey,
-	parseThresholds,
-	useLimits,
-} from "./model.ts";
+import { DEFAULT_SETTINGS, limitsKey, useLimits } from "./model.ts";
+import { ThresholdFields, useThresholdEdit } from "./ThresholdFields.tsx";
+import { OFF_HELP, THRESHOLD_HELP } from "./thresholds.ts";
 
 export const HELP =
 	"Pulsar notifies you when a limit passes one of these percentages or is reached, one time for each limit period. Codex, Claude Code, Google Antigravity and OpenCode Go report percentages; Pi and OMP only report a reached limit.";
-export const THRESHOLD_HELP = "Up to 3 values from 1 to 99, like 80, 95.";
-export const OFF_HELP = "Turn on usage limit warnings to change this.";
-
-export const show = (t: number[]) => t.map((n) => `${n}%`).join(", ");
-
-export const PRESETS = [[80, 95], [50, 80, 95], [70, 90], [90]];
 
 export function useSettings() {
 	const q = useLimits();
@@ -35,22 +26,15 @@ export function useSettings() {
 			return false;
 		}
 	};
-	return { settings, loaded: Boolean(q.data), error, setError, save };
+	return { settings, loaded: Boolean(q.data), error, save };
 }
 
 export function DesktopSection() {
-	const { settings, loaded, error, setError, save } = useSettings();
-	const [text, setText] = useState(settings.thresholds.join(", "));
-	useEffect(() => setText(settings.thresholds.join(", ")), [settings]);
-	const commit = () => {
-		const t = parseThresholds(text);
-		if (!t) {
-			setError(THRESHOLD_HELP);
-			return;
-		}
-		if (t.join() !== settings.thresholds.join()) void save({ thresholds: t });
-		else setError(null);
-	};
+	const { settings, loaded, error, save } = useSettings();
+	const edit = useThresholdEdit(
+		settings.thresholds,
+		(thresholds) => void save({ thresholds }),
+	);
 	const helpId = useId();
 	const off = loaded && !settings.enabled;
 	return (
@@ -70,23 +54,14 @@ export function DesktopSection() {
 			<SetRow
 				label="Warn at"
 				helpId={helpId}
-				help={off ? OFF_HELP : THRESHOLD_HELP}
+				help={edit.why ?? (off ? OFF_HELP : THRESHOLD_HELP)}
+				alert={Boolean(edit.why)}
 			>
-				<input
-					className="ds-input !w-32 flex-none"
-					aria-label="Warn at these percentages"
-					aria-describedby={helpId}
-					inputMode="numeric"
-					value={text}
+				<ThresholdFields
+					values={settings.thresholds}
+					edit={edit}
 					disabled={!loaded || !settings.enabled}
-					onChange={(e) =>
-						// Only numbers and their separators can be typed.
-						setText(e.currentTarget.value.replace(/[^\d,%\s]/g, ""))
-					}
-					onBlur={commit}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") commit();
-					}}
+					helpId={helpId}
 				/>
 			</SetRow>
 		</SetCard>

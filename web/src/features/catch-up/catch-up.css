@@ -53,7 +53,7 @@ ion-content .cu-filters > * {
 	color: var(--ds-text-2);
 	font-size: var(--ds-text-secondary);
 }
-.cu-chip button {
+.cu-chip .cu-chip-x {
 	display: inline-grid;
 	place-items: center;
 	flex: none;

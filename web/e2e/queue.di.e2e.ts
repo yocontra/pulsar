@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, proveInSheet, test } from "./fixtures.ts";
 import {
+	allow409,
+	expectToast,
 	isPhone,
 	mockPost,
 	openAgent,
@@ -82,5 +84,72 @@ test.describe("queue strip", () => {
 		await proveInSheet(page);
 		await expect(row(page, "Pause refresh() changes")).toHaveCount(0);
 		await expect(strip(page).locator(".q-title")).toHaveText("Queued (1)");
+	});
+
+	test("Undo puts a removed message back, or keeps its text", async ({
+		page,
+		request,
+		errors,
+	}) => {
+		const body = "Ship the hotfix notes";
+		await mockPost(request, "queue", {
+			reset: true,
+			agent: "codex@apparish",
+			items: [{ body, state: "next-turn", priority: "fyi" }],
+		});
+		const id = await openAgent(
+			page,
+			request,
+			"name=codex@apparish branch=feat/billing",
+		);
+		const open = async () => {
+			await expect(strip(page).locator(".q-title")).toHaveText("Queued (1)");
+			const head = strip(page).locator(".q-head");
+			if ((await head.getAttribute("aria-expanded")) !== "true")
+				await head.click();
+		};
+		const remove = async () => {
+			await open();
+			await row(page, body)
+				.getByRole("button", { name: /^Remove:/ })
+				.click();
+			await page
+				.getByRole("button", { name: "Remove message", exact: true })
+				.click();
+			const toast = await expectToast(page, "Message removed");
+			await expect(strip(page)).toHaveCount(0);
+			return toast.getByRole("button", { name: "Undo", exact: true });
+		};
+
+		// The same text, delivery mode and agent go out as a new message.
+		const sent = page.waitForRequest(
+			(r) => r.url().endsWith("/api/v1/send") && r.method() === "POST",
+		);
+		await (await remove()).click();
+		expect((await sent).postDataJSON()).toMatchObject({
+			ids: [id],
+			body,
+			priority: "fyi",
+		});
+		await expectToast(page, "Message is back in the queue");
+		await open();
+		await expect(row(page, body).locator(".q-prio")).toHaveText("Don't wake");
+
+		// The send fails: the error is a sentence and the text is not lost.
+		await page.route("**/api/v1/send", (route) =>
+			route.fulfill({
+				status: 409,
+				json: { error: { code: "conflict", message: "boom at queue.ts:1" } },
+			}),
+		);
+		await (await remove()).click();
+		const failed = await expectToast(
+			page,
+			/^Couldn't put the message back in the queue\./,
+		);
+		await expect(failed).toContainText("The text is in the message field.");
+		await expect(failed).not.toContainText("boom");
+		await expect(page.locator(".composer-input").last()).toHaveValue(body);
+		allow409(errors);
 	});
 });

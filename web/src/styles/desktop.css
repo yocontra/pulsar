@@ -358,9 +358,9 @@
 		}
 		.confirm-inline {
 			@apply py-3 px-3.5 rounded-[var(--ds-radius-lg)] text-[13px] gap-2.5 bg-[var(--ds-surface-2)] text-[var(--d-fg)];
-			.btn {
-				@apply h-[30px] py-0 px-3 rounded-[var(--ds-radius-md)] font-semibold;
-				&.primary {
+			.ds-btn {
+				@apply h-[30px] min-h-0 py-0 px-3 rounded-[var(--ds-radius-md)] font-semibold text-[length:inherit];
+				&.is-primary {
 					@apply bg-[var(--ds-primary)] text-[var(--ds-on-primary)] border-transparent;
 				}
 			}
@@ -1037,8 +1037,8 @@
 	.d-fchip-skel {
 		@apply h-7 rounded-lg;
 	}
-	.d-layer .confirm-inline .btn {
-		@apply h-[30px] py-0 px-3 rounded-[var(--ds-radius-md)] font-semibold border border-[var(--d-line)] bg-[var(--d-raised)];
+	.d-layer .confirm-inline .ds-btn {
+		@apply h-[30px] min-h-0 py-0 px-3 rounded-[var(--ds-radius-md)] font-semibold border border-[var(--d-line)] bg-[var(--d-raised)];
 	}
 
 	.d-menu {

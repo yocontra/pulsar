@@ -9,8 +9,8 @@ export function btn(
 				? "m-btn danger"
 				: "m-btn gray";
 	return kind === "primary"
-		? "btn primary"
+		? "ds-btn is-primary"
 		: kind === "danger"
-			? "btn danger-outline"
-			: "btn";
+			? "ds-btn is-danger"
+			: "ds-btn";
 }

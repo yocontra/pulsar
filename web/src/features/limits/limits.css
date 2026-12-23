@@ -80,3 +80,56 @@
 		}
 	}
 }
+/* "Warn at": the values as chips, then the field that adds one. The parts
+   wrap, so the row never gets wider than a phone at Larger Text. */
+.limits-th {
+	@apply flex flex-wrap items-center justify-end min-w-0 max-w-full gap-[var(--ds-space-2)];
+}
+.limits-th-chips {
+	@apply flex flex-wrap items-center min-w-0 m-0 p-0 gap-[var(--ds-space-1)];
+	list-style: none;
+}
+.limits-th-chip {
+	@apply inline-flex flex-none items-center pl-2.5 rounded-[var(--ds-radius-full)] bg-[var(--ds-surface-2)] text-[var(--ds-text)] text-[length:var(--ds-text-secondary)] tabular-nums whitespace-nowrap;
+	min-height: var(--ds-hit);
+	box-shadow: inset 0 0 0 1px var(--ds-border-subtle);
+}
+/* Two classes: a phone list sets `li > button` to the full width. */
+.limits-th-chip > .limits-th-x {
+	@apply inline-flex flex-none items-center justify-center p-0 border-0 rounded-[var(--ds-radius-full)] bg-transparent text-[var(--ds-text-2)] cursor-pointer;
+	width: var(--ds-hit);
+	height: var(--ds-hit);
+	svg {
+		@apply flex-none w-3.5 h-3.5;
+	}
+	&:hover:not(:disabled) {
+		color: var(--ds-text);
+	}
+	&:disabled {
+		@apply opacity-50 cursor-not-allowed;
+	}
+	&:focus-visible {
+		outline: none;
+		box-shadow: var(--ds-focus-ring);
+	}
+}
+.limits-th-add {
+	@apply flex flex-none items-center min-w-0 max-w-full gap-[var(--ds-space-1)];
+	.ds-input {
+		width: 4.5rem;
+		min-height: var(--ds-hit);
+		@apply flex-none py-0 tabular-nums;
+	}
+}
+/* Phone row: the label, the chips and field, then the reason, one under the
+   other. The field text is the body size, so iOS does not zoom the page. */
+.limits-th-row {
+	@apply flex flex-col min-w-0 gap-[var(--ds-space-2)] whitespace-normal;
+	.limits-th {
+		@apply justify-start;
+	}
+	.limits-th-chip,
+	.ds-input {
+		font-size: max(16px, var(--ds-text-body));
+	}
+}
