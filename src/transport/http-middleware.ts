@@ -1,11 +1,11 @@
 import { Http2ServerRequest } from "node:http2";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { isOwner } from "../federation/members.ts";
 import { operatorName } from "../human-tag.ts";
 import { type Identity, IdentityUnavailable } from "../net/identity.ts";
 import { RpcError } from "../rpc.ts";
 import type { PulsarService } from "../service/index.ts";
+import { isOwner } from "../service/pool-members.ts";
 import {
 	ATTACHMENT_PUT,
 	CLIENT_ERRORS,

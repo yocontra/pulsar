@@ -5,11 +5,11 @@ import {
 	Federation,
 	type FederationIntervals,
 } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import type { ActTarget } from "../src/service/acting.ts";
 import type { ActingOp } from "../src/service/authorize.ts";
 import type { Caller } from "../src/service/caller.ts";
 import { PulsarService, type ServiceOptions } from "../src/service/index.ts";
+import { PoolMembers } from "../src/service/pool-members.ts";
 import { Store } from "../src/store.ts";
 import { type HttpOptions, HttpTransport } from "../src/transport/http.ts";
 import type { DeliveredMessage, Registration } from "../src/types.ts";

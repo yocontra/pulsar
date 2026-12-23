@@ -39,6 +39,7 @@ import {
 	type SavedSearchPeer,
 	splitAddress,
 } from "../service/pool.ts";
+import { isOwner, type PoolMembers } from "../service/pool-members.ts";
 import { sharedAddress } from "../shared-address.ts";
 import type { Agent, Message, Receipt } from "../types.ts";
 import { VERSION } from "../version.ts";
@@ -49,7 +50,6 @@ import { RemoteControlsRelay } from "./controls.ts";
 import { RemoteDiagnostics } from "./diagnostics.ts";
 import { RemoteHosted } from "./hosted.ts";
 import { LocalFeed } from "./local.ts";
-import { isOwner, type PoolMembers } from "./members.ts";
 import {
 	applyReceipts,
 	type FedOutboxCtx,
