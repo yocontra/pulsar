@@ -1,9 +1,9 @@
 import { lazy, type ReactNode, Suspense } from "react";
-import { MarkHidden, marked } from "../session/highlight.tsx";
+import { MarkHidden, marked } from "../render/highlight.tsx";
 import { Exact, Marked } from "./exact.tsx";
 
 const Diff = lazy(() =>
-	import("../session/Diff.tsx").then((m) => ({ default: m.Diff })),
+	import("../render/Diff.tsx").then((m) => ({ default: m.Diff })),
 );
 
 type Input = Record<string, unknown>;

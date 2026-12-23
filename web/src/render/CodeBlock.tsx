@@ -2,11 +2,11 @@ import { CheckIcon, ChevronDownIcon, CopyIcon, FolderIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { copyText } from "../lib/clipboard.ts";
 import { plural } from "../lib/format.ts";
+import { hasAnsi, stripAnsi } from "./ansi.ts";
 import { useFormatted } from "./format.ts";
 import { LineTokens, langLabel, useTokens } from "./highlight.tsx";
-import { hasAnsi, stripAnsi } from "./tools/ansi.ts";
 
-const AnsiText = lazy(() => import("./tools/Ansi.tsx"));
+const AnsiText = lazy(() => import("./Ansi.tsx"));
 
 function OutputRows({ rows }: { rows: string[] }) {
 	const text = rows.join("\n");
