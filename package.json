@@ -63,6 +63,7 @@
 		"mock": "bun web/mock/server.ts",
 		"typecheck": "bun scripts/typecheck.ts",
 		"lint": "biome check .",
+		"layers": "bun scripts/layers.ts",
 		"lint:type-aware": "oxlint --type-aware -D typescript/no-floating-promises -D typescript/no-misused-promises -D typescript/await-thenable",
 		"format": "biome check --write .",
 		"eval": "bun evals/runner.ts",

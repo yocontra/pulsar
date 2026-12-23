@@ -10,6 +10,7 @@ bun install --frozen-lockfile
 bun run build    # build the CLI, extensions, and web app
 bun run check    # typecheck (tsrs), lint (Biome), and run the tests
 bun run lint:type-aware   # type-aware oxlint, report-only for now
+bun run layers            # write docs/layers.md again after a change to imports between packages
 ```
 
 The hk hooks only check. Before a commit they run typos and Biome on the staged files; before a push they run the typecheck and lint.
