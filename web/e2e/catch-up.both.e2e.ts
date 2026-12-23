@@ -6,6 +6,8 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 	page,
 	request,
 }) => {
+	// Many page loads: 18 to 27 s on a CI runner for iOS.
+	test.setTimeout(90_000);
 	await page.route("**/api/v1/catch-up", (r) =>
 		r.fulfill({
 			json: {
