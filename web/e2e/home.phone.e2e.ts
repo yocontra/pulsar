@@ -154,3 +154,22 @@ test("search starts at the first result and clearing it restores the list", asyn
 	await search.press("Escape");
 	await expect(search).toHaveValue("");
 });
+
+test("every tree row keeps its treeitem role on each load", async ({
+	page,
+}) => {
+	for (let load = 0; load < 4; load++) {
+		await ready(page);
+		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() =>
+						document.querySelectorAll(
+							'[role="tree"] ion-item[data-node]:not([role="treeitem"])',
+						).length,
+				),
+			)
+			.toBe(0);
+	}
+});

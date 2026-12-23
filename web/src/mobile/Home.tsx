@@ -4,7 +4,7 @@ import {
 	SearchIcon,
 	XIcon,
 } from "lucide-react";
-import { lazy, memo, Suspense, useEffect, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { AgentScopes } from "../components/AgentScopes.tsx";
 import {
@@ -431,9 +431,28 @@ function HomeListImpl({ selectedAgent }: { selectedAgent?: string }) {
 	const rows = treeRows(mobileRows.value);
 	const lz = useIonicLazy();
 	const q = filter.value;
+	const list = useRef<HTMLDivElement>(null);
+	// ion-item renders its host with role null, which can remove the role that
+	// React set. Put it back each time it goes.
+	useEffect(() => {
+		const el = list.current;
+		if (!el) return;
+		const restore = () => {
+			for (const item of el.querySelectorAll("ion-item[data-node]:not([role])"))
+				item.setAttribute("role", "treeitem");
+		};
+		const seen = new MutationObserver(restore);
+		seen.observe(el, {
+			subtree: true,
+			childList: true,
+			attributeFilter: ["role"],
+		});
+		restore();
+		return () => seen.disconnect();
+	}, []);
 	return (
 		<>
-			<div className="p-list" role="tree" aria-label="Machines">
+			<div ref={list} className="p-list" role="tree" aria-label="Machines">
 				{rows.map((row, i) => {
 					const gf = inGroup(row) && !inGroup(rows[i - 1]);
 					const gl = inGroup(row) && !inGroup(rows[i + 1]);
