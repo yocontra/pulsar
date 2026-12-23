@@ -15,6 +15,7 @@
 - The app follows one set of shared parts: one page header, button set, segmented control, select, section header, and one pattern each for loading, empty, error and offline states. A failed load shows what failed and "Try again"; it no longer looks like an empty list.
 - Destructive actions ask first, in a dialog on desktop and an action sheet on the phone: delete a schedule, guardrail or profile, archive a group, remove a queued message, sign out, remove a device, and "Mark read" on more than 20 updates. Browser confirm boxes are gone.
 - "Mark read" and "Mark all read" in Updates show "Undo" for some seconds. Undo puts the updates back.
+- When an agent on another machine refuses an action, the app shows the reason from that machine in plain words. Both machines need this version.
 - The app shows the reason from Pulsar in plain words when a queued message cannot be removed, changed or sent now, when a Sensitive session cannot start, and each check in Diagnostics is a full sentence with its fix ("Run `pulsar setup`.").
 - If Pulsar does not answer when the app opens, the app shows the connection failure screen with "Try again" after 20 seconds. Before, it kept loading.
 - Desktop Settings has a link for each section (`#/settings/<section>`), and its sections are grouped as Preferences, Machines, Access, Integrations and Automations. `#/search` and `#/ask` open the palette. An unknown link shows "Page not found" instead of the Agents page. The tab title follows the page.

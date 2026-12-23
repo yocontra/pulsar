@@ -9,10 +9,7 @@ Implemented and on main, in three passes. The record of what changed is in [web/
 - **Checks:** typecheck, lint, unit tests, the build with its size budgets, the mock browser suite (desktop, iOS and Android projects) and the real-daemon browser suite pass.
 - **Sideways scroll:** `web/e2e/overflow.both.e2e.ts` opens 40 states on each platform, also at Larger Text, and fails if a page or sheet is wider than the screen. `bun run shots:audit` takes the audit screenshots again and lists each element that is too wide; the last run lists none in all six variants.
 - **Size budgets:** the first-download budgets went up by 3 KB (phone) and 4 KB (desktop), and the package budget by 0.2 MB, for the shared parts.
-- **Not done:**
-  - A refusal from an agent on another machine shows the general text, not the daemon's sentence.
-  - The texts of `pulsar doctor` are not reworded.
-  - Workstream 9 got the minimal fixes only, as planned.
+- **Scope notes:** workstream 9 got the minimal fixes only, as planned. No finding of the plan is open.
 - **Not verified on a device:** swipe-back (PC-09) and the phone pages run in the iOS and Android browser projects only.
 
 ## How the audit was done

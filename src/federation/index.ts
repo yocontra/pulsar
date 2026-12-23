@@ -36,7 +36,7 @@ import {
 import { sharedAddress } from "../shared-address.ts";
 import type { Agent, Message, Receipt } from "../types.ts";
 import { VERSION } from "../version.ts";
-import { dispatchPerform, fail } from "./actions.ts";
+import { dispatchPerform, fail, isSaid } from "./actions.ts";
 import { RemoteAttachmentsRelay } from "./attachments.ts";
 import { RemoteChangesReader } from "./changes.ts";
 import { RemoteControlsRelay } from "./controls.ts";
@@ -1276,7 +1276,12 @@ export class Federation implements PoolView {
 		const r = results[0];
 		if (!r || typeof r !== "object")
 			throw new RpcError("unreachable", `${peer.name} sent no answer`);
-		if (!r.ok) throw new RpcError(r.code, r.message);
+		if (!r.ok)
+			throw new RpcError(
+				r.code,
+				r.message,
+				r.said === true ? { said: true } : undefined,
+			);
 		return r;
 	}
 
@@ -2354,7 +2359,7 @@ export class Federation implements PoolView {
 				e instanceof RpcError
 					? e
 					: new RpcError("internal", (e as Error).message);
-			return fail(err.code, err.message);
+			return fail(err.code, err.message, isSaid(err));
 		}
 	}
 
@@ -2425,7 +2430,7 @@ export class Federation implements PoolView {
 			return res;
 		} catch (e) {
 			if (e instanceof RpcError) {
-				res = fail(e.code, e.message);
+				res = fail(e.code, e.message, isSaid(e));
 				return res;
 			}
 			throw e;

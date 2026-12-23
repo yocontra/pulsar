@@ -309,7 +309,9 @@ async function doctorChecks(
 				);
 		}, true);
 	} catch (e) {
-		bad(`daemon: ${(e as Error).message}`);
+		bad(
+			`The daemon did not answer the status request: ${(e as Error).message}`,
+		);
 	}
 
 	checks.group = "harnesses";

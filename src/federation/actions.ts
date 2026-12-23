@@ -19,8 +19,15 @@ export interface FedActionsCtx {
 	hasStopTarget(id: string): Promise<boolean>;
 }
 
-export function fail(code: string, message: string): FrameResult {
-	return { ok: false, code, message };
+export function fail(code: string, message: string, said = false): FrameResult {
+	return said
+		? { ok: false, code, message, said: true }
+		: { ok: false, code, message };
+}
+
+/** True when the error text is a sentence written for the person. */
+export function isSaid(error: { data?: unknown }): boolean {
+	return (error.data as { said?: unknown } | undefined)?.said === true;
 }
 
 type OpHandlers = {

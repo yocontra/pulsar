@@ -324,7 +324,9 @@ export interface FedOrigin {
 
 export type FrameResult =
 	| ({ ok: true } & Record<string, unknown>)
-	| { ok: false; code: string; message: string };
+	// `said`: `message` is a sentence that the answering machine wrote for the
+	// person. Older machines do not send it.
+	| { ok: false; code: string; message: string; said?: true };
 
 export function negotiate(
 	ours: [number, number],

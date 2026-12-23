@@ -125,3 +125,28 @@ describe("the daemon writes sentences for the person", () => {
 		]);
 	});
 });
+
+test("a refusal frame for another machine keeps the sentence flag", async () => {
+	const { fail, isSaid } = await import("../src/federation/actions.ts");
+	const { RpcError } = await import("../src/rpc.ts");
+	const said = new RpcError(
+		"queue_closed",
+		"The agent takes no messages now.",
+		{
+			said: true,
+		},
+	);
+	expect(isSaid(said)).toBe(true);
+	expect(isSaid(new RpcError("internal", "boom"))).toBe(false);
+	expect(fail(said.code, said.message, isSaid(said))).toEqual({
+		ok: false,
+		code: "queue_closed",
+		message: "The agent takes no messages now.",
+		said: true,
+	});
+	expect(fail("internal", "boom")).toEqual({
+		ok: false,
+		code: "internal",
+		message: "boom",
+	});
+});

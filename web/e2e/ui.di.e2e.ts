@@ -229,16 +229,17 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 	await setupPasskey(page, request, context);
 	await page.reload();
 	await page.getByRole("button", { name: "Settings" }).first().click();
-	const insetsList = await page
-		.locator(".d-settings .d-set-card > .d-set-row:visible")
-		.evaluateAll((rows) =>
-			rows.map((r) =>
-				Math.round(
-					r.firstElementChild!.getBoundingClientRect().left -
-						r.parentElement!.getBoundingClientRect().left,
-				),
+	const setRows = page.locator(".d-settings .d-set-card > .d-set-row:visible");
+	// The section loads after the dialog opens.
+	await setRows.first().waitFor();
+	const insetsList = await setRows.evaluateAll((rows) =>
+		rows.map((r) =>
+			Math.round(
+				r.firstElementChild!.getBoundingClientRect().left -
+					r.parentElement!.getBoundingClientRect().left,
 			),
-		);
+		),
+	);
 	expect(new Set(insetsList)).toEqual(new Set([insetsList[0]]));
 
 	await page.emulateMedia({ colorScheme: "light" });

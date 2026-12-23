@@ -456,8 +456,10 @@ so); and the approval, question, plan and composer-confirm forms use
 `ds-btn` (the `btn` class is gone, and the desktop approval card keeps its
 sizes and colors).
 
-Not done, with the reason: a refusal from an agent on another machine shows
-the general text (the plain sentence does not cross machines yet); the
-texts of `pulsar doctor` in `src/setup/doctor.ts` are not reworded.
+The last two follow-ups are closed too: a refusal from an agent on another
+machine now carries the daemon's sentence (a `said` flag on the failure
+frame; an older machine does not send it, and the app then shows the general
+text), and the one raw error line of `pulsar doctor` is a sentence.
+
 Swipe-back and the phone pages are verified in the iOS and Android browser
 projects, not on a device.
