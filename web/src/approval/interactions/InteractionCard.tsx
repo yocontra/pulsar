@@ -1,17 +1,17 @@
 import { MessageCircleQuestionIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import type { AttentionItem, InteractionAnswer } from "../api/types.ts";
-import { ApprovalDetails, WhereLine } from "../approval/ApprovalDetails.tsx";
-import { NextRequest, OutcomeLine } from "../approval/OutcomeLine.tsx";
-import { PromptTerminal } from "../approval/PromptTerminal.tsx";
+import type { AttentionItem, InteractionAnswer } from "../../api/types.ts";
+import { can } from "../../lib/store.ts";
+import { ApprovalDetails, WhereLine } from "../ApprovalDetails.tsx";
+import { NextRequest, OutcomeLine } from "../OutcomeLine.tsx";
+import { PromptTerminal } from "../PromptTerminal.tsx";
 import {
 	formatClock,
 	MobileOutcome,
 	MobileSheetHead,
 	PromptFeedback,
 	usePromptCard,
-} from "../approval/promptCard.tsx";
-import { can } from "../lib/store.ts";
+} from "../promptCard.tsx";
 import { interactionTitle, rendererFor } from "./registry.ts";
 import "./interactions.css";
 

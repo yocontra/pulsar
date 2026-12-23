@@ -60,11 +60,11 @@ const AMBER =
 	/--ds-needs|--ds-accent|--ds-on-needs|--d-needs|--d-accent|--p-needs|--m-orange|var\(--needs|--needs-bg|var\(--brand\)|ds-tone-needs|ion-color-warning|color="warning"|\b(?:text|bg|border|ring|fill|stroke)-(?:needs|brand)\b/g;
 const AMBER_BUDGET: Record<string, number> = {
 	"approval/HitlCard.tsx": 2,
+	"approval/interactions/QuestionForm.tsx": 2,
+	"approval/interactions/interactions.css": 4,
 	"components/desktop/NeedsRow.tsx": 1,
 	"features/launch/Draft.tsx": 1,
 	"features/launch/launch.css": 2,
-	"interactions/QuestionForm.tsx": 2,
-	"interactions/interactions.css": 4,
 	"mobile/theme.css": 19,
 	"mobile/ui/TabBar.tsx": 2,
 	"mobile/ui/ui.css": 2,
