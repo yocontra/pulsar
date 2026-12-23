@@ -60,7 +60,6 @@ function OverlaysImpl() {
 					head={false}
 					{...sheetProps(o.route)}
 					canDismiss={canDismiss}
-					className="p-overlay"
 					onClose={() => {}}
 					onClosed={() => {
 						setClosing((l) => l.filter((x) => keyOf(x) !== keyOf(o)));
@@ -87,9 +86,16 @@ const canDismiss = async (_data?: unknown, role?: string) =>
 	(role !== "gesture" && role !== "backdrop") || inFlight.peek() === 0;
 
 function sheetProps(r: Route) {
+	// One height with the message field in view. At a part height the sheet's
+	// end, and the field with it, was below the screen.
 	return r.view === "node"
-		? { detents: [0, 0.6, 1], initial: 0.6 }
-		: { card: true };
+		? {
+				detents: [0, 1],
+				initial: 1,
+				grabber: true,
+				className: "p-overlay p-scope-sheet",
+			}
+		: { card: true, className: "p-overlay" };
 }
 
 function ApprovalBodyImpl({ id }: { id: string }) {

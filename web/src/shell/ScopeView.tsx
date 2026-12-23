@@ -203,16 +203,17 @@ function PreviewImpl({
 			<ul className={ulCls}>
 				{page.items.map((a) =>
 					mobile ? (
-						<li key={a.id} className={liCls}>
-							<AgentAvatar harness={a.harness} size="sm" />
+						<li key={a.id}>
 							<button
 								type="button"
-								className="link name"
+								className="m-scope-row"
 								onClick={() => open(a)}
 							>
-								{a.name}
+								<AgentAvatar harness={a.harness} size="sm" />
+								<span className="name">{a.name}</span>
+								{facts(a)}
+								<ChevronRightIcon className="m-scope-go" aria-hidden="true" />
 							</button>
-							{facts(a)}
 						</li>
 					) : (
 						<li key={a.id} className={liCls}>
@@ -415,6 +416,25 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 		.filter(([k, v]) => v && k in WAKE_PLAIN)
 		.map(([k, v]) => WAKE_PLAIN[k as keyof typeof WAKE_TAG](v ?? 0));
 	const filtersLabel = "Add filters";
+	const oneMachine =
+		n.kind === "machine"
+			? n.project
+				? n.label
+				: null
+			: wide
+				? null
+				: n.machine;
+	const where =
+		oneMachine ??
+		(n.kind === "project" && page ? plural(page.machines, "machine") : null);
+	const wakeLine = wakeParts.join(" · ");
+	const overlaps = n.kind === "project" && n.project && (
+		<OverlappingEdits
+			key={selector}
+			project={n.project}
+			machine={wide ? undefined : (n.machineId ?? undefined)}
+		/>
+	);
 	return (
 		<section
 			className={mobile ? "scope m-scope" : SCOPE_SEC}
@@ -422,18 +442,14 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 		>
 			{mobile ? (
 				<header className="m-sheet-head m-scope-head">
-					<Btn
-						cls="m-text-btn"
-						onClick={() => navigate({ view: "broadcast", selector })}
-					>
-						{filtersLabel}
-					</Btn>
+					<span className={`m-scope-ico is-${n.kind}`} aria-hidden="true">
+						{n.kind === "machine" ? <LaptopIcon /> : <FolderIcon />}
+					</span>
 					<div className="m-scope-title">
-						<h1>{title}</h1>
+						<h1>{n.kind === "machine" && n.project ? n.project : n.label}</h1>
 						<p>
-							{page
-								? `${plural(page.total, "agent")} on ${plural(page.machines, "machine")}`
-								: `${num(rollupOf(n).agents)} agents`}
+							{plural(page?.total ?? rollupOf(n).agents, "agent")}
+							{where && ` on ${where}`}
 						</p>
 					</div>
 					<CloseX onClick={back} />
@@ -481,6 +497,7 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 			{machineName && (n.elsewhere ?? 0) > 0 && (
 				<SegmentedControl
 					label="Which machines"
+					full={mobile}
 					className={`scope-toggle${mobile ? "" : " mt-6 self-auto !w-max !max-w-[calc(100%-64px)] !ml-[max(32px,calc((100%-736px)/2))]"}`}
 					value={wide ? "all" : "one"}
 					options={[
@@ -490,31 +507,50 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 					onChange={(v) => setWide(v === "all")}
 				/>
 			)}
-			{wakeParts.length > 0 && (
-				<p
-					className={`wake-summary${mobile ? "" : " mt-5 mb-3 text-[var(--d-fg-2)] text-[13px]"}`}
-				>
-					{wakeParts.join(" · ")}
+			{!mobile && wakeLine && (
+				<p className="wake-summary mt-5 mb-3 text-[var(--d-fg-2)] text-[13px]">
+					{wakeLine}
 				</p>
 			)}
-			{n.kind === "project" && n.project && (
-				<OverlappingEdits
-					key={selector}
-					project={n.project}
-					machine={wide ? undefined : (n.machineId ?? undefined)}
+			{mobile && (
+				<div className="m-scope-body">
+					<Preview
+						page={page}
+						mobile
+						onShowAll={all ? undefined : () => setAll(true)}
+					/>
+					{overlaps}
+				</div>
+			)}
+			{mobile && (
+				<div className="m-scope-to">
+					<p className="wake-summary">{wakeLine}</p>
+					<Btn
+						cls="m-text-btn"
+						onClick={() => navigate({ view: "broadcast", selector })}
+					>
+						{filtersLabel}
+					</Btn>
+				</div>
+			)}
+			{!mobile && overlaps}
+			{!mobile && (
+				<Preview
+					page={page}
+					mobile={false}
+					onShowAll={all ? undefined : () => setAll(true)}
 				/>
 			)}
-			<Preview
-				page={page}
-				mobile={mobile}
-				onShowAll={all ? undefined : () => setAll(true)}
-			/>
 			<Composer
 				key={id}
 				target={target}
 				compact={mobile}
 				inSheet={mobile}
-				placeholder={`Message ${title.replace(/^Everyone/, "everyone")}…`}
+				placeholder={
+					mobile
+						? "Message everyone here…"
+						: `Message ${title.replace(/^Everyone/, "everyone")}…`
+				}
 				autofocus={!mobile}
 			/>
 		</section>

@@ -140,9 +140,12 @@ test("composer dock floats above home indicator, rides up with keyboard, and kee
 			(el) => Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
 		),
 	).toBeGreaterThanOrEqual(20);
-	expect(
-		vh - ((await dock.boundingBox())!.y + (await dock.boundingBox())!.height),
-	).toBeGreaterThanOrEqual(34);
+	// Clear of the indicator bar (its top is 13 px up), but not of the full
+	// 34 px inset: that read as an empty band under the dock.
+	const gap =
+		vh - ((await dock.boundingBox())!.y + (await dock.boundingBox())!.height);
+	expect(gap).toBeGreaterThanOrEqual(14);
+	expect(gap).toBeLessThanOrEqual(20);
 	await page.evaluate(() =>
 		document.documentElement.style.setProperty("--kb", "300px"),
 	);

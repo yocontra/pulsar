@@ -7,7 +7,7 @@ const groups = {
 	terminal: "In the terminal",
 } as const;
 
-type AttentionType = keyof typeof groups;
+export type AttentionType = keyof typeof groups;
 
 export function attentionType(item: AttentionItem): AttentionType {
 	if (item.kind === "terminal" || item.approval?.readOnly) return "terminal";
@@ -34,6 +34,7 @@ export function attentionTarget(item: AttentionItem) {
 export function groupAttention(items: readonly AttentionItem[]) {
 	return Object.entries(groups)
 		.map(([type, label]) => ({
+			type: type as AttentionType,
 			label,
 			items: items.filter((i) => attentionType(i) === type),
 		}))

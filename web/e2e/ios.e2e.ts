@@ -226,7 +226,7 @@ test.describe("ios gestures", () => {
 		await page.goto("/#/n/m%3Astudio");
 		const modal = page.locator("ion-modal");
 		await expect(
-			modal.getByRole("heading", { name: "Everyone on studio" }),
+			modal.getByRole("heading", { name: "studio", exact: true }),
 		).toBeVisible();
 		await page.waitForTimeout(500);
 		const top = () =>
@@ -235,10 +235,8 @@ test.describe("ios gestures", () => {
 					m.shadowRoot!.querySelector(".modal-wrapper")!.getBoundingClientRect()
 						.top,
 			);
-		const before = await top();
-		await mouseDrag(page, 190, before + 10, 40, 12, 30);
-		await page.waitForTimeout(600);
-		expect(await top()).toBeLessThan(before - 100);
+		// The message field is in view without a drag.
+		await expect(modal.locator(".m-composer textarea")).toBeInViewport();
 		await mouseDrag(page, 190, (await top()) + 10, 790, 5, 10);
 		await expect(modal).toHaveCount(0);
 	});

@@ -91,7 +91,12 @@ function WorkspaceImpl() {
 	return (
 		<aside ref={aside} className="p-workspace" aria-label="Workspace">
 			<nav aria-label="Main navigation">
-				<div className="p-workspace-sources">{TABS.slice(0, 2).map(link)}</div>
+				<div className="p-workspace-head">
+					<div className="p-workspace-sources">
+						{TABS.slice(0, 2).map(link)}
+					</div>
+					<div className="p-workspace-tools">{TABS.slice(2).map(link)}</div>
+				</div>
 				<HomeSearch />
 				<div
 					key={showRequests ? "requests" : "agents"}
@@ -110,7 +115,6 @@ function WorkspaceImpl() {
 						</>
 					)}
 				</div>
-				<div className="p-workspace-tools">{TABS.slice(2).map(link)}</div>
 			</nav>
 		</aside>
 	);

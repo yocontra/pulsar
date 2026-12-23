@@ -550,6 +550,17 @@ ion-buttons ion-button svg {
 	font-weight: 700;
 	color: var(--p-label);
 }
+.p-empty.is-tinted svg {
+	width: 72px;
+	height: 72px;
+	padding: 18px;
+	border-radius: 50%;
+	background: var(--ds-busy-soft);
+	color: var(--ds-busy-text);
+}
+.p-empty .ds-btn {
+	margin-top: 12px;
+}
 .p-empty p {
 	margin: 0 auto;
 	max-width: 18rem;
@@ -1077,6 +1088,9 @@ ion-header.header-collapse-condense ion-toolbar {
 	flex: 1;
 	min-height: 0;
 }
+.p-scope-sheet {
+	--height: min(92%, 44rem);
+}
 /* Material's grabber sits over the body's own header: room for it. */
 html.md .p-overlay .p-sheet-body {
 	padding-top: 16px;
@@ -1104,9 +1118,78 @@ html.md .p-overlay .p-sheet-body {
 	border-radius: 50%;
 	display: grid;
 	place-items: center;
-	background: var(--ds-needs-badge, #b25000);
-	color: var(--ds-on-needs, #fff);
+	background: var(--req-text);
+	color: var(--p-cell);
 	box-shadow: 0 0 0 2px var(--p-cell);
+}
+/* One color for each type of request: its rows, heading and count tile. */
+:is(.p-req-badge, .p-req-group, .p-req-tile, .p-tool).is-permission {
+	--req: var(--ds-needs);
+	--req-text: var(--ds-needs-text);
+}
+:is(.p-req-badge, .p-req-group, .p-req-tile, .p-tool).is-plan {
+	--req: var(--ds-peer);
+	--req-text: var(--ds-peer-text);
+}
+:is(.p-req-badge, .p-req-group, .p-req-tile, .p-tool).is-question {
+	--req: var(--ds-busy);
+	--req-text: var(--ds-busy-text);
+}
+:is(.p-req-badge, .p-req-group, .p-req-tile, .p-tool).is-terminal {
+	--req: var(--ds-success);
+	--req-text: var(--ds-success-text);
+}
+.p-row.is-needs .p-tool:is([class*="is-"]) {
+	color: var(--req-text);
+}
+.p-req-group {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--req-text);
+	scroll-margin-top: calc(var(--sat) + 12px);
+}
+.p-req-group svg {
+	width: 1rem;
+	height: 1rem;
+	flex: none;
+}
+.p-req-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));
+	gap: 8px;
+	margin: 0 16px 16px;
+}
+.p-req-tile {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	align-items: center;
+	gap: 4px 6px;
+	min-width: 0;
+	padding: 10px;
+	border: 1px solid color-mix(in srgb, var(--req) 26%, transparent);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--req) 13%, var(--p-cell));
+	color: var(--req-text);
+	text-align: start;
+}
+.p-req-tile:active {
+	background: color-mix(in srgb, var(--req) 26%, var(--p-cell));
+}
+.p-req-tile svg {
+	width: 1.1rem;
+	height: 1.1rem;
+}
+.p-req-tile b {
+	font-size: 1.3rem;
+	line-height: 1.2;
+	font-variant-numeric: tabular-nums;
+}
+.p-req-tile span {
+	grid-column: 1 / -1;
+	font-size: max(12px, 0.765rem);
+	font-weight: 500;
+	overflow-wrap: anywhere;
 }
 .p-req-badge svg {
 	width: 11px;
@@ -1118,6 +1201,11 @@ html.md .p-overlay .p-sheet-body {
 	min-height: var(--p-body-lh);
 	flex-wrap: wrap;
 	column-gap: 8px;
+}
+.p-row.is-needs .p-line1 > .p-trail {
+	align-self: flex-start;
+	align-items: center;
+	height: var(--p-body-lh);
 }
 .p-row.is-needs .p-line1 > .p-title {
 	flex: 1 1 11rem;
@@ -1163,7 +1251,7 @@ html.md .p-overlay .p-sheet-body {
    search row heads the page (Agents). */
 ion-content.p-tab-bare > .p-tab-title {
 	overflow-wrap: anywhere;
-	margin: 6px 16px 10px;
+	margin: 10px 16px 14px;
 	font-size: 2rem; /* 34 */
 	line-height: 1.2;
 	font-weight: 700;

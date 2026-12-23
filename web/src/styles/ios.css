@@ -1164,40 +1164,68 @@
 			min-height: 100%;
 			padding: 0;
 			background: var(--m-bg);
+			overflow: hidden;
 		}
 
+		/* The name on the left with its tree icon, clear of the grabber. */
 		.m-scope-head {
-			position: sticky;
-			top: 0;
-			z-index: 2;
-			padding: 0 8px 8px;
-			background: var(--m-bg);
+			grid-template-columns: auto minmax(0, 1fr) auto;
+			gap: 12px;
+			flex: none;
+			padding: 20px calc(var(--m-gutter) + var(--sar)) 14px
+				calc(var(--m-gutter) + var(--sal));
+		}
+
+		.m-scope-ico {
+			display: grid;
+			place-items: center;
+			width: 40px;
+			height: 40px;
+			border-radius: 12px;
+			background: var(--ds-peer-soft);
+			color: var(--ds-peer-text);
+			box-shadow: inset 0 0 0 1px
+				color-mix(in srgb, var(--ds-peer) 24%, transparent);
+		}
+		.m-scope-ico.is-machine {
+			background: var(--ds-busy-soft);
+			color: var(--ds-busy-text);
+			box-shadow: inset 0 0 0 1px
+				color-mix(in srgb, var(--ds-busy) 24%, transparent);
+		}
+		.m-scope-head .close-x {
+			align-self: center;
+			margin: 0;
+		}
+		.m-scope-ico svg {
+			width: 20px;
+			height: 20px;
 		}
 
 		.m-scope-title {
 			min-width: 0;
-			max-width: 220px;
-			text-align: center;
 		}
 
 		.m-scope-title h1 {
 			margin: 0;
-			font-size: 1rem;
-			font-weight: 600;
-			line-height: 1.3;
+			font-size: 1.294rem;
+			font-weight: 700;
+			line-height: 1.25;
 			white-space: nowrap;
 			overflow: hidden;
 			text-overflow: ellipsis;
 		}
 
 		.m-scope-title p {
-			margin: 0;
-			font-size: 0.765rem;
+			margin: 1px 0 0;
+			font-size: 0.882rem;
 			color: var(--m-label-2);
 			font-variant-numeric: tabular-nums;
+			overflow-wrap: anywhere;
 		}
 
 		.m-scope-reason {
+			flex: none;
 			margin: 0 calc(var(--m-gutter) + var(--sar)) 12px
 				calc(var(--m-gutter) + var(--sal));
 			padding: 10px 14px;
@@ -1208,135 +1236,177 @@
 		}
 
 		.m-scope .scope-toggle {
-			margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
+			flex: none;
+			align-self: stretch;
+			width: auto;
+			max-width: none;
+			margin: 0 calc(var(--m-gutter) + var(--sar)) 14px
 				calc(var(--m-gutter) + var(--sal));
-			/* The margins come on top of the control's 100% limit. */
-			max-width: calc(
-				100% -
-				2 *
-				var(--m-gutter) -
-				var(--sar, 0px) -
-				var(--sal, 0px)
-			);
 		}
 
-		/* The selector reads as the section header of the recipients. */
-		.m-scope .selector-line {
-			margin: 4px calc(var(--m-gutter) + var(--sar)) 0
+		.m-scope-body {
+			flex: 1;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			padding: 0 calc(var(--m-gutter) + var(--sar)) 12px
 				calc(var(--m-gutter) + var(--sal));
-			padding: 0 16px 6px;
-			font-size: 0.765rem;
-			color: var(--m-label-2);
 		}
 
+		/* Who gets the message, on the message field it is about. */
+		.m-scope-to {
+			flex: none;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			min-height: 44px;
+			padding: 0 calc(var(--m-gutter) + var(--sar)) 0
+				calc(var(--m-gutter) + var(--sal));
+			border-top: var(--hair) solid var(--m-sep);
+		}
+		.m-scope-to .m-text-btn {
+			flex: none;
+			padding-inline: 0;
+		}
 		.m-scope .wake-summary {
-			order: 3;
-			margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
-				calc(var(--m-gutter) + var(--sal));
-			padding: 6px 16px 0;
-			font-size: 0.765rem;
+			min-width: 0;
+			margin: 0;
+			font-size: 0.824rem;
 			line-height: 1.385;
 			color: var(--m-label-2);
 		}
 
 		.m-scope .preview {
-			order: 2;
-			margin: 0 calc(var(--m-gutter) + var(--sar)) 0
-				calc(var(--m-gutter) + var(--sal));
+			margin: 0;
 			padding: 0;
 			border: 0;
-			background: none;
+			border-radius: 14px;
+			background: var(--m-cell);
+			overflow: hidden;
 		}
 
 		.m-scope .preview.loading {
 			height: 264px;
-			border-radius: 12px;
-			background: var(--m-cell);
 		}
 
 		.m-scope .preview-list {
 			margin: 0;
 			padding: 0;
+			border: 0;
+			border-radius: 0;
+			box-shadow: none;
 			list-style: none;
-			border-radius: 12px;
-			background: var(--m-cell);
-			overflow: hidden;
+			background: none;
+		}
+
+		.m-scope .preview.loading li {
+			display: flex;
+			align-items: center;
+			min-height: 52px;
+			padding: 0 14px;
 		}
 
 		.m-scope .preview-list li {
 			position: relative;
-			display: flex;
-			align-items: center;
-			gap: 10px;
-			min-height: 44px;
-			padding: 0 16px;
-			font-size: 1rem;
 		}
-
+		.m-scope .preview-list li:not(:first-child) {
+			border-top: 0;
+		}
 		.m-scope .preview-list li + li::before {
 			content: "";
 			position: absolute;
 			top: 0;
 			right: 0;
-			left: 40px;
+			left: 50px;
 			border-top: var(--hair) solid var(--m-sep);
 		}
 
-		.m-scope .preview-list .glyph {
-			flex: none;
-			width: 14px;
-		}
-
-		.m-scope .preview-list .name {
-			min-width: 0;
-			padding: 0;
+		.m-scope-row {
+			display: flex;
+			align-items: center;
+			gap: 12px;
+			width: 100%;
+			min-height: 52px;
+			padding: 6px 12px 6px 14px;
 			border: 0;
 			background: none;
 			color: var(--m-label);
+			font: inherit;
 			font-size: 1rem;
-			text-decoration: none;
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
+			text-align: start;
 		}
-
-		.m-scope .preview-list .muted {
-			flex: 1;
+		.m-scope-row:active {
+			background: var(--ds-surface-hover);
+		}
+		.m-scope-row .name {
+			flex: 1 1 auto;
 			min-width: 0;
-			font-size: 0.882rem;
-			color: var(--m-label-2);
 			white-space: nowrap;
 			overflow: hidden;
 			text-overflow: ellipsis;
 		}
-
-		.m-scope .preview-list .wake {
+		.m-scope-row .muted {
+			flex: 0 1 auto;
+			min-width: 0;
+			font-size: 0.824rem;
+			color: var(--m-label-2);
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		.m-scope-row .wake {
 			flex: none;
+			margin: 0;
 			font-family: inherit;
-			font-size: 0.882rem;
+			font-size: 0.824rem;
 			color: var(--m-label-2);
 		}
-
-		.m-scope .preview-list .wake.w-queued {
-			color: var(--m-label-2);
-		}
-
-		.m-scope .preview-list .wake.w-refuses {
+		.m-scope-row .wake.w-refuses {
 			color: var(--m-red);
+		}
+		.m-scope-go {
+			flex: none;
+			width: 16px;
+			height: 16px;
+			margin-inline-start: -4px;
+			color: var(--ds-text-3);
+		}
+
+		/* The list's last row, not a loose link under it. */
+		.m-scope .preview > .m-text-btn {
+			width: 100%;
+			min-height: 48px;
+			border-top: var(--hair) solid var(--m-sep);
+			border-radius: 0;
 		}
 
 		.m-scope .preview > .muted {
 			margin: 0;
-			padding: 6px 16px 0;
-			font-size: 0.765rem;
+			padding: 10px 14px;
+			font-size: 0.824rem;
 			color: var(--m-label-2);
+			border-top: var(--hair) solid var(--m-sep);
+		}
+
+		.m-scope .d-overlaps {
+			margin: 12px 0 0;
+			border: 0;
+			border-radius: 14px;
+			background: var(--m-cell);
+		}
+		.m-scope .d-overlaps > summary {
+			min-height: 48px;
+			font-size: 1rem;
+			font-weight: 400;
+			color: var(--m-label);
 		}
 
 		.m-scope .m-composer {
-			order: 4;
-			margin-top: auto;
-			position: sticky;
-			bottom: 0;
+			flex: none;
+			border-top: 0;
+			padding-top: 0;
+			padding-bottom: max(calc(var(--sab) - 18px), 10px);
+			background: none;
 		}
 
 		/* ----------------------------------------- state screens (app.css .st) */

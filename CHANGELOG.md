@@ -4,6 +4,10 @@
 
 ### Changed
 
+- On a wide phone or tablet (iPhone Duo, iPad), Settings is an icon beside Agents and Inbox. The row at the bottom of the sidebar is gone, and the list uses that space.
+- The phone Inbox has one color for each type of request, with a count tile for each type that goes to its group, and more room above the title. On a wide screen, "Open the oldest request" starts with the request that waits longest.
+- The sheet of a project or machine on the phone shows its name, its agents and the message field without a drag. The full row of an agent opens it.
+- The message field on the phone sits closer to the bottom of the screen.
 - Buttons look the same on every desktop page: one shape, two sizes, and one blue for the main action. The black main buttons are gone.
 - Orange now only means that an agent needs you. Usage limit warnings, pinned messages, paused tasks, denied tools, plan mode and warning toasts use grey or blue; a reached limit and errors stay red.
 - On the phone, a picker (model, machine, branch, folder) opens as a sheet that you can drag down or close with a full-size button, and the keyboard opens only when you tap the search field.

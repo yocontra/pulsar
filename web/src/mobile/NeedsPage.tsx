@@ -9,6 +9,7 @@ import {
 import { memo, type ReactNode, useEffect, useRef } from "react";
 import type { AttentionItem } from "../api/types.ts";
 import {
+	type AttentionType,
 	attentionAction,
 	attentionTarget,
 	attentionType,
@@ -112,14 +113,16 @@ export const NeedsRowView = memo(function NeedsRowView({
 			sub={
 				<>
 					{!permission && (
-						<span className="p-tool">{attentionAction(item)} · </span>
+						<span className={`p-tool is-${type}`}>
+							{attentionAction(item)} ·{" "}
+						</span>
 					)}
 					{terminal ? (
 						`${terminalTitle(item.agent.machine)}${why ? `. ${why}` : ""}`
 					) : permission ? (
 						<>
 							<span className="p-request-meta">
-								<span className="p-tool">
+								<span className={`p-tool is-${type}`}>
 									{item.approval?.tool ?? "Permission"}
 								</span>{" "}
 								· {item.agent.machine}
@@ -233,6 +236,59 @@ const RequestRow = memo(function RequestRow({
 	);
 });
 
+/** A group's heading: its color and icon are the ones on the rows' badges. */
+function GroupTitle({ type, label }: { type: AttentionType; label: string }) {
+	const Icon = TYPE_ICON[type];
+	return (
+		<span className={`p-req-group is-${type}`} data-request-group={type}>
+			<Icon aria-hidden="true" />
+			{label}
+		</span>
+	);
+}
+
+const SHORT_LABEL = {
+	permission: "Permissions",
+	plan: "Plans",
+	question: "Questions",
+	terminal: "Terminal",
+} as const;
+
+/** How many requests of each type wait. A tile goes to its group in the
+ * list, which is in the sidebar on a wide screen. */
+const InboxSummary = observer(function InboxSummary() {
+	const groups = groupAttention(attention.value);
+	if (!groups.length) return null;
+	return (
+		<div className="p-req-tiles">
+			{groups.map(({ type, label, items }) => {
+				const Icon = TYPE_ICON[type];
+				return (
+					<button
+						key={type}
+						type="button"
+						className={`p-req-tile is-${type}`}
+						aria-label={`${label}, ${items.length} waiting`}
+						onClick={() => {
+							const heading = [
+								...document.querySelectorAll<HTMLElement>(
+									`[data-request-group="${type}"]`,
+								),
+							].find((el) => el.offsetParent);
+							if (heading) heading.scrollIntoView({ block: "start" });
+							else openNeeds(items[0]!);
+						}}
+					>
+						<Icon aria-hidden="true" />
+						<b>{items.length}</b>
+						<span>{SHORT_LABEL[type]}</span>
+					</button>
+				);
+			})}
+		</div>
+	);
+});
+
 function RequestsImpl({ selectedAgent }: { selectedAgent?: string }) {
 	const items = attention.value;
 	const { field, matches } = useRequestFilter(items);
@@ -281,8 +337,12 @@ function RequestsImpl({ selectedAgent }: { selectedAgent?: string }) {
 					<p>Requests from agents show up here.</p>
 				</div>
 			) : (
-				groups.map(({ label, items: group }) => (
-					<GroupedList key={label} title={label}>
+				groups.map(({ type, label, items: group }) => (
+					<GroupedList
+						key={type}
+						label={label}
+						title={<GroupTitle type={type} label={label} />}
+					>
 						{group.map((item, i) => (
 							<RequestRow
 								key={item.id}
@@ -309,14 +369,28 @@ const NeedsPage = observer(function NeedsPage() {
 				onRefresh={() => (offlineView() ? retry() : refreshAll())}
 			/>
 			<InboxSections mobile>
+				<InboxSummary />
 				{splitTouch.value && attention.value.length > 0 ? (
-					<div className="p-empty">
+					<div className="p-empty is-tinted">
 						<InboxIcon aria-hidden="true" />
 						<h2>
 							{filter.value.trim()
 								? "Select a search result"
 								: "Select a request from the sidebar"}
 						</h2>
+						<button
+							type="button"
+							className="ds-btn is-primary"
+							onClick={() =>
+								openNeeds(
+									attention.value.reduce((a, b) =>
+										b.createdAt < a.createdAt ? b : a,
+									),
+								)
+							}
+						>
+							Open the oldest request
+						</button>
 					</div>
 				) : (
 					<Requests />

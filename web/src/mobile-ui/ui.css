@@ -176,7 +176,8 @@ html.ios ion-header.p-tab-bar ion-toolbar {
 	flex: none;
 }
 ion-content.p-tab-bare::part(scroll) {
-	padding-top: calc(var(--padding-top, 0px) + var(--sat));
+	/* 16 px at least: a window with no status bar inset has no other gap. */
+	padding-top: calc(var(--padding-top, 0px) + max(var(--sat), 16px));
 }
 /* The tab root's name, for screen readers only (no negative margin: it
    stays inside the page's box). */
@@ -827,7 +828,7 @@ ion-app:has(> .p-workspace) > ion-nav {
 	width: var(--workspace-width);
 	display: flex;
 	flex-direction: column;
-	padding: max(12px, var(--sat)) 0 var(--sab) var(--sal);
+	padding: max(12px, var(--sat)) 0 0 var(--sal);
 	box-sizing: border-box;
 	background: var(--p-bg);
 	border-inline-end: 1px solid var(--p-sep);
@@ -840,7 +841,7 @@ ion-app:has(> .p-workspace) > ion-nav {
 }
 .p-workspace nav {
 	display: grid;
-	grid-template-rows: auto auto minmax(0, 1fr) auto;
+	grid-template-rows: auto auto minmax(0, 1fr);
 	min-height: 0;
 	height: 100%;
 }
@@ -850,15 +851,34 @@ ion-app:has(> .p-workspace) > ion-nav {
 	align-items: stretch;
 	gap: 2px;
 }
-.p-workspace-sources {
+/* Settings sits beside the Agents and Inbox switch as an icon. A footer
+   row for one link took a band of the list, more with a home indicator. */
+.p-workspace-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
 	margin: 0 8px 8px;
+}
+.p-workspace-sources {
+	flex: 1 1 auto;
+	min-width: 0;
 	padding: 2px;
 	border-radius: var(--ds-radius-lg);
 	background: var(--p-fill);
 }
 .p-workspace-tools {
-	padding: 4px 8px;
-	border-block-start: 1px solid var(--p-sep);
+	flex: none;
+}
+.p-workspace-tools a {
+	inline-size: 44px;
+}
+.p-workspace-tools a span {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 .p-workspace-sources a,
 .p-workspace-tools a {
@@ -889,8 +909,8 @@ ion-app:has(> .p-workspace) > ion-nav {
 	background: var(--ds-surface-selected);
 }
 .p-workspace-tools svg {
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: 22px;
+	block-size: 22px;
 	flex: none;
 }
 .p-workspace .p-home-search {
@@ -908,7 +928,10 @@ ion-app:has(> .p-workspace) > ion-nav {
 	overflow: auto;
 	overscroll-behavior: contain;
 	border-block-start: 1px solid var(--p-sep);
-	padding-block: 8px;
+	padding-block: 8px calc(8px + var(--sab));
+}
+.p-workspace .list-filter {
+	margin: 0 8px 8px;
 }
 .p-workspace .p-vrow {
 	padding-inline: 8px;

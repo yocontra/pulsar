@@ -45,7 +45,7 @@ test("mobile home paginates machines, opens group composer, and opens PR out", a
 	await page
 		.getByRole("button", { name: "Message everyone on studio" })
 		.click();
-	await expect(page.locator("ion-modal h1")).toHaveText("Everyone on studio");
+	await expect(page.locator("ion-modal h1")).toHaveText("studio");
 	await page.goBack();
 
 	await page
