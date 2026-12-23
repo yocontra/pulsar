@@ -4,6 +4,7 @@ import { errStyle, style } from "../style.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import { defined } from "../util.ts";
 import { VERSION } from "../version.ts";
+import { usageText } from "./usage.ts";
 
 export { defined, style };
 
@@ -84,7 +85,7 @@ export async function runCliSub<
 >(
 	args: string[],
 	opts: T,
-	usage: string,
+	command: string,
 	fn: (ctx: {
 		client: DaemonClient;
 		fmt: Awaited<ReturnType<typeof loadFormat>>;
@@ -101,7 +102,7 @@ export async function runCliSub<
 		json: BOOL,
 		help: { type: "boolean", short: "h" },
 	});
-	if (values.help) return console.log(usage);
+	if (values.help) return console.log(usageText(command));
 	const sub = positionals[0] ?? "list";
 	await withOperatorClient(async (client) => {
 		const fmt = await loadFormat();
@@ -113,5 +114,11 @@ export async function runCliSub<
 
 export function fail(message: string): never {
 	process.stderr.write(`${errStyle.err("pulsar:")} ${message}\n`);
+	process.exit(1);
+}
+
+export function failUsage(command: string, message?: string): never {
+	const head = message ? `${errStyle.err("pulsar:")} ${message}\n` : "";
+	process.stderr.write(`${head}${usageText(command)}\n`);
 	process.exit(1);
 }

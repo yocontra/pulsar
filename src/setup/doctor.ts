@@ -18,6 +18,7 @@ import { envPort } from "../http/config.ts";
 import type { DiagFacts, DiagHarness } from "../http/wire.ts";
 import type { LagStats } from "../service/jobs.ts";
 import type { PoolMachine } from "../service/pool.ts";
+import { style } from "../style.ts";
 import type { AppStatus } from "../types.ts";
 import { newer } from "../util.ts";
 import { VERSION } from "../version.ts";
@@ -128,12 +129,70 @@ function missingHookBins(commands: string[]): string[] {
 	return [...out];
 }
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** A time in the local time zone: `14:05`, with the date when it is not today. */
+export function localTime(at: string | number, now = Date.now()): string {
+	const d = new Date(at);
+	if (Number.isNaN(d.getTime())) return String(at);
+	const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+	return d.toDateString() === new Date(now).toDateString()
+		? time
+		: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
+}
+
+/**
+ * The event-loop note. `short` is the default terminal text, `full` is the
+ * `-v` text and `json` keeps the ISO time for programs.
+ */
+export function eventLoopNote(
+	lag: LagStats,
+	detail: "short" | "full" | "json",
+	now = Date.now(),
+): string | null {
+	const last = lag.lastStall;
+	if (!last) return null;
+	const at = detail === "json" ? last.at : localTime(last.at, now);
+	if (detail === "short")
+		return `event loop: ${lag.stalls} stall(s) over 200 ms, longest ${lag.max} ms, last ${last.ms} ms at ${at} (-v shows the detail)`;
+	const c = lag.causes;
+	const causes = c
+		? ` (${c.busy} JS, ${c.gc} GC, ${c.starved} starved of CPU)`
+		: "";
+	const top = last.cause?.top.length
+		? `; top: ${last.cause.top.join(", ")}`
+		: "";
+	return `event loop: p99 ${lag.p99} ms, max ${lag.max} ms; ${lag.stalls} stall(s) over 200 ms${causes}, last ${last.ms} ms at ${at} (running: ${last.culprit}${top})`;
+}
+
+/** One note for every harness that is newer than its list of built-in commands. */
+export function builtinsNote(
+	stale: readonly { label: string; version: string | null }[],
+): string | null {
+	if (!stale.length) return null;
+	const names = stale.map(
+		(h) => `${h.label}${h.version ? ` ${h.version}` : ""}`,
+	);
+	return `built-in commands can differ in newer harness versions: ${names.join(", ")}`;
+}
+
+export function doctorSummary(
+	checks: readonly { level: "ok" | "note" | "bad" }[],
+): string {
+	const count = (level: string) =>
+		checks.filter((c) => c.level === level).length;
+	const bad = count("bad");
+	const notes = count("note");
+	return `${count("ok")} passed, ${notes} note${notes === 1 ? "" : "s"}, ${bad} problem${bad === 1 ? "" : "s"}`;
+}
+
 export async function runDoctor(
 	opts: {
 		quiet?: boolean;
 		meshOnly?: boolean;
 		json?: boolean;
 		problemsOnly?: boolean;
+		verbose?: boolean;
 	} = {},
 ): Promise<number> {
 	await loadJsonc();
@@ -166,12 +225,23 @@ export async function runDoctor(
 				facts,
 			} satisfies DoctorJson),
 		);
+	else if (!opts.problemsOnly && !opts.quiet) {
+		const line = doctorSummary(checks.list);
+		console.log(
+			`\n${checks.problems ? `${style.sym.err} ${style.err(line)}` : `${style.sym.ok} ${line}`}`,
+		);
+	}
 	return checks.problems ? 1 : 0;
 }
 
 async function doctorChecks(
 	checks: CheckList,
-	opts: { quiet?: boolean; meshOnly?: boolean; json?: boolean },
+	opts: {
+		quiet?: boolean;
+		meshOnly?: boolean;
+		json?: boolean;
+		verbose?: boolean;
+	},
 ): Promise<DiagFacts> {
 	const { ok, bad, note } = checks;
 	const facts: DiagFacts = { tailscale: null, certDays: null, harnesses: [] };
@@ -220,18 +290,13 @@ async function doctorChecks(
 						: undefined,
 				);
 			const lag = s.eventLoop;
-			if (lag?.lastStall) {
-				const c = lag.causes;
-				const causes = c
-					? ` (${c.busy} JS, ${c.gc} GC, ${c.starved} starved of CPU)`
-					: "";
-				const top = lag.lastStall.cause?.top.length
-					? `; top: ${lag.lastStall.cause.top.join(", ")}`
-					: "";
-				note(
-					`event loop: p99 ${lag.p99} ms, max ${lag.max} ms; ${lag.stalls} stall(s) over 200 ms${causes}, last ${lag.lastStall.ms} ms at ${lag.lastStall.at} (running: ${lag.lastStall.culprit}${top})`,
+			const stalls =
+				lag &&
+				eventLoopNote(
+					lag,
+					opts.json ? "json" : opts.verbose ? "full" : "short",
 				);
-			}
+			if (stalls) note(stalls);
 			if (lag?.gc?.long)
 				note(
 					`garbage collection: ${lag.gc.long} pause(s) of 50 ms or more, longest ${lag.gc.maxMs} ms`,
@@ -315,14 +380,10 @@ async function doctorChecks(
 			`ACP: ${acp.map(({ provider, version }) => `${provider.id}${version ? ` ${version}` : ""}`).join(", ")} (start with \`pulsar acp <name>\`)`,
 		);
 	const { builtinsFor } = await import("../harnesses/builtins.ts");
-	for (const h of facts.harnesses) {
-		const list = builtinsFor(h.id, h.version);
-		if (list?.stale)
-			note(
-				`${h.label} ${h.version}: built-in commands were checked against ${list.listVersion} and may differ`,
-				"update pulsar",
-			);
-	}
+	const staleBuiltins = builtinsNote(
+		facts.harnesses.filter((h) => builtinsFor(h.id, h.version)?.stale),
+	);
+	if (staleBuiltins) note(staleBuiltins);
 
 	if (CLIENTS.some((c) => c.id === "opencode" && c.detect())) {
 		const { staleOpencodeOnPath, OPENCODE_HOME_BIN } = await import(

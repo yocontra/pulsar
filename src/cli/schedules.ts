@@ -1,5 +1,5 @@
 import type { ScheduleInfo, ScheduleRunInfo } from "../http/wire.ts";
-import { defined, fail, runCliSub, STR, style } from "./shared.ts";
+import { defined, failUsage, runCliSub, STR, style } from "./shared.ts";
 
 const FLAGS = {
 	name: STR,
@@ -9,14 +9,11 @@ const FLAGS = {
 	target: STR,
 	prompt: STR,
 };
-const USAGE =
-	"usage: pulsar schedule list | create --name <n> [--kind cron|heartbeat] [--expr '*/5 * * * *'] [--interval 60] --target <addr> --prompt <p> | pause <id> | resume <id> | trigger <id> | delete <id> | runs <id>";
-
 export const runScheduleCommand = (rest: string[]) =>
 	runCliSub(
 		rest,
 		FLAGS,
-		USAGE,
+		"schedule",
 		async ({ client, fmt, values: v, positionals: pos, sub, print }) => {
 			if (sub === "list") {
 				const r = await client.call<{ items: ScheduleInfo[] }>(
@@ -66,6 +63,6 @@ export const runScheduleCommand = (rest: string[]) =>
 					fmt.scheduleRunsText(pos[1] ?? "", r.items, style),
 				);
 			}
-			fail(`unknown schedule subcommand "${sub}"`);
+			failUsage("schedule", `unknown schedule command "${sub}"`);
 		},
 	);

@@ -83,19 +83,22 @@ describe("cli-format", () => {
 		).toBe(3);
 	});
 
-	test("agentsTable aligns columns, toggles verbose fields & handles empty results", () => {
+	test("agentsTable prints a header and a count, aligns columns & toggles verbose fields", () => {
 		const out = agentsTable(
 			[agent("a", { activity: "reviewing" }), agent("longer-name")],
 			"*",
 			s,
 		).split("\n");
-		expect(out.length).toBe(3);
-		expect(out[0]).toMatch(/^agent:a +\[claude\] +idle +pulsar@main #12$/);
-		expect(out[1]).toBe("  ↳ reviewing");
-		expect(out[0]?.indexOf("[claude]")).toBe(out[2]?.indexOf("[claude]"));
+		expect(out.length).toBe(5);
+		expect(out[0]).toMatch(/^Agent +Harness +Status +Project$/);
+		expect(out[1]).toMatch(/^agent:a +\[claude\] +idle +pulsar@main #12$/);
+		expect(out[2]).toBe("  ↳ reviewing");
+		expect(out[0]?.indexOf("Harness")).toBe(out[1]?.indexOf("[claude]"));
+		expect(out[1]?.indexOf("[claude]")).toBe(out[3]?.indexOf("[claude]"));
+		expect(out[4]).toBe("2 agents");
 		expect(out.join("\n")).not.toContain("agent:claude:a");
 
-		const verbose = agentsTable([agent("a")], "project=pulsar", s, true);
+		const verbose = agentsTable([agent("a")], "project=pulsar", s, true, 40);
 		for (const needle of [
 			"1 agent (project=pulsar)",
 			"agent:claude:a",
@@ -103,5 +106,51 @@ describe("cli-format", () => {
 		])
 			expect(verbose).toContain(needle);
 		expect(agentsTable([], "x", s)).toBe('No live agents match "x".');
+	});
+
+	test("agentsTable fits the terminal width: model first, then project and name", () => {
+		const agents = [
+			agent("a-very-long-agent-name-for-the-width-test", {
+				model: "claude-opus-5-6",
+				project: "a-long-project-name",
+				branch: "feat/some-long-branch-name",
+				activity: `${"word ".repeat(40)}end`,
+			}),
+			agent("b", { model: "gpt-9", reach: "pull", registered: false }),
+		];
+		const wide = agentsTable(agents, "*", s);
+		expect(wide).toContain("claude-opus-5-6");
+		expect(wide).toContain("a-very-long-agent-name-for-the-width-test");
+		expect(wide.split("\n")[0]).toMatch(/Project +Model +Notes$/);
+		expect(wide).toContain(`${"word ".repeat(40)}end`);
+
+		for (const width of [120, 100, 80, 60]) {
+			const lines = agentsTable(agents, "*", s, false, width).split("\n");
+			expect(lines.filter((l) => l.length > width)).toEqual([]);
+			expect(lines.at(-1)).toBe("2 agents");
+		}
+		const narrow = agentsTable(agents, "*", s, false, 80);
+		expect(narrow).not.toContain("claude-opus-5-6");
+		expect(narrow).toContain("pull-only…");
+		expect(narrow).toContain("agent:a-very-long-agent-name-for-th…");
+		expect(narrow).toMatch(/^ {2}↳ (word )+word…$/m);
+		const short = [
+			agent("x", { project: undefined, branch: undefined, tags: [] }),
+			agent("y", {
+				project: undefined,
+				branch: undefined,
+				tags: [],
+				capabilities: {
+					host: "a-host-with-a-very-long-name-".repeat(4),
+				} as PublicAgent["capabilities"],
+			}),
+		];
+		const lines = agentsTable(short, "*", s, false, 60).split("\n");
+		expect(lines[0]).toMatch(/^Agent {4}Harness {3}Status {2}Notes$/);
+		expect(lines[1]).toBe("agent:x  [claude]  idle");
+		expect(lines.filter((l) => l.length > 60)).toEqual([]);
+		expect(agentsTable(agents, "*", s, false, 200)).toContain(
+			"claude-opus-5-6",
+		);
 	});
 });

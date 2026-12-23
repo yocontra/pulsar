@@ -1,5 +1,5 @@
 import type { LaneDetail, LaneSummary, LaneTaskInfo } from "../http/wire.ts";
-import { defined, fail, runCliSub, STR, style } from "./shared.ts";
+import { defined, failUsage, runCliSub, STR, style } from "./shared.ts";
 
 const FLAGS = {
 	title: STR,
@@ -12,14 +12,11 @@ const FLAGS = {
 	error: STR,
 	lease: STR,
 };
-const USAGE =
-	"usage: pulsar lane list | get <slug> | create <slug> --title <t> [--goal g] [--room r] | add <slug> --title <t> [--deps a,b] [--files x,y] | claim <slug> | done <taskId> [--result r] | fail <taskId> [--error e] | requeue <taskId> | cancel <taskId>";
-
 export const runLaneCommand = (rest: string[]) =>
 	runCliSub(
 		rest,
 		FLAGS,
-		USAGE,
+		"lane",
 		async ({ client, fmt, values: v, positionals: pos, sub, print }) => {
 			if (sub === "list") {
 				const r = await client.call<{ items: LaneSummary[] }>("lanes.list", {});
@@ -92,6 +89,6 @@ export const runLaneCommand = (rest: string[]) =>
 						: `${r.task.id} -> ${r.task.status}`;
 				return print(r.task, txt);
 			}
-			fail(`unknown lane subcommand "${sub}"`);
+			failUsage("lane", `unknown lane command "${sub}"`);
 		},
 	);

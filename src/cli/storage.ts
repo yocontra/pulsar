@@ -1,12 +1,13 @@
 import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { inspectRoot, stateDir } from "../paths.ts";
+import { failUsage } from "./shared.ts";
 
 export async function storage(args: string[]) {
 	const apply =
 		args.length === 2 && args[0] === "clean" && args[1] === "--apply";
 	if (args.length && !apply && !(args.length === 1 && args[0] === "clean"))
-		throw Error("usage: pulsar storage [clean [--apply]]");
+		failUsage("storage");
 	const root = stateDir();
 	const cutoff = Date.now() - 7 * 86400000;
 	async function scan(

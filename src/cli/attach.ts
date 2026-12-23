@@ -2,7 +2,13 @@ import { spawn } from "node:child_process";
 import { agentAddr } from "../address.ts";
 import type { TerminalAttachInfo } from "../http/wire.ts";
 import { shQuote } from "../util.ts";
-import { BOOL, cliParse, fail, withOperatorClient } from "./shared.ts";
+import {
+	BOOL,
+	cliParse,
+	fail,
+	failUsage,
+	withOperatorClient,
+} from "./shared.ts";
 
 function runInteractive(exe: string, args: string[], cwd?: string) {
 	return new Promise<number>((resolve, reject) => {
@@ -17,12 +23,9 @@ export async function runAttachCommand(rest: string[]) {
 		shell: BOOL,
 		ssh: BOOL,
 		json: BOOL,
-		help: { type: "boolean", short: "h" },
 	});
-	const usage = "usage: pulsar attach <agent:...> [--shell] [--ssh]";
-	if (values.help) return console.log(usage);
 	const [target] = positionals;
-	if (!target) fail(usage);
+	if (!target) failUsage("attach");
 	const info = await withOperatorClient((c) =>
 		c.call<TerminalAttachInfo>("agent.attach_info", { agent: target }),
 	);

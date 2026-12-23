@@ -151,12 +151,15 @@ still need --yes). A new install also asks whether to turn on the agent mesh
 (\`pulsar mesh on\`: remote control from your phone, agents on your other
 machines); the answer defaults to no.
 
-  -y, --yes             apply without asking (the mesh stays as it is, unless --mesh)
-  -v, --verbose         list every file and command, not one line per agent
+  -y, --yes             apply without asking (the mesh stays as it is,
+                        unless --mesh)
+  -v, --verbose         list each file and command, not one line per agent
   --client <name>       only these clients (repeat, or comma-separated);
-                        \`--client none\` configures no agents (only the \`pulsar\` command)
+                        \`--client none\` configures no agents (only the
+                        \`pulsar\` command)
   --all-detected        every client found (the default)
-  --dry-run             show the full plan (every file), change nothing
+  --dry-run             show the plan, one line per agent, and change nothing
+                        (add -v to list each file and command)
   --no-mcp              skip MCP server entries
   --skills-dir <path>   install the skill into one shared folder
   --no-approvals        don't relay Claude Code permission prompts
@@ -164,7 +167,8 @@ machines); the answer defaults to no.
   --claude-limits       show subscription limits in Claude Code and Pulsar
   --desktop             manage private TailRemote access on this Mac
   --mesh                turn the agent mesh on without asking; takes the
-                        \`pulsar mesh on\` options: --cert, --key, --ca, --rp-id, --prove
+                        \`pulsar mesh on\` options: --cert, --key, --ca,
+                        --rp-id, --prove
   --uninstall           undo everything setup did
   -h, --help            this help
 
@@ -315,7 +319,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		newSteps.length > 0;
 	const askMesh = !existing && !meshWasOn && !meshPlanned && !values.yes;
 	const quiet = nothingToDo && !staleSteps.length && !newSteps.length;
-	const verbose = !!values["dry-run"] || !!values.verbose;
+	const verbose = !!values.verbose;
 
 	const ver =
 		previous && previous.version !== VERSION
@@ -423,12 +427,16 @@ export async function runSetup(argv: string[]): Promise<number> {
 	else if (!existing)
 		console.log(
 			s.dim(
-				`\nFiles are backed up first · undo with \`pulsar setup --uninstall\`${verbose ? "" : " · --dry-run lists every file"}`,
+				`\nFiles are backed up first · undo with \`pulsar setup --uninstall\`${verbose ? "" : " · -v lists each file"}`,
 			),
 		);
 
 	if (values["dry-run"]) {
-		console.log(s.dim("\n--dry-run: nothing changed."));
+		console.log(
+			s.dim(
+				`\n--dry-run: nothing changed.${verbose || !(pending.length || !buildCurrent) ? "" : " Add -v to list each file and command."}`,
+			),
+		);
 		return 0;
 	}
 	const tty = !!process.stdin.isTTY;

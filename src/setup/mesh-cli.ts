@@ -37,27 +37,32 @@ export const MESH_HELP = `Usage: pulsar mesh [status|on|off|list|allow|deny|forg
 The agent mesh links this machine to your other machines over Tailscale and
 serves the app (remote control from your phone). It is off until you turn it on.
 
-  pulsar mesh [status]          on or off, the app's URL, linked machines (read-only)
-  pulsar mesh on [options]      check Tailscale, get this machine's HTTPS certificate,
-                                turn the app on, install the background service,
-                                relay Claude Code permission prompts;
-                                ends with the app's QR code
-      -y, --yes                 apply without asking (skips the passkey step)
-      --cert <file>             your own certificate for this machine's MagicDNS name
-                                (PEM, leaf then intermediates), instead of \`tailscale cert\`;
-                                needed with a self-hosted control server (Headscale)
-      --key <file>              its private key (with --cert)
-      --ca <file>               the root that issued it, when not a public CA
-      --rp-id <domain>          the passkey RP id (default: the tailnet's MagicDNS suffix)
-      --no-approvals            don't relay Claude Code permission prompts
-                                (removes the hook if an earlier run added it)
-      --prove                   end with the passkey step, even with --yes
-  pulsar mesh off [--dry-run]   remove the background service and the approvals hooks,
-                                turn the app off; agent configs stay
-  pulsar mesh list              which tagged nodes may join the pool, the pool owner
+  pulsar mesh [status]         on or off, the app's URL, linked machines
+                               (read-only)
+  pulsar mesh on [options]     check Tailscale, get this machine's HTTPS
+                               certificate, turn the app on, install the
+                               background service, relay Claude Code
+                               permission prompts; ends with the app's QR code
+      -y, --yes                apply without asking (skips the passkey step)
+      --cert <file>            your own certificate for this machine's
+                               MagicDNS name (PEM, leaf then intermediates),
+                               instead of \`tailscale cert\`; needed with a
+                               self-hosted control server (Headscale)
+      --key <file>             its private key (with --cert)
+      --ca <file>              the root that issued it, when not a public CA
+      --rp-id <domain>         the passkey RP id (default: the tailnet's
+                               MagicDNS suffix)
+      --no-approvals           don't relay Claude Code permission prompts
+                               (removes the hook if an earlier run added it)
+      --prove                  end with the passkey step, even with --yes
+  pulsar mesh off [--dry-run]  remove the background service and the approvals
+                               hooks, turn the app off; agent configs stay
+  pulsar mesh list             which tagged nodes may join the pool, the pool
+                               owner
   pulsar mesh allow|deny|forget <node>
-  pulsar mesh owner <login>     change who may be in the pool; each change waits for you
-                                to confirm it (Touch ID, or your passkey in the app)`;
+  pulsar mesh owner <login>    change who may be in the pool; each change
+                               waits for you to confirm it (Touch ID, or your
+                               passkey in the app)`;
 
 export const MESH_ON_FLAGS = {
 	cert: { type: "string" },

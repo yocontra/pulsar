@@ -4,7 +4,7 @@ import {
 	BOOL,
 	cliParse,
 	defined,
-	fail,
+	failUsage,
 	loadFormat,
 	outJson,
 	STR,
@@ -37,10 +37,7 @@ export async function runRoomCommand(rest: string[]) {
 		json: BOOL,
 	});
 	const [rawSlug, ...words] = positionals;
-	if (!rawSlug)
-		fail(
-			"usage: pulsar room <slug> [message...] [--title ...] [--goal ...] [--kind room|swarm|committee] [--members a,b] [--pin]",
-		);
+	if (!rawSlug) failUsage("room");
 	const slug = rawSlug.startsWith("room:") ? rawSlug.slice(5) : rawSlug;
 	const kind =
 		values.kind === "swarm" ||

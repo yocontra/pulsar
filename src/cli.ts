@@ -25,7 +25,6 @@ import { MAX_BLOCK_SECONDS, PROTOCOL_VERSION } from "./types.ts";
 import { VERSION } from "./version.ts";
 
 type Sent = { message: Message; receipts: Receipt[] };
-const HELP_OPT = { help: { type: "boolean", short: "h" } } as const;
 const SEND_FLAGS = {
 	priority: { type: "string", short: "p" },
 	"expect-reply": BOOL,
@@ -36,76 +35,6 @@ const callOp = <T>(
 	timeoutMs?: number,
 ) => withOperatorClient((c) => c.call<T>(method, params, timeoutMs));
 
-const HELP = `Pulsar ${VERSION} — find and message agents on this machine or across your mesh
-
-Start with pulsar ls, then pulsar send agent:<name> "your request" --await-reply.
-Use a room for shared discussion, a lane for dependent tasks and a schedule for recurring work.
-
-Usage:
-  pulsar setup [--yes] [--all-detected] [--client <name>]... [--dry-run] [--no-mcp] [--skills-dir <path>] [--no-approvals] [--mesh] [--desktop] [--claude-limits] [--uninstall]
-                                  configure detected harnesses and install session integrations
-                                  asks whether to turn on the agent mesh (--mesh: turn it on without asking)
-  pulsar storage [clean [--apply]]   show local usage or remove expired inspection snapshots
-  pulsar acp --list                 list installed ACP executables and catalog entries
-  pulsar acp <provider> [--sensitive] [--resume <session-id> | --model <id> --effort <level>]   start or resume a managed ACP session
-  pulsar hosted <provider> [list|view <id>]        read hosted tasks through this machine
-  pulsar ls [selector] [-v]       list live agents (select:*, select:project=x, agent:name; -v: ids, tags)
-  pulsar send <to> <message...>   send to agent:<name-or-id>, operator, or select:<terms>
-        [--priority urgent|normal|fyi] [--expect-reply] [--await-reply [--timeout s]]
-                                  (--await-reply: wait for the first reply and print it)
-  pulsar reply <id> <message...>  answer a message in its thread
-  pulsar wait <idle:agent:<id>|reply:id|message> [--timeout s]   wait for one event
-  pulsar inbox                    read messages and replies sent to you
-  pulsar tail                     stream agents joining/leaving and every message
-  pulsar wake                     register this Antigravity conversation for wake delivery
-  pulsar inspect <agent:...>      what an agent is doing or did, on any machine (small by default)
-        [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh]
-                                  (files: its full transcript and work as git patches, written to files)
-  pulsar handoff [agent:...]      print instructions that let another agent take over (default: this session)
-        [--note text] [--to <agent:...>|<harness>]   (--to: send them, or start claude, codex, … with them)
-  pulsar spawn [prompt...]        launch a new agent (--harness, --profile, --machine auto|<id>, --cwd, --worktree, --no-copy-env, --name)
-  pulsar fork <agent:...>         fork an agent into a new worktree (--branch, --base, --ref, --prompt, --profile, --machine)
-  pulsar archive <agent:...>      soft-archive an agent from main lists without stopping it
-  pulsar unarchive <agent:...>    restore a soft-archived agent to main lists
-  pulsar checkpoint <agent:...> [--label "..."]   save a lock-free Git workspace checkpoint
-  pulsar checkpoints <agent:...>  list recorded turn checkpoints for an agent
-  pulsar rewind <agent:...> <ref> rewind workspace files to a checkpoint (saves backup first)
-  pulsar fleet [--view fleet|overlaps|limits]     machine load, file overlaps, and limits
-  pulsar rooms [--all]            list group conversations
-  pulsar room <slug> [msg...]     read or post to a group (--title, --goal, --kind room|swarm|committee, --members a,b, --pin)
-  pulsar lane [list|get|create|add|claim|done|fail|requeue|cancel] ...   manage task lists (lane:<slug>)
-  pulsar schedule [list|create|pause|resume|trigger|delete|runs] ...    manage cron & heartbeat schedules
-  pulsar workflow [list|run|runs] [name]                                inspect or run ~/.local/state/pulsar/workflows/ scripts
-  pulsar guardrails [list|add|remove] ...                               manage command deny/confirm guardrails
-  pulsar git why <sha>            attribute a commit SHA back to its Pulsar agent session
-  pulsar issues [--cwd dir] [--provider github|gitlab|linear|jira] [--query q]   list issues across forges
-  pulsar attach <agent:...> [--shell] [--ssh]     attach to an agent's tmux pane or workspace shell
-  pulsar profiles [list|save|delete]   manage saved launch profiles
-  pulsar scripts [list|run] <agent:...> [scriptId]   inspect or run auto-detected repo scripts
-  pulsar interrupt <agent:...>    stop an agent's current turn (its session keeps running)
-  pulsar yolo <agent:...> [on|off|status]  auto-approve tool permissions for a running agent
-  pulsar ask <question...>        who works on a file, PR, branch or project; wakes nobody
-        [--selector s] [--direct]   (--direct: then ask the top matches and wait for a reply)
-  pulsar qr                       QR code of the app's URL, for opening it on your phone
-                                  (offers to turn the agent mesh on when it is off)
-  pulsar ui                       open the app in your browser
-  pulsar mesh [status]            the agent mesh (off until you turn it on): app URL, linked machines
-  pulsar mesh on|off              turn it on (Tailscale, HTTPS certificate, app, background service,
-                                  Claude Code approvals) or off; \`pulsar mesh help\` for options
-  pulsar mesh list|allow|deny|forget|owner [node|login]
-                                  which tagged nodes may join the pool (your own nodes join on their own);
-                                  a change waits for you to confirm it (Touch ID, or your passkey in the app)
-  pulsar passkeys [remove <id>]   devices that proved you're human in the app (Prove Human);
-                                  remove waits for you to confirm it, like mesh changes
-  pulsar doctor [--mesh] [--json] check the daemon, each harness and the agent mesh (--mesh: mesh only, read-only; --json: one JSON line)
-  pulsar status [--json]          daemon status (JSON when piped)
-  pulsar stop                     stop the daemon (it restarts on next use; not the background service)
-  pulsar mcp                      run the MCP server (your agent's config runs this)
-  pulsar daemon [--service]       run the daemon in the foreground
-                                  (--service: launchd/systemd own it; no idle exit, stop refused)
-
-https://github.com/yocontra/pulsar`;
-
 import { runAttachCommand } from "./cli/attach.ts";
 import { runLaneCommand } from "./cli/lanes.ts";
 import { runRoomCommand, runRoomsCommand } from "./cli/rooms.ts";
@@ -115,6 +44,7 @@ import {
 	cliParse,
 	defined,
 	fail,
+	failUsage,
 	loadFormat,
 	operatorClient,
 	outJson,
@@ -124,6 +54,16 @@ import {
 	style,
 	withOperatorClient,
 } from "./cli/shared.ts";
+import {
+	commandHelp,
+	GROUPS,
+	HELP_URL,
+	helpRequested,
+	parseErrorText,
+	shortHelp,
+	topHelp,
+	usageText,
+} from "./cli/usage.ts";
 import { runWorkflowCommand } from "./cli/workflows.ts";
 
 async function handoffSource(
@@ -160,22 +100,25 @@ function formatHelp(text: string): string {
 					? `${style.brand(line.slice(0, pos))}${style.dim(line.slice(pos))}`
 					: style.brand(line);
 			}
-			if (line === "Usage:") return style.heading(line);
-			if (line.startsWith("https://")) return style.url(line);
-			const cmd = /^(\s{2})(pulsar\s+[\w-]+(?:\s+[\w|<>[\]-]+)*)(.*)$/.exec(
-				line,
-			);
-			if (cmd) {
-				const [, indent, prog, rest] = cmd;
-				return `${indent}${style.cmd(prog!)}${style.dim(rest!)}`;
-			}
-			const flagLine = /^(\s+)(\[--[^\n]*)$/.exec(line);
-			if (flagLine) return `${flagLine[1]}${style.dim(flagLine[2]!)}`;
-			const desc = /^(\s{30,})(.+)$/.exec(line);
-			if (desc) return `${desc[1]}${style.inlineCode(desc[2]!)}`;
-			return style.inlineCode(line);
+			if (line === HELP_URL) return style.url(line);
+			if (
+				line === "Default sequence:" ||
+				GROUPS.some((group) => line === `${group}:`)
+			)
+				return style.heading(line);
+			const row = /^(\s{2}pulsar\b.*?)(\s{2,}.*)$/.exec(line);
+			if (row) return `${style.cmd(row[1]!)}${style.dim(row[2]!)}`;
+			return line;
 		})
 		.join("\n");
+}
+
+async function showHelp(rest: string[]) {
+	const [name] = rest;
+	const known = name ? commandHelp(name) : undefined;
+	if (!name || !known) return console.log(formatHelp(topHelp(VERSION)));
+	if (known.ownHelp) return main([name, "--help"]);
+	console.log(known.usage);
 }
 
 function tailAction(action: string): string {
@@ -214,8 +157,7 @@ async function runAcps(rest: string[]) {
 	const sensitive = rest.includes("--sensitive");
 	rest = rest.filter((x) => x !== "--sensitive");
 	const provider = ACP_PROVIDERS.find((p) => p.id === rest[0]);
-	const usage = `usage: pulsar acp <${ACP_PROVIDERS.map((p) => p.id).join("|")}> [--resume <session-id> | --model <id> --effort <level>]`;
-	if (!provider) fail(usage);
+	if (!provider) failUsage("acp");
 	const { validAcpModeId } = await import("./harnesses/acp-controls.ts");
 	const values = new Map<string, string>();
 	for (let i = 1; i < rest.length; i += 2) {
@@ -228,13 +170,13 @@ async function runAcps(rest: string[]) {
 			/\p{Cc}/u.test(value) ||
 			(key !== "--resume" && (!validAcpModeId(value) || value.trim() !== value))
 		)
-			fail(usage);
+			failUsage("acp");
 		values.set(key, value);
 	}
 	const sessionId = values.get("--resume");
 	const model = values.get("--model");
 	const effort = values.get("--effort");
-	if (sessionId && (model || effort)) fail(usage);
+	if (sessionId && (model || effort)) failUsage("acp");
 	const { checkLaunchPolicy } = await import("./service/sensitive-policy.ts");
 	await checkLaunchPolicy(provider.id, process.cwd(), sessionId, sensitive);
 	if (sensitive) {
@@ -297,9 +239,9 @@ async function waitForReply(
 }
 
 const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
-	help: () => console.log(formatHelp(HELP)),
-	"--help": () => console.log(formatHelp(HELP)),
-	"-h": () => console.log(formatHelp(HELP)),
+	help: showHelp,
+	"--help": showHelp,
+	"-h": showHelp,
 	version: () => console.log(VERSION),
 	"--version": () => console.log(VERSION),
 	"-v": () => console.log(VERSION),
@@ -338,18 +280,24 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 		process.exitCode = await (await import("./setup/index.ts")).runSetup(r);
 	},
 	doctor: async (r) => {
-		const { values } = cliParse(r, { mesh: BOOL, json: BOOL }, false);
+		const { values } = cliParse(
+			r,
+			{ mesh: BOOL, json: BOOL, verbose: { type: "boolean", short: "v" } },
+			false,
+		);
 		const { runDoctor } = await import("./setup/doctor.ts");
 		process.exitCode = await runDoctor({
 			meshOnly: values.mesh === true,
 			json: values.json === true,
+			verbose: values.verbose === true,
 		});
 	},
 };
 
 async function main(argv: string[]) {
 	const [command, ...rest] = argv;
-	if (!command) return console.log(formatHelp(HELP));
+	if (!command) return console.log(formatHelp(shortHelp(VERSION)));
+	if (helpRequested(command, rest)) return console.log(usageText(command));
 	const direct = Object.hasOwn(DELEGATE, command)
 		? DELEGATE[command]
 		: undefined;
@@ -389,7 +337,13 @@ async function main(argv: string[]) {
 			outJson(
 				agents,
 				values.json,
-				agentsTable(agents, sel, style, values.verbose),
+				agentsTable(
+					agents,
+					sel,
+					style,
+					values.verbose,
+					process.stdout.isTTY ? process.stdout.columns : undefined,
+				),
 			);
 			return;
 		}
@@ -423,8 +377,7 @@ async function main(argv: string[]) {
 				verbose: { type: "boolean", short: "v" },
 			});
 			const [to, ...words] = positionals;
-			if (!to || words.length === 0)
-				fail("usage: pulsar send <to> <message...>");
+			if (!to || words.length === 0) failUsage("send");
 			const awaitReply = values["await-reply"] ?? false;
 			const timeout = Number(values.timeout ?? 120);
 			if (!Number.isInteger(timeout) || timeout < 1 || timeout > 1800)
@@ -463,8 +416,7 @@ async function main(argv: string[]) {
 				return;
 			}
 			const [messageId, ...words] = rest;
-			if (!messageId || words.length === 0)
-				fail("usage: pulsar reply <message-id> <message...>");
+			if (!messageId || words.length === 0) failUsage("reply");
 			const r = await callOp<Sent>("reply", {
 				messageId,
 				body: words.join(" "),
@@ -476,10 +428,7 @@ async function main(argv: string[]) {
 		case "wait": {
 			const { values, positionals } = cliParse(rest, { timeout: STR });
 			const [what] = positionals;
-			if (positionals.length !== 1 || !what)
-				fail(
-					"usage: pulsar wait <idle:agent:<id>|reply:id|message> [--timeout s]",
-				);
+			if (positionals.length !== 1 || !what) failUsage("wait");
 			try {
 				parseWaitTarget(what);
 			} catch (e) {
@@ -543,10 +492,7 @@ async function main(argv: string[]) {
 				direct: BOOL,
 			});
 			const question = positionals.join(" ").trim();
-			if (!question)
-				fail(
-					'usage: pulsar ask [--selector s] [--direct] "who is editing src/x.ts"',
-				);
+			if (!question) failUsage("ask");
 			await withOperatorClient(async (client) => {
 				const r = await client.call<AskResponse>("lookup", {
 					question,
@@ -578,8 +524,6 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "inspect": {
-			const usage =
-				"usage: pulsar inspect <agent:name-or-id> [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh] [--json]";
 			const { values, positionals } = cliParse(rest, {
 				view: STR,
 				turns: STR,
@@ -591,11 +535,9 @@ async function main(argv: string[]) {
 				limit: STR,
 				refresh: BOOL,
 				json: BOOL,
-				...HELP_OPT,
 			});
-			if (values.help) return console.log(usage);
 			const [agent] = positionals;
-			if (!agent || positionals.length !== 1) fail(usage);
+			if (!agent || positionals.length !== 1) failUsage("inspect");
 			const r = await callOp<{ text: string; cwd?: string | null }>(
 				"agents.inspect",
 				{
@@ -625,15 +567,11 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "handoff": {
-			const usage =
-				'usage: pulsar handoff [agent:name-or-id] [--note "text"] [--to <agent:...|harness>]';
 			const { values, positionals } = cliParse(rest, {
 				note: STR,
 				to: STR,
-				...HELP_OPT,
 			});
-			if (values.help) return console.log(usage);
-			if (positionals.length > 1) fail(usage);
+			if (positionals.length > 1) failUsage("handoff");
 			await withOperatorClient(async (client) => {
 				let source = positionals[0];
 				let sourceCwd: string | null = null;
@@ -689,8 +627,7 @@ async function main(argv: string[]) {
 		}
 		case "interrupt": {
 			const [agent] = rest;
-			if (!agent || rest.length !== 1)
-				fail("usage: pulsar interrupt <agent:name-or-id>");
+			if (!agent || rest.length !== 1) failUsage("interrupt");
 			const r = await callOp<StopResult>("stop", { agent });
 			const words: Record<StopResult["result"], string> = {
 				pending: "Stop pending",
@@ -719,7 +656,7 @@ async function main(argv: string[]) {
 				rest.length > 2 ||
 				!["on", "off", "status"].includes(action)
 			)
-				fail("usage: pulsar yolo <agent:name-or-id> [on|off|status]");
+				failUsage("yolo");
 			const r = await callOp<YoloResult>("agent.yolo", {
 				agent,
 				...(action === "status" ? {} : { enabled: action === "on" }),
@@ -778,10 +715,7 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "stop": {
-			if (rest.length)
-				fail(
-					"usage: pulsar stop (daemon). To stop a turn, run pulsar interrupt <agent>.",
-				);
+			if (rest.length) failUsage("stop");
 			const client = await runningClient();
 			if (!client) return console.log(style.dim("daemon was not running"));
 			try {
@@ -927,12 +861,7 @@ async function main(argv: string[]) {
 				"copy-env": BOOL,
 				"no-copy-env": BOOL,
 				json: BOOL,
-				...HELP_OPT,
 			});
-			if (values.help)
-				return console.log(
-					"usage: pulsar spawn [--harness h] [--profile p] [--machine auto|m] [--cwd dir] [--worktree] [--no-copy-env] [--name n] [prompt...]",
-				);
 			const prompt = positionals.join(" ").trim() || undefined;
 			const copyEnv = values["no-copy-env"]
 				? false
@@ -966,8 +895,6 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "fork": {
-			const usage =
-				"usage: pulsar fork <agent:...> [--branch b] [--base ref] [--prompt text] [--profile p] [--machine m]";
 			const { values, positionals } = cliParse(rest, {
 				harness: STR,
 				profile: STR,
@@ -980,11 +907,9 @@ async function main(argv: string[]) {
 				"no-worktree": BOOL,
 				"no-copy-env": BOOL,
 				json: BOOL,
-				...HELP_OPT,
 			});
-			if (values.help) return console.log(usage);
 			const [target] = positionals;
-			if (!target) fail(usage);
+			if (!target) failUsage("fork");
 			const r = await callOp<{ detail?: string; launchId?: string }>(
 				"manage_agent",
 				{
@@ -1012,7 +937,7 @@ async function main(argv: string[]) {
 		case "archive":
 		case "unarchive": {
 			const [target] = rest;
-			if (!target) fail(`usage: pulsar ${command} <agent:...>`);
+			if (!target) failUsage(command);
 			const r = await callOp<{ detail?: string }>("manage_agent", {
 				action: command,
 				target,
@@ -1051,10 +976,7 @@ async function main(argv: string[]) {
 						"setup-cmd": STR,
 					});
 					const [name] = positionals;
-					if (!name)
-						fail(
-							"usage: pulsar profiles save <name> [--harness h] [--model m] [--worktree] [--no-copy-env] [--prompt-prefix text] [--setup-cmd cmd]",
-						);
+					if (!name) failUsage("profiles");
 					const r = await client.call<{
 						profile: { id: string; name: string };
 					}>("profiles.save", {
@@ -1074,25 +996,19 @@ async function main(argv: string[]) {
 					console.log(`Saved profile ${r.profile.name} (${r.profile.id})`);
 				} else if (verb === "delete") {
 					const [idOrName] = args;
-					if (!idOrName) fail("usage: pulsar profiles delete <id|name>");
+					if (!idOrName) failUsage("profiles");
 					const r = await client.call<{ deleted: boolean }>("profiles.delete", {
 						id: idOrName,
 					});
 					if (!r.deleted) fail(`Profile "${idOrName}" not found.`);
 					console.log(`Deleted profile ${idOrName}.`);
-				} else
-					fail(
-						`unknown profiles subcommand "${verb}" (use list, save, delete).`,
-					);
+				} else failUsage("profiles", `unknown profiles command "${verb}"`);
 			});
 			return;
 		}
 		case "scripts": {
 			const [verb = "list", target, scriptId] = rest;
-			if (!target || (verb !== "list" && verb !== "run"))
-				fail(
-					"usage: pulsar scripts list <agent:...> | pulsar scripts run <agent:...> <scriptId>",
-				);
+			if (!target || (verb !== "list" && verb !== "run")) failUsage("scripts");
 			await withOperatorClient(async (client) => {
 				if (verb === "list") {
 					const r = await client.call<{
@@ -1104,7 +1020,7 @@ async function main(argv: string[]) {
 						console.log(`${s.id} (${s.source}): ${s.command}`);
 					return;
 				}
-				if (!scriptId) fail("usage: pulsar scripts run <agent:...> <scriptId>");
+				if (!scriptId) failUsage("scripts");
 				const r = await client.call<{
 					ok: boolean;
 					exitCode: number | null;
@@ -1123,7 +1039,7 @@ async function main(argv: string[]) {
 				json: BOOL,
 			});
 			const [target] = positionals;
-			if (!target) fail("usage: pulsar checkpoint <agent:...> [--label text]");
+			if (!target) failUsage("checkpoint");
 			const r = await callOp<{ detail?: string }>("manage_agent", {
 				action: "checkpoint",
 				target,
@@ -1136,7 +1052,7 @@ async function main(argv: string[]) {
 		}
 		case "checkpoints": {
 			const [target] = rest;
-			if (!target) fail("usage: pulsar checkpoints <agent:...>");
+			if (!target) failUsage("checkpoints");
 			const r = await callOp<{
 				items: Array<{
 					id: string;
@@ -1155,7 +1071,7 @@ async function main(argv: string[]) {
 		}
 		case "rewind": {
 			const [target, ref] = rest;
-			if (!target || !ref) fail("usage: pulsar rewind <agent:...> <ref>");
+			if (!target || !ref) failUsage("rewind");
 			const r = await callOp<{ detail?: string }>("manage_agent", {
 				action: "restore",
 				target,
@@ -1174,14 +1090,18 @@ async function main(argv: string[]) {
 			console.log(
 				values.json
 					? JSON.stringify(fleet)
-					: (await loadFormat()).fleetText(fleet, view),
+					: (await import("./cli/fleet.ts")).fleetTable(
+							fleet,
+							view,
+							style,
+							process.stdout.isTTY ? process.stdout.columns : undefined,
+						),
 			);
 			return;
 		}
 		case "git": {
 			const [sub, sha, ...more] = rest;
-			if (sub !== "why" || !sha || more.length)
-				fail("usage: pulsar git why <sha>");
+			if (sub !== "why" || !sha || more.length) failUsage("git");
 			const r = await callOp<{ attribution: CommitAttribution | null }>(
 				"git.why",
 				{ sha, repoRoot: process.cwd() },
@@ -1201,12 +1121,7 @@ async function main(argv: string[]) {
 				provider: STR,
 				query: STR,
 				json: BOOL,
-				...HELP_OPT,
 			});
-			if (values.help)
-				return console.log(
-					"usage: pulsar issues [--cwd <dir>] [--provider github|gitlab|linear|jira] [--query <text>] [--json]",
-				);
 			const r = await callOp<{ items: ForgeIssueItem[] }>("forges.issues", {
 				cwd: values.cwd ?? process.cwd(),
 				...defined({ provider: values.provider, query: values.query }),
@@ -1223,16 +1138,12 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "guardrails": {
-			const usage =
-				"usage: pulsar guardrails [list | add <pattern> --action deny|confirm|allow [--match prefix|contains|regex] [--reason text] | remove <id>] [--json]";
 			const { values, positionals } = cliParse(rest, {
 				action: STR,
 				match: STR,
 				reason: STR,
 				json: BOOL,
-				...HELP_OPT,
 			});
-			if (values.help) return console.log(usage);
 			const sub = positionals[0] ?? "list";
 			if (sub === "list") {
 				const r = await callOp<{ rules: CommandRule[] }>("guardrails.list");
@@ -1247,7 +1158,7 @@ async function main(argv: string[]) {
 				outJson(r.rules, values.json, txt);
 			} else if (sub === "add") {
 				const pattern = positionals.slice(1).join(" ").trim();
-				if (!pattern) fail(usage);
+				if (!pattern) failUsage("guardrails");
 				const r = await callOp<{ rule: CommandRule }>("guardrails.add", {
 					pattern,
 					...defined({
@@ -1263,7 +1174,7 @@ async function main(argv: string[]) {
 				);
 			} else if (sub === "remove") {
 				const id = positionals[1];
-				if (!id) fail(usage);
+				if (!id) failUsage("guardrails");
 				const r = await callOp<{ removed: boolean }>("guardrails.remove", {
 					id,
 				});
@@ -1274,7 +1185,7 @@ async function main(argv: string[]) {
 							? `Removed ${id}`
 							: `No guardrail ${id}`,
 				);
-			} else fail(usage);
+			} else failUsage("guardrails", `unknown guardrails command "${sub}"`);
 			return;
 		}
 		default:
@@ -1323,9 +1234,7 @@ async function passkeysCommand(
 	}
 	if (sub === "remove") {
 		if (!id) {
-			process.stderr.write(
-				`${errStyle.dim("usage: pulsar passkeys remove <id>")}\n`,
-			);
+			process.stderr.write(`${errStyle.dim(usageText("passkeys"))}\n`);
 			return 2;
 		}
 		const r = await callConfirmed<{ removed: boolean }>(
@@ -1340,10 +1249,14 @@ async function passkeysCommand(
 		);
 		return r.removed ? 0 : 1;
 	}
-	process.stderr.write(
-		`${errStyle.dim("usage: pulsar passkeys [list] | pulsar passkeys remove <id>")}\n`,
-	);
+	process.stderr.write(`${errStyle.dim(usageText("passkeys"))}\n`);
 	return 1;
 }
 
-main(process.argv.slice(2)).catch((e) => fail((e as Error).message));
+main(process.argv.slice(2)).catch((e) => {
+	const parseError = parseErrorText(e);
+	const command = process.argv[2];
+	if (parseError && command && commandHelp(command))
+		failUsage(command, parseError);
+	fail(parseError ?? (e as Error).message);
+});

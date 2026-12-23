@@ -1,8 +1,5 @@
 import type { WorkflowInfo, WorkflowRunInfo } from "../http/wire.ts";
-import { defined, fail, runCliSub, STR, style } from "./shared.ts";
-
-const USAGE =
-	'usage: pulsar workflow list | run <name> [--args \'{"key":"val"}\'] | runs [name]';
+import { defined, failUsage, runCliSub, STR, style } from "./shared.ts";
 
 // The daemon holds `workflows.run` until the script ends (120 s limit), so
 // the call must wait longer than the 30 s RPC default.
@@ -12,7 +9,7 @@ export const runWorkflowCommand = (rest: string[]) =>
 	runCliSub(
 		rest,
 		{ args: STR },
-		USAGE,
+		"workflow",
 		async ({ client, fmt, values: v, positionals: pos, sub, print }) => {
 			if (sub === "list") {
 				const [list, runs] = await Promise.all([
@@ -52,6 +49,6 @@ export const runWorkflowCommand = (rest: string[]) =>
 				);
 				return print(r.items, fmt.workflowsText([], r.items, style));
 			}
-			fail(`unknown workflow subcommand "${sub}"`);
+			failUsage("workflow", `unknown workflow command "${sub}"`);
 		},
 	);
