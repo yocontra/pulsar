@@ -3,7 +3,7 @@ import { access, mkdtemp, rm, stat } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { exec } from "../exec.ts";
-import { defined } from "../service/util.ts";
+import { defined } from "../util.ts";
 import { resolveCommandAsync } from "../win-command.ts";
 import {
 	type HostedPage,

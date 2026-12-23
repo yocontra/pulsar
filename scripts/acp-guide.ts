@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { ACP_PROVIDERS } from "../src/harnesses/acp-catalog.ts";
+import { ACP_PROVIDERS } from "../src/harness-catalog/acp-catalog.ts";
 
 const file = new URL("../docs/acp.md", import.meta.url);
 const guide = await readFile(file, "utf8");

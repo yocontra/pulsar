@@ -1,6 +1,6 @@
 import { PlusIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
-import { launchable } from "../../../../src/harnesses/catalog.ts";
+import { launchable } from "../../../../src/harness-catalog/catalog.ts";
 import { ProveCancelled } from "../../api/client.ts";
 import type { AgentControlPolicy, AgentProfile } from "../../api/types.ts";
 import { harnessName } from "../../components/ui/agent-avatar.tsx";

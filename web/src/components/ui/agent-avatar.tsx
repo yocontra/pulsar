@@ -1,4 +1,4 @@
-import { HARNESSES } from "../../../../src/harnesses/catalog.ts";
+import { HARNESSES } from "../../../../src/harness-catalog/catalog.ts";
 import { harnessUi } from "../../harnesses/index.ts";
 import { cx as cn } from "../../lib/cx.ts";
 import { STATUS_LABEL } from "../../lib/format.ts";

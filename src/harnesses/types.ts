@@ -13,7 +13,15 @@ import type {
 	TranscriptSource,
 	TranscriptSupport,
 } from "../transcripts/types.ts";
-import type { Agent, AgentStatus, Priority, Registration } from "../types.ts";
+import type {
+	Agent,
+	AgentStatus,
+	Priority,
+	ProviderDelivery,
+	Registration,
+} from "../types.ts";
+
+export type { ProviderDelivery };
 
 export interface TerminalCommandWait {
 	step: number;
@@ -89,11 +97,6 @@ export type SessionRef = Pick<Agent, "harness" | "sessionId" | "cwd"> & {
 	pid?: number | null;
 	meta?: Record<string, string>;
 };
-
-export interface ProviderDelivery {
-	threadId: string;
-	inputId: string;
-}
 
 export interface DeliveryResult {
 	ok: boolean;

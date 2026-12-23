@@ -1,5 +1,6 @@
 import { fail } from "./rpc.ts";
 import { parseSelector, type Selector } from "./selector.ts";
+import type { Agent } from "./types.ts";
 
 export const RESERVED_ADDRESS_NAMES = new Set<string>([
 	"operator",
@@ -175,4 +176,40 @@ export function formatAddress(addr: BusAddress): string {
 		case "schedule":
 			return scheduleAddr(addr.id);
 	}
+}
+
+export function isAddress(id: string): boolean {
+	return id.includes("/") && !isLocalSubagentId(id);
+}
+
+export const SUB_MARK = "/sub:";
+
+export function splitSubagentId(
+	id: string,
+): { parentId: string; key: string } | null {
+	const at = id.lastIndexOf(SUB_MARK);
+	if (at <= 0) return null;
+	const key = id.slice(at + SUB_MARK.length);
+	if (!key || key.includes("/")) return null;
+	return { parentId: id.slice(0, at), key };
+}
+
+export function isLocalSubagentId(id: string): boolean {
+	const parts = splitSubagentId(id);
+	return Boolean(
+		parts && !parts.parentId.includes("/") && parts.parentId.includes(":"),
+	);
+}
+
+export function isRemote(agent: Agent): boolean {
+	return Boolean(agent.meta.machineId) && isAddress(agent.id);
+}
+
+export function splitAddress(
+	id: string,
+): { machineId: string; localId: string } | null {
+	if (isLocalSubagentId(id)) return null;
+	const slash = id.indexOf("/");
+	if (slash <= 0) return null;
+	return { machineId: id.slice(0, slash), localId: id.slice(slash + 1) };
 }

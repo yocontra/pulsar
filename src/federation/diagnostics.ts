@@ -1,33 +1,18 @@
 import { cleanLocalDiagnostics, redact } from "../diagnostics/checks.ts";
-import type { LocalDiagnostics } from "../http/wire.ts";
+import type {
+	PoolDiagnostics,
+	RemoteDiagnosticsPeer,
+	RemoteDiagnosticsRow,
+} from "../diagnostics/pool.ts";
 import { RpcError } from "../rpc.ts";
 import type { Principal } from "../service/caller.ts";
 import type { Federation } from "./index.ts";
 import { clean } from "./protocol.ts";
 import { peerAct } from "./shared.ts";
 
+export type { PoolDiagnostics, RemoteDiagnosticsPeer, RemoteDiagnosticsRow };
+
 export const DIAG_TIMEOUT_MS = 35_000;
-
-export interface RemoteDiagnosticsPeer {
-	machineId: string;
-	name: string;
-	helloVersion: string | null;
-	away: string | null;
-}
-
-export interface RemoteDiagnosticsRow extends RemoteDiagnosticsPeer {
-	report: LocalDiagnostics | null;
-	error: string | null;
-}
-
-export interface PoolDiagnostics {
-	peers(): RemoteDiagnosticsPeer[];
-	one(
-		machineId: string,
-		fresh: boolean,
-		as?: Principal,
-	): Promise<RemoteDiagnosticsRow | null>;
-}
 
 export class RemoteDiagnostics implements PoolDiagnostics {
 	private readonly fed: Federation;

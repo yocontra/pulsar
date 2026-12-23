@@ -1,5 +1,6 @@
 import { lstat, open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { usageHarnesses } from "../harness-catalog/catalog.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
@@ -9,7 +10,6 @@ import {
 	type AntigravityGeneration,
 	antigravityUsage,
 } from "../harnesses/antigravity-usage.ts";
-import { usageHarnesses } from "../harnesses/catalog.ts";
 import {
 	KIMI_CHILD,
 	KIMI_SESSION,

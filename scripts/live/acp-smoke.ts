@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACP_PROVIDERS } from "../../src/harnesses/acp-catalog.ts";
+import { ACP_PROVIDERS } from "../../src/harness-catalog/acp-catalog.ts";
 import { until } from "../../test/helpers.ts";
 
 const [id, flag, extra] = process.argv.slice(2);

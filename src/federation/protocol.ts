@@ -11,13 +11,17 @@ import type {
 	Wake,
 } from "../http/wire.ts";
 import type { ChildStatus } from "../service/child-status.ts";
-import type { Message, PublicAgent, Receipt, ReceiptState } from "../types.ts";
+import {
+	FED_PROTOCOL,
+	type Message,
+	type PublicAgent,
+	type Receipt,
+	type ReceiptState,
+} from "../types.ts";
 
 import { clean } from "../util.ts";
 
-export { clean };
-
-export const FED_PROTOCOL: [number, number] = [1, 1];
+export { clean, FED_PROTOCOL };
 
 export const MAX_BATCH_BYTES = 8 * 1024 * 1024;
 export const MAX_BATCH_FRAMES = 500;

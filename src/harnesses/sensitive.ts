@@ -8,8 +8,8 @@ import {
 	type RequestPermissionResponse,
 	type SessionUpdate,
 } from "@agentclientprotocol/sdk";
+import { ACP_PROVIDERS } from "../harness-catalog/acp-catalog.ts";
 import { refuse } from "../rpc.ts";
-import { ACP_PROVIDERS } from "./acp-catalog.ts";
 import { ACP_IDENTITY_ENV, ACP_UNSCOPED_SHELL } from "./acp-identity.ts";
 
 /** Sensitive errors as sentences for the person. The error `code` stays for programs. */

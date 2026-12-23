@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import { answerControl } from "../src/extension-controls.ts";
-import { ACP_PROVIDERS } from "../src/harnesses/acp-catalog.ts";
+import { ACP_PROVIDERS } from "../src/harness-catalog/acp-catalog.ts";
 import { AcpCommandCatalog } from "../src/harnesses/acp-commands.ts";
 import { AcpSessionControls } from "../src/harnesses/acp-controls.ts";
 import {

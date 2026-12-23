@@ -30,7 +30,7 @@ import type {
 	GitReviewThread,
 } from "./http/wire.ts";
 import { fail } from "./rpc.ts";
-import { defined } from "./service/util.ts";
+import { defined } from "./util.ts";
 
 const REVIEW_TTL_MS = 15_000;
 const FILE_PAGES = 3;

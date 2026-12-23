@@ -5,9 +5,8 @@ import { attachedUploadId, splitAttached } from "../attached-text.ts";
 import { stateDir } from "../paths.ts";
 import { parsePush } from "../push-frame.ts";
 import { readVerifiedUpload } from "../read-upload-image.ts";
-import type { Store } from "../store.ts";
+import type { OutgoingPreview, Store } from "../store.ts";
 import {
-	type AcpMediaRef,
 	acpImageDirectory,
 	isAcpPdf,
 	readAcpMedia,
@@ -20,18 +19,14 @@ import {
 } from "../transcripts/types.ts";
 import type { Message } from "../types.ts";
 
+export type { OutgoingPreview };
+
 const archive = (store: Store, agent: string) =>
 	join(
 		store.path === ":memory:" ? stateDir() : dirname(store.path),
 		"outgoing",
 		createHash("sha256").update(agent).digest("hex"),
 	);
-
-export interface OutgoingPreview extends AcpMediaRef {
-	upload: string;
-	name: string;
-	pathDigest: string;
-}
 
 export class OutgoingPreviews {
 	private readonly store: Store;

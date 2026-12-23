@@ -485,7 +485,7 @@ export interface FileWriteResult {
 }
 
 export type LaunchHarness =
-	import("../../harnesses/catalog.ts").Launchable["id"];
+	import("../../harness-catalog/catalog.ts").Launchable["id"];
 
 export interface LaunchSettings {
 	model?: string;

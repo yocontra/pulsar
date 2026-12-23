@@ -17,6 +17,7 @@ import { runGit, worktreeRoot } from "../git-write.ts";
 import { conversationTitle } from "../harnesses/acp-session-info.ts";
 import { attachedDriver, DRIVERS, driverFor } from "../harnesses/index.ts";
 import { KIMI_CHILD, KIMI_SESSION } from "../harnesses/kimi-state.ts";
+import { paneOf } from "../harnesses/pane.ts";
 import { activeOmpKey } from "../harnesses/pi-sessions.ts";
 import type {
 	InterruptOutcome,
@@ -61,7 +62,7 @@ import { pidAlive } from "../processes.ts";
 import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { isAutoTag } from "../tags.ts";
-import { paneOf, sessionOfPane, type TmuxOptions } from "../tmux.ts";
+import { sessionOfPane, type TmuxOptions } from "../tmux.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import {
 	type Agent,

@@ -1,6 +1,6 @@
-import { ownsSteering } from "../harnesses/acp-steer-receipt.ts";
 import { codexInputPosition } from "../harnesses/codex-queue.ts";
 import { pidAlive } from "../processes.ts";
+import { ownsSteering } from "../receipt-label.ts";
 import { fail } from "../rpc.ts";
 import type { PendingDelivery, Store } from "../store.ts";
 import type { Agent, Message, Receipt, ReceiptState } from "../types.ts";

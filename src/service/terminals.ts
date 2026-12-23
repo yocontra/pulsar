@@ -4,6 +4,7 @@ import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { paneOf } from "../harnesses/pane.ts";
 import type {
 	TerminalMode,
 	TerminalOpenParams,
@@ -14,7 +15,6 @@ import { fail } from "../rpc.ts";
 import {
 	capture,
 	paneContainsPid,
-	paneOf,
 	panePid,
 	pipePaneStart,
 	pipePaneStop,

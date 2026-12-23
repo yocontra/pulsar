@@ -1,6 +1,5 @@
 import { exec } from "./exec.ts";
 import { lazyCrypto } from "./lazy.ts";
-import type { Agent } from "./types.ts";
 
 const PANE = /^%\d{1,9}$/;
 
@@ -23,21 +22,6 @@ function tmux(args: string[], opts: TmuxOptions = {}, stdin?: string) {
 		stdin,
 		timeoutMs: opts.timeoutMs ?? 3000,
 	});
-}
-
-export async function paneOf(
-	agent: Agent,
-	opts: TmuxOptions = {},
-): Promise<string | null> {
-	if (agent.meta.sessionFrom === "native-resume") return null;
-	if (isPane(agent.meta.tmux)) return agent.meta.tmux;
-	const { driverFor } = await import("./harnesses/index.ts");
-	const pane = await driverFor(agent.harness)?.tmuxPane?.(agent);
-	if (isPane(pane)) return pane;
-	if (!agent.pid) return null;
-	const { processSnapshot } = await import("./processes.ts");
-	const table = await processSnapshot(2000, "user");
-	return paneOfPid(agent.pid, (p) => table.get(p)?.ppid, opts);
 }
 
 const PANE_HOPS = 6;

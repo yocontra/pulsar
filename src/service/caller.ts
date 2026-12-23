@@ -1,18 +1,6 @@
-import type { Registration } from "../types.ts";
+import type { Principal, Registration } from "../types.ts";
 
-export type Principal =
-	| { kind: "agent"; agentId: string }
-	| { kind: "terminal" }
-	| {
-			kind: "human";
-			login: string;
-			node: string;
-			nodeId?: string;
-			name?: string;
-			os?: string;
-			verified?: boolean;
-	  }
-	| { kind: "peer"; machineId: string; node: string };
+export type { Principal };
 
 export function principalLabel(p: Principal): string {
 	switch (p.kind) {

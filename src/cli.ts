@@ -131,7 +131,7 @@ function tailAction(action: string): string {
 }
 
 async function runAcps(rest: string[]) {
-	const { ACP_PROVIDERS } = await import("./harnesses/acp-catalog.ts");
+	const { ACP_PROVIDERS } = await import("./harness-catalog/acp-catalog.ts");
 	if (rest.length === 1 && rest[0] === "--list") {
 		const { which } = await import("./setup/files.ts");
 		if (style.enabled) {

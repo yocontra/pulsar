@@ -1,5 +1,7 @@
 export const PROTOCOL_VERSION = 1;
 
+export const FED_PROTOCOL: [number, number] = [1, 1];
+
 export type Harness = string;
 
 export const MAX_BLOCK_SECONDS = 1800;
@@ -232,4 +234,23 @@ export interface DeliveredMessage extends Message {
 		harness: Harness;
 		project: string | null;
 	};
+}
+
+export type Principal =
+	| { kind: "agent"; agentId: string }
+	| { kind: "terminal" }
+	| {
+			kind: "human";
+			login: string;
+			node: string;
+			nodeId?: string;
+			name?: string;
+			os?: string;
+			verified?: boolean;
+	  }
+	| { kind: "peer"; machineId: string; node: string };
+
+export interface ProviderDelivery {
+	threadId: string;
+	inputId: string;
 }

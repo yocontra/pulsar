@@ -1,4 +1,4 @@
-import { HARNESSES } from "../../../src/harnesses/catalog.ts";
+import { HARNESSES } from "../../../src/harness-catalog/catalog.ts";
 import { antigravity } from "./antigravity.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";

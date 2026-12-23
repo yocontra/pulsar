@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { splitAddress } from "../address.ts";
 import { KIMI_SESSION } from "../harnesses/kimi-state.ts";
 import { locatePiStyle } from "../harnesses/pi-sessions.ts";
 import type {
@@ -16,10 +17,8 @@ import type {
 	UsageTokens,
 } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
-import type { Principal } from "../service/caller.ts";
-import { splitAddress } from "../service/pool.ts";
 import type { Store } from "../store.ts";
-import type { Agent } from "../types.ts";
+import type { Agent, Principal } from "../types.ts";
 import { type AcpUsage, loadAcpUsage } from "./acp.ts";
 import { supportsAcpTurnUsage } from "./acp-turn.ts";
 import { cleanLimits, current, Limits } from "./limits.ts";

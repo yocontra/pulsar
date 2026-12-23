@@ -1,5 +1,10 @@
-import type { PoolDiagnostics } from "../federation/diagnostics.ts";
-import type { RemoteHosted } from "../federation/hosted.ts";
+import type { PoolDiagnostics } from "../diagnostics/pool.ts";
+import type {
+	HostedMachine,
+	HostedPage,
+	HostedProvider,
+	HostedTaskDetail,
+} from "../hosted/wire.ts";
 import type {
 	AgentRow,
 	Approval,
@@ -158,8 +163,7 @@ export interface PoolView extends ActingRelay {
 	readonly approvals: RemoteApprovals;
 	readonly queue?: RemoteQueue;
 	readonly usage?: PoolUsage;
-	readonly hosted?: Pick<RemoteHosted, "observe" | "detail"> &
-		Partial<Pick<RemoteHosted, "older">>;
+	readonly hosted?: RemoteHostedPort;
 	readonly diagnostics?: PoolDiagnostics;
 	readonly terminals?: RemoteTerminals;
 	sender(id: string, fromName: string): Agent | null;
@@ -265,40 +269,27 @@ export interface RemoteChanges {
 	): () => void;
 }
 
-export function isAddress(id: string): boolean {
-	return id.includes("/") && !isLocalSubagentId(id);
-}
+export {
+	isAddress,
+	isLocalSubagentId,
+	isRemote,
+	SUB_MARK,
+	splitAddress,
+	splitSubagentId,
+} from "../address.ts";
 
-export const SUB_MARK = "/sub:";
-
-export function splitSubagentId(
-	id: string,
-): { parentId: string; key: string } | null {
-	const at = id.lastIndexOf(SUB_MARK);
-	if (at <= 0) return null;
-	const key = id.slice(at + SUB_MARK.length);
-	if (!key || key.includes("/")) return null;
-	return { parentId: id.slice(0, at), key };
-}
-
-export function isLocalSubagentId(id: string): boolean {
-	const parts = splitSubagentId(id);
-	return Boolean(
-		parts && !parts.parentId.includes("/") && parts.parentId.includes(":"),
-	);
-}
-
-export function isRemote(agent: Agent): boolean {
-	return Boolean(agent.meta.machineId) && isAddress(agent.id);
-}
-
-export function splitAddress(
-	id: string,
-): { machineId: string; localId: string } | null {
-	if (isLocalSubagentId(id)) return null;
-	const slash = id.indexOf("/");
-	if (slash <= 0) return null;
-	return { machineId: id.slice(0, slash), localId: id.slice(slash + 1) };
+export interface RemoteHostedPort {
+	observe(as: Principal, fresh?: boolean): Promise<HostedMachine[]>;
+	detail(
+		provider: HostedProvider,
+		id: string,
+		machineId: string,
+		as: Principal,
+	): Promise<HostedTaskDetail>;
+	older?(
+		q: { provider: "codex" | "cursor"; machine: string; cursor: string },
+		as: Principal,
+	): Promise<HostedPage>;
 }
 
 export interface RemoteAttachments {

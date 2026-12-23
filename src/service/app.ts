@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
 import { agentAddr, parseAddress, selectAddr } from "../address.ts";
-import { FED_PROTOCOL } from "../federation/protocol.ts";
 import { driverFor } from "../harnesses/index.ts";
 import type {
 	AgentRow,
@@ -22,6 +21,7 @@ import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import {
 	type Agent,
+	FED_PROTOCOL,
 	isFolderGuess,
 	type Priority,
 	type Receipt,

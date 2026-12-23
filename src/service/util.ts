@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { HARNESSES } from "../harnesses/catalog.ts";
+import { HARNESSES } from "../harness-catalog/catalog.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
 import { OFFLINE_HELD_DETAIL, OFFLINE_INBOX_DETAIL } from "../receipt-label.ts";
 import type { QueuedDeliveryAction, Store } from "../store.ts";
@@ -81,19 +81,10 @@ export async function deliverToTargets(
 	];
 }
 
-export { defined } from "../util.ts";
+export { defined, safeJsonParse } from "../util.ts";
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
 	!!v && typeof v === "object" && !Array.isArray(v);
-
-export function safeJsonParse<T = unknown>(raw: unknown): T | null {
-	if (typeof raw !== "string" || !raw) return null;
-	try {
-		return JSON.parse(raw) as T;
-	} catch {
-		return null;
-	}
-}
 
 export const optStr = (v: unknown): string | undefined =>
 	typeof v === "string" ? v : undefined;
