@@ -8,7 +8,7 @@ import {
 	useState,
 } from "react";
 import type { HighlighterGeneric, ThemedToken } from "shiki";
-import { visible } from "../approval/visible.ts";
+import { visible } from "../lib/visible.ts";
 
 export const MarkHidden = createContext(false);
 

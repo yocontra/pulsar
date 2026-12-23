@@ -6,6 +6,7 @@ import {
 	request,
 	sessionReady,
 } from "../api/client.ts";
+import { skippedForSends } from "../api/prove-state.ts";
 import type {
 	AgentRow,
 	Hello,
@@ -16,7 +17,6 @@ import type {
 import { noteSent } from "../lib/sent.ts";
 import { signal } from "../lib/signals.ts";
 import { failure, hello } from "../lib/store.ts";
-import { skippedForSends } from "../prove/state.ts";
 import { keys } from "./keys.ts";
 import { queryClient } from "./runtime.ts";
 

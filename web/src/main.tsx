@@ -10,8 +10,10 @@ import {
 	registerSettingsSection,
 	registerSlot,
 } from "./lib/registry.tsx";
-import { boot } from "./lib/store.ts";
+import { boot, setDataLayer } from "./lib/store.ts";
 import { toast } from "./lib/toast.ts";
+
+setDataLayer(() => import("./data/bridge.ts"));
 
 const registry = {
 	registerCommand,

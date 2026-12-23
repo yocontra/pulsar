@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { ApiError } from "../api/client.ts";
 import type { SubagentRow } from "../api/types.ts";
-import { useAgent } from "../data/hooks.ts";
-import { messagesViaParent } from "./subagents.ts";
+import { messagesViaParent } from "../lib/subagents.ts";
+import { useAgent } from "./hooks.ts";
 
 const choices = new Map<string, boolean>();
 const listeners = new Set<() => void>();

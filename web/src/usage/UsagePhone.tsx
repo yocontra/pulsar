@@ -8,7 +8,7 @@ import {
 } from "../components/ui/skeleton.tsx";
 import { AgentAvatar, harnessName } from "../ds/index.ts";
 import Limits from "../features/limits/Limits.tsx";
-import { type ActionButton, showActions } from "../mobile/ui/actions.ts";
+import { type ActionButton, showActions } from "../lib/actions.ts";
 import { PageShell } from "../mobile/ui/PageShell.tsx";
 import { PhoneSegmented } from "../mobile/ui/SegmentedControl.tsx";
 import { SheetShell } from "../mobile/ui/SheetShell.tsx";

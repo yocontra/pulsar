@@ -6,14 +6,14 @@ import { focusPrompt } from "../approval/focus.ts";
 import { PromptInline } from "../approval/PromptInline.tsx";
 import { Composer } from "../components/Composer.tsx";
 import { kindWord, SubagentStateWord } from "../components/SubagentRows.tsx";
+import {
+	setChildMessageRoute,
+	useChildMessageRoute,
+} from "../data/child-message-route.ts";
 import { useNow } from "../data/clock.ts";
 import { useApprovalItem, useSubagent, useTranscript } from "../data/index.ts";
 import { AgentMark, Select } from "../ds/index.ts";
 import { agentColor } from "../lib/agent-color.ts";
-import {
-	setChildMessageRoute,
-	useChildMessageRoute,
-} from "../lib/child-message-route.ts";
 import { age } from "../lib/format.ts";
 import { Slot } from "../lib/registry.tsx";
 import { navigate, route } from "../lib/router.ts";

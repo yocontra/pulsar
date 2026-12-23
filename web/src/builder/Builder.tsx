@@ -19,7 +19,6 @@ import type {
 	SendRequest,
 	SendResult,
 } from "../api/types.ts";
-import { CloseX } from "../components/CloseX.tsx";
 import {
 	DeepLinkBanner,
 	PRIORITY_HINT,
@@ -41,6 +40,7 @@ import { Switch } from "../components/ui/switch.tsx";
 import { useReceipts } from "../data/hooks.ts";
 import { newClientId, sendMessage } from "../data/mutations.ts";
 import { AgentAvatar, apiErrorText, harnessName } from "../ds/index.ts";
+import { CloseX } from "../lib/CloseX.tsx";
 import { subscribeDeepLink } from "../lib/deeplink.ts";
 import {
 	num,

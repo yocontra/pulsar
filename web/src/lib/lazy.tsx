@@ -1,6 +1,6 @@
 import type { ComponentType, JSX } from "react";
 import { useEffect, useState } from "react";
-import { CloseX } from "../components/CloseX.tsx";
+import { CloseX } from "./CloseX.tsx";
 import { DESKTOP_LAYOUT } from "./layout.ts";
 import { lastLoadReport, reportLoad } from "./load-report.ts";
 import { offlineCopy, reachable, reloadApp } from "./reach.ts";

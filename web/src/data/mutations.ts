@@ -274,10 +274,9 @@ interface DecideVars {
 export async function decideConfirmed(
 	client: QueryClient,
 	vars: DecideVars,
-	sign?: typeof import("../approval/passkey.ts").signAndDecide,
+	sign?: typeof import("./passkey.ts").signAndDecide,
 ): Promise<DecideResponse> {
-	const signAndDecide =
-		sign ?? (await import("../approval/passkey.ts")).signAndDecide;
+	const signAndDecide = sign ?? (await import("./passkey.ts")).signAndDecide;
 	try {
 		const { requestId, decision, ...opts } = vars;
 		const r = await signAndDecide(requestId, decision, opts);
@@ -299,7 +298,7 @@ export async function decideConfirmed(
 
 export const decide = (
 	vars: DecideVars,
-	sign?: typeof import("../approval/passkey.ts").signAndDecide,
+	sign?: typeof import("./passkey.ts").signAndDecide,
 ) => decideConfirmed(queryClient, vars, sign);
 
 function useOptimisticRemove<T>(

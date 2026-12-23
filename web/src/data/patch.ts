@@ -7,7 +7,7 @@ import type {
 	TranscriptEvent,
 	TreeNode,
 } from "../api/types.ts";
-import { mergeHistory, mergeLive } from "../session/items.ts";
+import { mergeHistory, mergeLive } from "./items.ts";
 import { LOCAL_PREFIX, localBaseline, localHeld } from "./pending.ts";
 
 export type ListData<T> = Page<T>;

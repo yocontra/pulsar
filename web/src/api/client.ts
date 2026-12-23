@@ -1,15 +1,15 @@
 import type { ActingOp } from "../../../src/service/authorize.ts";
-import { sentence } from "../lib/format.ts";
-import { readStorage, removeStorage, writeStorage } from "../lib/storage.ts";
-import { shareToken } from "../prove/share.ts";
+import { readStorage, removeStorage, writeStorage } from "../base/storage.ts";
+import { sentence } from "../base/text.ts";
 import {
 	type ProveReason,
 	proveHuman,
 	proven,
 	skipProofForSends,
 	skippedForSends,
-} from "../prove/state.ts";
+} from "./prove-state.ts";
 import { readSseStream } from "./sse.ts";
+import { shareToken } from "./token-share.ts";
 import {
 	type AgentModes,
 	type AgentRow,

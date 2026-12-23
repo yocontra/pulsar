@@ -9,10 +9,10 @@ import {
 	EmptyState,
 	ErrorState,
 } from "../../ds/index.ts";
+import { showActions } from "../../lib/actions.ts";
 import { back, navigate } from "../../lib/router.ts";
 import { observer, signal } from "../../lib/signals.ts";
 import { showToast } from "../../lib/store.ts";
-import { showActions } from "../../mobile/ui/actions.ts";
 import { GroupedList } from "../../mobile/ui/GroupedList.tsx";
 import { LinkRow, NoteRow, ToggleRow } from "../../mobile/ui/rows.tsx";
 import {

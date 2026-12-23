@@ -4,11 +4,11 @@ import type {
 	MessageSearchResponse,
 	SubagentRow,
 } from "../api/types.ts";
-import type { Target } from "../components/Composer.tsx";
 import type { ComposerDraft } from "./composer-draft.ts";
 import { type Route, registerPageName } from "./hash.ts";
 import { lazy, PageWait } from "./lazy.tsx";
 import { observer, type Signal, signal } from "./signals.ts";
+import type { Target } from "./target.ts";
 
 interface Entry {
 	id: string;

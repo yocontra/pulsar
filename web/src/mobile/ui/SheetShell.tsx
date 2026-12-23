@@ -1,7 +1,7 @@
 import { ArrowLeftIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { createPortal } from "react-dom";
-import { CloseX } from "../../components/CloseX.tsx";
+import { CloseX } from "../../lib/CloseX.tsx";
 import { useEscapeDismiss } from "../../lib/use-dismiss.ts";
 import { useMedia } from "../../lib/use-media.ts";
 import { IonContent } from "../ionic.ts";
