@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { PulsarService } from "../service/index.ts";
 import { isAddress } from "../service/pool.ts";
+import { machineSilent } from "../service/queue.ts";
 import {
 	type AgentSort,
 	encodeCursor,
@@ -558,8 +559,8 @@ export class EventHub {
 						topic.remoteQueue = items;
 						topic.queuePartial = null;
 					},
-					(e: Error) => {
-						topic.queuePartial = `${agent.machine ?? "its machine"} did not answer: ${e.message}`;
+					() => {
+						topic.queuePartial = machineSilent(agent.machine).partial;
 					},
 				)
 				.finally(() => {
@@ -838,7 +839,9 @@ export class EventHub {
 				return whole("queue", {
 					agentId: b,
 					items: list,
-					...(topic.queuePartial ? { partial: topic.queuePartial } : {}),
+					...(topic.queuePartial
+						? { partial: topic.queuePartial, partialCode: "machine_silent" }
+						: {}),
 				});
 			}
 			case "subagents": {

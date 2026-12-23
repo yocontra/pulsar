@@ -229,7 +229,7 @@ function PreviewImpl({
 							</button>
 							{onRemove && page.items.length > 1 && (
 								<Btn
-									cls="d-btn ghost sm icon flex-none mr-1.5"
+									cls="ds-btn is-ghost is-sm is-icon flex-none mr-1.5"
 									aria-label={`Remove ${a.name} from this message`}
 									title="Remove from this message"
 									onClick={() => onRemove(a.id)}
@@ -244,7 +244,7 @@ function PreviewImpl({
 			{more > 0 &&
 				(onShowAll && page.total <= SHOW_ALL_MAX ? (
 					<Btn
-						cls={mobile ? "m-text-btn" : "d-btn sm mt-2"}
+						cls={mobile ? "m-text-btn" : "ds-btn is-sm mt-2"}
 						onClick={onShowAll}
 					>
 						Show all {num(page.total)} agents
@@ -341,7 +341,7 @@ function OverlappingEdits({
 									<div className="d-overlaps-actions">
 										{item.agents.map((a) => (
 											<a
-												className="d-btn sm"
+												className="ds-btn is-sm"
 												key={a.id}
 												href={hrefFor({
 													view: a.id.includes("/sub:") ? "subagent" : "agent",
@@ -353,7 +353,7 @@ function OverlappingEdits({
 											</a>
 										))}
 										<Btn
-											cls="d-btn sm"
+											cls="ds-btn is-sm"
 											onClick={() =>
 												navigate({
 													view: "ids",
@@ -458,14 +458,14 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 						</p>
 					</div>
 					<Btn
-						cls="d-btn ghost sm flex-none"
+						cls="ds-btn is-ghost is-sm flex-none"
 						title="Copy the filter text of this list, for a script or another agent"
 						onClick={() => void copyText(selector, "Copied the filter text")}
 					>
 						Copy filter
 					</Btn>
 					<Btn
-						cls="d-btn sm flex-none"
+						cls="ds-btn is-sm flex-none"
 						onClick={() => navigate({ view: "broadcast", selector })}
 						title="Choose who gets the message, and see who it reaches first"
 					>

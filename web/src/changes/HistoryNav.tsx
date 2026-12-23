@@ -13,7 +13,7 @@ export function HistoryNav({ id, next }: { id: string; next?: string | null }) {
 			{cursor && (
 				<button
 					type="button"
-					className="d-btn sm"
+					className="ds-btn is-sm"
 					onClick={() => navigate({ view: "changes", id })}
 				>
 					Latest edits
@@ -22,7 +22,7 @@ export function HistoryNav({ id, next }: { id: string; next?: string | null }) {
 			{next && next !== cursor && (
 				<button
 					type="button"
-					className="d-btn sm"
+					className="ds-btn is-sm"
 					onClick={() => navigate({ view: "changes", id, cursor: next })}
 				>
 					Earlier edits

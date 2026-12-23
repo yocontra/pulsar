@@ -5,7 +5,7 @@ import type {
 	QueueList,
 	QueueState,
 } from "../http/wire.ts";
-import { fail } from "../rpc.ts";
+import { fail, refuse } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent, Message, Receipt } from "../types.ts";
 import type { Acting } from "./acting.ts";
@@ -42,12 +42,28 @@ const WHY = {
 		"It's with the session already and lands when the current turn ends. Stop the turn to have it land now.",
 	providerOwns:
 		"The provider controls delivery of this message. It cannot be edited, withdrawn, or sent again from Pulsar.",
-	notMine: "Only your own messages can be edited",
-	noPush: "This agent can't take it now; it reads its inbox at its next turn",
-	gone: "The agent is offline",
-	offline: "Its machine is offline; it goes when the machine is back",
-	elsewhere: "It already reached another recipient",
+	notMine: "You can edit only your own messages.",
+	noPush:
+		"This agent cannot take it now. It reads the message at its next turn.",
+	gone: "The agent is offline.",
+	offline: "Its machine is offline. The message goes when the machine is back.",
+	elsewhere: "It already reached another recipient.",
+	left: "It already left for that machine.",
+	otherConversation: "The message waits for a different conversation.",
+	notWaiting: "It is no longer waiting for this agent.",
 } as const;
+
+// Why a message waits, by state, when its receipt gives no reason.
+const WAITS: Partial<Record<QueueState, string>> = {
+	held: "It is held until the agent can take it.",
+	retrying: "Pulsar will try to deliver it again.",
+};
+
+function sentence(text: string): string {
+	const t = text.trim();
+	const s = t.charAt(0).toUpperCase() + t.slice(1);
+	return /[.!?…]$/.test(s) ? s : `${s}.`;
+}
 
 export class Queue {
 	private readonly store: Store;
@@ -123,15 +139,21 @@ export class Queue {
 		const items = this.outbox(p, agent);
 		const remote = this.registry.pool?.queue;
 		if (!remote)
-			return { agentId: agent.id, items, partial: "no pool links here" };
-		try {
-			const home = await remote.list(agent.id, p);
-			return { agentId: agent.id, items: sortItems([...items, ...home]) };
-		} catch (e) {
 			return {
 				agentId: agent.id,
 				items,
-				partial: `${agent.machine ?? "its machine"} did not answer: ${(e as Error).message}`,
+				partial:
+					"Messages that wait on the agent's machine could not be loaded. This machine has no link to it.",
+				partialCode: "no_links",
+			};
+		try {
+			const home = await remote.list(agent.id, p);
+			return { agentId: agent.id, items: sortItems([...items, ...home]) };
+		} catch {
+			return {
+				agentId: agent.id,
+				items,
+				...machineSilent(agent.machine),
 			};
 		}
 	}
@@ -148,11 +170,11 @@ export class Queue {
 		if (action === "edit") checkBody(opts.body);
 		const parts = isRemote(agent) ? splitAddress(agent.id) : null;
 		if (parts && this.store.outboxIsSending(parts.machineId, messageId))
-			fail("conflict", "It already left for that machine");
+			refuse("conflict", WHY.left);
 		if (parts && this.inOutbox(parts.machineId, messageId, parts.localId)) {
 			const message = this.message(messageId);
 			if (isMine(p, message)) authorize(p, "send");
-			else if (action === "edit") fail("forbidden", WHY.notMine);
+			else if (action === "edit") refuse("forbidden", WHY.notMine);
 			else authorize(p, `queue.${action}`, agent.id);
 			return {
 				ok: true,
@@ -188,7 +210,7 @@ export class Queue {
 				this.store.setMessageBody(messageId, opts.body!.trim());
 			return { ok: true, receipt };
 		}
-		if (action === "edit") fail("forbidden", WHY.notMine);
+		if (action === "edit") refuse("forbidden", WHY.notMine);
 		const receipt = (await this.acting.run(
 			p,
 			`queue.${action}`,
@@ -211,9 +233,9 @@ export class Queue {
 			fail("not_found", `no agent ${agentId}`);
 		const message = this.message(req.messageId);
 		if (!isMine(user, message))
-			fail(
+			refuse(
 				"forbidden",
-				"someone else's message: prove you're human for this action",
+				"This is another person's message. Confirm it's you, then try again.",
 			);
 		if (req.action === "edit") checkBody(req.body);
 		authorize(user, "send");
@@ -321,19 +343,19 @@ export class Queue {
 		const message = this.message(messageId);
 		const current = this.store.receipt(messageId, agent.id);
 		if (this.router.activeHandoff(agentId, messageId))
-			fail("conflict", WHY.handed);
+			refuse("conflict", WHY.handed);
 		if (
 			!inConversation(agent, this.store.receiptResumeKey(messageId, agent.id))
 		)
-			fail("conflict", "The message is waiting for a different conversation");
+			refuse("conflict", WHY.otherConversation);
 		if (!current || !WAITING.has(current.state))
-			fail(
+			refuse(
 				"conflict",
 				current?.state === "sent"
 					? ownsSteering(current.via)
 						? WHY.providerOwns
 						: WHY.handed
-					: "It is no longer waiting for this agent",
+					: WHY.notWaiting,
 			);
 		this.audit(user, `queue.${action}`, agent.id, messageId);
 		switch (action) {
@@ -346,14 +368,17 @@ export class Queue {
 						Date.now(),
 					)
 				)
-					fail("conflict", "It is no longer waiting");
+					refuse("conflict", WHY.notWaiting);
 				const r = this.store.receipt(messageId, agent.id);
 				if (r) this.deliveries.settle(messageId, r);
 				return r;
 			}
 			case "promote": {
 				if (!this.canPromote(agent))
-					fail("unsupported", agent.status === "gone" ? WHY.gone : WHY.noPush);
+					refuse(
+						"unsupported",
+						agent.status === "gone" ? WHY.gone : WHY.noPush,
+					);
 				const sender = this.registry.senderOf(message);
 				const attempt = current.attempt ?? 1;
 				const push: PushMessage = {
@@ -371,8 +396,8 @@ export class Queue {
 				return r;
 			}
 			case "edit": {
-				if (!isMine(user, message)) fail("forbidden", WHY.notMine);
-				if (!this.editable(message)) fail("conflict", WHY.elsewhere);
+				if (!isMine(user, message)) refuse("forbidden", WHY.notMine);
+				if (!this.editable(message)) refuse("conflict", WHY.elsewhere);
 				this.store.setMessageBody(messageId, opts.body!.trim());
 				if (!opts.verified) this.registry.unverifyMessage(messageId);
 				return this.store.receipt(messageId, agent.id);
@@ -398,7 +423,7 @@ export class Queue {
 						parts.localId,
 					)
 				)
-					fail("conflict", "It already left for that machine");
+					refuse("conflict", WHY.left);
 				const r: Receipt = {
 					messageId: message.id,
 					agentId: agent.id,
@@ -414,12 +439,12 @@ export class Queue {
 			}
 			case "promote": {
 				const link = this.registry.pool?.machine(parts.machineId)?.link;
-				if (link !== "tailnet") fail("unreachable", WHY.offline);
+				if (link !== "tailnet") refuse("unreachable", WHY.offline);
 				this.registry.pool?.queue?.wake(parts.machineId);
 				return this.store.receipt(message.id, agent.id);
 			}
 			case "edit": {
-				if (!this.editable(message)) fail("conflict", WHY.elsewhere);
+				if (!this.editable(message)) refuse("conflict", WHY.elsewhere);
 				this.store.setMessageBody(message.id, body!.trim());
 				if (!(user.kind === "human" && user.verified === true))
 					this.registry.unverifyMessage(message.id);
@@ -507,7 +532,9 @@ export class Queue {
 					: message.priority,
 			createdAt: message.createdAt,
 			state: o.state,
-			detail: receipt.detail,
+			detail: receipt.detail
+				? sentence(receipt.detail)
+				: (WAITS[o.state] ?? null),
 			attempt: receipt.attempt ?? 1,
 			dueAt: o.dueAt,
 			where: o.where,
@@ -539,6 +566,16 @@ export class Queue {
 	}
 }
 
+/** The `partial` fields of a queue list when the agent's machine is silent. */
+export function machineSilent(
+	machine?: string | null,
+): Required<Pick<QueueList, "partial" | "partialCode">> {
+	return {
+		partial: `Messages that wait on ${machine ?? "the agent's machine"} could not be loaded. The machine did not answer.`,
+		partialCode: "machine_silent",
+	};
+}
+
 export function isMine(p: Principal, m: Pick<Message, "fromId">): boolean {
 	if (p.kind !== "human") return false;
 	const id = `user:${p.login}`;
@@ -558,9 +595,12 @@ function messageIdOf(params: unknown): string {
 
 function checkBody(body: unknown): asserts body is string {
 	if (typeof body !== "string" || !body.trim())
-		fail("bad_request", "`body` is empty");
+		refuse("bad_request", "The message is empty.");
 	if (body.trim().length > LIMITS.maxBody)
-		fail("too_large", `body is over ${LIMITS.maxBody} characters`);
+		refuse(
+			"too_large",
+			`The message is longer than ${LIMITS.maxBody} characters.`,
+		);
 }
 
 function operatorName(p: Principal): string {

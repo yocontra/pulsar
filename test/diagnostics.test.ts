@@ -167,8 +167,8 @@ describe("redaction", () => {
 		).toEqual({
 			group: "daemon",
 			level: "bad",
-			text: "daemon: ~/x token=[redacted]",
-			fix: "chmod 600 ~/.ssh/id",
+			text: "Daemon: ~/x token=[redacted].",
+			fix: "Run `chmod 600 ~/.ssh/id`.",
 		});
 	});
 });
@@ -216,7 +216,7 @@ describe("clean reports, version skew & daemon runner", () => {
 			cleanLocalDiagnostics("nope"),
 		]).toEqual([
 			[
-				["mesh", "bad", 2],
+				["mesh", "bad", 3],
 				["other", "ok", 500],
 			],
 			null,
@@ -272,7 +272,7 @@ describe("clean reports, version skew & daemon runner", () => {
 		expect([runs, ra === rb, ra.checks[0]!.text]).toEqual([
 			1,
 			true,
-			"node binary ~/n is missing",
+			"Node binary ~/n is missing.",
 		]);
 		expect(ra).toMatchObject({
 			version: VERSION,

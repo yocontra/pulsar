@@ -1,6 +1,11 @@
 import { ArrowUpRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { ErrorState, SkeletonGroup, SkeletonText } from "../ds/index.ts";
+import {
+	ErrorState,
+	SkeletonGroup,
+	SkeletonText,
+	Switch,
+} from "../ds/index.ts";
 
 // The one set of parts for a Settings section on the desktop. Phone sections
 // use the grouped-list rows in src/mobile/ui/rows.tsx.
@@ -93,17 +98,13 @@ export function SetSwitch({
 	describedBy?: string;
 }) {
 	return (
-		<input
-			type="checkbox"
-			role="switch"
-			className="d-switch"
-			aria-label={label}
-			aria-checked={checked}
+		<Switch
+			label={label}
 			aria-describedby={describedBy}
 			checked={checked}
 			disabled={disabled}
 			data-setting={setting}
-			onChange={(e) => onChange(e.currentTarget.checked)}
+			onChange={onChange}
 		/>
 	);
 }

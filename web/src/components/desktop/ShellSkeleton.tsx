@@ -37,10 +37,10 @@ export function ShellSkeleton({ view = "home" }: { view?: Route["view"] }) {
 						.map((e) => (
 							<span
 								key={e.id}
-								className="d-btn ghost sm icon invisible d-skel-slot"
+								className="ds-btn is-ghost is-sm is-icon invisible d-skel-slot"
 							/>
 						))}
-					<span className="d-btn ghost sm icon invisible d-skel-slot" />
+					<span className="ds-btn is-ghost is-sm is-icon invisible d-skel-slot" />
 				</header>
 				<nav className="d-nav">
 					<span className="d-nav-item">
@@ -101,11 +101,11 @@ export function ShellSkeleton({ view = "home" }: { view?: Route["view"] }) {
 						Connecting…
 					</span>
 					<span className="spacer" />
-					<span className="d-btn ghost sm prove-nav">
+					<span className="ds-btn is-ghost is-sm prove-nav">
 						<ShieldAlertIcon />
 						Confirm it's you
 					</span>
-					<span className="d-btn ghost sm icon invisible d-skel-slot" />
+					<span className="ds-btn is-ghost is-sm is-icon invisible d-skel-slot" />
 				</footer>
 			</aside>
 			<main className="d-main" aria-hidden="true">

@@ -291,7 +291,7 @@ function DesktopSessionHeaderImpl({
 						<HeaderSlot agent={agent} part="row" narrow={narrow} />
 						<Btn
 							ref={details.button}
-							cls={`d-btn sm d-sh-details-btn${details.open ? " is-active" : ""}`}
+							cls={`ds-btn is-sm d-sh-details-btn${details.open ? " is-active" : ""}`}
 							aria-expanded={details.open}
 							aria-controls={detailsId}
 							title="Details: issue, changes, context and cost"
@@ -302,12 +302,16 @@ function DesktopSessionHeaderImpl({
 						</Btn>
 						{showPaneTools && !narrow && (
 							<>
-								<Btn cls="d-btn sm" title="Open in split pane" onClick={split}>
+								<Btn
+									cls="ds-btn is-sm"
+									title="Open in split pane"
+									onClick={split}
+								>
 									<Columns2Icon aria-hidden="true" />
 									<span className="d-btn-label">Split</span>
 								</Btn>
 								<Btn
-									cls={`d-btn sm${termOpen ? " is-active" : ""}`}
+									cls={`ds-btn is-sm${termOpen ? " is-active" : ""}`}
 									aria-pressed={termOpen}
 									title={terminalTitle}
 									onClick={(e) => toggleTerminal(e.currentTarget)}
@@ -321,7 +325,7 @@ function DesktopSessionHeaderImpl({
 					{(!agent.archived || agent.softArchived) && !isSub && (
 						<DropdownMenu.Root modal={false}>
 							<DropdownMenu.Trigger
-								className="d-btn sm"
+								className="ds-btn is-sm"
 								aria-label="More actions"
 								title="More actions"
 							>
@@ -433,7 +437,7 @@ function DesktopSessionHeaderImpl({
 					)}
 					{canStop && (
 						<Btn
-							cls="d-btn sm d-stop"
+							cls="ds-btn is-sm d-stop"
 							onClick={() => setConfirmId(agent.id)}
 							title={withKeys("Stop the current turn", ["mod", "."])}
 						>

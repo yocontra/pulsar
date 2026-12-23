@@ -234,7 +234,7 @@
 				color: var(--ds-danger-text);
 			}
 		}
-		background: var(--ds-needs-soft);
+		background: var(--ds-caution-soft);
 		color: var(--ds-text-2);
 		border-radius: var(--ds-radius-lg);
 		padding: 12px 14px;
@@ -555,7 +555,7 @@
 			@apply text-[var(--ds-text)] bg-[var(--ds-surface-3)];
 		}
 		&:is(.k-edit, .k-write, .k-patch) .ds-tool-icon {
-			@apply text-[var(--ds-accent-text)] bg-[var(--ds-accent-soft)];
+			@apply text-[var(--ds-link)] bg-[var(--ds-primary-soft)];
 		}
 		&:is(.k-search, .k-websearch, .k-fetch, .k-list) .ds-tool-icon {
 			@apply text-[var(--ds-busy-text)] bg-[var(--ds-busy-soft)];
@@ -581,10 +581,10 @@
 		}
 		&.is-denied {
 			.ds-tool-icon {
-				@apply text-[var(--ds-needs-text)] bg-[var(--ds-needs-soft)];
+				@apply text-[var(--ds-caution-text)] bg-[var(--ds-caution-soft)];
 			}
 			.ds-tool-sum {
-				color: var(--ds-needs-text);
+				color: var(--ds-caution-text);
 			}
 		}
 		&.is-stopped .ds-tool-icon {
@@ -1601,8 +1601,8 @@
 	.k-mcp {
 		.ds-tool-icon,
 		.mcp-provider {
-			color: var(--ds-accent-text);
-			background: var(--ds-accent-soft);
+			color: var(--ds-peer-text);
+			background: var(--ds-peer-soft);
 		}
 		.ds-tool-meta {
 			flex-shrink: 0;

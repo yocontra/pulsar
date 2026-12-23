@@ -59,10 +59,18 @@ export function Progress({
 				<span>
 					Step {phase.index + 1} of {phase.total}
 				</span>
-				<button type="button" className="d-btn sm primary" onClick={run.resume}>
+				<button
+					type="button"
+					className="ds-btn is-sm is-primary"
+					onClick={run.resume}
+				>
 					Confirm {run.stepName[phase.step]}
 				</button>
-				<button type="button" className="d-btn sm ghost" onClick={run.cancel}>
+				<button
+					type="button"
+					className="ds-btn is-sm is-ghost"
+					onClick={run.cancel}
+				>
 					Stop
 				</button>
 			</div>

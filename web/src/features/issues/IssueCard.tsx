@@ -273,7 +273,7 @@ export function IssueCard({
 				{can("launch") && (
 					<button
 						type="button"
-						className={mobile ? "m-btn tinted" : "d-btn sm"}
+						className={mobile ? "m-btn tinted" : "ds-btn is-sm"}
 						onClick={() => {
 							onClose?.();
 							openDraft({

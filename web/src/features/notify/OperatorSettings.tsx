@@ -7,7 +7,7 @@ import {
 import { api } from "../../api/client.ts";
 import type { PushSettingsRequest } from "../../api/types.ts";
 import { live, queryClient } from "../../data/runtime.ts";
-import { apiErrorText, ErrorState, Select } from "../../ds/index.ts";
+import { apiErrorText, ErrorState, Select, Switch } from "../../ds/index.ts";
 import { SetSubhead } from "../../settings/kit.tsx";
 import {
 	type DevicePush,
@@ -100,14 +100,7 @@ export function OperatorSettings() {
 	const toggle = (label: string, on: boolean, set: (on: boolean) => void) => (
 		<label className={row}>
 			<span className={name}>{label}</span>
-			<input
-				type="checkbox"
-				role="switch"
-				className="d-switch"
-				aria-checked={on}
-				checked={on}
-				onChange={(e) => set(e.target.checked)}
-			/>
+			<Switch checked={on} onChange={set} />
 		</label>
 	);
 	return (

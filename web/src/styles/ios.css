@@ -383,7 +383,7 @@
 	}
 
 	.session.mobile .banner.warn {
-		background: var(--m-orange-soft);
+		background: var(--ds-caution-soft);
 	}
 
 	.session.mobile .banner.error {
@@ -507,8 +507,8 @@
 	}
 
 	.m-prio-btn.p-urgent {
-		color: var(--m-orange-text);
-		background: var(--m-orange-soft);
+		color: var(--ds-link);
+		background: var(--ds-primary-soft);
 	}
 
 	.m-prio-btn.p-fyi {
@@ -1198,14 +1198,22 @@
 				calc(var(--m-gutter) + var(--sal));
 			padding: 10px 14px;
 			border-radius: 12px;
-			background: var(--m-orange-soft);
-			color: var(--m-orange-text);
+			background: var(--ds-caution-soft);
+			color: var(--ds-caution-text);
 			font-size: 0.882rem;
 		}
 
 		.m-scope .scope-toggle {
 			margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
 				calc(var(--m-gutter) + var(--sal));
+			/* The margins come on top of the control's 100% limit. */
+			max-width: calc(
+				100% -
+				2 *
+				var(--m-gutter) -
+				var(--sar, 0px) -
+				var(--sal, 0px)
+			);
 		}
 
 		/* The selector reads as the section header of the recipients. */
@@ -1306,7 +1314,7 @@
 		}
 
 		.m-scope .preview-list .wake.w-queued {
-			color: var(--m-orange-text);
+			color: var(--m-label-2);
 		}
 
 		.m-scope .preview-list .wake.w-refuses {

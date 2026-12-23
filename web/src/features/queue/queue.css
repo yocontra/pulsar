@@ -17,7 +17,7 @@
 		@apply flex-none w-3.5 h-3.5 text-[var(--ds-text-3)];
 	}
 }
-:is(.q-head, .q-btn):focus-visible {
+.q-head:focus-visible {
 	outline: 2px solid var(--ds-focus);
 	outline-offset: 1px;
 }
@@ -75,27 +75,6 @@
 	@apply flex flex-wrap justify-end gap-1 col-start-2;
 	grid-row: 1 / span 2;
 }
-.q-btn {
-	@apply h-[26px] py-0 px-2 cursor-pointer;
-	border: 1px solid var(--ds-control-border, var(--ds-border));
-	border-radius: var(--ds-radius-sm, 6px);
-	background: var(--ds-control, var(--ds-surface));
-	color: var(--ds-text);
-	font: inherit;
-	font-size: var(--ds-text-caption, 12px);
-	&:hover:not(:disabled) {
-		background: var(--ds-control-hover, var(--ds-surface-hover));
-	}
-	&:disabled {
-		@apply opacity-50 cursor-not-allowed;
-	}
-	&.is-danger {
-		color: var(--ds-danger-text);
-	}
-	&.is-primary {
-		@apply border-transparent bg-[var(--ds-primary)] text-[var(--ds-on-primary)];
-	}
-}
 .q-edit {
 	@apply flex flex-col gap-1.5;
 	grid-column: 1 / span 2;
@@ -113,11 +92,6 @@
 	}
 	.q-body summary {
 		@apply flex items-center;
-	}
-	.q-btn {
-		@apply h-auto py-0 px-3;
-		min-height: var(--ds-hit);
-		font-size: var(--ds-text-footnote);
 	}
 	.q-row {
 		@apply grid-cols-1;
@@ -151,8 +125,7 @@
 		}
 	}
 	@media (pointer: coarse) {
-		.q-head,
-		.q-btn {
+		.q-head {
 			min-height: 44px;
 		}
 		.q-row > div:last-child {

@@ -31,7 +31,7 @@ import { observer } from "../lib/signals.ts";
 import { can, hello, showToast } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
-import { resolveSection, settingsGroups } from "./groups.ts";
+import { resolveSection, settingsGroups, splitSection } from "./groups.ts";
 import {
 	LeaveButton,
 	SetCard,
@@ -133,7 +133,8 @@ function SettingsImpl({
 		...extra.map((x) => [`set-x-${x.id}`, x.title] as const),
 	];
 	const [local, setLocal] = useState<string | undefined>(undefined);
-	const wanted = onSection ? section : local;
+	// A link to a phone page under a section opens the section.
+	const wanted = splitSection(onSection ? section : local).base;
 	const found = resolveSection(
 		wanted,
 		shown.map(([id]) => id.slice(4)),
@@ -141,6 +142,26 @@ function SettingsImpl({
 	const active = `set-${found ?? "general"}`;
 	const title = (id: string) => shown.find(([x]) => x === id)?.[1] ?? "";
 	const pane = useRef<HTMLDivElement>(null);
+	// The nav shows a fade at its end only while more sections are below.
+	const nav = useRef<HTMLElement>(null);
+	const [navMore, setNavMore] = useState(false);
+	const navCount = shown.length;
+	// `navCount`: measure again when the list changes.
+	useEffect(() => {
+		const el = nav.current;
+		if (!el) return;
+		const check = () =>
+			setNavMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+		check();
+		el.addEventListener("scroll", check, { passive: true });
+		const ro =
+			typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+		ro?.observe(el);
+		return () => {
+			el.removeEventListener("scroll", check);
+			ro?.disconnect();
+		};
+	}, [navCount]);
 	useEffect(() => {
 		pane.current?.scrollTo(0, 0);
 	}, [active]);
@@ -191,6 +212,7 @@ function SettingsImpl({
 			<nav
 				className="w-[200px] overflow-y-auto flex-none py-4 px-2 bg-[var(--d-side)] border-r border-[var(--d-line)] flex flex-col gap-px [--d-fg-3:color-mix(in_srgb,var(--ds-text-3)_65%,var(--ds-text-2))] [&_.d-nav-item[aria-current='true']]:bg-[var(--d-active)] [&_.d-nav-item[aria-current='true']]:text-[var(--d-fg)]"
 				aria-label="Settings sections"
+				ref={nav}
 			>
 				<p className="mt-0 mb-2 py-1 px-2.5 text-[15px] font-[650]">Settings</p>
 				{settingsGroups(shown, ([id]) => id.slice(4)).map((group) => (
@@ -211,7 +233,7 @@ function SettingsImpl({
 				{/* Shows that the list goes on when it is taller than the dialog. */}
 				<div
 					aria-hidden="true"
-					className="pointer-events-none sticky bottom-0 -mt-6 h-6 flex-none bg-gradient-to-t from-[var(--d-side)] to-transparent"
+					className={`pointer-events-none sticky -bottom-4 -mt-8 h-8 flex-none bg-gradient-to-t from-[var(--d-side)] to-transparent transition-opacity motion-reduce:transition-none${navMore ? "" : " opacity-0"}`}
 				/>
 			</nav>
 			<div className="flex-1 min-w-0 flex flex-col">

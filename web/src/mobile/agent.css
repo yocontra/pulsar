@@ -173,8 +173,8 @@ html[data-vv] .p-agent .session.mobile:has(.m-composer textarea:focus) {
 	opacity: 1;
 }
 :is(.p-agent, .p-ids-dock) .m-composer .m-prio-btn.p-urgent {
-	background: var(--ds-needs-soft);
-	color: var(--ds-needs-text);
+	background: var(--ds-primary-soft);
+	color: var(--ds-link);
 }
 :is(.p-agent, .p-ids-dock) .m-composer .m-send {
 	/* Reserve the last 44px of the field for Send, clear of the mic. */
@@ -197,6 +197,46 @@ html[data-vv] .p-agent .session.mobile:has(.m-composer textarea:focus) {
 	content: "";
 	position: absolute;
 	inset: -7px 0;
+}
+/* The option row (mode, model, delivery). A value is cut only when the row
+   is full: the model chip has no fixed limit here. At Larger Text the row
+   wraps before it cuts a value. A row with room (landscape, a wide phone)
+   also shows each option's name; a 390 px row has no room for the names. */
+.m-composer .m-opts {
+	container: m-opts / inline-size;
+}
+:is(.p-agent, .p-ids-dock) .m-composer .m-opts {
+	/* One chip line (32 px + 5 px) and the row's bottom padding. WebKit lays
+	   the row out once before a new chip has a box (it needs the row's width
+	   for the container query): without this the composer gets shorter for a
+	   moment and the conversation leaves its end. */
+	min-height: calc(37px + 0.375rem);
+}
+.m-composer .lp-v-model {
+	max-width: 100%;
+}
+html[data-text-size="large"] .m-composer .m-opts {
+	flex-wrap: wrap;
+}
+html[data-text-size="large"] .m-composer .composer-chip {
+	max-width: 100%;
+}
+@container m-opts (min-width: 27rem) {
+	.m-composer .mode-chip[aria-label^="Mode:"]::before {
+		content: "Mode";
+	}
+	.m-composer .lp-v-model > .composer-chip::before {
+		content: "Model";
+	}
+	.m-composer .composer-chip[data-opt]::before {
+		content: attr(data-opt);
+	}
+	.m-composer .composer-chip::before {
+		flex: none;
+		margin-inline-end: 4px;
+		font-weight: 400;
+		color: var(--ds-text-3);
+	}
 }
 html.md :is(.p-agent, .p-ids-dock) .m-composer {
 	border-radius: 24px;

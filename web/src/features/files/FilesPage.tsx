@@ -11,14 +11,21 @@ import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { FileContent, FileEntry, FileTree } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
+import { STATUS_LABEL } from "../../changes/model.ts";
 import { FilterSkeleton, useListFilter } from "../../components/ListFilter.tsx";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Btn } from "../../components/ui/kit.tsx";
+import {
+	Skeleton,
+	SkeletonGroup,
+	SkeletonText,
+} from "../../components/ui/skeleton.tsx";
 import { queryClient, useLiveEvent } from "../../data/hooks.ts";
 import { useAgent, useSubagent } from "../../data/index.ts";
 import { EmptyState, ErrorState, PageHeader } from "../../ds/index.ts";
 import { humanSize as formatBytes } from "../../lib/attachments.ts";
 import { fileRoute } from "../../lib/file-links.ts";
+import { plural } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { backBy, navigate, stack } from "../../lib/router.ts";
 import { findAgent } from "../../lib/store.ts";
@@ -27,6 +34,13 @@ import { DocumentCard } from "../../session/media.tsx";
 import { useGitStatus } from "../git/run.ts";
 import { FileReader } from "./FileReader.tsx";
 import { moveFileFocus } from "./file-keys.ts";
+import {
+	type ChangeMark,
+	changeMarks,
+	repoLead,
+	truncatedNote,
+	typeLabel,
+} from "./folder-rows.ts";
 import "./files.css";
 
 const POLL_MS = 30_000;
@@ -95,16 +109,18 @@ export type FileWorkspace = {
 	canReadChanges?: boolean;
 };
 
+const canReadChanges = (agentId: string, agent: FileWorkspace | undefined) =>
+	!!agent &&
+	!agent.archived &&
+	(!agentId.includes("/sub:") || !!agent.canReadChanges);
+
 export function useChangedFile(
 	agentId: string,
 	agent: FileWorkspace | undefined,
 	content: FileContent | undefined,
 ) {
 	const repoPath = content?.available ? content.repoPath : null;
-	const canRead =
-		agent &&
-		!agent.archived &&
-		(!agentId.includes("/sub:") || agent.canReadChanges);
+	const canRead = canReadChanges(agentId, agent);
 	const changes = useChangesPeek(repoPath && canRead ? agentId : "").data;
 	return repoPath &&
 		changes?.available &&
@@ -263,11 +279,14 @@ export function FolderPlaceholder({
 	error,
 	onRetry,
 	tree,
+	changesCol,
 }: {
 	isError: boolean;
 	error?: unknown;
 	onRetry?: () => unknown;
 	tree: FileTree | undefined;
+	/** The Changes column is likely: the placeholder table shows it too. */
+	changesCol?: boolean;
 }) {
 	if (isError && !tree)
 		return (
@@ -277,11 +296,42 @@ export function FolderPlaceholder({
 		return (
 			<>
 				<FilterSkeleton />
-				<ContentSkeleton
-					layout="rows"
-					rowClass="fv-row"
+				<SkeletonGroup
 					label="Loading folder"
-				/>
+					className="pointer-events-none overflow-hidden"
+				>
+					{/* The table of FolderList, so the rows do not move on load. */}
+					<table className="fv-table" aria-hidden="true">
+						<colgroup>
+							<col />
+							<col className="fv-col-type" />
+							{changesCol && <col className="fv-col-changes" />}
+						</colgroup>
+						<thead>
+							<tr>
+								<th>Name</th>
+								<th>Type</th>
+								{changesCol && <th>Changes</th>}
+							</tr>
+						</thead>
+						<tbody>
+							{([6, 4, 7, 5, 3, 8] as const).map((w) => (
+								<tr key={w}>
+									<td>
+										<div className="fv-row">
+											<Skeleton className="size-[15px] shrink-0" />
+											<span className="min-w-0 flex-1">
+												<SkeletonText w={w} />
+											</span>
+										</div>
+									</td>
+									<td />
+									{changesCol && <td />}
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</SkeletonGroup>
 			</>
 		);
 	if (!tree.available)
@@ -299,9 +349,44 @@ export function FolderPlaceholder({
 	return null;
 }
 
-function FolderList({ agentId, path, replace }: NavP) {
+function ChangeCell({
+	mark,
+	exact,
+}: {
+	mark: ChangeMark | undefined;
+	exact: boolean;
+}) {
+	if (!mark) return null;
+	// A long change list is cut short, so a folder's count could be too low.
+	if (mark.kind === "dir")
+		return <>{exact ? plural(mark.count, "changed file") : "Has changes"}</>;
+	return (
+		<span
+			className={
+				mark.status === "conflicted" ? "text-[var(--ds-danger-text)]" : ""
+			}
+		>
+			{STATUS_LABEL[mark.status]}
+		</span>
+	);
+}
+
+function FolderList({
+	agentId,
+	agent,
+	path,
+	replace,
+}: NavP & { agent: FileWorkspace | undefined }) {
 	const q = useTree(agentId, path);
 	const t = q.data;
+	const readsChanges = canReadChanges(agentId, agent);
+	const changes = useChangesPeek(readsChanges ? agentId : "").data;
+	// Null: no repository, or the agent's folder is outside it. No column then.
+	const lead = changes?.available ? repoLead(changes.root, agent?.cwd) : null;
+	const marks =
+		lead === null || !t || !changes
+			? null
+			: changeMarks(t.entries, changes.files, lead);
 	const { field, matches } = useListFilter(
 		t?.entries ?? [],
 		"Filter this folder",
@@ -312,6 +397,7 @@ function FolderList({ agentId, path, replace }: NavP) {
 		error: q.error,
 		onRetry: () => q.refetch(),
 		tree: t,
+		changesCol: readsChanges && changes?.available !== false,
 	});
 	if (empty || !t) return empty;
 	return (
@@ -320,27 +406,62 @@ function FolderList({ agentId, path, replace }: NavP) {
 			{!matches.length && (
 				<p className="ds-muted text-center">No matching files</p>
 			)}
-			<ul
-				className="list-none m-0 p-0"
-				aria-label="Files"
-				onKeyDown={(e) => moveFileFocus(e, ".fv-row")}
-			>
-				{matches.map((e) => (
-					<li key={e.path}>
-						<Btn
-							cls="fv-row"
-							onClick={() => navigate(fileRoute(agentId, e.path), { replace })}
-						>
-							<EntryIcon e={e} />
-							<span className="ds-ellipsis min-w-0">{e.name}</span>
-							<SecretMark e={e} />
-						</Btn>
-					</li>
-				))}
-			</ul>
+			{matches.length > 0 && (
+				<table
+					className="fv-table"
+					aria-label="Files"
+					onKeyDown={(e) => moveFileFocus(e, ".fv-row")}
+				>
+					<colgroup>
+						<col />
+						<col className="fv-col-type" />
+						{marks && <col className="fv-col-changes" />}
+					</colgroup>
+					<thead>
+						<tr>
+							<th scope="col">Name</th>
+							<th scope="col">Type</th>
+							{marks && <th scope="col">Changes</th>}
+						</tr>
+					</thead>
+					<tbody>
+						{matches.map((e) => {
+							const open = () =>
+								navigate(fileRoute(agentId, e.path), { replace });
+							return (
+								// The name button is the control; a click on the rest of
+								// the row is a shortcut for the mouse.
+								<tr
+									key={e.path}
+									onClick={(ev) => {
+										if (!(ev.target as HTMLElement).closest("button")) open();
+									}}
+								>
+									<td>
+										<Btn cls="fv-row" onClick={open}>
+											<EntryIcon e={e} />
+											<span className="ds-ellipsis min-w-0">{e.name}</span>
+											<SecretMark e={e} />
+										</Btn>
+									</td>
+									<td>{typeLabel(e)}</td>
+									{marks && (
+										<td>
+											<ChangeCell
+												mark={marks.get(e.path)}
+												exact={!changes?.truncated}
+											/>
+										</td>
+									)}
+								</tr>
+							);
+						})}
+					</tbody>
+				</table>
+			)}
 			{t.truncated && (
-				<p className="ds-muted p-4 m-0">
-					Showing the first {t.entries.length} entries.
+				<p className="ds-muted py-3 px-2 m-0" role="note">
+					{truncatedNote(t.entries.length)}
 				</p>
 			)}
 		</>
@@ -607,7 +728,7 @@ export function FilesDesktop(props: PageProps) {
 		useTarget(props);
 	const row = findAgent(agentId.split("/sub:")[0] ?? agentId);
 	const who = (agent as { name?: string } | undefined)?.name ?? row?.name;
-	const owner = [who, row?.machineId].filter(Boolean).join(" on ");
+	const owner = [who, row?.machine].filter(Boolean).join(" on ");
 	return (
 		<main
 			className="fv flex flex-col min-h-0 flex-1 h-full text-[var(--ds-text)] font-sans [&_.ds-code-line]:scroll-my-24"
@@ -648,7 +769,13 @@ export function FilesDesktop(props: PageProps) {
 					aria-label={isDir ? "Folder" : "File"}
 				>
 					{isDir ? (
-						<FolderList key={path} agentId={agentId} path={path} replace />
+						<FolderList
+							key={path}
+							agentId={agentId}
+							agent={agent}
+							path={path}
+							replace
+						/>
 					) : (
 						<FileBody
 							agentId={agentId}

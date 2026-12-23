@@ -31,7 +31,7 @@ function DesktopItemImpl() {
 	return (
 		<button
 			type="button"
-			className={`d-btn ghost sm prove-nav${s.ok ? " ok" : ""}`}
+			className={`ds-btn is-ghost is-sm prove-nav${s.ok ? " ok" : ""}`}
 			title={s.text}
 			aria-label={`${PROVE_TITLE}: ${s.text}`}
 			onClick={() => void proveHuman("manual")}

@@ -31,10 +31,11 @@ import {
 	CONFIRM_ABOVE,
 	GROUP_ROWS,
 	MORE_ROWS,
+	runInChunks,
 	SOLO_ROWS,
-	saveInChunks,
 } from "./bulk.ts";
 import { catchUpRoute, openReview, saveRead } from "./navigation.ts";
+import { readDone } from "./read.ts";
 import { TurnReview } from "./TurnReview.tsx";
 
 export const CATCHUP_PAGE =
@@ -100,15 +101,16 @@ export const Feed = observer(function Feed({
 
 	async function mark(item: CatchUpItem) {
 		try {
-			await saveRead(item);
+			const done = await saveRead(item);
 			setRetryItems([]);
 			await query.refetch();
+			readDone([done]);
 		} catch {
 			setRetryItems([item]);
 		}
 	}
 
-	// "Read" cannot be reversed on the server, so a large batch asks first.
+	// A large batch asks first; after it, a toast offers Undo.
 	async function markBatch(items: CatchUpItem[], ask = true) {
 		if (!items.length || bulkBusy) return;
 		if (
@@ -116,20 +118,24 @@ export const Feed = observer(function Feed({
 			items.length > CONFIRM_ABOVE &&
 			!(await confirmAction({
 				title: `Mark ${num(items.length)} updates read?`,
-				body: "You cannot undo this.",
+				body: "You can undo this right after.",
 				confirmLabel: "Mark read",
 			}))
 		)
 			return;
 		setBulkBusy(true);
 		try {
-			const failed = await saveInChunks(items, saveRead, (done, total) =>
-				setProgress(
-					total > CHUNK ? `Marking ${num(done)} of ${num(total)}…` : "",
-				),
+			const { done, failed } = await runInChunks(
+				items,
+				saveRead,
+				(done, total) =>
+					setProgress(
+						total > CHUNK ? `Marking ${num(done)} of ${num(total)}…` : "",
+					),
 			);
 			setRetryItems(failed);
 			await query.refetch();
+			readDone(done);
 		} finally {
 			setProgress("");
 			setBulkBusy(false);

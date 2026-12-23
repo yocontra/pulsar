@@ -109,6 +109,11 @@
 	--ds-needs-soft: #fef1e1;
 	--ds-needs-badge: #b45006;
 	--ds-on-needs: #ffffff;
+	/* Caution: a notice that is not "needs you". Neutral on purpose; always
+	   with the "!" shape and a word. */
+	--ds-caution: #58627d;
+	--ds-caution-text: #434c66;
+	--ds-caution-soft: #f2f4f8;
 	--ds-offline: #9aa3b8;
 	--ds-danger: #d62d26;
 	--ds-danger-text: #b3211b;
@@ -236,6 +241,9 @@
 		--ds-needs-soft: rgba(245, 158, 45, 0.15);
 		--ds-needs-badge: #f59e2d;
 		--ds-on-needs: #140d02;
+		--ds-caution: #8e9ab5;
+		--ds-caution-text: #b3bdd1;
+		--ds-caution-soft: #1b2030;
 		--ds-offline: #5c6680;
 		--ds-danger: #f05d5e;
 		--ds-danger-text: #ff9696;
@@ -355,6 +363,9 @@
 	--ds-needs-soft: rgba(245, 158, 45, 0.15);
 	--ds-needs-badge: #f59e2d;
 	--ds-on-needs: #140d02;
+	--ds-caution: #8e9ab5;
+	--ds-caution-text: #b3bdd1;
+	--ds-caution-soft: #1b2030;
 	--ds-offline: #5c6680;
 	--ds-danger: #f05d5e;
 	--ds-danger-text: #ff9696;

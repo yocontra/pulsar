@@ -15,12 +15,11 @@ const groups = [
 	],
 	["Machines", ["machines", "x-diagnostics"]],
 	["Access", ["keys", "sessions", "control"]],
-	["Integrations", ["integrations"]],
-	["Automations", ["x-automations"]],
+	["Tools and automation", ["integrations", "x-automations"]],
 ] as const;
 
-// A section that no group names (a new extension) goes to Integrations.
-const OTHER = groups.findIndex(([label]) => label === "Integrations");
+// A section that no group names (a new extension) goes to the last group.
+const OTHER = groups.length - 1;
 
 function place(id: string): [group: number, order: number] {
 	for (const [i, [, keys]] of groups.entries()) {
@@ -51,4 +50,34 @@ export function resolveSection(
 	if (!section) return null;
 	if (ids.includes(section)) return section;
 	return ids.includes(`x-${section}`) ? `x-${section}` : null;
+}
+
+// Phone sections that have pages under them: `control:profile:<id>`,
+// `integrations:linear`. The desktop shows the section itself.
+const NESTED = ["control", "integrations"];
+
+/** `control:guardrail:new` → section `control`, page `guardrail:new`. */
+export function splitSection(section: string | undefined): {
+	base: string | undefined;
+	sub?: string;
+} {
+	const at = section?.indexOf(":") ?? -1;
+	if (!section || at < 0 || !NESTED.includes(section.slice(0, at)))
+		return { base: section };
+	return {
+		base: section.slice(0, at),
+		sub: section.slice(at + 1) || undefined,
+	};
+}
+
+/** The nav bar title of a page under a section, or null for an unknown one. */
+export function subPageTitle(base: string, sub: string): string | null {
+	if (base === "integrations")
+		return sub === "linear" ? "Linear" : sub === "jira" ? "Jira Cloud" : null;
+	if (base !== "control") return null;
+	const [kind, id] = sub.split(":");
+	if (!id) return null;
+	if (kind === "profile") return id === "new" ? "New profile" : "Profile";
+	if (kind === "guardrail") return id === "new" ? "New guardrail" : "Guardrail";
+	return null;
 }

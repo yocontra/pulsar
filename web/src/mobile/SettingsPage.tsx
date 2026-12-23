@@ -33,7 +33,12 @@ import { branches, can, hello, nodes } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
 import { ProvePhoneRow } from "../prove/ProvePhoneRow.tsx";
-import { resolveSection, settingsGroups } from "../settings/groups.ts";
+import {
+	resolveSection,
+	settingsGroups,
+	splitSection,
+	subPageTitle,
+} from "../settings/groups.ts";
 import { PUSH_TEXT, useSettings } from "../settings/useSettings.ts";
 import "./settings.css";
 import { Bar, linkWord } from "./rows.tsx";
@@ -48,14 +53,12 @@ import {
 } from "./ui/rows.tsx";
 
 const RemoteDesktop = lazy(() => import("./RemoteDesktop.tsx"));
-const ControlSettings = lazy(() =>
-	import("../features/control/AgentControlPanels.tsx").then((m) => ({
-		default: m.ControlSettings,
-	})),
+const ControlSettings = lazy(
+	() => import("../features/control/ControlSettingsPhone.tsx"),
 );
 
 const IntegrationsSection = lazy(
-	() => import("../settings/IntegrationsSection.tsx"),
+	() => import("../settings/IntegrationsPhone.tsx"),
 );
 
 const VoiceSettingsPhone = lazy(() =>
@@ -92,10 +95,10 @@ const sectionIcons: Record<string, [typeof BellIcon, Tone]> = {
 	keys: [FingerprintIcon, "green"],
 	sessions: [GlobeIcon, "blue"],
 	machines: [MonitorIcon, "blue"],
-	voice: [AudioLinesIcon, "orange"],
+	voice: [AudioLinesIcon, "blue"],
 	control: [SlidersHorizontalIcon, "blue"],
 	integrations: [PlugIcon, "gray"],
-	"x-usage-limits": [GaugeIcon, "orange"],
+	"x-usage-limits": [GaugeIcon, "gray"],
 	"x-agent-activity": [ActivityIcon, "green"],
 };
 
@@ -187,11 +190,15 @@ function SettingsPageImpl({ section }: { section?: string }) {
 							: "",
 		})),
 		{ id: "voice", title: "Voice", summary: "Playback" },
-		{ id: "control", title: "Agent control", summary: "Policy and profiles" },
+		{
+			id: "control",
+			title: "Agent control",
+			summary: "Policy and guardrails",
+		},
 		{
 			id: "integrations",
 			title: "Integrations",
-			summary: "Keys and rules",
+			summary: "Tools and keys",
 		},
 	].filter((x) => !("visible" in x) || x.visible);
 	// A link may name an extension section without its "x-".
@@ -201,10 +208,13 @@ function SettingsPageImpl({ section }: { section?: string }) {
 				section,
 				pages.map((x) => x.id),
 			) ?? section;
-	const selected = pages.find((x) => x.id === section);
+	// A page under a section: a provider, a profile, a guardrail.
+	const { base, sub } = splitSection(section);
+	const subTitle = base && sub ? subPageTitle(base, sub) : null;
+	const selected = pages.find((x) => x.id === base);
 	if (section) {
 		const desktop = section.startsWith("desktop:") && !!h && !h.sharedAccess;
-		if (h && !selected && !desktop)
+		if (h && (!selected || (sub && !subTitle)) && !desktop)
 			return (
 				<PageShell
 					title="Page not found"
@@ -217,17 +227,21 @@ function SettingsPageImpl({ section }: { section?: string }) {
 				</PageShell>
 			);
 		const Comp =
-			section === "voice"
+			base === "voice"
 				? VoiceSettingsPhone
-				: section === "control"
+				: base === "control"
 					? ControlSettings
-					: section === "integrations"
+					: base === "integrations"
 						? IntegrationsSection
 						: null;
 		const Body = extra.find((x) => `x-${x.id}` === section)?.phone;
 		return (
 			<PageShell
-				title={selected?.title ?? (desktop ? "Remote desktop" : "Settings")}
+				title={
+					subTitle ??
+					selected?.title ??
+					(desktop ? "Remote desktop" : "Settings")
+				}
 				route={{ view: "settings", section }}
 				className="p-settings"
 				testId="settings-detail"
@@ -417,12 +431,17 @@ function SettingsPageImpl({ section }: { section?: string }) {
 						<Body />
 					</GroupedList>
 				)}
+				{/* Each is a set of grouped lists with its own inset. */}
 				{Comp && (
-					<div className="p-3">
-						<Suspense fallback={<ContentSkeleton label="Loading settings" />}>
-							<Comp mobile />
-						</Suspense>
-					</div>
+					<Suspense
+						fallback={
+							<GroupedList label="Loading settings" role="status">
+								<SkeletonItem />
+							</GroupedList>
+						}
+					>
+						<Comp sub={sub} />
+					</Suspense>
 				)}
 				{!selected && !h && (
 					<GroupedList label="Loading settings" role="status">

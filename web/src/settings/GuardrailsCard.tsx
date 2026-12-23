@@ -10,6 +10,7 @@ import {
 	Select,
 	SkeletonGroup,
 	SkeletonText,
+	Switch,
 } from "../ds/index.ts";
 import {
 	ACTION_OPTIONS,
@@ -109,12 +110,8 @@ export function GuardrailsCard({
 								</div>
 							</div>
 							<div className="flex flex-none items-center gap-3">
-								<input
-									type="checkbox"
-									role="switch"
-									className="d-switch"
-									aria-label={`Guardrail on for ${r.pattern}`}
-									aria-checked={r.enabled}
+								<Switch
+									label={`Guardrail on for ${r.pattern}`}
 									checked={r.enabled}
 									disabled={locked}
 									onChange={() =>

@@ -20,7 +20,7 @@ function NewAgentButtonImpl({ mobile }: { mobile: boolean }) {
 	return (
 		<button
 			type="button"
-			className="d-btn ghost sm icon"
+			className="ds-btn is-ghost is-sm is-icon"
 			aria-label="New agent"
 			title="New agent"
 			onClick={() => openDraft()}

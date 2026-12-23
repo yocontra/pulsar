@@ -357,11 +357,11 @@
 			background: linear-gradient(to bottom, transparent, var(--d-bg) 24px);
 		}
 		.confirm-inline {
-			@apply py-3 px-3.5 rounded-[var(--ds-radius-lg)] text-[13px] gap-2.5 bg-[var(--d-needs-bg)] text-[var(--d-fg)];
+			@apply py-3 px-3.5 rounded-[var(--ds-radius-lg)] text-[13px] gap-2.5 bg-[var(--ds-surface-2)] text-[var(--d-fg)];
 			.btn {
 				@apply h-[30px] py-0 px-3 rounded-[var(--ds-radius-md)] font-semibold;
 				&.primary {
-					@apply bg-[var(--d-fg)] text-[var(--d-bg)] border-transparent;
+					@apply bg-[var(--ds-primary)] text-[var(--ds-on-primary)] border-transparent;
 				}
 			}
 		}
@@ -395,59 +395,6 @@
 	}
 	select.d-input {
 		padding-right: 26px;
-	}
-
-	.d-btn {
-		@apply inline-flex items-center justify-center gap-1.5 h-8 py-0 px-3 rounded-[var(--ds-radius-md)] text-[13px] whitespace-nowrap;
-		border: 1px solid var(--ds-control-border);
-		background: var(--ds-control);
-		color: var(--d-fg);
-		font-weight: 550;
-		&:hover {
-			background: var(--ds-control-hover);
-		}
-		&:disabled {
-			@apply opacity-50;
-		}
-		> svg {
-			@apply w-[15px] h-[15px];
-			stroke-width: 1.9;
-		}
-		&.primary {
-			@apply bg-[var(--d-fg)] text-[var(--d-bg)] border-transparent;
-			&:hover {
-				background: color-mix(in oklch, var(--d-fg) 88%, var(--d-bg));
-			}
-			.ds-kbd {
-				color: inherit;
-				background: color-mix(in srgb, currentColor 16%, transparent);
-				box-shadow: inset 0 0 0 1px
-					color-mix(in srgb, currentColor 28%, transparent);
-				opacity: 0.92;
-			}
-		}
-		&.danger {
-			color: var(--ds-danger-text);
-		}
-		&.danger-fill {
-			@apply bg-[var(--d-danger)] border-transparent text-white;
-		}
-		&.ghost {
-			@apply border-transparent bg-transparent;
-			box-shadow: none;
-			&:hover {
-				background: var(--d-hover);
-			}
-		}
-		&.icon {
-			@apply w-8 p-0;
-		}
-		&.sm {
-			@apply h-7 py-0 px-2.5 text-[12.5px];
-			&.icon {
-				@apply w-7 p-0;
-			}
-		}
 	}
 
 	.d-brand {
@@ -581,7 +528,7 @@
 			),
 			radial-gradient(
 				760px 240px at 84% -80px,
-				color-mix(in srgb, var(--ds-needs) 9%, transparent),
+				color-mix(in srgb, var(--ds-peer) 9%, transparent),
 				transparent 70%
 			);
 	}
@@ -986,11 +933,11 @@
 		> :not(.d-sh-extra) {
 			@apply flex-none;
 		}
-		.d-btn.sm {
+		.ds-btn.is-sm {
 			padding: 0 7px;
 			@apply gap-[5px];
 		}
-		.d-btn.is-active {
+		.ds-btn.is-active {
 			background: var(--ds-surface);
 			color: var(--ds-text);
 			border-color: var(--ds-border-strong);
@@ -1019,6 +966,10 @@
 		}
 		> * {
 			@apply min-w-0 max-w-full;
+		}
+		/* Context and cost: on two lines when the panel is narrow. */
+		> .usage-agent {
+			@apply flex-wrap;
 		}
 	}
 	.d-sh-model {
@@ -1059,7 +1010,7 @@
 			@apply pt-[18px];
 		}
 		.warn {
-			@apply mt-2.5 mx-0 mb-0 rounded-lg text-[13px] bg-[var(--d-needs-bg)] text-[var(--d-needs-fg)];
+			@apply mt-2.5 mx-0 mb-0 rounded-lg text-[13px] bg-[var(--ds-caution-soft)] text-[var(--ds-caution-text)];
 			padding: 8px 10px;
 		}
 		.breakdown {
@@ -1235,7 +1186,7 @@
 	@container sh (max-width: 1280px) {
 		.d-sh-actions {
 			@apply gap-1;
-			.d-btn.sm {
+			.ds-btn.is-sm {
 				@apply py-0 px-1.5;
 			}
 			.d-btn-label {
@@ -1290,8 +1241,8 @@
 		.d-help-acts:has(.is-active) {
 			@apply opacity-100;
 		}
-		.d-btn.sm.icon {
-			@apply w-6 h-6;
+		.ds-btn.is-sm.is-icon {
+			@apply w-6 h-6 min-w-6 min-h-6;
 		}
 	}
 	.d-help .d-pop-body {
@@ -1373,38 +1324,6 @@
 		border-radius: 4px;
 		background: var(--d-hover);
 		color: var(--d-fg);
-	}
-	.d-switch {
-		appearance: none;
-		position: relative;
-		flex: none;
-		width: 34px;
-		height: 20px;
-		margin: 0;
-		border-radius: 999px;
-		background: var(--d-line-strong);
-		transition: background 150ms ease-out;
-		&::after {
-			content: "";
-			position: absolute;
-			top: 2px;
-			left: 2px;
-			width: 16px;
-			height: 16px;
-			border-radius: 50%;
-			background: white;
-			box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
-			transition: transform 150ms ease-out;
-		}
-		&:checked {
-			background: var(--d-success);
-			&::after {
-				transform: translateX(14px);
-			}
-		}
-		&:disabled {
-			opacity: 0.5;
-		}
 	}
 	.d-saved-children {
 		flex: none;

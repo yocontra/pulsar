@@ -25,7 +25,7 @@ export default function NotebookCells({
 						</span>
 						{c.id && <span className="mono">{c.id}</span>}
 						{mode && mode !== "replace" && (
-							<span className="ds-pill ds-tone-accent font-medium">
+							<span className="ds-pill ds-tone-primary font-medium">
 								{mode === "insert"
 									? "New cell"
 									: mode === "delete"

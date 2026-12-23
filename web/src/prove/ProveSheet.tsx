@@ -106,7 +106,7 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 	const btn = (primary = false) =>
 		mobile
 			? `m-btn wide ${primary ? "" : "gray"}`
-			: `d-btn ${primary ? "primary" : ""}`;
+			: `ds-btn ${primary ? "is-primary" : ""}`;
 
 	useEffect(() => {
 		support()

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { canonicalJson } from "../../src/canonical.ts";
+import { checkSentence, fixSentence } from "../../src/diagnostics/checks.ts";
 import { clientErrorNote } from "../../src/diagnostics/client-errors.ts";
 import type * as Wire from "../../src/http/wire.ts";
 import { defaultPolicy, type PushPolicy } from "../../src/push/policy.ts";
@@ -1296,7 +1297,15 @@ const app = new Hono().basePath("/api/v1");
 app.onError((e) => {
 	if (e instanceof ApiError) return apiError(e);
 	if (e instanceof GitMockError || e instanceof QueueMockError)
-		return json({ error: { code: e.code, message: e.message } }, e.status);
+		return json(
+			{
+				error: { code: e.code, message: e.message },
+				...(e instanceof QueueMockError && e.code !== "not_found"
+					? { said: true }
+					: {}),
+			},
+			e.status,
+		);
 	if (e instanceof RpcError)
 		return apiError(
 			err(
@@ -1477,8 +1486,22 @@ app.get("/catch-up", (c) =>
 );
 app.post("/catch-up/read", async (c) => {
 	const { id, at } = (await c.req.json()) as { id: string; at: number };
-	mockRead.set(id, Math.max(at, mockRead.get(id) ?? 0));
-	return c.json({ ok: true });
+	const prev = mockRead.get(id) ?? null;
+	mockRead.set(id, Math.max(at, prev ?? 0));
+	return c.json({ ok: true, prev });
+});
+app.post("/catch-up/unread", async (c) => {
+	const { items } = (await c.req.json()) as {
+		items: { id: string; at: number; prev: number | null }[];
+	};
+	let restored = 0;
+	for (const { id, at, prev } of items) {
+		if (mockRead.get(id) !== at || (prev !== null && prev >= at)) continue;
+		if (prev === null) mockRead.delete(id);
+		else mockRead.set(id, prev);
+		restored++;
+	}
+	return c.json({ ok: true, restored });
 });
 app.get("/project-overlaps", (c) => c.json({ items: [], skipped: 0 }));
 app.get("/attention", (c) => c.json(attention()));
@@ -2000,7 +2023,17 @@ app.get("/diagnostics/:id", async (c) => {
 	const note = clientErrorNote(clientErrorState.tracker.summary());
 	const m = await machineDiagnostics(
 		c.req.param("id"),
-		note ? [{ group: "daemon", level: "note", ...note }] : [],
+		// As the daemon's `redactReport`: the app gets each check as a sentence.
+		note
+			? [
+					{
+						group: "daemon",
+						level: "note",
+						text: checkSentence(note.text),
+						fix: fixSentence(note.fix),
+					},
+				]
+			: [],
 	);
 	if (!m) throw notFound("no such machine in the pool");
 	return c.json(m);

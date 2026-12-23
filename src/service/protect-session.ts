@@ -4,7 +4,7 @@ import {
 	acpTranscriptPath,
 	acpUsagePath,
 } from "../harnesses/acp-transcript.ts";
-import { fail } from "../rpc.ts";
+import { refuse } from "../rpc.ts";
 import { acpImageDirectory } from "../transcripts/acp-images.ts";
 import type { PulsarService } from "./index.ts";
 import { OutgoingPreviews } from "./outgoing-previews.ts";
@@ -26,11 +26,21 @@ export async function protectSession(
 		agent.meta.acpResume !== "1" ||
 		agent.meta.subagentOf
 	)
-		fail("unsupported", "Requires a local managed session with replay.");
+		refuse(
+			"unsupported",
+			"This session cannot become sensitive. Only a session that Pulsar started on this machine and can open again can.",
+		);
 	if (agent.status !== "idle" || service.subagents.observations(id).length)
-		fail("conflict", "Finish the active turn and child sessions first.");
+		refuse(
+			"conflict",
+			"Wait for the agent and its subagents to finish, then try again.",
+		);
 	const ext = sessions.extensionFor(id);
-	if (!ext) fail("conflict", "Session disconnected.");
+	if (!ext)
+		refuse(
+			"conflict",
+			"The session is not connected. Open it, then try again.",
+		);
 	const { harness, sessionId, cwd } = agent;
 	sharing.change(agent, owner, false, revision, owner);
 	store.revokeSessionDeliveries(id);

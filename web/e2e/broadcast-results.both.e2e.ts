@@ -15,7 +15,10 @@ test("editing a broadcast retires its confirmation and late recipient check", as
 	await body.fill("First draft");
 	await send.click();
 	await expect(confirm).toBeVisible();
-	await page.getByRole("radio", { name: "Next turn" }).click();
+	await page.getByRole("button", { name: /^Delivery: / }).click();
+	await page
+		.getByRole(isPhone() ? "menuitem" : "menuitemradio", { name: "Don't wake" })
+		.click();
 	await expect(confirm).toHaveCount(0);
 
 	const [waiting, release] = [
@@ -106,16 +109,37 @@ test("saved broadcast pages recipients, persists selection across reload, and op
 	await expect(
 		page.getByText("Review the migration", { exact: true }),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Load more" }).click();
+	// The phone loads the next page when the end of the list comes into view.
+	const loadMore = async () => {
+		if (!phone) await page.getByRole("button", { name: "Load more" }).click();
+		await expect(page.getByText("Billing", { exact: true })).toBeVisible();
+	};
+	await loadMore();
+	// No browser checkboxes on the phone: rows become checkboxes in Select mode.
+	if (phone) {
+		await expect(page.locator(".br-phone input[type=checkbox]")).toHaveCount(0);
+		await expect(
+			page.getByRole("button", { name: "Follow up with all who replied" }),
+		).toBeVisible();
+		await page.getByRole("button", { name: "Select", exact: true }).click();
+	}
 	const billing = page.getByRole("checkbox", { name: /Billing/ });
-	await page.getByRole("radio", { name: /^Replies/ }).click();
+	await page.getByRole("radio", { name: /^Replied/ }).click();
 	await expect(billing).toHaveCount(0);
 	await expect(page.getByText("Verified the migration")).toBeVisible();
 	await page.getByRole("radio", { name: /^All/ }).click();
+	if (!phone) {
+		await expect(page.getByRole("radio", { name: "Waiting 1" })).toBeVisible();
+		await page.getByRole("checkbox", { name: "Select all shown" }).check();
+		await expect(
+			page.getByRole("button", { name: "Write follow-up to 2" }),
+		).toBeVisible();
+		await page.getByRole("checkbox", { name: "Select all shown" }).uncheck();
+	}
 	await billing.check();
 	expect(cursors).toContain("page-two");
 	await page.reload();
-	await page.getByRole("button", { name: "Load more" }).click();
+	await loadMore();
 	await expect(billing).toBeChecked();
 	await expectNoHorizontalOverflow(page);
 	await page.getByRole("button", { name: "Write follow-up to 1" }).click();

@@ -43,6 +43,7 @@ export {
 	StatusDot,
 	type Tone,
 } from "../components/ui/status.tsx";
+export { Switch } from "../components/ui/switch.tsx";
 export { apiErrorText } from "../lib/api-error.ts";
 export { type ConfirmOptions, confirmAction } from "../lib/confirm.ts";
 export {

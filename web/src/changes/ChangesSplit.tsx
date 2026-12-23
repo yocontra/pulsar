@@ -171,7 +171,7 @@ export function ChangesToggle({
 }) {
 	return (
 		<Btn
-			cls={`d-btn sm cv-toggle${open ? " on" : ""}`}
+			cls={`ds-btn is-sm cv-toggle${open ? " on" : ""}`}
 			aria-pressed={open}
 			aria-keyshortcuts="Meta+Backslash Control+Backslash"
 			title={`${open ? "Hide" : "Show"} changes (${SHORTCUT_LABEL})`}

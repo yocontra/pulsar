@@ -53,6 +53,16 @@ const ACTION_TEXT: Record<CommandRuleAction, string> = {
 export const ruleText = (r: Pick<CommandRule, "action" | "match">) =>
 	`${ACTION_TEXT[r.action] ?? "Checks"} ${MATCH_TEXT[r.match] ?? "a command like this"}`;
 
+const ACTION_WORD: Record<CommandRuleAction, string> = {
+	confirm: "Asks first",
+	deny: "Blocks",
+	allow: "Allows",
+};
+
+/** One or two words for a list row: "Blocks", "Asks first", "Paused". */
+export const ruleWord = (r: Pick<CommandRule, "action" | "enabled">) =>
+	r.enabled ? (ACTION_WORD[r.action] ?? "On") : "Paused";
+
 export function newRule(
 	fields: {
 		pattern: string;

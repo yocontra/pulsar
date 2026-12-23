@@ -23,7 +23,6 @@ import { CloseX } from "../components/CloseX.tsx";
 import {
 	DeepLinkBanner,
 	PRIORITY_HINT,
-	PriorityPicker,
 	Receipts,
 	resendFollowUp,
 	SendConfirm,
@@ -33,7 +32,12 @@ import {
 	type LinkedPrompt,
 	preflightSend,
 } from "../components/composer/ConfirmDialog.tsx";
+import {
+	PRIORITIES,
+	PriorityChip,
+} from "../components/composer/PriorityPicker.tsx";
 import { Layer } from "../components/desktop/Layer.tsx";
+import { Switch } from "../components/ui/switch.tsx";
 import { useReceipts } from "../data/hooks.ts";
 import { newClientId, sendMessage } from "../data/mutations.ts";
 import { AgentAvatar, apiErrorText, harnessName } from "../ds/index.ts";
@@ -46,6 +50,7 @@ import {
 	wakeFor,
 } from "../lib/format.ts";
 import { useInFlight } from "../lib/inflight.ts";
+import { lazy } from "../lib/lazy.tsx";
 import { back, hrefFor, navigate, type Route } from "../lib/router.ts";
 import {
 	addTerm,
@@ -108,6 +113,18 @@ const CLS = {
 		"bc-compose flex flex-col gap-2.5 px-7 pt-3.5 pb-[18px] border-t border-border bg-card",
 	sel: "bc-sel flex flex-wrap items-center gap-x-2.5 gap-y-1.5 m-0 text-muted-foreground text-(length:--ds-text-footnote) [&_code]:font-mono [&_code]:text-(length:--ds-text-footnote) [&_code]:text-(--ds-text-2) [&_code]:[overflow-wrap:anywhere]",
 };
+
+// The same delivery control and default as the composer: one "Delivery" chip,
+// "Next turn" first. The phone menu has no room for the hints, so the phone
+// shows the hint of the current choice next to the chip.
+const DEFAULT_PRIORITY: Priority = "normal";
+const PhoneDelivery = lazy<Parameters<typeof PriorityChip>[0]>(
+	() =>
+		import("../mobile/ComposerPlus.tsx").then((m) => ({
+			default: m.PhoneDelivery,
+		})),
+	() => <span className="composer-chip w-24 ds-sk" aria-hidden="true" />,
+);
 
 const WAKE = {
 	wakes: {
@@ -254,8 +271,11 @@ function BuilderImpl({
 	const [deepLinkNotice, setDeepLinkNotice] = useState<LinkedPrompt | null>(
 		null,
 	);
-	const [priority, setPriority] = useState<Priority>(saved?.priority ?? "fyi");
+	const [priority, setPriority] = useState<Priority>(
+		saved?.priority ?? DEFAULT_PRIORITY,
+	);
 	const [expectReply, setExpectReply] = useState(saved?.expectReply ?? true);
+	const expectId = useId();
 	const [sendState, setSendState] = useState<SendState>(IDLE);
 	const { phase } = sendState;
 	useInFlight(phase === "sending" && !proveAsk.value);
@@ -727,19 +747,48 @@ function BuilderImpl({
 					/>
 					<div className="bc-bar flex flex-wrap items-center gap-x-[18px] gap-y-2.5">
 						<div className="bc-priority flex flex-wrap items-center gap-x-3 gap-y-1.5 flex-1 min-w-0">
-							<PriorityPicker value={priority} onChange={setPriority} />
-							<span className="bc-hint text-(--ds-text-2) text-(length:--ds-text-footnote)">
-								{PRIORITY_HINT[priority]}
-							</span>
+							{mobile ? (
+								<>
+									<span className="composer-opt">
+										<span className="composer-opt-label">Delivery</span>
+										<PhoneDelivery
+											choices={PRIORITIES}
+											value={priority}
+											onChange={setPriority}
+										/>
+									</span>
+									<span className="bc-hint text-(--ds-text-2) text-(length:--ds-text-footnote)">
+										{PRIORITY_HINT[priority]}
+									</span>
+								</>
+							) : (
+								<PriorityChip
+									choices={PRIORITIES}
+									value={priority}
+									onChange={setPriority}
+								/>
+							)}
 						</div>
-						<label className="bc-expect inline-flex items-center gap-[7px] min-w-0 text-(--ds-text-2) text-(length:--ds-text-secondary) cursor-pointer">
-							<input
-								type="checkbox"
-								role={mobile ? "switch" : undefined}
-								className={mobile ? "bc-switch" : "d-check"}
-								checked={expectReply}
-								onChange={(e) => setExpectReply(e.currentTarget.checked)}
-							/>
+						<label
+							htmlFor={expectId}
+							className="bc-expect inline-flex items-center gap-[7px] min-w-0 text-(--ds-text-2) text-(length:--ds-text-secondary) cursor-pointer"
+						>
+							{mobile ? (
+								<Switch
+									id={expectId}
+									className="bc-switch"
+									checked={expectReply}
+									onChange={setExpectReply}
+								/>
+							) : (
+								<input
+									id={expectId}
+									type="checkbox"
+									className="d-check"
+									checked={expectReply}
+									onChange={(e) => setExpectReply(e.currentTarget.checked)}
+								/>
+							)}
 							Expect replies
 						</label>
 						<button
@@ -787,7 +836,7 @@ function BuilderImpl({
 									resolveToken: sendState.preview.resolveToken,
 								})
 							}
-							inlineClassName="confirm-inline flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-(--ds-needs-soft) text-foreground [&_.spacer]:flex-1"
+							inlineClassName="confirm-inline flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-(--ds-surface-2) text-foreground [&_.spacer]:flex-1"
 							cancelClassName={mobile ? "m-btn gray small" : "ds-btn is-sm"}
 							confirmClassName={
 								mobile ? "m-btn small" : "ds-btn is-sm is-primary"

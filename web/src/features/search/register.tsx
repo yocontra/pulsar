@@ -45,7 +45,7 @@ function FindPlaceholder({ mobile }: { mobile: boolean }) {
 		<span title="Find in messages">
 			<button
 				type="button"
-				className="d-btn sm msr-toggle"
+				className="ds-btn is-sm msr-toggle"
 				aria-label="Find in messages"
 				title="Find in messages"
 				disabled

@@ -180,7 +180,7 @@ function SplitWorkspaceImpl({
 					</span>
 					<span className="spacer" />
 					<Btn
-						cls="d-btn ghost sm icon"
+						cls="ds-btn is-ghost is-sm is-icon"
 						aria-label={isMax ? "Restore pane" : "Maximize pane"}
 						title={isMax ? "Restore pane" : "Maximize pane"}
 						onClick={() => toggleMaximizePane(pane.id)}
@@ -192,7 +192,7 @@ function SplitWorkspaceImpl({
 						)}
 					</Btn>
 					<Btn
-						cls="d-btn ghost sm icon"
+						cls="ds-btn is-ghost is-sm is-icon"
 						aria-label="Close pane"
 						title="Close pane"
 						onClick={() => closeSplitPane(pane.id)}
@@ -271,7 +271,7 @@ function SplitWorkspaceImpl({
 					{layouts.map(([mode, Icon, text, title]) => (
 						<Btn
 							key={mode}
-							cls={`d-btn ghost sm${layout === mode ? " is-active" : ""}`}
+							cls={`ds-btn is-ghost is-sm${layout === mode ? " is-active" : ""}`}
 							aria-pressed={layout === mode}
 							title={title}
 							onClick={() => setSplitLayout(mode)}
@@ -286,7 +286,7 @@ function SplitWorkspaceImpl({
 				</span>
 				<span className="spacer" />
 				<Btn
-					cls="d-btn sm"
+					cls="ds-btn is-sm"
 					disabled={panes.length >= MAX_PANES}
 					title={
 						panes.length >= MAX_PANES
@@ -298,7 +298,11 @@ function SplitWorkspaceImpl({
 					<PlusIcon aria-hidden="true" />
 					<span>Add pane</span>
 				</Btn>
-				<Btn cls="d-btn ghost sm" title="Exit split view" onClick={exitSplit}>
+				<Btn
+					cls="ds-btn is-ghost is-sm"
+					title="Exit split view"
+					onClick={exitSplit}
+				>
 					<XIcon aria-hidden="true" />
 					<span>Exit split</span>
 				</Btn>

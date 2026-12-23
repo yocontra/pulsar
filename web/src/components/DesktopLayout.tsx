@@ -258,7 +258,7 @@ function DesktopImpl() {
 					</div>
 					<Slot name="sidebar.header" mobile={false} />
 					<Btn
-						cls="d-btn ghost sm icon"
+						cls="ds-btn is-ghost is-sm is-icon"
 						aria-label="Open on phone"
 						title="Open on phone"
 						onClick={() => (showQr.value = true)}
@@ -324,11 +324,14 @@ function DesktopImpl() {
 						<span className="flex-1 min-w-0 truncate text-[13px] font-[550]">
 							{sel.size} selected
 						</span>
-						<Btn cls="d-btn sm" onClick={() => (selection.value = new Set())}>
+						<Btn
+							cls="ds-btn is-sm"
+							onClick={() => (selection.value = new Set())}
+						>
 							Clear
 						</Btn>
 						<Btn
-							cls="d-btn sm primary"
+							cls="ds-btn is-sm is-primary"
 							onClick={() => navigate({ view: "ids", ids: [...sel] })}
 						>
 							Message <Kbd keys={["B"]} />
@@ -340,7 +343,7 @@ function DesktopImpl() {
 					<span className="spacer" />
 					<ProveNavItem />
 					<Btn
-						cls="d-btn ghost sm icon"
+						cls="ds-btn is-ghost is-sm is-icon"
 						aria-label="Settings"
 						title="Settings"
 						onClick={() => openSettings()}

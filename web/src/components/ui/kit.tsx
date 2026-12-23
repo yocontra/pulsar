@@ -2,8 +2,8 @@ import type { ComponentProps, ComponentType, ReactNode } from "react";
 
 type BtnP = ComponentProps<"button"> & { cls?: string };
 
-/** Button defaulting to `type="button"` and `className="d-btn"`. */
-export function Btn({ cls = "d-btn", className, ...p }: BtnP) {
+/** Button defaulting to `type="button"` and `className="ds-btn"`. */
+export function Btn({ cls = "ds-btn", className, ...p }: BtnP) {
 	return <button type="button" className={className ?? cls} {...p} />;
 }
 

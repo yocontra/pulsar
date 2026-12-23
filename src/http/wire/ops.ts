@@ -198,7 +198,10 @@ export interface QueueItem {
 export interface QueueList {
 	agentId: string;
 	items: QueueItem[];
+	/** A sentence for the person: some messages could not be loaded. */
 	partial?: string | null;
+	/** The stable reason for `partial`, for programs. */
+	partialCode?: "no_links" | "machine_silent" | null;
 }
 
 export interface QueueActResult {

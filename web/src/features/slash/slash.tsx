@@ -71,7 +71,7 @@ function Badge({ c }: { c: CommandEntry }) {
 		<span
 			className={`slash-item-tag flex-none px-1.5 rounded-[4px] text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] ${
 				c.source === "plugin"
-					? "bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)]"
+					? "bg-[var(--ds-peer-soft)] text-[var(--ds-peer-text)]"
 					: "bg-muted text-muted-foreground"
 			}`}
 		>
@@ -245,7 +245,7 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 			listRef={listRef}
 		>
 			{cat && !cat.runnable && (
-				<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[length:var(--ds-text-caption)] [overflow-wrap:anywhere]">
+				<p className="m-0 p-2 text-[var(--ds-caution-text)] text-[length:var(--ds-text-caption)] [overflow-wrap:anywhere]">
 					{cat.reason ?? "Pulsar can't run commands for this agent."}
 				</p>
 			)}
@@ -629,7 +629,7 @@ function ModeChipImpl(p: ComposerSlotProps) {
 							</p>
 						)}
 						{m.modes.length > 0 && !m.canSwitch && (
-							<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[length:var(--ds-text-caption)]">
+							<p className="m-0 p-2 text-[var(--ds-caution-text)] text-[length:var(--ds-text-caption)]">
 								{m.reason}
 							</p>
 						)}

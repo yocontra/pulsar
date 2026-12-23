@@ -13,11 +13,6 @@
 		width: env(viewport-segment-width 1 0);
 		--max-width: env(viewport-segment-width 1 0);
 	}
-	html[data-platform="phone"] .lp-page {
-		left: env(viewport-segment-left 1 0);
-		right: 0;
-		width: env(viewport-segment-width 1 0);
-	}
 }
 
 /* Give the conversation its own scroll surface above the bend. Use the

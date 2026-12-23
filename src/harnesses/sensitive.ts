@@ -8,9 +8,27 @@ import {
 	type RequestPermissionResponse,
 	type SessionUpdate,
 } from "@agentclientprotocol/sdk";
-import { fail } from "../rpc.ts";
+import { refuse } from "../rpc.ts";
 import { ACP_PROVIDERS } from "./acp-catalog.ts";
 import { ACP_IDENTITY_ENV, ACP_UNSCOPED_SHELL } from "./acp-identity.ts";
+
+/** Sensitive errors as sentences for the person. The error `code` stays for programs. */
+export const SENSITIVE_SAYS = {
+	harness:
+		"This agent type cannot run in Sensitive mode. Choose a different one.",
+	open: "The sensitive session did not start. Check that the agent's command-line tool is signed in and that the folder is correct.",
+	resume:
+		"The saved session did not open again. Check that the agent's command-line tool is signed in, that the folder is correct and that the session still exists.",
+	list: "This agent type cannot list its saved sessions.",
+	closed: "This session is closed. Start a new one.",
+	busy: "The agent is still answering. Wait for it to finish or stop it, then send again.",
+	prompt: "The message is empty or too long.",
+	failed: "The agent could not finish its answer. Send the message again.",
+	limit: "Too many sensitive sessions are open. Close one, then try again.",
+	opening: "This session is opening already.",
+	alreadyOpen: "This session is open already.",
+	gone: "This session is not open any more.",
+} as const;
 
 type Permission = {
 	id: string;
@@ -96,7 +114,7 @@ export class SensitiveSession {
 	}
 	async open(resume?: string, discover = false) {
 		const p = ACP_PROVIDERS.find((p) => p.id === this.harness);
-		if (!p) fail("unsupported", "Sensitive mode requires an ACP provider");
+		if (!p) refuse("unsupported", SENSITIVE_SAYS.harness);
 		const child = spawn(p.binary, [...p.args], {
 			cwd: this.cwd,
 			env: { ...process.env, ...p.env, [ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL },
@@ -160,6 +178,7 @@ export class SensitiveSession {
 		);
 		this.connection = conn;
 		conn.signal.addEventListener("abort", () => this.close(), { once: true });
+		let why: string = SENSITIVE_SAYS.open;
 		const opts = {
 			cancellationSignal: AbortSignal.timeout(30000),
 			stopWaitingOnCancel: true,
@@ -177,8 +196,10 @@ export class SensitiveSession {
 				opts,
 			);
 			if (discover) {
-				if (!init.agentCapabilities?.sessionCapabilities?.list)
+				if (!init.agentCapabilities?.sessionCapabilities?.list) {
+					why = SENSITIVE_SAYS.list;
 					throw Error("Session listing unavailable");
+				}
 				const items: string[] = [];
 				let cursor: string | undefined;
 				do {
@@ -196,6 +217,7 @@ export class SensitiveSession {
 			}
 			const params = { cwd: this.cwd, mcpServers: [] };
 			if (resume) {
+				why = SENSITIVE_SAYS.resume;
 				if (!init.agentCapabilities?.loadSession)
 					throw Error("Cannot load session");
 				const loaded = await conn.agent.request(
@@ -218,10 +240,7 @@ export class SensitiveSession {
 			this.emit();
 		} catch {
 			this.close();
-			fail(
-				"unavailable",
-				"Cannot open sensitive session. Check the CLI login, workspace and replay support.",
-			);
+			refuse("unavailable", why);
 		}
 	}
 	decide(id: string, choice?: string) {
@@ -245,7 +264,14 @@ export class SensitiveSession {
 			!text.trim() ||
 			text.length > 65536
 		)
-			fail("conflict", "Session cannot accept this prompt");
+			refuse(
+				"conflict",
+				this.closed || !this.connection || !this.sid
+					? SENSITIVE_SAYS.closed
+					: this.active
+						? SENSITIVE_SAYS.busy
+						: SENSITIVE_SAYS.prompt,
+			);
 		this.active = true;
 		this.add("user", text);
 		try {
@@ -254,8 +280,7 @@ export class SensitiveSession {
 				prompt: [{ type: "text", text }],
 			});
 		} catch {
-			if (!this.closed)
-				this.add("system", "The provider could not complete the prompt.");
+			if (!this.closed) this.add("system", SENSITIVE_SAYS.failed);
 		} finally {
 			this.active = false;
 			this.emit();

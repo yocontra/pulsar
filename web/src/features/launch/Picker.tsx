@@ -1,15 +1,19 @@
 import "./launch.css";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import {
-	ArrowLeftIcon,
-	CheckIcon,
-	ChevronDownIcon,
-	ChevronLeftIcon,
-} from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { usePopoverDismiss } from "../../lib/use-dismiss.ts";
-import { isMaterial } from "../../mobile/platform.ts";
+
+// The phone sheet (Ionic) stays out of the first download.
+const PickerSheet = lazy(() => import("../../mobile/ui/PickerSheet.tsx"));
 
 export interface PickerOption {
 	value: string;
@@ -73,6 +77,9 @@ export function Picker({
 	const box = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const listId = useId();
+	// The phone sheet stays mounted after its first use, so it can animate out.
+	const sheet = useRef(false);
+	if (open) sheet.current = true;
 	const chosen = options.find((o) => o.value === value);
 	const words = q.trim().toLowerCase();
 	const shown = words
@@ -118,26 +125,26 @@ export function Picker({
 			pick(shown[active]);
 		}
 	};
-	const list = (
+	const searchBox = search && (
+		<input
+			ref={input}
+			className="lp-search w-full h-[30px] px-2 mb-1 border border-(--ds-control-border) rounded-sm bg-background text-foreground [font:inherit] text-(length:--ds-text-secondary) focus:outline-none focus:shadow-(--ds-focus-ring)"
+			type="search"
+			value={q}
+			placeholder={search}
+			aria-label={search}
+			aria-controls={listId}
+			autoComplete="off"
+			spellCheck={false}
+			onChange={(e) => {
+				setQ(e.currentTarget.value);
+				setActive(0);
+			}}
+			onKeyDown={onKey}
+		/>
+	);
+	const rows = (
 		<>
-			{search && (
-				<input
-					ref={input}
-					className="lp-search w-full h-[30px] px-2 mb-1 border border-(--ds-control-border) rounded-sm bg-background text-foreground [font:inherit] text-(length:--ds-text-secondary) focus:outline-none focus:shadow-(--ds-focus-ring)"
-					type="search"
-					value={q}
-					placeholder={search}
-					aria-label={search}
-					aria-controls={listId}
-					autoComplete="off"
-					spellCheck={false}
-					onChange={(e) => {
-						setQ(e.currentTarget.value);
-						setActive(0);
-					}}
-					onKeyDown={onKey}
-				/>
-			)}
 			<div
 				id={listId}
 				className="lp-list max-h-[280px] overflow-y-auto outline-none"
@@ -235,41 +242,25 @@ export function Picker({
 				</span>
 				<ChevronDownIcon className="lp-caret" aria-hidden="true" />
 			</button>
-			{open &&
-				(mobile ? (
-					createPortal(
-						<div
-							className="lp-page"
-							role="dialog"
-							aria-modal="true"
-							aria-label={label}
-						>
-							<header className="lp-page-head grid grid-cols-[1fr_minmax(0,auto)_1fr] items-center min-h-11">
-								<button
-									type="button"
-									className="lp-back inline-flex items-center gap-0.5 justify-self-start min-h-(--ds-hit) pr-3 border-0 bg-transparent text-primary [font:inherit] text-(length:--ds-text-body) p-0"
-									onClick={close}
-								>
-									{isMaterial ? (
-										<ArrowLeftIcon aria-hidden="true" />
-									) : (
-										<ChevronLeftIcon aria-hidden="true" />
-									)}
-									Back
-								</button>
-								<h2 className="m-0 min-w-0 ds-ellipsis text-(length:--ds-text-body) font-semibold">
-									{label}
-								</h2>
-							</header>
-							{list}
-						</div>,
-						document.body,
+			{mobile
+				? sheet.current && (
+						<Suspense fallback={null}>
+							<PickerSheet
+								open={open}
+								label={label}
+								onClose={close}
+								search={searchBox}
+							>
+								{rows}
+							</PickerSheet>
+						</Suspense>
 					)
-				) : (
-					<div className="lp-pop" role="dialog" aria-label={label}>
-						{list}
-					</div>
-				))}
+				: open && (
+						<div className="lp-pop" role="dialog" aria-label={label}>
+							{searchBox}
+							{rows}
+						</div>
+					)}
 		</div>
 	);
 }

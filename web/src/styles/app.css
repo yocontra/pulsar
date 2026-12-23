@@ -158,7 +158,7 @@
 		&.is-busy::after {
 			content: "";
 			@apply absolute inset-0 rounded-[23%] opacity-0;
-			border: 1.5px solid color-mix(in oklch, var(--ds-accent) 60%, transparent);
+			border: 1.5px solid color-mix(in oklch, var(--ds-busy) 60%, transparent);
 			animation: st-pulse 2.4s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
 		}
 		&.is-busy::after {
@@ -167,9 +167,9 @@
 		&.is-error::after {
 			content: "!";
 			@apply absolute -right-[7px] -bottom-[7px] grid place-items-center w-6 h-6 rounded-full;
-			background: var(--ds-needs);
+			background: var(--ds-danger);
 			box-shadow: 0 0 0 3px var(--ds-bg);
-			color: oklch(0.2 0.04 60);
+			color: #fff;
 			font: 800 14px / 1 var(--ds-font-sans);
 		}
 	}
@@ -333,11 +333,11 @@
 			@apply opacity-50 cursor-not-allowed;
 		}
 		&.primary {
-			background: var(--fg);
-			color: var(--bg);
-			border-color: var(--fg);
+			background: var(--ds-primary);
+			color: var(--ds-on-primary);
+			border-color: transparent;
 			&:hover:not(:disabled) {
-				background: color-mix(in oklch, var(--fg) 88%, var(--bg));
+				background: var(--ds-primary-hover);
 			}
 			kbd {
 				@apply bg-transparent opacity-60;
@@ -403,15 +403,15 @@
 		color: var(--danger);
 	}
 	.warn {
-		color: var(--needs);
+		color: var(--ds-caution-text);
 	}
 	.banner {
 		@apply border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg-2)];
 		padding: 8px 10px;
 		margin: 8px 0;
 		&.warn {
-			border-color: color-mix(in srgb, var(--needs) 40%, var(--line));
-			@apply bg-[var(--needs-bg)] text-[var(--fg)];
+			border-color: var(--ds-border-strong);
+			@apply bg-[var(--ds-caution-soft)] text-[var(--fg)];
 		}
 		&.error {
 			border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
@@ -425,8 +425,8 @@
 		transform: translateX(-50%);
 		bottom: calc(16px + var(--sab));
 		&.t-warn {
-			background: var(--warn, #b45309);
-			color: #fff;
+			background: var(--ds-text);
+			color: var(--ds-bg);
 		}
 	}
 
@@ -506,7 +506,7 @@
 		@apply ml-auto text-[var(--fg-3)];
 	}
 	.confirm-inline {
-		@apply flex items-center gap-2 flex-wrap p-2 bg-[var(--needs-bg)] rounded-[var(--radius)];
+		@apply flex items-center gap-2 flex-wrap p-2 bg-[var(--ds-surface-2)] rounded-[var(--radius)];
 		.warn {
 			@apply w-full;
 		}

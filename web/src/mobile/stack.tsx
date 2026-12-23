@@ -40,6 +40,11 @@ export function pagesOf(s: Route[]): Route[] {
 
 const component = (r: Route) => () => <PageFor route={r} />;
 
+// Ionic starts swipe-back up to 50 px from the screen edge. A conversation has
+// code, tables and diffs that scroll sideways there, so on it the drag must
+// start in the page gutter.
+const CONVERSATION_EDGE = 20;
+
 export function PhoneNav() {
 	const ref = useRef<HTMLIonNavElement>(null);
 	useEffect(() => {
@@ -48,12 +53,25 @@ export function PhoneNav() {
 		let actual: string[] = [];
 		let busy = false;
 		let chain: Promise<void> = Promise.resolve();
+		let conversation = false;
+		// Runs before Ionic's own touchstart listener on the nav.
+		const onTouch = (e: TouchEvent) => {
+			const x = e.touches[0]?.clientX;
+			if (x === undefined) return;
+			const fromEdge = document.dir === "rtl" ? window.innerWidth - x : x;
+			nav.swipeGesture = !conversation || fromEdge <= CONVERSATION_EDGE;
+		};
+		document.addEventListener("touchstart", onTouch, {
+			capture: true,
+			passive: true,
+		});
 
 		const reconcile = async () => {
 			const snapshot = stack.peek();
 			const want = pagesOf(snapshot);
 			const page = want.at(-1);
-			nav.swipeGesture = page?.view !== "agent" && page?.view !== "subagent";
+			conversation = page?.view === "agent" || page?.view === "subagent";
+			nav.swipeGesture = true;
 			const keys = want.map(hrefFor);
 			let p = 0;
 			while (p < actual.length && p < keys.length && actual[p] === keys[p]) p++;
@@ -106,6 +124,7 @@ export function PhoneNav() {
 		return () => {
 			stop();
 			nav.removeEventListener("ionNavDidChange", onChange);
+			document.removeEventListener("touchstart", onTouch, { capture: true });
 		};
 	}, []);
 	return <IonNav ref={ref} animated />;

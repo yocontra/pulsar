@@ -102,7 +102,7 @@
 	box-shadow: var(--ds-shadow-lg);
 	.g-pr-foot {
 		@apply grid grid-cols-2;
-		& > .d-btn {
+		& > .ds-btn {
 			@apply w-full justify-center;
 		}
 	}
@@ -152,7 +152,7 @@
 .mobile .g-opt input[type="checkbox"] {
 	@apply flex-none size-5;
 }
-.g-pop .g-pr-foot > .d-btn {
+.g-pop .g-pr-foot > .ds-btn {
 	@apply min-w-0 overflow-hidden;
 }
 .g-textarea {

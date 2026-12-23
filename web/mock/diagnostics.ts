@@ -1,3 +1,4 @@
+import { checkSentence, fixSentence } from "../../src/diagnostics/checks.ts";
 import type * as W from "../../src/http/wire.ts";
 
 const chk = (
@@ -5,7 +6,12 @@ const chk = (
 	group: string,
 	text: string,
 	fix: string | null = null,
-): W.DiagCheck => ({ group, level, text, fix });
+): W.DiagCheck => ({
+	group,
+	level,
+	text: checkSentence(text),
+	fix: fix === null ? null : fixSentence(fix),
+});
 const ok = (group: string, text: string) => chk("ok", group, text);
 
 function report(

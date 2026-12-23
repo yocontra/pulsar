@@ -276,7 +276,7 @@ export const contrastFailures = (page: Page, selector: string, min = 4.5) =>
 	runColorAudit<string[]>(page, { mode: "contrast", selector, min });
 export const flatButtons = (
 	page: Page,
-	selector = ":is([role=dialog],[role=alertdialog],[role=menu],ion-modal) :is(.d-btn,.btn,.m-btn,[data-slot=button]):not([data-variant=link])",
+	selector = ":is([role=dialog],[role=alertdialog],[role=menu],ion-modal) :is(.ds-btn,.btn,.m-btn,[data-slot=button]):not([data-variant=link])",
 ) => runColorAudit<string[]>(page, { mode: "flat", selector });
 export const pageLuminance = (page: Page, at?: { x: number; y: number }) =>
 	runColorAudit<number>(page, { mode: "lum", at });

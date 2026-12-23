@@ -1,6 +1,11 @@
 import "./handoff.css";
-import { CheckIcon, ChevronLeftIcon, PlusIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+	CheckIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	PlusIcon,
+} from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { api, SendCancelled } from "../../api/client.ts";
 import type { ReceiptState } from "../../api/types.ts";
 import {
@@ -19,16 +24,18 @@ import {
 	harnessName,
 	LoadingRows,
 	PageHeader,
+	StatusBadge,
 } from "../../ds/index.ts";
 import { RECEIPT_WORDS } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { back, hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { approvalItem, can, showToast } from "../../lib/store.ts";
+import { BUCKET_TONE, bucketOf } from "../broadcast-results/summary.ts";
 import { reviewRoute } from "../catch-up/navigation.ts";
 import { newNonce } from "../launch/state.ts";
 import { useLimits } from "../limits/model.ts";
-import { handoffMessage } from "./message.ts";
+import { handoffBody, handoffParts, noteOf } from "./message.ts";
 import {
 	conversation,
 	type HandoffSource,
@@ -38,7 +45,15 @@ import {
 	saveHandoff,
 } from "./model.ts";
 
-type Attempt = { id: string; at: number; target: string; body: string };
+type Attempt = {
+	id: string;
+	at: number;
+	target: string;
+	body: string;
+	note?: string;
+};
+// The server's limit for one message.
+const BODY_LIMIT = 16000;
 type Result = {
 	id: string;
 	target: string;
@@ -129,9 +144,15 @@ function HandoffReview({
 					: undefined) ??
 				source.needsYou?.detail ??
 				undefined);
-	const [body, setBody] = useState(
-		() => attempt?.body ?? handoffMessage(source, { quote, outstanding }),
+	// Made once: later changes of the source must not rewrite a reviewed text.
+	const [parts] = useState(() => handoffParts(source, { quote, outstanding }));
+	const { technical } = parts;
+	const [note, setNote] = useState(() =>
+		attempt ? (attempt.note ?? noteOf(attempt.body, technical)) : parts.note,
 	);
+	const body = handoffBody(technical, note);
+	const [showTechnical, setShowTechnical] = useState(false);
+	const technicalId = useId();
 	const sourceBusy =
 		source.state === "busy" && !!target && sameWorkspace(source, target);
 	useEffect(() => {
@@ -232,13 +253,8 @@ function HandoffReview({
 	}
 
 	const locked = !!attempt;
-	const why = result
-		? ""
-		: !body.trim()
-			? "Write the handoff note to send."
-			: !target && !locked
-				? "Choose a destination to send."
-				: "";
+	const why =
+		!result && !target && !locked ? "Choose a destination to send." : "";
 	const tags = (agent: (typeof targets)[number]) =>
 		[
 			sameWorkspace(source, agent) && "Original worktree",
@@ -277,29 +293,32 @@ function HandoffReview({
 			</header>
 			<section>
 				{quoteId && !quote && !attempt && (
-					<p role="status">The selected quote is unavailable in this tab.</p>
+					<p className="ds-banner" role="status">
+						The selected quote is unavailable in this tab.
+					</p>
 				)}
 				<label htmlFor="handoff-text">Review and edit the handoff</label>
-				<p className="handoff-hint">
-					The next agent gets this note. It can read this conversation and its
-					changes.
+				<p className="handoff-hint" id="handoff-hint">
+					The next agent gets a link to this conversation, its changes and this
+					note.
 				</p>
 				<textarea
 					id="handoff-text"
+					aria-describedby="handoff-hint"
 					rows={8}
-					value={body}
-					maxLength={16000}
+					value={note}
+					placeholder="Add a note for the next agent (optional)"
+					maxLength={Math.max(0, BODY_LIMIT - technical.length - 2)}
 					disabled={locked || !!result}
-					onChange={(e) => setBody(e.currentTarget.value)}
+					onChange={(e) => setNote(e.currentTarget.value)}
 				/>
 				<div className="handoff-row">
 					<span className="handoff-count">
-						{body.length.toLocaleString()} / 16,000
+						{body.length.toLocaleString()} / {BODY_LIMIT.toLocaleString()}
 					</span>
 					<button
 						type="button"
 						className="ds-btn"
-						disabled={!body.trim()}
 						onClick={() =>
 							void navigator.clipboard.writeText(body).then(
 								() => showToast("Instructions copied"),
@@ -310,16 +329,35 @@ function HandoffReview({
 						Copy instructions
 					</button>
 				</div>
+				<div className="handoff-technical">
+					<button
+						type="button"
+						className="handoff-technical-toggle"
+						aria-expanded={showTechnical}
+						aria-controls={technicalId}
+						onClick={() => setShowTechnical(!showTechnical)}
+					>
+						<ChevronRightIcon aria-hidden="true" />
+						Technical instructions
+					</button>
+					{showTechnical && (
+						<p id={technicalId} className="handoff-technical-text">
+							{technical}
+						</p>
+					)}
+				</div>
 			</section>
 			<section>
 				<h2 id="handoff-dest">Destination</h2>
 				{result ? (
-					<div role="status">
-						<p>
-							{receiptState
-								? RECEIPT_WORDS[receiptState]
-								: "Handoff accepted by Pulsar"}
-						</p>
+					<div className="ds-banner handoff-result" role="status">
+						<StatusBadge
+							state={
+								receiptState ? BUCKET_TONE[bucketOf(receiptState)] : "idle"
+							}
+						>
+							{receiptState ? RECEIPT_WORDS[receiptState] : "Handoff sent"}
+						</StatusBadge>
 						{receiptDetail && <p>{receiptDetail}</p>}
 						<a href={hrefFor(conversation(result.target))}>
 							Open destination conversation
@@ -347,7 +385,7 @@ function HandoffReview({
 								<button
 									type="button"
 									className="handoff-option"
-									disabled={!body.trim() || locked}
+									disabled={locked}
 									onClick={newAgent}
 								>
 									<PlusIcon
@@ -399,15 +437,16 @@ function HandoffReview({
 									/>
 								)}
 							{!originalFirst.length &&
-								!(query.trim() ? search.isError : list.isError) && (
+								!(query.trim() ? search.isError : list.isError) &&
+								((query.trim() ? search.isLoading : list.isLoading) ? (
+									<LoadingRows rows={3} avatar label="Loading agents" />
+								) : (
 									<p className="handoff-list-note">
-										{(query.trim() ? search.isLoading : list.isLoading)
-											? "Loading agents…"
-											: query.trim()
-												? "No agent matches the search."
-												: "No other agent can take this work."}
+										{query.trim()
+											? "No agent matches the search."
+											: "No other agent can take this work."}
 									</p>
-								)}
+								))}
 							{!query.trim() && list.hasNextPage && (
 								<button
 									type="button"
@@ -428,12 +467,12 @@ function HandoffReview({
 							</p>
 						)}
 						{sourceBusy && (
-							<p role="status">
+							<p className="ds-banner" role="status">
 								{source.name} is still working here and may edit the same files.
 							</p>
 						)}
 						{target && !target.registered && (
-							<p role="status">
+							<p className="ds-banner" role="status">
 								This agent has no Pulsar tools. It can run{" "}
 								<code>pulsar inspect</code> in a shell.
 							</p>
@@ -441,7 +480,7 @@ function HandoffReview({
 					</>
 				)}
 				{error && !expired && (
-					<p role="alert" className="handoff-error">
+					<p role="alert" className="ds-alert">
 						{error}
 					</p>
 				)}
@@ -451,7 +490,7 @@ function HandoffReview({
 					{attempt && !working ? (
 						expired ? (
 							<>
-								<p role="status">
+								<p className="ds-banner" role="status">
 									Check whether the handoff arrived before you send it again.
 								</p>
 								<a href={hrefFor(conversation(attempt.target))}>
@@ -488,7 +527,7 @@ function HandoffReview({
 									type="button"
 									className="ds-btn is-primary"
 									aria-describedby={describedBy}
-									disabled={!body.trim() || working || !target || locked}
+									disabled={working || !target || locked}
 									onClick={() =>
 										target &&
 										void send({
@@ -496,6 +535,7 @@ function HandoffReview({
 											target: target.id,
 											at: Date.now(),
 											body,
+											note,
 										})
 									}
 								>

@@ -4,8 +4,16 @@
 
 ### Changed
 
+- Buttons look the same on every desktop page: one shape, two sizes, and one blue for the main action. The black main buttons are gone.
+- Orange now only means that an agent needs you. Usage limit warnings, pinned messages, paused tasks, denied tools, plan mode and warning toasts use grey or blue; a reached limit and errors stay red.
+- On the phone, a picker (model, machine, branch, folder) opens as a sheet that you can drag down or close with a full-size button, and the keyboard opens only when you tap the search field.
+- All on/off switches look and work the same on desktop.
+- A queued message shows one line of text for each reason that an action is not available.
 - The app follows one set of shared parts: one page header, button set, segmented control, select, section header, and one pattern each for loading, empty, error and offline states. A failed load shows what failed and "Try again"; it no longer looks like an empty list.
 - Destructive actions ask first, in a dialog on desktop and an action sheet on the phone: delete a schedule, guardrail or profile, archive a group, remove a queued message, sign out, remove a device, and "Mark read" on more than 20 updates. Browser confirm boxes are gone.
+- "Mark read" and "Mark all read" in Updates show "Undo" for some seconds. Undo puts the updates back.
+- The app shows the reason from Pulsar in plain words when a queued message cannot be removed, changed or sent now, when a Sensitive session cannot start, and each check in Diagnostics is a full sentence with its fix ("Run `pulsar setup`.").
+- If Pulsar does not answer when the app opens, the app shows the connection failure screen with "Try again" after 20 seconds. Before, it kept loading.
 - Desktop Settings has a link for each section (`#/settings/<section>`), and its sections are grouped as Preferences, Machines, Access, Integrations and Automations. `#/search` and `#/ask` open the palette. An unknown link shows "Page not found" instead of the Agents page. The tab title follows the page.
 - The desktop session header keeps the status and Stop at every width. Issue, usage and cost moved into a Details panel. The Changes panel opens as a drawer when the conversation would get narrower than 420 px.
 - The approval card states what "Allow for session" does above the buttons, names the check by device (Face ID, Touch ID or passkey), and shows the command in one color.
@@ -17,6 +25,18 @@
 
 ### Fixed
 
+- On the phone, a drag from the left edge of an agent or subagent page goes back. A sideways drag in the conversation still does not move the page.
+- At larger text sizes the phone composer shows the full mode, model and delivery values, and lists line up with the search field above them.
+- The "Resume session" bar gives the terminal command a sentence and a Copy button.
+- On the phone pull request page, a toast no longer covers the Back button.
+- Desktop Agents: more space between the Welcome card and "Recently active".
+- Command guardrails are now in Settings > Agent control, on desktop and phone.
+- The Settings groups Integrations and Automations are one group, "Tools and automation".
+- In phone Settings, Agent control and Integrations look like the other sections. Linear, Jira, each profile and each guardrail have their own page.
+- Diagnostics groups machines into Problems, Notes, No report and Healthy, with counts. Machines with problems come first, and healthy machines stay closed until you open them.
+- Diagnostics has a filter for machine names, and each problem row shows what is wrong. On the phone, a tap on a machine opens a page for that machine.
+- The results of a message to many agents show a summary, a status filter and "Select all". On the phone they are a list, not a table.
+- Hand off and Files have clearer headers, and Files shows each folder one time.
 - The phone Usage chart puts each cost label on its grid line. Before, "$25.00" sat on the $0 line.
 - At larger text sizes the goal of a group no longer covers its messages, and a group opens at its latest message.
 - With the daemon unreachable, the phone shows one notice with the age of the saved data.

@@ -50,7 +50,63 @@ const NATIVE_SELECT_ALLOWED: string[] = [];
 // Use the rem type tokens (--ds-text-*), so Dynamic Type works.
 const PHONE_PX_TEXT_ALLOWED: string[] = [];
 
+// Amber means "needs you" only (DESIGN.md, "Colors"). This is how many times
+// each file may name an amber token, an alias of one or an amber class. A new
+// use fails the test: for a caution, a warning or a selection use
+// --ds-caution*, --ds-danger* or --ds-primary*. Only when the new use is a
+// real "needs you" state (an approval, a question, a needs-you count) raise
+// the number of that file. Lower it when a use goes away.
+const AMBER =
+	/--ds-needs|--ds-accent|--ds-on-needs|--d-needs|--d-accent|--p-needs|--m-orange|var\(--needs|--needs-bg|var\(--brand\)|ds-tone-needs|ion-color-warning|color="warning"|\b(?:text|bg|border|ring|fill|stroke)-(?:needs|brand)\b/g;
+const AMBER_BUDGET: Record<string, number> = {
+	"approval/HitlCard.tsx": 2,
+	"components/desktop/NeedsRow.tsx": 1,
+	"features/launch/Draft.tsx": 1,
+	"features/launch/launch.css": 2,
+	"interactions/QuestionForm.tsx": 2,
+	"interactions/interactions.css": 4,
+	"mobile/theme.css": 19,
+	"mobile/ui/TabBar.tsx": 2,
+	"mobile/ui/ui.css": 2,
+	"styles/app.css": 6,
+	"styles/conversation.css": 9,
+	"styles/desktop.css": 11,
+	"styles/ds.css": 10,
+	"styles/ionic-theme.css": 12,
+	"styles/ios.css": 10,
+	"styles/subagents.css": 1,
+	"styles/tokens.css": 27,
+	"styles/tw-config.css": 4,
+};
+
 describe("design rules", () => {
+	test("amber tokens only where a needs-you state is drawn", () => {
+		const over = files
+			.map((f) => ({
+				file: f.rel,
+				found: f.text.match(AMBER)?.length ?? 0,
+				allowed: AMBER_BUDGET[f.rel] ?? 0,
+			}))
+			.filter((f) => f.found > f.allowed);
+		expect(over).toEqual([]);
+	});
+
+	test("one button system and one switch: no retired classes", () => {
+		// Buttons are `ds-btn` (phone forms: `m-btn`); switches are `Switch`.
+		const found = offenders(
+			/(?<![\w-])(?:d-btn|q-btn|hosted-button|d-switch|ld-switch)(?![\w-])/,
+		);
+		expect(found).toEqual([]);
+	});
+
+	test('role="switch" only in the shared Switch', () => {
+		const found = offenders(
+			/role="switch"/,
+			(rel) => isCode(rel) && rel !== "components/ui/switch.tsx",
+		);
+		expect(found).toEqual([]);
+	});
+
 	test("no window.confirm, window.prompt or alert()", () => {
 		const found = offenders(
 			/\bwindow\.(confirm|alert|prompt)\(|(?<![.\w])alert\(/,

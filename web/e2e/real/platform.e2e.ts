@@ -119,7 +119,7 @@ test.describe("real daemon platform features @real", () => {
 		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		await page
 			.getByRole("navigation", { name: "Settings sections" })
-			.getByRole("button", { name: "Integrations" })
+			.getByRole("button", { name: "Agent control" })
 			.click();
 		const gr = page.getByTestId("guardrails-section");
 		await gr.scrollIntoViewIfNeeded();

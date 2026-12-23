@@ -152,7 +152,7 @@ function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 					/>
 					<button
 						type="button"
-						className="d-btn sm"
+						className="ds-btn is-sm"
 						onClick={() => {
 							showPalette.value = true;
 						}}

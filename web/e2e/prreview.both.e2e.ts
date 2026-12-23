@@ -3,6 +3,7 @@ import {
 	agentId,
 	expect,
 	localhostBase,
+	openHeaderDetails,
 	proveInSheet,
 	test,
 } from "./fixtures.ts";
@@ -30,6 +31,7 @@ async function openReview(
 		await sheet.getByRole("button", { name: /PR #1402/ }).click();
 		await sheet.getByRole("button", { name: "Review" }).click();
 	} else {
+		await openHeaderDetails(page);
 		await page
 			.locator(".session-header")
 			.getByRole("button", { name: /^PR #1402/ })

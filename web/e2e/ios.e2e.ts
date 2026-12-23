@@ -176,22 +176,34 @@ test.describe("ios gestures", () => {
 		).toBeVisible();
 	});
 
-	test("session swipes preserve the page and browser history restores it", async ({
+	test("session: a sideways drag keeps the page; a drag from the left edge goes back", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 375, height: 812 });
 		await openSession(page);
 		await page.getByRole("button", { name: /^Delivery: / }).tap();
 		await page.getByRole("menuitem", { name: "Send now" }).tap();
-		await expect(page.locator("ion-nav")).toHaveJSProperty(
-			"swipeGesture",
-			false,
-		);
-		for (const x of [4, 125]) {
-			await drag(page, { x, y: 420 }, { x: 320, y: 425 }, 12, 20);
+		const y = 420;
+		// A drag that starts in the conversation, also one that starts in the
+		// 50 px zone of Ionic but past the page gutter, does not move the page.
+		for (const x of [125, 40]) {
+			await drag(page, { x, y }, { x: 320, y: y + 5 }, 12, 20);
+			await page.waitForTimeout(600);
 			await expect(page).toHaveURL(/#\/a\//);
+			await expect(title(page)).toBeVisible();
 		}
-		await page.goBack();
+		const scroll = page.locator(".ds-scroller--phone > div:first-child").last();
+		await expect(scroll).toHaveCSS("overflow-x", "hidden");
+
+		// A short drag from the edge springs back.
+		await drag(page, { x: 4, y }, { x: 60, y }, 12, 30);
+		await page.waitForTimeout(800);
+		await expect(page).toHaveURL(/#\/a\//);
+		await expect(title(page)).toBeVisible();
+
+		// A long drag from the edge goes back, and browser history follows.
+		await drag(page, { x: 4, y }, { x: 320, y }, 12, 20);
+		await expect(page).not.toHaveURL(/#\/a\//);
 		await expect(node(page, "m:studio")).toBeVisible();
 		await page.goForward();
 		await expect(title(page)).toHaveText("codex@apparish");

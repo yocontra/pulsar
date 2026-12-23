@@ -4,11 +4,9 @@ import {
 	GitPullRequestIcon,
 	UploadIcon,
 } from "lucide-react";
-import { DropdownMenu, Popover, Tooltip } from "radix-ui";
+import { DropdownMenu, Tooltip } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
-import type { AgentRow, GitStatus } from "../../api/types.ts";
-import { canShowChanges, useChangesPeek } from "../../changes/data.ts";
-import { toggleChanges } from "../../changes/panel-state.ts";
+import type { AgentRow } from "../../api/types.ts";
 import { Layer } from "../../components/desktop/Layer.tsx";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
@@ -20,7 +18,7 @@ import {
 	quickAction,
 	type Step,
 } from "./model.ts";
-import { AskFixForm, GitStat, PR_STATE, PrCard } from "./PrCard.tsx";
+import { GitStat } from "./PrCard.tsx";
 import { Progress } from "./Progress.tsx";
 import { useGitRunner, useGitStatus } from "./run.ts";
 import "./git.css";
@@ -45,100 +43,9 @@ function Tip({ text, children }: { text: string | null; children: ReactNode }) {
 	);
 }
 
-function ChangesStat({ agentId }: { agentId: string }) {
-	const peek = useChangesPeek(agentId).data;
-	if (!peek || !canShowChanges(peek) || peek.total === 0) return null;
-	const top = peek.files.slice(0, 12);
-	return (
-		<Tooltip.Root delayDuration={200}>
-			<Tooltip.Trigger asChild>
-				<button
-					type="button"
-					className="g-head-stat inline-flex items-center h-7 px-1.5 border-0 rounded-md bg-transparent cursor-pointer hover:bg-[var(--ds-surface-hover)] ds-focus-ring g-stat"
-					aria-label={`${peek.total} changed files, ${peek.added} lines added, ${peek.removed} removed`}
-					onClick={toggleChanges}
-				>
-					<span className="g-add">+{peek.added}</span>
-					<span className="g-del">−{peek.removed}</span>
-				</button>
-			</Tooltip.Trigger>
-			<Tooltip.Portal>
-				<Tooltip.Content
-					className="g-tip grid gap-0.5 max-w-[420px]"
-					side="bottom"
-					sideOffset={6}
-				>
-					{top.map((f) => (
-						<div
-							key={f.path}
-							className="flex gap-2 font-mono text-[length:var(--ds-text-caption)]"
-						>
-							<span className="flex-1 ds-ellipsis">{f.path}</span>
-							<span className="g-add">+{f.added ?? 0}</span>
-							<span className="g-del">−{f.removed ?? 0}</span>
-						</div>
-					))}
-					{peek.total > top.length && (
-						<div className="opacity-75">and {peek.total - top.length} more</div>
-					)}
-				</Tooltip.Content>
-			</Tooltip.Portal>
-		</Tooltip.Root>
-	);
-}
-
-function PrChip({
-	agent,
-	status,
-	onAsk,
-}: {
-	agent: AgentRow;
-	status: GitStatus;
-	onAsk: (text: string) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const pr = status.pr!;
-	return (
-		<Popover.Root open={open} onOpenChange={setOpen}>
-			<Popover.Trigger asChild>
-				<button
-					type="button"
-					className={`d-btn sm g-pr-chip ${pr.state}`}
-					aria-label={`PR #${pr.number}, ${PR_STATE[pr.state]}`}
-					title={`PR #${pr.number} (${PR_STATE[pr.state]}): ${pr.title}`}
-				>
-					<GitPullRequestIcon aria-hidden="true" />#{pr.number}
-				</button>
-			</Popover.Trigger>
-			<Popover.Portal>
-				<Popover.Content
-					className="g-pop"
-					align="end"
-					sideOffset={6}
-					aria-label="Pull request"
-				>
-					{open && (
-						<PrCard
-							agent={agent}
-							fallback={pr}
-							mobile={false}
-							onAsk={(t) => {
-								setOpen(false);
-								onAsk(t);
-							}}
-							onReview={() => setOpen(false)}
-						/>
-					)}
-				</Popover.Content>
-			</Popover.Portal>
-		</Popover.Root>
-	);
-}
-
 function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 	const status = useGitStatus(agent.id).data;
 	const run = useGitRunner(agent, status);
-	const [ask, setAsk] = useState<string | null>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const reasons = gitStepReasons(status, agent.machine);
 	const openPrUrl = status && prOpen(status) ? httpsOnly(status.pr?.url) : null;
@@ -166,8 +73,6 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 	return (
 		<Tooltip.Provider>
 			<div className="inline-flex items-center gap-1.5">
-				<ChangesStat agentId={agent.id} />
-				{status.pr && <PrChip agent={agent} status={status} onAsk={setAsk} />}
 				{run.phase.kind !== "idle" ? (
 					<Progress phase={run.phase} run={run} mobile={false} />
 				) : (
@@ -179,7 +84,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 						<Tip text={quick.disabled ?? null}>
 							{quick.href ? (
 								<a
-									className="d-btn sm g-main"
+									className="ds-btn is-sm g-main"
 									href={quick.href}
 									target="_blank"
 									rel="noopener noreferrer"
@@ -193,7 +98,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 							) : (
 								<button
 									type="button"
-									className="d-btn sm g-main"
+									className="ds-btn is-sm g-main"
 									aria-disabled={quick.disabled ? true : undefined}
 									title={quick.disabled ?? quick.label}
 									onClick={() =>
@@ -212,7 +117,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 							<DropdownMenu.Trigger asChild>
 								<button
 									type="button"
-									className="d-btn sm icon g-more"
+									className="ds-btn is-sm is-icon g-more"
 									aria-label="More git actions"
 									disabled={!menuEnabled}
 									title={
@@ -305,33 +210,19 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 					<div className="d-pop-foot">
 						<button
 							type="button"
-							className="d-btn"
+							className="ds-btn"
 							onClick={() => run.confirm?.resolve(false)}
 						>
 							Cancel
 						</button>
 						<button
 							type="button"
-							className="d-btn primary"
+							className="ds-btn is-primary"
 							onClick={() => run.confirm?.resolve(true)}
 						>
 							{run.confirm.ok}
 						</button>
 					</div>
-				</Layer>
-			)}
-			{ask !== null && (
-				<Layer
-					title={`Ask ${agent.name} to fix`}
-					onClose={() => setAsk(null)}
-					className="g-ask-layer w-[min(600px,calc(100vw-32px))]"
-				>
-					<AskFixForm
-						agent={agent}
-						initial={ask}
-						mobile={false}
-						onDone={() => setAsk(null)}
-					/>
 				</Layer>
 			)}
 		</Tooltip.Provider>

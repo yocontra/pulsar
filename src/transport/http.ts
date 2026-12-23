@@ -525,8 +525,35 @@ export class HttpTransport {
 					.strict(),
 				await jsonBody(c),
 			);
-			this.service.catchUp.read(me.login, id, at);
-			return c.json({ ok: true });
+			const prev = this.service.catchUp.read(me.login, id, at);
+			return c.json({ ok: true, prev });
+		});
+		api.post("/catch-up/unread", async (c) => {
+			const me = who(c);
+			this.service.authorize(me, "attention");
+			const { items } = parse(
+				z
+					.object({
+						items: z
+							.array(
+								z
+									.object({
+										id: z.string().min(1).max(1024),
+										at: z.number().int().nonnegative(),
+										prev: z.number().int().nonnegative().nullable(),
+									})
+									.strict(),
+							)
+							.min(1)
+							.max(5000),
+					})
+					.strict(),
+				await jsonBody(c),
+			);
+			return c.json({
+				ok: true,
+				restored: this.service.catchUp.unread(me.login, items),
+			});
 		});
 		api.get("/attention", (c) => c.json(svc.attention(who(c))));
 		getQ("/sessions/saved", Q.saved, ({ q, scope }, c) =>

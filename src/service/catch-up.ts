@@ -569,7 +569,12 @@ export class CatchUp {
 		return { item, events: null };
 	}
 
-	read(login: string, agent: string, at: number) {
+	/**
+	 * Marks the turn and all earlier turns of the agent read. Returns the read
+	 * position from before (null: nothing was read), which `unread` takes back.
+	 */
+	read(login: string, agent: string, at: number): number | null {
+		const before = this.cursor(login, agent);
 		this.store.run(
 			`INSERT INTO catch_up_read
 			SELECT ?,agent,at FROM catch_up_turn WHERE agent=? AND at=?
@@ -586,5 +591,55 @@ export class CatchUp {
 			login,
 			agent,
 		);
+		return before;
+	}
+
+	private cursor(login: string, agent: string): number | null {
+		const row = this.store.one(
+			"SELECT at FROM catch_up_read WHERE login=? AND agent=?",
+			login,
+			agent,
+		);
+		return row ? Number(row.at) : null;
+	}
+
+	/**
+	 * Undoes `read`: puts each read position back to `prev` and shows the turn
+	 * again. An item is skipped when the position moved after that read (a
+	 * read on another device stays). Returns how many items it restored.
+	 */
+	unread(
+		login: string,
+		items: readonly { id: string; at: number; prev: number | null }[],
+	): number {
+		let restored = 0;
+		this.store.transaction(() => {
+			for (const { id, at, prev } of items) {
+				if (this.cursor(login, id) !== at) continue;
+				if (prev !== null && prev >= at) continue;
+				if (prev === null)
+					this.store.run(
+						"DELETE FROM catch_up_read WHERE login=? AND agent=?",
+						login,
+						id,
+					);
+				else
+					this.store.run(
+						"UPDATE catch_up_read SET at=? WHERE login=? AND agent=?",
+						prev,
+						login,
+						id,
+					);
+				this.store.run(
+					`INSERT OR REPLACE INTO catch_up_shown
+					SELECT ?,agent,at FROM catch_up_turn WHERE agent=? AND at=?`,
+					login,
+					id,
+					at,
+				);
+				restored++;
+			}
+		});
+		return restored;
 	}
 }

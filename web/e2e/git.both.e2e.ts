@@ -3,6 +3,7 @@ import {
 	agentId,
 	expect,
 	localhostBase,
+	openHeaderDetails,
 	proveInSheet,
 	test,
 } from "./fixtures.ts";
@@ -139,6 +140,7 @@ test.describe("git actions", () => {
 			).toBeVisible();
 			await openAgentGit(page, request, context, "apparish-auth", false);
 		}
+		if (!phone) await openHeaderDetails(page);
 		await (phone ? host : page.locator(".session-header"))
 			.getByRole("button", { name: /^PR #1402/ })
 			.click();

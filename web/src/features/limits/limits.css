@@ -12,7 +12,7 @@
 		grid-area: icon;
 	}
 	&:is([data-level="near"], [data-level="high"]) .limits-bar span {
-		background: var(--ds-needs);
+		background: var(--ds-caution);
 	}
 	&[data-level="reached"] {
 		.limits-bar span {
@@ -23,7 +23,8 @@
 		}
 	}
 	&[data-level="high"] .limits-used {
-		color: var(--ds-needs-text);
+		color: var(--ds-text);
+		font-weight: var(--ds-weight-semibold);
 	}
 }
 .limits-name {
@@ -48,7 +49,8 @@
 	gap: 4px;
 	height: 22px;
 	padding: 0 8px;
-	@apply border-0 rounded-[11px] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)] [font:inherit] text-[length:var(--ds-text-caption)] tabular-nums whitespace-nowrap cursor-pointer;
+	@apply border-0 rounded-[11px] bg-[var(--ds-caution-soft)] text-[var(--ds-caution-text)] [font:inherit] text-[length:var(--ds-text-caption)] tabular-nums whitespace-nowrap cursor-pointer;
+	box-shadow: inset 0 0 0 1px var(--ds-border-strong);
 	svg {
 		@apply w-[13px] h-[13px];
 	}

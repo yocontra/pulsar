@@ -42,7 +42,7 @@ import {
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
 import { Kbd } from "../../components/ui/kbd.tsx";
 import { AgentStatus } from "../../components/ui/status.tsx";
-import { EmptyState, Select } from "../../ds/index.ts";
+import { EmptyState, Select, Switch } from "../../ds/index.ts";
 import { addAgentDraftText } from "../../lib/composer-draft.ts";
 import { hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
@@ -732,13 +732,9 @@ function DraftImpl({
 					/>
 					<label className="lp-chip ld-toggle">
 						<span className="ds-ellipsis">Copy .env files</span>
-						<input
-							type="checkbox"
-							role="switch"
-							className="ld-switch"
-							aria-checked={copyEnv}
+						<Switch
 							checked={copyEnv}
-							onChange={(e) => patch({ copyEnv: e.target.checked })}
+							onChange={(on) => patch({ copyEnv: on })}
 						/>
 					</label>
 				</>
@@ -798,14 +794,7 @@ function DraftImpl({
 					title="Everyone admitted by this server can read and direct this agent."
 				>
 					<span className="ds-ellipsis">Share session</span>
-					<input
-						type="checkbox"
-						role="switch"
-						className="ld-switch"
-						aria-checked={shared}
-						checked={shared}
-						onChange={(e) => patch({ shared: e.target.checked })}
-					/>
+					<Switch checked={shared} onChange={(on) => patch({ shared: on })} />
 				</label>
 			)}
 			<button
@@ -865,7 +854,7 @@ function DraftImpl({
 			className={`ds-stack flex-1 min-h-0 h-full${mobile ? " ld-phone" : ""}`}
 			data-testid="launch-draft"
 		>
-			<div className="ld-body flex-1 min-h-0 flex flex-col items-center justify-center gap-[18px] px-4 py-6">
+			<div className="ld-body flex-1 min-h-0 flex flex-col items-center justify-center gap-[18px] px-4 py-6 [.ld-phone_&]:px-[16px]">
 				{!handoff && !busy && (
 					<ModeSwitch
 						value="standard"
@@ -940,7 +929,7 @@ function DraftImpl({
 						{profileId && (
 							<button
 								type="button"
-								className="lp-chip"
+								className="ds-btn is-sm ld-profile-clear"
 								onClick={() => dispatch({ type: "profile", profile: null })}
 							>
 								Clear profile

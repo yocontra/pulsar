@@ -50,7 +50,12 @@ export function enqueue(agentId: string, seed: SeedItem): W.QueueItem {
 		priority: seed.priority ?? "normal",
 		createdAt: seed.createdAt ?? Date.now(),
 		state: seed.state,
-		detail: null,
+		detail:
+			seed.state === "held"
+				? "It is held until the agent can take it."
+				: seed.state === "retrying"
+					? "Pulsar will try to deliver it again."
+					: null,
 		attempt: seed.state === "retrying" ? 2 : 1,
 		dueAt: null,
 		where: offline ? "outbox" : "home",
@@ -64,16 +69,16 @@ export function enqueue(agentId: string, seed: SeedItem): W.QueueItem {
 				: offline
 					? {
 							promote:
-								"Its machine is offline; it goes when the machine is back",
+								"Its machine is offline. The message goes when the machine is back.",
 						}
 					: noPush
 						? {
 								promote:
-									"This agent can't take it now; it reads its inbox at its next turn",
+									"This agent cannot take it now. It reads the message at its next turn.",
 							}
 						: {}),
 			...(!mine
-				? { edit: "Only your own messages can be edited" }
+				? { edit: "You can edit only your own messages." }
 				: handed
 					? { edit: WHY_HANDED }
 					: {}),
@@ -108,10 +113,10 @@ export async function queueAct(
 			throw new QueueMockError(
 				403,
 				"forbidden",
-				"Only your own messages can be edited",
+				"You can edit only your own messages.",
 			);
 		if (typeof body !== "string" || !body.trim())
-			throw new QueueMockError(400, "bad_request", "`body` is empty");
+			throw new QueueMockError(400, "bad_request", "The message is empty.");
 	} else if (!item.mine) await checkOthers();
 	const allowed =
 		action === "withdraw"
@@ -125,7 +130,7 @@ export async function queueAct(
 			action === "promote" && item.state === "offline"
 				? "unreachable"
 				: "conflict",
-			item.why[action] ?? "It is no longer waiting",
+			item.why[action] ?? "It is no longer waiting for this agent.",
 		);
 	const receipt = (state: W.Receipt["state"]): W.Receipt => ({
 		messageId,

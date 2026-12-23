@@ -40,6 +40,51 @@
 	padding: 10px 16px;
 	border-bottom: 1px solid var(--ds-border);
 }
+.fv-table {
+	@apply w-full border-collapse text-left;
+	table-layout: fixed;
+	font-size: var(--ds-text-secondary);
+	th {
+		@apply font-medium whitespace-nowrap;
+		padding: 6px 8px;
+		color: var(--ds-text-3);
+		font-size: var(--ds-text-caption);
+		border-bottom: 1px solid var(--ds-border);
+	}
+	td {
+		@apply overflow-hidden whitespace-nowrap text-ellipsis;
+		padding: 0 8px;
+		color: var(--ds-text-2);
+		border-bottom: 1px solid var(--ds-border);
+	}
+	td:first-child {
+		padding: 0;
+	}
+	tbody tr {
+		@apply cursor-pointer;
+		&:hover {
+			background: var(--ds-surface-hover);
+		}
+	}
+	.fv-row {
+		border-bottom: 0;
+		&:hover {
+			@apply bg-transparent;
+		}
+	}
+}
+.fv-row.is-dense,
+.fv-table .fv-row {
+	min-height: var(--ds-hit);
+	padding: 5px 8px;
+	font-size: var(--ds-text-secondary);
+}
+.fv-col-type {
+	width: 112px;
+}
+.fv-col-changes {
+	width: 144px;
+}
 .fv-icon {
 	@apply w-[15px] h-[15px] flex-none text-[var(--ds-text-2)];
 }

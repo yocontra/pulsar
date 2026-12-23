@@ -451,7 +451,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 					{shownMentions.map((m) => (
 						<span
 							key={m}
-							className="inline-flex items-center gap-1 h-6 pl-1.5 pr-1 rounded-[4px] bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)] text-[length:var(--ds-text-caption)] font-medium self-center [&_svg]:size-[1em]"
+							className="inline-flex items-center gap-1 h-6 pl-1.5 pr-1 rounded-[4px] bg-[var(--ds-primary-soft)] text-[var(--ds-link)] text-[length:var(--ds-text-caption)] font-medium self-center [&_svg]:size-[1em]"
 							title={m}
 						>
 							{m.endsWith("/") ? (

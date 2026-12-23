@@ -180,7 +180,7 @@ ion-content.p-tab-bare::part(scroll) {
 }
 /* The tab root's name, for screen readers only (no negative margin: it
    stays inside the page's box). */
-.p-tab-title {
+.p-tab-title:not(.p-tab-bare > .p-tab-title) {
 	position: absolute;
 	width: 1px;
 	height: 1px;
@@ -664,6 +664,11 @@ html.md .p-tonal {
 /* The value beside a row title: Konsta does not let it shrink, so a long one
    pushed past the list at Larger Text. The title wraps first; when it cannot
    get narrower, the value takes the space that is left and wraps too. */
+/* The row's text column may get narrower than its widest line: without this
+   a long value kept the column wide and pushed the chevron off the row. */
+.p-li-button > :has(> .p-li-wrap) {
+	min-width: 0;
+}
 .p-li-wrap > div:first-child {
 	flex-shrink: 1000;
 }
@@ -685,12 +690,6 @@ button.p-li-button:disabled,
 .k-list-item .p-set-icon,
 .k-list-item .p-step {
 	margin: 0;
-}
-.p-set-icon.is-orange {
-	background: var(--ds-needs-soft);
-	color: var(--ds-needs-text);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-needs) 30%, transparent);
 }
 html.k-material .k-list-item .p-set-icon {
 	width: 24px;
@@ -738,7 +737,7 @@ html.k-material .k-list-item .p-set-icon svg {
 	margin-top: calc((var(--p-body-lh) - 14px) / 2);
 }
 /* Konsta's row gives the vertical padding (the row's own is for IonItem). */
-.p-attn .p-row.is-needs {
+.p-attn:not(.p-cell) .p-row.is-needs {
 	min-height: 0;
 	padding-block: 0;
 }

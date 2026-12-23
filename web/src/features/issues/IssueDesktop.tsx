@@ -20,7 +20,7 @@ function IssueDesktop({ agent, number }: Props) {
 			<Popover.Trigger asChild>
 				<button
 					type="button"
-					className="d-btn sm i-chip"
+					className="ds-btn is-sm i-chip"
 					aria-label={`Issue #${number}`}
 					title={label}
 				>

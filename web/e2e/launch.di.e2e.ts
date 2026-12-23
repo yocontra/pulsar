@@ -25,6 +25,9 @@ async function useModel(page: Page, model: string) {
 		.getByRole("searchbox", { name: "Search or type a model…" })
 		.fill(model);
 	await page.getByRole("button", { name: `Use ${model}` }).click();
+	// The phone picker is a sheet: it holds the focus until it has closed.
+	if (isPhone())
+		await expect(page.locator("ion-modal.show-modal")).toHaveCount(0);
 }
 
 test("start agent locally, handle trust/fail states, and validate machine settings", async ({

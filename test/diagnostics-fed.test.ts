@@ -100,7 +100,7 @@ describe("diagnostics across the pool", () => {
 		);
 		expect(r.body).toMatchObject({ name: "home", self: false, error: null });
 		expect(r.body.report!.checks[1]).toMatchObject({
-			text: "service ~/LaunchAgents/p.plist missing (token=[redacted])",
+			text: "Service ~/LaunchAgents/p.plist missing (token=[redacted]).",
 		});
 		expect(JSON.stringify(r.body)).not.toMatch(/tok-home-secret|\/Users\/home/);
 		expect(

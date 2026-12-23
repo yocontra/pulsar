@@ -19,7 +19,7 @@ export default function ConfirmDialog({ req }: { req: ConfirmRequest }) {
 			<div className="d-pop-foot">
 				<button
 					type="button"
-					className="d-btn"
+					className="ds-btn"
 					data-testid="confirm-cancel"
 					onClick={() => req.done(false)}
 				>
@@ -27,7 +27,7 @@ export default function ConfirmDialog({ req }: { req: ConfirmRequest }) {
 				</button>
 				<button
 					type="button"
-					className={`d-btn ${req.destructive ? "danger-fill" : "primary"}`}
+					className={`ds-btn ${req.destructive ? "is-danger-fill" : "is-primary"}`}
 					data-testid="confirm-ok"
 					onClick={() => req.done(true)}
 				>

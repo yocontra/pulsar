@@ -74,7 +74,11 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 		await page.getByText("Hand off this turn", { exact: true }).click();
 		await expect(
 			page.getByRole("textbox", { name: "Review and edit the handoff" }),
-		).toHaveValue(/inspect_agent/);
+		).not.toHaveValue(/inspect_agent/);
+		await page.getByRole("button", { name: "Technical instructions" }).click();
+		await expect(page.locator(".handoff-technical-text")).toContainText(
+			"inspect_agent",
+		);
 		await page.getByRole("link", { name: "Open source conversation" }).click();
 		await expect(page).toHaveURL(/event=result-1/);
 		await expect(
@@ -97,8 +101,20 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 	const draft = page.getByRole("textbox", {
 		name: "Review and edit the handoff",
 	});
-	await expect(draft).toHaveValue(/Take over the work of apparish-auth/);
-	await expect(draft).not.toHaveValue(/https?:/);
+	// The note is the user's; the tool instructions are in a collapsed part.
+	await expect(draft).not.toHaveValue(/Take over the work|inspect_agent/);
+	const technical = page.getByRole("button", {
+		name: "Technical instructions",
+	});
+	await expect(technical).toHaveAttribute("aria-expanded", "false");
+	await expect(page.locator(".handoff")).not.toContainText("inspect_agent");
+	await technical.click();
+	await expect(page.locator(".handoff-technical-text")).toContainText(
+		"Take over the work of apparish-auth",
+	);
+	await expect(page.locator(".handoff-technical-text")).not.toContainText(
+		/https?:/,
+	);
 	await page
 		.getByRole("radiogroup", { name: "Destination" })
 		.locator(`[data-id="${target}"]`)
@@ -116,6 +132,7 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 	await page.getByRole("button", { name: "Send again" }).click();
 	await expect.poll(() => sends).toHaveLength(2);
 	expect(sends[1]).toEqual(sends[0]);
+	expect(sends[0]?.body).toMatch(/^Take over the work of apparish-auth/);
 	await page
 		.getByRole("link", { name: "Open destination conversation" })
 		.click();

@@ -40,12 +40,12 @@ export function StopConfirm({
 				<p>Stop the current turn and keep the session open.</p>
 			</div>
 			<div className="d-pop-foot">
-				<button type="button" className="d-btn" onClick={onClose}>
+				<button type="button" className="ds-btn" onClick={onClose}>
 					Cancel
 				</button>
 				<button
 					type="button"
-					className="d-btn danger-fill"
+					className="ds-btn is-danger-fill"
 					disabled={stopping}
 					onClick={stop}
 				>

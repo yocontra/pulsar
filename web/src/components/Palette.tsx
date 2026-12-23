@@ -479,7 +479,7 @@ const Palette = observer(function Palette({
 										: `${plural(partial.length, "machine")} did not answer: ${someNames(partial)}.`}
 								</span>
 								<Btn
-									cls="d-btn sm"
+									cls="ds-btn is-sm"
 									onClick={() => {
 										reset();
 										retry((n) => n + 1);

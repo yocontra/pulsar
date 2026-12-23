@@ -2,6 +2,7 @@ import { post } from "../../api/client.ts";
 import type { CatchUpItem } from "../../api/types.ts";
 import { queryClient } from "../../data/runtime.ts";
 import { back, navigate, type Route, route, stack } from "../../lib/router.ts";
+import type { ReadUndo } from "./bulk.ts";
 
 export const catchUpRoute = { view: "page", name: "catch-up" } as const;
 export function reviewRoute(id: string, at: string): Route {
@@ -31,8 +32,15 @@ export function openResult(item: CatchUpItem, replace = false) {
 }
 
 let selected: CatchUpItem | undefined;
-export function saveRead(item: CatchUpItem) {
-	return post("/catch-up/read", { id: item.id, at: item.at });
+export async function saveRead(item: CatchUpItem): Promise<ReadUndo> {
+	const r = await post<{ prev?: number | null }>("/catch-up/read", {
+		id: item.id,
+		at: item.at,
+	});
+	return { id: item.id, at: item.at, prev: r.prev ?? null };
+}
+export function saveUnread(items: readonly ReadUndo[]) {
+	return post("/catch-up/unread", { items });
 }
 if (typeof window !== "undefined")
 	window.addEventListener("pulsar:event-visible", (event) => {

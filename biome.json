@@ -35,6 +35,10 @@
 			"linter": {
 				"rules": {
 					"a11y": {
+						"noLabelWithoutControl": {
+							"level": "error",
+							"options": { "inputComponents": ["Switch"] }
+						},
 						"noSvgWithoutTitle": "off",
 						"useSemanticElements": "off",
 						"useGenericFontNames": "off"

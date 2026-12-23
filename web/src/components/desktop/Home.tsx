@@ -121,7 +121,7 @@ function HomeImpl() {
 					{can("launch") && (
 						<button
 							type="button"
-							className="d-btn primary"
+							className="ds-btn is-primary"
 							onClick={() => openDraft()}
 						>
 							<SquarePenIcon aria-hidden="true" />
@@ -131,7 +131,10 @@ function HomeImpl() {
 					)}
 				</header>
 				<AgentScopes />
-				<WelcomeCard />
+				{/* The same space under the card as between two sections. */}
+				<div className="mb-8 empty:hidden">
+					<WelcomeCard />
+				</div>
 				<RecentWork />
 
 				<section

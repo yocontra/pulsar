@@ -19,6 +19,7 @@ import { turnChanges } from "../../session/turn-changes.ts";
 import { openHandoff } from "../handoff/model.ts";
 import { CATCHUP_PAGE } from "./CatchUp.tsx";
 import { openResult, returnToQueue, saveRead } from "./navigation.ts";
+import { readDone } from "./read.ts";
 import { TurnEvidence } from "./TurnEvidence.tsx";
 
 function QuoteEdit({ file, item }: { file: TurnFile; item: CatchUpItem }) {
@@ -41,7 +42,7 @@ function QuoteEdit({ file, item }: { file: TurnFile; item: CatchUpItem }) {
 			}
 		/>
 	) : (
-		<Btn cls="d-btn sm" onClick={() => setOpen(true)}>
+		<Btn cls="ds-btn is-sm" onClick={() => setOpen(true)}>
 			Quote lines
 		</Btn>
 	);
@@ -85,9 +86,10 @@ function Review({
 		setMarking(true);
 		setError(undefined);
 		try {
-			await saveRead(item);
+			const done = await saveRead(item);
 			await queryClient.invalidateQueries({ queryKey: ["catch-up"] });
 			returnToQueue();
+			readDone([done]);
 		} catch {
 			setError("Couldn’t save your read position.");
 		} finally {

@@ -102,8 +102,10 @@ export function redactReport(
 		...r,
 		checks: r.checks.map((c) => ({
 			...c,
-			text: red(c.text),
-			fix: c.fix === null ? null : red(c.fix),
+			// The sentence comes after the redaction: a full stop right after a
+			// secret would hide it from the patterns.
+			text: checkSentence(red(c.text)),
+			fix: c.fix === null ? null : fixSentence(red(c.fix)),
 		})),
 		facts: {
 			...r.facts,
@@ -136,7 +138,39 @@ function obj(v: unknown): Record<string, unknown> {
 		: {};
 }
 
-export function cleanChecks(v: unknown): DiagCheck[] {
+const PROGRAM =
+	/^(?:pulsar|npx|bunx|bun|npm|tailscale|headscale|tmux|brew|sudo|systemctl|launchctl|git|chmod)\s+\S/;
+
+/**
+ * What is wrong, as a sentence for a person: a capital first letter and a
+ * full stop. The first word stays as it is when it is not a plain word (a
+ * machine name, a path, a version). Never longer than `max`.
+ */
+export function checkSentence(text: string, max = 500): string {
+	const t = text.trim();
+	if (!t) return t;
+	const s = /^[a-z]+(?=[\s:,]|$)/.test(t)
+		? t.charAt(0).toUpperCase() + t.slice(1)
+		: t;
+	return /[.!?…:]$/.test(s) || s.length >= max ? s : `${s}.`;
+}
+
+/**
+ * What to do, as a sentence. A bare command becomes "Run `command`."; the
+ * backticks stay, because the app and the CLI show them as code.
+ */
+export function fixSentence(fix: string, max = 300): string {
+	const t = fix.trim();
+	if (!t) return t;
+	if (!t.includes("`") && PROGRAM.test(t) && t.length + 7 <= max)
+		return `Run \`${t}\`.`;
+	return checkSentence(t, max);
+}
+
+// The CLI keeps its short lines; the app gets sentences. `say` is for a report
+// that is redacted already (from another machine). A local report gets its
+// sentences in `redactReport`.
+export function cleanChecks(v: unknown, say = false): DiagCheck[] {
 	const out: DiagCheck[] = [];
 	for (const raw of Array.isArray(v) ? v.slice(0, MAX_CHECKS) : []) {
 		const c = obj(raw);
@@ -145,8 +179,8 @@ export function cleanChecks(v: unknown): DiagCheck[] {
 		out.push({
 			group: text(c.group, 40) ?? "other",
 			level: c.level as DiagLevel,
-			text: t,
-			fix: text(c.fix, 300),
+			text: say ? checkSentence(t) : t,
+			fix: say ? fixSentence(text(c.fix, 300) ?? "") || null : text(c.fix, 300),
 		});
 	}
 	return out;
@@ -196,7 +230,7 @@ export function cleanLocalDiagnostics(v: unknown): LocalDiagnostics | null {
 			max: Math.max(0, num(lag.max, 1e7) ?? 0),
 			stalls: Math.max(0, Math.floor(num(lag.stalls, 1e9) ?? 0)),
 		},
-		checks: cleanChecks(r.checks),
+		checks: cleanChecks(r.checks, true),
 		facts: cleanFacts(r.facts),
 		checkedAt: Math.max(0, num(r.checkedAt, 1e15) ?? 0),
 	};

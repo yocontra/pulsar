@@ -34,7 +34,8 @@ test("Usage updates live with no refresh control and Diagnostics polls automatic
 	expect(await refreshControls(page)).toEqual([]);
 
 	await page.clock.install();
-	await go(page, "#/diagnostics");
+	// The phone shows a machine's checks on its own page.
+	await go(page, isPhone() ? "#/diagnostics/studio" : "#/diagnostics");
 	const studio = view(page, "Diagnostics").locator('[data-machine="studio"]');
 	await expect(studio.locator(".diag-health")).toHaveText("1 note");
 	await mockPost(request, "diagnostics", { problem: "daemon is out of date" });

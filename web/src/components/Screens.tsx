@@ -156,7 +156,7 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 				<div className="cv-review-actions flex flex-wrap justify-center gap-2 px-3 pb-2">
 					{h?.features.includes("launch") && (
 						<Btn
-							cls="d-btn primary"
+							cls="ds-btn is-primary"
 							onClick={() => navigate({ view: "page", name: "new" })}
 						>
 							New agent
@@ -184,7 +184,7 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 					))}
 				</ol>
 				<Btn
-					cls="d-btn primary mt-[22px] h-9 min-w-[140px] text-[14px]"
+					cls="ds-btn is-primary mt-[22px] h-9 min-w-[140px] text-[14px]"
 					onClick={onQr}
 				>
 					<SmartphoneIcon /> Open on phone
@@ -340,7 +340,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 						new keys.
 					</span>
 					{hasCustom && (
-						<Btn cls="d-btn sm" onClick={() => resetAllBindings()}>
+						<Btn cls="ds-btn is-sm" onClick={() => resetAllBindings()}>
 							Reset defaults
 						</Btn>
 					)}
@@ -368,7 +368,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 													<span className="d-help-acts inline-flex items-center gap-0.5">
 														{isCustomBinding(s.id) && !active && (
 															<Btn
-																cls="d-btn ghost sm icon"
+																cls="ds-btn is-ghost is-sm is-icon"
 																aria-label={`Reset ${s.label} shortcut`}
 																title="Reset to the default keys"
 																onClick={() => resetBinding(s.id)}
@@ -377,7 +377,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 															</Btn>
 														)}
 														<Btn
-															cls={`d-btn ghost sm icon${active ? " is-active" : ""}`}
+															cls={`ds-btn is-ghost is-sm is-icon${active ? " is-active" : ""}`}
 															aria-label={
 																active
 																	? `Cancel remap for ${s.label}`

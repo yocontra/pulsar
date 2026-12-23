@@ -12,10 +12,65 @@
 		@apply p-0 bg-transparent min-w-0 text-[var(--ds-text)];
 	}
 }
+/* Nothing in Diagnostics may be wider than a 320 px phone at Larger Text:
+   every label, badge, count and button can wrap or shrink. */
+.diag {
+	& :is(.ds-pill, .ds-btn, .diag-health, .diag-sum-state) {
+		min-width: 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	& .ds-btn {
+		flex-shrink: 1;
+		line-height: 1.2;
+	}
+}
+.diag-bar .list-filter span {
+	flex: 0 1 auto;
+	min-width: 0;
+	white-space: normal;
+	text-align: end;
+}
+/* A phone row: the state moves under the name when both do not fit. The
+   chevron is not part of the wrap, so it stays on the first line. */
+.diag-row-wrap > :first-child {
+	flex: 1 1 0;
+	min-width: 0;
+}
+.diag-row-title {
+	@apply flex min-w-0 flex-wrap items-baseline justify-between;
+	column-gap: 8px;
+	& > :first-child {
+		flex: 1 1 6rem;
+	}
+	& > :last-child {
+		flex: 0 1 auto;
+		min-width: 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+}
 .diag-status {
 	@apply inline-flex flex-none items-center justify-center w-8 h-8 rounded-full bg-[var(--ds-surface-2)] text-[var(--ds-text-3)];
 	& svg {
 		@apply w-[18px] h-[18px];
+	}
+	/* The glyph carries the row's tone, so a problem shows on the left edge. */
+	&.is-problems {
+		background: var(--ds-danger-soft);
+		color: var(--ds-danger-text);
+	}
+	&.is-ok {
+		background: var(--ds-success-soft);
+		color: var(--ds-success-text);
+	}
+	&.is-checking {
+		background: var(--ds-busy-soft);
+		color: var(--ds-busy-text);
+	}
+	/* A note is not "needs you": neutral, the "!" shape tells it apart. */
+	&.is-notes {
+		color: var(--ds-text-2);
 	}
 }
 .diag-level {
@@ -35,7 +90,7 @@
 	}
 }
 .diag-health {
-	@apply inline-flex items-center gap-1.5 whitespace-nowrap;
+	@apply inline-flex items-center gap-1.5;
 	font-size: var(--ds-text-secondary);
 	font-weight: var(--ds-weight-semibold, 600);
 	color: var(--ds-text-2);
@@ -91,9 +146,28 @@
 		transform: rotate(90deg);
 	}
 }
+.diag-group-toggle[aria-expanded="true"] .diag-chev {
+	transform: rotate(90deg);
+}
+.diag-bar .list-filter {
+	@apply m-0 min-w-0;
+}
 .diag-phone {
 	& .diag-skew {
 		@apply rounded-xl;
+	}
+	/* Phone targets are 44 pt, also the small copy button in a fix. */
+	& .diag-copy {
+		min-width: var(--ds-hit);
+		min-height: var(--ds-hit);
+		justify-content: center;
+	}
+	& .diag-row-line {
+		font-size: var(--ds-text-secondary);
+	}
+	& .diag-status-line {
+		@apply mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2;
+		margin-inline: 16px;
 	}
 	& .diag-status {
 		@apply w-[30px] h-[30px];
@@ -141,7 +215,7 @@ html.k-ios .diag-phone .diag-health {
 	padding-inline-start: 12px;
 }
 .diag-fact-wrap > :first-child {
-	@apply flex-none;
+	@apply shrink min-w-0 max-w-[60%] [overflow-wrap:anywhere];
 }
 html.k-material
 	.diag-phone
@@ -150,8 +224,8 @@ html.k-material
 }
 .diag-overview {
 	display: grid;
-	/* Four across; fewer when Larger Text makes the labels wider. */
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.75rem), 1fr));
+	/* Four across; two and two at Larger Text, never three and one. */
+	grid-template-columns: repeat(4, minmax(0, 1fr));
 	text-align: center;
 	background: var(--ds-surface);
 	padding: 15px 0;
@@ -184,4 +258,8 @@ html.k-material
 }
 .diag-phone .diag-overview {
 	margin: 16px 16px 0;
+}
+html[data-text-size="large"] .diag-phone .diag-overview {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	row-gap: 8px;
 }

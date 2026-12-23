@@ -1,10 +1,13 @@
 import { useEffect } from "react";
 import type { AgentRow, LaunchHarness } from "../../api/types.ts";
 import { useAgent } from "../../data/index.ts";
+import { copyText } from "../../lib/clipboard.ts";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { newNonce, stepText, useLaunchAttempt } from "./state.ts";
+
+const attachCommand = (session: string) => `tmux attach -t ${session}`;
 
 export default observer(function ResumeSession({
 	agent,
@@ -83,9 +86,25 @@ export default observer(function ResumeSession({
 				</span>
 			)}
 			{launch?.uncertain && launch.session && (
-				<span className="block mt-1 text-(--ds-text-2) text-(length:--ds-text-caption) [overflow-wrap:anywhere]">
-					To check in a terminal on that machine, run{" "}
-					<code>tmux attach -t {launch.session}</code>
+				<span className="block mt-1 text-(--ds-text-2) text-(length:--ds-text-caption)">
+					To check, run this in a terminal on that machine:
+					<span className="flex flex-wrap items-center gap-2 mt-1 min-w-0">
+						<code className="min-w-0 [overflow-wrap:anywhere]">
+							{attachCommand(launch.session)}
+						</code>
+						<button
+							type="button"
+							className={mobile ? "m-btn gray" : "btn"}
+							onClick={() =>
+								void copyText(
+									attachCommand(launch.session ?? ""),
+									"Command copied",
+								)
+							}
+						>
+							Copy
+						</button>
+					</span>
 				</span>
 			)}
 		</>

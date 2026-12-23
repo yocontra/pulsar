@@ -59,7 +59,7 @@ function WelcomeCardImpl() {
 				</div>
 				<button
 					type="button"
-					className="d-btn ghost sm icon"
+					className="ds-btn is-ghost is-sm is-icon"
 					aria-label="Dismiss welcome card"
 					title="Dismiss welcome card"
 					onClick={() => dismissWelcome()}
@@ -75,7 +75,7 @@ function WelcomeCardImpl() {
 				<code className="d-code">npx pulsar setup</code>
 				<button
 					type="button"
-					className="d-btn ghost sm"
+					className="ds-btn is-ghost is-sm"
 					aria-label="Copy setup command"
 					onClick={() =>
 						void copyText("npx pulsar setup", "Copied setup command")
@@ -90,7 +90,7 @@ function WelcomeCardImpl() {
 				{can("launch") && (
 					<button
 						type="button"
-						className="d-btn sm"
+						className="ds-btn is-sm"
 						onClick={() => openDraft()}
 					>
 						<SquarePenIcon aria-hidden="true" />
@@ -99,7 +99,7 @@ function WelcomeCardImpl() {
 				)}
 				<button
 					type="button"
-					className="d-btn sm"
+					className="ds-btn is-sm"
 					onClick={() => (showHelp.value = true)}
 				>
 					<KeyboardIcon aria-hidden="true" />

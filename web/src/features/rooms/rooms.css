@@ -69,8 +69,8 @@
 		}
 	}
 	.rooms-msg.is-pinned {
-		border-color: var(--ds-accent);
-		background: var(--ds-accent-soft);
+		border-color: var(--ds-border-strong);
+		background: var(--ds-surface-2);
 	}
 	.rooms-msg-act {
 		@apply inline-flex items-center gap-1 min-h-[26px] py-0 px-2 cursor-pointer rounded-[var(--ds-radius-md)] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] font-[var(--ds-weight-medium)];
@@ -79,8 +79,8 @@
 		}
 		&.is-pinned {
 			background: var(--ds-surface);
-			border-color: var(--ds-accent);
-			color: var(--ds-accent-text);
+			border-color: var(--ds-border-strong);
+			color: var(--ds-text);
 		}
 	}
 	.rooms-phone-detail {
@@ -115,7 +115,7 @@
 			color: var(--ds-peer);
 		}
 		button:last-child svg {
-			color: var(--ds-accent-text);
+			color: var(--ds-text-2);
 		}
 	}
 	.rooms-phone-list .rooms-filters {

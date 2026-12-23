@@ -225,7 +225,7 @@ export function ReviewLines({
 					</Select>
 					{agents.hasNextPage && (
 						<Btn
-							cls="d-btn sm"
+							cls="ds-btn is-sm"
 							disabled={agents.isFetchingNextPage}
 							onClick={() => void agents.fetchNextPage()}
 						>
@@ -233,25 +233,25 @@ export function ReviewLines({
 						</Btn>
 					)}
 					{agents.isError && (
-						<Btn cls="d-btn sm" onClick={() => void agents.refetch()}>
+						<Btn cls="ds-btn is-sm" onClick={() => void agents.refetch()}>
 							Retry loading chats
 						</Btn>
 					)}
 				</>
 			) : (
-				<Btn cls="d-btn sm" onClick={() => setChooseChat(true)}>
+				<Btn cls="ds-btn is-sm" onClick={() => setChooseChat(true)}>
 					Choose another chat
 				</Btn>
 			)}
 			<button
 				type="submit"
-				className="d-btn sm"
+				className="ds-btn is-sm"
 				disabled={archived && !(chooseChat && otherId)}
 			>
 				Add to chat
 			</button>
 			<Btn
-				cls="d-btn sm"
+				cls="ds-btn is-sm"
 				onClick={async (e) => {
 					if (!e.currentTarget.form?.reportValidity()) return;
 					const quote = reviewText();
@@ -268,7 +268,7 @@ export function ReviewLines({
 			</Btn>
 			{onHandoff && (
 				<Btn
-					cls="d-btn sm"
+					cls="ds-btn is-sm"
 					onClick={(e) => {
 						if (!e.currentTarget.form?.reportValidity()) return;
 						const quote = reviewText();
@@ -284,7 +284,7 @@ export function ReviewLines({
 					Add to handoff
 				</Btn>
 			)}
-			<Btn cls="d-btn sm" onClick={onClose}>
+			<Btn cls="ds-btn is-sm" onClick={onClose}>
 				Cancel
 			</Btn>
 			{error && <span role="alert">{error}</span>}

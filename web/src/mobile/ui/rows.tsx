@@ -1,7 +1,7 @@
 import { ListItem, Toggle } from "konsta/react";
 import type { ReactNode } from "react";
 
-export type Tone = "red" | "green" | "blue" | "gray" | "orange";
+export type Tone = "red" | "green" | "blue" | "gray";
 
 export function RowIcon({
 	tone,

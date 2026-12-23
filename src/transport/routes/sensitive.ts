@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SensitiveSession } from "../../harnesses/sensitive.ts";
-import { fail } from "../../rpc.ts";
+import { SENSITIVE_SAYS, SensitiveSession } from "../../harnesses/sensitive.ts";
+import { fail, refuse } from "../../rpc.ts";
 import type { PulsarService } from "../../service/index.ts";
 import { protectSession } from "../../service/protect-session.ts";
 import {
@@ -78,7 +78,7 @@ export function sensitiveRoutes(
 			(input.action === "protect" || input.action === "open") &&
 			sessions.size >= 12
 		)
-			fail("conflict", "Close a sensitive session first");
+			refuse("conflict", SENSITIVE_SAYS.limit);
 		const op =
 			input.action === "protect"
 				? {
@@ -95,7 +95,10 @@ export function sensitiveRoutes(
 			await checkLaunchPolicy(op.harness, op.cwd, op.resume, true);
 			const key = JSON.stringify([op.harness, op.resume]);
 			if (sessions.size >= 12 || (op.resume && opening.has(key)))
-				fail("conflict", "Session unavailable");
+				refuse(
+					"conflict",
+					sessions.size >= 12 ? SENSITIVE_SAYS.limit : SENSITIVE_SAYS.opening,
+				);
 			if (
 				op.resume &&
 				[...sessions.values()].some(
@@ -105,7 +108,7 @@ export function sensitiveRoutes(
 						!s.view().closed,
 				)
 			)
-				fail("conflict", "Session already open");
+				refuse("conflict", SENSITIVE_SAYS.alreadyOpen);
 			const session = new SensitiveSession(op.harness, op.cwd);
 			sessions.set(session.id, session);
 			if (op.resume) opening.add(key);
@@ -126,12 +129,19 @@ export function sensitiveRoutes(
 			}
 		}
 		const session = sessions.get(op.id);
-		if (!session) fail("not_found", "No such session");
+		if (!session) refuse("not_found", SENSITIVE_SAYS.gone);
 		if (op.action === "read" && op.version === session.view().version)
 			return c.json(null);
 		if (op.action === "send") {
 			if (session.view().active || session.view().closed || !op.text.trim())
-				fail("conflict", "Session is busy or closed");
+				refuse(
+					"conflict",
+					session.view().closed
+						? SENSITIVE_SAYS.closed
+						: session.view().active
+							? SENSITIVE_SAYS.busy
+							: SENSITIVE_SAYS.prompt,
+				);
 			void session.prompt(op.text).catch(() => session.close());
 		}
 		if (op.action === "stop") session.cancel();

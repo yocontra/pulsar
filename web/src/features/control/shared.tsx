@@ -2,6 +2,7 @@ import { Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { ContentSkeleton } from "../../components/ui/ContentSkeleton.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { ErrorState } from "../../ds/index.ts";
 import "./control.css";
 
@@ -144,15 +145,7 @@ export function SwitchRow({
 				</span>
 				<span className="ds-muted">{sub}</span>
 			</span>
-			<input
-				type="checkbox"
-				role="switch"
-				aria-checked={checked}
-				className="d-switch"
-				checked={checked}
-				disabled={disabled}
-				onChange={(e) => onChange(e.currentTarget.checked)}
-			/>
+			<Switch checked={checked} disabled={disabled} onChange={onChange} />
 		</label>
 	);
 }

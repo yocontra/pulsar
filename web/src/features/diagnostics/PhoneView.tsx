@@ -1,252 +1,125 @@
-import { BlockTitle, List, ListItem } from "konsta/react";
-import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
-import { useState } from "react";
-import { GroupedList } from "../../mobile/ui/GroupedList.tsx";
+import { ChevronDownIcon } from "lucide-react";
+import type { PageProps } from "../../lib/registry.tsx";
+import { navigate } from "../../lib/router.ts";
+import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
 import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import {
-	attention,
 	type Diagnostics,
-	GROUP_LABEL,
-	grouped,
 	health,
+	type MachineGroup,
 	type MachineRow,
-	passed,
-	plainCheck,
 	useDiagnostics,
 } from "./model.ts";
+import DiagnosticsMachinePhone from "./PhoneMachine.tsx";
 import {
-	CheckBody,
 	CheckStatus,
 	DiagnosticsBar,
 	DiagnosticsListStatus,
 	DiagnosticsSkew,
 	FleetSummary,
-	factRows,
-	LevelIcon,
-	machineAnchor,
-	machineLine,
-	NoProblems,
-	passedLabel,
+	type MachineList,
+	NoMatch,
+	RowLine,
 	SelfBadge,
 	StatusIcon,
-	showMachine,
-	Text,
+	useMachineList,
 	useNow,
-	useShown,
 } from "./parts.tsx";
 
-function Summary({ d, machines }: { d: Diagnostics; machines: MachineRow[] }) {
-	const now = useNow();
-	if (!machines.length) return null;
+function Row({ m, now }: { m: MachineRow; now: number }) {
+	const h = health(m);
 	return (
-		<GroupedList
-			title="Machines"
-			footer={<CheckStatus d={d} />}
-			className="diag-summary"
-		>
-			{machines.map((m) => {
-				const h = health(m);
-				return (
-					<ListItem
-						key={m.machineId}
-						link
-						linkComponent="button"
-						chevron={false}
-						contentClassName="p-li-button diag-sum-row"
-						media={<StatusIcon tone={h.tone} />}
-						title={
-							<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 font-semibold [overflow-wrap:anywhere]">
-								{m.name}
-								<SelfBadge self={m.self} />
-							</span>
-						}
-						text={
-							<span className="ds-muted ds-num">{machineLine(m, now)}</span>
-						}
-						after={
-							<span className={`diag-sum-state is-${h.tone} font-semibold`}>
-								{h.label}
-							</span>
-						}
-						linkProps={{
-							type: "button",
-							onClick: () => showMachine(m),
-							"data-summary": m.name,
-						}}
-					/>
-				);
-			})}
+		<ListItem
+			link
+			linkComponent="button"
+			contentClassName="p-li-button diag-sum-row"
+			titleWrapClassName="diag-row-wrap"
+			media={<StatusIcon tone={h.tone} />}
+			// The state is part of the title: it moves under the name when both do
+			// not fit, and the chevron stays at the end of the first line.
+			title={
+				<span className="diag-row-title">
+					<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 font-semibold [overflow-wrap:anywhere]">
+						{m.name}
+						<SelfBadge self={m.self} />
+					</span>
+					<span className={`diag-sum-state is-${h.tone} font-semibold`}>
+						{h.label}
+					</span>
+				</span>
+			}
+			text={<RowLine m={m} now={now} />}
+			linkProps={{
+				type: "button",
+				onClick: () =>
+					navigate({ view: "page", name: "diagnostics", arg: m.machineId }),
+				"data-summary": m.name,
+			}}
+		/>
+	);
+}
+
+function Group({ g, l }: { g: MachineGroup; l: MachineList }) {
+	const now = useNow();
+	const title = `${g.label} (${g.machines.length})`;
+	// Healthy machines are the long, quiet part of a fleet: one row opens them.
+	if (g.id === "ok")
+		return (
+			<GroupedList label={title} className="diag-summary">
+				<ListItem
+					link
+					linkComponent="button"
+					chevron={false}
+					contentClassName="p-li-button diag-group-row"
+					media={<StatusIcon tone="ok" />}
+					title={<span className="font-semibold">{g.label}</span>}
+					after={
+						<span className="inline-flex min-w-0 items-center gap-2">
+							<span className="ds-num">{g.machines.length}</span>
+							<ChevronDownIcon className="diag-chev" aria-hidden="true" />
+						</span>
+					}
+					linkProps={{
+						type: "button",
+						onClick: () => l.setHealthyOpen(!l.healthyOpen),
+						"aria-expanded": l.healthyOpen,
+						"data-group": g.id,
+					}}
+				/>
+				{l.healthyOpen &&
+					g.machines.map((m) => <Row key={m.machineId} m={m} now={now} />)}
+			</GroupedList>
+		);
+	return (
+		<GroupedList title={title} className="diag-summary">
+			{g.machines.map((m) => (
+				<Row key={m.machineId} m={m} now={now} />
+			))}
 		</GroupedList>
 	);
 }
 
-function Machine({ m }: { m: MachineRow }) {
-	const [open, setOpen] = useState(false);
-	const h = health(m);
-	const id = machineAnchor(m);
-	const todo = m.report ? attention(m.report.checks) : [];
-	const ok = m.report ? passed(m.report.checks) : [];
-	const facts = factRows(m);
-	const rows = !!(m.upgrade || m.error || m.report);
-	return (
-		<section
-			className="diag-machine ds-stack scroll-mt-16"
-			aria-labelledby={id}
-			data-machine={m.name}
-		>
-			<BlockTitle className="diag-machine-head flex justify-between items-center flex-wrap gap-2">
-				<h2
-					id={id}
-					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 [overflow-wrap:anywhere] focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--ds-focus,var(--ds-accent))] focus-visible:outline-offset-2 focus-visible:rounded-[4px]"
-					tabIndex={-1}
-				>
-					{m.name}
-					<SelfBadge self={m.self} />
-				</h2>
-				{m.checking ? (
-					<span className="diag-health is-checking" role="status">
-						<StatusIcon tone="checking" />
-						Checking…
-					</span>
-				) : (
-					<span className={`diag-health is-${h.tone}`}>{h.label}</span>
-				)}
-			</BlockTitle>
-			{rows && (
-				<List strong inset className="diag-card">
-					{m.upgrade && (
-						<ListItem
-							strongTitle={false}
-							media={
-								<span className="diag-level is-note">
-									<TriangleAlertIcon aria-hidden="true" />
-								</span>
-							}
-							title={
-								<span className="diag-upgrade" role="note">
-									<Text text={m.upgrade} />
-								</span>
-							}
-						/>
-					)}
-					{m.error && (
-						<ListItem
-							strongTitle={false}
-							media={<StatusIcon tone="unknown" />}
-							title={
-								<span className="diag-error">
-									<span className="diag-sr ds-sr">No report: </span>
-									{plainCheck(m.error)}
-								</span>
-							}
-						/>
-					)}
-					{todo.map((c, i) => (
-						<ListItem
-							key={i}
-							className={`diag-check is-${c.level}`}
-							data-level={c.level}
-							strongTitle={false}
-							media={<LevelIcon level={c.level} />}
-							title={<CheckBody c={c} />}
-						/>
-					))}
-					{ok.length > 0 && (
-						<ListItem
-							link
-							linkComponent="button"
-							chevron={false}
-							contentClassName="p-li-button diag-passed-toggle"
-							strongTitle={false}
-							media={<LevelIcon level="ok" />}
-							title={
-								<span className="text-[var(--ds-text)]">
-									{passedLabel(ok.length)}
-								</span>
-							}
-							after={
-								<ChevronDownIcon className="diag-chev" aria-hidden="true" />
-							}
-							linkProps={{
-								type: "button",
-								onClick: () => setOpen(!open),
-								"aria-expanded": open,
-							}}
-						/>
-					)}
-					{open &&
-						grouped(ok).flatMap(([group, checks]) => [
-							<ListItem
-								key={group}
-								groupTitle
-								className="diag-group"
-								title={
-									<h3 className="m-0 [font:inherit]">
-										{GROUP_LABEL[group] ?? group}
-									</h3>
-								}
-							/>,
-							...checks.map((c, i) => (
-								<ListItem
-									key={`${group}-${i}`}
-									className="diag-check is-ok"
-									data-level="ok"
-									strongTitle={false}
-									media={<LevelIcon level="ok" />}
-									title={<CheckBody c={c} detail={false} />}
-								/>
-							)),
-						])}
-				</List>
-			)}
-			{facts.length > 0 && (
-				<List strong inset className="diag-facts">
-					{facts.map(([k, v]) => (
-						<ListItem
-							key={k}
-							strongTitle={false}
-							className="diag-fact"
-							titleWrapClassName="diag-fact-wrap"
-							title={k}
-							after={<span className="diag-fact-value">{v}</span>}
-						/>
-					))}
-				</List>
-			)}
-		</section>
-	);
-}
-
 export function DiagnosticsPhoneView({ d }: { d: Diagnostics }) {
-	const { list } = d;
-	const { shown, setShown, problems, machines } = useShown(d);
+	const l = useMachineList(d);
 	return (
 		<div className="diag diag-phone ds-stack min-w-0 pb-8 text-[var(--ds-text)]">
-			<DiagnosticsListStatus list={list} inset />
+			<DiagnosticsListStatus list={d.list} inset />
 			<FleetSummary machines={d.machines} />
-			<DiagnosticsBar
-				d={d}
-				shown={shown}
-				setShown={setShown}
-				problems={problems}
-				inset
-			/>
-			<DiagnosticsSkew d={d} inset />
-			{shown === "problems" && !machines.length ? (
-				<NoProblems onAll={() => setShown("all")} />
+			<DiagnosticsBar d={d} l={l} inset />
+			<div className="diag-status-line">
+				<CheckStatus d={d} />
+			</div>
+			<DiagnosticsSkew d={d} older={l.older} setOlder={l.setOlder} inset />
+			{d.machines.length > 0 && !l.machines.length ? (
+				<NoMatch l={l} />
 			) : (
-				<>
-					<Summary d={d} machines={machines} />
-					{machines.map((m) => (
-						<Machine key={m.machineId} m={m} />
-					))}
-				</>
+				l.groups.map((g) => <Group key={g.id} g={g} l={l} />)
 			)}
 		</div>
 	);
 }
 
-export default function DiagnosticsPhone() {
+function DiagnosticsListPhone() {
 	const d = useDiagnostics();
 	return (
 		<PageShell
@@ -259,4 +132,9 @@ export default function DiagnosticsPhone() {
 			<DiagnosticsPhoneView d={d} />
 		</PageShell>
 	);
+}
+
+/** `#/diagnostics` is the machine list; `#/diagnostics/<machine>` is one machine. */
+export default function DiagnosticsPhone({ arg }: PageProps) {
+	return arg ? <DiagnosticsMachinePhone id={arg} /> : <DiagnosticsListPhone />;
 }

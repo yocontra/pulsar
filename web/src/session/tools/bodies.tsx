@@ -97,7 +97,7 @@ export function StateNote({
 		const denied = !!detail.denied;
 		return (
 			<p
-				className={`ds-tool-state-note ${denied ? "is-denied bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)]" : "is-stopped bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]"} flex items-center gap-2 m-0 px-2.5 py-2 rounded-[var(--ds-radius-sm)] text-[length:var(--ds-text-secondary)] [&>svg]:flex-none [&>svg]:size-[15px]`}
+				className={`ds-tool-state-note ${denied ? "is-denied bg-[var(--ds-caution-soft)] text-[var(--ds-caution-text)]" : "is-stopped bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]"} flex items-center gap-2 m-0 px-2.5 py-2 rounded-[var(--ds-radius-sm)] text-[length:var(--ds-text-secondary)] [&>svg]:flex-none [&>svg]:size-[15px]`}
 				role="note"
 			>
 				<CircleSlashIcon aria-hidden="true" />
@@ -626,7 +626,7 @@ export function PlanBody(p: BodyProps) {
 			)}
 			{p.done && (
 				<p
-					className={`ds-plan-verdict flex items-center gap-1.5 mx-0.5 my-0 text-[length:var(--ds-text-secondary)] [&>svg]:size-[15px] ${approved ? "text-[var(--ds-success-text)]" : rejected ? "text-[var(--ds-needs-text)]" : "text-[var(--ds-text-2)]"}`}
+					className={`ds-plan-verdict flex items-center gap-1.5 mx-0.5 my-0 text-[length:var(--ds-text-secondary)] [&>svg]:size-[15px] ${approved ? "text-[var(--ds-success-text)]" : rejected ? "text-[var(--ds-caution-text)]" : "text-[var(--ds-text-2)]"}`}
 				>
 					{approved ? (
 						<>
@@ -688,10 +688,10 @@ export function QuestionBody(p: BodyProps) {
 									return (
 										<li
 											key={o.label}
-											className={`grid grid-cols-[18px_1fr] gap-x-2 items-center px-2.5 py-[7px] rounded-[var(--ds-radius-sm)] ${chosen ? "is-chosen bg-[var(--ds-accent-soft)] shadow-[inset_0_0_0_1.5px_var(--ds-accent)]" : "shadow-[inset_0_0_0_1px_var(--ds-border)]"}`}
+											className={`grid grid-cols-[18px_1fr] gap-x-2 items-center px-2.5 py-[7px] rounded-[var(--ds-radius-sm)] ${chosen ? "is-chosen bg-[var(--ds-primary-soft)] shadow-[inset_0_0_0_1.5px_var(--ds-primary)]" : "shadow-[inset_0_0_0_1px_var(--ds-border)]"}`}
 										>
 											<span
-												className={`inline-flex items-center justify-center size-4 rounded-full [&>svg]:size-[11px] [&>svg]:stroke-[3] ${chosen ? "bg-[var(--ds-accent)] text-[var(--ds-on-accent)]" : "shadow-[inset_0_0_0_1.5px_var(--ds-border-strong)]"}`}
+												className={`inline-flex items-center justify-center size-4 rounded-full [&>svg]:size-[11px] [&>svg]:stroke-[3] ${chosen ? "bg-[var(--ds-primary)] text-[var(--ds-on-primary)]" : "shadow-[inset_0_0_0_1.5px_var(--ds-border-strong)]"}`}
 												aria-hidden="true"
 											>
 												{chosen ? <CheckIcon /> : null}

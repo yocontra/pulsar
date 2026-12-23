@@ -184,7 +184,7 @@ export function PrCard({
 		}
 	}
 
-	const footCls = mobile ? "m-btn gray wide" : "d-btn sm";
+	const footCls = mobile ? "m-btn gray wide" : "ds-btn is-sm";
 	return (
 		<div
 			className={`ds-card grid gap-3 min-w-0 px-3.5 py-3 text-[length:var(--ds-text-secondary)] text-[var(--ds-text)]${mobile ? " mobile" : ""}`}
@@ -315,7 +315,7 @@ export function PrCard({
 					<div className="g-merge-actions flex items-center justify-end gap-2 flex-wrap">
 						<button
 							type="button"
-							className={mobile ? "m-btn gray" : "d-btn sm"}
+							className={mobile ? "m-btn gray" : "ds-btn is-sm"}
 							disabled={merging}
 							onClick={() => setMergeOpen(false)}
 						>
@@ -323,7 +323,7 @@ export function PrCard({
 						</button>
 						<button
 							type="button"
-							className={mobile ? "m-btn" : "d-btn sm primary"}
+							className={mobile ? "m-btn" : "ds-btn is-sm is-primary"}
 							disabled={merging}
 							onClick={() => void runMerge()}
 						>
@@ -377,7 +377,7 @@ export function PrCard({
 				)}
 				<button
 					type="button"
-					className={mobile ? "m-btn tinted wide" : "d-btn sm"}
+					className={mobile ? "m-btn tinted wide" : "ds-btn is-sm"}
 					disabled={!canAsk}
 					aria-describedby={!canAsk && d ? whyId : undefined}
 					onClick={() => onAsk(text)}
@@ -452,11 +452,11 @@ export function AskFixForm({
 				rows={mobile ? 8 : 10}
 			/>
 			<div className={mobile ? MOBILE_FOOT_CLS : "d-pop-foot"}>
-				<Btn cls={mobile ? "m-btn gray" : "d-btn"} onClick={onDone}>
+				<Btn cls={mobile ? "m-btn gray" : "ds-btn"} onClick={onDone}>
 					Cancel
 				</Btn>
 				<Btn
-					cls={mobile ? "m-btn" : "d-btn primary"}
+					cls={mobile ? "m-btn" : "ds-btn is-primary"}
 					disabled={!text.trim() || sending}
 					onClick={async () => {
 						setSending(true);

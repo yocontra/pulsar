@@ -63,14 +63,15 @@
 		@apply left-auto right-0;
 	}
 
+	/* The phone picker: the body of a sheet (mobile/ui/PickerSheet.tsx). */
 	.lp-page {
-		@apply fixed inset-0 z-[1000] flex flex-col text-left text-base tracking-normal bg-[var(--ds-bg)] text-[var(--ds-text)];
-		padding: var(--sat) 12px var(--sab);
+		@apply text-left text-base tracking-normal text-[var(--ds-text)];
+		padding: 0 12px;
 		.lp-search {
 			@apply h-9 text-base rounded-[10px];
 		}
 		.lp-list {
-			@apply max-h-none flex-1;
+			@apply max-h-none;
 		}
 		.lp-opt {
 			@apply min-h-11;
@@ -134,15 +135,13 @@
 	}
 
 	html[data-platform="phone"] .lp-page {
-		background: var(--ds-bg-sunken);
 		padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
 		.lp-search {
 			@apply min-h-11 py-0 px-4 border-0 rounded-full text-[length:var(--ds-text-body)] bg-[var(--ds-surface-3)];
 			margin: 4px 0 12px;
 		}
 		.lp-list {
-			@apply self-stretch p-0 rounded-3xl overflow-y-auto bg-[var(--ds-surface)];
-			flex: 0 1 auto;
+			@apply p-0 rounded-3xl overflow-visible bg-[var(--ds-surface)];
 		}
 		.lp-opt {
 			@apply min-h-11 rounded-none gap-3 text-[length:var(--ds-text-body)];
@@ -168,19 +167,6 @@
 	}
 	html.md .lp-page {
 		font-family: Roboto, system-ui, sans-serif;
-		.lp-page-head {
-			@apply h-16 gap-2;
-			grid-template-columns: auto 1fr;
-			h2 {
-				@apply text-[1.375rem] font-normal;
-			}
-		}
-		.lp-back {
-			@apply text-[var(--ds-text)] text-[0px];
-			svg {
-				@apply w-6 h-6;
-			}
-		}
 		.lp-search {
 			@apply h-14 text-base bg-[var(--ds-surface)];
 		}
@@ -197,7 +183,7 @@
 		grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr));
 		gap: 10px;
 		width: min(100%, 680px);
-		> .lp-chip {
+		> .ld-profile-clear {
 			grid-column: 1 / -1;
 			justify-self: end;
 		}
@@ -265,10 +251,6 @@
 		}
 		.ld-profiles {
 			gap: 6px;
-		}
-		.ld-profiles .lp-chip {
-			min-height: var(--ds-hit);
-			font-size: var(--ds-text-secondary);
 		}
 		/* The options are one grouped list: a label on the left, the value or
 		   a switch on the right. Nothing sits side by side, so nothing can be
@@ -462,50 +444,6 @@
 		> span {
 			min-width: 0;
 		}
-	}
-	.ld-switch {
-		--sw: 14px;
-		appearance: none;
-		position: relative;
-		flex: none;
-		width: calc(var(--sw) * 1.75 + 4px);
-		height: calc(var(--sw) + 4px);
-		margin: 0;
-		border-radius: 999px;
-		background: var(--ds-border-strong);
-		cursor: pointer;
-		transition: background 150ms ease-out;
-		&::after {
-			content: "";
-			position: absolute;
-			top: 2px;
-			left: 2px;
-			width: var(--sw);
-			height: var(--sw);
-			border-radius: 50%;
-			background: #fff;
-			box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
-			transition: transform 150ms ease-out;
-		}
-		&:checked {
-			background: var(--ds-primary);
-			&::after {
-				transform: translateX(calc(var(--sw) * 0.75));
-			}
-		}
-		&:focus-visible {
-			outline: none;
-			box-shadow: var(--ds-focus-ring);
-		}
-		@media (prefers-reduced-motion: reduce) {
-			transition: none;
-			&::after {
-				transition: none;
-			}
-		}
-	}
-	html[data-platform="phone"] .ld-switch {
-		--sw: 1.6rem;
 	}
 	.ld-issue-row .ds-pill {
 		white-space: nowrap;

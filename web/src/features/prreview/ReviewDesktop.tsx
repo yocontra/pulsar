@@ -161,7 +161,7 @@ function SubmitReview({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 	return (
 		<Popover.Root open={open} onOpenChange={setOpen}>
 			<Popover.Trigger asChild>
-				<button type="button" className="d-btn primary sm">
+				<button type="button" className="ds-btn is-primary is-sm">
 					Submit review
 				</button>
 			</Popover.Trigger>
@@ -223,7 +223,7 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 			<header className="flex flex-wrap items-start gap-x-3 gap-y-2 px-5 py-3 border-b border-border [&>.prv-title]:flex-[1_1_16rem] [&>.prv-title]:min-w-0">
 				<button
 					type="button"
-					className="d-btn ghost sm max-w-[14rem] min-w-0"
+					className="ds-btn is-ghost is-sm max-w-[14rem] min-w-0"
 					aria-label={`Back to ${agent.name}`}
 					onClick={toAgent}
 				>

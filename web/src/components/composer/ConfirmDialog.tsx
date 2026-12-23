@@ -210,10 +210,10 @@ function ConfirmDialogImpl({
 				</table>
 			</div>
 			<div className="d-pop-foot">
-				<button type="button" className="d-btn" onClick={onCancel}>
+				<button type="button" className="ds-btn" onClick={onCancel}>
 					Cancel
 				</button>
-				<button type="button" className="d-btn primary" onClick={onConfirm}>
+				<button type="button" className="ds-btn is-primary" onClick={onConfirm}>
 					Send to {num(result.total)}
 				</button>
 			</div>

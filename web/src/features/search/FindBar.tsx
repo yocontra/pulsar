@@ -104,7 +104,7 @@ function FindButtonImpl({
 			>
 				<button
 					type="button"
-					className={`d-btn sm msr-toggle${open ? " on" : ""}`}
+					className={`ds-btn is-sm msr-toggle${open ? " on" : ""}`}
 					aria-label="Find in messages"
 					title={why ?? "Find in messages"}
 					aria-pressed={open}

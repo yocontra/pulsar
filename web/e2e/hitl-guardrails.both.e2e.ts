@@ -122,19 +122,21 @@ test.describe("HITL cards & command guardrails", () => {
 		});
 		if (phone) {
 			await page.goto(`${localhostBase()}/#/settings`);
-			await page.getByRole("button", { name: "Integrations" }).click();
+			await page.getByRole("button", { name: "Agent control" }).click();
 		} else {
 			await page.getByRole("button", { name: "Settings", exact: true }).click();
 			await page
 				.getByRole("navigation", { name: "Settings sections" })
-				.getByRole("button", { name: "Integrations" })
+				.getByRole("button", { name: "Agent control" })
 				.click();
 		}
-		const gr = (phone ? topPage(page) : page).getByTestId("guardrails-section");
+		// The phone has the list on the Agent control page; a rule and the form
+		// for a new one are pages under it.
+		const gr = page.getByTestId("guardrails-section");
 		await gr.scrollIntoViewIfNeeded();
 		const rule = phone ? "mkfs" : "drop table";
 		await expect(gr).toContainText("Couldn't load the guardrails.");
-		await expect(gr.getByLabel("Guardrail pattern")).toBeDisabled();
+		if (!phone) await expect(gr.getByLabel("Guardrail pattern")).toBeDisabled();
 		await expect(
 			gr.getByRole("button", { name: "Add guardrail" }),
 		).toBeDisabled();
@@ -145,15 +147,23 @@ test.describe("HITL cards & command guardrails", () => {
 		errors.length = 0;
 		await gr.getByRole("button", { name: "Try again" }).click();
 		await expect(gr).not.toContainText("Couldn't load");
-		await gr.getByLabel("Guardrail pattern").fill(rule);
-		if (!phone) {
+		if (phone) {
+			await gr.getByRole("button", { name: "Add guardrail" }).click();
+			await expect(page).toHaveURL(/#\/settings\/control%3Aguardrail%3Anew$/);
+			await topPage(page).getByLabel("Guardrail pattern").fill(rule);
+			await topPage(page)
+				.getByRole("button", { name: "Add guardrail" })
+				.click();
+		} else {
+			await gr.getByLabel("Guardrail pattern").fill(rule);
 			await expect(gr).toContainText("rm -rf /");
 			await gr.getByLabel("Guardrail match").selectOption("contains");
 			await gr.getByLabel("Guardrail action").selectOption("deny");
 			await gr.getByLabel("Guardrail reason").fill("No DB drops");
+			await gr.getByRole("button", { name: "Add guardrail" }).click();
 		}
-		await gr.getByRole("button", { name: "Add guardrail" }).click();
 		await proveInSheet(page);
+		// The phone goes back to the list when the rule is saved.
 		await expect(gr).toContainText(rule);
 		if (phone) await expectNoHorizontalOverflow(page, VIEWPORTS.mini.width);
 		expect(
@@ -164,7 +174,10 @@ test.describe("HITL cards & command guardrails", () => {
 					: '[data-testid="guardrails-section"] *',
 			),
 		).toEqual([]);
-		await gr.getByRole("button", { name: `Delete rule ${rule}` }).click();
+		// On the phone Delete is on the page of the rule.
+		if (phone)
+			await gr.getByRole("button", { name: `Guardrail ${rule}` }).click();
+		await page.getByRole("button", { name: `Delete rule ${rule}` }).click();
 		// Delete asks first; the rule stays until the confirm.
 		await expect(gr).toContainText(rule);
 		await page.getByRole("button", { name: "Delete guardrail" }).click();
@@ -183,7 +196,7 @@ test.describe("HITL cards & command guardrails", () => {
 				: route.fallback(),
 		);
 		await ready(page);
-		await page.evaluate(() => (location.hash = "#/settings/integrations"));
+		await page.evaluate(() => (location.hash = "#/settings/control"));
 		const gr = page.getByTestId("guardrails-section");
 		const retry = gr.getByRole("button", { name: "Try again" });
 		await expect(retry).toBeVisible();

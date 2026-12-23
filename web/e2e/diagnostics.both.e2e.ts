@@ -12,6 +12,27 @@ import { contrastFailures } from "./ui-audit.ts";
 
 const view = (page: Page) =>
 	isPhone() ? topPage(page) : page.getByRole("main", { name: "Diagnostics" });
+// The phone has a list page and one page per machine; the desktop has one page.
+const open = (page: Page, machine = "") =>
+	page.evaluate(
+		(h) => (location.hash = h),
+		isPhone() && machine ? `#/diagnostics/${machine}` : "#/diagnostics",
+	);
+const listed = () => (isPhone() ? "[data-summary]" : ".diag-machine");
+const outside = (page: Page) =>
+	view(page).evaluate(
+		(r) =>
+			[...r.querySelectorAll<HTMLElement>(".diag *")].filter(
+				(e) =>
+					!e.closest(".diag-sr") &&
+					// Konsta's tap ripple: a circle larger than its row, clipped by
+					// the row. It stays after a tap that leaves the page.
+					!e.matches(".k-touch-ripple-wave") &&
+					e.getBoundingClientRect().width &&
+					(e.getBoundingClientRect().left < -0.5 ||
+						e.getBoundingClientRect().right > innerWidth + 0.5),
+			).length,
+	);
 test.beforeEach(({ request }) => mockPost(request, "client-errors"));
 test.afterEach(({ request }) =>
 	mockPost(request, "diagnostics", { reset: true }),
@@ -48,11 +69,12 @@ test("client error note, peer timeout, problems-first copy, contrast, and 320px 
 		timeout: ["mbp-a"],
 	});
 	await ready(page);
-	await page.evaluate(() => (location.hash = "#/diagnostics"));
+	await open(page, "studio");
 	const v = view(page);
 	await expect(v.locator('[data-machine="studio"]')).toContainText(
 		"Recent app load errors: 1 report(s); by build: abc123def456: 1",
 	);
+	await open(page, "mbp-a");
 	await expect(v.locator('[data-machine="mbp-a"] .diag-error')).toContainText(
 		"mbp-a did not answer within 35 s",
 		{ timeout: 10_000 },
@@ -60,11 +82,31 @@ test("client error note, peer timeout, problems-first copy, contrast, and 320px 
 
 	await mockPost(request, "diagnostics", { reset: true });
 	await page.reload();
-	await expect(v.locator(".diag-machine")).toHaveCount(4);
-	await expect(v.getByRole("note", { name: "Version skew" })).toContainText(
-		"newest 2.1.0",
+	await open(page);
+	await expect(v.locator(listed())).toHaveCount(4);
+	// Problems come first, each group has its count, and one line covers
+	// every machine with an older Pulsar.
+	await expect(v.locator("[data-summary]").first()).toHaveAttribute(
+		"data-summary",
+		"mbp-a",
 	);
+	const skew = v.getByRole("note", { name: "Version skew" });
+	await expect(skew).toContainText(
+		"2 machines run an older Pulsar (newest 2.1.0).",
+	);
+	await skew.getByRole("button", { name: /^Show machines/ }).click();
+	await expect(v.locator(listed())).toHaveCount(2);
+	await skew.getByRole("button", { name: "Show all machines" }).click();
+	await expect(v.locator(listed())).toHaveCount(4);
+	await v.getByRole("searchbox", { name: "Filter machines" }).fill("STUD");
+	await expect(v.locator("[data-summary]")).toHaveCount(1);
+	await v.getByRole("searchbox", { name: "Filter machines" }).fill("");
+	if (isPhone()) {
+		await v.locator('[data-summary="mbp-a"]').click();
+		await expect(page).toHaveURL(/#\/diagnostics\/mbp-a$/);
+	}
 	const mbp = v.locator('[data-machine="mbp-a"]');
+	await expect(mbp.locator(".diag-check")).toHaveCount(4);
 	expect(
 		await mbp
 			.locator(".diag-check")
@@ -82,17 +124,9 @@ test("client error note, peer timeout, problems-first copy, contrast, and 320px 
 		await page.evaluate(() =>
 			document.documentElement.style.setProperty("font-size", "23px"),
 		);
-		expect(
-			await v.evaluate(
-				(r) =>
-					[...r.querySelectorAll<HTMLElement>(".diag *")].filter(
-						(e) =>
-							!e.closest(".diag-sr") &&
-							e.getBoundingClientRect().width &&
-							(e.getBoundingClientRect().left < -0.5 ||
-								e.getBoundingClientRect().right > innerWidth + 0.5),
-					).length,
-			),
-		).toBe(0);
+		expect(await outside(page)).toBe(0);
+		await open(page);
+		await expect(v.locator("[data-summary]")).toHaveCount(4);
+		expect(await outside(page)).toBe(0);
 	}
 });

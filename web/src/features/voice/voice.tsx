@@ -2,6 +2,7 @@ import { MicIcon, SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Btn } from "../../components/ui/kit.tsx";
 import { Select } from "../../components/ui/select.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { setInputValue } from "../../lib/composer-draft.ts";
 import { lazy } from "../../lib/lazy.tsx";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
@@ -301,15 +302,10 @@ function VoiceSettingsImpl() {
 		<ul className="d-card d-set-card">
 			{row(
 				"Read new replies aloud automatically",
-				<input
-					type="checkbox"
-					role="switch"
-					className="d-switch"
-					aria-label="Read new replies aloud automatically"
-					aria-checked={prefs.autoSpeak}
+				<Switch
+					label="Read new replies aloud automatically"
 					checked={prefs.autoSpeak}
-					onChange={(e) => {
-						const checked = e.currentTarget.checked;
+					onChange={(checked) => {
 						setVoicePrefs({ autoSpeak: checked });
 						if (!checked) speechPlayer.stop();
 					}}
@@ -352,7 +348,7 @@ function VoiceSettingsImpl() {
 			{row(
 				"Voice playback",
 				<Btn
-					cls="d-btn sm"
+					cls="ds-btn is-sm"
 					onClick={() =>
 						speaking
 							? speechPlayer.stop()

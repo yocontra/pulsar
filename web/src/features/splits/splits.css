@@ -6,7 +6,7 @@
 		user-select: none !important;
 		-webkit-user-select: none !important;
 	}
-	:is(.d-split-bar, .d-term-bar) .d-btn.is-active {
+	:is(.d-split-bar, .d-term-bar) .ds-btn.is-active {
 		background: var(--ds-surface);
 		color: var(--ds-text);
 		border-color: var(--ds-border-strong);
@@ -149,7 +149,7 @@
 	@container sh (max-width: 1280px) {
 		.d-app .d-sh-actions {
 			gap: 3px;
-			.d-btn.sm {
+			.ds-btn.is-sm {
 				padding: 0 5px;
 			}
 		}

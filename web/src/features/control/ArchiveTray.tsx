@@ -150,7 +150,7 @@ export const ArchivedTreeSection = observer(function ArchivedTreeSection({
 							</button>
 							<button
 								type="button"
-								className="d-btn sm shrink-0"
+								className="ds-btn is-sm shrink-0"
 								disabled={busyId === a.id}
 								aria-label={`Unarchive ${a.name}`}
 								onClick={() => !busyId && void unarchiveRow(a, setBusyId)}

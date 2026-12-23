@@ -21,7 +21,7 @@ export function ReviewNavigation({
 		<nav className="prv-walk" aria-label="Review progress">
 			<button
 				type="button"
-				className="d-btn sm"
+				className="ds-btn is-sm"
 				onClick={() => unresolved && go(unresolved)}
 				disabled={!unresolved}
 			>
@@ -29,7 +29,7 @@ export function ReviewNavigation({
 			</button>
 			<button
 				type="button"
-				className="d-btn sm"
+				className="ds-btn is-sm"
 				onClick={() => unreviewed && go(unreviewed)}
 				disabled={!unreviewed}
 			>

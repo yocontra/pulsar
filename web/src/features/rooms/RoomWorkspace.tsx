@@ -162,7 +162,7 @@ export function RoomListPane({
 
 const MENTION_RE = /(@[a-zA-Z0-9._:@/-]{1,64})/g;
 const KIND_TONE: Record<RoomSummary["kind"], string> = {
-	swarm: "ds-tone-accent",
+	swarm: "ds-tone-caution",
 	committee: "ds-tone-peer",
 	room: "ds-tone-primary",
 };
@@ -884,7 +884,7 @@ export function RoomWorkspace({
 					>
 						<button
 							type="button"
-							className="ds-btn-reset inline-flex items-center gap-1.5 self-start px-1 py-0.5 text-[var(--ds-accent-text)] text-[length:var(--ds-text-caption)] font-semibold"
+							className="ds-btn-reset inline-flex items-center gap-1.5 self-start px-1 py-0.5 text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] font-semibold"
 							aria-expanded={pinnedOpen}
 							title="Toggle pinned briefs"
 							onClick={() => setPinnedOpen((v) => !v)}

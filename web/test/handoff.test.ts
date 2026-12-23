@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { handoffInstructions } from "../../src/service/inspect.ts";
-import { handoffMessage } from "../src/features/handoff/message.ts";
+import {
+	handoffBody,
+	handoffMessage,
+	handoffParts,
+	noteOf,
+} from "../src/features/handoff/message.ts";
 
 const source = {
 	id: "codex:source",
@@ -38,4 +43,24 @@ test("handoffMessage matches backend instructions and appends redacted question 
 	expect(extra).toContain("It is waiting for an answer: Use token");
 	expect(extra).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
 	expect(extra).toContain("Selected historical diff quote:\n\n+return proof;");
+});
+
+test("the note and the technical part make the same text as before", () => {
+	const extra = { outstanding: "Which branch?", quote: "+return proof;\n" };
+	const { technical, note } = handoffParts(source, extra);
+	expect(technical).toBe(handoffMessage(source));
+	expect(note).not.toMatch(/inspect_agent|codex:source/);
+	expect(note).toContain("It is waiting for an answer: Which branch?");
+	expect(handoffBody(technical, note)).toBe(handoffMessage(source, extra));
+	// An empty note sends the instructions alone, so Send needs no typing.
+	expect(handoffParts(source).note).toBe("");
+	expect(handoffBody(technical, "  \n")).toBe(technical);
+	expect(handoffBody(technical, "Use the test db.")).toBe(
+		`${technical}\n\nUse the test db.`,
+	);
+	expect(noteOf(`${technical}\n\nUse the test db.`, technical)).toBe(
+		"Use the test db.",
+	);
+	expect(noteOf(technical, technical)).toBe("");
+	expect(noteOf("An older text", technical)).toBe("An older text");
 });

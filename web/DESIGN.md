@@ -46,6 +46,8 @@ Ask for changes instead.
   `--ds-on-needs` (the amber count badge, AA),
   `--ds-offline`, `--ds-danger(-text|-soft)`, `--ds-success(-text|-soft)`,
   `--ds-peer(-text|-soft)`. Always with a shape (`StatusDot`) and a word.
+- Caution: `--ds-caution` (fill, icon), `--ds-caution-text`,
+  `--ds-caution-soft`. A neutral grey on purpose (see "Colors" below).
 - Type: `--ds-font-sans`, `--ds-font-display`, `--ds-font-mono`;
   `--ds-text-{caption,footnote,secondary,body,prose,code,headline,title3,title2,title1,large}`
   (+ `-lh` for caption…code). Monospace only for code, paths and commands.
@@ -86,21 +88,23 @@ so `<html data-platform="phone">` gives rem type and 44 pt targets. Every part
 can shrink (`min-width: 0`; text truncates or wraps), so none makes its parent
 scroll sideways. Do not make a local variant; ask the design-system owner for
 a change. `web/test/design-rules.test.ts` fails on `window.confirm` / `alert(`,
-on a native `<select>` outside `Select`, and on `text-[Npx]` in phone files.
+on a native `<select>` outside `Select`, on `text-[Npx]` in phone files, on a
+new amber use, on `role="switch"` outside `Switch`, and on a retired button
+or switch class.
 Its allow-lists must shrink to empty.
 
 ```ts
 import {
 	confirmAction, undoToast, apiErrorText, timeText, stamp, ago, since,
 	LoadingRows, EmptyState, ErrorState, ConnectionNotice, NotFound,
-	PageHeader, SectionHeader, SegmentedControl, Select, DisabledReason,
+	PageHeader, SectionHeader, SegmentedControl, Select, DisabledReason, Switch,
 } from "../ds/index.ts"; // adjust the relative path
 ```
 
 | Part | Props | Use |
 | --- | --- | --- |
 | `confirmAction(opts)` → `Promise<boolean>` | `title` (names the object), `body?`, `confirmLabel` (a verb), `cancelLabel?`, `destructive?` (red confirm) | `if (!(await confirmAction({ title: "Delete schedule “Nightly sync”?", body: "It stops running.", confirmLabel: "Delete schedule", destructive: true }))) return;` Desktop: dialog. Phone: action sheet. The hosts are mounted (`ConfirmHost` in `App.tsx`, `ActionsHost` in `PhoneApp.tsx`). For bulk or low-risk actions use an undo toast: `undoToast("Marked 12 read", restore)`. |
-| `apiErrorText(err, what)` → `string` | `what` completes "Couldn't …" | `showToast(apiErrorText(e, "delete the schedule"), "warn")` → "Couldn't delete the schedule. Pulsar is not running or cannot be reached." The only way to turn an error into UI text. Never print `error.message` or `String(e)`. |
+| `apiErrorText(err, what)` → `string` | `what` completes "Couldn't …" | `showToast(apiErrorText(e, "delete the schedule"), "warn")` → "Couldn't delete the schedule. Pulsar is not running or cannot be reached." The only way to turn an error into UI text. Never print `error.message` or `String(e)`. When the daemon fails with `refuse(code, sentence)` (`src/rpc.ts`), the error body has `said: true` and this function shows that sentence; write new reasons there, not as a map in the UI. |
 | `<LoadingRows>` | `rows?` (3), `row?` (the real row with `SkeletonText` / `SkeletonAvatar`), `avatar?`, `label?` | `if (state === "loading") return <LoadingRows rows={4} avatar />;` |
 | `<EmptyState>` | `text` (one sentence), `icon?`, `action?: { label, onClick }` or `{ label, href }` | `<EmptyState icon={<CalendarIcon />} text="No schedules yet." action={{ label: "New schedule", onClick: open }} />` Only when the load succeeded. |
 | `<ErrorState>` | `what`, `error?`, `onRetry?` (may return a promise), `retryLabel?`, `inline?` (one row inside a card or form) | `if (state === "failed") return <ErrorState what="load schedules" error={err} onRetry={refetch} />;` A failed load never renders `EmptyState`: keep "not loaded", "failed" and "empty" as three values. |
@@ -111,7 +115,32 @@ import {
 | `<SegmentedControl>` | `label` (accessible name), `value`, `options: { value, label, count?, disabled? }[]`, `onChange`, `kind?: "radio" \| "tabs"`, `full?` | `<SegmentedControl label="Period" value={p} options={PERIODS} onChange={setP} />` For 2 to 4 choices; more choices use `Select` or a sheet. Counts go in `count`, not in the label text. Existing phone pages may keep `PhoneSegmented` (`src/mobile/ui/SegmentedControl.tsx`); it now always keeps its `p-seg` class. |
 | `<Select>` | all native `select` props, `options?: { value, label, disabled? }[]` or `<option>` children, `wrapClassName?` | `<Select aria-label="Machine" value={m} onChange={(e) => setM(e.currentTarget.value)} options={machines} />` The only file that may render the native element. |
 | `<DisabledReason>` | `reason?` (falsy: renders the control alone), `children` (node, or `(describedBy) => node`) | `<DisabledReason reason={!online && "The machine is offline."}>{(id) => <button className="ds-btn" disabled={!online} aria-describedby={id}>Stop</button>}</DisabledReason>` Phone lists and sheets: `why` on `MenuItem`, `LinkRow` and `ActionButton`. A `title` tooltip alone is not a reason. |
+| `<Switch>` | `checked`, `onChange(on)`, `label?` (accessible name when there is no visible `<label>`), `disabled?`, other `input` props | `<label>Share session <Switch checked={on} onChange={setOn} /></label>` The only file that may render `role="switch"`. A phone grouped list uses `ToggleRow` (`src/mobile/ui/rows.tsx`). |
 | `timeText(ts, style?, now?)` | `style: "relative"` (default) `\| "short" \| "clock"`; `ts` is ms or ISO; returns "" when missing | `timeText(row.updatedAt)` → "4 min ago", then "Dec 3, 5:44 PM" after one day. `"short"` → "4m" for dense rows (`since()`). `"clock"` → `stamp(ts)`: the clock time, with the date when older than one day. Do not use `clock()` alone for a time that can be older than a day, and never show an ISO string. |
+
+Buttons: one system for each shell, one primary color (`--ds-primary`).
+
+- Desktop shell and every shared page: `ds-btn`. Sizes: default 32 px,
+  `is-sm` 28 px; on the phone both are 44 pt (`--ds-hit`). Variants:
+  `is-primary` (one for each view), `is-danger` (red text),
+  `is-danger-fill` (the confirm button of a destructive dialog), `is-ghost`
+  (no border, for toolbars), `is-icon` (square; give it `aria-label`). A
+  toolbar that has a pressed button styles `is-active` in its own CSS. `Btn` in
+  `src/components/ui/kit.tsx` is a `<button type="button">` with `ds-btn`.
+- Phone shell (pages and sheets built on Konsta): Konsta `Button`, and `m-btn`
+  in the shared forms that a sheet shows (`gray`, `tinted`, `danger`,
+  `small`, `wide`). `ui.css` gives the two the same shape.
+- `btn` stays only in the approval, question and composer-confirm forms. Its
+  primary is the same blue. Do not use it in new code.
+- Not buttons: `lp-chip` and `composer-chip` (picker triggers) and
+  `ds-icon-btn` (a bare icon in a header).
+- `d-btn`, `q-btn`, `hosted-button`, `d-switch` and `ld-switch` are gone;
+  `design-rules.test.ts` fails when one comes back.
+
+Pickers on the phone: `Picker` (`src/features/launch/Picker.tsx`) opens
+`PickerSheet` (`src/mobile/ui/PickerSheet.tsx`), a `SheetShell` with a grabber
+and the search field in the toolbar. The search field does not take focus on
+open, so the keyboard does not cover the list.
 
 Action sheets (`showActions` in `src/mobile/ui/actions.ts`): mark the current
 choice with `selected: true` (a check is drawn; no "✓" in the text) and give a
@@ -125,8 +154,39 @@ palette on desktop and the Search page on the phone. An unknown link parses to
 `{ view: "notfound" }` and shows `NotFound`. `document.title` follows the
 route; add a page's name to `PAGE_TITLES` in `src/lib/route-title.ts`.
 
-Colors: amber (`--ds-needs*`, `--ds-accent*`) means "needs you" only. Do not
-use it for selection, connection state, warnings or delivery states.
+Settings sections: a desktop section is built from `src/settings/kit.tsx`
+(`SetCard`, `SetRow`, `SetSwitch`, …). A phone section is only `GroupedList`s
+of rows: `LinkRow`, `ToggleRow`, `ValueRow`, `NoteRow` from
+`src/mobile/ui/rows.tsx`, plus `FieldRow` (a text field), `RadioRow` (one
+choice; the group's footer explains the current one), `ActionRow` (Save, Add,
+Delete), `RowValue`, `SkeletonRows` and `ErrorRow` from
+`src/settings/phone-kit.tsx`. No bordered cards, native selects, `<details>`
+or `ds-btn` rows inside a phone section: a choice from a list opens
+`showActions`, and an object with its own form (a provider, a profile, a
+guardrail) gets a page under the section, `#/settings/<section>:<page>`
+(`splitSection` and `subPageTitle` in `src/settings/groups.ts`). That page
+saves, then goes back; pages of one stack share their data in signals
+(`src/settings/data.ts`). On desktop such a link opens the section.
+Command guardrails are a safety rule: they are in Agent control, not in
+Integrations.
+
+Colors: amber (`--ds-needs*`, `--ds-accent*`) means "needs you" only: an
+approval, a question, a needs-you count. Do not use it for selection,
+connection state, warnings or delivery states. Use these in its place:
+
+| Meaning | Tone |
+| --- | --- |
+| A caution or a notice (near a limit, paused, denied, "this also affects…") | `--ds-caution*`, `ds-tone-caution`, `ds-banner warn`, `ds-warn`: neutral grey with a 1 px `--ds-border-strong` ring, always with the "!" triangle or a word |
+| A failure, or a limit that is reached | `--ds-danger*`, `ds-tone-danger` |
+| Selected, chosen, current mode | `--ds-primary-soft` with `--ds-link` text |
+| Pinned, a folder, a kind of group | `--ds-surface-2` with `--ds-text-2` and an icon |
+| A different source (plugin, MCP) | `--ds-peer*` |
+
+Why caution is grey: a second warm color beside amber makes the amber count
+harder to see, and red already means failure. `ds-tone-needs` is the amber
+pill for a real needs-you state. `design-rules.test.ts` holds a count of amber
+token uses for each file; a new use fails until it is moved to a tone above
+or, for a real needs-you state, the count is raised.
 
 ## Conversation
 
@@ -240,6 +300,11 @@ secondary, body, prose and code have px floors (12/13/14/15/16/13 px) in
 `tokens.css`, so they stop shrinking at the smallest text sizes. Numbers that count or tick use
 `font-variant-numeric: tabular-nums`.
 
+Text follows the text-size setting; the page gutter does not. It is 16 px on
+the phone at every size, so cards, rows and search fields share one left
+edge. The phone composer's option row (mode, model, delivery) stays on one
+line at the default size and wraps at Larger Text before it cuts a value.
+
 | Style | Size / line | Weight | rem |
 | --- | --- | --- | --- |
 | Large Title | 34 / 41 | 700 | 2 |
@@ -325,7 +390,9 @@ slides or pulses.
   8-spoke spinner fills in as you pull and spins while the pool reloads.
 - **Edge swipe-back:** drag from the left edge of a pushed screen. The screen
   follows the finger and the one below slides in. Past half the width, or on
-  a fling, it goes back.
+  a fling, it goes back. On agent and subagent pages the drag must start in
+  the page gutter (the first 20 px), because code, tables and diffs scroll
+  sideways there; on other pushed screens it can start in the first 50 px.
 - **Status glyphs:** needs you is an amber triangle, busy is a blue dot (it
   pulses in the session header), idle is a grey ring, offline is a grey cross,
   and failed is a red mark.

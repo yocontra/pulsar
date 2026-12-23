@@ -330,7 +330,7 @@ function ChangesPanelImpl({
 						)}
 					</h2>
 					<Btn
-						cls="d-btn sm icon"
+						cls="ds-btn is-sm is-icon"
 						aria-label="Close changes"
 						title={`Close (${SHORTCUT_LABEL})`}
 						onClick={onClose}
@@ -362,7 +362,7 @@ function ChangesPanelImpl({
 					)}
 					<span className="flex-1" />
 					<Btn
-						cls="d-btn sm icon"
+						cls="ds-btn is-sm is-icon"
 						aria-label="Previous file"
 						title="Previous file ( [ )"
 						disabled={!files.length}
@@ -371,7 +371,7 @@ function ChangesPanelImpl({
 						<ChevronUpIcon aria-hidden="true" />
 					</Btn>
 					<Btn
-						cls="d-btn sm icon"
+						cls="ds-btn is-sm is-icon"
 						aria-label="Next file"
 						title="Next file ( ] )"
 						disabled={!files.length}
@@ -380,7 +380,7 @@ function ChangesPanelImpl({
 						<ChevronDownIcon aria-hidden="true" />
 					</Btn>
 					<Btn
-						cls="d-btn sm"
+						cls="ds-btn is-sm"
 						aria-pressed={expandAll}
 						disabled={!files.length}
 						onClick={() => setExpandAll((v) => !v)}

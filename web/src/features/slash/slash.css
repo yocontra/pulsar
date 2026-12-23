@@ -29,8 +29,8 @@
 
 .mode-chip {
 	&.is-plan {
-		border-color: var(--ds-accent-ring, var(--ds-border));
-		@apply bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)];
+		border-color: var(--ds-border);
+		@apply bg-[var(--ds-primary-soft)] text-[var(--ds-link)];
 	}
 	&.is-yolo {
 		border-color: var(--ds-danger);
@@ -116,7 +116,7 @@
 	}
 }
 .slash-run {
-	@apply relative z-1 min-h-[30px] py-1 px-3 border-0 rounded-full text-sm font-medium bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)];
+	@apply relative z-1 min-h-[30px] py-1 px-3 border-0 rounded-full text-sm font-medium bg-[var(--ds-primary-soft)] text-[var(--ds-link)];
 	-webkit-tap-highlight-color: transparent;
 	&::before {
 		@apply content-[""] absolute;
@@ -149,10 +149,10 @@
 		}
 	}
 	&[data-active="true"] {
-		background: var(--ds-accent-soft);
+		background: var(--ds-primary-soft);
 		summary > strong,
 		summary > svg:first-child {
-			color: var(--ds-accent-text);
+			color: var(--ds-link);
 		}
 	}
 	&[open] summary {
@@ -175,7 +175,7 @@
 	}
 	progress {
 		@apply block my-2 w-full h-1;
-		accent-color: var(--ds-accent-text);
+		accent-color: var(--ds-primary);
 	}
 }
 .lp-v-model {

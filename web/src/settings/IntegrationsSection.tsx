@@ -1,10 +1,17 @@
 import { ChevronRightIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
-import { api, ProveCancelled, request } from "../api/client.ts";
-import type { CommandRule, IntegrationsStatus } from "../api/types.ts";
-import { apiErrorText, ErrorState, Select } from "../ds/index.ts";
-import { toast } from "../lib/toast.ts";
-import { GuardrailsCard } from "./GuardrailsCard.tsx";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { ErrorState, Select } from "../ds/index.ts";
+import { observer } from "../lib/signals.ts";
+import {
+	draftHelp,
+	forgeState,
+	hostState,
+	integrations,
+	integrationsFailed,
+	loadIntegrations,
+	saveIntegrations,
+	saving,
+} from "./data.ts";
 
 /** One issue tracker: a row that opens its form. */
 function Provider({
@@ -48,109 +55,36 @@ function Provider({
 	);
 }
 
-export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
-	const [status, setStatus] = useState<IntegrationsStatus | null>(null);
-	const [failed, setFailed] = useState(false);
-	const [busy, setBusy] = useState(false);
+export const IntegrationsSection = observer(function IntegrationsSection() {
+	const status = integrations.value;
+	const failed = integrationsFailed.value;
+	const busy = saving.value;
 
 	const [linearKey, setLinearKey] = useState("");
 	const [jiraBaseUrl, setJiraBaseUrl] = useState("");
 	const [jiraEmail, setJiraEmail] = useState("");
 	const [jiraToken, setJiraToken] = useState("");
 
-	// `null`: the saved rules are not loaded. See guardrails.ts.
-	const [rules, setRules] = useState<CommandRule[] | null>(null);
-	const [rulesFailed, setRulesFailed] = useState(false);
-
-	const loadStatus = useCallback(async (signal?: AbortSignal) => {
-		setFailed(false);
-		try {
-			const s = await request<IntegrationsStatus>("/settings/integrations", {
-				signal,
-			});
-			if (signal?.aborted) return;
-			setStatus(s);
-			setJiraBaseUrl(s.forges.jira.baseUrl ?? "");
-			setJiraEmail(s.forges.jira.email ?? "");
-		} catch {
-			if (!signal?.aborted) setFailed(true);
-		}
-	}, []);
-
-	const loadRules = useCallback(async (signal?: AbortSignal) => {
-		setRulesFailed(false);
-		try {
-			const r = await request<{ rules: CommandRule[] }>(
-				"/settings/guardrails",
-				{ signal },
-			);
-			if (!signal?.aborted) setRules(r.rules);
-		} catch {
-			if (!signal?.aborted) setRulesFailed(true);
-		}
-	}, []);
-
 	useEffect(() => {
-		const ac = new AbortController();
-		void loadStatus(ac.signal);
-		void loadRules(ac.signal);
-		return () => ac.abort();
-	}, [loadStatus, loadRules]);
+		void loadIntegrations();
+	}, []);
+	// The saved Jira address and email fill the form; the secrets never do.
+	const savedUrl = status?.forges.jira.baseUrl ?? "";
+	const savedEmail = status?.forges.jira.email ?? "";
+	useEffect(() => {
+		setJiraBaseUrl(savedUrl);
+		setJiraEmail(savedEmail);
+	}, [savedUrl, savedEmail]);
 
-	async function runSave(done: string, what: string, fn: () => Promise<void>) {
-		if (busy) return;
-		setBusy(true);
-		try {
-			await fn();
-			void toast(done, { tone: "success" });
-		} catch (e) {
-			if (e instanceof ProveCancelled) return;
-			void toast(apiErrorText(e, what), { tone: "error" });
-		} finally {
-			setBusy(false);
+	const save = async (payload: Record<string, unknown>, done: string) => {
+		if ((await saveIntegrations(payload, done)) && payload.forges) {
+			setLinearKey("");
+			setJiraToken("");
 		}
-	}
-
-	const saveGuardrails = (nextRules: CommandRule[], done: string) => {
-		// Never save over rules that did not load.
-		if (rules === null) return;
-		return runSave(done, "save the guardrails", async () => {
-			const res = await api.actPost<{ rules: CommandRule[] }>(
-				"settings.guardrails",
-				{},
-				"/settings/guardrails",
-				{ rules: nextRules },
-				{ method: "PUT" },
-			);
-			setRules(res.rules);
-		});
 	};
 
-	const save = (payload: Record<string, unknown>, done: string) =>
-		runSave(done, "save the integration", async () => {
-			const next = await api.actPost<IntegrationsStatus>(
-				"settings.integrations",
-				{},
-				"/settings/integrations",
-				payload,
-			);
-			setStatus(next);
-
-			if (payload.forges) {
-				setLinearKey("");
-				setJiraToken("");
-
-				setJiraBaseUrl(next.forges.jira.baseUrl ?? "");
-				setJiraEmail(next.forges.jira.email ?? "");
-			}
-		});
-
-	const inputCls = mobile ? "ds-input min-h-11 text-base" : "ds-input";
-	const cardCls = mobile
-		? "grid min-w-0 gap-3 rounded-xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4"
-		: "d-card d-set-card p-3.5 grid min-w-0 gap-3";
-	const forgeStatus = (f: { configured: boolean }) =>
-		f.configured ? "Connected" : "Not set up";
+	const inputCls = "ds-input";
+	const cardCls = "d-card d-set-card p-3.5 grid min-w-0 gap-3";
 	const engines = status?.llm.available ?? [];
 	const selected = status?.llm.harness;
 	const saveRow = (opts: {
@@ -197,12 +131,12 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 					<ErrorState
 						inline
 						what="load integrations"
-						onRetry={() => loadStatus()}
+						onRetry={() => loadIntegrations()}
 					/>
 				) : (
 					<Select
 						wrapClassName="w-full"
-						aria-label="Drafting harness"
+						aria-label="Drafting tool"
 						disabled={busy || !status}
 						value={selected ?? ""}
 						onChange={(e) => {
@@ -231,11 +165,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 				)}
 				{!failed && (
 					<p className="m-0 text-xs text-[var(--ds-text-3)]">
-						{status?.llm.configured
-							? "The tool you chose sends your Git changes to its model provider."
-							: engines.length
-								? "Choose a tool to draft messages from your changes."
-								: "Built-in drafts use file names and commit history."}
+						{draftHelp(status)}
 					</p>
 				)}
 			</section>
@@ -261,15 +191,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 										: "size-2 flex-none rounded-full bg-[var(--ds-border-strong)]"
 								}
 							/>
-							{!info
-								? failed
-									? "Not checked"
-									: "Checking…"
-								: info.loggedIn
-									? "Connected"
-									: info.installed
-										? "Sign in on this machine"
-										: "Not installed"}
+							{hostState(info, failed)}
 						</span>
 					</div>
 				))}
@@ -284,13 +206,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 				<Provider
 					id="linear"
 					name="Linear"
-					state={
-						status
-							? forgeStatus(status.forges.linear)
-							: failed
-								? "Not checked"
-								: "Checking…"
-					}
+					state={forgeState(status, failed, "linear")}
 				>
 					<input
 						type="password"
@@ -322,13 +238,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 				<Provider
 					id="jira"
 					name="Jira Cloud"
-					state={
-						status
-							? forgeStatus(status.forges.jira)
-							: failed
-								? "Not checked"
-								: "Checking…"
-					}
+					state={forgeState(status, failed, "jira")}
 				>
 					<div className="grid min-w-0 gap-2 sm:grid-cols-2">
 						<input
@@ -393,17 +303,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 					})}
 				</Provider>
 			</div>
-
-			<GuardrailsCard
-				rules={rules}
-				failed={rulesFailed}
-				busy={busy}
-				className={cardCls}
-				inputClass={inputCls}
-				onRetry={() => loadRules()}
-				onSave={saveGuardrails}
-			/>
 		</div>
 	);
-}
+});
 export default IntegrationsSection;

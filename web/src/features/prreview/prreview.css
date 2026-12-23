@@ -104,7 +104,7 @@
 	}
 	.prv-walk {
 		@apply flex flex-wrap gap-1.5 min-w-0;
-		.d-btn {
+		.ds-btn {
 			@apply min-w-0 max-w-full;
 			min-height: var(--ds-hit);
 		}
@@ -116,6 +116,22 @@
 	}
 	.prv-form {
 		@apply min-w-0;
+	}
+	/* Phone: a toast on this page sits under the page bar, not on Back.
+	   (The phone toaster sets these with !important in mobile/ui/ui.css.) */
+	html[data-platform="phone"]:has(
+			.ion-page:not(.ion-page-hidden) [data-testid="pr-page"]
+		)
+		[data-sonner-toaster] {
+		--offset-top: calc(var(--sat, 0px) + 56px) !important;
+		--mobile-offset-top: calc(var(--sat, 0px) + 56px) !important;
+	}
+	html.md[data-platform="phone"]:has(
+			.ion-page:not(.ion-page-hidden) [data-testid="pr-page"]
+		)
+		[data-sonner-toaster] {
+		--offset-top: calc(var(--sat, 0px) + 68px) !important;
+		--mobile-offset-top: calc(var(--sat, 0px) + 68px) !important;
 	}
 	.prv-phone {
 		@apply grid gap-3.5 min-w-0;
@@ -171,7 +187,11 @@
 	}
 	.prv-overview {
 		width: min(100%, 850px);
+		min-width: 0;
 		margin-inline: auto;
+		> * {
+			min-width: 0;
+		}
 		.prv-stats {
 			display: grid;
 			grid-template-columns: repeat(3, minmax(0, 1fr));

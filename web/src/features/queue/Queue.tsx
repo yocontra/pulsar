@@ -126,7 +126,7 @@ function Strip({ agentId, compact }: { agentId: string; compact: boolean }) {
 					className="m-0 px-2.5 py-1.5 border-t border-border text-muted-foreground [overflow-wrap:anywhere]"
 					role="note"
 				>
-					Some queued messages could not be loaded.
+					{q.data.partial}
 				</p>
 			)}
 		</section>
@@ -182,7 +182,7 @@ function Row({ item }: { item: QueueItem }) {
 					},
 				);
 			else if (r.receipt?.via === "codex-queue")
-				toast("Accepted by the Codex queue", {
+				toast("Added to the Codex queue", {
 					description: r.receipt.detail ?? undefined,
 				});
 			else toast("Sent with urgent priority");
@@ -207,6 +207,14 @@ function Row({ item }: { item: QueueItem }) {
 		}
 	};
 
+	// Why a control is off, as text the server wrote: a phone has no hover.
+	// One line for each different reason; each button points at its own.
+	const reasons = [
+		!item.canPromote && item.why.promote,
+		item.mine && !item.canEdit && item.why.edit,
+		!item.canWithdraw && item.why.withdraw,
+	].filter((w, i, all): w is string => !!w && all.indexOf(w) === i);
+
 	const button = (
 		action: Action,
 		label: string,
@@ -229,21 +237,17 @@ function Row({ item }: { item: QueueItem }) {
 		) : (
 			<button
 				type="button"
-				className={`q-btn${action === "withdraw" ? " is-danger" : ""}`}
+				className={`ds-btn is-sm${action === "withdraw" ? " is-danger" : ""}`}
 				disabled={!enabled || busy !== null}
 				aria-label={`${label}: ${item.body.slice(0, 40)}`}
-				aria-describedby={!enabled && why ? whyId : undefined}
+				aria-describedby={
+					!enabled && why ? `${whyId}-${reasons.indexOf(why)}` : undefined
+				}
 				onClick={onClick}
 			>
 				{label}
 			</button>
 		);
-	// The first reason a control is off, as text: a phone has no hover.
-	const whyNot =
-		(!item.canPromote && item.why.promote) ||
-		(item.mine && !item.canEdit && item.why.edit) ||
-		(!item.canWithdraw && item.why.withdraw) ||
-		null;
 
 	return (
 		<li className="q-row" data-state={item.state}>
@@ -309,14 +313,14 @@ function Row({ item }: { item: QueueItem }) {
 							<>
 								<button
 									type="button"
-									className="q-btn"
+									className="ds-btn is-sm"
 									onClick={() => setDraft(null)}
 								>
 									Cancel
 								</button>
 								<button
 									type="button"
-									className="q-btn is-primary"
+									className="ds-btn is-sm is-primary"
 									disabled={!draft.trim() || draft.trim() === item.body}
 									onClick={() => void act("edit", draft)}
 								>
@@ -349,11 +353,12 @@ function Row({ item }: { item: QueueItem }) {
 					)}
 				</div>
 			)}
-			{draft === null && whyNot && (
-				<p className="q-why" id={whyId}>
-					{whyNot}
-				</p>
-			)}
+			{draft === null &&
+				reasons.map((why, i) => (
+					<p className="q-why" id={`${whyId}-${i}`} key={why}>
+						{why}
+					</p>
+				))}
 		</li>
 	);
 }

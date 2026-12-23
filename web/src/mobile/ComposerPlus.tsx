@@ -54,6 +54,7 @@ export function PhoneDelivery({
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-label={`Delivery: ${current.label}`}
+				data-opt="Delivery"
 				onClick={() => setOpen(true)}
 			>
 				{current.label}

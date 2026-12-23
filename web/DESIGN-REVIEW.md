@@ -441,8 +441,20 @@ again with `bun run shots:audit`.
 Rooms, Flight Deck and Tasks got only the fixes that block use now, because
 [consolidation.md](../docs/plans/consolidation.md) retires them.
 
-Not done, with the reason: phone edge swipe-back (needs a check on a
-device); undo for "Mark read" (the daemon cannot mark updates unread); a
-neutral caution tone for limits (a token decision); phone pages for
-providers and machines (new routes); sentences written at the source for
-diagnostics and queue codes (daemon work).
+A second pass did the items that the first pass left open: swipe-back from
+the left edge on agent pages, Undo for "Mark read", the neutral caution
+color, one button style and one switch, the phone picker sheet, phone pages
+for integrations, profiles, guardrails and machines, Diagnostics by group,
+the phone list for message results, and plain sentences from the daemon for
+queue, diagnostics and Sensitive errors.
+
+Not done, with the reason: the forms for approvals, questions and the
+composer confirm keep their own button class (only the main color is
+shared; a change there needs its own review of the approval card); usage
+limit fields have no preset chips (the field refuses a wrong value and the
+tests type in it); "Message removed" has no Undo (the daemon cannot restore
+a queued message, and the removal asks first); a refusal from an agent on
+another machine shows the general text (the plain sentence does not cross
+machines yet); the texts of `pulsar doctor` in `src/setup/doctor.ts` are
+not reworded. Swipe-back and the phone pages are verified in the iOS and
+Android browser projects, not on a device.

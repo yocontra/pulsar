@@ -7,7 +7,6 @@ import {
 	test,
 } from "./fixtures.ts";
 import {
-	activeRoot,
 	allow409,
 	expectNoHorizontalOverflow,
 	expectToast,
@@ -90,11 +89,13 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			await page.getByRole("button", { name: /^Git: / }).click();
 			prHost = page.getByTestId("git-sheet");
 			await prHost.getByRole("button", { name: /PR #1402/ }).click();
-		} else
+		} else {
+			await openHeaderDetails(page);
 			await page
 				.locator(".session-header")
 				.getByRole("button", { name: /^PR #1402/ })
 				.click();
+		}
 		await prHost.getByRole("button", { name: "Merge…" }).click();
 		if (phone) await expectNoHorizontalOverflow(page, VIEWPORTS.duoCover.width);
 		else {
@@ -146,14 +147,30 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 				.getByRole("button", { name: "Integrations" })
 				.click();
 		}
-		const root = activeRoot(page);
-		const pickerCli = root.getByLabel("Drafting harness");
+		if (phone) {
+			// A row with its value; the choice is in an action sheet, and each
+			// issue tracker has a page.
+			const tool = page.locator('button[data-setting="drafting-tool"]');
+			await tool.click();
+			await page.getByRole("button", { name: "Codex", exact: true }).click();
+			await expect(tool).toContainText("Codex");
+			const linear = page.locator('button[data-setting="provider-linear"]');
+			await linear.click();
+			await expect(page).toHaveURL(/#\/settings\/integrations%3Alinear$/);
+			await topPage(page)
+				.getByLabel("Linear API key")
+				.fill("lin_api_forges_test");
+			await topPage(page).getByRole("button", { name: "Save Linear" }).click();
+			await expect(linear).toContainText("Connected");
+			return;
+		}
+		const pickerCli = page.getByLabel("Drafting tool");
 		await pickerCli.selectOption("codex");
 		await expect(pickerCli).toHaveValue("codex");
-		const linear = root.locator('button[data-provider="linear"]');
+		const linear = page.locator('button[data-provider="linear"]');
 		await linear.click();
-		await root.getByLabel("Linear API key").fill("lin_api_forges_test");
-		await root.getByRole("button", { name: "Save Linear" }).click();
+		await page.getByLabel("Linear API key").fill("lin_api_forges_test");
+		await page.getByRole("button", { name: "Save Linear" }).click();
 		await expect(linear.getByText("Connected")).toBeVisible();
 	});
 });

@@ -299,3 +299,33 @@ test("long landscape drafts keep the conversation visible", async ({
 		true,
 	);
 });
+
+test("Larger Text: the composer option chips show their full values", async ({
+	page,
+	request,
+}) => {
+	const id = await agentId(request, "name=codex@apparish machine=studio");
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	const dock = page.locator(".p-agent .m-composer");
+	await expect(dock.getByRole("button", { name: /^Delivery: / })).toBeVisible();
+	await expect(dock.getByTestId("mode-chip")).toBeVisible();
+	await page.evaluate(() =>
+		document.documentElement.style.setProperty("font-size", "23px"),
+	);
+	await expect(page.locator("html")).toHaveAttribute("data-text-size", "large");
+	const chips = dock.locator(".composer-chip:visible");
+	const cut = await chips.evaluateAll((els) =>
+		els
+			.flatMap((el) => [el, ...el.querySelectorAll(".truncate, .lp-value")])
+			.filter((n) => n.scrollWidth > n.clientWidth + 1)
+			.map((n) => n.textContent),
+	);
+	expect(cut).toEqual([]);
+	for (const box of await chips.evaluateAll((els) =>
+		els.map((el) => el.getBoundingClientRect().toJSON()),
+	)) {
+		expect(box.left).toBeGreaterThanOrEqual(0);
+		expect(box.right).toBeLessThanOrEqual(390);
+	}
+});

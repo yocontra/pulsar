@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DiagCheck, DiagLevel } from "../../api/types.ts";
+import { useListFilter } from "../../components/ListFilter.tsx";
 import { useNow } from "../../data/clock.ts";
 import {
 	ago,
@@ -26,8 +27,13 @@ import {
 	GROUP_LABEL,
 	type Health,
 	hasProblem,
+	healthyOpen,
 	type MachineRow,
-	plainCheck,
+	machineGroups,
+	olderText,
+	pickMachines,
+	rowProblem,
+	type Shown,
 	spans,
 	TAILSCALE_LABEL,
 	uptime,
@@ -76,11 +82,6 @@ export function LevelIcon({ level }: { level: DiagLevel }) {
 	);
 }
 
-const STATUS_TONE: Partial<Record<Health, string>> = {
-	ok: "ds-tone-ok",
-	problems: "ds-tone-danger",
-};
-
 export function StatusIcon({ tone }: { tone: Health }) {
 	const Icon =
 		tone === "ok"
@@ -93,10 +94,7 @@ export function StatusIcon({ tone }: { tone: Health }) {
 						? LoaderCircleIcon
 						: CircleDashedIcon;
 	return (
-		<span
-			className={`diag-status ${STATUS_TONE[tone] ?? ""}`}
-			aria-hidden="true"
-		>
+		<span className={`diag-status is-${tone}`} aria-hidden="true">
 			<Icon className={tone === "checking" ? "ds-spin-anim" : undefined} />
 		</span>
 	);
@@ -104,7 +102,7 @@ export function StatusIcon({ tone }: { tone: Health }) {
 
 export function SelfBadge({ self }: { self: boolean }) {
 	return self ? (
-		<span className="ds-pill flex-none text-[length:var(--ds-text-caption)] font-medium">
+		<span className="ds-pill min-w-0 text-[length:var(--ds-text-caption)] font-medium">
 			This machine
 		</span>
 	) : null;
@@ -175,7 +173,7 @@ export function CheckBody({
 	return (
 		<span className="diag-check-body ds-stack gap-[3px] [overflow-wrap:anywhere]">
 			<span className="diag-check-text text-[var(--ds-text)]">
-				<Text text={plainCheck(c.text)} />
+				<Text text={c.text} />
 			</span>
 			{detail && (
 				<span className="text-[0.86em] text-[var(--ds-text-3)]">
@@ -261,11 +259,21 @@ export function CheckStatus({ d }: { d: Diagnostics }) {
 	);
 }
 
-/** The fleet note is a count; each machine says how to upgrade itself. */
-export function skewText(d: Diagnostics): string | null {
-	const n = d.machines.filter((m) => m.upgrade).length;
-	if (!n) return null;
-	return `${n} machine${n === 1 ? " runs" : "s run"} an older Pulsar${d.newest ? ` (newest ${d.newest})` : ""}.`;
+/**
+ * The second line of a machine's row: what is wrong, or its version and
+ * when it was checked.
+ */
+export function RowLine({ m, now }: { m: MachineRow; now: number }) {
+	const problem = rowProblem(m);
+	return problem ? (
+		<span className="diag-row-line line-clamp-2 [overflow-wrap:anywhere]">
+			<Text text={problem} />
+		</span>
+	) : (
+		<span className="diag-row-line ds-muted ds-num [overflow-wrap:anywhere]">
+			{machineLine(m, now)}
+		</span>
+	);
 }
 
 export function DiagnosticsListStatus({
@@ -275,7 +283,7 @@ export function DiagnosticsListStatus({
 	list: Diagnostics["list"];
 	inset?: boolean;
 }) {
-	const pad = inset ? "mx-4 mt-4" : undefined;
+	const pad = inset ? "mx-[16px] mt-4" : undefined;
 	if (list.data) return null;
 	if (list.isError)
 		return (
@@ -305,73 +313,113 @@ export function Notice({
 	return (
 		<div className={`${NOTICE} ${className}`} role="note" aria-label={label}>
 			<TriangleAlertIcon aria-hidden="true" />
-			<span className="min-w-0">{children}</span>
+			<span className="min-w-0 flex-1">{children}</span>
 		</div>
 	);
 }
 
+/**
+ * One line for the whole fleet, however many machines are old. "Show" lists
+ * those machines below; the banner itself does not grow.
+ */
 export function DiagnosticsSkew({
 	d,
+	older,
+	setOlder,
 	inset = false,
 }: {
 	d: Diagnostics;
+	older: boolean;
+	setOlder: (on: boolean) => void;
 	inset?: boolean;
 }) {
-	const skew = skewText(d);
+	const skew = olderText(d.machines.filter((m) => m.upgrade).length, d.newest);
 	if (!skew) return null;
 	return (
 		<Notice
-			className={`diag-skew${inset ? " mx-4 mt-4" : ""}`}
+			className={`diag-skew${inset ? " mx-[16px] mt-4" : ""}`}
 			label="Version skew"
 		>
-			{skew}
+			<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+				<span className="min-w-0 flex-1 basis-40">{skew}</span>
+				<button
+					type="button"
+					className="diag-skew-show ds-btn is-sm min-w-0"
+					aria-pressed={older}
+					aria-label={
+						older ? "Show all machines" : "Show machines with an older Pulsar"
+					}
+					onClick={() => setOlder(!older)}
+				>
+					{older ? "Show all" : "Show"}
+				</button>
+			</span>
 		</Notice>
 	);
 }
 
-export type Shown = "all" | "problems";
-
-/** The machines to list, and the bar that picks them and checks again. */
-export function useShown(d: Diagnostics) {
+/** The machines to list, in groups, and the controls that pick them. */
+export function useMachineList(d: Diagnostics) {
 	const [shown, setShown] = useState<Shown>("all");
-	const problems = d.machines.filter(hasProblem);
+	const [older, setOlder] = useState(false);
+	const [asked, setAsked] = useState<boolean | null>(null);
+	const base = pickMachines(d.machines, { shown, older, term: "" });
+	const filter = useListFilter(base, "Filter machines", (m) => m.name);
+	// A new search must show its matches, also after the user closed Healthy.
+	useEffect(() => setAsked(null), [filter.term]);
+	const machines = pickMachines(base, { shown, older, term: filter.term });
+	const groups = machineGroups(machines);
+	const open = healthyOpen(asked, groups, !!filter.term);
 	return {
 		shown,
 		setShown,
-		problems: problems.length,
-		machines: shown === "problems" ? problems : d.machines,
+		older: older && d.machines.some((m) => m.upgrade),
+		setOlder,
+		problems: d.machines.filter(hasProblem).length,
+		field: filter.field,
+		machines,
+		groups,
+		healthyOpen: open,
+		setHealthyOpen: setAsked,
+		/** True when a filter, not the fleet, made the list empty. */
+		narrowed: shown !== "all" || older || !!filter.term,
+		reset: () => {
+			setShown("all");
+			setOlder(false);
+			filter.clear();
+		},
 	};
 }
 
+export type MachineList = ReturnType<typeof useMachineList>;
+
 export function DiagnosticsBar({
 	d,
-	shown,
-	setShown,
-	problems,
+	l,
 	inset = false,
 }: {
 	d: Diagnostics;
-	shown: Shown;
-	setShown: (s: Shown) => void;
-	problems: number;
+	l: MachineList;
 	inset?: boolean;
 }) {
 	if (!d.machines.length) return null;
 	return (
 		<div
-			className={`diag-bar flex min-w-0 flex-wrap items-center gap-2${inset ? " mx-4 mt-4" : ""}`}
+			className={`diag-bar flex min-w-0 flex-col gap-2${inset ? " mx-[16px] mt-4" : ""}`}
 		>
-			<SegmentedControl<Shown>
-				label="Machines shown"
-				value={shown}
-				onChange={setShown}
-				options={[
-					{ value: "all", label: "All machines", count: d.machines.length },
-					{ value: "problems", label: "Problems only", count: problems },
-				]}
-			/>
-			<span className="flex-1" />
-			<CheckAgain d={d} />
+			<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+				<SegmentedControl<Shown>
+					label="Machines shown"
+					value={l.shown}
+					onChange={l.setShown}
+					options={[
+						{ value: "all", label: "All machines", count: d.machines.length },
+						{ value: "problems", label: "Problems only", count: l.problems },
+					]}
+				/>
+				<CheckAgain d={d} />
+			</div>
+			{l.field}
 		</div>
 	);
 }
@@ -380,7 +428,7 @@ export function CheckAgain({ d }: { d: Diagnostics }) {
 	return (
 		<button
 			type="button"
-			className="ds-btn is-sm flex-none"
+			className="ds-btn is-sm min-w-0"
 			data-testid="diag-check-again"
 			disabled={d.checking}
 			onClick={d.checkAgain}
@@ -390,12 +438,15 @@ export function CheckAgain({ d }: { d: Diagnostics }) {
 	);
 }
 
-export function NoProblems({ onAll }: { onAll: () => void }) {
+/** The list is empty because of a filter: say which, and offer the way out. */
+export function NoMatch({ l }: { l: MachineList }) {
+	// No filter field: the "Problems only" choice alone left no machine.
+	const onlyProblems = l.shown === "problems" && !l.older && !l.field;
 	return (
 		<EmptyState
 			icon={<CircleCheckIcon />}
-			text="No machine has a problem."
-			action={{ label: "Show all machines", onClick: onAll }}
+			text={onlyProblems ? "No machine has a problem." : "No machine matches."}
+			action={{ label: "Show all machines", onClick: l.reset }}
 		/>
 	);
 }

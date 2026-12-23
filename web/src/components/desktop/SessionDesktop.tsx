@@ -244,7 +244,7 @@ function DesktopConversation({
 					{"speechSynthesis" in window && (
 						<button
 							type="button"
-							className="d-btn ghost sm"
+							className="ds-btn is-ghost is-sm"
 							onClick={() =>
 								void import("../../features/voice/speech.ts").then(
 									({ speechPlayer }) => speechPlayer.speak(m.text),
@@ -264,7 +264,7 @@ function DesktopConversation({
 						!m.eventId.startsWith("local:") && (
 							<button
 								type="button"
-								className="d-btn ghost sm"
+								className="ds-btn is-ghost is-sm"
 								onClick={() => openHandoff(id, m.eventId)}
 							>
 								Hand off this turn
@@ -273,7 +273,7 @@ function DesktopConversation({
 					{canCheckpoints && !m.eventId.startsWith("local:") && (
 						<button
 							type="button"
-							className="d-btn ghost sm"
+							className="ds-btn is-ghost is-sm"
 							title="Checkpoints & rewind"
 							onClick={() => setCheckpointsOpen(true)}
 						>

@@ -122,7 +122,7 @@ export default function Share({ agent }: { agent: AgentRow }) {
 				{sharing.protect && (
 					<button
 						type="button"
-						className="d-btn sm"
+						className="ds-btn is-sm"
 						disabled={sharing.busy}
 						onClick={() => void sharing.protect?.()}
 					>
@@ -131,7 +131,7 @@ export default function Share({ agent }: { agent: AgentRow }) {
 				)}
 				<button
 					type="button"
-					className="d-btn sm"
+					className="ds-btn is-sm"
 					title={
 						sharing.shared
 							? "Teammates can read this session, send instructions and approve actions. Select to make it personal again."

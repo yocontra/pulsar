@@ -77,7 +77,9 @@
 .p-setting-summary {
 	font-size: var(--p-foot);
 	color: var(--p-label-2);
-	/* A long value gives way to the row's title, never the other way. */
+	/* A long value gives way to the row's title, never the other way. A block:
+	   an inline box does not cut its text. */
+	display: block;
 	min-width: 0;
 	max-width: 9rem;
 	overflow: hidden;
@@ -90,4 +92,37 @@
 }
 .p-settings .ds-state {
 	margin-inline: 16px;
+}
+/* A text field in a grouped list (settings/phone-kit.tsx): the label above
+   its control, both as wide as the row. */
+.p-set-field-wrap > div:first-child {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.p-set-field {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+	padding-block: 4px;
+	font-size: var(--p-foot);
+	line-height: var(--p-foot-lh);
+	font-weight: 400;
+	color: var(--p-label-2);
+}
+.p-set-field :is(input, textarea) {
+	width: 100%;
+	min-width: 0;
+	min-height: var(--ds-hit, 44px);
+	font-size: var(--p-body);
+}
+/* The mark of the current choice in a radio group list. */
+.p-set-check {
+	width: 1.25rem;
+	height: 1.25rem;
+	flex: none;
+	color: var(--p-tint);
+}
+/* A command in a row title wraps; it never widens the list. */
+.p-settings .k-list-item code {
+	overflow-wrap: anywhere;
 }

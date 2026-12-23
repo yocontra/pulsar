@@ -93,7 +93,7 @@ export const NextRequest = observer(function NextRequest({
 		<div className="flex flex-wrap items-center gap-2 text-[var(--ds-text-2)]">
 			<button
 				type="button"
-				className="d-btn sm [[data-platform=phone]_&]:min-h-[44px]"
+				className="ds-btn is-sm [[data-platform=phone]_&]:min-h-[44px]"
 				disabled={busy}
 				onClick={() => void next()}
 			>

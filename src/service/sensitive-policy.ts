@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { access, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { stateDir } from "../paths.ts";
-import { fail } from "../rpc.ts";
+import { refuse } from "../rpc.ts";
 
 function marker(kind: string, value: string) {
 	return join(
@@ -38,11 +38,20 @@ export async function checkLaunchPolicy(
 	sensitive = false,
 ) {
 	if (sensitive && id && !(await protectedId(harness, id)))
-		fail("forbidden", "Make this session sensitive before resuming it");
+		refuse(
+			"forbidden",
+			"Make this session sensitive before resuming it in Sensitive mode.",
+		);
 	if (!sensitive && id && (await protectedId(harness, id)))
-		fail("forbidden", "Resume this session in Sensitive mode");
+		refuse(
+			"forbidden",
+			"This session is sensitive. Resume it in Sensitive mode.",
+		);
 	if ((await protectedProject(cwd)) && (!sensitive || harness !== "kiro"))
-		fail("forbidden", "This project requires a sensitive Kiro session");
+		refuse(
+			"forbidden",
+			"This folder is restricted. Start a sensitive Kiro session here.",
+		);
 }
 
 async function exists(path: string) {

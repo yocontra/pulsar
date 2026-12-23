@@ -1,5 +1,5 @@
 import { agentId, expect, test } from "./fixtures.ts";
-import { expectNoHorizontalOverflow, isPhone } from "./helpers.ts";
+import { expectNoHorizontalOverflow, expectToast, isPhone } from "./helpers.ts";
 
 test("Catch up recovery banner, child/edit contributions, cross-context mark-read, and follow-up draft", async ({
 	browser,
@@ -153,4 +153,25 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 		/^Existing draft\n\nFollowing up on this result:\n\n> Finished the checks\./,
 	);
 	expect(writes).toBe(0);
+});
+
+test("Mark read offers Undo, and Undo brings the update back", async ({
+	page,
+}) => {
+	await page.goto("/#/catch-up");
+	const first = page
+		.locator(".catch-up li")
+		.filter({ has: page.getByRole("button", { name: "Mark read" }) })
+		.first();
+	const id = (await first.getAttribute("data-conversation"))!;
+	const rows = page.locator(`li[data-conversation=${JSON.stringify(id)}]`);
+	await first.getByRole("button", { name: "Mark read" }).click();
+	await expect(rows).toHaveCount(0);
+	const toast = await expectToast(page, "Update marked read");
+	await expectNoHorizontalOverflow(page);
+	await toast.getByRole("button", { name: "Undo" }).click();
+	await expect(rows.first()).toBeVisible();
+	await expect(
+		rows.first().getByRole("button", { name: "Mark read" }),
+	).toBeVisible();
 });

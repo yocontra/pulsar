@@ -102,3 +102,12 @@ export class RpcError extends Error {
 export function fail(code: string, message: string, data?: unknown): never {
 	throw new RpcError(code, message, data);
 }
+
+/**
+ * Fails with a sentence written for the person. The HTTP error body carries
+ * `said: true`, so an app can show `message` as it is; `code` stays the
+ * stable field for programs.
+ */
+export function refuse(code: string, sentence: string): never {
+	throw new RpcError(code, sentence, { said: true });
+}

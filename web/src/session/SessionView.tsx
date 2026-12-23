@@ -142,7 +142,7 @@ function SessionViewImpl({
 							{(!mobile || agent?.archived) && (
 								<button
 									type="button"
-									className="d-btn ghost sm h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent"
+									className="ds-btn is-ghost is-sm h-6 min-h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent"
 									onClick={() => openHandoff(id)}
 								>
 									Hand off
@@ -184,7 +184,7 @@ function SessionViewImpl({
 				{needsProof && (
 					<button
 						type="button"
-						className={mobile ? "m-btn" : "d-btn"}
+						className={mobile ? "m-btn" : "ds-btn"}
 						onClick={() => void proveHuman("read")}
 					>
 						Verify to read conversation

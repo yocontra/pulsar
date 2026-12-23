@@ -292,11 +292,14 @@
 	}
 	.bc-priority {
 		@apply basis-full;
-		.seg {
-			@apply w-full;
-			button {
-				@apply flex-1 min-w-0;
-			}
+		.composer-opt-label {
+			font-size: var(--ds-text-secondary);
+		}
+		.composer-chip {
+			@apply h-auto;
+			min-height: var(--ds-hit);
+			padding-inline: 14px 10px;
+			font-size: var(--ds-text-secondary);
 		}
 	}
 	.bc-expect {
@@ -306,30 +309,7 @@
 		font-size: 1rem;
 	}
 	.bc-switch {
-		@apply relative flex-none order-1 m-0 cursor-pointer appearance-none;
-		width: 51px;
-		height: 31px;
-		border-radius: 999px;
-		background: var(--ds-surface-3);
-		transition: background var(--ds-dur-fast) ease;
-		&::after {
-			content: "";
-			@apply absolute rounded-full bg-white;
-			inset: 2px auto 2px 2px;
-			width: 27px;
-			box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-			transition: transform var(--ds-dur-fast) ease;
-		}
-		&:checked {
-			background: var(--ds-success);
-		}
-		&:checked::after {
-			transform: translateX(20px);
-		}
-		&:focus-visible {
-			@apply outline-none;
-			box-shadow: var(--ds-focus-ring);
-		}
+		@apply order-1;
 	}
 	.bc-send-btn {
 		@apply basis-full;

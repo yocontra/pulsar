@@ -151,7 +151,7 @@ export function CommandSheetView(p: {
 			<div className="slash-sheet">
 				{p.cat && !p.cat.runnable && (
 					<p
-						className="m-0 px-4 py-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[length:var(--ds-text-secondary)] [overflow-wrap:anywhere]"
+						className="m-0 px-4 py-2 text-[var(--ds-caution-text)] text-[length:var(--ds-text-secondary)] [overflow-wrap:anywhere]"
 						role="status"
 					>
 						{p.cat.reason ?? "Pulsar can't run commands for this agent."}

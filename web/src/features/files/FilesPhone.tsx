@@ -22,6 +22,7 @@ import {
 	useTree,
 } from "./FilesPage.tsx";
 import { moveFileFocus } from "./file-keys.ts";
+import { truncatedNote } from "./folder-rows.ts";
 
 function Actions({
 	agentId,
@@ -136,7 +137,7 @@ function FolderList({ agentId, path }: { agentId: string; path: string }) {
 			</List>
 			{t!.truncated && (
 				<p className="fv-more m-0 p-4 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
-					Showing the first {t!.entries.length} entries.
+					{truncatedNote(t!.entries.length)}
 				</p>
 			)}
 		</>

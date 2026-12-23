@@ -158,7 +158,7 @@
 	font-size: var(--ds-text-secondary);
 	@apply text-center;
 }
-:is(.cv-history, .cv-review-form) :is(.d-btn, input, .ds-select-control) {
+:is(.cv-history, .cv-review-form) :is(.ds-btn, input, .ds-select-control) {
 	min-height: var(--ds-hit);
 }
 .cv-empty {

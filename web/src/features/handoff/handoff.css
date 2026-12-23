@@ -25,15 +25,21 @@
 			background: var(--ds-surface);
 		}
 		.handoff-source {
-			grid-template-columns: auto minmax(0, 1fr);
+			display: flex;
+			flex-wrap: wrap;
 			align-items: center;
 			color: var(--ds-text-2);
+			> .ds-avatar {
+				flex: none;
+			}
 			> a {
-				grid-column: 1 / -1;
+				flex: none;
+				max-width: 100%;
 			}
 		}
 		.handoff-source-text {
 			display: grid;
+			flex: 1 1 12rem;
 			min-width: 0;
 			strong {
 				color: var(--ds-text);
@@ -107,18 +113,68 @@
 		.handoff-back {
 			justify-self: start;
 		}
-		[role="status"] {
+		.ds-alert {
+			color: var(--ds-danger-text);
+		}
+		.handoff-result {
+			display: grid;
+			justify-items: start;
+			gap: var(--ds-space-2);
+			min-width: 0;
+		}
+		.handoff-technical {
+			display: grid;
+			gap: var(--ds-space-2);
+			min-width: 0;
+			border-top: 1px solid var(--ds-border);
+			padding-top: var(--ds-space-1);
+		}
+		.handoff-technical-toggle {
+			display: flex;
+			align-items: center;
+			gap: var(--ds-space-2);
+			width: 100%;
+			min-width: 0;
+			min-height: var(--ds-hit);
+			padding: 0;
+			border: 0;
+			border-radius: var(--ds-radius-md);
+			background: none;
+			color: var(--ds-text-2);
+			font: inherit;
+			font-size: var(--ds-text-secondary);
+			font-weight: 500;
+			text-align: start;
+			cursor: pointer;
+			&:focus-visible {
+				outline: 2px solid var(--ds-focus);
+			}
+			svg {
+				flex: none;
+				width: 16px;
+				height: 16px;
+				color: var(--ds-text-3);
+				transition: transform 0.15s;
+				@media (prefers-reduced-motion: reduce) {
+					transition: none;
+				}
+			}
+			&[aria-expanded="true"] svg {
+				transform: rotate(90deg);
+			}
+		}
+		.handoff-technical-text {
 			padding: var(--ds-space-3);
 			border-radius: var(--ds-radius-md);
 			background: var(--ds-surface-2);
-		}
-		.handoff-error {
-			color: var(--ds-danger-text);
+			white-space: pre-wrap;
 		}
 	}
 	.handoff-list {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
+		/* A row with a second line that wraps keeps its full height. */
+		grid-auto-rows: max-content;
 		min-width: 0;
 		max-height: min(22rem, 50vh);
 		overflow-x: hidden;
@@ -247,12 +303,6 @@
 			> .handoff-source,
 			> .handoff-actions {
 				grid-column: 1 / -1;
-			}
-			.handoff-source {
-				grid-template-columns: auto minmax(0, 1fr) auto;
-				> a {
-					grid-column: auto;
-				}
 			}
 			.handoff-actions {
 				justify-content: flex-end;

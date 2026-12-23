@@ -74,7 +74,7 @@ function RetryDraft({
 		<div className="ds-tool-note">
 			<button
 				type="button"
-				className="d-btn sm"
+				className="ds-btn is-sm"
 				disabled={status === "Added to draft"}
 				onClick={() => {
 					const quote = command

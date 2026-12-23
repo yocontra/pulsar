@@ -1,12 +1,14 @@
 import { ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
-import { PageHeader } from "../../ds/index.ts";
+import { useEffect, useRef, useState } from "react";
+import { PageHeader, SectionHeader } from "../../ds/index.ts";
+import type { PageProps } from "../../lib/registry.tsx";
 import {
 	attention,
 	type Diagnostics,
 	GROUP_LABEL,
 	grouped,
 	health,
+	type MachineGroup,
 	type MachineRow,
 	passed,
 	plainCheck,
@@ -22,24 +24,24 @@ import {
 	FleetSummary,
 	factRows,
 	LevelIcon,
+	type MachineList,
 	machineAnchor,
-	machineLine,
-	NoProblems,
+	NoMatch,
 	Notice,
 	passedLabel,
+	RowLine,
 	SelfBadge,
 	StatusIcon,
 	showMachine,
 	Text,
+	useMachineList,
 	useNow,
-	useShown,
 } from "./parts.tsx";
 
-function Summary({ machines }: { machines: MachineRow[] }) {
+function Rows({ machines }: { machines: MachineRow[] }) {
 	const now = useNow();
-	if (!machines.length) return null;
 	return (
-		<ul className="d-card diag-summary overflow-hidden" aria-label="Machines">
+		<ul className="d-card diag-summary m-0 list-none overflow-hidden p-0">
 			{machines.map((m) => {
 				const h = health(m);
 				return (
@@ -51,15 +53,15 @@ function Summary({ machines }: { machines: MachineRow[] }) {
 							onClick={() => showMachine(m)}
 						>
 							<StatusIcon tone={h.tone} />
-							<span className="ds-stack flex-1 gap-0.5">
+							<span className="ds-stack min-w-0 flex-1 gap-0.5">
 								<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 font-semibold [overflow-wrap:anywhere]">
 									{m.name}
 									<SelfBadge self={m.self} />
 								</span>
-								<span className="ds-muted ds-num">{machineLine(m, now)}</span>
+								<RowLine m={m} now={now} />
 							</span>
 							<span
-								className={`diag-sum-state is-${h.tone} flex-none text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] font-semibold`}
+								className={`diag-sum-state is-${h.tone} max-w-[50%] text-end text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] font-semibold`}
 							>
 								{h.label}
 							</span>
@@ -68,6 +70,41 @@ function Summary({ machines }: { machines: MachineRow[] }) {
 				);
 			})}
 		</ul>
+	);
+}
+
+/** One state of the fleet: a counted heading and its machines. */
+function Group({ g, l }: { g: MachineGroup; l: MachineList }) {
+	const healthy = g.id === "ok";
+	const open = !healthy || l.healthyOpen;
+	const id = `diag-g-${g.id}`;
+	return (
+		<section
+			className="diag-group-list ds-stack gap-2"
+			aria-labelledby={id}
+			data-group={g.id}
+		>
+			<SectionHeader
+				id={id}
+				title={g.label}
+				count={g.machines.length}
+				actions={
+					healthy && (
+						<button
+							type="button"
+							className="diag-group-toggle ds-btn is-sm"
+							aria-expanded={open}
+							aria-label={`${open ? "Hide" : "Show"} healthy machines`}
+							onClick={() => l.setHealthyOpen(!open)}
+						>
+							{open ? "Hide" : "Show"}
+							<ChevronRightIcon className="diag-chev" aria-hidden="true" />
+						</button>
+					)
+				}
+			/>
+			{open && <Rows machines={g.machines} />}
+		</section>
 	);
 }
 
@@ -87,7 +124,7 @@ function Machine({ m, d }: { m: MachineRow; d: Diagnostics }) {
 			<header className="diag-machine-head flex flex-wrap items-center gap-x-3 gap-y-2">
 				<h2
 					id={id}
-					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[length:var(--ds-text-headline,16px)] font-semibold [overflow-wrap:anywhere] scroll-mt-16 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--ds-focus,var(--ds-accent))] focus-visible:outline-offset-2 focus-visible:rounded-[4px]"
+					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[length:var(--ds-text-headline,16px)] font-semibold [overflow-wrap:anywhere] scroll-mt-16 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--ds-focus)] focus-visible:outline-offset-2 focus-visible:rounded-[4px]"
 					tabIndex={-1}
 				>
 					{m.name}
@@ -201,9 +238,33 @@ function Machine({ m, d }: { m: MachineRow; d: Diagnostics }) {
 	);
 }
 
-export function DiagnosticsView({ d }: { d: Diagnostics }) {
+export function DiagnosticsView({
+	d,
+	machine = "",
+}: {
+	d: Diagnostics;
+	/** A machine id from the link: its section is opened and shown. */
+	machine?: string;
+}) {
 	const { list } = d;
-	const { shown, setShown, problems, machines } = useShown(d);
+	const l = useMachineList(d);
+	// Each machine's checks follow the list; healthy ones only when opened.
+	const detailed = l.groups.flatMap((g) =>
+		g.id !== "ok" || l.healthyOpen ? g.machines : [],
+	);
+	const target = d.machines.find((m) => m.machineId === machine);
+	const went = useRef("");
+	useEffect(() => {
+		if (!target || target.checking || went.current === target.machineId) return;
+		went.current = target.machineId;
+		if (!detailed.some((m) => m.machineId === target.machineId)) {
+			l.setHealthyOpen(true);
+			// The section exists after the next paint.
+			requestAnimationFrame(() => showMachine(target));
+			return;
+		}
+		showMachine(target);
+	});
 	return (
 		<div className="diag diag-desktop ds-stack min-w-0 text-[var(--ds-text)]">
 			<PageHeader
@@ -214,19 +275,16 @@ export function DiagnosticsView({ d }: { d: Diagnostics }) {
 			<div className="mx-auto flex w-full min-w-0 max-w-[880px] flex-col gap-4 px-4 pt-5 pb-6 box-border">
 				<DiagnosticsListStatus list={list} />
 				<FleetSummary machines={d.machines} />
-				<DiagnosticsBar
-					d={d}
-					shown={shown}
-					setShown={setShown}
-					problems={problems}
-				/>
-				<DiagnosticsSkew d={d} />
-				{shown === "problems" && !machines.length ? (
-					<NoProblems onAll={() => setShown("all")} />
+				<DiagnosticsBar d={d} l={l} />
+				<DiagnosticsSkew d={d} older={l.older} setOlder={l.setOlder} />
+				{d.machines.length > 0 && !l.machines.length ? (
+					<NoMatch l={l} />
 				) : (
 					<>
-						<Summary machines={machines} />
-						{machines.map((m) => (
+						{l.groups.map((g) => (
+							<Group key={g.id} g={g} l={l} />
+						))}
+						{detailed.map((m) => (
 							<Machine key={m.machineId} m={m} d={d} />
 						))}
 					</>
@@ -236,11 +294,11 @@ export function DiagnosticsView({ d }: { d: Diagnostics }) {
 	);
 }
 
-export function DiagnosticsDesktop() {
-	const d = useDiagnostics();
+export function DiagnosticsDesktop({ arg }: PageProps) {
+	const d = useDiagnostics(arg);
 	return (
 		<main className="ds-page" aria-label="Diagnostics">
-			<DiagnosticsView d={d} />
+			<DiagnosticsView d={d} machine={arg} />
 		</main>
 	);
 }

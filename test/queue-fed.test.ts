@@ -147,7 +147,12 @@ describe("remote agent queue", () => {
 			);
 			const m = await sendFromRelay("for later");
 			const list = await relay.service.queue.list(USER, address());
-			expect(list.partial).toBeTruthy();
+			// A sentence for the person, and a code for programs: no raw error.
+			expect(list.partial).toMatch(/could not be loaded\. .+\.$/);
+			expect(list.partial).not.toMatch(/did not answer:|pool links/);
+			expect(["no_links", "machine_silent"]).toContain(list.partialCode!);
+			for (const i of list.items)
+				for (const why of Object.values(i.why)) expect(why).toMatch(/\.$/);
 			expect(list.items.find((i) => i.messageId === m.id)).toMatchObject({
 				where: "outbox",
 				state: "offline",

@@ -17,24 +17,42 @@ export const RECHECK_MS = 60_000;
 
 export type MachineRow = MachineDiagnostics & { checking: boolean };
 
-const shown = () => {
+// The phone keeps the list mounted under a machine page, so two pages can
+// run this hook. Only the page on screen starts a check; both show it.
+let wantFresh = false;
+let lastStart = 0;
+let mounted = 0;
+
+const shown = (arg: string) => {
 	const r = route.value;
 	return (
 		r.view === "page" &&
 		r.name === "diagnostics" &&
+		(r.arg ?? "") === arg &&
 		document.visibilityState === "visible"
 	);
 };
 
-export function useDiagnostics() {
-	const fresh = useRef(false);
+/** `arg` is the page's own route argument: the machine id, or "". */
+export function useDiagnostics(arg = "") {
 	const [startedAt, setStartedAt] = useState(() => Date.now());
+	// A page pushed over the list reads what the list has: opening a machine
+	// must not check every machine again.
+	const [alone] = useState(() => mounted === 0);
+	useEffect(() => {
+		mounted++;
+		return () => {
+			mounted--;
+			if (!mounted) wantFresh = false;
+		};
+	}, []);
 	const list = useQuery(
 		{
 			queryKey: [...diagnosticsKey, "list"],
 			queryFn: () => api.diagnostics(),
 			staleTime: 15_000,
 			retry: 1,
+			refetchOnMount: alone,
 		},
 		queryClient,
 	);
@@ -43,18 +61,20 @@ export function useDiagnostics() {
 		{
 			queries: pending.map((m) => ({
 				queryKey: [...diagnosticsKey, "machine", m.machineId],
-				queryFn: () => api.machineDiagnostics(m.machineId, fresh.current),
+				queryFn: () => api.machineDiagnostics(m.machineId, wantFresh),
 				staleTime: 15_000,
 				retry: false,
+				refetchOnMount: alone,
 			})),
 		},
 		queryClient,
 	);
 	// `asked`: the user pressed "Check again", so the page is shown.
 	const recheck = (asked = false) => {
-		if (!asked && !shown()) return;
-		fresh.current = true;
-		setStartedAt(Date.now());
+		if (!asked && !shown(arg)) return;
+		wantFresh = true;
+		lastStart = Date.now();
+		setStartedAt(lastStart);
 		void queryClient.invalidateQueries({ queryKey: diagnosticsKey });
 	};
 	const recheckRef = useRef(recheck);
@@ -101,7 +121,7 @@ export function useDiagnostics() {
 		machines,
 		newest,
 		checking,
-		startedAt,
+		startedAt: Math.max(startedAt, lastStart),
 		checkAgain: () => recheck(true),
 	};
 }
@@ -159,6 +179,9 @@ export function upgradeText(
 
 export type Health = "problems" | "notes" | "ok" | "unknown" | "checking";
 
+const bad = (m: MachineRow) =>
+	m.report?.checks.filter((c) => c.level === "bad").length ?? 0;
+
 /** A machine the "Problems only" filter keeps: a failed check, or no report. */
 export function hasProblem(m: MachineRow): boolean {
 	if (m.checking) return false;
@@ -174,7 +197,108 @@ export function health(m: MachineRow): { tone: Health; label: string } {
 		return { tone: "problems", label: `${bad} problem${bad === 1 ? "" : "s"}` };
 	if (notes)
 		return { tone: "notes", label: `${notes} note${notes === 1 ? "" : "s"}` };
+	// An older Pulsar is a note too, so the machine is not hidden as healthy.
+	if (m.upgrade) return { tone: "notes", label: "Older Pulsar" };
 	return { tone: "ok", label: "All checks passed" };
+}
+
+/** The groups of the machine list, in the order they are shown. */
+export const GROUP_ORDER: Health[] = [
+	"problems",
+	"notes",
+	"unknown",
+	"checking",
+	"ok",
+];
+export const HEALTH_LABEL: Record<Health, string> = {
+	problems: "Problems",
+	notes: "Notes",
+	unknown: "No report",
+	checking: "Checking",
+	ok: "Healthy",
+};
+
+export interface MachineGroup {
+	id: Health;
+	label: string;
+	machines: MachineRow[];
+}
+
+const byName = (a: MachineRow, b: MachineRow) =>
+	Number(b.self) - Number(a.self) ||
+	a.name.localeCompare(b.name, undefined, { numeric: true });
+
+/**
+ * The machines by state, problems first. A group with no machine is left
+ * out. In a group: most problems first, then this machine, then by name.
+ */
+export function machineGroups(machines: MachineRow[]): MachineGroup[] {
+	const by = new Map<Health, MachineRow[]>();
+	for (const m of machines) {
+		const { tone } = health(m);
+		by.set(tone, [...(by.get(tone) ?? []), m]);
+	}
+	return GROUP_ORDER.flatMap((id) => {
+		const list = by.get(id);
+		if (!list) return [];
+		return [
+			{
+				id,
+				label: HEALTH_LABEL[id],
+				machines: list.sort((a, b) => bad(b) - bad(a) || byName(a, b)),
+			},
+		];
+	});
+}
+
+export type Shown = "all" | "problems";
+
+export interface MachineFilter {
+	shown: Shown;
+	/** Only machines that run an older Pulsar. */
+	older: boolean;
+	/** Text the machine name must contain. */
+	term: string;
+}
+
+export function pickMachines(
+	machines: MachineRow[],
+	f: MachineFilter,
+): MachineRow[] {
+	const term = f.term.trim().toLowerCase();
+	return machines.filter(
+		(m) =>
+			(f.shown === "all" || hasProblem(m)) &&
+			(!f.older || !!m.upgrade) &&
+			(!term || m.name.toLowerCase().includes(term)),
+	);
+}
+
+/**
+ * Healthy machines start closed. They open when the user asks, when a
+ * filter narrows the list, or when there is no other group to read.
+ */
+export function healthyOpen(
+	asked: boolean | null,
+	groups: MachineGroup[],
+	narrowed: boolean,
+): boolean {
+	if (asked !== null) return asked;
+	return narrowed || groups.every((g) => g.id === "ok");
+}
+
+/** The fleet note is a count; each machine says how to upgrade itself. */
+export function olderText(n: number, newest: string | null): string | null {
+	if (!n) return null;
+	return `${n} machine${n === 1 ? " runs" : "s run"} an older Pulsar${newest ? ` (newest ${newest})` : ""}.`;
+}
+
+/** What is wrong with a machine, for its row in the list. */
+export function rowProblem(m: MachineRow): string | null {
+	if (m.checking) return null;
+	const first = m.report?.checks.find((c) => c.level === "bad");
+	if (first) return first.text;
+	return !m.report && m.error ? plainCheck(m.error) : null;
 }
 
 export function uptime(s: number): string {
@@ -220,8 +344,8 @@ export function spans(text: string): { code: boolean; text: string }[] {
 }
 
 /**
- * A check line from a machine, as a sentence: a capital first letter and a
- * full stop. The first word stays as it is when it is not a plain word (a
+ * A short line as a sentence: a capital first letter and a full stop. For a
+ * machine's error line only; the daemon sends each check as a sentence. The first word stays as it is when it is not a plain word (a
  * machine name, a path, a version).
  */
 export function plainCheck(text: string): string {

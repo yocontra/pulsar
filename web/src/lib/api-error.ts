@@ -6,7 +6,8 @@ interface ApiErrorLike {
 	kind: "offline" | "daemon-down" | "forbidden" | "http";
 	status: number;
 	code?: string;
-	body?: { error?: { message?: unknown } } | null;
+	// `said`: the daemon wrote `error.message` as a sentence for the person.
+	body?: { error?: { message?: unknown }; said?: unknown } | null;
 }
 
 // Error codes whose message is a sentence the daemon wrote for the person
@@ -19,7 +20,8 @@ const SAID_MAX = 200;
 
 /** The daemon's own reason, on one line, without credentials. */
 function said(api: ApiErrorLike): string | null {
-	const starts = api.code ? SAID[api.code] : undefined;
+	const starts =
+		api.body?.said === true ? /^/ : api.code ? SAID[api.code] : undefined;
 	const raw = api.body?.error?.message;
 	if (!starts || typeof raw !== "string") return null;
 	let text = raw
@@ -47,6 +49,10 @@ function reason(err: unknown): string {
 		if (api.kind === "offline") return "This device is offline.";
 		if (api.kind === "daemon-down")
 			return "Pulsar is not running or cannot be reached.";
+		if (api.body?.said === true) {
+			const text = said(api);
+			if (text) return text;
+		}
 		if (api.kind === "forbidden" || api.status === 401 || api.status === 403)
 			return "You do not have permission to do this.";
 		if (api.code === "unreachable") return "That machine cannot be reached.";

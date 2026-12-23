@@ -548,7 +548,7 @@ function TerminalDrawerImpl({
 								<button
 									key={m}
 									type="button"
-									className={`d-btn ghost sm ${HIT}${mode === m ? " is-active" : ""}`}
+									className={`ds-btn is-ghost is-sm ${HIT}${mode === m ? " is-active" : ""}`}
 									aria-pressed={mode === m}
 									title={title}
 									onClick={() => openTerminalDrawer(agentId, m)}
@@ -601,7 +601,7 @@ function TerminalDrawerImpl({
 						{!mobile && (
 							<button
 								type="button"
-								className="d-btn sm"
+								className="ds-btn is-sm"
 								disabled={status !== "live"}
 								title="Send Ctrl+C interrupt"
 								onClick={() => {
@@ -614,7 +614,7 @@ function TerminalDrawerImpl({
 						)}
 						<button
 							type="button"
-							className={`d-btn sm ${HIT}`}
+							className={`ds-btn is-sm ${HIT}`}
 							title="Copy terminal output"
 							onClick={() => void copyBuffer()}
 						>
@@ -629,7 +629,7 @@ function TerminalDrawerImpl({
 						</button>
 						<button
 							type="button"
-							className={`d-btn sm ${HIT}`}
+							className={`ds-btn is-sm ${HIT}`}
 							title="Clear terminal screen"
 							onClick={() => {
 								vtRef.current.clear();
@@ -644,7 +644,7 @@ function TerminalDrawerImpl({
 				)}
 				<button
 					type="button"
-					className={`d-btn sm icon ${HIT}`}
+					className={`ds-btn is-sm is-icon ${HIT}`}
 					aria-label="Close terminal"
 					title="Close terminal"
 					onClick={onClose ?? closeTerminalDrawer}
@@ -750,7 +750,7 @@ function TerminalDrawerImpl({
 						{!expectedPid && mode === "attach" && (
 							<button
 								type="button"
-								className={`d-btn primary sm ${HIT}`}
+								className={`ds-btn is-primary is-sm ${HIT}`}
 								onClick={() => openTerminalDrawer(agentId, "shell")}
 							>
 								Switch to Shell
@@ -758,7 +758,7 @@ function TerminalDrawerImpl({
 						)}
 						<button
 							type="button"
-							className={`d-btn sm ${HIT}`}
+							className={`ds-btn is-sm ${HIT}`}
 							title="Retry opening terminal"
 							onClick={() =>
 								expectedPid || mobile
@@ -801,7 +801,7 @@ function TerminalDrawerImpl({
 					{mobile && (
 						<button
 							type="button"
-							className={`d-btn sm ${KEY}${ctrlArmed ? " primary" : ""}`}
+							className={`ds-btn is-sm ${KEY}${ctrlArmed ? " is-primary" : ""}`}
 							aria-pressed={ctrlArmed}
 							disabled={status !== "live"}
 							onClick={() => {
@@ -816,7 +816,7 @@ function TerminalDrawerImpl({
 						<button
 							key={k.label}
 							type="button"
-							className={`d-btn sm ${KEY}`}
+							className={`ds-btn is-sm ${KEY}`}
 							aria-label={k.title}
 							disabled={status !== "live"}
 							onClick={() => {

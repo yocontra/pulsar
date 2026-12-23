@@ -243,6 +243,7 @@ describe("design system helpers & tokens", () => {
 				["--ds-text-3", "--ds-code-head"],
 				["--ds-busy-text", "--ds-busy-soft"],
 				["--ds-needs-text", "--ds-needs-soft"],
+				["--ds-caution-text", "--ds-caution-soft"],
 				["--ds-danger-text", "--ds-danger-soft"],
 				["--ds-success-text", "--ds-success-soft"],
 				["--ds-peer-text", "--ds-peer-soft"],

@@ -227,3 +227,93 @@ describe("CatchUp rescans", () => {
 		expect(await pass()).toBe(0);
 	});
 });
+
+describe("CatchUp read and unread", () => {
+	let store: Store, feed: CatchUp;
+	const ME = "me@x";
+	const one = agentRecord({
+		id: ID,
+		sessionId: "one",
+		harness: "claude",
+		status: "idle",
+	});
+	const add = (at: number) =>
+		feed.record(one, at, {
+			text: `result ${at}`,
+			event: `e${at}`,
+			turnId: `p${at}`,
+			resultAt: at,
+		});
+	const shown = (login = ME) => feed.list(login).map((i) => [i.id, i.at]);
+
+	beforeEach(() => {
+		store = new Store(":memory:");
+		feed = new CatchUp(store);
+		add(10);
+		add(20);
+	});
+	afterEach(() => store.close());
+
+	test("unread shows the same turn again when nothing was read before", () => {
+		expect(shown()).toEqual([[ID, 20]]);
+		expect(feed.read(ME, ID, 20)).toBeNull();
+		expect(shown()).toEqual([]);
+		// A newer turn must not replace the one that comes back.
+		add(30);
+		expect(feed.unread(ME, [{ id: ID, at: 20, prev: null }])).toBe(1);
+		expect(shown()).toEqual([[ID, 20]]);
+		expect(feed.read(ME, ID, 20)).toBeNull();
+		expect(shown()).toEqual([[ID, 30]]);
+	});
+
+	test("unread puts an earlier read position back", () => {
+		expect(feed.read(ME, ID, 10)).toBeNull();
+		expect(shown()).toEqual([[ID, 20]]);
+		expect(feed.read(ME, ID, 20)).toBe(10);
+		expect(feed.unread(ME, [{ id: ID, at: 20, prev: 10 }])).toBe(1);
+		expect(shown()).toEqual([[ID, 20]]);
+		expect(feed.read(ME, ID, 20)).toBe(10);
+	});
+
+	test("unread skips an item that was read again later, a bad position and other people", () => {
+		feed.read(ME, ID, 10);
+		feed.read(ME, ID, 20);
+		// The position is 20 now: an undo of the read at 10 is too late.
+		expect(feed.unread(ME, [{ id: ID, at: 10, prev: null }])).toBe(0);
+		expect(feed.unread(ME, [{ id: ID, at: 20, prev: 20 }])).toBe(0);
+		expect(feed.unread(ME, [{ id: ID, at: 20, prev: 25 }])).toBe(0);
+		expect(feed.unread("other@x", [{ id: ID, at: 20, prev: null }])).toBe(0);
+		expect(feed.unread(ME, [{ id: "claude:none", at: 20, prev: null }])).toBe(
+			0,
+		);
+		expect(shown()).toEqual([]);
+		expect(shown("other@x")).toEqual([[ID, 20]]);
+	});
+
+	test("unread restores a batch in one call", () => {
+		const two = agentRecord({
+			id: "claude:two",
+			sessionId: "two",
+			harness: "claude",
+			status: "idle",
+		});
+		feed.record(two, 15, {
+			text: "two",
+			event: "t15",
+			turnId: "tp15",
+			resultAt: 15,
+		});
+		const items = feed.list(ME);
+		const undo = items.map((i) => ({
+			id: i.id,
+			at: i.at,
+			prev: feed.read(ME, i.id, i.at),
+		}));
+		expect(shown()).toEqual([]);
+		expect(feed.unread(ME, undo)).toBe(2);
+		expect(shown()).toEqual([
+			[ID, 20],
+			["claude:two", 15],
+		]);
+	});
+});

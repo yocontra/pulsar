@@ -319,9 +319,8 @@
 			color: var(--ds-text);
 		}
 		&.warn {
-			background: var(--ds-needs-soft);
-			box-shadow: inset 0 0 0 1px
-				color-mix(in srgb, var(--ds-needs) 32%, transparent);
+			background: var(--ds-caution-soft);
+			box-shadow: inset 0 0 0 1px var(--ds-border-strong);
 		}
 		&.error {
 			background: var(--ds-danger-soft);
@@ -378,14 +377,17 @@
 	.ds-tone-busy {
 		@apply bg-[var(--ds-busy-soft)] text-[var(--ds-busy-text)];
 	}
+	/* Caution is neutral: amber means "needs you" only (DESIGN.md, Colors). */
+	.ds-tone-caution,
 	.ds-tone-warn {
+		@apply bg-[var(--ds-caution-soft)] text-[var(--ds-caution-text)];
+		box-shadow: inset 0 0 0 1px var(--ds-border-strong);
+	}
+	.ds-tone-needs {
 		@apply bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)];
 	}
 	.ds-tone-danger {
 		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
-	}
-	.ds-tone-accent {
-		@apply bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)];
 	}
 	.ds-tone-peer {
 		@apply bg-[var(--ds-peer-soft)] text-[var(--ds-peer-text)];
@@ -410,29 +412,70 @@
 	.ds-stack {
 		@apply flex flex-col min-w-0;
 	}
+	/* The one button of the desktop shell and of every shared page (DESIGN.md,
+	   "Buttons"). md is 32 px, is-sm is 28 px; on the phone both are 44 pt.
+	   One primary color: --ds-primary. */
 	.ds-btn {
-		@apply inline-flex items-center justify-center gap-1.5 py-1.5 px-3 cursor-pointer whitespace-nowrap border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[var(--ds-text)];
+		@apply inline-flex items-center justify-center gap-1.5 py-1 px-3 cursor-pointer whitespace-nowrap rounded-[var(--ds-radius-md)] text-[var(--ds-text)];
+		min-height: 32px;
+		border: 1px solid var(--ds-control-border);
+		background: var(--ds-control);
 		font:
 			var(--ds-weight-medium) var(--ds-text-secondary) / 1 var(--ds-font-sans);
 		& > svg {
-			@apply w-3.5 h-3.5 flex-none;
+			@apply w-[15px] h-[15px] flex-none;
+			stroke-width: 1.9;
 		}
 		&:hover:not(:disabled) {
-			background: var(--ds-surface-hover);
+			background: var(--ds-control-hover);
 		}
 		&:disabled {
 			@apply opacity-50 cursor-not-allowed;
 		}
+		&:focus-visible {
+			@apply outline-none;
+			box-shadow: var(--ds-focus-ring);
+		}
 		&.is-sm {
-			padding: 3px 9px;
+			@apply px-2.5;
+			min-height: 28px;
 			font-size: var(--ds-text-caption);
+		}
+		&.is-icon {
+			@apply p-0;
+			min-width: 32px;
+			&.is-sm {
+				min-width: 28px;
+			}
+		}
+		&.is-ghost {
+			@apply border-transparent bg-transparent;
+			&:hover:not(:disabled) {
+				background: var(--ds-surface-hover);
+			}
 		}
 		&.is-primary {
 			@apply bg-[var(--ds-primary)] border-transparent text-[var(--ds-on-primary)];
+			&:hover:not(:disabled) {
+				background: var(--ds-primary-hover);
+			}
+			.ds-kbd {
+				color: inherit;
+				background: color-mix(in srgb, currentColor 16%, transparent);
+				box-shadow: inset 0 0 0 1px
+					color-mix(in srgb, currentColor 28%, transparent);
+				opacity: 0.92;
+			}
 		}
 		&.is-danger {
 			border-color: color-mix(in srgb, var(--ds-danger) 40%, var(--ds-border));
 			color: var(--ds-danger-text);
+		}
+		&.is-danger-fill {
+			@apply bg-[var(--ds-danger)] border-transparent text-white;
+			&:hover:not(:disabled) {
+				background: color-mix(in srgb, var(--ds-danger) 88%, black);
+			}
 		}
 	}
 	.ds-input {
@@ -456,7 +499,8 @@
 		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 	}
 	.ds-warn {
-		@apply bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)];
+		@apply bg-[var(--ds-caution-soft)] text-[var(--ds-caution-text)];
+		box-shadow: inset 0 0 0 1px var(--ds-border-strong);
 	}
 	.ds-label-cap {
 		@apply uppercase text-[length:var(--ds-text-caption)] font-[var(--ds-weight-semibold)] text-[var(--ds-text-3)];
@@ -548,6 +592,9 @@
 @layer components {
 	[data-platform="phone"] .ds-btn {
 		min-height: var(--ds-hit);
+		&.is-icon {
+			min-width: var(--ds-hit);
+		}
 	}
 	a.ds-btn {
 		text-decoration: none;
@@ -932,6 +979,50 @@
 
 	.ds-confirm :is(h2, p) {
 		overflow-wrap: anywhere;
+	}
+
+	/* The switch (components/ui/switch.tsx): one look in both shells. */
+	.ds-switch {
+		--_sw: 16px;
+		appearance: none;
+		position: relative;
+		flex: none;
+		width: calc(var(--_sw) * 1.875 + 4px);
+		height: calc(var(--_sw) + 4px);
+		margin: 0;
+		border-radius: 999px;
+		background: var(--ds-switch-off, var(--ds-border-strong));
+		cursor: pointer;
+		transition: background var(--ds-dur-fast) var(--ds-ease-out);
+		&::after {
+			content: "";
+			position: absolute;
+			top: 2px;
+			left: 2px;
+			width: var(--_sw);
+			height: var(--_sw);
+			border-radius: 50%;
+			background: white;
+			box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
+			transition: transform var(--ds-dur-fast) var(--ds-ease-out);
+		}
+		&:checked {
+			background: var(--ds-success);
+			&::after {
+				transform: translateX(calc(var(--_sw) * 0.875));
+			}
+		}
+		&:focus-visible {
+			outline: none;
+			box-shadow: var(--ds-focus-ring);
+		}
+		&:disabled {
+			opacity: 0.5;
+			cursor: not-allowed;
+		}
+	}
+	[data-platform="phone"] .ds-switch {
+		--_sw: 1.6rem;
 	}
 
 	.ds-disabled {

@@ -2,8 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CommandRule } from "../src/api/types.ts";
 import { GuardrailsCard } from "../src/settings/GuardrailsCard.tsx";
-import { resolveSection, settingsGroups } from "../src/settings/groups.ts";
-import { changedRules, newRule, ruleText } from "../src/settings/guardrails.ts";
+import {
+	resolveSection,
+	settingsGroups,
+	splitSection,
+	subPageTitle,
+} from "../src/settings/groups.ts";
+import {
+	changedRules,
+	newRule,
+	ruleText,
+	ruleWord,
+} from "../src/settings/guardrails.ts";
 
 const rule = (id: string, over: Partial<CommandRule> = {}): CommandRule => ({
 	id,
@@ -114,8 +124,7 @@ describe("settings sections", () => {
 			"Preferences",
 			"Machines",
 			"Access",
-			"Integrations",
-			"Automations",
+			"Tools and automation",
 		]);
 		const of = (label: string) => groups.find((g) => g.label === label)?.items;
 		// The three notification sections are neighbors.
@@ -130,9 +139,39 @@ describe("settings sections", () => {
 		]);
 		expect(of("Machines")).toEqual(["machines", "x-diagnostics"]);
 		expect(of("Access")).toEqual(["keys", "sessions", "control"]);
-		// A section that no group names does not land in Automations.
-		expect(of("Integrations")).toEqual(["integrations", "x-new-thing"]);
-		expect(of("Automations")).toEqual(["x-automations"]);
+		// A section that no group names comes last.
+		expect(of("Tools and automation")).toEqual([
+			"integrations",
+			"x-automations",
+			"x-new-thing",
+		]);
+	});
+
+	test("a phone section can have pages under it", () => {
+		expect(splitSection("control:guardrail:new")).toEqual({
+			base: "control",
+			sub: "guardrail:new",
+		});
+		expect(splitSection("integrations:linear")).toEqual({
+			base: "integrations",
+			sub: "linear",
+		});
+		expect(splitSection("keys")).toEqual({ base: "keys" });
+		// Remote desktop keeps its own form.
+		expect(splitSection("desktop:studio")).toEqual({ base: "desktop:studio" });
+		expect(splitSection(undefined)).toEqual({ base: undefined });
+		expect(subPageTitle("integrations", "jira")).toBe("Jira Cloud");
+		expect(subPageTitle("control", "profile:new")).toBe("New profile");
+		expect(subPageTitle("control", "profile:p_1")).toBe("Profile");
+		expect(subPageTitle("control", "guardrail:gr_1")).toBe("Guardrail");
+		expect(subPageTitle("control", "nope")).toBeNull();
+		expect(subPageTitle("integrations", "nope")).toBeNull();
+	});
+
+	test("a rule row has one or two words", () => {
+		expect(ruleWord(rule("a"))).toBe("Blocks");
+		expect(ruleWord(rule("a", { action: "confirm" }))).toBe("Asks first");
+		expect(ruleWord(rule("a", { enabled: false }))).toBe("Paused");
 	});
 
 	test("a link names a section with or without the extension prefix", () => {

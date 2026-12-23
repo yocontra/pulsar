@@ -208,10 +208,10 @@ export function CommitForm({
 					? "m-btn tinted"
 					: "m-btn gray"
 			: kind === "primary"
-				? "d-btn primary"
+				? "ds-btn is-primary"
 				: kind === "plain"
-					? "d-btn"
-					: "d-btn ghost";
+					? "ds-btn"
+					: "ds-btn is-ghost";
 	const toggle = (path: string, on: boolean) =>
 		setExcluded((s) => {
 			const n = new Set(s);
@@ -325,7 +325,7 @@ export function CommitForm({
 				<GitStat added={added} removed={removed} />
 				<button
 					type="button"
-					className={mobile ? "g-link" : "d-btn ghost sm"}
+					className={mobile ? "g-link" : "ds-btn is-ghost is-sm"}
 					aria-pressed={editing}
 					onClick={() => setEditing((e) => !e)}
 				>
@@ -402,7 +402,7 @@ export function CommitForm({
 				)}
 				<button
 					type="button"
-					className={mobile ? "g-link" : "d-btn ghost sm"}
+					className={mobile ? "g-link" : "ds-btn is-ghost is-sm"}
 					disabled={!chosen.length || suggesting}
 					onClick={() => void suggestMessage()}
 				>

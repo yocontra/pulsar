@@ -29,7 +29,7 @@ function FilesButton({
 	) : (
 		<button
 			type="button"
-			className="d-btn ghost sm icon"
+			className="ds-btn is-ghost is-sm is-icon"
 			aria-label="Files"
 			title="Files"
 			onMouseEnter={() => void FilesDesktop.preload()}

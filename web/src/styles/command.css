@@ -42,7 +42,7 @@
 			@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text-2)];
 		}
 		&:focus-visible {
-			outline: 2px solid var(--ds-accent);
+			outline: 2px solid var(--ds-focus);
 			outline-offset: 1px;
 		}
 	}

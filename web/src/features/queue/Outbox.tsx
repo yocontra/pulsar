@@ -42,7 +42,7 @@ export const Outbox = observer(function Outbox({
 									{head && (
 										<button
 											type="button"
-											className="q-btn"
+											className="ds-btn is-sm"
 											onClick={() => void drain(e)}
 										>
 											Retry
@@ -50,7 +50,7 @@ export const Outbox = observer(function Outbox({
 									)}
 									<button
 										type="button"
-										className="q-btn is-danger"
+										className="ds-btn is-sm is-danger"
 										onClick={async () => {
 											if (
 												await confirmAction({

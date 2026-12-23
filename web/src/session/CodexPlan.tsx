@@ -90,7 +90,7 @@ export function CodexPlan({
 					</p>
 					<button
 						type="button"
-						className="d-btn primary"
+						className="ds-btn is-primary"
 						disabled={state === "sending"}
 						onClick={() => void implement()}
 					>

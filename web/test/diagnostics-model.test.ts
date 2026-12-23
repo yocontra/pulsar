@@ -4,9 +4,15 @@ import {
 	attention,
 	fixParts,
 	hasProblem,
+	health,
+	healthyOpen,
 	type MachineRow,
+	machineGroups,
+	olderText,
 	passed,
+	pickMachines,
 	plainCheck,
+	rowProblem,
 	spans,
 	upgradeText,
 } from "../src/features/diagnostics/model.ts";
@@ -117,5 +123,112 @@ describe("diagnostics model", () => {
 		// No report is a problem; a machine still being checked is not yet.
 		expect(hasProblem(row({}))).toBe(true);
 		expect(hasProblem(row({ checking: true }))).toBe(false);
+	});
+
+	const row = (name: string, over: Partial<MachineRow> = {}) =>
+		({
+			machineId: `id-${name}`,
+			name,
+			self: false,
+			checking: false,
+			report: null,
+			error: null,
+			upgrade: null,
+			...over,
+		}) as MachineRow;
+	const report = (...levels: DiagCheck["level"][]) =>
+		({
+			checks: levels.map((l, i) => c(l, `${l} ${i}`)),
+		}) as MachineRow["report"];
+	const fleet = () => [
+		row("web-10", { report: report("ok") }),
+		row("web-2", { report: report("ok", "ok") }),
+		row("db-1", { report: report("ok", "bad") }),
+		row("db-2", { report: report("bad", "note", "bad") }),
+		row("cache", { report: report("note") }),
+		row("laptop", { error: "asleep 14m" }),
+		row("new", { checking: true }),
+		row("old", { report: report("ok"), upgrade: "Upgrade Pulsar on old." }),
+		row("here", { report: report("ok"), self: true }),
+	];
+
+	test("machines are grouped by state, problems first, with counts", () => {
+		const groups = machineGroups(fleet());
+		expect(groups.map((g) => [g.id, g.label, g.machines.length])).toEqual([
+			["problems", "Problems", 2],
+			["notes", "Notes", 2],
+			["unknown", "No report", 1],
+			["checking", "Checking", 1],
+			["ok", "Healthy", 3],
+		]);
+		const names = (id: string) =>
+			groups.find((g) => g.id === id)?.machines.map((m) => m.name);
+		// Most problems first.
+		expect(names("problems")).toEqual(["db-2", "db-1"]);
+		// An older Pulsar is a note, so the machine is not hidden as healthy.
+		expect(names("notes")).toEqual(["cache", "old"]);
+		expect(health(fleet()[7]!)).toEqual({
+			tone: "notes",
+			label: "Older Pulsar",
+		});
+		// This machine first, then names in number order.
+		expect(names("ok")).toEqual(["here", "web-2", "web-10"]);
+		// A group with no machine is left out.
+		expect(
+			machineGroups([row("a", { report: report("ok") })]).map((g) => g.id),
+		).toEqual(["ok"]);
+		expect(machineGroups([])).toEqual([]);
+		// 200 machines: the one problem is the first row of the first group.
+		const many = Array.from({ length: 200 }, (_, i) =>
+			row(`m-${i}`, { report: report(i === 137 ? "bad" : "ok") }),
+		);
+		const big = machineGroups(many);
+		expect(big[0]?.machines.map((m) => m.name)).toEqual(["m-137"]);
+		expect(big[1]?.machines.length).toBe(199);
+	});
+
+	test("the filter: problems only, older Pulsar, and the machine name", () => {
+		const all = fleet();
+		const pick = (f: Partial<Parameters<typeof pickMachines>[1]>) =>
+			pickMachines(all, { shown: "all", older: false, term: "", ...f }).map(
+				(m) => m.name,
+			);
+		expect(pick({}).length).toBe(all.length);
+		// The count of "Problems only" is Problems plus No report.
+		expect(pick({ shown: "problems" })).toEqual(["db-1", "db-2", "laptop"]);
+		expect(pick({ older: true })).toEqual(["old"]);
+		expect(pick({ term: " DB " })).toEqual(["db-1", "db-2"]);
+		expect(pick({ term: "web", shown: "problems" })).toEqual([]);
+		expect(pick({ term: "zzz" })).toEqual([]);
+	});
+
+	test("healthy machines start closed unless nothing else is listed", () => {
+		const mixed = machineGroups(fleet());
+		const calm = machineGroups([row("a", { report: report("ok") })]);
+		expect(healthyOpen(null, mixed, false)).toBe(false);
+		// A search must show its matches.
+		expect(healthyOpen(null, mixed, true)).toBe(true);
+		expect(healthyOpen(null, calm, false)).toBe(true);
+		// The user's choice wins.
+		expect(healthyOpen(false, calm, true)).toBe(false);
+		expect(healthyOpen(true, mixed, false)).toBe(true);
+	});
+
+	test("the older-Pulsar line stays one sentence for any fleet", () => {
+		expect(olderText(0, "2.1.0")).toBeNull();
+		expect(olderText(1, "2.1.0")).toBe(
+			"1 machine runs an older Pulsar (newest 2.1.0).",
+		);
+		expect(olderText(200, null)).toBe("200 machines run an older Pulsar.");
+	});
+
+	test("the row of a machine says what is wrong with it", () => {
+		// The daemon sends the sentence; the row shows it as it comes.
+		expect(rowProblem(row("a", { report: report("note", "bad") }))).toBe(
+			"bad 1",
+		);
+		expect(rowProblem(row("a", { error: "asleep 14m" }))).toBe("Asleep 14m.");
+		expect(rowProblem(row("a", { report: report("ok", "note") }))).toBeNull();
+		expect(rowProblem(row("a", { checking: true, error: "x" }))).toBeNull();
 	});
 });

@@ -9,6 +9,7 @@ import {
 	ErrorState,
 	LoadingRows,
 	SectionHeader,
+	Switch,
 } from "../../ds/index.ts";
 import { roleName, splitCard } from "./card.ts";
 import { ModeSwitch } from "./ModeSwitch.tsx";
@@ -93,10 +94,7 @@ export default function Sensitive({
 			}
 		} catch (e) {
 			if (action === "list") setListed("failed");
-			else
-				setError(
-					`${apiErrorText(e, WHAT[action] ?? "do that")}${action === "open" ? " Check the folder and that the CLI is signed in." : ""}`,
-				);
+			else setError(apiErrorText(e, WHAT[action] ?? "do that"));
 		} finally {
 			setBusy(false);
 		}
@@ -261,14 +259,7 @@ export default function Sensitive({
 								<span>
 									Require sensitive sessions for this folder and its subfolders
 								</span>
-								<input
-									type="checkbox"
-									role="switch"
-									className="ld-switch"
-									aria-checked={lock}
-									checked={lock}
-									onChange={(e) => setLock(e.target.checked)}
-								/>
+								<Switch checked={lock} onChange={setLock} />
 							</label>
 						)}
 						<div className="ld-sens-actions is-end">

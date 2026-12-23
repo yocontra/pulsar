@@ -2,6 +2,22 @@
 
 Audit date: 2026-12-22, at `491ebea8` (2.7.3). This plan covers all 203 raw findings, which are about 185 separate defects (see [Totals](#totals)). It follows the direction in [consolidation.md](consolidation.md) (Agents and Inbox) and the rules in [web/DESIGN.md](../../web/DESIGN.md).
 
+## Status (2026-12-22)
+
+Implemented and on main, in two passes. The record of what changed is in [web/DESIGN-REVIEW.md](../../web/DESIGN-REVIEW.md) ("UI and UX audit, December 2026") and in the changelog.
+
+- **Checks:** typecheck, lint, unit tests, the build with its size budgets, the mock browser suite (desktop, iOS and Android projects) and the real-daemon browser suite pass.
+- **Sideways scroll:** `web/e2e/overflow.both.e2e.ts` opens 40 states on each platform, also at Larger Text, and fails if a page or sheet is wider than the screen. `bun run shots:audit` takes the audit screenshots again and lists each element that is too wide; the last run lists none in all six variants.
+- **Size budgets:** the first-download budgets went up by 3 KB (phone) and 4 KB (desktop), and the package budget by 0.2 MB, for the shared parts.
+- **Not done:**
+  - Approval, question and composer-confirm forms keep their own button class; only the main color is shared (DF-07, part).
+  - Usage limit fields have no preset chips (DF-45, part).
+  - "Message removed" has no Undo: the daemon cannot restore a queued message.
+  - A refusal from an agent on another machine shows the general text, not the daemon's sentence.
+  - The texts of `pulsar doctor` are not reworded.
+  - Workstream 9 got the minimal fixes only, as planned.
+- **Not verified on a device:** swipe-back (PC-09) and the phone pages run in the iOS and Android browser projects only.
+
 ## How the audit was done
 
 - The built app ran against the mock fleet (200 machines, about 3,000 agents). A script opened 57 routes and states as cold deep links and took a screenshot of each in six variants: desktop light, dark and 1100×720; phone light, dark and Larger Text. That is 324 screenshots.

@@ -16,7 +16,16 @@ import {
 	SkeletonGroup,
 	SkeletonText,
 } from "../../ds/index.ts";
+import { observer } from "../../lib/signals.ts";
 import { showToast } from "../../lib/store.ts";
+import {
+	guardrails,
+	guardrailsFailed,
+	loadGuardrails,
+	saveGuardrails,
+	saving,
+} from "../../settings/data.ts";
+import { GuardrailsCard } from "../../settings/GuardrailsCard.tsx";
 import { controlApi } from "./api.ts";
 import {
 	CTRL_CMD,
@@ -26,7 +35,7 @@ import {
 	SwitchRow,
 } from "./shared.tsx";
 
-const POLICIES: {
+export const POLICIES: {
 	value: AgentControlPolicy;
 	title: string;
 	desc: string;
@@ -48,7 +57,7 @@ const POLICIES: {
 	},
 ];
 
-interface ProfileDraft {
+export interface ProfileDraft {
 	id?: string;
 	name: string;
 	harness: string;
@@ -60,7 +69,7 @@ interface ProfileDraft {
 	setupCmd: string;
 }
 
-const emptyDraft = (): ProfileDraft => ({
+export const emptyDraft = (): ProfileDraft => ({
 	name: "",
 	harness: "",
 	worktree: false,
@@ -71,7 +80,7 @@ const emptyDraft = (): ProfileDraft => ({
 	setupCmd: "",
 });
 
-const fromProfile = (p: AgentProfile): ProfileDraft => ({
+export const fromProfile = (p: AgentProfile): ProfileDraft => ({
 	id: p.id,
 	name: p.name,
 	harness: p.harness ?? "",
@@ -81,6 +90,22 @@ const fromProfile = (p: AgentProfile): ProfileDraft => ({
 	tags: p.tags.join(", "),
 	promptPrefix: p.promptPrefix ?? "",
 	setupCmd: p.setupCmd ?? "",
+});
+
+/** The profile to save from the form. */
+export const draftPayload = (d: ProfileDraft) => ({
+	...(d.id ? { id: d.id } : {}),
+	name: d.name.trim(),
+	harness: d.harness.trim() || null,
+	worktree: d.worktree,
+	copyEnv: d.copyEnv,
+	effort: d.effort.trim() || null,
+	tags: d.tags
+		.split(",")
+		.map((t) => t.trim())
+		.filter(Boolean),
+	promptPrefix: d.promptPrefix.trim() || null,
+	setupCmd: d.setupCmd.trim() || null,
 });
 
 function TextField({
@@ -122,7 +147,7 @@ function TextField({
 	);
 }
 
-const ROW_FIELDS: Array<{
+export const ROW_FIELDS: Array<{
 	key: "effort" | "tags";
 	label: string;
 	placeholder: string;
@@ -142,7 +167,7 @@ const ROW_FIELDS: Array<{
 	},
 ];
 
-const SWITCH_FIELDS: Array<{
+export const SWITCH_FIELDS: Array<{
 	key: "worktree" | "copyEnv";
 	title: string;
 	sub: string;
@@ -159,7 +184,7 @@ const SWITCH_FIELDS: Array<{
 	},
 ];
 
-export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
+export const ControlSettings = observer(function ControlSettings() {
 	const harnessId = useId();
 	const [policy, setPolicy] = useState<AgentControlPolicy | null>(null);
 	const [draftPolicy, setDraftPolicy] =
@@ -205,6 +230,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 		const ac = new AbortController();
 		void loadPolicy(ac.signal);
 		void loadProfiles(ac.signal);
+		void loadGuardrails();
 		return () => ac.abort();
 	}, [loadPolicy, loadProfiles]);
 
@@ -218,8 +244,6 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 			setDraftPolicy(res.policy);
 			showToast("Agent control policy updated");
 		} catch (e) {
-			// The phone saves on selection: show the saved choice again.
-			if (mobile) setDraftPolicy(policy);
 			if (e instanceof ProveCancelled) return;
 			setPolicyError(apiErrorText(e, "update the control policy"));
 		} finally {
@@ -238,21 +262,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 		setSavingProfile(true);
 		setFormError(null);
 		try {
-			const tags = editing.tags
-				.split(",")
-				.map((t) => t.trim())
-				.filter(Boolean);
-			const res = await controlApi.saveProfile({
-				...(editing.id ? { id: editing.id } : {}),
-				name,
-				harness: editing.harness.trim() || null,
-				worktree: editing.worktree,
-				copyEnv: editing.copyEnv,
-				effort: editing.effort.trim() || null,
-				tags,
-				promptPrefix: editing.promptPrefix.trim() || null,
-				setupCmd: editing.setupCmd.trim() || null,
-			});
+			const res = await controlApi.saveProfile(draftPayload(editing));
 			setProfiles((prev) => {
 				const list = prev ?? [];
 				const idx = list.findIndex((p) => p.id === res.profile.id);
@@ -297,7 +307,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 
 	const policyFailed = policy === null && policyError !== null;
 	return (
-		<div className={`ds-stack min-w-0 gap-4${mobile ? " ctrl-mobile" : ""}`}>
+		<div className="ds-stack min-w-0 gap-4">
 			<div className="ds-stack min-w-0 gap-3">
 				<div className="min-w-0">
 					<SectionHeader
@@ -358,15 +368,11 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 									<input
 										type="radio"
 										className="mt-[3px] accent-primary flex-none"
-										name={mobile ? "control-policy-mobile" : "control-policy"}
+										name="control-policy"
 										value={opt.value}
 										checked={selected}
 										disabled={savingPolicy}
-										onChange={() => {
-											setDraftPolicy(opt.value);
-											// The phone has no Save button: a choice saves at once.
-											if (mobile) void savePolicy(opt.value);
-										}}
+										onChange={() => setDraftPolicy(opt.value)}
 									/>
 									<span className="ds-stack min-w-0 gap-0.5 [overflow-wrap:anywhere]">
 										<span className="font-semibold text-[var(--ds-text)]">
@@ -381,7 +387,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 						})}
 					</div>
 				)}
-				{!mobile && policy !== null && (
+				{policy !== null && (
 					<div className="ds-row justify-end flex-wrap pt-1">
 						<DisabledReason
 							reason={
@@ -405,6 +411,17 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 					</div>
 				)}
 			</div>
+
+			{/* A safety rule, so it sits with the control policy. */}
+			<GuardrailsCard
+				rules={guardrails.value}
+				failed={guardrailsFailed.value}
+				busy={saving.value}
+				className="d-card d-set-card p-3.5 grid min-w-0 gap-3"
+				inputClass="ds-input"
+				onRetry={() => loadGuardrails()}
+				onSave={saveGuardrails}
+			/>
 
 			<div className="ds-stack min-w-0 gap-3">
 				<div className="min-w-0">
@@ -627,4 +644,4 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 			</div>
 		</div>
 	);
-}
+});

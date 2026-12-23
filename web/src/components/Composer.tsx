@@ -562,7 +562,7 @@ function ComposerImpl({
 			)}
 			{compact ? (
 				<ComposerActionsProvider value={actionsApi}>
-					<div className="flex items-center gap-2 min-w-0 px-0.5 pb-1.5 empty:hidden">
+					<div className="m-opts flex items-center gap-2 min-w-0 px-0.5 pb-1.5 empty:hidden">
 						<Slot name="composer.controls" {...slot} />
 						{timing}
 					</div>

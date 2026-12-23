@@ -332,6 +332,19 @@ export async function request<T>(
 	}
 }
 
+/** How long the app waits for `/hello`. Longer than the identity retries. */
+export const HELLO_TIMEOUT_MS = 20_000;
+
+/** `run`, or an `ApiError` of kind "daemon-down" when it takes over `ms`. */
+export function orUnreachable<T>(run: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new ApiError("daemon-down", 0, null)), ms);
+	});
+	run.catch(() => {});
+	return Promise.race([run, late]).finally(() => clearTimeout(timer));
+}
+
 export const post = <T>(path: string, body?: unknown) =>
 	request<T>(path, { method: "POST", body });
 export const put = <T>(path: string, body?: unknown) =>
@@ -358,9 +371,14 @@ type RoomCreateMsgRes = {
 };
 
 export const api = {
-	hello: async (signal?: AbortSignal) => {
+	// Without a signal, a `/hello` that gets no answer fails as "cannot reach
+	// Pulsar" after `timeoutMs`, so the app shows the failure screen with "Try
+	// again" and not an endless loading state. No signal goes to `request`
+	// here: one would turn off the preloaded first `/hello`.
+	hello: async (signal?: AbortSignal, timeoutMs = HELLO_TIMEOUT_MS) => {
 		const sent = sessionToken;
-		const h = await request<Hello>("/hello", { signal });
+		const load = request<Hello>("/hello", { signal });
+		const h = await (signal ? load : orUnreachable(load, timeoutMs));
 		sharedAccess = !!h.sharedAccess;
 		helloToken.set(h, sent);
 		return h;

@@ -79,10 +79,10 @@ const btnCls = (
 			? "m-btn"
 			: `m-btn gray${variant === "sm" ? " sm" : ""}`
 		: variant === "primary"
-			? "d-btn primary"
+			? "ds-btn is-primary"
 			: variant === "sm"
-				? "d-btn sm"
-				: "d-btn";
+				? "ds-btn is-sm"
+				: "ds-btn";
 
 const BODY_CLS =
 	"m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[length:var(--ds-text-secondary)] leading-[1.5] text-foreground";
@@ -108,7 +108,7 @@ function StaleBanner({
 	return (
 		<div className="prv-note" role="alert">
 			{text}
-			<Btn cls="d-btn sm" disabled={disabled} onClick={onUse}>
+			<Btn cls="ds-btn is-sm" disabled={disabled} onClick={onUse}>
 				{action}
 			</Btn>
 		</div>
@@ -416,7 +416,7 @@ export function TextBox({
 			/>
 			<div className={`prv-box-foot ${FOOT_CLS} justify-end`}>
 				<Btn
-					cls={mobile ? "m-btn gray" : "d-btn sm"}
+					cls={mobile ? "m-btn gray" : "ds-btn is-sm"}
 					onClick={onCancel}
 					disabled={busy}
 				>
@@ -424,7 +424,7 @@ export function TextBox({
 				</Btn>
 				<Busy busy={busy} label="Sending…">
 					<Btn
-						cls={mobile ? "m-btn" : "d-btn sm primary"}
+						cls={mobile ? "m-btn" : "ds-btn is-sm is-primary"}
 						disabled={blocked || !text.trim()}
 						title={text.trim() ? undefined : "Write something first."}
 						onClick={async () => {
@@ -780,7 +780,7 @@ export function FileReview({
 		<div className="prv-file-body" ref={root}>
 			{r.head && (
 				<Btn
-					cls="d-btn sm"
+					cls="ds-btn is-sm"
 					aria-pressed={progress.has(file.path)}
 					onClick={() => progress.toggle(file.path)}
 				>

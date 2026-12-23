@@ -35,7 +35,7 @@ registerSlot("sidebar.header", {
 		return (
 			<button
 				type="button"
-				className="d-btn ghost sm icon"
+				className="ds-btn is-ghost is-sm is-icon"
 				aria-label="Usage"
 				title="Usage (⌘U)"
 				onMouseEnter={() => void UsageDesktop.preload()}
