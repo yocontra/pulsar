@@ -1,12 +1,8 @@
 import { ArrowUpIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, ProveCancelled } from "../api/client.ts";
-import type {
-	AgentRow,
-	Priority,
-	SendRequest,
-	SendResult,
-} from "../api/types.ts";
+import { proveAsk } from "../api/prove-state.ts";
+import type { Priority, SendRequest, SendResult } from "../api/types.ts";
 import { localId, newClientId, sendMessage } from "../data/mutations.ts";
 import { sendDirect } from "../data/outbox.ts";
 import { localSend } from "../data/pending.ts";
@@ -28,7 +24,7 @@ import { type ComposerSlotProps, Slot } from "../lib/registry.tsx";
 import { observer } from "../lib/signals.ts";
 import { commandLine, composerCommandAgent } from "../lib/slash.ts";
 import { attention } from "../lib/store.ts";
-import { proveAsk } from "../prove/state.ts";
+import type { Target } from "../lib/target.ts";
 import {
 	PromptInput,
 	PromptInputBody,
@@ -59,20 +55,7 @@ import {
 import { Receipts } from "./composer/Receipts.tsx";
 import { Kbd, withKeys } from "./ui/kbd.tsx";
 
-export type Target =
-	| { kind: "agent"; agent: AgentRow }
-	| { kind: "selector"; selector: string; label: string }
-	| {
-			kind: "ids";
-			ids: string[];
-			label: string;
-			workspaceAgent?: string;
-			forwardAttachmentParent?: string;
-			commandAgent?: Pick<
-				AgentRow,
-				"id" | "name" | "harness" | "model" | "status"
-			> & { controlsRevision?: string };
-	  };
+export type { Target };
 
 const targetKey = (t: Target) =>
 	t.kind === "agent"

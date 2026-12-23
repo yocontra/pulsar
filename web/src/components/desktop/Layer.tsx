@@ -1,7 +1,7 @@
 import { Dialog } from "radix-ui";
 import { createContext, type ReactNode, useContext, useRef } from "react";
+import { CloseX } from "../../lib/CloseX.tsx";
 import { inFlight } from "../../lib/inflight.ts";
-import { CloseX } from "../CloseX.tsx";
 
 const Depth = createContext(0);
 

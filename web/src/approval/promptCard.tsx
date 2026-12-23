@@ -7,18 +7,25 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, ProveCancelled } from "../api/client.ts";
+import { proveHuman } from "../api/prove-state.ts";
 import type {
 	Approval,
 	ApprovalDecision,
 	InteractionAnswer,
 } from "../api/types.ts";
-import { CloseX } from "../components/CloseX.tsx";
 import { useNow } from "../data/clock.ts";
+import {
+	NeedsProof,
+	RemoteNeedsProof,
+	type Support,
+	signAndDecide,
+	support,
+} from "../data/passkey.ts";
 import { apiErrorText } from "../lib/api-error.ts";
+import { CloseX } from "../lib/CloseX.tsx";
 import { useInFlight } from "../lib/inflight.ts";
 import { back } from "../lib/router.ts";
 import { approvals } from "../lib/store.ts";
-import { proveHuman } from "../prove/state.ts";
 import { answered } from "./attention.ts";
 import { confirmWithLabel, verifyName } from "./faceid.ts";
 import { machineUrl } from "./machine.ts";
@@ -27,13 +34,6 @@ import {
 	NextRequest,
 	unconfirmedProvider,
 } from "./OutcomeLine.tsx";
-import {
-	NeedsProof,
-	RemoteNeedsProof,
-	type Support,
-	signAndDecide,
-	support,
-} from "./passkey.ts";
 import { VerifyMark } from "./VerifyMark.tsx";
 
 function useSecondsLeft(until: number) {

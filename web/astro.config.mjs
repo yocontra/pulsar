@@ -304,7 +304,7 @@ export default defineConfig({
 									{
 										name: "app",
 										test: (id) =>
-											/\/web\/src\/(main\.tsx|components\/(App|Toasts|SubagentRows)\.(ts|tsx)|components\/treeRows\.ts|lib\/(format|hash|lazy|router|signals|store|status|catalog|ds|prefetch|storage)\.(ts|tsx)|data\/clock\.ts|approval\/(visible|sessionless|terminal)\.ts|api\/client\.ts)$/.test(
+											/\/web\/src\/(main\.tsx|components\/(App|Toasts|SubagentRows)\.(ts|tsx)|components\/treeRows\.ts|lib\/(format|hash|lazy|router|signals|store|status|catalog|ds|prefetch|storage)\.(ts|tsx)|data\/clock\.ts|approval\/(visible|sessionless|terminal)\.ts|api\/client\.ts|base\/(signals|storage|text)\.ts|lib\/(visible|sessionless)\.ts)$/.test(
 												id,
 											) ||
 											/\/src\/receipt-label\.ts$/.test(id) ||
@@ -319,7 +319,7 @@ export default defineConfig({
 									{
 										name: "data",
 										test: (id) =>
-											/\/web\/src\/(data\/(bridge|runtime|queries|keys|update|attention|recent|hosts|prefs|snapshot)\.ts$|lib\/(pending|composer-draft|model|hooks|update|session-cache)\.ts$|prove\/share\.ts$|features\/notify\/coordinator\.ts$)/.test(
+											/\/web\/src\/(data\/(bridge|runtime|queries|keys|update|attention|recent|hosts|prefs|snapshot)\.ts$|lib\/(pending|composer-draft|model|hooks|update|session-cache)\.ts$|prove\/share\.ts$|api\/token-share\.ts$|features\/notify\/coordinator\.ts$)/.test(
 												id,
 											) ||
 											/node_modules\/@tanstack\/(react-query|query-core)\//.test(

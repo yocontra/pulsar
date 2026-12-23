@@ -1,7 +1,7 @@
+import { proveAsk } from "../api/prove-state.ts";
 import { keepDrafts, openComposers } from "../lib/composer-draft.ts";
 import { inFlight } from "../lib/inflight.ts";
 import { dismissToast, toast } from "../lib/toast.ts";
-import { proveAsk } from "../prove/state.ts";
 import { sendsPending } from "./pending.ts";
 
 export interface Activity {
@@ -202,7 +202,7 @@ export function startUpdates(served: () => string | null | undefined) {
 	if (started || !own) return () => {};
 	started = true;
 	// Load the notification UI while the currently running build is still served.
-	void import("../components/ToasterHost.tsx").catch(() => {});
+	void import("../lib/ToasterHost.tsx").catch(() => {});
 
 	const check = () => {
 		const build = served();

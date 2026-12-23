@@ -4,7 +4,7 @@ import { observer } from "../lib/signals.ts";
 import { toasterWanted } from "../lib/toast.ts";
 
 const ToasterHost = lazy<{ mobile: boolean }>(
-	() => import("./ToasterHost.tsx"),
+	() => import("../lib/ToasterHost.tsx"),
 	() => <></>,
 	{ layer: true },
 );

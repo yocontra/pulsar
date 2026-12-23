@@ -20,7 +20,7 @@ import {
 	type ActionButton,
 	actionsRequest,
 	showActions,
-} from "./ui/actions.ts";
+} from "../lib/actions.ts";
 
 export async function stopAgent(a: AgentRow | SubagentRow) {
 	showToast(`Stopping ${a.name}'s turn…`, "ok", 0);

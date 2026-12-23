@@ -28,10 +28,31 @@ import {
 } from "./snapshot.ts";
 import { readJsonStorage, writeStorage } from "./storage.ts";
 
-type Bridge = typeof import("../data/bridge.ts");
+/** The part of `data/bridge.ts` that the store calls. The entry point gives
+ * the loader, so this file does not import the data layer. */
+type Bridge = {
+	refetchTop(): unknown;
+	loadMore(branchId: string): Promise<void>;
+	refreshAll(): Promise<void>;
+	restoreReads(): Promise<void>;
+	startBridge(firstHello?: Promise<Hello>): void;
+};
+type BridgeLoader = () => Promise<Bridge>;
+let bridgeLoader: BridgeLoader | null = null;
+let giveLoader: (load: BridgeLoader) => void = () => {};
+const loaderSet = new Promise<BridgeLoader>((resolve) => {
+	giveLoader = resolve;
+});
+export function setDataLayer(load: BridgeLoader) {
+	bridgeLoader = load;
+	giveLoader(load);
+}
 let bridgeLoad: Promise<Bridge> | null = null;
 export function dataLayer(): Promise<Bridge> {
-	bridgeLoad ??= import("../data/bridge.ts");
+	// A call that comes before `setDataLayer` waits for the loader.
+	bridgeLoad ??= bridgeLoader
+		? bridgeLoader()
+		: loaderSet.then((load) => load());
 	return bridgeLoad;
 }
 function withData(fn: (b: Bridge) => unknown) {

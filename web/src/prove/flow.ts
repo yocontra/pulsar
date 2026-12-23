@@ -8,7 +8,7 @@ import {
 	forgetPasskey,
 	hasPasskey,
 	rememberPasskey,
-} from "../approval/passkey.ts";
+} from "../data/passkey.ts";
 
 type RequestJSON = Parameters<typeof startAuthentication>[0]["optionsJSON"];
 type CreateJSON = Parameters<typeof startRegistration>[0]["optionsJSON"];

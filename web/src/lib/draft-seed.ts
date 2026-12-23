@@ -1,4 +1,4 @@
-import { navigate } from "../../lib/router.ts";
+import { navigate } from "./router.ts";
 
 export interface DraftSeed {
 	workspace?: "current" | "worktree";

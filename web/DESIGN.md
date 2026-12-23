@@ -143,7 +143,7 @@ Pickers on the phone: `Picker` (`src/features/launch/Picker.tsx`) opens
 and the search field in the toolbar. The search field does not take focus on
 open, so the keyboard does not cover the list.
 
-Action sheets (`showActions` in `src/mobile/ui/actions.ts`): mark the current
+Action sheets (`showActions` in `src/lib/actions.ts`): mark the current
 choice with `selected: true` (a check is drawn; no "✓" in the text) and give a
 disabled button its reason in `why`.
 

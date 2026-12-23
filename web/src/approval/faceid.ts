@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import { proven } from "../api/prove-state.ts";
 import type { Approval } from "../api/types.ts";
-import { proven } from "../prove/state.ts";
 
 export function useAsksFaceId(ap: Pick<Approval, "requestId">): boolean {
 	const [isProven, setProven] = useState(proven.peek());

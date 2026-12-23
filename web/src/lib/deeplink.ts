@@ -1,4 +1,4 @@
-import { openDraft } from "../features/launch/open.ts";
+import { openDraft } from "./draft-seed.ts";
 import { navigate } from "./router.ts";
 import { toast } from "./toast.ts";
 

@@ -1,5 +1,5 @@
-import { holdOverlayBack } from "../../lib/router.ts";
-import { signal } from "../../lib/signals.ts";
+import { signal } from "../base/signals.ts";
+import { holdOverlayBack } from "./router.ts";
 
 export interface ActionButton {
 	text: string;

@@ -12,8 +12,8 @@ import {
 	AgentStatus as DsAgentStatus,
 	NeedsBadge as DsNeedsBadge,
 } from "../components/ui/status.tsx";
-import { issueOf } from "../features/issues/open.ts";
 import { activityLine, heldFor, num, rollupOf } from "../lib/format.ts";
+import { issueOf } from "../lib/issue-link.ts";
 import { observer } from "../lib/signals.ts";
 import { now } from "./clock.ts";
 import "./text-size.ts";

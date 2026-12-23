@@ -17,7 +17,7 @@ import type {
 	DecideResponse,
 	InteractionAnswer,
 } from "../api/types.ts";
-import { readStorage, removeStorage, writeStorage } from "../lib/storage.ts";
+import { readStorage, removeStorage, writeStorage } from "../base/storage.ts";
 
 export type Support = "platform" | "no-platform" | "unsupported";
 

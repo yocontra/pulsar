@@ -3,8 +3,8 @@ import "../styles/toasts.css";
 import { useEffect } from "react";
 import { Toaster, toast } from "sonner";
 
-import { observer } from "../lib/signals.ts";
-import { toasterReady } from "../lib/toast.ts";
+import { observer } from "../base/signals.ts";
+import { toasterReady } from "./toast.ts";
 
 function ToasterHost({ mobile }: { mobile: boolean }) {
 	useEffect(() => toasterReady(toast), []);

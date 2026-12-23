@@ -27,12 +27,12 @@ import {
 	WAKE_TAG,
 	WAKE_WHY,
 } from "../ds/index.ts";
+import { CloseX } from "../lib/CloseX.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { num, plural, rollupOf, sentence, wakeTotals } from "../lib/format.ts";
 import { back, hrefFor, navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { nodes, treeVersion } from "../lib/store.ts";
-import { CloseX } from "./CloseX.tsx";
 import { Composer, type Target } from "./Composer.tsx";
 import { GroupSelection } from "./GroupSelection.tsx";
 import { Btn } from "./ui/kit.tsx";

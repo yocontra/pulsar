@@ -1,7 +1,7 @@
+import type { ActionsRequest } from "../../lib/actions.ts";
+import { actionsRequest } from "../../lib/actions.ts";
 import { lazy } from "../../lib/lazy.tsx";
 import { observer } from "../../lib/signals.ts";
-import type { ActionsRequest } from "./actions.ts";
-import { actionsRequest } from "./actions.ts";
 
 const Sheet = lazy<{ req: ActionsRequest }>(
 	() => import("./ActionsSheet.tsx"),

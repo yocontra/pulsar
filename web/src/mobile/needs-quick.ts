@@ -2,9 +2,9 @@ import type { AttentionItem } from "../api/types.ts";
 import { attentionAction, attentionType } from "../approval/attention.ts";
 import { visible } from "../approval/visible.ts";
 import { confirmAction } from "../ds/index.ts";
+import { showActions } from "../lib/actions.ts";
 import { showToast } from "../lib/store.ts";
 import { openNeeds } from "./nav-actions.ts";
-import { showActions } from "./ui/actions.ts";
 
 /** The longest request text that the Allow confirm shows in full. */
 const CONFIRM_MAX = 400;
@@ -77,7 +77,7 @@ export async function quickDecide(
 	try {
 		const [{ decide }, { signAndDecide }] = await Promise.all([
 			import("../data/index.ts"),
-			import("../approval/passkey.ts"),
+			import("../data/passkey.ts"),
 		]);
 		const res = await decide(
 			{ requestId: ap.requestId, decision, card: ap },

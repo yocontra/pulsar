@@ -184,7 +184,7 @@ export async function chooseMode(agent: AgentRow) {
 		showToast(m.reason ?? "This agent has no modes", "warn");
 		return;
 	}
-	const { showActions } = await import("../../mobile/ui/actions.ts");
+	const { showActions } = await import("../../lib/actions.ts");
 	const summary = modeSummary(m);
 	await showActions({
 		header: activity ? "Permissions" : "Mode",

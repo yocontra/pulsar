@@ -38,7 +38,7 @@ export function confirmAction(opts: ConfirmOptions): Promise<boolean> {
 		if (isPhoneShell()) {
 			// The sheet code comes with the phone shell, so the desktop does
 			// not download it. If it cannot load, the answer is "no".
-			void import("../mobile/ui/actions.ts")
+			void import("./actions.ts")
 				.then(({ showActions }) =>
 					showActions({
 						header: opts.title,

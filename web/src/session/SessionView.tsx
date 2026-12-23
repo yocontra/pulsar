@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo } from "react";
+import { proveHuman, proven } from "../api/prove-state.ts";
 import type { AgentRow } from "../api/types.ts";
 import { PromptInline, promptCallId } from "../approval/PromptInline.tsx";
 import { Composer } from "../components/Composer.tsx";
@@ -20,7 +21,6 @@ import {
 	rememberAgent,
 	terminalItem,
 } from "../lib/store.ts";
-import { proveHuman, proven } from "../prove/state.ts";
 import { CodexPlan, useCodexPlan } from "./CodexPlan.tsx";
 import { CommandDraft } from "./CommandDraft.ts";
 import { ConversationView, TranscriptSkeleton } from "./ConversationView.tsx";

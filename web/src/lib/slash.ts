@@ -1,5 +1,5 @@
 import type { CommandEntry } from "../api/types.ts";
-import type { Target } from "../components/Composer.tsx";
+import type { Target } from "./target.ts";
 
 export function composerCommandAgent(target: Target, viaParent = false) {
 	if (viaParent) return null;

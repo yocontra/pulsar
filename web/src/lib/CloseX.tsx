@@ -1,7 +1,7 @@
 import { XIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { inFlight } from "../lib/inflight.ts";
-import { observer } from "../lib/signals.ts";
+import { observer } from "../base/signals.ts";
+import { inFlight } from "./inflight.ts";
 
 function CloseXImpl({
 	tone,

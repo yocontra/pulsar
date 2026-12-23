@@ -44,8 +44,7 @@ export function plural(n: number, one: string, many = `${one}s`) {
 export const needYou = (n: number) =>
 	`${num(n)} ${n === 1 ? "needs" : "need"} you`;
 
-export const sentence = (s: string) =>
-	s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+export { sentence } from "../base/text.ts";
 
 export const badgeCount = (n: number, max = 99) =>
 	n > max ? `${max}+` : num(n);

@@ -1,7 +1,7 @@
-import { tagValue } from "../../lib/format.ts";
-import { navigate } from "../../lib/router.ts";
-import { signal } from "../../lib/signals.ts";
-import { can } from "../../lib/store.ts";
+import { signal } from "../base/signals.ts";
+import { tagValue } from "./format.ts";
+import { navigate } from "./router.ts";
+import { can } from "./store.ts";
 
 export const issueAsk = signal<string | null>(null);
 
