@@ -124,7 +124,14 @@ test.describe("PR review", () => {
 		}
 		await thread.getByRole("button", { name: "Resolve" }).click();
 		await expectToast(page, "Thread resolved");
-		if (phone) await page.getByRole("button", { name: "Back" }).last().click();
+		if (phone) {
+			// The toast covers Back, and a mouse pointer on it stops its timer.
+			await page.mouse.move(1, 600);
+			await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, {
+				timeout: 15_000,
+			});
+			await page.getByRole("button", { name: "Back" }).last().click();
+		}
 
 		await (phone ? page.locator(".prv-phone:not(.prv-phone-file)") : view)
 			.getByRole("button", { name: "Submit review" })
