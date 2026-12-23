@@ -189,7 +189,10 @@ test.describe("git actions", () => {
 			await page.goto(
 				`${localhostBase()}/#/a/${encodeURIComponent(await agentId(request, "name=omp@apparish"))}`,
 			);
-			await page.getByRole("button", { name: "More", exact: true }).click();
+			const more = page.getByRole("button", { name: "More", exact: true });
+			// The page of the other agent stays until the transition ends.
+			await expect(more).toHaveCount(1);
+			await more.click();
 			await expect(
 				page.getByRole("menuitem", { name: /^(Git$|Open branch|Issue #)/ }),
 			).toHaveCount(0);

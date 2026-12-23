@@ -128,13 +128,16 @@ test("Usage lists limits across plans, chip/toast open Usage, and Settings updat
 	await expect(page).toHaveURL(/#\/usage$/);
 
 	const section = await openSettings(page, phone);
-	const put = (match: (b: Record<string, unknown>) => boolean) =>
-		page.waitForRequest(
+	// Waits for the answer: the fields are disabled until the switch is saved.
+	const put = async (match: (b: Record<string, unknown>) => boolean) => {
+		const res = await page.waitForResponse(
 			(r) =>
 				r.url().endsWith("/api/v1/usage/limits") &&
-				r.method() === "PUT" &&
-				match(r.postDataJSON()),
+				r.request().method() === "PUT" &&
+				match(r.request().postDataJSON()),
 		);
+		return res.request();
+	};
 	const toggle = phone
 		? section.locator('[data-setting="usage-limits"]')
 		: section.getByRole("switch", { name: "Usage limit warnings" });
@@ -161,6 +164,7 @@ test("Usage lists limits across plans, chip/toast open Usage, and Settings updat
 			puts++;
 	});
 	await expect(chips).toHaveText(["80%", "95%"]);
+	await expect(input).toBeEnabled();
 	await expect(add).toBeDisabled();
 	// Only digits can be typed.
 	await input.pressSequentially("ab-c, %");

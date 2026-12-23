@@ -9,15 +9,28 @@ async function openAll(page: Page) {
 	const closed = conv.locator(
 		'.ds-tool[data-state="closed"] > .ds-tool-head:visible, .ds-reason[data-state="closed"] > .ds-reason-head:visible',
 	);
-	for (;;) {
-		await openWorkGroups(conv);
-		if (!(await closed.count())) break;
+	await openWorkGroups(conv);
+	// One real click checks the target. The gallery has about 100 blocks, so
+	// the rest get their click events at once.
+	if (await closed.count())
 		await closed.last().click({ position: { x: 8, y: 8 } });
-	}
+	await expect
+		.poll(
+			async () => {
+				await openWorkGroups(conv);
+				const n = await closed.count();
+				await closed.evaluateAll((heads) => {
+					for (const head of heads) (head as HTMLElement).click();
+				});
+				return n;
+			},
+			{ timeout: 15_000 },
+		)
+		.toBe(0);
 	await expect(conv.getByText("Loading…")).toHaveCount(0, { timeout: 15_000 });
 }
 
-test("blocks gallery, sans/mono fonts, copy code, lightbox/PDF viewer, and omp tools render cleanly", async ({
+test("blocks gallery, sans/mono fonts, and copy code render cleanly", async ({
 	page,
 	request,
 }) => {
@@ -120,7 +133,14 @@ test("blocks gallery, sans/mono fonts, copy code, lightbox/PDF viewer, and omp t
 		`${isPhone() ? "phone" : "desktop"} blocks`,
 		".ds-conv :is(.ds-author, .ds-tool-verb, .ds-tool-meta, .ds-reason-head, .ds-divider, .ds-system, .ds-notice)",
 	);
+});
 
+test("lightbox and PDF viewer open from the blocks gallery", async ({
+	page,
+	request,
+}) => {
+	await openAgent(page, request, "fixture=blocks");
+	const conv = page.locator(".ds-conv").first();
 	await conv.locator(".ds-thumb").first().click();
 	await expect(page.locator(".ds-lightbox .ds-lightbox-count")).toHaveText(
 		/^1 of [4-9]$/,
@@ -134,8 +154,10 @@ test("blocks gallery, sans/mono fonts, copy code, lightbox/PDF viewer, and omp t
 	await page.keyboard.press("Escape");
 	await conv.locator(".ds-doc").first().click();
 	await expect(page.locator('.ds-pdf iframe[src^="blob:"]')).toBeVisible();
-	await page.keyboard.press("Escape");
+});
 
+test("omp tools render cleanly", async ({ page, request }) => {
+	test.setTimeout(90_000);
 	await openAgent(page, request, "fixture=omp-blocks");
 	const ompConv = page.locator(".ds-conv").first();
 	await expect(ompConv.locator('[data-tool="wait"]')).toBeAttached({

@@ -1,0 +1,38 @@
+name: Setup
+description: Installs bun, node and the packages. For browser tests it also installs a browser and builds the web app.
+inputs:
+  node:
+    description: Node version. mise.toml pins the default.
+    default: "24"
+  browser:
+    description: Playwright browser to install, for example chromium.
+    default: ""
+  system-deps:
+    description: Install the system libraries of the browser with apt.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      env:
+        MISE_NODE_VERSION: ${{ inputs.node }}
+      with:
+        install_args: bun node
+        minimum_release_age: 0s
+    - shell: bash
+      env:
+        NODE_PIN: ${{ inputs.node }}
+      run: echo "MISE_NODE_VERSION=$NODE_PIN" >> "$GITHUB_ENV"
+    - shell: bash
+      run: bun install --frozen-lockfile
+    # The download takes less time than a cache does, next to the web build.
+    - if: inputs.browser != ''
+      shell: bash
+      env:
+        BROWSER: ${{ inputs.browser }}
+        PULSAR_WEB_BUILD_FAST: "1"
+        DEPS: ${{ inputs.system-deps == 'true' && '--with-deps' || '' }}
+      run: |
+        bun run build:web & build=$!
+        bunx playwright install --only-shell ${DEPS:+"$DEPS"} "$BROWSER"
+        wait "$build"

@@ -137,10 +137,13 @@ test("small phone shows the tool, machine and command on permission requests", a
 	const detail = row.locator(".p-request-detail");
 	await expect(meta).toHaveText(/.+ · .+/);
 	await expect(detail).not.toBeEmpty();
-	const a = await meta.boundingBox(),
-		b = await detail.boundingBox();
-	expect(b!.y).toBeGreaterThanOrEqual(a!.y + a!.height - 1);
-	expect(b!.x + b!.width).toBeLessThanOrEqual(320);
+	// Live updates can replace the row between two reads.
+	await expect(async () => {
+		const a = await meta.boundingBox({ timeout: 1_000 }),
+			b = await detail.boundingBox({ timeout: 1_000 });
+		expect(b!.y).toBeGreaterThanOrEqual(a!.y + a!.height - 1);
+		expect(b!.x + b!.width).toBeLessThanOrEqual(320);
+	}).toPass({ timeout: 5_000 });
 	await page.getByTestId("tab-settings").tap();
 	const picker = page.getByRole("radiogroup", { name: "Appearance" });
 	await expect(picker.getByRole("radio")).toHaveCount(3);

@@ -162,6 +162,9 @@ writeFileSync(
 		),
 );
 
+/** For test builds: compress quickly. check-dist's size budget needs the best. */
+const FAST = process.env.PULSAR_WEB_BUILD_FAST === "1";
+const CACHE_VERSION = FAST ? "v1-fast" : "v1";
 const brotliAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 const PRECOMPRESS_CACHE = join(
@@ -212,8 +215,8 @@ await Promise.all(
 			if (!item) return;
 			const { f, data } = item;
 			const key = createHash("sha256").update(data).digest("hex");
-			const brCache = join(PRECOMPRESS_CACHE, `v1-${key}.br`);
-			const gzCache = join(PRECOMPRESS_CACHE, `v1-${key}.gz`);
+			const brCache = join(PRECOMPRESS_CACHE, `${CACHE_VERSION}-${key}.br`);
+			const gzCache = join(PRECOMPRESS_CACHE, `${CACHE_VERSION}-${key}.gz`);
 
 			const [hitBr, hitGz] = await Promise.all([
 				cachedRead(brCache),
@@ -223,7 +226,7 @@ await Promise.all(
 				hitBr ??
 					brotliAsync(data, {
 						params: {
-							[constants.BROTLI_PARAM_QUALITY]: 11,
+							[constants.BROTLI_PARAM_QUALITY]: FAST ? 1 : 11,
 							[constants.BROTLI_PARAM_SIZE_HINT]: data.length,
 						},
 					}).then(async (buf) => {

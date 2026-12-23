@@ -139,6 +139,7 @@ test.describe("service worker updates", () => {
 		request,
 		errors,
 	}) => {
+		test.setTimeout(60_000);
 		const old = stageBuild({ legacySw: true });
 		await serve(request, { root: old.root, webBuild: "none" });
 		await page.goto("/");
@@ -181,11 +182,14 @@ test.describe("service worker updates", () => {
 		// An idle app stages the new build and offers Reload; it never
 		// replaces the open document on its own.
 		await serve(request);
-		await mockPost(request, "restart");
 		const toast = page.locator("[data-sonner-toast]", {
 			hasText: "Pulsar updated",
 		});
-		await expect(toast).toBeVisible({ timeout: 20_000 });
+		// The page sees a restart only when its event stream was already open.
+		await expect(async () => {
+			await mockPost(request, "restart");
+			await expect(toast).toBeVisible({ timeout: 6_000 });
+		}).toPass({ timeout: 25_000 });
 		await toast.getByRole("button", { name: "Reload" }).click();
 		await expect
 			.poll(

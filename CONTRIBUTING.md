@@ -14,9 +14,15 @@ bun run lint:type-aware   # type-aware oxlint, report-only for now
 
 The hk hooks only check. Before a commit they run typos and Biome on the staged files; before a push they run the typecheck and lint.
 
-`bun run test` runs each test file under `test/` and `web/test/` in its own `bun test` process, using half the cores locally. CI runs two files at a time because integration tests start additional processes. Set `PULSAR_TEST_JOBS` to choose a worker count.
+`bun run test` runs each test file under `test/` and `web/test/` in its own `bun test` process, using half the cores locally. CI splits the files over four jobs. Set `PULSAR_TEST_JOBS` to choose a worker count.
 
-`bun run test:e2e` runs the Playwright suites. Each worker starts a mock server or real daemon on its own port. Local runs use half the cores by default. Set `PULSAR_E2E_WORKERS` to a count or percentage to change concurrency. CI sets this per suite. Find server logs in `web/e2e-logs/`.
+`bun run test:e2e` runs the Playwright suites. Each worker starts a mock server or real daemon on its own port. Local runs use half the cores by default. Set `PULSAR_E2E_WORKERS` to a count or percentage to change concurrency. Each test gets a mock server without the changes of earlier tests. Find server logs in `web/e2e-logs/`.
+
+### CI
+
+`ci.yml` runs on each push and pull request and must finish in less than 60 seconds. It runs on Linux only: typecheck, lint, build, a CLI smoke test, all unit tests, and the browser tests in Chromium. Tests are split over jobs by the times in `.github/test-times.json`. When the jobs get uneven, run `bun scripts/ci-times.ts <run-id>` with the ID of a green run and commit the file. New tests need no entry.
+
+`full.yml` runs each night on `main`: Windows, macOS, Node 22, the iOS and other WebKit browser tests, and the layout checks for sideways scrolling. Start it by hand before a release or after a change that is specific to one of those platforms: `gh workflow run full.yml --ref <branch>`.
 
 The source runs directly with Node 22.13+ or Bun (`node src/cli.ts ls`). It uses only erasable TypeScript syntax, so no build step is needed during development.
 

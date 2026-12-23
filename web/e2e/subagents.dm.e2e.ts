@@ -125,6 +125,8 @@ test.describe("subagent transcripts", () => {
 			chat.getByRole("combobox", { name: "Message route" }),
 			chat.locator(".composer-input:visible"),
 		];
+		// Each route has its own draft, so the routes must be loaded first.
+		await expect(routeSel).toBeVisible();
 		await input.fill("Private draft");
 		await routeSel.selectOption("parent");
 		await expect(input).toHaveValue("");

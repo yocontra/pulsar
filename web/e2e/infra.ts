@@ -30,7 +30,11 @@ function freePort(): number {
 	return port;
 }
 
-export const LOG_DIR = fileURLToPath(new URL("../e2e-logs/", import.meta.url));
+// scripts/e2e-shard.ts runs several Playwright processes at once.
+const LANE = process.env.PULSAR_E2E_LANE;
+export const LOG_DIR = fileURLToPath(
+	new URL(LANE ? `../e2e-logs/lane-${LANE}/` : "../e2e-logs/", import.meta.url),
+);
 
 export function workerLogs(name: string): string[] {
 	mkdirSync(LOG_DIR, { recursive: true });
@@ -127,7 +131,7 @@ export async function startServer(
 			child.kill("SIGKILL");
 			throw fail(`was not ready in ${READY_MS / 1000} s`);
 		}
-		await new Promise((r) => setTimeout(r, 100));
+		await new Promise((r) => setTimeout(r, 25));
 	}
 	return async () => {
 		if (exited) return;
@@ -136,6 +140,13 @@ export async function startServer(
 		await done;
 		clearTimeout(kill);
 	};
+}
+
+/** True when a request changed the state of this worker's mock server. */
+export async function serverDirty(spec: ServerSpec): Promise<boolean> {
+	const port = Number(process.env[spec.portEnv]);
+	const hello = await getJson(`http://127.0.0.1:${port}/api/v1/hello`);
+	return hello?.e2eDirty !== false;
 }
 
 async function check(

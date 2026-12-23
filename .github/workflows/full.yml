@@ -1,0 +1,94 @@
+# The platforms that are too slow for ci.yml: Windows, macOS, Node 22,
+# WebKit and the layout checks. Runs each night. Start it by hand before a release:
+# gh workflow run full.yml
+name: Full
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        node: ["22", "24"]
+        include:
+          - os: ubuntu-latest
+            node: "22"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: ${{ matrix.node }}
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run build
+      # Integration files also start daemons and harness subprocesses.
+      - run: bun run test
+        env:
+          PULSAR_TEST_JOBS: "2"
+      - run: scripts/smoke.sh
+
+  e2e:
+    name: e2e (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: ios
+            os: macos-latest
+            browser: webkit
+            config: web/playwright.config.ts
+            filter: --project=ios
+          - suite: real-daemon-phone
+            os: ubuntu-latest
+            browser: webkit
+            config: web/playwright.real.config.ts
+            filter: \.phone\.e2e\.ts$
+          - suite: layout
+            os: ubuntu-latest
+            browser: chromium
+            config: web/playwright.config.ts
+            filter: --grep=^(desktop|android) .*no horizontal overflow
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      PULSAR_NO_SCAN: "1"
+      PULSAR_E2E_WORKERS: "1"
+      CONFIG: ${{ matrix.config }}
+      FILTER: ${{ matrix.filter }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          browser: ${{ matrix.browser }}
+          system-deps: ${{ runner.os == 'Linux' }}
+      - run: bunx playwright test -c "$CONFIG" "$FILTER"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results-${{ matrix.suite }}
+          path: |
+            web/test-results
+            web/test-results-real
+          retention-days: 7

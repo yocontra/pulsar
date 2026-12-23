@@ -137,10 +137,14 @@ test("slash commands run, Send as text sends prose, Prove Human gates unproven, 
 		await sheet
 			.locator(".p-sheet-body")
 			.evaluate((b) => (b.scrollTop = b.scrollHeight));
-		const box = (await sheet.locator(".slash-row").last().boundingBox())!;
-		expect(box.y + box.height).toBeLessThanOrEqual(
-			(await page.evaluate(() => innerHeight)) - 34,
-		);
+		const limit = (await page.evaluate(() => innerHeight)) - 34;
+		// Polls, because the sheet can still be moving up.
+		await expect
+			.poll(async () => {
+				const box = await sheet.locator(".slash-row").last().boundingBox();
+				return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+			})
+			.toBeLessThanOrEqual(limit);
 		await sheet.getByPlaceholder("Search commands and skills").fill("recap");
 		await sheet
 			.getByRole("button", { name: "Run /recap", exact: true })

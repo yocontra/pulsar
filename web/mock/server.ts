@@ -1378,7 +1378,7 @@ const buildMockHello = (req: Request) => {
 	return {
 		...hello(),
 		...(process.env.PULSAR_E2E_TOKEN
-			? { e2eToken: process.env.PULSAR_E2E_TOKEN }
+			? { e2eToken: process.env.PULSAR_E2E_TOKEN, e2eDirty }
 			: {}),
 		you: { login: LOGIN, node: me.node, name: me.name },
 		session: sessionOf(req),
@@ -2502,12 +2502,18 @@ async function staticFile(req: Request, url: URL): Promise<Response> {
 	return new Response(r.body, { status: r.status, headers: r.headers });
 }
 
-warmSearch(agents);
+// Most of the start time. The browser tests start many servers and few of them
+// search; the first search fills the index then.
+if (process.env.PULSAR_E2E_PIPE !== "1") warmSearch(agents);
+/** A request may have changed the state: the next test needs a new server. */
+let e2eDirty = false;
+
 const server = Bun.serve({
 	port: PORT,
 	hostname: "127.0.0.1",
 	idleTimeout: 0,
 	async fetch(req) {
+		if (req.method !== "GET" && req.method !== "HEAD") e2eDirty = true;
 		const url = new URL(req.url);
 		let res: Response;
 		if (url.pathname.startsWith("/api/v1/") || url.pathname === "/api/v1") {

@@ -5,27 +5,41 @@ import {
 	type Locator,
 	type Page,
 } from "@playwright/test";
-import { type E2EWorkerOptions, startServer } from "./infra.ts";
+import { type E2EWorkerOptions, serverDirty, startServer } from "./infra.ts";
 
 export const test = base.extend<
-	{ errors: string[]; proveSends: boolean },
-	E2EWorkerOptions & { serverProcess: undefined }
+	{ errors: string[]; proveSends: boolean; cleanServer: undefined },
+	E2EWorkerOptions & { serverProcess: (() => Promise<void>) | undefined }
 >({
 	server: [null, { scope: "worker", option: true }],
 	serverProcess: [
 		async ({ server }, use, workerInfo) => {
 			if (!server) return use(undefined);
-			const stop = await startServer(server, workerInfo.workerIndex);
+			const start = () => startServer(server, workerInfo.workerIndex);
+			let stop = await start();
 			try {
-				await use(undefined);
+				await use(async () => {
+					await stop();
+					stop = await start();
+				});
 			} finally {
 				await stop();
 			}
 		},
 		{ scope: "worker", auto: true, timeout: 60_000 },
 	],
+	// Each test gets a mock server without the changes of earlier tests, so the
+	// result does not depend on the order or on the CI shard.
+	cleanServer: [
+		async ({ server, serverProcess }, use) => {
+			if (server?.name === "mock" && (await serverDirty(server)))
+				await serverProcess?.();
+			await use(undefined);
+		},
+		{ auto: true, timeout: 60_000 },
+	],
 	proveSends: [false, { option: true }],
-	page: async ({ page, proveSends }, use) => {
+	page: async ({ page, proveSends, cleanServer: _ }, use) => {
 		if (!proveSends)
 			await page.addInitScript(() => {
 				try {

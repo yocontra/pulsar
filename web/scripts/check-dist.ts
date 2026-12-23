@@ -121,7 +121,8 @@ const sidecarBytes = sidecars.reduce((s, f) => s + statSync(f).size, 0);
 console.log(
 	`precompressed: ${(sidecarBytes / 1024 / 1024).toFixed(2)} MB in ${sidecars.length} .br/.gz files (budget ${SIDECAR_BYTES / 1024 / 1024} MB)`,
 );
-if (sidecarBytes > SIDECAR_BYTES)
+// A fast test build compresses less; CI checks the budget in the static job.
+if (sidecarBytes > SIDECAR_BYTES && process.env.PULSAR_WEB_BUILD_FAST !== "1")
 	problems.push(
 		`precompressed sidecars are ${(sidecarBytes / 1024 / 1024).toFixed(2)} MB > ${SIDECAR_BYTES / 1024 / 1024} MB`,
 	);

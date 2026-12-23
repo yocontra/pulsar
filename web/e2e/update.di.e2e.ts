@@ -24,7 +24,10 @@ const marked = (page: Page) =>
 		)
 		.catch(() => null);
 
-test("idle app stages a build without replacing the open document, typing shows Reload prompt, unreachable avoids loop", async ({
+const updateToast = (page: Page) =>
+	page.locator("[data-sonner-toast]", { hasText: "Pulsar updated" });
+
+test("idle app stages a build without replacing the open document", async ({
 	page,
 	request,
 }) => {
@@ -77,15 +80,21 @@ test("idle app stages a build without replacing the open document, typing shows 
 	expect(new URL(page.url()).hash).toBe(route);
 	const input = page.locator(".composer").last().locator(".composer-input");
 	await expect(input).toHaveValue("half a thought, not sent yet");
-	const toast = page.locator("[data-sonner-toast]", {
-		hasText: "Pulsar updated",
-	});
-	await expect(toast).toBeVisible();
+	await expect(updateToast(page)).toBeVisible();
+});
 
+test("an update while typing shows the Reload prompt and keeps the draft", async ({
+	page,
+	request,
+}) => {
+	test.slow();
+	const composer = await openComposer(page, request, "name=apparish-auth");
+	const input = composer.locator(".composer-input");
+	const toast = updateToast(page);
 	await input.fill("still typ");
-	const next2 = stageBuild();
+	const next = stageBuild();
 	await mark(page);
-	await serve(request, { root: next2.root, previous: [DIST] });
+	await serve(request, { root: next.root, previous: [DIST] });
 	await mockPost(request, "restart");
 	for (let i = 0; i < 40 && !(await toast.isVisible()); i++) {
 		await input.press("i");
@@ -97,21 +106,28 @@ test("idle app stages a build without replacing the open document, typing shows 
 	const reload = toast.getByRole("button", { name: "Reload" });
 	await (isPhone() ? reload.tap() : reload.click());
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
-	await expect.poll(() => ownBuild(page)).toBe(next2.build);
+	await expect.poll(() => ownBuild(page)).toBe(next.build);
 	await expect(
 		page.locator(".composer").last().locator(".composer-input"),
 	).toHaveValue(typed);
+});
 
+test("an update that cannot be loaded does not reload in a loop", async ({
+	page,
+	request,
+}) => {
+	test.slow();
+	await openComposer(page, request, "name=apparish-auth");
 	let loads = 0;
 	page.on("load", () => loads++);
 	await mark(page);
 	await page.waitForTimeout(4_500);
 	await serve(request, {
 		webBuild: "0123456789ab",
-		previous: [next2.root],
+		previous: [DIST],
 	});
 	await mockPost(request, "restart");
-	await expect(toast).toBeVisible({ timeout: 20_000 });
+	await expect(updateToast(page)).toBeVisible({ timeout: 20_000 });
 	await mark(page);
 	await page.waitForTimeout(7_000);
 	expect(await marked(page)).toBe(true);

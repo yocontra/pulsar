@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
+import { ciTimes, parseShard, split } from "./shard.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CACHE = join(ROOT, ".cache/test-times.json");
@@ -9,7 +10,7 @@ const CACHE = join(ROOT, ".cache/test-times.json");
 const filters = process.argv.slice(2);
 const suites = ["test", "web/test"];
 const pattern = new Bun.Glob("**/*.test.{ts,tsx}");
-const files = suites
+const all = suites
 	.flatMap((suite) =>
 		Array.from(pattern.scanSync({ cwd: join(ROOT, suite) }), (file) =>
 			join(suite, file).replaceAll("\\", "/"),
@@ -17,6 +18,13 @@ const files = suites
 	)
 	.filter((f) => filters.length === 0 || filters.some((x) => f.includes(x)))
 	.sort();
+// CI splits the files over jobs, for example PULSAR_TEST_SHARD=2/4.
+const shard = process.env.PULSAR_TEST_SHARD
+	? parseShard(process.env.PULSAR_TEST_SHARD)
+	: null;
+const files = shard
+	? (split(all, shard.total, (f) => f, ciTimes())[shard.index - 1] ?? [])
+	: all;
 if (files.length === 0) {
 	console.error(`no test files match ${filters.join(" ")}`);
 	process.exit(1);
@@ -32,7 +40,7 @@ const jobs = Math.min(
 	),
 );
 
-let times: Record<string, number> = {};
+let times: Record<string, number> = shard ? ciTimes() : {};
 try {
 	times = JSON.parse(readFileSync(CACHE, "utf8"));
 } catch {}
@@ -59,7 +67,9 @@ function run(file: string): Promise<Result> {
 			process.execPath,
 			[
 				"test",
-				...(process.platform === "win32" ? ["--timeout=20000"] : []),
+				...(process.platform === "win32" || process.env.CI
+					? ["--timeout=20000"]
+					: []),
 				`./${file}`,
 			],
 			{
@@ -106,7 +116,7 @@ async function lane() {
 if (files.includes(latencyTest)) await runAndReport(latencyTest);
 await Promise.all(Array.from({ length: jobs }, lane));
 
-if (filters.length === 0) {
+if (filters.length === 0 && !shard) {
 	mkdirSync(dirname(CACHE), { recursive: true });
 	writeFileSync(
 		CACHE,
