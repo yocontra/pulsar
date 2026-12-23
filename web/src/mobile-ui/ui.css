@@ -170,6 +170,10 @@ html.ios ion-header.p-tab-bar ion-toolbar {
 	/* Room under the status bar, and more where no inset gives any (a browser
 	   window, the front screen of a folding phone). */
 	padding-top: max(8px, calc(16px - var(--sat)));
+	/* The buttons load after the search field: keep their height from the
+	   start, or the page moves down when they come. */
+	box-sizing: content-box;
+	min-height: 44px;
 }
 /* Level with the sidebar's own top row. */
 ion-app:has(> .p-workspace) .p-tab-row {

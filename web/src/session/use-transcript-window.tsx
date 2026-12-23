@@ -172,9 +172,11 @@ export function useTranscriptWindow(
 		let observer: ResizeObserver | undefined;
 		if (sc) {
 			const box = sc.getBoundingClientRect();
+			// Turns below the screen count too: the first turn can be rebuilt with
+			// the earlier events, and it can be the only one on screen.
 			const marks = Array.from(sc.querySelectorAll(".ds-conv > *"))
 				.map((el) => ({ el, top: el.getBoundingClientRect().top }))
-				.filter((m) => m.top >= box.top && m.top < box.bottom)
+				.filter((m) => m.top >= box.top)
 				.slice(0, 6);
 			const anchor = marks.length ? { marks, sc } : null;
 			keep.current = anchor;

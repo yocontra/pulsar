@@ -117,7 +117,10 @@ const insetViolations = (page: Page, ins: Insets) =>
 			if (r.left < i.left - 0.5) problems.add(`${name} under left inset`);
 			if (r.right > vw - i.right + 0.5)
 				problems.add(`${name} under right inset`);
-			if (r.bottom > vh - i.bottom + 0.5 && scroller(el) === null)
+			// The message dock goes into the inset on purpose; its controls stay
+			// above the home indicator bar (5 px high, 8 px from the edge).
+			const bottom = el.closest(".m-composer") ? 14 : i.bottom;
+			if (r.bottom > vh - bottom + 0.5 && scroller(el) === null)
 				problems.add(`${name} under bottom inset`);
 		}
 		return [...problems];

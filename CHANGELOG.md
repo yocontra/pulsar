@@ -36,6 +36,8 @@
 
 ### Fixed
 
+- "Load earlier" in a conversation keeps your place also when one long turn fills the screen. Before, the page could jump to the top of the loaded messages.
+- Home on the phone does not move down some pixels when its buttons load.
 - The terminal on the phone takes what you type. A tap opened the keyboard and then took the focus away at once, so no key reached the shell. The Attach and Shell buttons and "Switch to Shell" now also work on the phone.
 - The terminal shows what it is doing: confirm it's you, opening, starting the shell, slow start, connected, ended, or not connected, each with the next step. Before, the screen was blank while the shell started.
 - The terminal shows the true colors of your prompt instead of the nearest of 16 colors, and prompt symbols that need a special font are no longer empty boxes.

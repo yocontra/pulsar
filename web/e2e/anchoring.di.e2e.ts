@@ -8,12 +8,14 @@ const fromEnd = (p: Page) =>
 const reply = (tag: string) =>
 	`${tag}: ${"A reply that wraps over several lines so the conversation grows. ".repeat(6)}`;
 
+// Also marks turns just below the screen: "Load earlier" can rebuild the first
+// turn, and a long one can be the only turn on screen.
 const markScreen = (p: Page) =>
 	scroller(p).evaluate((s) => {
 		const box = s.getBoundingClientRect();
 		const marks = Array.from(s.querySelectorAll(".ds-conv > *"))
 			.map((el) => ({ el, r: el.getBoundingClientRect() }))
-			.filter(({ r }) => r.top >= box.top && r.top < box.bottom)
+			.filter(({ r }) => r.top >= box.top)
 			.slice(0, 6);
 		if (!marks.length) throw new Error("no turn on screen");
 		for (const { el, r } of marks)

@@ -181,9 +181,11 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 		await phoneHome(page);
 		await expect(page.locator("ion-segment")).toHaveCount(0);
 		await openSess(page, await agentId(request, "name=codex@apparish"));
+		// The dock goes into the bottom inset on purpose; its controls stay above
+		// the home indicator bar (5 px high, 8 px from the edge).
 		await A.expectBarInside(page.locator(".m-composer"), "agent composer", {
 			top: 50,
-			bottom: 34,
+			bottom: 14,
 		});
 		await page.goto("/#/needs");
 		const needs = page.locator(".p-row.is-needs").first();
