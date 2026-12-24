@@ -9,6 +9,8 @@ const STDIN_MS = 5_000;
 export const SESSION_HOOK_TIMEOUT_MS = 3_500;
 const MAX_INPUT = 1024 * 1024;
 export const APPROVAL_RETRY_MS = [250, 500, 1000, 2000];
+/** How long a new prompt waits for a daemon that restarts at that moment. */
+const NO_DAEMON_MS = 10_000;
 const PARENT_CHECK_MS = 10_000;
 
 export function giveUpMs(hookTimeoutS: number | null): number {
@@ -236,7 +238,7 @@ export async function claudePermission(
 			});
 		}
 		connected ||= r.connected;
-		if (!connected && tries >= 3) return "";
+		if (!connected && now() - started >= NO_DAEMON_MS) return "";
 		const wait =
 			APPROVAL_RETRY_MS[Math.min(tries, APPROVAL_RETRY_MS.length - 1)]!;
 		if (now() + wait >= deadline) return "";

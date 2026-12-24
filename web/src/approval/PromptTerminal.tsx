@@ -10,8 +10,13 @@ export function PromptTerminal({ agent }: { agent: AttentionItem["agent"] }) {
 	const canAttach = Boolean(
 		agent.tmux && agent.pid && agent.pid > 1 && Number.isSafeInteger(agent.pid),
 	);
-	const canShell = Boolean(agent.cwd);
-	if (!canAttach && !canShell) return null;
+	if (!canAttach)
+		return (
+			<p className="m-0 text-xs text-[var(--ds-text-3)]">
+				This session runs outside tmux on {agent.machine}, so Pulsar can&apos;t
+				type into its terminal.
+			</p>
+		);
 
 	if (open) {
 		return (
@@ -19,40 +24,22 @@ export function PromptTerminal({ agent }: { agent: AttentionItem["agent"] }) {
 				<Terminal
 					key={agent.id}
 					agentId={agent.id}
-					mode={canAttach ? "attach" : "shell"}
+					mode="attach"
 					nonce={0}
-					{...(canAttach && agent.pid ? { expectedPid: agent.pid } : {})}
+					expectedPid={agent.pid ?? undefined}
 					onClose={() => setOpen(false)}
 				/>
 			</Suspense>
 		);
 	}
 
-	if (canAttach) {
-		return (
-			<button
-				type="button"
-				className="ds-btn min-h-11"
-				onClick={() => setOpen(true)}
-			>
-				Answer in terminal
-			</button>
-		);
-	}
-
 	return (
-		<div className="flex flex-col items-start gap-2">
-			<p className="m-0 text-xs text-[var(--ds-text-3)]">
-				This agent isn&apos;t in tmux, so its local prompt must be answered on{" "}
-				{agent.machine}.
-			</p>
-			<button
-				type="button"
-				className="ds-btn min-h-11"
-				onClick={() => setOpen(true)}
-			>
-				Open workspace shell
-			</button>
-		</div>
+		<button
+			type="button"
+			className="ds-btn min-h-11"
+			onClick={() => setOpen(true)}
+		>
+			Answer in terminal
+		</button>
 	);
 }

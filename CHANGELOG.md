@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **Terminal** opens the agent's own session. For a session outside tmux it says that the session's terminal can't be opened and offers a new shell. Before, it opened a new shell without a word.
+
 ### Fixed
 
+- Open Claude Code permission requests return to the app after Pulsar restarts or updates. Before, a request could reconnect before the app was ready and then stay only in the agent's terminal.
+- A permission request that starts while Pulsar restarts waits up to 10 seconds for it. Before, it gave up after about 2 seconds.
+- Claude Code sessions that you start in tmux yourself offer **Answer in terminal**, and **Terminal** opens their pane.
+- A request that waits in a terminal outside tmux no longer offers a workspace shell, which could not answer it.
 - On a wide phone screen, the sidebar and the conversation keep their scroll position when the keyboard closes, for example after you send a message. Before, the app changed to the narrow layout for a moment and built the sidebar again.
 - The app no longer goes blank when you unfold the phone with the keyboard open. iOS then reports a negative visible height; the app ignores it and closes the keyboard, so iOS measures again.
 

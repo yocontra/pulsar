@@ -90,6 +90,8 @@ export interface ApprovalsOptions {
 	pollMs?: number;
 	answerable?: () => boolean;
 	appServed?: () => boolean;
+	/** The app isn't served yet, but it will be soon. */
+	appStarting?: () => boolean;
 	probe?: (agent: Agent, prompt: PromptRef) => LocalAnswerCheck | null;
 	adapter?: (agent: Agent) => InteractionAdapter | null;
 	now?: () => number;
@@ -227,7 +229,13 @@ export class Approvals {
 	private poll: NodeJS.Timeout | null = null;
 	private readonly o: Pick<
 		ApprovalsOptions,
-		"store" | "registry" | "events" | "passkeys" | "probe" | "adapter"
+		| "store"
+		| "registry"
+		| "events"
+		| "passkeys"
+		| "probe"
+		| "adapter"
+		| "appStarting"
 	>;
 	private readonly timeoutMs: number;
 	private readonly pollMs: number;
@@ -253,6 +261,19 @@ export class Approvals {
 
 	canAnswer(): boolean {
 		return this.answerable();
+	}
+
+	/**
+	 * A hook that asks while Pulsar stops or starts must ask again. An empty
+	 * answer ends the hook, and then only the agent's terminal can answer.
+	 */
+	retryLater(): boolean {
+		if (this.stopping) return true;
+		return (
+			!this.answerable() &&
+			(this.o.appStarting?.() ?? false) &&
+			this.o.passkeys.any()
+		);
 	}
 
 	notice(kind: SecurityNotice["kind"], message: string) {

@@ -301,7 +301,7 @@ export class TerminalManager {
 			if (!pane)
 				fail(
 					"failed_precondition",
-					"Agent is not running in a tmux pane; open a workspace shell instead.",
+					"This session's terminal can't be opened here, because it runs outside tmux. The chat shows the same session.",
 				);
 			mode = "attach";
 		} else if (params.mode === "shell") {

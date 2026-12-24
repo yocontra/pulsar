@@ -302,6 +302,7 @@ async function scanClaude(): Promise<Scanned[]> {
 				)
 					return null;
 				const birth = await processStart(rec.pid, "background");
+				const pane = tmuxPane(rec);
 				const stamp = await statAsync(join(claudeSessionsDir(), file));
 				if (
 					!stamp ||
@@ -327,6 +328,7 @@ async function scanClaude(): Promise<Scanned[]> {
 						rec.status === "waiting" ? rec.waitingFor || "a dialog" : null,
 					meta: {
 						...(birth ? { processStart: birth } : {}),
+						...(pane ? { tmux: pane } : {}),
 						...(rec.messagingSocketPath
 							? { socket: rec.messagingSocketPath }
 							: {}),

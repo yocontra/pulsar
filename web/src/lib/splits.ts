@@ -331,7 +331,7 @@ export function openTerminalDrawer(
 ) {
 	terminalDrawer.value = {
 		agentId,
-		mode: mode ?? "shell",
+		mode: mode ?? "attach",
 		nonce: ++termNonce,
 		paneId:
 			paneId ?? (splitPanes.peek().length > 1 ? activePaneId.peek() : null),

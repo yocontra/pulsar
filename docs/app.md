@@ -132,7 +132,7 @@ Open a pending request from **Inbox** or the conversation. For a permission requ
 
 Approval notifications show the request type. Open the request to read the command. If only the terminal can answer, the card shows the command and, when available, a command to attach to the session's terminal.
 
-Answer Claude Code sandbox network requests in Claude's terminal. Codex prompts require its daemon.
+Answer Claude Code sandbox network requests in Claude's terminal. Pulsar can open that terminal on your phone only when the session runs in tmux, so start agents in tmux or from the app when you work away from the machine. Codex prompts require its daemon.
 
 ## Prove Human
 

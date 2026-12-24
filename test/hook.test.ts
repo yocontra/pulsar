@@ -211,6 +211,70 @@ describe("pulsar hooks", () => {
 		}
 	}, 30_000);
 
+	test("a waiting prompt returns to the app when the app starts after the socket", async () => {
+		const probe = { probe: () => null };
+		const { daemon, home, cleanup } = await startDaemon({
+			approvals: APPROVALS,
+		});
+		let serve = () => {};
+		const served = new Promise<void>((r) => {
+			serve = r;
+		});
+		const next = new Daemon({
+			socket: socketPathFor(home),
+			db: join(home, "pulsar.db"),
+			scan: false,
+			remote: { mode: "serve" } as never,
+			startRemote: (async () => {
+				await served;
+				return {
+					transport: { url: "https://localhost" },
+					hosts: [],
+					close: async () => {},
+				};
+			}) as never,
+			approvals: probe,
+		});
+		try {
+			const auth = await enroll(daemon.service);
+			const p1 = nextApproval(daemon.service);
+			const run = runCliHook("claude-permission", home, permInput(), [
+				"--timeout",
+				"3600",
+			]);
+			await p1;
+			await daemon.stop();
+			const asked = Promise.withResolvers<void>();
+			const retryLater = next.service.approvals.retryLater.bind(
+				next.service.approvals,
+			);
+			next.service.approvals.retryLater = () => {
+				const later = retryLater();
+				if (later) asked.resolve();
+				return later;
+			};
+			const p2 = nextApproval(next.service);
+			expect(await next.start()).toBe(true);
+			await Promise.race([asked.promise, run.done]);
+			serve();
+			const again = await Promise.race([p2, run.done]);
+			expect(again).toMatchObject({ state: "pending", tool: "Bash" });
+			await decide(
+				next.service,
+				auth,
+				(again as Approval).requestId,
+				"allow-once",
+			);
+			expect(
+				JSON.parse((await run.done).out).hookSpecificOutput.decision,
+			).toEqual({ behavior: "allow" });
+		} finally {
+			serve();
+			await next.stop();
+			cleanup();
+		}
+	}, 30_000);
+
 	test("live claude-turn stop, silent-socket deadlines & hook repair", async () => {
 		await withTempDir("pulsar-turn-e2e-", (claudeDir) =>
 			withEnv({ CLAUDE_CONFIG_DIR: claudeDir }, () =>

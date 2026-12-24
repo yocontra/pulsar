@@ -84,6 +84,7 @@ export class Daemon {
 			...(opts.machine ? { machine: opts.machine } : {}),
 			approvals: {
 				appServed: () => this.http !== null && !this.stopping,
+				appStarting: () => this.appStarting(),
 				...opts.approvals,
 			},
 			pool: { mirror: poolConfigPath() },
@@ -144,6 +145,10 @@ export class Daemon {
 		this.service.start();
 		if (this.remote.mode !== "off") this.serveApp();
 		return true;
+	}
+
+	private appStarting(): boolean {
+		return this.remote.mode !== "off" && !this.http && !this.stopping;
 	}
 
 	appStatus(): AppStatus {

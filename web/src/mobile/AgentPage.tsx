@@ -468,7 +468,7 @@ function AgentPageImpl({ id }: { id: string }) {
 					>
 						<TerminalDrawer
 							agentId={a.id}
-							mode={termMode ?? (a.tmux ? "attach" : "shell")}
+							mode={termMode ?? "attach"}
 							onMode={setTermMode}
 							nonce={termNonce}
 							mobile

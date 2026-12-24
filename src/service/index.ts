@@ -373,6 +373,7 @@ export interface ServiceOptions {
 		adapter?: (agent: Agent) => InteractionAdapter | null;
 		answerable?: () => boolean;
 		appServed?: () => boolean;
+		appStarting?: () => boolean;
 		now?: () => number;
 	};
 	delivery?: Partial<DeliveryConfig>;
@@ -3036,9 +3037,9 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		);
 	},
 	"approval.request": async (s, caller, p) => {
-		if (s.approvals.stopping) return { decision: null, retry: true };
+		if (s.approvals.retryLater()) return { decision: null, retry: true };
 		const decision = await s.approvals.request(caller, approvalRequest(p));
-		return !decision && s.approvals.stopping
+		return !decision && s.approvals.retryLater()
 			? { decision: null, retry: true }
 			: { decision };
 	},

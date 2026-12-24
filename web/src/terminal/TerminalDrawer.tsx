@@ -644,8 +644,12 @@ function TerminalDrawerImpl({
 					<fieldset className="d-term-modes" aria-label="Terminal mode">
 						{(
 							[
-								["attach", "Attach", "Attach to agent terminal"],
-								["shell", "Shell", "Open interactive shell"],
+								["attach", "Session", "The agent's own terminal"],
+								[
+									"shell",
+									"New shell",
+									"A separate shell in the agent's folder",
+								],
 							] as const
 						).map(([m, label, title]) => (
 							<button
@@ -814,7 +818,7 @@ function TerminalDrawerImpl({
 								className="d-term-action"
 								onClick={() => switchMode("shell")}
 							>
-								Switch to Shell
+								Open a new shell
 							</button>
 						)}
 						<button

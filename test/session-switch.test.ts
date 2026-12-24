@@ -313,4 +313,22 @@ describe("session switching & terminal waits", () => {
 			undefined,
 		]);
 	});
+
+	test("a session keeps its tmux pane, and a new process drops it", () => {
+		const row = (pid: number, meta: Record<string, string>) =>
+			reg().upsert({
+				harness: "claude",
+				sessionId: "s_pane",
+				pid,
+				cwd: "/tmp",
+				project: null,
+				branch: null,
+				tags: [],
+				registered: false,
+				meta,
+			}).meta.tmux;
+		expect(row(process.pid, { tmux: "%7" })).toBe("%7");
+		expect(row(process.pid, {})).toBe("%7");
+		expect(row(process.ppid, {})).toBeUndefined();
+	});
 });

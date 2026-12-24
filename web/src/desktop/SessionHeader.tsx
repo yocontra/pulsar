@@ -252,7 +252,7 @@ function DesktopSessionHeaderImpl({
 	const toggleTerminal = (from: Element | null) =>
 		toggleTerminalDrawer(
 			agent.id,
-			agent.tmux ? "attach" : "shell",
+			"attach",
 			from?.closest("[data-pane-id]")?.getAttribute("data-pane-id") ?? null,
 		);
 	const terminalTitle = withKeys(

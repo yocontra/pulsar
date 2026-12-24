@@ -960,6 +960,14 @@ export class Registry {
 			saved?.tags ?? existing?.tags.filter((t) => !isAutoTag(t)) ?? [];
 		const tags = [...new Set([...input.tags, ...selfTags])];
 		const meta = { ...(existing?.meta ?? {}), ...input.meta };
+		// A session that resumes in another process left its old tmux pane.
+		if (
+			existing?.pid &&
+			input.pid &&
+			existing.pid !== input.pid &&
+			!input.meta?.tmux
+		)
+			delete meta.tmux;
 		if (
 			existing &&
 			!existing.sessionId &&

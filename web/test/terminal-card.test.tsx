@@ -56,6 +56,15 @@ describe("terminal card", () => {
 			noAnswer(h);
 		}
 
+		const outside = html(
+			item({
+				agent: { ...agent, pid: 42, cwd: "/Users/me/pg" } as AgentRow,
+				terminal: { why: "not-sent" },
+			}),
+		);
+		expect(outside).toContain("runs outside tmux on studio");
+		expect(outside).not.toContain("shell");
+
 		const cmds = html(
 			item({
 				agent: { ...agent, hasTranscript: true, cwd: "/repo" },
