@@ -1,5 +1,5 @@
 import { expect, proveInSheet, test } from "../fixtures.ts";
-import { apiGet } from "../helpers.ts";
+import { allow409, apiGet } from "../helpers.ts";
 import { REAL_LOCAL, realPasskey } from "./helpers.ts";
 
 test.describe("terminal on a real daemon @real", () => {
@@ -8,6 +8,7 @@ test.describe("terminal on a real daemon @real", () => {
 			page,
 			request,
 			context,
+			errors,
 		}) => {
 			test.setTimeout(60_000);
 			if (phone) await page.setViewportSize({ width: 390, height: 844 });
@@ -40,6 +41,7 @@ test.describe("terminal on a real daemon @real", () => {
 				"Confirm it's you to open the terminal.",
 			);
 			await proveInSheet(page);
+			await term.getByRole("button", { name: "Open a new shell" }).click();
 			await expect(term.getByText("Connected", { exact: true })).toBeVisible({
 				timeout: 30_000,
 			});
@@ -49,5 +51,6 @@ test.describe("terminal on a real daemon @real", () => {
 			await expect(term.getByRole("log")).toContainText("OUT_42", {
 				timeout: 20_000,
 			});
+			allow409(errors);
 		});
 });

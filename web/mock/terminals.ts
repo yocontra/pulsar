@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type * as W from "../../src/http/wire.ts";
 import { agents } from "./data.ts";
-import { act, agentOr404, badRequest, notFound, optBody } from "./http.ts";
+import { act, agentOr404, badRequest, err, notFound, optBody } from "./http.ts";
 
 interface MockTerminal {
 	info: W.TerminalSessionInfo;
@@ -53,6 +53,12 @@ export function mountTerminalRoutes(app: Hono) {
 			},
 		);
 		const mode: W.TerminalMode = b.mode === "attach" ? "attach" : "shell";
+		if (mode === "attach" && !a.approval?.readOnly)
+			throw err(
+				409,
+				"failed_precondition",
+				"This session's terminal can't be opened here, because it runs outside tmux. The chat shows the same session.",
+			);
 		const id = `term_${Date.now().toString(36)}_${++mockTermSeq}`;
 		const info: W.TerminalSessionInfo = {
 			id,

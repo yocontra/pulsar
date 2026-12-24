@@ -306,7 +306,10 @@ export class TerminalManager {
 			mode = "attach";
 		} else if (params.mode === "shell") {
 			if (!agent.cwd)
-				fail("failed_precondition", "Agent has no working directory.");
+				fail(
+					"failed_precondition",
+					"This agent has no folder to open a shell in.",
+				);
 			mode = "shell";
 		} else {
 			if (pane) mode = "attach";

@@ -1,8 +1,12 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
-import { withMockSession } from "./helpers.ts";
+import { allow409, withMockSession } from "./helpers.ts";
 
-async function openTerminal(page: Page, request: APIRequestContext) {
+async function openTerminal(
+	page: Page,
+	request: APIRequestContext,
+	shell = true,
+) {
 	const id = await agentId(request, "name=apparish-auth machine=studio");
 	await withMockSession(page, request);
 	await page.evaluate(
@@ -21,12 +25,17 @@ async function openTerminal(page: Page, request: APIRequestContext) {
 		.last()
 		.tap();
 	await page.getByText("Terminal", { exact: true }).last().tap();
-	return page.getByRole("region", { name: "Integrated terminal" });
+	const term = page.getByRole("region", { name: "Integrated terminal" });
+	// This agent runs outside tmux, so only a separate shell can open.
+	if (shell)
+		await term.getByRole("button", { name: "New shell", exact: true }).tap();
+	return term;
 }
 
 test("phone terminal takes typed text after a tap", async ({
 	page,
 	request,
+	errors,
 }) => {
 	const term = await openTerminal(page, request);
 	await expect(term.getByRole("log")).toContainText("pulsar terminal ready");
@@ -38,11 +47,32 @@ test("phone terminal takes typed text after a tap", async ({
 	await term.getByRole("button", { name: "Enter" }).tap();
 	await expect(input).toBeFocused();
 	await expect(term.getByRole("log")).toContainText("hi-phone");
+	allow409(errors);
+});
+
+test("phone terminal never opens a shell in place of the session", async ({
+	page,
+	request,
+	errors,
+}) => {
+	const modes: unknown[] = [];
+	page.on("request", (r) => {
+		if (/\/agents\/[^/]+\/terminals$/.test(r.url()))
+			modes.push(r.postDataJSON()?.mode);
+	});
+	const term = await openTerminal(page, request, false);
+	await expect(term.getByRole("alert")).toContainText("runs outside tmux");
+	expect(modes).toEqual(["attach"]);
+	await term.getByRole("button", { name: "Open a new shell" }).tap();
+	await expect(term.getByRole("log")).toContainText("pulsar terminal ready");
+	expect(modes).toEqual(["attach", "shell"]);
+	allow409(errors);
 });
 
 test("phone terminal shows each step until the shell has output", async ({
 	page,
 	request,
+	errors,
 }) => {
 	let release = () => {};
 	const held = new Promise<void>((r) => {
@@ -90,11 +120,13 @@ test("phone terminal shows each step until the shell has output", async ({
 	await page.evaluate(() => dispatchEvent(new Event("e2e-drop")));
 	await expect(term.getByRole("alert")).toContainText("connection");
 	await expect(term.getByRole("button", { name: "Reconnect" })).toBeVisible();
+	allow409(errors);
 });
 
 test("phone terminal keys fit in one row, above the keyboard", async ({
 	page,
 	request,
+	errors,
 }) => {
 	await page.setViewportSize({ width: 375, height: 700 });
 	const term = await openTerminal(page, request);
@@ -121,4 +153,5 @@ test("phone terminal keys fit in one row, above the keyboard", async ({
 	expect(Math.min(...boxes.map((b) => b.left))).toBeGreaterThanOrEqual(0);
 	expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(375);
 	expect(Math.max(...boxes.map((b) => b.height))).toBeLessThanOrEqual(36);
+	allow409(errors);
 });

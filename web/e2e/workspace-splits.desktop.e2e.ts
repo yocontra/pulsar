@@ -1,5 +1,6 @@
 import { agentId, expect, test } from "./fixtures.ts";
 import {
+	allow409,
 	expectNoHorizontalOverflow,
 	restoreMock,
 	VIEWPORTS,
@@ -12,6 +13,7 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 	test("split layouts, resize, maximize/restore, reload persistence, and PTY terminal", async ({
 		page,
 		request,
+		errors,
 	}) => {
 		const authId = await agentId(request, "name=apparish-auth machine=studio");
 		await page.setViewportSize(VIEWPORTS.desktop);
@@ -62,6 +64,7 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 			.getByRole("button", { name: "Terminal" })
 			.click();
 		const drawer = page.locator(".d-term-drawer");
+		await drawer.getByRole("button", { name: "Open a new shell" }).click();
 		await expect(drawer.locator(".d-term-lines")).toContainText(
 			"pulsar terminal ready (shell) — apparish-auth",
 		);
@@ -83,5 +86,7 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 		await expect(drawer).toHaveCount(0);
 		await page.keyboard.press("Control+Backquote");
 		await expect(drawer).toBeVisible();
+		await expect(drawer.getByRole("alert")).toContainText("outside tmux");
+		allow409(errors);
 	});
 });

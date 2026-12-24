@@ -71,6 +71,7 @@ export const STATUS: Record<string, number> = {
 	conflict: 409,
 	confirm: 409,
 	decided: 409,
+	failed_precondition: 409,
 	no_passkey: 409,
 	not_a_terminal: 403,
 	bad_assertion: 403,

@@ -14,6 +14,7 @@ interface ApiErrorLike {
 // ("Push the branch first."), and the start that message must have.
 const SAID: Record<string, RegExp> = {
 	git_refused: /^/,
+	failed_precondition: /^/,
 	git_failed: /^Push rejected\b/,
 };
 const SAID_MAX = 200;
