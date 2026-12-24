@@ -41,16 +41,17 @@ export class CodexRpcError extends Error {
 	}
 }
 
-export function frame(text: string): Buffer {
-	const data = Buffer.from(text);
+export function frame(payload: string | Uint8Array): Buffer {
+	const data = Buffer.from(payload as Uint8Array);
+	const op = typeof payload === "string" ? 0x81 : 0x82;
 	const n = data.length;
 	const head =
 		n < 126
-			? Buffer.from([0x81, 0x80 | n])
+			? Buffer.from([op, 0x80 | n])
 			: n < 65536
-				? Buffer.from([0x81, 0x80 | 126, n >> 8, n & 0xff])
+				? Buffer.from([op, 0x80 | 126, n >> 8, n & 0xff])
 				: Buffer.concat([
-						Buffer.from([0x81, 0x80 | 127]),
+						Buffer.from([op, 0x80 | 127]),
 						(() => {
 							const b = Buffer.alloc(8);
 							b.writeBigUInt64BE(BigInt(n));
@@ -63,10 +64,14 @@ export function frame(text: string): Buffer {
 	return Buffer.concat([head, mask, body]);
 }
 
-export function handshake(): string {
+export function handshake(headers: Record<string, string> = {}): string {
 	return (
 		"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-		`Sec-WebSocket-Key: ${lazyCrypto().randomBytes(16).toString("base64")}\r\nSec-WebSocket-Version: 13\r\n\r\n`
+		`Sec-WebSocket-Key: ${lazyCrypto().randomBytes(16).toString("base64")}\r\nSec-WebSocket-Version: 13\r\n${Object.entries(
+			headers,
+		)
+			.map(([k, v]) => `${k}: ${v}\r\n`)
+			.join("")}\r\n`
 	);
 }
 

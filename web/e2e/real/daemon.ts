@@ -31,6 +31,8 @@ process.env.HOME = home;
 process.env.PULSAR_HOME = join(root, "state");
 process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
 delete process.env.XDG_STATE_HOME;
+// A test must never open or type into a real iTerm2 session.
+process.env.PULSAR_NO_ITERM = "1";
 mkdirSync(process.env.PULSAR_HOME, { recursive: true });
 
 const claudeProj = (cwd: string) =>

@@ -10,6 +10,12 @@ import type {
 	TerminalOpenParams,
 	TerminalSessionInfo,
 } from "../http/wire.ts";
+import {
+	ItermError,
+	type ItermHost,
+	type ItermRef,
+	itermHost,
+} from "../iterm.ts";
 import { daemonLog } from "../log.ts";
 import { fail } from "../rpc.ts";
 import {
@@ -41,6 +47,8 @@ const SSE_PING_MS = 20_000;
 export interface TerminalManagerOptions {
 	tmux?: TmuxOptions;
 	useTmux?: boolean;
+	/** Opens sessions that run in iTerm2 outside tmux. Null turns it off. */
+	iterm?: ItermHost | null;
 	maxSessions?: number;
 	idleTtlMs?: number;
 	/** How long an attach terminal lives after its last stream goes away. */
@@ -75,6 +83,8 @@ interface ManagedTerminal {
 	cwd: string | null;
 	mode: TerminalMode;
 	tmuxPane: string | null;
+	iterm?: ItermRef;
+	redraw?: () => void;
 	cols: number;
 	rows: number;
 	createdAt: number;
@@ -159,12 +169,21 @@ export class TerminalManager {
 	private readonly maxScrollbackBytes: number;
 	private readonly maxLogBytes: number;
 	private readonly tmuxOpts?: TmuxOptions;
+	private readonly iterm: ItermHost | null;
 	private readonly useTmux: boolean;
 	private gcTimer: ReturnType<typeof setInterval> | null = null;
 	remote: RemoteTerminals | null = null;
 
 	constructor(opts: TerminalManagerOptions = {}) {
 		this.tmuxOpts = opts.tmux;
+		this.iterm =
+			opts.iterm !== undefined
+				? opts.iterm
+				: process.platform === "darwin" &&
+						opts.useTmux !== false &&
+						process.env.PULSAR_NO_ITERM !== "1"
+					? itermHost()
+					: null;
 		this.useTmux = opts.useTmux ?? true;
 		this.maxSessions = opts.maxSessions ?? DEFAULT_MAX_SESSIONS;
 		this.idleTtlMs = opts.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
@@ -278,8 +297,15 @@ export class TerminalManager {
 		const cols = clampInt(params.cols, DEFAULT_COLS, 20, 400);
 		const rows = clampInt(params.rows, DEFAULT_ROWS, 5, 150);
 		const pane = this.useTmux ? await paneOf(agent, this.tmuxOpts) : null;
+		const iterm =
+			pane || params.mode === "shell" ? null : await this.findIterm(agent);
 		let tmuxRootPid: number | undefined;
-		if (params.expectedPid !== undefined) {
+		if (params.expectedPid !== undefined && agent.pid !== params.expectedPid)
+			fail(
+				"failed_precondition",
+				"The agent does not run in that terminal anymore. Open the agent again, then retry.",
+			);
+		if (params.expectedPid !== undefined && pane) {
 			const rootPid =
 				params.mode === "attach" &&
 				pane &&
@@ -298,10 +324,10 @@ export class TerminalManager {
 		}
 		let mode: TerminalMode;
 		if (params.mode === "attach") {
-			if (!pane)
+			if (!pane && !iterm)
 				fail(
 					"failed_precondition",
-					"This session's terminal can't be opened here, because it runs outside tmux. The chat shows the same session.",
+					"Pulsar can't open this session's terminal. It can open sessions in tmux, and in iTerm2 on a Mac. The chat shows the same session.",
 				);
 			mode = "attach";
 		} else if (params.mode === "shell") {
@@ -312,7 +338,7 @@ export class TerminalManager {
 				);
 			mode = "shell";
 		} else {
-			if (pane) mode = "attach";
+			if (pane || iterm) mode = "attach";
 			else if (agent.cwd) mode = "shell";
 			else
 				fail(
@@ -334,6 +360,7 @@ export class TerminalManager {
 			cwd: agent.cwd ?? null,
 			mode,
 			tmuxPane: mode === "attach" ? pane : null,
+			...(mode === "attach" && iterm ? { iterm } : {}),
 			cols,
 			rows,
 			createdAt: now,
@@ -351,6 +378,8 @@ export class TerminalManager {
 			if (params.expectedPid && tmuxRootPid)
 				await this.watchPrompt(session, pane, params.expectedPid, tmuxRootPid);
 			else await this.startTmuxPipe(session, pane);
+		} else if (session.iterm) {
+			await this.watchIterm(session, session.iterm);
 		} else {
 			await this.startPtyShell(session, agent.cwd!, cols, rows);
 		}
@@ -358,6 +387,23 @@ export class TerminalManager {
 		this.sessions.set(id, session);
 		this.ensureGc();
 		return toPublic(session);
+	}
+
+	private async findIterm(agent: Agent): Promise<ItermRef | null> {
+		if (!this.iterm || !agent.pid || agent.status === "gone") return null;
+		try {
+			return await this.iterm.find(agent.pid);
+		} catch (e) {
+			if (e instanceof ItermError) fail("failed_precondition", e.message);
+			daemonLog(`iTerm2: ${(e as Error).message}`);
+			fail("failed_precondition", "iTerm2 did not answer. Retry.");
+		}
+	}
+
+	// Draws the end of the iTerm2 session again when it changes. It never
+	// resizes the person's window.
+	private async watchIterm(s: ManagedTerminal, ref: ItermRef) {
+		await this.watchScreen(s, () => this.iterm!.capture(ref, s.cols));
 	}
 
 	// Show only the current screen for prompt replies. Never take over a
@@ -368,36 +414,54 @@ export class TerminalManager {
 		pid: number,
 		rootPid: number,
 	) {
+		await this.watchScreen(s, async () => {
+			const screen = await capture(pane, { ...this.tmuxOpts, ansi: true });
+			return screen !== null &&
+				(await paneContainsPid(pane, pid, this.tmuxOpts)) === rootPid
+				? screen.trimEnd().replace(/\r?\n/g, "\r\n")
+				: null;
+		});
+	}
+
+	/** Polls a screen and draws it again when it changes. Null ends it. */
+	private async watchScreen(
+		s: ManagedTerminal,
+		read: () => Promise<string | null>,
+	) {
 		let previous: string | null = null;
+		let again = false;
 		const refresh = async () => {
-			if (!s.alive || s.readingLog) return;
+			if (!s.alive) return;
+			if (s.readingLog) {
+				again = true;
+				return;
+			}
 			s.readingLog = true;
 			try {
-				const screen = await capture(pane, { ...this.tmuxOpts, ansi: true });
-				if (
-					screen === null ||
-					(await paneContainsPid(pane, pid, this.tmuxOpts)) !== rootPid
-				) {
+				const screen = await read();
+				if (screen === null) {
 					this.markExit(s, 1);
 					return;
 				}
 				if (screen !== previous && s.alive) {
 					previous = screen;
 					s.buffer = "";
-					this.appendChunk(
-						s,
-						`\x1b[2J\x1b[H${screen.trimEnd().replace(/\r?\n/g, "\r\n")}`,
-					);
+					this.appendChunk(s, `\x1b[2J\x1b[3J\x1b[H${screen}`);
 				}
 			} finally {
 				s.readingLog = false;
 			}
+			if (again) {
+				again = false;
+				await refresh();
+			}
 		};
+		s.redraw = () => void refresh().catch(() => this.markExit(s, 1));
 		await refresh();
 		if (!s.alive) fail("gone", "The terminal changed.");
 		s.pollTimer = setInterval(() => {
 			if (s.subscribers.size || (s.lastPoll && Date.now() - s.lastPoll < 3000))
-				void refresh().catch(() => this.markExit(s, 1));
+				if (!s.readingLog) s.redraw?.();
 		}, 400);
 		s.pollTimer.unref?.();
 		s.closeInternal = async () => clearInterval(s.pollTimer);
@@ -642,6 +706,16 @@ export class TerminalManager {
 			}
 			return;
 		}
+		if (s.iterm) {
+			const ok = await this.iterm!.send(s.iterm, data).catch(() => null);
+			if (ok === null) fail("unreachable", "iTerm2 did not answer. Retry.");
+			if (!ok) {
+				this.markExit(s, 1);
+				fail("gone", "The agent does not run in that terminal anymore.");
+			}
+			s.redraw?.();
+			return;
+		}
 		if (s.pty?.write(data)) {
 			return;
 		}
@@ -668,6 +742,7 @@ export class TerminalManager {
 		if (s.tmuxPane && s.alive && !s.expectedPid)
 			await resizePane(s.tmuxPane, c, r, this.tmuxOpts);
 		else if (s.pty && s.alive) s.pty.resize(c, r);
+		else if (s.iterm && s.alive) s.redraw?.();
 	}
 
 	async close(termId: string, ownerLogin: string): Promise<void> {

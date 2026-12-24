@@ -62,7 +62,7 @@ describe("terminal card", () => {
 				terminal: { why: "not-sent" },
 			}),
 		);
-		expect(outside).toContain("runs outside tmux on studio");
+		expect(outside).toContain("Answer in terminal");
 		expect(outside).not.toContain("shell");
 
 		const cmds = html(

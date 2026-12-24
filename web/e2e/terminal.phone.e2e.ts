@@ -61,7 +61,7 @@ test("phone terminal never opens a shell in place of the session", async ({
 			modes.push(r.postDataJSON()?.mode);
 	});
 	const term = await openTerminal(page, request, false);
-	await expect(term.getByRole("alert")).toContainText("runs outside tmux");
+	await expect(term.getByRole("alert")).toContainText("in iTerm2 on a Mac");
 	expect(modes).toEqual(["attach"]);
 	await term.getByRole("button", { name: "Open a new shell" }).tap();
 	await expect(term.getByRole("log")).toContainText("pulsar terminal ready");

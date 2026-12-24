@@ -8,15 +8,9 @@ export function PromptTerminal({ agent }: { agent: AttentionItem["agent"] }) {
 	if (agent.archived || agent.state === "offline") return null;
 
 	const canAttach = Boolean(
-		agent.tmux && agent.pid && agent.pid > 1 && Number.isSafeInteger(agent.pid),
+		agent.pid && agent.pid > 1 && Number.isSafeInteger(agent.pid),
 	);
-	if (!canAttach)
-		return (
-			<p className="m-0 text-xs text-[var(--ds-text-3)]">
-				This session runs outside tmux on {agent.machine}, so Pulsar can&apos;t
-				type into its terminal.
-			</p>
-		);
+	if (!canAttach) return null;
 
 	if (open) {
 		return (

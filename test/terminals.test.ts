@@ -62,6 +62,68 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 	});
 
+	test("a session in iTerm2 opens without tmux, takes keys, and ends when the agent leaves", async () => {
+		let screen: string | null = "Allow this command?";
+		const sent: string[] = [];
+		const widths: number[] = [];
+		const ref = { session: "S", pid: 4242, tty: "/dev/ttys001" };
+		const rig = await createHttpRig({
+			node: "mac",
+			service: {
+				terminals: {
+					useTmux: false,
+					iterm: {
+						find: async (pid: number) => (pid === ref.pid ? ref : null),
+						capture: async (_: unknown, cols: number) => {
+							widths.push(cols);
+							return screen;
+						},
+						send: async (_: unknown, data: string) => {
+							sent.push(data);
+							return screen !== null;
+						},
+					},
+				},
+			},
+		});
+		cleanups.push(rig.close);
+		const { service } = rig;
+		const { agent } = rig.attachExtension({
+			sessionId: "s_iterm",
+			name: "claude@iterm",
+			cwd: mkWs("pulsar-iterm-"),
+		});
+		agent.pid = ref.pid;
+		await expect(
+			service.openTerminal(user, agent.id, { mode: "attach", expectedPid: 1 }),
+		).rejects.toThrow("does not run in that terminal anymore");
+		const { terminal: t } = await service.openTerminal(user, agent.id, {
+			mode: "attach",
+			expectedPid: ref.pid,
+			cols: 40,
+		});
+		expect(t.mode).toBe("attach");
+		const read = () =>
+			service.terminals.pollLocal(t.id, 0, user.login).chunk ?? "";
+		expect(read()).toContain("Allow this command?");
+		await service.terminals.write(t.id, user.login, "1");
+		expect(sent).toEqual(["1"]);
+		await service.terminals.resize(t.id, user.login, 60, 20);
+		await until(() => widths.at(-1) === 60, 3000);
+		screen = null;
+		await expect(
+			service.terminals.write(t.id, user.login, "2"),
+		).rejects.toThrow("does not run in that terminal anymore");
+		await expect(
+			service.terminals.write(t.id, user.login, "3"),
+		).rejects.toThrow("exited");
+		expect(sent).toEqual(["1", "2"]);
+		agent.pid = 7;
+		await expect(
+			service.openTerminal(user, agent.id, { mode: "attach" }),
+		).rejects.toThrow("can't open this session's terminal");
+	});
+
 	test("shell fallback streams SSE, resizes, closes & HTTP endpoints enforce auth", async () => {
 		const ws = mkWs("pulsar-term-"),
 			rig = await createHttpRig({

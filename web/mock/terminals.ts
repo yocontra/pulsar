@@ -57,7 +57,7 @@ export function mountTerminalRoutes(app: Hono) {
 			throw err(
 				409,
 				"failed_precondition",
-				"This session's terminal can't be opened here, because it runs outside tmux. The chat shows the same session.",
+				"Pulsar can't open this session's terminal. It can open sessions in tmux, and in iTerm2 on a Mac. The chat shows the same session.",
 			);
 		const id = `term_${Date.now().toString(36)}_${++mockTermSeq}`;
 		const info: W.TerminalSessionInfo = {

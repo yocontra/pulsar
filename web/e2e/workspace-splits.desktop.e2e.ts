@@ -86,7 +86,7 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 		await expect(drawer).toHaveCount(0);
 		await page.keyboard.press("Control+Backquote");
 		await expect(drawer).toBeVisible();
-		await expect(drawer.getByRole("alert")).toContainText("outside tmux");
+		await expect(drawer.getByRole("alert")).toContainText("in iTerm2 on a Mac");
 		allow409(errors);
 	});
 });
