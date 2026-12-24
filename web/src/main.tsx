@@ -26,7 +26,19 @@ const registry = {
 const vv = window.visualViewport;
 if (vv) {
 	const root = document.documentElement;
+	// No screen leaves less than this above a keyboard.
+	const LEAST_VISIBLE = 60;
 	const update = () => {
+		// When a phone unfolds with the keyboard open, iOS can report a negative
+		// height until the keyboard closes. Keep the page at its full height, and
+		// close the keyboard so that iOS measures again.
+		if (root.dataset.platform === "phone" && vv.height < LEAST_VISIBLE) {
+			root.removeAttribute("data-vv");
+			root.style.setProperty("--kb", "0px");
+			if (document.activeElement instanceof HTMLElement)
+				document.activeElement.blur();
+			return;
+		}
 		const phone = root.dataset.platform === "phone" && vv.scale <= 1.01;
 		const open =
 			phone && (vv.height < root.clientHeight - 1 || vv.offsetTop > 0.5);

@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { VIEWPORTS } from "./helpers.ts";
+import { openAgent, VIEWPORTS } from "./helpers.ts";
 
 const DUO = { width: 951, height: 669 };
 
@@ -99,3 +99,23 @@ for (const [name, size] of Object.entries({
 		await expect(page).toHaveURL(/#\/a\//);
 	});
 }
+
+// iOS reports this when the phone unfolds while the keyboard is open.
+test("the page stays visible when iOS reports a negative visible height", async ({
+	page,
+	request,
+}) => {
+	await page.setViewportSize({ width: 951, height: 669 });
+	await openAgent(page, request, "name=apparish-auth");
+	const field = page.locator(".m-composer textarea");
+	await field.focus();
+	await page.evaluate(() => {
+		const vv = window.visualViewport!;
+		Object.defineProperty(vv, "height", { configurable: true, value: -132 });
+		vv.dispatchEvent(new Event("resize"));
+	});
+	await expect(field).not.toBeFocused();
+	await expect(page.locator("html")).not.toHaveAttribute("data-vv");
+	expect((await page.locator("ion-nav").boundingBox())!.height).toBe(669);
+	await expect(page.locator(".m-composer")).toBeInViewport();
+});

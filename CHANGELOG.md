@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The app no longer goes blank when you unfold the phone with the keyboard open. iOS then reports a negative visible height; the app ignores it and closes the keyboard, so iOS measures again.
+
 ## 2.7.4 - 2026-12-23
 
 ### Changed
