@@ -119,3 +119,35 @@ test("the page stays visible when iOS reports a negative visible height", async 
 	expect((await page.locator("ion-nav").boundingBox())!.height).toBe(669);
 	await expect(page.locator(".m-composer")).toBeInViewport();
 });
+
+// The keyboard covers the page for a moment after the field loses focus.
+test("the sidebar and the conversation keep their place when the keyboard closes", async ({
+	page,
+	request,
+}) => {
+	await page.setViewportSize(DUO);
+	await openAgent(page, request, "status=idle machine=edge-19");
+	const list = page.locator(".p-workspace-list");
+	const top = () => list.evaluate((el) => el.scrollTop);
+	await list.evaluate((el) => {
+		el.scrollTop = 300;
+		el.setAttribute("data-e2e-same", "");
+	});
+	await expect.poll(top).toBe(300);
+	const fromEnd = () =>
+		page
+			.locator(".p-agent .ds-scroller > div")
+			.first()
+			.evaluate((s) => s.scrollHeight - s.scrollTop - s.clientHeight);
+	await expect.poll(fromEnd).toBeLessThan(2);
+	const field = page.locator(".m-composer textarea");
+	await field.focus();
+	await page.setViewportSize({ width: DUO.width, height: 337 });
+	await field.blur();
+	await page.waitForTimeout(300);
+	await expect(list).toHaveAttribute("data-e2e-same", "");
+	await page.setViewportSize(DUO);
+	await expect(list).toHaveAttribute("data-e2e-same", "");
+	expect(await top()).toBe(300);
+	await expect.poll(fromEnd).toBeLessThan(2);
+});

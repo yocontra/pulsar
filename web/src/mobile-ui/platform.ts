@@ -9,18 +9,16 @@ export const splitTouch = signal(
 );
 let width = window.innerWidth;
 const updateSidebar = () => {
-	const keyboardResize =
-		splitTouch.peek() &&
-		width === window.innerWidth &&
-		document.activeElement?.matches(
-			"textarea, input:not([type]), input[type=text], input[type=search], [contenteditable=true]",
-		);
+	// With the same width, only the keyboard makes the window short; a fold or a
+	// rotation changes the width too. The keyboard still covers the page for a
+	// moment after the field loses focus, so focus does not tell. A switch to the
+	// narrow layout here would rebuild the sidebar and move the conversation.
+	const keyboard = splitTouch.peek() && width === window.innerWidth;
 	width = window.innerWidth;
 	splitTouch.value =
-		wide.matches && !laptop.matches && (tall.matches || !!keyboardResize);
+		wide.matches && !laptop.matches && (tall.matches || keyboard);
 };
 window.addEventListener("resize", updateSidebar);
-document.addEventListener("focusout", () => queueMicrotask(updateSidebar));
 wide.addEventListener("change", updateSidebar);
 tall.addEventListener("change", updateSidebar);
 laptop.addEventListener("change", updateSidebar);

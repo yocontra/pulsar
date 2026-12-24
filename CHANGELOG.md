@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- On a wide phone screen, the sidebar and the conversation keep their scroll position when the keyboard closes, for example after you send a message. Before, the app changed to the narrow layout for a moment and built the sidebar again.
 - The app no longer goes blank when you unfold the phone with the keyboard open. iOS then reports a negative visible height; the app ignores it and closes the keyboard, so iOS measures again.
 
 ## 2.7.4 - 2026-12-23
