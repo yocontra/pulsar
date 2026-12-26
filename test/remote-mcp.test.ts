@@ -338,12 +338,13 @@ test("RemoteMcpTransport OAuth 2.1 discovery, DCR, pairing, PKCE, refresh & revo
 				clientName: "claude.ai",
 			});
 
-			// GET authorize page renders CSP-hardened HTML
+			// GET authorize page renders CSP-hardened HTML allowing the validated redirect origin
 			const authPage = await fetch(`${base}/oauth/authorize?${authQuery}`);
 			expect(authPage.status).toBe(200);
-			expect(authPage.headers.get("content-security-policy")).toContain(
-				"default-src 'none'",
-			);
+			const getCsp = authPage.headers.get("content-security-policy") ?? "";
+			expect(getCsp).toContain("default-src 'none'");
+			expect(getCsp).toContain("form-action 'self' https://claude.ai");
+			expect(getCsp).not.toContain("form-action 'self';");
 			expect(await authPage.text()).toContain("Claude Duet");
 
 			// Create pairing code and submit authorization
@@ -361,6 +362,9 @@ test("RemoteMcpTransport OAuth 2.1 discovery, DCR, pairing, PKCE, refresh & revo
 				redirect: "manual",
 			});
 			expect(badApprove.status).toBe(400);
+			expect(badApprove.headers.get("content-security-policy") ?? "").toContain(
+				"form-action 'self' https://claude.ai",
+			);
 
 			const approve = await fetch(`${base}/oauth/authorize`, {
 				method: "POST",
@@ -422,11 +426,13 @@ test("RemoteMcpTransport OAuth 2.1 discovery, DCR, pairing, PKCE, refresh & revo
 			)!;
 			const tokenRes = await fetch(`${base}/oauth/token`, {
 				method: "POST",
-				headers: { "Content-Type": "application/x-www-form-urlencoded" },
+				headers: {
+					"Content-Type": "application/x-www-form-urlencoded",
+					Authorization: `Basic ${Buffer.from(`${encodeURIComponent(client.client_id)}:unused`).toString("base64")}`,
+				},
 				body: new URLSearchParams({
 					grant_type: "authorization_code",
 					code: code2,
-					client_id: client.client_id,
 					redirect_uri: "https://claude.ai/api/mcp/auth_callback",
 					code_verifier: verifier,
 				}),

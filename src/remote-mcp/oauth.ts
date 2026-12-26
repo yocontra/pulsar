@@ -301,17 +301,11 @@ export class RemoteMcpOAuthStore {
 			typeof obj.client_name === "string" && obj.client_name.trim()
 				? obj.client_name.trim().slice(0, 80)
 				: "MCP Client";
-		const method =
-			typeof obj.token_endpoint_auth_method === "string" &&
-			obj.token_endpoint_auth_method.trim()
-				? obj.token_endpoint_auth_method.trim()
-				: "none";
 		const record: OAuthClientRecord = {
 			clientId: `pmcc_${randomBytes(12).toString("hex")}`,
 			clientName,
 			redirectUris,
-			tokenEndpointAuthMethod:
-				method === "client_secret_post" ? method : "none",
+			tokenEndpointAuthMethod: "none",
 			createdAt: Date.now(),
 		};
 		const existing = this.readList<OAuthClientRecord>(CLIENTS_KEY);
