@@ -198,3 +198,50 @@ test("HTTP detail/pages enforce auth and no-store", () =>
 			},
 		);
 	}));
+
+test("hosted details validate URLs and follow-up flags for claude-managed", () => {
+	const src = {
+		provider: "claude-managed" as const,
+		id: "ses_1",
+		machineId: "home",
+	};
+	const cleaned = cleanHostedDetail(src, {
+		...src,
+		state: "ready",
+		detail: {
+			kind: "task",
+			task: {
+				id: "ses_1",
+				title: "T",
+				status: "idle",
+				canFollowUp: true,
+				context: "agent_1",
+				url: null,
+				updatedAt: null,
+			},
+		},
+	});
+	expect(cleaned.state).toBe("ready");
+	if (cleaned.state === "ready" && cleaned.detail.kind === "task") {
+		expect(cleaned.detail.task.url).toBeNull();
+		expect(cleaned.detail.task.canFollowUp).toBe(true);
+	}
+	const bad = cleanHostedDetail(src, {
+		...src,
+		state: "ready",
+		detail: {
+			kind: "task",
+			task: {
+				id: "ses_1",
+				title: "T",
+				status: "idle",
+				context: null,
+				url: "https://api.anthropic.com/v1/sessions/ses_1",
+				updatedAt: null,
+			},
+		},
+	});
+	if (bad.state === "ready" && bad.detail.kind === "task") {
+		expect(bad.detail.task.url).toBeNull();
+	}
+});

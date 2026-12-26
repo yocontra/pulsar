@@ -3,8 +3,10 @@ import { DaemonLock } from "./daemon-lock.ts";
 import { poolConfigPath } from "./federation/config.ts";
 import {
 	type RemoteConfig,
+	type RemoteMcpConfig,
 	readSettingsAsync,
 	remoteConfig,
+	remoteMcpConfig,
 } from "./net/config.ts";
 
 export { DaemonLock };
@@ -27,6 +29,7 @@ export interface DaemonOptions {
 	machine?: string;
 	lock?: DaemonLock;
 	remote?: RemoteConfig;
+	remoteMcp?: RemoteMcpConfig;
 	approvals?: ServiceOptions["approvals"];
 	delivery?: ServiceOptions["delivery"];
 	presence?: ServiceOptions["presence"];
@@ -49,6 +52,11 @@ export class Daemon {
 	private readonly transport: SocketTransport;
 	private remote: RemoteConfig;
 	private readonly remoteGiven: boolean;
+	private remoteMcp: RemoteMcpConfig;
+	private readonly remoteMcpGiven: boolean;
+	private remoteMcpServer:
+		| import("./transport/remote-mcp.ts").RemoteMcpTransport
+		| null = null;
 	private http: RemoteApp | null = null;
 	private httpStarting: Promise<void> | null = null;
 	private readonly startRemoteFn: NonNullable<DaemonOptions["startRemote"]>;
@@ -102,6 +110,8 @@ export class Daemon {
 		this.service.registry.discoverySocket = this.transport.path;
 		this.remote = opts.remote ?? { mode: "off" };
 		this.remoteGiven = opts.remote !== undefined;
+		this.remoteMcp = opts.remoteMcp ?? { enabled: false, port: 7338 };
+		this.remoteMcpGiven = opts.remoteMcp !== undefined;
 		this.serviceMode = opts.serviceMode ?? false;
 		this.startRemoteFn =
 			opts.startRemote ??
@@ -112,8 +122,12 @@ export class Daemon {
 
 	async start(): Promise<boolean> {
 		await this.store.secure();
-		if (!this.remoteGiven)
-			this.remote = remoteConfig(process.env, await readSettingsAsync());
+		if (!this.remoteGiven || !this.remoteMcpGiven) {
+			const settings = await readSettingsAsync();
+			if (!this.remoteGiven) this.remote = remoteConfig(process.env, settings);
+			if (!this.remoteMcpGiven)
+				this.remoteMcp = remoteMcpConfig(process.env, settings);
+		}
 		if (this.transport.path === socketPath()) await checkedSocketPath();
 		else await ensureDir(dirname(this.transport.path));
 		if (!(await this.lock.owns()) && !(await this.lock.acquire())) return false;
@@ -144,7 +158,33 @@ export class Daemon {
 		this.started = true;
 		this.service.start();
 		if (this.remote.mode !== "off") this.serveApp();
+		if (this.remoteMcp.enabled) await this.serveRemoteMcp();
 		return true;
+	}
+
+	private async serveRemoteMcp(): Promise<void> {
+		if (this.stopping || !this.remoteMcp.enabled || this.remoteMcpServer)
+			return;
+		try {
+			const { RemoteMcpTransport } = await import("./transport/remote-mcp.ts");
+			const server = new RemoteMcpTransport(this.service, {
+				port: this.remoteMcp.port,
+				...(this.remoteMcp.publicUrl
+					? { publicUrl: this.remoteMcp.publicUrl }
+					: {}),
+			});
+			await server.listen();
+			if (this.stopping) {
+				await server.close();
+				return;
+			}
+			this.remoteMcpServer = server;
+			this.service.onRemoteMcpRevoke = (tokenId) =>
+				server.revokeTokenSessions(tokenId);
+			daemonLog(`remote-mcp at ${server.url}`);
+		} catch (e) {
+			daemonLog(`remote-mcp not started: ${(e as Error).message}`);
+		}
 	}
 
 	private appStarting(): boolean {
@@ -242,6 +282,9 @@ export class Daemon {
 		await this.httpStarting;
 		await this.http?.close();
 		this.http = null;
+		this.service.onRemoteMcpRevoke = () => {};
+		await this.remoteMcpServer?.close();
+		this.remoteMcpServer = null;
 		if (opts.orphaned) this.transport.abandon();
 		else if (this.started) await this.transport.close();
 		try {

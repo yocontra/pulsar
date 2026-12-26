@@ -1,7 +1,11 @@
 import { stripVTControlCharacters } from "node:util";
 import { viewHosted } from "./providers.ts";
-import type { HostedProvider, HostedTaskDetail } from "./wire.ts";
-import { hostedTaskDetail } from "./wire.ts";
+import {
+	type HostedProvider,
+	type HostedTaskDetail,
+	hostedTaskDetail,
+	supportsFollowUp,
+} from "./wire.ts";
 
 interface Source {
 	provider: HostedProvider;
@@ -81,8 +85,9 @@ export function cleanHostedDetail(
 			kind: "task",
 			task: {
 				...task,
-				canFollowUp:
-					source.provider === "cursor" ? task.canFollowUp : undefined,
+				canFollowUp: supportsFollowUp(source.provider)
+					? task.canFollowUp
+					: undefined,
 				title: clean(task.title) || task.id,
 				status: clean(task.status) || "Unknown",
 				context: task.context ? clean(task.context) || null : null,

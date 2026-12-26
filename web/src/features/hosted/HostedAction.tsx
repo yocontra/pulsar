@@ -94,6 +94,8 @@ export function HostedAction({
 		const fields = new FormData(form);
 		const ref = String(fields.get("ref") ?? "").trim();
 		const context = String(fields.get("context") ?? "").trim();
+		const agent = String(fields.get("agent") ?? "").trim();
+		const environment = String(fields.get("environment") ?? "").trim();
 		const prompt = String(fields.get("prompt") ?? "").trim();
 		if (!submission && !prompt) {
 			setError("Enter a task prompt.");
@@ -103,18 +105,24 @@ export function HostedAction({
 		const params: HostedWrite =
 			submission?.params ??
 			(id
-				? { ...base, provider: "cursor", action: "follow-up", id }
+				? provider === "cursor" || provider === "claude-managed"
+					? { ...base, provider, action: "follow-up", id }
+					: (() => {
+							throw new Error("Provider does not support follow-up");
+						})()
 				: provider === "codex"
 					? { ...base, provider, action: "create", environment: context, ref }
 					: provider === "cursor"
 						? { ...base, provider, action: "create", repo: context, ref }
-						: {
-								...base,
-								provider,
-								action: "create",
-								repo: context,
-								...(ref ? { ref } : {}),
-							});
+						: provider === "copilot"
+							? {
+									...base,
+									provider,
+									action: "create",
+									repo: context,
+									...(ref ? { ref } : {}),
+								}
+							: { ...base, provider, action: "create", agent, environment });
 		const machine = submission?.machine ?? String(fields.get("machine") ?? "");
 		if (
 			!machine ||
@@ -243,25 +251,43 @@ export function HostedAction({
 							))}
 						</Select>
 					</label>
-					{!id && (
+					{!id &&
+						(provider === "copilot" ||
+							provider === "cursor" ||
+							provider === "codex") && (
+							<>
+								<label className={FIELD_CLS}>
+									{provider === "codex"
+										? "Codex environment"
+										: "GitHub repository"}
+									<input
+										name="context"
+										placeholder={
+											provider === "codex"
+												? "Paste the ID from Codex settings"
+												: "owner/repository"
+										}
+										required
+									/>
+								</label>
+								<label className={FIELD_CLS}>
+									{provider === "copilot" ? "Branch (optional)" : "Branch"}
+									<input
+										name="ref"
+										required={provider === "codex" || provider === "cursor"}
+									/>
+								</label>
+							</>
+						)}
+					{!id && provider === "claude-managed" && (
 						<>
 							<label className={FIELD_CLS}>
-								{provider === "codex"
-									? "Codex environment"
-									: "GitHub repository"}
-								<input
-									name="context"
-									placeholder={
-										provider === "codex"
-											? "Paste the ID from Codex settings"
-											: "owner/repository"
-									}
-									required
-								/>
+								Agent ID
+								<input name="agent" placeholder="agent_..." required />
 							</label>
 							<label className={FIELD_CLS}>
-								{provider === "copilot" ? "Branch (optional)" : "Branch"}
-								<input name="ref" required={provider !== "copilot"} />
+								Environment ID
+								<input name="environment" placeholder="env_..." required />
 							</label>
 						</>
 					)}

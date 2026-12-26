@@ -179,7 +179,7 @@ interface Request {
 	params?: Record<string, unknown>;
 }
 
-class RpcFailure extends Error {
+export class RpcFailure extends Error {
 	readonly code: number;
 	constructor(code: number, message: string) {
 		super(message);
@@ -209,7 +209,7 @@ const CLI_CLIENTS = /^omp\b/;
 
 const MAX_LINE = 10 * 1024 * 1024;
 
-export class McpStdioServer {
+export class McpCore {
 	private readonly tools = new Map<string, Tool>();
 	private readonly resources = new Map<string, Resource>();
 	private logLevel: LogLevel | null = null;
@@ -226,126 +226,26 @@ export class McpStdioServer {
 		this.tools.set(t.name, t);
 	}
 
+	getTool(name: string): Tool | undefined {
+		return this.tools.get(name);
+	}
+
+	deleteTool(name: string): boolean {
+		return this.tools.delete(name);
+	}
+
 	resource(r: Resource) {
 		this.resources.set(r.uri, r);
 	}
 
-	listen(input: NodeJS.ReadableStream = process.stdin) {
-		let parts: string[] = [];
-		let pending = 0;
-		let overflow = false;
-		let framing: "unknown" | "newline" | "rejected" = "unknown";
-		input.setEncoding("utf8");
-		input.on("data", (chunk: string) => {
-			if (framing === "rejected") return;
-			let start = 0;
-			let nl = chunk.indexOf("\n");
-			while (nl !== -1) {
-				const tail = chunk.slice(start, nl);
-				if (!overflow && pending + tail.length <= MAX_LINE) {
-					const line = parts.length ? parts.join("") + tail : tail;
-					if (line.trim()) {
-						if (
-							framing === "unknown" &&
-							/^Content-Length:\s*\d+\s*$/i.test(line)
-						) {
-							framing = "rejected";
-							this.send({
-								jsonrpc: "2.0",
-								id: null,
-								error: {
-									code: -32700,
-									message: "MCP stdio requires newline-delimited JSON.",
-								},
-							});
-							return;
-						}
-						framing = "newline";
-						this.onLine(line);
-					}
-				}
-				parts = [];
-				pending = 0;
-				overflow = false;
-				start = nl + 1;
-				nl = chunk.indexOf("\n", start);
-			}
-			if (start < chunk.length && !overflow) {
-				pending += chunk.length - start;
-				if (pending > MAX_LINE) {
-					overflow = true;
-					parts = [];
-				} else parts.push(start ? chunk.slice(start) : chunk);
-			}
-		});
-	}
-
-	private send(message: unknown) {
-		process.stdout.write(`${JSON.stringify(message)}\n`);
-	}
-
-	notify(method: string, params: Record<string, unknown>) {
-		this.send({ jsonrpc: "2.0", method, params });
-	}
-
-	sendResourceUpdated(uri: string) {
-		this.notify("notifications/resources/updated", { uri });
-	}
-
-	sendLog(level: LogLevel, logger: string, data: string) {
-		if (
-			this.logLevel &&
-			LOG_LEVELS.indexOf(level) < LOG_LEVELS.indexOf(this.logLevel)
-		)
-			return;
-		this.notify("notifications/message", { level, logger, data });
-	}
-
-	private readonly inFlight = new Map<Id, { cancelled: boolean }>();
-
-	private onLine(line: string) {
-		let msg: Request;
-		try {
-			msg = JSON.parse(line) as Request;
-		} catch {
-			return;
-		}
-		if (
-			!msg ||
-			typeof msg !== "object" ||
-			Array.isArray(msg) ||
-			msg.jsonrpc !== "2.0" ||
-			typeof msg.method !== "string"
-		)
-			return;
-		const id = msg.id;
-		if (id === undefined) {
-			if (msg.method === "notifications/cancelled") {
-				const target = this.inFlight.get(msg.params?.requestId as Id);
-				if (target) target.cancelled = true;
-			}
-			return;
-		}
-		if (typeof id !== "string" && typeof id !== "number") return;
-		const state = { cancelled: false };
-		this.inFlight.set(id, state);
-		const reply = (body: { result: unknown } | { error: unknown }) => {
-			if (this.inFlight.get(id) === state) this.inFlight.delete(id);
-			if (!state.cancelled) this.send({ jsonrpc: "2.0", id, ...body });
-		};
-		this.handle(msg.method, msg.params ?? {}).then(
-			(result) => reply({ result }),
-			(e: unknown) =>
-				reply({
-					error: {
-						code: e instanceof RpcFailure ? e.code : -32603,
-						message: (e as Error).message,
-					},
-				}),
+	protected shouldLog(level: LogLevel): boolean {
+		return (
+			!this.logLevel ||
+			LOG_LEVELS.indexOf(level) >= LOG_LEVELS.indexOf(this.logLevel)
 		);
 	}
 
-	private async handle(
+	async handle(
 		method: string,
 		params: Record<string, unknown>,
 	): Promise<unknown> {
@@ -476,5 +376,118 @@ export class McpStdioServer {
 				isError: true,
 			};
 		}
+	}
+}
+
+export class McpStdioServer extends McpCore {
+	listen(input: NodeJS.ReadableStream = process.stdin) {
+		let parts: string[] = [];
+		let pending = 0;
+		let overflow = false;
+		let framing: "unknown" | "newline" | "rejected" = "unknown";
+		input.setEncoding("utf8");
+		input.on("data", (chunk: string) => {
+			if (framing === "rejected") return;
+			let start = 0;
+			let nl = chunk.indexOf("\n");
+			while (nl !== -1) {
+				const tail = chunk.slice(start, nl);
+				if (!overflow && pending + tail.length <= MAX_LINE) {
+					const line = parts.length ? parts.join("") + tail : tail;
+					if (line.trim()) {
+						if (
+							framing === "unknown" &&
+							/^Content-Length:\s*\d+\s*$/i.test(line)
+						) {
+							framing = "rejected";
+							this.send({
+								jsonrpc: "2.0",
+								id: null,
+								error: {
+									code: -32700,
+									message: "MCP stdio requires newline-delimited JSON.",
+								},
+							});
+							return;
+						}
+						framing = "newline";
+						this.onLine(line);
+					}
+				}
+				parts = [];
+				pending = 0;
+				overflow = false;
+				start = nl + 1;
+				nl = chunk.indexOf("\n", start);
+			}
+			if (start < chunk.length && !overflow) {
+				pending += chunk.length - start;
+				if (pending > MAX_LINE) {
+					overflow = true;
+					parts = [];
+				} else parts.push(start ? chunk.slice(start) : chunk);
+			}
+		});
+	}
+
+	private send(message: unknown) {
+		process.stdout.write(`${JSON.stringify(message)}\n`);
+	}
+
+	notify(method: string, params: Record<string, unknown>) {
+		this.send({ jsonrpc: "2.0", method, params });
+	}
+
+	sendResourceUpdated(uri: string) {
+		this.notify("notifications/resources/updated", { uri });
+	}
+
+	sendLog(level: LogLevel, logger: string, data: string) {
+		if (!this.shouldLog(level)) return;
+		this.notify("notifications/message", { level, logger, data });
+	}
+
+	private readonly inFlight = new Map<Id, { cancelled: boolean }>();
+
+	private onLine(line: string) {
+		let msg: Request;
+		try {
+			msg = JSON.parse(line) as Request;
+		} catch {
+			return;
+		}
+		if (
+			!msg ||
+			typeof msg !== "object" ||
+			Array.isArray(msg) ||
+			msg.jsonrpc !== "2.0" ||
+			typeof msg.method !== "string"
+		)
+			return;
+		const id = msg.id;
+		if (id === undefined) {
+			if (msg.method === "notifications/cancelled") {
+				const target = this.inFlight.get(msg.params?.requestId as Id);
+				if (target) target.cancelled = true;
+			}
+			return;
+		}
+		if (typeof id !== "string" && typeof id !== "number") return;
+		const state = { cancelled: false };
+		this.inFlight.set(id, state);
+		const reply = (body: { result: unknown } | { error: unknown }) => {
+			if (this.inFlight.get(id) === state) this.inFlight.delete(id);
+			if (!state.cancelled) this.send({ jsonrpc: "2.0", id, ...body });
+		};
+		this.handle(msg.method, msg.params ?? {}).then(
+			(result) => reply({ result }),
+			(e: unknown) =>
+				reply({
+					error: {
+						code: e instanceof RpcFailure ? e.code : -32603,
+						message: (e as Error).message,
+					},
+				}),
+		);
 	}
 }

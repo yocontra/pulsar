@@ -114,6 +114,10 @@ const SOCKET_LOCAL_OPS = [
 	"workflows.run",
 	"guardrails.add",
 	"guardrails.remove",
+	"remote_mcp.list",
+	"remote_mcp.create",
+	"remote_mcp.pair",
+	"remote_mcp.revoke",
 ] as const;
 
 export const OPS = [
@@ -202,6 +206,8 @@ export function authorize(principal: Principal, op: Op, target?: string) {
 			`only the human operator may call ${op}, from the app after Prove Human`,
 		);
 	if (op === "sensitive.open" && principal.kind !== "terminal")
+		fail("forbidden", "Use an operator terminal");
+	if (op.startsWith("remote_mcp.") && principal.kind !== "terminal")
 		fail("forbidden", "Use an operator terminal");
 	if (op === "hosted" && principal.kind !== "human")
 		fail("forbidden", "only the pool operator can read hosted tasks");

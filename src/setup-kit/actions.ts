@@ -11,7 +11,16 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { editJson, getPath, readJsonc, tilde, tryCli } from "./files.ts";
+import {
+	editJson,
+	getPath,
+	readJsonc,
+	removeTomlSection,
+	tilde,
+	tomlSection,
+	tryCli,
+	writeTomlSection,
+} from "./files.ts";
 import { dirFingerprint } from "./fingerprint.ts";
 import { removeShim } from "./shim.ts";
 
@@ -45,7 +54,8 @@ export type Undo =
 			group?: string;
 			matcher?: string;
 	  }
-	| { type: "shim"; path: string };
+	| { type: "shim"; path: string }
+	| { type: "toml-section"; file: string; section: string };
 
 const profileKeys = {
 	claude: ["CLAUDE_CONFIG_DIR"],
@@ -109,6 +119,29 @@ export function jsonAction(
 		apply: () => editJson(file, path, value),
 		undo: { type: "json", file, path },
 		check: () => isDeepStrictEqual(getPath(readJsonc(file, true), path), value),
+	};
+}
+
+export function tomlSectionAction(
+	client: string,
+	file: string,
+	section: string,
+	entries: Record<string, string>,
+	describe = `set [${section}] in ${tilde(file)}`,
+	kind: ActionKind = "mcp",
+): Action {
+	return {
+		client,
+		kind,
+		describe,
+		apply: () => writeTomlSection(file, section, entries),
+		undo: { type: "toml-section", file, section },
+		check: () => {
+			const current = tomlSection(file, section);
+			return (
+				!!current && Object.entries(entries).every(([k, v]) => current[k] === v)
+			);
+		},
 	};
 }
 
@@ -489,6 +522,9 @@ export function undoAction(undo: Undo) {
 			return;
 		case "shim":
 			removeShim(undo.path);
+			return;
+		case "toml-section":
+			removeTomlSection(undo.file, undo.section);
 			return;
 	}
 }

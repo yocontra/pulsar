@@ -58,6 +58,8 @@ import { type TailnetStatus, TailscaleTailnet } from "../net/tailnet.ts";
 import { inspectRoot, stateDir } from "../paths.ts";
 import { nativeProvider, type PresenceProvider } from "../presence/native.ts";
 import { pidAlive } from "../processes.ts";
+import { RemoteMcpOAuthStore } from "../remote-mcp/oauth.ts";
+import { RemoteMcpTokenStore } from "../remote-mcp/tokens.ts";
 import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { isAutoTag } from "../tags.ts";
@@ -442,6 +444,9 @@ export class PulsarService {
 	>();
 	readonly ompReads = new WeakMap<Agent, Promise<void>>();
 	readonly hosted = new HostedCatalog();
+	readonly remoteMcpTokens: RemoteMcpTokenStore;
+	readonly remoteMcpOAuth: RemoteMcpOAuthStore;
+	onRemoteMcpRevoke: (tokenId: string) => void = () => {};
 	readonly diagnostics: { local: LocalDiagnosticsRunner };
 	readonly clientErrors = new ClientErrors();
 	private readonly usageOpts: ServiceOptions["usage"];
@@ -484,6 +489,8 @@ export class PulsarService {
 
 	constructor(opts: ServiceOptions) {
 		this.store = opts.store;
+		this.remoteMcpTokens = new RemoteMcpTokenStore(this.store);
+		this.remoteMcpOAuth = new RemoteMcpOAuthStore(this.store);
 		this.checkpoints = new CheckpointService(this.store);
 		this.sharing = new SessionSharing(this.store);
 		this.scan = opts.scan ?? true;
@@ -2722,6 +2729,22 @@ const HOOK_METHODS = new Set([
 	"claude.subagent.confirm",
 ]);
 
+function remoteMcpTokenInput(p: Record<string, unknown>) {
+	return {
+		name: String(p.name ?? ""),
+		...(typeof p.harness === "string" ? { harness: p.harness } : {}),
+		...(Array.isArray(p.tags)
+			? { tags: p.tags.filter((t): t is string => typeof t === "string") }
+			: {}),
+		allowManage: p.allowManage === true,
+		allowInspectFiles: p.allowInspectFiles === true,
+		...(typeof p.webhookUrl === "string" ? { webhookUrl: p.webhookUrl } : {}),
+		...(typeof p.webhookSecret === "string"
+			? { webhookSecret: p.webhookSecret }
+			: {}),
+	};
+}
+
 const RPC_HANDLERS: Record<string, RpcHandler> = {
 	status: (s, _c, _p, { callerId }) => {
 		const { registry } = s;
@@ -3086,6 +3109,28 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			pid: Number(p.pid) || undefined,
 		});
 		return { confirmed: true };
+	},
+	"remote_mcp.list": (s, c) => {
+		if (c.principal.kind !== "terminal")
+			fail("forbidden", "Use an operator terminal");
+		return { tokens: s.remoteMcpTokens.list() };
+	},
+	"remote_mcp.create": (s, c, p) => {
+		if (c.principal.kind !== "terminal")
+			fail("forbidden", "Use an operator terminal");
+		return s.remoteMcpTokens.create(remoteMcpTokenInput(p));
+	},
+	"remote_mcp.pair": (s, c, p) => {
+		if (c.principal.kind !== "terminal")
+			fail("forbidden", "Use an operator terminal");
+		return s.remoteMcpOAuth.createPairing(remoteMcpTokenInput(p));
+	},
+	"remote_mcp.revoke": (s, c, p) => {
+		if (c.principal.kind !== "terminal")
+			fail("forbidden", "Use an operator terminal");
+		const revokedId = s.remoteMcpTokens.revoke(String(p.idOrName ?? ""));
+		if (revokedId) s.onRemoteMcpRevoke(revokedId);
+		return { revoked: revokedId };
 	},
 	"presence.word": (s, c, p) =>
 		s.presence.word(c, String(p.ticket ?? ""), String(p.word ?? "")),

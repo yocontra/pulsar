@@ -7,6 +7,7 @@ import { type AppStatus, PROTOCOL_VERSION } from "../types.ts";
 import { type TailscaleSelf, tailscaleSelf } from "./identity.ts";
 
 export const DEFAULT_PORT = 7337;
+export const DEFAULT_REMOTE_MCP_PORT = 7338;
 const DAEMON_URL_TIMEOUT_MS = 3_000;
 
 export type RemoteConfig =
@@ -14,10 +15,17 @@ export type RemoteConfig =
 	| { mode: "dev"; login: string; port: number }
 	| { mode: "tailscale"; port: number };
 
+export interface RemoteMcpConfig {
+	enabled: boolean;
+	port: number;
+	publicUrl?: string;
+}
+
 export interface Settings {
 	remote?: boolean;
 	tls?: { cert: string; key: string; ca?: string };
 	rpId?: string;
+	remoteMcp?: { enabled?: boolean; port?: number; publicUrl?: string };
 }
 
 export function tlsSetting(
@@ -93,6 +101,33 @@ export function remoteConfig(
 				? false
 				: settings.remote === true;
 	return on ? { mode: "tailscale", port: envPort(env) } : { mode: "off" };
+}
+
+export function remoteMcpConfig(
+	env: NodeJS.ProcessEnv = process.env,
+	settings: Settings = readSettings(),
+): RemoteMcpConfig {
+	const flag = env.PULSAR_REMOTE_MCP?.trim().toLowerCase();
+	const enabled =
+		flag === "1" || flag === "true" || flag === "on"
+			? true
+			: flag === "0" || flag === "false" || flag === "off"
+				? false
+				: settings.remoteMcp?.enabled === true;
+	const envPortRaw = Number(env.PULSAR_REMOTE_MCP_PORT);
+	const settingPort = settings.remoteMcp?.port;
+	const port =
+		Number.isInteger(envPortRaw) && envPortRaw > 0 && envPortRaw < 65536
+			? envPortRaw
+			: typeof settingPort === "number" &&
+					Number.isInteger(settingPort) &&
+					settingPort > 0 &&
+					settingPort < 65536
+				? settingPort
+				: DEFAULT_REMOTE_MCP_PORT;
+	const envPublicUrl = env.PULSAR_REMOTE_MCP_PUBLIC_URL?.trim();
+	const publicUrl = envPublicUrl || settings.remoteMcp?.publicUrl || undefined;
+	return { enabled, port, ...(publicUrl ? { publicUrl } : {}) };
 }
 
 export function meshIsOn(): boolean {

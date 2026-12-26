@@ -5,6 +5,7 @@ import {
 import {
 	type HostedMachine,
 	type HostedPage,
+	type HostedPageProvider,
 	type HostedProvider,
 	hostedObservations,
 	hostedPage,
@@ -59,7 +60,7 @@ export class RemoteHosted {
 			provider,
 			machine,
 			cursor,
-		}: { provider: "codex" | "cursor"; machine: string; cursor: string },
+		}: { provider: HostedPageProvider; machine: string; cursor: string },
 		as: Principal,
 	): Promise<HostedPage> {
 		if (this.linked(machine)) {

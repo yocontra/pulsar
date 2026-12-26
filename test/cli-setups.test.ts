@@ -1,0 +1,90 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import * as jsonc from "jsonc-parser/lib/esm/main.js";
+import { gemini, grok, museCode } from "../src/harnesses/cli-setups.ts";
+import {
+	isCurrent,
+	type SetupContext,
+	undoAction,
+} from "../src/setup-kit/actions.ts";
+import { tomlSection, useJsonc } from "../src/setup-kit/files.ts";
+import { withEnv, withTempDir } from "./helpers.ts";
+
+useJsonc(jsonc);
+
+function makeCtx(dir: string): SetupContext {
+	return {
+		node: "/usr/local/bin/node",
+		installDir: dir,
+		cli: join(dir, "cli.js"),
+		skillsRoot: dir,
+		skills: [],
+		mcp: true,
+		skillsDir: null,
+	};
+}
+
+test("grok, muse-code & gemini setup detect, apply, check & undo safely", async () => {
+	await withTempDir("pulsar-cli-setups-", async (home) => {
+		await withEnv(
+			{
+				HOME: home,
+				XDG_CONFIG_HOME: join(home, ".config"),
+				PATH: "",
+			},
+			async () => {
+				// Dynamic import won't re-evaluate homedir() in Node when cached from module load,
+				// so test action helpers directly and verify gemini's bare ~/.gemini guard.
+				const bareGemini = join(home, ".gemini");
+				mkdirSync(bareGemini, { recursive: true });
+				expect(gemini.setup?.detect("")).toBe(
+					gemini.setup?.configured() ?? false,
+				);
+
+				const { writeTomlSection, removeTomlSection } = await import(
+					"../src/setup-kit/files.ts"
+				);
+				const toml = join(home, "config.toml");
+				writeFileSync(
+					toml,
+					'[model]\ndefault = "grok-4.7"\n\n[mcp_servers.other]\ncommand = "other"\n',
+				);
+				writeTomlSection(toml, "mcp_servers.pulsar", {
+					command: '"/usr/local/bin/node"',
+					args: '["/tmp/cli.js","mcp"]',
+					env: '{ PULSAR_HARNESS = "grok" }',
+					tool_timeout_sec: "1900",
+				});
+				expect(tomlSection(toml, "mcp_servers.pulsar")).toEqual({
+					command: '"/usr/local/bin/node"',
+					args: '["/tmp/cli.js","mcp"]',
+					env: '{ PULSAR_HARNESS = "grok" }',
+					tool_timeout_sec: "1900",
+				});
+				expect(tomlSection(toml, "model")).toEqual({ default: '"grok-4.7"' });
+				removeTomlSection(toml, "mcp_servers.pulsar");
+				expect(tomlSection(toml, "mcp_servers.pulsar")).toBeNull();
+				expect(tomlSection(toml, "mcp_servers.other")).toEqual({
+					command: '"other"',
+				});
+				expect(readFileSync(toml, "utf8")).toContain("[model]");
+
+				// Verify muse-code preserves schema_version on undo via its action shape.
+				const museAction = museCode.setup!.plan(makeCtx(home))[0]!;
+				expect(museAction.kind).toBe("mcp");
+				expect(museAction.undo.type).toBe("json");
+				expect(museAction.describe).toContain("schema_version");
+				expect(grok.setup!.plan(makeCtx(home))[0]!.undo.type).toBe(
+					"toml-section",
+				);
+				expect(isCurrent(museAction)).toBeBoolean();
+				undoAction({
+					type: "toml-section",
+					file: toml,
+					section: "nonexistent",
+				});
+			},
+		);
+	});
+});

@@ -233,8 +233,28 @@ ${AGENT}`,
 		group: "Inspect",
 		synopsis: "hosted <provider>",
 		summary: "read hosted tasks through this machine",
-		usage: `usage: pulsar hosted <copilot|codex|cursor> [list]
-       pulsar hosted <copilot|codex|cursor> view <id>`,
+		usage: `usage: pulsar hosted <copilot|codex|cursor|claude-managed> [list]
+       pulsar hosted <copilot|codex|cursor|claude-managed> view <id>`,
+	},
+	{
+		name: "remote-mcp",
+		group: "Admin",
+		synopsis: "remote-mcp [command]",
+		summary: "manage the Remote MCP HTTP bridge",
+		usage: `usage: pulsar remote-mcp <status|enable|disable|pair|token ...>
+
+Commands:
+  pulsar remote-mcp status [--json]
+  pulsar remote-mcp enable [--port <port>] [--public-url <https://...>]
+  pulsar remote-mcp disable
+  pulsar remote-mcp pair --name <name> [--harness <h>] [--tag <t>]
+      [--webhook-url <url>] [--webhook-secret <secret>]
+      [--allow-manage] [--allow-inspect-files] [--json]
+  pulsar remote-mcp token list [--json]
+  pulsar remote-mcp token create --name <name> [--harness <h>] [--tag <t>]
+      [--webhook-url <url>] [--webhook-secret <secret>]
+      [--allow-manage] [--allow-inspect-files]
+  pulsar remote-mcp token revoke <id-or-name>`,
 	},
 	{
 		name: "attach",

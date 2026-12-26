@@ -2,6 +2,7 @@ import type { PoolDiagnostics } from "../diagnostics/pool.ts";
 import type {
 	HostedMachine,
 	HostedPage,
+	HostedPageProvider,
 	HostedProvider,
 	HostedTaskDetail,
 } from "../hosted/wire.ts";
@@ -287,7 +288,7 @@ export interface RemoteHostedPort {
 		as: Principal,
 	): Promise<HostedTaskDetail>;
 	older?(
-		q: { provider: "codex" | "cursor"; machine: string; cursor: string },
+		q: { provider: HostedPageProvider; machine: string; cursor: string },
 		as: Principal,
 	): Promise<HostedPage>;
 }

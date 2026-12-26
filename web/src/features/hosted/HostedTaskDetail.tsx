@@ -10,7 +10,7 @@ import { queryClient } from "../../data/hooks.ts";
 import { Select } from "../../ds/index.ts";
 import { Btn } from "../../ds/ui/kit.tsx";
 import { HostedAction, HostedNote, OpenTaskLink } from "./HostedAction.tsx";
-import { taskUrl } from "./providers.ts";
+import { providers, taskUrl } from "./providers.ts";
 
 const BOX_CLS =
 	"max-w-full m-0 p-(--ds-space-3) border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[var(--ds-text)]";
@@ -152,7 +152,7 @@ export function HostedTaskDetail({
 						)}
 					</div>
 				))}
-			{provider === "cursor" && (
+			{providers[provider].canFollowUp && (
 				<HostedAction
 					provider={provider}
 					id={id}
@@ -164,7 +164,7 @@ export function HostedTaskDetail({
 					onRejected={() => void query.refetch()}
 					unavailable={
 						ready && !followUp
-							? "Follow-up is available after an active task’s current run finishes."
+							? "Follow-up is not currently available for this task."
 							: undefined
 					}
 				/>
