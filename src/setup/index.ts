@@ -149,6 +149,7 @@ const UNDO_DESC: {
 	dir: (u) => `remove ${tilde(u.path)}`,
 	hook: (u) => `the ${u.event} hook in ${tilde(u.file)}`,
 	shim: (u) => `remove the \`pulsar\` command (${tilde(u.path)})`,
+	"toml-section": (u) => `remove [${u.section}] from ${tilde(u.file)}`,
 };
 
 const describeUndo = (u: Undo) => (UNDO_DESC[u.type] as (u: Undo) => string)(u);

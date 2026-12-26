@@ -16,6 +16,7 @@ const custom: readonly HarnessUi[] = [
 	antigravity,
 	claude,
 	codex,
+	gemini,
 	omp,
 	pi,
 	opencode,
@@ -30,7 +31,7 @@ export const HARNESS_UI: readonly HarnessUi[] = HARNESSES.map((h) => ({
 	...custom.find((ui) => ui.id === h.id),
 }));
 
-const byId = new Map([...HARNESS_UI, gemini].map((h) => [h.id, h]));
+const byId = new Map(HARNESS_UI.map((h) => [h.id, h]));
 
 export function harnessUi(id: string | null | undefined): HarnessUi {
 	return (id && byId.get(id)) || { id: id ?? "unknown" };

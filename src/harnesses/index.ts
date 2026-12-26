@@ -11,6 +11,7 @@ import type { Agent } from "../types.ts";
 import { antigravity } from "./antigravity.ts";
 import { withAntigravityWake } from "./antigravity-setup.ts";
 import { claude } from "./claude.ts";
+import { gemini, grok, museCode } from "./cli-setups.ts";
 import { codex } from "./codex.ts";
 import { identFor } from "./ident.ts";
 import { omp } from "./omp.ts";
@@ -57,7 +58,17 @@ export {
 } from "./ident.ts";
 export type { HarnessDriver } from "./types.ts";
 
-const native = [claude, codex, opencode, pi, omp, antigravity];
+const native = [
+	claude,
+	codex,
+	opencode,
+	pi,
+	omp,
+	antigravity,
+	grok,
+	museCode,
+	gemini,
+];
 /** Editor apps whose one process hosts every chat window. */
 const SHARED_HOSTS = new Set(["cursor", "vscode"]);
 export const DRIVERS: HarnessDriver[] = HARNESSES.map((h) => ({

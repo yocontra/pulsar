@@ -1,4 +1,4 @@
-import type { HostedProvider } from "../hosted/wire.ts";
+import type { HostedPageProvider, HostedProvider } from "../hosted/wire.ts";
 import type {
 	Approval,
 	ApprovalDecision,
@@ -291,7 +291,7 @@ export type FedAction =
 			body?: string;
 	  }
 	| { op: "hosted.list"; fresh?: boolean }
-	| { op: "hosted.older"; provider: "codex" | "cursor"; cursor: string }
+	| { op: "hosted.older"; provider: HostedPageProvider; cursor: string }
 	| { op: "hosted.detail"; provider: HostedProvider; id: string }
 	| { op: "usage.rows"; period: UsagePeriod; tz: number }
 	| { op: "usage.agent"; agent: string }

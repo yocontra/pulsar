@@ -116,6 +116,7 @@ The catalog lists the executable Pulsar starts. **Native** means the provider sh
 | `minimax-code` | `code-acp acp` | adapter | [MiniMax Code](https://www.npmjs.com/package/@minimax-ai/code-acp) |
 | `crow-cli` | `crow-cli acp` | native | [Crow CLI](https://github.com/crow-cli/crow-cli) |
 | `muse-code` | `muse acp` | native | [Muse Code](https://github.com/agentclientprotocol/registry/tree/main/muse-code) |
+| `gemini` | `gemini --acp` | native | [Gemini CLI](https://geminicli.com/docs/cli/acp) |
 <!-- acp-catalog:end -->
 
 The Cursor CLI installer provides the `cursor-agent` alias. Kiro uses CLI V3. Sign in with `kiro-cli login`, verify with `kiro-cli whoami`, then run `pulsar acp kiro`. See [sensitive sessions](sensitive.md). For Claude or Codex, install `@agentclientprotocol/claude-agent-acp` or `@agentclientprotocol/codex-acp`. The Codex adapter includes a compatible Codex CLI. For pi or Amp, install the community adapter and put the provider CLI on PATH.

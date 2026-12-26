@@ -257,6 +257,8 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 	hosted: async (r) => {
 		process.exitCode = await (await import("./hosted/cli.ts")).hostedCommand(r);
 	},
+	"remote-mcp": async (r) =>
+		(await import("./cli/remote-mcp.ts")).runRemoteMcpCommand(r),
 	hook: async (r) => (await import("./hook.ts")).runHook(r[0], r.slice(1)),
 	passkeys: async (r) => {
 		process.exitCode = await withOperatorClient((c) => passkeysCommand(c, r));

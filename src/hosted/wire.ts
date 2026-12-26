@@ -1,8 +1,29 @@
 import { z } from "zod";
 
-export const HOSTED_PROVIDERS = ["copilot", "codex", "cursor"] as const;
+export const HOSTED_PROVIDERS = [
+	"copilot",
+	"codex",
+	"cursor",
+	"claude-managed",
+] as const;
 export const hostedProvider = z.enum(HOSTED_PROVIDERS);
 export type HostedProvider = z.infer<typeof hostedProvider>;
+
+export const HOSTED_PAGE_PROVIDERS = [
+	"codex",
+	"cursor",
+	"claude-managed",
+] as const;
+export type HostedPageProvider = (typeof HOSTED_PAGE_PROVIDERS)[number];
+
+export const FOLLOW_UP_PROVIDERS = ["cursor", "claude-managed"] as const;
+export type HostedFollowUpProvider = (typeof FOLLOW_UP_PROVIDERS)[number];
+
+export function supportsFollowUp(
+	provider: HostedProvider,
+): provider is HostedFollowUpProvider {
+	return (FOLLOW_UP_PROVIDERS as readonly string[]).includes(provider);
+}
 
 export const hostedId = z
 	.string()
@@ -26,7 +47,7 @@ export const hostedCursor = z
 	.max(2048)
 	.regex(/^[^\p{Cc}]+$/u);
 export const hostedPageParams = z.strictObject({
-	provider: z.enum(["codex", "cursor"]),
+	provider: z.enum(HOSTED_PAGE_PROVIDERS),
 	machine: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,199}$/),
 	cursor: hostedCursor,
 });
@@ -116,6 +137,21 @@ export const hostedWrite = z.union([
 		action: z.literal("follow-up"),
 		prompt,
 		id: hostedId.regex(/^bc-[0-9a-f-]+$/i),
+	}),
+	z.strictObject({
+		nonce,
+		provider: z.literal("claude-managed"),
+		action: z.literal("create"),
+		prompt,
+		agent: hostedId,
+		environment: hostedId,
+	}),
+	z.strictObject({
+		nonce,
+		provider: z.literal("claude-managed"),
+		action: z.literal("follow-up"),
+		prompt,
+		id: hostedId,
 	}),
 ]);
 export type HostedWrite = z.infer<typeof hostedWrite>;

@@ -40,7 +40,8 @@ export type AcpProviderId =
 	| "cortex-code"
 	| "minimax-code"
 	| "crow-cli"
-	| "muse-code";
+	| "muse-code"
+	| "gemini";
 
 export interface AcpProvider {
 	id: AcpProviderId;
@@ -98,6 +99,7 @@ n|cortex-code|Snowflake Cortex Code|cortex|acp serve|https://docs.snowflake.com/
 a|minimax-code|MiniMax Code|code-acp|acp|https://www.npmjs.com/package/@minimax-ai/code-acp
 n|crow-cli|Crow CLI|crow-cli|acp|G:crow-cli/crow-cli
 n|muse-code|Muse Code|muse|acp|R:muse-code|MUSE_EXPERIMENTAL_ACP=on
+n|gemini|Gemini CLI|gemini|--acp|https://geminicli.com/docs/cli/acp
 `;
 
 export const ACP_PROVIDERS: readonly AcpProvider[] = TABLE.trim()

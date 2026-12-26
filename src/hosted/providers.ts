@@ -80,7 +80,12 @@ async function cliEnvironment(): Promise<NodeJS.ProcessEnv> {
 			? { SSL_CERT_FILE: "/etc/ssl/cert.pem" }
 			: {}),
 	};
-	delete env.CURSOR_API_KEY;
+	for (const name of [
+		"CURSOR_API_KEY",
+		"ANTHROPIC_MANAGED_AGENTS_API_KEY",
+		"ANTHROPIC_API_KEY",
+	])
+		delete env[name];
 	return env;
 }
 
@@ -99,26 +104,35 @@ async function runCli(bin: string, args: string[], stdin?: string) {
 	}
 }
 
-class CursorHttpError extends Error {
+class HostedHttpError extends Error {
+	readonly provider: HostedProvider;
 	readonly status: number;
 
-	constructor(status: number) {
-		super("Cursor request failed");
+	constructor(provider: HostedProvider, status: number) {
+		super(`${provider} request failed`);
+		this.provider = provider;
 		this.status = status;
 	}
 }
 
-const CURSOR_REJECTION_CODES = new Set([400, 401, 403, 404, 409, 422, 429]);
+const HTTP_REJECTION_CODES = new Set([400, 401, 403, 404, 409, 422, 429]);
 
-async function readCursor(
-	path: string,
-	key: string,
-	body?: object,
-	signal = AbortSignal.timeout(TIMEOUT),
+async function readJsonApi(
+	provider: HostedProvider,
+	url: string,
+	{
+		headers,
+		body,
+		signal = AbortSignal.timeout(TIMEOUT),
+	}: {
+		headers: Record<string, string>;
+		body?: object;
+		signal?: AbortSignal;
+	},
 ): Promise<unknown> {
-	const response = await fetch(`https://api.cursor.com/v1/agents${path}`, {
+	const response = await fetch(url, {
 		headers: {
-			Authorization: `Bearer ${key}`,
+			...headers,
 			...(body ? { "Content-Type": "application/json" } : {}),
 		},
 		...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
@@ -127,9 +141,9 @@ async function readCursor(
 	});
 	if (!response.ok) {
 		await response.body?.cancel();
-		throw new CursorHttpError(response.status);
+		throw new HostedHttpError(provider, response.status);
 	}
-	if (!response.body) throw new Error("Cursor response is empty");
+	if (!response.body) return {};
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
 	let bytes = 0;
@@ -139,13 +153,57 @@ async function readCursor(
 			const { done, value } = await reader.read();
 			if (done) break;
 			bytes += value.byteLength;
-			if (bytes > MAX_BODY) throw new Error("Cursor response exceeded limit");
+			if (bytes > MAX_BODY)
+				throw new Error(`${provider} response exceeded limit`);
 			text += decoder.decode(value, { stream: true });
 		}
-		return JSON.parse(text + decoder.decode());
+		const full = text + decoder.decode();
+		return full.trim() ? JSON.parse(full) : {};
 	} finally {
 		await reader.cancel();
 	}
+}
+
+function readCursor(
+	path: string,
+	key: string,
+	body?: object,
+	signal?: AbortSignal,
+): Promise<unknown> {
+	return readJsonApi("cursor", `https://api.cursor.com/v1/agents${path}`, {
+		headers: { Authorization: `Bearer ${key}` },
+		...(body ? { body } : {}),
+		...(signal ? { signal } : {}),
+	});
+}
+
+function rejectionReceipt(error: unknown): HostedWriteReceipt | null {
+	if (
+		error instanceof HostedHttpError &&
+		HTTP_REJECTION_CODES.has(error.status)
+	)
+		return { state: "rejected", status: error.status };
+	return null;
+}
+
+function parseTimestamp(updated: unknown): number | null {
+	if (typeof updated === "number" && Number.isFinite(updated) && updated >= 0) {
+		const ms = updated < 1e12 ? updated * 1000 : updated;
+		return Math.trunc(ms);
+	}
+	if (typeof updated === "string") {
+		const timestamp = Date.parse(updated);
+		return Number.isFinite(timestamp) && timestamp >= 0 ? timestamp : null;
+	}
+	return null;
+}
+
+function claudeManagedHeaders(key: string): Record<string, string> {
+	return {
+		"x-api-key": key,
+		"anthropic-version": "2023-06-01",
+		"anthropic-beta": "managed-agents-2026-04-01",
+	};
 }
 
 function cursorRepository(value: unknown): string | null {
@@ -450,11 +508,8 @@ const providers = {
 								prompt,
 							});
 			} catch (error) {
-				if (
-					error instanceof CursorHttpError &&
-					CURSOR_REJECTION_CODES.has(error.status)
-				)
-					return { state: "rejected", status: error.status };
+				const rejected = rejectionReceipt(error);
+				if (rejected) return rejected;
 				throw error;
 			}
 			const response = object(value);
@@ -475,6 +530,104 @@ const providers = {
 				: null;
 		},
 	}),
+	"claude-managed": register("claude-managed", {
+		credential() {
+			return (
+				process.env.ANTHROPIC_MANAGED_AGENTS_API_KEY?.trim() ||
+				(process.env.PULSAR_CLAUDE_MANAGED === "1"
+					? process.env.ANTHROPIC_API_KEY?.trim()
+					: null) ||
+				null
+			);
+		},
+		list(key, cursor) {
+			const query = new URLSearchParams({
+				limit: "20",
+				...defined({ page: cursor }),
+			});
+			return readJsonApi(
+				"claude-managed",
+				`https://api.anthropic.com/v1/sessions?${query}`,
+				{ headers: claudeManagedHeaders(key) },
+			);
+		},
+		listItems: (value) => object(value)?.data,
+		nextCursor: (value) => object(value)?.next_page,
+		updatedAt: "updated_at",
+		normalize(row, id) {
+			const agentId =
+				typeof row.agent === "string" ? row.agent : object(row.agent)?.id;
+			return {
+				title: str(row.title) ?? id,
+				status: str(row.status, 80) ?? "Unknown",
+				context: str(agentId) ?? str(row.environment_id),
+				url: null,
+			};
+		},
+		async view(key, id) {
+			const row = object(
+				await readJsonApi(
+					"claude-managed",
+					`https://api.anthropic.com/v1/sessions/${encodeURIComponent(id)}`,
+					{ headers: claudeManagedHeaders(key) },
+				),
+			);
+			if (row?.id !== id) return null;
+			const task = normalize(this, row);
+			if (!task) return null;
+			return {
+				...task,
+				canFollowUp: row.status === "idle" || row.status === "running",
+			};
+		},
+		async write(key, write) {
+			try {
+				if (write.action === "follow-up") {
+					await readJsonApi(
+						"claude-managed",
+						`https://api.anthropic.com/v1/sessions/${encodeURIComponent(write.id)}/events`,
+						{
+							headers: claudeManagedHeaders(key),
+							body: {
+								events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: write.prompt }],
+									},
+								],
+							},
+						},
+					);
+					return { state: "accepted", id: write.id };
+				}
+				const value = object(
+					await readJsonApi(
+						"claude-managed",
+						"https://api.anthropic.com/v1/sessions",
+						{
+							headers: claudeManagedHeaders(key),
+							body: {
+								agent: write.agent,
+								environment_id: write.environment,
+								initial_events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: write.prompt }],
+									},
+								],
+							},
+						},
+					),
+				);
+				const id = hostedId.safeParse(value?.id);
+				return id.success ? { state: "accepted", id: id.data } : null;
+			} catch (error) {
+				const rejected = rejectionReceipt(error);
+				if (rejected) return rejected;
+				throw error;
+			}
+		},
+	}),
 } satisfies Record<HostedProvider, Registration>;
 
 function normalize(
@@ -484,11 +637,9 @@ function normalize(
 	const row = object(value);
 	const id = hostedId.safeParse(row?.id);
 	if (!row || !id.success) return null;
-	const updated = row[registration.updatedAt];
-	const timestamp = typeof updated === "string" ? Date.parse(updated) : NaN;
 	return {
 		id: id.data,
-		updatedAt: Number.isFinite(timestamp) && timestamp >= 0 ? timestamp : null,
+		updatedAt: parseTimestamp(row[registration.updatedAt]),
 		...registration.normalize(row, id.data),
 	};
 }

@@ -1,6 +1,6 @@
 import { errStyle } from "../style.ts";
 import { readHosted, viewHosted } from "./providers.ts";
-import { hostedProvider } from "./wire.ts";
+import { HOSTED_PROVIDERS, hostedProvider } from "./wire.ts";
 
 export async function hostedCommand(args: string[]): Promise<number> {
 	const [name, command = "list", id] = args;
@@ -14,7 +14,7 @@ export async function hostedCommand(args: string[]): Promise<number> {
 	) {
 		console.error(
 			errStyle.dim(
-				"Usage: pulsar hosted <copilot|codex|cursor> [list|view <id>]",
+				`Usage: pulsar hosted <${HOSTED_PROVIDERS.join("|")}> [list|view <id>]`,
 			),
 		);
 		return 2;

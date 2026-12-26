@@ -219,3 +219,62 @@ export function setTomlKey(
 	backup(file);
 	writeFileSync(file, lines.join("\n"));
 }
+
+export function writeTomlSection(
+	file: string,
+	section: string,
+	entries: Record<string, string>,
+) {
+	const had = existsSync(file);
+	const lines = had ? readFileSync(file, "utf8").split("\n") : [];
+	const headerText = `[${section}]`;
+	const bodyLines = Object.entries(entries).map(([k, v]) => `${k} = ${v}`);
+	const header = lines.findIndex((l) => l.trim() === headerText);
+	let next: string;
+	if (header !== -1) {
+		let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
+		if (end === -1) end = lines.length;
+		const trailingBlanks: string[] = [];
+		while (end > header + 1 && lines[end - 1]?.trim() === "") {
+			trailingBlanks.unshift(lines[end - 1]!);
+			end--;
+		}
+		const updated = [
+			...lines.slice(0, header),
+			headerText,
+			...bodyLines,
+			...trailingBlanks,
+			...lines.slice(end),
+		];
+		next = updated.join("\n");
+	} else {
+		const trimmed = [...lines];
+		while (trimmed.length && trimmed.at(-1)?.trim() === "") trimmed.pop();
+		if (trimmed.length) trimmed.push("");
+		trimmed.push(headerText, ...bodyLines, "");
+		next = trimmed.join("\n");
+	}
+	if (had && lines.join("\n") === next) return;
+	if (had) backup(file);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, next);
+}
+
+export function removeTomlSection(file: string, section: string) {
+	if (!existsSync(file)) return;
+	const text = readFileSync(file, "utf8");
+	const lines = text.split("\n");
+	const header = lines.findIndex((l) => l.trim() === `[${section}]`);
+	if (header === -1) return;
+	let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
+	if (end === -1) end = lines.length;
+	let start = header;
+	while (start > 0 && lines[start - 1]?.trim() === "" && end < lines.length) {
+		start--;
+	}
+	const updated = [...lines.slice(0, start), ...lines.slice(end)];
+	const next = updated.join("\n").replace(/^\n+/, "");
+	if (text === next) return;
+	backup(file);
+	writeFileSync(file, next);
+}

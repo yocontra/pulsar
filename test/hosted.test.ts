@@ -7,11 +7,13 @@ import {
 	decodeHosted,
 	hostedWriter,
 	readHosted,
+	viewHosted,
 } from "../src/hosted/providers.ts";
-import type {
-	HostedObservation,
-	HostedProvider,
-	HostedWrite,
+import {
+	HOSTED_PROVIDERS,
+	type HostedObservation,
+	type HostedProvider,
+	type HostedWrite,
 } from "../src/hosted/wire.ts";
 import { HostedWrites } from "../src/hosted/writes.ts";
 import type { PoolMachine } from "../src/service/pool.ts";
@@ -205,7 +207,7 @@ test("HostedWrites idempotency, in-flight & catalog invalidation", async () => {
 	await p1;
 	expect([(await catalog.observe())[0]?.tasks, catCalls]).toEqual([
 		tasks,
-		["copilot", "codex", "cursor", "copilot"],
+		[...HOSTED_PROVIDERS, "copilot"],
 	]);
 });
 
@@ -291,5 +293,100 @@ test("CLI copilot adapter & Cursor HTTP origin/409 handling", async () => {
 		globalThis.fetch = origFetch;
 		if (prior === undefined) delete process.env.CURSOR_API_KEY;
 		else process.env.CURSOR_API_KEY = prior;
+	}
+});
+
+test("claude-managed list, view, create, follow-up & explicit opt-in", async () => {
+	const origFetch = globalThis.fetch;
+	const saved = {
+		ANTHROPIC_MANAGED_AGENTS_API_KEY:
+			process.env.ANTHROPIC_MANAGED_AGENTS_API_KEY,
+		ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+		PULSAR_CLAUDE_MANAGED: process.env.PULSAR_CLAUDE_MANAGED,
+	};
+	process.env.ANTHROPIC_MANAGED_AGENTS_API_KEY = "sk-ant-managed";
+	delete process.env.PULSAR_CLAUDE_MANAGED;
+
+	const seen: { url: string; method: string }[] = [];
+	globalThis.fetch = (async (input, init) => {
+		const url = String(input);
+		const method = init?.method ?? "GET";
+		const headers = new Headers(init?.headers);
+		seen.push({ url, method });
+		if (url.startsWith("https://api.anthropic.com/v1/sessions")) {
+			expect(headers.get("anthropic-beta")).toBe("managed-agents-2026-04-01");
+			if (url.endsWith("/events") && method === "POST")
+				return Response.json({ events: [] });
+			if (method === "POST") return Response.json({ id: "ses_1" });
+			if (url.endsWith("/ses_1"))
+				return Response.json({
+					id: "ses_1",
+					title: "Managed run",
+					status: "idle",
+					agent: { id: "agent_1" },
+					environment_id: "env_1",
+					updated_at: "2026-12-01T10:00:00Z",
+				});
+			return Response.json({
+				data: [
+					{
+						id: "ses_1",
+						title: "Managed run",
+						status: "idle",
+						agent: "agent_1",
+						environment_id: "env_1",
+						updated_at: "2026-12-01T10:00:00Z",
+					},
+				],
+				next_page: "next-claude",
+			});
+		}
+		throw new Error(`Unexpected URL: ${url}`);
+	}) as typeof globalThis.fetch;
+
+	try {
+		expect(await readHosted("claude-managed")).toMatchObject({
+			state: "ready",
+			nextCursor: "next-claude",
+			tasks: [{ id: "ses_1", context: "agent_1", url: null }],
+		});
+		expect(
+			await (await hostedWriter("claude-managed"))!({
+				nonce: crypto.randomUUID(),
+				provider: "claude-managed",
+				action: "create",
+				agent: "agent_1",
+				environment: "env_1",
+				prompt: "Start work",
+			}),
+		).toEqual({ state: "accepted", id: "ses_1" });
+		expect(
+			await (await hostedWriter("claude-managed"))!({
+				nonce: crypto.randomUUID(),
+				provider: "claude-managed",
+				action: "follow-up",
+				id: "ses_1",
+				prompt: "Continue",
+			}),
+		).toEqual({ state: "accepted", id: "ses_1" });
+		expect(await viewHosted("claude-managed", "ses_1")).toMatchObject({
+			id: "ses_1",
+			canFollowUp: true,
+		});
+		expect(seen.length).toBe(4);
+
+		// Bare ANTHROPIC_API_KEY without opt-in must not activate claude-managed.
+		delete process.env.ANTHROPIC_MANAGED_AGENTS_API_KEY;
+		process.env.ANTHROPIC_API_KEY = "sk-ant-ordinary";
+		expect(await readHosted("claude-managed")).toEqual({
+			state: "unavailable",
+			detail: "not-configured",
+		});
+	} finally {
+		globalThis.fetch = origFetch;
+		for (const [key, val] of Object.entries(saved)) {
+			if (val === undefined) delete process.env[key];
+			else process.env[key] = val;
+		}
 	}
 });
