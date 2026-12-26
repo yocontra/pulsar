@@ -16,12 +16,12 @@ Pulsar lets agents in different tools find each other, send messages, and reply.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-session-dark.webp">
-  <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-session-light.webp" alt="A Claude Code session on desktop with a two-tier workspace header, an edited file, a peer message about rebasing main, and an interactive approval card for a build and test command alongside the grouped machine sidebar.">
+  <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-session-light.webp" alt="A Claude Code session on desktop with a luminous agent emblem and task progress in the header, an edited file, a peer message about rebasing main, and a sapphire glass approval card alongside the grouped machine sidebar.">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-home-dark.webp">
-  <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-home-light.webp" alt="The desktop Agent Pool view displays telemetry cards for pending approvals, online agents, active turns, and catch-up feeds alongside the Needs You queue and recently active sessions.">
+  <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-home-light.webp" alt="The desktop Agents view shows the glass agent wall with All, Projects, and Tasks views, luminous agent emblems, sapphire Needs you cards, and Working now tiles alongside the grouped machine sidebar.">
 </picture>
 
 ## Install
@@ -99,12 +99,12 @@ With mesh enabled on your computer, connect your phone to the same Tailscale acc
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-home-dark.webp">
-    <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-home.webp" alt="The Agents tab on iPhone shows Bento cards for pending approvals and Catch up, an Active Now session rail, and the studio machine expanded to show its projects." width="280">
+    <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-home.webp" alt="The Agents tab on iPhone shows the glass agent wall with All, Projects, and Tasks views, glowing sapphire Needs you cards with deterministic agent emblems, Working now tiles, and the floating glass tab bar." width="280">
   </picture>
   &nbsp;&nbsp;&nbsp;
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-session-dark.webp">
-    <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-session-light.webp" alt="An agent session on iPhone shows pill-framed navigation actions, a peer message, an interactive permission request card with Face ID approval, and the floating glass composer." width="280">
+    <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-session-light.webp" alt="An agent session on iPhone shows the luminous agent emblem and task progress bar, pill-framed navigation actions, a sapphire glass permission card with Face ID approval, and the floating glass composer." width="280">
   </picture>
 </p>
 
