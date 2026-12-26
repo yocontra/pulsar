@@ -38,9 +38,11 @@ function previewLine(a: AgentRow): string {
 export const AgentTile = memo(function AgentTile({
 	agent,
 	showMachine,
+	onSelect,
 }: {
 	agent: AgentRow;
 	showMachine: boolean;
+	onSelect?: (agent: AgentRow) => void;
 }) {
 	const mood = moodOf(agent);
 	const need = mood === "waiting";
@@ -67,11 +69,7 @@ export const AgentTile = memo(function AgentTile({
 			data-testid="wall-tile"
 			aria-label={`${agent.name}, ${stateWord(agent)}${label ? `, ${label}` : ""}`}
 			onClick={() =>
-				navigate(
-					need
-						? { view: "agent", id: agent.id }
-						: { view: "agent", id: agent.id },
-				)
+				onSelect ? onSelect(agent) : navigate({ view: "agent", id: agent.id })
 			}
 			{...lp}
 		>

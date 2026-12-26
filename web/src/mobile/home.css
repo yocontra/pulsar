@@ -38,12 +38,6 @@ html.md .p-home-search input {
 	/* 16 px or more: a smaller field zooms the page. */
 	font-size: max(16px, 0.941rem);
 }
-/* Unlayered to beat theme.css's .p-section padding: every Home section
-   header starts 20 px from the edge (the 16 px gutter + the header's 4). */
-.p-section.p-recent-heading,
-.p-fleet-deck .p-section.p-deck-head {
-	padding-inline: 20px;
-}
 /* "Archived" is a full-width button in its header: the same 20 px. */
 .p-home .p-section > button.w-full {
 	padding-inline: 16px;
@@ -74,10 +68,7 @@ html.md .p-home-search input {
 	box-shadow: inset 0 0 0 1px var(--cw-border);
 }
 /* Saved-data view (offline strip in App.tsx): nothing on Home claims to be
-   live. The "live" light goes and status marks turn grey. */
-.p-home-body.is-stale .p-deck-led {
-	display: none;
-}
+   live. Status marks turn grey. */
 .p-home-body.is-stale :is(.ds-avatar-status, .ds-status-dot) {
 	filter: grayscale(1);
 	opacity: 0.55;
@@ -140,138 +131,6 @@ html.md .p-home-search input {
 		color: var(--p-label-2);
 	}
 
-	/* Recent work */
-	.p-active-card {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		border-radius: 18px;
-		min-width: 0;
-		border: 0;
-		background: color-mix(
-			in srgb,
-			var(--tile-hue, var(--cw-blue)) var(--cw-tile-mix, 10%),
-			var(--cw-tile-base, var(--p-cell))
-		);
-		box-shadow: inset 0 0 0 1px
-			color-mix(
-				in srgb,
-				var(--tile-hue, var(--cw-blue)) var(--cw-tile-ring-mix, 24%),
-				var(--cw-border, var(--ds-border))
-			);
-		color: var(--p-label);
-		text-align: left;
-		cursor: pointer;
-		font: inherit;
-	}
-	.p-active-card:active {
-		filter: brightness(0.92);
-	}
-
-	.p-active-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		width: 100%;
-	}
-	.p-active-machine,
-	.p-active-sub {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	/* Names share a prefix ("claude@…"): two lines keep the part that tells
-	   two agents apart. */
-	.p-active-name {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		overflow: hidden;
-		overflow-wrap: anywhere;
-	}
-
-	.p-active-name,
-	.p-active-sub {
-		width: 100%;
-	}
-	.p-active-sub {
-		display: block;
-	}
-	.p-active-machine {
-		min-width: 0;
-	}
-	.p-fleet-deck {
-		margin-top: 2px;
-		width: 100%;
-		max-width: 100%;
-		overflow: hidden;
-	}
-	.p-deck-head h2 {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-	}
-	.p-deck-led {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--ds-success);
-		box-shadow: 0 0 0 2.5px var(--ds-success-soft);
-		flex: none;
-	}
-	.p-active-rail {
-		display: flex;
-		gap: 10px;
-		width: 100%;
-		max-width: 100%;
-		overflow-x: auto;
-		overflow-y: hidden;
-		padding: 3px 16px 6px;
-		scroll-padding-inline: 16px;
-		box-sizing: border-box;
-		scroll-snap-type: x proximity;
-		scrollbar-width: none;
-		/* The right edge fades: more cards follow. */
-		-webkit-mask-image: linear-gradient(
-			to right,
-			#000 calc(100% - 28px),
-			transparent
-		);
-		mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-	}
-	.p-active-rail::-webkit-scrollbar {
-		display: none;
-	}
-	.p-active-card {
-		flex: none;
-		width: clamp(156px, 50%, 216px);
-		gap: 4px;
-		padding: 10px 12px;
-		scroll-snap-align: start;
-	}
-	.p-active-card .ds-avatar-status {
-		border-color: var(--cw-tile-base, var(--ds-surface));
-	}
-	.p-active-top {
-		gap: 6px;
-		margin-bottom: 2px;
-	}
-	.p-active-machine {
-		color: var(--p-label-2);
-		font-size: max(12px, var(--p-cap));
-		line-height: 1.2;
-	}
-	.p-active-name {
-		font-size: var(--p-sub);
-		line-height: 1.25;
-		font-weight: 600;
-	}
-	.p-active-sub {
-		font-size: var(--p-cap);
-		line-height: 1.3;
-		color: var(--p-label-2);
-	}
-
 	/* ------------------------------------------------------------ tip card
    The install hint: a dismissible card. */
 	.p-home .p-tip.is-card {
@@ -286,11 +145,6 @@ html.md .p-home-search input {
 	}
 	html.ios .p-home .p-banner {
 		box-shadow: inset 0 0 0 1px var(--ds-border);
-	}
-
-	.p-recent-empty {
-		margin: 8px 32px;
-		color: var(--p-label-2);
 	}
 
 	/* ------------------------------------------------------------ footer */
@@ -392,36 +246,6 @@ html.md .p-home-search input {
 	.p-home::part(scroll),
 	.p-workspace-list {
 		overflow-anchor: none;
-	}
-
-	/* Reserve space for recent work while the list loads. */
-	.p-rail-wait {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 10px;
-		padding-inline: 16px;
-		pointer-events: none;
-	}
-	.p-rail-wait {
-		margin-top: 2px;
-		padding-block: calc(2.1rem + 3px) 6px;
-		grid-template-columns: repeat(2, clamp(156px, 50%, 216px));
-		overflow: hidden;
-	}
-
-	.p-rail-wait::before,
-	.p-rail-wait::after {
-		content: "";
-		--sk: linear-gradient(var(--p-skeleton) 0 0);
-		background:
-			var(--sk) 12px 10px / 24px 24px no-repeat,
-			var(--sk) 12px 45px / 55% 10px no-repeat,
-			var(--sk) 12px 65px / 72% 8px no-repeat,
-			var(--p-cell);
-		border: 1px solid var(--ds-border);
-		border-radius: var(--ds-radius-lg);
-		height: calc(56px + 1.25 * var(--p-sub) + 1.3 * var(--p-cap));
-		box-sizing: border-box;
 	}
 }
 

@@ -1,17 +1,22 @@
 import { useMemo, useState } from "react";
-import type { AgentRow } from "../api/types.ts";
-import { observer } from "../base/signals.ts";
+import type { AgentRow, TreeNode } from "../api/types.ts";
+import { observer, type Signal } from "../base/signals.ts";
 import { readStorage, writeStorage } from "../base/storage.ts";
 import { useAgents } from "../data/hooks.ts";
-import { navigate } from "../lib/router.ts";
+import { navigate, route } from "../lib/router.ts";
 import {
 	attention,
+	branches,
+	expanded,
 	filter,
 	hello,
+	loadMore,
 	nodes,
 	recent,
+	setExpanded,
 	treeVersion,
 } from "../lib/store.ts";
+import { splitTouch } from "../mobile-ui/platform.ts";
 import { AgentTile } from "./AgentTile.tsx";
 import WallTasks from "./WallTasks.tsx";
 
@@ -76,7 +81,60 @@ function sortGroup(list: AgentRow[]): AgentRow[] {
 	return [...list].sort((a, b) => b.lastSeen - a.lastSeen);
 }
 
-function AgentWallImpl() {
+function revealRecent(agent: AgentRow, searchText: Signal<string>) {
+	const ancestors: string[] = [];
+	const matches = [
+		(n: TreeNode) => n.machineId === agent.machineId,
+		(n: TreeNode) => n.project === agent.project,
+		(n: TreeNode) => n.agent?.id === agent.id,
+	];
+	let fetchedPage = false;
+	function reveal() {
+		const current = route.peek();
+		if (
+			current.view !== "agent" ||
+			current.id !== agent.id ||
+			!splitTouch.peek() ||
+			searchText.peek().trim() ||
+			filter.peek().trim() ||
+			ancestors.some((id) => !expanded.peek().has(id))
+		)
+			return stop();
+		while (ancestors.length < matches.length) {
+			const parent = ancestors.at(-1) ?? "";
+			const branch = branches.get(parent);
+			if (!branch || branch.loading) return;
+			const match = matches[ancestors.length]!;
+			const id = branch.ids.find((id) => {
+				const node = nodes.get(id);
+				return node && match(node);
+			});
+			if (!id) {
+				if (fetchedPage || !branch.nextCursor) return stop();
+				fetchedPage = true;
+				loadMore(parent);
+				return;
+			}
+			if (ancestors.length === matches.length - 1) return stop();
+			ancestors.push(id);
+			fetchedPage = false;
+			if (!expanded.peek().has(id)) setExpanded(id, true);
+		}
+	}
+	const subscriptions = [route, splitTouch, searchText, treeVersion].map((s) =>
+		s.subscribe(reveal),
+	);
+	const stop = () => subscriptions.forEach((unsubscribe) => unsubscribe());
+	reveal();
+}
+
+function AgentWallImpl({
+	searchText,
+	onReveal,
+}: {
+	searchText?: Signal<string>;
+	onReveal?: (id: string) => void;
+}) {
 	const [view, setView] = useState<WallView>(readInitialView);
 	const q = useAgents({ selector: "*", sort: "attention", limit: 100 });
 	// Subscribe to treeVersion/attention/recent for instant snapshot rendering.
@@ -84,6 +142,14 @@ function AgentWallImpl() {
 	const _att = attention.value;
 	const _rec = recent.value;
 	const query = filter.value;
+
+	const handleSelect = (a: AgentRow) => {
+		const reveal =
+			splitTouch.peek() && !searchText?.peek().trim() && !filter.peek().trim();
+		if (reveal) onReveal?.(a.id);
+		navigate({ view: "agent", id: a.id });
+		if (reveal && searchText) revealRecent(a, searchText);
+	};
 
 	const changeView = (next: WallView) => {
 		setView(next);
@@ -244,7 +310,12 @@ function AgentWallImpl() {
 							</div>
 							<div className="cw-grid">
 								{group.items.map((a) => (
-									<AgentTile key={a.id} agent={a} showMachine={showMachine} />
+									<AgentTile
+										key={a.id}
+										agent={a}
+										showMachine={showMachine}
+										onSelect={handleSelect}
+									/>
 								))}
 							</div>
 						</section>
@@ -291,7 +362,12 @@ function AgentWallImpl() {
 						</div>
 						<div className="cw-grid">
 							{proj.items.map((a) => (
-								<AgentTile key={a.id} agent={a} showMachine={showMachine} />
+								<AgentTile
+									key={a.id}
+									agent={a}
+									showMachine={showMachine}
+									onSelect={handleSelect}
+								/>
 							))}
 						</div>
 					</section>
