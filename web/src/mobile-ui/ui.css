@@ -861,7 +861,7 @@ ion-app:has(> .p-workspace) > ion-nav {
 	flex-direction: column;
 	padding: max(12px, var(--sat)) 0 0 var(--sal);
 	box-sizing: border-box;
-	background: var(--cw-bg, var(--p-bg));
+	background: var(--cw-bg-grad, var(--cw-bg, var(--p-bg)));
 	border-inline-end: 1px solid var(--cw-border, var(--p-sep));
 	overflow: hidden;
 	overscroll-behavior: contain;
@@ -939,8 +939,8 @@ ion-app:has(> .p-workspace) > ion-nav {
 	color: var(--p-label-2);
 }
 .p-workspace-tools a[aria-current] {
-	color: var(--p-tint);
-	background: var(--ds-surface-selected);
+	color: var(--cw-blue-text, var(--p-tint));
+	background: var(--cw-surface-hi, var(--ds-surface-selected));
 }
 .p-workspace-tools svg {
 	inline-size: 22px;
@@ -951,17 +951,21 @@ ion-app:has(> .p-workspace) > ion-nav {
 	margin: 0 8px 8px;
 	min-width: 0;
 }
+.p-workspace .p-home-search input {
+	background: var(--cw-surface, var(--p-cell));
+	box-shadow: inset 0 0 0 1px var(--cw-border, var(--ds-border));
+}
 .p-workspace-count {
 	padding: 0 6px;
 	border-radius: var(--ds-radius-md);
 	font-size: var(--p-foot);
-	background: var(--ds-needs-badge);
-	color: var(--ds-on-needs);
+	background: var(--cw-blue, var(--ds-needs-badge));
+	color: #fff;
 }
 .p-workspace-list {
 	overflow: auto;
 	overscroll-behavior: contain;
-	border-block-start: 1px solid var(--p-sep);
+	border-block-start: 1px solid var(--cw-border, var(--p-sep));
 	padding-block: 8px calc(8px + var(--sab));
 }
 .p-workspace .list-filter {
@@ -969,6 +973,19 @@ ion-app:has(> .p-workspace) > ion-nav {
 }
 .p-workspace .p-vrow {
 	padding-inline: 8px;
+}
+.p-workspace .p-vrow .p-cell {
+	border-inline: 1px solid var(--cw-border);
+}
+.p-workspace .p-vrow.gf .p-cell {
+	border-top-left-radius: 16px;
+	border-top-right-radius: 16px;
+	border-top: 1px solid var(--cw-border);
+}
+.p-workspace .p-vrow.gl .p-cell {
+	border-bottom-left-radius: 16px;
+	border-bottom-right-radius: 16px;
+	border-bottom: 1px solid var(--cw-border);
 }
 .p-workspace .p-row {
 	gap: 6px;
@@ -989,6 +1006,7 @@ ion-app:has(> .p-workspace) > ion-nav {
 	--inner-padding-end: 8px;
 }
 .p-workspace .p-section h2 {
+	font-family: var(--cw-font-round, var(--p-font));
 	font-size: var(--p-sub);
 }
 .p-workspace .p-row[data-depth="1"] {

@@ -566,8 +566,6 @@ export const HomeMessageResults = observer(function HomeMessageResults() {
 	return query.trim() ? <Slot name="home.search" query={query} /> : null;
 });
 
-const RecentSessions = lazy(() => import("./RecentSessions.tsx"));
-
 const Outbox = lazy(() =>
 	import("../features/queue/Outbox.tsx").then((m) => ({ default: m.Outbox })),
 );
@@ -584,11 +582,11 @@ function HomeImpl() {
 			title={HOME_TITLE}
 			className="p-home"
 			below={
-				wide ? undefined : (
-					<div className="p-home-wall-bar">
-						<span className="p-home-wall-title" aria-hidden="true">
-							{HOME_TITLE}
-						</span>
+				<div className="p-home-wall-bar">
+					<span className="p-home-wall-title" aria-hidden="true">
+						{HOME_TITLE}
+					</span>
+					{!wide && (
 						<span className="p-home-wall-actions">
 							<button
 								type="button"
@@ -612,8 +610,8 @@ function HomeImpl() {
 								)}
 							</button>
 						</span>
-					</div>
-				)
+					)}
+				</div>
 			}
 			end={<Slot name="sidebar.header" mobile />}
 		>
@@ -639,40 +637,36 @@ function HomeImpl() {
 						<AgentScopes />
 					</div>
 				)}
-				{wide ? (
-					<Suspense fallback={<SkeletonRows count={6} />}>
-						<RecentSessions
-							searchText={searchText}
-							onReveal={(id) => {
-								scrollToRecent = id;
-							}}
-						/>
-					</Suspense>
-				) : (
-					<>
-						<Suspense
-							fallback={
-								<div className="cw-wall">
-									<div
-										className="cw-grid"
-										role="status"
-										aria-label="Loading agents"
-									>
-										{[0, 1, 2, 3].map((i) => (
-											<div key={i} className="cw-tile cw-tile-sk" />
-										))}
-									</div>
-								</div>
-							}
-						>
-							<AgentWall />
-						</Suspense>
-						<HomeMessageResults />
-						<Suspense fallback={null}>
-							<HomeFooter />
-						</Suspense>
-					</>
-				)}
+				<Suspense
+					fallback={
+						<div className="cw-wall">
+							<div
+								className="cw-grid"
+								role="status"
+								aria-label="Loading agents"
+							>
+								{[0, 1, 2, 3].map((i) => (
+									<div key={i} className="cw-tile cw-tile-sk" />
+								))}
+							</div>
+						</div>
+					}
+				>
+					<AgentWall
+						searchText={wide ? searchText : undefined}
+						onReveal={
+							wide
+								? (id) => {
+										scrollToRecent = id;
+									}
+								: undefined
+						}
+					/>
+				</Suspense>
+				{!wide && <HomeMessageResults />}
+				<Suspense fallback={null}>
+					<HomeFooter />
+				</Suspense>
 			</div>
 			{isMaterial && (
 				<div slot="fixed" className="p-fab-slot">

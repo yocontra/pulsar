@@ -27,6 +27,9 @@
 	background: var(--cw-surface-pill);
 	box-shadow: inset 0 0 0 1px var(--cw-border);
 }
+ion-app:has(> .p-workspace) .cw-seg {
+	max-width: 420px;
+}
 .cw-seg-tab {
 	appearance: none;
 	border: 0;
