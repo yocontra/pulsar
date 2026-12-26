@@ -2,11 +2,13 @@ import { defineConfig, devices } from "@playwright/test";
 import { runPort, serverLog, sh } from "./e2e/infra.ts";
 
 // The README's screenshots (docs/assets/screenshots/): a small mock pool, the
-// phone in WebKit (iPhone 13 mini) and the desktop in Chromium at 1440×900.
+// phone in Chromium with iPhone 13 mini metrics (750×1624 at 2x) and the
+// desktop in Chromium at 1440×900.
 // `bun run build:web && bunx playwright test -c web/playwright.readme-shots.config.ts`,
 // then convert the PNGs to WebP (see web/e2e/readme.screens.ts).
 const PORT = runPort("PULSAR_MOCK_PORT");
 const LOG = serverLog("mock-readme-shots");
+const { defaultBrowserType: _, ...iphone } = devices["iPhone 13 Mini"];
 
 export default defineConfig({
 	testDir: "./e2e",
@@ -40,8 +42,9 @@ export default defineConfig({
 		{
 			name: "phone",
 			use: {
-				...devices["iPhone 13 Mini"],
+				...iphone,
 				viewport: { width: 375, height: 812 },
+				deviceScaleFactor: 2,
 			},
 		},
 		{

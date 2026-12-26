@@ -101,9 +101,23 @@ async function faceId(page: Page) {
 	});
 }
 
-async function home(page: Page) {
+async function dismissWelcome(page: Page) {
+	await page.addInitScript(() => {
+		try {
+			localStorage.setItem("pulsar.welcome.dismissed.v1", "1");
+		} catch {}
+	});
+}
+
+async function desktopHome(page: Page) {
 	await page.goto("/");
 	await page.locator('[data-node="m:studio"]').waitFor();
+	await page.waitForTimeout(800);
+}
+
+async function phoneHome(page: Page) {
+	await page.goto("/");
+	await page.getByTestId("wall-tile").first().waitFor();
 	await page.waitForTimeout(800);
 }
 
@@ -111,12 +125,14 @@ test.describe("readme screens", () => {
 	test("desktop home", async ({ page }) => {
 		only("desktop");
 		await faceId(page);
+		await dismissWelcome(page);
 		for (const scheme of ["light", "dark"] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
-			await home(page);
+			await desktopHome(page);
 			await page.getByRole("navigation", { name: "Agent actions" }).waitFor();
+			await page.getByTestId("wall-tile").first().waitFor();
 			await page.locator(".d-home-deck .d-card-row").first().waitFor();
-			await page.waitForTimeout(500);
+			await page.waitForTimeout(900);
 			await shot(page, `desktop-home-${scheme}`);
 		}
 	});
@@ -127,7 +143,7 @@ test.describe("readme screens", () => {
 		const id = await agentId(request, "name=apparish-auth");
 		for (const scheme of ["light", "dark"] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
-			await home(page);
+			await desktopHome(page);
 			await page.goto(`/#/a/${encodeURIComponent(id)}`);
 			await page.locator(".transcript .ev:visible").first().waitFor();
 			await page.waitForTimeout(2000);
@@ -138,7 +154,7 @@ test.describe("readme screens", () => {
 			await page.waitForTimeout(500);
 			const jump = page.getByRole("button", { name: "Jump to latest" });
 			if (await jump.isVisible()) await jump.click();
-			await page.waitForTimeout(800);
+			await page.waitForTimeout(900);
 			await shot(page, `desktop-session-${scheme}`);
 		}
 	});
@@ -149,21 +165,14 @@ test.describe("readme screens", () => {
 		await faceId(page);
 		for (const scheme of ["light", "dark"] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
-			await home(page);
+			await phoneHome(page);
+			await expect(page.getByTestId("agent-wall")).toBeVisible();
+			await expect(page.getByTestId("wall-tile").first()).toBeVisible();
 			await expect(page.getByTestId("tab-needs")).toHaveAttribute(
 				"aria-label",
 				/Inbox, \d+/,
 			);
-			const studio = page.locator('[data-tree-node="m:studio"]');
-			await expect(studio).toHaveAttribute("data-expanded", "true");
-			for (const id of ["m:studio/p:apparish", "m:mbp-a"]) {
-				await expect(
-					page.locator(
-						`[data-tree-node="${id}"] .ds-needs-badge > [aria-hidden]`,
-					),
-				).toHaveText("1");
-			}
-			await expect(studio.locator(".ds-needs-badge")).toHaveCount(0);
+			await page.waitForTimeout(900);
 			await shot(page, scheme === "light" ? "phone-home" : "phone-home-dark");
 		}
 	});
@@ -175,13 +184,17 @@ test.describe("readme screens", () => {
 		const id = await agentId(request, "name=apparish-auth");
 		for (const scheme of ["light", "dark"] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
-			await home(page);
+			await phoneHome(page);
 			await page.goto(`/#/a/${encodeURIComponent(id)}`);
 			await page.locator(".transcript .ev:visible").first().waitFor();
 			await page.waitForTimeout(1500);
 			const jump = page.getByRole("button", { name: "Jump to latest" });
 			if (await jump.isVisible()) await jump.click();
-			await page.waitForTimeout(800);
+			await page.locator(".p-agent .approval-card").scrollIntoViewIfNeeded();
+			await page
+				.locator(".p-agent .approval-card")
+				.evaluate((el) => el.scrollIntoView({ block: "end" }));
+			await page.waitForTimeout(900);
 			await shot(page, `phone-session-${scheme}`);
 		}
 	});
