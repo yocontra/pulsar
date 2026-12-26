@@ -502,6 +502,33 @@ export async function startService(
 	};
 }
 
+export async function restartService(
+	env: ServiceEnv,
+): Promise<{ ok: boolean; why: string }> {
+	const rec = await readServiceRecordAsync(env.stateDir);
+	if (!rec) return { ok: false, why: "no service installed" };
+	if (rec.kind === "schtasks") {
+		await env.run("schtasks", ["/End", "/TN", WINDOWS_TASK]);
+		await stopDaemonHere(env);
+		const r = await env.run("schtasks", ["/Run", "/TN", WINDOWS_TASK]);
+		return {
+			ok: r.ok,
+			why: r.ok
+				? ""
+				: firstLine(r.stderr || r.stdout).slice(0, 200) || "failed",
+		};
+	}
+	const [cmd, args]: [string, string[]] =
+		rec.kind === "launchd"
+			? ["launchctl", ["kickstart", "-k", launchdTarget(env)]]
+			: ["systemctl", ["--user", "restart", SYSTEMD_UNIT]];
+	const r = await env.run(cmd, args);
+	return {
+		ok: r.ok,
+		why: r.ok ? "" : firstLine(r.stderr || r.stdout).slice(0, 200) || "failed",
+	};
+}
+
 export async function removeService(env: ServiceEnv): Promise<string | null> {
 	const rec = readServiceRecord(env.stateDir);
 	if (!rec) return null;
