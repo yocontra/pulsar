@@ -1,5 +1,7 @@
 import {
 	DEFAULT_REMOTE_MCP_PORT,
+	FUNNEL_PRIVATE_RELAY_HINT,
+	meshIsOn,
 	readSettings,
 	remoteMcpConfig,
 	writeSettings,
@@ -310,6 +312,10 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 			});
 		}
 
+		if (funnelResult?.ok && meshIsOn()) {
+			console.log("");
+			console.log(style.dim(FUNNEL_PRIVATE_RELAY_HINT));
+		}
 		console.log("");
 		console.log(
 			"Next: pulsar remote-mcp connect claude-duet   (or grok-bot, chatgpt-dot, muse-agent, gemini-agent)",

@@ -735,9 +735,14 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "qr": {
-			const { appUrlOrReason, meshIsOn, MESH_OFF } = await import(
-				"./net/config.ts"
-			);
+			const {
+				appUrlOrReason,
+				FUNNEL_PRIVATE_RELAY_HINT,
+				MESH_OFF,
+				meshIsOn,
+				readSettings,
+				remoteMcpConfig,
+			} = await import("./net/config.ts");
 			if (!meshIsOn()) {
 				if (!process.stdin.isTTY || !process.stdout.isTTY) fail(MESH_OFF);
 				const { confirm } = await import("./setup/steps.ts");
@@ -756,6 +761,9 @@ async function main(argv: string[]) {
 			if ("reason" in r) fail(r.reason);
 			const { terminalQr } = await import("./setup/mesh.ts");
 			console.log(`${await terminalQr(r.url)}\n${style.url(r.url)}`);
+			if (remoteMcpConfig(process.env, readSettings()).enabled) {
+				console.log(style.dim(FUNNEL_PRIVATE_RELAY_HINT));
+			}
 			return;
 		}
 		case "ui": {
