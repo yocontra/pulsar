@@ -19,25 +19,23 @@ test("mobile agent wall pages agents without duplicates", async ({ page }) => {
 	await ready(page);
 	const wall = page.getByTestId("agent-wall");
 	const more = wall.locator("button.cw-more-btn");
-	await expect(more).toBeVisible();
-	const count1 = await page.getByTestId("wall-tile").count();
-	await more.click();
-	await expect
-		.poll(() => page.getByTestId("wall-tile").count())
-		.toBeGreaterThan(count1);
-	const count2 = await page.getByTestId("wall-tile").count();
+	await expect.poll(() => cursors.length).toBeGreaterThanOrEqual(1);
+	const afterPage1 = cursors.length;
 	await expect(more).toBeVisible();
 	await more.click();
-	await expect
-		.poll(() => page.getByTestId("wall-tile").count())
-		.toBeGreaterThan(count2);
+	await expect.poll(() => cursors.length).toBeGreaterThan(afterPage1);
+	const afterPage2 = cursors.length;
+	await expect(more).toBeVisible();
+	await more.click();
+	await expect.poll(() => cursors.length).toBeGreaterThan(afterPage2);
 
 	expect(new Set(cursors).size).toBeGreaterThanOrEqual(3);
+	expect(seenIds.length - new Set(seenIds).size, "duplicate paged ids").toBe(0);
 	const tileIds = await page
 		.getByTestId("wall-tile")
 		.evaluateAll((els) => els.map((el) => el.getAttribute("data-agent") ?? ""));
 	expect(tileIds.length - new Set(tileIds).size, "duplicate wall tiles").toBe(
 		0,
 	);
-	expect(seenIds.length).toBeGreaterThanOrEqual(tileIds.length);
+	expect(tileIds.length).toBeGreaterThanOrEqual(seenIds.length);
 });

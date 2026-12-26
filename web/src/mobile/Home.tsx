@@ -668,6 +668,9 @@ function HomeImpl() {
 							<AgentWall />
 						</Suspense>
 						<HomeMessageResults />
+						<Suspense fallback={null}>
+							<HomeFooter />
+						</Suspense>
 					</>
 				)}
 			</div>
