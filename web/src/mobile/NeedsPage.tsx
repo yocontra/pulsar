@@ -30,7 +30,7 @@ import {
 	retry,
 } from "../lib/store.ts";
 import { visible } from "../lib/visible.ts";
-import { Avatar, Bar, RowShell } from "../mobile-ui/agent-rows.tsx";
+import { Bar, RowShell } from "../mobile-ui/agent-rows.tsx";
 import { now } from "../mobile-ui/clock.ts";
 import { GroupedList, ListItem } from "../mobile-ui/GroupedList.tsx";
 import { IonItem } from "../mobile-ui/ionic.ts";
@@ -38,6 +38,7 @@ import { type LazyIonic, useIonicLazy } from "../mobile-ui/lazyIonic.ts";
 import { TabShell } from "../mobile-ui/PageShell.tsx";
 import { splitTouch } from "../mobile-ui/platform.ts";
 import { InboxSections } from "../shell/InboxSections.tsx";
+import { AgentEmblem } from "./AgentEmblem.tsx";
 import { useLongPress } from "./longpress.ts";
 import { openNeeds } from "./nav-actions.ts";
 import {
@@ -103,7 +104,9 @@ export const NeedsRowView = memo(function NeedsRowView({
 			kind="needs"
 			lead={
 				<span className="p-req-lead" aria-hidden="true">
-					<Avatar harness={item.agent.harness} />
+					<span className="ds-avatar ds-avatar--list cw-emblem-avatar">
+						<AgentEmblem id={item.agent.id} mood="waiting" size="sm" />
+					</span>
 					<span className={`p-req-badge is-${type}`}>
 						<Icon />
 					</span>

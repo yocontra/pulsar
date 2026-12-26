@@ -38,6 +38,7 @@ import {
 import { can, findAgent } from "../lib/store.ts";
 import { orderSubagents, subagentsLabel } from "../lib/subagents.ts";
 import { useMenuDismiss } from "../lib/use-dismiss.ts";
+import { emblemCss } from "../mobile/emblem.ts";
 import { CopyButton, type MessageAction } from "../session/conversation.ts";
 import { openHandoff } from "../session/handoff.ts";
 import { messageAt } from "../session/message-action.ts";
@@ -317,7 +318,11 @@ function DesktopConversation({
 	}, []);
 	useMenuDismiss(Boolean(menu), () => setMenu(null));
 	return (
-		<div className="d-session" ref={setRootRef}>
+		<div
+			className="d-session"
+			ref={setRootRef}
+			style={{ "--tile-hue": emblemCss(id) } as React.CSSProperties}
+		>
 			{children(messageActions)}
 			{menu && (
 				<div

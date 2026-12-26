@@ -58,8 +58,8 @@
 		@apply w-full min-w-0;
 		min-height: var(--ds-hit);
 		padding: var(--ds-space-2);
-		border: 1px solid var(--ds-border-strong);
-		border-radius: var(--ds-radius-md);
+		border: 1px solid var(--cw-border-hi, var(--ds-border-strong));
+		border-radius: 12px;
 		@apply text-inherit bg-[var(--ds-surface)] [font:inherit];
 	}
 	textarea {

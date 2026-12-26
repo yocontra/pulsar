@@ -1,7 +1,7 @@
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { observer } from "../../base/signals.ts";
-import { AgentAvatar } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
+import { AgentEmblem } from "../../mobile/AgentEmblem.tsx";
 import { IonItem } from "../../mobile-ui/ionic.ts";
 import {
 	agentSubtitle,
@@ -14,7 +14,7 @@ export const ArchivedMobileSection = observer(function ArchivedMobileSection() {
 	if (shown.length === 0) return null;
 	return (
 		<section className="p-list mt-2" aria-label="Archived agents">
-			<div className="p-section" role="presentation">
+			<div className="p-section cw-group-head" role="presentation">
 				<button
 					type="button"
 					className="flex min-h-[44px] w-full items-center justify-between border-0 bg-transparent p-0 text-left"
@@ -46,7 +46,7 @@ export const ArchivedMobileSection = observer(function ArchivedMobileSection() {
 									onClick={() => navigate({ view: "agent", id: a.id })}
 								>
 									<span className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5">
-										<AgentAvatar harness={a.harness} size="list" />
+										<AgentEmblem id={a.id} mood="asleep" size="sm" />
 										<span className="flex min-w-0 flex-1 flex-col">
 											<span className="truncate font-medium text-[var(--ds-text)]">
 												{a.name}

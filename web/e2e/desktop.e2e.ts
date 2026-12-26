@@ -14,7 +14,7 @@ test.describe("desktop", () => {
 		];
 		await expect(studio).toHaveAttribute("aria-expanded", "true");
 		await expect(
-			page.locator("[data-agent]", { hasText: "apparish-auth" }),
+			page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
 		).toHaveCount(0);
 		await apparish.locator(".chev").click();
 		await expect(

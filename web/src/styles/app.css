@@ -114,13 +114,7 @@
 	}
 	.boot-shell {
 		@apply min-h-dvh;
-		background:
-			radial-gradient(
-				60% 45% at 50% 38%,
-				color-mix(in srgb, var(--ds-primary) 9%, transparent) 0%,
-				transparent 70%
-			),
-			var(--ds-bg);
+		background: var(--cw-bg-grad, var(--ds-bg));
 	}
 	#app {
 		@apply relative;
@@ -546,13 +540,74 @@
 		@apply flex flex-col flex-1 min-h-0 relative;
 	}
 
-	.approval-card {
-		@apply rounded-[10px] py-3 px-3.5 flex flex-col gap-1;
-		border: 1px solid color-mix(in srgb, var(--needs) 50%, var(--line));
-		background: var(--bg-2);
+	.approval-card,
+	.approval-card.cw-ask {
+		@apply rounded-[18px] py-3 px-3.5 flex flex-col gap-1;
+		border: 0;
+		background: var(--cw-ask-bg);
+		box-shadow: inset 0 0 0 1.5px var(--cw-ask-border);
+		color: var(--ds-text);
 		header {
-			@apply flex items-center gap-1.5 text-[var(--needs)];
+			@apply flex items-center gap-1.5;
+			border-bottom-color: var(--cw-border);
+			background: transparent;
+			color: var(--ds-text);
 		}
+		.exact {
+			border: 0;
+			border-radius: 10px;
+			background: var(--cw-ask-code-bg);
+			color: var(--cw-ask-code-fg);
+		}
+	}
+	.cw-ask-dot {
+		flex: none;
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		background: var(--cw-blue);
+		box-shadow: 0 0 8px var(--cw-blue);
+	}
+	.cw-ask-note {
+		display: block;
+		width: 100%;
+		min-height: 2.35rem;
+		margin: 2px 0 8px;
+		padding: 8px 12px;
+		border: 0;
+		border-radius: 10px;
+		background: var(--cw-ask-code-bg);
+		color: var(--ds-text);
+		font: inherit;
+		font-size: var(--p-sub, 14px);
+		outline: none;
+		&::placeholder {
+			color: var(--cw-muted-fg);
+		}
+		&:focus-visible {
+			box-shadow: 0 0 0 2px var(--cw-blue);
+		}
+	}
+	.cw-ask-row {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+	.approval-card.cw-ask .m-btn.cw-ask-deny {
+		border-radius: 999px;
+		background: var(--cw-ask-no-bg);
+		color: var(--ds-text);
+		font-weight: 600;
+	}
+	.approval-card.cw-ask .m-btn.cw-ask-allow {
+		border-radius: 999px;
+		background: var(--cw-blue);
+		color: #fff;
+		font-weight: 650;
+	}
+	.approval-card.cw-ask .m-btn.cw-ask-session {
+		margin-top: 8px;
+		border-radius: 999px;
 	}
 	.countdown {
 		@apply ml-auto tabular-nums text-[var(--fg-2)];
@@ -569,8 +624,10 @@
 	.deny-note {
 		@apply flex flex-col gap-1.5;
 		textarea {
-			@apply w-full resize-y min-h-[44px] max-h-[40vh] border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg)];
-			padding: 6px 8px;
+			@apply w-full resize-y min-h-[44px] max-h-[40vh] border-0 rounded-[10px];
+			background: var(--cw-ask-code-bg, var(--bg));
+			color: var(--ds-text);
+			padding: 8px 10px;
 			line-height: 1.4;
 		}
 	}
@@ -616,7 +673,8 @@
 		backdrop-filter: blur(8px);
 	}
 	.prove-sheet {
-		@apply max-h-[calc(100dvh-32px)] overflow-y-auto grid gap-3 rounded-[var(--ds-radius-xl)] bg-[var(--ds-surface)] text-[var(--ds-text)] border border-[var(--ds-border)];
+		@apply max-h-[calc(100dvh-32px)] overflow-y-auto grid gap-3 rounded-[22px] bg-[var(--ds-surface)] text-[var(--ds-text)] border;
+		border-color: var(--cw-border-hi, var(--ds-border));
 		width: min(440px, 100%);
 		padding: 18px 20px 20px;
 		box-shadow: var(--ds-shadow-lg);

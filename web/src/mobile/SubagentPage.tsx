@@ -18,6 +18,7 @@ import { Menu, type MenuItem } from "../mobile-ui/Menu.tsx";
 import { SubagentStop } from "../session/SubagentStop.tsx";
 import { SubagentView } from "../session/SubagentView.tsx";
 import { AgentBar } from "./AgentBar.tsx";
+import { emblemCss } from "./emblem.ts";
 import { useMessageMenu } from "./use-message-menu.ts";
 
 const NARROW_SUB_BAR = "(max-width: 400px)";
@@ -94,7 +95,11 @@ function SubagentPageImpl({ id }: { id: string }) {
 				compactBack={false}
 				className="p-sub-header"
 			/>
-			<div className="p-agent" {...handlers}>
+			<div
+				className="p-agent"
+				style={{ "--tile-hue": emblemCss(id) } as React.CSSProperties}
+				{...handlers}
+			>
 				<SubagentView id={id} mobile bare />
 			</div>
 		</>

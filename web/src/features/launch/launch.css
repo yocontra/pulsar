@@ -197,9 +197,9 @@
 		text-align: left;
 		cursor: pointer;
 		color: var(--ds-text);
-		border-radius: var(--ds-radius-lg);
-		border: 1px solid var(--ds-border);
-		background: var(--ds-surface);
+		border-radius: 18px;
+		border: 1px solid var(--cw-border, var(--ds-border));
+		background: var(--cw-surface, var(--ds-surface));
 		box-shadow: 0 2px 5px #00000006;
 		> :first-child {
 			flex: none;
@@ -260,9 +260,9 @@
 			grid-template-columns: minmax(0, 1fr);
 			width: min(100%, 680px);
 			overflow: hidden;
-			border: 1px solid var(--ds-border);
-			border-radius: var(--ds-radius-lg);
-			background: var(--ds-surface);
+			border: 1px solid var(--cw-border, var(--ds-border));
+			border-radius: 18px;
+			background: var(--cw-surface, var(--ds-surface));
 			> * + * {
 				border-top: 1px solid var(--ds-hairline);
 			}
@@ -334,9 +334,9 @@
 			display: grid;
 			grid-template-columns: auto minmax(0, 1fr);
 			align-items: center;
-			background: var(--ds-surface);
-			border-radius: var(--ds-radius-lg);
-			border: 1px solid var(--ds-border);
+			background: var(--cw-surface, var(--ds-surface));
+			border-radius: 18px;
+			border: 1px solid var(--cw-border, var(--ds-border));
 			padding: 2px 14px;
 			font-size: var(--ds-text-body);
 			text-align: left;
@@ -483,9 +483,9 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: 12px;
 		padding: 14px;
-		border: 1px solid var(--ds-border);
-		border-radius: var(--ds-radius-lg);
-		background: var(--ds-surface);
+		border: 1px solid var(--cw-border, var(--ds-border));
+		border-radius: 18px;
+		background: var(--cw-surface, var(--ds-surface));
 	}
 	.ld-sens-list {
 		display: grid;

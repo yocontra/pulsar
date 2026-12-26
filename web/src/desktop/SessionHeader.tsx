@@ -24,12 +24,7 @@ import { ExtLink } from "../components/ExtLink.tsx";
 import { StopConfirm } from "../components/StopConfirm.tsx";
 import { useNow } from "../data/clock.ts";
 import { takeStopAsk, useStopping } from "../data/index.ts";
-import {
-	AgentAvatar,
-	harnessName,
-	STATUS_LABEL,
-	StatusBadge,
-} from "../ds/index.ts";
+import { harnessName, STATUS_LABEL, StatusBadge } from "../ds/index.ts";
 import { withKeys } from "../ds/ui/kbd.tsx";
 import { Btn } from "../ds/ui/kit.tsx";
 import { fileRoute } from "../lib/file-links.ts";
@@ -50,6 +45,8 @@ import {
 	toggleTerminalDrawer,
 } from "../lib/splits.ts";
 import { can, offlineView } from "../lib/store.ts";
+import { AgentEmblem } from "../mobile/AgentEmblem.tsx";
+import { moodOf } from "../mobile/emblem.ts";
 import { openHandoff } from "../session/handoff.ts";
 import { SessionHeaderSkeleton } from "./skeletons.tsx";
 
@@ -262,7 +259,7 @@ function DesktopSessionHeaderImpl({
 	return (
 		<header className="d-session-head session-header" ref={setHead}>
 			<div className="d-sh-top">
-				<AgentAvatar harness={agent.harness} size="md" />
+				<AgentEmblem id={agent.id} mood={moodOf(agent)} size="sm" />
 				<div className="d-sh-id">
 					<div className="d-sh-line1">
 						<h1 title={`${agent.name} on ${agent.machine}`}>{agent.name}</h1>
@@ -496,6 +493,18 @@ function DesktopSessionHeaderImpl({
 						</span>
 					)}
 				</p>
+				{agent.taskProgress && agent.taskProgress.total > 0 && (
+					<span className="d-sh-prog">
+						<span className="d-sh-prog-track" aria-hidden="true">
+							<i
+								style={{
+									width: `${Math.min(100, Math.round((agent.taskProgress.done / agent.taskProgress.total) * 100))}%`,
+								}}
+							/>
+						</span>
+						{agent.taskProgress.done}/{agent.taskProgress.total}
+					</span>
+				)}
 				<span
 					className="d-sh-model"
 					title={`${harnessName(agent.harness)}${agent.model ? ` · ${agent.model}` : ""}`}

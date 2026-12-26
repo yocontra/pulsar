@@ -15,7 +15,7 @@ import type { SearchResponse } from "../api/types.ts";
 import { openAttention } from "../approval/focus.ts";
 import { requestDetail } from "../approval/requestText.ts";
 import { observer } from "../base/signals.ts";
-import { AgentAvatar, AgentStatus, Kbd } from "../ds/index.ts";
+import { AgentStatus, Kbd } from "../ds/index.ts";
 import { Layer } from "../ds/Layer.tsx";
 import { Btn } from "../ds/ui/kit.tsx";
 import { searchable } from "../features/search/api.ts";
@@ -29,6 +29,8 @@ import {
 } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import { attention, can, recent } from "../lib/store.ts";
+import { AgentEmblem } from "../mobile/AgentEmblem.tsx";
+import { moodOf } from "../mobile/emblem.ts";
 import { showHelp, showQr, showSettings } from "./chrome.tsx";
 import { needsLine } from "./TreeDesktop.tsx";
 
@@ -164,7 +166,14 @@ const Palette = observer(function Palette({
 				group: "Inbox",
 				label: i.agent.name,
 				sub: [needsLine(i), requestDetail(i)].filter(Boolean).join(" · "),
-				icon: <AgentAvatar harness={i.agent.harness} size="sm" />,
+				icon: (
+					<AgentEmblem
+						id={i.agent.id}
+						mood="waiting"
+						size="sm"
+						className="cw-emblem--xs"
+					/>
+				),
 				trail: agentTrail(i.agent),
 				go: done(() => void openAttention(i)),
 			});
@@ -174,7 +183,14 @@ const Palette = observer(function Palette({
 				group: "Recent",
 				label: a.name,
 				sub: [a.machine, a.activity].filter(Boolean).join(" · "),
-				icon: <AgentAvatar harness={a.harness} size="sm" />,
+				icon: (
+					<AgentEmblem
+						id={a.id}
+						mood={moodOf(a)}
+						size="sm"
+						className="cw-emblem--xs"
+					/>
+				),
 				trail: agentTrail(a),
 				go: done(() => navigate({ view: "agent", id: a.id })),
 			});
@@ -238,7 +254,14 @@ const Palette = observer(function Palette({
 				]
 					.filter(Boolean)
 					.join(" · "),
-				icon: <AgentAvatar harness={a.harness} size="sm" />,
+				icon: (
+					<AgentEmblem
+						id={a.id}
+						mood={moodOf(a)}
+						size="sm"
+						className="cw-emblem--xs"
+					/>
+				),
 				trail: agentTrail(a),
 				go: done(() => navigate({ view: "agent", id: a.id })),
 			});
