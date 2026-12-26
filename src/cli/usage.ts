@@ -241,19 +241,24 @@ ${AGENT}`,
 		group: "Admin",
 		synopsis: "remote-mcp [command]",
 		summary: "manage the Remote MCP HTTP bridge",
-		usage: `usage: pulsar remote-mcp <status|enable|disable|pair|token ...>
+		usage: `usage: pulsar remote-mcp <enable|connect|status|pair|token|disable>
 
 Commands:
+  pulsar remote-mcp enable [--port <p>] [--public-url <https://...>]
+      [--no-funnel] [--no-restart] [--no-open] [--no-wait] [--json]
+  pulsar remote-mcp setup [options]  (alias for enable)
+  pulsar remote-mcp connect <target> [--name <n>] [--tag <t>]
+      [--webhook-url <url>] [--webhook-secret <s>]
+      [--allow-manage] [--allow-inspect-files] [--no-open] [--json]
   pulsar remote-mcp status [--json]
-  pulsar remote-mcp enable [--port <port>] [--public-url <https://...>]
-  pulsar remote-mcp disable
-  pulsar remote-mcp pair --name <name> [--harness <h>] [--tag <t>]
-      [--webhook-url <url>] [--webhook-secret <secret>]
+  pulsar remote-mcp disable [--no-restart] [--no-funnel]
+  pulsar remote-mcp pair [--name <n>] [--harness <h>] [--tag <t>]
+      [--webhook-url <url>] [--webhook-secret <s>]
       [--allow-manage] [--allow-inspect-files] [--json]
   pulsar remote-mcp token list [--json]
-  pulsar remote-mcp token create --name <name> [--harness <h>] [--tag <t>]
-      [--webhook-url <url>] [--webhook-secret <secret>]
-      [--allow-manage] [--allow-inspect-files]
+  pulsar remote-mcp token create --name <n> [--harness <h>] [--tag <t>]
+      [--webhook-url <url>] [--webhook-secret <s>]
+      [--allow-manage] [--allow-inspect-files] [--json]
   pulsar remote-mcp token revoke <id-or-name>`,
 	},
 	{

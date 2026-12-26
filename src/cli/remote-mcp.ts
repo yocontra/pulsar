@@ -4,12 +4,31 @@ import {
 	remoteMcpConfig,
 	writeSettings,
 } from "../net/config.ts";
+import { runTailscale } from "../net/identity.ts";
+import {
+	copyToClipboard,
+	disableFunnelIfOwned,
+	enableFunnel,
+	openBrowserUrl,
+	probeRemoteMcpHealth,
+	REMOTE_MCP_CONNECTORS,
+	resolveConnectorAlias,
+	waitForLocalHealth,
+} from "../remote-mcp/setup.ts";
 import { REMOTE_MCP_HARNESSES } from "../remote-mcp/tokens.ts";
+import { readTailscale, tailscaleFix } from "../setup/mesh.ts";
+import {
+	restartService,
+	serviceEnv,
+	serviceInstalled,
+} from "../setup/service.ts";
 import { style } from "../style.ts";
 import {
 	BOOL,
 	cliParse,
 	failUsage,
+	operatorClient,
+	runningClient,
 	STR,
 	withOperatorClient,
 } from "./shared.ts";
@@ -29,19 +48,31 @@ function parsePort(raw: string | undefined): number {
 	return value;
 }
 
+function isTailscaleHost(origin: string | undefined): boolean {
+	if (!origin) return true;
+	try {
+		return /\.ts\.net$/i.test(new URL(origin).hostname);
+	} catch {
+		return false;
+	}
+}
+
+function mcpEndpointUrl(publicUrl?: string): string {
+	return publicUrl
+		? `${publicUrl.replace(/\/+$/, "")}/mcp`
+		: "https://<your-tailscale-host>/mcp";
+}
+
 function printExposeHint(port: number, publicUrl?: string) {
 	console.log("");
 	console.log(style.dim("Expose over HTTPS with Tailscale Funnel:"));
 	console.log(`  tailscale funnel --bg ${port}`);
-	const url = publicUrl
-		? `${publicUrl.replace(/\/+$/, "")}/mcp`
-		: "https://<your-tailscale-host>/mcp";
 	console.log(
 		style.dim(
 			"Add this custom MCP URL in Claude Duet, ChatGPT Dot, Grok Bots, Meta Muse, or Gemini:",
 		),
 	);
-	console.log(`  URL: ${url}`);
+	console.log(`  URL: ${mcpEndpointUrl(publicUrl)}`);
 }
 
 const TOKEN_FLAGS = {
@@ -55,34 +86,123 @@ const TOKEN_FLAGS = {
 	json: BOOL,
 } as const;
 
+const CONNECT_FLAGS = {
+	name: STR,
+	tag: { type: "string", multiple: true },
+	"webhook-url": STR,
+	"webhook-secret": STR,
+	"allow-manage": BOOL,
+	"allow-inspect-files": BOOL,
+	"no-open": BOOL,
+	json: BOOL,
+} as const;
+
+async function restartDaemonForBridge(): Promise<{
+	restarted: boolean;
+	detail: string;
+}> {
+	if (serviceInstalled()) {
+		const res = await restartService(serviceEnv());
+		return {
+			restarted: res.ok,
+			detail: res.ok ? "restarted background service" : res.why,
+		};
+	}
+	const existing = await runningClient();
+	if (existing) {
+		try {
+			await existing.call("shutdown", {});
+		} catch {
+			// Agent shells or non-local callers may not stop the daemon.
+		} finally {
+			existing.close();
+		}
+	}
+	try {
+		const started = await operatorClient(true);
+		started.close();
+		return { restarted: true, detail: "started daemon" };
+	} catch (err) {
+		return { restarted: false, detail: (err as Error).message };
+	}
+}
+
+function resolveHarnessFlag(raw: string | undefined): string | undefined {
+	if (!raw) return undefined;
+	return resolveConnectorAlias(raw) ?? raw;
+}
+
 export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 	const [sub = "status", ...rest] = args;
 	if (sub === "status") {
 		const { values } = cliParse(rest, { json: BOOL }, false, false);
 		const cfg = remoteMcpConfig(process.env, readSettings());
-		if (values.json) return printJson(cfg);
+		const health = await probeRemoteMcpHealth(cfg);
+		if (values.json) return printJson({ config: cfg, health });
+		if (!cfg.enabled) {
+			console.log(`! Remote MCP bridge disabled (default port ${cfg.port})`);
+			console.log(style.dim("  Run: pulsar remote-mcp enable"));
+			return;
+		}
 		console.log(
-			cfg.enabled
-				? `Remote MCP bridge enabled on http://127.0.0.1:${cfg.port}/mcp${cfg.publicUrl ? ` (${cfg.publicUrl})` : ""}`
-				: `Remote MCP bridge disabled (default port ${cfg.port})`,
+			`✓ Config: enabled on http://127.0.0.1:${cfg.port}/mcp${cfg.publicUrl ? ` (${cfg.publicUrl})` : ""}`,
 		);
+		console.log(
+			health.localOk
+				? `✓ Local bridge: listening on http://127.0.0.1:${cfg.port}/health`
+				: `✗ Local bridge: unreachable (${health.localError ?? "down"})`,
+		);
+		if (health.tailscale.kind !== "running") {
+			console.log(
+				`! Tailscale: ${health.tailscale.fix ?? health.tailscale.kind}`,
+			);
+		} else if (health.funnel.active) {
+			console.log(
+				`✓ Tailscale Funnel: active (${health.funnel.publicUrl ?? health.publicUrl}/mcp)`,
+			);
+		} else {
+			console.log(
+				`! Tailscale Funnel: not routing port ${cfg.port} (run \`pulsar remote-mcp enable\`)`,
+			);
+		}
+		if (health.publicUrl && health.publicOk !== null) {
+			const ok = health.publicOk && health.publicOAuthOk !== false;
+			console.log(
+				ok
+					? `✓ Public HTTPS & OAuth metadata: ${health.publicUrl}/mcp`
+					: `✗ Public HTTPS check failed (${health.publicError ?? "unreachable"})`,
+			);
+		}
+		if (!health.localOk || (health.publicOk === false && health.publicUrl)) {
+			console.log(style.dim("  Fix: pulsar remote-mcp enable"));
+		}
 		return;
 	}
-	if (sub === "enable") {
+	if (sub === "enable" || sub === "setup") {
 		const { values } = cliParse(
 			rest,
-			{ port: STR, "public-url": STR },
+			{
+				port: STR,
+				"public-url": STR,
+				"no-funnel": BOOL,
+				"no-restart": BOOL,
+				"no-open": BOOL,
+				"no-wait": BOOL,
+				json: BOOL,
+			},
 			false,
 			false,
 		);
 		const port = parsePort(values.port);
 		let publicUrl: string | undefined;
+		let explicitNonTailscale = false;
 		if (values["public-url"]) {
 			try {
 				const parsed = new URL(values["public-url"]);
 				if (parsed.protocol !== "https:")
 					throw new Error("public-url must use https://");
 				publicUrl = parsed.origin;
+				explicitNonTailscale = !isTailscaleHost(publicUrl);
 			} catch {
 				failUsage(
 					"remote-mcp",
@@ -90,6 +210,12 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 				);
 			}
 		}
+
+		const ts = await readTailscale(runTailscale);
+		if (!publicUrl && ts.kind === "running") {
+			publicUrl = `https://${ts.self.dnsName}`;
+		}
+
 		writeSettings({
 			remoteMcp: {
 				enabled: true,
@@ -97,13 +223,179 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 				...(publicUrl ? { publicUrl } : {}),
 			},
 		});
+
+		const log = (msg: string) => {
+			if (!values.json) console.log(msg);
+		};
+
+		let localOk = false;
+		let restartNote = "skipped";
+		if (!values["no-restart"]) {
+			const restarted = await restartDaemonForBridge();
+			restartNote = restarted.detail;
+			localOk = await waitForLocalHealth(port);
+			if (localOk) {
+				log(`✓ Bridge listening on http://127.0.0.1:${port}/mcp`);
+			} else {
+				log(
+					`! Bridge did not answer on http://127.0.0.1:${port}/health (${restartNote})`,
+				);
+			}
+		} else {
+			localOk = await waitForLocalHealth(port, { timeoutMs: 800 });
+			log(
+				localOk
+					? `✓ Bridge listening on http://127.0.0.1:${port}/mcp`
+					: `! Enabled in settings; restart the Pulsar daemon to bind port ${port}.`,
+			);
+		}
+
+		let funnelResult: Awaited<ReturnType<typeof enableFunnel>> | null = null;
+		let publicReady = false;
+		if (!values["no-funnel"] && !explicitNonTailscale) {
+			if (ts.kind !== "running") {
+				const fix = tailscaleFix(ts, process.platform);
+				if (fix) log(`! ${fix}`);
+			} else {
+				const waitForApproval =
+					values["no-wait"] !== true && process.stdin.isTTY === true;
+				funnelResult = await enableFunnel(port, {
+					wait: waitForApproval,
+					onApprovalUrl: (url) => {
+						log("");
+						log("Tailscale Funnel needs approval on your tailnet:");
+						log(`  ${url}`);
+						if (!values["no-open"]) {
+							void openBrowserUrl(url);
+							log(style.dim("  (opened in your browser)"));
+						}
+					},
+				});
+				if (funnelResult.ok) {
+					const resolvedUrl = (
+						publicUrl ??
+						funnelResult.publicUrl ??
+						`https://${ts.self.dnsName}`
+					).replace(/\/+$/, "");
+					publicUrl = resolvedUrl;
+					const health = await probeRemoteMcpHealth(
+						{ enabled: true, port, publicUrl },
+						{ timeoutMs: 5000 },
+					);
+					publicReady =
+						health.publicOk === true && health.publicOAuthOk === true;
+					log(
+						publicReady
+							? `✓ Public HTTPS ready: ${resolvedUrl}/mcp`
+							: `! Funnel active at ${resolvedUrl}/mcp (public check: ${health.publicError ?? "pending"})`,
+					);
+				} else if (funnelResult.approvalUrl) {
+					log("");
+					log(`After approving Funnel, re-run: pulsar remote-mcp enable`);
+				} else if (funnelResult.detail) {
+					log(`! Tailscale Funnel failed: ${funnelResult.detail}`);
+				}
+			}
+		}
+
+		if (values.json) {
+			return printJson({
+				enabled: true,
+				port,
+				publicUrl: publicUrl ?? null,
+				localOk,
+				restart: restartNote,
+				funnel: funnelResult,
+				publicReady,
+			});
+		}
+
+		console.log("");
 		console.log(
-			`Enabled Remote MCP bridge on http://127.0.0.1:${port}/mcp. Restart the Pulsar daemon to apply.`,
+			"Next: pulsar remote-mcp connect claude-duet   (or grok-bot, chatgpt-dot, muse-agent, gemini-agent)",
 		);
-		printExposeHint(port, publicUrl);
+		return;
+	}
+	if (sub === "connect") {
+		const [target, ...tail] = rest;
+		const { values } = cliParse(tail, CONNECT_FLAGS, false, false);
+		const harness = target ? resolveConnectorAlias(target) : null;
+		if (!harness) {
+			failUsage(
+				"remote-mcp",
+				`Specify a connector target: ${REMOTE_MCP_HARNESSES.join(", ")} (aliases: duet, grok, dot, muse, gemini)`,
+			);
+		}
+		const spec = REMOTE_MCP_CONNECTORS[harness];
+		const cfg = remoteMcpConfig(process.env, readSettings());
+		if (!cfg.enabled) {
+			console.error(
+				"Remote MCP bridge is disabled. Run `pulsar remote-mcp enable` first.",
+			);
+			process.exitCode = 1;
+			return;
+		}
+		const localOk = await waitForLocalHealth(cfg.port, { timeoutMs: 1500 });
+		if (!localOk) {
+			console.error(
+				`Remote MCP bridge is not listening on 127.0.0.1:${cfg.port}. Run \`pulsar remote-mcp enable\`.`,
+			);
+			process.exitCode = 1;
+			return;
+		}
+		const name = values.name ?? spec.defaultName;
+		const res = await withOperatorClient((c) =>
+			c.call<{
+				id: string;
+				code: string;
+				name: string;
+				harness: string;
+				expiresAt: number;
+			}>("remote_mcp.pair", {
+				name,
+				harness,
+				tags: values.tag,
+				allowManage: values["allow-manage"] === true,
+				allowInspectFiles: values["allow-inspect-files"] === true,
+				webhookUrl: values["webhook-url"],
+				webhookSecret: values["webhook-secret"],
+			}),
+		);
+		const mcpUrl = mcpEndpointUrl(cfg.publicUrl);
+		if (values.json) {
+			return printJson({ ...res, mcpUrl, connectorUrl: spec.url });
+		}
+		const copied = await copyToClipboard(mcpUrl);
+		console.log(
+			`Pairing ${spec.label} as "${res.name}" (valid 10 minutes, single use):`,
+		);
+		console.log("");
+		console.log(
+			`  MCP URL:      ${mcpUrl}${copied ? "  (copied to clipboard)" : ""}`,
+		);
+		console.log(`  Pairing code: ${res.code}`);
+		console.log("");
+		console.log(`  ${spec.steps}`);
+		if (spec.url && !values["no-open"]) {
+			const opened = await openBrowserUrl(spec.url);
+			if (opened) {
+				console.log(style.dim(`  Opened ${spec.url}`));
+			} else {
+				console.log(style.dim(`  Open: ${spec.url}`));
+			}
+		} else if (spec.url) {
+			console.log(style.dim(`  URL: ${spec.url}`));
+		}
 		return;
 	}
 	if (sub === "disable") {
+		const { values } = cliParse(
+			rest,
+			{ "no-restart": BOOL, "no-funnel": BOOL },
+			false,
+			false,
+		);
+		const cfg = remoteMcpConfig(process.env, readSettings());
 		const existing = readSettings().remoteMcp;
 		writeSettings({
 			remoteMcp: {
@@ -112,14 +404,34 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 				...(existing?.publicUrl ? { publicUrl: existing.publicUrl } : {}),
 			},
 		});
-		console.log(
-			"Disabled Remote MCP bridge. Restart the Pulsar daemon to apply.",
-		);
+		console.log("Disabled Remote MCP bridge.");
+		if (!values["no-funnel"]) {
+			const funnel = await disableFunnelIfOwned(cfg.port);
+			if (funnel.action === "reset") {
+				console.log("✓ Reset Tailscale Funnel.");
+			} else if (funnel.action === "skipped") {
+				console.log(
+					`! Kept Tailscale Funnel (${funnel.reason ?? "other routes active"}).`,
+				);
+			} else if (funnel.action === "failed") {
+				console.log(`! Could not reset Tailscale Funnel: ${funnel.reason}`);
+			}
+		}
+		if (!values["no-restart"] && serviceInstalled()) {
+			const restarted = await restartService(serviceEnv());
+			console.log(
+				restarted.ok
+					? "✓ Restarted background service."
+					: `! Could not restart background service: ${restarted.why}`,
+			);
+		}
 		return;
 	}
 	if (sub === "pair") {
 		const { values } = cliParse(rest, TOKEN_FLAGS, false, false);
-		if (!values.name) {
+		const harness = resolveHarnessFlag(values.harness);
+		const name = values.name ?? harness;
+		if (!name) {
 			failUsage(
 				"remote-mcp",
 				`Specify --name <name> [--harness <${REMOTE_MCP_HARNESSES.join("|")}>]`,
@@ -133,8 +445,8 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 				harness: string;
 				expiresAt: number;
 			}>("remote_mcp.pair", {
-				name: values.name,
-				harness: values.harness,
+				name,
+				harness,
 				tags: values.tag,
 				allowManage: values["allow-manage"] === true,
 				allowInspectFiles: values["allow-inspect-files"] === true,
@@ -197,6 +509,7 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 		}
 		if (action === "create") {
 			const { values } = cliParse(tail, TOKEN_FLAGS, false, false);
+			const harness = resolveHarnessFlag(values.harness);
 			if (!values.name) {
 				failUsage(
 					"remote-mcp",
@@ -209,7 +522,7 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 					token: string;
 				}>("remote_mcp.create", {
 					name: values.name,
-					harness: values.harness,
+					harness,
 					tags: values.tag,
 					allowManage: values["allow-manage"] === true,
 					allowInspectFiles: values["allow-inspect-files"] === true,
@@ -253,6 +566,6 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 	}
 	failUsage(
 		"remote-mcp",
-		"Usage: pulsar remote-mcp <status|enable|disable|pair|token ...>",
+		"Usage: pulsar remote-mcp <enable|connect|status|pair|token|disable>",
 	);
 }

@@ -4,39 +4,56 @@ Consumer proactive cloud agents (**Grok Bots**, **Claude Duet**, **ChatGPT Dot**
 
 The bridge is **disabled by default**. It binds strictly to `127.0.0.1` (default port `7338`) and never exposes `/api/v1/*`, `/fed/*`, or the Pulsar web app. It includes a self-contained single-user **OAuth 2.1 + PKCE (`S256`) + Dynamic Client Registration (DCR)** server alongside optional static Bearer tokens.
 
-## 1. Enable and expose over HTTPS
+## Quick setup (2 commands)
+
+Run both commands in a local operator terminal:
 
 ```sh
 pulsar remote-mcp enable
-# Optional: specify a custom loopback port or canonical HTTPS origin
-pulsar remote-mcp enable --port 7338 --public-url https://<your-tailscale-host>
+pulsar remote-mcp connect claude-duet
 ```
 
-Restart the Pulsar daemon to start the loopback listener (`http://127.0.0.1:7338/mcp`). You can also override it with `PULSAR_REMOTE_MCP=1`, `PULSAR_REMOTE_MCP_PORT=<port>`, and `PULSAR_REMOTE_MCP_PUBLIC_URL=https://...`.
+`enable` (alias: `setup`) automatically:
+1. Detects your Tailscale MagicDNS HTTPS origin (or accepts `--public-url https://...`).
+2. Writes the Remote MCP settings and restarts the Pulsar daemon.
+3. Verifies `http://127.0.0.1:7338/health`.
+4. Configures `tailscale funnel --bg 7338` (and opens the Tailscale approval URL if your tailnet has not turned Funnel on yet).
+5. Checks the public `/health` and OAuth protected-resource metadata endpoints.
 
-Expose **only** the Remote MCP loopback port over HTTPS with Tailscale Funnel:
+`connect <target>` verifies the bridge is running, creates a **single-use, 10-minute pairing code**, copies `https://<your-tailscale-host>/mcp` to your clipboard, prints the setup steps, and opens the connector page in your browser.
+
+Supported targets (and aliases):
+- `claude-duet` (`duet`, `claude`) — `https://claude.ai/customize/connectors`
+- `grok-bot` (`grok`, `xai`) — `https://grok.com/connectors`
+- `chatgpt-dot` (`chatgpt`, `dot`) — `https://chatgpt.com/#settings/Connectors`
+- `muse-agent` (`muse`)
+- `gemini-agent` (`gemini`)
+- `cloud-mcp` (`mcp`, `cloud`)
+
+Useful flags on `enable`: `--port <n>`, `--public-url <https://...>`, `--no-funnel`, `--no-restart`, `--no-open`, `--no-wait`, `--json`.
+
+Useful flags on `connect`: `--name <name>`, `--tag <tag>`, `--webhook-url <url>`, `--webhook-secret <secret>`, `--allow-manage`, `--allow-inspect-files`, `--no-open`, `--json`.
+
+Environment overrides: `PULSAR_REMOTE_MCP=1`, `PULSAR_REMOTE_MCP_PORT=<port>`, and `PULSAR_REMOTE_MCP_PUBLIC_URL=https://...`.
+
+## Health checks and troubleshooting
 
 ```sh
-tailscale funnel --bg 7338
+pulsar remote-mcp status
+pulsar doctor
 ```
 
-## 2. Connect with OAuth 2.1 pairing (recommended)
+Both check the local listener, Tailscale Funnel routing for your port, and public HTTPS + OAuth metadata reachability.
 
-Claude Duet (`claude.ai/customize/connectors`), ChatGPT Dot, Meta Muse Agents, Grok Bots (`grok.com/connectors`), and Gemini Connected Apps all support remote Streamable HTTP MCP with OAuth 2.1 + PKCE + DCR.
+## Manual pairing or static Bearer token
 
-Generate a **single-use, 10-minute pairing code** from a local operator terminal:
+If you prefer not to open a browser or clipboard, use `pair` directly:
 
 ```sh
-pulsar remote-mcp pair --name my-duet --harness claude-duet --tag role:assistant
+pulsar remote-mcp pair --harness claude-duet --tag role:assistant
 ```
 
-Supported `--harness` values: `grok-bot`, `claude-duet`, `chatgpt-dot`, `muse-agent`, `gemini-agent`, `cloud-mcp`.
-
-Paste `https://<your-tailscale-host>/mcp` into the cloud agent's custom MCP connector settings and choose **OAuth**. When your browser opens Pulsar's pairing page, enter the 10-minute code. Pulsar issues a 24-hour access token and a 30-day rolling refresh token (only SHA-256 hashes are stored).
-
-## 3. Alternative: static Bearer token
-
-For clients that accept static headers (for example, Grok Bots or enterprise static-header connectors):
+For clients that accept static headers instead of OAuth:
 
 ```sh
 pulsar remote-mcp token create --name my-grok-bot --harness grok-bot
@@ -50,12 +67,10 @@ Opt in only if you trust the remote agent: `--allow-manage`, `--allow-inspect-fi
 
 ### Optional outbound webhook wake (including Standard Webhooks)
 
-If the remote platform exposes an HTTPS webhook trigger (for example, a Grok Bot routine webhook), attach it when pairing or creating a token:
+If the remote platform exposes an HTTPS webhook trigger (for example, a Grok Bot routine webhook), attach it when connecting, pairing, or creating a token:
 
 ```sh
-pulsar remote-mcp pair \
-  --name my-grok-bot \
-  --harness grok-bot \
+pulsar remote-mcp connect grok-bot \
   --webhook-url https://hooks.example.com/grok-routine \
   --webhook-secret "whsec_..."
 ```
@@ -66,13 +81,12 @@ When another Pulsar agent messages that peer, Pulsar POSTs JSON (`event: "pulsar
 
 Webhook URLs must be `https://` domain names, refuse redirects, and are blocked if DNS resolves to private, loopback, link-local, CGNAT, or reserved IP ranges.
 
-## 4. Manage and revoke
+## Manage and revoke
 
 ```sh
-pulsar remote-mcp status
 pulsar remote-mcp token list
 pulsar remote-mcp token revoke <id-or-name>
 pulsar remote-mcp disable
 ```
 
-Revoking a token immediately disconnects all active HTTP/SSE sessions and invalidates its refresh token. Token creation, pairing, listing, and revocation are restricted to local operator terminals.
+`disable` turns off the bridge, resets Tailscale Funnel only if no other Funnel routes are configured, and restarts the background service. Revoking a token immediately disconnects all active HTTP/SSE sessions and invalidates its refresh token. Token creation, pairing, listing, and revocation are restricted to local operator terminals.

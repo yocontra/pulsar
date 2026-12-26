@@ -601,6 +601,38 @@ async function doctorChecks(
 		note(
 			`remote access: dev mode for ${remote.login} on http://127.0.0.1:${remote.port}/`,
 		);
+	{
+		const { readSettings, remoteMcpConfig } = await import("../net/config.ts");
+		const mcpCfg = remoteMcpConfig(process.env, readSettings());
+		if (mcpCfg.enabled) {
+			const { probeRemoteMcpHealth } = await import("../remote-mcp/setup.ts");
+			const health = await probeRemoteMcpHealth(mcpCfg);
+			if (!health.localOk)
+				bad(
+					`remote-mcp: not listening on http://127.0.0.1:${mcpCfg.port}/health`,
+					"run `pulsar remote-mcp enable`",
+				);
+			else if (!health.funnel.active && health.tailscale.kind === "running")
+				note(
+					`remote-mcp: listening locally, but Tailscale Funnel is not routing port ${mcpCfg.port}`,
+					"run `pulsar remote-mcp enable`",
+				);
+			else if (health.publicUrl && health.publicOk === false)
+				bad(
+					`remote-mcp: public HTTPS check failed at ${health.publicUrl} (${health.publicError ?? "unreachable"})`,
+					"run `pulsar remote-mcp enable`",
+				);
+			else if (health.publicUrl && health.publicOAuthOk === false)
+				bad(
+					`remote-mcp: OAuth metadata check failed at ${health.publicUrl}`,
+					"run `pulsar remote-mcp enable`",
+				);
+			else
+				ok(
+					`remote-mcp: ${health.publicUrl ? `${health.publicUrl}/mcp` : `http://127.0.0.1:${mcpCfg.port}/mcp`}`,
+				);
+		}
+	}
 	if (remote.mode !== "off") await mesh();
 	else if (!opts.quiet) {
 		const { MESH_OFF_HINT } = await import("./mesh-cli.ts");
