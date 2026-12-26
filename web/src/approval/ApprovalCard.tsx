@@ -1,4 +1,3 @@
-import { ShieldIcon } from "lucide-react";
 import { Fragment, lazy, Suspense, useState } from "react";
 import type { ApprovalDecision, AttentionItem } from "../api/types.ts";
 import { Btn } from "../ds/ui/kit.tsx";
@@ -253,11 +252,11 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	return (
 		<article
 			ref={ref}
-			className={`approval-card${mobile ? " phone" : ""}`}
+			className={`approval-card cw-ask${mobile ? " phone" : ""}`}
 			aria-label={`Approval: ${a.name} wants to run ${ap.tool}`}
 		>
 			<header>
-				<ShieldIcon size={16} />
+				<span className="cw-ask-dot" aria-hidden="true" />
 				<strong>Approval</strong>
 				<span
 					className={`countdown${s < 30 ? " soon" : ""}`}

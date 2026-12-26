@@ -63,8 +63,8 @@ html.k-ios .p-tabbar > div:not(:has(.k-toolbar-pane)) {
 	height: calc(var(--p-tabbar-clear) + 28px);
 	background: linear-gradient(
 		to top,
-		var(--ds-bg-sunken) 48%,
-		color-mix(in srgb, var(--ds-bg-sunken) 85%, transparent) 72%,
+		var(--cw-bg, var(--ds-bg-sunken)) 48%,
+		color-mix(in srgb, var(--cw-bg, var(--ds-bg-sunken)) 85%, transparent) 72%,
 		transparent 100%
 	);
 	-webkit-backdrop-filter: none;
@@ -74,10 +74,23 @@ html.k-ios .p-tabbar > div:has(> .k-toolbar-pane) {
 	height: var(--p-tabbar-h);
 	gap: 0;
 	border-radius: 999px;
-	background: var(--cw-surface, var(--ds-surface));
+	background: color-mix(
+		in srgb,
+		var(--cw-bg, var(--ds-surface)) 76%,
+		transparent
+	);
+	-webkit-backdrop-filter: saturate(180%) blur(20px);
+	backdrop-filter: saturate(180%) blur(20px);
 	box-shadow:
 		inset 0 0 0 1px var(--cw-border-hi, var(--ds-border)),
 		0 10px 28px rgba(0, 0, 0, 0.28);
+}
+@media (prefers-reduced-transparency: reduce) {
+	html.k-ios .p-tabbar > div:has(> .k-toolbar-pane) {
+		background: var(--cw-bg, var(--ds-surface));
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
 }
 /* Each item spans the capsule's height: a hit area of at least 62x70. */
 html.k-ios .p-tabbar .k-toolbar-pane > .k-link {
@@ -210,7 +223,7 @@ ion-content.p-tab-bare::part(scroll) {
 	inset: 0 0 auto;
 	height: var(--sat);
 	z-index: 10;
-	background: var(--ds-bg-sunken);
+	background: var(--cw-bg, var(--ds-bg-sunken));
 	pointer-events: none;
 }
 
@@ -311,7 +324,7 @@ body:has(.p-actions-layer, .prove-backdrop.mobile) .p-toast-overlay {
 /* ------------------------------------------------------------ top bar
    The header covers content that scrolls behind the safe area and toolbar. */
 html.ios ion-header.p-bar {
-	background: var(--ds-bg-sunken);
+	background: var(--cw-bg, var(--ds-bg-sunken));
 }
 html.ios ion-header.p-bar ion-toolbar {
 	--background: transparent;
@@ -323,7 +336,7 @@ html.ios ion-header.p-bar ion-buttons[slot="end"] {
 
 /* Android: Material's top app bar on the page surface. */
 html.md ion-header.p-bar ion-toolbar {
-	--background: var(--ds-bg-sunken);
+	--background: var(--cw-bg, var(--ds-bg-sunken));
 	--min-height: 64px;
 	--border-width: 0;
 }
@@ -434,8 +447,9 @@ html.md ion-modal.p-sheet .p-sheet-content {
 		min-width: 0;
 		margin: 0;
 		overflow: hidden;
+		font-family: var(--cw-font-round, var(--p-font));
 		font-size: 1rem;
-		font-weight: 600;
+		font-weight: 650;
 		text-align: center;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -522,8 +536,8 @@ html.md ion-modal.p-sheet .p-sheet-content {
 		gap: 10px;
 		padding: 12px 16px calc(12px + var(--sab));
 		padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
-		border-top: 1px solid var(--ds-border);
-		background: var(--ds-surface);
+		border-top: 1px solid var(--cw-border, var(--ds-border));
+		background: var(--cw-bg, var(--ds-surface));
 	}
 	/* The sheet's own block padding (Konsta Blocks, forms): side gutters. */
 	.p-sheet-pad {
@@ -591,7 +605,8 @@ html.k-ios .prove-backdrop.mobile .prove-sheet {
 	padding-top: 20px;
 	border: 0;
 	border-radius: 24px 24px 0 0;
-	background: var(--ds-bg-sunken);
+	background: var(--cw-bg, var(--ds-bg-sunken));
+	box-shadow: inset 0 1px 0 var(--cw-border-hi, transparent);
 }
 html.k-ios .prove-backdrop.mobile .prove-head h2 {
 	padding-inline: 40px;
@@ -846,8 +861,8 @@ ion-app:has(> .p-workspace) > ion-nav {
 	flex-direction: column;
 	padding: max(12px, var(--sat)) 0 0 var(--sal);
 	box-sizing: border-box;
-	background: var(--p-bg);
-	border-inline-end: 1px solid var(--p-sep);
+	background: var(--cw-bg, var(--p-bg));
+	border-inline-end: 1px solid var(--cw-border, var(--p-sep));
 	overflow: hidden;
 	overscroll-behavior: contain;
 }
@@ -878,9 +893,10 @@ ion-app:has(> .p-workspace) > ion-nav {
 .p-workspace-sources {
 	flex: 1 1 auto;
 	min-width: 0;
-	padding: 2px;
-	border-radius: var(--ds-radius-lg);
-	background: var(--p-fill);
+	padding: 3px;
+	border-radius: 999px;
+	background: var(--cw-surface-pill, var(--p-fill));
+	box-shadow: inset 0 0 0 1px var(--cw-border, transparent);
 }
 .p-workspace-tools {
 	flex: none;
@@ -905,17 +921,19 @@ ion-app:has(> .p-workspace) > ion-nav {
 	gap: 5px;
 	min-height: 44px;
 	padding: 4px;
-	border-radius: 10px;
+	border-radius: 999px;
 	color: var(--p-label);
 	text-align: center;
 	text-decoration: none;
+	font-family: var(--cw-font-round, var(--p-font));
 	font-size: var(--p-sub);
-	font-weight: 500;
+	font-weight: 550;
 }
 .p-workspace-sources a[aria-current] {
-	background: var(--p-cell);
-	color: var(--p-tint);
-	box-shadow: var(--ds-shadow-xs);
+	background: var(--cw-surface-hi, var(--p-cell));
+	color: var(--cw-blue-text, var(--p-tint));
+	font-weight: 650;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
 }
 .p-workspace-tools a {
 	color: var(--p-label-2);

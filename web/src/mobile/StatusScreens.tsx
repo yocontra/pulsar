@@ -25,7 +25,7 @@ const Failure = observer(function Failure() {
 	const known = lastKnown();
 	const detail = f.kind === "http" ? f.detail : undefined;
 	return (
-		<IonContent className="p-status" data-failure={f.kind}>
+		<IonContent className="p-status p-page" data-failure={f.kind}>
 			<div className="p-status-hero st" role="alert">
 				<span className="st-mark" aria-hidden="true">
 					<img src="/icon.svg" alt="" width={76} height={76} />
@@ -95,7 +95,7 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
 const FirstRun = observer(function FirstRun() {
 	const h = hello.value;
 	return (
-		<IonContent className="p-status">
+		<IonContent className="p-status p-page">
 			<div className="p-status-hero">
 				<img className="p-status-app" src="/icon.svg" alt="" />
 				<h1>Welcome to Pulsar</h1>

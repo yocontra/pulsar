@@ -192,12 +192,23 @@ ion-buttons ion-button svg {
 	overflow: hidden;
 }
 .p-vrow.gf .p-cell {
-	border-top-left-radius: 12px;
-	border-top-right-radius: 12px;
+	border-top-left-radius: 18px;
+	border-top-right-radius: 18px;
+	box-shadow:
+		inset 1px 0 0 var(--cw-border),
+		inset -1px 0 0 var(--cw-border),
+		inset 0 1px 0 var(--cw-border);
 }
 .p-vrow.gl .p-cell {
-	border-bottom-left-radius: 12px;
-	border-bottom-right-radius: 12px;
+	border-bottom-left-radius: 18px;
+	border-bottom-right-radius: 18px;
+	box-shadow:
+		inset 1px 0 0 var(--cw-border),
+		inset -1px 0 0 var(--cw-border),
+		inset 0 -1px 0 var(--cw-border);
+}
+.p-vrow.gf.gl .p-cell {
+	box-shadow: inset 0 0 0 1px var(--cw-border);
 }
 .p-cell ion-item-sliding,
 .p-cell ion-item {
@@ -463,8 +474,9 @@ ion-buttons ion-button svg {
 	display: flex;
 	gap: 12px;
 	align-items: flex-start;
-	border-radius: var(--ds-radius-lg);
+	border-radius: 18px;
 	background: var(--p-cell);
+	box-shadow: inset 0 0 0 1px var(--cw-border);
 }
 .p-tip img {
 	width: 44px;
@@ -503,11 +515,12 @@ ion-buttons ion-button svg {
 .p-banner {
 	margin: 4px 16px 8px;
 	padding: 12px 14px;
-	border-radius: var(--ds-radius-lg);
+	border-radius: 18px;
 	display: flex;
 	gap: 10px;
 	align-items: center;
 	background: var(--p-cell);
+	box-shadow: inset 0 0 0 1px var(--cw-border);
 	font-size: var(--p-sub);
 	line-height: var(--p-sub-lh);
 	color: var(--p-label-2);
@@ -600,10 +613,11 @@ ion-buttons ion-button svg {
 }
 .p-status-hero h1:not(.st-title) {
 	margin: 0 0 8px;
+	font-family: var(--cw-font-round, var(--p-font));
 	font-size: 1.647rem; /* 28 */
 	line-height: 2rem;
 	font-weight: 700;
-	letter-spacing: 0.01em;
+	letter-spacing: -0.025em;
 }
 .p-status-hero > p:not(.st-text) {
 	margin: 0 auto 8px;
@@ -1013,7 +1027,7 @@ ion-button.p-back span {
    or through the status-bar area above it (no ghosted titles under the
    bar's buttons); a hairline marks the edge once content is beneath. */
 :root {
-	--p-material: var(--ds-bg-sunken, #eef0f5);
+	--p-material: var(--cw-bg, var(--ds-bg-sunken, #f4f5f8));
 }
 ion-toolbar {
 	--background: var(--p-material);
@@ -1123,8 +1137,8 @@ html.md .p-overlay .p-sheet-body {
 	display: grid;
 	place-items: center;
 	background: var(--req-text);
-	color: var(--p-cell);
-	box-shadow: 0 0 0 2px var(--p-cell);
+	color: var(--ds-surface);
+	box-shadow: 0 0 0 2px var(--cw-tile-base, var(--ds-surface));
 }
 /* One color for each type of request: its rows, heading and count tile. */
 :is(.p-req-badge, .p-req-group, .p-req-tile, .p-tool).is-permission {
@@ -1170,10 +1184,16 @@ html.md .p-overlay .p-sheet-body {
 	align-items: center;
 	gap: 4px 6px;
 	min-width: 0;
-	padding: 10px;
-	border: 1px solid color-mix(in srgb, var(--req) 26%, transparent);
-	border-radius: 14px;
-	background: color-mix(in srgb, var(--req) 13%, var(--p-cell));
+	padding: 10px 12px;
+	border: 0;
+	border-radius: 18px;
+	background: color-mix(
+		in srgb,
+		var(--req) 13%,
+		var(--cw-tile-base, var(--p-cell))
+	);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--req) 28%, var(--cw-border));
 	color: var(--req-text);
 	text-align: start;
 }
@@ -1256,10 +1276,11 @@ html.md .p-overlay .p-sheet-body {
 ion-content.p-tab-bare > .p-tab-title {
 	overflow-wrap: anywhere;
 	margin: 10px 16px 14px;
+	font-family: var(--cw-font-round, var(--p-font));
 	font-size: 2rem; /* 34 */
 	line-height: 1.2;
 	font-weight: 700;
-	letter-spacing: 0.01em;
+	letter-spacing: -0.025em;
 	color: var(--p-label);
 }
 
@@ -1275,7 +1296,7 @@ html.ios :is(.k-block-title, .k-list-item .text-\[17px\]) {
 	--spacing: 4px;
 }
 html.ios .k-list {
-	--radius-3xl: 12px;
+	--radius-3xl: 18px;
 }
 .k-list .k-toggle {
 	flex: none;
@@ -1335,101 +1356,12 @@ html[data-text-size="large"] ion-button.p-back:not(.is-md) span {
 }
 
 /* ------------------------------------------------------------ glass wall identity
-   CarryOn-inspired simplified glass-wall tokens scoped strictly to phone so
-   desktop tokens and surfaces stay untouched. Dark-first with tuned light mirror. */
+   Tokens live in styles/tokens.css so desktop, mobile, and feature views share
+   one single source of truth. */
 html[data-platform="phone"] {
-	--cw-font-round:
-		ui-rounded, -apple-system, BlinkMacSystemFont, "SF Pro Rounded",
-		"SF Pro Text", "Inter", system-ui, sans-serif;
-	--cw-bg: #f4f5f8;
-	--cw-bg-grad: linear-gradient(180deg, #f8f9fc 0%, #eef0f5 100%);
-	--cw-surface: rgba(255, 255, 255, 0.88);
-	--cw-surface-hi: rgba(15, 23, 42, 0.07);
-	--cw-surface-pill: rgba(15, 23, 42, 0.06);
-	--cw-border: rgba(15, 23, 42, 0.09);
-	--cw-border-hi: rgba(15, 23, 42, 0.14);
-	--cw-tile-base: #ffffff;
-	--cw-tile-mix: 9%;
-	--cw-tile-ring-mix: 26%;
-	--cw-blue: #007aff;
-	--cw-blue-text: #0066d6;
-	--cw-blue-glow: rgba(0, 122, 255, 0.2);
-	--cw-ask-bg: #eaf3ff;
-	--cw-ask-border: rgba(0, 122, 255, 0.45);
-	--cw-ask-code-bg: rgba(15, 23, 42, 0.07);
-	--cw-ask-code-fg: #0f294a;
-	--cw-ask-no-bg: rgba(15, 23, 42, 0.08);
-	--cw-track: rgba(15, 23, 42, 0.12);
-	--cw-coral: #e8634f;
-	--cw-green: #22a954;
-	--cw-bubble-you-base: #e8edf5;
-	--cw-bubble-you-mix: 20%;
-	--cw-bubble-she: rgba(15, 23, 42, 0.055);
-	--cw-muted-fg: rgba(15, 23, 42, 0.56);
-	--cw-sub-fg: rgba(15, 23, 42, 0.68);
 	--p-bg: var(--cw-bg);
-	--ion-background-color: var(--cw-bg);
-}
-
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"])[data-platform="phone"] {
-		--cw-bg: #0e0f14;
-		--cw-bg-grad: linear-gradient(180deg, #171820 0%, #0c0d11 100%);
-		--cw-surface: rgba(255, 255, 255, 0.06);
-		--cw-surface-hi: rgba(255, 255, 255, 0.11);
-		--cw-surface-pill: rgba(255, 255, 255, 0.08);
-		--cw-border: rgba(255, 255, 255, 0.1);
-		--cw-border-hi: rgba(255, 255, 255, 0.16);
-		--cw-tile-base: #191a21;
-		--cw-tile-mix: 13%;
-		--cw-tile-ring-mix: 30%;
-		--cw-blue: #0a85ff;
-		--cw-blue-text: #3b9cff;
-		--cw-blue-glow: rgba(10, 133, 255, 0.28);
-		--cw-ask-bg: rgba(10, 44, 90, 0.94);
-		--cw-ask-border: rgba(10, 133, 255, 0.65);
-		--cw-ask-code-bg: rgba(0, 0, 0, 0.32);
-		--cw-ask-code-fg: #cfe3ff;
-		--cw-ask-no-bg: rgba(255, 255, 255, 0.14);
-		--cw-track: rgba(255, 255, 255, 0.14);
-		--cw-green: #58c26d;
-		--cw-bubble-you-base: #16171d;
-		--cw-bubble-you-mix: 36%;
-		--cw-bubble-she: rgba(255, 255, 255, 0.08);
-		--cw-muted-fg: rgba(255, 255, 255, 0.54);
-		--cw-sub-fg: rgba(255, 255, 255, 0.72);
-		--p-bg: var(--cw-bg);
-		--ion-background-color: var(--cw-bg);
-	}
-}
-
-:root[data-theme="dark"][data-platform="phone"] {
-	--cw-bg: #0e0f14;
-	--cw-bg-grad: linear-gradient(180deg, #171820 0%, #0c0d11 100%);
-	--cw-surface: rgba(255, 255, 255, 0.06);
-	--cw-surface-hi: rgba(255, 255, 255, 0.11);
-	--cw-surface-pill: rgba(255, 255, 255, 0.08);
-	--cw-border: rgba(255, 255, 255, 0.1);
-	--cw-border-hi: rgba(255, 255, 255, 0.16);
-	--cw-tile-base: #191a21;
-	--cw-tile-mix: 13%;
-	--cw-tile-ring-mix: 30%;
-	--cw-blue: #0a85ff;
-	--cw-blue-text: #3b9cff;
-	--cw-blue-glow: rgba(10, 133, 255, 0.28);
-	--cw-ask-bg: rgba(10, 44, 90, 0.94);
-	--cw-ask-border: rgba(10, 133, 255, 0.65);
-	--cw-ask-code-bg: rgba(0, 0, 0, 0.32);
-	--cw-ask-code-fg: #cfe3ff;
-	--cw-ask-no-bg: rgba(255, 255, 255, 0.14);
-	--cw-track: rgba(255, 255, 255, 0.14);
-	--cw-green: #58c26d;
-	--cw-bubble-you-base: #16171d;
-	--cw-bubble-you-mix: 36%;
-	--cw-bubble-she: rgba(255, 255, 255, 0.08);
-	--cw-muted-fg: rgba(255, 255, 255, 0.54);
-	--cw-sub-fg: rgba(255, 255, 255, 0.72);
-	--p-bg: var(--cw-bg);
+	--p-cell: var(--cw-surface);
+	--p-sep: var(--cw-border);
 	--ion-background-color: var(--cw-bg);
 }
 

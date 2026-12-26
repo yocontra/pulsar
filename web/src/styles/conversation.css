@@ -24,7 +24,9 @@
 			calc(var(--ds-conv-inset-bottom, 0px) + var(--ds-space-8));
 	}
 	.ds-load-earlier {
-		@apply self-center inline-flex items-center h-[30px] px-3.5 border-0 cursor-pointer rounded-[var(--ds-radius-full)] bg-[var(--ds-surface-3)] text-[var(--ds-text-2)];
+		@apply self-center inline-flex items-center h-[30px] px-3.5 border-0 cursor-pointer rounded-[var(--ds-radius-full)] text-[var(--ds-text-2)];
+		background: var(--cw-surface-hi, var(--ds-surface-3));
+		box-shadow: inset 0 0 0 1px var(--cw-border, transparent);
 		font:
 			var(--ds-weight-medium) var(--ds-text-secondary) / 1 var(--ds-font-sans);
 		transition: background var(--ds-dur-fast) ease;
@@ -38,7 +40,7 @@
 		bottom: calc(var(--ds-conv-inset-bottom, 0px) + var(--ds-space-4));
 		padding: 0 14px 0 11px;
 		border-radius: var(--ds-radius-full);
-		background: var(--ds-material);
+		background: var(--cw-surface-hi, var(--ds-material));
 		-webkit-backdrop-filter: var(--ds-material-filter);
 		backdrop-filter: var(--ds-material-filter);
 		color: var(--ds-text);
@@ -46,7 +48,7 @@
 			var(--ds-weight-medium) var(--ds-text-secondary) / 1 var(--ds-font-sans);
 		box-shadow:
 			var(--ds-shadow-lg),
-			inset 0 0 0 1px var(--ds-border-strong);
+			inset 0 0 0 1px var(--cw-border-hi, var(--ds-border-strong));
 		animation: ds-pop var(--ds-dur) var(--ds-ease-out);
 		svg {
 			@apply w-[15px] h-[15px] text-[var(--ds-primary)];
@@ -138,8 +140,19 @@
 		padding: 10px 15px;
 		border-radius: var(--ds-radius-bubble);
 		border-bottom-right-radius: 6px;
-		@apply bg-[var(--ds-bubble-user)] text-[var(--ds-bubble-user-text)] [overflow-wrap:anywhere];
-		box-shadow: inset 0 0 0 1px var(--ds-border);
+		background: color-mix(
+			in srgb,
+			var(--tile-hue, var(--cw-blue)) var(--cw-bubble-you-mix, 24%),
+			var(--cw-bubble-you-base, var(--ds-bubble-user))
+		);
+		color: var(--ds-bubble-user-text);
+		overflow-wrap: anywhere;
+		box-shadow: inset 0 0 0 1px
+			color-mix(
+				in srgb,
+				var(--tile-hue, var(--cw-blue)) 26%,
+				var(--cw-border, var(--ds-border))
+			);
 		:is(.transcript-images, .ds-docs) {
 			margin-top: 6px;
 		}
@@ -535,8 +548,8 @@
 		--tool-h: 36px;
 		@apply min-w-0;
 		border-radius: var(--ds-radius-lg);
-		background: var(--ds-surface);
-		box-shadow: inset 0 0 0 1px var(--ds-border);
+		background: var(--cw-surface, var(--ds-surface));
+		box-shadow: inset 0 0 0 1px var(--cw-border, var(--ds-border));
 		font-family: var(--ds-font-sans);
 		@apply text-[length:var(--ds-text-body)] leading-[var(--ds-text-body-lh)];
 		transition:
@@ -614,6 +627,15 @@
 			@apply w-3.5 h-3.5;
 			stroke-width: 1.9;
 		}
+	}
+	:is(.p-agent, .d-session) .ds-tool-icon {
+		background: color-mix(
+			in srgb,
+			var(--tile-hue, var(--cw-green)) 20%,
+			transparent
+		);
+		color: var(--tile-hue, var(--cw-green));
+		box-shadow: none;
 	}
 	.ds-tool-verb {
 		@apply flex-none min-w-0 max-w-[45%] truncate whitespace-nowrap font-[var(--ds-weight-semibold)] text-[var(--ds-text)];

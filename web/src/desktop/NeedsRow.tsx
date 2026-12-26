@@ -11,9 +11,9 @@ import { openAttention } from "../approval/focus.ts";
 import { requestDetail } from "../approval/requestText.ts";
 import { terminalTitle, terminalWhy } from "../approval/terminal.ts";
 import { useNow } from "../data/clock.ts";
-import { AgentAvatar } from "../ds/index.ts";
 import { age, fullDate } from "../lib/format.ts";
 import { visible } from "../lib/visible.ts";
+import { AgentEmblem } from "../mobile/AgentEmblem.tsx";
 
 // The command or path as plain text. Control characters show as marks, so a
 // hidden character in a request cannot pass unseen.
@@ -66,9 +66,14 @@ export function NeedsRow({ item }: { item: AttentionItem }) {
 				aria-label={`${a.name}, ${facts}, ${age(item.createdAt)} ago`}
 			>
 				<span className="relative flex-none inline-flex">
-					<AgentAvatar harness={a.harness} size="list" />
 					<span
-						className="absolute -right-1 -bottom-1 grid place-items-center size-[18px] rounded-full bg-[var(--d-needs)] text-[oklch(0.22_0.04_60)] shadow-[0_0_0_2px_var(--d-raised)] [&>svg]:size-[11px] [&>svg]:stroke-[2.4]"
+						className="ds-avatar ds-avatar--list cw-emblem-avatar"
+						aria-hidden="true"
+					>
+						<AgentEmblem id={a.id} mood="waiting" size="sm" />
+					</span>
+					<span
+						className="absolute -right-1 -bottom-1 grid place-items-center size-[18px] rounded-full bg-[var(--cw-blue)] text-white shadow-[0_0_0_2px_var(--d-raised)] [&>svg]:size-[11px] [&>svg]:stroke-[2.4]"
 						aria-hidden="true"
 					>
 						<ActionIcon />

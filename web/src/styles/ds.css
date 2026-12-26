@@ -10,6 +10,10 @@
 		box-shadow:
 			inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent),
 			0 1px 2px rgba(10, 14, 28, 0.06);
+		&.cw-emblem-avatar {
+			background: transparent;
+			box-shadow: none;
+		}
 		& svg {
 			@apply block;
 		}
@@ -404,7 +408,9 @@
 		background: var(--ds-surface);
 	}
 	.ds-card {
-		@apply border border-[var(--ds-border)] rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface)];
+		@apply border rounded-[16px];
+		border-color: var(--cw-border, var(--ds-border));
+		background: var(--cw-surface, var(--ds-surface));
 	}
 	.ds-row {
 		@apply flex items-center gap-[var(--ds-space-2)] min-w-0;
@@ -416,7 +422,7 @@
 	   "Buttons"). md is 32 px, is-sm is 28 px; on the phone both are 44 pt.
 	   One primary color: --ds-primary. */
 	.ds-btn {
-		@apply inline-flex items-center justify-center gap-1.5 py-1 px-3 cursor-pointer whitespace-nowrap rounded-[var(--ds-radius-md)] text-[var(--ds-text)];
+		@apply inline-flex items-center justify-center gap-1.5 py-1 px-3 cursor-pointer whitespace-nowrap rounded-full text-[var(--ds-text)];
 		min-height: 32px;
 		border: 1px solid var(--ds-control-border);
 		background: var(--ds-control);
@@ -622,7 +628,7 @@
 		white-space: nowrap;
 		font:
 			var(--ds-weight-semibold) var(--ds-text-headline) / 1.3
-			var(--ds-font-sans);
+			var(--cw-font-round, var(--ds-font-sans));
 	}
 	.ds-head-sub {
 		margin: 0;
@@ -710,10 +716,11 @@
 		display: inline-flex;
 		max-width: 100%;
 		min-width: 0;
-		padding: 2px;
+		padding: 3px;
 		gap: 2px;
-		border-radius: 9px;
-		background: var(--ds-surface-3);
+		border-radius: 999px;
+		background: var(--cw-surface-pill, var(--ds-surface-3));
+		box-shadow: inset 0 0 0 1px var(--cw-border, transparent);
 		vertical-align: middle;
 		&.is-full {
 			display: flex;
@@ -731,12 +738,13 @@
 		min-height: 26px;
 		padding: 0 12px;
 		border: 0;
-		border-radius: 7px;
+		border-radius: 999px;
 		background: transparent;
 		color: var(--ds-text-2);
 		cursor: pointer;
 		font:
-			var(--ds-weight-medium) var(--ds-text-secondary) / 1.2 var(--ds-font-sans);
+			var(--ds-weight-medium) var(--ds-text-secondary) / 1.2
+			var(--cw-font-round, var(--ds-font-sans));
 		.ds-seg.is-full > & {
 			flex: 1 1 0;
 		}
@@ -744,9 +752,9 @@
 		&[aria-selected="true"] {
 			background: var(
 				--p-seg-on,
-				light-dark(var(--ds-surface), rgba(255, 255, 255, 0.16))
+				light-dark(#ffffff, var(--cw-surface-hi, rgba(255, 255, 255, 0.16)))
 			);
-			box-shadow: var(--ds-shadow-xs);
+			box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
 			color: var(--ds-text);
 			font-weight: var(--ds-weight-semibold);
 		}

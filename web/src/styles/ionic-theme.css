@@ -1,5 +1,5 @@
 :root {
-	--ion-background-color-rgb: 247, 248, 251;
+	--ion-background-color-rgb: 244, 245, 248;
 	--ion-text-color-rgb: 16, 21, 38;
 	--ion-backdrop-color: #060811;
 	--ion-backdrop-opacity: 0.36;
@@ -7,7 +7,7 @@
 	--ion-color-step-100: var(--ds-surface-2);
 
 	--ion-color-primary: var(--ds-primary);
-	--ion-color-primary-rgb: 31, 88, 199;
+	--ion-color-primary-rgb: 0, 106, 224;
 	--ion-color-primary-contrast: var(--ds-on-primary);
 	--ion-color-primary-contrast-rgb: 255, 255, 255;
 	--ion-color-primary-shade: var(--ds-primary-hover);
@@ -32,20 +32,20 @@
 
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
-		--ion-background-color-rgb: 14, 17, 26;
-		--ion-text-color-rgb: 237, 240, 247;
+		--ion-background-color-rgb: 14, 15, 20;
+		--ion-text-color-rgb: 243, 244, 248;
 		--ion-backdrop-opacity: 0.58;
-		--ion-color-primary-rgb: 47, 105, 212;
+		--ion-color-primary-rgb: 10, 111, 232;
 		--ion-color-warning-rgb: 245, 158, 45;
 		--ion-color-danger-rgb: 240, 93, 94;
 	}
 }
 
 :root[data-theme="dark"] {
-	--ion-background-color-rgb: 14, 17, 26;
-	--ion-text-color-rgb: 237, 240, 247;
+	--ion-background-color-rgb: 14, 15, 20;
+	--ion-text-color-rgb: 243, 244, 248;
 	--ion-backdrop-opacity: 0.58;
-	--ion-color-primary-rgb: 47, 105, 212;
+	--ion-color-primary-rgb: 10, 111, 232;
 	--ion-color-warning-rgb: 245, 158, 45;
 	--ion-color-danger-rgb: 240, 93, 94;
 }

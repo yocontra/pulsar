@@ -103,8 +103,9 @@
 			white-space: normal;
 			text-align: center;
 			line-height: 1.25;
-			border-radius: var(--ds-radius-lg);
-			background: var(--ds-surface);
+			border-radius: 18px;
+			background: var(--cw-surface, var(--ds-surface));
+			border-color: var(--cw-border, var(--ds-border));
 		}
 		svg {
 			width: 21px;
@@ -134,6 +135,7 @@
 		}
 	}
 	.rooms-item.ds-card {
+		border-radius: 18px;
 		padding: 15px;
 		gap: 7px;
 	}

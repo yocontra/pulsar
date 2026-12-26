@@ -458,7 +458,7 @@ function ChangesPanelImpl({
 										</span>
 										{c.eventId && (
 											<a
-												className="cv-obs-jump inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-(--ds-control-border) bg-(--ds-control) text-primary text-[length:var(--ds-text-caption)] font-medium no-underline whitespace-nowrap cursor-pointer hover:bg-(--ds-control-hover) focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:outline-offset-1"
+												className="cv-obs-jump inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-(--ds-control-border) bg-(--ds-control) text-[var(--ds-link)] text-[length:var(--ds-text-caption)] font-medium no-underline whitespace-nowrap cursor-pointer hover:bg-(--ds-control-hover) focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:outline-offset-1"
 												href={`#/a/${encodeURIComponent(id)}?e=${encodeURIComponent(c.eventId)}`}
 												title="Jump to originating turn"
 											>

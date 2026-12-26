@@ -15,12 +15,14 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 	:is(.fd-card, .fd-task) {
-		@apply flex flex-col gap-[var(--ds-space-2)] p-[var(--ds-space-3)] min-w-0 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)];
+		@apply flex flex-col gap-[var(--ds-space-2)] p-[var(--ds-space-3)] min-w-0 rounded-[18px] border text-[var(--ds-text)];
+		border-color: var(--cw-border, var(--ds-border));
+		background: var(--cw-surface, var(--ds-surface));
 	}
 	.fd-lane-item {
 		@apply text-left w-full cursor-pointer;
 		&.is-selected {
-			border-color: var(--ds-primary);
+			border-color: var(--cw-blue, var(--ds-primary));
 			background: var(--ds-primary-soft);
 		}
 	}
@@ -45,44 +47,49 @@
 	.fd-progress {
 		appearance: none;
 		width: 100%;
-		height: 6px;
+		height: 4px;
 		border: 0;
-		border-radius: 6px;
+		border-radius: 999px;
 		overflow: hidden;
-		background: var(--ds-hairline);
-		color: var(--ds-success);
+		background: var(--cw-track, var(--ds-hairline));
+		color: var(--cw-green, var(--ds-success));
 		&::-webkit-progress-bar {
 			background: transparent;
 		}
 		&::-webkit-progress-value {
-			background: var(--ds-success);
+			background: var(--cw-green, var(--ds-success));
+			border-radius: 999px;
 		}
 		&::-moz-progress-bar {
-			background: var(--ds-success);
+			background: var(--cw-green, var(--ds-success));
+			border-radius: 999px;
 		}
 	}
 	.fd-tabs {
-		background: var(--ds-surface-3);
-		border-radius: 14px;
+		background: var(--cw-surface-pill, var(--ds-surface-3));
+		box-shadow: inset 0 0 0 1px var(--cw-border, transparent);
+		border-radius: 999px;
 		padding: 3px;
 	}
 	.fd-tabs .fd-tab {
 		@apply inline-flex items-center justify-center gap-1.5 box-border leading-none cursor-pointer text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] font-[var(--ds-weight-medium)];
-		padding: 0 11px;
+		padding: 0 12px;
 		height: auto;
 		min-height: 34px;
 		background: none;
 		border: 0;
-		border-radius: 11px;
+		border-radius: 999px;
+		font-family: var(--cw-font-round, var(--ds-font-sans));
 		span {
 			font-variant-numeric: tabular-nums;
 			color: var(--ds-text-3);
 			font-size: 0.88em;
 		}
 		&.is-active {
-			background: var(--ds-surface);
+			background: light-dark(#fff, var(--cw-surface-hi, var(--ds-surface)));
 			color: var(--ds-text);
-			box-shadow: 0 1px 4px #0002;
+			font-weight: 650;
+			box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
 		}
 	}
 	.fd-phone-body {
@@ -105,7 +112,7 @@
 		}
 	}
 	.fd-task {
-		@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)];
+		@apply rounded-[14px] bg-[var(--ds-surface-2)];
 		border-left: 3px solid var(--ds-text-4);
 		padding: 12px;
 		gap: 9px;

@@ -2,7 +2,7 @@ import { CloudIcon, MessagesSquareIcon } from "lucide-react";
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { observer, type Signal } from "../base/signals.ts";
 import { useRecentWork } from "../components/recentWork.ts";
-import { AgentAvatar, ErrorState } from "../ds/index.ts";
+import { ErrorState } from "../ds/index.ts";
 import { activityLine } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
 import {
@@ -19,6 +19,8 @@ import {
 import { AgentRowView, RowShell } from "../mobile-ui/agent-rows.tsx";
 import { IonItem } from "../mobile-ui/ionic.ts";
 import { splitTouch } from "../mobile-ui/platform.ts";
+import { AgentEmblem } from "./AgentEmblem.tsx";
+import { emblemCss, moodOf } from "./emblem.ts";
 
 function revealRecent(agent: AgentRow, searchText: Signal<string>) {
 	const ancestors: string[] = [];
@@ -199,10 +201,11 @@ export const ActiveFleetRail = observer(function ActiveFleetRail() {
 							key={a.id}
 							type="button"
 							className="p-active-card"
+							style={{ "--tile-hue": emblemCss(a.id) } as React.CSSProperties}
 							onClick={() => navigate({ view: "agent", id: a.id })}
 						>
 							<span className="p-active-top">
-								<AgentAvatar harness={a.harness} status={a.state} size="sm" />
+								<AgentEmblem id={a.id} mood={moodOf(a)} size="sm" />
 								<span className="p-active-machine">{a.machine}</span>
 							</span>
 							<span className="p-active-name">{a.name}</span>
