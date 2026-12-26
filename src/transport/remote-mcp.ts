@@ -35,8 +35,10 @@ const RATE_LIMIT_MAX = 120;
 const PAIR_RATE_LIMIT_MAX = 20;
 const SSE_KEEPALIVE_MS = 25_000;
 const SWEEP_MS = 60_000;
-const AUTHORIZE_CSP =
-	"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'";
+function authorizeCsp(redirectUri: string): string {
+	const origin = new URL(redirectUri).origin;
+	return `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${origin}; frame-ancestors 'none'`;
+}
 
 interface JsonRpcRequest {
 	jsonrpc?: unknown;
@@ -390,7 +392,7 @@ export class RemoteMcpTransport {
 				registration_endpoint: `${origin}/oauth/register`,
 				response_types_supported: ["code"],
 				grant_types_supported: ["authorization_code", "refresh_token"],
-				token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
+				token_endpoint_auth_methods_supported: ["none"],
 				code_challenge_methods_supported: ["S256"],
 				scopes_supported: ["mcp:tools", "offline_access"],
 			});
@@ -478,7 +480,7 @@ export class RemoteMcpTransport {
 					scope: p.scope,
 				}),
 				200,
-				{ "Content-Security-Policy": AUTHORIZE_CSP },
+				{ "Content-Security-Policy": authorizeCsp(p.redirectUri) },
 			);
 		});
 
@@ -530,7 +532,7 @@ export class RemoteMcpTransport {
 							"Invalid or expired pairing code. Generate a new code with `pulsar remote-mcp pair`.",
 					}),
 					400,
-					{ "Content-Security-Policy": AUTHORIZE_CSP },
+					{ "Content-Security-Policy": authorizeCsp(p.redirectUri) },
 				);
 			}
 			const code = this.oauth.issueAuthCode({
@@ -567,7 +569,19 @@ export class RemoteMcpTransport {
 			const field = (k: string) =>
 				typeof body[k] === "string" ? (body[k] as string).trim() : "";
 			const grantType = field("grant_type");
-			const clientId = field("client_id");
+			let clientId = field("client_id");
+			if (!clientId) {
+				const auth = c.req.header("authorization") ?? "";
+				const basic = /^Basic\s+(\S+)$/i.exec(auth);
+				if (basic) {
+					try {
+						const decoded = Buffer.from(basic[1]!, "base64").toString("utf8");
+						const colon = decoded.indexOf(":");
+						const rawId = colon >= 0 ? decoded.slice(0, colon) : decoded;
+						clientId = decodeURIComponent(rawId).trim();
+					} catch {}
+				}
+			}
 			if (grantType === "authorization_code") {
 				const exchanged = this.oauth.exchangeAuthCode({
 					code: field("code"),
