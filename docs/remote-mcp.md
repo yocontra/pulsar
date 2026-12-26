@@ -45,6 +45,18 @@ pulsar doctor
 
 Both check the local listener, Tailscale Funnel routing for your port, and public HTTPS + OAuth metadata reachability.
 
+## iPhone Safari and iCloud Private Relay
+
+Enabling Tailscale Funnel publishes public DNS records for your Tailscale hostname (`<host>.ts.net`) pointing to Tailscale's Funnel ingress servers. Those ingress servers only accept traffic on port `443` (the Remote MCP bridge).
+
+When iOS Safari has **iCloud Private Relay** enabled, it resolves the public DNS address instead of your tailnet's MagicDNS address (`100.x.y.z`). Connections to the Pulsar web app on port `7337` hit Funnel ingress and time out, leaving a blank page.
+
+To fix it on iPhone:
+1. Open the Pulsar URL in Safari, tap **Page Menu** → **`•••`** → **Show IP Address** (disables Private Relay for that site).
+2. Or disable **Limit IP Address Tracking** for your Wi-Fi network in iOS Settings.
+
+If you want to avoid sharing a hostname between Funnel and the Pulsar web app, host the Remote MCP bridge on a separate Tailscale node or service.
+
 ## Manual pairing or static Bearer token
 
 If you prefer not to open a browser or clipboard, use `pair` directly:

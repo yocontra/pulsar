@@ -112,17 +112,27 @@ export function parseTailscaleState(json: unknown): TailscaleState {
 			detail: "the running backend returned no device DNS name",
 		};
 	const owner = s.Self?.UserID;
-	const peers: TailscalePeer[] = Object.values(s.Peer ?? {}).map((p) => {
-		const dnsName = stripDot(p.DNSName ?? "");
-		return {
-			name: dnsName.split(".")[0] || (p.HostName ?? "?"),
-			dnsName,
-			os: p.OS ?? "",
-			online: p.Online === true,
-			sameUser: owner !== undefined && String(p.UserID) === String(owner),
-			tagged: Array.isArray(p.Tags) && p.Tags.length > 0,
-		};
-	});
+	const peers: TailscalePeer[] = Object.values(s.Peer ?? {})
+		.filter(
+			(p) =>
+				p.HostName !== "funnel-ingress-node" &&
+				!(
+					!p.DNSName &&
+					Array.isArray(p.Tags) &&
+					p.Tags.includes("tag:ingress")
+				),
+		)
+		.map((p) => {
+			const dnsName = stripDot(p.DNSName ?? "");
+			return {
+				name: dnsName.split(".")[0] || (p.HostName ?? "?"),
+				dnsName,
+				os: p.OS ?? "",
+				online: p.Online === true,
+				sameUser: owner !== undefined && String(p.UserID) === String(owner),
+				tagged: Array.isArray(p.Tags) && p.Tags.length > 0,
+			};
+		});
 	peers.sort((a, b) => a.name.localeCompare(b.name));
 	const suffix = magicDnsSuffix(self.dnsName);
 	return {

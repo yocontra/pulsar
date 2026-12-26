@@ -14,6 +14,7 @@ import {
 	resolveConnectorAlias,
 	waitForLocalHealth,
 } from "../src/remote-mcp/setup.ts";
+import { parseTailscaleState } from "../src/setup/mesh.ts";
 import {
 	type CommandResult,
 	restartService,
@@ -323,5 +324,59 @@ describe("restartService", () => {
 			ok: false,
 			why: "no service installed",
 		});
+	});
+});
+
+describe("parseTailscaleState", () => {
+	test("filters out synthetic Tailscale Funnel ingress peers", () => {
+		const parsed = parseTailscaleState({
+			BackendState: "Running",
+			Version: "1.106.7",
+			Self: {
+				DNSName: "mac.tail123.ts.net.",
+				HostName: "mac",
+				TailscaleIPs: ["100.64.0.1"],
+				UserID: 1,
+			},
+			CurrentTailnet: { MagicDNSEnabled: true },
+			User: { "1": { LoginName: "user@example.com" } },
+			Peer: {
+				ingress1: {
+					HostName: "funnel-ingress-node",
+					DNSName: "",
+					OS: "",
+					Online: true,
+					Tags: ["tag:ingress"],
+					ShareeNode: true,
+				},
+				ingress2: {
+					HostName: "edge-relay",
+					DNSName: "",
+					OS: "",
+					Online: true,
+					Tags: ["tag:ingress"],
+				},
+				iphone: {
+					HostName: "iphone194",
+					DNSName: "iphone194.tail123.ts.net.",
+					OS: "iOS",
+					Online: true,
+					UserID: 1,
+				},
+				mini: {
+					HostName: "docker-mac-mini",
+					DNSName: "docker-mac-mini.tail123.ts.net.",
+					OS: "macOS",
+					Online: false,
+					UserID: 1,
+				},
+			},
+		});
+		expect(parsed.kind).toBe("running");
+		if (parsed.kind !== "running") return;
+		expect(parsed.peers.map((p) => p.name)).toEqual([
+			"docker-mac-mini",
+			"iphone194",
+		]);
 	});
 });
