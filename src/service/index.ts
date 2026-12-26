@@ -731,7 +731,11 @@ export class PulsarService {
 					this.approvals.expiredBefore(agent, since),
 				canStop: (agent) => this.interrupts.can(agent),
 				subagents: (id) => this.subagents.counts(id),
-				version: () => this.subagents.version + this.sharing.version,
+				taskProgress: (id) => this.transcripts?.taskProgress(id),
+				version: () =>
+					this.subagents.version +
+					this.sharing.version +
+					(this.transcripts?.checklistVersion ?? 0),
 			}),
 			machine: () => ({ id: this.machineId, name: this.machine }),
 			subagents: this.subagents,
@@ -744,6 +748,7 @@ export class PulsarService {
 		this.app.onOperatorSend = (ids) => {
 			for (const id of ids) this.interest.note(id);
 		};
+		this.app.checklistFor = (id) => this.transcripts?.checklist(id);
 		this.launches = this.createLaunches(history, opts.launch);
 		const resolveTranscript = opts.transcripts?.resolve ?? driverTranscript;
 		this.issues = new IssueOps({

@@ -39,6 +39,25 @@ test("home section headers share one left edge", async ({ page }) => {
 	expect(new Set(lefts).size).toBe(1);
 });
 
+test("home glass wall switches between All, Projects, and Tasks", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto("/#/");
+	const wall = page.getByTestId("agent-wall");
+	await expect(wall).toBeVisible();
+	await expect(wall.getByTestId("wall-tile").first()).toBeVisible();
+
+	await wall.getByRole("tab", { name: "Projects" }).click();
+	await expect(wall.getByText(/open, \d+ in all/).first()).toBeVisible();
+
+	await wall.getByRole("tab", { name: "Tasks" }).click();
+	await expect(wall.getByTestId("wall-task-card").first()).toBeVisible();
+
+	await wall.getByRole("tab", { name: "All" }).click();
+	await expect(wall.getByTestId("wall-tile").first()).toBeVisible();
+});
+
 test("inbox rows show the agent's mark with the request type", async ({
 	page,
 }) => {

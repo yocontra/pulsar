@@ -22,6 +22,7 @@ export const keys = {
 	approvals: () => ["approvals"] as const,
 	approval: (requestId: string) => ["approval", requestId] as const,
 	recent: () => ["recent"] as const,
+	tasks: () => ["tasks"] as const,
 	facets: (selector: string, facet: FacetKey, q: string, top: number) =>
 		["facets", selector, facet, q, top] as const,
 	search: (q: string) => ["search", q] as const,

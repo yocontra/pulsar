@@ -238,7 +238,9 @@ function SessionViewImpl({
 					target={{ kind: "agent", agent }}
 					showTo={!mobile}
 					compact={mobile}
-					placeholder={mobile ? "Message" : `Message ${agent.name}…`}
+					placeholder={
+						mobile ? `Write to ${agent.name}` : `Message ${agent.name}…`
+					}
 					autofocus={!mobile}
 					bubbleReceipts={agent.hasTranscript && available}
 					header={

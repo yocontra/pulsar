@@ -248,5 +248,7 @@ export const useSubagent = (id: string | null) =>
 
 export const useSessions = () => useLive(defs.sessions());
 export const usePasskeys = () => useLive(defs.passkeys());
+export const useAgentTasks = (enabled = true) =>
+	useLive(defs.tasks(), { enabled });
 
 export { useNow };

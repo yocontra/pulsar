@@ -3,6 +3,8 @@ import { parseAddress, selectAddr } from "../address.ts";
 import { agentAddr } from "../agent-addr.ts";
 import { driverFor } from "../harnesses/index.ts";
 import type {
+	AgentChecklistItem,
+	AgentChecklistSummary,
 	AgentRow,
 	AgentSort,
 	ControlResult,
@@ -121,6 +123,8 @@ export class AppApi {
 		refs: string[],
 		session?: string,
 	) => Promise<string[]>;
+	checklistFor: (agentId: string) => AgentChecklistItem[] | undefined = () =>
+		undefined;
 	extraFeatures: () => Feature[] = () => [];
 	private tokens = new Map<string, ResolveToken>();
 	private sent = new Map<string, { at: number; result: Promise<SendResult> }>();
@@ -294,6 +298,34 @@ export class AppApi {
 	attention(p: Principal) {
 		authorize(p, "attention");
 		return this.views.attention();
+	}
+
+	tasks(p: Principal): { items: AgentChecklistSummary[] } {
+		authorize(p, "agents");
+		const items: AgentChecklistSummary[] = [];
+		for (const row of this.views.agents({
+			selector: "*",
+			sort: "attention",
+			limit: 100,
+		}).items) {
+			const list = this.checklistFor(row.id);
+			if (!list?.length) continue;
+			const total = list.filter((i) => i.status !== "cancelled").length;
+			if (!total) continue;
+			const done = list.filter((i) => i.status === "done").length;
+			items.push({
+				agentId: row.id,
+				agentName: row.name,
+				harness: row.harness,
+				project: row.project,
+				machine: row.machine ?? "",
+				state: row.state,
+				done,
+				total,
+				items: list,
+			});
+		}
+		return { items };
 	}
 
 	async searchSavedSessions(

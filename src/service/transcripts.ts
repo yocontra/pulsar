@@ -1,7 +1,9 @@
 import { stat } from "node:fs/promises";
 import { acpTranscript } from "../harnesses/acp-transcript.ts";
 import { driverFor } from "../harnesses/index.ts";
+import type { AgentChecklistItem, TaskProgress } from "../http/wire/agents.ts";
 import { fail } from "../rpc.ts";
+import { todos } from "../transcripts/describe.ts";
 import { LiveHistory } from "../transcripts/live-history.ts";
 import {
 	type ResolvedTranscript,
@@ -71,6 +73,22 @@ export function subagentMissing(agent: Agent): TranscriptMissing {
 
 export class Transcripts {
 	private readonly histories = new WeakMap<Agent, LiveHistory>();
+	private readonly checklists = new Map<string, AgentChecklistItem[]>();
+	checklistVersion = 0;
+
+	taskProgress(agentId: string): TaskProgress | undefined {
+		const items = this.checklists.get(agentId);
+		if (!items?.length) return undefined;
+		const total = items.filter((i) => i.status !== "cancelled").length;
+		if (!total) return undefined;
+		const done = items.filter((i) => i.status === "done").length;
+		return { done, total };
+	}
+
+	checklist(agentId: string): AgentChecklistItem[] | undefined {
+		return this.checklists.get(agentId);
+	}
+
 	memory(agent: Agent) {
 		let buffer = this.histories.get(agent);
 		if (!buffer) {
@@ -150,8 +168,27 @@ export class Transcripts {
 
 	private events(agentId: string, events: TranscriptEvent[]) {
 		let newest = 0;
-		for (const e of events)
+		let latestTodos: AgentChecklistItem[] | null = null;
+		for (const e of events) {
 			if (!e.sidechain && e.role !== "system" && e.ts > newest) newest = e.ts;
+			if (!e.sidechain) {
+				const raw = e.checklist?.length
+					? e.checklist
+					: e.kind === "tool_call" && e.tool?.input
+						? todos(e.tool.input)
+						: null;
+				if (raw?.length) {
+					latestTodos = raw.slice(0, 20).map((t) => ({
+						text: t.text,
+						status: t.status,
+					}));
+				}
+			}
+		}
+		if (latestTodos) {
+			this.checklists.set(agentId, latestTodos);
+			this.checklistVersion++;
+		}
 		if (newest) this.onActivity?.(agentId, newest);
 
 		const agent = this.lookup(agentId);

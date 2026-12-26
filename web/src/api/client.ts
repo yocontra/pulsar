@@ -11,6 +11,7 @@ import {
 import { readSseStream } from "./sse.ts";
 import { shareToken } from "./token-share.ts";
 import {
+	type AgentChecklistSummary,
 	type AgentModes,
 	type AgentRow,
 	type AgentSort,
@@ -402,6 +403,7 @@ export const api = {
 	) => request<Page<TreeNode>>(`/tree/${enc(nodeId)}/children${query(p)}`),
 	attention: () => request<AttentionList>("/attention"),
 	recent: () => request<{ items: AgentRow[] }>("/recent"),
+	tasks: () => request<{ items: AgentChecklistSummary[] }>("/tasks"),
 	agent: (id: string) => request<AgentRow>(ap(id)),
 	subagents: (agentId: string, includeOlder = false) =>
 		request<SubagentList>(

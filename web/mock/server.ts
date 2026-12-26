@@ -192,6 +192,42 @@ function needsDetail(a: MockAgent): string | null {
 		: (a.question ?? null);
 }
 
+const MOCK_CHECKLISTS: Record<string, W.AgentChecklistItem[]> = {
+	"apparish-auth": [
+		{ text: "Audit session token rotation", status: "done" },
+		{ text: "Update refresh() error handling", status: "done" },
+		{ text: "Clean and rebuild dist bundle", status: "active" },
+		{ text: "Run auth integration tests", status: "todo" },
+	],
+	atlas: [
+		{ text: "Capture flamegraph of invoice batch", status: "done" },
+		{ text: "Index invoice_items.account_id", status: "active" },
+		{ text: "Re-benchmark p99 query latency", status: "todo" },
+	],
+	pulsar: [
+		{ text: "Add mobile glass wall tokens", status: "done" },
+		{ text: "Port beacon emblem renderer", status: "done" },
+		{ text: "Wire task checklists feed", status: "active" },
+		{ text: "Verify light and dark contrast", status: "todo" },
+		{ text: "Run mobile E2E suite", status: "todo" },
+	],
+};
+
+function mockChecklistFor(a: MockAgent): W.AgentChecklistItem[] | undefined {
+	if (a.name in MOCK_CHECKLISTS) return MOCK_CHECKLISTS[a.name];
+	if (a.project && a.project in MOCK_CHECKLISTS && a.status !== "offline")
+		return MOCK_CHECKLISTS[a.project];
+	return undefined;
+}
+
+function mockTaskProgress(a: MockAgent): W.TaskProgress | undefined {
+	const items = mockChecklistFor(a);
+	if (!items?.length) return undefined;
+	const total = items.filter((i) => i.status !== "cancelled").length;
+	const done = items.filter((i) => i.status === "done").length;
+	return total > 0 ? { done, total } : undefined;
+}
+
 function row(a: MockAgent): W.AgentRow {
 	const needs = a.status === "needs-you";
 	const pid = a.id.startsWith("pi:pid:") ? Number(a.id.slice(7)) : null;
@@ -255,6 +291,7 @@ function row(a: MockAgent): W.AgentRow {
 		...(a.lineage ? { lineage: a.lineage } : {}),
 		...(a.softArchived ? { softArchived: true } : {}),
 		...(subs ? { subagents: subs } : {}),
+		...(mockTaskProgress(a) ? { taskProgress: mockTaskProgress(a) } : {}),
 	};
 }
 
@@ -1505,6 +1542,36 @@ app.post("/catch-up/unread", async (c) => {
 });
 app.get("/project-overlaps", (c) => c.json({ items: [], skipped: 0 }));
 app.get("/attention", (c) => c.json(attention()));
+app.get("/tasks", (c) => {
+	const seen = new Set<string>();
+	const items: W.AgentChecklistSummary[] = [];
+	for (const a of sortAgents(
+		agents.filter((x) => !x.softArchived && x.status !== "offline"),
+		"attention",
+	)) {
+		const list = mockChecklistFor(a);
+		if (!list?.length) continue;
+		const key = a.name;
+		if (seen.has(key) && items.length >= 4) continue;
+		seen.add(key);
+		const total = list.filter((i) => i.status !== "cancelled").length;
+		const done = list.filter((i) => i.status === "done").length;
+		if (!total) continue;
+		items.push({
+			agentId: a.id,
+			agentName: a.name,
+			harness: a.harness,
+			project: a.project,
+			machine: a.machine,
+			state: a.status,
+			done,
+			total,
+			items: list,
+		});
+		if (items.length >= 6) break;
+	}
+	return c.json({ items });
+});
 app.get("/recent", (c) => c.json(recentItems(intParam(c, "limit", 10, 50))));
 app.get("/agents", (c) => {
 	const sort = enumParam(c, "sort", AGENT_SORTS) ?? "attention";

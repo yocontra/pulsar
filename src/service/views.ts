@@ -13,6 +13,7 @@ import type {
 	Rollup,
 	SearchResponse,
 	SubagentCounts,
+	TaskProgress,
 	TreeGroup,
 	TreeNode,
 	TreePage,
@@ -182,6 +183,7 @@ type ViewsDeps = {
 	expiredBefore?: (agent: Agent, since: number) => Approval | null;
 	canStop?: (agent: Agent) => boolean;
 	subagents?: (agentId: string) => SubagentCounts | undefined;
+	taskProgress?: (agentId: string) => TaskProgress | undefined;
 	version?: () => number;
 };
 
@@ -260,6 +262,7 @@ export class Views {
 	): AgentRow {
 		const state = this.stateOf(agent);
 		const lineage = this.lineageOf(agent.id);
+		const taskProgress = this.d.taskProgress?.(agent.id);
 		return {
 			...this.d.registry.view(agent),
 			lastSeen: this.d.registry.lastActivity(agent),
@@ -279,6 +282,8 @@ export class Views {
 						: undefined,
 				lineage: lineage ?? undefined,
 				softArchived: this.d.store.isArchived(agent.id) || undefined,
+				taskProgress:
+					taskProgress && taskProgress.total > 0 ? taskProgress : undefined,
 			}),
 		};
 	}

@@ -34,6 +34,7 @@ import { observer } from "../base/signals.ts";
 import { ChangesButton } from "../changes/ChangesButton.tsx";
 import { useChangesPeek } from "../changes/data.ts";
 import { useAgent } from "../data/index.ts";
+import { harnessKey } from "../ds/ui/agent-avatar.tsx";
 import { Btn } from "../ds/ui/kit.tsx";
 import { gitOffered, showGit } from "../features/git/open.ts";
 import { openFind } from "../features/search/state.ts";
@@ -58,7 +59,9 @@ import { Menu, type MenuItem } from "../mobile-ui/Menu.tsx";
 import { openHandoff } from "../session/handoff.ts";
 import SessionView from "../session/SessionView.tsx";
 import { AgentBar } from "./AgentBar.tsx";
+import { AgentEmblem } from "./AgentEmblem.tsx";
 import { type ActionId, agentButtons } from "./actions.ts";
+import { emblemCss, moodOf } from "./emblem.ts";
 import { SubagentsSection } from "./SubagentsSection.tsx";
 import { useMessageMenu } from "./use-message-menu.ts";
 
@@ -325,6 +328,59 @@ const MoreMenu = observer(function MoreMenu({
 	);
 });
 
+const AgentConvHeader = observer(function AgentConvHeader({
+	a,
+}: {
+	a: AgentRow;
+}) {
+	const mood = moodOf(a);
+	const hk = harnessKey(a.harness);
+	const hue = emblemCss(a.id);
+	const prog = a.taskProgress;
+	const pct =
+		prog && prog.total > 0
+			? Math.min(100, Math.round((prog.done / prog.total) * 100))
+			: null;
+	const showMachine = (hello.value?.machines ?? 1) > 1 && Boolean(a.machine);
+	return (
+		<IonToolbar className="cw-conv-bar">
+			<div
+				className="cw-conv-head"
+				style={{ "--tile-hue": hue } as React.CSSProperties}
+			>
+				<AgentEmblem id={a.id} mood={mood} size="sm" />
+				<div className="cw-conv-meta">
+					<p className="cw-conv-line">
+						{offlineView() ? (
+							<em>Saved copy</em>
+						) : (
+							<AgentStatus a={a} reason short />
+						)}
+						<span> · </span>
+						<span style={{ color: `var(--ds-h-${hk}-fg)` }}>
+							{harnessName(a.harness)}
+						</span>
+						{a.project ? ` · ${a.project}` : ""}
+						{showMachine ? ` @ ${a.machine}` : ""}
+					</p>
+					{pct !== null && prog ? (
+						<div className="cw-conv-prog">
+							<span className="cw-prog" aria-hidden="true">
+								<i style={{ width: `${pct}%` }} />
+							</span>
+							<small>
+								{prog.done} of {prog.total} tasks
+							</small>
+						</div>
+					) : a.model ? (
+						<small className="cw-conv-model">{shortModel(a.model)}</small>
+					) : null}
+				</div>
+			</div>
+		</IonToolbar>
+	);
+});
+
 const ApprovalBanner = observer(function ApprovalBanner({
 	id,
 }: {
@@ -385,25 +441,6 @@ function AgentPageImpl({ id }: { id: string }) {
 			<AgentBar
 				route={{ view: "agent", id }}
 				name={a?.name ?? (missing ? "Agent not available" : "Agent")}
-				sub={
-					a && (
-						<>
-							{offlineView() ? (
-								"Saved copy"
-							) : (
-								<AgentStatus a={a} reason short />
-							)}
-							<span className="p-nav-sub-more">
-								{a.model
-									? ` · ${shortModel(a.model)}`
-									: ` · ${harnessName(a.harness)}`}
-								{a.capabilities?.surface === "managed-acp" && " · ACP"}
-								{a.capabilities?.host &&
-									` · ${harnessName(a.capabilities.host)}`}
-							</span>
-						</>
-					)
-				}
 				end={
 					a?.archived ? (
 						<Slot name="archive.header" agent={a} mobile />
@@ -417,6 +454,7 @@ function AgentPageImpl({ id }: { id: string }) {
 				}
 				below={
 					<>
+						{a && <AgentConvHeader a={a} />}
 						{a?.lineage && (
 							<IonToolbar className="p-subs-bar">
 								<div className="p-lineage-row">
@@ -440,7 +478,15 @@ function AgentPageImpl({ id }: { id: string }) {
 					</>
 				}
 			/>
-			<div className="p-agent" {...messageMenu}>
+			<div
+				className="p-agent"
+				style={
+					a
+						? ({ "--tile-hue": emblemCss(a.id) } as React.CSSProperties)
+						: undefined
+				}
+				{...messageMenu}
+			>
 				<SessionView id={id} mobile />
 			</div>
 			{checkpointsOpen && a && (
