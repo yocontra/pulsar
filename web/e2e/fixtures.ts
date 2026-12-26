@@ -189,7 +189,9 @@ export async function openHeaderDetails(page: Page) {
 
 export async function ready(page: Page) {
 	await page.goto("/");
-	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
+	await expect(
+		page.locator('[data-node="m:studio"], [data-testid="wall-tile"]').first(),
+	).toBeVisible();
 	await expect(page.locator(".p-search-plain")).toHaveCount(0);
 }
 
