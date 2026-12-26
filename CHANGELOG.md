@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.8.0 - 2026-12-26
+
+### Added
+
+- Remote MCP bridge with OAuth 2.1 + PKCE so cloud-hosted agents (Claude Duet, ChatGPT Dot, Grok Bots, Meta Muse, Gemini) can connect to your local Pulsar mesh over Tailscale Funnel.
+- One-command Remote MCP setup and pairing (`pulsar remote-mcp enable`, `pair`, `connect`), plus Claude Managed Agents support and local CLI setup improvements.
+- Glass-wall mobile and desktop Agents view with deterministic `AgentEmblem` creatures, `All` / `Projects` / `Tasks` views, and live task progress bars.
+
+### Changed
+
+- Unified the desktop app, phone tabs, unfolded foldable (`splitTouch`) layout, approval cards, conversation view, and secondary feature views around the glass-wall palette, electric sapphire accents, rounded display typography, and luminous agent emblems.
+- Unfolded foldable phones and wide touch screens (such as iPhone Duo) now render the glass `AgentWall` beside a matching glass-styled `Workspace` sidebar instead of the legacy `RecentSessions` list.
+- Refreshed all desktop and mobile README screenshots and alt text for the updated UI.
+- `pulsar remote-mcp enable`, `pulsar qr`, and `docs/remote-mcp.md` now note how to bypass iCloud Private Relay on iOS Safari when loading the app over Tailscale alongside Funnel DNS.
+
+### Fixed
+
+- Allowed cross-origin redirect completion in the Remote MCP OAuth authorize CSP `form-action` directive so browser-based cloud clients finish pairing.
+- Filtered synthetic `funnel-ingress-node` peers out of `pulsar doctor --mesh`.
+- Fixed dark-mode permission badge icon contrast on mobile Inbox and AA contrast on light-mode links, status badges, and the Changes `Turn` jump button.
+
 ## 2.7.5 - 2026-12-23
 
 ### Changed
