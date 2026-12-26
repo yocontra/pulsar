@@ -560,6 +560,7 @@ export class HttpTransport {
 			});
 		});
 		api.get("/attention", (c) => c.json(svc.attention(who(c))));
+		api.get("/tasks", (c) => c.json(svc.tasks(who(c))));
 		getQ("/sessions/saved", Q.saved, ({ q, scope }, c) =>
 			svc.searchSavedSessions(who(c), q, scope),
 		);

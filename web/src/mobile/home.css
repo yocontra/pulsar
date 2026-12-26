@@ -52,18 +52,26 @@ html.md .p-home-search input {
    sideways or run past the edge, at any text size. Not layered, to outrank
    the component's own utilities. */
 .p-home-scopes {
-	padding: 8px 16px 0;
+	padding: 6px 16px 0;
 	min-width: 0;
+}
+.p-home-search-inline {
+	padding: 6px 16px 2px;
 }
 .p-home-scopes > nav {
 	flex-wrap: wrap;
 	overflow: visible;
 	min-width: 0;
+	gap: 6px;
+	margin-bottom: 4px;
 }
 .p-home-scopes > nav > button {
 	flex: 0 1 auto;
 	min-width: 0;
 	max-width: 100%;
+	border-radius: 999px;
+	background: var(--cw-surface);
+	box-shadow: inset 0 0 0 1px var(--cw-border);
 }
 /* Saved-data view (offline strip in App.tsx): nothing on Home claims to be
    live. The "live" light goes and status marks turn grey. */

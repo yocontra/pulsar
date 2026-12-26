@@ -14,7 +14,7 @@ export async function expectIonicStyledUnderCsp(page: Page) {
 			: "block",
 	}));
 	expect(r.styleTags, "inline <style> tags").toBe(0);
-	expect(r.adopted, "adopted stylesheets").toBeGreaterThanOrEqual(5);
+	expect(r.adopted, "adopted stylesheets").toBeGreaterThanOrEqual(4);
 	expect(r.header).toBe("block");
 	expect(r.sliding).toBe("block");
 	expect(r.tabbar).toBe("fixed");

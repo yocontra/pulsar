@@ -146,36 +146,44 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 				) : (
 					<>
 						{sessionEffect}
-						<Btn
-							cls="m-btn wide m-allow"
-							disabled={!canApprove || busy}
-							onClick={() => decide("allow-once")}
-							aria-label={faceIdLabel(
-								turnGrant ? "Allow for turn" : "Allow once",
-								asks,
-							)}
-						>
-							{asks && <VerifyMark />}{" "}
-							{turnGrant ? "Allow for turn" : "Allow once"}
-						</Btn>
-						<div className="m-ap-row">
-							{canSession && (
-								<Btn
-									cls="m-btn tinted"
-									disabled={!canApprove || busy}
-									onClick={() => decide("allow-session")}
-								>
-									{persistent ? "Always allow" : "Allow for session"}
-								</Btn>
-							)}
+						<input
+							type="text"
+							className="cw-ask-note"
+							value={note}
+							aria-label="Note if you deny"
+							placeholder="If you deny: what should it do instead?"
+							onChange={(e) => setNote(e.currentTarget.value)}
+						/>
+						<div className="m-ap-row cw-ask-row">
 							<Btn
-								cls="m-btn danger"
+								cls="m-btn gray cw-ask-deny"
 								disabled={!canApprove || busy}
-								onClick={() => setDenying(true)}
+								onClick={() => decide("deny")}
 							>
-								Deny…
+								Deny
+							</Btn>
+							<Btn
+								cls="m-btn cw-ask-allow"
+								disabled={!canApprove || busy}
+								onClick={() => decide("allow-once")}
+								aria-label={faceIdLabel(
+									turnGrant ? "Allow for turn" : "Allow once",
+									asks,
+								)}
+							>
+								{asks && <VerifyMark />}{" "}
+								{turnGrant ? "Allow for turn" : "Allow"}
 							</Btn>
 						</div>
+						{canSession && (
+							<Btn
+								cls="m-btn tinted wide cw-ask-session"
+								disabled={!canApprove || busy}
+								onClick={() => decide("allow-session")}
+							>
+								{persistent ? "Always allow" : "Allow for session"}
+							</Btn>
+						)}
 						{canSession && ruleWarning && (
 							<p className="m-ap-note warn" role="note">
 								{ruleWarning}
@@ -191,18 +199,18 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 			return (
 				<article
 					ref={ref}
-					className="approval-card phone"
+					className="approval-card phone cw-ask"
 					aria-label={`Approval: ${a.name} wants to run ${ap.tool}`}
 				>
 					<header>
-						<ShieldIcon size={16} />
-						<strong>Approval</strong>
+						<span className="cw-ask-dot" aria-hidden="true" />
+						<strong>Wants to run {ap.tool}</strong>
 						<span
 							className={`countdown${s < 30 ? " soon" : ""}`}
 							role="timer"
 							aria-label={`Expires in ${label}`}
 						>
-							{expired ? "Expired" : `Expires in ${label}`}
+							{expired ? "Expired" : label}
 						</span>
 					</header>
 					{guardrail}
@@ -219,7 +227,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 		return (
 			<article
 				ref={ref}
-				className="approval-card mobile m-approval"
+				className="approval-card mobile m-approval cw-ask"
 				aria-label={`Approval: ${a.name} wants to run ${ap.tool}`}
 			>
 				<MobileSheetHead

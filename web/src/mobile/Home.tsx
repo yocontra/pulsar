@@ -13,7 +13,6 @@ import { Btn } from "../ds/ui/kit.tsx";
 import { Slot } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import {
-	branches,
 	expanded,
 	filter,
 	hello,
@@ -27,7 +26,6 @@ import {
 	streamState,
 	toggleExpanded,
 	togglePin,
-	treeVersion,
 } from "../lib/store.ts";
 import { mobileRows, noMatch, OFFLINE, type Row } from "../shell/treeRows.ts";
 import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
@@ -51,6 +49,12 @@ import { type LazyIonic, useIonicLazy } from "../mobile-ui/lazyIonic.ts";
 import { TabShell } from "../mobile-ui/PageShell.tsx";
 import { isMaterial, splitTouch } from "../mobile-ui/platform.ts";
 import { useLongPress } from "./longpress.ts";
+import "./wall.css";
+
+const AgentWall = lazy(() =>
+	import("./AgentWall.tsx").then((m) => ({ default: m.AgentWall })),
+);
+
 import type { SearchInputProps } from "./SearchField.tsx";
 import { Refresher, Swipe } from "./Swipe.tsx";
 import { SkeletonRows } from "./skeletons.tsx";
@@ -563,63 +567,6 @@ export const HomeMessageResults = observer(function HomeMessageResults() {
 });
 
 const RecentSessions = lazy(() => import("./RecentSessions.tsx"));
-const ActiveFleetRail = lazy(() =>
-	import("./RecentSessions.tsx").then((m) => ({ default: m.ActiveFleetRail })),
-);
-
-const SLOW_MS = 8000;
-
-/** True once `active` has lasted `ms`: a load that needs a word and a retry. */
-function useSlow(active: boolean, ms = SLOW_MS) {
-	const [slow, setSlow] = useState(false);
-	useEffect(() => {
-		if (!active) return setSlow(false);
-		const t = setTimeout(() => setSlow(true), ms);
-		return () => clearTimeout(t);
-	}, [active, ms]);
-	return slow;
-}
-
-function SlowLoad() {
-	const [busy, setBusy] = useState(false);
-	return (
-		<div className="p-banner p-slow" role="status" data-testid="slow-load">
-			<span>
-				<strong>Slow connection.</strong> Still loading.
-			</span>
-			<button
-				type="button"
-				className="ds-btn"
-				disabled={busy}
-				onClick={() => {
-					setBusy(true);
-					void retry()
-						.catch(() => {})
-						.finally(() => setBusy(false));
-				}}
-			>
-				{busy ? "Trying…" : "Try again"}
-			</button>
-		</div>
-	);
-}
-
-const CompactHomeList = observer(function CompactHomeList() {
-	const top = branches.get("");
-	const loading =
-		treeVersion.value < 0 ||
-		!hello.value ||
-		!top ||
-		(top.loading && top.ids.length === 0);
-	const slow = useSlow(loading);
-	if (!loading) return <HomeList />;
-	return (
-		<>
-			{slow && <SlowLoad />}
-			<SkeletonRows count={9} section />
-		</>
-	);
-});
 
 const Outbox = lazy(() =>
 	import("../features/queue/Outbox.tsx").then((m) => ({ default: m.Outbox })),
@@ -628,11 +575,46 @@ function HomeImpl() {
 	const wide = splitTouch.value;
 	const lz = useIonicLazy();
 	const stale = offlineView();
+	const [searchOpen, setSearchOpen] = useState(
+		() => filter.peek().trim().length > 0,
+	);
+	const showSearch = searchOpen || filter.value.trim().length > 0;
 	return (
 		<TabShell
 			title={HOME_TITLE}
 			className="p-home"
-			below={wide ? undefined : <HomeSearch />}
+			below={
+				wide ? undefined : (
+					<div className="p-home-wall-bar">
+						<span className="p-home-wall-title" aria-hidden="true">
+							{HOME_TITLE}
+						</span>
+						<span className="p-home-wall-actions">
+							<button
+								type="button"
+								className="p-home-search-btn"
+								aria-label={showSearch ? "Hide search" : "Search agents"}
+								aria-expanded={showSearch}
+								onClick={() => {
+									if (showSearch) {
+										setSearchText("");
+										filter.value = "";
+										setSearchOpen(false);
+									} else {
+										setSearchOpen(true);
+									}
+								}}
+							>
+								{showSearch ? (
+									<XIcon aria-hidden="true" />
+								) : (
+									<SearchIcon aria-hidden="true" />
+								)}
+							</button>
+						</span>
+					</div>
+				)
+			}
 			end={<Slot name="sidebar.header" mobile />}
 		>
 			<Refresher lz={lz} onRefresh={() => (stale ? retry() : refreshAll())} />
@@ -640,6 +622,11 @@ function HomeImpl() {
 				className={`p-home-body${stale ? " is-stale" : ""}`}
 				onTouchStart={noteInteraction}
 			>
+				{!wide && showSearch && (
+					<div className="p-home-search-inline">
+						<HomeSearch />
+					</div>
+				)}
 				<div className="p-home-head">
 					<ConnectionBanner />
 					<Suspense fallback={null}>
@@ -663,11 +650,27 @@ function HomeImpl() {
 					</Suspense>
 				) : (
 					<>
-						<Suspense fallback={<div className="p-rail-wait" />}>
-							<ActiveFleetRail />
+						<Suspense
+							fallback={
+								<div className="cw-wall">
+									<div
+										className="cw-grid"
+										role="status"
+										aria-label="Loading agents"
+									>
+										{[0, 1, 2, 3].map((i) => (
+											<div key={i} className="cw-tile cw-tile-sk" />
+										))}
+									</div>
+								</div>
+							}
+						>
+							<AgentWall />
 						</Suspense>
 						<HomeMessageResults />
-						<CompactHomeList />
+						<Suspense fallback={null}>
+							<HomeFooter />
+						</Suspense>
 					</>
 				)}
 			</div>

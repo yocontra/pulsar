@@ -59,17 +59,23 @@ test.describe("issue card", () => {
 		const id = await agentId(request, "name=apparish-auth");
 		await page.goto(`${phone ? localhostBase() : ""}/`);
 		if (phone) {
-			const project = page.locator(
-				'[data-tree-node="m:studio/p:apparish"] ion-item',
-			);
-			await expect(project).toBeVisible();
-			await project.click();
+			await page.getByRole("button", { name: "Search agents" }).click();
+			await page.getByLabel("Search agents and messages").fill("apparish-auth");
+			const tile = page
+				.getByTestId("wall-tile")
+				.filter({ hasText: "apparish-auth" })
+				.first();
+			await expect(tile).toBeVisible();
+			await tile.click();
+			await page
+				.locator("ion-header.p-agent-header")
+				.getByRole("button", { name: "More" })
+				.click();
+			await page.getByRole("menuitem", { name: "Project…" }).click();
 			await expect(
-				page
-					.locator(".p-row.is-agent", { hasText: "apparish-auth" })
-					.first()
-					.locator(".p-issue"),
-			).toHaveText("#1378");
+				page.getByRole("menuitem", { name: "Issue #1378" }),
+			).toBeVisible();
+			await page.keyboard.press("Escape");
 		} else {
 			const apparish = page.locator('[data-node="m:studio/p:apparish"]');
 			if ((await apparish.getAttribute("aria-expanded")) !== "true")

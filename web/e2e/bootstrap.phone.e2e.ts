@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures.ts";
 
-test("the home cards reserve their space above the machine list during startup", async ({
+test("the agent wall reserves its header and skeleton space during startup", async ({
 	page,
 }) => {
 	let release!: () => void;
@@ -8,7 +8,7 @@ test("the home cards reserve their space above the machine list during startup",
 		release = resolve;
 	});
 	await page.route(
-		/\/api\/v1\/(hello|events|attention|recent|tree)(\?|$)/,
+		/\/api\/v1\/(hello|events|attention|recent|tree|agents)(\?|$)/,
 		async (route) => {
 			await gate;
 			await route.continue();
@@ -16,32 +16,16 @@ test("the home cards reserve their space above the machine list during startup",
 	);
 	try {
 		await page.goto("/", { waitUntil: "domcontentloaded" });
-		const list = page.locator(".p-home .p-list").first();
-		await expect(page.locator(".p-summary-wait")).toHaveCount(0);
-		await expect(page.locator(".p-rail-wait")).toBeVisible();
-		for (const selector of [".p-rail-wait"]) {
-			await expect
-				.poll(() =>
-					page
-						.locator(selector)
-						.first()
-						.evaluate(
-							(el) => getComputedStyle(el, "::before").borderTopLeftRadius,
-						),
-				)
-				.toBe("12px");
-		}
-		const before = await list.boundingBox();
+		const wall = page.getByTestId("agent-wall");
+		await expect(wall).toBeVisible();
+		await expect(
+			page.locator('[aria-label="Loading agents"] .cw-tile-sk').first(),
+		).toBeVisible();
+		const seg = page.locator(".cw-seg-wrap");
+		const before = await seg.boundingBox();
 		release();
-		await expect(page.locator(".p-active-card").first()).toBeVisible();
-		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		for (const selector of [".p-active-card"]) {
-			await expect(page.locator(selector).first()).toHaveCSS(
-				"border-top-left-radius",
-				"12px",
-			);
-		}
-		const after = await list.boundingBox();
+		await expect(page.getByTestId("wall-tile").first()).toBeVisible();
+		const after = await seg.boundingBox();
 		expect(
 			Math.abs(before!.y - after!.y),
 			JSON.stringify({ before, after }),

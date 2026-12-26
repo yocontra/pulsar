@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { api, dropStaleSession, setSessionPersist } from "../api/client.ts";
 import type {
+	AgentChecklistSummary,
 	AgentRow,
 	AgentSort,
 	Approval,
@@ -98,6 +99,12 @@ export const defs = {
 		queryFn: () => api.recent(),
 		poll: 30_000,
 		staleTime: 10_000,
+	}),
+	tasks: (): LiveDef<{ items: AgentChecklistSummary[] }> => ({
+		queryKey: keys.tasks(),
+		queryFn: () => api.tasks(),
+		poll: 10_000,
+		staleTime: 5_000,
 	}),
 	tree: (
 		client: QueryClient,

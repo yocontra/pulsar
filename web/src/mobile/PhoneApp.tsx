@@ -44,6 +44,11 @@ const Overlays = lazy<object>(
 	() => <></>,
 	{ layer: true },
 );
+const AlertBanner = lazy<object>(
+	() => import("./AgentAlertBanner.tsx"),
+	() => <></>,
+	{ layer: true },
+);
 const Screens = lazy<{ kind: "failure" | "first-run" }>(
 	withLazyIonCss(() => import("./StatusScreens.tsx")),
 );
@@ -72,6 +77,7 @@ function PhoneAppImpl() {
 		const t = setTimeout(
 			() =>
 				defer(() => {
+					void import("./AgentWall.tsx").catch(() => {});
 					prefetchIonicLazy();
 					preloadPages();
 				}),
@@ -89,6 +95,7 @@ function PhoneAppImpl() {
 		<>
 			<PhoneNav />
 			<TabBar />
+			<AlertBanner />
 			<Overlays />
 			<ActionsHost />
 			<Toasts mobile />

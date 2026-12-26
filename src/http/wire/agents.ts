@@ -63,6 +63,28 @@ export interface SavedSessionHit {
 	lastSeen: number;
 }
 
+export interface TaskProgress {
+	done: number;
+	total: number;
+}
+
+export interface AgentChecklistItem {
+	text: string;
+	status: "done" | "active" | "todo" | "cancelled";
+}
+
+export interface AgentChecklistSummary {
+	agentId: string;
+	agentName: string;
+	harness: string;
+	project: string | null;
+	machine: string;
+	state: AgentState;
+	done: number;
+	total: number;
+	items: AgentChecklistItem[];
+}
+
 export interface AgentRow extends PublicAgent {
 	archived?: boolean;
 	openSessions?: { id: string; name: string }[];
@@ -78,6 +100,7 @@ export interface AgentRow extends PublicAgent {
 	subagents?: SubagentCounts;
 	lineage?: AgentLineage | null;
 	softArchived?: boolean;
+	taskProgress?: TaskProgress;
 }
 
 export type SubagentState = "running" | "idle" | "done" | "unknown";

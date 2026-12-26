@@ -123,12 +123,12 @@ function WorkspaceImpl() {
 const Workspace = observer(WorkspaceImpl);
 
 const LINK = {
-	textIos: "text-[var(--ds-text)]",
-	textActiveIos: "text-[var(--ds-link)]",
+	textIos: "text-[var(--ds-text-2)]",
+	textActiveIos: "text-[var(--cw-blue-text,var(--ds-link))]",
 };
 const BADGE = {
-	bg: "bg-[var(--ds-needs-badge)]",
-	text: "text-[var(--ds-on-needs)]",
+	bg: "bg-[var(--cw-blue,var(--ds-needs-badge))]",
+	text: "text-white",
 };
 
 function TabBarImpl() {

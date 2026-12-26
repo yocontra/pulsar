@@ -1333,3 +1333,110 @@ html[data-text-size="large"] ion-button.p-back:not(.is-md) span {
 .p-li-action.is-danger {
 	color: var(--ds-danger-text);
 }
+
+/* ------------------------------------------------------------ glass wall identity
+   CarryOn-inspired simplified glass-wall tokens scoped strictly to phone so
+   desktop tokens and surfaces stay untouched. Dark-first with tuned light mirror. */
+html[data-platform="phone"] {
+	--cw-font-round:
+		ui-rounded, -apple-system, BlinkMacSystemFont, "SF Pro Rounded",
+		"SF Pro Text", "Inter", system-ui, sans-serif;
+	--cw-bg: #f4f5f8;
+	--cw-bg-grad: linear-gradient(180deg, #f8f9fc 0%, #eef0f5 100%);
+	--cw-surface: rgba(255, 255, 255, 0.88);
+	--cw-surface-hi: rgba(15, 23, 42, 0.07);
+	--cw-surface-pill: rgba(15, 23, 42, 0.06);
+	--cw-border: rgba(15, 23, 42, 0.09);
+	--cw-border-hi: rgba(15, 23, 42, 0.14);
+	--cw-tile-base: #ffffff;
+	--cw-tile-mix: 9%;
+	--cw-tile-ring-mix: 26%;
+	--cw-blue: #007aff;
+	--cw-blue-text: #0066d6;
+	--cw-blue-glow: rgba(0, 122, 255, 0.2);
+	--cw-ask-bg: #eaf3ff;
+	--cw-ask-border: rgba(0, 122, 255, 0.45);
+	--cw-ask-code-bg: rgba(15, 23, 42, 0.07);
+	--cw-ask-code-fg: #0f294a;
+	--cw-ask-no-bg: rgba(15, 23, 42, 0.08);
+	--cw-track: rgba(15, 23, 42, 0.12);
+	--cw-coral: #e8634f;
+	--cw-green: #22a954;
+	--cw-bubble-you-base: #e8edf5;
+	--cw-bubble-you-mix: 20%;
+	--cw-bubble-she: rgba(15, 23, 42, 0.055);
+	--cw-muted-fg: rgba(15, 23, 42, 0.56);
+	--cw-sub-fg: rgba(15, 23, 42, 0.68);
+	--p-bg: var(--cw-bg);
+	--ion-background-color: var(--cw-bg);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"])[data-platform="phone"] {
+		--cw-bg: #0e0f14;
+		--cw-bg-grad: linear-gradient(180deg, #171820 0%, #0c0d11 100%);
+		--cw-surface: rgba(255, 255, 255, 0.06);
+		--cw-surface-hi: rgba(255, 255, 255, 0.11);
+		--cw-surface-pill: rgba(255, 255, 255, 0.08);
+		--cw-border: rgba(255, 255, 255, 0.1);
+		--cw-border-hi: rgba(255, 255, 255, 0.16);
+		--cw-tile-base: #191a21;
+		--cw-tile-mix: 13%;
+		--cw-tile-ring-mix: 30%;
+		--cw-blue: #0a85ff;
+		--cw-blue-text: #3b9cff;
+		--cw-blue-glow: rgba(10, 133, 255, 0.28);
+		--cw-ask-bg: rgba(10, 44, 90, 0.94);
+		--cw-ask-border: rgba(10, 133, 255, 0.65);
+		--cw-ask-code-bg: rgba(0, 0, 0, 0.32);
+		--cw-ask-code-fg: #cfe3ff;
+		--cw-ask-no-bg: rgba(255, 255, 255, 0.14);
+		--cw-track: rgba(255, 255, 255, 0.14);
+		--cw-green: #58c26d;
+		--cw-bubble-you-base: #16171d;
+		--cw-bubble-you-mix: 36%;
+		--cw-bubble-she: rgba(255, 255, 255, 0.08);
+		--cw-muted-fg: rgba(255, 255, 255, 0.54);
+		--cw-sub-fg: rgba(255, 255, 255, 0.72);
+		--p-bg: var(--cw-bg);
+		--ion-background-color: var(--cw-bg);
+	}
+}
+
+:root[data-theme="dark"][data-platform="phone"] {
+	--cw-bg: #0e0f14;
+	--cw-bg-grad: linear-gradient(180deg, #171820 0%, #0c0d11 100%);
+	--cw-surface: rgba(255, 255, 255, 0.06);
+	--cw-surface-hi: rgba(255, 255, 255, 0.11);
+	--cw-surface-pill: rgba(255, 255, 255, 0.08);
+	--cw-border: rgba(255, 255, 255, 0.1);
+	--cw-border-hi: rgba(255, 255, 255, 0.16);
+	--cw-tile-base: #191a21;
+	--cw-tile-mix: 13%;
+	--cw-tile-ring-mix: 30%;
+	--cw-blue: #0a85ff;
+	--cw-blue-text: #3b9cff;
+	--cw-blue-glow: rgba(10, 133, 255, 0.28);
+	--cw-ask-bg: rgba(10, 44, 90, 0.94);
+	--cw-ask-border: rgba(10, 133, 255, 0.65);
+	--cw-ask-code-bg: rgba(0, 0, 0, 0.32);
+	--cw-ask-code-fg: #cfe3ff;
+	--cw-ask-no-bg: rgba(255, 255, 255, 0.14);
+	--cw-track: rgba(255, 255, 255, 0.14);
+	--cw-green: #58c26d;
+	--cw-bubble-you-base: #16171d;
+	--cw-bubble-you-mix: 36%;
+	--cw-bubble-she: rgba(255, 255, 255, 0.08);
+	--cw-muted-fg: rgba(255, 255, 255, 0.54);
+	--cw-sub-fg: rgba(255, 255, 255, 0.72);
+	--p-bg: var(--cw-bg);
+	--ion-background-color: var(--cw-bg);
+}
+
+html[data-platform="phone"] ion-content.p-page {
+	--background: var(--cw-bg);
+}
+html[data-platform="phone"] ion-content.p-home::part(background),
+html[data-platform="phone"] ion-content.p-page::part(background) {
+	background: var(--cw-bg-grad);
+}
