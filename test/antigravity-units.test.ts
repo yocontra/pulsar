@@ -22,6 +22,7 @@ import {
 import { restoreAntigravityReplayMedia } from "../src/harnesses/antigravity-replay-media.ts";
 import {
 	antigravitySummaries,
+	polledAntigravitySummaries,
 	savedAntigravitySummary,
 } from "../src/harnesses/antigravity-status.ts";
 import { sameProcessBirth } from "../src/harnesses/antigravity-wake.ts";
@@ -415,4 +416,64 @@ describe("antigravity units", () => {
 			sameProcessBirth("invalid", "also-invalid"),
 		]).toEqual([true, true, true, false, true, false]);
 	});
+
+	test("polledAntigravitySummaries caches unchanged db/wal stamps and refreshes on write", () =>
+		withTempDir("pulsar-agy-summary-cache-", async (dir) => {
+			const dbPath = join(dir, "conversation_summaries.db");
+			const id = randomUUID();
+			const db = new DatabaseSync(dbPath);
+			db.exec(
+				"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, status TEXT, title TEXT, not_fully_idle INTEGER, workspace_uris TEXT)",
+			);
+			db.prepare(
+				"INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)",
+			).run(
+				id,
+				"CASCADE_RUN_STATUS_IDLE",
+				"First Title",
+				0,
+				JSON.stringify([`file://${dir}`]),
+			);
+			db.close();
+
+			const first = await polledAntigravitySummaries(dbPath, [id]);
+			expect(first.get(id)).toEqual({
+				status: "idle",
+				title: "First Title",
+				cwd: dir,
+			});
+
+			const second = await polledAntigravitySummaries(dbPath, [id]);
+			expect(second.get(id)).toEqual({
+				status: "idle",
+				title: "First Title",
+				cwd: dir,
+			});
+
+			// Modify the DB with a different size/mtime and verify cache invalidates.
+			await new Promise((r) => setTimeout(r, 20));
+			const db2 = new DatabaseSync(dbPath);
+			db2
+				.prepare(
+					"UPDATE conversation_summaries SET status = ?, title = ? WHERE conversation_id = ?",
+				)
+				.run("CASCADE_RUN_STATUS_RUNNING", "Updated Title Now Running", id);
+			db2.close();
+
+			const third = await polledAntigravitySummaries(dbPath, [id]);
+			expect(third.get(id)).toEqual({
+				status: "busy",
+				title: "Updated Title Now Running",
+				cwd: dir,
+			});
+
+			// Missing ID is also cached safely without error.
+			const missing = randomUUID();
+			const withMissing = await polledAntigravitySummaries(dbPath, [
+				id,
+				missing,
+			]);
+			expect(withMissing.has(missing)).toBe(false);
+			expect(withMissing.get(id)?.title).toBe("Updated Title Now Running");
+		}));
 });

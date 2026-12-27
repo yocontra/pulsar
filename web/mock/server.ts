@@ -2130,12 +2130,6 @@ app.put("/usage/prices", async (c) => {
 });
 // The capture run turns on session sharing. No mock session is shareable.
 app.get("/agents/:id/sharing", (c) => c.json({ available: false }));
-// Settings > Machines asks for these on every visit. The mock Mac has no
-// TailRemote, as most machines do not.
-app.get("/desktop/machines", (c) => c.json([]));
-app.get("/desktop/status", (c) =>
-	c.json({ message: "Install TailRemote on an Apple silicon Mac." }),
-);
 app.get("/usage/limits", (c) => c.json(usageLimits()));
 app.put("/usage/limits", async (c) => {
 	try {

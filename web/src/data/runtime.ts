@@ -59,6 +59,7 @@ export const prefetchAgent = createPrefetcher(
 );
 
 const HIDDEN_CLOSE_MS = 10_000;
+const STALE_RESUME_MS = 20_000;
 let started = false;
 
 export function startLive(stream = true) {
@@ -70,19 +71,34 @@ export function startLive(stream = true) {
 	if (typeof document === "undefined") return;
 	installPrefetch(document, prefetchAgent);
 	let hideTimer: ReturnType<typeof setTimeout> | undefined;
+	let hiddenAt: number | null = null;
 	document.addEventListener("visibilitychange", () => {
 		clearTimeout(hideTimer);
 		if (document.hidden) {
+			hiddenAt = Date.now();
 			hideTimer = setTimeout(() => live.stop(), HIDDEN_CLOSE_MS);
-		} else if (live.state === "closed") {
-			live.start();
+		} else {
+			const awayMs = hiddenAt !== null ? Date.now() - hiddenAt : 0;
+			hiddenAt = null;
+			if (live.state === "closed") {
+				live.start();
+			} else if (
+				live.state === "retrying" ||
+				awayMs >= 15_000 ||
+				live.isStale(STALE_RESUME_MS)
+			) {
+				live.reconnectNow();
+			}
 		}
 	});
+	if (typeof window !== "undefined")
+		window.addEventListener("pageshow", (e) => {
+			if (e.persisted || live.state !== "open" || live.isStale(STALE_RESUME_MS))
+				live.reconnectNow();
+		});
 	onlineManager.subscribe((online) => {
-		if (online && live.state !== "open") {
-			live.stop();
-			live.start();
-		}
+		if (online && (live.state !== "open" || live.isStale(STALE_RESUME_MS)))
+			live.reconnectNow();
 	});
 }
 

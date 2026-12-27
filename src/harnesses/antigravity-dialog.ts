@@ -97,25 +97,57 @@ function dialog(payload: Uint8Array, idx: number) {
 	return questions.join(" · ").slice(0, 180) || null;
 }
 
+function terminalWaitFromDb(
+	db: DatabaseSync,
+): string | TerminalCommandWait | null {
+	const rows = db
+		.prepare(`SELECT idx, step_type, status,
+			CASE WHEN step_type=132 AND status=9 AND step_format=0 AND length(step_payload)<=65536
+			     THEN step_payload END AS payload
+			FROM steps ORDER BY idx DESC LIMIT 32`)
+		.iterate();
+	for (const row of rows) {
+		if (row.step_type === 14 || row.step_type === 15) break;
+		if (!(row.payload instanceof Uint8Array)) continue;
+		const prompt = dialog(row.payload, Number(row.idx));
+		if (prompt) return prompt;
+	}
+	return null;
+}
+
+export function antigravityTerminalWaitFromDb(
+	db: DatabaseSync,
+	session?: string,
+): string | TerminalCommandWait | null {
+	if (session) {
+		if (!ANTIGRAVITY_SESSION_ID.test(session)) return null;
+		try {
+			if (
+				db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()
+					?.cascade_id !== session
+			)
+				return null;
+		} catch {
+			return null;
+		}
+	}
+	try {
+		return terminalWaitFromDb(db);
+	} catch {
+		return null;
+	}
+}
+
 export function antigravityTerminalWait(
 	session: string,
 	directory = antigravityConversations(),
 ): string | TerminalCommandWait | null {
-	return withVerifiedAntigravityDb(session, directory, null, (db) => {
-		const rows = db
-			.prepare(`SELECT idx, step_type, status,
-			CASE WHEN step_type=132 AND status=9 AND step_format=0 AND length(step_payload)<=65536
-			     THEN step_payload END AS payload
-			FROM steps ORDER BY idx DESC LIMIT 32`)
-			.iterate();
-		for (const row of rows) {
-			if (row.step_type === 14 || row.step_type === 15) break;
-			if (!(row.payload instanceof Uint8Array)) continue;
-			const prompt = dialog(row.payload, Number(row.idx));
-			if (prompt) return prompt;
-		}
-		return null;
-	});
+	return withVerifiedAntigravityDb(
+		session,
+		directory,
+		null,
+		terminalWaitFromDb,
+	);
 }
 
 function fallbackToolFromActions(actions: AntigravityPendingAction[]): {
@@ -210,21 +242,27 @@ export function antigravityPendingPermission(
 }
 
 // Read again after this time even if the files look unchanged.
-const PENDING_MAX_AGE_MS = 30_000;
+const PENDING_MAX_AGE_MS = 5 * 60_000;
 const lastPending = new BoundedMap<
 	string,
 	{ stamp: string; at: number; pending: AntigravityPendingPermission | null }
 >(500);
 
-async function dbStamp(file: string): Promise<string | null> {
+export async function dbFileStamp(file: string): Promise<string | null> {
 	const [db, wal] = await Promise.all(
-		[file, `${file}-wal`].map((f) => stat(f).catch(() => null)),
+		[file, `${file}-wal`].map((f) =>
+			stat(f, { bigint: true }).catch(() => null),
+		),
 	);
 	if (!db) return null;
 	return [db, wal]
-		.map((s) => (s ? `${s.ino}:${s.size}:${s.mtimeMs}` : "-"))
+		.map((s) =>
+			s ? `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` : "-",
+		)
 		.join("|");
 }
+
+const dbStamp = dbFileStamp;
 
 /** For polling: opens the database only after it, or its WAL, has changed. */
 export async function polledAntigravityPermission(

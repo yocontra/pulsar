@@ -88,7 +88,6 @@ export interface PoolView extends ActingRelay {
 		as: Principal,
 	): Promise<{ data: string; bytes: number }>;
 	machines(): PoolMachine[];
-	personalOrigin?(machineId: string): string | null;
 	machine(machineId: string): PoolMachine | undefined;
 	version(): number;
 	enqueue(

@@ -100,11 +100,6 @@ async function uninstall(yes: boolean, dryRun: boolean) {
 	if (dryRun) return 0;
 	const run = async () => {
 		try {
-			await (await import("../desktop/desktop.ts")).disableDesktop();
-		} catch (e) {
-			console.log(`  ${s.sym.warn} ${s.harness("desktop")} ${s.warn(err(e))}`);
-		}
-		try {
 			(
 				await import("../harnesses/claude-limits-setup.ts")
 			).configureClaudeLimits(true, false);
@@ -178,7 +173,6 @@ machines); the answer defaults to no.
   --no-approvals        don't relay Claude Code permission prompts
                         (removes the hook if an earlier run added it)
   --claude-limits       show subscription limits in Claude Code and Pulsar
-  --desktop             manage private TailRemote access on this Mac
   --mesh                turn the agent mesh on without asking; takes the
                         \`pulsar mesh on\` options: --cert, --key, --ca,
                         --rp-id, --prove
@@ -203,7 +197,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 			uninstall: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 			"claude-limits": { type: "boolean" },
-			desktop: { type: "boolean" },
 			mesh: { type: "boolean" },
 			verbose: { type: "boolean", short: "v" },
 			...MESH_ON_FLAGS,
@@ -217,12 +210,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 		return (
 			await import("../harnesses/claude-limits-setup.ts")
 		).configureClaudeLimits(!!values.uninstall, !!values["dry-run"]);
-	if (values.desktop)
-		return (await import("../desktop/desktop.ts")).setupDesktop(
-			true,
-			!!values.yes,
-			!!values["dry-run"],
-		);
 	if (values.uninstall) return uninstall(!!values.yes, !!values["dry-run"]);
 	const meshOpts = meshOnOptions(values, !!values.yes);
 	if (typeof meshOpts === "string") {
@@ -569,11 +556,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 	if (meshWasOn && !meshPlanned) {
 		const { offerProveHuman } = await import("./prove.ts");
 		await offerProveHuman({ yes: Boolean(values.yes), prove: false });
-		await (await import("../desktop/desktop.ts")).setupDesktop(
-			false,
-			!!values.yes,
-			false,
-		);
 	}
 	for (const fn of outro) await fn();
 	if (!wantMesh) {
@@ -595,12 +577,6 @@ export async function runSetup(argv: string[]): Promise<number> {
 		claude: selected.some((c) => c.id === "claude"),
 		confirmed: true,
 	});
-	if (!mesh)
-		await (await import("../desktop/desktop.ts")).setupDesktop(
-			false,
-			!!values.yes,
-			false,
-		);
 	return failures || mesh ? 1 : 0;
 }
 

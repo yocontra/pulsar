@@ -92,8 +92,6 @@ Sessions start personal. Select **Share session** on a running session, or selec
 
 Open the mobile app to send instructions, review diffs, or approve a command with your passkey. **Inbox** shows which agents are waiting for an answer.
 
-On Apple silicon Macs, run `pulsar setup --desktop` for [optional remote desktop control](docs/remote-desktop.md). **During a tailnet session, anyone on your Tailscale network who can reach the viewer can control your Mac without a Pulsar passkey.** Use **Stop desktop** to end access.
-
 With mesh enabled on your computer, connect your phone to the same Tailscale account. Run `pulsar qr` on the computer and scan the code with your phone. On the computer itself, use `pulsar ui`. [Install the mobile app](https://github.com/yocontra/pulsar/blob/main/docs/app.md#install-it-on-your-phone)
 
 <p align="center">

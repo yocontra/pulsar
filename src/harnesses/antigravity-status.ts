@@ -2,6 +2,101 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withReadOnlyDb } from "../sqlite.ts";
 import type { AgentStatus } from "../types.ts";
+import { BoundedMap } from "../util.ts";
+import { dbFileStamp } from "./antigravity-dialog.ts";
+
+export interface AntigravitySummaryRow {
+	status: AgentStatus;
+	title?: string;
+	cwd: string | null;
+}
+
+const summaryCache = new BoundedMap<
+	string,
+	{ stamp: string; rows: Map<string, AntigravitySummaryRow | null> }
+>(32);
+
+function summaryStatus(status: unknown, notFullyIdle: unknown): AgentStatus {
+	switch (status) {
+		case "CASCADE_RUN_STATUS_IDLE":
+			return notFullyIdle === 1 ? "busy" : "idle";
+		case "CASCADE_RUN_STATUS_BUSY":
+		case "CASCADE_RUN_STATUS_RUNNING":
+		case "CASCADE_RUN_STATUS_CANCELING":
+			return "busy";
+		default:
+			return "unknown";
+	}
+}
+
+export async function polledAntigravitySummaries(
+	path: string,
+	ids: string[],
+): Promise<Map<string, AntigravitySummaryRow>> {
+	const summaries = new Map<string, AntigravitySummaryRow>();
+	if (!ids.length) return summaries;
+	const uniqueIds = [...new Set(ids)];
+	const stamp = await dbFileStamp(path);
+	if (!stamp) {
+		summaryCache.delete(path);
+		return summaries;
+	}
+	const cached = summaryCache.get(path);
+	if (cached?.stamp === stamp) {
+		const missing = uniqueIds.filter((id) => !cached.rows.has(id));
+		if (missing.length === 0) {
+			for (const id of uniqueIds) {
+				const row = cached.rows.get(id);
+				if (row) summaries.set(id, row);
+			}
+			return summaries;
+		}
+	}
+	const rows =
+		cached?.stamp === stamp
+			? cached.rows
+			: new Map<string, AntigravitySummaryRow | null>();
+	const toLoad = uniqueIds.filter((id) => !rows.has(id));
+	try {
+		withReadOnlyDb(path, (db) => {
+			const columns = new Set(
+				db
+					.prepare("PRAGMA table_info(conversation_summaries)")
+					.all()
+					.map((row) => row.name),
+			);
+			const title = columns.has("title") ? "title" : "NULL AS title";
+			const active = columns.has("not_fully_idle")
+				? "not_fully_idle"
+				: "0 AS not_fully_idle";
+			const workspaceUris = columns.has("workspace_uris")
+				? "workspace_uris"
+				: "NULL AS workspace_uris";
+			const query = db.prepare(
+				`SELECT status, ${title}, ${active}, ${workspaceUris} FROM conversation_summaries WHERE conversation_id = ?`,
+			);
+			for (const id of toLoad) {
+				const row = query.get(id);
+				if (!row) {
+					rows.set(id, null);
+					continue;
+				}
+				const name = typeof row.title === "string" ? row.title.trim() : "";
+				rows.set(id, {
+					status: summaryStatus(row.status, row.not_fully_idle),
+					...(name ? { title: name } : {}),
+					cwd: savedWorkspace(row.workspace_uris),
+				});
+			}
+		});
+		summaryCache.set(path, { stamp, rows });
+	} catch {}
+	for (const id of uniqueIds) {
+		const row = rows.get(id);
+		if (row) summaries.set(id, row);
+	}
+	return summaries;
+}
 
 export function antigravitySummaries(path: string, ids: string[]) {
 	const summaries = new Map<string, { status: AgentStatus; title?: string }>();
@@ -24,17 +119,7 @@ export function antigravitySummaries(path: string, ids: string[]) {
 			for (const id of ids) {
 				const row = query.get(id);
 				if (!row) continue;
-				let status: AgentStatus = "unknown";
-				switch (row.status) {
-					case "CASCADE_RUN_STATUS_IDLE":
-						status = row.not_fully_idle === 1 ? "busy" : "idle";
-						break;
-					case "CASCADE_RUN_STATUS_BUSY":
-					case "CASCADE_RUN_STATUS_RUNNING":
-					case "CASCADE_RUN_STATUS_CANCELING":
-						status = "busy";
-						break;
-				}
+				const status = summaryStatus(row.status, row.not_fully_idle);
 				const name = typeof row.title === "string" ? row.title.trim() : "";
 				summaries.set(id, { status, ...(name ? { title: name } : {}) });
 			}

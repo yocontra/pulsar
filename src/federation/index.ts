@@ -1054,17 +1054,6 @@ export class Federation implements PoolView {
 		);
 	}
 
-	personalOrigin(machineId: string) {
-		const p = this.state.peers.get(machineId);
-		if (
-			p?.link !== "tailnet" ||
-			!this.personalPeer(p.node) ||
-			p.node.tags.length ||
-			!/^[-a-z0-9]+\.[-a-z0-9]+\.ts\.net$/.test(p.node.dnsName)
-		)
-			return null;
-		return this.rpFor(p).origins[0] ?? null;
-	}
 	machine(machineId: string): PoolMachine | undefined {
 		const peer = this.state.peers.get(machineId);
 		return peer ? this.state.machine(peer) : undefined;

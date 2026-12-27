@@ -21,7 +21,10 @@ import type { Store } from "../store.ts";
 import { priceFor, priceTable } from "../usage-prices.ts";
 import { headAsync, parseJsonSafe } from "../util.ts";
 import { replaceAntigravityUsage } from "./antigravity.ts";
-import { claudeStatusPath } from "./claude-status.ts";
+import {
+	claudeStatusPath,
+	cleanStaleClaudeStatusTemps,
+} from "./claude-status.ts";
 import { gooseUsagePath, scanGooseUsage } from "./goose.ts";
 import { kimiUsageDir, kimiUsageLine } from "./kimi.ts";
 import {
@@ -162,6 +165,7 @@ export class UsageScanner {
 	private providers: Partial<Record<UsageHarness, Providers>> = {};
 	private claudeMtimes = new Map<string, number>();
 	private claudePlan: string | null = null;
+	private claudeTempsCleanedAt = 0;
 
 	private readonly chunk: number;
 	private readonly commitBytes: number;
@@ -389,6 +393,10 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 	}
 
 	private async readOtherLimits(roots: UsageRoots, now: number) {
+		if (roots.claudeStatus && now - this.claudeTempsCleanedAt >= 10 * 60_000) {
+			this.claudeTempsCleanedAt = now;
+			void cleanStaleClaudeStatusTemps(roots.claudeStatus, 60_000, now);
+		}
 		const batch = new Batch();
 		for (const path of [roots.claudeState, roots.claudeStatus]) {
 			if (!path) continue;

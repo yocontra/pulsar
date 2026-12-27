@@ -157,8 +157,7 @@ describe("settings sections", () => {
 			sub: "linear",
 		});
 		expect(splitSection("keys")).toEqual({ base: "keys" });
-		// Remote desktop keeps its own form.
-		expect(splitSection("desktop:studio")).toEqual({ base: "desktop:studio" });
+		expect(splitSection("other:studio")).toEqual({ base: "other:studio" });
 		expect(splitSection(undefined)).toEqual({ base: undefined });
 		expect(subPageTitle("integrations", "jira")).toBe("Jira Cloud");
 		expect(subPageTitle("control", "profile:new")).toBe("New profile");

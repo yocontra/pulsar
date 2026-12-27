@@ -29,7 +29,7 @@ export type StreamState = "connecting" | "open" | "retrying" | "closed";
 export type Transport = (handlers: {
 	onEvent: (e: ServerEvent) => void;
 	onState: (s: "open" | "retrying" | "closed") => void;
-}) => { close: () => void };
+}) => { close: () => void; nudge?: () => void; lastHeardAt?: () => number };
 
 export interface ApprovalSeen {
 	approval: Approval;
@@ -73,7 +73,11 @@ export class LiveSync {
 	streamId: string | null = null;
 
 	private opts: Required<Omit<LiveOptions, "client">>;
-	private conn: { close: () => void } | null = null;
+	private conn: {
+		close: () => void;
+		nudge?: () => void;
+		lastHeardAt?: () => number;
+	} | null = null;
 	private mounted = new Map<string, Mounted>();
 	private seq = 0;
 	private acked = new Set<string>();
@@ -164,6 +168,27 @@ export class LiveSync {
 		this.clearAck();
 		c?.close();
 		this.setState("closed");
+	}
+
+	reconnectNow() {
+		if (!this.conn) {
+			this.start();
+			return;
+		}
+		this.streamId = null;
+		this.clearAck();
+		this.setState("connecting");
+		if (this.conn.nudge) {
+			this.conn.nudge();
+		} else {
+			this.stop();
+			this.start();
+		}
+	}
+
+	isStale(maxAgeMs: number): boolean {
+		const last = this.conn?.lastHeardAt?.();
+		return last !== undefined && this.opts.now() - last >= maxAgeMs;
 	}
 
 	dispose() {

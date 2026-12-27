@@ -286,16 +286,28 @@ export function takePreload(
 	return p.token === token && now - p.at < PRELOAD_MS ? p.res : null;
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 25_000;
+
 export async function request<T>(
 	path: string,
 	init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
+	const useDefaultTimeout =
+		!init.signal &&
+		path !== "/hello" &&
+		typeof AbortSignal !== "undefined" &&
+		typeof AbortSignal.timeout === "function";
 	for (let attempt = 0; ; attempt++) {
 		let res: Response;
 		const preloaded =
 			attempt === 0 && !init.method && init.body === undefined && !init.signal
 				? takePreload(path.replace(/\?stream=[^&]*$/, ""), sessionToken)
 				: null;
+		const signal =
+			init.signal ??
+			(useDefaultTimeout
+				? AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS)
+				: undefined);
 		try {
 			const hit = preloaded ? await preloaded : null;
 			res =
@@ -310,10 +322,17 @@ export async function request<T>(
 					body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
 					credentials: "omit",
 					cache: "no-store",
-					signal: init.signal,
+					signal,
 				}));
 		} catch (err) {
-			if ((err as Error).name === "AbortError") throw err;
+			const name = (err as Error).name;
+			if (init.signal && name === "AbortError") throw err;
+			if (
+				useDefaultTimeout &&
+				(name === "TimeoutError" || name === "AbortError")
+			)
+				throw new ApiError("offline", 0, null);
+			if (name === "AbortError") throw err;
 			throw new ApiError("offline", 0, null);
 		}
 		if (res.ok) return (await res.json()) as T;
@@ -929,14 +948,18 @@ export function openEvents(
 		onState: (state: "open" | "retrying" | "closed") => void;
 	},
 	stallMs = EVENTS_STALL_MS,
-): { close: () => void } {
+): { close: () => void; nudge: () => void; lastHeardAt: () => number } {
 	let ctrl: AbortController | null = null;
 	let closed = false;
 	let retry = 1000;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let watchdog: ReturnType<typeof setTimeout> | undefined;
 	let stalled = false;
+	let inConnect = false;
+	let immediateReconnect = false;
+	let lastHeard = Date.now();
 	const heard = () => {
+		lastHeard = Date.now();
 		clearTimeout(watchdog);
 		watchdog = setTimeout(() => {
 			stalled = true;
@@ -944,6 +967,7 @@ export function openEvents(
 		}, stallMs);
 	};
 	const connect = async () => {
+		inConnect = true;
 		ctrl = new AbortController();
 		stalled = false;
 		heard();
@@ -978,15 +1002,30 @@ export function openEvents(
 				},
 			});
 		} catch (err) {
-			if (closed || ((err as Error).name === "AbortError" && !stalled)) return;
+			if (
+				closed ||
+				((err as Error).name === "AbortError" &&
+					!stalled &&
+					!immediateReconnect)
+			) {
+				inConnect = false;
+				return;
+			}
 		}
 		clearTimeout(watchdog);
+		inConnect = false;
 		if (closed) return;
+		if (immediateReconnect) {
+			immediateReconnect = false;
+			retry = 1000;
+			void connect();
+			return;
+		}
 		handlers.onState("retrying");
 		timer = setTimeout(connect, retry);
 		retry = Math.min(retry * 2, 15000);
 	};
-	connect();
+	void connect();
 	return {
 		close() {
 			closed = true;
@@ -995,6 +1034,21 @@ export function openEvents(
 			ctrl?.abort();
 			handlers.onState("closed");
 		},
+		nudge() {
+			if (closed) return;
+			clearTimeout(timer);
+			clearTimeout(watchdog);
+			retry = 1000;
+			immediateReconnect = true;
+			if (inConnect) {
+				stalled = true;
+				ctrl?.abort();
+			} else {
+				immediateReconnect = false;
+				void connect();
+			}
+		},
+		lastHeardAt: () => lastHeard,
 	};
 }
 

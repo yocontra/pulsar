@@ -1,9 +1,38 @@
-import { join } from "node:path";
+import { readdir, rm, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { stateDir } from "../paths.ts";
 import { parseJsonSafe, writeFileAtomic } from "../util.ts";
 import { fin, obj, time } from "./shared.ts";
 
 export const claudeStatusPath = () => join(stateDir(), "claude-limits.json");
+
+export async function cleanStaleClaudeStatusTemps(
+	path = claudeStatusPath(),
+	maxAgeMs = 60_000,
+	now = Date.now(),
+): Promise<number> {
+	const dir = dirname(path);
+	const prefix = `${basename(path)}.tmp-`;
+	let entries: string[];
+	try {
+		entries = await readdir(dir);
+	} catch {
+		return 0;
+	}
+	let removed = 0;
+	for (const name of entries) {
+		if (!name.startsWith(prefix)) continue;
+		const full = join(dir, name);
+		try {
+			const st = await stat(full);
+			if (now - st.mtimeMs >= maxAgeMs) {
+				await rm(full, { force: true });
+				removed++;
+			}
+		} catch {}
+	}
+	return removed;
+}
 
 const MAX_RESET_WINDOW_MS = 35 * 86_400_000;
 

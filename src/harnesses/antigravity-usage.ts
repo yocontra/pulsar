@@ -96,29 +96,41 @@ function count(raw: number | Uint8Array | undefined) {
 		: 0;
 }
 
+export function antigravityModelFromDb(
+	db: DatabaseSync,
+	sessionId: string,
+): string | null {
+	if (!ANTIGRAVITY_SESSION_ID.test(sessionId)) return null;
+	try {
+		if (
+			!db
+				.prepare("SELECT 1 FROM trajectory_meta WHERE cascade_id=? LIMIT 1")
+				.get(sessionId)
+		)
+			return null;
+		for (const r of db
+			.prepare(
+				"SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx DESC LIMIT 8",
+			)
+			.all()) {
+			const gen = generation(db, Number(r.idx), Number(r.size));
+			if (gen?.model) return gen.model;
+		}
+		return null;
+	} catch {
+		return null;
+	}
+}
+
 export function antigravityModel(
 	sessionId: string | null | undefined,
 	directory = antigravityConversations(),
 ) {
 	if (!sessionId || !ANTIGRAVITY_SESSION_ID.test(sessionId)) return null;
 	try {
-		return withReadOnlyDb(join(directory, `${sessionId}.db`), (db) => {
-			if (
-				!db
-					.prepare("SELECT 1 FROM trajectory_meta WHERE cascade_id=? LIMIT 1")
-					.get(sessionId)
-			)
-				return null;
-			for (const r of db
-				.prepare(
-					"SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx DESC LIMIT 8",
-				)
-				.all()) {
-				const gen = generation(db, Number(r.idx), Number(r.size));
-				if (gen?.model) return gen.model;
-			}
-			return null;
-		});
+		return withReadOnlyDb(join(directory, `${sessionId}.db`), (db) =>
+			antigravityModelFromDb(db, sessionId),
+		);
 	} catch {
 		return null;
 	}

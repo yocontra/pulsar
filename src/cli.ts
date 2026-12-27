@@ -264,10 +264,6 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 		process.exitCode = await withOperatorClient((c) => passkeysCommand(c, r));
 	},
 	worker: async (r) => {
-		if (r.length === 1 && r[0] === "desktop-guard" && process.send) {
-			await (await import("./desktop/desktop.ts")).guardDesktop();
-			return;
-		}
 		if (r.length !== 1 || r[0] !== "native-wake" || !process.send)
 			throw new Error("This worker requires a Pulsar session connection.");
 		await (await import("./harnesses/native-wake.ts")).runNativeWakeWorker();

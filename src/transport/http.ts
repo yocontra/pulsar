@@ -63,7 +63,6 @@ import {
 import { registerAgentRoutes } from "./routes/agents.ts";
 import { registerAuthPushRoutes } from "./routes/auth-push.ts";
 import { registerCollabRoutes } from "./routes/collab.ts";
-import { registerDesktop } from "./routes/desktop.ts";
 import { sensitiveRoutes } from "./routes/sensitive.ts";
 import { registerSharedTeamRoutes } from "./routes/shared-team.ts";
 import { negotiate, serveStatic } from "./static.ts";
@@ -197,8 +196,14 @@ export class HttpTransport {
 			) as Server;
 			if (this.opts.tls)
 				server.on("secureConnection", (s: Socket) => {
+					s.setKeepAlive(true, 15_000);
 					this.conns.add(s);
 					s.once("close", () => this.conns.delete(s));
+				});
+			server.requestTimeout = 0;
+			if (this.opts.tls && !this.opts.testing?.http1)
+				server.on("sessionError", (e: Error) => {
+					this.onWarn(`http2 session error: ${e.message}`);
 				});
 			try {
 				await new Promise<void>((resolveListen, reject) => {
@@ -246,12 +251,8 @@ export class HttpTransport {
 			);
 	}
 
-	private closeDesktop?: () => Promise<void>;
 	private closeSensitive?: () => void;
 	async close() {
-		await this.closeDesktop?.().catch(() =>
-			this.onWarn("Check TailRemote: stop unconfirmed"),
-		);
 		this.closeSensitive?.();
 		this.hub.stop();
 		await Promise.all(
@@ -734,6 +735,7 @@ export class HttpTransport {
 			const body = this.hub.open(
 				who(c).login,
 				c.req.header("last-event-id") ?? null,
+				c.req.raw.signal,
 			);
 			return new Response(body, {
 				headers: {
@@ -756,8 +758,6 @@ export class HttpTransport {
 			return c.json({ ok });
 		});
 		registerAuthPushRoutes(routeCtx);
-		if (this.opts.tls && !this.opts.testing)
-			this.closeDesktop = registerDesktop(routeCtx, () => this.url);
 		registerAgentRoutes(routeCtx);
 		registerCollabRoutes(routeCtx);
 		app.route("/api/v1", api);

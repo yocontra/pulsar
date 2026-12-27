@@ -291,3 +291,36 @@ test.skipIf(process.platform === "win32")(
 		}
 	},
 );
+
+test("hub.open detaches cleanly when AbortSignal aborts and HttpTransport disables requestTimeout", async () => {
+	const ac = new AbortController();
+	const stream = hub.open(OWNER, null, ac.signal);
+	const reader = stream.getReader();
+	const first = await reader.read();
+	expect(first.done).toBe(false);
+	expect(hub.streamCount).toBe(1);
+	ac.abort();
+	const after = await reader.read();
+	expect(after.done).toBe(true);
+	await reader.cancel().catch(() => {});
+
+	const { StaticIdentity } = await import("../src/net/identity.ts");
+	const { HttpTransport } = await import("../src/transport/http.ts");
+	const http = new HttpTransport(service, {
+		identity: new StaticIdentity(OWNER, "laptop"),
+		owner: OWNER,
+		hosts: ["127.0.0.1"],
+		port: 0,
+		webRoot: null,
+	});
+	await http.listen();
+	try {
+		const servers = (
+			http as unknown as { servers: Array<{ requestTimeout: number }> }
+		).servers;
+		expect(servers.length).toBeGreaterThan(0);
+		expect(servers.every((s) => s.requestTimeout === 0)).toBe(true);
+	} finally {
+		await http.close();
+	}
+});

@@ -257,12 +257,6 @@ async function doctorChecks(
 		return facts;
 	}
 	checks.group = "daemon";
-	const desktop = await import("../desktop/desktop.ts");
-	if (await desktop.configured()) {
-		const state = await desktop.desktopState();
-		if (state.canOpen) ok(`Desktop: ${state.message}`);
-		else note(state.message, "pulsar setup --desktop");
-	}
 	let oldHooks: Status["oldHookSessions"] = [];
 	try {
 		await withDaemonClient(async (client) => {

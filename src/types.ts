@@ -254,14 +254,3 @@ export interface ProviderDelivery {
 	threadId: string;
 	inputId: string;
 }
-
-export interface DesktopState {
-	message: string;
-	tailnet?: boolean;
-	canOpen?: boolean;
-	managed?: boolean;
-	connections?: number;
-	until?: number;
-	retry?: boolean;
-	setup?: boolean;
-}

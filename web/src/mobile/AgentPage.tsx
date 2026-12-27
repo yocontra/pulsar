@@ -159,19 +159,6 @@ const MoreMenu = observer(function MoreMenu({
 			disabled: sharing.busy,
 			onSelect: () => void sharing.protect?.(),
 		});
-	if (a && hello.value && !hello.value.sharedAccess)
-		main.push({
-			label: "Open desktop",
-			icon: menuIcon(ArrowUpRightIcon),
-			onSelect: () =>
-				navigate({
-					view: "settings",
-					section:
-						a.machineId === hello.peek()?.machineId
-							? "machines"
-							: `desktop:${a.machineId}`,
-				}),
-		});
 	if (a && gitInMore && gitOffered.value.has(a.id))
 		groups.Project.push({
 			label: "Git",

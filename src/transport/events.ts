@@ -303,7 +303,11 @@ export class EventHub {
 		return this.streams.size;
 	}
 
-	open(login: string, lastEventId: string | null): ReadableStream<Uint8Array> {
+	open(
+		login: string,
+		lastEventId: string | null,
+		signal?: AbortSignal,
+	): ReadableStream<Uint8Array> {
 		const parsed = this.parseEventId(lastEventId);
 		const existing = parsed ? this.streams.get(parsed.streamId) : undefined;
 		let stream: Stream;
@@ -327,7 +331,7 @@ export class EventHub {
 			this.limitStreams(login);
 			this.streams.set(stream.id, stream);
 		}
-		const body = this.connect(stream);
+		const body = this.connect(stream, signal);
 		this.write(
 			stream,
 			"ready",
@@ -394,10 +398,14 @@ export class EventHub {
 		return { streamId: m[2]!, seq: Number(m[3]) };
 	}
 
-	private connect(stream: Stream): ReadableStream<Uint8Array> {
+	private connect(
+		stream: Stream,
+		signal?: AbortSignal,
+	): ReadableStream<Uint8Array> {
 		stream.queue = [];
 		stream.detachedAt = 0;
 		let closed = false;
+		const onAbort = () => conn.close();
 		const conn: Connection = {
 			push: (chunk) => {
 				if (closed) return;
@@ -416,6 +424,7 @@ export class EventHub {
 		stream.conn = conn;
 		const detach = () => {
 			closed = true;
+			signal?.removeEventListener("abort", onAbort);
 			if (stream.conn === conn) {
 				stream.conn = null;
 				stream.detachedAt = Date.now();
@@ -423,6 +432,12 @@ export class EventHub {
 				this.gcTopics();
 			}
 		};
+		if (signal?.aborted) {
+			closed = true;
+			detach();
+		} else {
+			signal?.addEventListener("abort", onAbort, { once: true });
+		}
 		return new ReadableStream<Uint8Array>(
 			{
 				pull: async (controller) => {
@@ -433,10 +448,16 @@ export class EventHub {
 					stream.wake = null;
 					if (closed) {
 						detach();
-						controller.close();
+						try {
+							controller.close();
+						} catch {}
 						return;
 					}
-					controller.enqueue(encoder.encode(stream.queue.shift()!));
+					try {
+						controller.enqueue(encoder.encode(stream.queue.shift()!));
+					} catch {
+						detach();
+					}
 				},
 				cancel: () => detach(),
 			},

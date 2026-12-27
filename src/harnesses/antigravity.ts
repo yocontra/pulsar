@@ -18,12 +18,16 @@ import {
 	type TranscriptEvent,
 	type TranscriptPage,
 } from "../transcripts/types.ts";
+import { BoundedMap } from "../util.ts";
 import {
 	antigravityChildOf,
 	antigravityChildParents,
 	antigravityChildSupport,
 } from "./antigravity-children.ts";
-import { antigravityTerminalWait } from "./antigravity-dialog.ts";
+import {
+	antigravityTerminalWaitFromDb,
+	dbFileStamp,
+} from "./antigravity-dialog.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
@@ -45,7 +49,7 @@ import {
 	type WireFields,
 } from "./antigravity-proto.ts";
 import {
-	antigravitySummaries,
+	polledAntigravitySummaries,
 	savedAntigravitySummary,
 } from "./antigravity-status.ts";
 import {
@@ -56,9 +60,19 @@ import {
 	antigravityPendingTerminalPermissions,
 	replyAntigravityTerminal,
 } from "./antigravity-terminal.ts";
-import { antigravityModel } from "./antigravity-usage.ts";
+import { antigravityModelFromDb } from "./antigravity-usage.ts";
 import { withReadOnlyDb } from "./shared.ts";
-import type { HarnessDriver } from "./types.ts";
+import type { HarnessDriver, TerminalCommandWait } from "./types.ts";
+
+const scanSessionCache = new BoundedMap<
+	string,
+	{
+		stamp: string;
+		model: string | null;
+		waitChecked: boolean;
+		waitingFor: string | TerminalCommandWait | null;
+	}
+>(500);
 
 const PAGE_SIZE = 100;
 const MAX_PAYLOAD_BYTES = 256 * 1024;
@@ -701,15 +715,13 @@ export const antigravity: HarnessDriver = {
 			const panes = matches.length
 				? await paneRoots()
 				: new Map<number, string>();
+			const conversationsDir = antigravityConversations();
 			const sessions = await Promise.all(
 				matches.map(async ({ pid, presence }) => {
 					const [{ cwd, sessionId, foreignStore }, birth] = presence
 						? ([
 								{
-									cwd: savedAntigravitySummary(
-										antigravityConversations(),
-										presence.sessionId,
-									).cwd,
+									cwd: null,
 									sessionId: presence.sessionId,
 									foreignStore: false,
 								},
@@ -743,30 +755,70 @@ export const antigravity: HarnessDriver = {
 				throw new Error(
 					"Antigravity partial scan could not verify a live lock and process birth",
 				);
-			const summaries = antigravitySummaries(
-				join(dirname(antigravityConversations()), "conversation_summaries.db"),
-				verified
-					.map((s) => s.sessionId)
-					.filter((id) => ANTIGRAVITY_SESSION_ID.test(id)),
-			);
-			const results = verified.map((s) => {
+			const validIds = verified
+				.map((s) => s.sessionId)
+				.filter((id) => ANTIGRAVITY_SESSION_ID.test(id));
+			const [summaries, stamps] = await Promise.all([
+				polledAntigravitySummaries(
+					join(dirname(conversationsDir), "conversation_summaries.db"),
+					validIds,
+				),
+				Promise.all(
+					verified.map((s) =>
+						ANTIGRAVITY_SESSION_ID.test(s.sessionId)
+							? dbFileStamp(join(conversationsDir, `${s.sessionId}.db`))
+							: Promise.resolve(null),
+					),
+				),
+			]);
+			const results = [];
+			for (const [i, s] of verified.entries()) {
 				const info = summaries.get(s.sessionId);
 				if (info?.title) {
 					s.meta.harnessName = info.title;
 					s.meta.harnessNameSource = "auto";
 				}
-				return {
+				const cwd = s.cwd ?? info?.cwd ?? null;
+				const needWait =
+					Boolean(s.meta.processStart) &&
+					!s.meta.foreignAntigravityStore &&
+					info?.status !== "idle";
+				const stamp = stamps[i] ?? null;
+				const file = join(conversationsDir, `${s.sessionId}.db`);
+				let model: string | null = null;
+				let waitingFor: string | TerminalCommandWait | null = null;
+				if (stamp) {
+					const cached = scanSessionCache.get(file);
+					if (cached?.stamp === stamp && (!needWait || cached.waitChecked)) {
+						model = cached.model;
+						waitingFor = needWait ? cached.waitingFor : null;
+					} else {
+						await new Promise<void>((resolve) => setImmediate(resolve));
+						try {
+							withReadOnlyDb(file, (db) => {
+								model = antigravityModelFromDb(db, s.sessionId);
+								if (needWait)
+									waitingFor = antigravityTerminalWaitFromDb(db, s.sessionId);
+							});
+							scanSessionCache.set(file, {
+								stamp,
+								model,
+								waitChecked: needWait,
+								waitingFor: needWait ? waitingFor : null,
+							});
+						} catch {
+							// Leave uncached so a transient open error retries next scan.
+						}
+					}
+				}
+				results.push({
 					...s,
-					model: antigravityModel(s.sessionId),
+					cwd,
+					model,
 					status: info?.status ?? "unknown",
-					waitingFor:
-						s.meta.processStart &&
-						!s.meta.foreignAntigravityStore &&
-						info?.status !== "idle"
-							? antigravityTerminalWait(s.sessionId)
-							: null,
-				};
-			});
+					waitingFor,
+				});
+			}
 			return partial ? { sessions: results, partial } : results;
 		},
 	},

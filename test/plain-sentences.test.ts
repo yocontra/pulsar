@@ -44,8 +44,8 @@ describe("the daemon writes sentences for the person", () => {
 		expect(checkSentence("mbp-a did not answer")).toBe("mbp-a did not answer.");
 		expect(checkSentence("~/x is missing.")).toBe("~/x is missing.");
 		expect(checkSentence("z".repeat(500))).toHaveLength(500);
-		expect(fixSentence("pulsar setup --desktop")).toBe(
-			"Run `pulsar setup --desktop`.",
+		expect(fixSentence("pulsar setup --mesh")).toBe(
+			"Run `pulsar setup --mesh`.",
 		);
 		expect(fixSentence("run `pulsar setup --client pi`")).toBe(
 			"Run `pulsar setup --client pi`.",

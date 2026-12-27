@@ -24,7 +24,6 @@ import {
 	StatusDot,
 	timeText,
 } from "../ds/index.ts";
-import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
 import { Btn } from "../ds/ui/kit.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { shownSettingsSections } from "../lib/registry.tsx";
@@ -52,7 +51,6 @@ import {
 	ValueRow,
 } from "../mobile-ui/rows.tsx";
 
-const RemoteDesktop = lazy(() => import("./RemoteDesktop.tsx"));
 const ControlSettings = lazy(
 	() => import("../features/control/ControlSettingsPhone.tsx"),
 );
@@ -202,7 +200,7 @@ function SettingsPageImpl({ section }: { section?: string }) {
 		},
 	].filter((x) => !("visible" in x) || x.visible);
 	// A link may name an extension section without its "x-".
-	if (section && !section.startsWith("desktop:"))
+	if (section)
 		section =
 			resolveSection(
 				section,
@@ -213,8 +211,7 @@ function SettingsPageImpl({ section }: { section?: string }) {
 	const subTitle = base && sub ? subPageTitle(base, sub) : null;
 	const selected = pages.find((x) => x.id === base);
 	if (section) {
-		const desktop = section.startsWith("desktop:") && !!h && !h.sharedAccess;
-		if (h && (!selected || (sub && !subTitle)) && !desktop)
+		if (h && (!selected || (sub && !subTitle)))
 			return (
 				<PageShell
 					title="Page not found"
@@ -237,11 +234,7 @@ function SettingsPageImpl({ section }: { section?: string }) {
 		const Body = extra.find((x) => `x-${x.id}` === section)?.phone;
 		return (
 			<PageShell
-				title={
-					subTitle ??
-					selected?.title ??
-					(desktop ? "Remote desktop" : "Settings")
-				}
+				title={subTitle ?? selected?.title ?? "Settings"}
 				route={{ view: "settings", section }}
 				className="p-settings"
 				testId="settings-detail"
@@ -380,52 +373,47 @@ function SettingsPageImpl({ section }: { section?: string }) {
 							)}
 						</GroupedList>
 					))}
-				{(section === "machines" || section.startsWith("desktop:")) &&
-					h &&
-					!h.sharedAccess && (
-						<Suspense fallback={<ContentSkeleton label="Checking desktop" />}>
-							<RemoteDesktop target={section.slice(8)} />
-						</Suspense>
-					)}
-				{section === "machines" && machines.length > 0 && (
-					<>
-						{machines.length > 15 && machineFilter.field}
-						{machineFilter.matches.length === 0 ? (
-							<EmptyState text="No machine matches the filter." />
-						) : (
-							<GroupedList
-								label="Machines"
-								title={h && !h.sharedAccess ? "All machines" : undefined}
-								footer="Every machine on your Tailscale account that runs Pulsar joins on its own."
-							>
-								{machineFilter.matches.map((n) => {
-									const word = linkWord(n.link);
-									return (
-										<ValueRow
-											key={n.id}
-											icon={
-												<RowIcon tone={word ? "gray" : "blue"}>
-													<MonitorIcon />
-												</RowIcon>
-											}
-											title={n.label}
-											after={
-												word ? (
-													<span className="p-set-status">
-														<StatusDot state="offline" />
-														{word}
-													</span>
-												) : n.link === "local" ? (
-													"This machine"
-												) : undefined
-											}
-										/>
-									);
-								})}
-							</GroupedList>
-						)}
-					</>
-				)}
+				{section === "machines" &&
+					(machines.length === 0 ? (
+						<EmptyState text="Every machine on your Tailscale account that runs Pulsar joins on its own." />
+					) : (
+						<>
+							{machines.length > 15 && machineFilter.field}
+							{machineFilter.matches.length === 0 ? (
+								<EmptyState text="No machine matches the filter." />
+							) : (
+								<GroupedList
+									label="Machines"
+									footer="Every machine on your Tailscale account that runs Pulsar joins on its own."
+								>
+									{machineFilter.matches.map((n) => {
+										const word = linkWord(n.link);
+										return (
+											<ValueRow
+												key={n.id}
+												icon={
+													<RowIcon tone={word ? "gray" : "blue"}>
+														<MonitorIcon />
+													</RowIcon>
+												}
+												title={n.label}
+												after={
+													word ? (
+														<span className="p-set-status">
+															<StatusDot state="offline" />
+															{word}
+														</span>
+													) : n.link === "local" ? (
+														"This machine"
+													) : undefined
+												}
+											/>
+										);
+									})}
+								</GroupedList>
+							)}
+						</>
+					))}
 				{Body && (
 					<GroupedList label={selected?.title}>
 						<Body />
