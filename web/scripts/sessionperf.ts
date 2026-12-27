@@ -19,6 +19,8 @@ const RUNS = Number(arg("runs", "3"));
 const OUT = arg("out", "");
 const LOG = arg("log", "");
 const ONLY = arg("only", "");
+const TLS = process.argv.includes("--tls");
+const TLS_PORT = DAEMON_PORT + 2;
 if (!LOG) throw new Error("--log <claude transcript.jsonl> is required");
 
 const MARKS = `
@@ -99,7 +101,10 @@ async function measure(
 	id: string,
 ): Promise<Run[]> {
 	const { browser, context } = await openPerfContext(profile, {
-		baseURL: `http://127.0.0.1:${PROXY_PORT}`,
+		baseURL: TLS
+			? `https://localhost:${PROXY_PORT}`
+			: `http://127.0.0.1:${PROXY_PORT}`,
+		ignoreHTTPSErrors: TLS,
 		marksScript: MARKS,
 	});
 	const out: Run[] = [];
@@ -134,8 +139,15 @@ async function measure(
 	return out;
 }
 
-const daemon = await startDaemon({ PULSAR_REAL_BIG_TRANSCRIPT: LOG });
-const proxy = await startProxy(RTT / 2);
+const daemon = await startDaemon({
+	PULSAR_REAL_BIG_TRANSCRIPT: LOG,
+	...(TLS && {
+		PULSAR_REAL_TLS_PORT: String(TLS_PORT),
+		PULSAR_REAL_TLS_HOSTS: `localhost:${PROXY_PORT}`,
+		PULSAR_REAL_TLS_H1: "0",
+	}),
+});
+const proxy = await startProxy(RTT / 2, TLS ? TLS_PORT : DAEMON_PORT);
 const all: Run[] = [];
 try {
 	const ids = (await (
