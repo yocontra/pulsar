@@ -2536,6 +2536,10 @@ export class ClaudeTurnStops {
 	}
 }
 
+const FOREIGN_MS = 30_000;
+/** Answers by parent chains and socket, oldest first. */
+const foreignCache = new Map<string, { at: number; foreign: Set<number> }>();
+
 async function foreignDiscoveryPids(pids: number[], socket: string) {
 	const foreign = new Set<number>();
 	if (!pids.length || process.platform === "win32") return foreign;
@@ -2563,6 +2567,12 @@ async function foreignDiscoveryPids(pids: number[], socket: string) {
 	if (!ancestors.size || ancestors.size > 512) return foreign;
 	const own = await lstat(socket).catch(() => null);
 	if (!own?.isSocket()) return foreign;
+	// A scan asks every few seconds about the same processes. A new process, or
+	// one whose daemon stopped, has a different chain and is read at once.
+	const key = JSON.stringify([own.dev, own.ino, [...chains.values()].sort()]);
+	const known = foreignCache.get(key);
+	if (known && Math.abs(Date.now() - known.at) < FOREIGN_MS)
+		return new Set(known.foreign);
 	const sockets = await execLsof(
 		["-nP", "-w", "-a", "-p", [...ancestors].join(","), "-U", "-Fpn"],
 		{ timeoutMs: 2500, maxBuffer: 512 * 1024 },
@@ -2574,6 +2584,7 @@ async function foreignDiscoveryPids(pids: number[], socket: string) {
 	)
 		return foreign;
 	const owners = new Map<number, boolean>();
+	let certain = true;
 	let holder = 0;
 	for (const field of sockets.stdout.split("\n")) {
 		if (field.startsWith("p")) {
@@ -2603,12 +2614,12 @@ async function foreignDiscoveryPids(pids: number[], socket: string) {
 			)
 				continue;
 			const [pid, start] = (await readFile(lock, "utf8")).trimEnd().split("\n");
-			if (
-				!start ||
-				Number(pid) !== holder ||
-				(await processStart(holder, "background")) !== start
-			)
+			if (!start || Number(pid) !== holder) continue;
+			const actual = await processStart(holder, "background");
+			if (actual !== start) {
+				if (!actual) certain = false;
 				continue;
+			}
 			const current = await lstat(path);
 			if (current.isSocket())
 				owners.set(
@@ -2616,11 +2627,20 @@ async function foreignDiscoveryPids(pids: number[], socket: string) {
 					owners.get(holder) === true ||
 						(current.ino === own.ino && current.dev === own.dev),
 				);
-		} catch {}
+		} catch {
+			certain = false;
+		}
 	}
 	for (const [pid, parents] of chains) {
 		const owner = parents.find((p) => owners.has(p));
 		if (owner !== undefined && owners.get(owner) === false) foreign.add(pid);
+	}
+	if (!certain) return foreign;
+	foreignCache.delete(key);
+	foreignCache.set(key, { at: Date.now(), foreign: new Set(foreign) });
+	for (const old of foreignCache.keys()) {
+		if (foreignCache.size <= 16) break;
+		foreignCache.delete(old);
 	}
 	return foreign;
 }

@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { nativeAntigravityPid } from "../src/harnesses/antigravity-ident.ts";
@@ -22,6 +28,7 @@ test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
 			machine: "fixture",
 		});
 		const holders: ReturnType<typeof spawn>[] = [];
+		const path = process.env.PATH;
 		const script = join(base, "host.ts");
 		const entry = fileURLToPath(new URL("../src/daemon.ts", import.meta.url));
 		writeFileSync(
@@ -60,6 +67,16 @@ process.stdin.on("end", async () => { child.kill(); await daemon.stop(); process
 			);
 			holders.push(ordinary);
 			const candidates = [first, second, ordinary.pid!];
+			const bin = join(base, "bin");
+			const calls = join(base, "calls");
+			mkdirSync(bin);
+			writeFileSync(calls, "");
+			writeFileSync(
+				join(bin, "lsof"),
+				`#!/bin/sh\necho "$*" >> "${calls}"\nexec "${Bun.which("lsof")}" "$@"\n`,
+				{ mode: 0o755 },
+			);
+			process.env.PATH = `${bin}${delimiter}${path}`;
 			expect(
 				await Promise.all(candidates.map((p) => nativeAntigravityPid(p))),
 			).toEqual([true, true, true]);
@@ -94,7 +111,14 @@ process.stdin.on("end", async () => { child.kill(); await daemon.stop(); process
 					);
 				}
 			}
+			// Three scans of the same processes read their sockets once.
+			expect(
+				readFileSync(calls, "utf8")
+					.split("\n")
+					.filter((line) => line.includes(" -U ")).length,
+			).toBe(2);
 		} finally {
+			process.env.PATH = path;
 			const closed = holders.map((c) =>
 				c.exitCode === null ? once(c, "exit") : Promise.resolve(),
 			);
