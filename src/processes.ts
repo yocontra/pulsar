@@ -87,6 +87,9 @@ async function fetchProcessTable(
 	return r.ok ? parsePs(r.stdout) : null;
 }
 
+/** On Windows, each `processRow` costs a PowerShell start and a full table. */
+export const ROW_READS_TABLE = WINDOWS;
+
 /**
  * Reads one process. Give `ps` one ID at a time: on macOS a list of two costs
  * more than a list of every process.

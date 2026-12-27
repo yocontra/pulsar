@@ -2,7 +2,12 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HARNESSES } from "../harness-catalog/catalog.ts";
 import { stateDir } from "../paths.ts";
-import { type ProcessInfo, processRow, processTable } from "../processes.ts";
+import {
+	type ProcessInfo,
+	processRow,
+	processTable,
+	ROW_READS_TABLE,
+} from "../processes.ts";
 import { writeFileAtomic } from "../util.ts";
 import { antigravityIdent } from "./antigravity-ident.ts";
 import { claudeIdent } from "./claude-ident.ts";
@@ -77,13 +82,13 @@ async function savedHosts(): Promise<SavedHost[]> {
  *
  * Without `given`, it reads one parent at a time. The agent is always read from
  * `ps`. Only the editor above it, which does not change while the agent runs, is
- * saved for the next command.
+ * saved for the next command. Windows reads one table for all parents.
  */
 export async function findHarnessAncestor(
 	pid: number,
 	given?: Map<number, ProcessInfo>,
 ): Promise<{ harness: string; pid: number; host?: string } | null> {
-	let table = given;
+	let table = given ?? (ROW_READS_TABLE ? await processTable() : undefined);
 	const read = async (id: number) =>
 		(table ? table.get(id) : await processRow(id)) ?? null;
 	let current =
