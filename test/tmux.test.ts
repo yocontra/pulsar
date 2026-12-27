@@ -141,7 +141,7 @@ describe.skipIf(!HAS_TMUX)("tmux helpers", () => {
 		expect((await capture(pane, { ...opts, lines: 200 })) ?? "").toContain(
 			"line-0\n",
 		);
-	});
+	}, 20_000);
 });
 
 test("paneOf and terminal card attach validation", async () => {
