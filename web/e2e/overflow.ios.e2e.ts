@@ -42,7 +42,7 @@ test("long URLs, file paths, tables, diagrams, and math stay inside column at 32
 	await expect(c2.locator(".katex").first()).toBeVisible();
 	expect(
 		await page
-			.getByPlaceholder("Message")
+			.getByPlaceholder("Write to overflow-diagrams-320")
 			.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
 	).toBeGreaterThanOrEqual(16);
 	const table = c2

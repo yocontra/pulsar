@@ -83,6 +83,7 @@ test.describe("touch layout (iOS)", () => {
 	}) => {
 		await page.setViewportSize({ width: 466, height: 678 });
 		await ready(page);
+		await page.getByRole("button", { name: "Search agents" }).tap();
 		await expect(page.getByLabel("Search agents and messages")).toBeVisible();
 		await page.goto("/#/settings");
 		await page.setViewportSize({ width: 669, height: 951 });

@@ -14,7 +14,7 @@ const openSess = async (page: Page, id: string) => {
 };
 const phoneHome = async (page: Page) => {
 	await page.goto("/");
-	await page.locator('[data-node="m:studio"]').waitFor();
+	await page.getByTestId("wall-tile").first().waitFor();
 };
 const screens = (phone: boolean): Screen[] => [
 	["home", phone ? phoneHome : ready],

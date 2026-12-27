@@ -188,13 +188,13 @@ test("browser bar colour and installed status bar match theme", async ({
 		await expect(header).toHaveCSS("background-color", color);
 		await expect(header).toHaveCSS("backdrop-filter", "none");
 	};
-	await checkEdge("rgb(9, 11, 18)");
+	await checkEdge("rgb(14, 15, 20)");
 	await page.emulateMedia({ colorScheme: "light" });
 	await scrollConversationUp(
 		page.locator(".p-agent .ds-scroller > div:first-child").last(),
 		"top",
 	);
-	await checkEdge("rgb(238, 240, 245)");
+	await checkEdge("rgb(244, 245, 248)");
 });
 
 test.describe("notch and home indicator", () => {

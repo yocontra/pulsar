@@ -19,7 +19,7 @@ test("no Subagents bar for an agent with none listed (phone) @real", async ({
 		await expect(header.locator(".p-nav-title")).toContainText(name, {
 			timeout: 15_000,
 		});
-		await expect(header.locator(".p-nav-sub")).toBeVisible();
+		await expect(header.locator(".cw-conv-line")).toBeVisible();
 		await expect(page.locator("[data-subs-section]")).toHaveCount(0);
 		await expect(page.locator(".p-subs-bar")).toHaveCount(0);
 		await expect(header).not.toContainText(/subagent/i);

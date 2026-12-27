@@ -23,7 +23,11 @@ async function openFind(page: Page) {
 async function runPoolQuery(page: Page, query: string) {
 	await ready(page);
 	if (isPhone()) {
-		await page.getByLabel("Search agents and messages").fill(query);
+		const field = page.getByLabel("Search agents and messages");
+		// The field stays open while it has text.
+		if (!(await field.isVisible()))
+			await page.getByRole("button", { name: "Search agents" }).tap();
+		await field.fill(query);
 		return page;
 	}
 	await page.locator("button.d-nav-item", { hasText: "Search" }).click();

@@ -49,7 +49,8 @@ apps: `src/styles/tokens.css`, `src/styles/ds.css`, `src/styles/conversation.css
   `--ds-caution-soft`. A neutral grey on purpose (see "Colors" below).
 - Type: `--ds-font-sans`, `--ds-font-display`, `--ds-font-mono`;
   `--ds-text-{caption,footnote,secondary,body,prose,code,headline,title3,title2,title1,large}`
-  (+ `-lh` for caption…code). Monospace only for code, paths and commands.
+  (+ `-lh` for caption…code). Monospace only for code, paths and commands,
+  and for the tool rows of a phone conversation (`src/mobile/agent.css`).
 - Space: `--ds-space-{1,2,3,4,5,6,8,10,12}` (4 pt grid), `--ds-gutter`,
   `--ds-measure` (conversation column), `--ds-hit` (min control size: 28 px
   desktop, 44 px phone).
@@ -374,15 +375,17 @@ slides or pulses.
   grabber or header to move it, and fling down to dismiss. Closing the sheet
   goes back in history.
 - **Action sheet:** confirms destructive actions, such as Stop.
-- **Swipe actions:** swipe a tree row left. Agent rows show Stop (only
-  when the agent can stop), Pin and Message. Machine and project rows show
-  Pin and Message. A full swipe runs Message. Stop always asks first in an
-  action sheet. A touch anywhere else closes the open row.
+- **Swipe actions:** the tree rows are in the sidebar of the wide touch layout;
+  the narrow Home shows the agent wall, without swipes. Swipe a tree row left
+  for Open, Archive and Stop (only when the agent can stop) on an agent, and
+  Message on a machine or project; a full swipe runs the first one. Swipe it
+  right for Pin. Stop always asks first in an action sheet. A touch anywhere
+  else closes the open row.
 - **Context menu:** press and hold a tree row for about half a second. The
   row lifts over a blurred backdrop with a menu under it: Open Session, Pin
   and Stop Turn for agents; Message Everyone, Expand or Collapse and Pin for
   groups. Escape or a tap outside closes it.
-- **Pull to refresh:** pull the home list down from the top. An iOS-style
+- **Pull to refresh:** pull the agent wall down from the top. An iOS-style
   8-spoke spinner fills in as you pull and spins while the pool reloads.
 - **Edge swipe-back:** drag from the left edge of a pushed screen. The screen
   follows the finger and the one below slides in. Past half the width, or on

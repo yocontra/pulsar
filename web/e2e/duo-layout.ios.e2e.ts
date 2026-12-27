@@ -27,19 +27,24 @@ test("wide sidebar: Settings sits in the head and the list reaches the bottom", 
 	await expect(page).toHaveURL(/#\/settings/);
 });
 
-test("front screen Home: room above the search row, with and without a top inset", async ({
+test("front screen Home: room above the title row, with and without a top inset", async ({
 	page,
 }) => {
 	await page.setViewportSize(VIEWPORTS.duoCover);
 	await page.goto("/#/");
-	const search = page.locator("ion-nav .p-home-search").last();
-	await expect(search).toBeVisible();
-	const top = async () => (await search.boundingBox())!.y;
+	const bar = page.locator("ion-nav .p-home-wall-bar").last();
+	await expect(bar).toBeVisible();
+	const top = async () => (await bar.boundingBox())!.y;
 	expect(await top()).toBeGreaterThanOrEqual(16);
 	await page.evaluate(() =>
 		document.documentElement.style.setProperty("--sat", "50px"),
 	);
 	await expect.poll(top).toBeGreaterThanOrEqual(58);
+	await bar.getByRole("button", { name: "Search agents" }).tap();
+	const search = page.locator("ion-nav .p-home-search").last();
+	await expect(search).toBeVisible();
+	const [b, s] = await Promise.all([bar.boundingBox(), search.boundingBox()]);
+	expect(s!.y).toBeGreaterThanOrEqual(b!.y + b!.height);
 });
 
 test("side insets move a card in once, level with the title", async ({

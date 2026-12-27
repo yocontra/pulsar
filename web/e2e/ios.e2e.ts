@@ -67,9 +67,12 @@ async function mouseDrag(
 	await page.mouse.up();
 }
 
+const tile = (page: Page, name?: string) =>
+	page.getByTestId("wall-tile").filter({ hasText: name });
+
 async function home(page: Page) {
 	await ready(page);
-	await expect(page.locator("ion-item-sliding").first()).toBeAttached();
+	await expect(tile(page).first()).toBeVisible();
 	const tip = page.getByRole("button", { name: "Dismiss tip" });
 	if (await tip.count()) await tip.tap();
 }
@@ -99,72 +102,89 @@ async function longPress(target: Locator, menu: Locator) {
 }
 
 const node = (page: Page, id: string) =>
-	page.locator(`[data-tree-node="${id}"]`);
+	page
+		.getByRole("complementary", { name: "Workspace" })
+		.locator(`[data-tree-node="${id}"]`);
 const title = (page: Page) => page.locator(".p-nav-title h1");
 
 async function openSession(page: Page, name = "codex@apparish") {
 	await home(page);
-	await node(page, "m:studio/p:apparish").locator("ion-item").tap();
-	await page
-		.locator("[data-tree-node] ion-item[data-agent]", { hasText: name })
-		.first()
-		.tap();
+	await tile(page, name).first().tap();
 	await expect(title(page)).toHaveText(name);
 	await page.waitForTimeout(500);
 }
 
+/** The tree of the wide layout: its rows have the swipe actions. */
+async function sidebarAgent(page: Page, name: string) {
+	await page.setViewportSize({ width: 669, height: 951 });
+	await home(page);
+	const project = node(page, "m:studio/p:apparish").locator("ion-item");
+	await project.tap();
+	await expect(project).toHaveAttribute("aria-expanded", "true");
+	const row = page
+		.locator("[data-tree-node] ion-item[data-agent]", { hasText: name })
+		.first();
+	const sliding = row.locator("xpath=ancestor::ion-item-sliding");
+	await expect(sliding).toBeAttached();
+	await row.scrollIntoViewIfNeeded();
+	const b = (await row.boundingBox())!;
+	return {
+		row,
+		sliding,
+		left: b.x,
+		right: b.x + b.width,
+		y: b.y + b.height / 2,
+	};
+}
+
 test.describe("ios gestures", () => {
-	test("Send now, sideways drag, swipe actions Open/Pin, and pull to refresh", async ({
+	test("pull to refresh reads the agent wall again, and a long press opens the menu of a tile", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 375, height: 812 });
 		await home(page);
 		// Home has pull to refresh (web/DESIGN.md): a pull from the top of the
-		// list asks the server again.
+		// wall asks the server again.
 		await expect(page.getByTestId("pull-refresh")).toHaveCount(1);
-		let trees = 0;
+		let reads = 0;
 		page.on("request", (r) => {
-			if (/\/api\/v1\/tree\b/.test(r.url())) trees++;
+			if (/\/api\/v1\/agents\?/.test(r.url())) reads++;
 		});
 		await drag(page, { x: 190, y: 230 }, { x: 190, y: 560 }, 20, 30);
-		await expect.poll(() => trees).toBeGreaterThan(0);
+		await expect.poll(() => reads).toBeGreaterThan(0);
 		await page.waitForTimeout(600);
 
 		const sheet = page.getByTestId("actions");
-		await longPress(node(page, "m:studio").locator("ion-item"), sheet);
-		await expect(sheet).toContainText("Message everyone on studio");
+		await longPress(tile(page, "codex@apparish").first(), sheet);
+		await expect(sheet).toContainText("codex@apparish");
 		await sheet.getByRole("button", { name: "Cancel" }).tap();
+		await expect(sheet).toHaveCount(0);
+		await expect(page).not.toHaveURL(/#\/a\//);
+	});
 
-		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
-		const row = page
-			.locator("[data-tree-node] ion-item[data-agent]", {
-				hasText: "codex@apparish",
-			})
-			.first();
-		const b = (await row.boundingBox())!;
-		const cy = b.y + b.height / 2;
-		const sliding = row.locator("xpath=ancestor::ion-item-sliding");
-		await drag(page, { x: 330, y: cy }, { x: 150, y: cy }, 14, 20);
+	test("sidebar: long press a machine, and swipe left for the row actions", async ({
+		page,
+	}) => {
+		const { sliding, right, y } = await sidebarAgent(page, "codex@apparish");
+		await drag(page, { x: right - 20, y }, { x: right - 200, y }, 14, 20);
 		await expect
 			.poll(() =>
 				sliding.evaluate((e) => (e as unknown as Sliding).getOpenAmount()),
 			)
 			.toBeGreaterThan(0);
+		await expect(
+			sliding.locator("ion-item-option", { hasText: "Open" }),
+		).toBeVisible();
+
+		const sheet = page.getByTestId("actions");
+		await longPress(node(page, "m:studio").locator("ion-item"), sheet);
+		await expect(sheet).toContainText("Message everyone on studio");
+		await sheet.getByRole("button", { name: "Cancel" }).tap();
 	});
 
-	test("swipe right to pin an agent", async ({ page }) => {
-		await page.setViewportSize({ width: 375, height: 812 });
-		await home(page);
-		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
-		const row = page
-			.locator("[data-tree-node] ion-item[data-agent]", {
-				hasText: "codex@apparish",
-			})
-			.first();
-		const b = (await row.boundingBox())!;
-		const cy = b.y + b.height / 2;
-		const sliding = row.locator("xpath=ancestor::ion-item-sliding");
-		await drag(page, { x: 30, y: cy }, { x: 140, y: cy });
+	test("sidebar: swipe right to pin an agent", async ({ page }) => {
+		const { sliding, left, y } = await sidebarAgent(page, "codex@apparish");
+		await drag(page, { x: left + 20, y }, { x: left + 130, y });
 		await expect
 			.poll(() =>
 				sliding.evaluate((e) => (e as unknown as Sliding).getOpenAmount()),
@@ -204,7 +224,7 @@ test.describe("ios gestures", () => {
 		// A long drag from the edge goes back, and browser history follows.
 		await drag(page, { x: 4, y }, { x: 320, y }, 12, 20);
 		await expect(page).not.toHaveURL(/#\/a\//);
-		await expect(node(page, "m:studio")).toBeVisible();
+		await expect(tile(page).first()).toBeVisible();
 		await page.goForward();
 		await expect(title(page)).toHaveText("codex@apparish");
 	});

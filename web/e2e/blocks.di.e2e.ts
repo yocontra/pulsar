@@ -115,7 +115,9 @@ test("blocks gallery, sans/mono fonts, and copy code render cleanly", async ({
 		verb: getComputedStyle(el.querySelector(".ds-tool-verb")!).fontFamily,
 		cmd: getComputedStyle(el.querySelector(".ds-tool-cmd")!).fontFamily,
 	}));
-	expect(fonts.verb).not.toMatch(/mono/i);
+	// The phone's tool rows are monospace from end to end (web/DESIGN.md).
+	if (isPhone()) expect(fonts.verb).toMatch(/mono/i);
+	else expect(fonts.verb).not.toMatch(/mono/i);
 	expect(fonts.cmd).toMatch(/mono/i);
 
 	const text = await conv.evaluate((el) => {
