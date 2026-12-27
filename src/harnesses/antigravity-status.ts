@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { withReadOnlyDb } from "../sqlite.ts";
+import { openReadOnlyDb, withReadOnlyDb } from "../sqlite.ts";
 import type { AgentStatus } from "../types.ts";
 import { BoundedMap } from "../util.ts";
 import { dbFileStamp } from "./antigravity-dialog.ts";
@@ -161,46 +162,78 @@ function savedWorkspace(uris: unknown): string | null {
 	return null;
 }
 
-export function savedAntigravitySummary(directory: string, sessionId: string) {
+type SavedSummary = { cwd: string | null; name?: string; lastSeen?: number };
+
+function savedSummaryQuery(db: DatabaseSync) {
+	const columns = new Set(
+		db
+			.prepare("PRAGMA table_info(conversation_summaries)")
+			.all()
+			.map((row) => row.name),
+	);
+	const pick = (name: string) => (columns.has(name) ? name : `NULL AS ${name}`);
+	return db.prepare(
+		`SELECT ${pick("workspace_uris")}, ${pick("title")}, ${pick("last_modified_time")} FROM conversation_summaries WHERE conversation_id = ?`,
+	);
+}
+
+function readSavedSummary(
+	query: ReturnType<typeof savedSummaryQuery>,
+	sessionId: string,
+): SavedSummary {
+	const summary = query.get(sessionId);
+	if (!summary) return { cwd: null };
+	const name = typeof summary.title === "string" ? summary.title.trim() : "";
+	const time =
+		typeof summary.last_modified_time === "string"
+			? Date.parse(summary.last_modified_time)
+			: NaN;
+	return {
+		cwd: savedWorkspace(summary.workspace_uris),
+		...(name ? { name } : {}),
+		...(Number.isFinite(time) ? { lastSeen: time } : {}),
+	};
+}
+
+const savedSummariesPath = (directory: string) =>
+	join(dirname(directory), "conversation_summaries.db");
+
+export function savedAntigravitySummary(
+	directory: string,
+	sessionId: string,
+): SavedSummary {
 	try {
-		return withReadOnlyDb(
-			join(dirname(directory), "conversation_summaries.db"),
-			(summaries) => {
-				const columns = new Set(
-					summaries
-						.prepare("PRAGMA table_info(conversation_summaries)")
-						.all()
-						.map((row) => row.name),
-				);
-				const workspaceUris = columns.has("workspace_uris")
-					? "workspace_uris"
-					: "NULL AS workspace_uris";
-				const title = columns.has("title") ? "title" : "NULL AS title";
-				const lastModified = columns.has("last_modified_time")
-					? "last_modified_time"
-					: "NULL AS last_modified_time";
-				const summary = summaries
-					.prepare(
-						`SELECT ${workspaceUris}, ${title}, ${lastModified} FROM conversation_summaries WHERE conversation_id = ?`,
-					)
-					.get(sessionId);
-				if (summary) {
-					const name =
-						typeof summary.title === "string" ? summary.title.trim() : "";
-					const time =
-						typeof summary.last_modified_time === "string"
-							? Date.parse(summary.last_modified_time)
-							: NaN;
-					return {
-						cwd: savedWorkspace(summary.workspace_uris),
-						...(name ? { name } : {}),
-						...(Number.isFinite(time) ? { lastSeen: time } : {}),
-					};
-				}
-				return { cwd: null };
-			},
+		return withReadOnlyDb(savedSummariesPath(directory), (db) =>
+			readSavedSummary(savedSummaryQuery(db), sessionId),
 		);
 	} catch {
 		return { cwd: null };
 	}
+}
+
+/**
+ * The same lookup for many sessions. The database opens at the first `get` and
+ * stays open until `close`, because each open parses the schema again.
+ */
+export function savedAntigravitySummaries(directory: string) {
+	let db: DatabaseSync | null = null;
+	let query: ReturnType<typeof savedSummaryQuery> | null = null;
+	const close = () => {
+		query = null;
+		db?.close();
+		db = null;
+	};
+	return {
+		get(sessionId: string): SavedSummary {
+			try {
+				db ??= openReadOnlyDb(savedSummariesPath(directory));
+				query ??= savedSummaryQuery(db);
+				return readSavedSummary(query, sessionId);
+			} catch {
+				close();
+				return { cwd: null };
+			}
+		},
+		close,
+	};
 }

@@ -5,7 +5,7 @@ import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
 } from "../harnesses/antigravity-ident.ts";
-import { savedAntigravitySummary } from "../harnesses/antigravity-status.ts";
+import { savedAntigravitySummaries } from "../harnesses/antigravity-status.ts";
 import {
 	type AntigravityGeneration,
 	antigravityUsage,
@@ -651,15 +651,37 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 		since: number,
 		now: number,
 	) {
+		const saved = savedAntigravitySummaries(directory);
+		try {
+			await this.readAntigravitySessions(directory, saved, known, since, now);
+		} finally {
+			saved.close();
+		}
+	}
+
+	private async readAntigravitySessions(
+		directory: string,
+		saved: ReturnType<typeof savedAntigravitySummaries>,
+		known: Map<string, FileRow>,
+		since: number,
+		now: number,
+	) {
 		const live = new Set<string>();
-		for (const file of await dir(directory)) {
+		const files = await dir(directory);
+		// Most sessions are closed and have no WAL, so do not ask for each one.
+		const wals = new Set(
+			files.filter((f) => f.name.endsWith("-wal")).map((f) => f.name),
+		);
+		for (const file of files) {
 			if (!file.isFile() || !file.name.endsWith(".db")) continue;
 			const session = file.name.slice(0, -3);
 			if (!ANTIGRAVITY_SESSION_ID.test(session)) continue;
 			const path = join(directory, file.name);
 			const [db, wal] = await Promise.all([
 				stat(path).catch(() => null),
-				stat(`${path}-wal`).catch(() => null),
+				wals.has(`${file.name}-wal`)
+					? stat(`${path}-wal`).catch(() => null)
+					: null,
 			]);
 			if (!db) continue;
 			live.add(path);
@@ -689,8 +711,7 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 				usedAt: now,
 			});
 			this.trimAntigravity();
-			result.state.cwd =
-				savedAntigravitySummary(directory, session).cwd ?? undefined;
+			result.state.cwd = saved.get(session).cwd ?? undefined;
 			replaceAntigravityUsage(
 				this.store,
 				{ path, session, mtime, size },

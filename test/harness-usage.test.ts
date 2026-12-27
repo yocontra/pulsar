@@ -511,15 +511,25 @@ describe("harness usage scanners", () => {
 				const proto = Object.getPrototypeOf(db) as DatabaseSync;
 				const prepare = proto.prepare;
 				let parsed = 0;
+				let prepared = 0;
 				proto.prepare = function (this: DatabaseSync, sql: string) {
-					if (sql.startsWith("SELECT substr(data")) parsed++;
-					return prepare.call(this, sql);
+					const query = prepare.call(this, sql);
+					if (!sql.startsWith("SELECT substr(data")) return query;
+					prepared++;
+					const get = query.get.bind(query);
+					// Each parsed row starts with a read of its first byte.
+					query.get = ((...args: Parameters<typeof query.get>) => {
+						if (Number(args[0]) === 1) parsed++;
+						return get(...args);
+					}) as typeof query.get;
+					return query;
 				};
 				try {
 					put(36, "b36");
 					const next = (await antigravityUsage(path, session, full.rows))!;
 					expect(next.records).toHaveLength(full.records.length + 1);
 					expect(parsed).toBe(9);
+					expect(prepared).toBe(1);
 				} finally {
 					proto.prepare = prepare;
 				}

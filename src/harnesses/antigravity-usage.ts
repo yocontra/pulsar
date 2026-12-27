@@ -20,10 +20,14 @@ function varint(bytes: Uint8Array, offset: number) {
 
 type Slice = { at: number; length: number };
 
-function generation(db: DatabaseSync, idx: number, size: number) {
-	const query = db.prepare(
-		"SELECT substr(data,?,?) AS part FROM gen_metadata WHERE idx=?",
-	);
+const generationQuery = (db: DatabaseSync) =>
+	db.prepare("SELECT substr(data,?,?) AS part FROM gen_metadata WHERE idx=?");
+
+function generation(
+	query: ReturnType<typeof generationQuery>,
+	idx: number,
+	size: number,
+) {
 	let cache = new Uint8Array(0),
 		start = -1;
 	function read(at: number, length: number) {
@@ -108,12 +112,13 @@ export function antigravityModelFromDb(
 				.get(sessionId)
 		)
 			return null;
+		const query = generationQuery(db);
 		for (const r of db
 			.prepare(
 				"SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx DESC LIMIT 8",
 			)
 			.all()) {
-			const gen = generation(db, Number(r.idx), Number(r.size));
+			const gen = generation(query, Number(r.idx), Number(r.size));
 			if (gen?.model) return gen.model;
 		}
 		return null;
@@ -172,6 +177,7 @@ export function antigravityUsage(
 			.prepare("SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx")
 			.all()
 			.map((r) => ({ idx: Number(r.idx), size: Number(r.size) }));
+		const query = generationQuery(db);
 		const clock = db.prepare(
 			"SELECT metadata FROM steps WHERE idx=? AND length(metadata)<=65536",
 		);
@@ -184,7 +190,7 @@ export function antigravityUsage(
 				record: null,
 			};
 			try {
-				const g = generation(db, idx, size);
+				const g = generation(query, idx, size);
 				if (!g?.model || g.step === null) return out;
 				out.model = g.model;
 				const used = g.context.get(1),
