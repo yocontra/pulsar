@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { gitInfoAsync } from "../git.ts";
-import { execLsof, processTable } from "../processes.ts";
+import { execLsof, processRow } from "../processes.ts";
 import { autoTags, isAutoTag } from "../tags.ts";
 import type { Registration } from "../types.ts";
 import { BoundedMap, headAsync, parseJsonSafe } from "../util.ts";
@@ -106,10 +106,7 @@ export const codexIdent = {
 	async identify({ pid, cwd, sessionId, env }) {
 		const supplied = sessionId ?? env.CODEX_THREAD_ID ?? env.CODEX_SESSION_ID;
 		if (supplied) return { sessionId: supplied };
-		if (
-			pid &&
-			/\bapp-server\b/.test((await processTable()).get(pid)?.args ?? "")
-		) {
+		if (pid && /\bapp-server\b/.test((await processRow(pid))?.args ?? "")) {
 			return { sessionId: null, cwd: null, meta: { codexShared: "1" } };
 		}
 		const id = pid ? await codexThreadId(pid, cwd) : null;

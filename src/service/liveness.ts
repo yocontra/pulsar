@@ -87,7 +87,9 @@ export class Liveness {
 }
 
 // Read only tracked processes. A failed query supplies no negative evidence.
-async function readHosts(pids: number[]): Promise<Map<number, Host> | null> {
+export async function readHosts(
+	pids: number[],
+): Promise<Map<number, Host> | null> {
 	const out = new Map<number, Host>();
 	if (!pids.length) return out;
 	if (process.platform === "win32") {
@@ -97,24 +99,74 @@ async function readHosts(pids: number[]): Promise<Map<number, Host> | null> {
 		}
 		return out;
 	}
-	const r = await exec(
-		"ps",
-		["-ww", "-o", "pid=,lstart=,args=", "-p", pids.join(",")],
-		{
-			timeoutMs: 5000,
-			lane: "background",
-			env: {
-				PATH: process.env.PATH ?? "/usr/bin:/bin",
-				TZ: "UTC",
-				LC_ALL: "C",
-			},
-		},
-	);
+	// On macOS, `ps -p` with two or more IDs costs about 18 times as much CPU as
+	// a list of every process.
+	if (process.platform === "darwin" && pids.length > 1)
+		return readHostsFromList(pids);
+	const r = await ps(["-ww", "-o", "pid=,lstart=,args=", "-p", pids.join(",")]);
 	if (!r.ok && !r.stdout.trim()) return null;
-	for (const line of r.stdout.split("\n")) {
+	for (const { pid, start, rest } of hostRows(r.stdout))
+		out.set(pid, { start, args: rest });
+	return out;
+}
+
+const ps = (args: string[]) =>
+	exec("ps", args, {
+		timeoutMs: 5000,
+		maxBuffer: 32 * 1024 * 1024,
+		lane: "background",
+		env: {
+			PATH: process.env.PATH ?? "/usr/bin:/bin",
+			TZ: "UTC",
+			LC_ALL: "C",
+		},
+	});
+
+function* hostRows(text: string) {
+	for (const line of text.split("\n")) {
 		const m = /^\s*(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d+)\s+(.*)$/.exec(line);
 		if (m)
-			out.set(Number(m[1]), { start: m[2]!.replace(/\s+/g, " "), args: m[3]! });
+			yield {
+				pid: Number(m[1]),
+				start: m[2]!.replace(/\s+/g, " "),
+				rest: m[3]!,
+			};
 	}
+}
+
+const hostCache = new Map<number, Host & { name: string }>();
+
+/**
+ * Arguments are the slow part of a process list. A process gets new ones only
+ * with `exec`, which also changes its kernel name, so read them again only when
+ * the start time or that name differs.
+ */
+async function readHostsFromList(
+	pids: number[],
+): Promise<Map<number, Host> | null> {
+	const names = await ps(["-axo", "pid=,lstart=,ucomm="]);
+	if (!names.ok) return null;
+	const wanted = new Set(pids);
+	const now = new Map<number, { start: string; name: string }>();
+	for (const { pid, start, rest } of hostRows(names.stdout))
+		if (wanted.has(pid)) now.set(pid, { start, name: rest });
+	const changed = [...now].some(([pid, n]) => {
+		const old = hostCache.get(pid);
+		return old?.start !== n.start || old.name !== n.name;
+	});
+	if (changed) {
+		const full = await ps(["-axww", "-o", "pid=,lstart=,args="]);
+		if (!full.ok) return null;
+		for (const { pid, start, rest } of hostRows(full.stdout)) {
+			const n = now.get(pid);
+			if (n) hostCache.set(pid, { start, args: rest, name: n.name });
+		}
+	}
+	const out = new Map<number, Host>();
+	for (const pid of now.keys()) {
+		const host = hostCache.get(pid);
+		if (host) out.set(pid, { start: host.start, args: host.args });
+	}
+	for (const pid of hostCache.keys()) if (!now.has(pid)) hostCache.delete(pid);
 	return out;
 }

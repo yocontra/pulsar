@@ -111,12 +111,66 @@ async function canonicalDirectory() {
 	return join(c, basename(d));
 }
 
-function runLsof(pid: number, timeoutMs: number, lane: Lane) {
-	return execLsof(["-n", "-P", "-w", "-Ffn", "-p", String(pid)], {
+function runLsof(pids: number[], timeoutMs: number, lane: Lane) {
+	return execLsof(["-n", "-P", "-w", "-Fpfn", "-p", pids.join(",")], {
 		timeoutMs,
-		maxBuffer: 4 * 1024 * 1024,
+		maxBuffer: Math.min(8, pids.length) * 4 * 1024 * 1024,
 		lane,
 	});
+}
+
+type LsofWaiter = { pid: number; resolve: (r: ExecResult) => void };
+const lsofQueue = new Map<number, LsofWaiter[]>();
+
+/**
+ * One `lsof` for every process asked for in the same turn. It costs about the
+ * same for many processes as for one, and a scan asks for each agent.
+ */
+function sharedLsof(pid: number, timeoutMs: number): Promise<ExecResult> {
+	return new Promise((resolve) => {
+		const queued = lsofQueue.get(timeoutMs);
+		if (queued) {
+			queued.push({ pid, resolve });
+			return;
+		}
+		lsofQueue.set(timeoutMs, [{ pid, resolve }]);
+		queueMicrotask(() => {
+			const batch = lsofQueue.get(timeoutMs) ?? [];
+			lsofQueue.delete(timeoutMs);
+			void answerLsof(batch, timeoutMs);
+		});
+	});
+}
+
+async function answerLsof(batch: LsofWaiter[], timeoutMs: number) {
+	const alone = (w: LsofWaiter) =>
+		runLsof([w.pid], timeoutMs, "background").then(w.resolve);
+	if (batch.length === 1) return alone(batch[0]!);
+	const pids = [...new Set(batch.map((w) => w.pid))];
+	const all = await runLsof(pids, timeoutMs, "background");
+	// One stuck process must not hide the others.
+	if (all.timedOut || all.overflow || (!all.ok && all.code !== 1)) {
+		await Promise.all(batch.map(alone));
+		return;
+	}
+	const sections = lsofSections(all.stdout);
+	for (const { pid, resolve } of batch) {
+		const stdout = sections.get(pid);
+		resolve(
+			stdout === undefined
+				? { ...all, ok: false, code: 1, stdout: "" }
+				: { ...all, ok: true, code: 0, stdout },
+		);
+	}
+}
+
+export function lsofSections(output: string) {
+	const sections = new Map<number, string>();
+	for (const part of output.split(/^(?=p\d+$)/m)) {
+		const pid = /^p(\d+)$/m.exec(part)?.[1];
+		if (pid) sections.set(Number(pid), part);
+	}
+	return sections;
 }
 
 export async function antigravityProcess(
@@ -126,7 +180,10 @@ export async function antigravityProcess(
 ) {
 	if (!pid || process.platform === "win32")
 		return { cwd: null, sessionId: null };
-	const res = await runLsof(pid, requirePresence ? 7_500 : 3000, lane);
+	const timeoutMs = requirePresence ? 7_500 : 3000;
+	const res = await (lane === "background"
+		? sharedLsof(pid, timeoutMs)
+		: runLsof([pid], timeoutMs, lane));
 	if (
 		(requirePresence || lane === "user") &&
 		(res.timedOut || res.overflow || (!res.ok && res.code !== 1))
@@ -402,7 +459,7 @@ export async function verifyAntigravityRoot(
 	const dir = antigravityConversations();
 	if (!pid || process.platform === "win32")
 		return hasEnvRoot(root) ? isDbFile(dir, root) : false;
-	const res = await runLsof(pid, 7_500, "user");
+	const res = await runLsof([pid], 7_500, "user");
 	const canon = await canonicalDirectory();
 	if (res.ok || res.code === 1) {
 		const { sessions, log, presence } = antigravityFiles(res.stdout, canon);

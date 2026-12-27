@@ -6,10 +6,6 @@ export interface ProcessInfo {
 	args: string;
 }
 
-export async function processTable(): Promise<Map<number, ProcessInfo>> {
-	return (await fetchProcessTable("user")) ?? new Map();
-}
-
 const WINDOWS = process.platform === "win32";
 
 const psCommand = () => process.env.PULSAR_PS || "ps";
@@ -89,6 +85,25 @@ async function fetchProcessTable(
 		lane,
 	});
 	return r.ok ? parsePs(r.stdout) : null;
+}
+
+/**
+ * Reads one process. Give `ps` one ID at a time: on macOS a list of two costs
+ * more than a list of every process.
+ */
+export async function processRow(pid: number): Promise<ProcessInfo | null> {
+	if (WINDOWS) return (await fetchProcessTable("user"))?.get(pid) ?? null;
+	const r = await exec(
+		psCommand(),
+		["-ww", "-o", "pid=,ppid=,args=", "-p", String(pid)],
+		{ maxBuffer: 4 * 1024 * 1024, timeoutMs: 5000, lane: "user" },
+	);
+	return parsePs(r.stdout).get(pid) ?? null;
+}
+
+/** Reads every process, for a system where `processRow` finds nothing. */
+export async function processTable(): Promise<Map<number, ProcessInfo>> {
+	return (await fetchProcessTable("user")) ?? new Map();
 }
 
 export function freshProcessSnapshot(
