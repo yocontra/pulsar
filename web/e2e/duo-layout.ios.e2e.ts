@@ -1,7 +1,11 @@
-import { expect, test } from "./fixtures.ts";
-import { openAgent, VIEWPORTS } from "./helpers.ts";
+import { agentId, expect, test } from "./fixtures.ts";
+import { mockRealtime, openAgent, VIEWPORTS } from "./helpers.ts";
 
 const DUO = { width: 951, height: 669 };
+const LANDSCAPE = { width: 667, height: 375 };
+/* iOS reports the rail of the closed Duo as a side inset for the full height,
+   but the clock and Wi-Fi end here. */
+const RAIL = { left: VIEWPORTS.duoCover.width - 84, bottom: 150 };
 
 test("wide sidebar: Settings sits in the head and the list reaches the bottom", async ({
 	page,
@@ -50,7 +54,7 @@ test("front screen Home: room above the title row, with and without a top inset"
 test("side insets move a card in once, level with the title", async ({
 	page,
 }) => {
-	await page.setViewportSize(VIEWPORTS.duoCover);
+	await page.setViewportSize(LANDSCAPE);
 	for (const path of ["/#/needs", "/#/settings"]) {
 		await page.goto(path);
 		await page.evaluate(() => {
@@ -64,7 +68,75 @@ test("side insets move a card in once, level with the title", async ({
 				const b = (await card.boundingBox())!;
 				return [Math.round(b.x), Math.round(b.width)];
 			})
-			.toEqual([46, VIEWPORTS.duoCover.width - 92]);
+			.toEqual([46, LANDSCAPE.width - 92]);
+	}
+});
+
+test("the closed Duo's clock rail takes only the space beside the clock", async ({
+	page,
+	request,
+}) => {
+	await page.addInitScript(() =>
+		addEventListener("DOMContentLoaded", () =>
+			document.documentElement.style.setProperty("--sar", "84px"),
+		),
+	);
+	await page.setViewportSize(VIEWPORTS.duoCover);
+	const full = VIEWPORTS.duoCover.width - 24;
+	const right = async (selector: string) => {
+		const box = await page.locator(selector).last().boundingBox();
+		return box ? box.x + box.width : 0;
+	};
+	for (const [path, below, beside] of [
+		["/#/", ".cw-grid", ".p-tip"],
+		["/#/needs", ".p-page .k-list", ".p-page .p-tab-title"],
+		["/#/settings", ".p-theme-picker", ".p-page section .k-list >> nth=0"],
+		["/#/rooms", ".p-page .rooms-item", ".rooms-shortcuts"],
+		["/#/new", ".ld-foot, .ld-body > :nth-child(2)", ".ld-mode"],
+		["/#/broadcast", ".bc-compose textarea", ".bc-head"],
+	] as const) {
+		await page.goto(path);
+		await expect.poll(() => right(below), path).toBeGreaterThan(full);
+		const top = async () =>
+			(await page.locator(beside).last().boundingBox())!.y;
+		await expect.poll(top, path).toBeLessThan(RAIL.bottom);
+		expect(await right(beside), path).toBeLessThanOrEqual(RAIL.left + 1);
+	}
+	await openAgent(page, request, "codex@apparish");
+	await expect.poll(() => right(".p-agent .ds-conv")).toBeGreaterThan(full);
+	expect(await right(".p-agent .m-composer")).toBeGreaterThan(full);
+	expect(await right(".p-agent-header ion-buttons")).toBeLessThanOrEqual(
+		RAIL.left,
+	);
+	await mockRealtime(request, {
+		action: "turn",
+		id: await agentId(request, "name=apparish-auth"),
+		kind: "finished",
+		summary: { text: "Fixed the login redirect.", files: 2 },
+	});
+	await expect
+		.poll(() => right("[data-sonner-toast]"))
+		.toBeGreaterThan(RAIL.left / 2);
+	expect(await right("[data-sonner-toast]")).toBeLessThanOrEqual(RAIL.left);
+});
+
+test("the action buttons on Home share one row on every iPhone width", async ({
+	page,
+}) => {
+	for (const width of [320, 375, 440]) {
+		await page.setViewportSize({ width, height: 700 });
+		await page.goto("/#/");
+		const row = page.locator(".p-home-scopes button");
+		await expect(row.filter({ hasText: "Broadcast" })).toBeVisible();
+		const boxes = await row.evaluateAll((all) =>
+			all.map((b) => {
+				const r = b.getBoundingClientRect();
+				return { y: r.y, right: r.right, cut: b.scrollWidth > b.clientWidth };
+			}),
+		);
+		expect(new Set(boxes.map((b) => b.y)).size, `${width}`).toBe(1);
+		expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(width);
+		expect(boxes.some((b) => b.cut)).toBe(false);
 	}
 });
 

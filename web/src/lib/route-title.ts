@@ -35,7 +35,7 @@ export function routeTitle(r: Route): string {
 		case "ids":
 			return "Selected";
 		case "broadcast":
-			return "Message agents";
+			return "Broadcast";
 		case "changes":
 			return r.file ? (r.file.split("/").pop() ?? "Diff") : "Changes";
 		case "page":

@@ -7,6 +7,7 @@ import {
 	toolKind,
 	toolPath,
 } from "../transcripts/describe.ts";
+import { pieces } from "../transcripts/edit-pieces.ts";
 import { obj } from "../transcripts/summary.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import {
@@ -44,6 +45,7 @@ function editedWorktree(
 		kind !== "edit" &&
 		kind !== "write" &&
 		kind !== "patch" &&
+		kind !== "code" &&
 		kind !== "notebook"
 	)
 		return false;
@@ -55,7 +57,12 @@ function editedWorktree(
 					file.path,
 					file.moveTo ?? "",
 				])
-			: [toolPath(tool.input)];
+			: kind === "code"
+				? pieces(tool.name, tool.input).flatMap((file) => [
+						file.path,
+						file.moveTo ?? "",
+					])
+				: [toolPath(tool.input)];
 	return paths.some((path) => {
 		if (!path || /^[a-z][\w+.-]*:\/\//i.test(path)) return false;
 		const base = tool.cwd && tool.cwd !== cwd ? tool.cwd : canonicalCwd;

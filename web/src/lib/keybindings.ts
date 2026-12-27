@@ -36,7 +36,7 @@ export const SHORTCUTS: ShortcutMeta[] = [
 	},
 	{
 		id: "broadcast",
-		label: "Message agents",
+		label: "Broadcast",
 		group: "Anywhere",
 		defaultKeys: ["mod", "shift", "B"],
 		allowWhileTyping: true,

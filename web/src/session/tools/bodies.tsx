@@ -170,8 +170,7 @@ export function ShellBody(p: BodyProps) {
 }
 
 export function CodeBody(p: BodyProps) {
-	if (typeof p.input === "string" && commandRun(p.name, p.input))
-		return <CommandBody {...p} />;
+	if (commandRun(p.name, p.input)?.script) return <CommandBody {...p} />;
 	const bare = typeof p.input === "string";
 	const script = bare ? (p.input as string) : str(rec(p.input).code);
 	return (
@@ -1081,6 +1080,7 @@ export default function ToolBody({
 }: BodyProps & { kind: ToolKind; hasCall: boolean; truncated?: boolean }) {
 	if (!hasCall) return <Result {...p} truncated={truncated} />;
 	if (kind === "mcp") return <McpBody {...p} truncated={truncated} />;
-	const Body = BODY[kind];
+	// A script's heading can name an edit, but its body shows every step.
+	const Body = commandRun(p.name, p.input)?.script ? CommandBody : BODY[kind];
 	return Body ? <Body {...p} /> : <GenericBody {...p} truncated={truncated} />;
 }

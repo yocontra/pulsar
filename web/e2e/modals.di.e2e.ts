@@ -44,11 +44,11 @@ const MODALS: Modal[] = [
 		open: async (p) => {
 			await ready(p);
 			if (isPhone()) {
-				await p.getByRole("button", { name: "Message agents" }).tap();
+				await p.getByRole("button", { name: "Broadcast" }).tap();
 				return sheet(p);
 			}
 			await p.goto("/#/broadcast?s=*");
-			return dialog(p, "Message agents");
+			return dialog(p, "Broadcast");
 		},
 	},
 	{
@@ -148,7 +148,7 @@ test("focus returns after Escape and send-in-flight blocks dismiss", async ({
 	});
 	await ready(page);
 	await page.goto(`/#/broadcast?s=${encodeURIComponent("name=apparish-auth")}`);
-	const box = mobile ? await sheet(page) : dialog(page, "Message agents");
+	const box = mobile ? await sheet(page) : dialog(page, "Broadcast");
 	await page.getByLabel("Message to agents").fill("rebase on main");
 	await page.getByRole("button", { name: /^Send to 1/ }).click();
 	await expect(

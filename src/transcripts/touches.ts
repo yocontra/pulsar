@@ -1,3 +1,4 @@
+import { scriptTools } from "./command.ts";
 import { toolKind } from "./describe.ts";
 import { applied } from "./edit-pieces.ts";
 import type { TranscriptEvent } from "./types.ts";
@@ -84,6 +85,10 @@ export function callTouches(
 	cwd: string | null,
 ): { path: string; verb: string }[] {
 	const lower = name.toLowerCase();
+	const nested = scriptTools(name, input).flatMap((s) =>
+		s.computed ? [] : callTouches(s.tool, s.input, cwd),
+	);
+	if (nested.length) return nested;
 	const args = record(input) ?? {};
 	const path =
 		str(args.file_path) ??

@@ -74,7 +74,9 @@ test("wide Home shows the agent wall beside the tree and explains empty state", 
 	await page.route(/\/api\/v1\/events(\?|$)/, (route) =>
 		route.fulfill({ contentType: "text/event-stream", body: ": ok\n\n" }),
 	);
-	await page.evaluate(() => localStorage.removeItem("pulsar.snapshot"));
+	// The stubbed stream ends at once, so the app would show its saved agents.
+	// The page saves them again when it closes: clear them in the next load.
+	await page.addInitScript(() => localStorage.clear());
 	await page.setViewportSize({ width: 669, height: 951 });
 	await page.goto("/?empty=1#/");
 	await expect(wall).toContainText("No agents connected yet.");

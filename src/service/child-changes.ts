@@ -196,7 +196,8 @@ export async function childChanges(
 			results.delete(tool.callId);
 			if (result === "recorded") continue;
 		} else continue;
-		if (!explicit && !isFileEdit(tool.name, tool.protocolKind)) continue;
+		if (!explicit && !isFileEdit(tool.name, tool.protocolKind, tool.input))
+			continue;
 		if (
 			(event.kind === "tool_call" && !result && !tool.done) ||
 			result === "failed" ||

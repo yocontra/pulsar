@@ -13,6 +13,9 @@
 ### Fixed
 
 - The long-press menu of an agent on the phone Home has Pin again, and pinned agents have their own group there.
+- Code mode scripts (Codex `exec`, and JavaScript `eval` or `js` cells) show the edits, patches, commands and tool calls that they make, with the script one tap away. Their file changes also count in the changes of a turn and in "who edits this file".
+- The installed app uses the full width of a closed iPhone Duo. Only the space beside the clock and Wi-Fi stays free.
+- "Message agents" is now "Broadcast", and the action buttons on the phone Home fit on one row.
 - The Send button of the phone composer is a whole circle again.
 - A long placeholder ends in an ellipsis in every field instead of wrapping.
 

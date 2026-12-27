@@ -125,3 +125,108 @@
 		overflow-y: auto;
 	}
 }
+
+/* The closed Duo, as an installed app: iOS keeps a rail on the right for the
+   clock and Wi-Fi, and reports it as a side inset for the full height. Only
+   the top of the rail is in use. Bars and blocks beside the clock keep clear of
+   it, and everything below has the full width. Other phones have no side inset
+   in portrait, so nothing here changes them. A new page is safe as it is: a
+   block that starts beside the clock stays clear for its full height. List a
+   wrapper below to let the blocks inside it use the width one by one. */
+@media (orientation: portrait) and (max-width: 559px) {
+	html[data-platform="phone"] {
+		--rail: var(--sar);
+		--rail-end: 150px;
+	}
+	/* Content that scrolls past the clock fades under it. */
+	html[data-platform="phone"] ion-app::after {
+		content: "";
+		position: absolute;
+		z-index: 100;
+		inset: 0 0 auto auto;
+		width: var(--rail);
+		height: calc(var(--rail-end) + 12px);
+		pointer-events: none;
+		background: color-mix(in srgb, var(--ds-bg-sunken) 72%, transparent);
+		backdrop-filter: blur(14px);
+		mask:
+			linear-gradient(#000 85%, transparent),
+			linear-gradient(to right, transparent, #000 14px);
+		mask-composite: intersect;
+	}
+	.p-page {
+		--padding-end: 0px;
+	}
+	/* A tab's page: its blocks flow around the clock. */
+	.p-tab-root::part(scroll)::before {
+		content: "";
+		/* Ionic makes this box absolute, for its scroll bounce. */
+		position: static;
+		float: right;
+		width: var(--rail);
+		height: calc(var(--rail-end) - var(--rail-top, 0px));
+	}
+	.p-home {
+		--rail-top: 66px;
+	}
+	/* Any other page starts lower: its title and its first block keep clear. */
+	.p-page:not(.p-tab-root) > ion-header,
+	.p-page:not(.p-tab-root, :has(> ion-header))
+		> section:nth-child(1 of :not([slot="fixed"]))
+		> *,
+	.p-page:not(.p-tab-root)
+		> :nth-child(1 of :not(ion-header, [slot="fixed"]))
+		> :first-child:not(.ld-body, .rooms-scroll),
+	:is(.ld-body, .rooms-scroll) > :first-child,
+	.p-overlay .m-sheet-head + * > :first-child {
+		max-width: calc(100% - 1.2 * var(--rail));
+	}
+	.ld-body > :first-child {
+		align-self: flex-start;
+	}
+	/* A sheet stops below the clock, so its content has the full width. */
+	ion-modal.p-sheet:not(.p-overlay) {
+		--max-height: calc(100% - 1.3 * var(--rail));
+		--sar: 0px;
+		--k-safe-area-right: 0px;
+		--ion-safe-area-right: 0px;
+	}
+	/* Overlays are taller: their head and first block keep clear. */
+	.p-overlay .p-sheet-content {
+		--padding-end: 0px;
+	}
+	.p-overlay .m-sheet-head {
+		max-width: calc(100% - var(--rail));
+	}
+	ion-app:has(> ion-modal.show-modal)::after {
+		display: none;
+	}
+	html[data-platform="phone"] [data-sonner-toaster] {
+		width: calc(100% - var(--rail));
+	}
+	.ion-page > ion-footer ion-toolbar {
+		padding-right: 0;
+	}
+	.p-tabbar,
+	.p-sheet-foot,
+	.p-approval-bar,
+	.p-agent :is(.transcript, .m-composer) {
+		--sar: 0px;
+		--k-safe-area-right: 0px;
+	}
+	.p-agent .transcript.ds-column {
+		padding-top: calc(var(--ds-conv-inset-top, 0px) + 60px);
+	}
+}
+@layer base {
+	@media (orientation: portrait) and (max-width: 559px) {
+		.p-tab-root > :not([slot="fixed"]),
+		:is(.p-home-body, .cw-wall) > * {
+			display: flow-root;
+		}
+		.p-tab-root > .p-home-body,
+		.p-home-body > .cw-wall {
+			display: block;
+		}
+	}
+}

@@ -73,6 +73,7 @@ function editCalls(parts: Item[], out: Extract<Item, { t: "tool" }>[] = []) {
 					isFileEdit(
 						p.call.tool?.name,
 						p.result?.tool?.protocolKind ?? p.call.tool?.protocolKind,
+						p.call.tool?.input,
 					))
 			)
 				out.push(p);

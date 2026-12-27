@@ -51,7 +51,7 @@ export const AgentScopes = observer(function AgentScopes() {
 				onClick={() => navigate({ view: "broadcast", selector: "*" })}
 			>
 				<MegaphoneIcon aria-hidden="true" />
-				Message agents
+				Broadcast
 			</button>
 		</nav>
 	);

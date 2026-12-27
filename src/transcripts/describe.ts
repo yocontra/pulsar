@@ -1,4 +1,11 @@
-import { execCalls, isShell, shellCommand, wrappedCommand } from "./command.ts";
+import {
+	type CommandStep,
+	commandRun,
+	isShell,
+	isTool,
+	shellCommand,
+	wrappedCommand,
+} from "./command.ts";
 import { asStr, lineCount, pick, rec } from "./shared.ts";
 import { messageContent } from "./tool-text.ts";
 import type { ToolDetail, TranscriptTodo } from "./types.ts";
@@ -412,6 +419,45 @@ const TODO_OPS: Record<string, [string, string]> = {
 	rm: ["Removed", "Removing"],
 };
 
+const CHANGES = /^(?:edit|patch|write|notebook)$/;
+
+/** A script is described by the most telling thing that it does. */
+function scriptLine(
+	steps: CommandStep[],
+	opts: { cwd?: string | null; done?: boolean },
+): ToolLine {
+	const changes = steps
+		.filter(isTool)
+		.filter((s) => CHANGES.test(toolKind(s.tool)));
+	const files = new Set(
+		changes.flatMap((s) =>
+			toolKind(s.tool) === "patch"
+				? patchFiles(patchText(s.input)).map((f) => f.path)
+				: (toolPath(s.input) ?? []),
+		),
+	).size;
+	const first = changes[0] ?? steps.find(isShell) ?? steps.find(isTool)!;
+	const line = isTool(first)
+		? describeCall(first.tool, first.input, opts)
+		: describeCall(
+				"exec_command",
+				{ cmd: (first as { cmd: string }).cmd },
+				opts,
+			);
+	const said = Math.max(1, changes.length);
+	if (files > 1) line.target = { as: "text", text: `${files} files` };
+	const more = steps.length - said;
+	return {
+		...line,
+		// The provider's own card needs the call itself, not the script.
+		kind: line.kind === "mcp" ? "code" : line.kind,
+		facts: [
+			...(changes.length > 1 ? [] : line.facts),
+			...(more > 0 ? [`+${more} more`] : []),
+		],
+	};
+}
+
 export function describeCall(
 	name: string,
 	input: unknown,
@@ -459,7 +505,9 @@ export function describeCall(
 				);
 			if (lower === "write_stdin")
 				return l(
-					"Sent input to|Sending input to",
+					a.chars === "" || a.chars === undefined
+						? "Waited for|Waiting for"
+						: "Sent input to|Sending input to",
 					t(String(a.session_id ?? ""), "name"),
 				);
 			if (a.async === true) facts.push("in background");
@@ -469,17 +517,13 @@ export function describeCall(
 			const wrapped = wrappedCommand(input);
 			if (wrapped)
 				return l("Ran|Running", t(wrapped.cmd, "cmd"), facts, "shell");
-			if (typeof input === "string") {
-				const steps = name === "exec" ? execCalls(input) : [];
-				const cmds = steps.filter(isShell);
-				if (!cmds.length)
-					return l(
-						"Ran script|Running script",
-						scriptPreview(input, scriptLanguage(input)),
-					);
-				if (steps.length > 1) facts.push(`+${steps.length - 1} more`);
-				return l("Ran|Running", t(cmds[0]!.cmd, "cmd"));
-			}
+			const run = pick(a, "title", "i") ? null : commandRun(name, input);
+			if (run?.script) return scriptLine(run.steps, opts);
+			if (typeof input === "string")
+				return l(
+					"Ran script|Running script",
+					scriptPreview(input, scriptLanguage(input)),
+				);
 			const rawLang = scriptLanguage(input, name) ?? "";
 			const target =
 				t(pick(a, "title", "i"), "text") ??

@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
+import { scriptResult, soleTool } from "../../../src/transcripts/command.ts";
 import {
 	describeCall,
 	editStats,
@@ -241,10 +242,16 @@ export function ToolCard({
 }) {
 	const call = item.call;
 	const res = item.result;
-	const name = call?.tool?.name ?? res?.tool?.name ?? "tool";
+	const ownName = call?.tool?.name ?? res?.tool?.name ?? "tool";
 	const protocolKind = res?.tool?.protocolKind ?? call?.tool?.protocolKind;
 	const rawInput = call?.tool?.input;
-	const input = useMemo(() => readableToolInput(rawInput), [rawInput]);
+	// A script that only makes one call is shown as that call.
+	const sole = useMemo(() => soleTool(ownName, rawInput), [ownName, rawInput]);
+	const name = sole?.tool ?? ownName;
+	const input = useMemo(
+		() => (sole ? sole.input : readableToolInput(rawInput)),
+		[sole, rawInput],
+	);
 	const detail = res?.tool?.detail ?? call?.tool?.detail;
 	const isError = !!(res?.tool?.isError ?? call?.tool?.isError);
 	const done = !!res || !!call?.tool?.done || call?.tool?.isError !== undefined;
@@ -308,7 +315,8 @@ export function ToolCard({
 		() => (kind === "mcp" && !custom ? mcpView(name, input) : null),
 		[kind, custom, name, input],
 	);
-	const out = readableToolText(textOf(res));
+	const text = readableToolText(textOf(res));
+	const out = sole ? scriptResult(text).output : text;
 	const summary = readableToolText(
 		res?.tool?.summary ?? call?.tool?.summary ?? "",
 	);

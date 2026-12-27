@@ -4,8 +4,14 @@ import {
 	type CommandRun,
 	commandRun,
 	isShell,
+	isTool,
 	scriptResult,
+	type ToolStep,
 } from "../../../../src/transcripts/command.ts";
+import {
+	describeCall,
+	type ToolKind,
+} from "../../../../src/transcripts/describe.ts";
 import { addAgentDraftText } from "../../lib/composer-draft.ts";
 import { duration } from "../../lib/format.ts";
 import { CodeBlock } from "../../render/CodeBlock.tsx";
@@ -17,6 +23,7 @@ import {
 	StateNote,
 	shellOutput,
 	shellStatus,
+	default as ToolBody,
 } from "./bodies.tsx";
 import { CommandBlock } from "./CommandBlock.tsx";
 
@@ -134,6 +141,51 @@ function SingleRun({ run, p }: { run: CommandRun; p: BodyProps }) {
 	);
 }
 
+/** Their bodies show the result, which a script prints as a whole. */
+const FROM_OUTPUT = new Set<ToolKind>([
+	"shell",
+	"read",
+	"image",
+	"search",
+	"list",
+	"websearch",
+	"fetch",
+]);
+
+/** One tool that a script called, drawn as that tool's own card is. */
+function StepCall({ step, p }: { step: ToolStep; p: BodyProps }) {
+	const line = describeCall(step.tool, step.input, {
+		cwd: p.agentCwd,
+		done: p.done && !p.isError && !settled(p),
+	});
+	return (
+		<section className="ds-stack gap-1.5" data-step={step.tool}>
+			{line.kind !== "patch" && (
+				<header className="flex gap-1.5 mx-0.5 min-w-0 text-[length:var(--ds-text-secondary)]">
+					<span className="flex-none text-[var(--ds-text-2)]">{line.verb}</span>
+					{line.target && (
+						<span className="ds-ellipsis min-w-0 mono text-[calc(var(--ds-text-code)-0.5px)]">
+							{line.target.text}
+						</span>
+					)}
+				</header>
+			)}
+			{!FROM_OUTPUT.has(line.kind) && (
+				<ToolBody
+					{...p}
+					name={step.tool}
+					input={step.input}
+					output=""
+					detail={undefined}
+					isError={false}
+					kind={line.kind}
+					hasCall
+				/>
+			)}
+		</section>
+	);
+}
+
 function ScriptRun({ run, p }: { run: CommandRun; p: BodyProps }) {
 	const [open, setOpen] = useState(false);
 	const res = useMemo(() => scriptResult(p.output), [p.output]);
@@ -143,6 +195,7 @@ function ScriptRun({ run, p }: { run: CommandRun; p: BodyProps }) {
 	return (
 		<>
 			{run.steps.map((step, i) => {
+				if (isTool(step)) return <StepCall key={i} step={step} p={p} />;
 				if (!isShell(step))
 					return (
 						<CodeBlock

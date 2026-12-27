@@ -1,4 +1,5 @@
 import { diffLines } from "diff";
+import { scriptTools } from "./command.ts";
 import {
 	patchFiles,
 	patchText,
@@ -88,6 +89,10 @@ export function pieces(
 		});
 	const a = rec(input);
 	const kind = toolKind(name);
+	if (kind === "code")
+		return scriptTools(name, input).flatMap((s) =>
+			s.computed || toolKind(s.tool) === "code" ? [] : pieces(s.tool, s.input),
+		);
 	const path = toolPath(input);
 	if (kind === "patch") {
 		return patchFiles(patchText(input)).map((f) => {
@@ -194,9 +199,12 @@ export function pieces(
 export function isFileEdit(
 	name: string | undefined,
 	protocolKind?: string,
+	input?: unknown,
 ): boolean {
-	if (!name || !permitsFileEdit(protocolKind)) return false;
+	if (!name) return false;
 	const k = toolKind(name);
+	if (k === "code") return pieces(name, input).length > 0;
+	if (!permitsFileEdit(protocolKind)) return false;
 	return k === "edit" || k === "patch" || k === "write" || k === "notebook";
 }
 

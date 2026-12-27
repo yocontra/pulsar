@@ -11,6 +11,7 @@ mock.module("../src/render/message.tsx", () => ({
 	),
 }));
 const { CommandBody } = await import("../src/session/tools/CommandBody.tsx");
+const { default: ToolBody } = await import("../src/session/tools/bodies.tsx");
 const { CommandBlock } = await import("../src/session/tools/CommandBlock.tsx");
 type Props = Parameters<typeof CommandBody>[0];
 
@@ -105,5 +106,31 @@ describe("command card", () => {
 		);
 		expect(blk).toContain('title="/srv/x"');
 		expect(text(blk)).toContain("echo 'a' && ls");
+	});
+
+	test("a script's own tool calls are drawn as those tools", () => {
+		const it = tools.find((t) =>
+			String(t.call?.tool?.input).includes('load("edit")'),
+		)!;
+		const html = text(
+			renderToStaticMarkup(
+				<ToolBody
+					kind="edit"
+					hasCall
+					name="exec"
+					input={it.call!.tool!.input}
+					output={it.result!.text}
+					isError={false}
+					layout="unified"
+					done
+					agentCwd="/work/demo"
+				/>,
+			),
+		);
+		expect(html).toMatch(
+			/src\/net\/layout\.ts[\s\S]*nodes: number;[\s\S]*levels: number\[\];[\s\S]*src\/net\/capacity\.ts[\s\S]*maxBranch[\s\S]*rg -n levels src\/net[\s\S]*Show script/,
+		);
+		expect(html).not.toContain("await eval");
+		expect(html).not.toContain("Script completed");
 	});
 });

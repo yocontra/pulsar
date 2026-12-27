@@ -42,9 +42,8 @@ html.md .p-home-search input {
 .p-home .p-section > button.w-full {
 	padding-inline: 16px;
 }
-/* The action chips (AgentScopes) wrap to a second row. They never scroll
-   sideways or run past the edge, at any text size. Not layered, to outrank
-   the component's own utilities. */
+/* The action chips (AgentScopes) share one row on a phone, and wrap only when
+   large text needs it. Not layered, to outrank the component's own utilities. */
 .p-home-scopes {
 	padding: 6px 16px 0;
 	min-width: 0;
@@ -60,9 +59,11 @@ html.md .p-home-search input {
 	margin-bottom: 4px;
 }
 .p-home-scopes > nav > button {
-	flex: 0 1 auto;
+	flex: 1 1 auto;
 	min-width: 0;
 	max-width: 100%;
+	padding-inline: 8px;
+	gap: 5px;
 	border-radius: 999px;
 	background: var(--cw-surface);
 	box-shadow: inset 0 0 0 1px var(--cw-border);

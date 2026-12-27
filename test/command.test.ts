@@ -220,16 +220,27 @@ test("literal shell wrappers keep limits out of the command and preserve non-she
 		});
 	}
 	for (const code of [
-		'await tools.exec_command({cmd:"ls",workdir:getRoot()})',
-		'await tools.exec_command({cmd:"ls",workdir})',
-		'await tools.exec_command({cmd:"ls",cmd:"pwd"})',
 		'await eval(load("reply"))("hello",1280)',
 		'await eval(load("r"))(makeCmd(),1280)',
-		'await eval(load("r"))("ls",foo)',
-		'await eval(load("r"))("ls",1);other()',
 		'// await eval(load("r"))("ls",1)',
 	]) {
 		expect(describeCall("js", { code }).kind).toBe("code");
+	}
+	// The command is known, but not all of the script: that stays available.
+	for (const code of [
+		'await tools.exec_command({cmd:"ls",workdir:getRoot()})',
+		'await tools.exec_command({cmd:"ls",workdir})',
+		'await eval(load("r"))("ls",foo)',
+		'await eval(load("r"))("ls",1);other()',
+	]) {
+		expect(describeCall("js", { code })).toMatchObject({
+			kind: "shell",
+			target: { text: "ls" },
+		});
+		expect(commandRun("js", { code })).toEqual({
+			steps: [{ cmd: "ls" }],
+			script: { code, lang: "typescript" },
+		});
 	}
 	expect(
 		describeCall("js", {

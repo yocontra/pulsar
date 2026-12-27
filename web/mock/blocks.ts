@@ -774,6 +774,24 @@ export function codexLog(): string {
 		],
 	);
 	call(
+		"custom_tool_call",
+		"exec",
+		[
+			'await eval(load("edit"))({',
+			'"src/net/layout.ts":[["  nodes: number;","  levels: number[];"],["  const nodes = layout","    !fences ||","  const levels = [];\\n"]],',
+			'"src/net/capacity.ts":[["checkLayout, maxBranch","checkLayout"]]',
+			"})",
+			"await eval(load('quick'))(`rg -n levels src/net | tail -7`, 261)",
+		].join("\n"),
+		"Script completed\nWall time 1.2 seconds\nOutput:\nsrc/net/layout.ts:4:  levels: number[];",
+	);
+	call(
+		"custom_tool_call",
+		"exec",
+		"text(await tools.apply_patch(`*** Begin Patch\n*** Update File: src/net/one.ts\n@@\n-const tries = 1;\n+const tries = 3;\n*** End Patch`))",
+		"Script completed\nWall time 0.1 seconds\nOutput:\n{}",
+	);
+	call(
 		"function_call",
 		"spawn_agent",
 		{

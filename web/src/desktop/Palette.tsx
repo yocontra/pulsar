@@ -196,7 +196,7 @@ const Palette = observer(function Palette({
 			});
 		const actions: [string, ReactNode, ReactNode, () => void][] = [
 			[
-				"Message agents",
+				"Broadcast",
 				<MegaphoneIcon key="i" className={ICO} />,
 				<Kbd key="k" keys={["mod", "shift", "B"]} />,
 				done(() => navigate({ view: "broadcast", selector: "*" })),

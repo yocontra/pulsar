@@ -60,11 +60,11 @@ const screens = (phone: boolean): Screen[] => [
 		"broadcast",
 		async (p) => {
 			await (phone ? phoneHome : ready)(p);
-			if (phone) await p.getByRole("button", { name: "Message agents" }).tap();
+			if (phone) await p.getByRole("button", { name: "Broadcast" }).tap();
 			else await p.keyboard.press("ControlOrMeta+Shift+b");
 			await p.getByTestId("match-count").waitFor();
 		},
-		phone ? "Message agents" : undefined,
+		phone ? "Broadcast" : undefined,
 	],
 ];
 const nearGap = (

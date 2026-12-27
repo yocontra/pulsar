@@ -557,7 +557,7 @@ function BuilderImpl({
 	return (
 		<BroadcastFrame
 			mobile={mobile}
-			title="Message agents"
+			title="Broadcast"
 			dismissable={phase !== "sending"}
 			onEscape={() => {
 				if (who === null && !selOpen) return false;
@@ -583,7 +583,7 @@ function BuilderImpl({
 		>
 			<div className={bcCls}>
 				<header className={CLS.head}>
-					{!mobile && <p className="ds-label-cap m-0">Message agents</p>}
+					{!mobile && <p className="ds-label-cap m-0">Broadcast</p>}
 					<h2 className="bc-sentence" id="bc-sentence">
 						<span className="text-foreground">Send to</span>{" "}
 						{subject ? (

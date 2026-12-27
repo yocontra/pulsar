@@ -78,7 +78,7 @@ function OverlaysImpl() {
 
 function labelOf(r: Route) {
 	if (r.view === "approval") return "Approval";
-	if (r.view === "broadcast") return "Message agents";
+	if (r.view === "broadcast") return "Broadcast";
 	return "Message group";
 }
 

@@ -26,7 +26,7 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		expect(await contrastFailures(page, "[data-welcome-card] *")).toEqual([]);
 		await welcome.getByRole("button", { name: "Keyboard shortcuts" }).click();
 		const help = page.locator(".d-help");
-		await help.getByRole("button", { name: "Remap Message agents" }).click();
+		await help.getByRole("button", { name: "Remap Broadcast" }).click();
 		await page.keyboard.press("Alt+Shift+KeyM");
 		await help.getByRole("button", { name: "Close" }).click();
 		await page.reload();
