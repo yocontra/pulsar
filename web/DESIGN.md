@@ -2,10 +2,9 @@
 
 One system for both apps. The phone (Ionic React, iOS mode) and the desktop
 (shadcn/ui + Radix, Tailwind v4) share the tokens, the primitives and the
-conversation. Owner: the design-system worktree. Shells consume; they don't
-edit `src/styles/tokens.css`, `src/styles/ds.css`, `src/styles/conversation.css`,
-`src/ds/ui/*`, `src/session/*` or `src/approval/ApprovalDetails.tsx`.
-Ask for changes instead.
+conversation. Shells consume the shared files; a change there affects both
+apps: `src/styles/tokens.css`, `src/styles/ds.css`, `src/styles/conversation.css`,
+`src/ds/ui/*`, `src/session/*` and `src/approval/ApprovalDetails.tsx`.
 
 ## Entry points
 
@@ -229,10 +228,6 @@ render agent text any other way.
 - `web/e2e/copy.ts`: `expectCleanCopy(page, where, root?)` fails on rookie copy
   ("1 machines", "...", raw enums, raw ids, leaked `undefined`). Salvaged from
   pool-ui-polish; use it on every screen you own.
-- `web/e2e/conversation.shared.ts`: the conversation suite, run on desktop and
-  iPhone (`ds-conversation.*.e2e.ts`): authorship, sans verbs with mono
-  targets, highlighted Bash, clean copy, and a skeleton that keeps the column
-  in place.
 
 ## Approval details
 
@@ -413,11 +408,9 @@ slides or pulses.
 
 ## Gestures in code
 
-All gestures live in `src/components/gestures.ts`, which loads after first
-paint, so it adds nothing to the first route. They use touch events, so a
-vertical scroll stays native until a gesture claims the touch. Sheets use
-pointer events on the grabber and header. `e2e/ios.e2e.ts` tests every
-gesture in WebKit with the iPhone 13 mini profile.
+Phone gestures live in `src/mobile/`: row swipes in `Swipe.tsx` (on Ionic's
+sliding item), long press in `longpress.ts` and `use-message-menu.ts`, and
+swipe-back in `stack.tsx`. `e2e/ios.e2e.ts` runs the phone app in WebKit.
 
 ## Home Screen app
 

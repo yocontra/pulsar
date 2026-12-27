@@ -10,6 +10,7 @@ For owner-only ACP conversations, see [Sensitive sessions](sensitive.md).
 | Find out whether I can wake, interrupt, or resume a session | [Harness controls](adapters.md) |
 | Choose a provider and start a managed session | [ACP providers](acp.md) |
 | Send work to a cloud coding agent | [Hosted agents](hosted.md) |
+| Let a cloud agent without an API join as an inbox-only peer | [Remote MCP bridge](remote-mcp.md) |
 | Understand a queued message or check whether it reached an agent | [Message delivery](delivery.md) |
 | Connect my phone or another machine | [Set up the mesh](federation.md) |
 | Use my own Tailscale control server | [Set up Headscale](headscale.md) |

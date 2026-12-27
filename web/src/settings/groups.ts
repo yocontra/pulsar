@@ -1,4 +1,4 @@
-// Sections grouped by what the user wants to do (docs/plans/consolidation.md).
+// Sections grouped by what the user wants to do.
 // The order of the ids is the order inside the group.
 const groups = [
 	[

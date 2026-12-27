@@ -2,7 +2,7 @@
 
 Start with the [Pulsar skill](../skills/pulsar/SKILL.md). One request needs only a direct message. The advanced example below uses a shared group, tracked tasks, and a recurring check. Each is optional. Only create a schedule if the operator requests recurring work.
 
-Pulsar turns every live coding agent—across harnesses and linked machines—into a shared message bus and peer control plane. Instead of running one isolated agent sequentially, a **Coordinator** agent can decompose large initiatives into parallel workstreams, isolate specialists in separate Git worktrees, coordinate interfaces and merge gates through shared Swarm Boards (`room:<slug>`) and SQLite task DAGs (`lane:<slug>`), run adversarial cross-harness verification before merge, and monitor progress with scheduled heartbeats (`schedule:<id>`).
+Pulsar turns every live coding agent—across harnesses and linked machines—into a shared message bus and peer control plane. Instead of running one isolated agent sequentially, a **Coordinator** agent can decompose large initiatives into parallel workstreams, isolate specialists in separate Git worktrees, coordinate interfaces and merge gates through shared groups (`room:<slug>`) and SQLite task DAGs (`lane:<slug>`), run adversarial cross-harness verification before merge, and monitor progress with scheduled heartbeats (`schedule:<id>`).
 
 For the concise operator/agent execution runbook, see the [`/pulsar-swarm`](../skills/pulsar-swarm/SKILL.md) skill.
 
@@ -22,7 +22,7 @@ A Pulsar swarm separates **shared context**, **work queue state**, **execution i
  └───────────┬─────────────────┬──────────────────┬─────────┘
              │                 │                  │
      room:<slug>          lane:<slug>        schedule:<id>
-   (Swarm Board &       (SQLite Task DAG      (Heartbeat &
+   (Shared Group &      (SQLite Task DAG      (Heartbeat &
     Pinned Briefs)       & Atomic Leases)     Cron Checks)
              │                 │                  │
     ┌────────┴────────┬────────┴────────┬─────────┴────────┐
@@ -34,8 +34,8 @@ Specialist A      Specialist B    Adversarial Verifier   Monitor
 ### Design Principles
 
 1. **Every agent is an equal bus participant — with explicit roles:**
-   One **Coordinator** (often the orchestrator receiving your prompt) owns the master plan, creates the Swarm Board and Task Lane, assigns non-overlapping file scopes, and runs the Git/PR merge gate. **Specialist workers** own one bounded module or subsystem in a dedicated worktree. **Adversarial verifiers** (ideally on a contrasting harness or model) review diffs and tests read-only. A **Monitor** schedule periodically checks for expired leases or silent workers.
-2. **Swarm Boards (`room:<slug>`) replace chatter with pinned specs:**
+   One **Coordinator** (often the orchestrator receiving your prompt) owns the master plan, creates the group and the task list (`lane:<slug>`), assigns non-overlapping file scopes, and runs the Git/PR merge gate. **Specialist workers** own one bounded module or subsystem in a dedicated worktree. **Adversarial verifiers** (ideally on a contrasting harness or model) review diffs and tests read-only. A **Monitor** schedule periodically checks for expired leases or silent workers.
+2. **Groups (`room:<slug>`) replace chatter with pinned specs:**
    In `kind="swarm"` rooms, regular posts are passive history and wake nobody. Only explicit `@agent-name` or `@all` mentions wake idle push-capable agents. Shared contracts, API schemas, and decisions live as **pinned briefs** (`pinned=true`) so every new worker reads the exact truth immediately without polluting direct messages.
 3. **Strict file ownership & interface-first DAGs (`lane:<slug>`):**
    Merge chaos happens when parallel workers edit the same files or guess unstable types. Before spawning implementers:
@@ -56,7 +56,7 @@ Specialist A      Specialist B    Adversarial Verifier   Monitor
 | `list_agents` | Discover live agents, inspect fleet load (`view="fleet"`), catch overlapping edits (`view="overlaps"`), check rate limits (`view="limits"`), list rooms (`view="rooms"`), or ask read-only questions (`question=...`). |
 | `set_identity` | Tag yourself with `activity` and swarm tags (`role:coordinator`, `role:worker`, `role:verifier`, `workstream:<name>`). |
 | `manage_agent` | Spawn workers in worktrees on `"auto"`/`<machine>` (`action="spawn"`), fork checkpoints (`action="fork"`), switch mode, pause/stop, archive (`action="archive"`), or checkpoint/rewind cleanly. |
-| `send` | Address `agent:<name-or-id>`, `select:<terms>`, `room:<slug>`, or `operator`. Create `kind="swarm"` boards, pin briefs (`pinned=true`), `@mention` or pass `wake=true` to wake live members. |
+| `send` | Address `agent:<name-or-id>`, `select:<terms>`, `room:<slug>`, or `operator`. Create `kind="swarm"` groups, pin briefs (`pinned=true`), `@mention` or pass `wake=true` to wake live members. |
 | `respond` | Report `working`, `reply`, `done`, or `declined` with clear outcomes (`state="working"` keeps long tasks alive). |
 | `wait` | Sleep at zero cost until next message, reply, agent idle, new room post (`room:<slug>`, future-only by default via `after_now=true`), or lane state/readiness change (`lane:<slug>`, `lane:<slug>:ready`, `lane:<slug>:done`). |
 | `inbox` | Read missed pull-only messages (plus unread/pinned room summaries) or room threads (`target="room:<slug>" since_seq=0`). |
@@ -78,7 +78,7 @@ When tackling a large multi-workstream project (for example: *"Implement subsyst
    ```
 2. **Optional Committee Gate (`room:committee-*`):**
    If key interfaces or storage/locking designs carry high blast radius, run a 2-round read-only debate first across contrasting harnesses (e.g., Claude + Codex via `/pulsar-committee`), then pin the winning architecture.
-3. **Open the Swarm Board (`room:<slug>`):**
+3. **Open the group (`room:<slug>`):**
    ```
    send(
      to="room:swarm-kernel",
@@ -130,7 +130,7 @@ When tackling a large multi-workstream project (for example: *"Implement subsyst
 
 ### Phase 3 — Monitor & Self-Heal Without Polling (`schedule` + `overlaps`)
 
-For requested recurring monitoring, attach a heartbeat schedule on the lane so stalled leases auto-reclaim (up to `max_attempts`) and the Swarm Board stays informed:
+For requested recurring monitoring, attach a heartbeat schedule on the lane so stalled leases auto-reclaim (up to `max_attempts`) and the group stays informed:
 
 ```
 schedule(
@@ -163,7 +163,7 @@ Pulsar stays agnostic about build tools and languages while standardizing clean 
 2. **Adversarial review gate before every merge:**
    Never let an implementer self-certify completion alone for non-trivial changes. Either:
    - Spawn a verifier on a contrasting harness (`role:verifier`) targeting the worker's worktree branch via `manage_agent` or `send`, OR
-   - Run `/pulsar-advisor` (`send` / Flight Deck Room) to audit the diff read-only for races, security bugs, missing edge cases, and dead code.
+   - Run `/pulsar-advisor` (`send` or a group) to audit the diff read-only for races, security bugs, missing edge cases, and dead code.
 3. **Verify & Merge via GitHub (`gh` or Pulsar's `git.merge`):**
    - Workers push their feature branch and open/update their GitHub PR (`gh pr create`) — or hand their tested commit/branch to the Coordinator if repo policy centralizes pushes.
    - Check CI status (`gh pr checks`), merge cleanly once green (squash/merge commit) and prune finished linked worktrees (`git worktree remove` / Pulsar's **Merge…** + **Remove linked worktree** + **Delete branch** cleanup), then `manage_agent action="archive"` on retired worker sessions.
