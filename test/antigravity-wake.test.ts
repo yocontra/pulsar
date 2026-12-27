@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { DaemonClient } from "../src/client.ts";
+import { driverFor } from "../src/harnesses/index.ts";
 import { PROTOCOL_VERSION, type Receipt } from "../src/types.ts";
 import {
 	agyLockPath,
@@ -220,6 +221,30 @@ test.skipIf(process.platform === "win32")(
 				});
 				await expect(stranger.hello).rejects.toThrow("did not verify");
 				stranger.c.close();
+
+				const driver = driverFor("antigravity")!;
+				const verify = driver.verifyWakeHost!;
+				let proofs = 0;
+				driver.verifyWakeHost = (...args) => {
+					proofs++;
+					return verify(...args);
+				};
+				try {
+					for (const expected of [1, 2]) {
+						const child = await connectAs({ ...childReg(alpha), role: "cli" });
+						await child.hello;
+						await child.c.call("native.hook.collect", {
+							pid: reg.pid,
+							sessionId: alpha,
+							phase: "post",
+						});
+						child.c.close();
+						// One proof for each connection, and never one for two.
+						expect(proofs).toBe(expected);
+					}
+				} finally {
+					driver.verifyWakeHost = verify;
+				}
 
 				const lost = await send("unconfirmed hook delivery", "urgent");
 				const cli = await connectAs({ role: "cli" });

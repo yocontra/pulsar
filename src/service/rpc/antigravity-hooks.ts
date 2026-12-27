@@ -94,6 +94,30 @@ export async function bindAntigravityChildWakeRpc(
 	return registered;
 }
 
+const VERIFIED_MS = 1_000;
+const verified = new WeakMap<
+	Caller,
+	{ pid: number; rootId: string; at: number }
+>();
+
+/**
+ * A hook connects, says hello, and asks for its messages at once. Both steps
+ * need this proof, and it starts two processes, so the second step uses the
+ * proof of the first. Another connection never does.
+ */
+async function verifyHookHost(caller: Caller, pid: number, rootId: string) {
+	const last = verified.get(caller);
+	const age = last ? performance.now() - last.at : VERIFIED_MS;
+	if (last?.pid === pid && last.rootId === rootId && age < VERIFIED_MS)
+		return true;
+	verified.delete(caller);
+	const at = performance.now();
+	if (!(await driverFor("antigravity")?.verifyWakeHost?.(pid, rootId)))
+		return false;
+	verified.set(caller, { pid, rootId, at });
+	return true;
+}
+
 export async function bindNativeChildRpc(
 	service: PulsarService,
 	caller: Caller,
@@ -116,7 +140,7 @@ export async function bindNativeChildRpc(
 			(reg.role === "mcp" &&
 				!sessions.ownsNativeHost(parent.id, reg.nativeHostToken)) ||
 			parent.status === "gone" ||
-			!(await driverFor(reg.harness)?.verifyWakeHost?.(reg.pid, rootId))
+			!(await verifyHookHost(caller, reg.pid, rootId))
 		)
 			fail("forbidden", "Antigravity did not verify the native root process.");
 		await subagents.refresh(parent.id);
@@ -332,10 +356,7 @@ export async function handleAntigravityHookRpc(
 				service.router.canSkipNativeHook(me.id, p.invocation === 0)
 			)
 				return { messages: [] };
-			const host = await driverFor(me.harness)?.verifyWakeHost?.(
-				root.pid,
-				root.sessionId,
-			);
+			const host = await verifyHookHost(caller, root.pid, root.sessionId);
 			if (!host || caller.closed.aborted)
 				fail("forbidden", "Native conversation is no longer active.");
 			const stop = method === "native.hook.continue";

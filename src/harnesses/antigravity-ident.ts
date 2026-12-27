@@ -112,7 +112,7 @@ async function canonicalDirectory() {
 }
 
 function runLsof(pids: number[], timeoutMs: number, lane: Lane) {
-	return execLsof(["-n", "-P", "-w", "-Fpfn", "-p", pids.join(",")], {
+	return execLsof(["-n", "-P", "-w", "-Ffn", "-p", pids.join(",")], {
 		timeoutMs,
 		maxBuffer: Math.min(8, pids.length) * 4 * 1024 * 1024,
 		lane,
