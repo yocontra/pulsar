@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.8.1 - 2026-12-26
+
+### Fixed
+
+- Prevented web and iOS app disconnects and stalled reconnects: disabled Node 24's 5-minute `requestTimeout`, enabled TCP keepalive on TLS sockets, wired SSE abort cleanup on `/api/v1/events`, added default client request timeouts, and added immediate reconnect nudging on `visibilitychange`, `pageshow`, and online recovery.
+- Eliminated `scan:antigravity` event-loop stalls and repeated SQLite WAL `-shm` disk writes by caching `(db, wal)` stat stamps across summary, model, and terminal-wait reads, combining per-session reads into a single DB open, yielding between sessions, and extending idle permission re-read intervals.
+- Periodically remove stale `claude-limits.json.tmp-*` files left behind when Claude Code cancels a status-line hook mid-write.
+
+### Removed
+
+- Removed built-in TailRemote remote desktop control (`src/desktop/`, `/api/v1/desktop/*`, `pulsar setup --desktop`, mobile RemoteDesktop UI, and docs).
+
 ## 2.8.0 - 2026-12-26
 
 ### Added
