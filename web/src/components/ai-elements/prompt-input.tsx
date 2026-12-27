@@ -44,7 +44,7 @@ export function PromptInput({
 			}}
 			{...props}
 		>
-			<InputGroup className="overflow-hidden [.ld-composer_&]:overflow-visible [.m-prompt>&]:h-auto [.m-prompt>&]:items-end [.m-prompt>&]:border-0 [.m-prompt>&]:rounded-none [.m-prompt>&]:bg-transparent [.m-prompt>&]:shadow-none [.m-prompt>&]:p-0 [.m-prompt>&]:has-[[data-slot=input-group-control]:focus-visible]:border-0 [.m-prompt>&]:has-[[data-slot=input-group-control]:focus-visible]:ring-0">
+			<InputGroup className="overflow-hidden [.ld-composer_&]:overflow-visible [.m-prompt>&]:overflow-visible [.m-prompt>&]:h-auto [.m-prompt>&]:items-end [.m-prompt>&]:border-0 [.m-prompt>&]:rounded-none [.m-prompt>&]:bg-transparent [.m-prompt>&]:shadow-none [.m-prompt>&]:p-0 [.m-prompt>&]:has-[[data-slot=input-group-control]:focus-visible]:border-0 [.m-prompt>&]:has-[[data-slot=input-group-control]:focus-visible]:ring-0">
 				{children}
 			</InputGroup>
 		</form>

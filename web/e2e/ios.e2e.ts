@@ -162,6 +162,68 @@ test.describe("ios gestures", () => {
 		await expect(page).not.toHaveURL(/#\/a\//);
 	});
 
+	test("Home: pin an agent from its long-press menu, and unpin it", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await home(page);
+		const sheet = page.getByTestId("actions");
+		const pinned = page.getByRole("region", { name: "Pinned", exact: true });
+		const idle = page
+			.getByRole("region", { name: "Done", exact: true })
+			.getByTestId("wall-tile")
+			.first();
+		const id = (await idle.getAttribute("data-agent"))!;
+		const one = page.locator(`[data-testid="wall-tile"][data-agent="${id}"]`);
+		await expect(pinned).toHaveCount(0);
+		await longPress(idle, sheet);
+		await sheet.getByRole("button", { name: "Pin", exact: true }).tap();
+		await expect(pinned.locator(`[data-agent="${id}"]`)).toBeVisible();
+		await expect(one).toHaveCount(1);
+
+		await page.reload();
+		await expect(pinned.locator(`[data-agent="${id}"]`)).toBeVisible();
+		await longPress(one, sheet);
+		await sheet.getByRole("button", { name: "Unpin", exact: true }).tap();
+		await expect(pinned).toHaveCount(0);
+		await expect(one).toHaveCount(1);
+	});
+
+	test("composer at 320px: a one-line placeholder and a whole Send circle", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 320, height: 640 });
+		await home(page);
+		await openSession(page);
+		const field = page.locator(".m-composer .composer-input").last();
+		const height = () => field.evaluate((el) => el.clientHeight);
+		await expect(field).toHaveAttribute("placeholder", /^Write to /);
+		const empty = await height();
+		await field.fill("hi");
+		await expect.poll(height).toBe(empty);
+
+		const send = page.locator(".m-composer .m-send").last();
+		await expect(send).toBeEnabled();
+		// The painted circle is inside every box that clips it.
+		const cut = await send.evaluate((el) => {
+			const css = getComputedStyle(el);
+			const r = el.getBoundingClientRect();
+			const edge =
+				css.backgroundClip === "padding-box"
+					? Number.parseFloat(css.borderTopWidth)
+					: 0;
+			const out: string[] = [];
+			for (let p = el.parentElement; p; p = p.parentElement) {
+				if (getComputedStyle(p).overflowY === "visible") continue;
+				const b = p.getBoundingClientRect();
+				if (r.top + edge < b.top - 0.5 || r.bottom - edge > b.bottom + 0.5)
+					out.push(p.className);
+			}
+			return { edge, out };
+		});
+		expect(cut).toEqual({ edge: 6, out: [] });
+	});
+
 	test("sidebar: long press a machine, and swipe left for the row actions", async ({
 		page,
 	}) => {

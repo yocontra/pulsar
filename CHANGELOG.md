@@ -10,6 +10,12 @@
 - The Git identity of a usual clone or worktree comes from its files, without a Git process.
 - The usage scan opens the Antigravity summary database once per scan instead of once per session.
 
+### Fixed
+
+- The long-press menu of an agent on the phone Home has Pin again, and pinned agents have their own group there.
+- The Send button of the phone composer is a whole circle again.
+- A long placeholder ends in an ellipsis in every field instead of wrapping.
+
 ## 2.8.1 - 2026-12-26
 
 ### Fixed

@@ -379,7 +379,8 @@ slides or pulses.
   the narrow Home shows the agent wall, without swipes. Swipe a tree row left
   for Open, Archive and Stop (only when the agent can stop) on an agent, and
   Message on a machine or project; a full swipe runs the first one. Swipe it
-  right for Pin. Stop always asks first in an action sheet. A touch anywhere
+  right for Pin. On the narrow Home, Pin is in the long-press menu of an agent,
+  and pinned agents have their own group below "Needs you". Stop always asks first in an action sheet. A touch anywhere
   else closes the open row.
 - **Context menu:** press and hold a tree row for about half a second. The
   row lifts over a blurred backdrop with a menu under it: Open Session, Pin

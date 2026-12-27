@@ -12,6 +12,8 @@ import {
 	hello,
 	loadMore,
 	nodes,
+	type Pin,
+	pins,
 	recent,
 	setExpanded,
 	treeVersion,
@@ -28,6 +30,8 @@ const VIEW_OPTIONS = [
 	{ value: "projects", label: "Projects" },
 	{ value: "tasks", label: "Tasks" },
 ] as const;
+
+const NO_PINS: Pin[] = [];
 
 function readInitialView(): WallView {
 	try {
@@ -142,6 +146,8 @@ function AgentWallImpl({
 	const _att = attention.value;
 	const _rec = recent.value;
 	const query = filter.value;
+	// The tree below the wall in the wide sidebar has its own pinned rows.
+	const pinned = splitTouch.value ? NO_PINS : pins.value;
 
 	const handleSelect = (a: AgentRow) => {
 		const reveal =
@@ -171,18 +177,27 @@ function AgentWallImpl({
 		new Set(allAgents.map((a) => a.machineId)).size > 1;
 
 	const buckets = useMemo(() => {
+		const pinIds = new Set(pinned.map((p) => p.agentId));
 		const needs: AgentRow[] = [];
+		const pinnedAgents: AgentRow[] = [];
 		const working: AgentRow[] = [];
 		const done: AgentRow[] = [];
 		const earlier: AgentRow[] = [];
 		for (const a of visible) {
-			if (isEarlier(a)) earlier.push(a);
-			else if (a.state === "needs-you") needs.push(a);
+			if (!isEarlier(a) && a.state === "needs-you") needs.push(a);
+			else if (pinIds.has(a.id)) pinnedAgents.push(a);
+			else if (isEarlier(a)) earlier.push(a);
 			else if (a.state === "busy") working.push(a);
 			else done.push(a);
 		}
 		return [
 			{ key: "needs", title: "Needs you", blue: true, items: sortGroup(needs) },
+			{
+				key: "pinned",
+				title: "Pinned",
+				blue: false,
+				items: sortGroup(pinnedAgents),
+			},
 			{
 				key: "working",
 				title: "Working now",
@@ -197,7 +212,7 @@ function AgentWallImpl({
 				items: sortGroup(earlier),
 			},
 		].filter((g) => g.items.length > 0);
-	}, [visible]);
+	}, [visible, pinned]);
 
 	const projects = useMemo(() => {
 		const byProj = new Map<

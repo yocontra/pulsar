@@ -93,8 +93,27 @@ export async function agentMenu(a: AgentRow) {
 	});
 }
 
+/** The tree row to pin. The phone Home shows agents and may not have the tree. */
+function pinNode(a: AgentRow): TreeNode | undefined {
+	const known = agentNode(a.id);
+	if (known || a.id.includes("/sub:") || !a.address) return known;
+	return {
+		id: `a:${encodeURIComponent(a.address)}`,
+		kind: "agent",
+		label: a.name,
+		selector: `id=${a.id}`,
+		machineId: a.machineId,
+		machine: a.machine ?? null,
+		project: a.project,
+		link: null,
+		rollup: null,
+		childCount: 0,
+		agent: a,
+	};
+}
+
 export function agentButtons(a: AgentRow, inRepo: boolean): AgentButton[] {
-	const node = agentNode(a.id);
+	const node = pinNode(a);
 	const pinned = node ? isPinned(node.id) : false;
 	return [
 		...(a.cwd && !a.id.includes("/sub:")

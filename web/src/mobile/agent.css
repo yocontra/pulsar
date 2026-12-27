@@ -490,6 +490,6 @@ ion-toolbar.cw-conv-bar {
 		0 8px 24px rgba(0, 0, 0, 0.28);
 }
 :is(.p-agent, .p-ids-dock) .m-composer .m-send:not(:disabled) {
-	background: var(--cw-blue);
+	background-color: var(--cw-blue);
 	color: #fff;
 }

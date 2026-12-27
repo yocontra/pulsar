@@ -19,4 +19,10 @@
 	* {
 		@apply border-border outline-ring/50;
 	}
+	/* A long placeholder ends in an ellipsis; a field never grows for it. */
+	::placeholder {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
