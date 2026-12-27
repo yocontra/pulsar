@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitInfoAsync } from "../src/git.ts";
 import { g } from "./git-repo.ts";
@@ -63,5 +64,60 @@ describe("git identity", () => {
 			);
 			expect(new Set(all).size).toBe(1);
 			expect(all[0]!.branch).toBe("solo");
+		}));
+
+	test("a usual clone and its worktree are read without starting Git", () =>
+		withTempDir("pulsar-git-", async (base) => {
+			const remote = join(base, "remote.git");
+			const repo = join(base, "plain");
+			const wt = join(base, "wt-plain");
+			g(base, "init", "-q", "--bare", remote);
+			g(base, "init", "-q", "-b", "main", repo);
+			g(repo, "commit", "-q", "--allow-empty", "-m", "init");
+			g(repo, "remote", "add", "origin", remote);
+			g(repo, "push", "-q", "-u", "origin", "main");
+			g(repo, "worktree", "add", "-q", "-b", "side", wt);
+			mkdirSync(join(repo, "src"));
+			const path = process.env.PATH;
+			process.env.PATH = join(base, "no-programs");
+			try {
+				const main = { project: "plain", branch: "main", worktree: null };
+				expect(await gitInfoAsync(repo)).toEqual(main);
+				expect(await gitInfoAsync(join(repo, "src"))).toEqual(main);
+				expect(await gitInfoAsync(wt)).toEqual({
+					project: "plain",
+					branch: "side",
+					worktree: "wt-plain",
+				});
+			} finally {
+				process.env.PATH = path;
+			}
+		}));
+
+	test("config that can rename the push target is left to Git", () =>
+		withTempDir("pulsar-git-", async (base) => {
+			const remote = join(base, "remote.git");
+			const repo = join(base, "renames");
+			g(base, "init", "-q", "--bare", remote);
+			g(base, "init", "-q", "-b", "topic", repo);
+			g(repo, "commit", "-q", "--allow-empty", "-m", "init");
+			g(repo, "remote", "add", "origin", remote);
+			g(repo, "push", "-q", "-u", "origin", "topic");
+			g(repo, "push", "-q", "origin", "topic:renamed");
+			g(repo, "fetch", "-q");
+			const branch = async () =>
+				(await gitInfoAsync(repo, { force: true })).branch;
+			expect(await branch()).toBe("topic");
+			const refspec = "refs/heads/topic:refs/heads/renamed";
+			g(repo, "config", "remote.origin.push", refspec);
+			expect(await branch()).toBe("renamed");
+			g(repo, "config", "--unset", "remote.origin.push");
+			// The same setting from an included file.
+			writeFileSync(
+				join(base, "extra"),
+				`[remote "origin"]\n\tpush = ${refspec}\n`,
+			);
+			g(repo, "config", "include.path", join(base, "extra"));
+			expect(await branch()).toBe("renamed");
 		}));
 });

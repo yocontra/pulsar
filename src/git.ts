@@ -82,48 +82,121 @@ export async function gitInfoAsync(
 	return p;
 }
 
-async function fastReadGit(cwd: string): Promise<GitInfo | null> {
-	let dir = resolve(cwd);
-	for (let depth = 0; depth < 16; depth++) {
+interface GitDirs {
+	/** The folder that holds HEAD: different from `common` in a linked worktree. */
+	gitDir: string;
+	common: string;
+	top: string;
+}
+
+/** Finds the repository of `cwd` from its files. Null: ask Git. */
+async function findGitDirs(cwd: string): Promise<GitDirs | null> {
+	// Git reports real paths, and names the project after them.
+	let dir = await realpath(cwd).catch(() => null);
+	for (let depth = 0; dir && depth < 16; depth++) {
 		const dotGit = join(dir, ".git");
-		try {
-			const s = await stat(dotGit);
-			if (s.isDirectory()) {
-				const headPath = join(dotGit, "HEAD");
-				const [headStat, headRaw, configRaw] = await Promise.all([
-					stat(headPath),
-					readFile(headPath, "utf8"),
-					readFile(join(dotGit, "config"), "utf8").catch(() => ""),
-				]);
-				const trimmed = headRaw.trim();
-				if (!trimmed.startsWith("ref: refs/heads/")) return null;
-				const branch = trimmed.slice("ref: refs/heads/".length).trim();
-				if (!branch) return null;
-				if (
-					configRaw &&
-					(/(?:^|\n)\s*default\s*=/.test(configRaw) ||
-						configRaw.includes(`[branch "${branch}"]`))
-				) {
-					return null;
-				}
-				const info: GitInfo = {
-					project: slug(basename(dir)) || null,
-					branch,
-					worktree: null,
-				};
-				remember(cwd, info, headPath, headStat.mtimeMs, {
-					common: dotGit,
-					top: dir,
-				});
-				return info;
-			}
-			return null;
-		} catch {}
+		const s = await stat(dotGit).catch(() => null);
+		if (s?.isDirectory()) return { gitDir: dotGit, common: dotGit, top: dir };
+		if (s) {
+			const link = /^gitdir: (.+)$/.exec(
+				(await readFile(dotGit, "utf8")).trim(),
+			)?.[1];
+			if (!link) return null;
+			const gitDir = await realpath(resolve(dir, link));
+			// A submodule has no commondir file. Let Git name it.
+			const common = (await readFile(join(gitDir, "commondir"), "utf8")).trim();
+			return {
+				gitDir,
+				common: await realpath(resolve(gitDir, common)),
+				top: dir,
+			};
+		}
 		const parent = dirname(dir);
 		if (parent === dir) break;
 		dir = parent;
 	}
 	return null;
+}
+
+const BRANCH_KEYS = new Set(["remote", "merge", "rebase", "vscode-merge-base"]);
+
+/**
+ * True when this repository's config cannot give `branch` a push target with a
+ * different name, so the local name is the answer. Anything unusual is false.
+ */
+function pushesToSameName(config: string, branch: string): boolean {
+	let section = "";
+	for (const raw of config.split("\n")) {
+		const line = raw.trim();
+		if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+		if (line.startsWith("[")) {
+			const head = /^\[([\w.-]+)(?: "((?:[^"\\]|\\.)*)")?\]$/.exec(line);
+			if (!head) return false;
+			const kind = head[1]!.toLowerCase();
+			if (/^(?:include|includeif|push|extensions)$/.test(kind)) return false;
+			if (kind.startsWith("branch.") || kind.startsWith("remote."))
+				return false;
+			section =
+				kind === "remote"
+					? "remote"
+					: kind === "branch" && head[2] === branch
+						? "branch"
+						: kind === "core"
+							? "core"
+							: "";
+			continue;
+		}
+		if (!section) continue;
+		const pair = /^([\w-]+)\s*=\s*(.*)$/.exec(line);
+		if (!pair) return false;
+		const key = pair[1]!.toLowerCase();
+		const value = pair[2]!;
+		if (section === "core") {
+			if (key === "worktree" || (key === "bare" && value !== "false"))
+				return false;
+		} else if (section === "remote") {
+			if (key === "push" || key === "pushdefault" || key === "mirror")
+				return false;
+			if (
+				key === "fetch" &&
+				!/^\+?refs\/heads\/(\S+):refs\/remotes\/[^/\s]+\/\1$/.test(value)
+			)
+				return false;
+		} else if (
+			!BRANCH_KEYS.has(key) ||
+			(key === "merge" && value !== `refs/heads/${branch}`) ||
+			(key === "remote" && !/^[\w.-]+$/.test(value))
+		)
+			return false;
+	}
+	return true;
+}
+
+/** Reads the identity from the repository's files, which starts no process. */
+async function fastReadGit(cwd: string): Promise<GitInfo | null> {
+	try {
+		const dirs = await findGitDirs(cwd);
+		if (!dirs) return null;
+		const { gitDir, common, top } = dirs;
+		const headPath = join(gitDir, "HEAD");
+		const [headStat, headRaw, config] = await Promise.all([
+			stat(headPath),
+			readFile(headPath, "utf8"),
+			readFile(join(common, "config"), "utf8"),
+		]);
+		const branch = /^ref: refs\/heads\/(\S+)$/.exec(headRaw.trim())?.[1];
+		if (!branch || !pushesToSameName(config, branch)) return null;
+		const root = basename(common) === ".git" ? dirname(common) : common;
+		const info: GitInfo = {
+			project: slug(basename(root)) || null,
+			branch,
+			worktree: gitDir === common ? null : slug(basename(top)) || null,
+		};
+		remember(cwd, info, headPath, headStat.mtimeMs, { common, top });
+		return info;
+	} catch {
+		return null;
+	}
 }
 
 async function readGit(cwd: string, lane: Lane): Promise<GitInfo> {
