@@ -101,9 +101,9 @@ const verified = new WeakMap<
 >();
 
 /**
- * A hook connects, says hello, and asks for its messages at once. Both steps
- * need this proof, and it starts two processes, so the second step uses the
- * proof of the first. Another connection never does.
+ * The hook of a child conversation needs this proof for its hello and again to
+ * collect its messages, a moment later. The proof starts processes, so the
+ * second step uses that of the first. Another connection never does.
  */
 async function verifyHookHost(caller: Caller, pid: number, rootId: string) {
 	const last = verified.get(caller);

@@ -5,7 +5,7 @@
 ### Changed
 
 - Cut the background process cost of the daemon on macOS. The liveness check asks for one process list instead of a slow multi-process `ps` (1,403 to 101 ms in a check with 17 agents), and the Antigravity scan reads all its agents with one `lsof` instead of one each (969 to 200 ms).
-- Antigravity hooks prove their native process once per connection instead of twice, and repeated scans of the same processes no longer run `lsof` to look for other Pulsar daemons.
+- Hooks of Antigravity subagents prove their native process once per connection instead of twice, and repeated scans of the same processes no longer run `lsof` to look for other Pulsar daemons.
 - Pulsar commands find their parent agent with single-process `ps` calls, which halves their CPU time on macOS.
 - The Git identity of a usual clone or worktree comes from its files, without a Git process.
 - The usage scan opens the Antigravity summary database once per scan instead of once per session.

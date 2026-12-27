@@ -2569,6 +2569,8 @@ async function foreignDiscoveryPids(pids: number[], socket: string) {
 	if (!own?.isSocket()) return foreign;
 	// A scan asks every few seconds about the same processes. A new process, or
 	// one whose daemon stopped, has a different chain and is read at once.
+	// A daemon that starts or stops inside a process that lives on is seen when
+	// the answer expires.
 	const key = JSON.stringify([own.dev, own.ino, [...chains.values()].sort()]);
 	const known = foreignCache.get(key);
 	if (known && Math.abs(Date.now() - known.at) < FOREIGN_MS)
