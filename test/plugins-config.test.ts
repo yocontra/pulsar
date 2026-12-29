@@ -1,0 +1,142 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parsePluginId } from "../src/plugin-sdk.ts";
+import {
+	parsePluginsFile,
+	readPluginsFileAsync,
+	resolvePluginPlan,
+	writePluginsFileAsync,
+} from "../src/plugins/config.ts";
+import { createPluginStorage } from "../src/plugins/storage.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+describe("plugin id validation", () => {
+	test("accepts valid ids and rejects invalid or reserved names", () => {
+		expect(String(parsePluginId("web"))).toBe("web");
+		expect(String(parsePluginId("office-3d"))).toBe("office-3d");
+		expect(String(parsePluginId("a"))).toBe("a");
+		expect(parsePluginId("v1")).toBeUndefined();
+		expect(parsePluginId("core")).toBeUndefined();
+		expect(parsePluginId("system")).toBeUndefined();
+		expect(parsePluginId("plugins")).toBeUndefined();
+		expect(parsePluginId("__proto__")).toBeUndefined();
+		expect(parsePluginId("constructor")).toBeUndefined();
+		expect(parsePluginId("../escape")).toBeUndefined();
+		expect(parsePluginId("UpperCase")).toBeUndefined();
+		expect(parsePluginId("123start")).toBeUndefined();
+		expect(parsePluginId("a".repeat(65))).toBeUndefined();
+	});
+});
+
+describe("resolvePluginPlan", () => {
+	test("enables built-in web and mesh by default (mesh dormant)", () => {
+		const plan = resolvePluginPlan({ version: 1, plugins: {} }, {}, {});
+		const web = plan.plugins.find((p) => p.id === "web");
+		const mesh = plan.plugins.find((p) => p.id === "mesh");
+		expect(web?.enabled).toBe(true);
+		expect(mesh?.enabled).toBe(true);
+		expect(mesh?.config.active).toBe(false);
+		expect(plan.rootUi).toBeUndefined();
+	});
+
+	test("bridges legacy settings.remote and PULSAR_REMOTE into mesh.config.active", () => {
+		const fromSettings = resolvePluginPlan(
+			{ version: 1, plugins: {} },
+			{ remote: true },
+			{},
+		);
+		expect(
+			fromSettings.plugins.find((p) => p.id === "mesh")?.config.active,
+		).toBe(true);
+
+		const fromEnv = resolvePluginPlan(
+			{ version: 1, plugins: {} },
+			{ remote: false },
+			{ PULSAR_REMOTE: "1" },
+		);
+		expect(fromEnv.plugins.find((p) => p.id === "mesh")?.config.active).toBe(
+			true,
+		);
+
+		// Explicitly disabling mesh plugin overrides legacy remote: true!
+		const disabled = resolvePluginPlan(
+			{ version: 1, plugins: { mesh: { enabled: false } } },
+			{ remote: true },
+			{},
+		);
+		const mesh = disabled.plugins.find((p) => p.id === "mesh");
+		expect(mesh?.enabled).toBe(false);
+		expect(mesh?.config.active).toBe(false);
+	});
+
+	test("honors PULSAR_PLUGINS_DISABLED, PULSAR_NO_MESH, PULSAR_NO_WEB", () => {
+		const plan = resolvePluginPlan(
+			{
+				version: 1,
+				plugins: { "office-3d": { source: "local", path: "/tmp/o" } },
+			},
+			{},
+			{
+				PULSAR_PLUGINS_DISABLED: "office-3d",
+				PULSAR_NO_MESH: "1",
+				PULSAR_NO_WEB: "1",
+			},
+		);
+		expect(plan.plugins.every((p) => !p.enabled)).toBe(true);
+	});
+
+	test("persists and parses plugins.json atomically including ui.root null", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "pulsar-pcfg-"));
+		dirs.push(dir);
+		const file = join(dir, "plugins.json");
+		await writePluginsFileAsync(
+			{
+				version: 1,
+				plugins: {
+					web: { source: "builtin", enabled: false },
+					"office-3d": {
+						source: "local",
+						path: "/tmp/office",
+						enabled: true,
+						config: { fps: 60 },
+					},
+					"../bad": { source: "local", path: "/etc" },
+				},
+				ui: { root: null },
+			},
+			file,
+		);
+		const read = await readPluginsFileAsync(file);
+		expect(read.plugins.web?.enabled).toBe(false);
+		expect(read.plugins["office-3d"]?.config?.fps).toBe(60);
+		expect(read.plugins["../bad"]).toBeUndefined();
+		expect(read.ui?.root).toBeNull();
+		expect(parsePluginsFile("not json")).toEqual({ version: 1, plugins: {} });
+	});
+});
+
+describe("plugin storage", () => {
+	test("reads/writes JSON and blocks path traversal", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "pulsar-pstore-"));
+		dirs.push(dir);
+		const store = createPluginStorage("office-3d" as never, dir);
+		expect(await store.readJson("layout.json", { desks: 0 })).toEqual({
+			desks: 0,
+		});
+		await store.writeJson("layout.json", { desks: 4 });
+		expect(await store.readJson("layout.json", { desks: 0 })).toEqual({
+			desks: 4,
+		});
+		expect(await store.delete("layout.json")).toBe(true);
+		expect(await store.delete("layout.json")).toBe(false);
+		await expect(store.writeText("../escape.txt", "nope")).rejects.toThrow();
+		await expect(store.readText("sub/file.txt")).rejects.toThrow();
+		await expect(store.writeText("/abs.txt", "nope")).rejects.toThrow();
+	});
+});

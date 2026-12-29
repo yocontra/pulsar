@@ -168,6 +168,18 @@ export async function appUrlOrReason(
 			};
 }
 
+/**
+ * Returns the live daemon's serving URL (local loopback `web` plugin OR remote
+ * Tailscale `mesh` URL), falling back to remote config if the daemon is not running yet.
+ */
+export async function localOrRemoteAppUrl(
+	client?: DaemonClient | null,
+): Promise<{ url: string } | { reason: string }> {
+	const live = await servingAppUrl(client);
+	if (live) return { url: live };
+	return appUrlOrReason(remoteConfig(), undefined, client);
+}
+
 async function servingAppUrl(
 	client?: DaemonClient | null,
 ): Promise<string | null> {

@@ -216,6 +216,14 @@ export function SubagentView({
 									: messaging.note}
 				</p>
 			)}
+			{sub && (
+				<Slot
+					name="session.footer"
+					agent={sub}
+					mobile={mobile}
+					archived={sub.state === "done"}
+				/>
+			)}
 			{sub && messaging && !unavailable && (
 				<Composer
 					key={`${sub.id}:${viaParent}`}

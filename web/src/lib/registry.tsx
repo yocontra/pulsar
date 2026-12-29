@@ -7,7 +7,7 @@ import type {
 } from "../api/types.ts";
 import { observer, type Signal, signal } from "../base/signals.ts";
 import type { ComposerDraft } from "./composer-draft.ts";
-import { type Route, registerPageName } from "./hash.ts";
+import { type Route, registerPageName, unregisterPageName } from "./hash.ts";
 import { lazy, PageWait } from "./lazy.tsx";
 import type { Target } from "./target.ts";
 
@@ -49,7 +49,13 @@ export interface ComposerSlotProps {
 
 export interface SlotProps {
 	"sidebar.header": { mobile: boolean };
+	"sidebar.nav": { mobile: boolean };
 	"session.header": { agent: AgentRow; mobile: boolean };
+	"session.footer": {
+		agent: AgentRow | SubagentRow;
+		mobile: boolean;
+		archived?: boolean;
+	};
 	"archive.header": { agent: AgentRow; mobile: boolean };
 	"subagent.header": { agent: SubagentRow; mobile: boolean };
 	"session.archive": { agent: AgentRow };
@@ -78,7 +84,9 @@ export interface SlotEntry<K extends SlotName> extends Entry {
 
 const slots: { [K in SlotName]: Registry<SlotEntry<K>> } = {
 	"sidebar.header": new Registry(),
+	"sidebar.nav": new Registry(),
 	"session.header": new Registry(),
+	"session.footer": new Registry(),
 	"archive.header": new Registry(),
 	"subagent.header": new Registry(),
 	"session.archive": new Registry(),
@@ -214,13 +222,19 @@ export interface PageEntry {
 }
 
 const pages = new Map<string, PageEntry>();
+export const pagesVersion = signal(0);
 
 export function registerPage(p: PageEntry): () => void {
 	if (pages.has(p.name)) throw new Error(`duplicate page: ${p.name}`);
-	registerPageName(p.name);
 	pages.set(p.name, p);
+	registerPageName(p.name);
+	pagesVersion.value++;
 	return () => {
-		if (pages.get(p.name) === p) pages.delete(p.name);
+		if (pages.get(p.name) === p) {
+			pages.delete(p.name);
+			unregisterPageName(p.name);
+			pagesVersion.value++;
+		}
 	};
 }
 
@@ -233,14 +247,58 @@ export function registerDualPage(
 ) {
 	const d = lazy<PageProps>(desktop, PageWait);
 	const p = lazy<PageProps>(phone, PageWait);
-	registerPage({ name, desktop: d, phone: p });
-	return { desktop: d, phone: p };
+	const dispose = registerPage({ name, desktop: d, phone: p });
+	return { desktop: d, phone: p, dispose };
 }
 
 export function pageFor(r: Route): PageEntry | undefined {
+	void pagesVersion.value;
 	return r.view === "page" ? pages.get(r.name) : undefined;
 }
 
 export function pageProps(r: Extract<Route, { view: "page" }>): PageProps {
 	return { arg: r.arg ?? "", params: r.params ?? {} };
 }
+
+// --- Web UI Plugin Extension Registries ---
+
+export const pluginsReady = signal<"pending" | "ready">("ready");
+export const themeVersion = signal(0);
+
+export interface PluginViewEntry extends Entry {
+	pluginId: string;
+	viewId: string;
+	title: string;
+	icon?: string;
+	iframeUrl?: string;
+	mount?: (
+		container: HTMLElement,
+		props: { pluginId: string; viewId: string },
+	) =>
+		| undefined
+		| (() => void)
+		| {
+				update?: (props: { pluginId: string; viewId: string }) => void;
+				unmount?: () => void;
+		  };
+}
+
+export interface PluginThemeEntry {
+	key: string;
+	id: string;
+	pluginId: string;
+	label: string;
+	colorScheme?: "light" | "dark";
+	themeColor?: string;
+	mode: "selectable" | "override";
+	cssUrl: string;
+}
+
+export const pluginViews = new Registry<PluginViewEntry>();
+export const pluginThemes = signal<PluginThemeEntry[]>([]);
+export const selectedPluginTheme = signal<string | null>(null);
+
+export const findPluginView = (pluginId: string, viewId: string) =>
+	pluginViews
+		.list()
+		.find((v) => v.pluginId === pluginId && v.viewId === viewId);

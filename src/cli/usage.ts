@@ -4,6 +4,7 @@ export const GROUPS = [
 	"Inspect",
 	"Coordinate",
 	"Mesh",
+	"Plugins",
 	"Admin",
 ] as const;
 export type Group = (typeof GROUPS)[number];
@@ -563,6 +564,24 @@ clean lists the inspection snapshots older than 7 days; --apply removes them.`,
        pulsar acp <provider> [--model <id>] [--effort <level>]
 
 pulsar acp --list shows each provider.`,
+	},
+	{
+		name: "plugin",
+		group: "Plugins",
+		synopsis: "plugin [cmd]",
+		summary: "manage built-in and third-party plugins",
+		usage: `usage: pulsar plugin <command> [args]
+
+Commands:
+  list [--json]            list configured plugins and states
+  install <pkg-or-path>    install an npm plugin or link a local path
+  uninstall <id>           remove an installed third-party plugin
+  enable <id>              enable a plugin
+  disable <id>             disable a plugin (works for web and mesh)
+  ui [id|none]             show or set the plugin mounted at /
+  open <id>                open /p/<id>/ in your browser
+  config <id> [key [val]]  inspect or update plugin config
+  info <id>                show plugin details`,
 	},
 	{
 		name: "mcp",

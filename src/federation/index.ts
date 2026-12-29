@@ -268,6 +268,77 @@ export class Federation implements PoolView {
 			};
 		},
 	};
+	get features(): string[] {
+		if (this.pluginFeatures.size === 0) return this.baseFeatures;
+		return [...new Set([...this.baseFeatures, ...this.pluginFeatures])];
+	}
+
+	registerPluginFeature(feature: string): () => void {
+		this.pluginFeatures.add(feature);
+		return () => {
+			this.pluginFeatures.delete(feature);
+		};
+	}
+
+	registerPluginAction(
+		pluginId: string,
+		op: string,
+		handler: (
+			params: Record<string, unknown>,
+			ctx: { peerMachineId: string; user: Principal; verified: boolean },
+		) => unknown | Promise<unknown>,
+	): () => void {
+		const key = `plugin.${pluginId}.${op}`;
+		this.pluginActions.set(key, handler);
+		return () => {
+			if (this.pluginActions.get(key) === handler) {
+				this.pluginActions.delete(key);
+			}
+		};
+	}
+
+	async callPluginAction(
+		machineId: string,
+		pluginId: string,
+		op: string,
+		params: Record<string, unknown> = {},
+	): Promise<unknown> {
+		const res = await peerAct<{ result?: unknown }>(this, machineId, {
+			op: `plugin.${pluginId}.${op}`,
+			params,
+		} as unknown as FedAction);
+		return "result" in res ? res.result : res;
+	}
+
+	async broadcastPluginAction(
+		pluginId: string,
+		op: string,
+		params: Record<string, unknown> = {},
+	): Promise<
+		Array<{ machineId: string; ok: boolean; result?: unknown; error?: string }>
+	> {
+		const targets = this.machines().filter((m) => m.link === "tailnet");
+		return Promise.all(
+			targets.map(async (m) => {
+				try {
+					const result = await this.callPluginAction(
+						m.machineId,
+						pluginId,
+						op,
+						params,
+					);
+					return { machineId: m.machineId, ok: true, result };
+				} catch (err) {
+					return {
+						machineId: m.machineId,
+						ok: false,
+						error: err instanceof Error ? err.message : String(err),
+					};
+				}
+			}),
+		);
+	}
+
 	private approvalRec(id: string) {
 		const rec = this.state.approvalRecord(id);
 		if (!rec) throw new RpcError("not_found", "no such approval");
@@ -277,7 +348,15 @@ export class Federation implements PoolView {
 	private readonly service: PulsarService;
 	private readonly tailnet: Tailnet;
 	private readonly protocol: [number, number];
-	private readonly features: string[];
+	private readonly baseFeatures: string[];
+	private readonly pluginFeatures = new Set<string>();
+	private readonly pluginActions = new Map<
+		string,
+		(
+			params: Record<string, unknown>,
+			ctx: { peerMachineId: string; user: Principal; verified: boolean },
+		) => unknown | Promise<unknown>
+	>();
 	private readonly port: number;
 	readonly members: PoolMembers;
 	private readonly iv: FederationIntervals;
@@ -306,7 +385,7 @@ export class Federation implements PoolView {
 		this.service = service;
 		this.tailnet = opts.tailnet;
 		this.protocol = opts.protocol ?? FED_PROTOCOL;
-		this.features = opts.features ?? FED_FEATURES;
+		this.baseFeatures = opts.features ?? FED_FEATURES;
 		this.port = opts.port ?? DEFAULT_FED_PORT;
 		this.members = opts.members ?? service.poolMembers;
 		this.rpIdOverride = opts.rpId ?? null;
@@ -2411,6 +2490,18 @@ export class Federation implements PoolView {
 					service: this.service,
 					rpFor: (l) => this.rpFor(l),
 					hasStopTarget: (id) => this.hasStopTarget(id),
+					pluginAction: async (op, peerMachineId, actUser, params) => {
+						const fn = this.pluginActions.get(op);
+						if (!fn) return null;
+						const verified =
+							actUser.kind === "human" && actUser.verified === true;
+						const result = await fn(params, {
+							peerMachineId,
+							user: actUser,
+							verified,
+						});
+						return { ok: true, result };
+					},
 				},
 				user,
 				link,

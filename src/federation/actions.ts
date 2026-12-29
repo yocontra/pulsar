@@ -17,6 +17,12 @@ export interface FedActionsCtx {
 	service: PulsarService;
 	rpFor(link: Peer): { rpId: string; origins: string[] };
 	hasStopTarget(id: string): Promise<boolean>;
+	pluginAction?(
+		op: string,
+		peerMachineId: string,
+		user: Principal,
+		params: Record<string, unknown>,
+	): Promise<FrameResult | null>;
 }
 
 export function fail(code: string, message: string, said = false): FrameResult {
@@ -680,9 +686,17 @@ export async function dispatchPerform(
 					action: FedAction,
 				) => Promise<FrameResult> | FrameResult)
 			: null;
-	return handler
-		? await handler(ctx, user, link, action)
-		: fail("unsupported", `unknown action ${String(op).slice(0, 40)}`);
+	if (handler) return await handler(ctx, user, link, action);
+	if (op && op.startsWith("plugin.") && ctx.pluginAction) {
+		const raw = action as unknown as Record<string, unknown>;
+		const params =
+			raw.params && typeof raw.params === "object"
+				? (raw.params as Record<string, unknown>)
+				: raw;
+		const handled = await ctx.pluginAction(op, link.machineId, user, params);
+		if (handled) return handled;
+	}
+	return fail("unsupported", `unknown action ${String(op).slice(0, 40)}`);
 }
 
 export function relayedAct(action: {

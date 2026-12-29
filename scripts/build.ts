@@ -44,6 +44,8 @@ const results = await Promise.all([
 			"src/cli.ts",
 			"src/extension.ts",
 			"src/sdk.ts",
+			"src/plugin-sdk.ts",
+			"src/web-plugin-sdk.ts",
 			"--target=node",
 			"--format=esm",
 			"--splitting",
@@ -54,10 +56,23 @@ const results = await Promise.all([
 			if (process.platform !== "win32") chmodSync(join(DIST, "cli.js"), 0o755);
 		},
 	),
+	run("browser-sdk", process.execPath, [
+		"build",
+		"src/browser-sdk.ts",
+		"--target=browser",
+		"--format=esm",
+		"--outfile",
+		"dist/browser-sdk.js",
+	]),
 	run("sdk-types", process.execPath, [
 		join(ROOT, "node_modules/typescript/bin/tsc"),
 		"-p",
 		"tsconfig.sdk.json",
+	]),
+	run("web-sdk-types", process.execPath, [
+		join(ROOT, "node_modules/typescript/bin/tsc"),
+		"-p",
+		"tsconfig.web-sdk.json",
 	]),
 	run("web", process.execPath, ["run", "build:web"]),
 ]);

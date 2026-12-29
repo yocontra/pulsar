@@ -40,6 +40,7 @@ export interface RemoteApp {
 
 export interface RemoteOptions {
 	onAddressesChanged?: (ips: string[]) => void;
+	plugins?: import("../plugins/http-registry.ts").PluginHttpRegistry;
 }
 
 export async function startRemote(
@@ -53,6 +54,7 @@ export async function startRemote(
 			owner: cfg.login,
 			hosts: ["127.0.0.1"],
 			port: cfg.port,
+			...(opts.plugins ? { plugins: opts.plugins } : {}),
 		});
 		await transport.listen();
 		daemonLog(`app (dev, ${cfg.login}) at ${transport.url}`);
@@ -120,6 +122,7 @@ export async function startRemote(
 		tls,
 		publicName: self.dnsName,
 		rpId,
+		...(opts.plugins ? { plugins: opts.plugins } : {}),
 	});
 	transport.onWarn = (line) => daemonLog(`app: ${line}`);
 	await transport.listen();

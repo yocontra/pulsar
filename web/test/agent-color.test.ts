@@ -108,7 +108,7 @@ describe("agentColor, resolveColor, and palette contrast", () => {
 		for (const [theme, src] of Object.entries({
 			light: block(":root {"),
 			"dark (system)": block("@media (prefers-color-scheme: dark)"),
-			"dark (forced)": block(':root[data-theme="dark"] {'),
+			"dark (forced)": block(':where(:root[data-theme="dark"]) {'),
 		})) {
 			const low: string[] = [];
 			for (const c of AGENT_COLORS)

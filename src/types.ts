@@ -54,8 +54,14 @@ type Reach = "push" | "pull";
 
 export type AppStatus =
 	| { state: "off" }
-	| { state: "starting" }
-	| { state: "serving"; url: string; hosts: string[] }
+	| { state: "starting"; mode?: "local" | "remote" }
+	| {
+			state: "serving";
+			url: string;
+			hosts: string[];
+			mode?: "local" | "remote";
+	  }
+	| { state: "error"; error: string; mode: "local" }
 	| {
 			state: "retrying";
 			error: string;

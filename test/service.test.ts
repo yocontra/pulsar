@@ -91,7 +91,7 @@ describe("authorize matrix", () => {
 						: null;
 			if (
 				kind === "agent" &&
-				"transcript.read stop shutdown passkeys.register push.subscribe presence.word sensitive.open scripts.exec agent.yolo remote_mcp.list remote_mcp.create remote_mcp.pair remote_mcp.revoke"
+				"transcript.read stop shutdown passkeys.register push.subscribe presence.word sensitive.open scripts.exec agent.yolo remote_mcp.list remote_mcp.create remote_mcp.pair remote_mcp.revoke plugins.list plugins.enable plugins.disable plugins.ui plugins.reload"
 					.split(" ")
 					.includes(op)
 			)

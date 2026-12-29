@@ -1,6 +1,7 @@
 import {
 	HouseIcon,
 	InboxIcon,
+	PuzzleIcon,
 	SearchIcon,
 	SettingsIcon,
 	SmartphoneIcon,
@@ -15,7 +16,7 @@ import { Btn } from "../ds/ui/kit.tsx";
 import { Skeleton } from "../ds/ui/skeleton.tsx";
 import { baseRoute, openSettings } from "../lib/layer-route.ts";
 import { lazy } from "../lib/lazy.tsx";
-import { pageFor, pageProps, Slot } from "../lib/registry.tsx";
+import { pageFor, pageProps, pluginViews, Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, type Route, route } from "../lib/router.ts";
 import { sessionless } from "../lib/sessionless.ts";
 import { activePaneId, setPaneRoute, splitPanes } from "../lib/splits.ts";
@@ -85,6 +86,10 @@ const SplitWorkspace = lazy<{ renderPane: (r: Route) => React.ReactNode }>(
 	() => import("../features/splits/SplitWorkspace.tsx"),
 );
 
+const PluginViewPane = lazy<{ pluginId: string; viewId: string }>(
+	() => import("../components/PluginViewPane.tsx"),
+);
+
 function MainPaneImpl({ r }: { r: Route }) {
 	switch (r.view) {
 		case "agent":
@@ -118,6 +123,8 @@ function MainPaneImpl({ r }: { r: Route }) {
 			const Page = pageFor(r)?.desktop;
 			return Page ? <Page {...pageProps(r)} /> : <NotFound />;
 		}
+		case "plugin":
+			return <PluginViewPane pluginId={r.pluginId} viewId={r.viewId} />;
 		case "home":
 			return <Home />;
 		// Unknown links, and pages that only the phone has.
@@ -307,6 +314,29 @@ function DesktopImpl() {
 					<Btn cls="d-nav-item" onClick={() => (showPalette.value = true)}>
 						<SearchIcon /> Search <Kbd keys={["mod", "K"]} />
 					</Btn>
+					{pluginViews.list().map((v) => (
+						<Btn
+							key={v.id}
+							cls="d-nav-item"
+							aria-current={
+								main.view === "plugin" &&
+								main.pluginId === v.pluginId &&
+								main.viewId === v.viewId
+									? "page"
+									: undefined
+							}
+							onClick={() =>
+								navigate({
+									view: "plugin",
+									pluginId: v.pluginId,
+									viewId: v.viewId,
+								})
+							}
+						>
+							<PuzzleIcon /> {v.title}
+						</Btn>
+					))}
+					<Slot name="sidebar.nav" mobile={false} />
 				</nav>
 				<div className="d-filter-wrap" ref={filterRef}>
 					<FilterBox />

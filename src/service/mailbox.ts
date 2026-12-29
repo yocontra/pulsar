@@ -68,10 +68,35 @@ function aliasKey(name: string): string {
 const MESSAGE_ID = /^m_[a-z0-9]+$/;
 const SEND_LOG_SWEEP = 1000;
 
+export type BeforeSendHookRunner = (ctx: {
+	kind: "send" | "reply" | "operator" | "room";
+	fromId: string;
+	fromName: string;
+	to: string;
+	body: string;
+	priority: Priority;
+	replyTo: string | null;
+	roomSlug?: string;
+	depth: number;
+}) =>
+	| { action: "allow" }
+	| { action: "modify"; body?: string; priority?: Priority }
+	| { action: "reject"; reason: string }
+	| Promise<
+			| { action: "allow" }
+			| { action: "modify"; body?: string; priority?: Priority }
+			| { action: "reject"; reason: string }
+	  >;
+
+const MAX_BEFORE_SEND_DEPTH = 4;
+const BEFORE_SEND_TIMEOUT_MS = 2000;
+
 export class Mailbox {
 	private readonly d: BusDeps;
 	private sendLog = new Map<string, number[]>();
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
+	private readonly beforeSendHooks = new Set<BeforeSendHookRunner>();
+	private beforeSendDepth = 0;
 	onRead: (agent: Agent, messages: Message[]) => void = () => {};
 	rooms?: RoomService;
 	lanes?: import("./lanes.ts").LanesService;
@@ -80,6 +105,71 @@ export class Mailbox {
 	constructor(d: BusDeps) {
 		this.d = d;
 		this.resolveSubagent = d.resolveSubagent ?? (async () => undefined);
+	}
+
+	addBeforeSendHook(fn: BeforeSendHookRunner): () => void {
+		this.beforeSendHooks.add(fn);
+		return () => {
+			this.beforeSendHooks.delete(fn);
+		};
+	}
+
+	async runBeforeSendHooks(ctx: {
+		kind: "send" | "reply" | "operator" | "room";
+		fromId: string;
+		fromName: string;
+		to: string;
+		body: string;
+		priority: Priority;
+		replyTo: string | null;
+		roomSlug?: string;
+	}): Promise<{ body: string; priority: Priority }> {
+		if (this.beforeSendHooks.size === 0) {
+			return { body: ctx.body, priority: ctx.priority };
+		}
+		if (this.beforeSendDepth >= MAX_BEFORE_SEND_DEPTH) {
+			fail("rate_limited", "message hook re-entry depth exceeded");
+		}
+		this.beforeSendDepth++;
+		let body = ctx.body;
+		let priority = ctx.priority;
+		try {
+			for (const hook of [...this.beforeSendHooks]) {
+				let decision: Awaited<ReturnType<BeforeSendHookRunner>> | undefined;
+				try {
+					decision = await Promise.race([
+						Promise.resolve(
+							hook({
+								...ctx,
+								body,
+								priority,
+								depth: this.beforeSendDepth,
+							}),
+						),
+						new Promise<undefined>((resolve) => {
+							const t = setTimeout(
+								() => resolve(undefined),
+								BEFORE_SEND_TIMEOUT_MS,
+							);
+							t.unref?.();
+						}),
+					]);
+				} catch {
+					continue;
+				}
+				if (!decision || decision.action === "allow") continue;
+				if (decision.action === "reject") {
+					fail("forbidden", decision.reason || "message blocked by plugin");
+				}
+				if (decision.action === "modify") {
+					if (typeof decision.body === "string") body = decision.body;
+					if (decision.priority) priority = normalPriority(decision.priority);
+				}
+			}
+			return { body: this.checkBody(body), priority };
+		} finally {
+			this.beforeSendDepth--;
+		}
 	}
 
 	private checkBody(raw: string): string {
@@ -145,16 +235,16 @@ export class Mailbox {
 				"bad_request",
 				"`to` is required: agent:<name-or-id>, operator, or select:<terms>.",
 			);
-		const body = this.checkBody(input.body);
-		const priority = normalPriority(input.priority);
+		const rawBody = this.checkBody(input.body);
+		const rawPriority = normalPriority(input.priority);
 		if (confirmedId) {
 			const prior = this.d.store.getMessage(confirmedId);
 			if (prior) {
 				if (
 					prior.fromId !== sender.id ||
 					prior.to !== input.to ||
-					prior.body !== body ||
-					prior.priority !== priority ||
+					prior.body !== rawBody ||
+					prior.priority !== rawPriority ||
 					prior.expectReply !== input.expectReply
 				)
 					fail(
@@ -167,6 +257,17 @@ export class Mailbox {
 				};
 			}
 		}
+		const hookRes = await this.runBeforeSendHooks({
+			kind: input.replyTo ? "reply" : "send",
+			fromId: sender.id,
+			fromName: sender.name,
+			to: input.to,
+			body: rawBody,
+			priority: rawPriority,
+			replyTo: input.replyTo,
+		});
+		const body = hookRes.body;
+		const priority = hookRes.priority;
 		const validatedPayload =
 			input.payload !== undefined
 				? this.hitl
@@ -372,7 +473,16 @@ export class Mailbox {
 			);
 		const latest = matching[0];
 		if (input.payload && this.hitl) {
-			const checked = this.checkBody(input.body);
+			const hookRes = await this.runBeforeSendHooks({
+				kind: "operator",
+				fromId: sender.id,
+				fromName: sender.name,
+				to: operatorAddr(),
+				body: this.checkBody(input.body),
+				priority: normalPriority(input.priority),
+				replyTo: latest?.id ?? null,
+			});
+			const checked = hookRes.body;
 			this.checkRate(sender, false);
 			this.recordSend(sender, false);
 			const op = this.d.registry.operator();
@@ -383,7 +493,7 @@ export class Mailbox {
 				fromName: sender.name,
 				to: operatorAddr(),
 				body: checked,
-				priority: normalPriority(input.priority),
+				priority: hookRes.priority,
 				replyTo: latest?.id ?? null,
 				expectReply: true,
 				createdAt: Date.now(),
@@ -529,7 +639,7 @@ export class Mailbox {
 		};
 	}
 
-	private queueDirectReply(
+	private async queueDirectReply(
 		sender: Agent,
 		original: Message,
 		recipient: Agent,
@@ -537,7 +647,16 @@ export class Mailbox {
 		priority: Priority,
 		opts: { to: string; offline: boolean },
 	) {
-		const checked = this.checkBody(body);
+		const hookRes = await this.runBeforeSendHooks({
+			kind: "reply",
+			fromId: sender.id,
+			fromName: sender.name,
+			to: opts.to,
+			body: this.checkBody(body),
+			priority: normalPriority(priority),
+			replyTo: original.id,
+		});
+		const checked = hookRes.body;
 		this.checkRate(sender, false);
 		this.recordSend(sender, false);
 		const message: Message = {
@@ -547,7 +666,7 @@ export class Mailbox {
 			fromName: sender.name,
 			to: opts.to,
 			body: checked,
-			priority: normalPriority(priority),
+			priority: hookRes.priority,
 			replyTo: original.id,
 			expectReply: false,
 			createdAt: Date.now(),

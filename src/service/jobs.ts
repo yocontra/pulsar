@@ -41,7 +41,7 @@ export class Jobs {
 		intervalMs: number,
 		fn: () => unknown,
 		opts: JobOptions = {},
-	) {
+	): () => void {
 		const state: JobState = {
 			name,
 			running: false,
@@ -54,8 +54,9 @@ export class Jobs {
 		const maxMs = opts.maxIntervalMs ?? Math.max(intervalMs * 15, 60_000);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let requested = false;
+		let removed = false;
 		const schedule = (delay: number) => {
-			if (this.stopped) return;
+			if (this.stopped || removed) return;
 			const t = setTimeout(() => {
 				this.timers.delete(t);
 				timer = undefined;
@@ -66,7 +67,7 @@ export class Jobs {
 			this.timers.add(t);
 		};
 		const tick = async () => {
-			if (this.stopped || state.running) return;
+			if (this.stopped || removed || state.running) return;
 			requested = false;
 			state.running = true;
 			const start = performance.now();
@@ -87,7 +88,7 @@ export class Jobs {
 				}
 				await result;
 			} catch (e) {
-				if (!this.stopped)
+				if (!this.stopped && !removed)
 					this.warn(`job ${name} failed: ${(e as Error).message}`);
 			} finally {
 				const ms = performance.now() - start;
@@ -100,11 +101,11 @@ export class Jobs {
 					Math.max(intervalMs, Math.round(ms * BACKOFF_FACTOR)),
 				);
 				if (requested) state.nextMs = 0;
-				schedule(state.nextMs);
+				if (!removed) schedule(state.nextMs);
 			}
 		};
 		this.wakes.set(name, () => {
-			if (requested || this.stopped) return;
+			if (requested || this.stopped || removed) return;
 			requested = true;
 			if (state.running) return;
 			if (timer) {
@@ -116,6 +117,18 @@ export class Jobs {
 		});
 		if (opts.runNow) void tick();
 		else schedule(intervalMs);
+
+		return () => {
+			if (removed) return;
+			removed = true;
+			if (timer) {
+				clearTimeout(timer);
+				this.timers.delete(timer);
+				timer = undefined;
+			}
+			this.wakes.delete(name);
+			this.states.delete(name);
+		};
 	}
 
 	running(): string[] {

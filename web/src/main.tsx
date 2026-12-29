@@ -83,7 +83,16 @@ if (root) {
 		);
 	else {
 		appRoot.render(<App />);
-		void boot();
+		void boot().then(async () => {
+			try {
+				const { hello } = await import("./lib/store.ts");
+				if (hello.value?.sharedAccess) return;
+				const { loadWebPluginExtensions } = await import(
+					"./lib/plugin-runtime.tsx"
+				);
+				await loadWebPluginExtensions();
+			} catch {}
+		});
 	}
 	document.documentElement.setAttribute("data-booted", "");
 }

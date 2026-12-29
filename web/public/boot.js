@@ -353,18 +353,31 @@
 		reload();
 	};
 
+	const isPluginUrl = (url) =>
+		typeof url === "string" &&
+		(url.includes("/api/plugins/") || url.includes("/p/"));
+	const isPluginError = (err) => {
+		const msg = String(err?.message ?? err ?? "");
+		return msg.includes("/api/plugins/") || msg.includes("/p/");
+	};
+
 	// Capture phase: a <script> or <link> load error does not bubble.
 	addEventListener(
 		"error",
 		(e) => {
 			const t = e.target;
 			const lost = (url) => fail({ name: "LoadError", message: url }, [url]);
-			if (t instanceof HTMLScriptElement) return lost(t.src);
+			if (t instanceof HTMLScriptElement) {
+				if (t.hasAttribute("data-pulsar-plugin") || isPluginUrl(t.src)) return;
+				return lost(t.src);
+			}
 			if (
 				t instanceof HTMLLinkElement &&
 				/stylesheet|modulepreload/.test(t.rel)
-			)
+			) {
+				if (t.hasAttribute("data-pulsar-plugin") || isPluginUrl(t.href)) return;
 				return lost(t.href);
+			}
 			// A script error before the app mounts (a top-level module error).
 			if (t === window && !booted()) fail(e.error ?? e.message);
 			else if (t === window) moduleError(e.error ?? e.message);
@@ -375,9 +388,11 @@
 	// It fires for any rejection of the import, errors the app handles
 	// included (a passkey SecurityError, say): only download errors count.
 	addEventListener("vite:preloadError", (e) => {
+		if (isPluginError(e.payload)) return;
 		if (chunkError(e.payload)) fail(e.payload);
 	});
 	addEventListener("unhandledrejection", (e) => {
+		if (isPluginError(e.reason)) return;
 		if (chunkError(e.reason)) fail(e.reason);
 	});
 

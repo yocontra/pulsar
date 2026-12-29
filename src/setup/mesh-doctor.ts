@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { controlLabel } from "../net/control.ts";
 import {
 	BRING_CERT_HINT,
+	isLoopbackAddr,
 	isTailscaleAddr,
 	normalizeAddr,
 	type TailscaleRunner,
@@ -227,10 +228,23 @@ export async function meshChecks(
 		else if (deps.remoteOn) out.bad(`nothing listens on port ${deps.port}`);
 		else note(`nothing listens on port ${deps.port}`);
 	} else {
-		const outside = addrs.filter((a) => !isTailscaleAddr(normalizeAddr(a)));
+		const outside = addrs.filter((a) => {
+			const norm = normalizeAddr(a);
+			if (isTailscaleAddr(norm)) return false;
+			// Local-only `web` plugin legitimately listens on loopback when mesh is off.
+			if (!deps.remoteOn && isLoopbackAddr(norm)) return false;
+			return true;
+		});
 		if (outside.length)
 			out.bad(
 				`port ${deps.port} listens outside Tailscale: ${outside.join(", ")}`,
+			);
+		else if (
+			!deps.remoteOn &&
+			addrs.every((a) => isLoopbackAddr(normalizeAddr(a)))
+		)
+			note(
+				`local web UI listening on loopback (${addrs.join(", ")}:${deps.port})`,
 			);
 		else
 			ok(

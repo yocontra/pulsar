@@ -118,6 +118,11 @@ const SOCKET_LOCAL_OPS = [
 	"remote_mcp.create",
 	"remote_mcp.pair",
 	"remote_mcp.revoke",
+	"plugins.list",
+	"plugins.enable",
+	"plugins.disable",
+	"plugins.ui",
+	"plugins.reload",
 ] as const;
 
 export const OPS = [
@@ -209,6 +214,16 @@ export function authorize(principal: Principal, op: Op, target?: string) {
 		fail("forbidden", "Use an operator terminal");
 	if (op.startsWith("remote_mcp.") && principal.kind !== "terminal")
 		fail("forbidden", "Use an operator terminal");
+	if (
+		(op === "plugins.enable" ||
+			op === "plugins.disable" ||
+			op === "plugins.ui" ||
+			op === "plugins.reload") &&
+		principal.kind !== "terminal"
+	)
+		fail("forbidden", "Use an operator terminal");
+	if (op === "plugins.list" && principal.kind === "agent")
+		fail("forbidden", "agents cannot list daemon plugins");
 	if (op === "hosted" && principal.kind !== "human")
 		fail("forbidden", "only the pool operator can read hosted tasks");
 	if (op === "approve" && principal.kind !== "human")
@@ -278,4 +293,28 @@ export function authorizeForwarded(
 	if (user.kind !== "human")
 		fail("forbidden", "a peer forwards only its user's actions");
 	authorize(user, op, target);
+}
+
+export function authorizePluginRpc(
+	principal: Principal,
+	access: "terminal" | "operator" | "agent" | "any",
+) {
+	if (principal.kind === "peer") {
+		fail("forbidden", "a linked node may not call plugin RPC methods");
+	}
+	if (access === "any") return;
+	if (access === "terminal") {
+		if (principal.kind !== "terminal")
+			fail("forbidden", "Use an operator terminal");
+		return;
+	}
+	if (access === "operator") {
+		if (principal.kind === "terminal") return;
+		if (principal.kind === "human" && principal.verified === true) return;
+		fail("forbidden", "Only the operator may call this plugin method");
+	}
+	// access === "agent"
+	if (principal.kind === "agent" || principal.kind === "terminal") return;
+	if (principal.kind === "human" && principal.verified === true) return;
+	fail("forbidden", "Not authorized for this plugin method");
 }

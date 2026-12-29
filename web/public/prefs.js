@@ -29,6 +29,9 @@
 		);
 	}
 
+	const pluginTheme = get("pulsar.pluginTheme");
+	if (pluginTheme) root.setAttribute("data-plugin-theme", pluginTheme);
+
 	const pref = get("pulsar.appearance");
 	if (pref !== "light" && pref !== "dark") return;
 	root.setAttribute("data-theme", pref);

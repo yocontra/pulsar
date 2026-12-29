@@ -29,10 +29,12 @@ import { applied } from "../../../src/transcripts/edit-pieces.ts";
 import { visibleSystemTitle } from "../../../src/transcripts/system-title.ts";
 import type { SubagentRow, TranscriptEvent } from "../api/types.ts";
 import { observer } from "../base/signals.ts";
+import { PluginMount } from "../components/PluginMount.tsx";
 import { buildItems, type Item, isGap } from "../data/items.ts";
 import { LOCAL_PREFIX, useLocalSend } from "../data/pending.ts";
 import { AgentAvatar, harnessName } from "../ds/ui/agent-avatar.tsx";
 import { splitAttached } from "../lib/attachments.ts";
+import { chatExtensionsVersion, matchChatRenderer } from "../lib/chat-ext.ts";
 import { clock, duration, fullDate, plural } from "../lib/format.ts";
 import { linkPrs } from "../lib/links.ts";
 import { sentHere } from "../lib/sent.ts";
@@ -580,14 +582,27 @@ const MessageView = memo(
 		msgSame(a.m, b.m),
 );
 
+const subscribeChatExt = (fn: () => void) =>
+	chatExtensionsVersion.subscribe(fn);
+const getChatExtVer = () => chatExtensionsVersion.peek();
+
 function TurnParts({ parts, finished }: { parts: Item[]; finished: boolean }) {
-	const { promptAt } = useContext(C);
+	const { promptAt, agent } = useContext(C);
+	useSyncExternalStore(subscribeChatExt, getChatExtVer, getChatExtVer);
 	const rows: ReactNode[] = [];
 	const routine = (p: Item) =>
 		p.t === "tool" &&
 		p.call &&
 		applied(p.call, p.result) &&
 		p.call.tool &&
+		!matchChatRenderer({
+			kind: "tool",
+			toolName: p.result?.tool?.name ?? p.call.tool.name,
+			agent: agent
+				? { id: agent.id, name: agent.name, harness: agent.harness }
+				: null,
+			event: p.call as unknown as Record<string, unknown>,
+		}) &&
 		!["message", "question", "plan", "todo", "task", "advisor"].includes(
 			toolKind(
 				p.call.tool.name,
@@ -709,6 +724,14 @@ function MsgPart({ part }: { part: Extract<Item, { t: "msg" }> }) {
 					<MessageResponse
 						isAnimating={live}
 						caret={live ? "circle" : undefined}
+						applyChatTransforms
+						chatTransformContext={{
+							role: part.ev.role,
+							agent: agent
+								? { id: agent.id, name: agent.name, harness: agent.harness }
+								: null,
+							isStreaming: live,
+						}}
 					>
 						{text}
 					</MessageResponse>
@@ -744,6 +767,7 @@ function ThinkingPart({
 const PartView = memo(
 	function PartView({ part, next }: { part: Item; next?: Item }) {
 		const { variant, agent, promptAt } = useContext(C);
+		useSyncExternalStore(subscribeChatExt, getChatExtVer, getChatExtVer);
 		switch (part.t) {
 			case "msg":
 				return <MsgPart part={part} />;
@@ -753,6 +777,36 @@ const PartView = memo(
 			case "system":
 				return <SystemRow ev={part.ev} />;
 			case "tool": {
+				const toolName = part.result?.tool?.name ?? part.call?.tool?.name;
+				const matchCtx = {
+					kind: "tool" as const,
+					toolName,
+					agent: agent
+						? { id: agent.id, name: agent.name, harness: agent.harness }
+						: null,
+					event: (part.call ?? part.result ?? {}) as unknown as Record<
+						string,
+						unknown
+					>,
+				};
+				const custom = matchChatRenderer(matchCtx);
+				if (custom) {
+					const node = (
+						<PluginMount
+							label={custom.id}
+							mount={custom.mount as never}
+							props={matchCtx}
+						/>
+					);
+					return promptAt && part.call?.tool?.callId === promptAt.callId ? (
+						<>
+							{node}
+							{promptAt.node}
+						</>
+					) : (
+						node
+					);
+				}
 				const recipient = part.call?.relatedChildKey;
 				const card = (
 					<ToolCard

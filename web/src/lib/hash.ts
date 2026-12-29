@@ -21,6 +21,7 @@ export type Route =
 			arg?: string;
 			params?: Record<string, string>;
 	  }
+	| { view: "plugin"; pluginId: string; viewId: string }
 	// A link that names no page. `path` is the hash after "#/", kept as typed.
 	| { view: "notfound"; path: string };
 
@@ -35,6 +36,7 @@ const BUILT_IN = new Set([
 	"changes",
 	"settings",
 	"ask",
+	"p",
 ]);
 const pageNames = new Set<string>();
 const pageListeners = new Set<() => void>();
@@ -44,6 +46,10 @@ export function registerPageName(name: string) {
 		throw new Error(`not a page name: ${name}`);
 	pageNames.add(name);
 	for (const fn of pageListeners) fn();
+}
+
+export function unregisterPageName(name: string) {
+	pageNames.delete(name);
 }
 
 export function onPageName(fn: () => void): () => void {
@@ -113,6 +119,19 @@ export function parseHash(hash: string): Route {
 			const q = params.get("q");
 			return { view: "page", name: "search", ...(q ? { params: { q } } : {}) };
 		}
+		case "p": {
+			const pluginId = parts[1];
+			const viewId = parts[2];
+			if (
+				pluginId &&
+				viewId &&
+				/^[a-z][a-z0-9-]{0,63}$/.test(pluginId) &&
+				/^[a-zA-Z0-9._-]{1,64}$/.test(viewId)
+			) {
+				return { view: "plugin", pluginId, viewId };
+			}
+			return { view: "notfound", path: h.replace(/^\/+/, "") };
+		}
 		default: {
 			const name = parts[0] ?? "";
 			if (!name) return { view: "home" };
@@ -165,6 +184,8 @@ export function hrefFor(r: Route): string {
 			const qs = new URLSearchParams(r.params ?? {}).toString();
 			return `#/${e(r.name)}${r.arg ? `/${e(r.arg)}` : ""}${qs ? `?${qs}` : ""}`;
 		}
+		case "plugin":
+			return `#/p/${e(r.pluginId)}/${e(r.viewId)}`;
 		case "notfound":
 			return `#/${r.path}`;
 	}

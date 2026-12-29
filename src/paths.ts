@@ -35,6 +35,22 @@ export function secretsDir(): string {
 	return join(stateDir(), "secrets");
 }
 
+export function pluginsDir(): string {
+	return join(stateDir(), "plugins");
+}
+
+export function pluginsConfigPath(): string {
+	return join(stateDir(), "plugins.json");
+}
+
+export function pluginDataDir(id: string): string {
+	return join(stateDir(), "plugin-data", id);
+}
+
+export function pluginManifestCachePath(): string {
+	return join(stateDir(), "plugins", "manifest-cache.json");
+}
+
 export const MAX_SOCKET_PATH = 103;
 
 export function socketPath(): string {

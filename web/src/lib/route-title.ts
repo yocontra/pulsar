@@ -1,5 +1,6 @@
 import { sentence } from "./format.ts";
 import type { Route } from "./hash.ts";
+import { findPluginView } from "./registry.tsx";
 import { findAgent } from "./store.ts";
 
 const PAGE_TITLES: Record<string, string> = {
@@ -45,6 +46,11 @@ export function routeTitle(r: Route): string {
 					? "Automations"
 					: "Tasks";
 			return PAGE_TITLES[r.name] ?? sentence(r.name.replace(/-/g, " "));
+		case "plugin":
+			return (
+				findPluginView(r.pluginId, r.viewId)?.title ??
+				sentence(r.viewId.replace(/-/g, " "))
+			);
 		case "notfound":
 			return "Page not found";
 	}

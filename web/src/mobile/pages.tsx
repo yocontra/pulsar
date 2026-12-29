@@ -1,9 +1,15 @@
 import { lazy, PageWait } from "../lib/lazy.tsx";
 import { prefetch } from "../lib/prefetch.ts";
-import { pageFor, pageProps } from "../lib/registry.tsx";
+import {
+	findPluginView,
+	pageFor,
+	pageProps,
+	pluginsReady,
+} from "../lib/registry.tsx";
 import type { Route } from "../lib/router.ts";
 import { withLazyIonCss } from "../mobile-ui/ionCss.ts";
 import { NotFoundPage } from "../mobile-ui/NotFoundPage.tsx";
+import { PageShell } from "../mobile-ui/PageShell.tsx";
 import { TABS } from "../mobile-ui/tabs.ts";
 import Home from "./Home.tsx";
 
@@ -22,6 +28,9 @@ const Settings = page<{ section?: string }>(() => import("./SettingsPage.tsx"));
 const Ids = page<{ ids: string[] }>(() => import("./IdsPage.tsx"));
 const Changes = page<{ id: string; file?: string; cursor?: string }>(
 	() => import("../changes/ChangesPage.tsx"),
+);
+const PluginViewPane = lazy<{ pluginId: string; viewId: string }>(
+	() => import("../components/PluginViewPane.tsx"),
 );
 
 const pages = {
@@ -85,6 +94,23 @@ export function PageFor({ route }: { route: Route }) {
 				</WithLazyIonCss>
 			) : (
 				<NotFoundPage route={route} />
+			);
+		}
+		case "plugin": {
+			const view = findPluginView(route.pluginId, route.viewId);
+			return (
+				<WithLazyIonCss>
+					<PageShell
+						title={
+							view?.title ??
+							(pluginsReady.value === "pending" ? "Loading…" : "Extension")
+						}
+						route={route}
+						large={false}
+					>
+						<PluginViewPane pluginId={route.pluginId} viewId={route.viewId} />
+					</PageShell>
+				</WithLazyIonCss>
 			);
 		}
 		case "notfound":

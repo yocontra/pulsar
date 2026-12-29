@@ -248,6 +248,7 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 	"-v": () => console.log(VERSION),
 	acp: runAcps,
 	storage: async (r) => (await import("./cli/storage.ts")).storage(r),
+	plugin: async (r) => (await import("./cli/plugins.ts")).runPluginCli(r),
 	rooms: runRoomsCommand,
 	room: runRoomCommand,
 	lane: runLaneCommand,
@@ -731,100 +732,24 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "qr": {
-			const {
-				appUrlOrReason,
-				FUNNEL_PRIVATE_RELAY_HINT,
-				MESH_OFF,
-				meshIsOn,
-				readSettings,
-				remoteMcpConfig,
-			} = await import("./net/config.ts");
-			if (!meshIsOn()) {
-				if (!process.stdin.isTTY || !process.stdout.isTTY) fail(MESH_OFF);
-				const { confirm } = await import("./setup/steps.ts");
-				if (!(await confirm("The agent mesh is off. Turn it on now?")))
-					fail("the agent mesh stays off; `pulsar mesh on` turns it on");
-				const { meshOn } = await import("./setup/mesh-cli.ts");
-				process.exitCode = await meshOn({
-					yes: false,
-					confirmed: true,
-					approvals: true,
-					prove: false,
-				});
-				return;
-			}
-			const r = await appUrlOrReason();
-			if ("reason" in r) fail(r.reason);
-			const { terminalQr } = await import("./setup/mesh.ts");
-			console.log(`${await terminalQr(r.url)}\n${style.url(r.url)}`);
-			if (remoteMcpConfig(process.env, readSettings()).enabled) {
-				console.log(style.dim(FUNNEL_PRIVATE_RELAY_HINT));
-			}
+			const { runBuiltinPluginCommand } = await import(
+				"./plugins/cli-dispatch.ts"
+			);
+			process.exitCode = await runBuiltinPluginCommand("qr", rest);
 			return;
 		}
 		case "ui": {
-			const { appUrlOrReason } = await import("./net/config.ts");
-			const r = await appUrlOrReason();
-			if ("reason" in r) fail(r.reason);
-			const { runCommand } = await import("./setup/service.ts");
-			const opener =
-				process.platform === "darwin"
-					? "open"
-					: process.platform === "win32"
-						? "explorer"
-						: "xdg-open";
-			const opened = await runCommand(opener, [r.url]);
-			console.log(
-				opened.ok
-					? `${style.ok("Opened")} ${style.url(r.url)}`
-					: `Open ${style.url(r.url)}`,
+			const { runBuiltinPluginCommand } = await import(
+				"./plugins/cli-dispatch.ts"
 			);
+			process.exitCode = await runBuiltinPluginCommand("ui", rest);
 			return;
 		}
 		case "mesh": {
-			const [verb, ...args] = rest;
-			const mesh = await import("./setup/mesh-cli.ts");
-			switch (verb) {
-				case undefined:
-				case "status": {
-					const client = await runningClient();
-					try {
-						if (client) await sayHello(client);
-						process.exitCode = await mesh.meshStatus(client);
-					} finally {
-						client?.close();
-					}
-					return;
-				}
-				case "on":
-					process.exitCode = await mesh.meshOnCommand(args);
-					return;
-				case "off":
-					process.exitCode = await mesh.meshOffCommand(args);
-					return;
-				case "list":
-				case "allow":
-				case "deny":
-				case "forget":
-				case "owner": {
-					const { poolCommand } = await import("./pool-cli.ts");
-					try {
-						process.exitCode = await withOperatorClient((c) =>
-							poolCommand(c, [verb, ...args]),
-						);
-					} catch (e) {
-						fail((e as Error).message);
-					}
-					return;
-				}
-				case "help":
-				case "--help":
-				case "-h":
-					console.log(mesh.MESH_HELP);
-					return;
-				default:
-					fail(`unknown mesh command "${verb}". Run pulsar mesh help.`);
-			}
+			const { runBuiltinPluginCommand } = await import(
+				"./plugins/cli-dispatch.ts"
+			);
+			process.exitCode = await runBuiltinPluginCommand("mesh", rest);
 			return;
 		}
 		case "wake": {
@@ -1195,8 +1120,17 @@ async function main(argv: string[]) {
 			} else failUsage("guardrails", `unknown guardrails command "${sub}"`);
 			return;
 		}
-		default:
+		default: {
+			const { tryRunThirdPartyCommand } = await import(
+				"./plugins/cli-dispatch.ts"
+			);
+			const res = await tryRunThirdPartyCommand(command, rest);
+			if (res.handled) {
+				process.exitCode = res.code;
+				return;
+			}
 			fail(`unknown command "${command}". Run pulsar --help.`);
+		}
 	}
 }
 

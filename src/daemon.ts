@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { DaemonLock } from "./daemon-lock.ts";
 import { poolConfigPath } from "./federation/config.ts";
 import {
+	envPort,
 	type RemoteConfig,
 	type RemoteMcpConfig,
 	readSettingsAsync,
@@ -13,8 +14,13 @@ export { DaemonLock };
 
 import { daemonLog, flushLog } from "./log.ts";
 import { checkedSocketPath, dbPath, ensureDir, socketPath } from "./paths.ts";
+import { createKernelHost } from "./plugins/host-adapter.ts";
+import { PluginHttpRegistry } from "./plugins/http-registry.ts";
+import { INTERNAL_SERVICE } from "./plugins/internal.ts";
+import { PluginKernel, type PluginKernelOptions } from "./plugins/kernel.ts";
 import { PulsarService, type ServiceOptions } from "./service/index.ts";
 import { Store } from "./store.ts";
+import { defaultAppRetryMs, HttpHost } from "./transport/host.ts";
 import { SocketTransport } from "./transport/socket.ts";
 import type { RemoteApp, RemoteOptions } from "./transport/start.ts";
 import type { Agent, AppStatus } from "./types.ts";
@@ -30,6 +36,10 @@ export interface DaemonOptions {
 	lock?: DaemonLock;
 	remote?: RemoteConfig;
 	remoteMcp?: RemoteMcpConfig;
+	/** Explicitly enable/disable HTTP serving or pick a port (default: enabled when plugins want HTTP). */
+	http?: false | { port?: number };
+	/** Configure the daemon PluginKernel (inline plugins, custom plugins.json path, disabled built-ins). */
+	plugins?: PluginKernelOptions;
 	approvals?: ServiceOptions["approvals"];
 	delivery?: ServiceOptions["delivery"];
 	presence?: ServiceOptions["presence"];
@@ -43,13 +53,16 @@ export interface DaemonOptions {
 }
 
 export function appRetryMs(attempt: number): number {
-	return attempt < 6 ? 5_000 : Math.min(15_000 * 2 ** (attempt - 6), 300_000);
+	return defaultAppRetryMs(attempt);
 }
 
 export class Daemon {
 	readonly store: Store;
 	readonly service: PulsarService;
+	readonly plugins: PluginKernel;
+	readonly pluginHttp: PluginHttpRegistry;
 	private readonly transport: SocketTransport;
+	private httpHost: HttpHost | null = null;
 	private remote: RemoteConfig;
 	private readonly remoteGiven: boolean;
 	private remoteMcp: RemoteMcpConfig;
@@ -57,19 +70,17 @@ export class Daemon {
 	private remoteMcpServer:
 		| import("./transport/remote-mcp.ts").RemoteMcpTransport
 		| null = null;
-	private http: RemoteApp | null = null;
-	private httpStarting: Promise<void> | null = null;
-	private readonly startRemoteFn: NonNullable<DaemonOptions["startRemote"]>;
+	private readonly startRemoteFn: DaemonOptions["startRemote"];
 	private readonly retryMs: (attempt: number) => number;
-	private attempt = 0;
-	private app: AppStatus = { state: "off" };
+	private readonly httpOpt: DaemonOptions["http"];
+	private readonly pluginOpts: PluginKernelOptions;
 	private stopping: Promise<void> | null = null;
 	private readonly lock: DaemonLock;
 	private watch: ReturnType<typeof setInterval> | null = null;
 	private started = false;
+	private coreServiceDispose: (() => void) | null = null;
 	onOrphan: () => void = () => {};
 	private readonly serviceMode: boolean;
-	private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(opts: DaemonOptions = {}) {
 		this.store = new Store(opts.db ?? dbPath());
@@ -91,8 +102,8 @@ export class Daemon {
 				).unref(),
 			...(opts.machine ? { machine: opts.machine } : {}),
 			approvals: {
-				appServed: () => this.http !== null && !this.stopping,
-				appStarting: () => this.appStarting(),
+				appServed: () => this.httpHost?.isRemoteServed() ?? false,
+				appStarting: () => this.httpHost?.isRemoteStarting() ?? false,
 				...opts.approvals,
 			},
 			pool: { mirror: poolConfigPath() },
@@ -112,12 +123,58 @@ export class Daemon {
 		this.remoteGiven = opts.remote !== undefined;
 		this.remoteMcp = opts.remoteMcp ?? { enabled: false, port: 7338 };
 		this.remoteMcpGiven = opts.remoteMcp !== undefined;
+		this.httpOpt = opts.http;
+		this.pluginOpts = opts.plugins ?? {};
 		this.serviceMode = opts.serviceMode ?? false;
-		this.startRemoteFn =
-			opts.startRemote ??
-			(async (service, cfg, o) =>
-				(await import("./transport/start.ts")).startRemote(service, cfg, o));
+		this.startRemoteFn = opts.startRemote;
 		this.retryMs = opts.appRetryMs ?? appRetryMs;
+
+		this.pluginHttp = new PluginHttpRegistry({ events: this.service.events });
+		this.plugins = new PluginKernel(createKernelHost(this.service), {
+			readSettings: readSettingsAsync,
+			...this.pluginOpts,
+			legacyRemoteMode: this.remoteGiven ? this.remote.mode : undefined,
+			onChanged: () => {
+				this.pluginHttp.syncRootUiFromKernel();
+				void this.httpHost?.reconcile();
+				this.pluginOpts.onChanged?.();
+			},
+		});
+		this.pluginHttp.attachKernel(this.plugins, this.service.events);
+
+		// Bridge `plugins.*` management RPCs on PulsarService.
+		this.service.pluginApi = {
+			list: () => this.plugins.list(),
+			enable: async (id) => {
+				const list = await this.plugins.enable(id);
+				await this.httpHost?.reconcile();
+				return list;
+			},
+			disable: async (id) => {
+				const list = await this.plugins.disable(id);
+				await this.httpHost?.reconcile();
+				return list;
+			},
+			setRootUi: async (id) => {
+				const res = await this.plugins.setRootUi(id);
+				this.pluginHttp.setRootUiPreference(res.rootUi);
+				await this.httpHost?.reconcile();
+				return res;
+			},
+			reload: async (id) => {
+				const list = await this.plugins.reload(id);
+				await this.httpHost?.reconcile();
+				return list;
+			},
+			summary: () => ({
+				rootUi: this.pluginHttp.resolveRootUi()?.pluginId ?? null,
+				items: this.plugins.list().map((p) => ({
+					id: p.id,
+					enabled: p.enabled,
+					state: p.status.state,
+				})),
+			}),
+		};
 	}
 
 	async start(): Promise<boolean> {
@@ -157,7 +214,48 @@ export class Daemon {
 		this.watch.unref();
 		this.started = true;
 		this.service.start();
-		if (this.remote.mode !== "off") this.serveApp();
+
+		// Determine HTTP host mode: honor explicit `http: false` and legacy test
+		// callers passing `remote: { mode: "off" }` without `http` / `plugins`.
+		const legacyOffDefault =
+			this.httpOpt === undefined &&
+			this.remoteGiven &&
+			this.remote.mode === "off" &&
+			!this.pluginOpts.inlinePlugins?.length &&
+			!this.pluginOpts.pluginsFile;
+		const httpEnabled = this.httpOpt !== false && !legacyOffDefault;
+		const httpPort =
+			typeof this.httpOpt === "object" && this.httpOpt.port !== undefined
+				? this.httpOpt.port
+				: this.remote.mode !== "off"
+					? this.remote.port
+					: envPort(process.env);
+
+		this.httpHost = new HttpHost({
+			service: this.service,
+			plugins: this.pluginHttp,
+			kernel: this.plugins,
+			enabled: httpEnabled,
+			port: httpPort,
+			...(this.remote.mode === "dev" ? { devRemote: this.remote } : {}),
+			...(this.startRemoteFn
+				? {
+						legacyStartRemote: this.startRemoteFn,
+						legacyRemote: this.remote,
+					}
+				: {}),
+			appRetryMs: this.retryMs,
+		});
+
+		// Provide internal service token so built-in `mesh` consumes it via `ctx.use()`.
+		this.coreServiceDispose = this.plugins.registerHostService(
+			INTERNAL_SERVICE,
+			this.service,
+		);
+		await this.plugins.start();
+		// Fire-and-forget: matches original `serveApp()` so slow/retrying remote
+		// transports (e.g. Tailscale not ready) never block `daemon.start()`.
+		void this.httpHost.start();
 		if (this.remoteMcp.enabled) await this.serveRemoteMcp();
 		return true;
 	}
@@ -187,87 +285,8 @@ export class Daemon {
 		}
 	}
 
-	private appStarting(): boolean {
-		return this.remote.mode !== "off" && !this.http && !this.stopping;
-	}
-
 	appStatus(): AppStatus {
-		return this.app;
-	}
-
-	private serveApp(): void {
-		if (this.stopping || this.remote.mode === "off") return;
-		if (this.http || this.httpStarting) return;
-		if (this.retryTimer) clearTimeout(this.retryTimer);
-		this.retryTimer = null;
-		this.httpStarting = this.tryServe().finally(() => {
-			this.httpStarting = null;
-		});
-	}
-
-	private async tryServe(): Promise<void> {
-		const cfg = this.remote;
-		if (cfg.mode === "off") return;
-		if (this.app.state !== "retrying") this.app = { state: "starting" };
-		try {
-			const http = await this.startRemoteFn(this.service, cfg, {
-				onAddressesChanged: (ips) => void this.listenAgain(ips),
-			});
-			if (this.stopping) {
-				await http.close();
-				return;
-			}
-			if (this.attempt > 0)
-				daemonLog(`app served after ${this.attempt} failed tries`);
-			this.http = http;
-			this.attempt = 0;
-			this.app = {
-				state: "serving",
-				url: http.transport.url,
-				hosts: http.hosts,
-			};
-		} catch (e) {
-			if (this.stopping) return;
-			const delay = this.retryMs(this.attempt);
-			const error = (e as Error).message;
-			const { TailscaleNotReady } = await import("./transport/start.ts");
-			if (this.stopping) return;
-			const since = this.app.state === "retrying" ? this.app.since : Date.now();
-			this.attempt++;
-			this.app = {
-				state: "retrying",
-				error,
-				tailscale: e instanceof TailscaleNotReady,
-				attempt: this.attempt,
-				since,
-				retryAt: Date.now() + delay,
-			};
-			daemonLog(
-				`app not served: ${error} (retrying in ${Math.round(delay / 1000)} s)`,
-			);
-			this.retryTimer = setTimeout(() => {
-				this.retryTimer = null;
-				this.serveApp();
-			}, delay);
-		}
-	}
-
-	private async listenAgain(ips: string[]): Promise<void> {
-		await Promise.resolve();
-		const http = this.http;
-		if (this.stopping || !http || this.httpStarting) return;
-		daemonLog(
-			`app: Tailscale addresses changed (${http.hosts.join(", ")} to ${ips.join(", ")}); listening again`,
-		);
-		this.http = null;
-		this.app = { state: "starting" };
-		this.httpStarting = http
-			.close()
-			.catch((e) => daemonLog(`app: close failed: ${(e as Error).message}`))
-			.finally(() => {
-				this.httpStarting = null;
-				this.serveApp();
-			});
+		return this.httpHost?.appStatus() ?? { state: "off" };
 	}
 
 	stop(opts: { orphaned?: boolean } = {}): Promise<void> {
@@ -277,11 +296,13 @@ export class Daemon {
 
 	private async shutdown(opts: { orphaned?: boolean }) {
 		if (this.watch) clearInterval(this.watch);
-		if (this.retryTimer) clearTimeout(this.retryTimer);
+		await this.plugins.stop();
+		this.coreServiceDispose?.();
+		this.coreServiceDispose = null;
+		this.pluginHttp.detach();
+		await this.httpHost?.close();
+		this.httpHost = null;
 		this.service.stop();
-		await this.httpStarting;
-		await this.http?.close();
-		this.http = null;
 		this.service.onRemoteMcpRevoke = () => {};
 		await this.remoteMcpServer?.close();
 		this.remoteMcpServer = null;
@@ -295,7 +316,9 @@ export class Daemon {
 	}
 
 	idleTooLong(now = Date.now()) {
+		if (this.plugins.hasKeepAlive()) return false;
 		if (this.remote.mode !== "off") return false;
+		if ((this.httpHost?.activeStreamCount ?? 0) > 0) return false;
 		return this.service.idleTooLong(now);
 	}
 

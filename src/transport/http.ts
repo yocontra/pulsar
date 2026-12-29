@@ -36,6 +36,7 @@ import {
 } from "../net/identity.ts";
 import { tailnetRpId } from "../net/tailnet.ts";
 import { installRoot, retainedBuilds } from "../paths.ts";
+import type { PluginHttpRegistry } from "../plugins/http-registry.ts";
 import { fail } from "../rpc.ts";
 import { principalLabel } from "../service/caller.ts";
 import type { PulsarService, RelyingParty } from "../service/index.ts";
@@ -80,6 +81,7 @@ export interface HttpOptions {
 	rpId?: string;
 	extraOrigins?: string[];
 	webRoot?: string | null;
+	plugins?: PluginHttpRegistry;
 	hub?: HubOptions;
 	pulsarNode?: (node: string) => boolean;
 	testing?: {
@@ -123,6 +125,7 @@ export class HttpTransport {
 	readonly hub: EventHub;
 	private readonly service: PulsarService;
 	private readonly opts: HttpOptions;
+	private readonly plugins: PluginHttpRegistry | null;
 	private servers: Server[] = [];
 	fed: FedHandler | null = null;
 	onWarn: (line: string) => void = () => {};
@@ -141,9 +144,12 @@ export class HttpTransport {
 			throw new Error("TLS needs the node's MagicDNS name");
 		this.service = service;
 		this.opts = opts;
+		this.plugins = opts.plugins ?? null;
 		this.webRoot =
 			opts.webRoot === undefined
-				? defaultWebRoot()
+				? opts.plugins
+					? Promise.resolve(null)
+					: defaultWebRoot()
 				: Promise.resolve(opts.webRoot);
 		this.hub = new EventHub(service, opts.hub);
 		this.routes();
@@ -197,6 +203,11 @@ export class HttpTransport {
 			if (this.opts.tls)
 				server.on("secureConnection", (s: Socket) => {
 					s.setKeepAlive(true, 15_000);
+					this.conns.add(s);
+					s.once("close", () => this.conns.delete(s));
+				});
+			else
+				server.on("connection", (s: Socket) => {
 					this.conns.add(s);
 					s.once("close", () => this.conns.delete(s));
 				});
@@ -254,6 +265,7 @@ export class HttpTransport {
 	private closeSensitive?: () => void;
 	async close() {
 		this.closeSensitive?.();
+		this.plugins?.closeAllStreams();
 		this.hub.stop();
 		await Promise.all(
 			this.servers.map(
@@ -348,7 +360,33 @@ export class HttpTransport {
 			allowedHosts: this.allowedHosts,
 			allowedOrigins: this.allowedOrigins,
 			identify: (c) => this.identify(c),
-			getFed: () => this.fed,
+			getFed: () => this.plugins?.getFed() ?? this.fed,
+			pluginAllowTeam: (path) => {
+				if (!this.plugins) return false;
+				const apiMatch = /^\/api\/plugins\/([a-z][a-z0-9-]{0,63})(?:\/|$)/.exec(
+					path,
+				);
+				if (apiMatch) {
+					return (
+						this.plugins.getApi(apiMatch[1]!)?.contribution.allowTeam === true
+					);
+				}
+				const uiMatch = /^\/p\/([a-z][a-z0-9-]{0,63})(?:\/|$)/.exec(path);
+				if (uiMatch) {
+					return (
+						this.plugins.getUi(uiMatch[1]!)?.contribution.allowTeam === true
+					);
+				}
+				return false;
+			},
+			pluginMaxBodyBytes: (path) => {
+				if (!this.plugins) return undefined;
+				const apiMatch = /^\/api\/plugins\/([a-z][a-z0-9-]{0,63})(?:\/|$)/.exec(
+					path,
+				);
+				if (!apiMatch) return undefined;
+				return this.plugins.getApi(apiMatch[1]!)?.contribution.maxBodyBytes;
+			},
 			onWarn: (line) => this.onWarn(line),
 		});
 
@@ -760,7 +798,83 @@ export class HttpTransport {
 		registerAuthPushRoutes(routeCtx);
 		registerAgentRoutes(routeCtx);
 		registerCollabRoutes(routeCtx);
+		api.get("/plugins", (c) =>
+			c.json(
+				this.plugins ? this.plugins.listPublic() : { rootUi: null, items: [] },
+			),
+		);
 		app.route("/api/v1", api);
+
+		// Dynamic plugin API & SSE routes (mounted before `/api/*` 404).
+		app.get("/api/plugins/:id/events", (c) => {
+			if (!this.plugins)
+				return c.json(
+					{ error: { code: "not_found", message: "no such plugin" } },
+					404,
+				);
+			const id = c.req.param("id");
+			if (!this.plugins.getApi(id) && !this.plugins.getUi(id))
+				return c.json(
+					{ error: { code: "not_found", message: `no plugin "${id}"` } },
+					404,
+				);
+			const body = this.plugins.openSse(id, c.req.raw.signal);
+			return new Response(body, {
+				headers: {
+					"Content-Type": "text/event-stream; charset=utf-8",
+					"X-Accel-Buffering": "no",
+					"Cache-Control": "no-store",
+				},
+			});
+		});
+		const handlePluginApi = async (c: Context<Env>) => {
+			if (!this.plugins)
+				return c.json(
+					{ error: { code: "not_found", message: "no such endpoint" } },
+					404,
+				);
+			const id = c.req.param("id")!;
+			const entry = this.plugins.getApi(id);
+			if (!entry)
+				return c.json(
+					{ error: { code: "not_found", message: `no plugin API "${id}"` } },
+					404,
+				);
+			const prefix = `/api/plugins/${id}`;
+			const rawPath = c.req.path;
+			const relPath = rawPath.startsWith(prefix)
+				? rawPath.slice(prefix.length) || "/"
+				: "/";
+			const url = new URL(c.req.url);
+			const strippedUrl = new URL(relPath + url.search, url.origin);
+			const method = c.req.method;
+			const reqInit: RequestInit = {
+				method,
+				headers: c.req.raw.headers,
+				signal: c.req.raw.signal,
+			};
+			if (method !== "GET" && method !== "HEAD") {
+				reqInit.body = await c.req.arrayBuffer();
+			}
+			const pluginReq = new Request(strippedUrl.toString(), reqInit);
+			const session = c.get("session");
+			const res = await entry.contribution.fetch(pluginReq, {
+				pluginId: entry.pluginId,
+				principal: who(c),
+				session: session
+					? { id: session.id, expiresAt: session.expiresAt }
+					: null,
+				path: relPath,
+				params: {},
+			});
+			// Preserve explicit Cache-Control headers set by plugin asset routes.
+			const cc = res.headers.get("Cache-Control");
+			if (cc) c.set("cacheControl", cc);
+			return res;
+		};
+		app.all("/api/plugins/:id", handlePluginApi);
+		app.all("/api/plugins/:id/*", handlePluginApi);
+
 		app.all("/api/*", (c) =>
 			c.json(
 				{ error: { code: "not_found", message: "no such endpoint" } },
@@ -768,12 +882,44 @@ export class HttpTransport {
 			),
 		);
 
+		// Plugin UI mounts (`/p/<id>/...`).
+		app.get("/p/:id", (c) => c.redirect(`/p/${c.req.param("id")}/`, 302));
+		app.get("/p/:id/*", (c) => this.pluginStaticFile(c));
+
+		// Self-unregistering SW when a non-`web` UI owns `/` without its own `/sw.js`.
+		app.get("/sw.js", async (c) => {
+			if (this.plugins) {
+				const root = this.plugins.resolveRootUi();
+				if (root && root.pluginId !== "web") {
+					try {
+						const own = await stat(join(root.contribution.dir, "sw.js"));
+						if (own.isFile()) return this.serveUiEntry(c, root, "/sw.js");
+					} catch {}
+					return c.body(
+						`self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",(e)=>{e.waitUntil((async()=>{const ks=await caches.keys();await Promise.all(ks.map((k)=>caches.delete(k)));await self.registration.unregister();})());});\n`,
+						200,
+						{
+							"Content-Type": "text/javascript; charset=utf-8",
+							"Cache-Control": "no-store",
+						},
+					);
+				}
+			}
+			return this.staticFile(c);
+		});
+
 		app.get("*", (c) => this.staticFile(c));
 	}
 
 	private builtApp: { mtime: number; build: string | undefined } | null = null;
 
 	private async webBuild(): Promise<string | undefined> {
+		if (this.plugins) {
+			const rootUi = this.plugins.resolveRootUi() ?? this.plugins.getUi("web");
+			if (rootUi?.contribution.webBuild) {
+				return rootUi.contribution.webBuild();
+			}
+		}
 		const root = await this.webRoot;
 		if (!root) return undefined;
 		const file = join(root, "index.html");
@@ -816,7 +962,55 @@ export class HttpTransport {
 		return roots;
 	}
 
+	private async pluginStaticFile(c: Context<Env>) {
+		if (!this.plugins) return c.text("plugin UI not found", 404);
+		const id = c.req.param("id")!;
+		const entry = this.plugins.getUi(id);
+		if (!entry) return c.text(`plugin UI "${id}" not found`, 404);
+		const prefix = `/p/${id}`;
+		const relPath = c.req.path.slice(prefix.length) || "/";
+		return this.serveUiEntry(c, entry, relPath);
+	}
+
+	private async serveUiEntry(
+		c: Context<Env>,
+		entry: import("../plugins/http-registry.ts").PluginUiEntry,
+		relPath: string,
+	) {
+		c.set("csp", entry.csp);
+		c.set("frameOptions", "SAMEORIGIN");
+		const ui = entry.contribution;
+		const previous =
+			ui.olderDirs && relPath.startsWith("/_app/") ? await ui.olderDirs() : [];
+		const r = await serveStatic(
+			ui.dir,
+			relPath,
+			{
+				acceptEncoding: c.req.header("accept-encoding"),
+				ifNoneMatch: c.req.header("if-none-match"),
+				accept: c.req.header("accept"),
+				range: c.req.header("range"),
+				spa: ui.spa ?? true,
+				immutablePrefixes: ui.immutablePrefixes,
+			},
+			previous,
+		);
+		if (r.body === null) return c.body(null, 304, r.headers);
+		return c.body(r.body, r.status as 200, r.headers);
+	}
+
 	private async staticFile(c: Context<Env>) {
+		if (this.plugins) {
+			// Keep shared-session teammates on built-in `web` even if another plugin owns `/`.
+			const isTeam = c.get("teamIdentity");
+			const entry = isTeam
+				? this.plugins.getUi("web")
+				: this.plugins.resolveRootUi();
+			if (entry) return this.serveUiEntry(c, entry, c.req.path);
+			const fallbackRoot = await this.webRoot;
+			if (!fallbackRoot)
+				return c.text("no root UI plugin is enabled on this node", 404);
+		}
 		const root = await this.webRoot;
 		if (!root) return c.text("the Pulsar app is not built on this node", 404);
 		const path = c.req.path;
@@ -826,6 +1020,8 @@ export class HttpTransport {
 			{
 				acceptEncoding: c.req.header("accept-encoding"),
 				ifNoneMatch: c.req.header("if-none-match"),
+				accept: c.req.header("accept"),
+				range: c.req.header("range"),
 			},
 			path.startsWith("/_app/") ? await this.olderWebRoots(root) : [],
 		);

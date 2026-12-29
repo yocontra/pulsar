@@ -232,6 +232,14 @@ function SessionViewImpl({
 			{agent?.archived && (
 				<ArchivedSession key={id} agent={agent} mobile={mobile} />
 			)}
+			{agent && (
+				<Slot
+					name="session.footer"
+					agent={agent}
+					mobile={mobile}
+					archived={Boolean(agent.archived)}
+				/>
+			)}
 			{agent && !agent.archived && (
 				<Composer
 					key={agent.id}

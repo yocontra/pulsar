@@ -19,6 +19,21 @@ const MIME: Record<string, string> = {
 	".ttf": "font/ttf",
 	".wasm": "application/wasm",
 	".webp": "image/webp",
+	".glb": "model/gltf-binary",
+	".gltf": "model/gltf+json",
+	".jpg": "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif": "image/gif",
+	".avif": "image/avif",
+	".ktx2": "image/ktx2",
+	".hdr": "application/octet-stream",
+	".mp3": "audio/mpeg",
+	".ogg": "audio/ogg",
+	".wav": "audio/wav",
+	".mp4": "video/mp4",
+	".webm": "video/webm",
+	".bin": "application/octet-stream",
+	".cjs": "text/javascript; charset=utf-8",
 };
 
 export const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -104,6 +119,47 @@ const isBuildAsset = (rel: string) =>
 	extname(rel) !== "" &&
 	!/\.html?$/i.test(rel) &&
 	!rel.slice("/_app/".length).split("/").includes("..");
+
+const DEFAULT_IMMUTABLE_PREFIXES = ["/_app/"] as const;
+
+function isImmutableFile(
+	base: string,
+	file: string,
+	prefixes: readonly string[],
+): boolean {
+	for (const p of prefixes) {
+		const trimmed = p.replace(/^\/+|\/+$/g, "");
+		if (trimmed && file.startsWith(join(base, trimmed) + sep)) return true;
+	}
+	return false;
+}
+
+function parseRange(
+	header: string | undefined,
+	size: number,
+): { start: number; end: number } | "invalid" | null {
+	if (!header) return null;
+	const m = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+	if (!m) return null;
+	const [, rawStart, rawEnd] = m;
+	if (!rawStart && !rawEnd) return "invalid";
+	if (!rawStart) {
+		const suffix = Number(rawEnd);
+		if (!Number.isFinite(suffix) || suffix <= 0) return "invalid";
+		return { start: Math.max(0, size - suffix), end: Math.max(0, size - 1) };
+	}
+	const start = Number(rawStart);
+	const end = rawEnd ? Number(rawEnd) : size - 1;
+	if (
+		!Number.isFinite(start) ||
+		!Number.isFinite(end) ||
+		start < 0 ||
+		start >= size ||
+		end < start
+	)
+		return "invalid";
+	return { start, end: Math.min(end, size - 1) };
+}
 
 type CachedVariant = {
 	etag: string;
@@ -204,10 +260,19 @@ function respondStatic(
 	return { status: 200, headers, body: variant.body };
 }
 
+export interface StaticRequestOptions {
+	acceptEncoding?: string;
+	ifNoneMatch?: string;
+	accept?: string;
+	range?: string;
+	spa?: boolean;
+	immutablePrefixes?: readonly string[];
+}
+
 export async function serveStatic(
 	root: string,
 	path: string,
-	req: { acceptEncoding?: string; ifNoneMatch?: string } = {},
+	req: StaticRequestOptions = {},
 	previous: readonly string[] = [],
 ): Promise<StaticResponse> {
 	let rel: string;
@@ -220,6 +285,53 @@ export async function serveStatic(
 	let base = resolve(root);
 	let file = under(base, rel);
 	if (!file) return text(404, "not found");
+
+	const spa = req.spa !== false;
+	const immutablePrefixes = req.immutablePrefixes ?? DEFAULT_IMMUTABLE_PREFIXES;
+	const wantsHtml = Boolean(req.accept?.includes("text/html"));
+
+	// Handle HTTP Range requests directly without polluting the full-file cache.
+	if (req.range) {
+		let rangeFile: string | null = (await stat(file)) ? file : null;
+		if (!rangeFile && (await stat(join(file, "index.html"))))
+			rangeFile = join(file, "index.html");
+		if (rangeFile) {
+			const st = await stat(rangeFile);
+			if (st) {
+				const r = parseRange(req.range, st.size);
+				if (r === "invalid") {
+					return {
+						status: 416,
+						headers: { "Content-Range": `bytes */${st.size}` },
+						body: "",
+					};
+				}
+				if (r) {
+					const buf = await readFile(rangeFile);
+					const slice = toUint8(buf.subarray(r.start, r.end + 1));
+					return {
+						status: 206,
+						headers: {
+							"Content-Type":
+								MIME[extname(rangeFile).toLowerCase()] ??
+								"application/octet-stream",
+							"Accept-Ranges": "bytes",
+							"Content-Range": `bytes ${r.start}-${r.end}/${st.size}`,
+							"Content-Length": String(slice.byteLength),
+							"Cache-Control": isImmutableFile(
+								base,
+								rangeFile,
+								immutablePrefixes,
+							)
+								? IMMUTABLE
+								: "no-cache",
+						},
+						body: slice,
+					};
+				}
+			}
+		}
+	}
 
 	const cacheKey =
 		previous.length > 0
@@ -270,12 +382,14 @@ export async function serveStatic(
 		if (old) [base, file] = old;
 		else if (await stat(join(file, "index.html")))
 			file = join(file, "index.html");
-		else if (!extname(file)) file = join(base, "index.html");
+		else if (spa && (!extname(file) || wantsHtml))
+			file = join(base, "index.html");
 		else return text(404, "not found");
 	}
 	const src = await stat(file);
 	if (!src) return text(404, "not found");
 
+	const immutable = isImmutableFile(base, file, immutablePrefixes);
 	const variants = new Map<
 		Encoding,
 		NonNullable<Awaited<ReturnType<typeof stat>>>
@@ -288,14 +402,14 @@ export async function serveStatic(
 	const enc = negotiate(req.acceptEncoding, available);
 	const variant = await loadVariant(
 		file,
-		file.startsWith(join(base, "_app") + sep),
+		immutable,
 		enc,
 		enc ? variants.get(enc) : src,
 	);
 	const entry: CachedStatic = {
 		file,
 		mime: MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
-		immutable: file.startsWith(join(base, "_app") + sep),
+		immutable,
 		mtimeMs: src.mtimeMs,
 		ctimeMs: src.ctimeMs,
 		size: src.size,

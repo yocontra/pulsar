@@ -25,6 +25,8 @@ export interface MiddlewareDeps {
 	allowedOrigins: Set<string>;
 	identify: (c: Context<Env>) => Promise<Identity | null>;
 	getFed: () => FedHandler | null;
+	pluginAllowTeam?: (path: string) => boolean;
+	pluginMaxBodyBytes?: (path: string) => number | undefined;
 	onWarn: (line: string) => void;
 }
 
@@ -74,15 +76,20 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 	};
 
 	app.use("*", async (c, next) => {
+		service.touch();
 		await next();
 		const h = c.res.headers;
+		const explicitCsp = c.get("csp");
+		const explicitFrame = c.get("frameOptions");
 		const csp = h.get("Content-Security-Policy");
-		if (!csp?.startsWith("sandbox")) h.set("Content-Security-Policy", CSP);
+		if (explicitCsp) h.set("Content-Security-Policy", explicitCsp);
+		else if (!csp?.startsWith("sandbox")) h.set("Content-Security-Policy", CSP);
 		h.set("X-Content-Type-Options", "nosniff");
 		h.set("Referrer-Policy", "no-referrer");
 		h.set(
 			"X-Frame-Options",
-			csp?.startsWith("sandbox allow-scripts") ? "SAMEORIGIN" : "DENY",
+			explicitFrame ??
+				(csp?.startsWith("sandbox allow-scripts") ? "SAMEORIGIN" : "DENY"),
 		);
 		h.set("Cross-Origin-Opener-Policy", "same-origin");
 		const cacheable = c.get("cacheControl");
@@ -136,8 +143,11 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 			c.req.method === "GET" &&
 			(SHELL_PATHS.has(path) || path.startsWith("/_app/"));
 		const proofPath = c.req.method === "POST" && PROOF_PATHS.has(path);
+		const pluginAllowedTeam =
+			!owner && who.sharedOperator && (deps.pluginAllowTeam?.(path) ?? false);
 		if (
 			!owner &&
+			!pluginAllowedTeam &&
 			!(
 				who.sharedOperator &&
 				(path.startsWith("/api/v1/") || shellPath) &&
@@ -203,7 +213,10 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 					(sameOrigin &&
 						(path === "/api/v1/events" ||
 							path === "/api/v1/qr" ||
-							/^\/api\/v1\/hitl\/[^/]+\/visual$/.test(path))))) ||
+							/^\/api\/v1\/hitl\/[^/]+\/visual$/.test(path) ||
+							/^\/api\/plugins\/[a-z][a-z0-9-]{0,63}\/events$/.test(path) ||
+							/^\/api\/plugins\/[a-z][a-z0-9-]{0,63}\/web(\/|$)/.test(path) ||
+							/^\/api\/plugins\/web\/(themes|assets)(\/|$)/.test(path))))) ||
 			(c.req.method === "POST" && sameOrigin && path === CLIENT_ERRORS);
 		if (c.req.header("x-pulsar") !== "1" && !exempt)
 			return refuse(
@@ -227,11 +240,27 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 				413,
 			),
 	});
-	app.use("/api/*", (c, next) =>
-		c.req.method === "PUT" && ATTACHMENT_PUT.test(c.req.path)
-			? next()
-			: jsonLimit(c, next),
-	);
+	app.use("/api/*", (c, next) => {
+		if (c.req.method === "PUT" && ATTACHMENT_PUT.test(c.req.path))
+			return next();
+		const override = deps.pluginMaxBodyBytes?.(c.req.path);
+		if (override !== undefined) {
+			return bodyLimit({
+				maxSize: override,
+				onError: (ctx) =>
+					ctx.json(
+						{
+							error: {
+								code: "too_large",
+								message: "request body is too large",
+							},
+						},
+						413,
+					),
+			})(c, next);
+		}
+		return jsonLimit(c, next);
+	});
 
 	app.onError((err, c) => {
 		if (!(err instanceof RpcError))

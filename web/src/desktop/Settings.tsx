@@ -18,6 +18,7 @@ import {
 import { Layer } from "../ds/Layer.tsx";
 import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
 import { Btn } from "../ds/ui/kit.tsx";
+import { Select } from "../ds/ui/select.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { plural } from "../lib/format.ts";
 import {
@@ -25,7 +26,12 @@ import {
 	hasCustomBindings,
 	resetAllBindings,
 } from "../lib/keybindings.ts";
-import { shownSettingsSections } from "../lib/registry.tsx";
+import {
+	pluginsReady,
+	pluginThemes,
+	selectedPluginTheme,
+	shownSettingsSections,
+} from "../lib/registry.tsx";
 import { can, hello, showToast } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
@@ -170,7 +176,9 @@ function SettingsImpl({
 		pane.current?.scrollTo(0, 0);
 	}, [active]);
 	// A link to a section this computer does not have opens General.
-	const missing = Boolean(h && wanted && !found);
+	const missing = Boolean(
+		h && wanted && !found && pluginsReady.value === "ready",
+	);
 	useEffect(() => {
 		if (missing) showToast("That settings section is not available here.");
 	}, [missing]);
@@ -314,6 +322,31 @@ function SettingsImpl({
 									onChange={setAppearance}
 								/>
 							</SetRow>
+							{pluginThemes.value.filter((t) => t.mode === "selectable")
+								.length > 0 && (
+								<SetRow
+									label="Plugin theme"
+									help="Apply a theme installed by a Web UI plugin."
+								>
+									<Select
+										aria-label="Plugin theme"
+										value={selectedPluginTheme.value ?? "__none__"}
+										onChange={(e) => {
+											const val = e.target.value;
+											const next = val === "__none__" ? null : val;
+											void import("../lib/plugin-runtime.tsx").then((m) =>
+												m.applyPluginTheme(next),
+											);
+										}}
+										options={[
+											{ value: "__none__", label: "Default" },
+											...pluginThemes.value
+												.filter((t) => t.mode === "selectable")
+												.map((t) => ({ value: t.key, label: t.label })),
+										]}
+									/>
+								</SetRow>
+							)}
 							<SetRow
 								label="Show idle and finished subagents"
 								help="Show idle subagents and those that finished in the last day on this device."

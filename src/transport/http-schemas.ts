@@ -30,6 +30,8 @@ export type Env = {
 		teamIdentity: boolean;
 		session: UserSessionInfo | null;
 		cacheControl?: string;
+		csp?: string;
+		frameOptions?: "DENY" | "SAMEORIGIN";
 	};
 };
 

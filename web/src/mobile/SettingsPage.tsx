@@ -26,7 +26,7 @@ import {
 } from "../ds/index.ts";
 import { Btn } from "../ds/ui/kit.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
-import { shownSettingsSections } from "../lib/registry.tsx";
+import { pluginsReady, shownSettingsSections } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import { branches, can, hello, nodes } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
@@ -211,7 +211,8 @@ function SettingsPageImpl({ section }: { section?: string }) {
 	const subTitle = base && sub ? subPageTitle(base, sub) : null;
 	const selected = pages.find((x) => x.id === base);
 	if (section) {
-		if (h && (!selected || (sub && !subTitle)))
+		if (h && (!selected || (sub && !subTitle))) {
+			if (pluginsReady.value === "pending") return null;
 			return (
 				<PageShell
 					title="Page not found"
@@ -223,6 +224,7 @@ function SettingsPageImpl({ section }: { section?: string }) {
 					<NotFound heading={false} />
 				</PageShell>
 			);
+		}
 		const Comp =
 			base === "voice"
 				? VoiceSettingsPhone

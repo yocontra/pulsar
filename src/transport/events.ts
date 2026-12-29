@@ -303,6 +303,15 @@ export class EventHub {
 		return this.streams.size;
 	}
 
+	/** Connected SSE streams only (excludes retained detached streams). */
+	get activeStreamCount() {
+		let count = 0;
+		for (const s of this.streams.values()) {
+			if (s.conn !== null) count++;
+		}
+		return count;
+	}
+
 	open(
 		login: string,
 		lastEventId: string | null,

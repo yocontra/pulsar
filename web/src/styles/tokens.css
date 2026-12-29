@@ -227,7 +227,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) {
+	:where(:root:not([data-theme="light"])) {
 		--ds-bg: #111218;
 		--ds-bg-sunken: #0e0f14;
 		--ds-surface: #181920;
@@ -374,7 +374,7 @@
 	}
 }
 
-:root[data-theme="dark"] {
+:where(:root[data-theme="dark"]) {
 	color-scheme: dark;
 	--ds-bg: #111218;
 	--ds-bg-sunken: #0e0f14;

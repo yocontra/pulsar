@@ -1,0 +1,350 @@
+import type {
+	PulsarWebApi,
+	WebPluginModule,
+} from "../../../src/web-plugin-sdk.ts";
+import { PluginMount } from "../components/PluginMount.tsx";
+import { registerChatRenderer, registerChatTextTransform } from "./chat-ext.ts";
+import {
+	type PluginThemeEntry,
+	pluginsReady,
+	pluginThemes,
+	pluginViews,
+	registerCommand,
+	registerSettingsSection,
+	registerSlot,
+	type SlotName,
+	selectedPluginTheme,
+	themeVersion,
+} from "./registry.tsx";
+import { navigate, parseHash } from "./router.ts";
+
+interface ExtensionsManifest {
+	themes: Array<{
+		id: string;
+		pluginId: string;
+		label: string;
+		colorScheme?: "light" | "dark";
+		themeColor?: string;
+		mode: "selectable" | "override";
+		cssUrl: string;
+	}>;
+	views: Array<{
+		id: string;
+		pluginId: string;
+		title: string;
+		icon?: string;
+		order?: number;
+		iframeUrl?: string;
+		moduleUrl?: string;
+	}>;
+	scripts: Array<{
+		pluginId: string;
+		entryUrl: string;
+		styleUrls: string[];
+	}>;
+}
+
+const THEME_STORAGE_KEY = "pulsar.pluginTheme";
+let started = false;
+const activeCleanups: Array<() => void> = [];
+const themeLinks = new Map<string, HTMLLinkElement>();
+
+function readSavedTheme(): string | null {
+	try {
+		return localStorage.getItem(THEME_STORAGE_KEY);
+	} catch {
+		return null;
+	}
+}
+
+function saveTheme(key: string | null) {
+	try {
+		if (key) localStorage.setItem(THEME_STORAGE_KEY, key);
+		else localStorage.removeItem(THEME_STORAGE_KEY);
+	} catch {}
+}
+
+export function applyPluginTheme(key: string | null) {
+	selectedPluginTheme.value = key;
+	saveTheme(key);
+	const root = document.documentElement;
+	if (!key) {
+		root.removeAttribute("data-plugin-theme");
+	} else {
+		root.setAttribute("data-plugin-theme", key);
+	}
+	const list = pluginThemes.value;
+	for (const [k, link] of themeLinks) {
+		const info = list.find((t) => t.key === k);
+		const shouldEnable =
+			info?.mode === "override" || (key !== null && k === key);
+		link.disabled = !shouldEnable;
+	}
+	const active = key ? list.find((t) => t.key === key) : undefined;
+	if (active?.themeColor) {
+		for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
+			m.setAttribute("content", active.themeColor);
+		}
+	}
+	themeVersion.value++;
+}
+
+function attachStylesheet(key: string, href: string, enabled: boolean) {
+	let link = themeLinks.get(key);
+	if (!link) {
+		link = document.createElement("link");
+		link.rel = "stylesheet";
+		link.href = href;
+		link.setAttribute("data-pulsar-plugin", key);
+		document.head.appendChild(link);
+		themeLinks.set(key, link);
+	}
+	link.disabled = !enabled;
+}
+
+type MinimalClient = PulsarWebApi["client"];
+
+function createInlineClient(fetchFn: typeof fetch): MinimalClient {
+	const request = (path: string, init: RequestInit = {}) => {
+		const headers = new Headers(init.headers);
+		headers.set("X-Pulsar", "1");
+		if (init.body !== undefined && !headers.has("Content-Type"))
+			headers.set("Content-Type", "application/json");
+		return fetchFn(path, { ...init, headers });
+	};
+	const json = async <T = unknown>(path: string, init: RequestInit = {}) => {
+		const res = await request(path, init);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return (await res.json().catch(() => null)) as T;
+	};
+	const subscribePlugin = (
+		pluginId: string,
+		onEvent: (event: string, data: unknown) => void,
+	) => {
+		const url = `/api/plugins/${encodeURIComponent(pluginId)}/events`;
+		if (typeof EventSource === "undefined") return () => {};
+		const es = new EventSource(url);
+		es.onmessage = (ev) => {
+			let data: unknown = ev.data;
+			try {
+				data = JSON.parse(String(ev.data));
+			} catch {}
+			onEvent("message", data);
+		};
+		return () => es.close();
+	};
+	return {
+		request,
+		json,
+		subscribePlugin,
+	} as unknown as MinimalClient;
+}
+
+function createWebApi(pluginId: string, client: MinimalClient): PulsarWebApi {
+	return {
+		pluginId,
+		client,
+		slots: {
+			register(slotName, entry) {
+				const dispose = registerSlot(slotName as SlotName, {
+					id: `${pluginId}:${entry.id}`,
+					...(entry.order !== undefined ? { order: entry.order } : {}),
+					...(entry.only ? { only: entry.only } : {}),
+					component: (props) => (
+						<PluginMount
+							label={`${pluginId}:${entry.id}`}
+							mount={entry.mount}
+							props={props as unknown as Record<string, unknown>}
+						/>
+					),
+				});
+				return dispose;
+			},
+		},
+		views: {
+			register(view) {
+				return pluginViews.add({
+					id: `${pluginId}:${view.id}`,
+					pluginId,
+					viewId: view.id,
+					title: view.title,
+					icon: view.icon,
+					order: view.order,
+					iframeUrl: view.iframeUrl,
+					mount: view.mount,
+				});
+			},
+		},
+		palette: {
+			register(cmd) {
+				return registerCommand({
+					id: `${pluginId}:${cmd.id}`,
+					label: cmd.label,
+					...(cmd.group ? { group: cmd.group } : {}),
+					...(cmd.keys ? { keys: cmd.keys } : {}),
+					...(cmd.keywords ? { keywords: cmd.keywords } : {}),
+					...(cmd.when ? { when: cmd.when } : {}),
+					run: cmd.run,
+				});
+			},
+		},
+		settings: {
+			register(section) {
+				return registerSettingsSection({
+					id: `x-${pluginId}-${section.id}`,
+					title: section.title,
+					...(section.order !== undefined ? { order: section.order } : {}),
+					...(section.when ? { when: section.when } : {}),
+					desktop: ({ close }) => (
+						<PluginMount
+							label={`${pluginId}:settings:${section.id}`}
+							mount={section.mount}
+							props={{ close }}
+						/>
+					),
+					phone: () => (
+						<PluginMount
+							label={`${pluginId}:settings:${section.id}`}
+							mount={section.mount}
+							props={{}}
+						/>
+					),
+				});
+			},
+		},
+		chat: {
+			registerRenderer(r) {
+				return registerChatRenderer({
+					id: `${pluginId}:${r.id}`,
+					...(r.order !== undefined ? { order: r.order } : {}),
+					match: r.match,
+					mount: r.mount as never,
+				});
+			},
+			registerTextTransform(fn) {
+				return registerChatTextTransform(fn);
+			},
+		},
+		themes: {
+			current: () => selectedPluginTheme.value,
+			list: () => pluginThemes.value,
+			select: (key) => applyPluginTheme(key),
+		},
+		api: {
+			fetch: (path, init) => client.request(path, init),
+			json: (path, init) => client.json(path, init),
+		},
+		events: {
+			subscribePlugin: (pid, onEvent) => client.subscribePlugin(pid, onEvent),
+		},
+		navigate(path) {
+			navigate(parseHash(path.startsWith("#") ? path : `#${path}`));
+		},
+	};
+}
+
+export async function loadWebPluginExtensions(
+	opts: {
+		fetcher?: typeof fetch;
+		importer?: (url: string) => Promise<unknown>;
+	} = {},
+): Promise<void> {
+	if (started) return;
+	started = true;
+	pluginsReady.value = "pending";
+	const client = createInlineClient(
+		opts.fetcher ?? globalThis.fetch.bind(globalThis),
+	);
+	try {
+		const res = await client.request("/api/plugins/web/extensions");
+		if (!res.ok) return;
+		const manifest = (await res.json()) as ExtensionsManifest;
+
+		// 1. Themes
+		const themeEntries: PluginThemeEntry[] = (manifest.themes ?? []).map(
+			(t) => ({
+				key: `${t.pluginId}:${t.id}`,
+				id: t.id,
+				pluginId: t.pluginId,
+				label: t.label,
+				...(t.colorScheme ? { colorScheme: t.colorScheme } : {}),
+				...(t.themeColor ? { themeColor: t.themeColor } : {}),
+				mode: t.mode,
+				cssUrl: t.cssUrl,
+			}),
+		);
+		pluginThemes.value = themeEntries;
+		const saved = readSavedTheme();
+		const activeKey =
+			saved && themeEntries.some((t) => t.key === saved) ? saved : null;
+		for (const t of themeEntries) {
+			attachStylesheet(
+				t.key,
+				t.cssUrl,
+				t.mode === "override" || t.key === activeKey,
+			);
+		}
+		if (activeKey) applyPluginTheme(activeKey);
+
+		// 2. Declarative views (iframeUrl)
+		for (const v of manifest.views ?? []) {
+			if (!v.iframeUrl) continue;
+			const dispose = pluginViews.add({
+				id: `${v.pluginId}:${v.id}`,
+				pluginId: v.pluginId,
+				viewId: v.id,
+				title: v.title,
+				icon: v.icon,
+				order: v.order,
+				iframeUrl: v.iframeUrl,
+			});
+			activeCleanups.push(dispose);
+		}
+
+		// 3. Script modules
+		const importFn =
+			opts.importer ?? ((url: string) => import(/* @vite-ignore */ url));
+		for (const script of manifest.scripts ?? []) {
+			for (const styleUrl of script.styleUrls ?? []) {
+				const link = document.createElement("link");
+				link.rel = "stylesheet";
+				link.href = styleUrl;
+				link.setAttribute("data-pulsar-plugin", script.pluginId);
+				document.head.appendChild(link);
+				activeCleanups.push(() => link.remove());
+			}
+			try {
+				const mod = (await importFn(
+					script.entryUrl,
+				)) as Partial<WebPluginModule>;
+				if (typeof mod?.setup === "function") {
+					const cleanup = await mod.setup(
+						createWebApi(script.pluginId, client),
+					);
+					if (typeof cleanup === "function") activeCleanups.push(cleanup);
+				}
+			} catch (err) {
+				console.warn(`web plugin "${script.pluginId}" failed to load:`, err);
+			}
+		}
+	} catch {
+		// Extensions endpoint absent or offline: stay silent.
+	} finally {
+		pluginsReady.value = "ready";
+	}
+}
+
+/** Test-only reset helper. */
+export function resetWebPluginRuntime() {
+	for (const fn of activeCleanups.splice(0).reverse()) {
+		try {
+			fn();
+		} catch {}
+	}
+	for (const link of themeLinks.values()) link.remove();
+	themeLinks.clear();
+	pluginThemes.value = [];
+	selectedPluginTheme.value = null;
+	started = false;
+	pluginsReady.value = "ready";
+}

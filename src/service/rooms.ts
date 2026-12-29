@@ -408,6 +408,21 @@ export class RoomService {
 		return [...matched.values()];
 	}
 
+	private beforeSendHook?: (ctx: {
+		kind: "send" | "reply" | "operator" | "room";
+		fromId: string;
+		fromName: string;
+		to: string;
+		body: string;
+		priority: Priority;
+		replyTo: string | null;
+		roomSlug?: string;
+	}) => Promise<{ body: string; priority: Priority }>;
+
+	setBeforeSendRunner(fn: NonNullable<RoomService["beforeSendHook"]>): void {
+		this.beforeSendHook = fn;
+	}
+
 	async post(
 		sender: Agent,
 		rawSlug: string,
@@ -419,11 +434,25 @@ export class RoomService {
 		wokenWaiters?: number;
 	}> {
 		const slug = normalizeRoomSlug(rawSlug);
-		const body = input.body.trim();
-		if (!body) fail("bad_request", "`body` is empty");
-		if (body.length > LIMITS.maxBody)
+		const rawBody = input.body.trim();
+		if (!rawBody) fail("bad_request", "`body` is empty");
+		if (rawBody.length > LIMITS.maxBody)
 			fail("too_large", `body is over ${LIMITS.maxBody} characters`);
-		const priority = normalPriority(input.priority ?? "normal");
+		const rawPriority = normalPriority(input.priority ?? "normal");
+		const hookRes = this.beforeSendHook
+			? await this.beforeSendHook({
+					kind: "room",
+					fromId: sender.id,
+					fromName: sender.name,
+					to: roomAddr(slug),
+					body: rawBody,
+					priority: rawPriority,
+					replyTo: input.replyTo ?? null,
+					roomSlug: slug,
+				})
+			: { body: rawBody, priority: rawPriority };
+		const body = hookRes.body;
+		const priority = hookRes.priority;
 
 		let room = this.d.store.getRoom(slug);
 		let created = false;

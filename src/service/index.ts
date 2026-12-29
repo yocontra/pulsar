@@ -89,7 +89,7 @@ import {
 } from "./approvals.ts";
 import { withoutTranscriptText } from "./ask-core.ts";
 import { Attachments } from "./attachments.ts";
-import { authorize, isOp, type Op } from "./authorize.ts";
+import { authorize, authorizePluginRpc, isOp, type Op } from "./authorize.ts";
 import {
 	agentIdOf,
 	type Caller,
@@ -133,7 +133,7 @@ import {
 	splitAddress,
 	splitSubagentId,
 } from "./pool.ts";
-import { PoolAdmin, type PoolVerb } from "./pool-admin.ts";
+import { PoolAdmin } from "./pool-admin.ts";
 import { PoolMembers } from "./pool-members.ts";
 import { PrReviewOps } from "./pr-review.ts";
 import { Presence } from "./presence.ts";
@@ -447,6 +447,24 @@ export class PulsarService {
 	readonly remoteMcpTokens: RemoteMcpTokenStore;
 	readonly remoteMcpOAuth: RemoteMcpOAuthStore;
 	onRemoteMcpRevoke: (tokenId: string) => void = () => {};
+	pluginApi?: {
+		list: () => unknown;
+		enable: (id: string) => Promise<unknown>;
+		disable: (id: string) => Promise<unknown>;
+		setRootUi: (id: string | null) => Promise<unknown>;
+		reload: (id?: string) => Promise<unknown>;
+		summary?: () => unknown;
+	};
+	private readonly pluginRpcs = new Map<
+		string,
+		{
+			access: "terminal" | "operator" | "agent" | "any";
+			handler: (
+				params: Record<string, unknown>,
+				ctx: { principal: Principal; signal: AbortSignal; caller?: Caller },
+			) => unknown | Promise<unknown>;
+		}
+	>();
 	readonly diagnostics: { local: LocalDiagnosticsRunner };
 	readonly clientErrors = new ClientErrors();
 	private readonly usageOpts: ServiceOptions["usage"];
@@ -565,6 +583,9 @@ export class PulsarService {
 		});
 		this.mailbox.hitl = this.hitl;
 		this.rooms = new RoomService(busDeps);
+		this.rooms.setBeforeSendRunner((ctx) =>
+			this.mailbox.runBeforeSendHooks(ctx),
+		);
 		this.mailbox.rooms = this.rooms;
 		this.lanes = this.createLanes();
 		this.mailbox.lanes = this.lanes;
@@ -2482,11 +2503,39 @@ export class PulsarService {
 		return this.store.unreadCount(agent.id, conversationScope(agent));
 	}
 
+	registerPluginRpc(
+		method: string,
+		access: "terminal" | "operator" | "agent" | "any",
+		handler: (
+			params: Record<string, unknown>,
+			ctx: { principal: Principal; signal: AbortSignal; caller?: Caller },
+		) => unknown | Promise<unknown>,
+	): () => void {
+		if (isOp(method) && method !== "pool.list" && method !== "pool.change") {
+			throw new Error(`plugin RPC cannot override core method "${method}"`);
+		}
+		this.pluginRpcs.set(method, { access, handler });
+		return () => {
+			if (this.pluginRpcs.get(method)?.handler === handler) {
+				this.pluginRpcs.delete(method);
+			}
+		};
+	}
+
 	async handle(
 		caller: Caller,
 		method: string,
 		p: Record<string, unknown>,
 	): Promise<unknown> {
+		const pluginRpc = this.pluginRpcs.get(method);
+		if (pluginRpc) {
+			authorizePluginRpc(caller.principal, pluginRpc.access);
+			return await pluginRpc.handler(p, {
+				principal: caller.principal,
+				signal: caller.closed,
+				caller,
+			});
+		}
 		if (!isOp(method) || method === "hello")
 			fail("unknown_method", `unknown method ${method}`);
 		this.authorize(
@@ -2772,6 +2821,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			exec: execStats(),
 			jobs: s.jobs.stats(),
 			...(registry.pool ? { pool: registry.pool.machines() } : {}),
+			...(s.pluginApi?.summary ? { plugins: s.pluginApi.summary() } : {}),
 			oldHookSessions: s.approvals.oldHookSessions(),
 			clientErrors: s.clientErrors.summary(),
 		};
@@ -3088,14 +3138,28 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 	"passkeys.list": (s, c) => ({
 		passkeys: s.approvals.listPasskeys(c.principal),
 	}),
-	"pool.list": (s, c) => s.poolAdmin.list(c.principal),
-	"pool.change": (s, c, p) =>
-		s.poolAdmin.change(
-			c,
-			String(p.verb ?? "") as PoolVerb,
-			String(p.target ?? ""),
-			Number(p.pid) || undefined,
-		),
+	"plugins.list": (s) => {
+		if (!s.pluginApi) return { plugins: [] };
+		return { plugins: s.pluginApi.list() };
+	},
+	"plugins.enable": async (s, _c, p) => {
+		if (!s.pluginApi) fail("unsupported", "plugin host is not active");
+		return { plugins: await s.pluginApi.enable(String(p.id ?? "")) };
+	},
+	"plugins.disable": async (s, _c, p) => {
+		if (!s.pluginApi) fail("unsupported", "plugin host is not active");
+		return { plugins: await s.pluginApi.disable(String(p.id ?? "")) };
+	},
+	"plugins.ui": async (s, _c, p) => {
+		if (!s.pluginApi) fail("unsupported", "plugin host is not active");
+		const target = p.id === null || p.id === "none" ? null : String(p.id ?? "");
+		return await s.pluginApi.setRootUi(target);
+	},
+	"plugins.reload": async (s, _c, p) => {
+		if (!s.pluginApi) fail("unsupported", "plugin host is not active");
+		const id = typeof p.id === "string" && p.id ? p.id : undefined;
+		return { plugins: await s.pluginApi.reload(id) };
+	},
 	"passkeys.remove": async (s, c, p) => ({
 		removed: await s.removePasskey(
 			c,

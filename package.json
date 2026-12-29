@@ -36,6 +36,18 @@
 			"types": "./dist/types/sdk.d.ts",
 			"import": "./dist/sdk.js"
 		},
+		"./plugin": {
+			"types": "./dist/types/plugin-sdk.d.ts",
+			"import": "./dist/plugin-sdk.js"
+		},
+		"./web-plugin": {
+			"types": "./dist/types-web/web-plugin-sdk.d.ts",
+			"import": "./dist/web-plugin-sdk.js"
+		},
+		"./browser": {
+			"types": "./dist/types-web/browser-sdk.d.ts",
+			"import": "./dist/browser-sdk.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [

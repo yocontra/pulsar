@@ -8,6 +8,8 @@ const CACHE = join(ROOT, ".cache", "tsrs");
 mkdirSync(CACHE, { recursive: true });
 const PROJECTS = [
 	"tsconfig.json",
+	"tsconfig.sdk.json",
+	"tsconfig.web-sdk.json",
 	"test/tsconfig.json",
 	"web/tsconfig.json",
 	"web/tsconfig.node.json",

@@ -1448,6 +1448,7 @@ const recentItems = (limit: number) => ({
 });
 
 app.get("/hello", (c) => c.json(buildMockHello(c.req.raw)));
+app.get("/plugins", (c) => c.json({ rootUi: "web", items: [] }));
 app.get("/bootstrap", (c) =>
 	c.json({
 		hello: buildMockHello(c.req.raw),
@@ -2581,6 +2582,17 @@ const server = Bun.serve({
 			res = await app.fetch(req);
 			if (!res.headers.has("Cache-Control") || res.status !== 200)
 				res.headers.set("Cache-Control", "no-store");
+		} else if (url.pathname === "/api/plugins/web/extensions") {
+			res = new Response(
+				JSON.stringify({ themes: [], views: [], scripts: [] }),
+				{
+					status: 200,
+					headers: {
+						"Content-Type": "application/json",
+						"Cache-Control": "no-store",
+					},
+				},
+			);
 		} else {
 			res = await staticFile(req, url);
 		}
