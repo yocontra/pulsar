@@ -8,7 +8,7 @@ import {
 	realpath,
 	stat,
 } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { insideRepo } from "../changes/read.ts";
 import { runGit } from "../git-write.ts";
 import type {
@@ -228,15 +228,18 @@ export class Files {
 		if (!reveal && (looksSecret(rel) || looksSecret(file)))
 			return { ...out, kind: "sensitive" };
 		const head = await readHead(file, Math.min(size, TEXT_MAX));
-		const image = viewerMediaType(head);
-		if (image)
-			return size > IMAGE_MAX
-				? { ...out, kind: "too_large" }
+		const media = viewerMediaType(head, rel);
+		if (media) {
+			const kind = mediaKind(media);
+			const limit = mediaLimit(kind);
+			return size > limit
+				? { ...out, kind: "too_large", mediaType: media }
 				: {
 						...out,
-						kind: image === "application/pdf" ? "pdf" : "image",
-						mediaType: image,
+						kind,
+						mediaType: media,
 					};
+		}
 		if (head.subarray(0, 8000).includes(0)) return { ...out, kind: "binary" };
 		const truncated = size > TEXT_MAX;
 		let text: string;
@@ -307,11 +310,62 @@ export class Files {
 		}
 		const opened = await this.openFile(agent, path);
 		if (!opened.ok) fail("not_found", "no such file");
-		if (opened.size > IMAGE_MAX) fail("too_large", "the file is over 10 MB");
+		if (opened.size > PDF_MAX) fail("too_large", "the file is too large");
 		const data = await readHead(opened.file, opened.size);
-		const mediaType = viewerMediaType(data);
+		const mediaType = viewerMediaType(data, opened.rel);
 		if (!mediaType) fail("unsupported_media", "unsupported preview format");
+		if (opened.size > mediaLimit(mediaKind(mediaType)))
+			fail("too_large", "the file is too large");
 		return { mediaType, data };
+	}
+
+	async media(
+		agentId: string,
+		path: string,
+		as?: Principal,
+		opts: { download?: boolean } = {},
+	): Promise<
+		| {
+				kind: "local";
+				file: string;
+				size: number;
+				mediaType: string;
+				name: string;
+		  }
+		| { kind: "buffer"; data: Buffer; mediaType: string; name: string }
+	> {
+		const agent = await this.lookup(agentId);
+		if (!agent) {
+			if (this.remote && splitAddress(agentId)) {
+				const remote = await this.remote.image(agentId, path, as);
+				return {
+					kind: "buffer",
+					data: remote.data,
+					mediaType: remote.mediaType,
+					name: basename(path) || "file",
+				};
+			}
+			fail("not_found", `no agent ${agentId}`);
+		}
+		const opened = await this.openFile(agent, path);
+		if (!opened.ok) fail("not_found", "no such file");
+		if (looksSecret(opened.rel) || looksSecret(opened.file))
+			fail("forbidden", "Downloading secret files is disabled.");
+		const head = await readHead(opened.file, Math.min(opened.size, 64 * 1024));
+		const detected = viewerMediaType(head, opened.rel);
+		if (!detected && !opts.download)
+			fail("unsupported_media", "unsupported preview format");
+		const mediaType = detected ?? "application/octet-stream";
+		const max = opts.download ? MEDIA_MAX : mediaLimit(mediaKind(mediaType));
+		if (opened.size > max)
+			fail("too_large", `the file is over ${Math.round(max / 1024 / 1024)} MB`);
+		return {
+			kind: "local",
+			file: opened.file,
+			size: opened.size,
+			mediaType,
+			name: basename(opened.rel) || "file",
+		};
 	}
 
 	private async openFile(
@@ -425,6 +479,8 @@ export function looksSecret(path: string): boolean {
 export const TREE_MAX = 2000;
 export const TEXT_MAX = 1024 * 1024;
 export const IMAGE_MAX = 10 * 1024 * 1024;
+export const PDF_MAX = 32 * 1024 * 1024;
+export const MEDIA_MAX = 100 * 1024 * 1024;
 
 const ALLOWED_WRITE_KEYS = new Set([
 	"path",
@@ -579,10 +635,107 @@ function scoreWord(path: string, w: string): number | null {
 	return Math.max(1, 20 - gaps * 0.5);
 }
 
-function viewerMediaType(data: Buffer) {
-	return /^%PDF-(?:1\.[0-7]|2\.0)\s/.test(
-		data.subarray(0, 10).toString("latin1"),
+type PreviewKind = "image" | "video" | "audio" | "pdf";
+
+function mediaKind(mediaType: string): PreviewKind {
+	if (mediaType === "application/pdf") return "pdf";
+	if (mediaType.startsWith("video/")) return "video";
+	if (mediaType.startsWith("audio/")) return "audio";
+	return "image";
+}
+
+function mediaLimit(kind: PreviewKind): number {
+	if (kind === "pdf") return PDF_MAX;
+	if (kind === "video" || kind === "audio") return MEDIA_MAX;
+	return IMAGE_MAX;
+}
+
+function extOf(relPath: string): string {
+	const name = (relPath.split(/[/\\]/).pop() ?? "").toLowerCase();
+	const dot = name.lastIndexOf(".");
+	return dot >= 0 ? name.slice(dot + 1) : "";
+}
+
+function hasFtyp(data: Buffer): boolean {
+	return data.length >= 12 && data.subarray(4, 8).toString("latin1") === "ftyp";
+}
+
+export function viewerMediaType(data: Buffer, relPath = ""): string | null {
+	if (/^%PDF-(?:1\.[0-7]|2\.0)\s/.test(data.subarray(0, 10).toString("latin1")))
+		return "application/pdf";
+	const img = sniffImage(data);
+	if (img) return img;
+	const ext = extOf(relPath);
+	// Additional images
+	if (hasFtyp(data)) {
+		const brand = data.subarray(8, 12).toString("latin1");
+		if (brand === "avif" || brand === "avis" || ext === "avif")
+			return "image/avif";
+		if (ext === "m4a" || brand === "M4A ") return "audio/mp4";
+		if (ext === "mov" || brand === "qt  ") return "video/quicktime";
+		if (
+			ext === "mp4" ||
+			ext === "m4v" ||
+			/^isom|iso2|mp41|mp42|avc1/.test(brand)
+		)
+			return "video/mp4";
+	}
+	if (data.length >= 2 && data[0] === 0x42 && data[1] === 0x4d && ext === "bmp")
+		return "image/bmp";
+	if (
+		data.length >= 4 &&
+		data[0] === 0 &&
+		data[1] === 0 &&
+		data[2] === 1 &&
+		data[3] === 0 &&
+		ext === "ico"
 	)
-		? "application/pdf"
-		: sniffImage(data);
+		return "image/x-icon";
+	if (ext === "svg") {
+		const head = data.subarray(0, 1024).toString("utf8").trimStart();
+		if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(head))
+			return "image/svg+xml";
+	}
+	// WebM (EBML header)
+	if (
+		data.length >= 4 &&
+		data[0] === 0x1a &&
+		data[1] === 0x45 &&
+		data[2] === 0xdf &&
+		data[3] === 0xa3 &&
+		ext === "webm"
+	)
+		return "video/webm";
+	// Ogg container
+	if (data.length >= 4 && data.subarray(0, 4).toString("latin1") === "OggS") {
+		if (ext === "ogv") return "video/ogg";
+		if (ext === "ogg" || ext === "opus" || ext === "oga") return "audio/ogg";
+	}
+	// WAV
+	if (
+		data.length >= 12 &&
+		data.subarray(0, 4).toString("latin1") === "RIFF" &&
+		data.subarray(8, 12).toString("latin1") === "WAVE"
+	)
+		return "audio/wav";
+	// FLAC
+	if (data.length >= 4 && data.subarray(0, 4).toString("latin1") === "fLaC")
+		return "audio/flac";
+	// MP3 (ID3 tag or MPEG sync frame)
+	if (
+		ext === "mp3" &&
+		data.length >= 3 &&
+		(data.subarray(0, 3).toString("latin1") === "ID3" ||
+			(data[0] === 0xff && (data[1]! & 0xe0) === 0xe0))
+	)
+		return "audio/mpeg";
+	// AAC (ADTS sync word)
+	if (
+		ext === "aac" &&
+		data.length >= 2 &&
+		data[0] === 0xff &&
+		(data[1]! & 0xf6) === 0xf0
+	)
+		return "audio/aac";
+	return null;
 }

@@ -15,7 +15,7 @@ let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let service: PulsarService;
 let repo: string;
 let agentId: string;
-const api = (path: string) => rig.api(path);
+const api = (path: string, init?: RequestInit) => rig.api(path, init);
 const agentWith = (cwd: string | null, sessionId: string) =>
 	rig.seedAgent({ cwd, sessionId }).id;
 
@@ -101,7 +101,7 @@ test("content reads text/binary/PDF/PNG, blocks .git/escapes, guards secrets & c
 		(await read("bin.dat")).kind,
 		(await read("logo.svg")).kind,
 		(await read("big.log")).truncated,
-	]).toEqual(["binary", "text", true]);
+	]).toEqual(["binary", "image", true]);
 
 	const pdfData = "%PDF-1.7\n%fixture\n";
 	writeFileSync(join(repo, "report.pdf"), pdfData);
@@ -115,13 +115,45 @@ test("content reads text/binary/PDF/PNG, blocks .git/escapes, guards secrets & c
 		rawImg.headers.get("x-content-type-options"),
 		rawImg.headers.get("content-security-policy")?.includes("sandbox"),
 	]).toEqual([200, "image/png", "nosniff", true]);
+	const rawSvg = await api(
+		`/agents/${encodeURIComponent(agentId)}/files/content?path=logo.svg&raw=1`,
+	);
+	expect([
+		rawSvg.status,
+		rawSvg.headers.get("content-type"),
+		rawSvg.headers.get("x-content-type-options"),
+		rawSvg.headers.get("content-security-policy")?.includes("sandbox"),
+	]).toEqual([200, "image/svg+xml", "nosniff", true]);
 	expect(
 		(
 			await api(
-				`/agents/${encodeURIComponent(agentId)}/files/content?path=logo.svg&raw=1`,
+				`/agents/${encodeURIComponent(agentId)}/files/content?path=bin.dat&raw=1`,
 			)
 		).status,
 	).toBe(415);
+	const rawDl = await api(
+		`/agents/${encodeURIComponent(agentId)}/files/content?path=bin.dat&raw=1&download=1`,
+	);
+	expect([
+		rawDl.status,
+		rawDl.headers.get("content-disposition"),
+		rawDl.headers.get("x-content-type-options"),
+	]).toEqual([200, 'attachment; filename="bin.dat"', "nosniff"]);
+	const rangeRes = await api(
+		`/agents/${encodeURIComponent(agentId)}/files/content?path=report.pdf&raw=1`,
+		{ headers: { Range: "bytes=0-4" } },
+	);
+	expect([
+		rangeRes.status,
+		rangeRes.headers.get("accept-ranges"),
+		rangeRes.headers.get("content-range"),
+		await rangeRes.text(),
+	]).toEqual([206, "bytes", `bytes 0-4/${pdfData.length}`, "%PDF-"]);
+	const badRange = await api(
+		`/agents/${encodeURIComponent(agentId)}/files/content?path=report.pdf&raw=1`,
+		{ headers: { Range: "bytes=999-1000" } },
+	);
+	expect(badRange.status).toBe(416);
 
 	const outside = tmpFolder();
 	writeFileSync(join(outside, "id_rsa"), "secret");

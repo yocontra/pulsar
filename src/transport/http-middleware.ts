@@ -213,6 +213,8 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 					(sameOrigin &&
 						(path === "/api/v1/events" ||
 							path === "/api/v1/qr" ||
+							(c.req.query("raw") === "1" &&
+								/^\/api\/v1\/agents\/[^/]+\/files\/content$/.test(path)) ||
 							/^\/api\/v1\/hitl\/[^/]+\/visual$/.test(path) ||
 							/^\/api\/plugins\/[a-z][a-z0-9-]{0,63}\/events$/.test(path) ||
 							/^\/api\/plugins\/[a-z][a-z0-9-]{0,63}\/web(\/|$)/.test(path) ||

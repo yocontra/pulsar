@@ -2,12 +2,22 @@ import { useQuery } from "@tanstack/react-query";
 import {
 	ChevronRightIcon,
 	CopyIcon,
+	DownloadIcon,
+	ExternalLinkIcon,
+	FileArchiveIcon,
+	FileCodeIcon,
 	FileDiffIcon,
 	FileIcon,
+	FileJsonIcon,
+	FileSpreadsheetIcon,
+	FileTextIcon,
+	FilmIcon,
 	FolderIcon,
+	ImageIcon,
 	LockIcon,
+	MusicIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { FileContent, FileEntry, FileTree } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
@@ -30,7 +40,7 @@ import type { PageProps } from "../../lib/registry.tsx";
 import { backBy, navigate, stack } from "../../lib/router.ts";
 import { findAgent } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import { DocumentCard } from "../../session/media.tsx";
+import { DocumentCard, Lightbox } from "../../session/media.tsx";
 import { useGitStatus } from "../git/run.ts";
 import { FileReader } from "./FileReader.tsx";
 import { moveFileFocus } from "./file-keys.ts";
@@ -42,6 +52,46 @@ import {
 	typeLabel,
 } from "./folder-rows.ts";
 import "./files.css";
+
+const CsvTablePreview = lazy(() =>
+	import("./rich-preview.tsx").then((m) => ({ default: m.CsvTablePreview })),
+);
+const MarkdownFilePreview = lazy(() =>
+	import("./rich-preview.tsx").then((m) => ({
+		default: m.MarkdownFilePreview,
+	})),
+);
+const JsonFilePreview = lazy(() =>
+	import("./rich-preview.tsx").then((m) => ({ default: m.JsonFilePreview })),
+);
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
+const VIDEO_EXT = /\.(mp4|m4v|mov|webm|ogv)$/i;
+const AUDIO_EXT = /\.(mp3|wav|ogg|opus|oga|m4a|flac|aac)$/i;
+const CODE_EXT =
+	/\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go|rb|java|kt|swift|c|cpp|h|hpp|cs|php|sh|bash|zsh|sql|html?|css|scss|less|astro|vue|svelte|ya?ml|toml|xml)$/i;
+const ARCHIVE_EXT = /\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/i;
+const DOC_EXT = /\.(pdf|md|mdx|txt|rtf|docx?)$/i;
+const SHEET_EXT = /\.(csv|tsv)$/i;
+const JSON_EXT = /\.jsonc?$/i;
+
+function richKindOf(path: string): "md" | "csv" | "tsv" | "json" | null {
+	const lower = path.toLowerCase();
+	if (/\.(md|mdx)$/.test(lower)) return "md";
+	if (lower.endsWith(".csv")) return "csv";
+	if (lower.endsWith(".tsv")) return "tsv";
+	if (lower.endsWith(".json")) return "json";
+	return null;
+}
+
+function isValidJson(text: string): boolean {
+	try {
+		JSON.parse(text);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 const POLL_MS = 30_000;
 
@@ -476,27 +526,134 @@ export const SecretMark = ({ e }: { e: FileEntry }) =>
 		</span>
 	) : null;
 
-export const EntryIcon = ({ e }: { e: FileEntry }) =>
-	e.kind === "dir" ? (
-		<FolderIcon aria-hidden="true" className="fv-icon is-dir" />
-	) : (
-		<FileIcon aria-hidden="true" className="fv-icon" />
+export const EntryIcon = ({ e }: { e: FileEntry }) => {
+	if (e.kind === "dir")
+		return <FolderIcon aria-hidden="true" className="fv-icon is-dir" />;
+	const n = e.name;
+	if (IMAGE_EXT.test(n))
+		return <ImageIcon aria-hidden="true" className="fv-icon" />;
+	if (VIDEO_EXT.test(n))
+		return <FilmIcon aria-hidden="true" className="fv-icon" />;
+	if (AUDIO_EXT.test(n))
+		return <MusicIcon aria-hidden="true" className="fv-icon" />;
+	if (SHEET_EXT.test(n))
+		return <FileSpreadsheetIcon aria-hidden="true" className="fv-icon" />;
+	if (JSON_EXT.test(n))
+		return <FileJsonIcon aria-hidden="true" className="fv-icon" />;
+	if (ARCHIVE_EXT.test(n))
+		return <FileArchiveIcon aria-hidden="true" className="fv-icon" />;
+	if (DOC_EXT.test(n))
+		return <FileTextIcon aria-hidden="true" className="fv-icon" />;
+	if (CODE_EXT.test(n))
+		return <FileCodeIcon aria-hidden="true" className="fv-icon" />;
+	return <FileIcon aria-hidden="true" className="fv-icon" />;
+};
+
+function DownloadBar({
+	agentId,
+	path,
+	mediaType,
+	size,
+	showOpen = false,
+}: {
+	agentId: string;
+	path: string;
+	mediaType?: string;
+	size?: number;
+	showOpen?: boolean;
+}) {
+	const downloadUrl = api.fileRawUrl(agentId, path, true);
+	const rawUrl = api.fileRawUrl(agentId, path, false);
+	const label = [mediaType, size !== undefined ? formatBytes(size) : null]
+		.filter(Boolean)
+		.join(" · ");
+	return (
+		<div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[length:var(--ds-text-footnote)] text-[var(--ds-text-3)]">
+			<span className="min-w-0 truncate">{label || nameOf(path)}</span>
+			<div className="flex items-center gap-1.5">
+				{showOpen && (
+					<a
+						className="ds-btn is-sm ds-focus-ring inline-flex items-center gap-1.5 no-underline"
+						href={rawUrl}
+						target="_blank"
+						rel="noopener"
+					>
+						<ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+						Open
+					</a>
+				)}
+				<a
+					className="ds-btn is-sm ds-focus-ring inline-flex items-center gap-1.5 no-underline"
+					href={downloadUrl}
+					download={nameOf(path)}
+				>
+					<DownloadIcon className="size-3.5" aria-hidden="true" />
+					Download
+				</a>
+			</div>
+		</div>
 	);
+}
+
+function AssetCard({
+	agentId,
+	path,
+	size,
+	mediaType,
+	note,
+}: {
+	agentId: string;
+	path: string;
+	size?: number;
+	mediaType?: string;
+	note: string;
+}) {
+	return (
+		<div className="mx-auto my-4 flex max-w-md flex-col items-center gap-3 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] px-6 py-6 text-center shadow-[var(--ds-shadow-xs)]">
+			<span className="inline-flex size-12 items-center justify-center rounded-full bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]">
+				<EntryIcon e={{ name: nameOf(path), path, kind: "file" }} />
+			</span>
+			<div className="min-w-0 max-w-full">
+				<p className="m-0 truncate font-semibold text-[var(--ds-text)]">
+					{nameOf(path)}
+				</p>
+				<p className="m-0 mt-1 text-[length:var(--ds-text-footnote)] text-[var(--ds-text-3)]">
+					{note}
+					{mediaType ? ` · ${mediaType}` : ""}
+					{size !== undefined ? ` · ${formatBytes(size)}` : ""}
+				</p>
+			</div>
+			<a
+				className="ds-btn is-primary ds-focus-ring inline-flex items-center gap-1.5 no-underline"
+				href={api.fileRawUrl(agentId, path, true)}
+				download={nameOf(path)}
+			>
+				<DownloadIcon className="size-4" aria-hidden="true" />
+				Download
+			</a>
+		</div>
+	);
+}
 
 function MediaView({
 	agentId,
 	path,
-	pdf,
+	kind,
+	mediaType,
 	size,
 }: {
 	agentId: string;
 	path: string;
-	pdf: boolean;
+	kind: "image" | "video" | "audio" | "pdf";
+	mediaType?: string;
 	size?: number;
 }) {
 	const [src, setSrc] = useState<string | null>(null);
 	const [failed, setFailed] = useState(false);
+	const [lightbox, setLightbox] = useState(false);
+	const stream = kind === "video" || kind === "audio";
 	useEffect(() => {
+		if (stream) return;
 		setSrc(null);
 		setFailed(false);
 		const ac = new AbortController();
@@ -506,9 +663,11 @@ function MediaView({
 			.then((b) => {
 				if (ac.signal.aborted) return;
 				if (
-					pdf
+					kind === "pdf"
 						? b.type !== "application/pdf"
-						: !/^image\/(png|jpeg|gif|webp)$/.test(b.type)
+						: !/^image\/(png|jpeg|gif|webp|avif|bmp|x-icon|svg\+xml)$/.test(
+								b.type,
+							)
 				)
 					throw new Error("File type changed");
 				url = URL.createObjectURL(b);
@@ -521,28 +680,209 @@ function MediaView({
 			ac.abort();
 			if (url) URL.revokeObjectURL(url);
 		};
-	}, [agentId, path, pdf]);
+	}, [agentId, path, kind, stream]);
+
+	if (kind === "video") {
+		const url = api.fileRawUrl(agentId, path, false);
+		return (
+			<div className="mx-auto max-w-4xl py-2">
+				<div className="overflow-hidden rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-black shadow-[var(--ds-shadow-sm)]">
+					{/* biome-ignore lint/a11y/useMediaCaption: workspace preview has no caption track */}
+					<video
+						controls
+						playsInline
+						preload="metadata"
+						src={url}
+						className="block max-h-[72dvh] w-full bg-black"
+					/>
+				</div>
+				<DownloadBar
+					agentId={agentId}
+					path={path}
+					mediaType={mediaType}
+					size={size}
+					showOpen
+				/>
+			</div>
+		);
+	}
+	if (kind === "audio") {
+		const url = api.fileRawUrl(agentId, path, false);
+		return (
+			<div className="mx-auto my-4 max-w-lg rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-5 shadow-[var(--ds-shadow-xs)]">
+				<div className="mb-3 flex items-center gap-3">
+					<span className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-[var(--ds-primary-soft,var(--ds-surface-2))] text-[var(--ds-link,var(--ds-primary))]">
+						<MusicIcon className="size-5" aria-hidden="true" />
+					</span>
+					<div className="min-w-0">
+						<p className="m-0 truncate font-semibold text-[var(--ds-text)]">
+							{nameOf(path)}
+						</p>
+						<p className="m-0 text-[length:var(--ds-text-footnote)] text-[var(--ds-text-3)]">
+							{[mediaType, size !== undefined ? formatBytes(size) : null]
+								.filter(Boolean)
+								.join(" · ")}
+						</p>
+					</div>
+				</div>
+				{/* biome-ignore lint/a11y/useMediaCaption: workspace preview has no caption track */}
+				<audio controls preload="metadata" src={url} className="w-full" />
+				<DownloadBar agentId={agentId} path={path} showOpen />
+			</div>
+		);
+	}
 	if (failed) return <ErrorState what="load this preview" />;
 	if (!src) return <ContentSkeleton layout="preview" label="Loading preview" />;
-	if (pdf)
+	if (kind === "pdf")
 		return (
-			<DocumentCard
-				doc={{
-					id: path,
-					name: nameOf(path),
-					mediaType: "application/pdf",
-					url: src,
-					bytes: size,
-				}}
-			/>
+			<div className="py-2">
+				<DocumentCard
+					doc={{
+						id: path,
+						name: nameOf(path),
+						mediaType: "application/pdf",
+						url: src,
+						bytes: size,
+					}}
+				/>
+				<DownloadBar
+					agentId={agentId}
+					path={path}
+					mediaType="application/pdf"
+					size={size}
+				/>
+			</div>
 		);
 	return (
-		<div className="flex justify-center py-3">
-			<img
-				src={src}
-				alt={nameOf(path)}
-				className="max-w-full h-auto rounded-md border border-[var(--ds-border)] bg-[var(--ds-surface)]"
+		<div className="mx-auto max-w-4xl py-2">
+			<div className="flex justify-center rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-2">
+				<button
+					type="button"
+					className="inline-block max-w-full cursor-zoom-in border-0 bg-transparent p-0 ds-focus-ring"
+					aria-label={`Open ${nameOf(path)} full size`}
+					onClick={() => setLightbox(true)}
+				>
+					<img
+						src={src}
+						alt={nameOf(path)}
+						className="block max-h-[72dvh] max-w-full h-auto rounded-[var(--ds-radius-sm)]"
+					/>
+				</button>
+			</div>
+			<DownloadBar
+				agentId={agentId}
+				path={path}
+				mediaType={mediaType}
+				size={size}
+				showOpen
 			/>
+			{lightbox && (
+				<Lightbox images={[src]} onClose={() => setLightbox(false)} />
+			)}
+		</div>
+	);
+}
+
+function RichTextBody({
+	agentId,
+	path,
+	text,
+	size,
+	line,
+	hash,
+	truncated,
+	cwd,
+}: {
+	agentId: string;
+	path: string;
+	text: string;
+	size: number;
+	line?: number;
+	hash?: string;
+	truncated?: boolean;
+	cwd?: string | null;
+}) {
+	const rich = richKindOf(path);
+	const canPreview =
+		rich === "md" ||
+		rich === "csv" ||
+		rich === "tsv" ||
+		(rich === "json" && isValidJson(text));
+	const [mode, setMode] = useState<"preview" | "source">(() =>
+		line
+			? "source"
+			: rich === "md" || rich === "csv" || rich === "tsv"
+				? "preview"
+				: "source",
+	);
+	useEffect(() => {
+		setMode(
+			line
+				? "source"
+				: rich === "md" || rich === "csv" || rich === "tsv"
+					? "preview"
+					: "source",
+		);
+	}, [path, line, rich]);
+	const showPreview = canPreview && mode === "preview";
+	return (
+		<div className="fv-text [&_.ds-code-line.fv-hl]:bg-[var(--ds-surface-active)]">
+			{canPreview && (
+				<div
+					className="mb-2.5 flex items-center gap-1"
+					role="tablist"
+					aria-label="File view"
+				>
+					{(["preview", "source"] as const).map((m) => (
+						<button
+							key={m}
+							type="button"
+							role="tab"
+							aria-selected={mode === m}
+							className={`ds-btn is-sm ds-focus-ring${mode === m ? " is-primary" : ""}`}
+							onClick={() => setMode(m)}
+						>
+							{m === "preview"
+								? rich === "csv" || rich === "tsv"
+									? "Table"
+									: "Preview"
+								: "Source"}
+						</button>
+					))}
+				</div>
+			)}
+			{truncated && (
+				<p className="ds-muted pb-2 m-0" role="status">
+					Showing the first 1 MB of {formatBytes(size)}.
+				</p>
+			)}
+			{showPreview ? (
+				<Suspense
+					fallback={<ContentSkeleton layout="code" label="Loading preview" />}
+				>
+					{rich === "md" ? (
+						<MarkdownFilePreview text={text} agentId={agentId} cwd={cwd} />
+					) : rich === "csv" || rich === "tsv" ? (
+						<CsvTablePreview
+							text={text}
+							delimiter={rich === "tsv" ? "\t" : ","}
+						/>
+					) : (
+						<JsonFilePreview text={text} />
+					)}
+				</Suspense>
+			) : (
+				<FileReader
+					key={`${agentId}:${path}`}
+					agentId={agentId}
+					path={path}
+					text={text}
+					size={size}
+					line={line}
+					hash={hash}
+					truncated={truncated}
+				/>
+			)}
 		</div>
 	);
 }
@@ -574,18 +914,32 @@ export function FileBody({
 	if (!content.available)
 		return <EmptyState text={unavailableText(content.reason)} />;
 	const size = formatBytes(content.size ?? 0);
-	if (content.kind === "image" || content.kind === "pdf")
+	if (
+		content.kind === "image" ||
+		content.kind === "video" ||
+		content.kind === "audio" ||
+		content.kind === "pdf"
+	)
 		return (
 			<MediaView
 				key={path}
 				agentId={agentId}
 				path={path}
-				pdf={content.kind === "pdf"}
+				kind={content.kind}
+				mediaType={content.mediaType}
 				size={content.size}
 			/>
 		);
 	if (content.kind === "binary")
-		return <EmptyState text={`Cannot show binary file (${size}).`} />;
+		return (
+			<AssetCard
+				agentId={agentId}
+				path={path}
+				size={content.size}
+				mediaType={content.mediaType}
+				note="Binary file"
+			/>
+		);
 	if (content.kind === "sensitive" && secret) return secret(onReveal);
 	if (content.kind === "sensitive")
 		return (
@@ -605,25 +959,26 @@ export function FileBody({
 			</div>
 		);
 	if (content.kind === "too_large")
-		return <EmptyState text={`This image is too large to show (${size}).`} />;
-	return (
-		<div className="fv-text [&_.ds-code-line.fv-hl]:bg-[var(--ds-surface-active)]">
-			{content.truncated && (
-				<p className="ds-muted pb-2 m-0" role="status">
-					Showing the first 1 MB of {size}.
-				</p>
-			)}
-			<FileReader
-				key={`${agentId}:${path}`}
+		return (
+			<AssetCard
 				agentId={agentId}
 				path={path}
-				text={content.text ?? ""}
-				size={content.size ?? 0}
-				line={line}
-				hash={content.hash}
-				truncated={content.truncated}
+				size={content.size}
+				mediaType={content.mediaType}
+				note={`Too large to preview (${size})`}
 			/>
-		</div>
+		);
+	return (
+		<RichTextBody
+			agentId={agentId}
+			path={path}
+			text={content.text ?? ""}
+			size={content.size ?? 0}
+			line={line}
+			hash={content.hash}
+			truncated={content.truncated}
+			cwd={findAgent(agentId.split("/sub:")[0] ?? agentId)?.cwd}
+		/>
 	);
 }
 

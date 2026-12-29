@@ -39,6 +39,27 @@ export function fileLine(href: string): number | undefined {
 	return line && Number.isSafeInteger(line) ? line : undefined;
 }
 
+const KNOWN_FILE_EXT =
+	/\.(?:ts|tsx|js|jsx|mjs|cjs|json|jsonc|md|mdx|css|scss|html?|svg|png|jpe?g|gif|webp|avif|bmp|ico|mp4|m4v|mov|webm|ogv|mp3|wav|ogg|opus|m4a|flac|aac|pdf|csv|tsv|ya?ml|toml|xml|sql|py|rs|go|rb|java|kt|swift|c|cpp|h|hpp|sh|txt|log)$/i;
+
+export function parseInlineFileRef(
+	raw: string,
+): { path: string; line?: number } | null {
+	const text = raw.trim();
+	if (!text || text.length > 260) return null;
+	if (/[\s"'`<>|;&$*?{}()[\]]/.test(text)) return null;
+	if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return null;
+	const lineMatch = /^(.*?)(?::([1-9]\d*)(?::\d+)?|#L([1-9]\d*))$/i.exec(text);
+	const path = (lineMatch ? lineMatch[1]! : text).replace(/[.,;:]+$/, "");
+	if (!path || path.includes("..")) return null;
+	const looksLikePath = path.includes("/")
+		? !path.startsWith("//") && KNOWN_FILE_EXT.test(path)
+		: KNOWN_FILE_EXT.test(path);
+	if (!looksLikePath) return null;
+	const num = lineMatch ? Number(lineMatch[2] ?? lineMatch[3]) : NaN;
+	return Number.isSafeInteger(num) && num > 0 ? { path, line: num } : { path };
+}
+
 export function resolvePath(path: string, cwd: string | null | undefined) {
 	if (path.startsWith("/") || path.startsWith("~") || !cwd) return path;
 	const parts = cwd.replace(/\/+$/, "").split("/");

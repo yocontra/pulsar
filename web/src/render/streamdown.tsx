@@ -1,6 +1,8 @@
 import {
 	type ComponentProps,
+	createContext,
 	type ReactNode,
+	useContext,
 	useEffect,
 	useMemo,
 	useState,
@@ -17,9 +19,18 @@ import {
 import { API_HEADER } from "../api/types.ts";
 import { heldMedia, mediaSaver, savedMedia } from "../data/saved.ts";
 import "streamdown/styles.css";
+import { insideFolder } from "../lib/file-links.ts";
 import { CodeBlock } from "./CodeBlock.tsx";
 import { dollarGuard } from "./dollars.ts";
-import { FileRef, fileLine, filePath, isFileHref } from "./file-ref.tsx";
+import {
+	FileRef,
+	FileRefAgent,
+	fileLine,
+	filePath,
+	isFileHref,
+	parseInlineFileRef,
+	resolvePath,
+} from "./file-ref.tsx";
 
 const origin =
 	typeof location === "undefined" ? "http://localhost" : location.origin;
@@ -522,8 +533,50 @@ function MarkdownImage({
 	);
 }
 
+function InlineCodeRef({
+	className,
+	children,
+	node,
+	...props
+}: ComponentProps<"code"> & {
+	node?: { properties?: Record<string, unknown> };
+}) {
+	const agent = useContext(FileRefAgent);
+	const inPre = useContext(InPreContext);
+	const text = typeof children === "string" ? children : null;
+	const parsed =
+		!inPre &&
+		agent?.id &&
+		agent.cwd &&
+		text &&
+		!className?.includes("language-")
+			? parseInlineFileRef(text)
+			: null;
+	const inside =
+		parsed && agent?.cwd
+			? insideFolder(resolvePath(parsed.path, agent.cwd), agent.cwd)
+			: null;
+	if (parsed && inside !== null) {
+		return (
+			<FileRef path={parsed.path} line={parsed.line}>
+				<code {...props} className={className}>
+					{children}
+				</code>
+			</FileRef>
+		);
+	}
+	return (
+		<code {...props} className={className}>
+			{children}
+		</code>
+	);
+}
+
+const InPreContext = createContext(false);
+
 export const components: StreamdownProps["components"] = {
 	img: MarkdownImage,
+	code: InlineCodeRef,
 	// Streamdown's text-primary utility outranks the .ds-conv a rule, and the
 	// primary fill fails AA as text on the dark theme.
 	a: ({ className, ...props }) => (
@@ -555,7 +608,11 @@ export const components: StreamdownProps["components"] = {
 				);
 			}
 		}
-		return <defaultComponents.pre {...props} />;
+		return (
+			<InPreContext.Provider value={true}>
+				<defaultComponents.pre {...props} />
+			</InPreContext.Provider>
+		);
 	},
 	...({
 		"file-ref": ({

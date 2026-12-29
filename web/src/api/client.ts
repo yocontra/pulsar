@@ -626,6 +626,11 @@ export const api = {
 			),
 			{ signal },
 		),
+	fileRawUrl: (agentId: string, path: string, download = false) =>
+		`${API_BASE}${ap(
+			agentId,
+			`/files/content${query({ path, raw: 1, download: download ? 1 : null })}`,
+		)}`,
 	fileImage: async (agentId: string, path: string, signal?: AbortSignal) => {
 		const res = await fetch(
 			`${API_BASE}${ap(agentId, `/files/content${query({ path, raw: 1 })}`)}`,

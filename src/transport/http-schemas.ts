@@ -167,6 +167,7 @@ export const Q = {
 	fileContent: z.object({
 		path: s(4096, 1),
 		raw: z.enum(["1"]).optional(),
+		download: z.enum(["1"]).optional(),
 		reveal: z.enum(["1"]).optional(),
 	}),
 	receipts: z.object({

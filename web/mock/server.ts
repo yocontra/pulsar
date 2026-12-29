@@ -63,7 +63,7 @@ import {
 	OMP_BLOCKS,
 } from "./data.ts";
 import { diagnosticsList, machineDiagnostics } from "./diagnostics.ts";
-import { mockContent, mockImage, mockTree } from "./files.ts";
+import { mockContent, mockRaw, mockTree } from "./files.ts";
 import { mockHitl, mountFlightDeckRoutes } from "./flightdeck.ts";
 import {
 	GitMockError,
@@ -1760,12 +1760,21 @@ app.get("/agents/:id/files/content", (c) => {
 	const path = c.req.query("path");
 	if (!path) throw badRequest("path: required");
 	if (c.req.query("raw") === "1") {
-		const image = mockImage(path);
-		if (!image) throw err(415, "unsupported_media", "the file is not an image");
-		return new Response(image as Uint8Array<ArrayBuffer>, {
+		const download = c.req.query("download") === "1";
+		const raw = mockRaw(path, download);
+		if (!raw)
+			throw err(415, "unsupported_media", "the file is not a media file");
+		const safeName = (path.split("/").pop() ?? "file").replace(
+			/["\\\r\n]/g,
+			"_",
+		);
+		return new Response(raw.data as Uint8Array<ArrayBuffer>, {
 			headers: {
-				"Content-Type": "image/png",
-				"Content-Disposition": "inline",
+				"Content-Type": raw.mediaType,
+				"Content-Disposition": download
+					? `attachment; filename="${safeName}"`
+					: "inline",
+				"Accept-Ranges": "bytes",
 				"X-Content-Type-Options": "nosniff",
 				"Content-Security-Policy": "sandbox; default-src 'none'",
 			},

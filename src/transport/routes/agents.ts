@@ -1,3 +1,5 @@
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { z } from "zod";
 import { fail } from "../../rpc.ts";
 import { ATTACH_LIMITS } from "../../service/attachments.ts";
@@ -140,10 +142,90 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 			return c.json(
 				await service.files.read(id, q.path, who(c), q.reveal === "1"),
 			);
-		return inlineImageResponse(
-			c,
-			await service.files.image(id, q.path, who(c)),
-		);
+		const download = q.download === "1";
+		const res = await service.files.media(id, q.path, who(c), { download });
+		const safeName = res.name.replace(/["\\\r\n]/g, "_");
+		const disposition = download
+			? `attachment; filename="${safeName}"`
+			: "inline";
+		if (res.kind === "buffer") {
+			if (!download)
+				return inlineImageResponse(c, {
+					data: res.data,
+					mediaType: res.mediaType,
+				});
+			return c.body(new Uint8Array(res.data), 200, {
+				"Content-Type": res.mediaType,
+				"Content-Disposition": disposition,
+				"X-Content-Type-Options": "nosniff",
+				"Content-Security-Policy": "sandbox; default-src 'none'",
+			});
+		}
+		const baseHeaders: Record<string, string> = {
+			"Content-Type": res.mediaType,
+			"Content-Disposition": disposition,
+			"Accept-Ranges": "bytes",
+			"X-Content-Type-Options": "nosniff",
+			"Content-Security-Policy": "sandbox; default-src 'none'",
+		};
+		const range = c.req.header("range");
+		if (range && res.size > 0 && !download) {
+			const m = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+			if (!m || (!m[1] && !m[2])) {
+				return c.body(null, 416, {
+					"Content-Range": `bytes */${res.size}`,
+					"Accept-Ranges": "bytes",
+				});
+			}
+			let start: number;
+			let end: number;
+			if (!m[1]) {
+				const suffix = Number(m[2]);
+				if (!Number.isSafeInteger(suffix) || suffix <= 0)
+					return c.body(null, 416, {
+						"Content-Range": `bytes */${res.size}`,
+						"Accept-Ranges": "bytes",
+					});
+				start = Math.max(0, res.size - suffix);
+				end = res.size - 1;
+			} else {
+				start = Number(m[1]);
+				end = m[2] ? Math.min(Number(m[2]), res.size - 1) : res.size - 1;
+			}
+			if (
+				!Number.isSafeInteger(start) ||
+				!Number.isSafeInteger(end) ||
+				start < 0 ||
+				start > end ||
+				start >= res.size
+			) {
+				return c.body(null, 416, {
+					"Content-Range": `bytes */${res.size}`,
+					"Accept-Ranges": "bytes",
+				});
+			}
+			const stream = Readable.toWeb(
+				createReadStream(res.file, { start, end }),
+			) as unknown as ReadableStream<Uint8Array>;
+			return new Response(stream, {
+				status: 206,
+				headers: {
+					...baseHeaders,
+					"Content-Range": `bytes ${start}-${end}/${res.size}`,
+					"Content-Length": String(end - start + 1),
+				},
+			});
+		}
+		const stream = Readable.toWeb(
+			createReadStream(res.file),
+		) as unknown as ReadableStream<Uint8Array>;
+		return new Response(stream, {
+			status: 200,
+			headers: {
+				...baseHeaders,
+				"Content-Length": String(res.size),
+			},
+		});
 	});
 	actingPost(ctx, "/agents/:id/files/write", "files.write", {
 		target: (c) => ({ agent: c.req.param("id") }),

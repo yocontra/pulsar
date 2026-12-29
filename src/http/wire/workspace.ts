@@ -461,7 +461,15 @@ export interface FileContent {
 	path: string;
 	available: boolean;
 	reason?: string;
-	kind?: "text" | "image" | "pdf" | "binary" | "too_large" | "sensitive";
+	kind?:
+		| "text"
+		| "image"
+		| "video"
+		| "audio"
+		| "pdf"
+		| "binary"
+		| "too_large"
+		| "sensitive";
 	size?: number;
 	text?: string;
 	hash?: string;
