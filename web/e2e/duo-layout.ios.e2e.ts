@@ -208,11 +208,15 @@ test("the sidebar and the conversation keep their place when the keyboard closes
 	await openAgent(page, request, "status=idle machine=edge-19");
 	const list = page.locator(".p-workspace-list");
 	const top = () => list.evaluate((el) => el.scrollTop);
-	await list.evaluate((el) => {
-		el.scrollTop = 300;
-		el.setAttribute("data-e2e-same", "");
-	});
-	await expect.poll(top).toBe(300);
+	await expect
+		.poll(() =>
+			list.evaluate((el) => {
+				el.scrollTop = 300;
+				return el.scrollTop;
+			}),
+		)
+		.toBe(300);
+	await list.evaluate((el) => el.setAttribute("data-e2e-same", ""));
 	const fromEnd = () =>
 		page
 			.locator(".p-agent .ds-scroller > div")
@@ -229,4 +233,73 @@ test("the sidebar and the conversation keep their place when the keyboard closes
 	await expect(list).toHaveAttribute("data-e2e-same", "");
 	expect(await top()).toBe(300);
 	await expect.poll(fromEnd).toBeLessThan(2);
+});
+
+test("closed Duo Inbox Updates uses full width below the clock rail", async ({
+	page,
+}) => {
+	await page.addInitScript(() =>
+		addEventListener("DOMContentLoaded", () =>
+			document.documentElement.style.setProperty("--sar", "84px"),
+		),
+	);
+	await page.setViewportSize(VIEWPORTS.duoCover);
+	await page.goto("/#/needs");
+	await page.getByRole("tab", { name: /Updates/i }).tap();
+	const card = page.locator(".p-needs .cu-list").first();
+	await expect(card).toBeVisible();
+	const full = VIEWPORTS.duoCover.width - 36;
+	await expect
+		.poll(async () => {
+			const b = await card.boundingBox();
+			return b ? b.x + b.width : 0;
+		})
+		.toBeGreaterThan(full);
+});
+
+test("unfolding Duo from closed Home keeps workspace and pages clickable", async ({
+	page,
+}) => {
+	await page.setViewportSize(VIEWPORTS.duoCover);
+	await page.goto("/#/");
+	const searchBtn = page.locator(".p-home-search-btn");
+	await expect(searchBtn).toBeVisible();
+	const sb = (await searchBtn.boundingBox())!;
+	expect(sb.width).toBeGreaterThanOrEqual(44);
+	expect(sb.height).toBeGreaterThanOrEqual(44);
+	await page.setViewportSize(DUO);
+	await expect(page.locator(".p-workspace")).toBeVisible();
+	await page.locator('[data-testid="tab-needs"]').tap();
+	await expect(page).toHaveURL(/#\/needs/);
+	await page.locator('[data-testid="tab-settings"]').tap();
+	await expect(page).toHaveURL(/#\/settings/);
+	await page.locator('[data-testid="tab-agents"]').tap();
+	await expect(page).toHaveURL(/#\/$/);
+});
+
+test("agent top nav bar buttons are >= 44px and clear the title", async ({
+	page,
+	request,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await openAgent(page, request, "name=apparish-auth");
+	const backBtn = page.locator(".p-agent-header ion-button.p-back");
+	const title = page.locator(".p-agent-header ion-title");
+	await expect(backBtn).toBeVisible();
+	const [bb, tb] = await Promise.all([
+		backBtn.boundingBox(),
+		title.boundingBox(),
+	]);
+	expect(bb!.width).toBeGreaterThanOrEqual(44);
+	expect(bb!.height).toBeGreaterThanOrEqual(44);
+	expect(tb!.x).toBeGreaterThanOrEqual(bb!.x + bb!.width - 1);
+	const actions = page.locator(".p-agent-header .p-agent-actions ion-button");
+	const count = await actions.count();
+	expect(count).toBeGreaterThan(0);
+	for (let i = 0; i < count; i++) {
+		const ab = await actions.nth(i).boundingBox();
+		if (!ab || ab.width === 0) continue;
+		expect(ab.width).toBeGreaterThanOrEqual(44);
+		expect(ab.height).toBeGreaterThanOrEqual(44);
+	}
 });

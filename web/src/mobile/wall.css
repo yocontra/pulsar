@@ -460,8 +460,8 @@ ion-app:has(> .p-workspace) .cw-seg {
 .p-home-search-btn {
 	display: grid;
 	place-items: center;
-	width: 36px;
-	height: 36px;
+	width: 44px;
+	height: 44px;
 	border: 0;
 	border-radius: 999px;
 	background: var(--cw-surface-hi);

@@ -1,7 +1,12 @@
 import {
+	CheckIcon,
 	ChevronDownIcon,
 	ChevronRightIcon,
 	LoaderCircleIcon,
+	PencilIcon,
+	SendIcon,
+	Trash2Icon,
+	XIcon,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { receiptLabel } from "../../../../src/receipt-label.ts";
@@ -238,7 +243,7 @@ function Row({ item }: { item: QueueItem }) {
 		) : (
 			<button
 				type="button"
-				className={`ds-btn is-sm${action === "withdraw" ? " is-danger" : ""}`}
+				className={`q-btn${action === "withdraw" ? " is-danger" : action === "promote" ? " is-primary" : ""}`}
 				disabled={!enabled || busy !== null}
 				aria-label={`${label}: ${item.body.slice(0, 40)}`}
 				aria-describedby={
@@ -246,7 +251,14 @@ function Row({ item }: { item: QueueItem }) {
 				}
 				onClick={onClick}
 			>
-				{label}
+				{action === "promote" ? (
+					<SendIcon aria-hidden="true" />
+				) : action === "edit" ? (
+					<PencilIcon aria-hidden="true" />
+				) : (
+					<Trash2Icon aria-hidden="true" />
+				)}
+				<span>{label}</span>
 			</button>
 		);
 
@@ -314,18 +326,20 @@ function Row({ item }: { item: QueueItem }) {
 							<>
 								<button
 									type="button"
-									className="ds-btn is-sm"
+									className="q-btn"
 									onClick={() => setDraft(null)}
 								>
-									Cancel
+									<XIcon aria-hidden="true" />
+									<span>Cancel</span>
 								</button>
 								<button
 									type="button"
-									className="ds-btn is-sm is-primary"
+									className="q-btn is-primary"
 									disabled={!draft.trim() || draft.trim() === item.body}
 									onClick={() => void act("edit", draft)}
 								>
-									Save
+									<CheckIcon aria-hidden="true" />
+									<span>Save</span>
 								</button>
 							</>
 						)}

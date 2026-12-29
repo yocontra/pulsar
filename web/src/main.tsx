@@ -34,14 +34,19 @@ if (vv) {
 		// close the keyboard so that iOS measures again.
 		if (root.dataset.platform === "phone" && vv.height < LEAST_VISIBLE) {
 			root.removeAttribute("data-vv");
+			root.style.removeProperty("--vvh");
+			root.style.removeProperty("--vv-top");
 			root.style.setProperty("--kb", "0px");
 			if (document.activeElement instanceof HTMLElement)
 				document.activeElement.blur();
 			return;
 		}
 		const phone = root.dataset.platform === "phone" && vv.scale <= 1.01;
-		const open =
-			phone && (vv.height < root.clientHeight - 1 || vv.offsetTop > 0.5);
+		const fullH = Math.min(
+			root.clientHeight,
+			window.innerHeight || root.clientHeight,
+		);
+		const open = phone && (vv.height < fullH - 1 || vv.offsetTop > 0.5);
 		root.toggleAttribute("data-vv", open);
 		if (open) {
 			root.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
@@ -49,6 +54,8 @@ if (vv) {
 			root.style.setProperty("--kb", "0px");
 			return;
 		}
+		root.style.removeProperty("--vvh");
+		root.style.removeProperty("--vv-top");
 		const covered = window.innerHeight - vv.height - vv.offsetTop;
 		root.style.setProperty("--kb", `${Math.max(0, Math.round(covered))}px`);
 	};
@@ -70,6 +77,8 @@ if (vv) {
 	);
 	vv.addEventListener("resize", update);
 	vv.addEventListener("scroll", update);
+	window.addEventListener("resize", update);
+	window.addEventListener("orientationchange", update);
 	update();
 }
 

@@ -56,7 +56,7 @@ html.md .p-agent-header .p-nav-title h1 {
 }
 html.ios .p-agent-actions {
 	position: relative;
-	gap: 0;
+	gap: 2px;
 	isolation: isolate;
 }
 html.ios .p-agent-actions::before {
@@ -71,8 +71,9 @@ html.ios .p-agent-actions::before {
 html.ios .p-agent-actions ion-button {
 	margin-inline: 0;
 	min-width: 44px;
-	--padding-start: 6px;
-	--padding-end: 6px;
+	min-height: 44px;
+	--padding-start: 8px;
+	--padding-end: 8px;
 }
 html.md .p-agent-actions ion-button {
 	min-width: 48px;

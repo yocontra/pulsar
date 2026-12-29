@@ -1,3 +1,4 @@
+import { RotateCwIcon, Trash2Icon } from "lucide-react";
 import { observer } from "../../base/signals.ts";
 import { cancel, drain, ownerOf, pending } from "../../data/outbox.ts";
 import { confirmAction } from "../../lib/confirm.ts";
@@ -38,19 +39,20 @@ export const Outbox = observer(function Outbox({
 												: "Waiting for earlier message")}
 									</span>
 								</div>
-								<div className="flex flex-wrap gap-1">
+								<div className="q-actions">
 									{head && (
 										<button
 											type="button"
-											className="ds-btn is-sm"
+											className="q-btn is-primary"
 											onClick={() => void drain(e)}
 										>
-											Retry
+											<RotateCwIcon aria-hidden="true" />
+											<span>Retry</span>
 										</button>
 									)}
 									<button
 										type="button"
-										className="ds-btn is-sm is-danger"
+										className="q-btn is-danger"
 										onClick={async () => {
 											if (
 												await confirmAction({
@@ -63,7 +65,8 @@ export const Outbox = observer(function Outbox({
 												void cancel(e);
 										}}
 									>
-										Remove
+										<Trash2Icon aria-hidden="true" />
+										<span>Remove</span>
 									</button>
 								</div>
 							</li>

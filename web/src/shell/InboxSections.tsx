@@ -48,7 +48,7 @@ export const InboxSections = observer(function InboxSections({
 				<div
 					className={
 						mobile
-							? "px-4 min-w-0"
+							? "p-needs-updates min-w-0"
 							: "d-inbox-feed min-w-0 [&_.catch-up]:!px-0 [&_.catch-up]:!pt-0"
 					}
 				>

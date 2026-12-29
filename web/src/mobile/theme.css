@@ -972,8 +972,10 @@ ion-modal.modal-card::part(backdrop) {
 
 /* iOS back button: chevron + previous title, tint colored. */
 ion-button.p-back {
-	--padding-start: 0;
-	--padding-end: 8px;
+	min-width: 44px;
+	min-height: 44px;
+	--padding-start: 6px;
+	--padding-end: 10px;
 	margin-inline-start: 0;
 	font-size: var(--p-body);
 	text-transform: none;
@@ -1006,8 +1008,8 @@ ion-button.p-back span {
    chevron button's empty end. */
 .p-agent-header ion-title {
 	position: relative;
-	padding-inline: 0 8px;
-	margin-inline-start: -12px;
+	padding-inline: 2px 8px;
+	margin-inline-start: 0;
 }
 .p-agent-header .p-nav-title {
 	align-items: flex-start;

@@ -220,12 +220,21 @@
 }
 @layer base {
 	@media (orientation: portrait) and (max-width: 559px) {
-		.p-tab-root > :not([slot="fixed"]),
-		:is(.p-home-body, .cw-wall) > * {
+		:where(
+				.p-tab-root > :not([slot="fixed"]),
+				.p-home-body > *,
+				.cw-wall > *,
+				.p-needs-updates > *,
+				.catch-up > *,
+				.catch-up > section[aria-label="Unread updates"] > *
+			) {
 			display: flow-root;
 		}
 		.p-tab-root > .p-home-body,
-		.p-home-body > .cw-wall {
+		.p-home-body > .cw-wall,
+		.p-tab-root > .p-needs-updates,
+		.p-needs-updates > .catch-up,
+		.catch-up > section[aria-label="Unread updates"] {
 			display: block;
 		}
 	}
