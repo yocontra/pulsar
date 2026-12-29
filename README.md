@@ -62,10 +62,6 @@ Any other MCP client: `{ "command": "npx", "args": ["-y", "pulsar", "mcp"] }`. `
 
 </details>
 
-## Kiro CLI
-
-Sign in with `kiro-cli login`. Run `pulsar acp kiro` for managed sessions, or `pulsar setup --client kiro` to connect independently started Kiro CLI chats through MCP. Use `pulsar acp kiro --sensitive` for a terminal-only conversation outside the agent pool. [Sensitive sessions and limits](https://github.com/yocontra/pulsar/blob/main/docs/sensitive.md)
-
 ## Send your first message
 
 With two sessions running, ask one agent: “Figure out the auth solution with the other agent working on billing.” It can use Pulsar to find the session and ask directly. If a reply hasn’t arrived, check the message receipt to see whether the recipient has received or read it. [Delivery and receipts](https://github.com/yocontra/pulsar/blob/main/docs/delivery.md)
@@ -108,7 +104,7 @@ With mesh enabled on your computer, connect your phone to the same Tailscale acc
 
 ## Guides
 
-- **Work with sessions.** Start an agent in a worktree, find a saved conversation, or resume where you left off. [App guide](https://github.com/yocontra/pulsar/blob/main/docs/app.md)
+- **Work with sessions.** Start an agent in a worktree, find a saved conversation, or resume where you left off. [App guide](https://github.com/yocontra/pulsar/blob/main/docs/app.md) · [Sensitive sessions](https://github.com/yocontra/pulsar/blob/main/docs/sensitive.md)
 - **Connect your tools.** Check which controls your harness supports, launch a managed session with `pulsar acp`, or send a task to a hosted agent. [Harness controls](https://github.com/yocontra/pulsar/blob/main/docs/adapters.md) · [ACP providers](https://github.com/yocontra/pulsar/blob/main/docs/acp.md) · [Hosted agents](https://github.com/yocontra/pulsar/blob/main/docs/hosted.md)
 - **Use the CLI.** Run `pulsar ls` to see who’s online, `pulsar doctor` to check your setup, or `pulsar --help` for the full command list.
 
