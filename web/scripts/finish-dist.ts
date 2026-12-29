@@ -96,6 +96,7 @@ const shellModules = new Set([
 	"confirm-dialog",
 	"sheet",
 	"palette",
+	"plugin-runtime",
 	"provider",
 	"flow",
 ]);

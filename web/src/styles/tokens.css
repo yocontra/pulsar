@@ -1,4 +1,4 @@
-:root {
+:where(:root) {
 	--cw-font-round:
 		ui-rounded, -apple-system, BlinkMacSystemFont, "SF Pro Rounded",
 		"SF Pro Text", "Inter", system-ui, sans-serif;
@@ -520,7 +520,7 @@
 	--ds-h-other-fg: #b3bdd1;
 }
 
-:root[data-theme="light"] {
+:where(:root[data-theme="light"]) {
 	color-scheme: light;
 }
 

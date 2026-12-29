@@ -203,9 +203,9 @@ describe("design system helpers & tokens", () => {
 					m.set(x[1]!, x[2]!.replace(/\s+/g, " ").trim());
 				return m;
 			},
-			light = decls(":root {"),
-			media = decls(':root:not([data-theme="light"]) {'),
-			forcedDark = decls(':root[data-theme="dark"] {');
+			light = decls(":where(:root) {"),
+			media = decls(':where(:root:not([data-theme="light"])) {'),
+			forcedDark = decls(':where(:root[data-theme="dark"]) {');
 		expect(media.size).toBeGreaterThan(50);
 		expect(Object.fromEntries(forcedDark)).toEqual(Object.fromEntries(media));
 		for (const k of forcedDark.keys()) expect(light.has(k)).toBe(true);

@@ -106,7 +106,7 @@ describe("agentColor, resolveColor, and palette contrast", () => {
 			"ds-surface-selected",
 		];
 		for (const [theme, src] of Object.entries({
-			light: block(":root {"),
+			light: block(":where(:root) {"),
 			"dark (system)": block("@media (prefers-color-scheme: dark)"),
 			"dark (forced)": block(':where(:root[data-theme="dark"]) {'),
 		})) {

@@ -583,6 +583,7 @@ if (tlsPort) {
 		port: tlsPort,
 		tls: { cert, key },
 		publicName: "localhost",
+		plugins: daemon.pluginHttp,
 		testing: {
 			loopbackTls: true,
 			http1: process.env.PULSAR_REAL_TLS_H1 === "1",

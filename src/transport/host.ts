@@ -65,7 +65,7 @@ export class HttpHost {
 
 	private activeTransport: {
 		key: string;
-		mode: "local" | "remote";
+		mode: "local" | "dev" | "remote";
 		started: StartedTransport;
 		activeStreams: () => number;
 	} | null = null;
@@ -106,7 +106,7 @@ export class HttpHost {
 		return (
 			!this.stopped &&
 			this.activeTransport !== null &&
-			this.activeTransport.mode === "remote"
+			this.activeTransport.mode !== "local"
 		);
 	}
 
@@ -341,7 +341,7 @@ export class HttpHost {
 			this.attempt = 0;
 			this.activeTransport = {
 				key,
-				mode: isDev ? "local" : "remote",
+				mode: isDev ? "dev" : "remote",
 				started,
 				activeStreams,
 			};
