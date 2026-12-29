@@ -24,7 +24,7 @@ The hk hooks only check. Before a commit they run typos and Biome on the staged 
 
 `full.yml` runs each night on `main`: Windows, macOS, Node 22, the iOS and other WebKit browser tests, and the layout checks for sideways scrolling. Start it by hand before a release or after a change that is specific to one of those platforms: `gh workflow run full.yml --ref <branch>`.
 
-Pushing a `v*` tag triggers `publish.yml`. It checks that the tag matches `package.json`, runs typecheck, lint, build, and `scripts/smoke.sh`, publishes to npm via Trusted Publishing (OIDC; or `NPM_TOKEN` if configured as a repository secret), and creates the GitHub Release from `CHANGELOG.md`. To publish or re-run an existing tag, run `gh workflow run publish.yml -f tag=vX.Y.Z`.
+Pushing a `v*` tag triggers `publish.yml`. It checks that the tag matches `package.json`, runs typecheck, lint, build, and `scripts/smoke.sh`, publishes to npm via Trusted Publishing (OIDC; or `NPM_TOKEN` if configured as a repository secret), publishes `server.json` to the MCP Registry via GitHub OIDC for stable releases (using Sigstore-verified `mcp-publisher`), and creates the GitHub Release from `CHANGELOG.md`. To publish or re-run an existing tag, run `gh workflow run publish.yml -f tag=vX.Y.Z`.
 
 The source runs directly with Node 22.13+ or Bun (`node src/cli.ts ls`). It uses only erasable TypeScript syntax, so no build step is needed during development.
 
