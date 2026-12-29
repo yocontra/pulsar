@@ -115,9 +115,11 @@ test("the closed Duo's clock rail takes only the space beside the clock", async 
 		summary: { text: "Fixed the login redirect.", files: 2 },
 	});
 	await expect
-		.poll(() => right("[data-sonner-toast]"))
+		.poll(() => right('[data-testid="agent-alert-banner"]'))
 		.toBeGreaterThan(RAIL.left / 2);
-	expect(await right("[data-sonner-toast]")).toBeLessThanOrEqual(RAIL.left);
+	expect(await right('[data-testid="agent-alert-banner"]')).toBeLessThanOrEqual(
+		RAIL.left,
+	);
 });
 
 test("the action buttons on Home share one row on every iPhone width", async ({

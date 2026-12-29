@@ -1,12 +1,14 @@
 .cw-alert {
 	position: fixed;
 	top: max(12px, calc(var(--sat, 0px) + 6px));
-	left: 50%;
+	inset-inline: calc(var(--sal, 0px) + 12px) calc(var(--sar, 0px) + 12px);
 	z-index: 25000;
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	width: min(calc(100vw - 24px), 26rem);
+	width: min(calc(100vw - var(--sal, 0px) - var(--sar, 0px) - 24px), 416px);
+	max-width: 416px;
+	margin-inline: auto;
 	padding: 9px 12px;
 	border-radius: 20px;
 	background: rgba(23, 24, 29, 0.96);
@@ -16,13 +18,12 @@
 		0 18px 44px rgba(0, 0, 0, 0.45);
 	-webkit-backdrop-filter: blur(18px);
 	backdrop-filter: blur(18px);
-	transform: translateX(-50%);
 	animation: cw-alert-in 320ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 @keyframes cw-alert-in {
 	from {
 		opacity: 0;
-		transform: translate(-50%, -120%);
+		transform: translateY(-120%);
 	}
 }
 .cw-alert-body {

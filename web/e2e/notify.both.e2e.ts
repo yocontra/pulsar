@@ -61,15 +61,19 @@ test("activity toasts open agents and operator push settings persist", async ({
 		kind: "finished",
 		summary: { text: "Fixed the **login** redirect.", files: 2 },
 	});
-	const card = page.locator("[data-sonner-toast]");
+	const card = isPhone()
+		? page.locator('[data-testid="agent-alert-banner"]')
+		: page.locator("[data-sonner-toast]");
 	await expect(card).toContainText("apparish-auth finished");
+	if (isPhone())
+		await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
 	if (isPhone())
 		await expect
 			.poll(() =>
 				card.evaluate((el) => {
 					const box = el.getBoundingClientRect();
 					const centered = Array.from(
-						el.querySelectorAll("[data-content],[data-button],[data-icon]"),
+						el.querySelectorAll(".cw-alert-body,.cw-alert-show"),
 					).every((node) => {
 						const r = node.getBoundingClientRect();
 						return Math.abs(r.y + r.height / 2 - box.y - box.height / 2) < 2;
@@ -85,10 +89,12 @@ test("activity toasts open agents and operator push settings persist", async ({
 				await page.setViewportSize({ ...viewport, width });
 			const box = (await card.boundingBox())!;
 			expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(1);
-			expect(box.width).toBeCloseTo(Math.min(width - 32, 380), 0);
+			expect(box.width).toBeCloseTo(Math.min(width - 24, 416), 0);
 		}
 	}
-	await tap(card.getByRole("button", { name: "Open agent" }));
+	await tap(
+		card.getByRole("button", { name: isPhone() ? "Show" : "Open agent" }),
+	);
 	await expect(page).toHaveURL(new RegExp(`#/a/${encodeURIComponent(id)}$`));
 
 	await page.evaluate(() => (location.hash = "#/"));

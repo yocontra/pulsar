@@ -18,7 +18,7 @@ const BUDGETS: Record<string, number> = {
 	PhoneApp: 188 * 1024,
 	DesktopApp: 134 * 1024,
 };
-const PACKAGE_BYTES = 9.5 * 1024 * 1024;
+const PACKAGE_BYTES = 9.6 * 1024 * 1024;
 const PACKAGE_FILES = 445;
 const SIDECAR_BYTES = 4.35 * 1024 * 1024;
 const problems: string[] = [];

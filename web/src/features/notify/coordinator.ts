@@ -5,6 +5,7 @@ import type { AgentRow, ServerEvents } from "../../api/types.ts";
 import { effect } from "../../base/signals.ts";
 import { keys } from "../../data/keys.ts";
 import { live, queryClient } from "../../data/runtime.ts";
+import { dismissAgentAlert, showAgentAlert } from "../../lib/agent-alert.ts";
 import { navigate, route } from "../../lib/router.ts";
 import { dismissToast, type ToastId, toast } from "../../lib/toast.ts";
 import { closeAnswered } from "./close.ts";
@@ -91,6 +92,17 @@ async function showToast(n: Notice) {
 		n.title ??
 		`${await nameOf(n.agentId)} ${failed ? "stopped with an error" : "finished"}`;
 	if (isOpen(n.agentId)) return;
+	if (
+		showAgentAlert({
+			key: `turn:${n.agentId}:${Date.now()}`,
+			agentId: n.agentId,
+			kind: failed ? "failed" : "done",
+			title,
+			detail:
+				n.body || (failed ? "Stopped with an error" : "Finished its turn"),
+		})
+	)
+		return;
 	const id = await toast(title, {
 		id: `turn:${n.agentId}`,
 		tone: failed ? "error" : "success",
@@ -140,7 +152,9 @@ export function start() {
 		if (document.visibilityState === "visible") sync();
 	});
 	effect(() => {
-		route.value;
+		const r = route.value;
+		if (r.view === "agent" || r.view === "approval" || r.view === "changes")
+			dismissAgentAlert(r.id);
 		for (const [agentId, id] of open)
 			if (isOpen(agentId)) {
 				open.delete(agentId);
