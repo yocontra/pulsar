@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.9.1 - 2026-12-28
+
+### Added
+
+- Video, audio, SVG, PDF, binary download, and rich Markdown, CSV, and JSON file previews in the Web UI with HTTP Range streaming and clickable inline workspace file links.
+- Automated GitHub Actions release publishing for npm (OIDC Trusted Publishing), the MCP Registry (Sigstore-verified `mcp-publisher` via GitHub OIDC), and GitHub Releases.
+
+### Fixed
+
+- Unified phone agent alerts on `AgentAlertBanner` clearing iPhone Duo safe-area insets.
+- Fixed iPhone Duo Inbox full-width layout, top nav bar touch targets, unfold viewport state, queue action button styling, and README cleanup.
+
 ## 2.9.0 - 2026-12-28
 
 ### Added
