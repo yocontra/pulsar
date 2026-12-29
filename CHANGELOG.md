@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.9.0 - 2026-12-28
+
+### Added
+
+- Microkernel plugin system for the Pulsar daemon, HTTP host, and CLI, with per-plugin storage, config, enable/disable management (`pulsar plugin list|install|remove|enable|disable|info|create|reload`), and discovery for npm packages and local paths.
+- Plugin-to-plugin composition APIs: typed extension points (`defineExtensionPoint`, `contribute`, `observe`) and typed shared services (`defineService`, `service`, `use`) with topological dependency ordering and clean unload semantics.
+- Public SDK entry points: `pulsar/plugin` (daemon/CLI plugins), `pulsar/web-plugin` (Web UI extensions), and `pulsar/browser` (standalone browser client for alternate UIs and dashboards).
+- Web UI plugin runtime supporting custom themes/skins, views, UI slots, command-palette actions, settings panels, and chat message renderers/transforms, plus a plugin authoring guide (`docs/plugins.md`).
+
+### Changed
+
+- Refactored the Web UI (`web`) and Mesh federation (`mesh`) subsystems into default-enabled built-in plugins on top of a composable `HttpHost` and core daemon kernel; disabling either plugin genuinely disables that subsystem while preserving `PULSAR_NO_WEB`, `PULSAR_NO_MESH`, and `PULSAR_REMOTE` compatibility.
+
 ## 2.8.2 - 2026-12-27
 
 ### Changed
