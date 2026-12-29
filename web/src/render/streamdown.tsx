@@ -533,23 +533,26 @@ function MarkdownImage({
 	);
 }
 
+const DefaultCode = defaultComponents.code!;
+
 function InlineCodeRef({
 	className,
 	children,
 	node,
 	...props
-}: ComponentProps<"code"> & {
-	node?: { properties?: Record<string, unknown> };
-}) {
+}: ComponentProps<NonNullable<typeof defaultComponents.code>>) {
 	const agent = useContext(FileRefAgent);
 	const inPre = useContext(InPreContext);
+	const isBlock = "data-block" in props;
+	const codeEl = (
+		<DefaultCode {...props} className={className} node={node}>
+			{children}
+		</DefaultCode>
+	);
+	if (isBlock || inPre) return codeEl;
 	const text = typeof children === "string" ? children : null;
 	const parsed =
-		!inPre &&
-		agent?.id &&
-		agent.cwd &&
-		text &&
-		!className?.includes("language-")
+		agent?.id && agent.cwd && text && !className?.includes("language-")
 			? parseInlineFileRef(text)
 			: null;
 	const inside =
@@ -559,17 +562,11 @@ function InlineCodeRef({
 	if (parsed && inside !== null) {
 		return (
 			<FileRef path={parsed.path} line={parsed.line}>
-				<code {...props} className={className}>
-					{children}
-				</code>
+				{codeEl}
 			</FileRef>
 		);
 	}
-	return (
-		<code {...props} className={className}>
-			{children}
-		</code>
-	);
+	return codeEl;
 }
 
 const InPreContext = createContext(false);

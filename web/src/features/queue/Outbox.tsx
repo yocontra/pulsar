@@ -43,7 +43,7 @@ export const Outbox = observer(function Outbox({
 									{head && (
 										<button
 											type="button"
-											className="q-btn is-primary"
+											className="ds-btn is-sm is-primary"
 											onClick={() => void drain(e)}
 										>
 											<RotateCwIcon aria-hidden="true" />
@@ -52,7 +52,7 @@ export const Outbox = observer(function Outbox({
 									)}
 									<button
 										type="button"
-										className="q-btn is-danger"
+										className="ds-btn is-sm is-danger"
 										onClick={async () => {
 											if (
 												await confirmAction({

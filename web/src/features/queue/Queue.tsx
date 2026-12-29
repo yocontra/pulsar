@@ -243,7 +243,7 @@ function Row({ item }: { item: QueueItem }) {
 		) : (
 			<button
 				type="button"
-				className={`q-btn${action === "withdraw" ? " is-danger" : action === "promote" ? " is-primary" : ""}`}
+				className={`ds-btn is-sm${action === "withdraw" ? " is-danger" : action === "promote" ? " is-primary" : ""}`}
 				disabled={!enabled || busy !== null}
 				aria-label={`${label}: ${item.body.slice(0, 40)}`}
 				aria-describedby={
@@ -326,7 +326,7 @@ function Row({ item }: { item: QueueItem }) {
 							<>
 								<button
 									type="button"
-									className="q-btn"
+									className="ds-btn is-sm"
 									onClick={() => setDraft(null)}
 								>
 									<XIcon aria-hidden="true" />
@@ -334,7 +334,7 @@ function Row({ item }: { item: QueueItem }) {
 								</button>
 								<button
 									type="button"
-									className="q-btn is-primary"
+									className="ds-btn is-sm is-primary"
 									disabled={!draft.trim() || draft.trim() === item.body}
 									onClick={() => void act("edit", draft)}
 								>

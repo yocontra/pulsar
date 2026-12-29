@@ -42,11 +42,10 @@ import {
 } from "../../../src/transcripts/tool-text.ts";
 import type { TranscriptEvent } from "../api/types.ts";
 import type { Item } from "../data/items.ts";
-import { fileRoute, insideFolder } from "../lib/file-links.ts";
+import { insideFolder } from "../lib/file-links.ts";
 import { sentence } from "../lib/format.ts";
-import { navigate } from "../lib/router.ts";
 import { stripAnsi } from "../render/ansi.ts";
-import { FileRefAgent, resolvePath } from "../render/file-ref.tsx";
+import { FileRef, FileRefAgent, resolvePath } from "../render/file-ref.tsx";
 import { InlineCode } from "../render/highlight.tsx";
 import { MessageParticipant } from "./subagent-colors.tsx";
 import type { BodyProps } from "./tools/bodies.tsx";
@@ -113,7 +112,6 @@ function UrlText({ url }: { url: string }) {
 }
 
 function Target({ line }: { line: ToolLine }) {
-	const agent = useContext(FileRefAgent);
 	const t = line.target;
 	if (!t) return null;
 	// The terminal body and copy action retain the exact command.
@@ -133,38 +131,12 @@ function Target({ line }: { line: ToolLine }) {
 				className="ds-tool-cmd"
 			/>
 		);
-	if (t.as === "path") {
-		const inside =
-			agent?.id && agent.cwd
-				? insideFolder(resolvePath(first, agent.cwd), agent.cwd)
-				: null;
-		const open = (e: React.MouseEvent | React.KeyboardEvent) => {
-			if (!agent?.id || inside === null) return;
-			e.preventDefault();
-			e.stopPropagation();
-			navigate(fileRoute(agent.id, inside));
-		};
+	if (t.as === "path")
 		return (
 			<span className="ds-tool-target mono">
-				{agent?.id && inside !== null ? (
-					<span
-						role="link"
-						tabIndex={0}
-						className="file-ref"
-						title={`Open ${inside || "the agent's folder"}`}
-						onClick={open}
-						onKeyDown={(e) => {
-							if (e.key === "Enter" || e.key === " ") open(e);
-						}}
-					>
-						<PathText path={first} />
-					</span>
-				) : (
-					<PathText path={first} />
-				)}
+				<PathText path={first} />
 			</span>
 		);
-	}
 	if (t.as === "url")
 		return (
 			<span className="ds-tool-target mono">
@@ -418,6 +390,17 @@ export function ToolCard({
 				? facts
 				: [state === "error" ? "failed" : state]
 			: [...callFacts, ...resultOnly];
+	const fileAgent = useContext(FileRefAgent);
+	const targetPath =
+		line.target?.as === "path" ? line.target.text.split("\n")[0]! : null;
+	const openableInside =
+		targetPath && fileAgent?.id && fileAgent.cwd
+			? insideFolder(resolvePath(targetPath, fileAgent.cwd), fileAgent.cwd)
+			: null;
+	const openableFile =
+		targetPath && openableInside !== null
+			? { path: targetPath, label: openableInside || "the agent's folder" }
+			: null;
 	const props: BodyProps = {
 		name,
 		input,
@@ -527,6 +510,13 @@ export function ToolCard({
 						/>
 					)}
 				</Suspense>
+				{openableFile && (
+					<div className="mt-1.5 flex items-center">
+						<FileRef path={openableFile.path}>
+							Open {openableFile.label}
+						</FileRef>
+					</div>
+				)}
 				{childLink}
 				{res?.tool?.truncated && (
 					<p className="ds-tool-note">

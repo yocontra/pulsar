@@ -75,9 +75,10 @@
 	@apply flex flex-wrap justify-end items-center gap-1.5 col-start-2;
 	grid-row: 1 / span 2;
 }
-.q-btn {
+.q-actions .ds-btn {
 	@apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer [font:inherit] transition-colors;
 	height: 28px;
+	min-height: 28px;
 	padding: 0 10px;
 	border: 1px solid var(--ds-border-subtle, var(--ds-border));
 	border-radius: 999px;
@@ -146,8 +147,9 @@
 	.q-actions {
 		@apply col-start-1 row-auto justify-start gap-2 pt-1;
 	}
-	.q-btn {
+	.q-actions .ds-btn {
 		height: 36px;
+		min-height: 36px;
 		padding: 0 13px;
 		font-size: var(--ds-text-footnote, 13px);
 		svg {

@@ -39,6 +39,7 @@ type ReaderP = {
 	line?: number;
 	hash?: string;
 	truncated?: boolean;
+	initialEditing?: boolean;
 };
 
 const toLf = (s: string) => s.replace(/\r\n/g, "\n");
@@ -57,8 +58,9 @@ export function FileReader({
 	line,
 	hash,
 	truncated,
+	initialEditing,
 }: ReaderP) {
-	const [editing, setEditing] = useState(false);
+	const [editing, setEditing] = useState(Boolean(initialEditing));
 	const [draft, setDraft] = useState(text);
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);

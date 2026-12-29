@@ -16,6 +16,7 @@ import {
 	ImageIcon,
 	LockIcon,
 	MusicIcon,
+	PencilIcon,
 } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
@@ -815,7 +816,9 @@ function RichTextBody({
 				? "preview"
 				: "source",
 	);
+	const [startEditing, setStartEditing] = useState(false);
 	useEffect(() => {
+		setStartEditing(false);
 		setMode(
 			line
 				? "source"
@@ -828,27 +831,43 @@ function RichTextBody({
 	return (
 		<div className="fv-text [&_.ds-code-line.fv-hl]:bg-[var(--ds-surface-active)]">
 			{canPreview && (
-				<div
-					className="mb-2.5 flex items-center gap-1"
-					role="tablist"
-					aria-label="File view"
-				>
-					{(["preview", "source"] as const).map((m) => (
-						<button
-							key={m}
-							type="button"
-							role="tab"
-							aria-selected={mode === m}
-							className={`ds-btn is-sm ds-focus-ring${mode === m ? " is-primary" : ""}`}
-							onClick={() => setMode(m)}
+				<div className="mb-2.5 flex items-center gap-2">
+					<div
+						className="flex items-center gap-1"
+						role="tablist"
+						aria-label="File view"
+					>
+						{(["preview", "source"] as const).map((m) => (
+							<button
+								key={m}
+								type="button"
+								role="tab"
+								aria-selected={mode === m}
+								className={`ds-btn is-sm ds-focus-ring${mode === m ? " is-primary" : ""}`}
+								onClick={() => {
+									if (m === "preview") setStartEditing(false);
+									setMode(m);
+								}}
+							>
+								{m === "preview"
+									? rich === "csv" || rich === "tsv"
+										? "Table"
+										: "Preview"
+									: "Source"}
+							</button>
+						))}
+					</div>
+					{showPreview && !truncated && (
+						<Btn
+							cls="ds-btn is-sm ds-focus-ring ml-auto"
+							onClick={() => {
+								setStartEditing(true);
+								setMode("source");
+							}}
 						>
-							{m === "preview"
-								? rich === "csv" || rich === "tsv"
-									? "Table"
-									: "Preview"
-								: "Source"}
-						</button>
-					))}
+							<PencilIcon aria-hidden="true" /> Edit
+						</Btn>
+					)}
 				</div>
 			)}
 			{truncated && (
@@ -881,6 +900,7 @@ function RichTextBody({
 					line={line}
 					hash={hash}
 					truncated={truncated}
+					initialEditing={startEditing}
 				/>
 			)}
 		</div>
