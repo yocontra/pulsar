@@ -114,18 +114,32 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 			])
 		).filter(Boolean);
 		expect(winners).toHaveLength(1);
+		const authOf = (c: NonNullable<ReturnType<typeof lanes.claim>>) => ({
+			epoch: c.claimEpoch ?? 1,
+			token: c.claimToken,
+		});
 		now += 20_000;
-		expect(lanes.heartbeat("schema", winners[0]!.ownerId, 60).leaseUntil).toBe(
-			now + 60_000,
-		);
+		expect(
+			lanes.heartbeat("schema", winners[0]!.ownerId, 60, authOf(winners[0]!))
+				.leaseUntil,
+		).toBe(now + 60_000);
 		now += 120_000;
 		expect(lanes.reclaimExpired(now).requeued).toEqual(["schema"]);
-		expect(lanes.claim("auth-rollout", w2)?.id).toBe("schema");
-		expect(lanes.complete("schema", "agent:a2", "Applied").status).toBe("done");
-		expect(lanes.claim("auth-rollout", w1)?.id).toBe("api");
-		expect(lanes.fail("api", "agent:a1", "flaky").status).toBe("pending");
-		expect(lanes.claim("auth-rollout", w1)?.id).toBe("api");
-		expect(lanes.fail("api", "agent:a1", "perm").status).toBe("failed");
+		const c2 = lanes.claim("auth-rollout", w2);
+		expect(c2?.id).toBe("schema");
+		expect(
+			lanes.complete("schema", "agent:a2", "Applied", authOf(c2!)).status,
+		).toBe("done");
+		const c3 = lanes.claim("auth-rollout", w1);
+		expect(c3?.id).toBe("api");
+		expect(lanes.fail("api", "agent:a1", "flaky", authOf(c3!)).status).toBe(
+			"pending",
+		);
+		const c4 = lanes.claim("auth-rollout", w1);
+		expect(c4?.id).toBe("api");
+		expect(lanes.fail("api", "agent:a1", "perm", authOf(c4!)).status).toBe(
+			"failed",
+		);
 		expect(lanes.requeue("api")).toMatchObject({
 			status: "pending",
 			attempts: 0,

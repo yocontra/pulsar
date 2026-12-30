@@ -104,6 +104,29 @@ function cleanPrefixed(prefix: string, label: string, v?: string): string {
 
 export function registerCoordinationTools(ctx: McpToolCtx) {
 	const { withInboxNote, tool } = ctx;
+	const claimCache = new Map<string, { epoch: number; token: string }>();
+	const claimKey = (sessionId: string | undefined, taskId: string) =>
+		`${sessionId ?? "anon"}:${taskId}`;
+	const rememberClaim = (
+		sessionId: string | undefined,
+		task: (LaneTaskInfo & { claimToken?: string }) | null | undefined,
+	) => {
+		if (!task?.claimToken || task.claimEpoch === undefined) return;
+		claimCache.set(claimKey(sessionId, task.id), {
+			epoch: task.claimEpoch,
+			token: task.claimToken,
+		});
+	};
+	const authFor = (
+		sessionId: string | undefined,
+		taskId: string,
+		epoch?: number,
+		token?: string,
+	) => {
+		if (epoch !== undefined || token !== undefined) return { epoch, token };
+		const cached = claimCache.get(claimKey(sessionId, taskId));
+		return cached ? { epoch: cached.epoch, token: cached.token } : {};
+	};
 	tool<{
 		action: string;
 		slug?: string;
@@ -358,20 +381,25 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 							r.task && r.claimToken && !r.task.claimToken
 								? { ...r.task, claimToken: r.claimToken }
 								: r.task;
+						rememberClaim(s.me?.id, task);
 						return formatClaimResult(slug, task, r.context);
 					}
 					case "heartbeat": {
+						const taskId = reqTaskId();
+						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
 						const r = await s.call<{ task: LaneTaskInfo }>("lanes.heartbeat", {
-							taskId: reqTaskId(),
+							taskId,
 							...defined({
 								leaseSec: a.lease_sec,
-								epoch: a.epoch,
-								token: a.token,
+								epoch: auth.epoch,
+								token: auth.token,
 							}),
 						});
 						return `Extended lease for ${r.task.id} (${r.task.title}).`;
 					}
 					case "complete": {
+						const taskId = reqTaskId();
+						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
 						const r = await s.call<{
 							task: LaneTaskInfo;
 							counts?: LaneSummary["counts"] | null;
@@ -382,19 +410,20 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 								context: LaneClaimContext | null;
 							};
 						}>("lanes.complete", {
-							taskId: reqTaskId(),
+							taskId,
 							...defined({
 								result: a.result || undefined,
 								commitSha: a.commit_sha || undefined,
 								branch: a.branch || undefined,
 								claimNext: a.claim_next ? true : undefined,
 								leaseSec: a.lease_sec,
-								epoch: a.epoch,
-								token: a.token,
+								epoch: auth.epoch,
+								token: auth.token,
 								label: parseLabels(a.label_json),
 								from: a.from?.length ? a.from : undefined,
 							}),
 						});
+						claimCache.delete(claimKey(s.me?.id, taskId));
 						const counts = r.counts
 							? ` (${r.counts.done}/${r.counts.total} done, ready=${r.readyCount ?? 0})`
 							: "";
@@ -404,6 +433,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 							r.nextClaim.task && r.nextClaim.claimToken
 								? { ...r.nextClaim.task, claimToken: r.nextClaim.claimToken }
 								: r.nextClaim.task;
+						rememberClaim(s.me?.id, nextTask);
 						const next = formatClaimResult(
 							r.task.laneSlug,
 							nextTask,
@@ -412,33 +442,42 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						return `${base}\n\n${next}`;
 					}
 					case "fail": {
+						const taskId = reqTaskId();
+						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
 						const r = await s.call<{ task: LaneTaskInfo }>("lanes.fail", {
-							taskId: reqTaskId(),
+							taskId,
 							...defined({
 								error: a.error || undefined,
-								epoch: a.epoch,
-								token: a.token,
+								epoch: auth.epoch,
+								token: auth.token,
 							}),
 						});
+						claimCache.delete(claimKey(s.me?.id, taskId));
 						return `Task ${r.task.id} -> ${r.task.status}${r.task.error ? ` (${r.task.error})` : ""}.`;
 					}
 					case "release": {
+						const taskId = reqTaskId();
+						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
 						const r = await s.call<{ task: LaneTaskInfo }>("lanes.release", {
-							taskId: reqTaskId(),
-							...defined({ epoch: a.epoch, token: a.token }),
+							taskId,
+							...defined({ epoch: auth.epoch, token: auth.token }),
 						});
+						claimCache.delete(claimKey(s.me?.id, taskId));
 						return `Task ${r.task.id} -> ${r.task.status}.`;
 					}
 					case "block": {
+						const taskId = reqTaskId();
+						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
 						const r = await s.call<{ task: LaneTaskInfo }>("lanes.block", {
-							taskId: reqTaskId(),
+							taskId,
 							reason: a.reason ?? "blocked",
 							...defined({
 								kind: a.blocked_kind,
-								epoch: a.epoch,
-								token: a.token,
+								epoch: auth.epoch,
+								token: auth.token,
 							}),
 						});
+						claimCache.delete(claimKey(s.me?.id, taskId));
 						return `Task ${r.task.id} -> ${r.task.status} (${r.task.blockedKind ?? "needs_input"}: ${r.task.blockedReason ?? ""}).`;
 					}
 					case "unblock":

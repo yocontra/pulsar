@@ -59,7 +59,7 @@ export interface Peer {
 }
 
 const STATUSES = new Set<AgentStatus>(["busy", "idle", "unknown", "gone"]);
-const INBOUND = new Set<InboundPolicy>(["accept", "hold", "refuse"]);
+const INBOUND = new Set<InboundPolicy>(["accept", "replies", "hold", "refuse"]);
 const WAKES = new Set<Wake>([
 	"wakes",
 	"inbox-only",

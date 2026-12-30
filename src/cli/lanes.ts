@@ -11,9 +11,16 @@ const FLAGS = {
 	result: STR,
 	error: STR,
 	lease: STR,
+	epoch: STR,
+	token: STR,
 };
-export const runLaneCommand = (rest: string[]) =>
-	runCliSub(
+export const runLaneCommand = (rest: string[]) => {
+	if (rest[0] === "run") {
+		return import("./lane.ts").then(async ({ runLaneRun }) => {
+			process.exitCode = await runLaneRun(rest.slice(1));
+		});
+	}
+	return runCliSub(
 		rest,
 		FLAGS,
 		"lane",
@@ -81,6 +88,8 @@ export const runLaneCommand = (rest: string[]) =>
 					...defined({
 						result: sub === "done" ? v.result || undefined : undefined,
 						error: sub === "fail" ? v.error || undefined : undefined,
+						epoch: v.epoch ? Number(v.epoch) : undefined,
+						token: v.token || undefined,
 					}),
 				});
 				const txt =
@@ -92,3 +101,4 @@ export const runLaneCommand = (rest: string[]) =>
 			failUsage("lane", `unknown lane command "${sub}"`);
 		},
 	);
+};

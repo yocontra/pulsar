@@ -318,7 +318,7 @@ export function registerAgentSessionTools(ctx: McpToolCtx) {
 					description: "If Pulsar shows it wrong or missing.",
 				}),
 				summary: $.str({ description: "Old name for activity." }),
-				inbound: $.oneOf(["accept", "hold", "refuse"]),
+				inbound: $.oneOf(["accept", "replies", "hold", "refuse"]),
 				cwd: $.str({
 					description: "Your new folder or worktree, if you moved (absolute).",
 				}),

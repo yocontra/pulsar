@@ -111,6 +111,7 @@ import { getForgesStatus, saveForgesConfig } from "./forges.ts";
 import { GitOps } from "./git.ts";
 import { type CommandRuleInput, GuardrailsService } from "./guardrails.ts";
 import { HitlService } from "./hitl.ts";
+import { InboxStateService } from "./inbox-state.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
 import { Interest } from "./interest.ts";
 import { IssueOps } from "./issues.ts";
@@ -137,6 +138,7 @@ import {
 import { PoolAdmin } from "./pool-admin.ts";
 import { PoolMembers } from "./pool-members.ts";
 import { PrReviewOps } from "./pr-review.ts";
+import { UserPreferences } from "./preferences.ts";
 import { Presence } from "./presence.ts";
 import { Push, type PushOptions } from "./push.ts";
 import { clean as cleanCopy, clip as clipCopy } from "./push-copy.ts";
@@ -166,6 +168,7 @@ import {
 	conversationScope,
 	SessionHistory,
 } from "./session-history.ts";
+import { SessionPresenceTracker } from "./session-presence.ts";
 import { Sessions } from "./sessions.ts";
 import { SessionSharing } from "./sharing.ts";
 import { Subagents } from "./subagents.ts";
@@ -191,6 +194,7 @@ import {
 } from "./util.ts";
 import { Views } from "./views.ts";
 import { Waiters } from "./waiters.ts";
+import { WatchersService } from "./watchers.ts";
 import { workPatch } from "./work-patch.ts";
 import { WorkflowsService } from "./workflows.ts";
 import {
@@ -401,6 +405,9 @@ const appCaller = (user: { login: string; name?: string }): Caller => ({
 export class PulsarService {
 	readonly store: Store;
 	readonly sharing: SessionSharing;
+	readonly sessionPresence = new SessionPresenceTracker();
+	readonly preferences: UserPreferences;
+	readonly inboxState: InboxStateService;
 	readonly events = new EventBus();
 	readonly sessions = new Sessions();
 	readonly piChildren = new PiChildren(this);
@@ -434,6 +441,7 @@ export class PulsarService {
 	readonly lanes: LanesService;
 	readonly workflows: WorkflowsService;
 	readonly schedules: SchedulesService;
+	readonly watchers: WatchersService;
 	readonly hitl: HitlService;
 	readonly guardrails: GuardrailsService;
 	readonly ask: Lookup;
@@ -530,6 +538,15 @@ export class PulsarService {
 		this.remoteMcpOAuth = new RemoteMcpOAuthStore(this.store);
 		this.checkpoints = new CheckpointService(this.store);
 		this.sharing = new SessionSharing(this.store);
+		this.preferences = new UserPreferences(this.store);
+		this.inboxState = new InboxStateService({ store: this.store });
+		this.sharing.setCallbacks({
+			onElevation: (ev) => this.events.emit("elevation", ev),
+			onChat: (ev) => this.events.emit("sessionChat", ev),
+		});
+		this.sessionPresence.onChange = (session, viewers) => {
+			this.events.emit("presence", { session, viewers });
+		};
 		this.scan = opts.scan ?? true;
 		this.schedulerIntervalMs = opts.schedulerIntervalMs;
 		this.searchBackfillMs = opts.search?.backfillMs ?? BACKFILL_MS;
@@ -610,6 +627,7 @@ export class PulsarService {
 		this.mailbox.lanes = this.lanes;
 		this.workflows = new WorkflowsService({ store: this.store });
 		this.schedules = this.createSchedules();
+		this.watchers = this.createWatchers();
 		this.deliveries = new Deliveries({
 			...coreDeps,
 			router: this.router,
@@ -779,6 +797,9 @@ export class PulsarService {
 			}),
 			machine: () => ({ id: this.machineId, name: this.machine }),
 			subagents: this.subagents,
+			sharing: this.sharing,
+			sessionPresence: this.sessionPresence,
+			preferences: this.preferences,
 			forwardedAttachments: (login, parent, child, refs, session) =>
 				this.attachments.forwardLines(login, parent, child, refs, session),
 		});
@@ -832,7 +853,7 @@ export class PulsarService {
 							: driverMissing(agent)),
 			},
 		);
-		this.catchUp = new CatchUp(this.store);
+		this.catchUp = new CatchUp(this.store, Date.now, this.inboxState);
 		this.turns = this.createTurns(
 			history,
 			resolveTranscript,
@@ -1028,6 +1049,7 @@ export class PulsarService {
 	private createLanes() {
 		return new LanesService({
 			store: this.store,
+			hitl: this.hitl,
 			isOwnerAlive: (ownerId) => {
 				if (ownerId === OPERATOR_ID || ownerId.startsWith("user:")) return true;
 				const a = this.registry.find(ownerId);
@@ -1059,6 +1081,47 @@ export class PulsarService {
 				void this.rooms
 					.post(sender, roomSlug, { title, kind: "swarm", body, pinned: true })
 					.catch(() => {});
+			},
+		});
+	}
+
+	private createWatchers() {
+		return new WatchersService({
+			store: this.store,
+			events: this.events,
+			execute: async (w, ev) => {
+				const rendered = `${w.prompt}\n\n[watcher:${w.id}] ${ev.eventKey}`;
+				if (w.target.startsWith("workflow:")) {
+					const r = await this.workflows.run(
+						w.target.slice(9),
+						{ watcherId: w.id, event: ev.event, eventKey: ev.eventKey },
+						{ triggeredBy: `watcher:${w.id}` },
+					);
+					return {
+						status: r.status === "ok" ? "ok" : "error",
+						detail: (r.stdout || r.stderr || `exit ${r.exitCode ?? 0}`).slice(
+							0,
+							500,
+						),
+					};
+				}
+				if (w.target.startsWith("room:")) {
+					await this.rooms.post(this.registry.operator(), w.target.slice(5), {
+						body: rendered,
+						priority: "normal",
+						provenance: { actor: `watcher:${w.id}`, source: "watcher" },
+					});
+					return { status: "ok", detail: `posted to ${w.target}` };
+				}
+				await this.mailbox.send(this.registry.operator(), {
+					to: w.target,
+					body: rendered,
+					priority: "normal",
+					replyTo: null,
+					expectReply: false,
+					source: "watcher",
+				});
+				return { status: "ok", detail: `sent to ${w.target}` };
 			},
 		});
 	}
@@ -1994,7 +2057,14 @@ export class PulsarService {
 		this.store.recoverNativeHookReceipts();
 		this.approvals.expireStale();
 		void this.hitl.sweepExpired();
-		for (const s of [this.push, this.turns, this.queue, this.lag]) s.start();
+		for (const s of [
+			this.push,
+			this.turns,
+			this.queue,
+			this.lag,
+			this.watchers,
+		])
+			s.start();
 		const jobs = this.jobs;
 		const add = (k: string, ms: number, fn: () => unknown, runNow = false) =>
 			jobs.every(k, ms, fn, runNow ? { runNow: true } : undefined);
@@ -2195,6 +2265,7 @@ export class PulsarService {
 		for (const s of [
 			this.jobs,
 			this.lag,
+			this.watchers,
 			this.serverPrompts,
 			this.presence,
 			this.approvals,

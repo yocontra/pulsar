@@ -2251,6 +2251,7 @@ export class Registry {
 		}
 		if (
 			p.inbound === "accept" ||
+			p.inbound === "replies" ||
 			p.inbound === "hold" ||
 			p.inbound === "refuse"
 		) {
