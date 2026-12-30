@@ -50,6 +50,7 @@ import { decodeCursor, encodeCursor } from "../service/views.ts";
 import { EventHub, type HubOptions } from "./events.ts";
 import { installHttpMiddleware } from "./http-middleware.ts";
 import {
+	decodeParam,
 	type Env,
 	type FedHandler,
 	jsonBody,
@@ -142,6 +143,16 @@ export class HttpTransport {
 	private identities = new WeakMap<Socket, Promise<Identity | null>>();
 	private conns = new Set<Socket>();
 	private sessions = new Set<ServerHttp2Session>();
+	private sseByStream = new Map<
+		string,
+		{
+			login: string;
+			name: string;
+			session: string | null;
+			streamId: string | null;
+			closed: boolean;
+		}
+	>();
 
 	constructor(service: PulsarService, opts: HttpOptions) {
 		if (opts.hosts.length === 0) throw new Error("no address to bind");
@@ -284,6 +295,9 @@ export class HttpTransport {
 	async close() {
 		this.closeSensitive?.();
 		this.plugins?.closeAllStreams();
+		for (const conn of this.sseByStream.values()) conn.closed = true;
+		this.sseByStream.clear();
+		this.service.app.sessionPresence.clear();
 		this.hub.stop();
 		for (const sess of this.sessions) {
 			try {
@@ -380,6 +394,16 @@ export class HttpTransport {
 			this.opts.rpId ?? this.opts.publicName ?? "local",
 			this.opts.ownerId ?? this.opts.owner,
 		]);
+		if (!this.service.app.sharing) {
+			this.service.app.sharing = this.service.sharing;
+		}
+		this.service.sharing.setCallbacks({
+			onElevation: (ev) => this.service.events.emit("elevation", ev),
+			onChat: (ev) => this.service.events.emit("sessionChat", ev),
+		});
+		this.service.app.sessionPresence.onChange = (session, viewers) => {
+			this.service.events.emit("presence", { session, viewers });
+		};
 		installHttpMiddleware({
 			app,
 			service: this.service,
@@ -798,12 +822,35 @@ export class HttpTransport {
 			}),
 		);
 		api.get("/events", (c) => {
-			this.service.authorize(who(c), "subscribe");
-			const body = this.hub.open(
-				who(c).login,
+			const me = who(c);
+			this.service.authorize(me, "subscribe");
+			const conn = {
+				login: me.login,
+				name: me.name ?? me.login,
+				session: null as string | null,
+				streamId: null as string | null,
+				closed: false,
+			};
+			const cleanup = () => {
+				if (conn.closed) return;
+				conn.closed = true;
+				c.req.raw.signal.removeEventListener("abort", cleanup);
+				if (conn.session) {
+					const prev = conn.session;
+					conn.session = null;
+					this.service.app.sessionPresence.leave(prev, conn.login);
+				}
+				if (conn.streamId && this.sseByStream.get(conn.streamId) === conn) {
+					this.sseByStream.delete(conn.streamId);
+				}
+			};
+			c.req.raw.signal.addEventListener("abort", cleanup, { once: true });
+			const rawBody = this.hub.open(
+				me.login,
 				c.req.header("last-event-id") ?? null,
 				c.req.raw.signal,
 			);
+			const body = this.trackSseStream(rawBody, conn, cleanup);
 			return new Response(body, {
 				headers: {
 					"Content-Type": "text/event-stream; charset=utf-8",
@@ -812,17 +859,273 @@ export class HttpTransport {
 			});
 		});
 		api.put("/subscriptions/:streamId", async (c) => {
-			this.service.authorize(who(c), "subscribe");
+			const me = who(c);
+			this.service.authorize(me, "subscribe");
 			const sub = parse(SubscriptionBody, await jsonBody(c));
-			const ok = this.hub.setSubscription(
-				c.req.param("streamId"),
-				who(c).login,
-				sub,
-				{ opened: true },
-			);
+			const streamId = c.req.param("streamId");
+			const ok = this.hub.setSubscription(streamId, me.login, sub, {
+				opened: true,
+			});
+			if (ok) {
+				const conn = this.sseByStream.get(streamId);
+				if (conn && conn.login === me.login && !conn.closed) {
+					let nextSession: string | null = sub.session || null;
+					if (nextSession?.startsWith("shared:")) {
+						try {
+							nextSession = target(nextSession).agent.id;
+						} catch {
+							nextSession = null;
+						}
+					}
+					if (conn.session !== nextSession) {
+						if (conn.session) {
+							this.service.app.sessionPresence.leave(conn.session, conn.login);
+						}
+						conn.session = nextSession;
+						if (nextSession) {
+							this.service.app.sessionPresence.join(
+								nextSession,
+								conn.login,
+								conn.name,
+							);
+						}
+					}
+				}
+			}
 			if (!ok && c.req.query("ifOpen") !== "1")
 				fail("not_found", "no such stream; open /events again");
 			return c.json({ ok });
+		});
+
+		// Sharing RBAC, share links, elevations, chat, and presence (owner routes)
+		const roleSchema = z.enum(["viewer", "participant", "editor"]);
+		const localAgentFor = (id: string) => {
+			const agent = this.service.registry.get(id);
+			if (!agent) fail("not_found", "No local session with that ID");
+			return agent;
+		};
+		const sessionKeyFor = (id: string) =>
+			this.service.sharing.sessionKey(localAgentFor(id));
+
+		api.put("/agents/:id/sharing/role", async (c) => {
+			requireSession(c);
+			const body = parse(
+				z.object({ defaultRole: roleSchema }).strict(),
+				await jsonBody(c),
+			);
+			const agent = localAgentFor(c.req.param("id"));
+			const state = svc.setSharingDefaultRole(
+				who(c),
+				agent,
+				sharingOwner,
+				body.defaultRole,
+			);
+			this.service.events.emit("agent", {
+				action: "update",
+				agent: this.service.registry.view(agent),
+			});
+			return c.json(state);
+		});
+		api.get("/agents/:id/sharing/grants", (c) =>
+			c.json({
+				items: svc.listSharingGrants(who(c), sessionKeyFor(c.req.param("id"))),
+			}),
+		);
+		api.put("/agents/:id/sharing/grants/:principal", async (c) => {
+			requireSession(c);
+			const body = parse(
+				z
+					.object({
+						role: roleSchema,
+						expiresAt: z.number().int().positive().nullable().optional(),
+					})
+					.strict(),
+				await jsonBody(c),
+			);
+			const principal = decodeParam(c.req.param("principal"));
+			return c.json(
+				svc.setSharingGrant(
+					who(c),
+					sessionKeyFor(c.req.param("id")),
+					principal,
+					body.role,
+					body.expiresAt ?? null,
+				),
+			);
+		});
+		api.delete("/agents/:id/sharing/grants/:principal", (c) => {
+			requireSession(c);
+			const principal = decodeParam(c.req.param("principal"));
+			const removed = svc.removeSharingGrant(
+				who(c),
+				sessionKeyFor(c.req.param("id")),
+				principal,
+			);
+			return c.json({ ok: true, removed });
+		});
+		api.get("/agents/:id/sharing/links", (c) =>
+			c.json({
+				items: svc.listShareLinks(who(c), sessionKeyFor(c.req.param("id"))),
+			}),
+		);
+		api.post("/agents/:id/sharing/links", async (c) => {
+			requireSession(c);
+			const body = parse(
+				z
+					.object({
+						role: roleSchema,
+						expiresAt: z.number().int().positive().nullable().optional(),
+						maxUses: z.number().int().positive().nullable().optional(),
+					})
+					.strict(),
+				await jsonBody(c),
+			);
+			return c.json(
+				svc.createShareLink(
+					who(c),
+					sessionKeyFor(c.req.param("id")),
+					body.role,
+					{
+						expiresAt: body.expiresAt ?? null,
+						maxUses: body.maxUses ?? null,
+					},
+				),
+			);
+		});
+		api.delete("/agents/:id/sharing/links/:linkId", (c) => {
+			requireSession(c);
+			return c.json(
+				svc.revokeShareLink(
+					who(c),
+					c.req.param("linkId"),
+					sessionKeyFor(c.req.param("id")),
+				),
+			);
+		});
+		api.post("/share-links/redeem", async (c) => {
+			requireSession(c);
+			const body = parse(
+				z.object({ token: z.string().min(1).max(256) }).strict(),
+				await jsonBody(c),
+			);
+			return c.json(svc.redeemShareLink(who(c), body.token));
+		});
+		api.get("/agents/:id/sharing/elevations", (c) =>
+			c.json({
+				items: svc.activeElevations(who(c), sessionKeyFor(c.req.param("id"))),
+			}),
+		);
+		api.post("/agents/:id/sharing/elevations", async (c) => {
+			requireSession(c);
+			const body = parse(
+				z
+					.object({
+						capability: z.string().min(1).max(120),
+						hitlId: z.string().min(1).max(120).nullable().optional(),
+					})
+					.strict(),
+				await jsonBody(c),
+			);
+			const id = c.req.param("id");
+			return c.json(
+				svc.requestElevation(
+					who(c),
+					sessionKeyFor(id),
+					id,
+					body.capability,
+					body.hitlId ?? null,
+				),
+			);
+		});
+		api.post("/sharing/elevations/:elevationId/approve", async (c) => {
+			requireSession(c);
+			const raw = await c.req.text();
+			const parsed = raw.trim()
+				? parse(
+						z
+							.object({
+								ttlSec: z.number().int().positive().max(86_400).optional(),
+							})
+							.strict(),
+						JSON.parse(raw),
+					)
+				: {};
+			return c.json(
+				svc.approveElevation(who(c), c.req.param("elevationId"), parsed.ttlSec),
+			);
+		});
+		api.post("/sharing/elevations/:elevationId/revoke", (c) => {
+			requireSession(c);
+			return c.json(svc.revokeElevation(who(c), c.req.param("elevationId")));
+		});
+		api.get("/agents/:id/sharing/chat", (c) => {
+			const sinceRaw = c.req.query("since");
+			const limitRaw = c.req.query("limit");
+			const since = sinceRaw !== undefined ? Number(sinceRaw) : undefined;
+			const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+			return c.json({
+				items: svc.listSessionChat(who(c), sessionKeyFor(c.req.param("id")), {
+					...(since !== undefined && Number.isFinite(since) ? { since } : {}),
+					...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+					...(c.req.query("unread") === "1" ? { onlyUnread: true } : {}),
+				}),
+			});
+		});
+		api.post("/agents/:id/sharing/chat", async (c) => {
+			const body = parse(
+				z.object({ body: z.string().min(1).max(8000) }).strict(),
+				await jsonBody(c),
+			);
+			return c.json(
+				svc.postSessionChat(
+					who(c),
+					sessionKeyFor(c.req.param("id")),
+					body.body,
+				),
+			);
+		});
+		api.get("/agents/:id/sharing/chat/unread", (c) =>
+			c.json({
+				items: svc.peekUnreadSessionChat(
+					who(c),
+					sessionKeyFor(c.req.param("id")),
+				),
+			}),
+		);
+		api.post("/agents/:id/sharing/chat/consume", (c) =>
+			c.json({
+				digest: svc.consumeUnreadSessionChatDigest(
+					who(c),
+					sessionKeyFor(c.req.param("id")),
+				),
+			}),
+		);
+		api.get("/agents/:id/sharing/presence", (c) =>
+			c.json({
+				viewers: svc.listSessionPresence(who(c), c.req.param("id")),
+			}),
+		);
+
+		// User preferences
+		api.get("/preferences", (c) =>
+			c.json({ preferences: svc.getAllPreferences(who(c)) }),
+		);
+		api.get("/preferences/:key", (c) => {
+			const entry = svc.getPreference(who(c), c.req.param("key"));
+			if (!entry) fail("not_found", "preference not found");
+			return c.json(entry);
+		});
+		api.put("/preferences/:key", async (c) => {
+			const body = parse(
+				z.object({ value: z.unknown() }).strict(),
+				await jsonBody(c),
+			);
+			if (body.value === undefined) fail("bad_request", "value is required");
+			return c.json(svc.setPreference(who(c), c.req.param("key"), body.value));
+		});
+		api.delete("/preferences/:key", (c) => {
+			const removed = svc.removePreference(who(c), c.req.param("key"));
+			return c.json({ ok: true, removed });
 		});
 		registerAuthPushRoutes(routeCtx);
 		registerAgentRoutes(routeCtx);
@@ -938,6 +1241,74 @@ export class HttpTransport {
 		});
 
 		app.get("*", (c) => this.staticFile(c));
+	}
+
+	private trackSseStream(
+		source: ReadableStream<Uint8Array>,
+		conn: {
+			login: string;
+			name: string;
+			session: string | null;
+			streamId: string | null;
+			closed: boolean;
+		},
+		cleanup: () => void,
+	): ReadableStream<Uint8Array> {
+		const decoder = new TextDecoder();
+		let readyBuf = "";
+		let readyParsed = false;
+		const reader = source.getReader();
+		return new ReadableStream<Uint8Array>({
+			pull: async (controller) => {
+				try {
+					const { done, value } = await reader.read();
+					if (done) {
+						cleanup();
+						controller.close();
+						return;
+					}
+					if (!readyParsed && value) {
+						readyBuf += decoder.decode(value, { stream: true });
+						const boundary = readyBuf.indexOf("\n\n");
+						if (boundary !== -1) {
+							readyParsed = true;
+							const frame = readyBuf.slice(0, boundary);
+							readyBuf = "";
+							if (/^event:\s*ready$/m.test(frame)) {
+								const dataLine = /^data:\s*(.+)$/m.exec(frame)?.[1];
+								if (dataLine) {
+									try {
+										const parsed = JSON.parse(dataLine) as {
+											streamId?: unknown;
+										};
+										if (typeof parsed.streamId === "string") {
+											const prev = this.sseByStream.get(parsed.streamId);
+											conn.streamId = parsed.streamId;
+											if (prev && prev !== conn && prev.session) {
+												conn.session = prev.session;
+												prev.session = null;
+											}
+											this.sseByStream.set(parsed.streamId, conn);
+										}
+									} catch {}
+								}
+							}
+						} else if (readyBuf.length > 4096) {
+							readyParsed = true;
+							readyBuf = "";
+						}
+					}
+					controller.enqueue(value);
+				} catch (err) {
+					cleanup();
+					controller.error(err);
+				}
+			},
+			cancel: async () => {
+				cleanup();
+				await reader.cancel().catch(() => {});
+			},
+		});
 	}
 
 	private builtApp: { mtime: number; build: string | undefined } | null = null;
