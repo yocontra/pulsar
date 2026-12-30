@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Tailnet, TailnetStatus } from "../src/net/tailnet.ts";
 import { takeOver } from "../src/run-daemon.ts";
 import { appWaitingLine } from "../src/setup/mesh-doctor.ts";
+import { defaultAppRetryMs } from "../src/transport/host.ts";
 import type { HttpTransport } from "../src/transport/http.ts";
 import type { RemoteApp, RemoteOptions } from "../src/transport/start.ts";
 import { TailscaleNotReady, watchAddresses } from "../src/transport/start.ts";
@@ -178,6 +179,41 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 	ips = ["100.64.0.9", "fd7a::1"];
 	await watched.status();
 	expect(changes).toEqual([["100.64.0.9", "fd7a::1"]]);
+
+	// Rebinds after Tailscale goes down and comes back with the SAME IPs.
+	const sameIpChanges: string[][] = [];
+	let down = false;
+	const tn2: Tailnet = {
+		status: async (): Promise<TailnetStatus | null> =>
+			down
+				? null
+				: {
+						self: {
+							nodeId: "n1",
+							name: "studio",
+							dnsName: "studio.tail1234.ts.net",
+							userId: "7",
+							login: "me@example.com",
+							tags: [],
+							online: true,
+							ownerLogin: "me@example.com",
+							ips: ["100.64.0.1"],
+						},
+						peers: [],
+					},
+		fetch: () => Promise.reject(new Error("unused")),
+	};
+	const watched2 = watchAddresses(tn2, ["100.64.0.1"], (x) =>
+		sameIpChanges.push(x),
+	);
+	await watched2.status();
+	expect(sameIpChanges).toEqual([]);
+	down = true;
+	await watched2.status();
+	down = false;
+	await watched2.status();
+	expect(sameIpChanges).toEqual([["100.64.0.1"]]);
+	expect(defaultAppRetryMs(20)).toBeLessThanOrEqual(30_000);
 
 	const dSvc = await startDaemon({ serviceMode: true });
 	cleanups.push(async () => {

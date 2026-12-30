@@ -11,6 +11,7 @@ import {
 	type LocalApiEndpoint,
 	localApiGet,
 } from "./localapi.ts";
+import { inspectCert } from "./tls.ts";
 
 export interface Identity {
 	sharedOperator?: string;
@@ -278,16 +279,22 @@ export function localApiRunner(
 	const get = opts.get ?? localApiGet;
 	let ep: LocalApiEndpoint | null | undefined;
 	return async (args, timeoutMs = 3000) => {
-		if (args[0] !== "whois" || args[1] !== "--json" || args.length !== 3)
-			return fallback(args, timeoutMs);
-		const path = `/localapi/v0/whois?addr=${encodeURIComponent(args[2]!)}`;
+		let path: string | null = null;
+		const isWhois =
+			args[0] === "whois" && args[1] === "--json" && args.length === 3;
+		const isStatus =
+			args[0] === "status" && args[1] === "--json" && args.length === 2;
+		if (isWhois)
+			path = `/localapi/v0/whois?addr=${encodeURIComponent(args[2]!)}`;
+		else if (isStatus) path = "/localapi/v0/status";
+		if (!path) return fallback(args, timeoutMs);
 		for (let i = 0; i < 2; i++) {
 			if (ep === undefined || i > 0) ep = await discover();
 			if (!ep) break;
 			try {
 				const r = await get(ep, path, timeoutMs);
 				if (r.status === 200) return { ok: true, stdout: r.body, stderr: "" };
-				if (r.status === 404)
+				if (isWhois && r.status === 404)
 					return { ok: false, stdout: "", stderr: "no match for IP:port" };
 			} catch {}
 		}
@@ -569,6 +576,32 @@ export async function fetchCert(
 	if (!r.ok) throw new Error(certError(domain, r.stderr));
 	await chmod(paths.key, 0o600).catch(() => {});
 	return paths;
+}
+
+export async function ensureTailscaleCert(
+	domain: string,
+	opts: {
+		dir?: string;
+		run?: TailscaleRunner;
+		minDays?: number;
+		log?: (line: string) => void;
+	} = {},
+): Promise<{ cert: string; key: string }> {
+	const paths = tailscaleCertPaths(domain, opts.dir);
+	const minDays = opts.minDays ?? 14;
+	const report = inspectCert(paths, domain);
+	if (report.ok && (report.days ?? 0) >= minDays) return paths;
+	try {
+		return await fetchCert(domain, opts);
+	} catch (e) {
+		if (report.ok) {
+			opts.log?.(
+				`certificate renewal failed (${(e as Error).message}); continuing with existing cert (${report.days ?? 0} days left)`,
+			);
+			return paths;
+		}
+		throw e;
+	}
 }
 
 export const ENABLE_HTTPS_HINT =

@@ -10,6 +10,7 @@ import { readControlPlane } from "../net/control.ts";
 import {
 	BRING_CERT_HINT,
 	ENABLE_HTTPS_HINT,
+	ensureTailscaleCert,
 	fetchCert,
 	localApiRunner,
 	runTailscale,
@@ -64,6 +65,7 @@ export async function startRemote(
 			close: () => transport.close(),
 		};
 	}
+	const tsRun = localApiRunner();
 	const { self, why } = await tailscaleSelfOrWhy((args) =>
 		runTailscale(args, 15_000),
 	);
@@ -105,14 +107,16 @@ export async function startRemote(
 				control.kind === "custom" ? BRING_CERT_HINT : ENABLE_HTTPS_HINT,
 			);
 		}
-		tls = await fetchCert(self.dnsName);
+		tls = await ensureTailscaleCert(self.dnsName, {
+			log: (line) => daemonLog(line),
+		});
 	}
 	const rpId = tailnetRpId(self.dnsName, settings.rpId);
 	const ownerId = userOwner === owner ? self.ownerId : null;
 	const transport = new HttpTransport(service, {
 		identity: new TailscaleIdentity({
 			domain: magicDnsSuffix(self.dnsName),
-			run: localApiRunner(),
+			run: tsRun,
 			file: join(stateDir(), "identity-cache.json"),
 		}),
 		owner,
@@ -128,7 +132,7 @@ export async function startRemote(
 	await transport.listen();
 	daemonLog(`app at ${transport.url} for ${owner}`);
 	const tailnet = watchAddresses(
-		new TailscaleTailnet(transport.port),
+		new TailscaleTailnet(transport.port, tsRun),
 		self.ips,
 		(ips) => opts.onAddressesChanged?.(ips),
 	);
@@ -197,11 +201,19 @@ export function watchAddresses<T extends Tailnet>(
 	served: string[],
 	onChange: (ips: string[]) => void,
 ): T {
+	let wasDown = false;
 	const status = tailnet.status.bind(tailnet);
 	tailnet.status = async () => {
 		const st = await status();
 		const ips = st?.self.ips;
-		if (ips?.length && !sameAddresses(ips, served)) onChange(ips);
+		if (!st || !ips?.length) {
+			wasDown = true;
+			return st;
+		}
+		if (wasDown || !sameAddresses(ips, served)) {
+			wasDown = false;
+			onChange(ips);
+		}
 		return st;
 	};
 	return tailnet;

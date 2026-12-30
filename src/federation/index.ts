@@ -1447,6 +1447,7 @@ export class Federation implements PoolView {
 				if (peer) this.down(peer, "asleep");
 				continue;
 			}
+			if (!peer && node.os && /^(ios|android)$/i.test(node.os)) continue;
 			const backoff = this.probeBackoff.get(node.nodeId);
 			if (backoff && backoff.until > now) continue;
 			if (

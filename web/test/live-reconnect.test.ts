@@ -77,6 +77,111 @@ describe("live reconnect", () => {
 		}
 	});
 
+	test("readSseStream exits promptly on abort even when reader never resolves", async () => {
+		const { readSseStream } = await import("../src/api/sse.ts");
+		let cancelled = false;
+		const body = new ReadableStream<Uint8Array>({
+			pull() {
+				return new Promise(() => {});
+			},
+			cancel() {
+				cancelled = true;
+			},
+		});
+		const ctrl = new AbortController();
+		const run = readSseStream(body, {
+			signal: ctrl.signal,
+			onFrame: () => {},
+		});
+		setTimeout(() => ctrl.abort(), 15);
+		const finished = await Promise.race([
+			run.then(() => true),
+			new Promise<boolean>((r) => setTimeout(() => r(false), 500)),
+		]);
+		expect(finished).toBe(true);
+		expect(cancelled).toBe(true);
+	});
+
+	test("openEvents recovers from a hung stream body on nudge and stall watchdog", async () => {
+		const { openEvents } = await import("../src/api/client.ts");
+		let attempts = 0;
+		g.fetch = () => {
+			const n = ++attempts;
+			if (n === 1) {
+				const hung = new ReadableStream<Uint8Array>({
+					pull() {
+						return new Promise(() => {});
+					},
+				});
+				return Promise.resolve(
+					new Response(hung, {
+						status: 200,
+						headers: { "Content-Type": "text/event-stream" },
+					}),
+				);
+			}
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(
+						new TextEncoder().encode(
+							'id: b.s.2\nevent: ready\ndata: {"streamId":"s2","bootId":"b","resumed":false}\n\n',
+						),
+					);
+				},
+			});
+			return Promise.resolve(
+				new Response(body, {
+					status: 200,
+					headers: { "Content-Type": "text/event-stream" },
+				}),
+			);
+		};
+
+		const readyIds: string[] = [];
+		const conn = openEvents(
+			{
+				onEvent: (e) => {
+					if (e.type === "ready") readyIds.push(e.data.streamId);
+				},
+				onState: () => {},
+			},
+			60_000,
+		);
+		try {
+			await new Promise((r) => setTimeout(r, 20));
+			conn.nudge();
+			const deadline = Date.now() + 1000;
+			while (readyIds.length === 0 && Date.now() < deadline)
+				await new Promise((r) => setTimeout(r, 10));
+			expect(attempts).toBe(2);
+			expect(readyIds).toEqual(["s2"]);
+		} finally {
+			conn.close();
+		}
+
+		// Also verify stall watchdog fires when a stream body hangs after headers.
+		attempts = 0;
+		readyIds.length = 0;
+		const conn2 = openEvents(
+			{
+				onEvent: (e) => {
+					if (e.type === "ready") readyIds.push(e.data.streamId);
+				},
+				onState: () => {},
+			},
+			40,
+		);
+		try {
+			const deadline = Date.now() + 2500;
+			while (readyIds.length === 0 && Date.now() < deadline)
+				await new Promise((r) => setTimeout(r, 20));
+			expect(attempts).toBeGreaterThanOrEqual(2);
+			expect(readyIds).toEqual(["s2"]);
+		} finally {
+			conn2.close();
+		}
+	});
+
 	test("LiveSync.reconnectNow() nudges existing transport and isStale() checks lastHeardAt", () => {
 		let now = 10_000;
 		let nudged = 0;

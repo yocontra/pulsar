@@ -13,6 +13,7 @@ export interface TailnetNode {
 	login: string | null;
 	tags: string[];
 	online: boolean;
+	os?: string;
 	port?: number;
 	ips?: string[];
 }
@@ -107,6 +108,7 @@ function node(
 				.filter((ip): ip is string => typeof ip === "string")
 				.filter(isTailscaleAddr)
 		: [];
+	const os = str(n.OS);
 	return {
 		nodeId,
 		name: dns.split(".")[0]!,
@@ -115,6 +117,7 @@ function node(
 		login: tags.length > 0 ? TAGGED_LOGIN : login,
 		tags,
 		online: n.Online === true,
+		...(os ? { os } : {}),
 		...(ips.length ? { ips } : {}),
 	};
 }

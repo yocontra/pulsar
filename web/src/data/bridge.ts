@@ -193,7 +193,7 @@ function streamChanged(s: StreamState) {
 			streamOffline = true;
 			f.value = { kind: "offline" };
 			window.__pulsarWhenBack?.(() => void store.retry());
-		}, 2000);
+		}, 4000);
 }
 
 function failed(err: unknown) {
@@ -403,5 +403,6 @@ export async function loadMore(branchId: string) {
 }
 
 export function refreshAll() {
+	if (live.state === "retrying") live.reconnectNow();
 	return queryClient.invalidateQueries({ refetchType: "active" });
 }

@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { join } from "node:path";
 import { remoteConfig } from "../src/net/config.ts";
 import {
 	certsDisabled,
 	ENABLE_HTTPS_HINT,
+	ensureTailscaleCert,
 	fetchCert,
 	IdentityUnavailable,
 	isTailscaleAddr,
@@ -235,15 +237,103 @@ describe("tailscale identity, cache, certs & LocalAPI", () => {
 
 		const body = JSON.stringify(fx("whois.json"));
 		const cli = runner({ whois: { ok: true, stdout: body, stderr: "" } });
+		const gotPaths: string[] = [];
 		expect(
 			(
 				await localApiRunner({
 					fallback: cli.run,
 					discover: () => ({ kind: "tcp", port: 41112, token: "t" }),
-					get: async () => ({ status: 200, body }),
+					get: async (_ep, path) => {
+						gotPaths.push(path);
+						return { status: 200, body };
+					},
 				})(["whois", "--json", "[fd7a:115c:a1e0::1]:443"])
 			).ok,
 		).toBe(true);
+		const statusBody = JSON.stringify(fx("status.json"));
+		const statusCli = runner({
+			status: { ok: true, stdout: statusBody, stderr: "" },
+		});
+		expect(
+			await localApiRunner({
+				fallback: statusCli.run,
+				discover: () => ({ kind: "tcp", port: 41112, token: "t" }),
+				get: async (_ep, path) => {
+					gotPaths.push(path);
+					return { status: 200, body: statusBody };
+				},
+			})(["status", "--json"]),
+		).toEqual({ ok: true, stdout: statusBody, stderr: "" });
+		expect(statusCli.calls).toEqual([]);
+		expect(gotPaths).toContain("/localapi/v0/status");
+		// Non-200 status falls back to CLI.
+		expect(
+			await localApiRunner({
+				fallback: statusCli.run,
+				discover: () => ({ kind: "tcp", port: 41112, token: "t" }),
+				get: async () => ({ status: 500, body: "err" }),
+			})(["status", "--json"]),
+		).toEqual({ ok: true, stdout: statusBody, stderr: "" });
+		expect(statusCli.calls).toEqual([["status", "--json"]]);
+
+		// ensureTailscaleCert reuses a valid cert with enough days left, and falls
+		// back to an existing valid cert if renewal fails.
+		await withTempDir("pulsar-ensure-cert-", async (dir) => {
+			const crt = join(dir, "studio.tail1234.ts.net.crt");
+			const key = join(dir, "studio.tail1234.ts.net.key");
+			const makeCert = (days: number) => {
+				execFileSync(
+					"openssl",
+					[
+						"req",
+						"-x509",
+						"-newkey",
+						"ec",
+						"-pkeyopt",
+						"ec_paramgen_curve:P-256",
+						"-nodes",
+						"-days",
+						String(days),
+						"-subj",
+						"/CN=studio.tail1234.ts.net",
+						"-addext",
+						"basicConstraints=CA:FALSE",
+						"-addext",
+						"subjectAltName=DNS:studio.tail1234.ts.net",
+						"-keyout",
+						key,
+						"-out",
+						crt,
+					],
+					{ stdio: "ignore" },
+				);
+				chmodSync(key, 0o600);
+			};
+			makeCert(30);
+			const reuseRun = runner({ cert: { ok: true, stdout: "", stderr: "" } });
+			const reused = await ensureTailscaleCert("studio.tail1234.ts.net", {
+				dir,
+				run: reuseRun.run,
+				minDays: 14,
+			});
+			expect(reused).toEqual({ cert: crt, key });
+			expect(reuseRun.calls).toEqual([]);
+
+			makeCert(5);
+			const logs: string[] = [];
+			const failRun = runner({
+				cert: { ok: false, stdout: "", stderr: "network down" },
+			});
+			const fallbackCert = await ensureTailscaleCert("studio.tail1234.ts.net", {
+				dir,
+				run: failRun.run,
+				minDays: 14,
+				log: (l) => logs.push(l),
+			});
+			expect(fallbackCert).toEqual({ cert: crt, key });
+			expect(failRun.calls.length).toBe(1);
+			expect(logs[0]).toContain("continuing with existing cert");
+		});
 		expect(
 			await new TailscaleIdentity({
 				run: localApiRunner({

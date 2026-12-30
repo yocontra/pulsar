@@ -5,6 +5,7 @@ import { readControlPlane } from "../../../net/control.ts";
 import {
 	BRING_CERT_HINT,
 	ENABLE_HTTPS_HINT,
+	ensureTailscaleCert,
 	fetchCert,
 	localApiRunner,
 	runTailscale,
@@ -156,6 +157,7 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 					mode: "remote",
 					keepAlive: true,
 					start: async (deps) => {
+						const tsRun = localApiRunner();
 						const { self, why } = await tailscaleSelfOrWhy((args) =>
 							runTailscale(args, 15_000),
 						);
@@ -207,14 +209,16 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 										: ENABLE_HTTPS_HINT,
 								);
 							}
-							tls = await fetchCert(self.dnsName);
+							tls = await ensureTailscaleCert(self.dnsName, {
+								log: (line) => deps.log(line),
+							});
 						}
 						const rpId = tailnetRpId(self.dnsName, settings.rpId);
 						const ownerId = userOwner === owner ? self.ownerId : null;
 						const http = await deps.createHttp({
 							identity: new TailscaleIdentity({
 								domain: magicDnsSuffix(self.dnsName),
-								run: localApiRunner(),
+								run: tsRun,
 								file: join(stateDir(), "identity-cache.json"),
 							}),
 							owner,
@@ -228,7 +232,7 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 						deps.log(`app at ${http.url} for ${owner}`);
 
 						const tailnet = watchAddresses(
-							new TailscaleTailnet(http.port),
+							new TailscaleTailnet(http.port, tsRun),
 							self.ips,
 							(ips) => deps.onAddressesChanged(ips),
 						);

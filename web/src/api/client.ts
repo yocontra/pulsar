@@ -959,22 +959,30 @@ export function openEvents(
 	let retry = 1000;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let watchdog: ReturnType<typeof setTimeout> | undefined;
-	let stalled = false;
-	let inConnect = false;
-	let immediateReconnect = false;
+	let gen = 0;
 	let lastHeard = Date.now();
-	const heard = () => {
-		lastHeard = Date.now();
-		clearTimeout(watchdog);
-		watchdog = setTimeout(() => {
-			stalled = true;
-			ctrl?.abort();
-		}, stallMs);
+	const later = () => {
+		handlers.onState("retrying");
+		clearTimeout(timer);
+		timer = setTimeout(connect, retry);
+		retry = Math.min(retry * 2, 15000);
 	};
 	const connect = async () => {
-		inConnect = true;
-		ctrl = new AbortController();
-		stalled = false;
+		if (closed) return;
+		const myGen = ++gen;
+		const myCtrl = new AbortController();
+		ctrl = myCtrl;
+		const live = () => !closed && myGen === gen;
+		const heard = () => {
+			if (!live()) return;
+			lastHeard = Date.now();
+			clearTimeout(watchdog);
+			watchdog = setTimeout(() => {
+				if (!live()) return;
+				myCtrl.abort();
+				later();
+			}, stallMs);
+		};
 		heard();
 		try {
 			const res = await fetch(`${API_BASE}/events`, {
@@ -985,8 +993,9 @@ export function openEvents(
 				},
 				credentials: "omit",
 				cache: "no-store",
-				signal: ctrl.signal,
+				signal: myCtrl.signal,
 			});
+			if (!live()) return;
 			if (!res.ok || !res.body) {
 				if (res.status === 503) retry = retryAfterMs(res, retry);
 				throw new Error(`events ${res.status}`);
@@ -995,8 +1004,11 @@ export function openEvents(
 			retry = 1000;
 			heard();
 			await readSseStream(res.body, {
+				signal: myCtrl.signal,
+				shouldStop: () => !live() || myCtrl.signal.aborted,
 				onChunk: heard,
 				onFrame: ({ id, event, data }) => {
+					if (!live()) return;
 					if (id) lastId = id;
 					try {
 						handlers.onEvent({
@@ -1006,34 +1018,18 @@ export function openEvents(
 					} catch {}
 				},
 			});
-		} catch (err) {
-			if (
-				closed ||
-				((err as Error).name === "AbortError" &&
-					!stalled &&
-					!immediateReconnect)
-			) {
-				inConnect = false;
-				return;
-			}
+		} catch {
+			if (!live()) return;
+		} finally {
+			if (myGen === gen) clearTimeout(watchdog);
 		}
-		clearTimeout(watchdog);
-		inConnect = false;
-		if (closed) return;
-		if (immediateReconnect) {
-			immediateReconnect = false;
-			retry = 1000;
-			void connect();
-			return;
-		}
-		handlers.onState("retrying");
-		timer = setTimeout(connect, retry);
-		retry = Math.min(retry * 2, 15000);
+		if (live()) later();
 	};
 	void connect();
 	return {
 		close() {
 			closed = true;
+			gen++;
 			clearTimeout(timer);
 			clearTimeout(watchdog);
 			ctrl?.abort();
@@ -1044,14 +1040,9 @@ export function openEvents(
 			clearTimeout(timer);
 			clearTimeout(watchdog);
 			retry = 1000;
-			immediateReconnect = true;
-			if (inConnect) {
-				stalled = true;
-				ctrl?.abort();
-			} else {
-				immediateReconnect = false;
-				void connect();
-			}
+			const prev = ctrl;
+			void connect();
+			prev?.abort();
 		},
 		lastHeardAt: () => lastHeard,
 	};

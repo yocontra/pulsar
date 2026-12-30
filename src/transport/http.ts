@@ -1,6 +1,10 @@
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import type { Server } from "node:http";
-import { createSecureServer, Http2ServerRequest } from "node:http2";
+import {
+	createSecureServer,
+	Http2ServerRequest,
+	type ServerHttp2Session,
+} from "node:http2";
 import { createServer as createHttpsServer } from "node:https";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
@@ -93,7 +97,9 @@ export interface HttpOptions {
 
 export function connectionOf(incoming: unknown): Socket | undefined {
 	if (incoming instanceof Http2ServerRequest)
-		return (incoming.stream.session?.socket as Socket | undefined) ?? undefined;
+		return (
+			(incoming.stream?.session?.socket as Socket | undefined) ?? undefined
+		);
 	return (incoming as { socket?: Socket } | undefined)?.socket;
 }
 
@@ -135,6 +141,7 @@ export class HttpTransport {
 	private readonly webRoot: Promise<string | null>;
 	private identities = new WeakMap<Socket, Promise<Identity | null>>();
 	private conns = new Set<Socket>();
+	private sessions = new Set<ServerHttp2Session>();
 
 	constructor(service: PulsarService, opts: HttpOptions) {
 		if (opts.hosts.length === 0) throw new Error("no address to bind");
@@ -212,10 +219,21 @@ export class HttpTransport {
 					s.once("close", () => this.conns.delete(s));
 				});
 			server.requestTimeout = 0;
-			if (this.opts.tls && !this.opts.testing?.http1)
-				server.on("sessionError", (e: Error) => {
+			if (this.opts.tls && !this.opts.testing?.http1) {
+				server.on("session", (session: ServerHttp2Session) => {
+					this.sessions.add(session);
+					session.once("close", () => this.sessions.delete(session));
+				});
+				server.on("sessionError", (e: NodeJS.ErrnoException) => {
+					if (
+						e.code === "ECONNRESET" ||
+						e.code === "EPIPE" ||
+						e.code === "ERR_HTTP2_SESSION_ERROR"
+					)
+						return;
 					this.onWarn(`http2 session error: ${e.message}`);
 				});
+			}
 			try {
 				await new Promise<void>((resolveListen, reject) => {
 					server.once("error", reject);
@@ -267,16 +285,27 @@ export class HttpTransport {
 		this.closeSensitive?.();
 		this.plugins?.closeAllStreams();
 		this.hub.stop();
+		for (const sess of this.sessions) {
+			try {
+				if (!sess.closed && !sess.destroyed) sess.close();
+			} catch {}
+		}
 		await Promise.all(
 			this.servers.map(
 				(s) =>
 					new Promise<void>((done) => {
 						s.close(() => done());
 						(s as { closeAllConnections?: () => void }).closeAllConnections?.();
+						for (const sess of this.sessions) {
+							try {
+								if (!sess.destroyed) sess.destroy();
+							} catch {}
+						}
 						for (const c of this.conns) c.destroy();
 					}),
 			),
 		);
+		this.sessions.clear();
 		this.servers = [];
 	}
 

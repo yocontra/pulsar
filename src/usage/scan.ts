@@ -112,6 +112,7 @@ const OPENCODE_ASK_KEY = "usage.opencodeAsk";
 const ANTIGRAVITY_ASK_KEY = "usage.antigravityAsk";
 const ASK_MS = 5 * 60_000;
 const ASK_MAX_MS = 60 * 60_000;
+const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 type FileHarness = UsageHarness | "qwen" | "kimi";
 
@@ -295,6 +296,7 @@ export class UsageScanner {
 			)
 				continue;
 			await this.readFile(f, k, since);
+			await yieldLoop();
 		}
 		if (roots.antigravity)
 			await this.readAntigravity(roots.antigravity, known, since, now);
@@ -638,6 +640,7 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 					batch = new Batch();
 					sinceCommit = 0;
 				}
+				await yieldLoop();
 			}
 			this.commit(f, offset, state, batch, f.size);
 		} finally {
@@ -720,6 +723,7 @@ ${USAGE_HOURLY_CONFLICT_UPDATE}`);
 			);
 			this.stored++;
 			this.onCommit?.();
+			await yieldLoop();
 		}
 		for (const [path, { usedAt }] of this.antigravity)
 			if (!live.has(path) || Math.abs(now - usedAt) >= HOUR)

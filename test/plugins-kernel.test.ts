@@ -224,4 +224,32 @@ describe("PluginKernel microkernel", () => {
 		await new Promise((r) => setTimeout(r, 80));
 		expect(jobRuns).toBe(frozen);
 	});
+
+	test("plugin cleanup clears its timeout timer when disposer finishes quickly", async () => {
+		const logs: string[] = [];
+		const fast = definePlugin({
+			id: "fast-cleanup",
+			daemon() {
+				return async () => {};
+			},
+		});
+		const d = await startDaemon({
+			http: false,
+			plugins: {
+				disableBuiltins: ["web", "mesh"],
+				inlinePlugins: [fast],
+				stopTimeoutMs: 40,
+				log: (line) => logs.push(line),
+			},
+		});
+		cleanups.push(async () => {
+			await d.daemon.stop();
+			d.cleanup();
+		});
+		await d.daemon.plugins.disable("fast-cleanup");
+		await new Promise((r) => setTimeout(r, 80));
+		expect(logs.some((l) => l.includes("plugin cleanup timed out"))).toBe(
+			false,
+		);
+	});
 });

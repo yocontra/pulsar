@@ -21,6 +21,8 @@ import type { PoolView } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 
 const HEAD_BYTES = 256 * 1024;
+const NULL_FIRST_TTL_MS = 5 * 60_000;
+const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 interface IssueOpsOptions {
 	registry: Registry;
@@ -41,7 +43,7 @@ export function firstOperatorText(events: TranscriptEvent[]): string | null {
 
 export class IssueOps {
 	private o: IssueOpsOptions;
-	private first = new Map<string, string>();
+	private first = new Map<string, { text: string | null; at: number }>();
 
 	constructor(o: IssueOpsOptions) {
 		this.o = o;
@@ -72,22 +74,30 @@ export class IssueOps {
 	async firstMessage(agent: Agent): Promise<string | null> {
 		const key = `${agent.id}\0${agent.sessionId ?? ""}`;
 		const hit = this.first.get(key);
-		if (hit !== undefined) return hit;
+		if (
+			hit !== undefined &&
+			(hit.text !== null || Date.now() - hit.at < NULL_FIRST_TTL_MS)
+		)
+			return hit.text;
 		if (!this.o.firstMessage) return null;
+		const cacheNull = () => {
+			this.first.set(key, { text: null, at: Date.now() });
+			return null;
+		};
 		const r = await this.o.resolve(agent);
-		if (r?.source.kind !== "file") return null;
+		if (r?.source.kind !== "file") return cacheNull();
 		let head = await headAsync(r.source.path, HEAD_BYTES);
 		const nl = head.lastIndexOf("\n");
 		head = nl >= 0 ? head.slice(0, nl + 1) : "";
-		if (!head) return null;
+		if (!head) return cacheNull();
 		let events: TranscriptEvent[] = [];
 		try {
 			events = r.parse(head, newParseState({ atStart: true, cwd: agent.cwd }));
 		} catch {
-			return null;
+			return cacheNull();
 		}
 		const text = firstOperatorText(events);
-		if (text !== null) this.first.set(key, text);
+		this.first.set(key, { text, at: Date.now() });
 		return text;
 	}
 
@@ -117,6 +127,7 @@ export class IssueOps {
 				from = "message";
 			}
 			reg.setAutoIssue(agent, n, n ? from : null);
+			await yieldLoop();
 		}
 		for (const key of this.first.keys())
 			if (!live.has(key.split("\0")[0]!)) this.first.delete(key);

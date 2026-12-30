@@ -180,17 +180,20 @@ function withTimeout<T>(
 	promise: Promise<T> | T,
 	ms: number,
 	label: string,
+	log: (line: string) => void = daemonLog,
 ): Promise<T | void> {
-	return Promise.race([
-		Promise.resolve(promise),
-		new Promise<void>((resolve) => {
-			const t = setTimeout(() => {
-				daemonLog(`plugin cleanup timed out (${ms}ms): ${label}`);
-				resolve();
-			}, ms);
-			t.unref?.();
-		}),
-	]);
+	let t: ReturnType<typeof setTimeout> | undefined;
+	const settled = Promise.resolve(promise).finally(() => {
+		if (t) clearTimeout(t);
+	});
+	const timeout = new Promise<void>((resolve) => {
+		t = setTimeout(() => {
+			log(`plugin cleanup timed out (${ms}ms): ${label}`);
+			resolve();
+		}, ms);
+		t.unref?.();
+	});
+	return Promise.race([settled, timeout]);
 }
 
 function safeCall(log: (line: string) => void, label: string, fn: () => void) {
@@ -634,7 +637,7 @@ export class PluginKernel {
 		const disposers = rec.disposers.splice(0).reverse();
 		for (const d of disposers) {
 			try {
-				await withTimeout(d(), this.stopTimeoutMs, id);
+				await withTimeout(d(), this.stopTimeoutMs, id, this.log);
 			} catch (err) {
 				this.log(
 					`plugin "${id}" cleanup failed: ${err instanceof Error ? err.message : String(err)}`,

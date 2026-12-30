@@ -224,12 +224,12 @@
 
 	// Can this page reach the daemon? Any answer to /api/v1/hello counts
 	// (sw.js never answers /api/ from its cache); a network error, or none
-	// within 4 s, does not: off Tailscale, the shell still loads from cache.
+	// within 8 s, does not: off Tailscale, the shell still loads from cache.
 	const reach = () =>
 		navigator.onLine
 			? fetch("/api/v1/hello", {
 					cache: "no-store",
-					signal: AbortSignal.timeout?.(4000),
+					signal: AbortSignal.timeout?.(8000),
 				}).then(
 					() => true,
 					() => false,

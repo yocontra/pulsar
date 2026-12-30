@@ -158,6 +158,60 @@ describe("federation units", () => {
 		}));
 
 	test("pool membership (F4), poolAdmin OS presence & forget (F5)", async () => {
+		const mobileStatus = {
+			BackendState: "Running",
+			Self: STATUS.Self,
+			Peer: {
+				ios: {
+					StableID: "nIos",
+					DNSName: "iphone194.tail1234.ts.net.",
+					UserID: 7,
+					OS: "iOS",
+					Online: true,
+				},
+				android: {
+					StableID: "nAnd",
+					DNSName: "pixel.tail1234.ts.net.",
+					UserID: 7,
+					OS: "android",
+					Online: true,
+				},
+				mac: {
+					StableID: "nMac",
+					DNSName: "mbp.tail1234.ts.net.",
+					UserID: 7,
+					OS: "macOS",
+					Online: true,
+				},
+			},
+			User: STATUS.User,
+		};
+		const parsedMobile = parseStatus(mobileStatus)!;
+		expect(parsedMobile.peers.map((p) => [p.name, p.os])).toEqual([
+			["iphone194", "iOS"],
+			["pixel", "android"],
+			["mbp", "macOS"],
+		]);
+		await withSvc(async (service) => {
+			const probed: string[] = [];
+			const fed = new Federation(service, {
+				owner: OWNER,
+				tailnet: {
+					status: async () => parsedMobile,
+					fetch: async (node) => {
+						probed.push(node.name);
+						return new Response("nope", { status: 404 });
+					},
+				},
+				port: 7337,
+				rpId: "tail1234.ts.net",
+				log: () => {},
+			});
+			await fed.discover();
+			fed.stop();
+			expect(probed).toEqual(["mbp"]);
+		});
+
 		const [mbp, ci] = parseStatus(STATUS)!.peers as [
 			NonNullable<ReturnType<typeof parseStatus>>["peers"][0],
 			NonNullable<ReturnType<typeof parseStatus>>["peers"][0],

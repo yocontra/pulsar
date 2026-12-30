@@ -15,7 +15,7 @@ import { HttpTransport } from "./http.ts";
 import type { RemoteApp, RemoteOptions } from "./start.ts";
 
 export function defaultAppRetryMs(attempt: number): number {
-	return attempt < 6 ? 5_000 : Math.min(15_000 * 2 ** (attempt - 6), 300_000);
+	return attempt < 6 ? 5_000 : Math.min(15_000 * 2 ** (attempt - 6), 30_000);
 }
 
 function localOsLogin(): string {
