@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.10.0 - 2026-12-29
+
+### Added
+
+- Built-in `ssh` plugin (`pulsar ssh add|ls|test|rm`) using existing `~/.ssh/config`, `ssh-agent`, and identity-file paths with hardened `ControlMaster` multiplexing, strict validation (no stored secrets), and `CompositePool` integration (`ssh:<hostId>`).
+- Built-in `ports` plugin (`pulsar port open|ls|close`, `port_open`/`port_list`/`port_close` MCP tools) providing loopback-only HTTP reverse proxy forwarding with SSRF guards, header stripping, and owner/team RBAC.
+- Built-in `artifacts` plugin (`widget_publish`/`widget_update_state`/`widget_list` and `doc_create`/`doc_read`/`doc_edit`/`doc_list` MCP tools) for sandboxed HTML widgets and commentable Markdown documents.
+- Core plugin kernel upgrades: `CompositePool`, `MCP_TOOL` extension point (with opt-in operator management tools `plugin_list`/`plugin_docs`/`plugin_reload`), upgraded `MESSAGE_HOOK` (`source`, `labels`, `respond`), detached restart guard, `runPluginConformance` harness, and `pulsar backup`/`restore` (online SQLite `VACUUM INTO` + manifest checksums, excluding sensitive/runtime files).
+- Coordination engine upgrades: structured `json#<name>@<version>` message blocks, lane claim epoch/token fencing, `blocked` task status with HITL links, `reopen`/`release`/`autoBlockIfEdited`, `pulsar lane run`, room optimistic concurrency (`after_seq`) + idempotency keys + provenance/labels, declarative event `watcher` service and MCP tool, inbox follow/snooze filtering, and `inbound: "replies"` policy.
+- Multiplayer sharing RBAC (`viewer`, `participant`, `editor`) with per-principal grants, revocable share links, agent elevations, live session presence, human-only Chat Mode, and server-synced user preferences.
+- Web UI Plugins settings panel with error attribution (`/api/plugins/web/errors` and owner-verified `/manage/*` routes), component override tokens (`components.replace`), transcript detail levels (1–4), configurable keybindings, and Session Inspector.
+
+### Changed
+
+- Hardened Wave 3 security boundaries across port proxy response header stripping and ownership checks, artifact widget CSP and verified-operator event sends, SSH remote path/identity validation, backup symlink traversal checks, lane claim-status enforcement, watcher chain depth and retry tracking, room provenance prefix reservation, and sharing corrupted `default_role` fail-closed handling.
+- Reduced MCP tool descriptions for `lane`, `watcher`, and `room` to fit the agent prompt budget and switched Sharing role dropdowns to the shared `Select` component.
+
+### Fixed
+
+- Resolved all Biome lint warnings across the repository (0 errors, 0 warnings across 1,573 files).
+- Eliminated duplicate `beforeSend` hook execution in operator HITL sends and fixed sandbox CSP preservation for core routes and artifact frames.
+
 ## 2.9.1 - 2026-12-28
 
 ### Added
