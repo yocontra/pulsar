@@ -671,7 +671,10 @@ export default function Share({ agent }: { agent: AgentRow }) {
 							: "Share session with teammates"
 					}
 					disabled={sharing.busy}
-					onClick={() => setOpen(true)}
+					onClick={() => {
+						if (sharing.shared) setOpen(true);
+						else void sharing.change();
+					}}
 				>
 					{sharing.shared ? `Shared (${sharing.defaultRole})` : "Share session"}
 				</button>

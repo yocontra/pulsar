@@ -2204,6 +2204,44 @@ app.get("/push/turns/:token", (c) => {
 	if (!agentId) throw notFound("that notification is too old");
 	return c.json({ agentId });
 });
+const mockPreferences = new Map<
+	string,
+	{ value: unknown; updatedAt: number }
+>();
+app.get("/preferences", (c) => {
+	const preferences: Record<string, unknown> = {};
+	for (const [k, v] of mockPreferences) preferences[k] = v.value;
+	return c.json({ preferences });
+});
+app.get("/preferences/:key", (c) => {
+	const key = c.req.param("key");
+	const entry = mockPreferences.get(key);
+	if (!entry) {
+		return c.json(
+			{ error: { code: "not_found", message: "preference not found" } },
+			404,
+		);
+	}
+	return c.json({ key, value: entry.value, updatedAt: entry.updatedAt });
+});
+app.put("/preferences/:key", async (c) => {
+	const key = c.req.param("key");
+	const body = (await c.req.json().catch(() => ({}))) as { value?: unknown };
+	if (body.value === undefined) {
+		return c.json(
+			{ error: { code: "bad_request", message: "value is required" } },
+			400,
+		);
+	}
+	const entry = { value: body.value, updatedAt: Date.now() };
+	mockPreferences.set(key, entry);
+	return c.json({ key, ...entry });
+});
+app.delete("/preferences/:key", (c) => {
+	const removed = mockPreferences.delete(c.req.param("key"));
+	return c.json({ ok: true, removed });
+});
+
 app.post("/push/settings", async (c) => {
 	const b = (await jsonBody(c.req.raw)) as Wire.PushSettingsRequest;
 	if (typeof b.endpoint !== "string") throw badRequest("endpoint");

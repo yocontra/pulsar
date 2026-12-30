@@ -108,6 +108,7 @@ test.describe("real daemon @real", () => {
 		await peer.close();
 
 		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+		await page.getByRole("button", { name: /^Shared \(/ }).click();
 		await page
 			.getByRole("button", { name: "Stop sharing", exact: true })
 			.click();
