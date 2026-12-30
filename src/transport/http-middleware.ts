@@ -218,6 +218,8 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 							/^\/api\/v1\/hitl\/[^/]+\/visual$/.test(path) ||
 							/^\/api\/plugins\/[a-z][a-z0-9-]{0,63}\/events$/.test(path) ||
 							/^\/api\/plugins\/[a-z][a-z0-9-]{0,63}\/web(\/|$)/.test(path) ||
+							/^\/api\/plugins\/ports\/proxy\/[^/]+(\/|$)/.test(path) ||
+							/^\/api\/plugins\/artifacts\/frame\/[^/]+\/[^/]+$/.test(path) ||
 							/^\/api\/plugins\/web\/(themes|assets)(\/|$)/.test(path))))) ||
 			(c.req.method === "POST" && sameOrigin && path === CLIENT_ERRORS);
 		if (c.req.header("x-pulsar") !== "1" && !exempt)

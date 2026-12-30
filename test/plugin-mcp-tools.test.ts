@@ -80,7 +80,7 @@ describe("MCP_TOOL extension point and plugin MCP tools", () => {
 		const d = await startDaemon({
 			http: false,
 			plugins: {
-				disableBuiltins: ["web", "mesh"],
+				disableBuiltins: ["web", "mesh", "ssh", "ports", "artifacts"],
 				inlinePlugins: [thirdParty, badRaw],
 			},
 		});
@@ -399,7 +399,7 @@ describe("MCP_TOOL extension point and plugin MCP tools", () => {
 		const d2 = await startDaemon({
 			http: false,
 			plugins: {
-				disableBuiltins: ["web", "mesh"],
+				disableBuiltins: ["web", "mesh", "ssh", "ports", "artifacts"],
 				inlinePlugins: [modPlugin],
 			},
 		});

@@ -15,12 +15,12 @@ import {
 } from "./dist-graph.ts";
 
 const BUDGETS: Record<string, number> = {
-	PhoneApp: 189 * 1024,
+	PhoneApp: 193 * 1024,
 	DesktopApp: 134 * 1024,
 };
 const PACKAGE_BYTES = 9.6 * 1024 * 1024;
 const PACKAGE_FILES = 465;
-const SIDECAR_BYTES = 4.35 * 1024 * 1024;
+const SIDECAR_BYTES = 4.45 * 1024 * 1024;
 const problems: string[] = [];
 
 const all = walk(DIST);

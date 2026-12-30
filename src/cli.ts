@@ -754,6 +754,20 @@ async function main(argv: string[]) {
 			process.exitCode = await runBuiltinPluginCommand("mesh", rest);
 			return;
 		}
+		case "ssh": {
+			const { runBuiltinPluginCommand } = await import(
+				"./plugins/cli-dispatch.ts"
+			);
+			process.exitCode = await runBuiltinPluginCommand("ssh", rest);
+			return;
+		}
+		case "port": {
+			const { runBuiltinPluginCommand } = await import(
+				"./plugins/cli-dispatch.ts"
+			);
+			process.exitCode = await runBuiltinPluginCommand("port", rest);
+			return;
+		}
 		case "wake": {
 			if (!process.env.ANTIGRAVITY_LS_ADDRESS) return;
 			try {

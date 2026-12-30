@@ -48,7 +48,10 @@ describe("built-in web and mesh plugins", () => {
 
 		const d = await startDaemon({
 			http: { port: 0 },
-			plugins: { inlinePlugins: [skin] },
+			plugins: {
+				disableBuiltins: ["ssh", "ports", "artifacts"],
+				inlinePlugins: [skin],
+			},
 		});
 		cleanups.push(async () => {
 			await d.daemon.stop();
@@ -75,18 +78,23 @@ describe("built-in web and mesh plugins", () => {
 			views: Array<{ id: string; iframeUrl: string }>;
 			scripts: Array<{ pluginId: string; entryUrl: string }>;
 		};
-		expect(manifest.themes[0]?.id).toBe("midnight");
-		expect(manifest.views[0]?.iframeUrl).toBe("/p/office-3d/");
-		expect(manifest.scripts[0]?.pluginId).toBe("midnight-skin");
+		const skinTheme = manifest.themes.find((t) => t.id === "midnight");
+		const skinView = manifest.views.find((v) => v.id === "dash");
+		const skinScript = manifest.scripts.find(
+			(s) => s.pluginId === "midnight-skin",
+		);
+		expect(skinTheme?.id).toBe("midnight");
+		expect(skinView?.iframeUrl).toBe("/p/office-3d/");
+		expect(skinScript?.pluginId).toBe("midnight-skin");
 
 		// Theme CSS and script ESM load same-origin without X-Pulsar header.
-		const cssRes = await fetch(`${base}${manifest.themes[0]!.cssUrl}`, {
+		const cssRes = await fetch(`${base}${skinTheme!.cssUrl}`, {
 			headers: { "Sec-Fetch-Site": "same-origin" },
 		});
 		expect(cssRes.status).toBe(200);
 		expect(await cssRes.text()).toContain("--ds-bg: #000");
 
-		const jsRes = await fetch(`${base}${manifest.scripts[0]!.entryUrl}`, {
+		const jsRes = await fetch(`${base}${skinScript!.entryUrl}`, {
 			headers: { "Sec-Fetch-Site": "same-origin" },
 		});
 		expect(jsRes.status).toBe(200);
