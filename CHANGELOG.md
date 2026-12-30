@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.10.1 - 2026-12-29
+
+### Fixed
+
+- Kept mobile `<section className="session mobile">` as a direct child of `.p-agent` in `SessionView.tsx` so foldable posture CSS rules match properly.
+- Restored the 1-click `Share session` confirmation flow in `Sharing.tsx` while keeping `Shared (<role>)` opening the RBAC dialog for grants, links, elevations, and `Stop sharing`.
+- Added in-memory `/api/v1/preferences` endpoints to the mock server (`web/mock/server.ts`) to prevent 404 console errors during browser tests.
+
 ## 2.10.0 - 2026-12-29
 
 ### Added
