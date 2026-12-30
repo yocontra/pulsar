@@ -3,10 +3,13 @@ import type {
 	HitlAnswer,
 	HitlRequestInfo,
 	HitlStatus,
+	LaneBlockedKind,
 	LaneTaskInput,
+	MessageProvenance,
 	RoomKind,
 	RoomRole,
 	ScheduleUpdateParams,
+	WatcherFilter,
 } from "../../http/wire.ts";
 import { fail } from "../../rpc.ts";
 import type { Priority } from "../../types.ts";
@@ -25,6 +28,7 @@ import {
 	optStrOrNull,
 	optStrs,
 } from "../util.ts";
+import type { WatchersService } from "../watchers.ts";
 import { detectRepoScripts } from "../workspace-detect.ts";
 
 const stripPrefix = (s: string, prefix: string) =>
@@ -86,6 +90,40 @@ function callerIdent(
 	return { id: op.id, name: op.name };
 }
 
+function optStrMap(v: unknown): Record<string, string> | undefined {
+	if (!isRecord(v)) return undefined;
+	const out: Record<string, string> = {};
+	for (const [k, val] of Object.entries(v)) {
+		if (typeof val === "string") out[k] = val;
+	}
+	return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function optProvenance(v: unknown): MessageProvenance | undefined {
+	if (!isRecord(v) || typeof v.actor !== "string" || !v.actor.trim())
+		return undefined;
+	return {
+		actor: v.actor.trim(),
+		...defined({
+			via: optNullableStr(v.via),
+			source: optNullableStr(v.source),
+		}),
+	};
+}
+
+function optClaimAuth(p: Record<string, unknown>) {
+	return defined({
+		epoch: typeof p.epoch === "number" ? Math.trunc(p.epoch) : undefined,
+		token: optStr(p.token),
+	});
+}
+
+function requireWatchers(s: PulsarService): WatchersService {
+	const w = (s as PulsarService & { watchers?: WatchersService }).watchers;
+	if (!w) fail("unsupported", "Watchers service is not initialized.");
+	return w;
+}
+
 function asTaskInputs(raw: unknown): LaneTaskInput[] {
 	if (!Array.isArray(raw)) fail("bad_request", "tasks must be an array.");
 	return raw.map((item) => {
@@ -99,6 +137,7 @@ function asTaskInputs(raw: unknown): LaneTaskInput[] {
 				deps: optStrs(item.deps),
 				files: optStrs(item.files),
 				maxAttempts: optNum(item.maxAttempts),
+				labels: optStrMap(item.labels),
 			}),
 		};
 	});
@@ -177,6 +216,11 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 				priority: optPriority(p.priority),
 				pinned: optBool(p.pinned),
 				replyTo: optNullableStr(p.replyTo),
+				afterSeq:
+					typeof p.afterSeq === "number" ? Math.trunc(p.afterSeq) : undefined,
+				idempotencyKey: optNullableStr(p.idempotencyKey),
+				provenance: optProvenance(p.provenance),
+				labels: optStrMap(p.labels),
 			}),
 		}),
 	"rooms.join": async (s, c, p) => ({
@@ -320,22 +364,29 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 			},
 			callerIdent(c, s.registry),
 		),
-	"lanes.add_tasks": (s, _c, p) =>
-		s.lanes.addTasks(stripLane(str(p.slug)), asTaskInputs(p.tasks)),
+	"lanes.add_tasks": (s, c, p) =>
+		s.lanes.addTasks(
+			stripLane(str(p.slug)),
+			asTaskInputs(p.tasks),
+			callerIdent(c, s.registry),
+		),
 	"lanes.claim": async (s, c, p) => {
 		const ident = callerIdent(c, s.registry);
 		const slug = stripLane(str(p.slug));
 		const leaseSec = optNum(p.leaseSec);
+		const label = optStrMap(p.label);
+		const from = optStrs(p.from);
 		const waitSeconds =
 			typeof p.waitSeconds === "number"
 				? clampInt(p.waitSeconds, 0, 0, 300)
 				: 0;
+		const claimOpts = defined({ leaseSec, label, from });
 		if (waitSeconds <= 0)
-			return s.lanes.claimWithContext(slug, ident, defined({ leaseSec }));
+			return s.lanes.claimWithContext(slug, ident, claimOpts);
 		const deadline = Date.now() + waitSeconds * 1000;
-		const claimOpts = { ...defined({ leaseSec }), allowMissing: true };
+		const waitClaimOpts = { ...claimOpts, allowMissing: true };
 		while (true) {
-			const res = s.lanes.claimWithContext(slug, ident, claimOpts);
+			const res = s.lanes.claimWithContext(slug, ident, waitClaimOpts);
 			if (res.task || res.context?.laneStatus === "completed") return res;
 			const remainingMs = deadline - Date.now();
 			if (remainingMs <= 0 || c.closed.aborted) return res;
@@ -351,11 +402,16 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 			)) as { event?: string };
 			if (ev.event === "closed") return res;
 			if (ev.event === "timeout")
-				return s.lanes.claimWithContext(slug, ident, claimOpts);
+				return s.lanes.claimWithContext(slug, ident, waitClaimOpts);
 		}
 	},
 	"lanes.heartbeat": (s, c, p) => ({
-		task: s.lanes.heartbeat(str(p.taskId), reqAgentId(c), optNum(p.leaseSec)),
+		task: s.lanes.heartbeat(
+			str(p.taskId),
+			reqAgentId(c),
+			optNum(p.leaseSec),
+			optClaimAuth(p),
+		),
 	}),
 	"lanes.complete": (s, c, p) =>
 		s.lanes.completeWithResult(
@@ -369,14 +425,85 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 					leaseSec: optNum(p.leaseSec),
 					commitSha: optStr(p.commitSha),
 					branch: optStr(p.branch),
+					epoch: typeof p.epoch === "number" ? Math.trunc(p.epoch) : undefined,
+					token: optStr(p.token),
+					label: optStrMap(p.label),
+					from: optStrs(p.from),
 				}),
 			},
 		),
 	"lanes.fail": (s, c, p) => ({
-		task: s.lanes.fail(str(p.taskId), reqAgentId(c), optStr(p.error) ?? null),
+		task: s.lanes.fail(
+			str(p.taskId),
+			reqAgentId(c),
+			optStr(p.error) ?? null,
+			optClaimAuth(p),
+		),
+	}),
+	"lanes.release": (s, c, p) => ({
+		task: s.lanes.release(str(p.taskId), reqAgentId(c), optClaimAuth(p)),
+	}),
+	"lanes.block": (s, c, p) => ({
+		task: s.lanes.block(str(p.taskId), reqAgentId(c), {
+			reason: optStr(p.reason) ?? "blocked",
+			...defined({
+				kind: optStr(p.kind) as LaneBlockedKind | undefined,
+				epoch: typeof p.epoch === "number" ? Math.trunc(p.epoch) : undefined,
+				token: optStr(p.token),
+			}),
+		}),
+	}),
+	"lanes.unblock": (s, _c, p) => ({
+		task: s.lanes.unblock(str(p.taskId)),
+	}),
+	"lanes.reopen": (s, _c, p) => ({
+		task: s.lanes.reopen(str(p.taskId)),
 	}),
 	"lanes.requeue": taskAct("requeue"),
 	"lanes.cancel": taskAct("cancel"),
+	"watchers.list": (s) => ({ items: requireWatchers(s).list() }),
+	"watchers.get": (s, _c, p) => ({
+		watcher:
+			requireWatchers(s).get(str(p.id)) ??
+			fail("not_found", `No watcher ${p.id}.`),
+	}),
+	"watchers.create": (s, c, p) => ({
+		watcher: requireWatchers(s).create(
+			{
+				name: str(p.name),
+				filter: (isRecord(p.filter) ? p.filter : {}) as WatcherFilter,
+				target: str(p.target),
+				prompt: str(p.prompt),
+				...defined({ cooldownSec: optNum(p.cooldownSec) }),
+			},
+			callerIdent(c, s.registry),
+		),
+	}),
+	"watchers.update": (s, _c, p) => ({
+		watcher: requireWatchers(s).update(
+			str(p.id),
+			defined({
+				name: optStr(p.name),
+				filter: isRecord(p.filter) ? (p.filter as WatcherFilter) : undefined,
+				target: optStr(p.target),
+				prompt: optStr(p.prompt),
+				cooldownSec: optNum(p.cooldownSec),
+			}),
+		),
+	}),
+	"watchers.pause": (s, _c, p) => ({
+		watcher: requireWatchers(s).pause(str(p.id)),
+	}),
+	"watchers.resume": (s, _c, p) => ({
+		watcher: requireWatchers(s).resume(str(p.id)),
+	}),
+	"watchers.delete": (s, _c, p) => {
+		requireWatchers(s).delete(str(p.id));
+		return { ok: true };
+	},
+	"watchers.runs": (s, _c, p) => ({
+		items: requireWatchers(s).runs(str(p.id), clampInt(p.limit, 25, 1, 100)),
+	}),
 	"schedules.list": (s) => ({ items: s.schedules.list() }),
 	"schedules.get": (s, _c, p) => ({
 		schedule:
@@ -472,6 +599,10 @@ export const APP_LANE_ACTIONS = new Set([
 	"heartbeat",
 	"complete",
 	"fail",
+	"release",
+	"block",
+	"unblock",
+	"reopen",
 	"requeue",
 	"cancel",
 ]);

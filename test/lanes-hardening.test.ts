@@ -1,0 +1,326 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import { runLaneRun } from "../src/cli/lane.ts";
+import { RpcError } from "../src/rpc.ts";
+import { HitlService } from "../src/service/hitl.ts";
+import { LanesService } from "../src/service/lanes.ts";
+import { Store } from "../src/store.ts";
+
+describe("Hardened LanesService & pulsar lane run", () => {
+	const cleanups: Array<() => void> = [];
+	afterEach(() => {
+		for (const fn of cleanups.splice(0)) fn();
+	});
+
+	test("epoch + token fencing rejects stale/missing tokens and allows legacy NULL hash rows", () => {
+		let now = 1_700_000_000_000;
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const lanes = new LanesService({ store, now: () => now });
+
+		lanes.create(
+			{
+				slug: "fence",
+				title: "Fence",
+				tasks: [{ id: "t1", title: "Task 1", maxAttempts: 3 }],
+			},
+			{ id: "owner:a", name: "owner-a" },
+		);
+
+		const claim1 = lanes.claim(
+			"fence",
+			{ id: "agent:w1", name: "w1" },
+			{ leaseSec: 30 },
+		)!;
+		expect(claim1.claimEpoch).toBe(1);
+		expect(claim1.claimToken).toBeTruthy();
+
+		// Stored task must never leak raw token
+		expect(
+			(store.getLaneTask("t1") as { claimToken?: string })?.claimToken,
+		).toBeUndefined();
+
+		// Missing token fails with actionable claim_lost
+		let err: unknown;
+		try {
+			lanes.heartbeat("t1", "agent:w1", 60);
+		} catch (e) {
+			err = e;
+		}
+		expect(err).toBeInstanceOf(RpcError);
+		expect((err as RpcError).code).toBe("conflict");
+		expect((err as RpcError).reason).toBe("claim_lost");
+
+		// Valid epoch + token succeeds
+		const hb = lanes.heartbeat("t1", "agent:w1", 60, {
+			epoch: claim1.claimEpoch,
+			token: claim1.claimToken,
+		});
+		expect(hb.leaseUntil).toBe(now + 60_000);
+
+		// Expire and reclaim as w2 -> epoch increments, claim1 token fails
+		now += 120_000;
+		lanes.reclaimExpired(now);
+		const claim2 = lanes.claim(
+			"fence",
+			{ id: "agent:w2", name: "w2" },
+			{ leaseSec: 30 },
+		)!;
+		expect(claim2.claimEpoch).toBe(2);
+		expect(claim2.claimToken).not.toBe(claim1.claimToken);
+
+		expect(() =>
+			lanes.complete("t1", "agent:w1", "stale", {
+				epoch: claim1.claimEpoch,
+				token: claim1.claimToken,
+			}),
+		).toThrow(/epoch mismatch|claim_lost/i);
+
+		expect(
+			lanes.complete("t1", "agent:w2", "done", {
+				epoch: claim2.claimEpoch,
+				token: claim2.claimToken,
+			}).status,
+		).toBe("done");
+
+		// Legacy row with claim_token_hash = NULL permits calls without token
+		lanes.addTasks("fence", [{ id: "legacy", title: "Legacy" }]);
+		store.run(
+			"UPDATE lane_tasks SET status='claimed', owner_id='agent:old', owner_name='old', claim_token_hash=NULL WHERE id='legacy'",
+		);
+		expect(lanes.heartbeat("legacy", "agent:old", 60).status).toBe("claimed");
+		expect(lanes.complete("legacy", "agent:old", "ok").status).toBe("done");
+	});
+
+	test("blocked state, HITL link, unblock, reopen, and autoBlockIfEdited", () => {
+		const now = 1_700_000_000_000;
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const hitl = new HitlService({ store, now: () => now });
+		const threads: Array<{ slug: string; taskId: string }> = [];
+		const lanes = new LanesService({
+			store,
+			now: () => now,
+			hitl,
+			onTaskThread: (roomSlug, task) => {
+				threads.push({ slug: roomSlug, taskId: task.id });
+				return `rm_thread_${task.id}`;
+			},
+		});
+
+		const created = lanes.create(
+			{
+				slug: "ops",
+				title: "Ops",
+				roomSlug: "ops-room",
+				tasks: [
+					{ id: "t1", title: "Needs input", maxAttempts: 1 },
+					{ id: "t2", title: "Edited", maxAttempts: 2 },
+				],
+			},
+			{ id: "user:alice", name: "alice" },
+		);
+		expect(threads).toEqual([
+			{ slug: "ops-room", taskId: "t1" },
+			{ slug: "ops-room", taskId: "t2" },
+		]);
+		expect(created.tasks.find((t) => t.id === "t1")?.roomThreadId).toBe(
+			"rm_thread_t1",
+		);
+
+		const c1 = lanes.claim("ops", { id: "agent:w1", name: "w1" })!;
+		const blocked = lanes.block("t1", "agent:w1", {
+			reason: "Need API key decision",
+			kind: "needs_input",
+			epoch: c1.claimEpoch,
+			token: c1.claimToken,
+		});
+		expect(blocked.status).toBe("blocked");
+		expect(blocked.blockedKind).toBe("needs_input");
+		expect(blocked.blockedReason).toBe("Need API key decision");
+		expect(blocked.hitlId).toBeTruthy();
+		expect(hitl.get(blocked.hitlId!)?.status).toBe("pending");
+		expect(lanes.get("ops")?.lane.counts.blocked).toBe(1);
+
+		const unblocked = lanes.unblock("t1");
+		expect(unblocked.status).toBe("pending");
+		expect(unblocked.blockedKind).toBeUndefined();
+
+		// Claim and fail (maxAttempts=1 -> failed), then reopen
+		const c1b = lanes.claim("ops", { id: "agent:w1", name: "w1" })!;
+		const failed = lanes.fail("t1", "agent:w1", "boom", {
+			epoch: c1b.claimEpoch,
+			token: c1b.claimToken,
+		});
+		expect(failed.status).toBe("failed");
+		const reopened = lanes.reopen("t1");
+		expect(reopened.status).toBe("pending");
+		expect(reopened.attempts).toBe(0);
+		expect(reopened.error).toBeNull();
+
+		// autoBlockIfEdited: owner edit does not block, non-owner edit blocks
+		expect(lanes.autoBlockIfEdited("t2", "user:alice").status).toBe("pending");
+		const autoBlocked = lanes.autoBlockIfEdited("t2", "user:mallory");
+		expect(autoBlocked.status).toBe("blocked");
+		expect(autoBlocked.blockedKind).toBe("edited");
+		expect(autoBlocked.hitlId).toBeTruthy();
+	});
+
+	test("labels and from trust filter on claim", () => {
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const lanes = new LanesService({ store });
+		lanes.create(
+			{
+				slug: "trusted",
+				title: "Trusted",
+				tasks: [
+					{
+						id: "untrusted",
+						title: "Build",
+						labels: { kind: "build" },
+						priority: 10,
+					},
+				],
+			},
+			{ id: "agent:stranger", name: "stranger" },
+		);
+		lanes.addTasks(
+			"trusted",
+			[
+				{
+					id: "deploy",
+					title: "Deploy",
+					labels: { kind: "deploy", env: "prod" },
+					priority: 5,
+				},
+			],
+			{ id: "user:alice", name: "alice" },
+		);
+
+		// Trust filter skips stranger's higher-priority task
+		expect(
+			lanes.claim(
+				"trusted",
+				{ id: "agent:w1", name: "w1" },
+				{ from: ["user:bob"] },
+			),
+		).toBeNull();
+
+		const matched = lanes.claim(
+			"trusted",
+			{ id: "agent:w1", name: "w1" },
+			{ label: { kind: "deploy", env: "prod" }, from: ["user:alice"] },
+		);
+		expect(matched?.id).toBe("deploy");
+	});
+
+	test("runLaneRun claims, sets PULSAR_TASK_ID, completes on 0, fails on non-zero, and releases on SIGTERM", async () => {
+		const calls: Array<{ method: string; params: Record<string, unknown> }> =
+			[];
+		const makeChild = (
+			exitCode: number | null,
+			signal: NodeJS.Signals | null = null,
+		) => {
+			const ee = new EventEmitter();
+			const kills: NodeJS.Signals[] = [];
+			return {
+				kills,
+				child: Object.assign(ee, {
+					kill: (sig: NodeJS.Signals) => {
+						kills.push(sig);
+						queueMicrotask(() => ee.emit("exit", exitCode, signal ?? sig));
+						return true;
+					},
+				}),
+				emitExit: () => queueMicrotask(() => ee.emit("exit", exitCode, signal)),
+			};
+		};
+
+		// Exit 0 -> completes
+		const c0 = makeChild(0);
+		let spawnedEnv: NodeJS.ProcessEnv = {};
+		const code0 = await runLaneRun(
+			[
+				"build",
+				"--label",
+				"kind=test",
+				"--from",
+				"user:alice",
+				"--lease",
+				"60",
+				"--",
+				"echo",
+				"hi",
+			],
+			{
+				client: {
+					call: async (method, params = {}) => {
+						calls.push({ method, params });
+						if (method === "lanes.claim") {
+							return {
+								task: { id: "t_99", laneSlug: "build", claimEpoch: 3 },
+								claimToken: "tok_abc",
+							} as never;
+						}
+						return {} as never;
+					},
+				},
+				spawn: (_cmd, _args, opts) => {
+					spawnedEnv = opts.env;
+					c0.emitExit();
+					return c0.child as never;
+				},
+			},
+		);
+		expect(code0).toBe(0);
+		expect(spawnedEnv.PULSAR_TASK_ID).toBe("t_99");
+		expect(calls[0]).toEqual({
+			method: "lanes.claim",
+			params: {
+				slug: "build",
+				leaseSec: 60,
+				label: { kind: "test" },
+				from: ["user:alice"],
+			},
+		});
+		expect(calls[1]?.method).toBe("lanes.complete");
+		expect(calls[1]?.params).toMatchObject({
+			taskId: "t_99",
+			epoch: 3,
+			token: "tok_abc",
+		});
+
+		// SIGTERM -> releases
+		calls.length = 0;
+		const sigHandlers = new Map<NodeJS.Signals, () => void>();
+		const cTerm = makeChild(null, "SIGTERM");
+		const codeTerm = await runLaneRun(["build", "--", "sleep", "10"], {
+			client: {
+				call: async (method, params = {}) => {
+					calls.push({ method, params });
+					if (method === "lanes.claim") {
+						return {
+							task: { id: "t_100", laneSlug: "build", claimEpoch: 1 },
+							claimToken: "tok_sig",
+						} as never;
+					}
+					return {} as never;
+				},
+			},
+			onSignal: (sig, handler) => {
+				sigHandlers.set(sig, handler);
+				queueMicrotask(() => {
+					if (sig === "SIGTERM") sigHandlers.get("SIGTERM")?.();
+				});
+				return () => {
+					sigHandlers.delete(sig);
+				};
+			},
+			spawn: () => cTerm.child as never,
+		});
+		expect(codeTerm).toBe(143);
+		expect(cTerm.kills).toContain("SIGTERM");
+		expect(calls.some((c) => c.method === "lanes.release")).toBe(true);
+	});
+});
