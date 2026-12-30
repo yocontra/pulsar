@@ -125,6 +125,18 @@ export async function loadPluginModule(
 			const mod = await import("./builtin/mesh/daemon.ts");
 			return { plugin: mod.meshPlugin, entryPath: null };
 		}
+		if (planned.id === "ssh") {
+			const mod = await import("./builtin/ssh/daemon.ts");
+			return { plugin: mod.sshPlugin, entryPath: null };
+		}
+		if (planned.id === "ports") {
+			const mod = await import("./builtin/ports/daemon.ts");
+			return { plugin: mod.portsPlugin, entryPath: null };
+		}
+		if (planned.id === "artifacts") {
+			const mod = await import("./builtin/artifacts/daemon.ts");
+			return { plugin: mod.artifactsPlugin, entryPath: null };
+		}
 		throw new Error(`unknown built-in plugin "${planned.id}"`);
 	}
 

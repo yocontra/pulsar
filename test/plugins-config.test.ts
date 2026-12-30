@@ -35,13 +35,19 @@ describe("plugin id validation", () => {
 });
 
 describe("resolvePluginPlan", () => {
-	test("enables built-in web and mesh by default (mesh dormant)", () => {
+	test("enables built-in plugins by default (mesh dormant)", () => {
 		const plan = resolvePluginPlan({ version: 1, plugins: {} }, {}, {});
 		const web = plan.plugins.find((p) => p.id === "web");
 		const mesh = plan.plugins.find((p) => p.id === "mesh");
+		const ssh = plan.plugins.find((p) => p.id === "ssh");
+		const ports = plan.plugins.find((p) => p.id === "ports");
+		const artifacts = plan.plugins.find((p) => p.id === "artifacts");
 		expect(web?.enabled).toBe(true);
 		expect(mesh?.enabled).toBe(true);
 		expect(mesh?.config.active).toBe(false);
+		expect(ssh?.enabled).toBe(true);
+		expect(ports?.enabled).toBe(true);
+		expect(artifacts?.enabled).toBe(true);
 		expect(plan.rootUi).toBeUndefined();
 	});
 
@@ -83,7 +89,7 @@ describe("resolvePluginPlan", () => {
 			},
 			{},
 			{
-				PULSAR_PLUGINS_DISABLED: "office-3d",
+				PULSAR_PLUGINS_DISABLED: "office-3d,ssh,ports,artifacts",
 				PULSAR_NO_MESH: "1",
 				PULSAR_NO_WEB: "1",
 			},

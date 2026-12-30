@@ -7,7 +7,7 @@ export type Harness = string;
 export const MAX_BLOCK_SECONDS = 1800;
 
 export type AgentStatus = "busy" | "idle" | "unknown" | "gone";
-export type InboundPolicy = "accept" | "hold" | "refuse";
+export type InboundPolicy = "accept" | "replies" | "hold" | "refuse";
 export type Priority = "urgent" | "normal" | "fyi";
 
 // Choose a host delivery path without changing the message's stored priority.

@@ -182,6 +182,15 @@ export interface TransportProviderContribution {
 	readonly start: (deps: TransportProviderDeps) => Promise<StartedTransport>;
 }
 
+export type MessageSource =
+	| "mcp"
+	| "cli"
+	| "web"
+	| "mesh"
+	| "schedule"
+	| "watcher"
+	| (string & {});
+
 export interface BeforeSendContext {
 	readonly kind: "send" | "reply" | "operator" | "room";
 	readonly fromId: string;
@@ -191,6 +200,8 @@ export interface BeforeSendContext {
 	readonly priority: PluginPriority;
 	readonly replyTo: string | null;
 	readonly roomSlug?: string;
+	readonly source?: MessageSource;
+	readonly labels?: Readonly<Record<string, string>>;
 	readonly depth: number;
 }
 
@@ -200,12 +211,40 @@ export type BeforeSendDecision =
 			readonly action: "modify";
 			readonly body?: string;
 			readonly priority?: PluginPriority;
+			readonly labels?: Readonly<Record<string, string>>;
 	  }
-	| { readonly action: "reject"; readonly reason: string };
+	| {
+			readonly action: "reject";
+			readonly reason: string;
+			readonly respond?: string;
+	  };
 
 export type BeforeSendHook = (
 	ctx: BeforeSendContext,
 ) => BeforeSendDecision | Promise<BeforeSendDecision>;
+
+export interface McpToolCallContext {
+	readonly principal: PluginPrincipal;
+	readonly signal: AbortSignal;
+}
+
+export interface McpToolContribution {
+	/** Tool name. Third-party plugins are namespaced as `plugin_<id>_<name>`. */
+	readonly name: string;
+	readonly title: string;
+	readonly description: string;
+	/** Plain JSON Schema object (`{ type: "object", properties: { ... }, required?: [...] }`). */
+	readonly inputSchema: Readonly<Record<string, unknown>>;
+	/** Default: `"agent"` (agents, terminal, or verified human). */
+	readonly access?: "agent" | "operator" | "any";
+	readonly readOnly?: boolean;
+	/** Privileged built-in plugins may register an unprefixed tool name. */
+	readonly rawName?: boolean;
+	readonly handler: (
+		args: Record<string, unknown>,
+		ctx: McpToolCallContext,
+	) => unknown | Promise<unknown>;
+}
 
 export interface DoctorCheckResult {
 	readonly group: string;
@@ -325,6 +364,8 @@ export const DOCTOR_CHECK = defineExtensionPoint<DoctorCheckContribution>(
 export const MESSAGE_HOOK = defineExtensionPoint<BeforeSendHook>(
 	"pulsar.message.beforeSend",
 );
+export const MCP_TOOL =
+	defineExtensionPoint<McpToolContribution>("pulsar.mcp.tool");
 
 // Built-in plugin extension points & services.
 export const WEB_EXTENSION = defineExtensionPoint<WebExtensionContribution>(

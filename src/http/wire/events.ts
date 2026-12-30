@@ -14,7 +14,14 @@ import type {
 	SecurityNotice,
 	TurnKind,
 } from "./auth-push.ts";
-import type { RoomMessageInfo, ScheduleRunStatus } from "./collab.ts";
+import type {
+	RoomMessageInfo,
+	ScheduleRunStatus,
+	SessionChatMessage,
+	SessionElevationInfo,
+	SessionViewerInfo,
+	WatcherRunStatus,
+} from "./collab.ts";
 import type { ReceiptsPage } from "./messaging.ts";
 import type { LimitWarning, QueueList } from "./ops.ts";
 import type { ChangesSummary, LaunchState } from "./workspace.ts";
@@ -117,6 +124,30 @@ export interface ServerEvents {
 	};
 	guardrails: {
 		action: "updated";
+	};
+	watcher: {
+		id: string;
+		action: "created" | "updated" | "paused" | "resumed" | "deleted" | "fired";
+		status?: WatcherRunStatus;
+	};
+	presence: {
+		session: string;
+		viewers: SessionViewerInfo[];
+	};
+	sessionChat: {
+		session: string;
+		message: SessionChatMessage;
+	};
+	elevation: {
+		session: string;
+		action: "requested" | "approved" | "revoked";
+		elevation?: SessionElevationInfo;
+	};
+	pluginErrors: {
+		pluginId: string;
+		message: string;
+		stack?: string;
+		at: number;
 	};
 }
 

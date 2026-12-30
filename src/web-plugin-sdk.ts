@@ -96,11 +96,35 @@ export type ChatTextTransformFn = (
 	ctx: ChatTransformContext,
 ) => string;
 
+export type WebComponentToken =
+	| "SessionHeader"
+	| "ComposerFooter"
+	| "MessageFooter"
+	| "SidebarRow"
+	| "RunSummaryLine";
+
+export interface WebComponentOverrideProps {
+	readonly renderBuiltIn: (container: HTMLElement) => () => void;
+	readonly [key: string]: unknown;
+}
+
+export interface WebComponentOverrideRegistration {
+	readonly id: string;
+	readonly order?: number;
+	readonly mount: PluginMountFn<WebComponentOverrideProps>;
+}
+
 export interface PulsarWebApi {
 	readonly pluginId: string;
 	readonly client: PulsarBrowserClient;
 	readonly slots: {
 		register(slotName: string, entry: WebSlotRegistration): () => void;
+	};
+	readonly components: {
+		replace(
+			token: WebComponentToken,
+			entry: WebComponentOverrideRegistration,
+		): () => void;
 	};
 	readonly views: {
 		register(view: WebViewRegistration): () => void;

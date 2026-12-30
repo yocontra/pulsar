@@ -495,6 +495,92 @@ SET policy = json_remove(
 	'$.categories.finished'
 )
 WHERE policy IS NOT NULL AND json_valid(policy);`,
+	ensure((db) => {
+		addCols(db, "lane_tasks", [
+			["claim_epoch", "INTEGER NOT NULL DEFAULT 0"],
+			"claim_token_hash",
+			["labels", "TEXT NOT NULL DEFAULT '{}'"],
+			"created_by",
+			"blocked_kind",
+			"blocked_reason",
+			"hitl_id",
+			"room_thread_id",
+		]);
+		addCols(db, "messages", [
+			"idempotency_key",
+			"blocks_json",
+			"provenance_json",
+			["labels_json", "TEXT NOT NULL DEFAULT '{}'"],
+		]);
+		addCols(db, "room_messages", [
+			"idempotency_key",
+			"blocks_json",
+			"provenance_json",
+			["labels_json", "TEXT NOT NULL DEFAULT '{}'"],
+		]);
+		addCols(db, "session_sharing", [
+			["default_role", "TEXT NOT NULL DEFAULT 'editor'"],
+		]);
+		db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS messages_idempotency
+			ON messages(from_id, to_spec, idempotency_key)
+			WHERE idempotency_key IS NOT NULL;
+		CREATE UNIQUE INDEX IF NOT EXISTS room_messages_idempotency
+			ON room_messages(room_slug, from_id, idempotency_key)
+			WHERE idempotency_key IS NOT NULL;
+		CREATE TABLE IF NOT EXISTS message_schemas (
+			id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL,
+			description TEXT, schema_json TEXT NOT NULL, built_in INTEGER NOT NULL DEFAULT 0,
+			created_by TEXT, created_at INTEGER NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS watchers (
+			id TEXT PRIMARY KEY, name TEXT NOT NULL, event_filter TEXT NOT NULL,
+			target TEXT NOT NULL, prompt TEXT NOT NULL, cooldown_sec INTEGER NOT NULL DEFAULT 0,
+			status TEXT NOT NULL DEFAULT 'active', last_fired_at INTEGER, last_status TEXT,
+			last_error TEXT, created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS watchers_status ON watchers(status);
+		CREATE TABLE IF NOT EXISTS watcher_runs (
+			id TEXT PRIMARY KEY,
+			watcher_id TEXT NOT NULL REFERENCES watchers(id) ON DELETE CASCADE,
+			thread_key TEXT NOT NULL, event_key TEXT NOT NULL,
+			attempts INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, detail TEXT,
+			started_at INTEGER NOT NULL, finished_at INTEGER
+		);
+		CREATE INDEX IF NOT EXISTS watcher_runs_watcher ON watcher_runs(watcher_id, started_at DESC);
+		CREATE TABLE IF NOT EXISTS inbox_state (
+			actor_id TEXT NOT NULL, target_key TEXT NOT NULL,
+			following INTEGER, unread_from TEXT, snoozed_until INTEGER,
+			updated_at INTEGER NOT NULL, PRIMARY KEY(actor_id, target_key)
+		);
+		CREATE TABLE IF NOT EXISTS session_sharing_grants (
+			session TEXT NOT NULL, principal TEXT NOT NULL, role TEXT NOT NULL,
+			expires_at INTEGER, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+			PRIMARY KEY(session, principal)
+		);
+		CREATE TABLE IF NOT EXISTS session_share_links (
+			id TEXT PRIMARY KEY, session TEXT NOT NULL, role TEXT NOT NULL,
+			token_hash TEXT NOT NULL, expires_at INTEGER, max_uses INTEGER,
+			uses INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL,
+			created_at INTEGER NOT NULL, revoked_at INTEGER
+		);
+		CREATE INDEX IF NOT EXISTS session_share_links_session ON session_share_links(session);
+		CREATE TABLE IF NOT EXISTS session_elevations (
+			id TEXT PRIMARY KEY, session TEXT NOT NULL, agent_id TEXT NOT NULL,
+			capability TEXT NOT NULL, hitl_id TEXT, approved_by TEXT,
+			expires_at INTEGER, revoked_at INTEGER, created_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS session_elevations_session ON session_elevations(session);
+		CREATE TABLE IF NOT EXISTS session_chat (
+			id TEXT PRIMARY KEY, session TEXT NOT NULL, author_login TEXT NOT NULL,
+			author_name TEXT NOT NULL, body TEXT NOT NULL,
+			heard_by_agent INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS session_chat_session ON session_chat(session, created_at ASC);
+		CREATE TABLE IF NOT EXISTS user_preferences (
+			principal TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL,
+			updated_at INTEGER NOT NULL, PRIMARY KEY(principal, key)
+		);`);
+	}),
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;
@@ -721,7 +807,7 @@ const T = {
 		"slug title goal roomSlug createdBy createdAt updatedAt",
 	],
 	lane_tasks: [
-		"id laneSlug title description:optStr status:enum(claimed,done,failed,cancelled|pending) priority:num0 deps:arr files:arr ownerId:optStr ownerName:optStr leaseUntil:optNum attempts:num0 maxAttempts:num3 result:optStr error:optStr createdAt:num updatedAt:num",
+		"id laneSlug title description:optStr status:enum(claimed,blocked,done,failed,cancelled|pending) priority:num0 deps:arr files:arr ownerId:optStr ownerName:optStr leaseUntil:optNum attempts:num0 maxAttempts:num3 result:optStr error:optStr createdAt:num updatedAt:num",
 		"id laneSlug title description priority deps:json files:json maxAttempts createdAt updatedAt",
 	],
 	schedules: [
@@ -2315,6 +2401,7 @@ export class Store {
 			total: 0,
 			pending: 0,
 			claimed: 0,
+			blocked: 0,
 			done: 0,
 			failed: 0,
 			cancelled: 0,

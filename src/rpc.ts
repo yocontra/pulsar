@@ -88,19 +88,52 @@ export function readFrames(socket: Socket, onFrame: (f: Frame) => void) {
 	});
 }
 
+export interface ActionableErrorData {
+	reason?: string;
+	next?: string[];
+	said?: boolean;
+	[key: string]: unknown;
+}
+
 export class RpcError extends Error {
 	readonly code: string;
 	readonly data: unknown;
+	readonly reason?: string;
+	readonly next?: string[];
 	constructor(code: string, message: string, data?: unknown) {
 		super(message);
 		this.code = code;
 		this.data = data;
 		this.name = "RpcError";
+		if (data && typeof data === "object") {
+			const d = data as ActionableErrorData;
+			if (typeof d.reason === "string") this.reason = d.reason;
+			if (Array.isArray(d.next))
+				this.next = d.next.filter((x): x is string => typeof x === "string");
+		}
 	}
 }
 
 export function fail(code: string, message: string, data?: unknown): never {
 	throw new RpcError(code, message, data);
+}
+
+/**
+ * Fails with a stable `reason` code and optional `next` recovery commands
+ * so CLI `--json` and MCP callers can react programmatically.
+ */
+export function failActionable(
+	code: string,
+	reason: string,
+	message: string,
+	next?: string[],
+	extra?: Record<string, unknown>,
+): never {
+	throw new RpcError(code, message, {
+		...extra,
+		reason,
+		...(next?.length ? { next } : {}),
+	});
 }
 
 /**

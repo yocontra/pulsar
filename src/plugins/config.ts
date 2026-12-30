@@ -4,7 +4,13 @@ import type { Settings } from "../net/config.ts";
 import { pluginsConfigPath } from "../paths.ts";
 import { type PluginId, parsePluginId } from "../plugin-sdk.ts";
 
-export const BUILTIN_PLUGIN_IDS = ["web", "mesh"] as const;
+export const BUILTIN_PLUGIN_IDS = [
+	"web",
+	"mesh",
+	"ssh",
+	"ports",
+	"artifacts",
+] as const;
 export type BuiltinPluginId = (typeof BUILTIN_PLUGIN_IDS)[number];
 
 export interface PluginConfigEntry {
@@ -28,7 +34,7 @@ export const EMPTY_PLUGINS_FILE: PluginsFile = {
 };
 
 export function isBuiltinPluginId(id: string): id is BuiltinPluginId {
-	return id === "web" || id === "mesh";
+	return (BUILTIN_PLUGIN_IDS as readonly string[]).includes(id);
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -209,6 +215,19 @@ export function resolvePluginPlan(
 			active: effectiveActive,
 		},
 	});
+
+	// Built-in: ssh, ports, artifacts (ssh & ports remain dormant until configured/used)
+	for (const id of ["ssh", "ports", "artifacts"] as const) {
+		const entry = file.plugins[id];
+		const enabled =
+			entry?.enabled !== false && !disabledEnv.has(id) && !disabledOpt.has(id);
+		plugins.push({
+			id: id as PluginId,
+			source: { kind: "builtin" },
+			enabled,
+			config: { ...(entry?.config ?? {}) },
+		});
+	}
 
 	// External plugins from plugins.json
 	for (const [rawId, entry] of Object.entries(file.plugins)) {

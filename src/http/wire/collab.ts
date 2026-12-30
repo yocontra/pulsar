@@ -24,6 +24,18 @@ export interface RoomMemberInfo {
 	activity?: string | null;
 }
 
+export interface MessageBlockInfo {
+	schema: string;
+	version: number;
+	data: Record<string, unknown>;
+}
+
+export interface MessageProvenance {
+	actor: string;
+	via?: string | null;
+	source?: string | null;
+}
+
 export interface RoomMessageInfo {
 	id: string;
 	roomSlug: string;
@@ -37,6 +49,10 @@ export interface RoomMessageInfo {
 	replyTo: string | null;
 	pinned: boolean;
 	createdAt: number;
+	idempotencyKey?: string | null;
+	blocks?: MessageBlockInfo[];
+	provenance?: MessageProvenance | null;
+	labels?: Record<string, string>;
 }
 
 export interface RoomSummary {
@@ -74,9 +90,16 @@ export interface RoomDetail {
 export type LaneTaskStatus =
 	| "pending"
 	| "claimed"
+	| "blocked"
 	| "done"
 	| "failed"
 	| "cancelled";
+
+export type LaneBlockedKind =
+	| "needs_input"
+	| "awaiting_approval"
+	| "edited"
+	| (string & {});
 
 export interface LaneTaskInfo {
 	id: string;
@@ -96,6 +119,13 @@ export interface LaneTaskInfo {
 	error: string | null;
 	createdAt: number;
 	updatedAt: number;
+	claimEpoch?: number;
+	labels?: Record<string, string>;
+	createdBy?: string | null;
+	blockedKind?: LaneBlockedKind | null;
+	blockedReason?: string | null;
+	hitlId?: string | null;
+	roomThreadId?: string | null;
 }
 
 export interface LaneSummary {
@@ -111,6 +141,7 @@ export interface LaneSummary {
 		total: number;
 		pending: number;
 		claimed: number;
+		blocked: number;
 		done: number;
 		failed: number;
 		cancelled: number;
@@ -172,6 +203,7 @@ export interface LaneTaskInput {
 	deps?: string[];
 	files?: string[];
 	maxAttempts?: number;
+	labels?: Record<string, string>;
 }
 
 export interface LaneCreateParams {
@@ -312,4 +344,106 @@ export interface GuardrailHit {
 	pattern: string;
 	action: CommandRuleAction;
 	reason: string | null;
+}
+
+export type WatcherStatus = "active" | "paused";
+export type WatcherRunStatus = "ok" | "skipped" | "error" | "failed";
+
+export interface WatcherFilter {
+	event?: "room" | "lane" | "agent:status" | "message";
+	room?: string;
+	lane?: string;
+	status?: string;
+	labels?: Record<string, string>;
+	mention?: string;
+	source?: string;
+}
+
+export interface WatcherInfo {
+	id: string;
+	name: string;
+	filter: WatcherFilter;
+	target: string;
+	prompt: string;
+	cooldownSec: number;
+	status: WatcherStatus;
+	lastFiredAt: number | null;
+	lastStatus: WatcherRunStatus | null;
+	lastError: string | null;
+	createdBy: string | null;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface WatcherRunInfo {
+	id: string;
+	watcherId: string;
+	threadKey: string;
+	eventKey: string;
+	attempts: number;
+	status: WatcherRunStatus;
+	detail: string | null;
+	startedAt: number;
+	finishedAt: number | null;
+}
+
+export interface InboxEntryState {
+	actorId: string;
+	targetKey: string;
+	following: boolean | null;
+	unreadFrom: string | null;
+	snoozedUntil: number | null;
+	updatedAt: number;
+}
+
+export type SharingRole = "viewer" | "participant" | "editor";
+
+export interface SharingGrantInfo {
+	session: string;
+	principal: string;
+	role: SharingRole;
+	expiresAt: number | null;
+	createdBy: string;
+	createdAt: number;
+}
+
+export interface ShareLinkInfo {
+	id: string;
+	session: string;
+	role: SharingRole;
+	expiresAt: number | null;
+	maxUses: number | null;
+	uses: number;
+	createdBy: string;
+	createdAt: number;
+	revokedAt: number | null;
+}
+
+export interface SessionElevationInfo {
+	id: string;
+	session: string;
+	agentId: string;
+	capability: string;
+	hitlId: string | null;
+	approvedBy: string | null;
+	expiresAt: number | null;
+	revokedAt: number | null;
+	createdAt: number;
+}
+
+export interface SessionChatMessage {
+	id: string;
+	session: string;
+	authorLogin: string;
+	authorName: string;
+	body: string;
+	heardByAgent: boolean;
+	createdAt: number;
+}
+
+export interface SessionViewerInfo {
+	login: string;
+	name: string;
+	count: number;
+	since: number;
 }

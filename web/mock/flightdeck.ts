@@ -73,6 +73,7 @@ function summarizeLane(s: MockLaneState): W.LaneSummary {
 		total: s.tasks.length,
 		pending: 0,
 		claimed: 0,
+		blocked: 0,
 		done: 0,
 		failed: 0,
 		cancelled: 0,

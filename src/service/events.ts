@@ -57,6 +57,11 @@ export interface ServiceEvents {
 	schedule: ServerEvents["schedule"];
 	hitl: ServerEvents["hitl"];
 	guardrails: ServerEvents["guardrails"];
+	watcher: ServerEvents["watcher"];
+	presence: ServerEvents["presence"];
+	sessionChat: ServerEvents["sessionChat"];
+	elevation: ServerEvents["elevation"];
+	pluginErrors: ServerEvents["pluginErrors"];
 }
 
 export type ServiceEvent = keyof ServiceEvents;

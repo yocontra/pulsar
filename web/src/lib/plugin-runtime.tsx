@@ -161,6 +161,11 @@ function createWebApi(pluginId: string, client: MinimalClient): PulsarWebApi {
 				return dispose;
 			},
 		},
+		components: {
+			replace() {
+				return () => {};
+			},
+		},
 		views: {
 			register(view) {
 				return pluginViews.add({
