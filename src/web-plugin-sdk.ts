@@ -34,6 +34,7 @@ export interface WebViewRegistration {
 	readonly order?: number;
 	readonly mount?: PluginMountFn<{ pluginId: string; viewId: string }>;
 	readonly iframeUrl?: string;
+	readonly fullscreen?: boolean;
 }
 
 export interface WebSlotRegistration {

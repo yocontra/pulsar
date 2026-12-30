@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.11.0 - 2026-12-30
+
+### Added
+
+- Plugin views can set `fullscreen: true`. The view then opens its `iframeUrl` as its own page, on desktop and on mobile, and not inside the sidebar layout. Only same-origin paths are accepted.
+- Plugin views are in the command palette and in the mobile navigation.
+
 ## 2.10.1 - 2026-12-29
 
 ### Fixed

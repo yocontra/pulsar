@@ -3,12 +3,14 @@ import {
 	ActivityIcon,
 	AudioLinesIcon,
 	BellIcon,
+	Building2Icon,
 	FingerprintIcon,
 	GaugeIcon,
 	GlobeIcon,
 	InfoIcon,
 	MonitorIcon,
 	PlugIcon,
+	PuzzleIcon,
 	SlidersHorizontalIcon,
 	WorkflowIcon,
 } from "lucide-react";
@@ -26,7 +28,12 @@ import {
 } from "../ds/index.ts";
 import { Btn } from "../ds/ui/kit.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
-import { pluginsReady, shownSettingsSections } from "../lib/registry.tsx";
+import {
+	openPluginView,
+	pluginsReady,
+	pluginViews,
+	shownSettingsSections,
+} from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import { branches, can, hello, nodes } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
@@ -515,6 +522,26 @@ function SettingsPageImpl({ section }: { section?: string }) {
 						))}
 					</GroupedList>
 				))
+			)}
+			{pluginViews.list().length > 0 && (
+				<GroupedList title="Views">
+					{pluginViews.list().map((v) => {
+						const ViewIcon = v.icon === "building" ? Building2Icon : PuzzleIcon;
+						return (
+							<LinkRow
+								key={v.id}
+								title={v.title}
+								icon={
+									<RowIcon tone="blue">
+										<ViewIcon />
+									</RowIcon>
+								}
+								label={v.title}
+								onClick={() => openPluginView(v)}
+							/>
+						);
+					})}
+				</GroupedList>
 			)}
 			{h && (
 				<GroupedList title="About">

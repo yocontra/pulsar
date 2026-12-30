@@ -1,7 +1,12 @@
+import { useEffect } from "react";
 import { observer } from "../base/signals.ts";
 import { NotFound } from "../ds/ui/states.tsx";
 import { PageWait } from "../lib/lazy.tsx";
-import { findPluginView, pluginsReady } from "../lib/registry.tsx";
+import {
+	findPluginView,
+	pluginsReady,
+	safePluginFullscreenUrl,
+} from "../lib/registry.tsx";
 import { PluginMount } from "./PluginMount.tsx";
 
 function PluginViewPaneImpl({
@@ -12,10 +17,15 @@ function PluginViewPaneImpl({
 	viewId: string;
 }) {
 	const view = findPluginView(pluginId, viewId);
+	const fullUrl = view ? safePluginFullscreenUrl(view) : null;
+	useEffect(() => {
+		if (fullUrl) window.location.replace(fullUrl);
+	}, [fullUrl]);
 	if (!view) {
 		if (pluginsReady.value === "pending") return <PageWait />;
 		return <NotFound />;
 	}
+	if (fullUrl) return <PageWait />;
 	if (view.iframeUrl) {
 		return (
 			<iframe

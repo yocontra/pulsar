@@ -6,7 +6,9 @@ import { PluginMount, reportPluginError } from "../components/PluginMount.tsx";
 import { registerChatRenderer, registerChatTextTransform } from "./chat-ext.ts";
 import {
 	clearComponentOverrides,
+	openPluginView,
 	type PluginThemeEntry,
+	type PluginViewEntry,
 	pluginsReady,
 	pluginThemes,
 	pluginViews,
@@ -15,10 +17,13 @@ import {
 	registerSettingsSection,
 	registerSlot,
 	type SlotName,
+	safePluginFullscreenUrl,
 	selectedPluginTheme,
 	themeVersion,
 } from "./registry.tsx";
 import { navigate, parseHash } from "./router.ts";
+
+export { openPluginView, safePluginFullscreenUrl };
 
 interface ExtensionsManifest {
 	themes: Array<{
@@ -37,6 +42,7 @@ interface ExtensionsManifest {
 		icon?: string;
 		order?: number;
 		iframeUrl?: string;
+		fullscreen?: boolean;
 		moduleUrl?: string;
 	}>;
 	scripts: Array<{
@@ -185,6 +191,7 @@ function createWebApi(pluginId: string, client: MinimalClient): PulsarWebApi {
 					icon: view.icon,
 					order: view.order,
 					iframeUrl: view.iframeUrl,
+					...(view.fullscreen ? { fullscreen: true } : {}),
 					mount: view.mount,
 				});
 			},
@@ -303,7 +310,7 @@ export async function loadWebPluginExtensions(
 		// 2. Declarative views (iframeUrl)
 		for (const v of manifest.views ?? []) {
 			if (!v.iframeUrl) continue;
-			const dispose = pluginViews.add({
+			const entry: PluginViewEntry = {
 				id: `${v.pluginId}:${v.id}`,
 				pluginId: v.pluginId,
 				viewId: v.id,
@@ -311,8 +318,16 @@ export async function loadWebPluginExtensions(
 				icon: v.icon,
 				order: v.order,
 				iframeUrl: v.iframeUrl,
+				...(v.fullscreen ? { fullscreen: true } : {}),
+			};
+			const disposeView = pluginViews.add(entry);
+			const disposeCmd = registerCommand({
+				id: `${v.pluginId}:view:${v.id}`,
+				label: v.title,
+				group: "Views",
+				run: () => openPluginView(entry),
 			});
-			activeCleanups.push(dispose);
+			activeCleanups.push(disposeView, disposeCmd);
 		}
 
 		// 3. Script modules

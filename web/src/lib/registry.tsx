@@ -13,6 +13,7 @@ import { observer, type Signal, signal } from "../base/signals.ts";
 import type { ComposerDraft } from "./composer-draft.ts";
 import { type Route, registerPageName, unregisterPageName } from "./hash.ts";
 import { lazy, PageWait } from "./lazy.tsx";
+import { navigate } from "./router.ts";
 import type { Target } from "./target.ts";
 
 interface Entry {
@@ -275,6 +276,7 @@ export interface PluginViewEntry extends Entry {
 	title: string;
 	icon?: string;
 	iframeUrl?: string;
+	fullscreen?: boolean;
 	mount?: (
 		container: HTMLElement,
 		props: { pluginId: string; viewId: string },
@@ -306,6 +308,22 @@ export const findPluginView = (pluginId: string, viewId: string) =>
 	pluginViews
 		.list()
 		.find((v) => v.pluginId === pluginId && v.viewId === viewId);
+
+export function safePluginFullscreenUrl(
+	v: Pick<PluginViewEntry, "fullscreen" | "iframeUrl">,
+): string | null {
+	if (!v.fullscreen || !v.iframeUrl) return null;
+	return /^\/(?![\\/])/.test(v.iframeUrl) ? v.iframeUrl : null;
+}
+
+export function openPluginView(v: PluginViewEntry): void {
+	const fullUrl = safePluginFullscreenUrl(v);
+	if (fullUrl) {
+		window.location.assign(fullUrl);
+		return;
+	}
+	navigate({ view: "plugin", pluginId: v.pluginId, viewId: v.viewId });
+}
 
 // --- Component Override Tokens ---
 

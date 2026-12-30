@@ -1,6 +1,8 @@
 import {
+	Building2Icon,
 	ChevronRightIcon,
 	CloudOffIcon,
+	PuzzleIcon,
 	SearchIcon,
 	XIcon,
 } from "lucide-react";
@@ -10,7 +12,12 @@ import { observer, signal } from "../base/signals.ts";
 import { readStorage, writeStorage } from "../base/storage.ts";
 import { AgentScopes } from "../components/AgentScopes.tsx";
 import { Btn } from "../ds/ui/kit.tsx";
-import { Slot } from "../lib/registry.tsx";
+import {
+	openPluginView,
+	pluginViews,
+	Slot,
+	safePluginFullscreenUrl,
+} from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import {
 	expanded,
@@ -573,6 +580,7 @@ function HomeImpl() {
 	const wide = splitTouch.value;
 	const lz = useIonicLazy();
 	const stale = offlineView();
+	const views = pluginViews.list();
 	const [searchOpen, setSearchOpen] = useState(
 		() => filter.peek().trim().length > 0,
 	);
@@ -586,29 +594,61 @@ function HomeImpl() {
 					<span className="p-home-wall-title" aria-hidden="true">
 						{HOME_TITLE}
 					</span>
-					{!wide && (
+					{(!wide || views.length > 0) && (
 						<span className="p-home-wall-actions">
-							<button
-								type="button"
-								className="p-home-search-btn"
-								aria-label={showSearch ? "Hide search" : "Search agents"}
-								aria-expanded={showSearch}
-								onClick={() => {
-									if (showSearch) {
-										setSearchText("");
-										filter.value = "";
-										setSearchOpen(false);
-									} else {
-										setSearchOpen(true);
-									}
-								}}
-							>
-								{showSearch ? (
-									<XIcon aria-hidden="true" />
-								) : (
-									<SearchIcon aria-hidden="true" />
-								)}
-							</button>
+							{views.map((v) => {
+								const ViewIcon =
+									v.icon === "building" ? Building2Icon : PuzzleIcon;
+								const fullUrl = safePluginFullscreenUrl(v);
+								if (fullUrl) {
+									return (
+										<a
+											key={v.id}
+											href={fullUrl}
+											className="p-home-plugin-btn"
+											data-testid={`mobile-plugin-view-${v.pluginId}-${v.viewId}`}
+										>
+											<ViewIcon aria-hidden="true" />
+											<span>{v.title}</span>
+										</a>
+									);
+								}
+								return (
+									<button
+										key={v.id}
+										type="button"
+										className="p-home-plugin-btn"
+										data-testid={`mobile-plugin-view-${v.pluginId}-${v.viewId}`}
+										onClick={() => openPluginView(v)}
+									>
+										<ViewIcon aria-hidden="true" />
+										<span>{v.title}</span>
+									</button>
+								);
+							})}
+							{!wide && (
+								<button
+									type="button"
+									className="p-home-search-btn"
+									aria-label={showSearch ? "Hide search" : "Search agents"}
+									aria-expanded={showSearch}
+									onClick={() => {
+										if (showSearch) {
+											setSearchText("");
+											filter.value = "";
+											setSearchOpen(false);
+										} else {
+											setSearchOpen(true);
+										}
+									}}
+								>
+									{showSearch ? (
+										<XIcon aria-hidden="true" />
+									) : (
+										<SearchIcon aria-hidden="true" />
+									)}
+								</button>
+							)}
 						</span>
 					)}
 				</div>

@@ -1,8 +1,19 @@
 import { Icon, Tabbar, TabbarLink, ToolbarPane } from "konsta/react";
-import { InboxIcon, LayoutListIcon, SettingsIcon } from "lucide-react";
+import {
+	Building2Icon,
+	InboxIcon,
+	LayoutListIcon,
+	PuzzleIcon,
+	SettingsIcon,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { observer } from "../base/signals.ts";
 import { lazy } from "../lib/lazy.tsx";
+import {
+	openPluginView,
+	pluginViews,
+	safePluginFullscreenUrl,
+} from "../lib/registry.tsx";
 import { hrefFor, route } from "../lib/router.ts";
 import { attention, filter } from "../lib/store.ts";
 import { splitTouch } from "../mobile-ui/platform.ts";
@@ -95,7 +106,44 @@ function WorkspaceImpl() {
 					<div className="p-workspace-sources">
 						{TABS.slice(0, 2).map(link)}
 					</div>
-					<div className="p-workspace-tools">{TABS.slice(2).map(link)}</div>
+					<div className="p-workspace-tools">
+						{pluginViews.list().map((v) => {
+							const ViewIcon =
+								v.icon === "building" ? Building2Icon : PuzzleIcon;
+							const fullUrl = safePluginFullscreenUrl(v);
+							if (fullUrl) {
+								return (
+									<a
+										key={v.id}
+										href={fullUrl}
+										data-testid={`workspace-plugin-view-${v.pluginId}-${v.viewId}`}
+									>
+										<ViewIcon aria-hidden="true" />
+										<span>{v.title}</span>
+									</a>
+								);
+							}
+							return (
+								<a
+									key={v.id}
+									href={hrefFor({
+										view: "plugin",
+										pluginId: v.pluginId,
+										viewId: v.viewId,
+									})}
+									data-testid={`workspace-plugin-view-${v.pluginId}-${v.viewId}`}
+									onClick={(e) => {
+										e.preventDefault();
+										openPluginView(v);
+									}}
+								>
+									<ViewIcon aria-hidden="true" />
+									<span>{v.title}</span>
+								</a>
+							);
+						})}
+						{TABS.slice(2).map(link)}
+					</div>
 				</div>
 				<HomeSearch />
 				<div

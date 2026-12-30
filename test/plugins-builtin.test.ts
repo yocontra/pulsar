@@ -39,7 +39,12 @@ describe("built-in web and mesh plugins", () => {
 						},
 					],
 					views: [
-						{ id: "dash", title: "Dashboard", iframeUrl: "/p/office-3d/" },
+						{
+							id: "dash",
+							title: "Dashboard",
+							iframeUrl: "/p/office-3d/",
+							fullscreen: true,
+						},
 					],
 					scripts: [{ entry: "ext.js" }],
 				});
@@ -75,7 +80,7 @@ describe("built-in web and mesh plugins", () => {
 		expect(extRes.status).toBe(200);
 		const manifest = (await extRes.json()) as {
 			themes: Array<{ id: string; cssUrl: string }>;
-			views: Array<{ id: string; iframeUrl: string }>;
+			views: Array<{ id: string; iframeUrl: string; fullscreen?: boolean }>;
 			scripts: Array<{ pluginId: string; entryUrl: string }>;
 		};
 		const skinTheme = manifest.themes.find((t) => t.id === "midnight");
@@ -85,6 +90,7 @@ describe("built-in web and mesh plugins", () => {
 		);
 		expect(skinTheme?.id).toBe("midnight");
 		expect(skinView?.iframeUrl).toBe("/p/office-3d/");
+		expect(skinView?.fullscreen).toBe(true);
 		expect(skinScript?.pluginId).toBe("midnight-skin");
 
 		// Theme CSS and script ESM load same-origin without X-Pulsar header.

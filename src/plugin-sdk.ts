@@ -277,6 +277,8 @@ export interface WebViewContribution {
 	readonly order?: number;
 	/** Embed a standalone UI (e.g. `"/p/office-3d/"`) inside an iframe view. */
 	readonly iframeUrl?: string;
+	/** Open `iframeUrl` directly as a full-screen standalone page instead of embedding inside the sidebar layout. */
+	readonly fullscreen?: boolean;
 	/** Or load a registered ESM module (served from `assetsDir`). */
 	readonly module?: string;
 }

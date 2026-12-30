@@ -465,6 +465,7 @@ export const webPlugin = definePlugin({
 								...(v.icon ? { icon: v.icon } : {}),
 								...(v.order !== undefined ? { order: v.order } : {}),
 								...(v.iframeUrl ? { iframeUrl: v.iframeUrl } : {}),
+								...(v.fullscreen ? { fullscreen: true } : {}),
 								...(v.module
 									? {
 											moduleUrl: `/api/plugins/web/assets/${encodeURIComponent(pluginId)}/${v.module.replace(/^\/+/, "")}`,

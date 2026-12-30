@@ -16,7 +16,13 @@ import { Btn } from "../ds/ui/kit.tsx";
 import { Skeleton } from "../ds/ui/skeleton.tsx";
 import { baseRoute, openSettings } from "../lib/layer-route.ts";
 import { lazy } from "../lib/lazy.tsx";
-import { pageFor, pageProps, pluginViews, Slot } from "../lib/registry.tsx";
+import {
+	pageFor,
+	pageProps,
+	pluginViews,
+	Slot,
+	safePluginFullscreenUrl,
+} from "../lib/registry.tsx";
 import { hrefFor, navigate, type Route, route } from "../lib/router.ts";
 import { sessionless } from "../lib/sessionless.ts";
 import { activePaneId, setPaneRoute, splitPanes } from "../lib/splits.ts";
@@ -314,28 +320,50 @@ function DesktopImpl() {
 					<Btn cls="d-nav-item" onClick={() => (showPalette.value = true)}>
 						<SearchIcon /> Search <Kbd keys={["mod", "K"]} />
 					</Btn>
-					{pluginViews.list().map((v) => (
-						<Btn
-							key={v.id}
-							cls="d-nav-item"
-							aria-current={
-								main.view === "plugin" &&
-								main.pluginId === v.pluginId &&
-								main.viewId === v.viewId
-									? "page"
-									: undefined
-							}
-							onClick={() =>
-								navigate({
-									view: "plugin",
-									pluginId: v.pluginId,
-									viewId: v.viewId,
-								})
-							}
-						>
-							<PuzzleIcon /> {v.title}
-						</Btn>
-					))}
+					{pluginViews.list().map((v) => {
+						const fullUrl = safePluginFullscreenUrl(v);
+						if (fullUrl) {
+							return (
+								<a
+									key={v.id}
+									href={fullUrl}
+									className="d-nav-item"
+									data-testid={`plugin-view-${v.pluginId}-${v.viewId}`}
+								>
+									<PuzzleIcon /> {v.title}
+									<span
+										className="ml-auto text-xs opacity-45"
+										aria-hidden="true"
+									>
+										↗
+									</span>
+								</a>
+							);
+						}
+						return (
+							<Btn
+								key={v.id}
+								cls="d-nav-item"
+								data-testid={`plugin-view-${v.pluginId}-${v.viewId}`}
+								aria-current={
+									main.view === "plugin" &&
+									main.pluginId === v.pluginId &&
+									main.viewId === v.viewId
+										? "page"
+										: undefined
+								}
+								onClick={() =>
+									navigate({
+										view: "plugin",
+										pluginId: v.pluginId,
+										viewId: v.viewId,
+									})
+								}
+							>
+								<PuzzleIcon /> {v.title}
+							</Btn>
+						);
+					})}
 					<Slot name="sidebar.nav" mobile={false} />
 				</nav>
 				<div className="d-filter-wrap" ref={filterRef}>
