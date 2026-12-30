@@ -218,6 +218,9 @@ export class EventHub {
 			"schedule",
 			"hitl",
 			"guardrails",
+			"presence",
+			"sessionChat",
+			"elevation",
 		]);
 		this.offBus = this.service.events.onAny((event) => {
 			if (!notifyEvents.has(event)) this.dirty = true;
@@ -265,6 +268,9 @@ export class EventHub {
 					"schedule",
 					"hitl",
 					"guardrails",
+					"presence",
+					"sessionChat",
+					"elevation",
 				] as const
 			).map((ev) =>
 				this.service.events.on(ev, (d) =>

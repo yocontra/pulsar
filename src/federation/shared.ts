@@ -1,9 +1,93 @@
-import { RpcError } from "../rpc.ts";
+import type { SharingRole } from "../http/wire/collab.ts";
+import { fail, RpcError } from "../rpc.ts";
+import { authorizeSharedRole } from "../service/authorize.ts";
 import type { Principal } from "../service/caller.ts";
 import { splitAddress } from "../service/pool.ts";
 import type { Federation } from "./index.ts";
 import { type FedAction, OLD_NODE } from "./protocol.ts";
 import { readSse } from "./sse.ts";
+
+/** Map a federated action payload to the canonical shared-session operation name. */
+export function sharedOpForFedAction(action: FedAction): string {
+	switch (action.op) {
+		case "acting.run":
+		case "acting.options":
+			return action.name;
+		case "stop":
+		case "stop.options":
+			return "stop";
+		case "approval.decide":
+			return "approve";
+		case "approval.options":
+			return "approvals.read";
+		case "terminal.write":
+		case "terminal.resize":
+		case "terminal.close":
+			return "terminal.io";
+		case "terminal.list":
+		case "terminal.poll":
+			return "terminal.read";
+		case "queue.act":
+			return `queue.${action.action}`;
+		case "queue.list":
+			return "queue.list";
+		case "transcript.page":
+		case "transcript.image":
+		case "search.messages":
+		case "search.saved":
+		case "sessions.saved":
+		case "sessions.detail":
+			return "transcript.read";
+		case "changes.summary":
+		case "changes.file":
+		case "git.read":
+		case "issue.read":
+		case "git.review":
+			return "changes";
+		case "files.search":
+		case "files.tree":
+		case "files.read":
+			return "files";
+		case "controls.read":
+			return action.what === "commands" ? "commands" : "modes";
+		case "subagents.list":
+		case "agents.inspect":
+		case "agents.inspect.part":
+			return "agents.inspect";
+		default:
+			return action.op;
+	}
+}
+
+export function enforceSharedRole(
+	role: SharingRole | null | undefined,
+	op: string,
+): void {
+	if (!role) {
+		fail("forbidden", `no access to shared session for ${op}`);
+	}
+	authorizeSharedRole(role, op);
+}
+
+export function canPerformSharedOp(
+	role: SharingRole | null | undefined,
+	op: string,
+): boolean {
+	if (!role) return false;
+	try {
+		authorizeSharedRole(role, op);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function authorizeSharedFedAction(
+	role: SharingRole | null | undefined,
+	action: FedAction,
+): void {
+	enforceSharedRole(role, sharedOpForFedAction(action));
+}
 
 export function parseAddress(address: string): {
 	machineId: string;

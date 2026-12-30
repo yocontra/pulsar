@@ -1,6 +1,60 @@
 import { ACTING_OPS, type ActingOp } from "../http/wire/acting.ts";
+import type { SharingRole } from "../http/wire/collab.ts";
 import { fail } from "../rpc.ts";
 import type { Principal } from "./caller.ts";
+
+export type { SharingRole };
+
+const SHARED_VIEWER_OPS: ReadonlySet<string> = new Set([
+	"tree",
+	"agents",
+	"facets",
+	"search",
+	"attention",
+	"recent",
+	"receipts",
+	"subscribe",
+	"transcript.read",
+	"agents.inspect",
+	"changes",
+	"files",
+	"terminal.read",
+	"queue.list",
+	"modes",
+	"commands",
+	"approvals.read",
+	"approvals.list",
+	"presence.read",
+	"chat.read",
+	"sharing.read",
+	"elevation.read",
+	"git.why",
+]);
+
+const SHARED_PARTICIPANT_OPS: ReadonlySet<string> = new Set([
+	...SHARED_VIEWER_OPS,
+	"send",
+	"reply",
+	"chat",
+	"chat.post",
+	"doc.comment",
+]);
+
+export function sharedRoleAllows(role: SharingRole, op: string): boolean {
+	if (role === "editor") return true;
+	if (role === "participant") return SHARED_PARTICIPANT_OPS.has(op);
+	if (role === "viewer") return SHARED_VIEWER_OPS.has(op);
+	return false;
+}
+
+export function authorizeSharedRole(role: SharingRole, op: string): void {
+	if (!sharedRoleAllows(role, op)) {
+		fail(
+			"forbidden",
+			`shared session role "${role}" is not permitted to perform ${op}`,
+		);
+	}
+}
 
 const SOCKET_AGENT_OPS = [
 	"whoami",

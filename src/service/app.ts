@@ -17,6 +17,12 @@ import type {
 	ReceiptsPage,
 	SendDone,
 	SendRequest,
+	SessionChatMessage,
+	SessionElevationInfo,
+	SessionViewerInfo,
+	ShareLinkInfo,
+	SharingGrantInfo,
+	SharingRole,
 	TreeGroup,
 	TreeSort,
 } from "../http/wire.ts";
@@ -34,12 +40,15 @@ import { validImageRefs, withUploadedImagePaths } from "../upload-images.ts";
 import { VERSION } from "../version.ts";
 import type { VerifiedUser } from "./acting.ts";
 import { authorize } from "./authorize.ts";
-import { OPERATOR_ID, type Principal } from "./caller.ts";
+import { OPERATOR_ID, type Principal, principalLabel } from "./caller.ts";
 import { LIMITS } from "./limits.ts";
 import type { Mailbox } from "./mailbox.ts";
 import { isRemote, splitAddress, splitSubagentId } from "./pool.ts";
+import { type UserPreferenceEntry, UserPreferences } from "./preferences.ts";
 import type { Registry } from "./registry.ts";
 import { archiveAddress, type SessionHistory } from "./session-history.ts";
+import { SessionPresenceTracker } from "./session-presence.ts";
+import type { SessionSharing, SharingState } from "./sharing.ts";
 import { forParentBody, type Subagents } from "./subagents.ts";
 import { defined, delivered, normalPriority } from "./util.ts";
 import { type Views, wakeTotals } from "./views.ts";
@@ -129,6 +138,9 @@ export class AppApi {
 	private tokens = new Map<string, ResolveToken>();
 	private sent = new Map<string, { at: number; result: Promise<SendResult> }>();
 	onOperatorSend: (agentIds: string[]) => void = () => {};
+	sharing: SessionSharing | null = null;
+	sessionPresence: SessionPresenceTracker;
+	preferences: UserPreferences;
 
 	constructor(deps: {
 		history: SessionHistory;
@@ -140,6 +152,9 @@ export class AppApi {
 		machine: () => { id: string; name: string };
 		subagents: Subagents;
 		forwardedAttachments: AppApi["forwardedAttachments"];
+		sharing?: SessionSharing;
+		sessionPresence?: SessionPresenceTracker;
+		preferences?: UserPreferences;
 	}) {
 		this.history = deps.history;
 		this.archivedModel = deps.archivedModel;
@@ -150,6 +165,9 @@ export class AppApi {
 		this.mailbox = deps.mailbox;
 		this.views = deps.views;
 		this.machine = deps.machine;
+		this.sharing = deps.sharing ?? null;
+		this.sessionPresence = deps.sessionPresence ?? new SessionPresenceTracker();
+		this.preferences = deps.preferences ?? new UserPreferences(deps.store);
 	}
 
 	hello(p: Principal): Omit<Hello, "appUrl"> {
@@ -808,5 +826,216 @@ export class AppApi {
 			total,
 			replies,
 		};
+	}
+
+	private requireSharing(): SessionSharing {
+		if (!this.sharing) fail("unsupported", "Session sharing is not configured");
+		return this.sharing;
+	}
+
+	private requireHuman(p: Principal): Extract<Principal, { kind: "human" }> {
+		if (p.kind !== "human") {
+			fail("forbidden", "This operation requires a human operator");
+		}
+		return p;
+	}
+
+	private requireVerifiedHuman(
+		p: Principal,
+	): Extract<Principal, { kind: "human" }> {
+		const user = this.requireHuman(p);
+		if (!user.verified) {
+			fail(
+				"session_required",
+				"prove you're human first (Prove Human, Face ID / Touch ID)",
+			);
+		}
+		return user;
+	}
+
+	sharingRole(
+		agent: Agent,
+		operator: string,
+		viewerLogin?: string,
+	): SharingRole | null {
+		return this.requireSharing().roleFor(agent, operator, viewerLogin);
+	}
+
+	setSharingDefaultRole(
+		p: Principal,
+		agent: Agent,
+		operator: string,
+		defaultRole: SharingRole,
+	): SharingState {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().setDefaultRole(
+			agent,
+			operator,
+			defaultRole,
+			principalLabel(p),
+		);
+	}
+
+	listSharingGrants(p: Principal, session: string): SharingGrantInfo[] {
+		this.requireHuman(p);
+		return this.requireSharing().listGrants(session);
+	}
+
+	setSharingGrant(
+		p: Principal,
+		session: string,
+		principal: string,
+		role: SharingRole,
+		expiresAt: number | null,
+	): SharingGrantInfo {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().setGrant(
+			session,
+			principal,
+			role,
+			expiresAt,
+			principalLabel(p),
+		);
+	}
+
+	removeSharingGrant(
+		p: Principal,
+		session: string,
+		principal: string,
+	): boolean {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().removeGrant(session, principal);
+	}
+
+	listShareLinks(p: Principal, session: string): ShareLinkInfo[] {
+		this.requireHuman(p);
+		return this.requireSharing().listShareLinks(session);
+	}
+
+	createShareLink(
+		p: Principal,
+		session: string,
+		role: SharingRole,
+		opts: { expiresAt?: number | null; maxUses?: number | null },
+	): { link: ShareLinkInfo; token: string } {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().createShareLink(session, role, {
+			...opts,
+			createdBy: principalLabel(p),
+		});
+	}
+
+	redeemShareLink(
+		p: Principal,
+		token: string,
+	): { grant: SharingGrantInfo; link: ShareLinkInfo } {
+		const user = this.requireVerifiedHuman(p);
+		return this.requireSharing().redeemShareLink(token, user.login);
+	}
+
+	revokeShareLink(p: Principal, id: string, session: string): ShareLinkInfo {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().revokeShareLink(id, session);
+	}
+
+	activeElevations(p: Principal, session: string): SessionElevationInfo[] {
+		this.requireHuman(p);
+		return this.requireSharing().activeElevations(session);
+	}
+
+	requestElevation(
+		p: Principal,
+		session: string,
+		agentId: string,
+		capability: string,
+		hitlId?: string | null,
+	): SessionElevationInfo {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().requestElevation(
+			session,
+			agentId,
+			capability,
+			hitlId,
+		);
+	}
+
+	approveElevation(
+		p: Principal,
+		id: string,
+		ttlSec?: number,
+	): SessionElevationInfo {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().approveElevation(
+			id,
+			principalLabel(p),
+			ttlSec,
+		);
+	}
+
+	revokeElevation(p: Principal, id: string): SessionElevationInfo {
+		this.requireVerifiedHuman(p);
+		return this.requireSharing().revokeElevation(id);
+	}
+
+	postSessionChat(
+		p: Principal,
+		session: string,
+		body: string,
+	): SessionChatMessage {
+		const user = this.requireHuman(p);
+		return this.requireSharing().postChat(
+			session,
+			user.login,
+			user.name ?? user.login,
+			body,
+		);
+	}
+
+	listSessionChat(
+		p: Principal,
+		session: string,
+		opts?: { since?: number; limit?: number; onlyUnread?: boolean },
+	): SessionChatMessage[] {
+		this.requireHuman(p);
+		return this.requireSharing().listChat(session, opts);
+	}
+
+	peekUnreadSessionChat(p: Principal, session: string): SessionChatMessage[] {
+		this.requireHuman(p);
+		return this.requireSharing().peekUnreadChat(session);
+	}
+
+	consumeUnreadSessionChatDigest(p: Principal, session: string): string | null {
+		this.requireHuman(p);
+		return this.requireSharing().consumeUnreadChatDigest(session);
+	}
+
+	listSessionPresence(p: Principal, session: string): SessionViewerInfo[] {
+		this.requireHuman(p);
+		return this.sessionPresence.list(session);
+	}
+
+	getPreference(p: Principal, key: string): UserPreferenceEntry | null {
+		const user = this.requireHuman(p);
+		return this.preferences.get(user.login, key);
+	}
+
+	getAllPreferences(p: Principal): Record<string, unknown> {
+		const user = this.requireHuman(p);
+		return this.preferences.getAll(user.login);
+	}
+
+	setPreference(
+		p: Principal,
+		key: string,
+		value: unknown,
+	): UserPreferenceEntry {
+		const user = this.requireHuman(p);
+		return this.preferences.set(user.login, key, value);
+	}
+
+	removePreference(p: Principal, key: string): boolean {
+		const user = this.requireHuman(p);
+		return this.preferences.remove(user.login, key);
 	}
 }
