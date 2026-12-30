@@ -2,14 +2,16 @@ import type {
 	PulsarWebApi,
 	WebPluginModule,
 } from "../../../src/web-plugin-sdk.ts";
-import { PluginMount } from "../components/PluginMount.tsx";
+import { PluginMount, reportPluginError } from "../components/PluginMount.tsx";
 import { registerChatRenderer, registerChatTextTransform } from "./chat-ext.ts";
 import {
+	clearComponentOverrides,
 	type PluginThemeEntry,
 	pluginsReady,
 	pluginThemes,
 	pluginViews,
 	registerCommand,
+	registerComponentOverride,
 	registerSettingsSection,
 	registerSlot,
 	type SlotName,
@@ -162,8 +164,15 @@ function createWebApi(pluginId: string, client: MinimalClient): PulsarWebApi {
 			},
 		},
 		components: {
-			replace() {
-				return () => {};
+			replace(token, entry) {
+				const dispose = registerComponentOverride(token, {
+					id: `${pluginId}:${entry.id}`,
+					pluginId,
+					...(entry.order !== undefined ? { order: entry.order } : {}),
+					mount: entry.mount,
+				});
+				activeCleanups.push(dispose);
+				return dispose;
 			},
 		},
 		views: {
@@ -330,6 +339,15 @@ export async function loadWebPluginExtensions(
 				}
 			} catch (err) {
 				console.warn(`web plugin "${script.pluginId}" failed to load:`, err);
+				reportPluginError(
+					{
+						pluginId: script.pluginId,
+						message: err instanceof Error ? err.message : String(err),
+						stack: err instanceof Error ? err.stack : undefined,
+						source: "import",
+					},
+					opts.fetcher,
+				);
 			}
 		}
 	} catch {
@@ -346,6 +364,7 @@ export function resetWebPluginRuntime() {
 			fn();
 		} catch {}
 	}
+	clearComponentOverrides();
 	for (const link of themeLinks.values()) link.remove();
 	themeLinks.clear();
 	pluginThemes.value = [];

@@ -1,10 +1,16 @@
-import { lazy, Suspense, useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { proveHuman, proven } from "../api/prove-state.ts";
 import type { AgentRow } from "../api/types.ts";
 import { PromptInline, promptCallId } from "../approval/PromptInline.tsx";
 import { observer } from "../base/signals.ts";
 import { Composer } from "../components/Composer.tsx";
 import { useAgent, useLiveEvent, useTranscript } from "../data/index.ts";
+import {
+	DETAIL_LEVEL_META,
+	type DetailLevel,
+	detailLevel,
+	setDetailLevel,
+} from "../lib/preferences.ts";
 import { Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, route } from "../lib/router.ts";
 import {
@@ -29,6 +35,17 @@ import { useSessionNotice } from "./use-session-notice.ts";
 import { useTranscriptWindow } from "./use-transcript-window.tsx";
 
 const TerminalCard = lazy(() => import("../approval/TerminalCard.tsx"));
+const SessionInspector = lazy(() => import("./SessionInspector.tsx"));
+const PresenceChip = lazy(() =>
+	import("../features/sharing/Sharing.tsx").then((m) => ({
+		default: m.PresenceChip,
+	})),
+);
+const ChatBadge = lazy(() =>
+	import("../features/composer/ChatMode.tsx").then((m) => ({
+		default: m.ChatBadge,
+	})),
+);
 
 function SessionViewImpl({
 	id,
@@ -41,6 +58,8 @@ function SessionViewImpl({
 	inline?: React.ReactNode;
 	messageActions?: TranscriptProps["messageActions"];
 }) {
+	const [inspectorOpen, setInspectorOpen] = useState(false);
+	const activeDetail = detailLevel.value;
 	const hasSpeech =
 		typeof window !== "undefined" && "speechSynthesis" in window;
 	const needsProof = hello.value?.sharedAccess && !proven.value;
@@ -116,157 +135,214 @@ function SessionViewImpl({
 	);
 
 	return (
-		<section
-			ref={sectionRef}
-			className={`session${mobile ? " mobile" : ""}`}
-			aria-label={`Session ${agent?.name ?? ""}`}
-		>
-			{(showTitle || showHandoff) && (
+		<div className="flex flex-1 min-h-0 min-w-0">
+			<section
+				ref={sectionRef}
+				className={`session flex-1 min-w-0${mobile ? " mobile" : ""}`}
+				aria-label={`Session ${agent?.name ?? ""}`}
+			>
 				<div className="session-top">
 					{showTitle && (
 						<p className="session-conversation-title">
 							{agent!.conversationTitle}
 						</p>
 					)}
-					{showHandoff && (
-						<div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 m-0 px-5 pt-1.5 text-xs text-muted-foreground">
-							{(!mobile || agent?.archived) && (
+					<div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 m-0 px-5 pt-1.5 text-xs text-muted-foreground">
+						{agent?.sharedRevision ? (
+							<>
+								<Suspense fallback={null}>
+									<PresenceChip agentId={agent.id} />
+								</Suspense>
+								<Suspense fallback={null}>
+									<ChatBadge />
+								</Suspense>
+							</>
+						) : null}
+						<div
+							role="group"
+							aria-label="Transcript detail level"
+							className="inline-flex items-center rounded-full border border-border bg-card p-0.5"
+						>
+							{DETAIL_LEVEL_META.map((m) => (
 								<button
+									key={m.level}
 									type="button"
-									className="ds-btn is-ghost is-sm h-6 min-h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent"
-									onClick={() => openHandoff(id)}
+									aria-pressed={activeDetail === m.level}
+									title={`Detail ${m.level}: ${m.label} — ${m.description}`}
+									className={`h-5 min-w-5 rounded-full px-1.5 text-[11px] font-medium transition-colors${
+										activeDetail === m.level
+											? " bg-accent text-foreground"
+											: " text-(--ds-text-3) hover:text-foreground"
+									}`}
+									onClick={() => setDetailLevel(m.level as DetailLevel)}
 								>
-									Hand off
+									{m.short}
 								</button>
-							)}
-							{sourceLink && (
-								<a
-									href={hrefFor(
-										conversation(sourceLink.source, sourceLink.event),
-									)}
-								>
-									Open handoff source
-								</a>
-							)}
-							{links
-								.filter((link) => link.source === id)
-								.map((link) => (
-									<a
-										key={link.destination}
-										href={hrefFor(conversation(link.destination))}
-									>
-										Open handoff destination
-									</a>
-								))}
+							))}
 						</div>
-					)}
+						{agent && (
+							<button
+								type="button"
+								aria-expanded={inspectorOpen}
+								className={`ds-btn is-ghost is-sm h-6 min-h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent${
+									inspectorOpen ? " is-active" : ""
+								}`}
+								onClick={() => setInspectorOpen((v) => !v)}
+							>
+								Inspector
+							</button>
+						)}
+						{showHandoff && (
+							<>
+								{(!mobile || agent?.archived) && (
+									<button
+										type="button"
+										className="ds-btn is-ghost is-sm h-6 min-h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent"
+										onClick={() => openHandoff(id)}
+									>
+										Hand off
+									</button>
+								)}
+								{sourceLink && (
+									<a
+										href={hrefFor(
+											conversation(sourceLink.source, sourceLink.event),
+										)}
+									>
+										Open handoff source
+									</a>
+								)}
+								{links
+									.filter((link) => link.source === id)
+									.map((link) => (
+										<a
+											key={link.destination}
+											href={hrefFor(conversation(link.destination))}
+										>
+											Open handoff destination
+										</a>
+									))}
+							</>
+						)}
+					</div>
 				</div>
-			)}
-			{anchorNotice}
-			<ConversationView
-				variant={mobile ? "phone" : "desktop"}
-				label={`Conversation with ${agent?.name ?? "agent"}`}
-				pill={pill}
-			>
-				{earlier}
-				{loading && events.length === 0 && (
-					<TranscriptSkeleton variant={mobile ? "phone" : "desktop"} />
-				)}
-				{needsProof && (
-					<button
-						type="button"
-						className={mobile ? "m-btn" : "ds-btn"}
-						onClick={() => void proveHuman("read")}
-					>
-						Verify to read conversation
-					</button>
-				)}
-				{t.error && !needsProof && !t.data && (
-					<ConversationLoadError
-						error={t.error}
-						machine={agent?.machine}
-						offlineHint="Messages you send will wait and arrive when it’s back."
-						fallback="Couldn't load this session"
-						onRetry={() => void t.refetch()}
-					/>
-				)}
-				{agent && missing && !loading && events.length === 0 && (
-					<TranscriptMissingNotice
-						key={id}
-						missing={missing}
-						harness={agent.harness}
-						subject="agent"
-						variant={mobile ? "phone" : "desktop"}
-						onRetry={() => void t.refetch()}
-					/>
-				)}
-				<CommandDraft.Provider
-					value={
-						agent && !agent.archived && can("send") ? { id: agent.id } : null
-					}
+				{anchorNotice}
+				<ConversationView
+					variant={mobile ? "phone" : "desktop"}
+					label={`Conversation with ${agent?.name ?? "agent"}`}
+					pill={pill}
 				>
-					<Transcript
-						events={windowed}
-						variant={mobile ? "phone" : "desktop"}
+					{earlier}
+					{loading && events.length === 0 && (
+						<TranscriptSkeleton variant={mobile ? "phone" : "desktop"} />
+					)}
+					{needsProof && (
+						<button
+							type="button"
+							className={mobile ? "m-btn" : "ds-btn"}
+							onClick={() => void proveHuman("read")}
+						>
+							Verify to read conversation
+						</button>
+					)}
+					{t.error && !needsProof && !t.data && (
+						<ConversationLoadError
+							error={t.error}
+							machine={agent?.machine}
+							offlineHint="Messages you send will wait and arrive when it’s back."
+							fallback="Couldn't load this session"
+							onRetry={() => void t.refetch()}
+						/>
+					)}
+					{agent && missing && !loading && events.length === 0 && (
+						<TranscriptMissingNotice
+							key={id}
+							missing={missing}
+							harness={agent.harness}
+							subject="agent"
+							variant={mobile ? "phone" : "desktop"}
+							onRetry={() => void t.refetch()}
+						/>
+					)}
+					<CommandDraft.Provider
+						value={
+							agent && !agent.archived && can("send") ? { id: agent.id } : null
+						}
+					>
+						<Transcript
+							events={windowed}
+							variant={mobile ? "phone" : "desktop"}
+							agent={agent}
+							streamingIds={streaming}
+							working={working}
+							messageActions={messageActions}
+							promptAt={promptAt}
+							detailLevel={activeDetail}
+							proposalAt={
+								proposalEvent
+									? { eventId: proposalEvent.id, node: planAction }
+									: null
+							}
+						/>
+					</CommandDraft.Provider>
+					{!proposalEvent && last === newest && planAction}
+					{!promptAt && prompt}
+					{term && (
+						<Suspense fallback={null}>
+							<TerminalCard item={term} mobile={mobile} />
+						</Suspense>
+					)}
+					{inline}
+				</ConversationView>
+				{agent?.archived && (
+					<ArchivedSession key={id} agent={agent} mobile={mobile} />
+				)}
+				{agent && (
+					<Slot
+						name="session.footer"
 						agent={agent}
-						streamingIds={streaming}
-						working={working}
-						messageActions={messageActions}
-						promptAt={promptAt}
-						proposalAt={
-							proposalEvent
-								? { eventId: proposalEvent.id, node: planAction }
-								: null
+						mobile={mobile}
+						archived={Boolean(agent.archived)}
+					/>
+				)}
+				{agent && !agent.archived && (
+					<Composer
+						key={agent.id}
+						target={{ kind: "agent", agent }}
+						showTo={!mobile}
+						compact={mobile}
+						placeholder={
+							mobile ? `Write to ${agent.name}` : `Message ${agent.name}…`
+						}
+						autofocus={!mobile}
+						bubbleReceipts={agent.hasTranscript && available}
+						header={
+							hasSpeech ? (
+								<Suspense fallback={null}>
+									<Slot
+										name="session.voice"
+										events={events}
+										streamingIds={streaming}
+										agentId={agent.id}
+										loaded={!loading}
+									/>
+								</Suspense>
+							) : undefined
 						}
 					/>
-				</CommandDraft.Provider>
-				{!proposalEvent && last === newest && planAction}
-				{!promptAt && prompt}
-				{term && (
-					<Suspense fallback={null}>
-						<TerminalCard item={term} mobile={mobile} />
-					</Suspense>
 				)}
-				{inline}
-			</ConversationView>
-			{agent?.archived && (
-				<ArchivedSession key={id} agent={agent} mobile={mobile} />
+			</section>
+			{agent && inspectorOpen && (
+				<Suspense fallback={null}>
+					<SessionInspector
+						agent={agent}
+						events={events}
+						open={inspectorOpen}
+						onClose={() => setInspectorOpen(false)}
+					/>
+				</Suspense>
 			)}
-			{agent && (
-				<Slot
-					name="session.footer"
-					agent={agent}
-					mobile={mobile}
-					archived={Boolean(agent.archived)}
-				/>
-			)}
-			{agent && !agent.archived && (
-				<Composer
-					key={agent.id}
-					target={{ kind: "agent", agent }}
-					showTo={!mobile}
-					compact={mobile}
-					placeholder={
-						mobile ? `Write to ${agent.name}` : `Message ${agent.name}…`
-					}
-					autofocus={!mobile}
-					bubbleReceipts={agent.hasTranscript && available}
-					header={
-						hasSpeech ? (
-							<Suspense fallback={null}>
-								<Slot
-									name="session.voice"
-									events={events}
-									streamingIds={streaming}
-									agentId={agent.id}
-									loaded={!loading}
-								/>
-							</Suspense>
-						) : undefined
-					}
-				/>
-			)}
-		</section>
+		</div>
 	);
 }
 

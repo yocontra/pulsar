@@ -4,6 +4,11 @@ import {
 	removeStorage,
 	writeJsonStorage,
 } from "../base/storage.ts";
+import {
+	deletePreference,
+	KEYBINDINGS_OVERRIDES_KEY,
+	savePreference,
+} from "./preferences.ts";
 
 export type ShortcutActionId =
 	| "palette"
@@ -156,6 +161,25 @@ function loadCustom(): KeybindingMap {
 }
 
 function persistCustom(next: KeybindingMap) {
+	if (Object.keys(next).length === 0) {
+		removeStorage(KEYBINDINGS_KEY);
+		void deletePreference(KEYBINDINGS_OVERRIDES_KEY);
+	} else {
+		writeJsonStorage(KEYBINDINGS_KEY, next);
+		void savePreference(KEYBINDINGS_OVERRIDES_KEY, next);
+	}
+}
+
+export function applyKeybindingOverrides(raw: unknown): void {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+	const next: KeybindingMap = {};
+	for (const [k, v] of Object.entries(raw)) {
+		if (!BY_ID.has(k as ShortcutActionId)) continue;
+		if (Array.isArray(v) && v.every((x) => typeof x === "string")) {
+			next[k as ShortcutActionId] = v.length === 0 ? [] : normalizeCombo(v);
+		}
+	}
+	customKeybindings.value = next;
 	if (Object.keys(next).length === 0) removeStorage(KEYBINDINGS_KEY);
 	else writeJsonStorage(KEYBINDINGS_KEY, next);
 }
