@@ -632,10 +632,15 @@ export class LanesService {
 			token?: string;
 		},
 	): LaneTaskInfo {
-		this.requireOwnedTask(taskId, ownerId, false, {
-			epoch: meta?.epoch,
-			token: meta?.token,
-		});
+		this.requireOwnedTask(
+			taskId,
+			ownerId,
+			meta?.epoch !== undefined || meta?.token !== undefined,
+			{
+				epoch: meta?.epoch,
+				token: meta?.token,
+			},
+		);
 		const gitTags = [
 			meta?.branch?.trim() ? `branch=${meta.branch.trim()}` : "",
 			meta?.commitSha?.trim() ? `commit=${meta.commitSha.trim()}` : "",
@@ -728,7 +733,7 @@ export class LanesService {
 		error?: string | null,
 		auth?: LaneClaimAuth,
 	): LaneTaskInfo {
-		this.requireOwnedTask(taskId, ownerId, false, auth);
+		this.requireOwnedTask(taskId, ownerId, true, auth);
 		const updated = this.store.failLaneTask(
 			taskId,
 			error?.trim().slice(0, 2000) || "failed",
@@ -770,7 +775,7 @@ export class LanesService {
 			token?: string;
 		},
 	): LaneTaskInfo {
-		const task = this.requireOwnedTask(taskId, ownerId, false, {
+		const task = this.requireOwnedTask(taskId, ownerId, true, {
 			epoch: opts.epoch,
 			token: opts.token,
 		});

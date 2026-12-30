@@ -332,7 +332,7 @@ function isClosingFence(
  * blockquotes are ignored.
  */
 export function parseMessageBlocks(text: string): ParsedMessageBlock[] {
-	if (!text || !text.includes("json#")) return [];
+	if (!text?.includes("json#")) return [];
 	const lines = text.split(/\r?\n/);
 	const out: ParsedMessageBlock[] = [];
 

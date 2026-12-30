@@ -375,34 +375,21 @@ export function spawnDetachedRestart(
 	];
 	const delayMs = Math.max(0, Math.floor(opts.delayMs ?? 0));
 
-	if (delayMs > 0) {
-		const runner =
-			"const { spawn } = await import('node:child_process');" +
-			"const [delayStr, cmd, ...args] = process.argv.slice(1);" +
-			"await new Promise((r) => setTimeout(r, Number(delayStr) || 0));" +
-			"spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();";
-		const child = spawn(
-			process.execPath,
-			[
-				"--input-type=module",
-				"-e",
-				runner,
-				String(delayMs),
-				process.execPath,
-				...targetArgs,
-			],
-			{
-				detached: true,
-				stdio: "ignore",
-				cwd: opts.cwd,
-				env: opts.env ?? process.env,
-			},
-		);
-		child.unref();
-		return { pid: child.pid, entry, args: targetArgs };
-	}
-
-	const child = spawn(process.execPath, targetArgs, {
+	const spawnArgs =
+		delayMs > 0
+			? [
+					"--input-type=module",
+					"-e",
+					"const { spawn } = await import('node:child_process');" +
+						"const [delayStr, cmd, ...args] = process.argv.slice(1);" +
+						"await new Promise((r) => setTimeout(r, Number(delayStr) || 0));" +
+						"spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();",
+					String(delayMs),
+					process.execPath,
+					...targetArgs,
+				]
+			: targetArgs;
+	const child = spawn(process.execPath, spawnArgs, {
 		detached: true,
 		stdio: "ignore",
 		cwd: opts.cwd,

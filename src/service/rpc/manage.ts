@@ -102,11 +102,24 @@ function optStrMap(v: unknown): Record<string, string> | undefined {
 function optProvenance(v: unknown): MessageProvenance | undefined {
 	if (!isRecord(v) || typeof v.actor !== "string" || !v.actor.trim())
 		return undefined;
+	const actor = v.actor.trim();
+	const via = optNullableStr(v.via);
+	const source = optNullableStr(v.source);
+	if (
+		actor.toLowerCase().startsWith("watcher:") ||
+		via?.toLowerCase().startsWith("watcher:") ||
+		source?.toLowerCase().startsWith("watcher:")
+	) {
+		fail(
+			"forbidden",
+			'Reserved provenance prefix "watcher:" cannot be set by callers.',
+		);
+	}
 	return {
-		actor: v.actor.trim(),
+		actor,
 		...defined({
-			via: optNullableStr(v.via),
-			source: optNullableStr(v.source),
+			via,
+			source,
 		}),
 	};
 }

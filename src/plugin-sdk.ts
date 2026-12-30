@@ -399,6 +399,7 @@ export interface PluginCommand {
 	readonly run: (
 		args: string[],
 		ctx: PluginCliContext,
+		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns for TS callers
 	) => number | void | Promise<number | void>;
 }
 
@@ -518,6 +519,7 @@ export interface PluginContext<TConfig = Record<string, unknown>> {
 		point: ExtensionPoint<T>,
 		fn: (
 			entries: ReadonlyArray<{ pluginId: PluginId; value: T }>,
+			// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns for TS callers
 		) => void | (() => void),
 	): () => void;
 	/** Primitive 1: Publish a singleton service implementation. */
@@ -525,6 +527,7 @@ export interface PluginContext<TConfig = Record<string, unknown>> {
 	/** Primitive 1: Reactively consume a singleton service implementation. */
 	use<T>(
 		token: ServiceToken<T>,
+		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns for TS callers
 		fn: (impl: T) => void | (() => void),
 	): () => void;
 

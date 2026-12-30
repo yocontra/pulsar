@@ -4,7 +4,7 @@ import type { PluginStorageApi } from "../../../plugin-sdk.ts";
 
 export const MAX_WIDGET_STATE_BYTES = 1024 * 1024;
 export const WIDGET_FRAME_CSP =
-	"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; connect-src 'none'; frame-ancestors 'self'";
+	"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; frame-ancestors 'self'";
 
 export const WIDGETS_STORAGE_KEY = "widgets.json";
 
@@ -386,7 +386,7 @@ export class WidgetStore {
 		const safeTitle = neutralizeHumanTag(widget.title);
 		const safePayload = neutralizeHumanTag(raw);
 		return neutralizeHumanTag(
-			`Widget event from "${safeTitle}" (${widget.id}):\n${safePayload}`,
+			`[widget:${widget.id}] Widget event from "${safeTitle}" (${widget.id}):\n${safePayload}`,
 		);
 	}
 

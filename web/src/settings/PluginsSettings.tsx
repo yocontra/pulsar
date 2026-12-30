@@ -60,6 +60,7 @@ export function PluginsSettings() {
 	const refresh = useCallback(async () => {
 		setError(null);
 		try {
+			let errorsFetchFailed: string | null = null;
 			const [listRes, errRes] = await Promise.all([
 				webFetch<{
 					plugins: ManagedPluginInfo[];
@@ -67,13 +68,17 @@ export function PluginsSettings() {
 				}>("/manage/list"),
 				webFetch<{
 					byPlugin: Record<string, BrowserPluginErrorInfo[]>;
-				}>("/errors").catch(() => ({ byPlugin: {} })),
+				}>("/errors").catch((err) => {
+					errorsFetchFailed = apiErrorText(err, "load plugin errors");
+					return { byPlugin: {} };
+				}),
 			]);
 			setPlugins(listRes.plugins ?? []);
 			if (listRes.summary && "rootUi" in listRes.summary) {
 				setRootUi(listRes.summary.rootUi ?? null);
 			}
 			setErrorsByPlugin(errRes.byPlugin ?? {});
+			if (errorsFetchFailed) setError(errorsFetchFailed);
 		} catch (err) {
 			setError(apiErrorText(err, "load plugins"));
 		}

@@ -518,15 +518,14 @@ export class CatchUp {
 			.filter((item) => {
 				if (!this.inboxState) return true;
 				const actor = login.startsWith("user:") ? login : `user:${login}`;
+				const target = `agent:${item.id}`;
 				const now = this.now();
-				if (
-					this.inboxState.isSnoozed(actor, `agent:${item.id}`, now) ||
-					this.inboxState.isSnoozed(login, `agent:${item.id}`, now)
-				)
-					return false;
+				if (actor === login) {
+					return this.inboxState.isFollowing(login, target, { now });
+				}
 				return (
-					this.inboxState.isFollowing(actor, `agent:${item.id}`, { now }) &&
-					this.inboxState.isFollowing(login, `agent:${item.id}`, { now })
+					this.inboxState.isFollowing(actor, target, { now }) &&
+					this.inboxState.isFollowing(login, target, { now })
 				);
 			});
 	}

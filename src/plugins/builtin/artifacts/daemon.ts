@@ -428,6 +428,17 @@ export const artifactsPlugin = definePlugin({
 							path,
 						);
 						if (widgetSendMatch && method === "POST") {
+							const isVerified =
+								rctx.principal.kind === "terminal" ||
+								(rctx.principal.kind === "human" &&
+									rctx.principal.verified === true);
+							if (!isVerified) {
+								throw new ArtifactError(
+									"sending widget events requires a verified operator",
+									"forbidden",
+									403,
+								);
+							}
 							const rec = await widgets.get(widgetSendMatch[1]!);
 							if (!rec) {
 								throw new ArtifactError("widget not found", "not_found", 404);
@@ -518,16 +529,18 @@ export const artifactsPlugin = definePlugin({
 						);
 						if (docCommentMatch && method === "POST") {
 							const body = await readJsonBody(req);
-							const authorFallback =
+							const author =
 								rctx.principal.kind === "human"
 									? (rctx.principal.name ?? rctx.principal.login)
-									: rctx.principal.kind;
+									: rctx.principal.kind === "agent"
+										? `agent:${rctx.principal.agentId}`
+										: rctx.principal.kind;
 							const res = await docs.addComment(
 								docCommentMatch[1]!,
 								{
 									quote: body.quote,
 									comment: body.comment,
-									author: body.author ?? authorFallback,
+									author,
 									sendToAgent: body.sendToAgent,
 								},
 								{

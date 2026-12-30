@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { operatorAddr, parseAddress, parseWaitTarget } from "../address.ts";
 import { agentAddr } from "../agent-addr.ts";
 import type { HitlPayload, RoomKind } from "../http/wire.ts";
@@ -102,7 +103,7 @@ export class Mailbox {
 	private sendLog = new Map<string, number[]>();
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
 	private readonly beforeSendHooks = new Set<BeforeSendHookRunner>();
-	private beforeSendDepth = 0;
+	private readonly beforeSendDepth = new AsyncLocalStorage<number>();
 	onRead: (agent: Agent, messages: Message[]) => void = () => {};
 	rooms?: RoomService;
 	lanes?: import("./lanes.ts").LanesService;
@@ -140,14 +141,15 @@ export class Mailbox {
 		if (this.beforeSendHooks.size === 0) {
 			return { body: ctx.body, priority: ctx.priority, labels: initialLabels };
 		}
-		if (this.beforeSendDepth >= MAX_BEFORE_SEND_DEPTH) {
+		const currentDepth = this.beforeSendDepth.getStore() ?? 0;
+		if (currentDepth >= MAX_BEFORE_SEND_DEPTH) {
 			fail("rate_limited", "message hook re-entry depth exceeded");
 		}
-		this.beforeSendDepth++;
+		const nextDepth = currentDepth + 1;
 		let body = ctx.body;
 		let priority = ctx.priority;
 		let labels: Record<string, string> = initialLabels;
-		try {
+		return this.beforeSendDepth.run(nextDepth, async () => {
 			for (const hook of [...this.beforeSendHooks]) {
 				let decision: Awaited<ReturnType<BeforeSendHookRunner>> | undefined;
 				let timer: ReturnType<typeof setTimeout> | undefined;
@@ -159,7 +161,7 @@ export class Mailbox {
 								body,
 								priority,
 								labels: { ...labels },
-								depth: this.beforeSendDepth,
+								depth: nextDepth,
 							}),
 						),
 						new Promise<undefined>((resolve) => {
@@ -198,9 +200,7 @@ export class Mailbox {
 				}
 			}
 			return { body: this.checkBody(body), priority, labels };
-		} finally {
-			this.beforeSendDepth--;
-		}
+		});
 	}
 
 	private checkBody(raw: string): string {
@@ -332,6 +332,7 @@ export class Mailbox {
 					sender,
 					validatedPayload ? { ...input, payload: validatedPayload } : input,
 					addr.login,
+					{ body, priority },
 				);
 			}
 			if (addr.kind === "room") {
@@ -493,6 +494,7 @@ export class Mailbox {
 		sender: Agent,
 		input: SendInput,
 		login?: string,
+		hooked?: { body: string; priority: Priority },
 	): Promise<{ message: Message; receipts: Receipt[] }> {
 		const recent = this.d.store.fromHumansTo(sender.id, 5);
 		const want = login ? aliasKey(login) : null;
@@ -506,18 +508,8 @@ export class Mailbox {
 			);
 		const latest = matching[0];
 		if (input.payload && this.hitl) {
-			const hookRes = await this.runBeforeSendHooks({
-				kind: "operator",
-				fromId: sender.id,
-				fromName: sender.name,
-				to: operatorAddr(),
-				body: this.checkBody(input.body),
-				priority: normalPriority(input.priority),
-				replyTo: latest?.id ?? null,
-				...(input.source ? { source: input.source } : {}),
-				...(input.labels ? { labels: input.labels } : {}),
-			});
-			const checked = hookRes.body;
+			const checked = hooked ? hooked.body : this.checkBody(input.body);
+			const prio = hooked ? hooked.priority : normalPriority(input.priority);
 			this.checkRate(sender, false);
 			this.recordSend(sender, false);
 			const op = this.d.registry.operator();
@@ -528,7 +520,7 @@ export class Mailbox {
 				fromName: sender.name,
 				to: operatorAddr(),
 				body: checked,
-				priority: hookRes.priority,
+				priority: prio,
 				replyTo: latest?.id ?? null,
 				expectReply: true,
 				createdAt: Date.now(),

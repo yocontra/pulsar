@@ -55,7 +55,15 @@ const STRIPPED_REQUEST_HEADERS = new Set([
 	"forwarded",
 ]);
 
-const STRIPPED_RESPONSE_HEADERS = new Set([...HOP_BY_HOP_HEADERS]);
+const STRIPPED_RESPONSE_HEADERS = new Set([
+	...HOP_BY_HOP_HEADERS,
+	"set-cookie",
+	"content-security-policy",
+	"content-security-policy-report-only",
+	"clear-site-data",
+	"strict-transport-security",
+	"x-frame-options",
+]);
 
 /** Parse and validate a strictly loopback host literal. */
 export function parseLoopbackHost(raw: unknown): LoopbackHost {
@@ -145,8 +153,7 @@ export function isOwnerPrincipal(
 	if (principal.kind === "terminal") return true;
 	if (principal.kind !== "human") return false;
 	if (ownerLogin) return principal.login === ownerLogin;
-	// Tailnet shared teammates carry a JSON tuple login (`["tailscale",...]`).
-	return !principal.login.startsWith("[");
+	return false;
 }
 
 /** True when `principal` can read/proxy `forward`. */
@@ -157,7 +164,9 @@ export function canAccessForward(
 ): boolean {
 	if (forward.visibility === "team") return true;
 	if (principal.kind === "terminal") return true;
-	if (principal.kind === "agent") return true;
+	if (principal.kind === "agent") {
+		return forward.owner === `agent:${principal.agentId}`;
+	}
 	if (principal.kind === "human") {
 		if (forward.owner !== null) {
 			return (
@@ -177,7 +186,9 @@ export function canManageForward(
 	ownerLogin?: string | null,
 ): boolean {
 	if (principal.kind === "terminal") return true;
-	if (principal.kind === "agent") return true;
+	if (principal.kind === "agent") {
+		return forward.owner === `agent:${principal.agentId}`;
+	}
 	if (principal.kind === "human") {
 		if (forward.owner !== null) {
 			return (
@@ -413,7 +424,11 @@ export class PortForwardRegistry {
 				? input.label.trim().slice(0, 80)
 				: `localhost:${port}`;
 		const owner =
-			principal.kind === "human" ? principal.login : (ownerLogin ?? null);
+			principal.kind === "agent"
+				? `agent:${principal.agentId}`
+				: principal.kind === "human"
+					? principal.login
+					: (ownerLogin ?? null);
 		const forward: PortForward = {
 			id,
 			host,

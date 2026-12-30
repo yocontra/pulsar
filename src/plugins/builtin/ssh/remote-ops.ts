@@ -62,6 +62,16 @@ export function resolveRemoteUnderRoot(rootPath: string, rel: string): string {
 		throw new Error(`remote path "${rel}" escapes root "${rootPath}"`);
 	}
 	const joined = posix.normalize(posix.join(safeRoot, safeRel));
+	if (safeRoot === ".") {
+		if (
+			posix.isAbsolute(joined) ||
+			joined === ".." ||
+			joined.startsWith("../")
+		) {
+			throw new Error(`remote path "${rel}" escapes root "${rootPath}"`);
+		}
+		return joined;
+	}
 	if (
 		joined !== safeRoot &&
 		!joined.startsWith(safeRoot === "/" ? "/" : `${safeRoot}/`)

@@ -82,14 +82,19 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		const explicitCsp = c.get("csp");
 		const explicitFrame = c.get("frameOptions");
 		const csp = h.get("Content-Security-Policy");
+		const isArtifactFrame =
+			/^\/api\/plugins\/artifacts\/frame\/[^/]+\/[^/]+$/.test(c.req.path);
 		if (explicitCsp) h.set("Content-Security-Policy", explicitCsp);
-		else if (!csp?.startsWith("sandbox")) h.set("Content-Security-Policy", CSP);
+		else if (!(isArtifactFrame && csp?.startsWith("sandbox")))
+			h.set("Content-Security-Policy", CSP);
 		h.set("X-Content-Type-Options", "nosniff");
 		h.set("Referrer-Policy", "no-referrer");
 		h.set(
 			"X-Frame-Options",
 			explicitFrame ??
-				(csp?.startsWith("sandbox allow-scripts") ? "SAMEORIGIN" : "DENY"),
+				(isArtifactFrame && csp?.startsWith("sandbox allow-scripts")
+					? "SAMEORIGIN"
+					: "DENY"),
 		);
 		h.set("Cross-Origin-Opener-Policy", "same-origin");
 		const cacheable = c.get("cacheControl");
@@ -170,7 +175,11 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		c.set("teamIdentity", !owner);
 		c.set(
 			"teamApp",
-			!owner && !sharedPath && !proofPath && path !== "/api/v1/hello",
+			!owner &&
+				!sharedPath &&
+				!proofPath &&
+				path !== "/api/v1/hello" &&
+				path !== "/api/v1/share-links/redeem",
 		);
 		const bearer = /^Bearer\s+(\S+)$/i.exec(
 			c.req.header("authorization") ?? "",

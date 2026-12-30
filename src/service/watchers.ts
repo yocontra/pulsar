@@ -43,10 +43,12 @@ export interface WatcherExecutionContext {
 	eventKey: string;
 }
 
-export type WatcherExecutionResult = {
-	status: WatcherRunStatus;
-	detail?: string | null;
-} | void;
+export type WatcherExecutionResult =
+	| {
+			status: WatcherRunStatus;
+			detail?: string | null;
+	  }
+	| undefined;
 
 export interface WatchersOptions {
 	store: Store;
@@ -282,7 +284,9 @@ export class WatchersService {
 		eventName: WatchableEventName,
 		data: ServiceEvents[WatchableEventName],
 	): boolean {
-		if (this.activeWatchers.getStore()?.has(watcherId)) return true;
+		const chain = this.activeWatchers.getStore();
+		if (chain?.has(watcherId)) return true;
+		if (chain && chain.size >= 8) return true;
 		const tag = `watcher:${watcherId}`;
 		if (eventName === "room") {
 			const ev = data as ServiceEvents["room"];
@@ -489,7 +493,7 @@ export class WatchersService {
 		ev: MatchedWatcherEvent,
 	): Promise<void> {
 		const watcher = this.store.getWatcher(watcherId);
-		if (!watcher || watcher.status !== "active") return;
+		if (watcher?.status !== "active") return;
 
 		const runId = `wrun_${randomUUID().slice(0, 8)}`;
 		const startedAt = this.now();
@@ -506,16 +510,20 @@ export class WatchersService {
 		});
 
 		let lastError = "watcher execution failed";
+		let attemptsUsed = 0;
 		for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+			const current = this.store.getWatcher(watcherId);
+			if (current?.status !== "active") return;
 			if (attempt > 1 && this.baseBackoffMs > 0) {
 				await this.sleep(this.baseBackoffMs * 2 ** (attempt - 2));
 			}
+			attemptsUsed = attempt;
 			try {
 				const currentIds = new Set(this.activeWatchers.getStore());
 				currentIds.add(watcherId);
 				const res = await this.activeWatchers.run(currentIds, async () => {
 					if (!this.execute) return { status: "ok" as const, detail: "noop" };
-					return this.execute(watcher, ev, {
+					return this.execute(current, ev, {
 						runId,
 						attempt,
 						threadKey: ev.threadKey,
@@ -540,7 +548,7 @@ export class WatchersService {
 				this.store.finishWatcherRun(runId, attempt, status, detail, finishedAt);
 				this.store.updateWatcher(
 					watcherId,
-					{ lastStatus: status, lastError: null, lastFiredAt: startedAt },
+					{ lastStatus: status, lastError: null },
 					finishedAt,
 				);
 				this.onEvent?.({ id: watcherId, action: "fired" });
@@ -560,14 +568,14 @@ export class WatchersService {
 		const finishedAt = this.now();
 		this.store.finishWatcherRun(
 			runId,
-			this.maxAttempts,
+			attemptsUsed || this.maxAttempts,
 			"failed",
 			lastError,
 			finishedAt,
 		);
 		this.store.updateWatcher(
 			watcherId,
-			{ lastStatus: "failed", lastError, lastFiredAt: startedAt },
+			{ lastStatus: "failed", lastError },
 			finishedAt,
 		);
 		this.onEvent?.({ id: watcherId, action: "fired" });

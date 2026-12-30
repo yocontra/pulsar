@@ -160,9 +160,12 @@ export class SessionSharing {
 			this.published.set(String(row.session), {
 				operator: String(row.operator),
 				revision: Number(row.revision),
-				defaultRole: isSharingRole(row.default_role)
-					? row.default_role
-					: "editor",
+				defaultRole:
+					row.default_role == null
+						? "editor"
+						: isSharingRole(row.default_role)
+							? row.default_role
+							: "viewer",
 			});
 		}
 	}
@@ -201,9 +204,12 @@ export class SessionSharing {
 		return {
 			shared: row?.shared === 1,
 			revision: Number(row?.revision ?? 0),
-			defaultRole: isSharingRole(row?.default_role)
-				? row.default_role
-				: "editor",
+			defaultRole:
+				row?.default_role == null
+					? "editor"
+					: isSharingRole(row.default_role)
+						? row.default_role
+						: "viewer",
 		};
 	}
 
@@ -256,9 +262,12 @@ export class SessionSharing {
 			const state: SharingState = {
 				shared: prior?.shared === 1,
 				revision: Number(prior?.revision ?? 0),
-				defaultRole: isSharingRole(prior?.default_role)
-					? prior.default_role
-					: "editor",
+				defaultRole:
+					prior?.default_role == null
+						? "editor"
+						: isSharingRole(prior.default_role)
+							? prior.default_role
+							: "viewer",
 			};
 			if (state.revision !== revision)
 				fail("conflict", "The sharing setting changed. Refresh and try again.");

@@ -123,18 +123,11 @@ function check(p: Prop, v: unknown): { text: string; at?: string } | null {
 				? null
 				: bad(`Invalid input: expected boolean, received ${typeName(v)}`);
 		case "integer":
-			if (typeof v !== "number" || Number.isNaN(v))
-				return bad(`Invalid input: expected number, received ${typeName(v)}`);
-			if (!Number.isInteger(v))
-				return bad("Invalid input: expected int, received number");
-			if (p.minimum !== undefined && v < p.minimum)
-				return bad(`Too small: expected number to be >=${p.minimum}`);
-			if (p.maximum !== undefined && v > p.maximum)
-				return bad(`Too big: expected number to be <=${p.maximum}`);
-			return null;
 		case "number":
-			if (typeof v !== "number" || Number.isNaN(v))
+			if (typeof v !== "number" || !Number.isFinite(v))
 				return bad(`Invalid input: expected number, received ${typeName(v)}`);
+			if (p.type === "integer" && !Number.isInteger(v))
+				return bad("Invalid input: expected int, received number");
 			if (p.minimum !== undefined && v < p.minimum)
 				return bad(`Too small: expected number to be >=${p.minimum}`);
 			if (p.maximum !== undefined && v > p.maximum)

@@ -208,8 +208,11 @@ export function validateIdentityFile(raw: unknown): string {
 	if (typeof raw !== "string" || !raw) {
 		throw new Error("identityFile must be a non-empty path");
 	}
-	if (raw.startsWith("-")) {
+	if (raw.trimStart().startsWith("-")) {
 		throw new Error(`identityFile "${raw}" must not start with "-"`);
+	}
+	if (raw.includes("%")) {
+		throw new Error(`identityFile "${raw}" must not contain "%" tokens`);
 	}
 	if (hasControlChar(raw)) {
 		throw new Error("identityFile must not contain null or control characters");

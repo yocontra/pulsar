@@ -93,9 +93,13 @@ export function registerPluginManagementTools(
 					status: { state: string; error?: string };
 				}>;
 			}>("plugins.list", {});
+			let mcpToolsError: string | undefined;
 			const toolsRes = await s
 				.call<{ tools: PluginMcpToolInfo[] }>("plugins.mcp_tools", {})
-				.catch(() => ({ tools: [] as PluginMcpToolInfo[] }));
+				.catch((err: unknown) => {
+					mcpToolsError = err instanceof Error ? err.message : String(err);
+					return { tools: [] as PluginMcpToolInfo[] };
+				});
 			const target = args.id?.trim();
 			const plugins = target
 				? listRes.plugins.filter((p) => p.id === target)
@@ -115,7 +119,16 @@ export function registerPluginManagementTools(
 						inputSchema: t.inputSchema,
 					})),
 			}));
-			return text(JSON.stringify({ plugins: docs }, null, 2));
+			return text(
+				JSON.stringify(
+					{
+						plugins: docs,
+						...(mcpToolsError ? { mcpToolsError } : {}),
+					},
+					null,
+					2,
+				),
+			);
 		},
 	);
 

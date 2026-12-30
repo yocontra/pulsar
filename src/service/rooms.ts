@@ -474,7 +474,13 @@ export class RoomService {
 		priority: Priority;
 		replyTo: string | null;
 		roomSlug?: string;
-	}) => Promise<{ body: string; priority: Priority }>;
+		source?: string;
+		labels?: Readonly<Record<string, string>>;
+	}) => Promise<{
+		body: string;
+		priority: Priority;
+		labels?: Record<string, string>;
+	}>;
 
 	setBeforeSendRunner(fn: NonNullable<RoomService["beforeSendHook"]>): void {
 		this.beforeSendHook = fn;
@@ -542,6 +548,7 @@ export class RoomService {
 			);
 		}
 		const rawPriority = normalPriority(input.priority ?? "normal");
+		const rawLabels = sanitizeRoomLabels(input.labels);
 		const hookRes = this.beforeSendHook
 			? await this.beforeSendHook({
 					kind: "room",
@@ -552,8 +559,12 @@ export class RoomService {
 					priority: rawPriority,
 					replyTo: input.replyTo ?? null,
 					roomSlug: slug,
+					...(input.provenance?.source
+						? { source: input.provenance.source }
+						: {}),
+					...(rawLabels ? { labels: rawLabels } : {}),
 				})
-			: { body: rawBody, priority: rawPriority };
+			: { body: rawBody, priority: rawPriority, labels: rawLabels };
 		const body = hookRes.body;
 		const priority = hookRes.priority;
 
@@ -600,7 +611,10 @@ export class RoomService {
 			);
 		}
 
-		const labels = sanitizeRoomLabels(input.labels);
+		const labels = sanitizeRoomLabels({
+			...(rawLabels ?? {}),
+			...(hookRes.labels ?? {}),
+		});
 		const provenance: MessageProvenance | null = input.provenance
 			? {
 					actor: input.provenance.actor?.trim() || sender.id,

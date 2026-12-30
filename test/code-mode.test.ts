@@ -111,17 +111,21 @@ test("other tools keep their name and literal input", () => {
 
 test("computed values are shown as source, and never as a whole call", () => {
 	const src =
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: intentional JS source literal under test
 		"for (const id of ids) text(await tools.write_stdin({session_id: id, chars: `a${f(`}`)}b`, n: x ? 1 : 2}))";
 	expect(execCalls(src)).toEqual([
 		{
 			tool: "write_stdin",
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: intentional expected literal string
 			input: { session_id: "${id}", chars: "a${f(`}`)}b", n: "${x ? 1 : 2}" },
 			computed: true,
 		},
 	]);
 	expect(soleTool("exec", src)).toBeNull();
 	expect(
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: intentional JS source literal under test
 		execCalls("await eval(load('go'))(`cd ${load('tmp')}; ls`, 90)"),
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: intentional expected literal string
 	).toEqual([{ cmd: "cd ${load('tmp')}; ls" }]);
 	const twice = 'if (a) await tools.view_image({path:"a.png"})';
 	expect(execCalls(twice)).toHaveLength(1);

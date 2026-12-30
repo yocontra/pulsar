@@ -1,4 +1,4 @@
-import { definePlugin, type PluginCommand } from "../../../plugin-sdk.ts";
+import type { PluginCommand } from "../../../plugin-sdk.ts";
 import type { PortForward } from "./proxy.ts";
 
 function parseOpenArgs(args: string[]): {
@@ -101,9 +101,3 @@ export const portsCommands: readonly PluginCommand[] = [
 		},
 	},
 ];
-
-export const portsCliPlugin = definePlugin({
-	id: "ports",
-	name: "Port Forwards",
-	commands: portsCommands,
-});

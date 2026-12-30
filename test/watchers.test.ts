@@ -161,7 +161,7 @@ describe("WatchersService", () => {
 			sleep: async (ms) => {
 				backoffs.push(ms);
 			},
-			execute: async (w, ev, ctx) => {
+			execute: async (_w, ev, ctx) => {
 				const body =
 					ev.event === "room"
 						? ((ev.data as { message?: { body?: string } }).message?.body ?? "")

@@ -83,13 +83,17 @@ export const portsPlugin = definePlugin<PortsConfig>({
 	daemon(ctx) {
 		// Dormant by default: zero sockets, zero timers, zero upstream listeners.
 		const registry = new PortForwardRegistry(ctx.config);
-		let poolOwner: string | null =
+		const configuredOwner =
 			typeof ctx.config.ownerLogin === "string" ? ctx.config.ownerLogin : null;
+		let serviceRef: { poolMembers: { owner: string | null } } | null = null;
+		const getPoolOwner = (): string | null =>
+			configuredOwner ?? serviceRef?.poolMembers.owner ?? null;
 
 		const offService = ctx.use(INTERNAL_SERVICE, (svc) => {
-			if (!poolOwner && svc.poolMembers.owner) {
-				poolOwner = svc.poolMembers.owner;
-			}
+			serviceRef = svc;
+			return () => {
+				if (serviceRef === svc) serviceRef = null;
+			};
 		});
 
 		const offCli = ctx.contribute(CLI_COMMAND, portsCommands[0]!);
@@ -99,7 +103,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 			rawMethod: true,
 			access: "agent",
 			handler: (_params, rctx) => ({
-				forwards: registry.list(rctx.principal, poolOwner),
+				forwards: registry.list(rctx.principal, getPoolOwner()),
 			}),
 		});
 
@@ -108,7 +112,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 			rawMethod: true,
 			access: "operator",
 			handler: (params, rctx) => {
-				const forward = registry.open(params, rctx.principal, poolOwner);
+				const forward = registry.open(params, rctx.principal, getPoolOwner());
 				ctx.pulsar.emit("opened", forward);
 				return { forward };
 			},
@@ -120,7 +124,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 			access: "operator",
 			handler: (params, rctx) => {
 				const id = typeof params.id === "string" ? params.id : "";
-				const closed = registry.close(id, rctx.principal, poolOwner);
+				const closed = registry.close(id, rctx.principal, getPoolOwner());
 				ctx.pulsar.emit("closed", { id: closed.id });
 				return { closed };
 			},
@@ -156,7 +160,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 				required: ["port"],
 			},
 			handler: (args, mctx) => ({
-				forward: registry.open(args, mctx.principal, poolOwner),
+				forward: registry.open(args, mctx.principal, getPoolOwner()),
 			}),
 		});
 
@@ -172,7 +176,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 				properties: {},
 			},
 			handler: (_args, mctx) => ({
-				forwards: registry.list(mctx.principal, poolOwner),
+				forwards: registry.list(mctx.principal, getPoolOwner()),
 			}),
 		});
 
@@ -193,7 +197,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 				closed: registry.close(
 					typeof args.id === "string" ? args.id : "",
 					mctx.principal,
-					poolOwner,
+					getPoolOwner(),
 				),
 			}),
 		});
@@ -209,13 +213,13 @@ export const portsPlugin = definePlugin<PortsConfig>({
 				try {
 					if (path === "/forwards" && method === "GET") {
 						return Response.json({
-							forwards: registry.list(rctx.principal, poolOwner),
+							forwards: registry.list(rctx.principal, getPoolOwner()),
 						});
 					}
 
 					if (path === "/forwards" && method === "POST") {
 						const body = await readJsonBody(req);
-						const forward = registry.open(body, rctx.principal, poolOwner);
+						const forward = registry.open(body, rctx.principal, getPoolOwner());
 						ctx.pulsar.emit("opened", forward);
 						return Response.json({ forward }, { status: 201 });
 					}
@@ -225,7 +229,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 						const closed = registry.close(
 							fwdMatch[1]!,
 							rctx.principal,
-							poolOwner,
+							getPoolOwner(),
 						);
 						ctx.pulsar.emit("closed", { id: closed.id });
 						return Response.json({ closed });
@@ -236,7 +240,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 							fwdMatch[1]!,
 							body,
 							rctx.principal,
-							poolOwner,
+							getPoolOwner(),
 						);
 						ctx.pulsar.emit("updated", forward);
 						return Response.json({ forward });
@@ -252,7 +256,7 @@ export const portsPlugin = definePlugin<PortsConfig>({
 							subPath,
 							url.search,
 							rctx.principal,
-							poolOwner,
+							getPoolOwner(),
 						);
 					}
 

@@ -129,7 +129,7 @@ export async function tryRunThirdPartyCommand(
 			(!targetPlugin || c.pluginId === targetPlugin) &&
 			(c.name === targetCmd || c.alias === targetCmd),
 	);
-	if (!match || !match.entryPath) return { handled: false, code: 0 };
+	if (!match?.entryPath) return { handled: false, code: 0 };
 
 	const file = await readPluginsFileAsync();
 	const cfg = file.plugins[match.pluginId]?.config ?? {};

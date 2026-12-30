@@ -9,12 +9,21 @@ import { toast } from "../../lib/toast.ts";
 
 export type ComposerMode = "agent" | "chat";
 
-/** Shared signal controlling whether a shared session composer sends to agent or human-only chat. */
-export const chatMode = signal<ComposerMode>("agent");
+/** Shared signal mapping each session agent ID to its composer mode. */
+const chatModesByAgent = signal<Record<string, ComposerMode>>({});
 
-export function toggleChatMode(): ComposerMode {
-	const next: ComposerMode = chatMode.peek() === "chat" ? "agent" : "chat";
-	chatMode.value = next;
+export function getChatMode(agentId: string): ComposerMode {
+	return chatModesByAgent.value[agentId] ?? "agent";
+}
+
+function peekChatMode(agentId: string): ComposerMode {
+	return chatModesByAgent.peek()[agentId] ?? "agent";
+}
+
+export function toggleChatMode(agentId: string): ComposerMode {
+	const cur = peekChatMode(agentId);
+	const next: ComposerMode = cur === "chat" ? "agent" : "chat";
+	chatModesByAgent.value = { ...chatModesByAgent.peek(), [agentId]: next };
 	return next;
 }
 
@@ -57,13 +66,14 @@ function ChatModeToggleImpl({ target, textarea, draft }: ComposerSlotProps) {
 			agent.sharedRevision &&
 			agent.sharedRevision > 0,
 	);
-	const mode = chatMode.value;
+	const mode: ComposerMode = agent ? getChatMode(agent.id) : "agent";
 	const [sending, setSending] = useState(false);
 
 	useEffect(() => {
-		if (!isShared) return;
+		if (!isShared || !agent) return;
 		const field = textarea.current;
 		if (!field) return;
+		const agentId = agent.id;
 		const onKey = (e: KeyboardEvent) => {
 			if (e.isComposing || e.key !== "Enter") return;
 			const hasMod = e.metaKey || e.ctrlKey;
@@ -72,7 +82,7 @@ function ChatModeToggleImpl({ target, textarea, draft }: ComposerSlotProps) {
 			if (e.shiftKey) {
 				e.preventDefault();
 				e.stopPropagation();
-				const next = toggleChatMode();
+				const next = toggleChatMode(agentId);
 				void toast(
 					next === "chat"
 						? "Chat mode: messages go to humans only"
@@ -81,14 +91,14 @@ function ChatModeToggleImpl({ target, textarea, draft }: ComposerSlotProps) {
 				return;
 			}
 			// Cmd/Ctrl+Enter while in chat mode sends a human-only chat message.
-			if (chatMode.peek() === "chat" && agent) {
+			if (peekChatMode(agentId) === "chat") {
 				const text = field.value.trim();
 				if (!text) return;
 				e.preventDefault();
 				e.stopPropagation();
 				if (sending) return;
 				setSending(true);
-				void sendSessionChat(agent.id, text)
+				void sendSessionChat(agentId, text)
 					.then(() => {
 						draft.text = "";
 						draft.clear();
@@ -122,7 +132,8 @@ function ChatModeToggleImpl({ target, textarea, draft }: ComposerSlotProps) {
 			}
 			className={`ds-btn is-sm h-7 gap-1 px-2 text-[11px]${mode === "chat" ? " is-active" : " is-ghost"}`}
 			onClick={() => {
-				const next = toggleChatMode();
+				if (!agent) return;
+				const next = toggleChatMode(agent.id);
 				void toast(
 					next === "chat"
 						? "Chat mode: human-only"

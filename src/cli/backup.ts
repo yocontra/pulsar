@@ -8,7 +8,6 @@ import {
 	readFile,
 	rename,
 	rm,
-	stat,
 	writeFile,
 } from "node:fs/promises";
 import {
@@ -89,6 +88,37 @@ function isSafeRelativePath(rel: string): boolean {
 	if (isAbsolute(rel) || rel.includes("\\") || rel.includes("\0")) return false;
 	const parts = rel.split("/");
 	return parts.every((p) => p.length > 0 && p !== "." && p !== "..");
+}
+
+async function assertNoSymlinkComponents(
+	baseDir: string,
+	relPath?: string,
+	label = "path",
+): Promise<void> {
+	try {
+		const baseSt = await lstat(baseDir);
+		if (baseSt.isSymbolicLink()) {
+			throw new Error(`refusing symlink ${label} directory: ${baseDir}`);
+		}
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw err;
+	}
+	if (!relPath) return;
+	const parts = relPath.split("/").filter(Boolean);
+	let cur = baseDir;
+	for (const part of parts) {
+		cur = join(cur, part);
+		try {
+			const st = await lstat(cur);
+			if (st.isSymbolicLink()) {
+				throw new Error(`refusing symlink in ${label}: ${relPath}`);
+			}
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+			throw err;
+		}
+	}
 }
 
 async function fileSha256AndSize(
@@ -289,6 +319,7 @@ function parseManifest(raw: string): BackupManifest {
 				`backup manifest.json contains invalid sha256 for "${entry.path}"`,
 			);
 		}
+		entry.sha256 = entry.sha256.toLowerCase();
 	}
 	return m as BackupManifest;
 }
@@ -326,9 +357,13 @@ export async function restoreState(
 		throw new Error(`missing or unreadable ${MANIFEST_NAME} in ${srcDir}`);
 	}
 	const manifest = parseManifest(manifestText);
+	await assertNoSymlinkComponents(srcDir, undefined, "backup");
+	await assertNoSymlinkComponents(destState, undefined, "state");
 
 	// Validate every declared file exists and matches checksum before touching stateDir.
 	for (const entry of manifest.files) {
+		await assertNoSymlinkComponents(srcDir, entry.path, "backup");
+		await assertNoSymlinkComponents(destState, entry.path, "state");
 		const srcFile = join(srcDir, entry.path);
 		let st: import("node:fs").Stats;
 		try {
@@ -349,17 +384,22 @@ export async function restoreState(
 		? await opts.isDaemonRunning()
 		: await detectDaemonRunning(destState);
 	const targetDb = join(destState, "pulsar.db");
-	const dbExists = await stat(targetDb).then(
-		(s) => s.isFile(),
-		() => false,
-	);
 	const restoresDb = manifest.files.some((f) => f.path === "pulsar.db");
+	const existingTargets: string[] = [];
+	for (const entry of manifest.files) {
+		const destFile = join(destState, entry.path);
+		const exists = await lstat(destFile).then(
+			() => true,
+			() => false,
+		);
+		if (exists) existingTargets.push(entry.path);
+	}
 
-	if ((dbExists && restoresDb) || daemonRunning) {
+	if (existingTargets.length > 0 || daemonRunning) {
 		if (!force) {
 			const why = daemonRunning
 				? "a Pulsar daemon appears to be running"
-				: `an existing database already exists at ${targetDb}`;
+				: `existing files would be overwritten (${existingTargets.slice(0, 3).join(", ")}${existingTargets.length > 3 ? ", ..." : ""})`;
 			throw new Error(
 				`refusing to restore because ${why}; stop the daemon and pass --force to overwrite`,
 			);

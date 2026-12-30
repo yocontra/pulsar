@@ -547,7 +547,7 @@
 								},
 								"inbound": {
 									"type": "string",
-									"enum": ["accept", "hold", "refuse"]
+									"enum": ["accept", "replies", "hold", "refuse"]
 								},
 								"cwd": {
 									"type": "string",
@@ -668,7 +668,7 @@
 					{
 						"name": "lane",
 						"title": "Coordinate dependent tasks",
-						"description": "Use lane:<slug> for claims, dependencies or retries. Read with get. Claim with wait_seconds, renew with heartbeat and finish with complete or fail. Optional run_workflow executes a host script.",
+						"description": "Use lane:<slug> for claims, dependencies or retries. Read with get. Claim with wait_seconds, renew with heartbeat and finish with complete, fail, release, or block. Optional run_workflow executes a host script.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -685,6 +685,10 @@
 										"heartbeat",
 										"complete",
 										"fail",
+										"release",
+										"block",
+										"unblock",
+										"reopen",
 										"requeue",
 										"cancel",
 										"workflows",
@@ -706,6 +710,10 @@
 								"room": {
 									"type": "string",
 									"description": "Optional linked room:<slug> for automatic task notifications."
+								},
+								"contract": {
+									"type": "string",
+									"description": "Optional architectural contract to post & pin in the linked swarm room on create (delivered to workers on claim)."
 								},
 								"task_id": {
 									"type": "string",
@@ -766,17 +774,45 @@
 									"type": "string",
 									"description": "With action=complete: optional git branch name passed cleanly to downstream dependents."
 								},
+								"claim_next": {
+									"type": "boolean",
+									"description": "When true on complete, atomically claim the next ready task in the same lane."
+								},
 								"error": {
 									"type": "string",
 									"description": "Failure reason when action=fail."
 								},
-								"contract": {
+								"reason": {
 									"type": "string",
-									"description": "Optional architectural contract to post & pin in the linked swarm room on create (delivered to workers on claim)."
+									"description": "Reason when action=block."
 								},
-								"claim_next": {
-									"type": "boolean",
-									"description": "When true on complete, atomically claim the next ready task in the same lane."
+								"blocked_kind": {
+									"type": "string",
+									"description": "Kind when action=block (\"needs_input\", \"awaiting_approval\", \"edited\")."
+								},
+								"epoch": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "Claim fencing epoch returned by action=claim."
+								},
+								"token": {
+									"type": "string",
+									"description": "Claim fencing token returned once by action=claim."
+								},
+								"labels_json": {
+									"type": "string",
+									"description": "Optional JSON object of task labels (e.g. {\"kind\":\"build\"})."
+								},
+								"label_json": {
+									"type": "string",
+									"description": "With action=claim: optional JSON object label filter (e.g. {\"kind\":\"build\"})."
+								},
+								"from": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "With action=claim: optional list of trusted task creator ids."
 								},
 								"workflow": {
 									"type": "string",
@@ -859,6 +895,108 @@
 								}
 							},
 							"required": ["action"]
+						},
+						"execution": {
+							"taskSupport": "forbidden"
+						}
+					},
+					{
+						"name": "watcher",
+						"title": "Manage event watchers",
+						"description": "Create, list, pause, resume, update, delete, or inspect runs for declarative event watchers.",
+						"inputSchema": {
+							"$schema": "http://json-schema.org/draft-07/schema#",
+							"type": "object",
+							"properties": {
+								"action": {
+									"type": "string",
+									"enum": [
+										"list",
+										"get",
+										"create",
+										"update",
+										"pause",
+										"resume",
+										"delete",
+										"runs"
+									]
+								},
+								"id": {
+									"type": "string",
+									"description": "Watcher id."
+								},
+								"name": {
+									"type": "string",
+									"description": "Watcher name."
+								},
+								"filter_json": {
+									"type": "string",
+									"description": "JSON filter object: {\"event\":\"room|lane|agent:status|message\",\"room\":\"...\",\"lane\":\"...\",\"status\":\"...\",\"labels\":{},\"mention\":\"...\",\"source\":\"...\"}"
+								},
+								"target": {
+									"type": "string",
+									"description": "Target address to notify or run."
+								},
+								"prompt": {
+									"type": "string",
+									"description": "Prompt template for watcher runs."
+								},
+								"cooldown_sec": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 86400
+								},
+								"limit": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 100
+								}
+							},
+							"required": ["action"]
+						},
+						"execution": {
+							"taskSupport": "forbidden"
+						}
+					},
+					{
+						"name": "room",
+						"title": "Post to room with concurrency checks",
+						"description": "Post to a room with optional optimistic concurrency (after_seq) and idempotency_key.",
+						"inputSchema": {
+							"$schema": "http://json-schema.org/draft-07/schema#",
+							"type": "object",
+							"properties": {
+								"action": {
+									"type": "string",
+									"enum": ["post"]
+								},
+								"slug": {
+									"type": "string",
+									"description": "Room address (room:<slug> or slug)."
+								},
+								"body": {
+									"type": "string",
+									"description": "Message body."
+								},
+								"reply_to": {
+									"type": "string",
+									"description": "Optional parent message id."
+								},
+								"pinned": {
+									"type": "boolean",
+									"description": "Pin message."
+								},
+								"after_seq": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "Fail with conflict/newer_message if newer messages exist after this seq."
+								},
+								"idempotency_key": {
+									"type": "string",
+									"description": "Optional idempotency key scoped to room and sender."
+								}
+							},
+							"required": ["action", "slug"]
 						},
 						"execution": {
 							"taskSupport": "forbidden"
@@ -1247,7 +1385,7 @@
 								},
 								"inbound": {
 									"type": "string",
-									"enum": ["accept", "hold", "refuse"]
+									"enum": ["accept", "replies", "hold", "refuse"]
 								},
 								"cwd": {
 									"type": "string",
@@ -1368,7 +1506,7 @@
 					{
 						"name": "lane",
 						"title": "Coordinate dependent tasks",
-						"description": "Use lane:<slug> for claims, dependencies or retries. Read with get. Claim with wait_seconds, renew with heartbeat and finish with complete or fail. Optional run_workflow executes a host script.",
+						"description": "Use lane:<slug> for claims, dependencies or retries. Read with get. Claim with wait_seconds, renew with heartbeat and finish with complete, fail, release, or block. Optional run_workflow executes a host script.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -1385,6 +1523,10 @@
 										"heartbeat",
 										"complete",
 										"fail",
+										"release",
+										"block",
+										"unblock",
+										"reopen",
 										"requeue",
 										"cancel",
 										"workflows",
@@ -1406,6 +1548,10 @@
 								"room": {
 									"type": "string",
 									"description": "Optional linked room:<slug> for automatic task notifications."
+								},
+								"contract": {
+									"type": "string",
+									"description": "Optional architectural contract to post & pin in the linked swarm room on create (delivered to workers on claim)."
 								},
 								"task_id": {
 									"type": "string",
@@ -1466,17 +1612,45 @@
 									"type": "string",
 									"description": "With action=complete: optional git branch name passed cleanly to downstream dependents."
 								},
+								"claim_next": {
+									"type": "boolean",
+									"description": "When true on complete, atomically claim the next ready task in the same lane."
+								},
 								"error": {
 									"type": "string",
 									"description": "Failure reason when action=fail."
 								},
-								"contract": {
+								"reason": {
 									"type": "string",
-									"description": "Optional architectural contract to post & pin in the linked swarm room on create (delivered to workers on claim)."
+									"description": "Reason when action=block."
 								},
-								"claim_next": {
-									"type": "boolean",
-									"description": "When true on complete, atomically claim the next ready task in the same lane."
+								"blocked_kind": {
+									"type": "string",
+									"description": "Kind when action=block (\"needs_input\", \"awaiting_approval\", \"edited\")."
+								},
+								"epoch": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "Claim fencing epoch returned by action=claim."
+								},
+								"token": {
+									"type": "string",
+									"description": "Claim fencing token returned once by action=claim."
+								},
+								"labels_json": {
+									"type": "string",
+									"description": "Optional JSON object of task labels (e.g. {\"kind\":\"build\"})."
+								},
+								"label_json": {
+									"type": "string",
+									"description": "With action=claim: optional JSON object label filter (e.g. {\"kind\":\"build\"})."
+								},
+								"from": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "With action=claim: optional list of trusted task creator ids."
 								},
 								"workflow": {
 									"type": "string",
@@ -1559,6 +1733,108 @@
 								}
 							},
 							"required": ["action"]
+						},
+						"execution": {
+							"taskSupport": "forbidden"
+						}
+					},
+					{
+						"name": "watcher",
+						"title": "Manage event watchers",
+						"description": "Create, list, pause, resume, update, delete, or inspect runs for declarative event watchers.",
+						"inputSchema": {
+							"$schema": "http://json-schema.org/draft-07/schema#",
+							"type": "object",
+							"properties": {
+								"action": {
+									"type": "string",
+									"enum": [
+										"list",
+										"get",
+										"create",
+										"update",
+										"pause",
+										"resume",
+										"delete",
+										"runs"
+									]
+								},
+								"id": {
+									"type": "string",
+									"description": "Watcher id."
+								},
+								"name": {
+									"type": "string",
+									"description": "Watcher name."
+								},
+								"filter_json": {
+									"type": "string",
+									"description": "JSON filter object: {\"event\":\"room|lane|agent:status|message\",\"room\":\"...\",\"lane\":\"...\",\"status\":\"...\",\"labels\":{},\"mention\":\"...\",\"source\":\"...\"}"
+								},
+								"target": {
+									"type": "string",
+									"description": "Target address to notify or run."
+								},
+								"prompt": {
+									"type": "string",
+									"description": "Prompt template for watcher runs."
+								},
+								"cooldown_sec": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 86400
+								},
+								"limit": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 100
+								}
+							},
+							"required": ["action"]
+						},
+						"execution": {
+							"taskSupport": "forbidden"
+						}
+					},
+					{
+						"name": "room",
+						"title": "Post to room with concurrency checks",
+						"description": "Post to a room with optional optimistic concurrency (after_seq) and idempotency_key.",
+						"inputSchema": {
+							"$schema": "http://json-schema.org/draft-07/schema#",
+							"type": "object",
+							"properties": {
+								"action": {
+									"type": "string",
+									"enum": ["post"]
+								},
+								"slug": {
+									"type": "string",
+									"description": "Room address (room:<slug> or slug)."
+								},
+								"body": {
+									"type": "string",
+									"description": "Message body."
+								},
+								"reply_to": {
+									"type": "string",
+									"description": "Optional parent message id."
+								},
+								"pinned": {
+									"type": "boolean",
+									"description": "Pin message."
+								},
+								"after_seq": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "Fail with conflict/newer_message if newer messages exist after this seq."
+								},
+								"idempotency_key": {
+									"type": "string",
+									"description": "Optional idempotency key scoped to room and sender."
+								}
+							},
+							"required": ["action", "slug"]
 						},
 						"execution": {
 							"taskSupport": "forbidden"
@@ -2226,7 +2502,7 @@
 				"content": [
 					{
 						"type": "text",
-						"text": "MCP error -32602: Input validation error: Invalid arguments for tool set_identity: Invalid option: expected one of \"accept\"|\"hold\"|\"refuse\" at inbound"
+						"text": "MCP error -32602: Input validation error: Invalid arguments for tool set_identity: Invalid option: expected one of \"accept\"|\"replies\"|\"hold\"|\"refuse\" at inbound"
 					}
 				],
 				"isError": true

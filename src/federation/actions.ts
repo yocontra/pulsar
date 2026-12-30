@@ -687,7 +687,7 @@ export async function dispatchPerform(
 				) => Promise<FrameResult> | FrameResult)
 			: null;
 	if (handler) return await handler(ctx, user, link, action);
-	if (op && op.startsWith("plugin.") && ctx.pluginAction) {
+	if (op?.startsWith("plugin.") && ctx.pluginAction) {
 		const raw = action as unknown as Record<string, unknown>;
 		const params =
 			raw.params && typeof raw.params === "object"

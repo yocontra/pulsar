@@ -29,7 +29,6 @@ import {
 	isBuiltinPluginId,
 	type PlannedPlugin,
 	type PluginPlan,
-	type PluginsFile,
 	readPluginsFileAsync,
 	resolvePluginPlan,
 	writePluginsFileAsync,
@@ -65,6 +64,7 @@ interface ObserverEntry {
 	pluginId: PluginId;
 	fn: (
 		entries: ReadonlyArray<{ pluginId: PluginId; value: unknown }>,
+		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 	) => void | (() => void);
 	cleanup?: () => void;
 	active: boolean;
@@ -72,6 +72,7 @@ interface ObserverEntry {
 
 interface ServiceConsumerEntry {
 	pluginId: PluginId;
+	// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 	fn: (impl: unknown) => void | (() => void);
 	cleanup?: () => void;
 	active: boolean;
@@ -191,6 +192,7 @@ function withTimeout<T>(
 	ms: number,
 	label: string,
 	log: (line: string) => void = daemonLog,
+	// biome-ignore lint/suspicious/noConfusingVoidType: timeout resolves with void
 ): Promise<T | void> {
 	let t: ReturnType<typeof setTimeout> | undefined;
 	const settled = Promise.resolve(promise).finally(() => {
@@ -237,7 +239,6 @@ export class PluginKernel {
 	private readonly inlineById = new Map<string, PulsarPlugin>();
 
 	private plan: PluginPlan = { plugins: [], rootUi: undefined };
-	private currentFile: PluginsFile = { version: 1, plugins: {} };
 	private opChain: Promise<void> = Promise.resolve();
 	private stopped = false;
 
@@ -274,6 +275,7 @@ export class PluginKernel {
 		point: ExtensionPoint<T>,
 		fn: (
 			entries: ReadonlyArray<{ pluginId: PluginId; value: T }>,
+			// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		) => void | (() => void),
 	): () => void {
 		return this.addObserver("core" as PluginId, point, fn);
@@ -291,6 +293,7 @@ export class PluginKernel {
 	/** Core/host observation of a singleton service. */
 	useService<T>(
 		token: ServiceToken<T>,
+		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		fn: (impl: T) => void | (() => void),
 	): () => void {
 		return this.addServiceConsumer("core" as PluginId, token, fn);
@@ -398,7 +401,7 @@ export class PluginKernel {
 			await writePluginsFileAsync(file, this.opts.pluginsFile);
 			await this.loadPlanFromDisk();
 			const planned = this.plan.plugins.find((p) => p.id === pid);
-			if (planned && planned.enabled && !this.stopped) {
+			if (planned?.enabled && !this.stopped) {
 				await this.deactivatePlugin(pid);
 				await this.activateSingle(planned, false);
 			}
@@ -441,7 +444,6 @@ export class PluginKernel {
 			const file = await readPluginsFileAsync(this.opts.pluginsFile);
 			file.ui = { ...(file.ui ?? {}), root: target };
 			await writePluginsFileAsync(file, this.opts.pluginsFile);
-			this.currentFile = file;
 			const settings = (await this.opts.readSettings?.()) ?? {};
 			this.plan = resolvePluginPlan(file, settings, this.opts.env, {
 				disableBuiltins: this.opts.disableBuiltins,
@@ -455,7 +457,6 @@ export class PluginKernel {
 	private async loadPlanFromDisk(): Promise<void> {
 		const file = await readPluginsFileAsync(this.opts.pluginsFile);
 		const settings = (await this.opts.readSettings?.()) ?? {};
-		this.currentFile = file;
 		this.plan = resolvePluginPlan(file, settings, this.opts.env, {
 			disableBuiltins: this.opts.disableBuiltins,
 			legacyRemoteMode: this.opts.legacyRemoteMode,
@@ -611,7 +612,7 @@ export class PluginKernel {
 		// Check hard requirements.
 		for (const dep of plugin.requires ?? []) {
 			const depRec = this.managed.get(dep as PluginId);
-			if (!depRec || depRec.status.state !== "active") {
+			if (depRec?.status.state !== "active") {
 				const reason = `required plugin "${dep}" is not active`;
 				rec.status = { state: "failed", error: reason, failedAt: Date.now() };
 				this.log(`plugin "${planned.id}" skipped: ${reason}`);
@@ -752,6 +753,7 @@ export class PluginKernel {
 		point: ExtensionPoint<T>,
 		fn: (
 			entries: ReadonlyArray<{ pluginId: PluginId; value: T }>,
+			// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		) => void | (() => void),
 	): () => void {
 		let set = this.observers.get(point.id);
@@ -834,6 +836,7 @@ export class PluginKernel {
 	private addServiceConsumer<T>(
 		pluginId: PluginId,
 		token: ServiceToken<T>,
+		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		fn: (impl: T) => void | (() => void),
 	): () => void {
 		let set = this.serviceConsumers.get(token.id);
