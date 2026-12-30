@@ -37,6 +37,8 @@ export interface SendInput {
 	priority: Priority;
 	replyTo: string | null;
 	expectReply: boolean;
+	source?: string;
+	labels?: Record<string, string>;
 	room?: {
 		title?: string;
 		goal?: string | null;
@@ -68,6 +70,16 @@ function aliasKey(name: string): string {
 const MESSAGE_ID = /^m_[a-z0-9]+$/;
 const SEND_LOG_SWEEP = 1000;
 
+export type BeforeSendDecision =
+	| { action: "allow" }
+	| {
+			action: "modify";
+			body?: string;
+			priority?: Priority;
+			labels?: Readonly<Record<string, string>>;
+	  }
+	| { action: "reject"; reason: string; respond?: string };
+
 export type BeforeSendHookRunner = (ctx: {
 	kind: "send" | "reply" | "operator" | "room";
 	fromId: string;
@@ -77,16 +89,10 @@ export type BeforeSendHookRunner = (ctx: {
 	priority: Priority;
 	replyTo: string | null;
 	roomSlug?: string;
+	source?: string;
+	labels?: Readonly<Record<string, string>>;
 	depth: number;
-}) =>
-	| { action: "allow" }
-	| { action: "modify"; body?: string; priority?: Priority }
-	| { action: "reject"; reason: string }
-	| Promise<
-			| { action: "allow" }
-			| { action: "modify"; body?: string; priority?: Priority }
-			| { action: "reject"; reason: string }
-	  >;
+}) => BeforeSendDecision | Promise<BeforeSendDecision>;
 
 const MAX_BEFORE_SEND_DEPTH = 4;
 const BEFORE_SEND_TIMEOUT_MS = 2000;
@@ -123,9 +129,16 @@ export class Mailbox {
 		priority: Priority;
 		replyTo: string | null;
 		roomSlug?: string;
-	}): Promise<{ body: string; priority: Priority }> {
+		source?: string;
+		labels?: Readonly<Record<string, string>>;
+	}): Promise<{
+		body: string;
+		priority: Priority;
+		labels: Record<string, string>;
+	}> {
+		const initialLabels: Record<string, string> = { ...(ctx.labels ?? {}) };
 		if (this.beforeSendHooks.size === 0) {
-			return { body: ctx.body, priority: ctx.priority };
+			return { body: ctx.body, priority: ctx.priority, labels: initialLabels };
 		}
 		if (this.beforeSendDepth >= MAX_BEFORE_SEND_DEPTH) {
 			fail("rate_limited", "message hook re-entry depth exceeded");
@@ -133,9 +146,11 @@ export class Mailbox {
 		this.beforeSendDepth++;
 		let body = ctx.body;
 		let priority = ctx.priority;
+		let labels: Record<string, string> = initialLabels;
 		try {
 			for (const hook of [...this.beforeSendHooks]) {
 				let decision: Awaited<ReturnType<BeforeSendHookRunner>> | undefined;
+				let timer: ReturnType<typeof setTimeout> | undefined;
 				try {
 					decision = await Promise.race([
 						Promise.resolve(
@@ -143,30 +158,46 @@ export class Mailbox {
 								...ctx,
 								body,
 								priority,
+								labels: { ...labels },
 								depth: this.beforeSendDepth,
 							}),
 						),
 						new Promise<undefined>((resolve) => {
-							const t = setTimeout(
+							timer = setTimeout(
 								() => resolve(undefined),
 								BEFORE_SEND_TIMEOUT_MS,
 							);
-							t.unref?.();
+							timer.unref?.();
 						}),
 					]);
 				} catch {
 					continue;
+				} finally {
+					if (timer) clearTimeout(timer);
 				}
 				if (!decision || decision.action === "allow") continue;
 				if (decision.action === "reject") {
-					fail("forbidden", decision.reason || "message blocked by plugin");
+					const reason = decision.reason || "message blocked by plugin";
+					fail("forbidden", reason, {
+						reason,
+						...(typeof decision.respond === "string"
+							? { respond: decision.respond }
+							: {}),
+					});
 				}
 				if (decision.action === "modify") {
 					if (typeof decision.body === "string") body = decision.body;
 					if (decision.priority) priority = normalPriority(decision.priority);
+					if (
+						decision.labels &&
+						typeof decision.labels === "object" &&
+						!Array.isArray(decision.labels)
+					) {
+						labels = { ...labels, ...decision.labels };
+					}
 				}
 			}
-			return { body: this.checkBody(body), priority };
+			return { body: this.checkBody(body), priority, labels };
 		} finally {
 			this.beforeSendDepth--;
 		}
@@ -265,6 +296,8 @@ export class Mailbox {
 			body: rawBody,
 			priority: rawPriority,
 			replyTo: input.replyTo,
+			...(input.source ? { source: input.source } : {}),
+			...(input.labels ? { labels: input.labels } : {}),
 		});
 		const body = hookRes.body;
 		const priority = hookRes.priority;
@@ -481,6 +514,8 @@ export class Mailbox {
 				body: this.checkBody(input.body),
 				priority: normalPriority(input.priority),
 				replyTo: latest?.id ?? null,
+				...(input.source ? { source: input.source } : {}),
+				...(input.labels ? { labels: input.labels } : {}),
 			});
 			const checked = hookRes.body;
 			this.checkRate(sender, false);

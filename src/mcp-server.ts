@@ -85,8 +85,10 @@ export function validateToolInput(
 	args: Record<string, unknown>,
 ): string | null {
 	const problems: string[] = [];
-	const required = new Set(s.required ?? []);
-	for (const [key, p] of Object.entries(s.properties)) {
+	const required = new Set(Array.isArray(s.required) ? s.required : []);
+	const properties =
+		s.properties && typeof s.properties === "object" ? s.properties : {};
+	for (const [key, p] of Object.entries(properties)) {
 		const v = args[key];
 		if (v === undefined) {
 			if (required.has(key))
@@ -103,7 +105,7 @@ export function validateToolInput(
 
 function check(p: Prop, v: unknown): { text: string; at?: string } | null {
 	const bad = (text: string, at?: string) => ({ text, ...(at ? { at } : {}) });
-	switch (p.type) {
+	switch (p.type as string) {
 		case "string":
 			if (p.enum && !p.enum.includes(v as string))
 				return bad(
@@ -130,15 +132,31 @@ function check(p: Prop, v: unknown): { text: string; at?: string } | null {
 			if (p.maximum !== undefined && v > p.maximum)
 				return bad(`Too big: expected number to be <=${p.maximum}`);
 			return null;
+		case "number":
+			if (typeof v !== "number" || Number.isNaN(v))
+				return bad(`Invalid input: expected number, received ${typeName(v)}`);
+			if (p.minimum !== undefined && v < p.minimum)
+				return bad(`Too small: expected number to be >=${p.minimum}`);
+			if (p.maximum !== undefined && v > p.maximum)
+				return bad(`Too big: expected number to be <=${p.maximum}`);
+			return null;
+		case "object":
+			return v !== null && typeof v === "object" && !Array.isArray(v)
+				? null
+				: bad(`Invalid input: expected object, received ${typeName(v)}`);
 		case "array":
 			if (!Array.isArray(v))
 				return bad(`Invalid input: expected array, received ${typeName(v)}`);
-			for (const [n, item] of v.entries())
-				if (typeof item !== "string")
-					return bad(
-						`Invalid input: expected string, received ${typeName(item)}`,
-						`[${n}]`,
-					);
+			if (p.items?.type === "string") {
+				for (const [n, item] of v.entries())
+					if (typeof item !== "string")
+						return bad(
+							`Invalid input: expected string, received ${typeName(item)}`,
+							`[${n}]`,
+						);
+			}
+			return null;
+		default:
 			return null;
 	}
 }
@@ -232,6 +250,10 @@ export class McpCore {
 
 	deleteTool(name: string): boolean {
 		return this.tools.delete(name);
+	}
+
+	listTools(): Tool[] {
+		return [...this.tools.values()];
 	}
 
 	resource(r: Resource) {
@@ -440,6 +462,10 @@ export class McpStdioServer extends McpCore {
 
 	sendResourceUpdated(uri: string) {
 		this.notify("notifications/resources/updated", { uri });
+	}
+
+	sendToolsListChanged() {
+		this.notify("notifications/tools/list_changed", {});
 	}
 
 	sendLog(level: LogLevel, logger: string, data: string) {

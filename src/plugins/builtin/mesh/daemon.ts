@@ -27,6 +27,7 @@ import {
 	MESH_SERVICE,
 	type MeshExtensionContribution,
 	type PluginId,
+	POOL,
 	type PoolMachineInfo,
 	RPC,
 } from "../../../plugin-sdk.ts";
@@ -45,6 +46,7 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 
 	daemon(ctx) {
 		let activeFed: Federation | null = null;
+		let activeOffPool: (() => void) | null = null;
 		let extensions: ReadonlyArray<{
 			pluginId: PluginId;
 			value: MeshExtensionContribution;
@@ -258,7 +260,8 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 							log: (line) => deps.log(`pool: ${line}`),
 						});
 						activeFed = fed;
-						service.attachPool(fed);
+						const offPool = ctx.contribute(POOL, fed);
+						activeOffPool = offPool;
 						syncExtensionsToFed();
 
 						const offFedRoute = ctx.contribute(HTTP_ROUTE, {
@@ -332,7 +335,8 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 								}
 								if (activeFed === fed) {
 									activeFed = null;
-									service.attachPool(null);
+									activeOffPool = null;
+									offPool();
 								}
 								fed.stop();
 								await http.close();
@@ -351,7 +355,9 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 				if (activeFed) {
 					activeFed.stop();
 					activeFed = null;
-					service.attachPool(null);
+					const offPool = activeOffPool;
+					activeOffPool = null;
+					offPool?.();
 				}
 				for (const off of offs.reverse()) off();
 			};

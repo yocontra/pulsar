@@ -248,6 +248,8 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 	"-v": () => console.log(VERSION),
 	acp: runAcps,
 	storage: async (r) => (await import("./cli/storage.ts")).storage(r),
+	backup: async (r) => (await import("./cli/backup.ts")).runBackupCommand(r),
+	restore: async (r) => (await import("./cli/backup.ts")).runRestoreCommand(r),
 	plugin: async (r) => (await import("./cli/plugins.ts")).runPluginCli(r),
 	rooms: runRoomsCommand,
 	room: runRoomCommand,

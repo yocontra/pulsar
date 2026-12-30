@@ -45,6 +45,7 @@ const results = await Promise.all([
 			"src/extension.ts",
 			"src/sdk.ts",
 			"src/plugin-sdk.ts",
+			"src/conformance.ts",
 			"src/web-plugin-sdk.ts",
 			"--target=node",
 			"--format=esm",

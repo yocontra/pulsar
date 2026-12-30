@@ -127,6 +127,7 @@ import { OutgoingPreviews } from "./outgoing-previews.ts";
 import { Passkeys, SqlitePasskeyStore } from "./passkeys.ts";
 import { PiChildren } from "./pi-children.ts";
 import {
+	CompositePool,
 	isLocalSubagentId,
 	isRemote,
 	type PoolView,
@@ -465,6 +466,24 @@ export class PulsarService {
 			) => unknown | Promise<unknown>;
 		}
 	>();
+	private readonly pluginMcpTools = new Map<
+		string,
+		{
+			pluginId: string;
+			name: string;
+			title: string;
+			description: string;
+			inputSchema: Readonly<Record<string, unknown>>;
+			access: "agent" | "operator" | "any";
+			readOnly?: boolean;
+			handler: (
+				args: Record<string, unknown>,
+				ctx: { principal: Principal; signal: AbortSignal },
+			) => unknown | Promise<unknown>;
+		}
+	>();
+	private readonly poolEntries = new Map<string, PoolView>();
+	private readonly compositePool = new CompositePool();
 	readonly diagnostics: { local: LocalDiagnosticsRunner };
 	readonly clientErrors = new ClientErrors();
 	private readonly usageOpts: ServiceOptions["usage"];
@@ -1921,6 +1940,45 @@ export class PulsarService {
 	}
 
 	attachPool(pool: PoolView | null) {
+		if (pool === null) {
+			this.poolEntries.delete("__direct__");
+		} else {
+			this.poolEntries.set("__direct__", pool);
+		}
+		this.syncPoolView();
+	}
+
+	attachPluginPool(pluginId: string, pool: PoolView | null): () => void {
+		if (pool === null) {
+			this.poolEntries.delete(pluginId);
+			this.syncPoolView();
+			return () => {};
+		}
+		this.poolEntries.set(pluginId, pool);
+		this.syncPoolView();
+		return () => {
+			if (this.poolEntries.get(pluginId) === pool) {
+				this.poolEntries.delete(pluginId);
+				this.syncPoolView();
+			}
+		};
+	}
+
+	private syncPoolView() {
+		let pool: PoolView | null = null;
+		if (this.poolEntries.size === 1) {
+			pool = this.poolEntries.values().next().value ?? null;
+		} else if (this.poolEntries.size > 1) {
+			for (const existing of this.compositePool.list()) {
+				if (!this.poolEntries.has(existing.id)) {
+					this.compositePool.delete(existing.id);
+				}
+			}
+			for (const [id, entry] of this.poolEntries) {
+				this.compositePool.set(id, entry);
+			}
+			pool = this.compositePool;
+		}
 		this.registry.pool = pool;
 		this.subagents.pool = pool;
 		this.transcripts.remote = pool?.transcripts ?? null;
@@ -2522,11 +2580,97 @@ export class PulsarService {
 		};
 	}
 
+	registerPluginMcpTool(
+		pluginId: string,
+		name: string,
+		tool: {
+			title: string;
+			description: string;
+			inputSchema: Readonly<Record<string, unknown>>;
+			access?: "agent" | "operator" | "any";
+			readOnly?: boolean;
+			handler: (
+				args: Record<string, unknown>,
+				ctx: { principal: Principal; signal: AbortSignal },
+			) => unknown | Promise<unknown>;
+		},
+	): () => void {
+		const existing = this.pluginMcpTools.get(name);
+		if (existing && existing.pluginId !== pluginId) {
+			throw new Error(
+				`MCP tool "${name}" is already registered by plugin "${existing.pluginId}"`,
+			);
+		}
+		const entry = {
+			pluginId,
+			name,
+			title: tool.title,
+			description: tool.description,
+			inputSchema: tool.inputSchema,
+			access: tool.access ?? "agent",
+			...(tool.readOnly !== undefined ? { readOnly: tool.readOnly } : {}),
+			handler: tool.handler,
+		};
+		this.pluginMcpTools.set(name, entry);
+		this.events.emitPlugin("kernel", "mcp_tools_changed", {
+			count: this.pluginMcpTools.size,
+		});
+		return () => {
+			if (this.pluginMcpTools.get(name) === entry) {
+				this.pluginMcpTools.delete(name);
+				this.events.emitPlugin("kernel", "mcp_tools_changed", {
+					count: this.pluginMcpTools.size,
+				});
+			}
+		};
+	}
+
+	listPluginMcpTools(principal?: Principal) {
+		const out = [];
+		for (const tool of this.pluginMcpTools.values()) {
+			if (principal) {
+				try {
+					authorizePluginRpc(principal, tool.access);
+				} catch {
+					continue;
+				}
+			}
+			out.push({
+				pluginId: tool.pluginId,
+				name: tool.name,
+				title: tool.title,
+				description: tool.description,
+				inputSchema: tool.inputSchema,
+				access: tool.access,
+				...(tool.readOnly !== undefined ? { readOnly: tool.readOnly } : {}),
+			});
+		}
+		return out;
+	}
+
 	async handle(
 		caller: Caller,
 		method: string,
 		p: Record<string, unknown>,
 	): Promise<unknown> {
+		if (method === "plugins.mcp_tools") {
+			if (caller.principal.kind === "peer") {
+				fail("forbidden", "a linked node may not list plugin MCP tools");
+			}
+			return { tools: this.listPluginMcpTools(caller.principal) };
+		}
+		if (method === "plugins.mcp_call") {
+			const name = String(p.name ?? "");
+			const tool = this.pluginMcpTools.get(name);
+			if (!tool) fail("not_found", `unknown plugin MCP tool "${name}"`);
+			authorizePluginRpc(caller.principal, tool.access);
+			const args = isRecord(p.args) ? p.args : {};
+			const result = await tool.handler(args, {
+				principal: caller.principal,
+				signal: caller.closed,
+			});
+			return { result };
+		}
 		const pluginRpc = this.pluginRpcs.get(method);
 		if (pluginRpc) {
 			authorizePluginRpc(caller.principal, pluginRpc.access);

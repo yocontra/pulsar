@@ -6,6 +6,7 @@ import {
 import { registerControlTools } from "./mcp/control.ts";
 import { registerCoordinationTools } from "./mcp/coordination.ts";
 import { registerMessagingTools } from "./mcp/messaging.ts";
+import { registerPluginManagementTools } from "./mcp/plugins.ts";
 import {
 	errorText,
 	type McpToolCtx,
@@ -41,6 +42,7 @@ export function registerPulsarTools(
 		tool?: string,
 	) => Promise<PulsarToolSession>,
 	active: () => void = () => {},
+	opts: { enablePluginMgmtTools?: boolean; env?: NodeJS.ProcessEnv } = {},
 ) {
 	const told = new Map<string, number>();
 	const wakeTold = new Map<string, number>();
@@ -168,4 +170,10 @@ export function registerPulsarTools(
 	registerAgentSessionTools(ctx);
 	registerControlTools(ctx);
 	registerCoordinationTools(ctx);
+	registerPluginManagementTools(ctx, {
+		...(opts.enablePluginMgmtTools !== undefined
+			? { enabled: opts.enablePluginMgmtTools }
+			: {}),
+		...(opts.env ? { env: opts.env } : {}),
+	});
 }

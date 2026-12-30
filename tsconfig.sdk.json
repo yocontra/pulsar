@@ -7,5 +7,5 @@
 		"rootDir": "src",
 		"outDir": "dist/types"
 	},
-	"include": ["src/sdk.ts", "src/plugin-sdk.ts"]
+	"include": ["src/sdk.ts", "src/plugin-sdk.ts", "src/conformance.ts"]
 }

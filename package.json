@@ -40,6 +40,10 @@
 			"types": "./dist/types/plugin-sdk.d.ts",
 			"import": "./dist/plugin-sdk.js"
 		},
+		"./conformance": {
+			"types": "./dist/types/conformance.d.ts",
+			"import": "./dist/conformance.js"
+		},
 		"./web-plugin": {
 			"types": "./dist/types-web/web-plugin-sdk.d.ts",
 			"import": "./dist/web-plugin-sdk.js"
