@@ -4,6 +4,7 @@ import type { Store } from "../store.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { type Agent, isFolderGuess } from "../types.ts";
 import type { Principal } from "./caller.ts";
+import type { InboxStateService } from "./inbox-state.ts";
 import { isLocalSubagentId, splitAddress } from "./pool.ts";
 import { archiveAddress } from "./session-history.ts";
 import type { Transcripts } from "./transcripts.ts";
@@ -93,10 +94,12 @@ export class CatchUp {
 	private readonly unavailable = new Map<string, string>();
 	private readonly store: Store;
 	private readonly now: () => number;
+	private inboxState?: InboxStateService;
 
-	constructor(store: Store, now = Date.now) {
+	constructor(store: Store, now = Date.now, inboxState?: InboxStateService) {
 		this.store = store;
 		this.now = now;
+		this.inboxState = inboxState;
 		store.db.exec(`
 			CREATE TABLE IF NOT EXISTS catch_up_turn (
 				agent TEXT NOT NULL, at INTEGER NOT NULL, value TEXT NOT NULL,
@@ -511,7 +514,25 @@ export class CatchUp {
 			.map((row) => {
 				const { resultAt: _resultAt, ...item } = parseTurn(row.value);
 				return item;
+			})
+			.filter((item) => {
+				if (!this.inboxState) return true;
+				const actor = login.startsWith("user:") ? login : `user:${login}`;
+				const now = this.now();
+				if (
+					this.inboxState.isSnoozed(actor, `agent:${item.id}`, now) ||
+					this.inboxState.isSnoozed(login, `agent:${item.id}`, now)
+				)
+					return false;
+				return (
+					this.inboxState.isFollowing(actor, `agent:${item.id}`, { now }) &&
+					this.inboxState.isFollowing(login, `agent:${item.id}`, { now })
+				);
 			});
+	}
+
+	setInboxState(inboxState: InboxStateService): void {
+		this.inboxState = inboxState;
 	}
 
 	async review(

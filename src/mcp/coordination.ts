@@ -11,8 +11,12 @@ import type {
 	LaneSummary,
 	LaneTaskInfo,
 	LaneTaskInput,
+	RoomMessageInfo,
 	ScheduleInfo,
 	ScheduleRunInfo,
+	WatcherFilter,
+	WatcherInfo,
+	WatcherRunInfo,
 	WorkflowInfo,
 	WorkflowRunInfo,
 } from "../http/wire.ts";
@@ -74,6 +78,11 @@ function formatClaimResult(
 	const lines = [
 		`Claimed ${task.id}: ${task.title} (attempt ${task.attempts}/${task.maxAttempts})${files}${progress}`,
 	];
+	if (task.claimEpoch !== undefined)
+		lines.push(`Claim epoch: ${task.claimEpoch}`);
+	const claimToken = (task as LaneTaskInfo & { claimToken?: string })
+		.claimToken;
+	if (claimToken) lines.push(`Claim token: ${claimToken}`);
 	if (context?.goal) lines.push(`Goal: ${context.goal}`);
 	if (context?.roomSlug) lines.push(`Room: room:${context.roomSlug}`);
 	if (context?.pinnedContract?.length)
@@ -116,6 +125,13 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		branch?: string;
 		claim_next?: boolean;
 		error?: string;
+		reason?: string;
+		blocked_kind?: string;
+		epoch?: number;
+		token?: string;
+		labels_json?: string;
+		label_json?: string;
+		from?: string[];
 		workflow?: string;
 		args_json?: string;
 		include_archived?: boolean;
@@ -124,7 +140,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		{
 			title: "Coordinate dependent tasks",
 			description:
-				"Use lane:<slug> for claims, dependencies or retries. Read with get. Claim with wait_seconds, renew with heartbeat and finish with complete or fail. Optional run_workflow executes a host script.",
+				"Use lane:<slug> for claims, dependencies or retries. Read with get. Claim with wait_seconds, renew with heartbeat and finish with complete, fail, release, or block. Optional run_workflow executes a host script.",
 			input: $.object(
 				{
 					action: $.oneOf([
@@ -137,6 +153,10 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						"heartbeat",
 						"complete",
 						"fail",
+						"release",
+						"block",
+						"unblock",
+						"reopen",
 						"requeue",
 						"cancel",
 						"workflows",
@@ -190,6 +210,29 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						"When true on complete, atomically claim the next ready task in the same lane.",
 					),
 					error: $.str({ description: "Failure reason when action=fail." }),
+					reason: $.str({ description: "Reason when action=block." }),
+					blocked_kind: $.str({
+						description:
+							'Kind when action=block ("needs_input", "awaiting_approval", "edited").',
+					}),
+					epoch: $.int({
+						min: 0,
+						description: "Claim fencing epoch returned by action=claim.",
+					}),
+					token: $.str({
+						description: "Claim fencing token returned once by action=claim.",
+					}),
+					labels_json: $.str({
+						description:
+							'Optional JSON object of task labels (e.g. {"kind":"build"}).',
+					}),
+					label_json: $.str({
+						description:
+							'With action=claim: optional JSON object label filter (e.g. {"kind":"build"}).',
+					}),
+					from: $.strings(
+						"With action=claim: optional list of trusted task creator ids.",
+					),
 					workflow: $.str({
 						description:
 							"Workflow name (for run_workflow, e.g. release-check).",
@@ -210,6 +253,21 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 				if (!id) throw new Error("task_id is required.");
 				return id;
 			};
+			const parseLabels = (
+				raw?: string,
+			): Record<string, string> | undefined => {
+				if (!raw?.trim()) return undefined;
+				const parsed = JSON.parse(raw) as unknown;
+				if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+					throw new Error("labels JSON must be an object.");
+				const out: Record<string, string> = {};
+				for (const [k, v] of Object.entries(
+					parsed as Record<string, unknown>,
+				)) {
+					if (typeof v === "string") out[k] = v;
+				}
+				return out;
+			};
 			const parseTasks = (allowTitleFallback: boolean): LaneTaskInput[] => {
 				if (a.tasks_json?.trim()) {
 					const parsed = JSON.parse(a.tasks_json) as unknown;
@@ -227,6 +285,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 								deps: a.deps,
 								files: a.files,
 								maxAttempts: a.max_attempts,
+								labels: parseLabels(a.labels_json),
 							}),
 							title: a.title.trim(),
 						},
@@ -279,23 +338,36 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						const slug = cleanSlug(a.slug);
 						const waitSec = a.wait_seconds ?? 0;
 						const r = await s.call<{
-							task: LaneTaskInfo | null;
+							task: (LaneTaskInfo & { claimToken?: string }) | null;
+							claimToken?: string;
 							context?: LaneClaimContext | null;
 						}>(
 							"lanes.claim",
 							{
 								slug,
-								...defined({ leaseSec: a.lease_sec }),
+								...defined({
+									leaseSec: a.lease_sec,
+									label: parseLabels(a.label_json),
+									from: a.from?.length ? a.from : undefined,
+								}),
 								...(waitSec > 0 ? { waitSeconds: waitSec } : {}),
 							},
 							waitSec > 0 ? (waitSec + 15) * 1000 : undefined,
 						);
-						return formatClaimResult(slug, r.task, r.context);
+						const task =
+							r.task && r.claimToken && !r.task.claimToken
+								? { ...r.task, claimToken: r.claimToken }
+								: r.task;
+						return formatClaimResult(slug, task, r.context);
 					}
 					case "heartbeat": {
 						const r = await s.call<{ task: LaneTaskInfo }>("lanes.heartbeat", {
 							taskId: reqTaskId(),
-							...defined({ leaseSec: a.lease_sec }),
+							...defined({
+								leaseSec: a.lease_sec,
+								epoch: a.epoch,
+								token: a.token,
+							}),
 						});
 						return `Extended lease for ${r.task.id} (${r.task.title}).`;
 					}
@@ -306,6 +378,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 							readyCount?: number;
 							nextClaim?: {
 								task: LaneTaskInfo | null;
+								claimToken?: string;
 								context: LaneClaimContext | null;
 							};
 						}>("lanes.complete", {
@@ -316,6 +389,10 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 								branch: a.branch || undefined,
 								claimNext: a.claim_next ? true : undefined,
 								leaseSec: a.lease_sec,
+								epoch: a.epoch,
+								token: a.token,
+								label: parseLabels(a.label_json),
+								from: a.from?.length ? a.from : undefined,
 							}),
 						});
 						const counts = r.counts
@@ -323,9 +400,13 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 							: "";
 						const base = `Completed ${r.task.id}: ${r.task.title}.${counts}`;
 						if (!r.nextClaim) return base;
+						const nextTask =
+							r.nextClaim.task && r.nextClaim.claimToken
+								? { ...r.nextClaim.task, claimToken: r.nextClaim.claimToken }
+								: r.nextClaim.task;
 						const next = formatClaimResult(
 							r.task.laneSlug,
-							r.nextClaim.task,
+							nextTask,
 							r.nextClaim.context,
 						);
 						return `${base}\n\n${next}`;
@@ -333,10 +414,35 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					case "fail": {
 						const r = await s.call<{ task: LaneTaskInfo }>("lanes.fail", {
 							taskId: reqTaskId(),
-							...defined({ error: a.error || undefined }),
+							...defined({
+								error: a.error || undefined,
+								epoch: a.epoch,
+								token: a.token,
+							}),
 						});
 						return `Task ${r.task.id} -> ${r.task.status}${r.task.error ? ` (${r.task.error})` : ""}.`;
 					}
+					case "release": {
+						const r = await s.call<{ task: LaneTaskInfo }>("lanes.release", {
+							taskId: reqTaskId(),
+							...defined({ epoch: a.epoch, token: a.token }),
+						});
+						return `Task ${r.task.id} -> ${r.task.status}.`;
+					}
+					case "block": {
+						const r = await s.call<{ task: LaneTaskInfo }>("lanes.block", {
+							taskId: reqTaskId(),
+							reason: a.reason ?? "blocked",
+							...defined({
+								kind: a.blocked_kind,
+								epoch: a.epoch,
+								token: a.token,
+							}),
+						});
+						return `Task ${r.task.id} -> ${r.task.status} (${r.task.blockedKind ?? "needs_input"}: ${r.task.blockedReason ?? ""}).`;
+					}
+					case "unblock":
+					case "reopen":
 					case "requeue":
 					case "cancel": {
 						const r = await s.call<{ task: LaneTaskInfo }>(
@@ -521,6 +627,195 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 				}
 			};
 			return withInboxNote(s, await run());
+		},
+	);
+
+	tool<{
+		action: string;
+		id?: string;
+		name?: string;
+		filter_json?: string;
+		target?: string;
+		prompt?: string;
+		cooldown_sec?: number;
+		limit?: number;
+	}>(
+		"watcher",
+		{
+			title: "Manage event watchers",
+			description:
+				"Create, list, pause, resume, update, delete, or inspect runs for declarative event watchers.",
+			input: $.object(
+				{
+					action: $.oneOf([
+						"list",
+						"get",
+						"create",
+						"update",
+						"pause",
+						"resume",
+						"delete",
+						"runs",
+					]),
+					id: $.str({ description: "Watcher id." }),
+					name: $.str({ description: "Watcher name." }),
+					filter_json: $.str({
+						description:
+							'JSON filter object: {"event":"room|lane|agent:status|message","room":"...","lane":"...","status":"...","labels":{},"mention":"...","source":"..."}',
+					}),
+					target: $.str({ description: "Target address to notify or run." }),
+					prompt: $.str({ description: "Prompt template for watcher runs." }),
+					cooldown_sec: $.int({ min: 0, max: 86_400 }),
+					limit: $.int({ min: 1, max: 100 }),
+				},
+				["action"],
+			),
+			positional: ["action", "id"],
+		},
+		async (s, a) => {
+			const reqId = () => {
+				const id = a.id?.trim();
+				if (!id) throw new Error("id is required.");
+				return id;
+			};
+			const parseFilter = (): WatcherFilter =>
+				a.filter_json?.trim()
+					? (JSON.parse(a.filter_json) as WatcherFilter)
+					: {};
+			const fmtWatcher = (w: WatcherInfo) =>
+				`- ${w.id} [${w.status}] ${w.name} -> ${w.target} (cooldown=${w.cooldownSec}s)${w.lastStatus ? ` last=${w.lastStatus}` : ""}`;
+			const run = async (): Promise<string> => {
+				switch (a.action) {
+					case "list": {
+						const r = await s.call<{ items: WatcherInfo[] }>("watchers.list");
+						return r.items.length
+							? r.items.map(fmtWatcher).join("\n")
+							: "No watchers.";
+					}
+					case "get":
+					case "pause":
+					case "resume": {
+						const r = await s.call<{ watcher: WatcherInfo }>(
+							`watchers.${a.action}`,
+							{ id: reqId() },
+						);
+						return fmtWatcher(r.watcher);
+					}
+					case "create": {
+						if (!a.name?.trim() || !a.target?.trim() || !a.prompt?.trim())
+							throw new Error("create requires name, target, and prompt.");
+						const r = await s.call<{ watcher: WatcherInfo }>(
+							"watchers.create",
+							{
+								name: a.name.trim(),
+								filter: parseFilter(),
+								target: a.target.trim(),
+								prompt: a.prompt.trim(),
+								...defined({ cooldownSec: a.cooldown_sec }),
+							},
+						);
+						return fmtWatcher(r.watcher);
+					}
+					case "update": {
+						const r = await s.call<{ watcher: WatcherInfo }>(
+							"watchers.update",
+							{
+								id: reqId(),
+								...defined({
+									name: a.name,
+									filter: a.filter_json ? parseFilter() : undefined,
+									target: a.target,
+									prompt: a.prompt,
+									cooldownSec: a.cooldown_sec,
+								}),
+							},
+						);
+						return fmtWatcher(r.watcher);
+					}
+					case "delete": {
+						const id = reqId();
+						await s.call("watchers.delete", { id });
+						return `Deleted watcher ${id}.`;
+					}
+					case "runs": {
+						const id = reqId();
+						const r = await s.call<{ items: WatcherRunInfo[] }>(
+							"watchers.runs",
+							{ id, ...defined({ limit: a.limit }) },
+						);
+						return r.items.length
+							? r.items
+									.map(
+										(run) =>
+											`- ${run.id} [${run.status}] attempts=${run.attempts} thread=${run.threadKey}${run.detail ? ` (${run.detail})` : ""}`,
+									)
+									.join("\n")
+							: `No runs for watcher ${id}.`;
+					}
+					default:
+						throw new Error(`Unknown watcher action "${a.action}".`);
+				}
+			};
+			return withInboxNote(s, await run());
+		},
+	);
+
+	tool<{
+		action: string;
+		slug: string;
+		body?: string;
+		reply_to?: string;
+		pinned?: boolean;
+		after_seq?: number;
+		idempotency_key?: string;
+	}>(
+		"room",
+		{
+			title: "Post to room with concurrency checks",
+			description:
+				"Post to a room with optional optimistic concurrency (after_seq) and idempotency_key.",
+			input: $.object(
+				{
+					action: $.oneOf(["post"]),
+					slug: $.str({ description: "Room address (room:<slug> or slug)." }),
+					body: $.str({ description: "Message body." }),
+					reply_to: $.str({ description: "Optional parent message id." }),
+					pinned: $.bool("Pin message."),
+					after_seq: $.int({
+						min: 0,
+						description:
+							"Fail with conflict/newer_message if newer messages exist after this seq.",
+					}),
+					idempotency_key: $.str({
+						description: "Optional idempotency key scoped to room and sender.",
+					}),
+				},
+				["action", "slug"],
+			),
+			positional: ["action", "slug"],
+		},
+		async (s, a) => {
+			if (a.action !== "post")
+				throw new Error(`Unknown room action "${a.action}".`);
+			if (!a.body?.trim()) throw new Error("body is required.");
+			const r = await s.call<{
+				roomMessage: RoomMessageInfo;
+				deduplicated?: boolean;
+			}>("rooms.post", {
+				slug: cleanPrefixed("room:", "slug", a.slug),
+				body: a.body,
+				...defined({
+					replyTo: a.reply_to,
+					pinned: a.pinned,
+					afterSeq: a.after_seq,
+					idempotencyKey: a.idempotency_key,
+				}),
+			});
+			const tag = r.deduplicated ? " (deduplicated)" : "";
+			return withInboxNote(
+				s,
+				`Posted room:${r.roomMessage.roomSlug} #${r.roomMessage.seq} (${r.roomMessage.id})${tag}.`,
+			);
 		},
 	);
 }

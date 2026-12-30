@@ -15,15 +15,24 @@ import type {
 	HitlPayload,
 	HitlRequestInfo,
 	HitlStatus,
+	InboxEntryState,
+	LaneBlockedKind,
 	LaneSummary,
 	LaneTaskInfo,
 	LaneTaskStatus,
+	MessageBlockInfo,
+	MessageProvenance,
 	ProjectPrefs,
 	RoomKind,
 	RoomMemberInfo,
 	RoomMessageInfo,
 	ScheduleInfo,
 	ScheduleRunInfo,
+	WatcherFilter,
+	WatcherInfo,
+	WatcherRunInfo,
+	WatcherRunStatus,
+	WatcherStatus,
 	WorkflowRunInfo,
 } from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
@@ -753,7 +762,114 @@ function toWorkflowRun(r: Row): WorkflowRunInfo {
 	};
 }
 
-const CLAIM_CLEAR = "owner_id=NULL,owner_name=NULL,lease_until=NULL";
+const CLAIM_CLEAR =
+	"owner_id=NULL,owner_name=NULL,lease_until=NULL,claim_token_hash=NULL";
+
+function parseJsonObject(v: unknown): Record<string, string> | null {
+	const parsed = safeJsonParse<unknown>(v);
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+		return null;
+	const out: Record<string, string> = {};
+	for (const [k, val] of Object.entries(parsed as Record<string, unknown>)) {
+		if (typeof val === "string") out[k] = val;
+	}
+	return out;
+}
+
+function toRoomMessage(r: Row): RoomMessageInfo {
+	const msg = readRow<RoomMessageInfo>(
+		"id roomSlug seq:num fromId fromName fromHarness:optStr fromKind:enum(operator,system|agent) body mentions=mentions_json:arr replyTo:optStr pinned:bool createdAt:num",
+		r,
+	);
+	const idem = optStr(r.idempotency_key);
+	if (idem !== null) msg.idempotencyKey = idem;
+	const blocks = safeJsonParse<MessageBlockInfo[]>(r.blocks_json);
+	if (Array.isArray(blocks) && blocks.length > 0) msg.blocks = blocks;
+	const prov = safeJsonParse<MessageProvenance>(r.provenance_json);
+	if (prov && typeof prov === "object") msg.provenance = prov;
+	const labels = parseJsonObject(r.labels_json);
+	if (labels && Object.keys(labels).length > 0) msg.labels = labels;
+	return msg;
+}
+
+function toLaneTask(r: Row): LaneTaskInfo {
+	const t = readRow<LaneTaskInfo>(
+		"id laneSlug title description:optStr status:enum(claimed,blocked,done,failed,cancelled|pending) priority:num0 deps:arr files:arr ownerId:optStr ownerName:optStr leaseUntil:optNum attempts:num0 maxAttempts:num3 result:optStr error:optStr createdAt:num updatedAt:num",
+		r,
+	);
+	t.claimEpoch = num(r.claim_epoch ?? 0);
+	const labels = parseJsonObject(r.labels);
+	if (labels && Object.keys(labels).length > 0) t.labels = labels;
+	const createdBy = optStr(r.created_by);
+	if (createdBy !== null) t.createdBy = createdBy;
+	const blockedKind = optStr(r.blocked_kind);
+	if (blockedKind !== null) t.blockedKind = blockedKind as LaneBlockedKind;
+	const blockedReason = optStr(r.blocked_reason);
+	if (blockedReason !== null) t.blockedReason = blockedReason;
+	const hitlId = optStr(r.hitl_id);
+	if (hitlId !== null) t.hitlId = hitlId;
+	const roomThreadId = optStr(r.room_thread_id);
+	if (roomThreadId !== null) t.roomThreadId = roomThreadId;
+	return t;
+}
+
+function toWatcher(r: Row): WatcherInfo {
+	const parsed = safeJsonParse<WatcherFilter>(r.event_filter);
+	return {
+		id: str(r.id),
+		name: str(r.name),
+		filter:
+			parsed && typeof parsed === "object" && !Array.isArray(parsed)
+				? parsed
+				: {},
+		target: str(r.target),
+		prompt: str(r.prompt),
+		cooldownSec: num(r.cooldown_sec ?? 0),
+		status: oneOf(r.status, ["paused"], "active") as WatcherStatus,
+		lastFiredAt: optNum(r.last_fired_at),
+		lastStatus: oneOf(
+			r.last_status,
+			["ok", "skipped", "error", "failed"],
+			null,
+		) as WatcherRunStatus | null,
+		lastError: optStr(r.last_error),
+		createdBy: optStr(r.created_by),
+		createdAt: num(r.created_at),
+		updatedAt: num(r.updated_at),
+	};
+}
+
+function toWatcherRun(r: Row): WatcherRunInfo {
+	return {
+		id: str(r.id),
+		watcherId: str(r.watcher_id),
+		threadKey: str(r.thread_key),
+		eventKey: str(r.event_key),
+		attempts: num(r.attempts ?? 1),
+		status: oneOf(
+			r.status,
+			["ok", "skipped", "error", "failed"],
+			"error",
+		) as WatcherRunStatus,
+		detail: optStr(r.detail),
+		startedAt: num(r.started_at),
+		finishedAt: optNum(r.finished_at),
+	};
+}
+
+function toInboxEntryState(r: Row): InboxEntryState {
+	return {
+		actorId: str(r.actor_id),
+		targetKey: str(r.target_key),
+		following:
+			r.following === null || r.following === undefined
+				? null
+				: num(r.following) !== 0,
+		unreadFrom: optStr(r.unread_from),
+		snoozedUntil: optNum(r.snoozed_until),
+		updatedAt: num(r.updated_at),
+	};
+}
 
 const T = {
 	messages: [
@@ -800,15 +916,16 @@ const T = {
 		"roomSlug memberId memberName role:enum(coordinator,worker,verifier,monitor,operator|member) joinedAt:num lastReadSeq:num",
 	],
 	room_messages: [
-		"id roomSlug seq:num fromId fromName fromHarness:optStr fromKind:enum(operator,system|agent) body mentions=mentions_json:arr replyTo:optStr pinned:bool createdAt:num",
+		toRoomMessage,
+		"id roomSlug seq:num fromId fromName fromHarness:optStr fromKind:enum(operator,system|agent) body mentions=mentions_json:arr replyTo:optStr pinned:bool createdAt:num idempotencyKey=idempotency_key:optStr blocks=blocks_json:json provenance=provenance_json:json labels=labels_json:json",
 	],
 	lanes: [
 		"slug title goal:optStr roomSlug:optStr createdBy:optStr createdAt:num updatedAt:num archivedAt:optNum",
 		"slug title goal roomSlug createdBy createdAt updatedAt",
 	],
 	lane_tasks: [
-		"id laneSlug title description:optStr status:enum(claimed,blocked,done,failed,cancelled|pending) priority:num0 deps:arr files:arr ownerId:optStr ownerName:optStr leaseUntil:optNum attempts:num0 maxAttempts:num3 result:optStr error:optStr createdAt:num updatedAt:num",
-		"id laneSlug title description priority deps:json files:json maxAttempts createdAt updatedAt",
+		toLaneTask,
+		"id laneSlug title description priority deps:json files:json maxAttempts labels:json createdBy roomThreadId createdAt updatedAt",
 	],
 	schedules: [
 		"id name kind:enum(heartbeat|cron) expr:optStr intervalSec:optNum target prompt skipIfBusy:bool1 status:enum(paused|active) nextRunAt:optNum lastRunAt:optNum lastStatus:enum(ok,skipped,error|) lastError:optStr createdBy:optStr createdAt:num updatedAt:num",
@@ -2287,6 +2404,53 @@ export class Store {
 		);
 	}
 
+	private insertRoomMessage(input: {
+		id: string;
+		roomSlug: string;
+		fromId: string;
+		fromName: string;
+		fromHarness?: string | null;
+		fromKind?: "agent" | "operator" | "system";
+		body: string;
+		mentions?: string[];
+		replyTo?: string | null;
+		pinned?: boolean;
+		createdAt?: number;
+		idempotencyKey?: string | null;
+		blocks?: MessageBlockInfo[] | null;
+		provenance?: MessageProvenance | null;
+		labels?: Record<string, string> | null;
+	}): RoomMessageInfo {
+		const now = input.createdAt ?? Date.now();
+		const q =
+			"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?";
+		const seq = num(this.one(q, input.roomSlug)?.m ?? 0) + 1;
+		const msg: Record<string, unknown> = {
+			id: input.id,
+			roomSlug: input.roomSlug,
+			seq,
+			fromId: input.fromId,
+			fromName: input.fromName,
+			fromHarness: input.fromHarness ?? null,
+			fromKind: input.fromKind ?? "agent",
+			body: input.body,
+			mentions: input.mentions ?? [],
+			replyTo: input.replyTo ?? null,
+			pinned: Boolean(input.pinned),
+			createdAt: now,
+			idempotencyKey: input.idempotencyKey ?? null,
+			blocks: input.blocks?.length ? input.blocks : null,
+			provenance: input.provenance ?? null,
+			labels:
+				input.labels && Object.keys(input.labels).length > 0
+					? input.labels
+					: {},
+		};
+		this.putT("room_messages", msg);
+		this.touchRoom(input.roomSlug, now);
+		return this.getRoomMessage(input.id)!;
+	}
+
 	appendRoomMessage(input: {
 		id: string;
 		roomSlug: string;
@@ -2299,26 +2463,100 @@ export class Store {
 		replyTo?: string | null;
 		pinned?: boolean;
 		createdAt?: number;
+		idempotencyKey?: string | null;
+		blocks?: MessageBlockInfo[] | null;
+		provenance?: MessageProvenance | null;
+		labels?: Record<string, string> | null;
 	}): RoomMessageInfo {
-		const now = input.createdAt ?? Date.now();
+		return this.transaction(() => this.insertRoomMessage(input));
+	}
+
+	appendRoomMessageGuarded(
+		input: Parameters<Store["appendRoomMessage"]>[0],
+		guard: { afterSeq?: number },
+	):
+		| { status: "ok"; message: RoomMessageInfo }
+		| { status: "deduplicated"; message: RoomMessageInfo }
+		| { status: "conflict"; newerMessages: RoomMessageInfo[] } {
 		return this.transaction(() => {
-			const q =
-				"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?";
-			const seq = num(this.one(q, input.roomSlug)?.m ?? 0) + 1;
-			const msg = {
-				...input,
-				seq,
-				fromKind: input.fromKind ?? "agent",
-				mentions: input.mentions ?? [],
-				replyTo: input.replyTo ?? null,
-				pinned: Boolean(input.pinned),
-				createdAt: now,
-			};
-			this.putT("room_messages", msg);
-			this.touchRoom(input.roomSlug, now);
-			if (!msg.fromHarness) delete msg.fromHarness;
-			return msg as RoomMessageInfo;
+			if (input.idempotencyKey) {
+				const dup = this.findRoomMessageByIdempotency(
+					input.roomSlug,
+					input.fromId,
+					input.idempotencyKey,
+				);
+				if (dup) return { status: "deduplicated", message: dup };
+			}
+			if (guard.afterSeq !== undefined) {
+				const newer = this.listRoomMessagesAfter(
+					input.roomSlug,
+					Math.trunc(guard.afterSeq),
+					input.replyTo ?? null,
+				);
+				if (newer.length > 0)
+					return { status: "conflict", newerMessages: newer };
+			}
+			return { status: "ok", message: this.insertRoomMessage(input) };
 		});
+	}
+
+	findRoomMessageByIdempotency(
+		roomSlug: string,
+		fromId: string,
+		idempotencyKey: string,
+	): RoomMessageInfo | null {
+		return this.g(
+			"room_messages",
+			"room_slug=? AND from_id=? AND idempotency_key=?",
+			roomSlug,
+			fromId,
+			idempotencyKey,
+		);
+	}
+
+	listRoomMessagesAfter(
+		roomSlug: string,
+		afterSeq: number,
+		replyTo?: string | null,
+		limit = 50,
+	): RoomMessageInfo[] {
+		if (replyTo) {
+			return this.l(
+				"room_messages",
+				"WHERE room_slug=? AND seq>? AND (reply_to=? OR id=?) ORDER BY seq ASC LIMIT ?",
+				roomSlug,
+				afterSeq,
+				replyTo,
+				replyTo,
+				limit,
+			);
+		}
+		return this.l(
+			"room_messages",
+			"WHERE room_slug=? AND seq>? ORDER BY seq ASC LIMIT ?",
+			roomSlug,
+			afterSeq,
+			limit,
+		);
+	}
+
+	setRoomMessageLabels(
+		id: string,
+		labels: Record<string, string>,
+	): RoomMessageInfo | null {
+		if (
+			!this.u(
+				"room_messages",
+				"labels_json=?",
+				"id=?",
+				JSON.stringify(labels),
+				id,
+			)
+		)
+			return null;
+		const msg = this.getRoomMessage(id);
+		if (msg) this.touchRoom(msg.roomSlug);
+		return msg;
 	}
 
 	listRoomMessages(
@@ -2427,15 +2665,42 @@ export class Store {
 			| "deps"
 			| "files"
 			| "maxAttempts"
-		> & { now: number },
+		> & {
+			labels?: Record<string, string>;
+			createdBy?: string | null;
+			roomThreadId?: string | null;
+			now: number;
+		},
 	): LaneTaskInfo {
 		const now = input.now;
-		this.putT("lane_tasks", { ...input, createdAt: now, updatedAt: now });
+		this.putT("lane_tasks", {
+			...input,
+			labels: input.labels ?? {},
+			createdBy: input.createdBy ?? null,
+			roomThreadId: input.roomThreadId ?? null,
+			createdAt: now,
+			updatedAt: now,
+		});
 		this.touchLane(input.laneSlug, now);
 		return this.getLaneTask(input.id)!;
 	}
 	getLaneTask(id: string) {
 		return this.g("lane_tasks", "id=?", id);
+	}
+	getLaneTaskWithAuth(id: string): {
+		task: LaneTaskInfo;
+		claimTokenHash: string | null;
+	} | null {
+		const row = this.one("SELECT * FROM lane_tasks WHERE id=?", id);
+		if (!row) return null;
+		return {
+			task: toLaneTask(row),
+			claimTokenHash: optStr(row.claim_token_hash),
+		};
+	}
+	setLaneTaskRoomThread(id: string, roomThreadId: string, now: number) {
+		this.lt("room_thread_id=?,updated_at=?", "id=?", roomThreadId, now, id);
+		return this.getLaneTask(id);
 	}
 	listLaneTasks(laneSlug: string) {
 		const t =
@@ -2509,6 +2774,9 @@ export class Store {
 		ownerName: string;
 		leaseMs: number;
 		now: number;
+		claimTokenHash?: string | null;
+		label?: Record<string, string>;
+		from?: string[];
 	}): LaneTaskInfo | null {
 		this.reclaimExpiredLaneTasks(input.now, input.laneSlug);
 		return this.transaction(() => {
@@ -2517,21 +2785,41 @@ export class Store {
 			const done = new Set(
 				this.all(doneQ, input.laneSlug).map((r) => str(r.id)),
 			);
+			const labelFilter =
+				input.label && Object.keys(input.label).length > 0
+					? Object.entries(input.label)
+					: null;
+			const fromFilter =
+				input.from && input.from.length > 0 ? new Set(input.from) : null;
 			const readyQ =
 				"SELECT * FROM lane_tasks WHERE lane_slug=? AND status='pending' ORDER BY priority DESC, created_at ASC, id ASC";
-			const ready = this.all(readyQ, input.laneSlug).find((r) =>
-				jsonArr(r.deps).every((d) => done.has(d)),
-			);
+			const ready = this.all(readyQ, input.laneSlug).find((r) => {
+				if (!jsonArr(r.deps).every((d) => done.has(d))) return false;
+				if (labelFilter) {
+					const labels = parseJsonObject(r.labels) ?? {};
+					if (!labelFilter.every(([k, v]) => labels[k] === v)) return false;
+				}
+				if (fromFilter) {
+					const createdBy = optStr(r.created_by);
+					if (
+						!createdBy ||
+						(createdBy !== input.ownerId && !fromFilter.has(createdBy))
+					)
+						return false;
+				}
+				return true;
+			});
 			if (!ready) return null;
 			const id = str(ready.id);
 			const s =
-				"status='claimed',owner_id=?,owner_name=?,lease_until=?,attempts=attempts+1,updated_at=?";
+				"status='claimed',owner_id=?,owner_name=?,lease_until=?,attempts=attempts+1,claim_epoch=claim_epoch+1,claim_token_hash=?,updated_at=?";
 			const ok = this.lt(
 				s,
 				"id=? AND status='pending'",
 				input.ownerId,
 				input.ownerName,
 				input.now + input.leaseMs,
+				input.claimTokenHash ?? null,
 				input.now,
 				id,
 			);
@@ -2556,14 +2844,15 @@ export class Store {
 		return this.getLaneTask(id);
 	}
 	completeLaneTask(id: string, result: string | null, now: number) {
-		const s = "status='done',lease_until=NULL,result=?,error=NULL,updated_at=?";
+		const s =
+			"status='done',lease_until=NULL,claim_token_hash=NULL,result=?,error=NULL,updated_at=?";
 		return this.updateLaneTask(id, now, () =>
 			this.lt(s, "id=? AND status IN ('claimed','pending')", result, now, id),
 		);
 	}
 	failLaneTask(id: string, error: string | null, now: number) {
 		const s =
-			"status=?,owner_id=?,owner_name=?,lease_until=NULL,error=?,updated_at=?";
+			"status=?,owner_id=?,owner_name=?,lease_until=NULL,claim_token_hash=NULL,error=?,updated_at=?";
 		const w = "id=? AND status IN ('claimed','pending')";
 		return this.updateLaneTask(id, now, (t) => {
 			const next: LaneTaskStatus =
@@ -2573,18 +2862,249 @@ export class Store {
 			return this.lt(s, w, next, oid, oname, error, now, id);
 		});
 	}
+	releaseLaneTask(id: string, now: number) {
+		const s = `status='pending',${CLAIM_CLEAR},attempts=MAX(attempts-1,0),updated_at=?`;
+		return this.updateLaneTask(id, now, () =>
+			this.lt(s, "id=? AND status='claimed'", now, id),
+		);
+	}
+	blockLaneTask(
+		id: string,
+		opts: {
+			kind: LaneBlockedKind;
+			reason: string;
+			hitlId?: string | null;
+			now: number;
+		},
+	) {
+		const s = `status='blocked',${CLAIM_CLEAR},blocked_kind=?,blocked_reason=?,hitl_id=COALESCE(?,hitl_id),updated_at=?`;
+		return this.updateLaneTask(id, opts.now, () =>
+			this.lt(
+				s,
+				"id=? AND status IN ('claimed','pending')",
+				opts.kind,
+				opts.reason,
+				opts.hitlId ?? null,
+				opts.now,
+				id,
+			),
+		);
+	}
+	unblockLaneTask(id: string, now: number) {
+		const s = `status='pending',${CLAIM_CLEAR},blocked_kind=NULL,blocked_reason=NULL,updated_at=?`;
+		return this.updateLaneTask(id, now, () =>
+			this.lt(s, "id=? AND status='blocked'", now, id),
+		);
+	}
+	reopenLaneTask(id: string, now: number) {
+		const s = `status='pending',${CLAIM_CLEAR},attempts=0,error=NULL,blocked_kind=NULL,blocked_reason=NULL,updated_at=?`;
+		return this.updateLaneTask(id, now, () =>
+			this.lt(s, "id=? AND status='failed'", now, id),
+		);
+	}
 	requeueLaneTask(id: string, now: number) {
-		const s = `status='pending',${CLAIM_CLEAR},attempts=0,error=NULL,updated_at=?`;
+		const s = `status='pending',${CLAIM_CLEAR},attempts=0,error=NULL,blocked_kind=NULL,blocked_reason=NULL,updated_at=?`;
 		return this.updateLaneTask(id, now, () => {
 			this.lt(s, "id=?", now, id);
 			return true;
 		});
 	}
 	cancelLaneTask(id: string, now: number) {
-		const s = "status='cancelled',lease_until=NULL,updated_at=?";
+		const s =
+			"status='cancelled',lease_until=NULL,claim_token_hash=NULL,updated_at=?";
 		return this.updateLaneTask(id, now, () =>
 			this.lt(s, "id=? AND status!='done'", now, id),
 		);
+	}
+
+	createWatcher(input: {
+		id: string;
+		name: string;
+		filter: WatcherFilter;
+		target: string;
+		prompt: string;
+		cooldownSec: number;
+		status?: WatcherStatus;
+		createdBy?: string | null;
+		now: number;
+	}): WatcherInfo {
+		this.run(
+			`INSERT INTO watchers (id, name, event_filter, target, prompt, cooldown_sec, status, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			input.id,
+			input.name,
+			JSON.stringify(input.filter),
+			input.target,
+			input.prompt,
+			input.cooldownSec,
+			input.status ?? "active",
+			input.createdBy ?? null,
+			input.now,
+			input.now,
+		);
+		return this.getWatcher(input.id)!;
+	}
+	getWatcher(id: string): WatcherInfo | null {
+		return this.mapOne("SELECT * FROM watchers WHERE id=?", toWatcher, id);
+	}
+	listWatchers(status?: WatcherStatus): WatcherInfo[] {
+		if (status) {
+			return this.mapAll(
+				"SELECT * FROM watchers WHERE status=? ORDER BY created_at DESC, id ASC",
+				toWatcher,
+				status,
+			);
+		}
+		return this.mapAll(
+			"SELECT * FROM watchers ORDER BY created_at DESC, id ASC",
+			toWatcher,
+		);
+	}
+	updateWatcher(
+		id: string,
+		patch: Partial<{
+			name: string;
+			filter: WatcherFilter;
+			target: string;
+			prompt: string;
+			cooldownSec: number;
+			status: WatcherStatus;
+			lastFiredAt: number | null;
+			lastStatus: WatcherRunStatus | null;
+			lastError: string | null;
+		}>,
+		now: number,
+	): WatcherInfo | null {
+		const cur = this.getWatcher(id);
+		if (!cur) return null;
+		this.run(
+			`UPDATE watchers SET name=?, event_filter=?, target=?, prompt=?, cooldown_sec=?, status=?, last_fired_at=?, last_status=?, last_error=?, updated_at=? WHERE id=?`,
+			patch.name ?? cur.name,
+			JSON.stringify(patch.filter ?? cur.filter),
+			patch.target ?? cur.target,
+			patch.prompt ?? cur.prompt,
+			patch.cooldownSec ?? cur.cooldownSec,
+			patch.status ?? cur.status,
+			patch.lastFiredAt !== undefined ? patch.lastFiredAt : cur.lastFiredAt,
+			patch.lastStatus !== undefined ? patch.lastStatus : cur.lastStatus,
+			patch.lastError !== undefined ? patch.lastError : cur.lastError,
+			now,
+			id,
+		);
+		return this.getWatcher(id);
+	}
+	deleteWatcher(id: string): boolean {
+		return this.del("watchers", "id=?", id);
+	}
+	recordWatcherRun(input: {
+		id: string;
+		watcherId: string;
+		threadKey: string;
+		eventKey: string;
+		attempts: number;
+		status: WatcherRunStatus;
+		detail: string | null;
+		startedAt: number;
+		finishedAt: number | null;
+	}): WatcherRunInfo {
+		this.run(
+			`INSERT INTO watcher_runs (id, watcher_id, thread_key, event_key, attempts, status, detail, started_at, finished_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			input.id,
+			input.watcherId,
+			input.threadKey,
+			input.eventKey,
+			input.attempts,
+			input.status,
+			input.detail,
+			input.startedAt,
+			input.finishedAt,
+		);
+		return this.mapOne(
+			"SELECT * FROM watcher_runs WHERE id=?",
+			toWatcherRun,
+			input.id,
+		)!;
+	}
+	finishWatcherRun(
+		id: string,
+		attempts: number,
+		status: WatcherRunStatus,
+		detail: string | null,
+		finishedAt: number | null,
+	): void {
+		this.run(
+			"UPDATE watcher_runs SET attempts=?, status=?, detail=?, finished_at=? WHERE id=?",
+			attempts,
+			status,
+			detail,
+			finishedAt,
+			id,
+		);
+	}
+	listWatcherRuns(watcherId: string, limit = 25): WatcherRunInfo[] {
+		return this.mapAll(
+			"SELECT * FROM watcher_runs WHERE watcher_id=? ORDER BY started_at DESC, id DESC LIMIT ?",
+			toWatcherRun,
+			watcherId,
+			limit,
+		);
+	}
+
+	getInboxState(actorId: string, targetKey: string): InboxEntryState | null {
+		return this.mapOne(
+			"SELECT * FROM inbox_state WHERE actor_id=? AND target_key=?",
+			toInboxEntryState,
+			actorId,
+			targetKey,
+		);
+	}
+	listInboxState(actorId: string): InboxEntryState[] {
+		return this.mapAll(
+			"SELECT * FROM inbox_state WHERE actor_id=? ORDER BY updated_at DESC, target_key ASC",
+			toInboxEntryState,
+			actorId,
+		);
+	}
+	upsertInboxState(
+		actorId: string,
+		targetKey: string,
+		patch: Partial<{
+			following: boolean | null;
+			unreadFrom: string | null;
+			snoozedUntil: number | null;
+		}>,
+		now: number,
+	): InboxEntryState {
+		const cur = this.getInboxState(actorId, targetKey);
+		const following =
+			patch.following !== undefined
+				? patch.following
+				: (cur?.following ?? null);
+		const unreadFrom =
+			patch.unreadFrom !== undefined
+				? patch.unreadFrom
+				: (cur?.unreadFrom ?? null);
+		const snoozedUntil =
+			patch.snoozedUntil !== undefined
+				? patch.snoozedUntil
+				: (cur?.snoozedUntil ?? null);
+		this.run(
+			`INSERT INTO inbox_state (actor_id, target_key, following, unread_from, snoozed_until, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(actor_id, target_key) DO UPDATE SET
+			   following=excluded.following,
+			   unread_from=excluded.unread_from,
+			   snoozed_until=excluded.snoozed_until,
+			   updated_at=excluded.updated_at`,
+			actorId,
+			targetKey,
+			following === null ? null : following ? 1 : 0,
+			unreadFrom,
+			snoozedUntil,
+			now,
+		);
+		return this.getInboxState(actorId, targetKey)!;
 	}
 
 	createSchedule(

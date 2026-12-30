@@ -1,7 +1,13 @@
-import { randomUUID } from "node:crypto";
+import {
+	createHash,
+	randomBytes,
+	randomUUID,
+	timingSafeEqual,
+} from "node:crypto";
 import { SLUG_RE } from "../address.ts";
 import type {
 	LaneActiveClaimInfo,
+	LaneBlockedKind,
 	LaneBlockedTaskInfo,
 	LaneClaimContext,
 	LaneClaimStatus,
@@ -12,26 +18,64 @@ import type {
 	LaneTaskInput,
 	ServerEvents,
 } from "../http/wire.ts";
-import { fail } from "../rpc.ts";
+import { fail, failActionable } from "../rpc.ts";
 import type { Store } from "../store.ts";
+import type { HitlService } from "./hitl.ts";
 import { clampInt } from "./util.ts";
 
 const DEFAULT_LEASE_SEC = 300;
 const MIN_LEASE_SEC = 10;
 const MAX_LEASE_SEC = 86_400;
 
+export interface LaneClaimAuth {
+	epoch?: number;
+	token?: string;
+}
+
+export interface LaneClaimedTask extends LaneTaskInfo {
+	claimToken: string;
+}
+
 export interface LanesOptions {
 	store: Store;
 	now?: () => number;
 	isOwnerAlive?: (ownerId: string) => boolean;
+	hitl?: HitlService;
 	onEvent?: (ev: ServerEvents["lane"]) => void;
 	onRoomNotice?: (roomSlug: string, text: string) => void;
+	onTaskThread?: (
+		roomSlug: string,
+		task: LaneTaskInfo,
+		caller: { id?: string | null; name?: string | null },
+	) => string | null | undefined;
 	onPinContract?: (
 		roomSlug: string,
 		body: string,
 		title: string,
 		caller: { id?: string | null; name?: string | null },
 	) => void;
+}
+
+const hashClaimToken = (token: string) =>
+	createHash("sha256").update(token, "utf8").digest("hex");
+
+function safeHashEqual(a: string, b: string): boolean {
+	const ab = Buffer.from(a, "utf8");
+	const bb = Buffer.from(b, "utf8");
+	if (ab.length !== bb.length) return false;
+	return timingSafeEqual(ab, bb);
+}
+
+function sanitizeLabels(raw?: Record<string, string>): Record<string, string> {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(raw)) {
+		const key = k.trim();
+		if (!key || typeof v !== "string") continue;
+		out[key.slice(0, 64)] = v.slice(0, 256);
+		if (Object.keys(out).length >= 32) break;
+	}
+	return out;
 }
 
 const normalizeFilePath = (p: string) =>
@@ -108,14 +152,73 @@ export class LanesService {
 		taskId: string,
 		ownerId: string | null,
 		requireClaimed = false,
+		auth?: LaneClaimAuth,
 	): LaneTaskInfo {
-		const task = this.store.getLaneTask(taskId);
-		if (!task) fail("not_found", `No task ${taskId}.`);
+		const row = this.store.getLaneTaskWithAuth(taskId);
+		if (!row) fail("not_found", `No task ${taskId}.`);
+		const { task, claimTokenHash } = row;
 		if (requireClaimed && task.status !== "claimed")
-			fail(
+			failActionable(
 				"conflict",
-				`Task ${taskId} is ${task.status} and cannot be heartbeated.`,
+				"claim_lost",
+				`Task ${taskId} is ${task.status} and cannot be updated with this claim.`,
+				[`pulsar lane claim ${task.laneSlug}`],
 			);
+		if (
+			!requireClaimed &&
+			task.status !== "claimed" &&
+			task.status !== "pending"
+		)
+			failActionable(
+				"conflict",
+				"claim_lost",
+				`Task ${taskId} is already ${task.status}.`,
+				[`pulsar lane get ${task.laneSlug}`],
+			);
+		const hasAuthInput = auth?.epoch !== undefined || auth?.token !== undefined;
+		if (claimTokenHash !== null) {
+			if (auth?.epoch === undefined || auth?.token === undefined) {
+				failActionable(
+					"conflict",
+					"claim_lost",
+					`Claim epoch and token are required for task ${taskId}.`,
+					[`pulsar lane claim ${task.laneSlug}`],
+				);
+			}
+			if (auth.epoch !== (task.claimEpoch ?? 0)) {
+				failActionable(
+					"conflict",
+					"claim_lost",
+					`Claim epoch mismatch for task ${taskId}; lease was lost or reclaimed.`,
+					[`pulsar lane claim ${task.laneSlug}`],
+				);
+			}
+			if (!safeHashEqual(hashClaimToken(auth.token), claimTokenHash)) {
+				failActionable(
+					"conflict",
+					"claim_lost",
+					`Claim token mismatch for task ${taskId}; lease was lost or reclaimed.`,
+					[`pulsar lane claim ${task.laneSlug}`],
+				);
+			}
+		} else if (hasAuthInput) {
+			if (auth?.epoch !== undefined && auth.epoch !== (task.claimEpoch ?? 0)) {
+				failActionable(
+					"conflict",
+					"claim_lost",
+					`Claim epoch mismatch for task ${taskId}.`,
+					[`pulsar lane claim ${task.laneSlug}`],
+				);
+			}
+			if (auth?.token !== undefined) {
+				failActionable(
+					"conflict",
+					"claim_lost",
+					`Claim token mismatch for task ${taskId}; task has no active token.`,
+					[`pulsar lane claim ${task.laneSlug}`],
+				);
+			}
+		}
 		if (
 			ownerId &&
 			task.status === "claimed" &&
@@ -126,13 +229,46 @@ export class LanesService {
 				"forbidden",
 				`Task ${taskId} is claimed by ${task.ownerName ?? task.ownerId}.`,
 			);
-		if (
-			!requireClaimed &&
-			task.status !== "claimed" &&
-			task.status !== "pending"
-		)
-			fail("conflict", `Task ${taskId} is already ${task.status}.`);
 		return task;
+	}
+
+	private createTaskHitl(
+		task: LaneTaskInfo,
+		kind: LaneBlockedKind,
+		reason: string,
+	): string | null {
+		if (!this.opts.hitl) return null;
+		const req = this.opts.hitl.createRequest({
+			messageId: task.roomThreadId ?? `lane:${task.laneSlug}:${task.id}`,
+			agentId: task.ownerId ?? task.createdBy ?? "operator",
+			agentName: task.ownerName ?? task.createdBy ?? "lane",
+			body: `[lane:${task.laneSlug}] Task ${task.id} (${task.title}) blocked (${kind}): ${reason}`,
+			payload: {
+				kind: "choices",
+				title: `Task ${task.id} blocked (${kind})`,
+				options: [
+					{ id: "unblock", label: "Unblock & retry", recommended: true },
+					{ id: "cancel", label: "Cancel task" },
+				],
+				allowCustom: true,
+			},
+		});
+		return req.id;
+	}
+
+	private linkTaskThreads(
+		roomSlug: string | null | undefined,
+		taskIds: string[],
+		caller: { id?: string | null; name?: string | null },
+		ts: number,
+	) {
+		if (!roomSlug || !this.opts.onTaskThread) return;
+		for (const id of taskIds) {
+			const task = this.store.getLaneTask(id);
+			if (!task || task.roomThreadId) continue;
+			const threadId = this.opts.onTaskThread(roomSlug, task, caller);
+			if (threadId) this.store.setLaneTaskRoomThread(id, threadId, ts);
+		}
 	}
 
 	private requireLane(slug: string) {
@@ -253,15 +389,30 @@ export class LanesService {
 				now: ts,
 			});
 			for (const item of staged)
-				this.store.addLaneTask({ ...item, laneSlug: slug, now: ts });
+				this.store.addLaneTask({
+					...item,
+					laneSlug: slug,
+					createdBy: caller.id ?? null,
+					now: ts,
+				});
 		});
 		if (contract && roomSlug)
 			this.opts.onPinContract?.(roomSlug, contract, title, caller);
+		this.linkTaskThreads(
+			roomSlug,
+			staged.map((s) => s.id),
+			caller,
+			ts,
+		);
 		this.opts.onEvent?.({ slug, action: "created" });
 		return this.get(slug)!;
 	}
 
-	addTasks(slug: string, inputs: LaneTaskInput[]): LaneDetail {
+	addTasks(
+		slug: string,
+		inputs: LaneTaskInput[],
+		caller: { id?: string | null; name?: string | null } = {},
+	): LaneDetail {
 		const clean = this.requireLane(slug);
 		if (!inputs.length) fail("bad_request", "Provide at least one task.");
 		const staged = this.prepareTaskBatch(
@@ -271,8 +422,20 @@ export class LanesService {
 		const ts = this.now();
 		this.store.transaction(() => {
 			for (const item of staged)
-				this.store.addLaneTask({ ...item, laneSlug: clean, now: ts });
+				this.store.addLaneTask({
+					...item,
+					laneSlug: clean,
+					createdBy: caller.id ?? null,
+					now: ts,
+				});
 		});
+		const lane = this.store.getLane(clean);
+		this.linkTaskThreads(
+			lane?.roomSlug,
+			staged.map((s) => s.id),
+			caller,
+			ts,
+		);
 		this.opts.onEvent?.({
 			slug: clean,
 			action: "updated",
@@ -284,26 +447,44 @@ export class LanesService {
 	claim(
 		slug: string,
 		owner: { id: string; name: string },
-		opts: { leaseSec?: number } = {},
-	): LaneTaskInfo | null {
+		opts: {
+			leaseSec?: number;
+			label?: Record<string, string>;
+			from?: string[];
+		} = {},
+	): LaneClaimedTask | null {
 		const clean = this.requireLane(slug);
 		this.reclaimDeadOwners(clean);
+		const rawToken = randomBytes(32).toString("hex");
 		const task = this.store.claimNextLaneTask({
 			laneSlug: clean,
 			ownerId: owner.id,
 			ownerName: owner.name,
 			leaseMs: clampLeaseSec(opts.leaseSec) * 1000,
 			now: this.now(),
+			claimTokenHash: hashClaimToken(rawToken),
+			label: opts.label,
+			from: opts.from,
 		});
-		if (task) this.emitTask(task);
-		return task;
+		if (!task) return null;
+		this.emitTask(task);
+		return { ...task, claimToken: rawToken };
 	}
 
 	claimWithContext(
 		slug: string,
 		owner: { id: string; name: string },
-		opts: { leaseSec?: number; allowMissing?: boolean } = {},
-	): { task: LaneTaskInfo | null; context: LaneClaimContext | null } {
+		opts: {
+			leaseSec?: number;
+			allowMissing?: boolean;
+			label?: Record<string, string>;
+			from?: string[];
+		} = {},
+	): {
+		task: LaneClaimedTask | null;
+		claimToken?: string;
+		context: LaneClaimContext | null;
+	} {
 		const clean = slug.trim().toLowerCase();
 		const existingLane = this.store.getLane(clean);
 		if (!existingLane) {
@@ -400,10 +581,15 @@ export class LanesService {
 			: [];
 		return {
 			task,
+			...(task ? { claimToken: task.claimToken } : {}),
 			context: {
 				goal: lane.goal,
 				roomSlug: lane.roomSlug,
-				counts: { ...lane.counts, ready, blocked: blockedTasks.length },
+				counts: {
+					...lane.counts,
+					ready,
+					blocked: lane.counts.blocked + blockedTasks.length,
+				},
 				laneStatus,
 				activeClaims,
 				blockedTasks,
@@ -417,8 +603,9 @@ export class LanesService {
 		taskId: string,
 		ownerId: string | null,
 		leaseSec = DEFAULT_LEASE_SEC,
+		auth?: LaneClaimAuth,
 	): LaneTaskInfo {
-		this.requireOwnedTask(taskId, ownerId, true);
+		this.requireOwnedTask(taskId, ownerId, true, auth);
 		const ts = this.now();
 		const updated = this.store.heartbeatLaneTask(
 			taskId,
@@ -438,9 +625,17 @@ export class LanesService {
 		taskId: string,
 		ownerId: string | null,
 		result?: string | null,
-		meta?: { commitSha?: string | null; branch?: string | null },
+		meta?: {
+			commitSha?: string | null;
+			branch?: string | null;
+			epoch?: number;
+			token?: string;
+		},
 	): LaneTaskInfo {
-		this.requireOwnedTask(taskId, ownerId);
+		this.requireOwnedTask(taskId, ownerId, false, {
+			epoch: meta?.epoch,
+			token: meta?.token,
+		});
 		const gitTags = [
 			meta?.branch?.trim() ? `branch=${meta.branch.trim()}` : "",
 			meta?.commitSha?.trim() ? `commit=${meta.commitSha.trim()}` : "",
@@ -479,16 +674,26 @@ export class LanesService {
 			leaseSec?: number;
 			commitSha?: string | null;
 			branch?: string | null;
+			epoch?: number;
+			token?: string;
+			label?: Record<string, string>;
+			from?: string[];
 		} = {},
 	): {
 		task: LaneTaskInfo;
 		counts: LaneSummary["counts"] | null;
 		readyCount: number;
-		nextClaim?: { task: LaneTaskInfo | null; context: LaneClaimContext | null };
+		nextClaim?: {
+			task: LaneClaimedTask | null;
+			claimToken?: string;
+			context: LaneClaimContext | null;
+		};
 	} {
 		const updated = this.complete(taskId, ownerId, result, {
 			commitSha: opts.commitSha,
 			branch: opts.branch,
+			epoch: opts.epoch,
+			token: opts.token,
 		});
 		const detail = this.get(updated.laneSlug);
 		const tasks = detail?.tasks ?? [];
@@ -502,7 +707,11 @@ export class LanesService {
 			? this.claimWithContext(
 					updated.laneSlug,
 					{ id: ownerId ?? "operator", name: opts.ownerName ?? "worker" },
-					{ leaseSec: opts.leaseSec },
+					{
+						leaseSec: opts.leaseSec,
+						label: opts.label,
+						from: opts.from,
+					},
 				)
 			: undefined;
 		return {
@@ -517,8 +726,9 @@ export class LanesService {
 		taskId: string,
 		ownerId: string | null,
 		error?: string | null,
+		auth?: LaneClaimAuth,
 	): LaneTaskInfo {
-		this.requireOwnedTask(taskId, ownerId);
+		this.requireOwnedTask(taskId, ownerId, false, auth);
 		const updated = this.store.failLaneTask(
 			taskId,
 			error?.trim().slice(0, 2000) || "failed",
@@ -535,6 +745,107 @@ export class LanesService {
 					: "",
 			);
 		}
+		return updated;
+	}
+
+	release(
+		taskId: string,
+		ownerId: string | null,
+		auth?: LaneClaimAuth,
+	): LaneTaskInfo {
+		this.requireOwnedTask(taskId, ownerId, true, auth);
+		const updated = this.store.releaseLaneTask(taskId, this.now());
+		if (!updated) fail("conflict", `Could not release ${taskId}.`);
+		this.emitTask(updated);
+		return updated;
+	}
+
+	block(
+		taskId: string,
+		ownerId: string | null,
+		opts: {
+			reason: string;
+			kind?: LaneBlockedKind;
+			epoch?: number;
+			token?: string;
+		},
+	): LaneTaskInfo {
+		const task = this.requireOwnedTask(taskId, ownerId, false, {
+			epoch: opts.epoch,
+			token: opts.token,
+		});
+		const kind: LaneBlockedKind = opts.kind?.trim() || "needs_input";
+		const reason = opts.reason.trim().slice(0, 2000) || "blocked";
+		const hitlId = this.createTaskHitl(task, kind, reason);
+		const updated = this.store.blockLaneTask(taskId, {
+			kind,
+			reason,
+			hitlId,
+			now: this.now(),
+		});
+		if (!updated) fail("conflict", `Could not block ${taskId}.`);
+		this.emitTask(updated);
+		const lane = this.store.getLane(updated.laneSlug);
+		this.notifyRoom(
+			lane?.roomSlug,
+			lane
+				? `[lane:${lane.slug}] Task ${updated.id} blocked (${kind}): ${reason}`
+				: "",
+		);
+		return updated;
+	}
+
+	unblock(taskId: string): LaneTaskInfo {
+		const existing = this.store.getLaneTask(taskId);
+		if (!existing) fail("not_found", `No task ${taskId}.`);
+		if (existing.status !== "blocked")
+			fail("conflict", `Task ${taskId} is ${existing.status}, not blocked.`);
+		const updated = this.store.unblockLaneTask(taskId, this.now());
+		if (!updated) fail("conflict", `Could not unblock ${taskId}.`);
+		this.emitTask(updated);
+		return updated;
+	}
+
+	reopen(taskId: string): LaneTaskInfo {
+		const existing = this.store.getLaneTask(taskId);
+		if (!existing) fail("not_found", `No task ${taskId}.`);
+		if (existing.status !== "failed")
+			fail("conflict", `Task ${taskId} is ${existing.status}, not failed.`);
+		const updated = this.store.reopenLaneTask(taskId, this.now());
+		if (!updated) fail("conflict", `Could not reopen ${taskId}.`);
+		this.emitTask(updated);
+		return updated;
+	}
+
+	autoBlockIfEdited(
+		taskId: string,
+		editorId: string,
+		reason?: string,
+	): LaneTaskInfo {
+		const task = this.store.getLaneTask(taskId);
+		if (!task) fail("not_found", `No task ${taskId}.`);
+		if (task.status !== "claimed" && task.status !== "pending") return task;
+		const owner = task.status === "claimed" ? task.ownerId : task.createdBy;
+		if (!owner || owner === editorId) return task;
+		const why =
+			reason?.trim().slice(0, 2000) ||
+			`Task spec modified by non-owner ${editorId}.`;
+		const hitlId = this.createTaskHitl(task, "edited", why);
+		const updated = this.store.blockLaneTask(taskId, {
+			kind: "edited",
+			reason: why,
+			hitlId,
+			now: this.now(),
+		});
+		if (!updated) return task;
+		this.emitTask(updated);
+		const lane = this.store.getLane(updated.laneSlug);
+		this.notifyRoom(
+			lane?.roomSlug,
+			lane
+				? `[lane:${lane.slug}] Task ${updated.id} auto-blocked (edited): ${why}`
+				: "",
+		);
 		return updated;
 	}
 
@@ -579,6 +890,7 @@ export class LanesService {
 		deps: string[];
 		files: string[];
 		maxAttempts: number;
+		labels: Record<string, string>;
 	}> {
 		const cleanList = (xs?: string[]) => [
 			...new Set((xs ?? []).map((x) => x.trim()).filter(Boolean)),
@@ -600,6 +912,7 @@ export class LanesService {
 				deps: cleanList(raw.deps),
 				files: cleanList(raw.files).slice(0, 64),
 				maxAttempts: clampInt(raw.maxAttempts, 3, 1, 20),
+				labels: sanitizeLabels(raw.labels),
 			};
 		});
 

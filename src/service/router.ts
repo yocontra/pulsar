@@ -237,6 +237,30 @@ export class Router {
 		);
 	}
 
+	private isReplyToTarget(target: Agent, message: Message): boolean {
+		if (!message.replyTo) return false;
+		const seen = new Set<string>();
+		let curId: string | null = message.replyTo;
+		for (let depth = 0; depth < 50 && curId; depth++) {
+			if (seen.has(curId)) break;
+			seen.add(curId);
+			const orig = this.store.getMessage(curId);
+			if (orig) {
+				if (orig.fromId === target.id) return true;
+				curId = orig.replyTo;
+				continue;
+			}
+			const rm = this.store.getRoomMessage(curId);
+			if (rm) {
+				if (rm.fromId === target.id) return true;
+				curId = rm.replyTo;
+				continue;
+			}
+			break;
+		}
+		return false;
+	}
+
 	private async route(
 		message: Message,
 		sender: Agent,
@@ -256,6 +280,14 @@ export class Router {
 				"held",
 				null,
 				"recipient holds messages",
+			);
+		if (target.inbound === "replies" && !this.isReplyToTarget(target, message))
+			return this.receipt(
+				message.id,
+				target,
+				"held",
+				null,
+				"recipient only accepts replies to messages it sent (inbound=replies); pass replyTo referencing one of its messages",
 			);
 		if (
 			this.store.unreadCount(target.id, conversationScope(target)) >=
@@ -428,7 +460,7 @@ export class Router {
 					this.registry.closed ||
 					!current ||
 					!this.extensionReadyForTurn(current) ||
-					current.inbound !== "accept" ||
+					(current.inbound !== "accept" && current.inbound !== "replies") ||
 					(current.status !== "idle" && current.status !== "unknown")
 				)
 					break;
@@ -498,7 +530,7 @@ export class Router {
 
 	planNativeContinuation(target: Agent, birth: string, execution: number) {
 		if (
-			target.inbound !== "accept" ||
+			(target.inbound !== "accept" && target.inbound !== "replies") ||
 			this.sessions.extensionFor(target.id) ||
 			this.registry.wakeRelay(target) ||
 			pushFor(target) ||
@@ -572,7 +604,11 @@ export class Router {
 		first: boolean,
 		pre?: { birth: string; invocation: number },
 	): Array<{ id: string; text: string }> {
-		if (target.inbound !== "accept" || caller.closed.aborted) return [];
+		if (
+			(target.inbound !== "accept" && target.inbound !== "replies") ||
+			caller.closed.aborted
+		)
+			return [];
 		const reservation = this.nativeContinuations.get(target.id);
 		let ready: Set<string> | undefined;
 		if (pre && reservation) {
@@ -789,7 +825,7 @@ export class Router {
 			: this.registry.get(agentId);
 		return current &&
 			current.status !== "gone" &&
-			current.inbound === "accept" &&
+			(current.inbound === "accept" || current.inbound === "replies") &&
 			conversationScope(current) === scope
 			? current
 			: undefined;
@@ -833,6 +869,8 @@ export class Router {
 			if (this.registry.closed) break;
 			const current = this.acceptingRecipient(agent.id, scope);
 			if (!current) break;
+			if (current.inbound === "replies" && !this.isReplyToTarget(current, msg))
+				continue;
 			if (this.store.receipt(msg.id, current.id)?.state !== "held") continue;
 			const sender = this.registry.senderOf(msg);
 			const queued = this.receipt(msg.id, current, "queued", null, null);
