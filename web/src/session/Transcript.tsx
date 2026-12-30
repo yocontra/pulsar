@@ -37,6 +37,10 @@ import { splitAttached } from "../lib/attachments.ts";
 import { chatExtensionsVersion, matchChatRenderer } from "../lib/chat-ext.ts";
 import { clock, duration, fullDate, plural } from "../lib/format.ts";
 import { linkPrs } from "../lib/links.ts";
+import {
+	type DetailLevel,
+	detailLevel as detailLevelSignal,
+} from "../lib/preferences.ts";
 import { sentHere } from "../lib/sent.ts";
 import { CodeBlock } from "../render/CodeBlock.tsx";
 import { FileRefAgent } from "../render/file-ref.tsx";
@@ -104,6 +108,7 @@ export interface TranscriptProps {
 		rootSessionId?: string | null;
 		rootName?: string;
 	};
+	detailLevel?: DetailLevel;
 }
 
 type Ctx = {
@@ -113,9 +118,14 @@ type Ctx = {
 	promptAt?: TranscriptProps["promptAt"];
 	proposalAt?: TranscriptProps["proposalAt"];
 	lastSentId?: string;
+	detailLevel: DetailLevel;
 };
 const NONE: ReadonlySet<string> = new Set();
-const C = createContext<Ctx>({ variant: "desktop", agent: null });
+const C = createContext<Ctx>({
+	variant: "desktop",
+	agent: null,
+	detailLevel: 2,
+});
 
 interface StreamingSub {
 	subscribe: (fn: () => void) => () => void;
@@ -156,7 +166,14 @@ export const Transcript = memo(function Transcript({
 	promptAt,
 	proposalAt,
 	subagent,
+	detailLevel: detailLevelProp,
 }: TranscriptProps) {
+	const subscribedDetail = useSyncExternalStore(
+		(fn) => detailLevelSignal.subscribe(fn),
+		() => detailLevelSignal.peek(),
+		() => detailLevelSignal.peek(),
+	);
+	const activeDetailLevel: DetailLevel = detailLevelProp ?? subscribedDetail;
 	const messages = useMemo(() => toMessages(buildItems(events)), [events]);
 	const lastSentId = useMemo(() => {
 		for (let i = messages.length - 1; i >= 0; i--) {
@@ -205,6 +222,7 @@ export const Transcript = memo(function Transcript({
 			promptAt,
 			proposalAt,
 			lastSentId,
+			detailLevel: activeDetailLevel,
 		}),
 		[
 			variant,
@@ -218,6 +236,7 @@ export const Transcript = memo(function Transcript({
 			promptAt,
 			proposalAt,
 			lastSentId,
+			activeDetailLevel,
 		],
 	);
 	const fileAgent = useMemo(
@@ -587,7 +606,7 @@ const subscribeChatExt = (fn: () => void) =>
 const getChatExtVer = () => chatExtensionsVersion.peek();
 
 function TurnParts({ parts, finished }: { parts: Item[]; finished: boolean }) {
-	const { promptAt, agent } = useContext(C);
+	const { promptAt, agent, detailLevel } = useContext(C);
 	useSyncExternalStore(subscribeChatExt, getChatExtVer, getChatExtVer);
 	const rows: ReactNode[] = [];
 	const routine = (p: Item) =>
@@ -618,6 +637,47 @@ function TurnParts({ parts, finished }: { parts: Item[]; finished: boolean }) {
 		!p.result?.tool?.detail?.spawnedChildKey &&
 		!p.result?.images?.length &&
 		!p.result?.documents?.length;
+
+	// Detail Level 1: answers & outputs only (hide routine tool/thinking summaries).
+	if (detailLevel === 1) {
+		let hidden = 0;
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i]!;
+			const isRoutineThinking =
+				part.t === "thinking" &&
+				!part.ev.images?.length &&
+				!part.ev.documents?.length;
+			if (isRoutineThinking || routine(part)) {
+				hidden++;
+				continue;
+			}
+			rows.push(<PartView key={part.key} part={part} next={parts[i + 1]} />);
+		}
+		if (hidden > 0) {
+			rows.unshift(
+				<div
+					key={`omitted-${parts[0]?.key ?? "0"}`}
+					className="ds-detail-omitted text-[12px] text-[var(--ds-text-3)]"
+					data-detail-level="1"
+				>
+					{hidden} step{hidden === 1 ? "" : "s"} hidden
+				</div>,
+			);
+		}
+		return rows;
+	}
+
+	// Detail Levels 3 & 4: no folding; level 3 keeps blocks collapsible closed,
+	// level 4 expands thinking & tool steps inline.
+	if (detailLevel === 3 || detailLevel === 4) {
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i]!;
+			rows.push(<PartView key={part.key} part={part} next={parts[i + 1]} />);
+		}
+		return rows;
+	}
+
+	// Detail Level 2 (default): compact "Worked for…" / action group summary.
 	for (let i = 0; i < parts.length; ) {
 		const start = i;
 		// Fold only completed work. Count calls, not the reasoning between
@@ -750,7 +810,7 @@ function ThinkingPart({
 	part: Extract<Item, { t: "thinking" }>;
 	end?: number;
 }) {
-	const { agent } = useContext(C);
+	const { agent, detailLevel } = useContext(C);
 	const live = useIsStreaming(part.ev.id);
 	return (
 		<ReasoningRow
@@ -760,13 +820,14 @@ function ThinkingPart({
 			harness={agent?.harness}
 			hidden={part.ev.subtype === "hidden"}
 			ms={end && end > part.ev.ts ? end - part.ev.ts : undefined}
+			defaultOpen={detailLevel === 4}
 		/>
 	);
 }
 
 const PartView = memo(
 	function PartView({ part, next }: { part: Item; next?: Item }) {
-		const { variant, agent, promptAt } = useContext(C);
+		const { variant, agent, promptAt, detailLevel } = useContext(C);
 		useSyncExternalStore(subscribeChatExt, getChatExtVer, getChatExtVer);
 		switch (part.t) {
 			case "msg":
@@ -830,6 +891,7 @@ const PartView = memo(
 						harness={agent?.harness}
 						agentCwd={agent?.cwd}
 						layout={variant === "desktop" ? "split" : "unified"}
+						defaultOpen={detailLevel === 4}
 						renderImages={(ev) => <EventMedia ev={ev} />}
 					/>
 				);

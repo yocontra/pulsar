@@ -1,3 +1,33 @@
+import { createElement } from "react";
+import { lazy, PageWait } from "../lib/lazy.tsx";
+import { registerSettingsSection, settingsSections } from "../lib/registry.tsx";
+
+// Register built-in Plugins and Keybindings settings sections lazily once.
+if (!settingsSections.list().some((s) => s.id === "plugins")) {
+	const PluginsDesktop = lazy<{ close: () => void }>(
+		() => import("./PluginsSettings.tsx"),
+		PageWait,
+	);
+	registerSettingsSection({
+		id: "plugins",
+		title: "Plugins",
+		desktop: ({ close }) => createElement(PluginsDesktop, { close }),
+		phone: () => createElement(PluginsDesktop, { close: () => {} }),
+	});
+}
+if (!settingsSections.list().some((s) => s.id === "keybindings")) {
+	const KeybindingsDesktop = lazy<object>(
+		() => import("./KeybindingsSettings.tsx"),
+		PageWait,
+	);
+	registerSettingsSection({
+		id: "keybindings",
+		title: "Keybindings",
+		desktop: () => createElement(KeybindingsDesktop),
+		phone: () => createElement(KeybindingsDesktop),
+	});
+}
+
 // Sections grouped by what the user wants to do.
 // The order of the ids is the order inside the group.
 const groups = [

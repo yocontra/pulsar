@@ -1,5 +1,9 @@
 import type { ComponentType, ReactNode, RefObject } from "react";
 import type {
+	WebComponentOverrideProps,
+	WebComponentToken,
+} from "../../../src/web-plugin-sdk.ts";
+import type {
 	AgentRow,
 	MessageSearchResponse,
 	SubagentRow,
@@ -302,3 +306,129 @@ export const findPluginView = (pluginId: string, viewId: string) =>
 	pluginViews
 		.list()
 		.find((v) => v.pluginId === pluginId && v.viewId === viewId);
+
+// --- Component Override Tokens ---
+
+export const COMPONENT_TOKENS: readonly WebComponentToken[] = [
+	"SessionHeader",
+	"ComposerFooter",
+	"MessageFooter",
+	"SidebarRow",
+	"RunSummaryLine",
+];
+
+export interface ComponentOverrideEntry extends Entry {
+	pluginId?: string;
+	mount: (
+		container: HTMLElement,
+		props: WebComponentOverrideProps,
+	) =>
+		| undefined
+		| (() => void)
+		| {
+				update?: (props: WebComponentOverrideProps) => void;
+				unmount?: () => void;
+		  };
+}
+
+const overrides = new Map<
+	WebComponentToken,
+	Registry<ComponentOverrideEntry>
+>();
+const overrideReg = (t: WebComponentToken) => {
+	let r = overrides.get(t);
+	if (!r) {
+		r = new Registry();
+		overrides.set(t, r);
+	}
+	return r;
+};
+export const componentOverridesVersion = signal(0);
+
+export function registerComponentOverride(
+	token: WebComponentToken,
+	entry: ComponentOverrideEntry,
+): () => void {
+	const off = overrideReg(token).add(entry);
+	componentOverridesVersion.value++;
+	return () => {
+		off();
+		componentOverridesVersion.value++;
+	};
+}
+
+export function getComponentOverride(
+	token: WebComponentToken,
+): ComponentOverrideEntry | undefined {
+	const list = overrides.get(token)?.list();
+	return list?.length ? list[list.length - 1] : undefined;
+}
+
+export function useComponentOverride(
+	token: WebComponentToken,
+): ComponentOverrideEntry | undefined {
+	void componentOverridesVersion.value;
+	return getComponentOverride(token);
+}
+
+export function clearComponentOverrides(): void {
+	for (const r of overrides.values()) r.entries.value = [];
+	componentOverridesVersion.value++;
+}
+
+const LazyMount = lazy<{
+	label: string;
+	pluginId?: string;
+	mount: ComponentOverrideEntry["mount"];
+	props: WebComponentOverrideProps;
+}>(
+	() =>
+		import("../components/PluginMount.tsx").then((m) => ({
+			default: m.PluginMount as ComponentType<{
+				label: string;
+				pluginId?: string;
+				mount: ComponentOverrideEntry["mount"];
+				props: WebComponentOverrideProps;
+			}>,
+		})),
+	() => <></>,
+);
+
+export const OverridableComponent = observer(function OverridableComponent({
+	token,
+	props,
+	children,
+	renderBuiltIn,
+}: {
+	token: WebComponentToken;
+	props?: Record<string, unknown>;
+	children?: ReactNode;
+	renderBuiltIn?: (container: HTMLElement) => () => void;
+}) {
+	const ov = useComponentOverride(token);
+	if (!ov) return <>{children ?? null}</>;
+	return (
+		<LazyMount
+			label={ov.id}
+			pluginId={ov.pluginId}
+			mount={ov.mount}
+			props={{
+				...props,
+				renderBuiltIn:
+					renderBuiltIn ??
+					((el) => {
+						if (children == null) return () => {};
+						let dead = false;
+						let off: (() => void) | undefined;
+						void import("../components/PluginMount.tsx").then((m) => {
+							if (!dead) off = m.mountReactIntoContainer(children, el);
+						});
+						return () => {
+							dead = true;
+							off?.();
+						};
+					}),
+			}}
+		/>
+	);
+});

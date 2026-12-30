@@ -24,3 +24,11 @@ registerSlot("composer.right", {
 		none,
 	),
 });
+registerSlot("composer.controls", {
+	id: "composer.chat-mode",
+	order: 50,
+	component: lazy(
+		() => import("./ChatMode.tsx").then((m) => ({ default: m.ChatModeToggle })),
+		none,
+	),
+});
