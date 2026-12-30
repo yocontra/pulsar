@@ -82,17 +82,19 @@ export function installHttpMiddleware(deps: MiddlewareDeps) {
 		const explicitCsp = c.get("csp");
 		const explicitFrame = c.get("frameOptions");
 		const csp = h.get("Content-Security-Policy");
-		const isArtifactFrame =
-			/^\/api\/plugins\/artifacts\/frame\/[^/]+\/[^/]+$/.test(c.req.path);
+		const isUntrustedPluginRoute =
+			c.req.path.startsWith("/api/plugins/") &&
+			!/^\/api\/plugins\/artifacts\/frame\/[^/]+\/[^/]+$/.test(c.req.path);
+		const allowSandboxCsp =
+			!isUntrustedPluginRoute && csp?.startsWith("sandbox");
 		if (explicitCsp) h.set("Content-Security-Policy", explicitCsp);
-		else if (!(isArtifactFrame && csp?.startsWith("sandbox")))
-			h.set("Content-Security-Policy", CSP);
+		else if (!allowSandboxCsp) h.set("Content-Security-Policy", CSP);
 		h.set("X-Content-Type-Options", "nosniff");
 		h.set("Referrer-Policy", "no-referrer");
 		h.set(
 			"X-Frame-Options",
 			explicitFrame ??
-				(isArtifactFrame && csp?.startsWith("sandbox allow-scripts")
+				(!isUntrustedPluginRoute && csp?.startsWith("sandbox allow-scripts")
 					? "SAMEORIGIN"
 					: "DENY"),
 		);

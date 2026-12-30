@@ -163,7 +163,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		{
 			title: "Coordinate dependent tasks",
 			description:
-				"Use lane:<slug> for claims, dependencies or retries. Read with get. Claim with wait_seconds, renew with heartbeat and finish with complete, fail, release, or block. Optional run_workflow executes a host script.",
+				"Use lane:<slug> for claims, deps, retries, or host workflows (get, claim, heartbeat, complete, fail, release, block).",
 			input: $.object(
 				{
 					action: $.oneOf([
@@ -682,8 +682,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		"watcher",
 		{
 			title: "Manage event watchers",
-			description:
-				"Create, list, pause, resume, update, delete, or inspect runs for declarative event watchers.",
+			description: "Manage declarative event watchers and runs.",
 			input: $.object(
 				{
 					action: $.oneOf([
@@ -811,8 +810,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		"room",
 		{
 			title: "Post to room with concurrency checks",
-			description:
-				"Post to a room with optional optimistic concurrency (after_seq) and idempotency_key.",
+			description: "Post to a room with after_seq and idempotency_key.",
 			input: $.object(
 				{
 					action: $.oneOf(["post"]),

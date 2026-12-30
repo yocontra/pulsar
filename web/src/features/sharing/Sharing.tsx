@@ -10,6 +10,7 @@ import type {
 	SharingRole,
 } from "../../api/types.ts";
 import { Layer } from "../../ds/Layer.tsx";
+import { Select } from "../../ds/ui/select.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import { copyText } from "../../lib/clipboard.ts";
 import { confirmAction } from "../../lib/confirm.ts";
@@ -498,18 +499,13 @@ function ShareDialog({
 						aria-label="Principal"
 						className="flex-1 min-w-[140px] rounded-md border border-[var(--d-line)] bg-[var(--ds-surface-1)] px-2.5 py-1 text-[13px]"
 					/>
-					<select
+					<Select
 						aria-label="Grant role"
 						value={newGrantRole}
 						onChange={(e) => setNewGrantRole(e.target.value as SharingRole)}
-						className="rounded-md border border-[var(--d-line)] bg-[var(--ds-surface-1)] px-2 py-1 text-[13px]"
-					>
-						{ROLES.map((r) => (
-							<option key={r} value={r}>
-								{r}
-							</option>
-						))}
-					</select>
+						wrapClassName="text-[13px]"
+						options={ROLES.map((r) => ({ value: r, label: r }))}
+					/>
 					<button
 						type="button"
 						className="ds-btn is-sm"
@@ -556,18 +552,13 @@ function ShareDialog({
 					Share links
 				</h4>
 				<div className="flex flex-wrap gap-2">
-					<select
+					<Select
 						aria-label="Share link role"
 						value={newLinkRole}
 						onChange={(e) => setNewLinkRole(e.target.value as SharingRole)}
-						className="rounded-md border border-[var(--d-line)] bg-[var(--ds-surface-1)] px-2 py-1 text-[13px]"
-					>
-						{ROLES.map((r) => (
-							<option key={r} value={r}>
-								{r}
-							</option>
-						))}
-					</select>
+						wrapClassName="text-[13px]"
+						options={ROLES.map((r) => ({ value: r, label: r }))}
+					/>
 					<input
 						type="number"
 						min={1}

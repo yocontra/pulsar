@@ -67,7 +67,7 @@ describe("authorize matrix", () => {
 		acting = new Set<Op>(ACTING_OPS),
 		fedOps = new Set<Op>(FED_OPS),
 		userOps = new Set<Op>([
-			..."approve passkeys.register passkeys.list passkeys.remove push.subscribe hello status list send tree agents facets search attention recent receipts subscribe transcript.read agents.inspect stop lookup acting.options hosted usage diagnostics manage_agent scripts.list profiles.list profiles.save profiles.delete settings.control_policy checkpoints.list git.why fleet.status terminal.io agent.attach_info rooms.list rooms.get rooms.create rooms.post rooms.join rooms.leave rooms.pin rooms.archive rooms.committee rooms.advisor forges.issues git.suggest settings.integrations.read lanes.list lanes.get schedules.list schedules.get schedules.runs workflows.list workflows.runs hitl.list hitl.get guardrails.list".split(
+			..."approve passkeys.register passkeys.list passkeys.remove push.subscribe hello status list send tree agents facets search attention recent receipts subscribe transcript.read agents.inspect stop lookup acting.options hosted usage diagnostics manage_agent scripts.list profiles.list profiles.save profiles.delete settings.control_policy checkpoints.list git.why fleet.status terminal.io agent.attach_info rooms.list rooms.get rooms.create rooms.post rooms.join rooms.leave rooms.pin rooms.archive rooms.committee rooms.advisor forges.issues git.suggest settings.integrations.read lanes.list lanes.get schedules.list schedules.get schedules.runs watchers.list watchers.get watchers.runs workflows.list workflows.runs hitl.list hitl.get guardrails.list".split(
 				" ",
 			),
 			...ACTING_OPS,

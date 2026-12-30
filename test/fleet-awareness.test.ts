@@ -123,7 +123,7 @@ test("rollingSummary, inspector view=checkpoints, HTTP /fleet & MCP list_agents 
 				(t) => tools.set(t.name, t),
 				async () => session,
 			);
-			expect(tools.size).toBe(10);
+			expect(tools.size).toBe(12);
 			const listTool = tools.get("list_agents")!;
 			const textOf = async (args: Record<string, unknown>) =>
 				(

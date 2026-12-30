@@ -110,7 +110,7 @@ describe("plugin HTTP, SSE, UI, CSP, Range, and root switching", () => {
 		const d = await startDaemon({
 			http: { port: 0 },
 			plugins: {
-				disableBuiltins: ["web", "mesh"],
+				disableBuiltins: ["web", "mesh", "ssh", "ports", "artifacts"],
 				inlinePlugins: [office, alt],
 			},
 		});

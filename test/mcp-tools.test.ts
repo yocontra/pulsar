@@ -123,6 +123,8 @@ describe("MCP tools, respond, await_reply & identity", () => {
 			"manage_agent",
 			"lane",
 			"schedule",
+			"watcher",
+			"room",
 		]);
 		const omp = await mcp("omp-tools", "omp");
 		const ompTools = (await omp.client.listTools()).tools;
