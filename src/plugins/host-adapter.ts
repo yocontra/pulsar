@@ -1,10 +1,15 @@
+import { daemonLog } from "../log.ts";
 import type {
+	McpToolContribution,
 	PluginPriority,
 	PluginSendInput,
 	PluginSpawnInput,
+	PoolViewContribution,
 } from "../plugin-sdk.ts";
 import type { Principal } from "../service/caller.ts";
 import type { PulsarService } from "../service/index.ts";
+import type { BeforeSendDecision } from "../service/mailbox.ts";
+import type { PoolView } from "../service/pool.ts";
 import { toPublic } from "../service/util.ts";
 import type { PluginKernelHost } from "./kernel.ts";
 
@@ -147,12 +152,39 @@ export function createKernelHost(service: PulsarService): PluginKernelHost {
 		registerBeforeSend: (pluginId, hook) =>
 			service.mailbox.addBeforeSendHook(async (ctx) => {
 				try {
-					const res = await hook(ctx);
-					return (res ?? { action: "allow" }) as { action: "allow" };
-				} catch {
-					void pluginId;
+					const res = (await hook(ctx)) as BeforeSendDecision | undefined;
+					if (!res || typeof res !== "object") return { action: "allow" };
+					if (res.action === "modify") {
+						return {
+							action: "modify",
+							...(res.body !== undefined ? { body: res.body } : {}),
+							...(res.priority !== undefined ? { priority: res.priority } : {}),
+							...(res.labels !== undefined ? { labels: res.labels } : {}),
+						};
+					}
+					if (res.action === "reject") {
+						return {
+							action: "reject",
+							reason: res.reason,
+							...(res.respond !== undefined ? { respond: res.respond } : {}),
+						};
+					}
+					return { action: "allow" };
+				} catch (err) {
+					daemonLog(
+						`plugin "${pluginId}" beforeSend hook failed: ${err instanceof Error ? err.message : String(err)}`,
+					);
 					return { action: "allow" };
 				}
 			}),
+		registerMcpTool: (
+			pluginId: string,
+			name: string,
+			tool: McpToolContribution,
+		) => service.registerPluginMcpTool(pluginId, name, tool),
+		registerPool: (pluginId: string, pool: PoolViewContribution) => {
+			if (!pool) return () => {};
+			return service.attachPluginPool(pluginId, pool as PoolView);
+		},
 	};
 }

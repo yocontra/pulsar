@@ -6,6 +6,8 @@ import {
 	HTTP_UI,
 	type HttpRouteContribution,
 	type HttpUiContribution,
+	MCP_TOOL,
+	type McpToolContribution,
 	MESSAGE_HOOK,
 	type PluginContext,
 	type PluginHttpHandler,
@@ -14,6 +16,8 @@ import {
 	type PluginRpcAccess,
 	type PluginSendInput,
 	type PluginSpawnInput,
+	POOL,
+	type PoolViewContribution,
 	type PulsarPlugin,
 	parsePluginId,
 	RPC,
@@ -158,6 +162,12 @@ export interface PluginKernelHost {
 		pluginId: string,
 		hook: (ctx: unknown) => unknown,
 	): () => void;
+	registerMcpTool?(
+		pluginId: string,
+		name: string,
+		tool: McpToolContribution,
+	): () => void;
+	registerPool?(pluginId: string, pool: PoolViewContribution): () => void;
 }
 
 export interface PluginKernelOptions {
@@ -700,6 +710,23 @@ export class PluginKernel {
 			extraCleanup = this.host.registerBeforeSend(
 				pluginId,
 				value as (ctx: unknown) => unknown,
+			);
+		} else if (point.id === MCP_TOOL.id && this.host.registerMcpTool) {
+			const mcpTool = value as McpToolContribution;
+			if (mcpTool.rawName && !isBuiltinPluginId(pluginId)) {
+				throw new Error(
+					`plugin "${pluginId}" cannot register unprefixed MCP tool "${mcpTool.name}"`,
+				);
+			}
+			const name =
+				mcpTool.rawName && isBuiltinPluginId(pluginId)
+					? mcpTool.name
+					: `plugin_${pluginId.replace(/-/g, "_")}_${mcpTool.name.replace(/-/g, "_")}`;
+			extraCleanup = this.host.registerMcpTool(pluginId, name, mcpTool);
+		} else if (point.id === POOL.id && this.host.registerPool) {
+			extraCleanup = this.host.registerPool(
+				pluginId,
+				value as PoolViewContribution,
 			);
 		}
 
