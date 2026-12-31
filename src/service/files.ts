@@ -284,7 +284,10 @@ export class Files {
 		const currentHash = createHash("sha256").update(disk).digest("hex");
 		if (!p.force && p.expectedHash && p.expectedHash !== currentHash)
 			fail("conflict", "File changed on disk since you opened it.");
-		const buf = Buffer.from(p.content, "utf8");
+		// The reader drops the byte order mark, so the editor never sends it back.
+		const mark =
+			disk.subarray(0, 3).equals(BOM) && !p.content.startsWith("\ufeff");
+		const buf = Buffer.from(mark ? `\ufeff${p.content}` : p.content, "utf8");
 		const nextHash = createHash("sha256").update(buf).digest("hex");
 		const mode = st.mode & 0o777;
 		await writeFileAtomic(opened.file, buf, { mode });
@@ -478,6 +481,7 @@ export function looksSecret(path: string): boolean {
 
 export const TREE_MAX = 2000;
 export const TEXT_MAX = 1024 * 1024;
+const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 export const IMAGE_MAX = 10 * 1024 * 1024;
 export const PDF_MAX = 32 * 1024 * 1024;
 export const MEDIA_MAX = 100 * 1024 * 1024;
