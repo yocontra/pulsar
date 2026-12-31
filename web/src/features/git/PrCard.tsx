@@ -133,7 +133,10 @@ export function PrCard({
 	onReview?: () => void;
 }) {
 	const q = usePrDetails(agent.id, true);
-	const d = q.data;
+	const read = q.data;
+	// Without a PR the lists are empty because the read failed, not because
+	// GitHub has no checks. The card then shows the PR of the git status.
+	const d = read?.pr ? read : undefined;
 	const pr = d?.pr ?? fallback;
 	const [mergeOpen, setMergeOpen] = useState(false);
 	const [method, setMethod] = useState<"squash" | "merge" | "rebase">("squash");
@@ -155,7 +158,7 @@ export function PrCard({
 		return (
 			<div className="ds-card grid gap-3 px-3.5 py-3 text-[length:var(--ds-text-secondary)] text-[var(--ds-text)]">
 				<p className="m-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
-					{d?.message ?? "No PR for this branch."}
+					{read?.message ?? "No PR for this branch."}
 				</p>
 			</div>
 		);
@@ -222,6 +225,20 @@ export function PrCard({
 						error={q.error}
 						onRetry={() => q.refetch()}
 					/>
+				) : !d && read ? (
+					<div className="ds-state is-inline" data-state="error" role="alert">
+						<p className="ds-state-text">
+							Couldn't load the checks. {read.message}
+						</p>
+						<button
+							type="button"
+							className="ds-btn"
+							disabled={q.isFetching}
+							onClick={() => void q.refetch()}
+						>
+							Try again
+						</button>
+					</div>
 				) : !d ? (
 					<LoadingRows rows={2} label="Loading checks" />
 				) : !d.checks.length ? (

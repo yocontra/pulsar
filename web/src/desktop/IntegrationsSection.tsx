@@ -76,11 +76,13 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 		setJiraEmail(savedEmail);
 	}, [savedUrl, savedEmail]);
 
-	const save = async (payload: Record<string, unknown>, done: string) => {
-		if ((await saveIntegrations(payload, done)) && payload.forges) {
-			setLinearKey("");
-			setJiraToken("");
-		}
+	// A save clears its own secret; the other form can hold unsaved text.
+	const save = async (
+		payload: Record<string, unknown>,
+		done: string,
+		clear?: (value: string) => void,
+	) => {
+		if (await saveIntegrations(payload, done)) clear?.("");
 	};
 
 	const inputCls = "ds-input";
@@ -225,13 +227,18 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 						canClear: status?.forges.linear.source === "file",
 						clearLabel: "Clear Linear",
 						onClear: () =>
-							void save({ forges: { linearApiKey: null } }, "Cleared Linear"),
+							void save(
+								{ forges: { linearApiKey: null } },
+								"Cleared Linear",
+								setLinearKey,
+							),
 						saveLabel: "Save Linear",
 						saveDisabled: !linearKey.trim(),
 						onSave: () =>
 							void save(
 								{ forges: { linearApiKey: linearKey.trim() } },
 								"Saved Linear",
+								setLinearKey,
 							),
 					})}
 				</Provider>
@@ -284,6 +291,7 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 									},
 								},
 								"Cleared Jira",
+								setJiraToken,
 							),
 						saveLabel: "Save Jira",
 						saveDisabled: !jiraBaseUrl.trim() || !jiraEmail.trim(),
@@ -299,6 +307,7 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 									},
 								},
 								"Saved Jira",
+								setJiraToken,
 							),
 					})}
 				</Provider>

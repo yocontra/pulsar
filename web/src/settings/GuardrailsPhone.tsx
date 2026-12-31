@@ -30,6 +30,7 @@ import {
 	ActionRow,
 	ErrorRow,
 	FieldRow,
+	leaveLater,
 	RowValue,
 	SkeletonRows,
 } from "./phone-kit.tsx";
@@ -138,10 +139,11 @@ export const GuardrailPage = observer(function GuardrailPage({
 			destructive: true,
 		});
 		if (!ok) return;
+		const leave = leaveLater();
 		if (
 			await change({ type: "delete", id: rule.id }, `Deleted ${rule.pattern}`)
 		)
-			back();
+			leave();
 	};
 	return (
 		<>
@@ -201,7 +203,8 @@ export const NewGuardrailPage = observer(function NewGuardrailPage() {
 	) => options.find((o) => o.value === value)?.label ?? "";
 	const add = async () => {
 		const rule = newRule({ pattern, match, action, reason });
-		if (await change({ type: "add", rule }, `Added ${rule.pattern}`)) back();
+		const leave = leaveLater();
+		if (await change({ type: "add", rule }, `Added ${rule.pattern}`)) leave();
 	};
 	return (
 		<>

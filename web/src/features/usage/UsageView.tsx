@@ -276,7 +276,12 @@ export function UsageView() {
 						}}
 					>
 						<option value="">All harnesses</option>
-						{harnessesOf(report).map((h) => (
+						{[
+							...new Set([
+								...harnessesOf(report),
+								...(filters.harness ? [filters.harness] : []),
+							]),
+						].map((h) => (
 							<option key={h} value={h}>
 								{harnessName(h)}
 							</option>

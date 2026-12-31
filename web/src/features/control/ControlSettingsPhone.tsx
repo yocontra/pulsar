@@ -24,6 +24,7 @@ import {
 	ActionRow,
 	ErrorRow,
 	FieldRow,
+	leaveLater,
 	RadioRow,
 	RowValue,
 	SkeletonRows,
@@ -206,6 +207,7 @@ const ProfilePage = observer(function ProfilePage({ id }: { id: string }) {
 		}
 		setBusy(true);
 		setError(null);
+		const leave = leaveLater();
 		try {
 			const { profile } = await controlApi.saveProfile(draftPayload(draft));
 			const all = profiles.peek() ?? [];
@@ -213,7 +215,7 @@ const ProfilePage = observer(function ProfilePage({ id }: { id: string }) {
 				? all.map((p) => (p.id === profile.id ? profile : p))
 				: [...all, profile];
 			showToast(`Saved profile "${profile.name}"`);
-			back();
+			leave();
 		} catch (e) {
 			setError(apiErrorText(e, "save the profile"));
 			setBusy(false);
@@ -229,11 +231,12 @@ const ProfilePage = observer(function ProfilePage({ id }: { id: string }) {
 		if (!ok || busy) return;
 		setBusy(true);
 		setError(null);
+		const leave = leaveLater();
 		try {
 			await controlApi.deleteProfile(p.id);
 			profiles.value = (profiles.peek() ?? []).filter((x) => x.id !== p.id);
 			showToast(`Deleted profile "${p.name}"`);
-			back();
+			leave();
 		} catch (e) {
 			setError(apiErrorText(e, "delete the profile"));
 			setBusy(false);

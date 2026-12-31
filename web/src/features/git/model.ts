@@ -233,6 +233,8 @@ export function gitStepReasons(
 
 export function gitRemoteText(status: GitStatus): string {
 	if (!status.remote) return "None";
+	// A detached HEAD has no branch to push.
+	if (!status.pushTo) return status.remote;
 	if (status.upstreamGone)
 		return `${status.upstream} is gone: push makes ${status.pushTo}`;
 	if (!tracking(status)) return `Not pushed to ${status.pushTo} yet`;

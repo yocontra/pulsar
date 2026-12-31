@@ -5,6 +5,7 @@ import {
 } from "../src/lib/chat-ext.ts";
 import { parseHash } from "../src/lib/hash.ts";
 import {
+	applyPluginTheme,
 	loadWebPluginExtensions,
 	resetWebPluginRuntime,
 } from "../src/lib/plugin-runtime.tsx";
@@ -170,6 +171,32 @@ describe("web plugin runtime and routing", () => {
 		} finally {
 			globalThis.document = origDoc;
 			globalThis.localStorage = origLocalStorage;
+		}
+	});
+
+	test("the default theme gets its browser bar color back", () => {
+		const origDoc = globalThis.document;
+		const meta = { content: "#f4f5f8", dataset: {} };
+		globalThis.document = {
+			documentElement: { setAttribute() {}, removeAttribute() {} },
+			querySelectorAll: () => [meta],
+		} as unknown as Document;
+		pluginThemes.value = [
+			{ key: "skin:red", themeColor: "#ff0000" },
+		] as typeof pluginThemes.value;
+		try {
+			applyPluginTheme("skin:red");
+			expect(meta.content).toBe("#ff0000");
+			applyPluginTheme(null);
+			expect(meta.content).toBe("#f4f5f8");
+			// An appearance change under the plugin theme sets its own color.
+			applyPluginTheme("skin:red");
+			meta.content = "#0e0f14";
+			applyPluginTheme(null);
+			expect(meta.content).toBe("#0e0f14");
+		} finally {
+			pluginThemes.value = [];
+			globalThis.document = origDoc;
 		}
 	});
 });

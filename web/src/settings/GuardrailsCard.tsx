@@ -43,7 +43,7 @@ export function GuardrailsCard({
 	className: string;
 	inputClass: string;
 	onRetry: () => unknown;
-	onSave: (next: CommandRule[], done: string) => unknown;
+	onSave: (next: CommandRule[], done: string) => Promise<boolean>;
 }) {
 	const [pattern, setPattern] = useState("");
 	const [match, setMatch] = useState<CommandRuleMatch>("prefix");
@@ -54,7 +54,7 @@ export function GuardrailsCard({
 
 	const change = (c: RuleChange, done: string) => {
 		const next = changedRules(rules, c);
-		if (next) void onSave(next, done);
+		return next ? onSave(next, done) : Promise.resolve(false);
 	};
 	const remove = async (r: CommandRule) => {
 		const ok = await confirmAction({
@@ -63,7 +63,7 @@ export function GuardrailsCard({
 			confirmLabel: "Delete guardrail",
 			destructive: true,
 		});
-		if (ok) change({ type: "delete", id: r.id }, `Deleted ${r.pattern}`);
+		if (ok) void change({ type: "delete", id: r.id }, `Deleted ${r.pattern}`);
 	};
 
 	return (
@@ -115,7 +115,7 @@ export function GuardrailsCard({
 									checked={r.enabled}
 									disabled={locked}
 									onChange={() =>
-										change(
+										void change(
 											{ type: "toggle", id: r.id },
 											r.enabled
 												? `Paused ${r.pattern}`
@@ -191,11 +191,14 @@ export function GuardrailsCard({
 						type="button"
 						className="ds-btn is-primary"
 						disabled={locked || !pattern.trim()}
-						onClick={() => {
+						onClick={async () => {
 							const rule = newRule({ pattern, match, action, reason });
-							setPattern("");
-							setReason("");
-							change({ type: "add", rule }, `Added ${rule.pattern}`);
+							if (
+								await change({ type: "add", rule }, `Added ${rule.pattern}`)
+							) {
+								setPattern("");
+								setReason("");
+							}
 						}}
 					>
 						Add guardrail

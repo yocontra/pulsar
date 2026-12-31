@@ -52,7 +52,15 @@ test("home glass wall switches between All, Projects, and Tasks", async ({
 	await expect(wall.getByText(/open, \d+ in all/).first()).toBeVisible();
 
 	await wall.getByRole("tab", { name: "Tasks" }).click();
-	await expect(wall.getByTestId("wall-task-card").first()).toBeVisible();
+	const heads = wall.getByTestId("wall-task-card").locator(".cw-task-head");
+	await expect(heads.first()).toHaveAttribute("aria-expanded", "true");
+	// The user can close a card, and another card does not open in its place.
+	await heads.nth(1).click();
+	await expect(heads.nth(1)).toHaveAttribute("aria-expanded", "true");
+	await heads.nth(1).click();
+	await expect(wall.locator('.cw-task-head[aria-expanded="true"]')).toHaveCount(
+		0,
+	);
 
 	await wall.getByRole("tab", { name: "All" }).click();
 	await expect(wall.getByTestId("wall-tile").first()).toBeVisible();

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { parseCsv } from "../src/features/files/rich-preview.tsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+	JsonFilePreview,
+	parseCsv,
+} from "../src/features/files/rich-preview.tsx";
 import { parseInlineFileRef } from "../src/render/file-ref.tsx";
 
 describe("parseInlineFileRef", () => {
@@ -39,5 +44,35 @@ describe("parseCsv", () => {
 		const cut = parseCsv("h\n1\n2\n3\n", ",", 2);
 		expect(cut.truncated).toBe(true);
 		expect(cut.rows).toEqual([["h"], ["1"]]);
+	});
+});
+
+describe("literal file content", () => {
+	test("keeps a quote in the middle of a cell and the rows after it", () => {
+		for (const d of [",", "\t"] as const) {
+			const text = `id,size,name\n1,5" pipe,ok\n2,x,y\n`.replaceAll(",", d);
+			expect(parseCsv(text, d).rows).toEqual([
+				["id", "size", "name"],
+				["1", '5" pipe', "ok"],
+				["2", "x", "y"],
+			]);
+		}
+		expect(parseCsv('a, "b, c"\n').rows).toEqual([["a", " b, c"]]);
+	});
+
+	test("shows JSON numbers and repeated keys as the file has them", () => {
+		const html = (text: string) =>
+			renderToStaticMarkup(createElement(JsonFilePreview, { text }))
+				.replace(/<[^>]+>/g, "")
+				.replaceAll("&quot;", '"');
+		const shown = html(
+			'{"id":1234567890123456789,"n":1.0,"id":2,"a":[],"o":{ },"l":[1,{"k":"x, {y}: \\"z"}]}',
+		);
+		expect(shown).toContain('"id": 1234567890123456789,');
+		expect(shown).toContain('"n": 1.0,\n  "id": 2,\n  "a": [],\n  "o": {},');
+		expect(shown).toContain(
+			'[\n    1,\n    {\n      "k": "x, {y}: \\"z"\n    }\n  ]',
+		);
+		expect(html("{bad")).toBe("");
 	});
 });

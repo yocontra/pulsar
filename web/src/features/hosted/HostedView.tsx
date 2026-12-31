@@ -5,7 +5,7 @@ import {
 	RefreshCwIcon,
 	SearchIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
 	HostedPage,
 	HostedProvider,
@@ -29,19 +29,41 @@ import { providers, taskUrl } from "./providers.ts";
 import "./hosted.css";
 
 const providerIds = Object.keys(providers) as HostedProvider[];
-type Task = HostedReport["tasks"][number];
+type Task = HostedReport["tasks"][number] & {
+	/** Read before the last report, and not in that report. */
+	old?: boolean;
+};
 type Machine = HostedReport["machines"][number];
 type Observation = HostedReport["providers"][number];
 type Page = Extract<HostedPage, { state: "ready" }>;
+/** The loaded tasks of one source; `at` is the report they came with. */
+type Loaded = {
+	nextCursor?: Page["nextCursor"];
+	tasks: Map<string, Page["tasks"][number] & { at: number }>;
+};
 
 const sourceKey = (source: Observation) =>
 	`${source.provider}:${source.machineId}`;
+
+/** A new task pushes another one off the first page: keep what was there. */
+function keepRecent(
+	loaded: Loaded["tasks"],
+	report: HostedReport | undefined,
+	key: string,
+) {
+	const tasks = new Map(loaded);
+	for (const task of report?.tasks ?? [])
+		if (task.sources.some((s) => `${task.provider}:${s.machineId}` === key))
+			tasks.set(task.id, { ...task, at: 0 });
+	return tasks;
+}
 
 function withOlderTasks(
 	recent: Task[],
 	sources: Observation[],
 	machines: Map<string, Machine>,
-	pages: Map<string, Page>,
+	pages: Map<string, Loaded>,
+	reportAt: number,
 ): Task[] {
 	const tasks = new Map(recent.map((task) => [task.id, task]));
 	for (const source of sources) {
@@ -54,10 +76,17 @@ function withOlderTasks(
 					? ("stale" as const)
 					: (state ?? "offline"),
 		};
-		for (const task of pages.get(sourceKey(source))?.tasks ?? []) {
+		for (const { at, ...task } of pages
+			.get(sourceKey(source))
+			?.tasks.values() ?? []) {
 			const existing = tasks.get(task.id);
 			if (!existing)
-				tasks.set(task.id, { ...task, provider, sources: [origin] });
+				tasks.set(task.id, {
+					...task,
+					provider,
+					sources: [origin],
+					old: at < reportAt,
+				});
 			else if (!existing.sources.some((s) => s.machineId === machineId))
 				tasks.set(task.id, {
 					...existing,
@@ -159,7 +188,7 @@ function TaskRow({
 								{taskStatus(task.status)}
 							</span>
 						)}
-						{!current && (
+						{(!current || task.old) && (
 							<span className={BADGE_CLS} data-tone="issue">
 								Last known
 							</span>
@@ -190,7 +219,11 @@ function TaskRow({
 														stale: "Last known",
 														offline: "Offline",
 														unavailable: "Unavailable",
-													}[s.state]
+													}[
+														task.old && s.state === "reachable"
+															? "stale"
+															: s.state
+													]
 												}
 											</span>
 										</li>
@@ -274,7 +307,7 @@ function ProviderSources({
 export function HostedView({ params }: Pick<PageProps, "params">) {
 	const [filter, setFilter] = useState<HostedProvider | "all">("all");
 	const [search, setSearch] = useState(params.task ?? "");
-	const [pages, setPages] = useState(new Map<string, Page>());
+	const [pages, setPages] = useState(new Map<string, Loaded>());
 	const [loading, setLoading] = useState("");
 	const [pageError, setPageError] = useState("");
 	const forceRefresh = useRef(false);
@@ -292,6 +325,18 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 		queryClient,
 	);
 	const report = query.data;
+	useEffect(() => {
+		setPages((previous) =>
+			previous.size
+				? new Map(
+						[...previous].map(([key, page]) => [
+							key,
+							{ ...page, tasks: keepRecent(page.tasks, report, key) },
+						]),
+					)
+				: previous,
+		);
+	}, [report]);
 	const refresh = () => {
 		void query.refetch();
 	};
@@ -317,12 +362,21 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 				`/hosted/${source.provider}/older?${query}`,
 			);
 			if (page.state !== "ready") throw new Error();
-			setPages((previous) =>
-				new Map(previous).set(key, {
-					...page,
-					tasks: [...(previous.get(key)?.tasks ?? []), ...page.tasks],
-				}),
-			);
+			const now = queryClient.getQueryState<HostedReport>(["hosted"]);
+			setPages((previous) => {
+				// `report` is the one the cursor came from.
+				const tasks = keepRecent(
+					keepRecent(previous.get(key)?.tasks ?? new Map(), report, key),
+					now?.data,
+					key,
+				);
+				for (const task of page.tasks)
+					tasks.set(task.id, { ...task, at: now?.dataUpdatedAt ?? 0 });
+				return new Map(previous).set(key, {
+					nextCursor: page.nextCursor,
+					tasks,
+				});
+			});
 		} catch {
 			setPageError(key);
 		} finally {
@@ -402,6 +456,7 @@ export function HostedView({ params }: Pick<PageProps, "params">) {
 						observations,
 						machines,
 						pages,
+						query.dataUpdatedAt,
 					);
 					const available = observations.flatMap((o) => {
 						const machine = machines.get(o.machineId);

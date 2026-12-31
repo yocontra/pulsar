@@ -143,6 +143,8 @@ test("activity toasts open agents and operator push settings persist", async ({
 	await start.fill("21:00");
 	await expect(start).toHaveValue("21:00");
 	await end.fill("06:30");
+	// A time saves when the user leaves the field.
+	await end.blur();
 	const zone = page.getByRole("combobox", { name: "Time zone" });
 	await expect(zone).toHaveValue("device");
 	await zone.selectOption("UTC");
@@ -181,4 +183,36 @@ test("activity toasts open agents and operator push settings persist", async ({
 	await expect(zone).toHaveValue("device");
 	await expect(start).toHaveValue("21:00");
 	await expect(end).toHaveValue("06:30");
+});
+
+test("a delivery time can be typed one digit at a time", async ({
+	page,
+	request,
+}, info) => {
+	test.skip(isPhone(), "the phone uses a time picker");
+	const endpoint = `https://web.push.apple.com/typed-${info.project.name}-${Date.now()}`;
+	await mockRealtime(request, { action: "push-subscription", endpoint });
+	await fakeSubscription(page, endpoint);
+	await ready(page);
+	await openPushSettings(page);
+	const start = page.getByLabel("Send from");
+	await expect(start).toHaveValue("09:00");
+	// The hour is the first part of the field.
+	const box = (await start.boundingBox())!;
+	await start.click({ position: { x: 16, y: box.height / 2 } });
+	// 11 is the same hour in a 12-hour and in a 24-hour field.
+	await page.keyboard.press("1");
+	await page.waitForTimeout(300);
+	await page.keyboard.press("1");
+	await expect(start).toBeFocused();
+	const saved = page.waitForRequest(
+		(r) => /push/.test(r.url()) && !!r.postData()?.includes("11:00"),
+	);
+	await page.getByLabel("Send until").focus();
+	await saved;
+	await expect(page.getByLabel("Send until")).toBeFocused();
+	await expect(start).toHaveValue("11:00");
+	await ready(page);
+	await openPushSettings(page);
+	await expect(start).toHaveValue("11:00");
 });

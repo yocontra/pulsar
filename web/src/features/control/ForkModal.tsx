@@ -49,7 +49,13 @@ export function ForkBody({
 			const res = await controlApi.forkAgent(agent.id, {
 				...(name.trim() ? { name: name.trim() } : {}),
 				...(harness ? { harness } : {}),
-				...(branch.trim() ? { branch: branch.trim() } : {}),
+				// Without `base` the server takes the branch of the agent, and it
+				// refuses a branch when there is no new worktree.
+				...(!useWorktree
+					? { base: "" }
+					: branch.trim()
+						? { branch: branch.trim() }
+						: {}),
 				...(ref ? { ref } : {}),
 				worktree: useWorktree,
 				...(useWorktree ? { copyEnv } : {}),
@@ -123,18 +129,20 @@ export function ForkBody({
 					</Select>
 				</label>
 			</div>
-			<label className="ds-field">
-				Branch (optional)
-				<input
-					type="text"
-					className="ds-input font-mono text-[length:var(--ds-text-code)]"
-					value={branch}
-					onChange={(e) => setBranch(e.currentTarget.value)}
-					placeholder="Auto-named worktree branch"
-					autoCapitalize="none"
-					spellCheck={false}
-				/>
-			</label>
+			{(forkRef || worktree) && (
+				<label className="ds-field">
+					Branch (optional)
+					<input
+						type="text"
+						className="ds-input font-mono text-[length:var(--ds-text-code)]"
+						value={branch}
+						onChange={(e) => setBranch(e.currentTarget.value)}
+						placeholder="Auto-named worktree branch"
+						autoCapitalize="none"
+						spellCheck={false}
+					/>
+				</label>
+			)}
 			<SwitchRow
 				title="Create new worktree"
 				sub="Isolate file changes in a sibling git worktree"

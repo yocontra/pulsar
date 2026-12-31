@@ -124,6 +124,7 @@ export function CommitForm({
 	const changesQuery = useChanges(agent.id, "worktree");
 	const changes = changesQuery.data;
 	const files = changes?.available ? changes.files : [];
+	const total = changes?.truncated ? changes.total : files.length;
 	const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
 	const [editing, setEditing] = useState(false);
 	const [message, setMessage] = useState("");
@@ -318,9 +319,9 @@ export function CommitForm({
 					/>
 				)}
 				<span className="g-files-title flex-1 min-w-0 font-semibold text-[length:var(--ds-text-caption)] text-(--ds-text-2)">
-					{chosen.length === files.length
-						? `${files.length} ${files.length === 1 ? "file" : "files"}`
-						: `${chosen.length} of ${files.length} files`}
+					{chosen.length === total
+						? `${total} ${total === 1 ? "file" : "files"}`
+						: `${chosen.length} of ${total} files`}
 				</span>
 				<GitStat added={added} removed={removed} />
 				<button
@@ -332,6 +333,11 @@ export function CommitForm({
 					{editing ? "Done" : "Edit"}
 				</button>
 			</div>
+			{total > files.length && (
+				<p className="m-0 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
+					Too many changes to list. Only the files in this list are committed.
+				</p>
+			)}
 			<ul
 				className="g-files h-[176px] m-0 p-1 overflow-y-auto list-none border border-border rounded-[var(--ds-radius-md)] bg-muted"
 				aria-label="Files"

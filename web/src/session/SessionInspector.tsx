@@ -14,6 +14,7 @@ import type {
 	TranscriptEvent,
 } from "../api/types.ts";
 import { Btn } from "../ds/ui/kit.tsx";
+import { useAgentUsage } from "../usage/data.ts";
 
 interface PluginSummaryItem {
 	id: string;
@@ -30,25 +31,17 @@ interface SessionInspectorProps {
 	onClose: () => void;
 }
 
-function estimateContextUsage(
-	agent: AgentRow,
+function contextUsage(
+	reported: { used: number; window: number | null } | null | undefined,
 	events: readonly TranscriptEvent[],
-): { used: number; limit: number; pct: number } {
-	const meta = (
-		agent as unknown as { context?: { used?: number; limit?: number } }
-	).context;
-	if (
-		meta &&
-		typeof meta.used === "number" &&
-		typeof meta.limit === "number" &&
-		meta.limit > 0
-	) {
+): { used: number; limit: number; pct: number; exact?: true } {
+	if (reported?.window)
 		return {
-			used: meta.used,
-			limit: meta.limit,
-			pct: Math.min(100, Math.round((meta.used / meta.limit) * 100)),
+			used: reported.used,
+			limit: reported.window,
+			pct: Math.min(100, Math.round((reported.used / reported.window) * 100)),
+			exact: true,
 		};
-	}
 	let chars = 0;
 	for (const ev of events) {
 		if (ev.text) chars += ev.text.length;
@@ -136,10 +129,8 @@ export function SessionInspector({
 			.reverse();
 	}, [events]);
 
-	const ctx = useMemo(
-		() => estimateContextUsage(agent, events),
-		[agent, events],
-	);
+	const reported = useAgentUsage(agent.id, open).data?.context;
+	const ctx = useMemo(() => contextUsage(reported, events), [reported, events]);
 
 	if (!open) return null;
 
@@ -168,7 +159,8 @@ export function SessionInspector({
 							Context
 						</span>
 						<span>
-							~{formatNum(ctx.used)} / {formatNum(ctx.limit)} ({ctx.pct}%)
+							{ctx.exact ? "" : "~"}
+							{formatNum(ctx.used)} / {formatNum(ctx.limit)} ({ctx.pct}%)
 						</span>
 					</div>
 					<div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -269,7 +261,7 @@ export function SessionInspector({
 					)}
 				</section>
 
-				{/* Per-subagent Token / Cost Breakdown */}
+				{/* Subagents */}
 				<section aria-label="Subagent breakdown">
 					<div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-[var(--ds-text-2)]">
 						<BotIcon className="size-3.5" aria-hidden="true" />
@@ -283,36 +275,20 @@ export function SessionInspector({
 						</p>
 					) : (
 						<ul className="m-0 flex flex-col gap-1.5 list-none p-0">
-							{subagents.map((s) => {
-								const extra = s as unknown as {
-									tokens?: number;
-									costUsd?: number;
-								};
-								return (
-									<li
-										key={s.id}
-										className="flex items-center justify-between gap-2 rounded bg-[var(--ds-surface-2)] px-2 py-1.5 text-[11px]"
-									>
-										<div className="min-w-0">
-											<div className="truncate font-medium">{s.name}</div>
-											<div className="text-[var(--ds-text-3)]">
-												{s.state}
-												{s.model ? ` · ${s.model}` : ""}
-											</div>
+							{subagents.map((s) => (
+								<li
+									key={s.id}
+									className="flex items-center justify-between gap-2 rounded bg-[var(--ds-surface-2)] px-2 py-1.5 text-[11px]"
+								>
+									<div className="min-w-0">
+										<div className="truncate font-medium">{s.name}</div>
+										<div className="text-[var(--ds-text-3)]">
+											{s.state}
+											{s.model ? ` · ${s.model}` : ""}
 										</div>
-										<div className="text-right font-mono text-[var(--ds-text-2)] shrink-0">
-											{typeof extra.tokens === "number"
-												? `${formatNum(extra.tokens)} tok`
-												: "—"}
-											{typeof extra.costUsd === "number" && (
-												<div className="text-[var(--ds-text-3)]">
-													${extra.costUsd.toFixed(4)}
-												</div>
-											)}
-										</div>
-									</li>
-								);
-							})}
+									</div>
+								</li>
+							))}
 						</ul>
 					)}
 				</section>

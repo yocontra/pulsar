@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
 	PUSH_DAYS,
 	PUSH_INTERVALS,
@@ -29,6 +29,53 @@ const labels: Record<PushCategory, string> = {
 	limit: "Usage limit reached",
 	security: "Security alerts",
 };
+
+/**
+ * Saves when the user leaves the field: the browser reports a full time after
+ * each digit, so "12" is 01:00 first.
+ */
+function TimeField({
+	id,
+	value,
+	onSave,
+}: {
+	id: string;
+	value: string;
+	onSave: (time: string) => void;
+}) {
+	const input = useRef<HTMLInputElement>(null);
+	const typed = useRef("");
+	const commit = () => {
+		const time = typed.current;
+		typed.current = "";
+		if (time && time !== value) onSave(time);
+		else if (input.current) input.current.value = value;
+	};
+	const latest = useRef(commit);
+	latest.current = commit;
+	// Closing the page does not blur the field.
+	useEffect(() => () => latest.current(), []);
+	useEffect(() => {
+		if (input.current && input.current !== document.activeElement)
+			input.current.value = value;
+	}, [value]);
+	return (
+		<input
+			ref={input}
+			id={id}
+			type="time"
+			className="ds-input !w-auto flex-none"
+			defaultValue={value}
+			onChange={(e) => {
+				typed.current = e.target.value;
+			}}
+			onBlur={commit}
+			onKeyDown={(e) => {
+				if (e.key === "Enter") commit();
+			}}
+		/>
+	);
+}
 
 export function OperatorSettings() {
 	const device = useDevicePush();
@@ -61,10 +108,23 @@ export function OperatorSettings() {
 			for (const stop of off) stop();
 		};
 	}, []);
-	async function save(patch: Pick<PushSettingsRequest, "policy" | "previews">) {
+	const queue = useRef(Promise.resolve());
+	// A time field must not lock the form: the lock takes the focus from the
+	// field that the user is in now. The queue keeps the saves in order.
+	function save(
+		patch: Pick<PushSettingsRequest, "policy" | "previews">,
+		lock = true,
+	) {
+		if (lock) setBusy(true);
+		queue.current = queue.current.then(() => send(patch, lock));
+		return queue.current;
+	}
+	async function send(
+		patch: Pick<PushSettingsRequest, "policy" | "previews">,
+		lock: boolean,
+	) {
 		const ep = device.data?.endpoint;
-		if (!ep) return;
-		setBusy(true);
+		if (!ep) return lock ? setBusy(false) : undefined;
 		setError("");
 		try {
 			const result = await api.pushSettings({
@@ -87,7 +147,7 @@ export function OperatorSettings() {
 					: apiErrorText(e, "save the notification settings"),
 			);
 		} finally {
-			setBusy(false);
+			if (lock) setBusy(false);
 		}
 	}
 	const p = settings?.policy;
@@ -169,18 +229,16 @@ export function OperatorSettings() {
 									})}
 								</div>
 								{(["end", "start"] as const).map((k) => (
-									<label className={row} key={k}>
+									<label className={row} key={k} htmlFor={`${zoneId}-${k}`}>
 										<span className={name}>
 											{k === "end" ? "Send from" : "Send until"}
 										</span>
-										<input
-											type="time"
-											className="ds-input !w-auto flex-none"
+										<TimeField
+											id={`${zoneId}-${k}`}
 											value={p[k]}
-											onChange={(e) => {
-												if (e.target.value)
-													void save({ policy: { [k]: e.target.value } });
-											}}
+											onSave={(time) =>
+												void save({ policy: { [k]: time } }, false)
+											}
 										/>
 									</label>
 								))}

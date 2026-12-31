@@ -242,4 +242,63 @@ test.describe("git actions", () => {
 		await expectToast(page, "Push failed");
 		allow409(errors);
 	});
+
+	test("a failed PR read and a cut file list are not shown as complete", async ({
+		page,
+		request,
+		context,
+		browserName,
+	}) => {
+		const phone = isPhone();
+		if (phone) skipWithoutWebAuthn(browserName);
+		let failed = true;
+		await page.route("**/git/pr", async (route) => {
+			if (!failed || route.request().method() !== "GET")
+				return route.fallback();
+			await route.fulfill({
+				json: {
+					agent: "a",
+					pr: null,
+					reason: "gh_error",
+					message: "GitHub rate limit reached.",
+					checks: [],
+					review: null,
+					comments: [],
+				},
+			});
+		});
+		await page.route("**/changes?*", async (route) => {
+			const res = await route.fetch();
+			const json = await res.json();
+			await route.fulfill({
+				response: res,
+				json: { ...json, truncated: true, total: 612 },
+			});
+		});
+		const host = await openAgentGit(page, request, context, "apparish-auth");
+		await host.getByRole("button", { name: "Commit & push" }).click();
+		const form = phone
+			? await sheetNamed(page, "Commit changes")
+			: page.getByRole("dialog", { name: "Commit changes" });
+		await expect(form.locator(".g-files-title")).toHaveText("7 of 612 files");
+		await expect(form).toContainText(
+			"Only the files in this list are committed.",
+		);
+		await form.getByRole("button", { name: "Cancel" }).click();
+
+		if (!phone) await openHeaderDetails(page);
+		await (phone ? host : page.locator(".session-header"))
+			.getByRole("button", { name: /^PR #1402/ })
+			.click();
+		const pr = phone
+			? await sheetNamed(page, "Pull request")
+			: page.getByRole("dialog", { name: "Pull request" });
+		const checks = pr.getByRole("region", { name: "Checks" });
+		await expect(checks).toContainText("GitHub rate limit reached.");
+		await expect(pr).not.toContainText("No checks reported");
+		await expect(pr).not.toContainText("Nothing to fix");
+		failed = false;
+		await checks.getByRole("button", { name: "Try again" }).click();
+		await expect(checks).toContainText("1 failing");
+	});
 });

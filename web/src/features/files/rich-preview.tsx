@@ -27,7 +27,8 @@ export function parseCsv(
 			} else cell += ch;
 			continue;
 		}
-		if (ch === '"') {
+		// A quote opens a cell only at its start: 5" is text.
+		if (ch === '"' && !cell.trim()) {
 			quoted = true;
 		} else if (ch === delimiter) {
 			row.push(cell);
@@ -135,10 +136,32 @@ export function MarkdownFilePreview({
 	);
 }
 
+/** Changes only the space between the tokens: a parsed number loses digits. */
+function formatJson(text: string): string {
+	JSON.parse(text);
+	const tokens =
+		text.match(/"(?:[^"\\]+|\\.)*"|[{}[\],:]|[^\s{}[\],:"]+/g) ?? [];
+	let out = "";
+	let depth = 0;
+	const line = () => `\n${"  ".repeat(depth)}`;
+	tokens.forEach((t, i) => {
+		if (t === "{" || t === "[") {
+			depth++;
+			out += /^[}\]]$/.test(tokens[i + 1]!) ? t : t + line();
+		} else if (t === "}" || t === "]") {
+			depth--;
+			out += /^[{[]$/.test(tokens[i - 1]!) ? t : line() + t;
+		} else if (t === ",") out += t + line();
+		else if (t === ":") out += ": ";
+		else out += t[0] === '"' ? JSON.stringify(JSON.parse(t)) : t;
+	});
+	return out;
+}
+
 export function JsonFilePreview({ text }: { text: string }) {
 	const formatted = useMemo(() => {
 		try {
-			return JSON.stringify(JSON.parse(text), null, 2);
+			return formatJson(text);
 		} catch {
 			return null;
 		}
