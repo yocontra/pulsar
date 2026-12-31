@@ -4,7 +4,9 @@ import { runLaneRun } from "../src/cli/lane.ts";
 import { RpcError } from "../src/rpc.ts";
 import { HitlService } from "../src/service/hitl.ts";
 import { LanesService } from "../src/service/lanes.ts";
+import { respondHitlFromApp } from "../src/service/rpc/manage.ts";
 import { Store } from "../src/store.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 describe("Hardened LanesService & pulsar lane run", () => {
 	const cleanups: Array<() => void> = [];
@@ -164,6 +166,62 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(autoBlocked.status).toBe("blocked");
 		expect(autoBlocked.blockedKind).toBe("edited");
 		expect(autoBlocked.hitlId).toBeTruthy();
+	});
+
+	function blockedCard() {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const { service } = rig;
+		const { agent } = rig.attachExtension(
+			{ sessionId: "lane-worker", name: "lane-worker" },
+			() => {},
+		);
+		service.lanes.create({
+			slug: "cards",
+			title: "Cards",
+			tasks: [{ id: "t1", title: "Needs input" }],
+		});
+		const block = () => {
+			const c = service.lanes.claim("cards", {
+				id: agent.id,
+				name: agent.name,
+			})!;
+			return service.lanes.block("t1", agent.id, {
+				reason: "Which region?",
+				epoch: c.claimEpoch,
+				token: c.claimToken,
+			}).hitlId!;
+		};
+		const answer = (id: string, p: Record<string, unknown>) =>
+			respondHitlFromApp(service, { login: "op@example.com" }, { id, ...p });
+		return { rig, service, agent, block, answer };
+	}
+
+	test("answering a blocked task's card unblocks or cancels the task and tells the worker", async () => {
+		const { rig, service, agent, block, answer } = blockedCard();
+		const first = block();
+		const res = await answer(first, {
+			choiceIds: ["unblock"],
+			text: "Use us-west-2",
+		});
+		expect(res.request.status).toBe("answered");
+		expect(service.store.getLaneTask("t1")?.status).toBe("pending");
+		expect(
+			JSON.stringify(rig.store.db.prepare("SELECT body FROM messages").all()),
+		).toContain("Use us-west-2");
+
+		const second = block();
+		await answer(second, { choiceIds: ["cancel"] });
+		expect(service.store.getLaneTask("t1")?.status).toBe("cancelled");
+		expect(service.hitl.latestPendingForAgent(agent.id)).toBeNull();
+	});
+
+	test("answering a blocked task's card works after the worker is gone", async () => {
+		const { service, agent, block, answer } = blockedCard();
+		const id = block();
+		service.registry.markGone(service.registry.get(agent.id)!);
+		await answer(id, { choiceIds: ["unblock"] });
+		expect(service.store.getLaneTask("t1")?.status).toBe("pending");
 	});
 
 	test("labels and from trust filter on claim", () => {

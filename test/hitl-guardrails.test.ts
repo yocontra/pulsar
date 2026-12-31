@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { secretsDir } from "../src/paths.ts";
+import { respondHitlFromApp } from "../src/service/rpc/manage.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
 import {
 	createHttpRig,
@@ -94,6 +95,36 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		expect(cur?.sessionRules).toBeNull();
 		rig.service.stop();
 		expect(await pendingP).toBeNull();
+	});
+
+	test("an answer for an agent that is gone is refused and the request stays open", async () => {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const { service } = rig;
+		const { agent } = rig.attachExtension(
+			{ sessionId: "gone-asker", name: "gone-asker" },
+			() => {},
+		);
+		const ask = async () => {
+			await service.mailbox.send(agent, {
+				to: "operator",
+				body: "Which storage?",
+				priority: "normal",
+				replyTo: null,
+				expectReply: true,
+				payload: { kind: "choices", options: [{ id: "wal", label: "WAL" }] },
+			});
+			return service.hitl.list({ status: "pending" })[0]!.id;
+		};
+		const user = { login: "op@example.com" };
+		const id = await ask();
+		service.registry.markGone(service.registry.get(agent.id)!);
+		await expect(
+			respondHitlFromApp(service, user, { id, choiceIds: ["wal"] }),
+		).rejects.toThrow(/stays open/);
+		expect(service.hitl.get(id)?.status).toBe("pending");
+		const res = await respondHitlFromApp(service, user, { id, dismiss: true });
+		expect(res.request.status).toBe("dismissed");
 	});
 
 	test("Proactive HITL choices/secret/visual, zero-plaintext & WebAuthn gates", () =>

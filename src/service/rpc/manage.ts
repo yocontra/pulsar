@@ -12,7 +12,7 @@ import type {
 	WatcherFilter,
 } from "../../http/wire.ts";
 import { fail } from "../../rpc.ts";
-import type { Priority } from "../../types.ts";
+import type { Agent, Priority } from "../../types.ts";
 import type { Caller, Principal } from "../caller.ts";
 import { listForgeIssues } from "../forges.ts";
 import type { PulsarService } from "../index.ts";
@@ -27,6 +27,7 @@ import {
 	optStr,
 	optStrOrNull,
 	optStrs,
+	resolveAgentOrSubagent,
 } from "../util.ts";
 import type { WatchersService } from "../watchers.ts";
 import { detectRepoScripts } from "../workspace-detect.ts";
@@ -650,23 +651,71 @@ async function resolveAndSendHitl(
 	status: "answered" | "dismissed",
 	answer: HitlAnswer | null,
 	body: string,
+	taskAction?: () => void,
 ): Promise<HitlRequestInfo> {
-	const resolved = service.hitl.resolve(id, status, answer);
-	clearAskedIfDone(service, resolved.agentId);
 	const sender = service.registry.user(
 		user.login,
 		service.machine,
 		true,
 		user.name,
 	);
-	await service.mailbox.send(sender, {
-		to: `agent:${resolved.agentId}`,
-		body,
-		priority: "normal",
-		replyTo: resolved.messageId,
-		expectReply: false,
-	});
+	// The answer has an effect without the agent: a dismissal or a task change.
+	const agentOptional = status === "dismissed" || !!taskAction;
+	if (!agentOptional) await requireHitlAgent(service, sender, id);
+	const resolved = service.hitl.resolve(id, status, answer);
+	taskAction?.();
+	clearAskedIfDone(service, resolved.agentId);
+	// A lane task card has no message to reply to.
+	const parent = service.store.getMessage(resolved.messageId);
+	try {
+		await service.mailbox.send(sender, {
+			to: `agent:${resolved.agentId}`,
+			body: parent ? body : `${resolved.body}\n\n${body}`,
+			priority: "normal",
+			replyTo: parent?.id ?? null,
+			expectReply: false,
+		});
+	} catch (e) {
+		if (!agentOptional) throw e;
+	}
 	return resolved;
+}
+
+async function requireHitlAgent(
+	service: PulsarService,
+	sender: Agent,
+	id: string,
+) {
+	const cur = service.hitl.get(id);
+	if (cur?.status !== "pending") return;
+	const targets = await resolveAgentOrSubagent(
+		service.store,
+		service.registry,
+		(child) => service.subagents.resolveLocalTarget(child),
+		cur.agentId,
+		sender,
+	);
+	if (!targets.length)
+		fail(
+			"no_recipients",
+			`${cur.agentName} is not running, so it cannot get the answer. The request stays open.`,
+		);
+}
+
+function laneTaskAction(
+	service: PulsarService,
+	hitlId: string,
+	choiceIds: string[] | undefined,
+): (() => void) | undefined {
+	if (!choiceIds?.length) return undefined;
+	const task = service.store.getLaneTaskByHitl(hitlId);
+	if (!task) return undefined;
+	const [choice] = choiceIds;
+	if (choiceIds.length !== 1 || (choice !== "unblock" && choice !== "cancel"))
+		fail("bad_request", 'Choose "unblock" or "cancel" for a lane task.');
+	if (task.status !== "blocked")
+		fail("conflict", `Task ${task.id} is ${task.status}, not blocked.`);
+	return () => void service.lanes[choice](task.id);
 }
 
 export async function respondHitlFromApp(
@@ -712,6 +761,7 @@ export async function respondHitlFromApp(
 			dismiss ? "dismissed" : "answered",
 			answer,
 			replyParts.join("\n\n") || "Answered.",
+			dismiss ? undefined : laneTaskAction(service, id, choiceIds),
 		),
 	};
 }

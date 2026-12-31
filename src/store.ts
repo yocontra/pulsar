@@ -2687,6 +2687,9 @@ export class Store {
 	getLaneTask(id: string) {
 		return this.g("lane_tasks", "id=?", id);
 	}
+	getLaneTaskByHitl(hitlId: string) {
+		return this.g("lane_tasks", "hitl_id=?", hitlId);
+	}
 	getLaneTaskWithAuth(id: string): {
 		task: LaneTaskInfo;
 		claimTokenHash: string | null;
