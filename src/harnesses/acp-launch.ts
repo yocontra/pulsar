@@ -12,6 +12,7 @@ import {
 import { link, lstat, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
 	AgentCapabilities,
 	ClientApp,
@@ -108,6 +109,8 @@ export const cancelSig = (ms: number) => ({
 	cancellationSignal: AbortSignal.timeout(ms),
 	stopWaitingOnCancel: true,
 });
+/** How long to wait for the exit code after the agent closed its output. */
+const EXIT_REPORT_MS = 500;
 const onAbort = (s: AbortSignal) =>
 	new Promise<void>((done) =>
 		s.aborted
@@ -737,7 +740,7 @@ export async function runKapSession(
 				const { KimiKapSender } = await import("./kimi-kap-sender.ts");
 				k.sender = new KimiKapSender((req) => b.confirmKimiSend(req));
 				console.error(`Kimi KAP session ${sessionId}`);
-				return { connection, races: [c.closed] };
+				return { races: [c.closed, connection.closed] };
 			},
 			async () => {
 				k.close();
@@ -849,14 +852,23 @@ export async function runStdioSession(
 						throw new Error("ACP connection closed during startup");
 					console.error(`ACP session ${sessionId}`);
 					return {
-						connection,
 						races: [
 							spawnError,
 							ended.then(({ code, signal }) => {
 								throw new Error(`ACP agent exited (${signal ?? code})`);
 							}),
-							connection.closed.then(() => {
-								throw new Error("ACP connection closed");
+							// The output closes before the exit is known. The exit says more.
+							connection.closed.then(async () => {
+								await Promise.race([
+									ended,
+									delay(EXIT_REPORT_MS, undefined, { ref: false }),
+								]);
+								const { exitCode, signalCode } = child;
+								throw new Error(
+									exitCode === null && signalCode === null
+										? "ACP connection closed"
+										: `ACP agent exited (${signalCode ?? exitCode})`,
+								);
 							}),
 						],
 					};
@@ -921,10 +933,7 @@ async function runLifecycle(
 	enqueue: (text: string) => void,
 	ctrl: AbortController,
 	initialPrompt: string | undefined,
-	start: () => Promise<{
-		connection: ClientConnection;
-		races: Promise<unknown>[];
-	}>,
+	start: () => Promise<{ races: Promise<unknown>[] }>,
 	cleanup: () => Promise<void>,
 ) {
 	const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
@@ -932,10 +941,10 @@ async function runLifecycle(
 	for (const s of sigs) process.once(s, stop);
 	let stopInput: (() => void) | undefined;
 	try {
-		const { connection, races } = await start();
+		const { races } = await start();
 		if (initialPrompt) enqueue(initialPrompt);
 		stopInput = readPromptLines(enqueue);
-		await Promise.race([onAbort(ctrl.signal), ...races, connection.closed]);
+		await Promise.race([onAbort(ctrl.signal), ...races]);
 	} finally {
 		for (const s of sigs) process.removeListener(s, stop);
 		stopInput?.();

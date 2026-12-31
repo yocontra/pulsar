@@ -208,6 +208,24 @@ test("legacy ACP model launch and /model round trip", () =>
 		}
 	}));
 
+test("the bridge reports an ACP agent that stops by itself", () =>
+	withDaemon(async ({ daemon, home }) => {
+		installBin(home, "agy");
+		const bridge = spawnAcp(home, "antigravity", { capture: true });
+		const current = () =>
+			daemon.service.registry.find("antigravity:fixture%2Facp");
+		try {
+			await until(() => bridge.output().includes("ACP session"));
+			await until(() => current()?.status === "idle");
+			process.kill(current()!.pid!, "SIGKILL");
+			expect(await bridge.exit).toBe(1);
+			expect(bridge.output()).toMatch(/ACP agent exited \((SIGKILL|1)\)/);
+		} finally {
+			bridge.child.kill("SIGTERM");
+			await bridge.exit;
+		}
+	}));
+
 test("managed ACP lifecycle, controls, media, permissions, subagents, steering, load & archive", async () => {
 	let answerable = false;
 	const env = await startDaemon({
