@@ -161,3 +161,28 @@ test("phone provider links expose the real host and isolate the opener", async (
 	])
 		expect(form(url)).not.toContain("href=");
 });
+
+test("an edit approval shows every field of each chunk", () => {
+	const h = html({
+		...base,
+		tool: "multi_replace_file_content",
+		input: {
+			TargetFile: "src/a.ts",
+			Path: "src/other.ts",
+			ReplacementChunks: [
+				{
+					TargetContent: "a",
+					ReplacementContent: "b",
+					AllowMultiple: true,
+					StartLine: 41,
+				},
+				{ Target: "c", TargetContent: "hidden", Replacement: "d" },
+			],
+		},
+	});
+	expect(h).toMatch(/AllowMultiple[\s\S]*true[\s\S]*StartLine[\s\S]*41/);
+	expect(h).toMatch(/TargetContent[\s\S]*hidden/);
+	expect(h).toContain("src/a.ts");
+	expect(h).toContain("src/other.ts");
+	expect(h).not.toContain("ReplacementChunks");
+});
