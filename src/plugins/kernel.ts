@@ -26,6 +26,7 @@ import {
 } from "../plugin-sdk.ts";
 import { VERSION } from "../version.ts";
 import {
+	formatPluginMcpToolName,
 	isBuiltinPluginId,
 	type PlannedPlugin,
 	type PluginPlan,
@@ -743,10 +744,11 @@ export class PluginKernel {
 					`plugin "${pluginId}" cannot register unprefixed MCP tool "${mcpTool.name}"`,
 				);
 			}
-			const name =
-				mcpTool.rawName && isBuiltinPluginId(pluginId)
-					? mcpTool.name
-					: `plugin_${pluginId.replace(/-/g, "_")}_${mcpTool.name.replace(/-/g, "_")}`;
+			const name = formatPluginMcpToolName(
+				pluginId,
+				mcpTool.name,
+				mcpTool.rawName,
+			);
 			extraCleanup = this.host.registerMcpTool(pluginId, name, mcpTool);
 		} else if (point.id === POOL.id && this.host.registerPool) {
 			extraCleanup = this.host.registerPool(

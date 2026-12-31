@@ -36,6 +36,16 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 	return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
+/** The name under which agents see the MCP tool of a plugin. */
+export function formatPluginMcpToolName(
+	pluginId: string,
+	rawToolName: string,
+	rawName?: boolean,
+): string {
+	if (rawName && isBuiltinPluginId(pluginId)) return rawToolName;
+	return `plugin_${pluginId.replace(/-/g, "_")}_${rawToolName.replace(/-/g, "_")}`;
+}
+
 export function parsePluginsFile(text: string): PluginsFile {
 	try {
 		const raw = JSON.parse(text) as unknown;

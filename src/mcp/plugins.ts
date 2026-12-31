@@ -1,6 +1,5 @@
 import type { InputSchema, Tool } from "../mcp-server.ts";
 import { schema as $ } from "../mcp-server.ts";
-import { isBuiltinPluginId } from "../plugins/config.ts";
 import type { McpToolCtx, PulsarToolSession } from "./shared.ts";
 import { text, toHuman } from "./shared.ts";
 
@@ -12,15 +11,6 @@ export interface PluginMcpToolInfo {
 	inputSchema: Readonly<Record<string, unknown>>;
 	access: "agent" | "operator" | "any";
 	readOnly?: boolean;
-}
-
-export function formatPluginMcpToolName(
-	pluginId: string,
-	rawToolName: string,
-	rawName?: boolean,
-): string {
-	if (rawName && isBuiltinPluginId(pluginId)) return rawToolName;
-	return `plugin_${pluginId.replace(/-/g, "_")}_${rawToolName.replace(/-/g, "_")}`;
 }
 
 export function pluginMcpToolsEnabled(
