@@ -188,8 +188,7 @@ interface Branch {
 export const nodes = new Map<string, TreeNode>();
 const agentNodes = new Map<string, string>();
 export function putNode(n: TreeNode) {
-	const prev = nodes.get(n.id);
-	nodes.set(n.id, prev ? { ...prev, ...n } : n);
+	nodes.set(n.id, n);
 	if (n.agent) agentNodes.set(n.agent.id, n.id);
 }
 export function agentNode(agentId: string): TreeNode | undefined {

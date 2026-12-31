@@ -46,6 +46,22 @@ describe("requestDetail", () => {
 
 describe("reveal of the open agent in the tree", () => {
 	const agent = {
+test("a machine that reconnects loses its old offline reason", () => {
+	const m = { id: "m:air", kind: "machine", label: "air" } as TreeNode;
+	putNode({ ...m, link: "asleep" as TreeNode["link"], reason: "asleep 5m" });
+	putNode({ ...m, link: "connected" as TreeNode["link"] });
+	expect(nodes.get(m.id)?.reason).toBeUndefined();
+	nodes.clear();
+});
+
+test("Unpin works for a pin whose row is not loaded", () => {
+	pins.value = [
+		{ id: "n:gone", kind: "agent", name: "gone", selector: "id=gone" },
+	];
+	unpin("n:gone");
+	expect(pins.value).toEqual([]);
+});
+
 		id: "a1",
 		name: "auth",
 		machineId: "studio",
