@@ -550,11 +550,12 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	const sleepy = await laptopSleepWarning(deps.run, platform);
 	if (sleepy) warn(sleepy);
 
+	const { allow } = readPoolConfig();
 	const reports = await probePeers(
 		ts.peers,
 		port,
 		deps.fetch,
-		undefined,
+		allow,
 		ts.suffix,
 	);
 	if (!reports.length)
@@ -563,7 +564,10 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 		);
 	else {
 		log("\nYour devices:");
-		for (const r of reports) log(`  · ${peerLine(r)}`);
+		for (const r of reports) {
+			const allowed = allow.includes(r.peer.name.toLowerCase());
+			log(`  · ${peerLine(r, undefined, allowed)}`);
+		}
 	}
 
 	const url = await appUrl({ mode: "tailscale", port }, async () => self);
