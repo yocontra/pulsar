@@ -2,6 +2,11 @@ import { access, lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { readChanges } from "./changes/read.ts";
 import {
+	type MergeEvent,
+	type MergeState,
+	mergeTransition,
+} from "./git-merge-state.ts";
+import {
 	type GitResult,
 	runGh,
 	runGit,
@@ -938,6 +943,36 @@ async function prHasHead(
 	return (await runGit(dir, has, { mode: "read", root })).ok;
 }
 
+function mergeStep(state: MergeState, event: MergeEvent): MergeState {
+	const next = mergeTransition(state, event);
+	if (!next) throw new Error(`Merge: ${event.type} in ${state.step}`);
+	return next;
+}
+
+/** Looks for a GitLab merge request of the branch. */
+async function findMergeRequest(
+	dir: string,
+	root: string,
+	remote: string | null,
+): Promise<MergeEvent> {
+	const url = remote
+		? await runGit(dir, ["remote", "get-url", remote], { mode: "read", root })
+		: null;
+	if (!url?.ok || !isGitLabRemoteUrl(url.stdout)) return { type: "no-mr" };
+	const view = await runGlab(dir, ["mr", "view", "--output", "json"], {
+		mode: "read",
+		timeoutMs: GH_TIMEOUT_MS,
+		root,
+	});
+	if (!view.ok) return { type: "no-mr" };
+	let prNumber: number | null = null;
+	try {
+		const parsed = JSON.parse(view.stdout) as { iid?: number };
+		if (typeof parsed.iid === "number") prNumber = parsed.iid;
+	} catch {}
+	return { type: "mr-found", prNumber };
+}
+
 export async function mergeBranchOrPr(
 	cwd: string | null,
 	p: GitMergeParams,
@@ -971,73 +1006,46 @@ export async function mergeBranchOrPr(
 		);
 	}
 
-	let via: "gh" | "glab" | "local" = "local";
-	let prNumber: number | null = null;
-	let mergedRemote = false;
+	let state: MergeState = { step: "checked" };
+	if (!pr || !repos) state = mergeStep(state, { type: "no-pr" });
+	else if (pr.state === "open")
+		state = mergeStep(state, { type: "pr-open", prNumber: pr.number });
+	else if (pr.state === "closed")
+		state = mergeStep(state, { type: "pr-closed" });
+	else if (pr.state === "merged")
+		state = mergeStep(state, {
+			type: "pr-merged",
+			prNumber: pr.number,
+			hasHead: await prHasHead(dir, root, repos, pr),
+		});
+	else refuse("PR is a draft. Mark it ready for review before merging.");
+	if (state.step === "no-pr")
+		state = mergeStep(state, await findMergeRequest(dir, root, s.remote));
 
-	if (pr && (pr.state === "open" || pr.state === "draft")) {
-		if (pr.state === "draft")
-			refuse("PR is a draft. Mark it ready for review before merging.");
-		const args = ["pr", "merge", String(pr.number), `--${method}`];
+	const dropRemoteBranch = deleteBranch && !linked && !removeWorktree;
+	if (state.step === "merging" && state.via === "gh") {
+		const args = ["pr", "merge", String(state.prNumber), `--${method}`];
 		if (repos) args.push("--repo", repos.base);
-		if (deleteBranch && !linked && !removeWorktree)
-			args.push("--delete-branch");
+		if (dropRemoteBranch) args.push("--delete-branch");
 		const res = await runGh(dir, args, {
 			timeoutMs: GH_TIMEOUT_MS * 2,
 			root,
 		});
 		if (!res.ok) fail(res, "gh pr merge");
-		via = "gh";
-		prNumber = pr.number;
-		mergedRemote = true;
+		state = mergeStep(state, { type: "remote-merged" });
 		forgetPr(root);
-	} else if (
-		repos &&
-		pr?.state === "merged" &&
-		(await prHasHead(dir, root, repos, pr))
-	) {
-		// An earlier try merged the PR and then failed to clean up.
-		via = "gh";
-		prNumber = pr.number;
-		mergedRemote = true;
-	} else {
-		const rUrl = s.remote
-			? await runGit(dir, ["remote", "get-url", s.remote], {
-					mode: "read",
-					root,
-				})
-			: null;
-		if (rUrl?.ok && isGitLabRemoteUrl(rUrl.stdout)) {
-			const mrView = await runGlab(dir, ["mr", "view", "--output", "json"], {
-				mode: "read",
-				timeoutMs: GH_TIMEOUT_MS,
-				root,
-			});
-			if (mrView.ok) {
-				let mrIid: number | null = null;
-				try {
-					const parsed = JSON.parse(mrView.stdout) as { iid?: number };
-					if (typeof parsed.iid === "number") mrIid = parsed.iid;
-				} catch {}
-				const args = ["mr", "merge", "--yes"];
-				if (method === "squash") args.push("--squash");
-				else if (method === "rebase") args.push("--rebase");
-				if (deleteBranch && !linked && !removeWorktree)
-					args.push("--remove-source-branch");
-				const mrMerge = await runGlab(dir, args, {
-					timeoutMs: GH_TIMEOUT_MS * 2,
-					root,
-				});
-				if (!mrMerge.ok) fail(mrMerge, "glab mr merge");
-				via = "glab";
-				prNumber = mrIid;
-				mergedRemote = true;
-			}
-		}
-	}
-
-	let localSwitched = false;
-	if (!mergedRemote) {
+	} else if (state.step === "merging" && state.via === "glab") {
+		const args = ["mr", "merge", "--yes"];
+		if (method === "squash") args.push("--squash");
+		else if (method === "rebase") args.push("--rebase");
+		if (dropRemoteBranch) args.push("--remove-source-branch");
+		const res = await runGlab(dir, args, {
+			timeoutMs: GH_TIMEOUT_MS * 2,
+			root,
+		});
+		if (!res.ok) fail(res, "glab mr merge");
+		state = mergeStep(state, { type: "remote-merged" });
+	} else if (state.step === "merging") {
 		if (s.dirty > 0)
 			refuse("Commit or discard uncommitted changes before merging locally.");
 		const targetTree = linked && mainRoot ? mainRoot : root;
@@ -1072,7 +1080,7 @@ export async function mergeBranchOrPr(
 		};
 		const sw = await targetGit(["checkout", target], undefined);
 		if (!sw.ok) fail(sw, `checkout ${target}`);
-		if (targetTree === resolvedRoot) localSwitched = true;
+		const switched = targetTree === resolvedRoot;
 		const abortMerge = async (
 			res: Extract<GitResult, { ok: false }>,
 			abortArgs: string[],
@@ -1102,8 +1110,12 @@ export async function mergeBranchOrPr(
 			if (!mg.ok) await abortMerge(mg, ["merge", "--abort"], "merge");
 		}
 		// The main checkout belongs to someone else: leave it as it was.
-		if (!localSwitched) await goBack();
+		if (!switched) await goBack();
+		state = mergeStep(state, { type: "local-merged", switched });
 	}
+
+	if (state.step !== "merged") throw new Error("The branch is not merged.");
+	const localSwitched = state.via === "local" && state.switched;
 
 	let worktreeRemoved = false;
 	if (removeWorktree && linked && mainRoot) {
@@ -1140,10 +1152,10 @@ export async function mergeBranchOrPr(
 
 	forgetPr(root);
 	const parts = [
-		via === "gh"
-			? `Merged PR #${prNumber} (${method})`
-			: via === "glab"
-				? `Merged MR !${prNumber ?? ""} (${method})`
+		state.via === "gh"
+			? `Merged PR #${state.prNumber} (${method})`
+			: state.via === "glab"
+				? `Merged MR !${state.prNumber ?? ""} (${method})`
 				: `Merged ${branch} into ${target} (${method})`,
 	];
 	if (worktreeRemoved) parts.push("removed worktree");
@@ -1151,10 +1163,12 @@ export async function mergeBranchOrPr(
 	return {
 		ok: true,
 		method,
-		via,
+		via: state.via,
 		branch,
 		target,
-		...(prNumber !== null ? { prNumber } : {}),
+		...(state.via !== "local" && state.prNumber !== null
+			? { prNumber: state.prNumber }
+			: {}),
 		branchDeleted,
 		worktreeRemoved,
 		message: parts.join(" · "),
