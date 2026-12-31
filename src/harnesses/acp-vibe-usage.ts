@@ -27,6 +27,12 @@ function counters(
 		: { input: i, output: o, cached: c, total: t };
 }
 
+const same = (a: Counters, b: Counters) =>
+	a.total === b.total &&
+	a.input === b.input &&
+	a.output === b.output &&
+	a.cached === b.cached;
+
 function reconcileSteeredStats(
 	value: unknown,
 	before: Counters,
@@ -61,11 +67,7 @@ function reconcileSteeredStats(
 			return false;
 		previous = { input: i, output: o, cached: c, total: i + o };
 	}
-	return (
-		after.input === previous.input &&
-		after.output === previous.output &&
-		after.cached === previous.cached
-	);
+	return same(after, previous);
 }
 
 interface Flight {
@@ -149,13 +151,7 @@ export class VibeAcpUsage {
 			return null;
 		const { before, update, userId } = flight;
 		if (!before || !update || !userId || stopReason !== "end_turn") return null;
-		if (
-			after.total !== update.counts.total ||
-			after.input !== update.counts.input ||
-			after.output !== update.counts.output ||
-			after.cached !== update.counts.cached
-		)
-			return null;
+		if (!same(after, update.counts)) return null;
 		const total = after.total - before.total;
 		const cached = after.cached - before.cached;
 		const uncached = after.input - before.input - cached;

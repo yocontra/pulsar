@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import { readFrames, writeFrame } from "../rpc.ts";
 import type { Priority } from "../types.ts";
+import { shQuote } from "../util.ts";
 import {
 	KAP_READ_CURSOR,
 	KAP_STAGED,
@@ -62,7 +63,6 @@ interface Ticket {
 	attempts: Map<string, ActorCommand>;
 }
 const nonce = () => randomBytes(16).toString("hex");
-const quote = (arg: string) => `'${arg.replaceAll("'", "'\\''")}'`;
 const safeWord = /^[a-zA-Z0-9._+@:/-]+$/;
 function validBody(body: unknown): body is string {
 	return (
@@ -113,7 +113,7 @@ function commandMatches(
 		});
 	}
 	const words = (value: string) =>
-		safeWord.test(value) ? [value, quote(value)] : [quote(value)];
+		safeWord.test(value) ? [value, shQuote(value)] : [shQuote(value)];
 	return words(recipient).some((a) =>
 		words(body).some((b) =>
 			prefixes.some((prefix) => command === `pulsar ${prefix} ${a} ${b}`),

@@ -1,6 +1,6 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { configDir } from "../harnesses/claude-ident.ts";
+import { codexHome } from "../harnesses/codex-rpc.ts";
 import { piAgentDir } from "../harnesses/pi-paths.ts";
 import { type Providers, readProviders } from "./local.ts";
 import type { UsageHarness } from "./parse.ts";
@@ -30,8 +30,7 @@ export const usageSources: Record<UsageHarness, UsageSource> = {
 		session: stem,
 	},
 	codex: {
-		root: () =>
-			join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "sessions"),
+		root: () => join(codexHome(), "sessions"),
 		layout: "calendar",
 		children: "",
 		session: (name) =>

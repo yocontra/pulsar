@@ -6,7 +6,7 @@ import { jsonLines } from "../transcripts/summary.ts";
 import type { TranscriptSource } from "../transcripts/types.ts";
 import { BoundedMap, headAsync, statAsync, tailAsync } from "../util.ts";
 import { piAgentDir } from "./pi-paths.ts";
-import { TtlMissCache } from "./shared.ts";
+import { isFile, TtlMissCache } from "./shared.ts";
 import type { HarnessDriver, SessionRef } from "./types.ts";
 
 export function sessionFolderNames(cwd: string, home = homedir()): string[] {
@@ -125,6 +125,9 @@ async function cachedOpenFiles(
 	return alone ?? [];
 }
 
+const sessionsRoot = (dir: ".omp" | ".pi", home: string) =>
+	join(piAgentDir(dir === ".omp" ? "omp" : "pi", home), "sessions");
+
 function primarySessionFile(path: string, root: string) {
 	return path.endsWith(".jsonl") && dirname(dirname(path)) === root;
 }
@@ -135,10 +138,7 @@ export async function openSessionFile(
 	home = homedir(),
 	openFiles: OpenFiles = openFilesSource.fn,
 ): Promise<string | null> {
-	const root = join(
-		piAgentDir(dir === ".omp" ? "omp" : "pi", home),
-		"sessions",
-	);
+	const root = sessionsRoot(dir, home);
 	let file: string | null = null;
 	let newest = -1;
 	for (const path of await cachedOpenFiles(pid, openFiles)) {
@@ -163,20 +163,13 @@ export function hostSessionId(agent: SessionRef): string | null {
 
 const byId = new BoundedMap<string, string>(1000);
 
-async function isFile(path: string): Promise<boolean> {
-	return (await stat(path).catch(() => null))?.isFile() ?? false;
-}
-
 export async function piSessionFileById(
 	dir: ".omp" | ".pi",
 	cwd: string | null,
 	sessionId: string,
 	home = homedir(),
 ): Promise<string | null> {
-	const root = join(
-		piAgentDir(dir === ".omp" ? "omp" : "pi", home),
-		"sessions",
-	);
+	const root = sessionsRoot(dir, home);
 	const cached = byId.get(`${root}\0${sessionId}`);
 	if (cached && (await isFile(cached))) return cached;
 	const suffix = `_${sessionId}.jsonl`;
@@ -208,21 +201,13 @@ export async function piSessionFileById(
 	return found;
 }
 
-export async function piSessionFile(
+async function newestSessionFile(
 	dir: ".omp" | ".pi",
 	cwd: string | null,
-	sessionId: string | null = null,
-	home = homedir(),
+	home: string,
 ): Promise<string | null> {
-	if (sessionId) {
-		const file = await piSessionFileById(dir, cwd, sessionId, home);
-		if (file) return file;
-	}
 	if (!cwd) return null;
-	const root = join(
-		piAgentDir(dir === ".omp" ? "omp" : "pi", home),
-		"sessions",
-	);
+	const root = sessionsRoot(dir, home);
 	let newest: { file: string; t: number } | null = null;
 	for (const name of sessionFolderNames(cwd, home)) {
 		const folder = join(root, name);
@@ -386,7 +371,7 @@ export async function locatePiStyle(
 			if (file) return source(h, file);
 		}
 	}
-	const file = await piSessionFile(PI_STYLE[harness], agent.cwd, null, home);
+	const file = await newestSessionFile(PI_STYLE[harness], agent.cwd, home);
 	return file ? source(harness, file, true) : null;
 }
 

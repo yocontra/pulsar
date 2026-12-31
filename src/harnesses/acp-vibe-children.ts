@@ -43,18 +43,14 @@ export function applyVibeChild(
 		else if (status === "idle" || status === "archived" || status === "failed")
 			state = { state: "idle" };
 		else return true;
-		children.update(
-			root,
-			{
-				sessionUpdate: "subagent_update",
-				sessionId: id,
-				...(title
-					? { title }
-					: !children.announced(id) && { title: "Vibe child" }),
-				state,
-			},
-			() => {},
-		);
+		children.update(root, {
+			sessionUpdate: "subagent_update",
+			sessionId: id,
+			...(title
+				? { title }
+				: !children.announced(id) && { title: "Vibe child" }),
+			state,
+		});
 
 		children.setParentMessagePath(
 			id,

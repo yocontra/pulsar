@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import { sha256hex } from "../canonical.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { acpContentText, acpMessageChunk } from "./acp-content.ts";
@@ -63,7 +63,7 @@ export class AcpCompactions {
 		session: string,
 		update: CompactionUpdate,
 	): Omit<TranscriptEvent, "ts"> | null {
-		const id = `acp:compaction:${createHash("sha256").update(update.compactionId).digest("hex")}`;
+		const id = `acp:compaction:${sha256hex(update.compactionId)}`;
 		const key = JSON.stringify([session, id]);
 		const previous = this.states.get(key);
 		const state = {

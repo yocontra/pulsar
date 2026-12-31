@@ -5,8 +5,8 @@ import type {
 } from "@agentclientprotocol/sdk";
 import { validAcpModeId } from "./acp-controls.ts";
 import type { KimiKapClient } from "./kimi-kap-client.ts";
-import { kimiKapTasks, kimiKapUsage } from "./kimi-kap-reports.ts";
-import { KIMI_SESSION } from "./kimi-state.ts";
+import { kimiText } from "./kimi-kap-questions.ts";
+import { kimiKapTasks, kimiKapUsage, sessionPath } from "./kimi-kap-reports.ts";
 
 const MODES = [
 	{ value: "default", name: "Default", description: "Manual approvals." },
@@ -64,9 +64,11 @@ export type KimiKapCommand =
 	| { kind: "output"; text: string }
 	| { kind: "skill"; skill: { name: string; args?: string } };
 
-function rootPath(rootId: string) {
-	if (!KIMI_SESSION.test(rootId)) throw new Error("Invalid Kimi session ID");
-	return `/api/v1/sessions/${rootId}`;
+const output = (text: string): KimiKapCommand => ({ kind: "output", text });
+
+function requireIdle(profile: Profile) {
+	if (profile.status !== "idle" || profile.compacting !== false)
+		throw new Error("Wait until the Kimi session is idle");
 }
 
 function mode(agent: Profile) {
@@ -83,15 +85,6 @@ function title(id: string) {
 
 function validChoice(id: unknown): id is string {
 	return validAcpModeId(id) && id.trim() === id && !/\s/.test(id);
-}
-
-function clean(value: unknown, max: number): string {
-	return typeof value === "string"
-		? value
-				.replace(/[\p{Cc}\p{Cf}]/gu, " ")
-				.trim()
-				.slice(0, max)
-		: "";
 }
 
 function asConfig(
@@ -182,7 +175,7 @@ export class KimiKapControls {
 				ambiguous.add(id);
 				continue;
 			}
-			const display = clean(model.display_name, 100);
+			const display = kimiText(model.display_name, 100);
 			result.set(id, {
 				id,
 				label: display && display !== id ? `${id} (${display})` : id,
@@ -211,7 +204,7 @@ export class KimiKapControls {
 				continue;
 			const command = {
 				name: `skill:${name}`,
-				description: clean(row.description, 300) || `Run ${name}.`,
+				description: kimiText(row.description, 300) || `Run ${name}.`,
 				input: { hint: "[arguments]" },
 			};
 			if (!named.has(name)) named.set(name, { name, command });
@@ -220,7 +213,7 @@ export class KimiKapControls {
 	}
 
 	async catalog(rootId: string, agentId: string) {
-		const path = rootPath(rootId);
+		const path = sessionPath(rootId);
 		if (agentId !== "main")
 			return { configOptions: [], availableCommands: REPORTS };
 		const [profile, models, skills] = await Promise.all([
@@ -235,7 +228,7 @@ export class KimiKapControls {
 	}
 
 	async set(rootId: string, agentId: string, configId: string, value: string) {
-		const path = rootPath(rootId);
+		const path = sessionPath(rootId);
 		if (agentId !== "main")
 			throw new Error("Kimi child settings are unavailable");
 		if (configId === "permission_mode")
@@ -247,8 +240,7 @@ export class KimiKapControls {
 				return [];
 			}),
 		]);
-		if (profile.status !== "idle" || profile.compacting !== false)
-			throw new Error("Wait until the Kimi session is idle");
+		requireIdle(profile);
 		const choice = options(profile, models).find(
 			(option) => option.id === configId,
 		);
@@ -291,14 +283,11 @@ export class KimiKapControls {
 		);
 		if (!m?.[1]) return null;
 		const [, name, args] = m;
-		const path = rootPath(rootId);
+		const path = sessionPath(rootId);
 		if (name === "usage" || name === "tasks") {
 			if (args) throw new Error(`Use /${name} without arguments`);
 			const report = name === "usage" ? kimiKapUsage : kimiKapTasks;
-			return {
-				kind: "output",
-				text: await report(this.client, rootId, agentId),
-			};
+			return output(await report(this.client, rootId, agentId));
 		}
 		if (agentId !== "main") {
 			if (
@@ -321,31 +310,28 @@ export class KimiKapControls {
 			const values = choice.options.flatMap((option) =>
 				"value" in option ? [option.value] : [],
 			);
-			return {
-				kind: "output",
-				text: `Current: ${choice.currentValue}\nAvailable: ${values.join(", ")}`,
-			};
+			return output(
+				`Current: ${choice.currentValue}\nAvailable: ${values.join(", ")}`,
+			);
 		}
+		if (args && COMMANDS.some((command) => command.name === name))
+			throw new Error(`Use /${name} without arguments`);
 		switch (name) {
 			case "status": {
-				if (args) throw new Error("Use /status without arguments");
 				const profile = await this.profile(path);
-				return {
-					kind: "output",
-					text: [
-						`Status: ${clean(profile.status, 60) || "Unavailable"}`,
-						`Model: ${clean(profile.model, 128) || "Unavailable"}`,
+				return output(
+					[
+						`Status: ${kimiText(profile.status, 60) || "Unavailable"}`,
+						`Model: ${kimiText(profile.model, 128) || "Unavailable"}`,
 						`Mode: ${mode(profile) ?? "Unavailable"}`,
-						`Reasoning effort: ${clean(profile.thinking, 128) || "Unavailable"}`,
+						`Reasoning effort: ${kimiText(profile.thinking, 128) || "Unavailable"}`,
 					].join("\n"),
-				};
+				);
 			}
 			case "help": {
-				if (args) throw new Error("Use /help without arguments");
 				const catalog = await this.catalog(rootId, agentId);
-				return {
-					kind: "output",
-					text: [
+				return output(
+					[
 						...catalog.availableCommands.map(
 							(entry) => `/${entry.name} — ${entry.description}`,
 						),
@@ -358,10 +344,9 @@ export class KimiKapControls {
 					]
 						.join("\n")
 						.slice(0, 16384),
-				};
+				);
 			}
 			case "mcp": {
-				if (args) throw new Error("Use /mcp without arguments");
 				const reply = await this.client.request<unknown[]>(
 					"GET",
 					"/api/v1/mcp/servers",
@@ -371,23 +356,15 @@ export class KimiKapControls {
 					.flatMap((value) => {
 						if (!value || typeof value !== "object") return [];
 						const server = value as Record<string, unknown>;
-						return clean(server.name ?? server.id, 128) || [];
+						return kimiText(server.name ?? server.id, 128) || [];
 					});
-				return {
-					kind: "output",
-					text: names.length ? names.join("\n") : "No MCP servers.",
-				};
+				return output(names.length ? names.join("\n") : "No MCP servers.");
 			}
 			case "compact": {
-				if (args) throw new Error("Use /compact without arguments");
 				const profile = await this.profile(path);
-				if (profile.status !== "idle" || profile.compacting !== false)
-					throw new Error("Wait until the Kimi session is idle");
+				requireIdle(profile);
 				await this.client.request("POST", `${path}:compact`, {});
-				return {
-					kind: "output",
-					text: "Kimi accepted the request to compact this session.",
-				};
+				return output("Kimi accepted the request to compact this session.");
 			}
 		}
 		const key = name.startsWith("skill:") ? name.slice(6) : name;

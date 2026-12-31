@@ -31,7 +31,7 @@ type Turn = {
 };
 type Page = { turns?: Turn[]; has_more?: boolean };
 
-function sessionPath(id: string) {
+export function sessionPath(id: string) {
 	if (!KIMI_SESSION.test(id)) throw new Error("Invalid Kimi session ID");
 	return `/api/v1/sessions/${id}`;
 }

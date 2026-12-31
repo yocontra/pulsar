@@ -404,12 +404,6 @@ export function antigravityElicitationQuestions(
 						if (mapped !== undefined) content[q.id] = mapped;
 						else if (raw.length > 0) content[otherId] = raw;
 					}
-					if (
-						mandatory.has(q.id) &&
-						!Object.hasOwn(content, q.id) &&
-						!Object.hasOwn(content, otherId)
-					)
-						return;
 				} else {
 					const selected: string[] = [];
 					const extra: string[] = [];
@@ -423,13 +417,13 @@ export function antigravityElicitationQuestions(
 					}
 					if (selected.length > 0) content[q.id] = selected;
 					if (extra.length > 0) content[otherId] = extra.join("\n");
-					if (
-						mandatory.has(q.id) &&
-						!Object.hasOwn(content, q.id) &&
-						!Object.hasOwn(content, otherId)
-					)
-						return;
 				}
+				if (
+					mandatory.has(q.id) &&
+					!Object.hasOwn(content, q.id) &&
+					!Object.hasOwn(content, otherId)
+				)
+					return;
 				if (mandatory.has(otherId) && !Object.hasOwn(content, otherId)) return;
 			}
 			return content;

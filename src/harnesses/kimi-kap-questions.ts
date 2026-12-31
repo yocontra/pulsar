@@ -2,6 +2,7 @@ import type {
 	AgentContext,
 	ElicitationPropertySchema,
 } from "@agentclientprotocol/sdk";
+import { obj } from "../util.ts";
 import type { KapInteraction } from "./kimi-kap-session.ts";
 
 type QuestionAnswer =
@@ -13,11 +14,8 @@ type QuestionAnswer =
 
 const dismissed = { dismissed: true } as const;
 const ID = /^[\w.-]{1,120}$/;
-const record = (v: unknown): Record<string, unknown> | null =>
-	v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: null;
-function text(v: unknown, limit: number) {
+
+export function kimiText(v: unknown, limit: number) {
 	return typeof v === "string"
 		? v
 				.replace(/[\p{Cc}\p{Cf}]/gu, " ")
@@ -45,9 +43,9 @@ export async function kimiKapQuestion(
 		{ choice: string; other?: string; multiple: boolean; options: Set<string> }
 	>();
 	for (const [i, value] of request.questions.entries()) {
-		const q = record(value);
+		const q = obj(value);
 		const id = q?.id;
-		const question = text(q?.question, 700);
+		const question = kimiText(q?.question, 700);
 		if (
 			!q ||
 			typeof id !== "string" ||
@@ -65,8 +63,8 @@ export async function kimiKapQuestion(
 		const labels = new Set<string>();
 		const choices: { const: string; title: string }[] = [];
 		for (const raw of q.options) {
-			const o = record(raw);
-			const label = text(o?.label, 120);
+			const o = obj(raw);
+			const label = kimiText(o?.label, 120);
 			if (
 				typeof o?.id !== "string" ||
 				!ID.test(o.id) ||
@@ -77,13 +75,13 @@ export async function kimiKapQuestion(
 				return dismissed;
 			options.add(o.id);
 			labels.add(label);
-			const detail = text(o.description, 70);
+			const detail = kimiText(o.description, 70);
 			choices.push({
 				const: o.id,
 				title: detail ? `${label} — ${detail}` : label,
 			});
 		}
-		const body = text(q.body, 250);
+		const body = kimiText(q.body, 250);
 		const description = [
 			question,
 			body,
@@ -104,8 +102,8 @@ export async function kimiKapQuestion(
 			: { type: "string", description, oneOf: choices };
 		const other = q.allow_other === true ? `other_${i}` : undefined;
 		if (other) {
-			const heading = text(q.other_label, 100) || "Other";
-			const detail = text(q.other_description, 130);
+			const heading = kimiText(q.other_label, 100) || "Other";
+			const detail = kimiText(q.other_description, 130);
 			properties[other] = {
 				type: "string",
 				description: `${heading} for ${question}${detail ? ` — ${detail}` : ""}`,
@@ -127,7 +125,7 @@ export async function kimiKapQuestion(
 			{ cancellationSignal: signal, stopWaitingOnCancel: true },
 		);
 		if (signal.aborted || result.action !== "accept") return dismissed;
-		const content = record(result.content);
+		const content = obj(result.content);
 		if (!content) return dismissed;
 		const answers = new Map<string, QuestionAnswer>();
 		for (const [id, q] of questions) {

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { closeSync } from "node:fs";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ import {
 	type SessionUpdate,
 	type Stream,
 } from "@agentclientprotocol/sdk";
+import { sha256hex } from "../canonical.ts";
 import { DaemonClient } from "../client.ts";
 import { gitInfoAsync } from "../git.ts";
 import type { InterruptResult } from "../http/wire.ts";
@@ -1656,18 +1657,15 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 	private runtimeMeta() {
 		const commands = this.commands.list(this.controls.catalog());
 		const entries = [...commands.values()];
-		const digest = createHash("sha256")
-			.update(
-				JSON.stringify([
-					entries.map(({ entry }) => entry),
-					this.controls.selection?.current,
-					this.controls.current("collaboration"),
-					this.controls.permissionPolicy,
-					this.controls.modeChoices(),
-				]),
-			)
-			.digest("hex")
-			.slice(0, 16);
+		const digest = sha256hex(
+			JSON.stringify([
+				entries.map(({ entry }) => entry),
+				this.controls.selection?.current,
+				this.controls.current("collaboration"),
+				this.controls.permissionPolicy,
+				this.controls.modeChoices(),
+			]),
+		).slice(0, 16);
 		const steer =
 			this.steeringProtocol ||
 			this.antigravityPromptSteering ||
@@ -1919,15 +1917,11 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 				const p = path[i - 1]!;
 				const id = path[i]!;
 				if (!this.children.announced(id))
-					this.children.update(
-						p,
-						{
-							sessionUpdate: "subagent_update",
-							sessionId: id,
-							title: "Kilo task",
-						},
-						() => {},
-					);
+					this.children.update(p, {
+						sessionUpdate: "subagent_update",
+						sessionId: id,
+						title: "Kilo task",
+					});
 				if (!this.children.ownedBy(id, p)) return fail;
 			}
 			if (path.length > 1) await this.children.flush();
@@ -2441,7 +2435,6 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		const done = await runKapSession(
 			opts,
 			binary,
-			cwd,
 			env,
 			idDir,
 			(kap) => new Bridge(opts, identityPath, undefined, undefined, kap),
@@ -2452,7 +2445,6 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		opts,
 		binary,
 		args,
-		cwd,
 		env,
 		idDir,
 		mcp,

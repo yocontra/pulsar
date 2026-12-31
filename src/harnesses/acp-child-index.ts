@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
+import { sha256hex } from "../canonical.ts";
 import type { Agent } from "../types.ts";
 import {
 	acpChildrenIndexPath,
@@ -10,8 +10,7 @@ import { MAX_CHILDREN } from "./shared.ts";
 import type { FoundSubagent, HarnessDriver } from "./types.ts";
 
 export { MAX_CHILDREN };
-export const hash = (value: string) =>
-	createHash("sha256").update(value).digest("hex");
+export const hash = sha256hex;
 export const validId = (id: string) =>
 	id.length > 0 && id.length <= 512 && !/\p{Cc}/u.test(id);
 export const indexFile = (harness: string, rootId: string) =>

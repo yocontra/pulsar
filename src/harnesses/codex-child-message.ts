@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256hex } from "../canonical.ts";
 import { CODEX_THREAD_ID } from "./codex-ident.ts";
 
 export function codexChildRecipient(
@@ -25,9 +25,7 @@ export function codexChildRecipient(
 	)
 		return;
 	const session = prefix + thread;
-	return createHash("sha256").update(session).digest("hex") === key
-		? thread
-		: undefined;
+	return sha256hex(session) === key ? thread : undefined;
 }
 
 export function codexParentMessage(recipient: string): string {

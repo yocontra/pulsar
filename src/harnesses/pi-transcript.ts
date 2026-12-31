@@ -298,22 +298,14 @@ export function parsePi(chunk: string, state: ParseState): TranscriptEvent[] {
 							text: p.text as string,
 						});
 					else if (p.type === "thinking")
-						out.push(
-							str(p.thinking)?.trim()
-								? {
-										...base,
-										role: "assistant",
-										kind: "thinking",
-										text: p.thinking as string,
-									}
-								: {
-										...base,
-										role: "assistant",
-										kind: "thinking",
-										subtype: "hidden",
-										text: "",
-									},
-						);
+						out.push({
+							...base,
+							role: "assistant",
+							kind: "thinking",
+							...(str(p.thinking)?.trim()
+								? { text: p.thinking as string }
+								: { subtype: "hidden", text: "" }),
+						});
 					else if (p.type === "toolCall" && str(p.id) && str(p.name)) {
 						const call = xdCall(state, p.name as string, p.arguments) ?? {
 							name: p.name as string,

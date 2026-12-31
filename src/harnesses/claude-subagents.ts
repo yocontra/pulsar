@@ -14,7 +14,7 @@ import {
 } from "../util.ts";
 import { configDir } from "./claude-ident.ts";
 import { parseClaude } from "./claude-transcript.ts";
-import { oneLine, subagentRow } from "./shared.ts";
+import { subagentRow, textTrimmed } from "./shared.ts";
 import type { FoundSubagent, SubagentTranscript } from "./types.ts";
 
 export function claudeSessionDir(
@@ -68,9 +68,6 @@ const cache = new BoundedMap<string, Cached>(CACHE_MAX);
 
 export const claudeSubagentReads = { bytes: 0 };
 
-const text = (v: unknown, max: number): string | null =>
-	typeof v === "string" ? oneLine(v).slice(0, max) || null : null;
-
 function readMeta(raw: string): Meta | null {
 	let m: Record<string, unknown>;
 	try {
@@ -80,7 +77,7 @@ function readMeta(raw: string): Meta | null {
 	} catch {
 		return null;
 	}
-	const parent = text(m.parentAgentId, 64);
+	const parent = textTrimmed(m.parentAgentId, 64);
 	const path = m.worktreePath ?? m.inheritedWorktreePath;
 	return {
 		cwd:
@@ -90,16 +87,16 @@ function readMeta(raw: string): Meta | null {
 			isAbsolute(path)
 				? path
 				: null,
-		model: text(m.model, 120),
-		agentType: text(m.agentType, 80),
-		description: text(m.description, 300),
-		name: text(m.name, 80),
-		toolUseId: text(m.toolUseId, 100),
+		model: textTrimmed(m.model, 120),
+		agentType: textTrimmed(m.agentType, 80),
+		description: textTrimmed(m.description, 300),
+		name: textTrimmed(m.name, 80),
+		toolUseId: textTrimmed(m.toolUseId, 100),
 		parentAgentId: parent && KEY.test(parent) ? parent : null,
 		finished: m.finished === true,
 		teammate: m.taskKind === "in_process_teammate",
 		teamName: (() => {
-			const t = text(m.teamName, 128);
+			const t = textTrimmed(m.teamName, 128);
 			return t && KEY_TEAM.test(t) ? t : null;
 		})(),
 		color: NOTICE_COLORS.find((c) => c === m.color) ?? null,
@@ -159,7 +156,7 @@ function assistantModel(
 				row.agentId === key &&
 				row.message?.role === "assistant"
 			) {
-				const model = text(row.message.model, 120);
+				const model = textTrimmed(row.message.model, 120);
 				if (model && !model.startsWith("<")) return model;
 			}
 		} catch {}
@@ -229,12 +226,12 @@ async function readTeam(name: string): Promise<Team | null> {
 	for (const m of Array.isArray(c.members) ? c.members : []) {
 		if (!m || typeof m !== "object") continue;
 		const r = m as Record<string, unknown>;
-		const n = text(r.name, 80);
+		const n = textTrimmed(r.name, 80);
 		if (n) members.set(n, Number.isFinite(r.joinedAt) ? Number(r.joinedAt) : 0);
 	}
 	const team = {
 		mtime: st.mtimeMs,
-		lead: text(c.leadSessionId, 128),
+		lead: textTrimmed(c.leadSessionId, 128),
 		members,
 	};
 	teams.set(file, team);

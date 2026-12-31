@@ -1,6 +1,7 @@
 import { scriptTools } from "./command.ts";
 import { toolKind } from "./describe.ts";
 import { applied } from "./edit-pieces.ts";
+import { obj } from "./shared.ts";
 import type { TranscriptEvent } from "./types.ts";
 
 export interface Touch {
@@ -37,12 +38,6 @@ const SHELL_TOOLS = new Set([
 	"exec",
 ]);
 
-function record(v: unknown): Record<string, unknown> | null {
-	return v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: null;
-}
-
 function str(v: unknown): string | undefined {
 	return typeof v === "string" && v ? v : undefined;
 }
@@ -63,7 +58,7 @@ function resolvePath(path: string, cwd: string | null): string {
 	return prefix + out.join("/");
 }
 
-export function patchFiles(patch: string): { path: string; verb: string }[] {
+function patchFiles(patch: string): { path: string; verb: string }[] {
 	const out: { path: string; verb: string }[] = [];
 	for (const raw of patch.split("\n")) {
 		// A leading space marks a context line, which can quote a header.
@@ -91,7 +86,7 @@ export function callTouches(
 		s.computed ? [] : callTouches(s.tool, s.input, cwd),
 	);
 	if (nested.length) return nested;
-	const args = record(input) ?? {};
+	const args = obj(input) ?? {};
 	const path =
 		str(args.file_path) ??
 		str(args.path) ??

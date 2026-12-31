@@ -61,6 +61,12 @@ export async function staleOpencodeOnPath(
 	return version && !apiCapable(version) ? { path, version } : null;
 }
 
+const executable = (path: string) =>
+	access(path, constants.X_OK).then(
+		() => true,
+		() => false,
+	);
+
 async function whichAsync(
 	name: string,
 	pathEnv = process.env.PATH ?? "",
@@ -68,13 +74,7 @@ async function whichAsync(
 	for (const dir of pathEnv.split(delimiter)) {
 		if (!dir) continue;
 		const p = join(dir, name);
-		if (
-			await access(p, constants.X_OK).then(
-				() => true,
-				() => false,
-			)
-		)
-			return p;
+		if (await executable(p)) return p;
 	}
 	return null;
 }
@@ -87,13 +87,7 @@ export async function opencodeBin(
 	if (own) return own;
 	if (apiCapable(await opencodeVersion("opencode"))) return "opencode";
 	const home = OPENCODE_HOME_BIN();
-	if (
-		await access(home, constants.X_OK).then(
-			() => true,
-			() => false,
-		)
-	)
-		return home;
+	if (await executable(home)) return home;
 	return "opencode";
 }
 

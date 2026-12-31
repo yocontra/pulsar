@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
 	closeSync,
 	fstatSync,
@@ -25,6 +25,7 @@ import type {
 	Stream,
 } from "@agentclientprotocol/sdk";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
+import { sha256hex } from "../canonical.ts";
 import { DaemonClient } from "../client.ts";
 import type { LaunchSettings } from "../http/wire.ts";
 import { ensureDir, stateDir } from "../paths.ts";
@@ -611,7 +612,6 @@ async function prepareStdioTransport(
 	opts: AcpBridgeOptions,
 	binary: string,
 	args: string[],
-	cwd: string,
 	env: NodeJS.ProcessEnv,
 	idDir: string,
 	mcp: McpServerStdio,
@@ -637,7 +637,7 @@ async function prepareStdioTransport(
 	} else if (opts.harness === "codewhale") {
 		env.CODEWHALE_MCP_CONFIG = await codewhaleMcpConfig(
 			binary,
-			cwd,
+			opts.cwd,
 			env,
 			idDir,
 			mcp,
@@ -647,10 +647,7 @@ async function prepareStdioTransport(
 		opts.harness === "deepagents-code" &&
 		!args.some((a) => a === "--no-mcp" || a.split("=")[0] === "--mcp-config")
 	) {
-		const id = createHash("sha256")
-			.update(resolve(stateDir()))
-			.digest("hex")
-			.slice(0, 12);
+		const id = sha256hex(resolve(stateDir())).slice(0, 12);
 		const path = join(idDir, "mcp.json");
 		const cfg = {
 			mcpServers: {
@@ -696,7 +693,6 @@ export interface BridgeHost {
 export async function runKapSession(
 	opts: AcpBridgeOptions,
 	binary: string,
-	cwd: string,
 	env: NodeJS.ProcessEnv,
 	idDir: string,
 	makeBridge: (kap: KimiKapAgent) => BridgeHost,
@@ -719,11 +715,11 @@ export async function runKapSession(
 		const hostPath = await kimiKapPath(idDir, env.PATH);
 		client = await KimiKapClient.start(
 			binary,
-			cwd,
+			opts.cwd,
 			{ ...env, PATH: hostPath, [ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL },
 			ctrl.signal,
 		);
-		kap = new KimiKapAgent(client, cwd, markKimiKapOwner);
+		kap = new KimiKapAgent(client, opts.cwd, markKimiKapOwner);
 		bridge = makeBridge(kap);
 		const [b, k, c] = [bridge, kap, client];
 		await runLifecycle(
@@ -769,7 +765,6 @@ export async function runStdioSession(
 	opts: AcpBridgeOptions,
 	binary: string,
 	args: string[],
-	cwd: string,
 	env: NodeJS.ProcessEnv,
 	idDir: string,
 	mcp: McpServerStdio,
@@ -782,24 +777,18 @@ export async function runStdioSession(
 	}) => BridgeHost,
 ) {
 	const { mcpServers, qwenScopes, scopedKilo, kiloEvents, piSteering } =
-		await prepareStdioTransport(
-			opts,
-			binary,
-			args,
-			cwd,
-			env,
-			idDir,
-			mcp,
-			toolKey,
-		);
+		await prepareStdioTransport(opts, binary, args, env, idDir, mcp, toolKey);
 	let cleanupOwned = false;
 	try {
 		const [prog, launchArgs] = (opts.harness === "mistral-vibe"
-			? await vibeSteeringCommand(binary, args, cwd, env.PATH ?? "")
+			? await vibeSteeringCommand(binary, args, opts.cwd, env.PATH ?? "")
 			: undefined) ?? [binary, args];
-		const run = await platformCommandAsync(prog, launchArgs, { env, cwd });
+		const run = await platformCommandAsync(prog, launchArgs, {
+			env,
+			cwd: opts.cwd,
+		});
 		const child = spawn(run.cmd, run.args, {
-			cwd,
+			cwd: opts.cwd,
 			env,
 			...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
 			stdio: ["pipe", "pipe", "inherit"],

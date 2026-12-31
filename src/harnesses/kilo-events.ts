@@ -129,21 +129,17 @@ export class KiloEvents {
 				child = path[i]!,
 				leaf = child === id;
 			if (!this.children.announced(child) || (leaf && (title || status))) {
-				this.children.update(
-					p,
-					{
-						sessionUpdate: "subagent_update",
-						sessionId: child,
-						...(leaf && title && { title }),
-						...(leaf && typeof info.cwd === "string" && { cwd: info.cwd }),
-						...(leaf &&
-							typeof status === "string" &&
-							status !== "created" && {
-								state: { state: status === "running" ? "running" : "idle" },
-							}),
-					},
-					() => {},
-				);
+				this.children.update(p, {
+					sessionUpdate: "subagent_update",
+					sessionId: child,
+					...(leaf && title && { title }),
+					...(leaf && typeof info.cwd === "string" && { cwd: info.cwd }),
+					...(leaf &&
+						typeof status === "string" &&
+						status !== "created" && {
+							state: { state: status === "running" ? "running" : "idle" },
+						}),
+				});
 			}
 			if (!this.children.ownedBy(child, p)) return;
 		}

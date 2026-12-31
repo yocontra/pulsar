@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sha256hex } from "../canonical.ts";
 import { ANTIGRAVITY_SESSION_ID } from "./antigravity-ident.ts";
 import {
 	codexChildRecipient,
@@ -29,9 +30,10 @@ function antigravityChildRecipient(
 		return recipient;
 }
 
-function harnessOf(parentId: string) {
-	return parentId.slice(parentId.lastIndexOf("/") + 1).split(":", 1)[0];
-}
+const localId = (parentId: string) =>
+	parentId.slice(parentId.lastIndexOf("/") + 1);
+
+const harnessOf = (parentId: string) => localId(parentId).split(":", 1)[0];
 
 export function parentMessageRecipient(
 	parentId: string,
@@ -44,51 +46,40 @@ export function parentMessageRecipient(
 		case "mistral-vibe":
 			return typeof recipient === "string" &&
 				VIBE_CHILD_ID.test(recipient) &&
-				createHash("sha256").update(recipient).digest("hex") === key
+				sha256hex(recipient) === key
 				? recipient
 				: undefined;
 		case "codex":
 			return codexChildRecipient(parentId, key, recipient);
 		case "goose":
-			if (
-				/^goose:\d{8}_\d{1,16}$/.test(
-					parentId.slice(parentId.lastIndexOf("/") + 1),
-				) &&
+			return /^goose:\d{8}_\d{1,16}$/.test(localId(parentId)) &&
 				typeof recipient === "string" &&
 				/^\d{8}_\d{1,16}$/.test(recipient) &&
-				key === createHash("sha256").update(recipient).digest("hex")
-			)
-				return recipient;
-			return undefined;
+				key === sha256hex(recipient)
+				? recipient
+				: undefined;
 		case "qwen":
-			if (
-				/^qwen:[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(
-					parentId.slice(parentId.lastIndexOf("/") + 1),
-				) &&
+			return /^qwen:[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(
+				localId(parentId),
+			) &&
 				typeof recipient === "string" &&
 				/^[\w.-]{1,180}$/.test(recipient) &&
-				key === createHash("sha256").update(recipient).digest("hex")
-			)
-				return recipient;
-			return undefined;
+				key === sha256hex(recipient)
+				? recipient
+				: undefined;
 		case "kimi":
-			if (
-				KIMI_SESSION.test(
-					parentId.slice(parentId.lastIndexOf("/") + 1).slice(5),
-				) &&
+			return KIMI_SESSION.test(localId(parentId).slice(5)) &&
 				typeof recipient === "string" &&
 				KIMI_CHILD.test(recipient) &&
 				key === recipient
-			)
-				return recipient;
-			return undefined;
+				? recipient
+				: undefined;
 		case "claude":
-			if (
-				typeof recipient === "string" &&
+			return typeof recipient === "string" &&
 				/^[a-f0-9]{17}$/.test(recipient) &&
-				key === createHash("sha256").update(recipient).digest("hex")
-			)
-				return recipient;
+				key === sha256hex(recipient)
+				? recipient
+				: undefined;
 	}
 }
 

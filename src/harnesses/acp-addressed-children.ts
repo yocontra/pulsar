@@ -52,20 +52,16 @@ export class AcpAddressedChildren {
 		this.nativeTranscript = nativeTranscript;
 	}
 	private state(parent: string, id: string, state: State, title?: string) {
-		this.children.update(
-			parent,
-			{
-				sessionUpdate: "subagent_update",
-				sessionId: id,
-				state: { state },
-				...(title && { title }),
-				capabilities:
-					this.sessions.get(id)?.active && !this.sessions.get(id)?.resident
-						? { cancel: {} }
-						: {},
-			},
-			() => {},
-		);
+		this.children.update(parent, {
+			sessionUpdate: "subagent_update",
+			sessionId: id,
+			state: { state },
+			...(title && { title }),
+			capabilities:
+				this.sessions.get(id)?.active && !this.sessions.get(id)?.resident
+					? { cancel: {} }
+					: {},
+		});
 	}
 	registerResident(parent: string, id: string, title: string) {
 		if (
@@ -160,7 +156,7 @@ export class AcpAddressedChildren {
 				"plan_removed",
 			].includes(update.sessionUpdate)
 		)
-			this.children.update(id, normalizeAcpToolMedia(update), () => {});
+			this.children.update(id, normalizeAcpToolMedia(update));
 	}
 	directUpdate(session: string, update: SessionUpdate) {
 		const child = this.sessions.get(session);
@@ -189,7 +185,7 @@ export class AcpAddressedChildren {
 			update.sessionUpdate === "config_option_update" ||
 			update.sessionUpdate === "session_info_update"
 		)
-			this.children.update(session, update, () => {});
+			this.children.update(session, update);
 		return true;
 	}
 	deliveryEcho(id: string, text: string) {

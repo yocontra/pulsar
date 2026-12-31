@@ -511,6 +511,7 @@ export function describePulsar(
 		verb,
 		...extra,
 	});
+	const v = (past: string, present: string) => (o.done ? past : present);
 	switch (tool) {
 		case "send":
 		case "ask": {
@@ -535,13 +536,7 @@ export function describePulsar(
 				else facts.push(...(r.summary ?? receiptSummary(r.receipts)));
 			}
 			const verb =
-				tool === "ask"
-					? o.done
-						? "Asked"
-						: "Asking"
-					: o.done
-						? "Sent to"
-						: "Sending to";
+				tool === "ask" ? v("Asked", "Asking") : v("Sent to", "Sending to");
 			return res(verb, { chips, ...(label && { label }), facts });
 		}
 		case "respond":
@@ -553,15 +548,11 @@ export function describePulsar(
 			const id = answeredId(input);
 			const verb =
 				s === "reply"
-					? o.done
-						? "Replied"
-						: "Replying"
+					? v("Replied", "Replying")
 					: s === "working"
 						? "Working on it"
 						: s === "done"
-							? o.done
-								? "Marked done"
-								: "Marking done"
+							? v("Marked done", "Marking done")
 							: s === "declined"
 								? a.retry === true
 									? "Declined (retry later)"
@@ -606,7 +597,7 @@ export function describePulsar(
 				if (!w.timedOut && o.ms !== undefined && o.ms >= 1000)
 					facts.push(spanText(o.ms));
 			}
-			return res(o.done ? "Waited for" : "Waiting for", {
+			return res(v("Waited for", "Waiting for"), {
 				chips,
 				...(text && { text }),
 				facts,
@@ -632,7 +623,7 @@ export function describePulsar(
 						: noun(r.total, "agent"),
 				];
 			}
-			return res(o.done ? "Looked up agents" : "Looking up agents", {
+			return res(v("Looked up agents", "Looking up agents"), {
 				...(text && { text }),
 				facts,
 			});
@@ -644,16 +635,10 @@ export function describePulsar(
 			const facts: string[] = [];
 			const chips: LineChip[] = [];
 			let verb = search
-				? o.done
-					? "Searched messages for"
-					: "Searching messages for"
+				? v("Searched messages for", "Searching messages for")
 				: thread
-					? o.done
-						? "Read thread"
-						: "Reading thread"
-					: o.done
-						? "Read inbox"
-						: "Reading inbox";
+					? v("Read thread", "Reading thread")
+					: v("Read inbox", "Reading inbox");
 			if (ran) {
 				const msgs = parseMessages(resultBody(out));
 				const header = /^(\d+) message\(s\):/.exec(out.trim());
@@ -683,9 +668,9 @@ export function describePulsar(
 		case "inspect_agent": {
 			const target = (str(a.target) || str(a.agent_id)).replace(/^agent:/, "");
 			const view = str(a.view) || (str(a.search) ? "search" : "summary");
-			return res(o.done ? "Inspected" : "Inspecting", {
+			return res(v("Inspected", "Inspecting"), {
 				chips: target ? [{ label: target, agent: target }] : [],
-				facts: view ? [view] : [],
+				facts: [view],
 			});
 		}
 		case "manage_agent": {
@@ -707,7 +692,7 @@ export function describePulsar(
 					c.tagsRemove.length ||
 					c.other.length);
 			if (!writes)
-				return res(o.done ? "Checked its identity" : "Checking its identity");
+				return res(v("Checked its identity", "Checking its identity"));
 			const chips = c.tagsAdd.map((t) => ({ label: t }));
 			if (c.activity !== undefined)
 				return res(c.activity ? "Set status:" : "Cleared its status", {

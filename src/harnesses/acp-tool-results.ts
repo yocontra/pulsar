@@ -1,6 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { SessionUpdate, ToolCallContent } from "@agentclientprotocol/sdk";
 import { createTwoFilesPatch, OMIT_HEADERS } from "diff";
+import { sha256hex } from "../canonical.ts";
 import { permitsFileEdit, toolPath } from "../transcripts/describe.ts";
 import { MAX_PENDING_CALLS } from "../transcripts/summary.ts";
 import type { RecordedEdit, TranscriptEvent } from "../transcripts/types.ts";
@@ -163,7 +164,7 @@ function readableContent(items: ToolCallContent[], limit: number): string {
 const scopedCallId = (raw: string) =>
 	raw.length <= 500 && !raw.startsWith("acp-hash:")
 		? raw
-		: `acp-hash:${createHash("sha256").update(raw).digest("hex")}`;
+		: `acp-hash:${sha256hex(raw)}`;
 
 export class AcpToolResults {
 	private readonly pending = new Map<string, ToolState>();
@@ -204,7 +205,7 @@ export class AcpToolResults {
 			permissionScope !== prior?.permissionScope;
 		const state: ToolState = (!fresh ? prior : undefined) ?? {
 			callEventId: child
-				? `acp:child-tool:${createHash("sha256").update(update.toolCallId).digest("hex")}`
+				? `acp:child-tool:${sha256hex(update.toolCallId)}`
 				: randomUUID(),
 			name: "",
 			title: "",
