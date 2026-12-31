@@ -9,7 +9,7 @@ import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { processStart } from "../src/processes.ts";
 import { MAX_RETIRED } from "../src/service/sessions.ts";
 import { MAX_CONNECTIONS } from "../src/transport/socket.ts";
-import { builtCli, childEnv } from "./helpers.ts";
+import { builtCli, childEnv, removeTemp } from "./helpers.ts";
 
 const node = execFileSync("node", ["-p", "process.execPath"], {
 	encoding: "utf8",
@@ -31,7 +31,7 @@ afterAll(async () => {
 					}),
 			),
 	);
-	for (const d of dirs) rmSync(d, { recursive: true, force: true });
+	for (const d of dirs) removeTemp(d);
 });
 
 async function daemon() {

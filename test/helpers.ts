@@ -29,7 +29,7 @@ export function restoreEnv(name: string, value: string | undefined) {
  * Windows keeps a folder busy until each child process has closed. The folder
  * is in the temporary directory, so one that stays busy is not a test failure.
  */
-function removeTemp(dir: string) {
+export function removeTemp(dir: string) {
 	try {
 		rmSync(dir, {
 			recursive: true,
