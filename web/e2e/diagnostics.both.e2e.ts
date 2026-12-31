@@ -130,3 +130,60 @@ test("client error note, peer timeout, problems-first copy, contrast, and 320px 
 		expect(await outside(page)).toBe(0);
 	}
 });
+
+test("filters do not hide a healthy fleet or call an unfinished check healthy", async ({
+	page,
+}) => {
+	let upgraded = false;
+	let checking = false;
+	await page.route(/\/api\/v1\/diagnostics(\/|\?|$)/, async (route) => {
+		const res = await route.fetch();
+		const text = (await res.text()).replace(
+			/"version":"(?:1\.9\.2|2\.0\.3)"/g,
+			upgraded ? '"version":"2.1.0"' : "$&",
+		);
+		await route.fulfill({ response: res, body: text });
+	});
+	await ready(page);
+	await open(page);
+	const v = view(page);
+	const skew = v.getByRole("note", { name: "Version skew" });
+	await skew.getByRole("button", { name: /^Show machines/ }).click();
+	await expect(v.locator(listed())).toHaveCount(2);
+	upgraded = true;
+	await v.getByTestId("diag-check-again").first().click();
+	await expect(skew).toHaveCount(0);
+	await expect(v.locator(listed())).toHaveCount(4);
+
+	await page.route(/\/api\/v1\/diagnostics\/mbp-a/, () => {});
+	await page.route(/\/api\/v1\/diagnostics$/, async (route) => {
+		const res = await route.fetch();
+		const all = await res.json();
+		const [studio, mbp] = ["studio", "mbp-a"].map((id) =>
+			all.machines.find((m: { machineId: string }) => m.machineId === id),
+		);
+		await route.fulfill({
+			response: res,
+			json: {
+				...all,
+				machines: [
+					studio,
+					...(checking
+						? [{ ...mbp, pending: true, report: null, version: null }]
+						: []),
+				],
+			},
+		});
+	});
+	const problems = v.getByRole("radio", { name: /Problems only/ });
+	await page.reload();
+	await problems.click();
+	await expect(v.getByText("No machine has a problem.")).toBeVisible();
+	checking = true;
+	await page.reload();
+	await problems.click();
+	await expect(
+		v.getByText("No problems found yet. Still checking 1 machine."),
+	).toBeVisible();
+	await expect(v.getByText("No machine has a problem.")).toHaveCount(0);
+});

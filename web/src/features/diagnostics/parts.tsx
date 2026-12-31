@@ -39,6 +39,7 @@ import {
 	uptime,
 } from "./model.ts";
 import "./diagnostics.css";
+import { plural } from "../../lib/format.ts";
 
 const LEVEL_LABEL: Record<DiagLevel, string> = {
 	ok: "Passed",
@@ -378,6 +379,7 @@ export function useMachineList(d: Diagnostics) {
 		older,
 		setOlder,
 		problems: d.machines.filter(hasProblem).length,
+		checking: d.machines.filter((m) => m.checking).length,
 		field: filter.field,
 		machines,
 		groups,
@@ -446,8 +448,14 @@ export function NoMatch({ l }: { l: MachineList }) {
 	const onlyProblems = l.shown === "problems" && !l.older && !l.field;
 	return (
 		<EmptyState
-			icon={<CircleCheckIcon />}
-			text={onlyProblems ? "No machine has a problem." : "No machine matches."}
+			icon={onlyProblems && l.checking ? undefined : <CircleCheckIcon />}
+			text={
+				!onlyProblems
+					? "No machine matches."
+					: l.checking
+						? `No problems found yet. Still checking ${plural(l.checking, "machine")}.`
+						: "No machine has a problem."
+			}
 			action={{ label: "Show all machines", onClick: l.reset }}
 		/>
 	);
