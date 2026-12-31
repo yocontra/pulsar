@@ -70,7 +70,7 @@ import { registerAuthPushRoutes } from "./routes/auth-push.ts";
 import { registerCollabRoutes } from "./routes/collab.ts";
 import { sensitiveRoutes } from "./routes/sensitive.ts";
 import { registerSharedTeamRoutes } from "./routes/shared-team.ts";
-import { negotiate, serveStatic } from "./static.ts";
+import { negotiate, type StaticRequestOptions, serveStatic } from "./static.ts";
 import { olderWebRootsReader, webBuildReader } from "./web-builds.ts";
 
 export type { FedHandler };
@@ -127,6 +127,16 @@ async function defaultWebRoot(): Promise<string | null> {
 	return null;
 }
 
+const PLUGIN_API_PATH = /^\/api\/plugins\/([a-z][a-z0-9-]{0,63})(?:\/|$)/;
+
+interface SseConn {
+	login: string;
+	name: string;
+	session: string | null;
+	streamId: string | null;
+	closed: boolean;
+}
+
 export class HttpTransport {
 	readonly app = new Hono<Env>();
 	readonly hub: EventHub;
@@ -147,16 +157,7 @@ export class HttpTransport {
 	private identities = new WeakMap<Socket, Promise<Identity | null>>();
 	private conns = new Set<Socket>();
 	private sessions = new Set<ServerHttp2Session>();
-	private sseByStream = new Map<
-		string,
-		{
-			login: string;
-			name: string;
-			session: string | null;
-			streamId: string | null;
-			closed: boolean;
-		}
-	>();
+	private sseByStream = new Map<string, SseConn>();
 
 	constructor(service: PulsarService, opts: HttpOptions) {
 		if (opts.hosts.length === 0) throw new Error("no address to bind");
@@ -429,9 +430,7 @@ export class HttpTransport {
 			getFed: () => this.plugins?.getFed() ?? this.fed,
 			pluginAllowTeam: (path) => {
 				if (!this.plugins) return false;
-				const apiMatch = /^\/api\/plugins\/([a-z][a-z0-9-]{0,63})(?:\/|$)/.exec(
-					path,
-				);
+				const apiMatch = PLUGIN_API_PATH.exec(path);
 				if (apiMatch) {
 					return (
 						this.plugins.getApi(apiMatch[1]!)?.contribution.allowTeam === true
@@ -447,9 +446,7 @@ export class HttpTransport {
 			},
 			pluginMaxBodyBytes: (path) => {
 				if (!this.plugins) return undefined;
-				const apiMatch = /^\/api\/plugins\/([a-z][a-z0-9-]{0,63})(?:\/|$)/.exec(
-					path,
-				);
+				const apiMatch = PLUGIN_API_PATH.exec(path);
 				if (!apiMatch) return undefined;
 				return this.plugins.getApi(apiMatch[1]!)?.contribution.maxBodyBytes;
 			},
@@ -837,11 +834,11 @@ export class HttpTransport {
 		api.get("/events", (c) => {
 			const me = who(c);
 			this.service.authorize(me, "subscribe");
-			const conn = {
+			const conn: SseConn = {
 				login: me.login,
 				name: me.name ?? me.login,
-				session: null as string | null,
-				streamId: null as string | null,
+				session: null,
+				streamId: null,
 				closed: false,
 			};
 			const cleanup = () => {
@@ -1258,13 +1255,7 @@ export class HttpTransport {
 
 	private trackSseStream(
 		source: ReadableStream<Uint8Array>,
-		conn: {
-			login: string;
-			name: string;
-			session: string | null;
-			streamId: string | null;
-			closed: boolean;
-		},
+		conn: SseConn,
 		cleanup: () => void,
 	): ReadableStream<Uint8Array> {
 		const decoder = new TextDecoder();
@@ -1354,21 +1345,10 @@ export class HttpTransport {
 		const ui = entry.contribution;
 		const previous =
 			ui.olderDirs && relPath.startsWith("/_app/") ? await ui.olderDirs() : [];
-		const r = await serveStatic(
-			ui.dir,
-			relPath,
-			{
-				acceptEncoding: c.req.header("accept-encoding"),
-				ifNoneMatch: c.req.header("if-none-match"),
-				accept: c.req.header("accept"),
-				range: c.req.header("range"),
-				spa: ui.spa ?? true,
-				immutablePrefixes: ui.immutablePrefixes,
-			},
-			previous,
-		);
-		if (r.body === null) return c.body(null, 304, r.headers);
-		return c.body(r.body, r.status as 200, r.headers);
+		return this.serveFile(c, ui.dir, relPath, previous, {
+			spa: ui.spa ?? true,
+			immutablePrefixes: ui.immutablePrefixes,
+		});
 	}
 
 	private async staticFile(c: Context<Env>) {
@@ -1385,16 +1365,32 @@ export class HttpTransport {
 		const app = await this.webApp;
 		if (!app) return c.text("the Pulsar app is not built on this node", 404);
 		const path = c.req.path;
-		const r = await serveStatic(
+		return this.serveFile(
+			c,
 			app.root,
+			path,
+			path.startsWith("/_app/") ? await app.olderRoots() : [],
+		);
+	}
+
+	private async serveFile(
+		c: Context<Env>,
+		root: string,
+		path: string,
+		previous: readonly string[],
+		opts?: StaticRequestOptions,
+	) {
+		const r = await serveStatic(
+			root,
 			path,
 			{
 				acceptEncoding: c.req.header("accept-encoding"),
 				ifNoneMatch: c.req.header("if-none-match"),
 				accept: c.req.header("accept"),
 				range: c.req.header("range"),
+				...opts,
 			},
-			path.startsWith("/_app/") ? await app.olderRoots() : [],
+			previous,
 		);
 		if (r.body === null) return c.body(null, 304, r.headers);
 		return c.body(r.body, r.status as 200, r.headers);
