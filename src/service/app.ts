@@ -853,14 +853,6 @@ export class AppApi {
 		return user;
 	}
 
-	sharingRole(
-		agent: Agent,
-		operator: string,
-		viewerLogin?: string,
-	): SharingRole | null {
-		return this.requireSharing().roleFor(agent, operator, viewerLogin);
-	}
-
 	setSharingDefaultRole(
 		p: Principal,
 		agent: Agent,

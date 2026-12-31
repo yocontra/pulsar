@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { parseAddress, roomAddr } from "../address.ts";
 import { agentAddr } from "../agent-addr.ts";
-import { type BlockSchemaLookup, validateMessageBlocks } from "../blocks.ts";
+import { validateMessageBlocks } from "../blocks.ts";
 import type {
 	InboxRoomSummary,
 	MessageProvenance,
@@ -103,15 +103,10 @@ const duplicate = (m: RoomMessageInfo, priority: Priority) => ({
 export class RoomService {
 	private readonly d: BusDeps;
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
-	private blockSchemaLookup?: BlockSchemaLookup;
 
 	constructor(d: BusDeps) {
 		this.d = d;
 		this.resolveSubagent = d.resolveSubagent ?? (async () => undefined);
-	}
-
-	setBlockSchemaLookup(fn: BlockSchemaLookup): void {
-		this.blockSchemaLookup = fn;
 	}
 
 	private isHuman = (agent: Agent) =>
@@ -493,10 +488,7 @@ export class RoomService {
 				return duplicate(existing, normalPriority(input.priority ?? "normal"));
 			}
 		}
-		const validatedBlocks = validateMessageBlocks(
-			rawBody,
-			this.blockSchemaLookup,
-		);
+		const validatedBlocks = validateMessageBlocks(rawBody);
 		if (validatedBlocks.errors.length > 0) {
 			const first = validatedBlocks.errors[0]!;
 			failActionable(
@@ -528,9 +520,7 @@ export class RoomService {
 		const body = hookRes.body;
 		const priority = hookRes.priority;
 		const { blocks } =
-			body === rawBody
-				? validatedBlocks
-				: validateMessageBlocks(body, this.blockSchemaLookup);
+			body === rawBody ? validatedBlocks : validateMessageBlocks(body);
 
 		let room = this.d.store.getRoom(slug);
 		let created = false;
