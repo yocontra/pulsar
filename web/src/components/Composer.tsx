@@ -385,6 +385,9 @@ function ComposerImpl({
 				: null;
 		if (line && commandAgent) return runSlash(line, true);
 		setRan(null);
+		// Retry of the message before must not run beside this one.
+		setError(null);
+		setFailed(null);
 		const files = draft.ready();
 		if (
 			viaParent &&
