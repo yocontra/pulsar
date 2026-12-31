@@ -199,8 +199,6 @@ export function LanesTab({
 		let cleanSlug = base;
 		for (let n = 2; lanes.some((l) => l.slug === cleanSlug); n++)
 			cleanSlug = `${base}-${n}`;
-		activeSlugRef.current = cleanSlug;
-		setActiveSlug(cleanSlug);
 		const created = await actLane(
 			{
 				action: "create",
@@ -218,6 +216,7 @@ export function LanesTab({
 					: undefined,
 		);
 		if (!created) return;
+		void selectLane(cleanSlug);
 		setLaneForm({ title: "", goal: "", room: group ?? "" });
 		setShowNewLane(false);
 	}
