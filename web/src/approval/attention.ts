@@ -45,7 +45,11 @@ export const answered = (state: Approval["state"]) =>
 	state === "allowed" || state === "denied" || state === "answered-locally";
 
 //@ verify
-//@ ensures \result !== undefined && \result.approval !== undefined ==> \result.approval.requestId !== excluding && \result.approval.state === "pending" && \result.approval.expiresAt > now
+//@ declare-type Asked { requestId: string; state: string; expiresAt: number; readOnly: boolean|undefined }
+//@ declare-type Candidate { kind: string; approval: Asked|undefined }
+//@ type items Candidate[]
+//@ type \result Candidate|undefined
+//@ ensures \result !== undefined && \result.approval !== undefined ==> \result.approval.requestId !== excluding && \result.approval.state === "pending" && \result.approval.expiresAt > now && \result.approval.readOnly !== true
 export function nextAttention(
 	items: AttentionItem[],
 	excluding: string,
