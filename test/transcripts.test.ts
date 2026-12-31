@@ -526,6 +526,38 @@ test("Codex shows delivered agent text as a peer and links the exact sending cal
 	expect(result("second")[0]?.relatedChildKey).toBe(thread);
 });
 
+test("prose about an exit code does not mark a shell call as failed", () => {
+	const state = newParseState({ atStart: true, cwd: "/work/demo" }),
+		base = { id: "x", ts: 1 } as Parameters<typeof callEvent>[1],
+		edits = [{ path: "a.ts", status: "modified" as const }],
+		result = (output: string, isError: boolean | undefined) => {
+			callEvent(state, base, "Bash", "c1", { command: "cat notes.md" });
+			const tool = resultEvents(state, base, "c1", output, isError, undefined, {
+				edits,
+			})[0]?.tool;
+			return [
+				tool?.summary?.split(" · ").at(-1),
+				tool?.detail?.exitCode,
+				!!tool?.detail?.edits,
+			];
+		};
+	expect([
+		result("# notes\nthe job failed with exit code 137", false),
+		result("the job failed with exit code 137\nExit code: 0", false),
+		result("Exit code 1\nis what it printed\nExit code: 0", false),
+		result("tests stopped\nthe last job had exit code 0", true),
+		result("boom\nExit code: 2", false),
+		result("the job failed with exit code 137", undefined),
+	]).toEqual([
+		["exit 0", undefined, true],
+		["exit 0", 0, true],
+		["exit 0", 0, true],
+		["failed", undefined, false],
+		["exit 2", 2, false],
+		["exit 137", 137, false],
+	]);
+});
+
 test("shell summaries read the exit code from the edge lines only", () => {
 	const state = newParseState({ atStart: true, cwd: "/work/demo" }),
 		base = { id: "x", ts: 1 } as Parameters<typeof callEvent>[1],
