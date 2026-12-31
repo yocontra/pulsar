@@ -43,17 +43,12 @@ test("provisional rekey preserves history and live conversation title/notices st
 		).toBeVisible();
 		const subject = page.locator(".session-conversation-title:visible");
 		const toasts = page.locator('.toast[role="status"], [data-sonner-toast]');
-		// The page can subscribe a moment after it shows the session.
-		await expect(async () => {
-			await mockRealtime(request, {
-				action: "session-title",
-				id: from,
-				title: "Provider subject for this chat",
-			});
-			await expect(subject).toHaveText("Provider subject for this chat", {
-				timeout: 1000,
-			});
-		}).toPass();
+		await mockRealtime(request, {
+			action: "session-title",
+			id: from,
+			title: "Provider subject for this chat",
+		});
+		await expect(subject).toHaveText("Provider subject for this chat");
 		await notice({
 			agentId: to,
 			title: "A different chat warning",
