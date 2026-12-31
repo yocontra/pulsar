@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2.12.1 - 2026-12-31
 
 ### Fixed
 
 - The file editor asks before it drops text that is not saved: when you open another file, go to another page, go back, change the split panes, or close the tab.
 - A merge that worked is no longer shown as failed when its worktree cannot be removed. Pulsar shows the merge as done, with a warning that says what is still there and why.
+
+### Changed
+
+- E2E tests and screenshot/performance scripts now run on `e2e` (`@e2e-dev/web` + `@e2e-dev/core`) instead of Playwright, with redundant E2E specs removed and server/unit test waits and assertions tightened.
 
 ## 2.12.0 - 2026-12-31
 
