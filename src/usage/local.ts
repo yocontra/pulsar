@@ -131,6 +131,7 @@ export function providersFromYaml(text: string): Providers {
 	let nameIndent = -1;
 	let current: { baseUrl: string | null; models: string[] } | null = null;
 	let keyIndent = -1;
+	let inModels = false;
 	for (const raw of text.split(/\r?\n/)) {
 		const line = raw.trim();
 		if (!line || line.startsWith("#")) continue;
@@ -152,13 +153,16 @@ export function providersFromYaml(text: string): Providers {
 		}
 		if (!current || indent < nameIndent) continue;
 		if (keyIndent < 0) keyIndent = indent;
-		if (indent === keyIndent) {
+		const id = /^(?:-\s+)?id:\s*(.+)$/.exec(line);
+		// YAML permits list items at the same indent as their key.
+		const item = /^-(\s|$)/.test(line);
+		if (indent === keyIndent && !item) {
+			inModels = /^models:/.test(line);
 			const b = /^baseUrl:\s*(.+)$/.exec(line);
 			if (b) current.baseUrl = unquote(b[1]!) || null;
 			continue;
 		}
-		const id = /^(?:-\s+)?id:\s*(.+)$/.exec(line);
-		if (id && indent > keyIndent) {
+		if (id && (indent > keyIndent || inModels)) {
 			const v = unquote(id[1]!);
 			if (v) current.models.push(v);
 		}

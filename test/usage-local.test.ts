@@ -103,6 +103,14 @@ test("isLocalUrl, isLocalProvider, config readers & tagged $0 pricing", () => {
 		).get("box")?.baseUrl,
 	).toBe("http://192.168.1.50:8080/v1");
 
+	const flat = providersFromYaml(
+		"providers:\n  box:\n    models:\n    - id: local/x\n      name: X\n    - name: Y\n      id: local/y\n    tags:\n    - id: not-a-model\n    baseUrl: http://localhost:1/v1\n",
+	);
+	expect(flat.get("box")).toEqual({
+		baseUrl: "http://localhost:1/v1",
+		models: ["local/x", "local/y"],
+	});
+
 	const dup = providersFromYaml(
 		OMP_YAML.replace("- id: shared-model", "- id: qwen3.8:27b"),
 	);
