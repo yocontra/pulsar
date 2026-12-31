@@ -110,6 +110,9 @@ export function Picker({
 		close();
 	};
 	const onKey = (e: React.KeyboardEvent) => {
+		// These keys belong to an input method. Safari sends its last Enter
+		// after the composition, with only the key code 229.
+		if (e.nativeEvent.isComposing || e.keyCode === 229) return;
 		if (e.key === "Escape") {
 			e.preventDefault();
 			e.stopPropagation();
