@@ -100,4 +100,29 @@ test.describe("a deploy under an open phone app", () => {
 			),
 		);
 	});
+
+	test("a failed background download does not reload the app", async ({
+		page,
+		errors,
+	}) => {
+		let lost = 0;
+		await page.route(
+			/\/_app\/(SettingsPage|NeedsPage|InboxSections|ListFilter|IdsPage|GroupedList|BlockTitle|Menu)\./,
+			async (route) => {
+				// Each answer at its own time, as from a slow network.
+				await new Promise((r) => setTimeout(r, 15 * lost++));
+				await route.fulfill({ status: 404, body: "" });
+			},
+		);
+		await page.goto("/");
+		await expect(page.getByTestId("open-usage")).toBeVisible();
+		const seen = await watch(page);
+		await expect.poll(() => lost).toBeGreaterThan(3);
+		await page.waitForTimeout(1500);
+		expect(seen).toEqual({ loads: 0, failed: false });
+		// A page that you open and that is gone still reloads it.
+		await page.getByTestId("tab-settings").click();
+		await expect.poll(() => seen.loads).toBe(1);
+		errors.length = 0;
+	});
 });
