@@ -22,6 +22,11 @@ import { OPENCODE_SESSION_ID } from "./harnesses/opencode-ident.ts";
 import { detectRegistration } from "./identity.ts";
 import { McpStdioServer } from "./mcp-server.ts";
 import {
+	nextSessionLink,
+	type SessionLink,
+	type SessionLinkEvent,
+} from "./mcp-session-state.ts";
+import {
 	PULSAR_TOOL_INSTRUCTIONS,
 	type PulsarToolSession,
 	registerPulsarTools,
@@ -75,8 +80,11 @@ export class Session implements PulsarToolSession {
 	unreadAt = 0;
 	private lastUsed = Date.now();
 	private inflight = 0;
+	private link: SessionLink = { at: "offline" };
+	private retryTimer?: ReturnType<typeof setTimeout>;
 	private connecting: Promise<void> | null = null;
-	private closed = false;
+	/** The answer to calls while the link is refused. */
+	private refusal: Error | null = null;
 
 	readonly registration: Registration;
 
@@ -100,20 +108,27 @@ export class Session implements PulsarToolSession {
 		this.client.onClose(() => {
 			this.me = null;
 			this.unread = null;
-			if (this.closed || this.refused) return;
-			let delay = 250;
-			const retry = () => {
-				this.ensure().catch((e) => {
-					if (e instanceof RpcError) {
-						debug(`reconnect stopped: ${e.code}: ${e.message}`);
-						return;
-					}
-					debug(`reconnect failed: ${(e as Error).message}`);
-					delay = Math.min(delay * 2, 10_000);
-					setTimeout(retry, delay).unref();
-				});
-			};
-			setTimeout(retry, delay).unref();
+			this.step({ type: "dropped" });
+		});
+	}
+
+	private step(event: SessionLinkEvent): boolean {
+		const next = nextSessionLink(this.link, event);
+		if (!next) return false;
+		this.link = next;
+		clearTimeout(this.retryTimer);
+		if (next.at === "waiting") {
+			this.retryTimer = setTimeout(() => this.retry(), next.delay);
+			this.retryTimer.unref();
+		}
+		return true;
+	}
+
+	private retry() {
+		this.ensure().catch((e) => {
+			if (e instanceof RpcError)
+				debug(`reconnect stopped: ${e.code}: ${e.message}`);
+			else debug(`reconnect failed: ${(e as Error).message}`);
 		});
 	}
 
@@ -130,6 +145,7 @@ export class Session implements PulsarToolSession {
 				},
 			);
 			this.me = r.agent;
+			this.step({ type: "greeted" });
 			this.unread = typeof r.unread === "number" ? r.unread : null;
 			this.unreadAt = Date.now();
 			const reg = this.registration;
@@ -158,24 +174,22 @@ export class Session implements PulsarToolSession {
 		}
 	}
 
-	private refused: { error: Error; until: number; delay: number } | null = null;
-
 	ensure(): Promise<void> {
-		if (this.closed)
+		if (this.link.at === "closed")
 			return Promise.reject(new RpcError("closed", "this session was closed"));
 		if (this.client.connected && this.me) return Promise.resolve();
-		const r = this.refused;
-		if (r && Date.now() < r.until) return Promise.reject(r.error);
-		this.connecting ??= (async () => {
+		if (this.connecting) return this.connecting;
+		if (!this.step({ type: "connect", now: Date.now() }))
+			return Promise.reject(this.refusal);
+		this.connecting = (async () => {
 			try {
 				if (!this.client.connected) await this.client.connect(true);
 				await this.hello();
-				this.refused = null;
 			} catch (e) {
 				if (e instanceof RpcError) {
-					const delay = Math.min((r?.delay ?? 500) * 2, 60_000);
-					this.refused = { error: e, until: Date.now() + delay, delay };
-				}
+					this.refusal = e;
+					this.step({ type: "refused", now: Date.now() });
+				} else this.step({ type: "failed" });
 				throw e;
 			} finally {
 				this.connecting = null;
@@ -274,7 +288,7 @@ export class Session implements PulsarToolSession {
 	}
 
 	close() {
-		this.closed = true;
+		this.step({ type: "close" });
 		this.client.close();
 	}
 }
