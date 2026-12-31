@@ -442,3 +442,41 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 		result: "not-running",
 	});
 });
+
+const historyOf = async (...items: unknown[]) => {
+	setHandler("thread/turns/list", () => ({
+		data: [{ startedAt: 1700000000, items }],
+	}));
+	return (await codexThreadHistory(childId, null, "/w")).events;
+};
+
+test("a Codex command that was denied or never started is shown as failed", async () => {
+	const command = (id: string, status: string, exitCode: number | null) => ({
+			type: "commandExecution",
+			id,
+			command: "rm x",
+			aggregatedOutput: id === "prose" ? "the job had exit code 0" : null,
+			exitCode,
+			status,
+		}),
+		events = await historyOf(
+			command("denied", "declined", null),
+			command("prose", "failed", null),
+			command("code", "failed", 2),
+			command("fine", "completed", 0),
+			command("unknown", "completed", null),
+		),
+		tool = (id: string) => events.find((e) => e.id === `${id}#output`)?.tool;
+	expect(
+		["denied", "prose", "code", "fine", "unknown"].map((id) => [
+			tool(id)?.isError,
+			tool(id)?.summary,
+		]),
+	).toEqual([
+		[true, "Ran `rm x` · failed"],
+		[true, "Ran `rm x` · failed"],
+		[true, "Ran `rm x` · exit 2"],
+		[false, "Ran `rm x` · exit 0"],
+		[undefined, "Ran `rm x`"],
+	]);
+});

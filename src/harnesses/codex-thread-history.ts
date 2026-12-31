@@ -48,6 +48,7 @@ function records(item: Record<string, unknown>, timestamp: number) {
 		type: "response_item",
 		payload: { id, ...payload },
 	});
+	const failed = item.status === "failed" || item.status === "declined";
 	const tool = (
 		name: string,
 		args: unknown,
@@ -69,10 +70,7 @@ function records(item: Record<string, unknown>, timestamp: number) {
 				type: "function_call_output",
 				call_id: id,
 				output:
-					typeof output === "string" &&
-					(item.status === "failed" ||
-						item.status === "declined" ||
-						item.success === false)
+					typeof output === "string" && (failed || item.success === false)
 						? { output, is_error: true }
 						: output,
 			}),
@@ -179,6 +177,8 @@ function records(item: Record<string, unknown>, timestamp: number) {
 				{
 					output: item.aggregatedOutput ?? "",
 					metadata: { exit_code: item.exitCode },
+					...(typeof item.exitCode !== "number" &&
+						failed && { is_error: true }),
 				},
 			);
 		default:
