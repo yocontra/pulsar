@@ -432,6 +432,44 @@ describe("ack, lease, done, nack & dead letters", () => {
 		]).toEqual([FAST.maxAttempts, true]);
 	});
 
+	test("failed retry pushes use up the attempts", async () => {
+		let up = true;
+		let failed = 0;
+		const { target } = await drv(
+			"broken-push",
+			() => [row("broken-push", { status: "idle" })],
+			{
+				deliver: async () => {
+					if (up) return { ok: true, via: "fixture" };
+					failed++;
+					return { ok: false, via: "fixture", detail: "offline" };
+				},
+			},
+		);
+		const a = await session("s-a");
+		const q = await ask(a, target, "do it");
+		up = false;
+		await svc().deliveries.nack(target, q.id, "busy", true);
+		expect(await q.waiting).toMatchObject({
+			event: "dead",
+			receipt: { detail: expect.stringContaining("offline") },
+		});
+		expect(failed).toBe(FAST.maxAttempts - 1);
+
+		up = true;
+		failed = 0;
+		const { message } = await send(a, target, "no answer needed", "urgent");
+		up = false;
+		await svc().deliveries.nack(target, message.id, "busy", true);
+		await until(() => failed === FAST.maxAttempts - 1);
+		await wait(FAST.backoffMs * 6);
+		expect(failed).toBe(FAST.maxAttempts - 1);
+		expect(await rcpt(a, message.id)).toMatchObject({
+			state: "queued",
+			detail: expect.stringContaining("waits in the inbox"),
+		});
+	});
+
 	test("ttl expiry, idempotency & daemon restart mid-flight", async () => {
 		const { a, b, q } = await pair("answer once", true);
 		const f1 = await reply(b, q.id, "42");
