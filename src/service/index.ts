@@ -2729,15 +2729,8 @@ export class PulsarService {
 					continue;
 				}
 			}
-			out.push({
-				pluginId: tool.pluginId,
-				name: tool.name,
-				title: tool.title,
-				description: tool.description,
-				inputSchema: tool.inputSchema,
-				access: tool.access,
-				...(tool.readOnly !== undefined ? { readOnly: tool.readOnly } : {}),
-			});
+			const { handler: _handler, ...info } = tool;
+			out.push(info);
 		}
 		return out;
 	}
