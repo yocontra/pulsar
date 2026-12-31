@@ -118,7 +118,7 @@ export default function InteractionCard({
 				busy={busy}
 				phase={phase}
 				pending={pending}
-				elsewhere={!outcome && elsewhere}
+				elsewhere={elsewhere}
 				machine={ap.machine}
 				error={error}
 				mobile={mobile}
