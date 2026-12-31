@@ -94,7 +94,7 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(lanes.complete("legacy", "agent:old", "ok").status).toBe("done");
 	});
 
-	test("blocked state, HITL link, unblock, reopen, and autoBlockIfEdited", () => {
+	test("blocked state, HITL link, unblock, and reopen", () => {
 		const now = 1_700_000_000_000;
 		const store = new Store(":memory:");
 		cleanups.push(() => store.close());

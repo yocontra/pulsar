@@ -347,11 +347,6 @@ export interface RemoteQueue {
 	wake(machineId: string): void;
 }
 
-/**
- * Aggregates multiple `PoolView` contributions (e.g. `mesh` + `ssh`) behind a
- * single `PoolView`, routing calls by `machineId` ownership or `<provider>:`
- * prefix while preserving single-pool behavior seamlessly.
- */
 interface PoolAnswers<T> {
 	answers: T[];
 	missing: string[];
@@ -396,6 +391,11 @@ function firstBy<T>(
 	return out;
 }
 
+/**
+ * Aggregates multiple `PoolView` contributions (e.g. `mesh` + `ssh`) behind a
+ * single `PoolView`, routing calls by `machineId` ownership or `<provider>:`
+ * prefix while preserving single-pool behavior seamlessly.
+ */
 export class CompositePool implements PoolView {
 	private readonly entries = new Map<string, PoolView>();
 	private readonly fallbackMachineId: string;
