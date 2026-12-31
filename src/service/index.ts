@@ -140,6 +140,7 @@ import { PoolMembers } from "./pool-members.ts";
 import { PrReviewOps } from "./pr-review.ts";
 import { UserPreferences } from "./preferences.ts";
 import { Presence } from "./presence.ts";
+import { continuePurges, resumePurges } from "./protect-session.ts";
 import { Push, type PushOptions } from "./push.ts";
 import { clean as cleanCopy, clip as clipCopy } from "./push-copy.ts";
 import { Queue } from "./queue.ts";
@@ -2073,6 +2074,7 @@ export class PulsarService {
 	start() {
 		this.store.recoverNativeHookReceipts();
 		this.approvals.expireStale();
+		resumePurges(this.store);
 		void this.hitl.sweepExpired();
 		for (const s of [
 			this.push,
@@ -2086,6 +2088,7 @@ export class PulsarService {
 		const jobs = this.jobs;
 		const add = (k: string, ms: number, fn: () => unknown, runNow = false) =>
 			jobs.every(k, ms, fn, runNow ? { runNow: true } : undefined);
+		add("purge-protected", 60_000, () => continuePurges(this), true);
 		add("native-hooks", 2_000, () => this.registry.refreshNativeHooks(), true);
 		if (this.scan) {
 			// A slow startup must not stretch the next presence or status check to a minute.

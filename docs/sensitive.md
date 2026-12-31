@@ -14,7 +14,7 @@ For a terminal-only session, run `pulsar acp kiro --sensitive` from the workspac
 
 Sensitive sessions stay outside the agent directory, shared feeds, search, notifications, automatic handoffs and workflows. Pulsar passes no MCP servers to the sensitive client. Providers can load their own settings and tools. Review those settings separately.
 
-For an eligible idle managed session, select **Make sensitive** in the header or phone menu. This ends the ordinary connection and reopens the conversation using provider history. The provider must support replay. Pulsar removes the local ACP archive and direct conversation records. This can lose history the provider cannot replay. Earlier messages, exports, backups, files on other devices and copies already read by another party cannot be recalled. For confidential work start sensitive from the first prompt.
+For an eligible idle managed session, select **Make sensitive** in the header or phone menu. This ends the ordinary connection and reopens the conversation using provider history. The provider must support replay. Pulsar removes the local ACP archive and direct conversation records. If the agent does not disconnect or the daemon stops, Pulsar continues the removal after a restart and until the agent process ends. This can lose history the provider cannot replay. Earlier messages, exports, backups, files on other devices and copies already read by another party cannot be recalled. For confidential work start sensitive from the first prompt.
 
 The folder option requires sensitive Kiro launches for that directory and its descendants on this machine. It does not stop existing processes. Apply the option separately to other checkouts.
 
