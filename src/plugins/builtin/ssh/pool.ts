@@ -152,10 +152,6 @@ export class SshPoolProvider implements PoolView {
 		return this.states.get(hostId);
 	}
 
-	listHostStates(): SshHostState[] {
-		return [...this.states.values()];
-	}
-
 	/** `probed` is the host as it was when the probe started. */
 	applyProbeResult(
 		hostId: string,

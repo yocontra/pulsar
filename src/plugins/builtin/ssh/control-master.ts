@@ -101,7 +101,6 @@ export interface SshArgsOptions {
 	readonly connectTimeoutSec?: number;
 	readonly controlPersistSec?: number;
 	readonly disablePty?: boolean;
-	readonly controlCommand?: "check" | "exit" | "stop";
 }
 
 function normalizeKeyName(key: string): string {
@@ -311,11 +310,6 @@ export function validateSshHostInput(
 	};
 }
 
-export interface StoredHostsFile {
-	readonly version: 1;
-	readonly hosts: SshHostConfig[];
-}
-
 export function parseStoredHosts(raw: unknown): SshHostConfig[] {
 	const list = Array.isArray(raw)
 		? raw
@@ -436,9 +430,6 @@ export function buildSshArgs(
 		// ssh splits an option value at spaces unless it is quoted.
 		const path = join(opts.controlDir, "%C");
 		args.push("-o", `ControlPath=${/\s/.test(path) ? `"${path}"` : path}`);
-	}
-	if (opts.controlCommand) {
-		args.push("-O", opts.controlCommand);
 	}
 	if (opts.disablePty) {
 		args.push("-T");
@@ -604,24 +595,6 @@ export async function probeSshHost(
 			...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
 			error: err instanceof Error ? err.message : String(err),
 		};
-	}
-}
-
-/** Close an existing ControlMaster socket cleanly. */
-export async function closeControlMaster(
-	runner: SshRunner,
-	host: SshHostConfig,
-	controlDir: string,
-): Promise<boolean> {
-	try {
-		const args = buildSshArgs(host, undefined, {
-			controlDir,
-			controlCommand: "exit",
-		});
-		const res = await runner.exec({ bin: "ssh", args, timeoutMs: 5_000 });
-		return res.code === 0;
-	} catch {
-		return false;
 	}
 }
 
