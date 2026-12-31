@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { sha256hex } from "../canonical.ts";
 import { fail } from "../rpc.ts";
+import { escapeHtml } from "../util.ts";
 import {
 	type CreateRemoteMcpTokenInput,
 	findByHash,
@@ -101,15 +102,6 @@ function isValidCimdClientId(raw: string): boolean {
 	} catch {
 		return false;
 	}
-}
-
-function escapeHtml(text: string): string {
-	return text
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;")
-		.replaceAll("'", "&#39;");
 }
 
 export function externalOrigin(

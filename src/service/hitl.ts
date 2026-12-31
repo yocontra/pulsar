@@ -12,7 +12,7 @@ import type {
 import { secretsDir } from "../paths.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
-import { writeFileAtomic } from "../util.ts";
+import { escapeHtml, writeFileAtomic } from "../util.ts";
 import { clampInt, defined } from "./util.ts";
 
 const MAX_VISUAL_BYTES = 128 * 1024;
@@ -22,6 +22,9 @@ const DEFAULT_SECRET_TTL = 300;
 const ENV_VAR_RE = /^[A-Z_][A-Z0-9_]*$/;
 
 const SECRET_FILE_RE = /^sec_(\d+)_[0-9a-f]+\.secret$/;
+
+const optText = (v: unknown, max: number) =>
+	(typeof v === "string" && v.trim().slice(0, max)) || undefined;
 
 export class HitlService {
 	private readonly store: Store;
@@ -43,10 +46,7 @@ export class HitlService {
 		if (!raw || typeof raw !== "object" || Array.isArray(raw))
 			fail("bad_request", "HITL payload must be an object.");
 		const p = raw as Record<string, unknown>;
-		const title =
-			typeof p.title === "string" && p.title.trim()
-				? p.title.trim().slice(0, 200)
-				: undefined;
+		const title = optText(p.title, 200);
 
 		if (p.kind === "choices") {
 			if (!Array.isArray(p.options) || p.options.length === 0)
@@ -72,10 +72,7 @@ export class HitlService {
 					id: id.slice(0, 80),
 					label: label.slice(0, 200),
 					...defined({
-						description:
-							typeof o.description === "string" && o.description.trim()
-								? o.description.trim().slice(0, 400)
-								: undefined,
+						description: optText(o.description, 400),
 						recommended: o.recommended === true ? true : undefined,
 					}),
 				};
@@ -137,10 +134,7 @@ export class HitlService {
 				ttlSec,
 				...defined({
 					title,
-					reason:
-						typeof p.reason === "string" && p.reason.trim()
-							? p.reason.trim().slice(0, 400)
-							: undefined,
+					reason: optText(p.reason, 400),
 					envVar,
 				}),
 			};
@@ -276,7 +270,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 	}
 
 	async releaseSecretToFile(
-		_secretName: string,
 		value: string,
 		ttlSec = DEFAULT_SECRET_TTL,
 	): Promise<{ path: string; expiresAt: number }> {
@@ -348,15 +341,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 		}
 		this.timers.clear();
 	}
-}
-
-function escapeHtml(s: string): string {
-	return s
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;")
-		.replaceAll("'", "&#39;");
 }
 
 function inlineMd(escaped: string): string {

@@ -775,7 +775,6 @@ export async function releaseHitlSecretFromApp(
 	await requireHitlAgent(service, hitlSender(service, principal), cur.id);
 	const ttlSec = cur.payload.ttlSec ?? 300;
 	const { path, expiresAt } = await service.hitl.releaseSecretToFile(
-		cur.payload.name,
 		value,
 		ttlSec,
 	);

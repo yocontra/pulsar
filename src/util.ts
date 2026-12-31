@@ -162,6 +162,15 @@ export class BoundedMap<K, V> extends Map<K, V> {
 	}
 }
 
+export function escapeHtml(text: string): string {
+	return text
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("'", "&#39;");
+}
+
 export function safeJsonParse<T = unknown>(raw: unknown): T | null {
 	return typeof raw === "string" && raw ? parseJsonSafe<T>(raw) : null;
 }

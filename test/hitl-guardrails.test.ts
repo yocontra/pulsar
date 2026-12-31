@@ -224,8 +224,8 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 				const service = () => new HitlService({ store, now: () => now });
 				const crashed = service();
 				cleanups.push(() => crashed.stop());
-				const short = await crashed.releaseSecretToFile("A", "one", 60);
-				const long = await crashed.releaseSecretToFile("B", "two", 300);
+				const short = await crashed.releaseSecretToFile("one", 60);
+				const long = await crashed.releaseSecretToFile("two", 300);
 				now += 299_900;
 				const restarted = service();
 				cleanups.push(() => restarted.stop());
