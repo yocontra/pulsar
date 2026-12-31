@@ -191,6 +191,9 @@ export class Registry {
 	closed = false;
 	machine: string;
 	onRelease: (agent: Agent) => void = () => {};
+	/** What an agent still waits for when the shown reason ends. */
+	pendingNeeds: (agentId: string) => Omit<NeedsYou, "since"> | null = () =>
+		null;
 	onGone?: (agent: Agent) => void;
 	onSessionClosed?: (agent: Agent) => void;
 	onBack?: (agent: Agent) => void;
@@ -477,6 +480,7 @@ export class Registry {
 	}
 
 	setNeedsYou(agentId: string, needs: Omit<NeedsYou, "since"> | null) {
+		needs ??= this.pendingNeeds(agentId);
 		if (!needs) return this.clearNeedsYou(agentId);
 		if (
 			!this.agents.has(agentId) &&

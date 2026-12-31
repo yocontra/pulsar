@@ -257,6 +257,7 @@ export class Approvals {
 		this.answerable =
 			opts.answerable ??
 			(() => (opts.appServed?.() ?? true) && this.o.passkeys.any());
+		this.o.registry.pendingNeeds = (id) => this.pendingNeeds(id);
 	}
 
 	canAnswer(): boolean {
@@ -1092,20 +1093,42 @@ export class Approvals {
 	}
 
 	private refreshNeeds(agentId: string) {
-		const next = this.pendingFor(agentId)[0];
+		const next = this.approvalNeeds(agentId);
 		const current = this.o.registry.needsYou(agentId);
 		if (!next) {
 			if (current?.reason === "approval")
 				this.o.registry.setNeedsYou(agentId, null);
 			return;
 		}
-		const detail = needsDetail(
-			next.kind ?? "permission",
-			next.tool,
-			next.prompt ?? null,
-		);
-		if (current?.reason === "approval" && current.detail === detail) return;
-		this.o.registry.setNeedsYou(agentId, { reason: "approval", detail });
+		if (current?.reason === "approval" && current.detail === next.detail)
+			return;
+		this.o.registry.setNeedsYou(agentId, next);
+	}
+
+	private approvalNeeds(agentId: string) {
+		const next = this.pendingFor(agentId)[0];
+		return next
+			? {
+					reason: "approval" as const,
+					detail: needsDetail(
+						next.kind ?? "permission",
+						next.tool,
+						next.prompt ?? null,
+					),
+				}
+			: null;
+	}
+
+	private pendingNeeds(agentId: string) {
+		const approval = this.approvalNeeds(agentId);
+		if (approval) return approval;
+		const asked = this.o.store.latestPendingHitlForAgent(agentId);
+		return asked
+			? {
+					reason: "asked" as const,
+					detail: asked.title ?? asked.body.slice(0, 120),
+				}
+			: null;
 	}
 
 	private emit(id: string) {
