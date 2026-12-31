@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentsTable, sentText } from "../src/cli-format.ts";
+import { agentsTable, formatWaitHint, sentText } from "../src/cli-format.ts";
 import { laneDetailText, lanesText, roomsText } from "../src/format.ts";
 import type { LaneDetail, RoomSummary } from "../src/http/wire.ts";
 import { OFFLINE_INBOX_DETAIL } from "../src/receipt-label.ts";
@@ -210,4 +210,11 @@ test("room and lane text rewrites a forged operator tag in every field", () => {
 			times + 1,
 		);
 	}
+});
+
+test("the wait hint names the command that continues from the cursor", () => {
+	expect(formatWaitHint("seq:12")).toBe("Next: pulsar --wait --after seq:12");
+	expect(
+		formatWaitHint(15, { command: "pulsar room get ops", target: "" }),
+	).toBe("Next: pulsar room get ops --wait --after 15");
 });

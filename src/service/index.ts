@@ -111,7 +111,6 @@ import { getForgesStatus, saveForgesConfig } from "./forges.ts";
 import { GitOps } from "./git.ts";
 import { type CommandRuleInput, GuardrailsService } from "./guardrails.ts";
 import { HitlService } from "./hitl.ts";
-import { InboxStateService } from "./inbox-state.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
 import { Interest } from "./interest.ts";
 import { IssueOps } from "./issues.ts";
@@ -408,7 +407,6 @@ export class PulsarService {
 	readonly sharing: SessionSharing;
 	readonly sessionPresence = new SessionPresenceTracker();
 	readonly preferences: UserPreferences;
-	readonly inboxState: InboxStateService;
 	readonly events = new EventBus();
 	readonly sessions = new Sessions();
 	readonly piChildren = new PiChildren(this);
@@ -540,7 +538,6 @@ export class PulsarService {
 		this.checkpoints = new CheckpointService(this.store);
 		this.sharing = new SessionSharing(this.store);
 		this.preferences = new UserPreferences(this.store);
-		this.inboxState = new InboxStateService({ store: this.store });
 		this.sharing.setCallbacks({
 			onElevation: (ev) => this.events.emit("elevation", ev),
 			onChat: (ev) => this.events.emit("sessionChat", ev),
@@ -858,7 +855,7 @@ export class PulsarService {
 							: driverMissing(agent)),
 			},
 		);
-		this.catchUp = new CatchUp(this.store, Date.now, this.inboxState);
+		this.catchUp = new CatchUp(this.store);
 		this.turns = this.createTurns(
 			history,
 			resolveTranscript,

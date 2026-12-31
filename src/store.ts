@@ -15,7 +15,6 @@ import type {
 	HitlPayload,
 	HitlRequestInfo,
 	HitlStatus,
-	InboxEntryState,
 	LaneBlockedKind,
 	LaneSummary,
 	LaneTaskInfo,
@@ -860,20 +859,6 @@ function toLaneTask(r: Row): LaneTaskInfo {
 	const roomThreadId = optStr(r.room_thread_id);
 	if (roomThreadId !== null) t.roomThreadId = roomThreadId;
 	return t;
-}
-
-function toInboxEntryState(r: Row): InboxEntryState {
-	return {
-		actorId: str(r.actor_id),
-		targetKey: str(r.target_key),
-		following:
-			r.following === null || r.following === undefined
-				? null
-				: num(r.following) !== 0,
-		unreadFrom: optStr(r.unread_from),
-		snoozedUntil: optNum(r.snoozed_until),
-		updatedAt: num(r.updated_at),
-	};
 }
 
 const T = {
@@ -3039,62 +3024,6 @@ export class Store {
 			watcherId,
 			limit,
 		);
-	}
-
-	getInboxState(actorId: string, targetKey: string): InboxEntryState | null {
-		return this.mapOne(
-			"SELECT * FROM inbox_state WHERE actor_id=? AND target_key=?",
-			toInboxEntryState,
-			actorId,
-			targetKey,
-		);
-	}
-	listInboxState(actorId: string): InboxEntryState[] {
-		return this.mapAll(
-			"SELECT * FROM inbox_state WHERE actor_id=? ORDER BY updated_at DESC, target_key ASC",
-			toInboxEntryState,
-			actorId,
-		);
-	}
-	upsertInboxState(
-		actorId: string,
-		targetKey: string,
-		patch: Partial<{
-			following: boolean | null;
-			unreadFrom: string | null;
-			snoozedUntil: number | null;
-		}>,
-		now: number,
-	): InboxEntryState {
-		const cur = this.getInboxState(actorId, targetKey);
-		const following =
-			patch.following !== undefined
-				? patch.following
-				: (cur?.following ?? null);
-		const unreadFrom =
-			patch.unreadFrom !== undefined
-				? patch.unreadFrom
-				: (cur?.unreadFrom ?? null);
-		const snoozedUntil =
-			patch.snoozedUntil !== undefined
-				? patch.snoozedUntil
-				: (cur?.snoozedUntil ?? null);
-		this.run(
-			`INSERT INTO inbox_state (actor_id, target_key, following, unread_from, snoozed_until, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?)
-			 ON CONFLICT(actor_id, target_key) DO UPDATE SET
-			   following=excluded.following,
-			   unread_from=excluded.unread_from,
-			   snoozed_until=excluded.snoozed_until,
-			   updated_at=excluded.updated_at`,
-			actorId,
-			targetKey,
-			following === null ? null : following ? 1 : 0,
-			unreadFrom,
-			snoozedUntil,
-			now,
-		);
-		return this.getInboxState(actorId, targetKey)!;
 	}
 
 	createSchedule(
