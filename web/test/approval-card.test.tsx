@@ -53,6 +53,9 @@ describe("approval & question cards", () => {
 		expect(h).toContain('class="mk mk-ctl">&lt;U+202E&gt;');
 		expect(h).toContain('class="mk mk-ctl">&lt;U+200B&gt;');
 		expect(h).not.toMatch(/‮|​|>\/Users\/me\/Projects\/apparish</);
+		expect(
+			html({ ...base, input: { command: "ls\u{E0100}\u{E01EF} -l" } }),
+		).toContain("&lt;U+E0100&gt;");
 		expect(h).toContain("timeout");
 		expect(h).toContain(">apparish<");
 		expect(h).toContain('title="/Users/me/Projects/apparish"');

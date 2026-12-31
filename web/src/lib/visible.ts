@@ -26,7 +26,7 @@ function invisible(cp: number): boolean {
 		cp === 0xfeff ||
 		cp === 0xffa0 ||
 		(cp >= 0xfff9 && cp <= 0xfffb) ||
-		(cp >= 0xe0000 && cp <= 0xe007f)
+		(cp >= 0xe0000 && cp <= 0xe0fff)
 	);
 }
 
