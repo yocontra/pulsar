@@ -1,4 +1,4 @@
-import { afterEach, describe, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { userInfo } from "node:os";
 import { setup as setupArtifacts } from "../src/plugins/builtin/artifacts/web/extension.js";
 import { setup as setupPorts } from "../src/plugins/builtin/ports/web/extension.js";
@@ -10,6 +10,7 @@ class FakeElement {
 	children: FakeElement[] = [];
 	parent: FakeElement | null = null;
 	value = "";
+	src = "";
 	checked = false;
 	posted: Array<{ widgetId: string; state: unknown }> = [];
 	contentWindow = {
@@ -181,5 +182,60 @@ describe("built-in plugin pages", () => {
 		await until(() => page.root.textContent.includes("Plan (0)"));
 		page.root.button("Plan").fire("click");
 		await until(() => page.root.textContent.includes("Step"));
+	});
+
+	test("the Artifacts page keeps each widget and doc apart", async () => {
+		const page = await mountPage(setupArtifacts as never);
+		const api = "/api/plugins/artifacts";
+		for (const title of ["Alpha", "Beta"])
+			await page.json(
+				`${api}/widgets`,
+				post({ title, html: "<p>1</p>", initialState: { from: title } }),
+			);
+		const { doc } = (await page.json(
+			`${api}/docs`,
+			post({ title: "Plan", markdown: "Step" }),
+		)) as { doc: { id: string } };
+
+		// A state answer for Alpha arrives after the user opened Beta.
+		page.root.button("Widgets").fire("click");
+		await until(() => page.root.textContent.includes("Beta (v1)"));
+		page.root.button("Alpha").fire("click");
+		const alpha = page.root.all("iframe")[0]!;
+		const alphaId = alpha.src.split("/").at(-2)!;
+		const release = page.holdResponses();
+		page.message(alpha, {
+			type: "pulsar:widget:setState",
+			widgetId: alphaId,
+			patch: { secret: "alpha" },
+		});
+		page.root.button("Beta").fire("click");
+		const beta = page.root.all("iframe")[0]!;
+		release();
+		await Bun.sleep(100);
+		expect(beta.posted).toEqual([]);
+
+		// The Widgets tab closes the open widget, so the viewer leaves it.
+		const betaId = beta.src.split("/").at(-2)!;
+		page.root.button("Widgets").fire("click");
+		expect(
+			page.requests.some(
+				(r) =>
+					r.startsWith(`POST ${api}/widgets/${betaId}/presence`) &&
+					r.includes('"leave"'),
+			),
+		).toBe(true);
+
+		// A comment on a doc that is no longer open does not replace the widget.
+		page.root.button("Docs").fire("click");
+		await until(() => page.root.textContent.includes("Plan (0)"));
+		page.root.button("Plan").fire("click");
+		await until(() => page.root.textContent.includes("Step"));
+		page.root.button("Widgets").fire("click");
+		await until(() => page.root.textContent.includes("Alpha (v1)"));
+		page.root.button("Alpha").fire("click");
+		page.emit("doc:comment", { docId: doc.id });
+		await Bun.sleep(100);
+		expect(page.root.all("iframe")).toHaveLength(1);
 	});
 });

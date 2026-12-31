@@ -89,22 +89,25 @@ export function setup(web) {
 				const data = event.data;
 				if (!data || typeof data !== "object") return;
 				if (data.widgetId !== activeWidget.id) return;
+				const iframe = activeIframe;
+				const widgetId = activeWidget.id;
 
 				if (data.type === "pulsar:widget:setState") {
 					try {
 						const res = await web.api.json(
-							`${API_BASE}/widgets/${encodeURIComponent(activeWidget.id)}/state`,
+							`${API_BASE}/widgets/${encodeURIComponent(widgetId)}/state`,
 							{
 								method: "PATCH",
 								headers: { "Content-Type": "application/json" },
 								body: JSON.stringify({ patch: data.patch }),
 							},
 						);
-						if (activeIframe?.contentWindow) {
-							activeIframe.contentWindow.postMessage(
+						// The user can open another widget while this request runs.
+						if (activeIframe === iframe && iframe.contentWindow) {
+							iframe.contentWindow.postMessage(
 								{
 									type: "pulsar:widget:state",
-									widgetId: activeWidget.id,
+									widgetId,
 									state: res.state,
 								},
 								"*",
@@ -116,7 +119,7 @@ export function setup(web) {
 				} else if (data.type === "pulsar:widget:send") {
 					try {
 						await web.api.fetch(
-							`${API_BASE}/widgets/${encodeURIComponent(activeWidget.id)}/send`,
+							`${API_BASE}/widgets/${encodeURIComponent(widgetId)}/send`,
 							{
 								method: "POST",
 								headers: { "Content-Type": "application/json" },
@@ -133,6 +136,7 @@ export function setup(web) {
 
 			const openWidget = async (w) => {
 				leaveActiveWidget();
+				activeDoc = null;
 				activeWidget = w;
 				main.textContent = "";
 				const header = document.createElement("div");
@@ -321,12 +325,15 @@ export function setup(web) {
 
 			widgetsBtn.addEventListener("click", () => {
 				activeTab = "widgets";
+				leaveActiveWidget();
+				activeDoc = null;
 				main.textContent = "";
 				void loadList();
 			});
 			docsBtn.addEventListener("click", () => {
 				activeTab = "docs";
 				leaveActiveWidget();
+				activeDoc = null;
 				main.textContent = "";
 				void loadList();
 			});
