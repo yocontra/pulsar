@@ -205,6 +205,8 @@ test.describe("file viewer", () => {
 		const id = await agentId(request, "fixture=blocks");
 		const file = `#/file/${encodeURIComponent(id)}?path=README.md`;
 		await page.goto("/#/needs");
+		// The phone app puts Home under the first page when it starts.
+		if (isPhone()) await page.waitForFunction(() => history.state?.depth === 1);
 		await page.evaluate((hash) => {
 			location.hash = hash;
 		}, file);
