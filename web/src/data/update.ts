@@ -160,6 +160,8 @@ async function apply(build: string, tapped: boolean) {
 			offer(build);
 			return;
 		}
+		// The tap used the offer up: if it cannot reload now, offer again.
+		shownFor = null;
 		const current = activity();
 		if (
 			current.inFlight ||
@@ -184,7 +186,6 @@ async function apply(build: string, tapped: boolean) {
 		location.reload();
 	} catch {
 		applying = false;
-		shownFor = null;
 		offer(build);
 	}
 }
