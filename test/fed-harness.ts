@@ -24,7 +24,6 @@ export const FED_USER = {
 	login: FED_OWNER,
 	node: "phone",
 };
-export const FED_VERIFIED = { ...FED_USER, verified: true as const };
 
 export const FAST_FED_INTERVALS: Partial<FederationIntervals> = {
 	discoverMs: 150,

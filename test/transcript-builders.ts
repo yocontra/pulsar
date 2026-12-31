@@ -99,11 +99,6 @@ export function codexItem(
 	};
 }
 
-export const codexEvent = (
-	payload: Record<string, unknown>,
-	extra: Record<string, unknown> = {},
-) => codexItem("event_msg", payload, extra);
-
 export const codexResponse = (
 	payload: Record<string, unknown>,
 	extra: Record<string, unknown> = {},

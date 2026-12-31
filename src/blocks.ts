@@ -51,7 +51,6 @@ export type BlockSchemaLookup = (
 ) => JsonSchema | null | undefined;
 
 const INFO_RE = /^json#([a-z0-9][a-z0-9._-]{0,63})@(\d+)$/i;
-const SCHEMA_ID_RE = /^([a-z0-9][a-z0-9._-]{0,63})@(\d+)$/i;
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const BLOCKQUOTE_RE = /^ {0,3}>/;
 
@@ -434,24 +433,4 @@ export function validateMessageBlocks(
 	}
 
 	return { blocks, errors };
-}
-
-export function formatBlock(
-	schemaId: string,
-	data: Record<string, unknown>,
-): string {
-	const match = SCHEMA_ID_RE.exec(schemaId.trim());
-	if (!match) {
-		throw new Error(
-			`Invalid block schema id "${schemaId}"; expected "<name>@<version>".`,
-		);
-	}
-	const normalizedId = `${match[1]!.toLowerCase()}@${Number.parseInt(match[2]!, 10)}`;
-	const json = JSON.stringify(data, null, 2);
-	let maxTicks = 0;
-	for (const m of json.matchAll(/`+/g)) {
-		if (m[0].length > maxTicks) maxTicks = m[0].length;
-	}
-	const fence = "`".repeat(Math.max(3, maxTicks + 1));
-	return `${fence}json#${normalizedId}\n${json}\n${fence}`;
 }

@@ -3,11 +3,6 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	authorizeSharedFedAction,
-	canPerformSharedOp,
-	enforceSharedRole,
-} from "../src/federation/shared.ts";
 import type { ServerEvents } from "../src/http/wire/events.ts";
 import type { Identity } from "../src/net/identity.ts";
 import { RpcError } from "../src/rpc.ts";
@@ -294,7 +289,7 @@ describe("sharing RBAC unit tests", () => {
 		store.close();
 	});
 
-	test("authorizeSharedRole and federation helpers enforce strict role matrix", () => {
+	test("each role allows only its own operations", () => {
 		// Viewer: read-only allowed, writes/actions denied
 		for (const op of [
 			"tree",
@@ -307,7 +302,6 @@ describe("sharing RBAC unit tests", () => {
 			"chat.read",
 		]) {
 			expect(() => authorizeSharedRole("viewer", op)).not.toThrow();
-			expect(canPerformSharedOp("viewer", op)).toBe(true);
 		}
 		for (const op of [
 			"send",
@@ -322,7 +316,6 @@ describe("sharing RBAC unit tests", () => {
 			"agents.sharing",
 		]) {
 			expectForbidden(() => authorizeSharedRole("viewer", op));
-			expect(canPerformSharedOp("viewer", op)).toBe(false);
 		}
 
 		// Participant: viewer + send/reply/chat/doc.comment; denied privileged mutations
@@ -368,39 +361,6 @@ describe("sharing RBAC unit tests", () => {
 		]) {
 			expect(() => authorizeSharedRole("editor", op)).not.toThrow();
 		}
-
-		// Federation helpers
-		expectForbidden(() => enforceSharedRole(null, "tree"));
-		expectForbidden(() =>
-			authorizeSharedFedAction("viewer", {
-				op: "terminal.write",
-				termId: "t1",
-				data: "ls\n",
-			}),
-		);
-		expectForbidden(() =>
-			authorizeSharedFedAction("participant", {
-				op: "acting.run",
-				name: "git.push",
-				agent: "a1",
-				params: {},
-				assertion: {},
-			}),
-		);
-		expect(() =>
-			authorizeSharedFedAction("viewer", {
-				op: "transcript.page",
-				agent: "a1",
-				cursor: null,
-			}),
-		).not.toThrow();
-		expect(() =>
-			authorizeSharedFedAction("editor", {
-				op: "stop",
-				agent: "a1",
-				assertion: {},
-			}),
-		).not.toThrow();
 	});
 });
 

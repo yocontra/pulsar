@@ -116,13 +116,18 @@ async function harnessVersion(
 	return r.ok ? parseVersion(r.stdout || r.stderr || "") : null;
 }
 
-function missingHookBins(commands: string[]): string[] {
+/** One word of a shell command. A quote in a path is written `'\\''`. */
+const SHELL_WORD = /(?:'[^']*'|\\.|[^\s'\\])+/g;
+
+export function missingHookBins(commands: string[]): string[] {
 	const out = new Set<string>();
 	for (const cmd of commands) {
-		const parts =
-			cmd.replace(/^exec\s+/, "").match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
+		const parts = cmd.replace(/^exec\s+/, "").match(SHELL_WORD) ?? [];
 		for (const p of parts.slice(0, 2)) {
-			const bin = p.replace(/^'|'$/g, "").replaceAll("'\\''", "'");
+			const bin = p.replace(
+				/'([^']*)'|\\(.)/g,
+				(_, quoted?: string, escaped?: string) => quoted ?? escaped ?? "",
+			);
 			if (bin.startsWith("/") && !existsSync(bin)) out.add(bin);
 		}
 	}

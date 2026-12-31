@@ -1,15 +1,5 @@
 import type { ClientConnection } from "@agentclientprotocol/sdk";
-import type { DaemonClient } from "../src/client.ts";
-import type { DaemonOptions } from "../src/daemon.ts";
-import type { Registration } from "../src/types.ts";
-import {
-	agentClient,
-	operator,
-	registration,
-	withDaemon,
-	withEnv,
-	withTempDir,
-} from "./helpers.ts";
+import { withEnv, withTempDir } from "./helpers.ts";
 
 export function withSubagentEnv<T>(
 	prefix: string,
@@ -41,56 +31,4 @@ export function createAcpMockClient(
 		},
 	} as unknown as ClientConnection;
 	return { connection, calls };
-}
-
-export async function withChildDaemon<T>(
-	optsOrFn:
-		| DaemonOptions
-		| ((ctx: {
-				daemon: Awaited<
-					ReturnType<typeof import("./helpers.ts").startDaemon>
-				>["daemon"];
-				home: string;
-				connectAgent: (
-					reg?: Partial<Registration>,
-				) => ReturnType<typeof agentClient>;
-				connectOperator: () => Promise<DaemonClient>;
-				track: <C extends { close(): void }>(client: C) => C;
-		  }) => Promise<T>),
-	maybeFn?: (ctx: {
-		daemon: Awaited<
-			ReturnType<typeof import("./helpers.ts").startDaemon>
-		>["daemon"];
-		home: string;
-		connectAgent: (
-			reg?: Partial<Registration>,
-		) => ReturnType<typeof agentClient>;
-		connectOperator: () => Promise<DaemonClient>;
-		track: <C extends { close(): void }>(client: C) => C;
-	}) => Promise<T>,
-): Promise<T> {
-	const opts = typeof optsOrFn === "function" ? {} : optsOrFn;
-	const fn = typeof optsOrFn === "function" ? optsOrFn : maybeFn!;
-	return withDaemon(opts, async ({ daemon, home }) => {
-		const clients: Array<{ close(): void }> = [];
-		const track = <C extends { close(): void }>(client: C): C => {
-			clients.push(client);
-			return client;
-		};
-		try {
-			return await fn({
-				daemon,
-				home,
-				track,
-				connectAgent: async (reg = {}) => {
-					const a = await agentClient(registration(reg));
-					track(a.client);
-					return a;
-				},
-				connectOperator: async () => track(await operator()),
-			});
-		} finally {
-			for (const c of clients.splice(0).reverse()) c.close();
-		}
-	});
 }

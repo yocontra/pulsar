@@ -99,9 +99,15 @@ async function connectDaemon(
 	} catch (err) {
 		if (!autoStart) throw err;
 	}
-	if (await maySpawn(path)) await spawnDaemon();
+	let spawned = false;
 	let delay = 100;
 	for (let waited = 0; waited < 6000; waited += delay) {
+		// The gap after the last start can end while this waits.
+		if (!spawned && (await maySpawn(path))) {
+			spawned = true;
+			waited = 0;
+			await spawnDaemon();
+		}
 		await sleep(delay);
 		delay = Math.min(delay * 1.5, 500);
 		try {

@@ -1,5 +1,4 @@
 import { open, realpath } from "node:fs/promises";
-import { exec } from "../exec.ts";
 import { execLsof } from "../processes.ts";
 import type { Agent } from "../types.ts";
 import { antigravityChildParents } from "./antigravity-children.ts";
@@ -304,34 +303,6 @@ export async function recordedAntigravitySettings(
 		}
 		resolvedLogCache.set(key, { log: candidate, at: Date.now() });
 		return parsed;
-	}
-	return null;
-}
-
-export async function recordedAntigravityMode(agent: Agent) {
-	const mode =
-		(await recordedAntigravitySettings(agent, { allowSubagent: true }))?.mode ??
-		null;
-	if (mode) return mode;
-	if (
-		process.platform !== "win32" &&
-		agent.pid &&
-		agent.meta.acp !== "1" &&
-		agent.status !== "gone"
-	) {
-		const res = await exec(
-			"ps",
-			["-ww", "-o", "args=", "-p", String(agent.pid)],
-			{
-				lane: "user",
-				timeoutMs: 2000,
-			},
-		);
-		if (
-			res.ok &&
-			/(?:^|\s)--dangerously-skip-permissions(?=\s|$)/.test(res.stdout)
-		)
-			return "auto";
 	}
 	return null;
 }

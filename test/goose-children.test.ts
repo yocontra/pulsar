@@ -34,6 +34,8 @@ test("Goose binds completed delegates to live owner and exposes public native me
 		const add = db.prepare(
 			"INSERT INTO sessions VALUES(?,?,?,?,?,?,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
 		);
+		// One transaction: each insert alone is one disk sync, which is slow on Windows.
+		db.exec("BEGIN");
 		for (const [id, parent] of [
 			[root, null],
 			[other, null],
@@ -60,6 +62,7 @@ test("Goose binds completed delegates to live owner and exposes public native me
 		text(child, `Subagent ID: ${child}\n\nReview database`, true);
 		text(child, "hidden context", false);
 		text(sibling, "private sibling", true);
+		db.exec("COMMIT");
 
 		const agent = { sessionId: root, harness: "goose", cwd: dir } as Agent;
 		const driver = gooseManagedChildren.subagents!;
@@ -88,10 +91,12 @@ test("Goose binds completed delegates to live owner and exposes public native me
 		const many = db.prepare(
 			"INSERT INTO sessions VALUES(?,?,'sub_agent',?,'Many',1,'',?,?)",
 		);
+		db.exec("BEGIN");
 		for (let n = 100; n < 310; n++) {
 			const at = n === 309 ? "2999-01-01 00:00:00" : "2020-01-01 00:00:00";
 			many.run(`20200101_${n}`, root, dir, at, at);
 		}
+		db.exec("COMMIT");
 		const kept = await driver.list(agent);
 		expect(kept).toHaveLength(200);
 		expect(kept.map((r) => r.sessionId)).toContain("20200101_309");

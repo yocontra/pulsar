@@ -164,6 +164,21 @@ describe("operator certificate, watchTlsFiles & Headscale HTTP", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
+	test("inspectCert explains a wrong kind, order or lifetime of certificate", () => {
+		const check = (f: Parameters<typeof inspectCert>[0]) =>
+			inspectCert(f, DNS, { now: NOW, env: {} });
+		expect(check(files("client")).problems.join()).toContain("serverAuth");
+		const misordered = check({
+			...files("node"),
+			cert: join(FIX, "misordered.crt"),
+		});
+		expect(misordered.problems.join()).toContain("server certificate first");
+		expect(misordered.problems.join()).toContain("order is leaf");
+		const long = check(files("long"));
+		expect(long.ok).toBe(true);
+		expect(long.notes.join()).toContain("825 days");
+	});
+
 	test("inspectCert & watchTlsFiles", async () => {
 		const chk = (f = files("node"), dns = DNS, now = NOW) =>
 			inspectCert(f, dns, { now, env: {} });

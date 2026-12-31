@@ -55,7 +55,6 @@ describe("enrollment terminal check", () => {
 		expect(Object.keys(r).sort()).toEqual(["ticket", "tty"]);
 		const word = /type: (\S+)/.exec(written[0]!.text)![1]!;
 		expect(word).toMatch(/^[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}$/);
-		expect(31 ** 10).toBeGreaterThan(2 ** 49);
 		expect(JSON.stringify(r)).not.toContain(word.slice(0, 5));
 		expect(g.confirm(r.ticket, "WRONG-WRONG")).toBe(false);
 		expect(codeOf(() => g.confirm(r.ticket, word))).toBe("rate_limited");

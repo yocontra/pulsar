@@ -15,7 +15,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import type { LaunchHarness, LaunchState } from "../src/http/wire.ts";
 import { StaticIdentity } from "../src/net/identity.ts";
 import {
@@ -161,7 +161,11 @@ const fail = async (p: Promise<unknown>, exp = "bad_request") =>
 
 let [home, relay]: [Node, Node] = [undefined!, undefined!];
 let phone: Awaited<ReturnType<typeof fed.enrollOn>>;
-const [oldHome, oldTmp] = [process.env.HOME, process.env.TMUX_TMPDIR];
+const [oldHome, oldTmp, oldPath] = [
+	process.env.HOME,
+	process.env.TMUX_TMPDIR,
+	process.env.PATH,
+];
 
 beforeAll(async () => {
 	mkdirSync(project, { recursive: true });
@@ -172,6 +176,16 @@ beforeAll(async () => {
 		join(HOME, ".profile"),
 		'PATH="$HOME/bin:$PATH"; export PATH\n',
 	);
+	// The real lsof can need more than its limit on a busy machine. No process
+	// has a session file open here, so its answer is an empty list and exit 1.
+	const real = Bun.which("lsof");
+	mkdirSync(join(root, "bin"));
+	writeFakeBin(
+		join(root, "bin"),
+		"lsof",
+		`#!/bin/sh\n[ "$2" = -t ] && exit 1\nexec "${real ?? "/usr/sbin/lsof"}" "$@"\n`,
+	);
+	process.env.PATH = `${join(root, "bin")}${delimiter}${oldPath}`;
 	process.env.HOME = HOME;
 	process.env.TMUX_TMPDIR = tmuxDir;
 	delete process.env.TMUX;
@@ -214,6 +228,7 @@ afterAll(async () => {
 		} catch {}
 	restoreEnv("HOME", oldHome);
 	restoreEnv("TMUX_TMPDIR", oldTmp);
+	restoreEnv("PATH", oldPath);
 	rmSync(root, { recursive: true, force: true });
 	rmSync(tmuxDir, { recursive: true, force: true });
 });

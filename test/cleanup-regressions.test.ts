@@ -8,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RpcError } from "../src/rpc.ts";
 import { HitlService } from "../src/service/hitl.ts";
 import { LanesService } from "../src/service/lanes.ts";
 import { Store } from "../src/store.ts";
@@ -51,6 +50,7 @@ describe("cleanup regression guards", () => {
 	});
 
 	test("LanesService.cancel & HitlService.resolve throw conflict once already settled", () => {
+		const conflict = expect.objectContaining({ code: "conflict" });
 		let now = 1_700_000_000_000;
 		const store = new Store(":memory:");
 		cleanups.push(() => store.close());
@@ -71,7 +71,7 @@ describe("cleanup regression guards", () => {
 			),
 		).not.toBeNull();
 		lanes.complete("t-done", "ok");
-		expect(() => lanes.cancel("t-done")).toThrow(RpcError);
+		expect(() => lanes.cancel("t-done")).toThrow(conflict);
 		now += 1000;
 		expect(lanes.cancel("t-cancel").status).toBe("cancelled");
 		expect(lanes.cancel("t-cancel").status).toBe("cancelled");
@@ -89,6 +89,6 @@ describe("cleanup regression guards", () => {
 			},
 		});
 		hitl.resolve(created.id, "answered", { choiceIds: ["a"] });
-		expect(() => hitl.resolve(created.id, "dismissed", null)).toThrow(RpcError);
+		expect(() => hitl.resolve(created.id, "dismissed", null)).toThrow(conflict);
 	});
 });

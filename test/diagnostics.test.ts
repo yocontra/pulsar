@@ -26,6 +26,7 @@ import type { Principal } from "../src/service/caller.ts";
 import {
 	commandPath,
 	detectHarnesses,
+	missingHookBins,
 	parseBinLines,
 	parseVersion,
 } from "../src/setup/doctor.ts";
@@ -416,3 +417,19 @@ describe("the pool's reader", () => {
 		]).toEqual(["studio did not answer within 35 s", "sent no report"]);
 	});
 });
+
+test("a hook command with a quote in its path is not reported as missing", () =>
+	withTempDir("pulsar-hook-", async (dir) => {
+		const home = join(dir, "it's here");
+		mkdirSync(home);
+		const bin = join(home, "node");
+		writeFileSync(bin, "");
+		const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+		const gone = join(home, "gone.js");
+		expect(
+			missingHookBins([
+				`exec ${quote(bin)} ${quote(gone)} hook`,
+				`${quote(bin)} hook`,
+			]),
+		).toEqual(process.platform === "win32" ? [] : [gone]);
+	}));

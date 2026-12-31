@@ -8,12 +8,13 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DaemonLock } from "../src/daemon-lock.ts";
-import { socketPathFor } from "../src/paths.ts";
+import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { killTree } from "../src/win-command.ts";
 import { builtCli, childEnv } from "./helpers.ts";
 
@@ -80,6 +81,13 @@ function fakeHome() {
 	);
 	return h;
 }
+/** Lets the next command start a daemon at once, not after the gap between two starts. */
+const forgetLastStart = (home: string) =>
+	utimesSync(
+		`${socketFileBase(socketPathFor(join(home, ".pulsar-state")))}.spawn`,
+		0,
+		0,
+	);
 const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 
 afterAll(async () => {
@@ -282,6 +290,7 @@ describe("pulsar setup", () => {
 		const install = {
 			PULSAR_INSTALL_ROOT: join(agy, "install path with 'quote"),
 		};
+		forgetLastStart(agy);
 		expect(
 			run(
 				agy,

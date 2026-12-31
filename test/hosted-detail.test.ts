@@ -221,11 +221,10 @@ test("hosted details validate URLs and follow-up flags for claude-managed", () =
 			},
 		},
 	});
-	expect(cleaned.state).toBe("ready");
-	if (cleaned.state === "ready" && cleaned.detail.kind === "task") {
-		expect(cleaned.detail.task.url).toBeNull();
-		expect(cleaned.detail.task.canFollowUp).toBe(true);
-	}
+	expect(cleaned).toMatchObject({
+		state: "ready",
+		detail: { kind: "task", task: { url: null, canFollowUp: true } },
+	});
 	const bad = cleanHostedDetail(src, {
 		...src,
 		state: "ready",
@@ -241,7 +240,8 @@ test("hosted details validate URLs and follow-up flags for claude-managed", () =
 			},
 		},
 	});
-	if (bad.state === "ready" && bad.detail.kind === "task") {
-		expect(bad.detail.task.url).toBeNull();
-	}
+	expect(bad).toMatchObject({
+		state: "ready",
+		detail: { kind: "task", task: { url: null } },
+	});
 });
