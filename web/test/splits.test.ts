@@ -122,3 +122,21 @@ test("a grid of three keeps even rows when a pane opens or closes", () => {
 	s.closeSplitPane(s.activePaneId.value);
 	expect(s.splitSizes.value).toEqual([25, 25, 50]);
 });
+
+test("a saved split whose hidden pane was active shows the active pane", () => {
+	const saved = {
+		panes: [pane("p1", "a"), pane("p2", "b")] as never,
+		activeId: "p1",
+		layout: "horizontal" as const,
+		sizes: [50, 50],
+		maximizedId: "p2",
+	};
+	for (const here of [{ view: "agent", id: "a" }, { view: "home" }])
+		expect(s.showRoute(saved, here as never)).toMatchObject({
+			activeId: "p1",
+			maximizedId: "p1",
+		});
+	expect(s.showRoute(saved, { view: "agent", id: "c" } as never)).toMatchObject(
+		{ activeId: "p1", maximizedId: "p1" },
+	);
+});

@@ -16,6 +16,7 @@ import {
 	memo,
 	useEffect,
 	useLayoutEffect,
+	useReducer,
 	useRef,
 	useState,
 } from "react";
@@ -43,6 +44,11 @@ import {
 import { findAgent } from "../lib/store.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { ansiClass } from "../render/ansi.ts";
+import {
+	type TerminalEvent,
+	type TerminalState,
+	terminalTransition,
+} from "./connection-state.ts";
 import { altBytes, inputChunks, pasteBytes, resizeSender } from "./input.ts";
 import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 
@@ -238,12 +244,12 @@ function TerminalDrawerImpl({
 }) {
 	const [retry, setRetry] = useState(0);
 	const [session, setSession] = useState<TerminalSessionInfo | null>(null);
-	const [status, setStatus] = useState<
-		"connecting" | "live" | "exited" | "error"
-	>("connecting");
+	const [connection, dispatch] = useReducer(
+		(s: TerminalState, e: TerminalEvent) => terminalTransition(s, e) ?? s,
+		{ kind: "connecting" },
+	);
+	const status = connection.kind;
 	const [slow, setSlow] = useState(false);
-	const [errorText, setErrorText] = useState<string | null>(null);
-	const [exitCode, setExitCode] = useState<number | null>(null);
 	const [copied, setCopied] = useState(false);
 	const [ctrlArmed, setCtrlArmed] = useState(false);
 	const [dims, setDims] = useState({ cols: 80, rows: 16 });
@@ -322,8 +328,10 @@ function TerminalDrawerImpl({
 			.catch(() => {
 				if (termIdRef.current === id) {
 					termIdRef.current = null;
-					setStatus("error");
-					setErrorText("Check the terminal before retrying unconfirmed input.");
+					dispatch({
+						type: "fail",
+						text: "Check the terminal before retrying unconfirmed input.",
+					});
 				}
 			});
 	};
@@ -410,9 +418,7 @@ function TerminalDrawerImpl({
 		pendingInputRef.current = "";
 		setCtrlArmed(false);
 		setSession(null);
-		setExitCode(null);
-		setErrorText(null);
-		setStatus("connecting");
+		dispatch({ type: "open" });
 		vtRef.current.reset();
 		renderNow();
 
@@ -461,7 +467,7 @@ function TerminalDrawerImpl({
 							if (ev === "ready") {
 								if (parsed.terminal) setSession(parsed.terminal);
 								if (parsed.snapshot) vtRef.current.write(parsed.snapshot);
-								setStatus("live");
+								dispatch({ type: "ready" });
 								renderNow();
 							} else if (ev === "data" && typeof parsed.chunk === "string") {
 								vtRef.current.write(parsed.chunk);
@@ -469,8 +475,7 @@ function TerminalDrawerImpl({
 							} else if (ev === "exit") {
 								exited = true;
 								termIdRef.current = null;
-								setExitCode(parsed.exitCode ?? 0);
-								setStatus("exited");
+								dispatch({ type: "exit", code: parsed.exitCode ?? 0 });
 								renderNow();
 							}
 						} catch {}
@@ -482,12 +487,13 @@ function TerminalDrawerImpl({
 				termIdRef.current = null;
 				clearTimeout(inputTimerRef.current);
 				pendingInputRef.current = "";
-				setStatus("error");
-				setErrorText(
-					err instanceof Error && err.message === RECONNECT
-						? RECONNECT
-						: apiErrorText(err, "open the terminal"),
-				);
+				dispatch({
+					type: "fail",
+					text:
+						err instanceof Error && err.message === RECONNECT
+							? RECONNECT
+							: apiErrorText(err, "open the terminal"),
+				});
 			}
 		})();
 
@@ -597,10 +603,10 @@ function TerminalDrawerImpl({
 					? "Still starting the shell. Your shell startup files can take some seconds."
 					: "Starting the shell…";
 	const state =
-		status === "exited"
+		connection.kind === "exited"
 			? {
-					text: exitCode ? `Exited (code ${exitCode})` : "Exited",
-					tone: exitCode ? "is-off" : "",
+					text: connection.code ? `Exited (code ${connection.code})` : "Exited",
+					tone: connection.code ? "is-off" : "",
 				}
 			: status === "error"
 				? { text: "Not connected", tone: "is-off" }
@@ -813,9 +819,9 @@ function TerminalDrawerImpl({
 						}
 					}}
 				/>
-				{errorText ? (
+				{connection.kind === "error" ? (
 					<div className="d-term-note is-error" role="alert">
-						<span>{errorText}</span>
+						<span>{connection.text}</span>
 						{!expectedPid && mode === "attach" && (
 							<button
 								type="button"
@@ -831,7 +837,7 @@ function TerminalDrawerImpl({
 							title="Retry opening terminal"
 							onClick={() => setRetry((n) => n + 1)}
 						>
-							{errorText === RECONNECT ? "Reconnect" : "Retry"}
+							{connection.text === RECONNECT ? "Reconnect" : "Retry"}
 						</button>
 					</div>
 				) : (

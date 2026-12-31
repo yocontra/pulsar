@@ -103,7 +103,7 @@ function onCacheEvent(key: readonly unknown[]) {
 			if (data) checkUpdate();
 			if (data) rememberMachine((data as Hello).machine);
 			if (q?.state.status === "success" && q.state.fetchStatus === "idle")
-				store.failure.value = null;
+				store.fail({ type: "recovered" });
 			else if (q?.state.status === "error") failed(q.state.error);
 		});
 	} else if (name === "attention") {
@@ -191,14 +191,14 @@ function streamChanged(s: StreamState) {
 			if (other() || (await reachable())) return;
 			if (live.state === "open" || other()) return;
 			streamOffline = true;
-			f.value = { kind: "offline" };
+			store.fail({ type: "offline" });
 			window.__pulsarWhenBack?.(() => void store.retry());
 		}, 4000);
 }
 
 function failed(err: unknown) {
 	if (err instanceof ApiError) store.handleError(err);
-	else store.failure.value = { kind: "offline" };
+	else store.fail({ type: "error", kind: "offline" });
 }
 
 let started = false;
@@ -230,12 +230,9 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		const kind = store.failure.peek()?.kind;
 		if (kind === "offline" || kind === "daemon-down") void refreshAll();
 	};
-	if (!navigator.onLine && !store.failure.peek())
-		store.failure.value = { kind: "offline" };
+	if (!navigator.onLine) store.fail({ type: "offline" });
 	window.addEventListener("online", reconnect);
-	window.addEventListener("offline", () => {
-		if (!store.failure.peek()) store.failure.value = { kind: "offline" };
-	});
+	window.addEventListener("offline", () => store.fail({ type: "offline" }));
 	const retryWhenVisible = () => {
 		if (!document.hidden && navigator.onLine) reconnect();
 	};

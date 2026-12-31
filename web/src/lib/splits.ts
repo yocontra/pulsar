@@ -8,14 +8,19 @@ import {
 	writeStorage,
 } from "../base/storage.ts";
 import { hrefFor, navigate, type Route, route } from "./router.ts";
+import {
+	defaultSizes,
+	MAX_PANES,
+	normalizeSizes,
+	type SplitEvent,
+	type SplitLayout,
+	type SplitPane,
+	type SplitState,
+	splitTransition,
+} from "./split-state.ts";
 
-export type SplitLayout = "horizontal" | "vertical" | "grid";
-
-export interface SplitPane {
-	id: string;
-	route: Route;
-	title?: string;
-}
+export type { SplitLayout, SplitPane } from "./split-state.ts";
+export { MAX_PANES, MIN_PANE_PCT } from "./split-state.ts";
 
 export interface TerminalDrawerState {
 	agentId: string;
@@ -26,8 +31,6 @@ export interface TerminalDrawerState {
 
 const SPLITS_KEY = "pulsar.splits.v1";
 const TERM_HEIGHT_KEY = "pulsar.termHeight.v1";
-export const MAX_PANES = 4;
-export const MIN_PANE_PCT = 15;
 export const TERM_HEIGHT_DEFAULT = 280;
 export const TERM_HEIGHT_MIN = 180;
 export const TERM_HEIGHT_MAX = 620;
@@ -37,62 +40,21 @@ function nextId(): string {
 	return `p${Date.now().toString(36)}${(++seq).toString(36)}`;
 }
 
-export function equalSizes(n: number): number[] {
-	if (n <= 1) return [100];
-	const base = Math.floor(1000 / n) / 10;
-	const arr = Array.from({ length: n }, () => base);
-	const sum = arr.reduce((a, b) => a + b, 0);
-	arr[n - 1] = Math.round((arr[n - 1]! + (100 - sum)) * 10) / 10;
-	return arr;
-}
-
-const defaultSizes = (layout: SplitLayout, n: number) =>
-	layout === "grid" && n === 3 ? [25, 25, 50] : equalSizes(n);
-
-function normalizeSizes(
-	sizes: unknown,
-	count: number,
-	layout: SplitLayout,
-): number[] {
-	// A grid pane can be 15% of a row that is 15% high.
-	const min = layout === "grid" ? 2 : MIN_PANE_PCT;
-	if (
-		!Array.isArray(sizes) ||
-		sizes.length !== count ||
-		!sizes.every((v) => Number.isFinite(v) && v >= min)
-	)
-		return defaultSizes(layout, count);
-	const nums = sizes as number[];
-	const total = nums.reduce((a, b) => a + b, 0);
-	return nums.map((v) => Math.round((v / total) * 1000) / 10);
-}
-
-interface PersistedSplits {
-	panes: SplitPane[];
-	activeId: string;
-	layout: SplitLayout;
-	sizes: number[];
-	maximizedId: string | null;
-}
-
 function isRoute(v: unknown): v is Route {
 	return Boolean(
 		v && typeof v === "object" && typeof (v as Route).view === "string",
 	);
 }
 
-function loadSplits(): PersistedSplits {
-	const fallback: PersistedSplits = {
+function loadSplits(): SplitState {
+	const fallback: SplitState = {
 		panes: [{ id: "p0", route: route.peek() }],
 		activeId: "p0",
 		layout: "horizontal",
 		sizes: [100],
 		maximizedId: null,
 	};
-	const data = readJsonStorage<Partial<PersistedSplits> | null>(
-		SPLITS_KEY,
-		null,
-	);
+	const data = readJsonStorage<Partial<SplitState> | null>(SPLITS_KEY, null);
 	if (!data || !Array.isArray(data.panes) || data.panes.length === 0)
 		return fallback;
 	const panes: SplitPane[] = [];
@@ -142,18 +104,22 @@ function loadSplits(): PersistedSplits {
 
 // The saved split can come from another tab: the page that this tab was
 // opened with must be on screen, in its own pane or in the active one.
-export function showRoute(
-	saved: PersistedSplits,
-	here: Route,
-): PersistedSplits {
-	const { panes, activeId, maximizedId } = saved;
-	if (here.view === "home" || here.view === "broadcast") return saved;
+export function showRoute(saved: SplitState, here: Route): SplitState {
+	const { panes, activeId } = saved;
+	// An older version could save a maximized pane that was not the active one.
+	const activate = (id: string) =>
+		splitTransition(saved, { type: "activate", id }) ?? saved;
 	const shows = (p: SplitPane) => hrefFor(p.route) === hrefFor(here);
-	if (panes.some((p) => p.id === activeId && shows(p))) return saved;
+	if (
+		here.view === "home" ||
+		here.view === "broadcast" ||
+		panes.some((p) => p.id === activeId && shows(p))
+	)
+		return activate(activeId);
 	const id = panes.find(shows)?.id;
-	if (id) return { ...saved, activeId: id, maximizedId: maximizedId && id };
+	if (id) return activate(id);
 	return {
-		...saved,
+		...activate(activeId),
 		panes: panes.map((p) =>
 			p.id === activeId ? { id: p.id, route: here } : p,
 		),
@@ -167,151 +133,98 @@ export const splitLayout = signal<SplitLayout>(initial.layout);
 export const splitSizes = signal<number[]>(initial.sizes);
 export const maximizedPaneId = signal<string | null>(initial.maximizedId);
 
-function persistSplits() {
-	const panes = splitPanes.peek();
-	if (panes.length <= 1) {
-		removeStorage(SPLITS_KEY);
-		return;
+const current = (): SplitState => ({
+	panes: splitPanes.peek(),
+	activeId: activePaneId.peek(),
+	layout: splitLayout.peek(),
+	sizes: splitSizes.peek(),
+	maximizedId: maximizedPaneId.peek(),
+});
+
+/** Applies one event to the workspace. False when it is not allowed. */
+function change(event: SplitEvent, save = true): boolean {
+	const next = splitTransition(current(), event);
+	if (!next) return false;
+	batch(() => {
+		splitPanes.value = next.panes;
+		activePaneId.value = next.activeId;
+		splitLayout.value = next.layout;
+		splitSizes.value = next.sizes;
+		maximizedPaneId.value = next.maximizedId;
+	});
+	if (save) {
+		if (next.panes.length <= 1) removeStorage(SPLITS_KEY);
+		else writeJsonStorage(SPLITS_KEY, next);
 	}
-	const payload: PersistedSplits = {
-		panes,
-		activeId: activePaneId.peek(),
-		layout: splitLayout.peek(),
-		sizes: splitSizes.peek(),
-		maximizedId: maximizedPaneId.peek(),
-	};
-	writeJsonStorage(SPLITS_KEY, payload);
+	return true;
 }
 
-function follow(next: Route) {
-	if (hrefFor(next) !== hrefFor(route.peek()))
+/** Puts the page of the active pane in the address. */
+function followActive() {
+	const { panes, activeId } = current();
+	const next = panes.find((p) => p.id === activeId)?.route;
+	if (next && hrefFor(next) !== hrefFor(route.peek()))
 		navigate(next, { replace: true });
 }
 
 export function openInSplit(nextRoute: Route, title?: string) {
-	const panes = splitPanes.peek();
-	if (panes.length < MAX_PANES) {
+	if (splitPanes.peek().length < MAX_PANES) {
 		addSplitPane(nextRoute, title);
 		return;
 	}
 	setPaneRoute(activePaneId.peek(), nextRoute, title);
-	follow(nextRoute);
+	followActive();
 }
 
-export function addSplitPane(nextRoute?: Route, title?: string) {
-	const panes = splitPanes.peek();
-	if (panes.length >= MAX_PANES) return;
-	const target: Route = nextRoute ?? { view: "home" };
-	const base: SplitPane[] =
-		panes.length <= 1
-			? [{ id: panes[0]?.id ?? nextId(), route: route.peek() }]
-			: panes;
-	const added: SplitPane = {
+export function addSplitPane(
+	nextRoute: Route = { view: "home" },
+	title?: string,
+) {
+	const pane: SplitPane = {
 		id: nextId(),
-		route: target,
+		route: nextRoute,
 		...(title ? { title } : {}),
 	};
-	const next = [...base, added];
-	batch(() => {
-		splitPanes.value = next;
-		activePaneId.value = added.id;
-		splitSizes.value = defaultSizes(splitLayout.peek(), next.length);
-		maximizedPaneId.value = null;
-	});
-	persistSplits();
-	follow(target);
+	if (change({ type: "add", pane, here: route.peek() })) followActive();
 }
 
 export function closeSplitPane(id: string) {
-	const panes = splitPanes.peek();
-	if (panes.length <= 1) return;
-	const idx = panes.findIndex((p) => p.id === id);
-	if (idx < 0) return;
-	const next = panes.filter((p) => p.id !== id);
-	const nextActive =
-		activePaneId.peek() === id
-			? (next[Math.min(idx, next.length - 1)]?.id ?? next[0]!.id)
-			: activePaneId.peek();
-	const activeRoute = next.find((p) => p.id === nextActive)?.route;
-	batch(() => {
-		splitPanes.value = next;
-		activePaneId.value = nextActive;
-		splitSizes.value = defaultSizes(splitLayout.peek(), next.length);
-		if (maximizedPaneId.peek() === id || next.length <= 1)
-			maximizedPaneId.value = null;
-	});
-	persistSplits();
-	if (activeRoute) follow(activeRoute);
+	if (change({ type: "close", id })) followActive();
 }
 
 export function exitSplit() {
-	const panes = splitPanes.peek();
-	if (panes.length <= 1) return;
-	const active = panes.find((p) => p.id === activePaneId.peek()) ?? panes[0]!;
-	batch(() => {
-		splitPanes.value = [active];
-		activePaneId.value = active.id;
-		splitSizes.value = [100];
-		maximizedPaneId.value = null;
-	});
-	persistSplits();
-	follow(active.route);
+	if (change({ type: "exit" })) followActive();
 }
 
 export function setActivePane(id: string) {
-	const panes = splitPanes.peek();
-	const pane = panes.find((p) => p.id === id);
-	if (!pane) return;
-	if (activePaneId.peek() !== id) {
-		batch(() => {
-			activePaneId.value = id;
-			// Only the maximized pane is on screen, so it follows the active one.
-			if (maximizedPaneId.peek()) maximizedPaneId.value = id;
-		});
-		persistSplits();
-	}
-	if (panes.length > 1) follow(pane.route);
+	if (activePaneId.peek() !== id && !change({ type: "activate", id })) return;
+	if (splitPanes.peek().length > 1) followActive();
 }
 
 export function setPaneRoute(id: string, nextRoute: Route, title?: string) {
-	const panes = splitPanes.peek();
-	const idx = panes.findIndex((p) => p.id === id);
-	if (idx < 0) return;
-	const cur = panes[idx]!;
+	const cur = splitPanes.peek().find((p) => p.id === id);
 	if (
-		hrefFor(cur.route) === hrefFor(nextRoute) &&
-		(title === undefined || cur.title === title)
+		!cur ||
+		(hrefFor(cur.route) === hrefFor(nextRoute) &&
+			(title === undefined || cur.title === title))
 	)
 		return;
-	const updated: SplitPane = {
-		id: cur.id,
-		route: nextRoute,
-		...(title !== undefined ? { title } : {}),
-	};
-	const next = panes.slice();
-	next[idx] = updated;
-	splitPanes.value = next;
-	persistSplits();
+	change({
+		type: "show",
+		pane: {
+			id,
+			route: nextRoute,
+			...(title !== undefined ? { title } : {}),
+		},
+	});
 }
 
 export function setSplitLayout(layout: SplitLayout) {
-	if (splitLayout.peek() === layout) return;
-	const n = splitPanes.peek().length;
-	batch(() => {
-		splitLayout.value = layout;
-		splitSizes.value = defaultSizes(layout, n);
-		maximizedPaneId.value = null;
-	});
-	persistSplits();
+	change({ type: "layout", layout });
 }
 
 export function setSplitSizes(sizes: number[], save = true) {
-	splitSizes.value = normalizeSizes(
-		sizes,
-		splitPanes.peek().length,
-		splitLayout.peek(),
-	);
-	if (save) persistSplits();
+	change({ type: "resize", sizes }, save);
 }
 
 export function resetSplitSizes() {
@@ -319,10 +232,7 @@ export function resetSplitSizes() {
 }
 
 export function toggleMaximizePane(id: string) {
-	const panes = splitPanes.peek();
-	if (!panes.some((p) => p.id === id)) return;
-	maximizedPaneId.value = maximizedPaneId.peek() === id ? null : id;
-	persistSplits();
+	if (change({ type: "toggle-maximize", id })) followActive();
 }
 
 export function clampTermHeight(h: number): number {

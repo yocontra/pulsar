@@ -13,6 +13,7 @@ import {
 	useEffect,
 	useId,
 	useMemo,
+	useReducer,
 	useRef,
 	useState,
 } from "react";
@@ -25,6 +26,13 @@ import { apiErrorText } from "../../lib/api-error.ts";
 import { toast } from "../../lib/toast.ts";
 import { CodeBlock } from "../../render/CodeBlock.tsx";
 import { langForPath } from "../../render/highlight.tsx";
+import {
+	type FileEditEvent,
+	type FileEditState,
+	fileEditTransition,
+	type SaveProblem,
+	startFile,
+} from "./edit-state.ts";
 
 const HIGHLIGHT_MAX = 256 * 1024;
 const ALERT_CLS =
@@ -64,15 +72,16 @@ export function FileReader({
 	initialEditing,
 	unsaved,
 }: ReaderP) {
-	const [editing, setEditing] = useState(Boolean(initialEditing));
-	const [draft, setDraft] = useState(text);
-	const latest = useRef(draft);
-	latest.current = draft;
-	const [saving, setSaving] = useState(false);
-	const [saveError, setSaveError] = useState<string | null>(null);
-	const [conflict, setConflict] = useState(false);
-	const [currentHash, setCurrentHash] = useState(hash);
-	const [displayText, setDisplayText] = useState(text);
+	const [state, dispatch] = useReducer(
+		(s: FileEditState, e: FileEditEvent) => fileEditTransition(s, e) ?? s,
+		null,
+		() => startFile({ text, hash }, Boolean(initialEditing)),
+	);
+	const editing = state.kind !== "reading";
+	const saving = state.kind === "saving";
+	const problem = state.kind === "editing" ? state.problem : null;
+	const displayText = state.file.text;
+	const draft = editing ? state.draft : displayText;
 	const lines = useMemo(
 		() => displayText.replace(/\n$/, "").split("\n"),
 		[displayText],
@@ -104,9 +113,7 @@ export function FileReader({
 		if (editing) return;
 		if (adopted.current.text === text && adopted.current.hash === hash) return;
 		adopted.current = { text, hash };
-		setDisplayText(text);
-		setCurrentHash(hash);
-		setDraft(text);
+		dispatch({ type: "file-changed", file: { text, hash } });
 	}, [text, hash, editing]);
 
 	useEffect(() => {
@@ -191,15 +198,14 @@ export function FileReader({
 	}
 
 	async function saveFile(force = false) {
-		if (saving) return;
-		setSaving(true);
-		setSaveError(null);
-		setConflict(false);
+		if (state.kind !== "editing") return;
+		const expectedHash = state.file.hash;
+		dispatch({ type: "save" });
 		const content = restoreEol(displayText, draft);
 		const body = {
 			path,
 			content,
-			...(!force && currentHash ? { expectedHash: currentHash } : {}),
+			...(!force && expectedHash ? { expectedHash } : {}),
 			...(force ? { force: true } : {}),
 		};
 		try {
@@ -210,10 +216,7 @@ export function FileReader({
 				body,
 			);
 			adopted.current = { text, hash };
-			setDisplayText(content);
-			setCurrentHash(res.hash);
-			// Text typed during the save is not in the file: keep the editor open.
-			if (latest.current === draft) setEditing(false);
+			dispatch({ type: "saved", file: { text: content, hash: res.hash } });
 			for (const queryKey of [
 				["files", "content", agentId, path],
 				keys.changesPeek(agentId),
@@ -222,27 +225,24 @@ export function FileReader({
 				void queryClient.invalidateQueries({ queryKey });
 			void toast(`Saved ${title}`, { tone: "success" });
 		} catch (e) {
-			if (e instanceof ProveCancelled) return;
-			if (
+			const failed = (problem: SaveProblem | null) =>
+				dispatch({ type: "save-failed", problem });
+			if (e instanceof ProveCancelled) failed(null);
+			else if (
 				e instanceof ApiError &&
 				(e.status === 409 || e.code === "conflict")
-			) {
-				setConflict(true);
-				return;
-			}
-			setSaveError(apiErrorText(e, "save this file"));
-		} finally {
-			setSaving(false);
+			)
+				failed({ kind: "conflict" });
+			else failed({ kind: "error", text: apiErrorText(e, "save this file") });
 		}
 	}
 
 	async function reloadLatest() {
-		setConflict(false);
-		setSaveError(null);
+		dispatch({ type: "reload" });
 		await queryClient.invalidateQueries({
 			queryKey: ["files", "content", agentId, path],
 		});
-		setEditing(false);
+		dispatch({ type: "cancel" });
 	}
 
 	function nextMatch(direction: 1 | -1) {
@@ -262,7 +262,7 @@ export function FileReader({
 				void saveFile(false);
 			} else if (e.key === "Escape" && !dirty && !saving) {
 				e.preventDefault();
-				setEditing(false);
+				dispatch({ type: "cancel" });
 			}
 			return;
 		}
@@ -341,12 +341,9 @@ export function FileReader({
 						<Btn
 							cls="ds-btn ds-focus-ring"
 							onClick={() => {
-								setDraft(displayText);
-								setConflict(false);
-								setSaveError(null);
 								setTool(null);
 								setReview(null);
-								setEditing(true);
+								dispatch({ type: "edit" });
 							}}
 						>
 							<PencilIcon aria-hidden="true" /> Edit
@@ -364,12 +361,7 @@ export function FileReader({
 							<Btn
 								cls="ds-btn ds-focus-ring"
 								disabled={saving}
-								onClick={() => {
-									setDraft(displayText);
-									setConflict(false);
-									setSaveError(null);
-									setEditing(false);
-								}}
+								onClick={() => dispatch({ type: "cancel" })}
 							>
 								Cancel
 							</Btn>
@@ -496,7 +488,7 @@ export function FileReader({
 					? "Press Ctrl+S or Command+S to save edits."
 					: "In read-only mode, use the arrows for lines, Home or End for the edges, and Ctrl or Command with F to search or G to jump."}
 			</p>
-			{conflict && (
+			{problem?.kind === "conflict" && (
 				<div className={ALERT_CLS} role="alert">
 					<span>File changed on disk since you opened it.</span>
 					<div className="flex items-center flex-wrap gap-1.5">
@@ -517,9 +509,9 @@ export function FileReader({
 					</div>
 				</div>
 			)}
-			{saveError && (
+			{problem?.kind === "error" && (
 				<p className={ALERT_CLS} role="alert">
-					{saveError}
+					{problem.text}
 				</p>
 			)}
 			{editing ? (
@@ -529,7 +521,7 @@ export function FileReader({
 					aria-label={`Edit ${title}`}
 					value={draft}
 					spellCheck={false}
-					onChange={(e) => setDraft(e.target.value)}
+					onChange={(e) => dispatch({ type: "type", draft: e.target.value })}
 					onKeyDown={(e) => {
 						if (e.key === "Tab") {
 							e.preventDefault();
@@ -537,7 +529,7 @@ export function FileReader({
 							const start = el.selectionStart;
 							const end = el.selectionEnd;
 							const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
-							setDraft(next);
+							dispatch({ type: "type", draft: next });
 							requestAnimationFrame(() => {
 								el.selectionStart = el.selectionEnd = start + 2;
 							});

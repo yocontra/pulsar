@@ -36,6 +36,7 @@ export interface ApprovalSeen {
 	at: number;
 }
 export const OUTCOME_MS = 60_000;
+const SUB_RETRY_MS = 1000;
 
 type Listeners = {
 	transcript: { agentId: string; events: TranscriptEvent[] };
@@ -99,6 +100,7 @@ export class LiveSync {
 	>();
 	private subscriptionEpoch = 0;
 	private subTimer: unknown;
+	private subRetryMs = SUB_RETRY_MS;
 	private inflight: {
 		id: string;
 		key: string;
@@ -387,13 +389,26 @@ export class LiveSync {
 	private scheduleSubscription() {
 		this.opts.clearTimeout(this.subTimer);
 		if (!this.streamId) return;
-		this.subTimer = this.opts.setTimeout(() => {
-			void this.flush();
-		}, this.opts.debounceMs);
+		this.flushIn(this.opts.debounceMs);
+	}
+
+	private flushIn(ms: number) {
+		this.subTimer = this.opts.setTimeout(() => void this.flush(), ms);
+	}
+
+	/** The daemon can have the old subscription or the new one: ask again. */
+	private subscribeFailed() {
+		if (this.followed) this.missed.add(this.followed);
+		this.clearAck();
+		// A change of the page during the request has its own timer.
+		if (this.subTimer !== undefined) return;
+		this.flushIn(this.subRetryMs);
+		this.subRetryMs = Math.min(this.subRetryMs * 2, 15_000);
 	}
 
 	async flush(): Promise<void> {
 		this.opts.clearTimeout(this.subTimer);
+		this.subTimer = undefined;
 		const id = this.streamId;
 		if (!id) return;
 		const pending = this.inflight;
@@ -416,9 +431,11 @@ export class LiveSync {
 		const epoch = this.subscriptionEpoch;
 		const done = this.opts
 			.subscribe(id, sub)
+			.catch(() => false)
 			.then((ok) => {
-				if (!ok || this.streamId !== id || this.subscriptionEpoch !== epoch)
-					return;
+				if (this.streamId !== id || this.subscriptionEpoch !== epoch) return;
+				if (!ok) return this.subscribeFailed();
+				this.subRetryMs = SUB_RETRY_MS;
 				this.ackedKey = key;
 				this.ackedSession = sub.session;
 				this.caughtUp(sub.session);
@@ -450,6 +467,7 @@ export class LiveSync {
 		switch (e.type) {
 			case "ready":
 				this.streamId = e.data.streamId;
+				this.subRetryMs = SUB_RETRY_MS;
 				this.liveGit.clear();
 				this.clearAck();
 				this.emit("ready", e.data);
