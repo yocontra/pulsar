@@ -2435,7 +2435,6 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		const done = await runKapSession(
 			opts,
 			binary,
-			cwd,
 			env,
 			idDir,
 			(kap) => new Bridge(opts, identityPath, undefined, undefined, kap),
@@ -2446,7 +2445,6 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		opts,
 		binary,
 		args,
-		cwd,
 		env,
 		idDir,
 		mcp,
