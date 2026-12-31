@@ -502,7 +502,7 @@ else console.log(JSON.stringify({ number: 5, url: "https://github.com/${SLUG}/pu
 				via: "gh",
 				worktreeRemoved: false,
 				branchDeleted: false,
-				message: "Merged PR #5 (squash)",
+				message: "Merged PR #5 (squash) · could not remove the worktree",
 			});
 			expect(partial.problem).toBe(
 				"The worktree is still there, and so is feat: cannot remove a locked working tree",

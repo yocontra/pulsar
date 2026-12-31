@@ -1163,6 +1163,7 @@ export async function mergeBranchOrPr(
 				: `Merged ${branch} into ${target} (${method})`,
 	];
 	if (worktreeRemoved) parts.push("removed worktree");
+	if (problem) parts.push("could not remove the worktree");
 	if (branchDeleted) parts.push(`deleted ${branch}`);
 	return {
 		ok: true,

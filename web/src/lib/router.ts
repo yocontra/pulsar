@@ -12,9 +12,16 @@ const depthOf = (state: unknown) => {
 };
 const bootDepth = depthOf(globalThis.history?.state);
 let depth = bootDepth ?? 0;
-// Every entry has a depth: one without it was just added by a link or the address bar.
+// The place of an entry in the history. A page from a link has the depth of
+// the page before it, so the depth does not tell if a pop goes back.
+const seqOf = (state: unknown) => {
+	const n = (state as { seq?: unknown } | null)?.seq;
+	return typeof n === "number" ? n : depthOf(state);
+};
+let seq = seqOf(globalThis.history?.state) ?? 0;
+// An entry without a depth was just added by a link or the address bar.
 if (bootDepth === null && globalThis.location)
-	globalThis.history?.replaceState?.({ ...history.state, depth }, "");
+	globalThis.history?.replaceState?.({ ...history.state, depth, seq }, "");
 
 export const route = signal<Route>(first);
 export const stack = signal<Route[]>(
@@ -76,12 +83,12 @@ addEventListener("popstate", (e) => {
 	const state = (e as Event & { state?: unknown }).state;
 	let d = depthOf(state);
 	const added = d === null && hrefFor(next) !== hrefFor(route.peek());
-	d ??= added ? depth + 1 : depth;
+	d ??= depth;
+	const to = added ? seq + 1 : (seqOf(state) ?? seq);
 	const s = stack.value;
 	const top = s.length - 1;
 	const base = top - depth;
-	// A page from a link takes the place of the top page.
-	const at = added ? top : Math.max(0, base + d);
+	const at = Math.max(0, base + d);
 	let ns =
 		at < top
 			? [...s.slice(0, at), next]
@@ -90,7 +97,7 @@ addEventListener("popstate", (e) => {
 				: [...s.slice(0, top), next];
 	if (next.view === "home") ns = [next];
 	else if (ns[0]?.view !== "home") ns = [HOME, ...ns];
-	const by = d - depth;
+	const by = to - seq;
 	if (!own && by !== 0 && losesText((t) => t.staysIn(ns))) {
 		// The browser is already on the other entry: go back to this page, then ask.
 		pendingPop = null;
@@ -112,7 +119,8 @@ addEventListener("popstate", (e) => {
 		afterOwnPop = null;
 	}
 	if (depthOf(state) === null)
-		history.replaceState({ ...(state ?? {}), depth: d }, "");
+		history.replaceState({ ...(state ?? {}), depth: d, seq: to }, "");
+	seq = to;
 	stack.value = ns;
 	motion.value = at < top ? (pendingPop ?? "none") : "none";
 	pendingPop = null;
@@ -121,7 +129,7 @@ addEventListener("popstate", (e) => {
 	if (pendingHome && d === 0) {
 		pendingHome = false;
 		if (next.view !== "home") {
-			history.replaceState({ depth: 0 }, "", "#/");
+			history.replaceState({ depth: 0, seq }, "", "#/");
 			stack.value = [HOME];
 			route.value = HOME;
 		}
@@ -174,11 +182,11 @@ function show(
 	const closeOverlay = overlayBack;
 	overlayBack = null;
 	if (opts.replace && !fromOverlay) {
-		history.replaceState({ depth, ...origin }, "", href);
+		history.replaceState({ depth, seq, ...origin }, "", href);
 		stack.value = [...stack.value.slice(0, -1), r];
 		motion.value = "none";
 	} else {
-		const state = { depth: ++depth, ...origin };
+		const state = { depth: ++depth, seq: ++seq, ...origin };
 		if (fromOverlay) history.replaceState(state, "", href);
 		else history.pushState(state, "", href);
 		stack.value = [...stack.value, r];
@@ -192,8 +200,8 @@ export function seatHome() {
 	const s = stack.value;
 	if (depth !== 0 || s.length !== 2 || s[0]?.view !== "home") return;
 	const href = location.hash;
-	history.replaceState({ depth: 0 }, "", "#/");
-	history.pushState({ depth: 1 }, "", href);
+	history.replaceState({ depth: 0, seq }, "", "#/");
+	history.pushState({ depth: 1, seq: ++seq }, "", href);
 	depth = 1;
 }
 
@@ -227,7 +235,7 @@ function popBy(n: number) {
 		if (k < n) pendingHome = true;
 		goBack(k);
 	} else {
-		history.replaceState({ depth: 0 }, "", "#/");
+		history.replaceState({ depth: 0, seq }, "", "#/");
 		stack.value = [HOME];
 		motion.value = "none";
 		route.value = HOME;
@@ -248,7 +256,7 @@ function pop(opts: { animated?: boolean } | object) {
 		route.peek().view === "settings" &&
 		stack.peek().at(-2)?.view === "settings"
 	) {
-		history.replaceState({ depth: 0 }, "", "#/settings");
+		history.replaceState({ depth: 0, seq }, "", "#/settings");
 		stack.value = [HOME, { view: "settings" }];
 		motion.value = how;
 		route.value = { view: "settings" };
@@ -259,7 +267,7 @@ function pop(opts: { animated?: boolean } | object) {
 		const sub = (history.state as { sub?: boolean } | null)?.sub;
 		goBack(sub ? 2 : 1);
 	} else {
-		history.replaceState({ depth: 0 }, "", "#/");
+		history.replaceState({ depth: 0, seq }, "", "#/");
 		stack.value = [HOME];
 		motion.value = how;
 		route.value = HOME;
