@@ -348,6 +348,7 @@ export class Mailbox {
 					priority,
 					replyTo: input.replyTo,
 					expectReply: input.expectReply,
+					labels: input.labels,
 					...input.room,
 				});
 			}
