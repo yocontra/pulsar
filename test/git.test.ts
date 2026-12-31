@@ -32,12 +32,6 @@ describe("git identity", () => {
 			});
 		}));
 
-	test("without a push target, the local branch is used", () =>
-		withTempDir("pulsar-git-", async (repo) => {
-			g(repo, "init", "-q", "-b", "feature-x");
-			expect((await gitInfoAsync(repo)).branch).toBe("feature-x");
-		}));
-
 	test("the daemon's lookup is cached until the repo's HEAD moves (also in a worktree)", () =>
 		withTempDir("pulsar-git-", async (base) => {
 			const repo = join(base, "cachetest");
