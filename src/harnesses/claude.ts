@@ -173,6 +173,8 @@ export function isClaudeSessionId(id: string): boolean {
 	return /^[A-Za-z0-9-]{1,128}$/.test(id);
 }
 
+const MCP_REMOVE = ["mcp", "remove", "pulsar", "--scope", "user"];
+
 function claudeTranscriptPath(
 	cwd: string | null,
 	sessionId: string,
@@ -692,13 +694,7 @@ export const claude: HarnessDriver = {
 							kind: "mcp",
 							describe: "claude mcp add-json pulsar --scope user",
 							apply: () => {
-								tryCli("claude", [
-									"mcp",
-									"remove",
-									"pulsar",
-									"--scope",
-									"user",
-								]);
+								tryCli("claude", MCP_REMOVE);
 								runCli("claude", [
 									"mcp",
 									"add-json",
@@ -720,13 +716,7 @@ export const claude: HarnessDriver = {
 									isDeepStrictEqual(entry.args, want.args)
 								);
 							},
-							undo: cliUndo("claude", [
-								"mcp",
-								"remove",
-								"pulsar",
-								"--scope",
-								"user",
-							]),
+							undo: cliUndo("claude", MCP_REMOVE),
 						} satisfies Action,
 					]
 				: []),
@@ -746,7 +736,7 @@ export const claude: HarnessDriver = {
 					path: ["crossSessionInbound"],
 				},
 			} satisfies Action,
-			...(claudeLimitsAction() ? [claudeLimitsAction()!] : []),
+			...[claudeLimitsAction()].filter((a) => a !== null),
 			...claudeHookActions(ctx),
 			...skillFor("claude", join(configDir(), "skills"), ctx),
 		],
