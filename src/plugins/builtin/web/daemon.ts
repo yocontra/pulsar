@@ -60,6 +60,24 @@ async function readJsonObject(
 	}
 }
 
+function jsonError(status: number, code: string, message: string): Response {
+	return Response.json({ error: { code, message } }, { status });
+}
+
+const methodNotAllowed = (method: string) =>
+	jsonError(405, "method_not_allowed", `method ${method} not allowed`);
+
+const ownerOnly = () => jsonError(403, "forbidden", "owner access required");
+
+const cssResponse = (css: string) =>
+	new Response(css, {
+		status: 200,
+		headers: {
+			"Content-Type": "text/css; charset=utf-8",
+			"Cache-Control": "no-cache",
+		},
+	});
+
 const ASSET_MIME: Record<string, string> = {
 	".js": "text/javascript; charset=utf-8",
 	".mjs": "text/javascript; charset=utf-8",
@@ -246,27 +264,15 @@ export const webPlugin = definePlugin({
 					if (method === "POST") {
 						const body = await readJsonObject(req);
 						if (!body) {
-							return Response.json(
-								{
-									error: {
-										code: "bad_request",
-										message: "invalid JSON body",
-									},
-								},
-								{ status: 400 },
-							);
+							return jsonError(400, "bad_request", "invalid JSON body");
 						}
 						const pluginId = clampText(body.pluginId, MAX_PLUGIN_ID_LEN);
 						const message = clampText(body.message, MAX_ERROR_MSG_LEN);
 						if (!pluginId || !message) {
-							return Response.json(
-								{
-									error: {
-										code: "bad_request",
-										message: "pluginId and message are required",
-									},
-								},
-								{ status: 400 },
+							return jsonError(
+								400,
+								"bad_request",
+								"pluginId and message are required",
 							);
 						}
 						const stack = clampText(body.stack, MAX_ERROR_STACK_LEN);
@@ -276,53 +282,21 @@ export const webPlugin = definePlugin({
 					}
 					if (method === "GET") {
 						if (rctx.principal.kind === "peer") {
-							return Response.json(
-								{
-									error: {
-										code: "forbidden",
-										message: "owner access required",
-									},
-								},
-								{ status: 403 },
-							);
+							return ownerOnly();
 						}
 						return Response.json(listErrors());
 					}
-					return Response.json(
-						{
-							error: {
-								code: "method_not_allowed",
-								message: `method ${method} not allowed`,
-							},
-						},
-						{ status: 405 },
-					);
+					return methodNotAllowed(method);
 				}
 
 				// Owner-verified plugin management routes backed by service.pluginApi.
 				if (path.startsWith("/manage/")) {
 					if (path === "/manage/list") {
 						if (method !== "GET") {
-							return Response.json(
-								{
-									error: {
-										code: "method_not_allowed",
-										message: `method ${method} not allowed`,
-									},
-								},
-								{ status: 405 },
-							);
+							return methodNotAllowed(method);
 						}
 						if (rctx.principal.kind === "peer") {
-							return Response.json(
-								{
-									error: {
-										code: "forbidden",
-										message: "owner access required",
-									},
-								},
-								{ status: 403 },
-							);
+							return ownerOnly();
 						}
 						const plugins = serviceRef?.pluginApi
 							? serviceRef.pluginApi.list()
@@ -340,64 +314,28 @@ export const webPlugin = definePlugin({
 						path === "/manage/ui"
 					) {
 						if (method !== "POST") {
-							return Response.json(
-								{
-									error: {
-										code: "method_not_allowed",
-										message: `method ${method} not allowed`,
-									},
-								},
-								{ status: 405 },
-							);
+							return methodNotAllowed(method);
 						}
 						if (!isVerifiedOwner(rctx.principal)) {
-							return Response.json(
-								{
-									error: {
-										code: "forbidden",
-										message: "verified owner session required",
-									},
-								},
-								{ status: 403 },
+							return jsonError(
+								403,
+								"forbidden",
+								"verified owner session required",
 							);
 						}
 						const pluginApi = serviceRef?.pluginApi;
 						if (!pluginApi) {
-							return Response.json(
-								{
-									error: {
-										code: "unavailable",
-										message: "plugin host is not active",
-									},
-								},
-								{ status: 503 },
-							);
+							return jsonError(503, "unavailable", "plugin host is not active");
 						}
 						const body = await readJsonObject(req);
 						if (!body) {
-							return Response.json(
-								{
-									error: {
-										code: "bad_request",
-										message: "invalid JSON body",
-									},
-								},
-								{ status: 400 },
-							);
+							return jsonError(400, "bad_request", "invalid JSON body");
 						}
 						try {
 							if (path === "/manage/enable" || path === "/manage/disable") {
 								const id = clampText(body.id, MAX_PLUGIN_ID_LEN);
 								if (!id) {
-									return Response.json(
-										{
-											error: {
-												code: "bad_request",
-												message: "id is required",
-											},
-										},
-										{ status: 400 },
-									);
+									return jsonError(400, "bad_request", "id is required");
 								}
 								const plugins =
 									path === "/manage/enable"
@@ -412,14 +350,10 @@ export const webPlugin = definePlugin({
 							}
 							// /manage/ui
 							if (body.root !== null && typeof body.root !== "string") {
-								return Response.json(
-									{
-										error: {
-											code: "bad_request",
-											message: "root must be a plugin id string or null",
-										},
-									},
-									{ status: 400 },
+								return jsonError(
+									400,
+									"bad_request",
+									"root must be a plugin id string or null",
 								);
 							}
 							const root =
@@ -428,14 +362,10 @@ export const webPlugin = definePlugin({
 									: (clampText(body.root, MAX_PLUGIN_ID_LEN) ?? null);
 							return Response.json(await pluginApi.setRootUi(root));
 						} catch (err) {
-							return Response.json(
-								{
-									error: {
-										code: "plugin_error",
-										message: err instanceof Error ? err.message : String(err),
-									},
-								},
-								{ status: 400 },
+							return jsonError(
+								400,
+								"plugin_error",
+								err instanceof Error ? err.message : String(err),
 							);
 						}
 					}
@@ -497,26 +427,14 @@ export const webPlugin = definePlugin({
 						const theme = rec.ext.themes?.find((t) => t.id === themeId);
 						if (!theme) continue;
 						if (typeof theme.css === "string") {
-							return new Response(theme.css, {
-								status: 200,
-								headers: {
-									"Content-Type": "text/css; charset=utf-8",
-									"Cache-Control": "no-cache",
-								},
-							});
+							return cssResponse(theme.css);
 						}
 						if (theme.cssFile && rec.ext.assetsDir) {
 							const file = safeUnder(resolve(rec.ext.assetsDir), theme.cssFile);
 							if (file) {
 								try {
 									const body = await readFile(file, "utf8");
-									return new Response(body, {
-										status: 200,
-										headers: {
-											"Content-Type": "text/css; charset=utf-8",
-											"Cache-Control": "no-cache",
-										},
-									});
+									return cssResponse(body);
 								} catch {}
 							}
 						}
@@ -556,10 +474,7 @@ export const webPlugin = definePlugin({
 					return new Response("asset not found", { status: 404 });
 				}
 
-				return Response.json(
-					{ error: { code: "not_found", message: `no route ${path}` } },
-					{ status: 404 },
-				);
+				return jsonError(404, "not_found", `no route ${path}`);
 			},
 		});
 	},
