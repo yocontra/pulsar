@@ -143,4 +143,4 @@ jobs:
       - run: mise install github:ontospace/bayleaf
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - run: PATH="$(mise where github:ontospace/bayleaf):$PATH" bun run verify
+      - run: PATH="$(dirname "$(mise which dafny)"):$PATH" bun run verify
