@@ -84,3 +84,13 @@ test("moving to another pane while one is maximized shows that pane", () => {
 	s.setActivePane("p1");
 	expect(s.maximizedPaneId.value).toBeNull();
 });
+
+test("opening in a split from one pane shows both pages", () => {
+	s.exitSplit();
+	expect(hrefs()).toEqual(["#/a/c"]);
+	s.openInSplit({ view: "agent", id: "d" } as never, "Agent d");
+	expect(hrefs()).toEqual(["#/a/c", "#/a/d"]);
+	expect(s.splitSizes.value).toEqual([50, 50]);
+	expect(s.activePaneId.value).toBe(s.splitPanes.value[1]!.id);
+	expect(hrefFor(route.value)).toBe("#/a/d");
+});

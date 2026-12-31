@@ -23,10 +23,8 @@ import {
 	type Approval,
 	type ApprovalDecision,
 	type ApprovalOptions,
-	type AttachmentManifest,
 	type AttachmentProgress,
 	type AttachmentPut,
-	type AttachmentUpload,
 	type AttentionList,
 	type ChangesMode,
 	type ChangesSummary,
@@ -582,15 +580,6 @@ export const api = {
 			ap(agentId, `/git/${what}`),
 			params,
 		),
-	attachments: (
-		agentId: string,
-		manifest: AttachmentManifest,
-		assertion?: unknown,
-	) =>
-		post<AttachmentUpload>(ap(agentId, "/attachments"), {
-			manifest,
-			...(assertion !== undefined ? { assertion } : {}),
-		}),
 	modes: (agentId: string, signal?: AbortSignal) =>
 		request<AgentModes>(ap(agentId, "/modes"), { signal }),
 	implementCodexPlan: (agentId: string, planId: string) =>
@@ -769,7 +758,6 @@ export const api = {
 				rows: params.rows ?? 24,
 			},
 		),
-	terminals: () => request<{ items: TerminalSessionInfo[] }>("/terminals"),
 	terminalInput: (termId: string, data: string) =>
 		post<{ ok: boolean }>(`/terminals/${enc(termId)}/input`, { data }),
 	terminalResize: (termId: string, cols: number, rows: number) =>
@@ -825,13 +813,6 @@ export const api = {
 		title?: string;
 		agentIds?: string[];
 	}) => post<RoomCreateMsgRes>("/rooms/committee", body),
-	startAdvisor: (body: {
-		question: string;
-		targetAgentId?: string;
-		advisorId?: string;
-		slug?: string;
-		title?: string;
-	}) => post<RoomCreateMsgRes>("/rooms/advisor", body),
 };
 
 export async function ensureSession(
