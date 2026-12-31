@@ -6,6 +6,8 @@ import { navigate } from "../lib/router.ts";
 import { GroupedList } from "../mobile-ui/GroupedList.tsx";
 import { LinkRow, ValueRow } from "../mobile-ui/rows.tsx";
 import {
+	clearJira,
+	clearLinear,
 	draftHelp,
 	forgeState,
 	hostState,
@@ -13,6 +15,8 @@ import {
 	integrationsFailed,
 	loadIntegrations,
 	saveIntegrations,
+	saveJira,
+	saveLinear,
 	saving,
 } from "./data.ts";
 import {
@@ -172,13 +176,7 @@ const Linear = observer(function LinearPage() {
 					disabled={busy || !key.trim()}
 					onClick={async () => {
 						const leave = leaveLater();
-						if (
-							await saveIntegrations(
-								{ forges: { linearApiKey: key.trim() } },
-								"Saved Linear",
-							)
-						)
-							leave();
+						if (await saveLinear(key)) leave();
 					}}
 				/>
 				{info.source === "file" && (
@@ -186,12 +184,7 @@ const Linear = observer(function LinearPage() {
 						danger
 						title="Clear Linear"
 						disabled={busy}
-						onClick={() =>
-							void saveIntegrations(
-								{ forges: { linearApiKey: null } },
-								"Cleared Linear",
-							)
-						}
+						onClick={() => void clearLinear()}
 					/>
 				)}
 			</GroupedList>
@@ -264,17 +257,7 @@ const Jira = observer(function JiraPage() {
 					disabled={busy || !url.trim() || !email.trim()}
 					onClick={async () => {
 						const leave = leaveLater();
-						const saved = await saveIntegrations(
-							{
-								forges: {
-									jiraBaseUrl: url.trim(),
-									jiraEmail: email.trim(),
-									...(token.trim() ? { jiraApiToken: token.trim() } : {}),
-								},
-							},
-							"Saved Jira",
-						);
-						if (saved) leave();
+						if (await saveJira(url, email, token)) leave();
 					}}
 				/>
 				{info.source === "file" && (
@@ -283,17 +266,7 @@ const Jira = observer(function JiraPage() {
 						title="Clear Jira"
 						disabled={busy}
 						onClick={async () => {
-							const cleared = await saveIntegrations(
-								{
-									forges: {
-										jiraBaseUrl: null,
-										jiraEmail: null,
-										jiraApiToken: null,
-									},
-								},
-								"Cleared Jira",
-							);
-							if (cleared) setToken("");
+							if (await clearJira()) setToken("");
 						}}
 					/>
 				)}
