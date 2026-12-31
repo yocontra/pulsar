@@ -191,8 +191,11 @@ export function LanesTab({
 		e.preventDefault();
 		// The address comes from the title; a number keeps it unique.
 		const title = laneForm.title.trim();
-		const base = slugify(title, { allowUnderscore: true }).slice(0, 60);
-		if (!base) return;
+		if (!title) return;
+		// A title in another script gets a made-up address.
+		const base =
+			slugify(title, { allowUnderscore: true }).slice(0, 60) ||
+			`list-${Date.now().toString(36)}`;
 		let cleanSlug = base;
 		for (let n = 2; lanes.some((l) => l.slug === cleanSlug); n++)
 			cleanSlug = `${base}-${n}`;
