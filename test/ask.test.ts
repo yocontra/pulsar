@@ -262,3 +262,24 @@ describe("ask on a daemon (askPool)", () => {
 		]);
 	});
 });
+
+test.each(["\n", "\r\n"])(
+	"a patch header quoted on a context line is not an edited file (%j)",
+	(nl) => {
+		const patch = [
+			"*** Begin Patch",
+			"*** Update File: test/a.ts",
+			"*** Move to: test/b.ts",
+			"@@",
+			" *** Update File: src/ghost.ts",
+			" *** Move to: src/ghost2.ts",
+			"-a",
+			"+b",
+			"*** End Patch",
+		].join(nl);
+		expect(callTouches("apply_patch", patch, "/w").map((t) => t.path)).toEqual([
+			"/w/test/a.ts",
+			"/w/test/b.ts",
+		]);
+	},
+);

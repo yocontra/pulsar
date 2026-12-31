@@ -126,6 +126,9 @@ export function errorMessage(text: string): string {
 	return q.charAt(0).toUpperCase() + q.slice(1);
 }
 
+/** Pulsar prints an agent name or ID as an `agent:` address. */
+const bare = (address: string) => address.replace(/^agent:/, "");
+
 export interface Receipt {
 	name: string;
 	state: string;
@@ -223,25 +226,32 @@ export function parseAgents(text: string): {
 	for (const line of t.split("\n")) {
 		const list = /^- (.+?) · \[([^\]]+)\](.*)$/.exec(line);
 		if (list) {
-			const bits = (list[3] ?? "").split(" · ").map((b) => b.trim());
+			const bits = (list[3] ?? "")
+				.split(" · ")
+				.map((b) => b.trim().replace(/^idle \d+[smhd]$/, "idle"));
 			const status = bits.find((b) =>
-				/^(idle|busy|working|needs-you|waiting|offline|unknown)$/.test(b),
+				/^(idle|busy|working|needs-you|waiting|offline|gone|unknown)$/.test(b),
 			);
 			const id = bits.find((b) => b.startsWith("id="))?.slice(3);
 			cur = {
-				name: list[1]!,
+				name: bare(list[1]!),
 				harness: list[2]!,
 				...(status && { status }),
-				...(id && { id }),
+				...(id && { id: bare(id) }),
 			};
 			agents.push(cur);
 			continue;
 		}
-		const who = /^- (.+?) \(([^)\s]+)\)(?: \S+)? \[([^\]]+)\]$/.exec(line);
+		const who = /^- (.+?) \(([^)\s]+)\)(?: .*)? \[([^\]]+)\]$/.exec(line);
 		if (who) {
-			const id = who[2]!;
-			const harness = /^([a-z]+):/.exec(id)?.[1];
-			cur = { name: who[1]!, id, status: who[3]!, ...(harness && { harness }) };
+			const id = bare(who[2]!);
+			const harness = /^([a-z][a-z-]*):/.exec(id)?.[1];
+			cur = {
+				name: bare(who[1]!),
+				id,
+				status: who[3]!,
+				...(harness && { harness }),
+			};
 			agents.push(cur);
 			continue;
 		}
@@ -278,7 +288,7 @@ export function parseIdentity(text: string): {
 	const harness = field("harness");
 	const activity = field("activity");
 	return {
-		...(me && { name: me[1]!, id: me[2]! }),
+		...(me && { name: bare(me[1]!), id: bare(me[2]!) }),
 		...(harness && { harness }),
 		...(activity && { activity }),
 		tags: tags ? tags.split(/,\s*/).filter(Boolean) : [],
@@ -292,10 +302,18 @@ export interface SendOutcome {
 	summary?: string[];
 	reply?: { from: string; body: string; id?: string };
 	timedOut?: boolean;
-	terminal?: "declined" | "given up" | "withdrawn" | "unconfirmed";
+	terminal?:
+		| "declined"
+		| "refused"
+		| "done without a reply"
+		| "given up"
+		| "withdrawn"
+		| "unconfirmed";
 }
 
 const NACK_TERMINAL: Record<string, NonNullable<SendOutcome["terminal"]>> = {
+	"was refused": "refused",
+	"was marked done without a reply": "done without a reply",
 	"was withdrawn by the operator": "withdrawn",
 	"was given up on": "given up",
 	"has unconfirmed delivery": "unconfirmed",
@@ -310,7 +328,7 @@ export function parseSend(text: string): SendOutcome {
 		return {
 			receipts: [],
 			reply: {
-				from: reply[1]!,
+				from: bare(reply[1]!),
 				body: reply[2]!,
 				...(reply[3] && { id: reply[3] }),
 			},
@@ -326,7 +344,7 @@ export function parseSend(text: string): SendOutcome {
 			timedOut: true,
 		};
 	const nack =
-		/^(\S+) (was declined|was given up on|was withdrawn by the operator|has unconfirmed delivery): ([\s\S]*)$/.exec(
+		/^(\S+) (was declined|was refused|was marked done without a reply|was given up on|was withdrawn by the operator|has unconfirmed delivery): ([\s\S]*)$/.exec(
 			t,
 		);
 	if (nack) {
@@ -369,7 +387,7 @@ export function parseWait(text: string): WaitOutcome {
 	const t = resultBody(text);
 	if (/^Nothing happened within \d+s\.$/.test(t)) return { timedOut: true };
 	const idle = /^(.+) is idle\.$/.exec(t);
-	if (idle) return { idle: idle[1]! };
+	if (idle) return { idle: bare(idle[1]!) };
 	const ev = /^([a-z]+):\n([\s\S]*)$/.exec(t);
 	if (ev) {
 		const message = parseMessages(ev[2]!)[0];

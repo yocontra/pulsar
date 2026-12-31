@@ -48,6 +48,54 @@ describe("Codex script & command formatting", () => {
 		expect(execCalls(src)).toEqual([...expected]);
 	});
 
+	const run = (value: string) => ({ cmd: value });
+	const opaque = { call: "tools.exec_command({cmd})" };
+	const CALL = "await tools.exec_command({cmd});";
+
+	test.each([
+		[
+			`{const cmd = "ls"; ${CALL}} {const cmd = "rm x"; ${CALL}}`,
+			[run("ls"), opaque],
+		],
+		[
+			`const cmd = "ls"; ${CALL} {const cmd = next(); ${CALL}}`,
+			[run("ls"), opaque],
+		],
+		[`const cmd = "ls"; for (const cmd of list) ${CALL}`, [opaque]],
+		[`const cmd = "ls"; for (const [cmd, x] of list) ${CALL}`, [opaque]],
+		[`const cmd = "ls"; { const { cmd } = next; ${CALL} }`, [opaque]],
+		[`const cmd = "ls"; list.map((cmd) => ${CALL})`, [opaque]],
+		[`const cmd = "ls"; list.map(async cmd => { ${CALL} })`, [opaque]],
+		[`const cmd = "ls"; async function go(a, cmd) { ${CALL} }`, [opaque]],
+		[`let cmd = "a"; { const cmd = "ls"; } ${CALL}`, [opaque]],
+		[`const cmd = "ls"; { let x = 1, cmd = "rm x"; ${CALL} }`, [opaque]],
+		[`const cmd = "ls"; { let cmd: string = "rm x"; ${CALL} }`, [opaque]],
+		[`const cmd = "ls"; const go = (a, b = cmd) => a; ${CALL}`, [run("ls")]],
+		[`const cmd = "ls"; if (cmd === "ls" && o.cmd) { ${CALL} }`, [run("ls")]],
+		[`const cmd = "ls"; o.cmd = "x"; const cmds = [cmd]; ${CALL}`, [run("ls")]],
+	])(
+		"execCalls shows no value for a name with two bindings: %s",
+		(src, expected) => {
+			expect(execCalls(src)).toEqual(expected);
+		},
+	);
+
+	test.each([
+		[`const cmd = "ls"\n${CALL}`, [run("ls")]],
+		[`const cmd = "ls" // list\r\n\r\n${CALL}`, [run("ls")]],
+		[`const cmd = "ls" /* list */;\n${CALL}`, [run("ls")]],
+		[`const cmd = "ls"\n  + dir\n${CALL}`, [opaque]],
+		[`const cmd = "ls" // list\n  + dir\n${CALL}`, [opaque]],
+		[`const cmd = "ls"\n  .concat(dir)\n${CALL}`, [opaque]],
+		[`const cmd = "ls"\n  in dirs\n${CALL}`, [opaque]],
+		[`const cmd = "ls" + dir\n${CALL}`, [opaque]],
+	])(
+		"execCalls ends a value at a line break only when the statement ends: %j",
+		(src, expected) => {
+			expect(execCalls(src)).toEqual(expected);
+		},
+	);
+
 	test("execCalls bounds huge/unterminated scripts and keeps evil text literal", () => {
 		expect(execCalls("const x = 1; text(String(x));")).toEqual([]);
 		expect(execCalls('tools.exec_command({cmd: "unterminated')).toEqual([]);
@@ -143,11 +191,31 @@ describe("Codex script & command formatting", () => {
 			folderLabel("/w/demo/web/", "/w/demo"),
 			folderLabel("/Users/sam/notes", "/w/demo")?.text,
 			folderLabel(undefined, "/w/demo"),
+			...[
+				".github/workflows",
+				".git",
+				"./web",
+				".",
+				"./",
+				"a/../b",
+				"..",
+				"../sib",
+				"../../..",
+			].map((dir) => folderLabel(dir, "/w/demo")),
 		]).toEqual([
 			{ text: "demo", title: "/w/demo" },
 			{ text: "web/", title: "/w/demo/web" },
 			"~/notes",
 			null,
+			{ text: ".github/workflows/", title: "/w/demo/.github/workflows" },
+			{ text: ".git/", title: "/w/demo/.git" },
+			{ text: "web/", title: "/w/demo/web" },
+			{ text: "demo", title: "/w/demo" },
+			{ text: "demo", title: "/w/demo" },
+			{ text: "b/", title: "/w/demo/b" },
+			{ text: "/w", title: "/w" },
+			{ text: "/w/sib", title: "/w/sib" },
+			{ text: "/", title: "/" },
 		]);
 	});
 });

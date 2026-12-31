@@ -192,17 +192,24 @@ function exitCode(output: string): number | null {
 const EXIT_MARKER =
 	/^\W*(?:(?:process|command) )?(?:exit(?:ed)?(?: with)?(?: code| status)?|return ?code)\W*-?\d+\W*$/i;
 
-/** True when the first or last line holds only an exit-code marker. */
-function exitMarkerLine(output: string): boolean {
+/**
+ * The exit code of a finished shell call, read from its first and last line.
+ * A line that holds only the code counts even when the harness reports "no
+ * error" for every finished call. Prose that mentions a code counts only when
+ * it does not contradict the harness.
+ */
+function shellExitCode(
+	output: string,
+	isError: boolean | undefined,
+): number | null {
 	const rows = output.trim().split("\n");
-	return [rows[0], rows.at(-1)].some((row) => EXIT_MARKER.test(row ?? ""));
-}
-
-function edgeExitCode(output: string): number | null {
-	const rows = output.trim().split("\n");
-	return exitCode(
-		rows.length > 1 ? `${rows[0]}\n${rows.at(-1)}` : (rows[0] ?? ""),
-	);
+	const edges = [rows[0] ?? "", rows.at(-1) ?? ""];
+	const agrees = (code: number) =>
+		isError === undefined || (code !== 0) === isError;
+	const codes = (lines: string[]) =>
+		lines.map(exitCode).filter((code) => code !== null);
+	const marked = codes(edges.filter((row) => EXIT_MARKER.test(row)));
+	return marked.find(agrees) ?? marked[0] ?? codes(edges).find(agrees) ?? null;
 }
 
 function summarizeResult(
@@ -217,14 +224,8 @@ function summarizeResult(
 			" · ",
 		);
 	if (SHELL.has(name.toLowerCase())) {
-		const code = edgeExitCode(output);
-		// A harness that reports "no error" for every finished call still prints
-		// the real code on a line of its own; prose that mentions a code is not one.
-		if (
-			code !== null &&
-			(code === 0 || isError !== false || exitMarkerLine(output))
-		)
-			return `${callSummary} · exit ${code}`;
+		const code = shellExitCode(output, isError);
+		if (code !== null) return `${callSummary} · exit ${code}`;
 		if (isError === true) return `${callSummary} · failed`;
 		if (isError === false) return `${callSummary} · exit 0`;
 		return callSummary;
@@ -302,7 +303,7 @@ export function toolDetail(
 	const bg = kind === "shell" ? BACKGROUND.exec(head.trimStart()) : null;
 	if (bg) d.background = cut(bg[1]!, 80);
 	if (kind === "shell") {
-		const code = edgeExitCode(output);
+		const code = shellExitCode(output, isError);
 		if (code !== null) d.exitCode = code;
 		d.lines = nonEmpty(output);
 	} else if (!isError) {

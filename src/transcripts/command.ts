@@ -105,6 +105,9 @@ const JS = /^(?:js|javascript|ts|typescript)$/i;
 const SCRIPT_MAX = 200_000;
 const CALLS_MAX = 50;
 type Consts = Map<string, string>;
+/** A declared name, a destructured list, an assigned name, or parameters. */
+const BINDING =
+	/^(?:(?:const|let|var)\s+([A-Za-z_$][\w$]*)|(?:const|let|var)\s*([[{][^;=]*?[\]}])\s*(?:=|of\b)|([A-Za-z_$][\w$]*)\s*=(?!=)|function\b[\s*]*[\w$]*\s*\(([^()]*)\)|\(([^()]*)\)\s*=>)/;
 
 const isQuote = (c: string | undefined) => c === '"' || c === "'" || c === "`";
 const readIdent = (src: string, i: number) =>
@@ -163,6 +166,13 @@ export function execCalls(
 	const src = script.slice(0, SCRIPT_MAX);
 	const out: CommandStep[] = [];
 	const consts: Consts = new Map();
+	const bound = new Set<string>();
+	// Blocks are not tracked, so a name with two bindings has no known value.
+	const bind = (name: string, value: string | null = null) => {
+		if (bound.has(name)) consts.delete(name);
+		else if (value !== null) consts.set(name, value);
+		bound.add(name);
+	};
 	for (let i = 0; i < src.length && out.length < CALLS_MAX; ) {
 		const afterComment = skipComment(src, i);
 		if (afterComment !== null) {
@@ -208,20 +218,41 @@ export function execCalls(
 			if (isQuote(src[at])) {
 				const v = readString(src, at, consts);
 				if (!v) break;
-				const after = skipSpace(src, v.end);
-				if (
-					v.value !== null &&
-					/^[;\n]|^$/.test(src[after] ?? "") &&
-					!consts.has(decl[1]!)
-				)
-					consts.set(decl[1]!, v.value);
+				bind(decl[1]!, statementEnds(src, v.end) ? v.value : null);
 				i = v.end;
-			} else i = at;
+			} else {
+				bind(decl[1]!);
+				i = at;
+			}
+			continue;
+		}
+		const other =
+			word || src[i] === "(" ? BINDING.exec(src.slice(i, i + 300)) : null;
+		if (other) {
+			for (const name of other
+				.slice(1)
+				.join(" ")
+				.replace(/=[^,]*/g, "")
+				.match(/[A-Za-z_$][\w$]*/g) ?? [])
+				bind(name);
+			i += other[0].length;
 			continue;
 		}
 		i++;
 	}
 	return out;
+}
+
+/** True when no operator on this line or the next one continues the value. */
+function statementEnds(src: string, from: number): boolean {
+	const next = skipGap(src, from);
+	if (next >= src.length || src[next] === ";") return true;
+	return (
+		src.slice(from, next).includes("\n") &&
+		/^(?!(?:in|instanceof|as|satisfies)\b)[\w$}]/.test(
+			src.slice(next, next + 12),
+		)
+	);
 }
 
 function toolStep(
@@ -727,8 +758,15 @@ export function folderLabel(
 	if (!dir?.trim()) return null;
 	const root = project?.replace(/\/+$/, "");
 	let abs = dir.trim();
-	if (!abs.startsWith("/") && !abs.startsWith("~") && root)
-		abs = `${root}/${abs.replace(/^\.\/?/, "")}`;
+	if (!abs.startsWith("/") && !abs.startsWith("~") && root) {
+		const parts = root.split("/");
+		for (const part of abs.split("/")) {
+			if (part === "..") {
+				if (parts.length > 1) parts.pop();
+			} else if (part && part !== ".") parts.push(part);
+		}
+		abs = parts.join("/");
+	}
 	abs = abs.replace(/\/+$/, "") || "/";
 	if (root) {
 		if (abs === root)
