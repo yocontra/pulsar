@@ -24,8 +24,9 @@ const MAX_SCRIPT_OUTPUT_BYTES = 64 * 1024;
 
 const SAFE_SCRIPT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
 const MAKE_TARGET_RE = /^([A-Za-z0-9][A-Za-z0-9_.-]{0,127})\s*:([^=]|$)/;
+// Name, parameters (a quoted default can hold a colon), then dependencies.
 const JUST_RECIPE_RE =
-	/^([A-Za-z0-9][A-Za-z0-9_-]{0,127})(?:\s+[^:]+)?:\s*(?:#.*)?$/;
+	/^@?([A-Za-z0-9][A-Za-z0-9_-]{0,127})(?:\s(?:[^:'"`]|'[^']*'|"(?:\\.|[^"\\])*"|`[^`]*`)*)?:(?!=)/;
 
 async function isSafeRegularFile(
 	path: string,
