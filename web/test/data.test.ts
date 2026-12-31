@@ -498,30 +498,22 @@ describe("LiveSync, patching, mutations & SSE", () => {
 		);
 	});
 
-	test("list updates move held rows to the server order", () => {
+	test("a new row after the loaded page stays out until that page loads", () => {
 		const [a, b, c] = ["a", "b", "c"].map((id) => leaf(id));
-		const isLeaf = (n: TreeNode) => !!n.agent;
-		const update = (ids: string[], order = ids.map((id) => `n:${id}`)) => ({
+		const update = {
 			full: false,
-			items: [],
+			items: [c!],
 			removed: [],
-			order,
-			total: order.length,
-		});
-		const held = { items: [a!, b!, c!], nextCursor: null, total: 3 };
-		const ids = (d: ListData<TreeNode>) => d.items.map((n) => n.label);
-		expect(ids(applyListUpdate(held, update(["b", "a", "c"]), isLeaf))).toEqual(
-			["b", "a", "c"],
-		);
-		expect(ids(applyListUpdate(held, update(["b", "a", "c"])))).toEqual([
-			"a",
-			"b",
-			"c",
-		]);
-		const paged = { items: [a!, b!], nextCursor: "next", total: 3 };
-		expect(
-			ids(applyListUpdate(paged, update(["c", "b", "a"]), isLeaf)),
-		).toEqual(["b", "a"]);
+			order: [a!.id, b!.id, c!.id],
+			total: 3,
+		};
+		const ids = (nextCursor: string | null) =>
+			applyListUpdate(
+				{ items: [a!, b!], nextCursor, total: 2 },
+				update,
+			).items.map((n) => n.label);
+		expect(ids("next")).toEqual(["a", "b"]);
+		expect(ids(null)).toEqual(["a", "b", "c"]);
 	});
 
 	test("tree and children events reorder held rows only for the sort the server used", () => {

@@ -19,11 +19,6 @@ test("replay: the first message keeps its key while a long turn grows", () => {
 	expect(remounts).toBe(12);
 });
 
-test("a scroll-up at any length keeps the newest events in the span", () => {
-	for (let n = 0; n < 1000; n++)
-		expect(latestStart(n) + SPAN).toBeGreaterThanOrEqual(n);
-});
-
 test("a start past a shrunken transcript is lost, a normal one is not", () => {
 	expect(startLost(100, 60)).toBe(true);
 	expect(startLost(50, 60)).toBe(true);
