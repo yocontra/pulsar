@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { resolve } from "node:path";
 import { chromium, devices, type Page, webkit } from "@playwright/test";
@@ -9,9 +10,16 @@ export const arg = (name: string, fallback: string) => {
 };
 
 export const DAEMON_PORT = 47000 + Math.floor(Math.random() * 900);
-export const PROXY_PORT = DAEMON_PORT + 950;
+const PROXY_PORT = DAEMON_PORT + 950;
+const TLS_PORT = DAEMON_PORT + 2;
 
-export function startDaemon(
+export const RTT = Number(arg("rtt", "150"));
+export const RUNS = Number(arg("runs", "3"));
+export const ONLY = arg("only", "");
+const OUT = arg("out", "");
+const TLS = process.argv.includes("--tls");
+
+function startDaemon(
 	extra: Record<string, string> = {},
 ): Promise<ChildProcess> {
 	const child = spawn(
@@ -37,7 +45,7 @@ export function startDaemon(
 	});
 }
 
-export function startProxy(oneWay: number, target = DAEMON_PORT) {
+function startProxy(oneWay: number, target = DAEMON_PORT) {
 	const fromPort = Buffer.from(`127.0.0.1:${PROXY_PORT}`);
 	const toPort = Buffer.from(`127.0.0.1:${DAEMON_PORT}`);
 	const rewrite = (d: Buffer) => {
@@ -73,21 +81,41 @@ export function startProxy(oneWay: number, target = DAEMON_PORT) {
 	);
 }
 
+/** Runs `run` against a real daemon behind a proxy that adds the round trip. */
+export async function withDaemon(
+	run: () => Promise<void>,
+	{ h1 = false, env = {} }: { h1?: boolean; env?: Record<string, string> } = {},
+) {
+	const daemon = await startDaemon({
+		...env,
+		...(TLS && {
+			PULSAR_REAL_TLS_PORT: String(TLS_PORT),
+			PULSAR_REAL_TLS_HOSTS: `localhost:${PROXY_PORT}`,
+			PULSAR_REAL_TLS_H1: h1 ? "1" : "0",
+		}),
+	});
+	const proxy = await startProxy(RTT / 2, TLS ? TLS_PORT : DAEMON_PORT);
+	try {
+		await run();
+	} finally {
+		proxy.close();
+		daemon.kill("SIGTERM");
+	}
+}
+
 export async function openPerfContext(
 	profile: "desktop" | "phone",
-	{
-		baseURL,
-		ignoreHTTPSErrors = false,
-		marksScript,
-	}: { baseURL: string; ignoreHTTPSErrors?: boolean; marksScript: string },
+	marksScript: string,
 ) {
 	const browser = await (profile === "desktop" ? chromium : webkit).launch();
 	const context = await browser.newContext({
 		...(profile === "desktop"
 			? { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }
 			: devices["iPhone 13 Mini"]),
-		baseURL,
-		ignoreHTTPSErrors,
+		baseURL: TLS
+			? `https://localhost:${PROXY_PORT}`
+			: `http://127.0.0.1:${PROXY_PORT}`,
+		ignoreHTTPSErrors: TLS,
 		serviceWorkers: "allow",
 	});
 	await context.addInitScript(marksScript);
@@ -120,9 +148,20 @@ export async function failWithPerfDebug(
 	throw err;
 }
 
-export const median = (xs: number[]) => {
+const median = (xs: number[]) => {
 	const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
 	return s.length ? s[Math.floor(s.length / 2)]! : Number.NaN;
+};
+
+/** The median of one mark, as a table cell. */
+export const medianMark = (
+	runs: Array<{ marks: Record<string, number> }>,
+	name: string,
+) => String(median(runs.map((r) => r.marks[name] ?? Number.NaN)));
+
+/** Writes the runs to the `--out` file, if there is one. */
+export const writeRuns = (runs: unknown[]) => {
+	if (OUT) writeFileSync(OUT, JSON.stringify({ rtt: RTT, runs }, null, 1));
 };
 
 export function groupBy<T>(items: T[], keyOf: (item: T) => string) {
