@@ -183,7 +183,9 @@ const surfaceOf = (as: Principal, input?: InspectInput): InspectSurface =>
 	input?.surface ?? (as.kind === "terminal" ? "cli" : "mcp");
 
 async function clearParts(dir: string) {
-	for (const name of PARTS) await rm(join(dir, name), { force: true });
+	// The manifest goes first: it must never list files that are gone.
+	for (const name of ["manifest.json", ...PARTS])
+		await rm(join(dir, name), { force: true });
 }
 
 const isInline = (input: InspectInput) =>

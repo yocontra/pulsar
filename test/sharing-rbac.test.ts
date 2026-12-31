@@ -190,6 +190,59 @@ describe("sharing RBAC unit tests", () => {
 		store.close();
 	});
 
+	test("a share link never lowers the access a teammate already has", () => {
+		const now = 2_000_000;
+		const store = openStore();
+		const sharing = new SessionSharing(store, { now: () => now });
+		const agent = makeAgent();
+		const owner = "owner@example.com";
+		const key = archiveAddress(agent)!;
+		sharing.change(agent, owner, true, 0, owner, "participant");
+		const { token } = sharing.createShareLink(key, "viewer", {
+			expiresAt: now + 10_000,
+			maxUses: 2,
+			createdBy: owner,
+		});
+
+		sharing.setGrant(key, "alice", "editor", null, owner);
+		const alice = sharing.redeemShareLink(token, "alice");
+		expect(alice.grant).toMatchObject({ role: "editor", expiresAt: null });
+		expect(sharing.roleFor(agent, owner, "alice")).toBe("editor");
+
+		sharing.setGrant(key, "bob", "viewer", null, owner);
+		sharing.redeemShareLink(token, "bob");
+		expect(
+			sharing.listGrants(key).find((g) => g.principal === "bob")?.expiresAt,
+		).toBeNull();
+
+		const carol = sharing.redeemShareLink(token, "carol");
+		expect(carol.grant.role).toBe("participant");
+		expect(sharing.roleFor(agent, owner, "carol")).toBe("participant");
+		expect(sharing.listShareLinks(key)[0]?.uses).toBe(0);
+
+		const up = sharing.createShareLink(key, "editor", {
+			maxUses: 2,
+			createdBy: owner,
+		});
+		sharing.redeemShareLink(up.token, "bob");
+		sharing.redeemShareLink(up.token, "bob");
+		expect(sharing.roleFor(agent, owner, "bob")).toBe("editor");
+		expect(sharing.redeemShareLink(up.token, "dave").link.uses).toBe(2);
+		store.close();
+	});
+
+	test("the chat list without a start time returns the newest messages", () => {
+		let now = 1_000;
+		const store = openStore();
+		const sharing = new SessionSharing(store, { now: () => now++ });
+		for (let i = 0; i < 5; i++) sharing.postChat("s", "a@x", "A", `m${i}`);
+		const bodies = (opts: Parameters<typeof sharing.listChat>[1]) =>
+			sharing.listChat("s", opts).map((m) => m.body);
+		expect(bodies({ limit: 2 })).toEqual(["m3", "m4"]);
+		expect(bodies({ limit: 2, since: 0 })).toEqual(["m0", "m1"]);
+		store.close();
+	});
+
 	test("elevations lifecycle emits events and filters inactive entries", () => {
 		let now = 3_000_000;
 		const events: ServerEvents["elevation"][] = [];

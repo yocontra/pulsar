@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { formatBlock } from "../src/blocks.ts";
 import { RpcError } from "../src/rpc.ts";
+import { until } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";
 
 describe("Room optimistic concurrency, idempotency, blocks, provenance, and inbound=replies", () => {
@@ -150,5 +151,49 @@ describe("Room optimistic concurrency, idempotency, blocks, provenance, and inbo
 		})) as { receipts: Array<{ state: string }> };
 		expect(["sent", "delivered", "queued"]).toContain(reply.receipts[0]!.state);
 		expect(reply.receipts[0]?.state).not.toBe("held");
+	});
+
+	test("a change from hold to replies delivers the held replies only", async () => {
+		const { service, store, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
+		const alice = attachExtension({ sessionId: "s_h_a", name: "alice" }),
+			bob = attachExtension({ sessionId: "s_h_b", name: "bob" }),
+			policy = (inbound: string) =>
+				service.handle(bob.caller, "set_identity", { inbound });
+		const opener = (await service.handle(bob.caller, "send", {
+			to: `agent:${alice.agent.id}`,
+			body: "question?",
+		})) as { message: { id: string } };
+		await policy("hold");
+		const cold = (await service.handle(alice.caller, "send", {
+				to: `agent:${bob.agent.id}`,
+				body: "cold ping",
+			})) as { message: { id: string } },
+			reply = (await service.handle(alice.caller, "reply", {
+				messageId: opener.message.id,
+				body: "answer!",
+			})) as { message: { id: string } },
+			state = (m: { message: { id: string } }) =>
+				store.receipt(m.message.id, bob.agent.id)?.state;
+		expect([state(cold), state(reply)]).toEqual(["held", "held"]);
+		await policy("replies");
+		await until(() => state(reply) !== "held");
+		expect(state(cold)).toBe("held");
+		expect(bob.pushes.map((p) => p.message.body)).toEqual(["answer!"]);
+	});
+
+	test("an old name still reaches an agent that renamed itself", async () => {
+		const { service, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
+		const { caller, agent } = attachExtension({ sessionId: "s_ren" }),
+			old = service.registry.get(agent.id)!.name;
+		await service.handle(caller, "set_identity", { name: "reviewer" });
+		expect(service.registry.get(agent.id)?.name).toBe("reviewer");
+		const peer = attachExtension({ sessionId: "s_ren_peer", name: "peer" });
+		const sent = (await service.handle(peer.caller, "send", {
+			to: `agent:${old}`,
+			body: "still there?",
+		})) as { receipts: Array<{ agentId: string }> };
+		expect(sent.receipts.map((r) => r.agentId)).toEqual([agent.id]);
 	});
 });

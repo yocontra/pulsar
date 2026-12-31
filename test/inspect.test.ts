@@ -16,6 +16,7 @@ import type { HarnessDriver } from "../src/harnesses/types.ts";
 import { INSPECT_LIMITS, type InspectResult } from "../src/inspect-views.ts";
 import { RpcError } from "../src/rpc.ts";
 import type { Caller, Principal, PulsarService } from "../src/service/index.ts";
+import { searchInspectText } from "../src/service/inspect.ts";
 import { Inspector } from "../src/service/inspector.ts";
 import type { Agent } from "../src/types.ts";
 import { g } from "./git-repo.ts";
@@ -286,4 +287,15 @@ describe("agents.inspect", () => {
 			).text,
 		).toContain("+two");
 	});
+});
+
+test("inspect search shows a match that is close to the previous one", () => {
+	const lines = Array.from({ length: 30 }, (_, i) =>
+		[10, 14, 25].includes(i + 1) ? "needle" : "hay",
+	);
+	const text = searchInspectText("a", "diff", lines.join("\n"), "needle");
+	expect(text.match(/^\d+> /gm)).toEqual(["10> ", "14> ", "25> "]);
+	expect(text.match(/^12: /gm)).toHaveLength(1);
+	expect(text).toContain("(3 matching lines across 30 lines)");
+	expect(text.split("\n---\n")).toHaveLength(2);
 });

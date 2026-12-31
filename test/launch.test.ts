@@ -255,6 +255,38 @@ test.skipIf(process.platform === "win32")(
 		}),
 );
 
+test("a profile cannot add settings that a resumed or native launch refuses", async () => {
+	const profile = (name: string, over: Record<string, unknown>) =>
+		home.service.store.upsertProfile({
+			name,
+			harness: "claude",
+			model: null,
+			effort: null,
+			promptPrefix: null,
+			tags: [],
+			worktree: false,
+			copyEnv: false,
+			setupCmd: null,
+			...over,
+		} as never).id;
+	const id = "11550000-0000-4000-8000-000000000988";
+	const base = { harness: "claude", cwd: project };
+	for (const over of [
+		{ model: "opus" },
+		{ promptPrefix: "Be brief" },
+		{ worktree: true },
+	]) {
+		const p = profile(`p-${Object.keys(over)[0]}`, over);
+		expect(() => sh(lp({ ...base, resumeSessionId: id, profile: p }))).toThrow(
+			"has settings that",
+		);
+	}
+	const model = profile("p-native", { model: "opus" });
+	expect(() => sh(lp({ ...base, native: true, profile: model }))).toThrow(
+		"has settings that",
+	);
+});
+
 describe.skipIf(!HAS_TMUX)(
 	"launching locally, resume, worktree, remote & HTTP",
 	() => {

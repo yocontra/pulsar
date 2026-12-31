@@ -191,6 +191,9 @@ export class Registry {
 	closed = false;
 	machine: string;
 	onRelease: (agent: Agent) => void = () => {};
+	/** What an agent still waits for when the shown reason ends. */
+	pendingNeeds: (agentId: string) => Omit<NeedsYou, "since"> | null = () =>
+		null;
 	onGone?: (agent: Agent) => void;
 	onSessionClosed?: (agent: Agent) => void;
 	onBack?: (agent: Agent) => void;
@@ -477,6 +480,7 @@ export class Registry {
 	}
 
 	setNeedsYou(agentId: string, needs: Omit<NeedsYou, "since"> | null) {
+		needs ??= this.pendingNeeds(agentId);
 		if (!needs) return this.clearNeedsYou(agentId);
 		if (
 			!this.agents.has(agentId) &&
@@ -2240,8 +2244,12 @@ export class Registry {
 
 	setIdentity(me: Agent, p: SetIdentityInput) {
 		if (typeof p.name === "string" && p.name.trim()) me.meta.nameFrom = "self";
-		if (typeof p.name === "string" && p.name.trim())
-			me.name = this.uniqueName(slug(p.name.trim()) || me.name, me.id);
+		if (typeof p.name === "string" && p.name.trim()) {
+			const name = this.uniqueName(slug(p.name.trim()) || me.name, me.id);
+			if (name !== me.name && me.status !== "gone")
+				this.rememberName(me.name, me.id);
+			me.name = name;
+		}
 		const add = (Array.isArray(p.tagsAdd) ? p.tagsAdd : [])
 			.map(String)
 			.map((t) => t.trim())
@@ -2277,7 +2285,12 @@ export class Registry {
 		) {
 			const before = me.inbound;
 			me.inbound = p.inbound as InboundPolicy;
-			if (before !== "accept" && me.inbound === "accept") this.onRelease(me);
+			if (
+				before !== me.inbound &&
+				before !== "accept" &&
+				(me.inbound === "accept" || me.inbound === "replies")
+			)
+				this.onRelease(me);
 		}
 		this.store.saveIdentity(
 			me.id,

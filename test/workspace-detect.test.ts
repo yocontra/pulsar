@@ -98,7 +98,9 @@ describe("workspace detection", () => {
 		);
 		writeFileSync(
 			join(root, "justfile"),
-			'set shell := ["sh", "-cu"]\n# c\ndev:\n\techo d\nverify target=\'all\':\n\techo v\n',
+			'set shell := ["sh", "-cu"]\n# c\ndev:\n\techo d\nverify target=\'all\':\n\techo v\n' +
+				"test: dev verify\n\techo t\n@quiet:\n\techo q\n" +
+				'serve url="http://x:1" *rest: dev # local\n\techo s\nport := "1"\n',
 		);
 		expect(
 			(await detectRepoScripts(root)).map((s) => `${s.id}:${s.runner}`),
@@ -111,6 +113,9 @@ describe("workspace detection", () => {
 			"make:check-lint:make",
 			"just:dev:just",
 			"just:verify:just",
+			"just:test:just",
+			"just:quiet:just",
+			"just:serve:just",
 		]);
 
 		await expect(

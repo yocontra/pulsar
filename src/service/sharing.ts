@@ -538,6 +538,9 @@ export class SessionSharing {
 				fail("conflict", "Share link has reached its maximum uses");
 			}
 
+			const held = this.heldAccess(link, p, now);
+			if (held) return { grant: held, link };
+
 			const nextUses = link.uses + 1;
 			this.store.run(
 				"UPDATE session_share_links SET uses=? WHERE id=?",
@@ -582,6 +585,43 @@ export class SessionSharing {
 		});
 		this._version++;
 		return outcome;
+	}
+
+	/** The access a principal has now, when the link would not add to it. */
+	private heldAccess(
+		link: ShareLinkInfo,
+		principal: string,
+		now: number,
+	): SharingGrantInfo | null {
+		const more = (role: SharingRole) =>
+			SHARING_ROLES.indexOf(role) - SHARING_ROLES.indexOf(link.role);
+		const row = this.store.one(
+			`SELECT * FROM session_sharing_grants
+			 WHERE session=? AND principal=? AND (expires_at IS NULL OR expires_at > ?)`,
+			link.session,
+			principal,
+			now,
+		);
+		if (row) {
+			const grant = mapGrant(row);
+			const lasts =
+				grant.expiresAt === null ||
+				(link.expiresAt !== null && grant.expiresAt >= link.expiresAt);
+			return more(grant.role) > 0 || (more(grant.role) === 0 && lasts)
+				? grant
+				: null;
+		}
+		const role = this.published.get(link.session)?.defaultRole;
+		return role && more(role) > 0
+			? {
+					session: link.session,
+					principal,
+					role,
+					expiresAt: null,
+					createdBy: link.createdBy,
+					createdAt: now,
+				}
+			: null;
 	}
 
 	revokeShareLink(id: string, session: string): ShareLinkInfo {
@@ -831,24 +871,30 @@ export class SessionSharing {
 		const clauses = ["session=?"];
 		const params: (string | number)[] = [s];
 		if (opts?.onlyUnread) clauses.push("heard_by_agent=0");
-		if (opts?.since !== undefined && Number.isFinite(opts.since)) {
+		const since =
+			opts?.since !== undefined && Number.isFinite(opts.since)
+				? Math.floor(opts.since)
+				: null;
+		if (since !== null) {
 			clauses.push("created_at > ?");
-			params.push(Math.floor(opts.since));
+			params.push(since);
 		}
 		const limit = Math.min(
 			Math.max(1, Math.floor(opts?.limit ?? 200)),
 			MAX_CHAT_LIMIT,
 		);
 		params.push(limit);
-		return this.store
+		const order = since === null ? "DESC" : "ASC";
+		const rows = this.store
 			.all(
 				`SELECT * FROM session_chat
 				 WHERE ${clauses.join(" AND ")}
-				 ORDER BY created_at ASC, rowid ASC
+				 ORDER BY created_at ${order}, rowid ${order}
 				 LIMIT ?`,
 				...params,
 			)
 			.map(mapChat);
+		return since === null ? rows.reverse() : rows;
 	}
 
 	peekUnreadChat(session: string): SessionChatMessage[] {

@@ -144,6 +144,9 @@ async function countFilesChanged(
 export class CheckpointService {
 	private readonly store: Store;
 	private readonly lastHeadByAgent = new BoundedMap<string, string>(500);
+	/** Agents with a turn that has no recorded end yet. */
+	private readonly inTurn = new BoundedMap<string, true>(500);
+	private readonly headWork = new Map<string, Promise<unknown>>();
 	private readonly inFlight = new Map<string, number>();
 
 	constructor(store: Store) {
@@ -152,11 +155,28 @@ export class CheckpointService {
 
 	async observeBusy(agent: Agent): Promise<void> {
 		if (!agent.cwd || agent.meta.subagentOf) return;
-		if (this.lastHeadByAgent.has(agent.id)) return;
-		const repoRoot = await resolveRepoRoot(agent.cwd, "background");
-		if (!repoRoot) return;
-		const head = await resolveHead(repoRoot, "background");
-		if (head) this.lastHeadByAgent.set(agent.id, `${repoRoot}\0${head}`);
+		if (this.inTurn.has(agent.id)) return;
+		this.inTurn.set(agent.id, true);
+		const { cwd } = agent;
+		await this.inOrder(agent.id, async () => {
+			const repoRoot = await resolveRepoRoot(cwd, "background");
+			if (!repoRoot) return;
+			const head = await resolveHead(repoRoot, "background");
+			if (head) this.lastHeadByAgent.set(agent.id, `${repoRoot}\0${head}`);
+		});
+	}
+
+	/** The start of a turn must not move HEAD before the last turn is recorded. */
+	private inOrder<T>(agentId: string, work: () => Promise<T>): Promise<T> {
+		const run = (this.headWork.get(agentId) ?? Promise.resolve()).then(work);
+		const settled = run
+			.catch(() => {})
+			.finally(() => {
+				if (this.headWork.get(agentId) === settled)
+					this.headWork.delete(agentId);
+			});
+		this.headWork.set(agentId, settled);
+		return run;
 	}
 
 	async createCheckpoint(
@@ -402,6 +422,14 @@ export class CheckpointService {
 	async syncCommitAttributions(
 		agent: Agent,
 		opts: { turnId?: string; eventId?: string; summary?: string } = {},
+	): Promise<CommitAttribution[]> {
+		this.inTurn.delete(agent.id);
+		return this.inOrder(agent.id, () => this.attributeCommits(agent, opts));
+	}
+
+	private async attributeCommits(
+		agent: Agent,
+		opts: { turnId?: string; eventId?: string; summary?: string },
 	): Promise<CommitAttribution[]> {
 		if (!agent.cwd || agent.meta.subagentOf) return [];
 		const repoRoot = await resolveRepoRoot(agent.cwd, "background");

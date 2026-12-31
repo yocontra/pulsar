@@ -106,6 +106,22 @@ describe("Files.write and HTTP /files/write", () => {
 		);
 	});
 
+	test("an edit keeps the byte order mark of a file", async () => {
+		const file = join(repo, "report.csv");
+		writeFileSync(file, "\ufeffnaïve,1\n");
+		const read = await files.read(agentId, "report.csv");
+		const saved = await files.write(agentId, {
+			path: "report.csv",
+			content: read.text!.replace("1", "2"),
+			expectedHash: read.hash!,
+		});
+		expect(readFileSync(file, "utf8")).toBe("\ufeffnaïve,2\n");
+		expect(saved).toMatchObject({
+			hash: sha("\ufeffnaïve,2\n"),
+			size: statSync(file).size,
+		});
+	});
+
 	test("HTTP enforces passkey session and optimistic hash concurrency", async () => {
 		const enc = encodeURIComponent(agentId);
 		const readBody = (await (

@@ -670,7 +670,9 @@ export class TerminalManager {
 		ownerLogin: string,
 	): TerminalPollResult {
 		const s = this.getOwned(termId, ownerLogin);
-		this.touch(s);
+		// A viewer on another machine has no stream here, so each poll restarts
+		// the time in which it must come back.
+		this.streamLeft(s);
 		s.lastPoll = s.lastActivityAt;
 		const baseOffset = s.totalChars - s.buffer.length;
 		const chunk =

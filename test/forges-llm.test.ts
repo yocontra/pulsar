@@ -167,12 +167,18 @@ describe("Multi-forge adapters (forges.ts)", () => {
 			gitlabSlug("git@github.com:acme/app.git"),
 			externalKeyFromBranch("fix/ENG-104-passkey"),
 			externalKeyFromText("Fixes JIRA-42 and PROJ-9"),
+			externalKeyFromText("Fix the SHA-256 check for ENG-123"),
+			externalKeyFromBranch("fix/UTF-8-ENG-42"),
+			externalKeyFromText("Use SHA-256 and UTF-8"),
 			toBranchSuggestion("ENG-104", "Zero-downtime rotation!"),
 		]).toEqual([
 			"acme/sub/app",
 			null,
 			"ENG-104",
 			"JIRA-42",
+			"ENG-123",
+			"ENG-42",
+			null,
 			"feat/eng-104-zero-downtime-rotation",
 		]);
 

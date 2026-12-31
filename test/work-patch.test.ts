@@ -8,8 +8,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { workPatch } from "../src/service/work-patch.ts";
+import { withEnv } from "./helpers.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -164,3 +165,47 @@ test("workPatch excludes a secret that unpushed commits add and then remove", as
 	expect(w!.commitsPatch).toContain("kept");
 	expect(w!.commitsPatch).not.toContain("TOKEN=secret");
 });
+
+test("workPatch leaves out the old content of a secret file that was renamed", async () => {
+	const src = tmp();
+	git(src, "init", "-q", "-b", "main");
+	const rest = Array.from({ length: 20 }, (_, i) => `NAME_${i}=v${i}\n`).join(
+		"",
+	);
+	writeFileSync(join(src, ".env"), `API_KEY=oldsecret\n${rest}`);
+	git(src, "add", ".");
+	git(src, "commit", "-q", "-m", "base");
+	rmSync(join(src, ".env"));
+	writeFileSync(join(src, "settings.txt"), `API_KEY=rotated\n${rest}`);
+
+	const w = await workPatch(src);
+	expect(w?.excluded).toEqual([".env"]);
+	expect(w?.uncommittedPatch).not.toMatch(/oldsecret|rename from/);
+	expect(w?.uncommittedPatch).toContain("settings.txt");
+});
+
+test.skipIf(process.platform === "win32")(
+	"workPatch gives no patch when it cannot list the paths to check for secrets",
+	async () => {
+		const src = tmp();
+		git(src, "init", "-q", "-b", "main");
+		writeFileSync(join(src, "a.txt"), "one\n");
+		git(src, "add", ".");
+		git(src, "commit", "-q", "-m", "base");
+		writeFileSync(join(src, ".env"), "TOKEN=secret\n");
+		const bin = tmp();
+		writeFileSync(
+			join(bin, "git"),
+			`#!/bin/sh
+case "$*" in *"diff --cached --name-only"*) exit 1;; esac
+exec "${Bun.which("git")}" "$@"
+`,
+			{ mode: 0o755 },
+		);
+		await withEnv({ PATH: bin + delimiter + process.env.PATH }, async () => {
+			const w = await workPatch(src);
+			expect(w?.uncommittedPatch).toBe("");
+			expect(w?.failed).toContain("listing the uncommitted paths");
+		});
+	},
+);

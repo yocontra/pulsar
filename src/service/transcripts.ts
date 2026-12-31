@@ -166,7 +166,7 @@ export class Transcripts {
 		});
 	}
 
-	private events(agentId: string, events: TranscriptEvent[]) {
+	private events(agentId: string, events: TranscriptEvent[], older = false) {
 		let newest = 0;
 		let latestTodos: AgentChecklistItem[] | null = null;
 		for (const e of events) {
@@ -185,7 +185,7 @@ export class Transcripts {
 				}
 			}
 		}
-		if (latestTodos) {
+		if (latestTodos && !(older && this.checklists.has(agentId))) {
 			this.checklists.set(agentId, latestTodos);
 			this.checklistVersion++;
 		}
@@ -287,7 +287,7 @@ export class Transcripts {
 		return page
 			? {
 					...page,
-					events: this.events(agent.id, page.events),
+					events: this.events(agent.id, page.events, !!cursor),
 					available: true,
 				}
 			: {

@@ -76,9 +76,17 @@ const PTY_BRIDGE_PY = [
 	"signal.signal(signal.SIGHUP, lambda *_: stop_child())",
 	"open_fds = [master, 0, 3]",
 	"ctl = b''",
+	// Input waits here while the program is busy with its own output, so that
+	// this loop can read that output.
+	"pending = b''",
 	"while master in open_fds and not stopping:",
-	"    try: r, _, _ = select.select(open_fds, [], [], 0.25)",
+	"    reads = [fd for fd in open_fds if fd != 0 or not pending]",
+	"    try: r, w, _ = select.select(reads, [master] if pending else [], [], 0.25)",
 	"    except InterruptedError: continue",
+	"    if w:",
+	"        try: pending = pending[os.write(master, pending):]",
+	"        except BlockingIOError: pass",
+	"        except OSError: pending = b''",
 	"    for fd in list(r):",
 	"        try: data = os.read(fd, 16384)",
 	"        except BlockingIOError: continue",
@@ -94,11 +102,7 @@ const PTY_BRIDGE_PY = [
 	"        elif fd == 0:",
 	"            if not data:",
 	"                open_fds.remove(0); stop_child(); break",
-	"            view = memoryview(data)",
-	"            while view:",
-	"                try: n = os.write(master, view); view = view[n:]",
-	"                except BlockingIOError: select.select([], [master], []); continue",
-	"                except OSError: break",
+	"            pending = data",
 	"        elif fd == 3:",
 	"            if not data:",
 	"                open_fds.remove(3); continue",
@@ -127,8 +131,16 @@ const PTY_BRIDGE_PY = [
 	"    except ChildProcessError: break",
 	"try: os.close(master)",
 	"except OSError: pass",
-	"try: os.waitpid(pid, os.WNOHANG)",
-	"except ChildProcessError: pass",
+	// The terminal can end just before the shell can be reaped. The wait has a
+	// limit, because a shell can also close its terminal and stay alive.
+	"deadline = time.monotonic() + 0.5",
+	"while time.monotonic() < deadline:",
+	"    try: wpid, st = os.waitpid(pid, os.WNOHANG)",
+	"    except ChildProcessError: break",
+	"    if wpid == pid:",
+	"        code = os.waitstatus_to_exitcode(st)",
+	"        break",
+	"    time.sleep(0.01)",
 	"sys.exit(max(0, min(255, code)) if code >= 0 else 128 + (-code))",
 ].join("\n");
 
@@ -236,7 +248,9 @@ export async function spawnPtyShell(opts: SpawnPtyOptions): Promise<PtyHandle> {
 			isPty: true,
 			write(data: string) {
 				if (!child.stdin?.writable) return false;
-				return child.stdin.write(data);
+				// False from this write means that the input waits in a queue.
+				child.stdin.write(data);
+				return true;
 			},
 			resize(cols: number, rows: number) {
 				if (ctl?.writable) {

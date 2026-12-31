@@ -1,4 +1,5 @@
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import {
 	acpChildrenIndexPath,
 	acpTranscriptPath,
@@ -15,6 +16,7 @@ export async function protectSession(
 	owner: string,
 	id: string,
 	revision: number,
+	disconnectMs = 10_000,
 ) {
 	const { registry, sessions, sharing, store } = service;
 	const agent = registry.get(id);
@@ -46,17 +48,14 @@ export async function protectSession(
 	store.revokeSessionDeliveries(id);
 	const path = acpTranscriptPath(harness, sessionId);
 	await protect("session", JSON.stringify([harness, sessionId]));
-	const done = new Promise<void>((resolve, reject) => {
-		if (ext.closed.aborted) return resolve();
-		const timeout = setTimeout(
-			() => reject(Error("Agent did not disconnect")),
-			10000,
-		);
+	const done = new Promise<boolean>((resolve) => {
+		if (ext.closed.aborted) return resolve(true);
+		const timeout = setTimeout(() => resolve(false), disconnectMs);
 		ext.closed.addEventListener(
 			"abort",
 			() => {
 				clearTimeout(timeout);
-				resolve();
+				resolve(true);
 			},
 			{ once: true },
 		);
@@ -66,7 +65,10 @@ export async function protectSession(
 		if (c !== ext) c.close?.("Session closed");
 	registry.markGone(agent);
 	registry.delete(id);
-	await done;
+	// The agent is no longer listed, so a retry cannot reach the purge below. Run
+	// it even when the agent keeps its connection.
+	const disconnected = await done;
+	if (!disconnected) ext.close?.("Session closed");
 	await service.messages.index.forgetAgent(id);
 	await service.inspector.forgetAgent(id);
 	store.transaction(() => {
@@ -105,13 +107,22 @@ export async function protectSession(
 		);
 		store.run("DELETE FROM receipts WHERE agent_id=?", id);
 	});
+	const children = (await readdir(dirname(path)).catch(() => []))
+		.filter((name) => name.startsWith(`${basename(path)}.`))
+		.map((name) => join(dirname(path), name));
 	for (const target of [
 		path,
+		...children,
 		acpUsagePath(path),
 		acpChildrenIndexPath(path),
 		acpImageDirectory(path),
 	])
 		await rm(target, { recursive: true, force: true });
 	await new OutgoingPreviews(store).forget(id);
+	if (!disconnected)
+		refuse(
+			"conflict",
+			"Pulsar removed the saved data, but the agent did not disconnect. Stop its process on this machine.",
+		);
 	return { harness, cwd, resume: sessionId };
 }

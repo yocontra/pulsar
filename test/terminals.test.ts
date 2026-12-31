@@ -461,7 +461,7 @@ describe("Integrated PTY terminals & attach metadata", () => {
 	test("abandoned attach terminals are collected while the pane prints and the pipe log stays capped", async () => {
 		const t = await tmuxRig({
 			idleTtlMs: 400,
-			orphanGraceMs: 150,
+			orphanGraceMs: 0,
 			maxLogBytes: 2048,
 		});
 		if (!t) return;
@@ -482,8 +482,16 @@ describe("Integrated PTY terminals & attach metadata", () => {
 			8000,
 		);
 		await new Promise((r) => setTimeout(r, 700));
+		expect(await count()).toBe(1);
 		terminals.sweepIdle();
 		await until(async () => (await count()) === 0, 2000);
+	});
+
+	test("attach terminals end soon after their viewer leaves", async () => {
+		const t = await tmuxRig({ orphanGraceMs: 150 });
+		if (!t) return;
+		const terminals = t.rig.service.terminals,
+			count = async () => (await terminals.list(user.login)).length;
 
 		// A viewer that leaves and does not return loses its session soon.
 		const left = await t.open();
@@ -497,9 +505,14 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		await readSseUntil(t.rig.service.streamTerminal(user, kept.id), (b) =>
 			b.includes("event: ready"),
 		);
-		terminals.pollLocal(kept.id, 0, user.login);
-		await new Promise((r) => setTimeout(r, 300));
+		for (let i = 0; i < 12; i++) {
+			terminals.pollLocal(kept.id, 0, user.login);
+			await new Promise((r) => setTimeout(r, 25));
+		}
 		expect(await count()).toBe(1);
+
+		// A viewer on another machine only polls. When it stops, the session ends.
+		await until(async () => (await count()) === 0, 2000);
 	});
 
 	test("tmux-free shell uses a real POSIX PTY with TTY detection and SIGWINCH resize", async () => {
