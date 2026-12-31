@@ -206,4 +206,13 @@ describe("changes & inspect HTTP routes", () => {
 				.status,
 		).toBe(400);
 	});
+
+	test("a refused change of a child is a conflict, not a server error", async () => {
+		const parent = addAgent("child-commit", gitRepo());
+		const res = await rig.post<{ error: { code: string } }>(
+			`/api/v1/agents/${enc(`${parent.id}/sub:worker`)}/git/commit`,
+			{ files: ["a.txt"], message: "m" },
+		);
+		expect([res.status, res.body.error.code]).toEqual([409, "unsupported"]);
+	});
 });
