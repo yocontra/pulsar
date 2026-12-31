@@ -22,6 +22,16 @@ import {
 	useApiBlob,
 	useApiImage,
 } from "../render/streamdown.tsx";
+import {
+	clamp,
+	type Gesture,
+	type GestureEffect,
+	type GestureEvent,
+	MAX,
+	MIN,
+	nextGesture,
+	type View,
+} from "./lightbox-gesture.ts";
 
 type Image = NonNullable<TranscriptEvent["images"]>[number];
 type Doc = NonNullable<TranscriptEvent["documents"]>[number];
@@ -66,19 +76,11 @@ export function ImageThumb({ image }: { image: Image }) {
 	);
 }
 
-const MIN = 1;
-const MAX = 6;
-const clamp = (v: number, lo: number, hi: number) =>
-	Math.min(hi, Math.max(lo, v));
-
-type View = { scale: number; x: number; y: number };
 const fit = (): View => ({ scale: 1, x: 0, y: 0 });
 const rescale = (s: View, scale: number): View =>
 	scale === 1 ? { scale, x: 0, y: 0 } : { ...s, scale };
 const toggleZoom = (s: View): View =>
 	s.scale > 1 ? fit() : { ...s, scale: 2.5 };
-const spread = (pts: { x: number; y: number }[]) =>
-	Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
 
 export function Lightbox({
 	images,
@@ -91,16 +93,7 @@ export function Lightbox({
 }) {
 	const [at, setAt] = useState(start);
 	const [z, setZ] = useState(fit);
-	const pointers = useRef(new Map<number, { x: number; y: number }>());
-	const gesture = useRef<{
-		dist?: number;
-		scale: number;
-		x: number;
-		y: number;
-		px: number;
-		py: number;
-		moved: boolean;
-	} | null>(null);
+	const gesture = useRef<Gesture>({ kind: "none" });
 	const lastTap = useRef(0);
 	const n = images.length;
 	const go = useCallback(
@@ -126,69 +119,37 @@ export function Lightbox({
 		e.preventDefault();
 	};
 
+	const on = (event: GestureEvent): GestureEffect | undefined => {
+		const step = nextGesture(gesture.current, event);
+		if (step) gesture.current = step.gesture;
+		return step?.effect;
+	};
+	const finger = (e: ReactPointerEvent) => ({
+		id: e.pointerId,
+		x: e.clientX,
+		y: e.clientY,
+	});
 	const down = (e: ReactPointerEvent) => {
-		// Two fingers make the gesture: more fingers change nothing.
-		if (pointers.current.size > 1) return;
 		(e.target as Element).setPointerCapture?.(e.pointerId);
-		pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		const pts = [...pointers.current.values()];
-		gesture.current = {
-			scale: z.scale,
-			x: z.x,
-			y: z.y,
-			px: e.clientX,
-			py: e.clientY,
-			moved: false,
-			...(pts.length === 2 ? { dist: spread(pts) } : {}),
-		};
+		on({ type: "down", finger: finger(e), view: z });
 	};
 	const move = (e: ReactPointerEvent) => {
-		if (!pointers.current.has(e.pointerId) || !gesture.current) return;
-		pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		const g = gesture.current;
-		const pts = [...pointers.current.values()];
-		if (pts.length === 2 && g.dist) {
-			const scale = clamp((g.scale * spread(pts)) / g.dist, MIN, MAX);
-			g.moved = true;
-			setZ((s) => rescale(s, scale));
-			return;
-		}
-		const dx = e.clientX - g.px;
-		const dy = e.clientY - g.py;
-		if (Math.abs(dx) + Math.abs(dy) > 4) g.moved = true;
-		if (g.scale > 1) setZ({ scale: g.scale, x: g.x + dx, y: g.y + dy });
+		const effect = on({ type: "move", finger: finger(e) });
+		if (effect?.type === "zoom") setZ((s) => rescale(s, effect.scale));
+		else if (effect?.type === "pan") setZ(effect.view);
 	};
 	const up = (e: ReactPointerEvent) => {
-		if (!pointers.current.delete(e.pointerId)) return;
-		const g = gesture.current;
-		const [rest] = pointers.current.values();
-		if (rest) {
-			// One finger stays: it pans from the zoom that the pinch reached.
-			if (g) gesture.current = { ...g, ...z, px: rest.x, py: rest.y };
-			return;
-		}
-		gesture.current = null;
-		if (!g) return;
-		if (!g.moved && !g.dist && e.target === e.currentTarget) {
-			onClose();
-			return;
-		}
-		const dx = e.clientX - g.px;
-		if (g.scale === 1 && !g.dist && Math.abs(dx) > 60) {
-			go(dx < 0 ? 1 : -1);
-			return;
-		}
-		if (!g.moved && e.pointerType !== "mouse") {
+		const beside = e.target === e.currentTarget;
+		const effect = on({ type: "up", finger: finger(e), view: z, beside });
+		if (effect?.type === "close") onClose();
+		else if (effect?.type === "swipe") go(effect.by);
+		else if (effect?.type === "tap" && e.pointerType !== "mouse") {
 			const now = Date.now();
 			if (now - lastTap.current < 300) setZ(toggleZoom);
 			lastTap.current = now;
 		}
 	};
-
-	const cancel = (e: ReactPointerEvent) => {
-		pointers.current.delete(e.pointerId);
-		gesture.current = null;
-	};
+	const cancel = () => void on({ type: "cancel" });
 
 	return (
 		<Dialog.Root open onOpenChange={(o) => !o && onClose()}>
