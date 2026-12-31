@@ -1,9 +1,4 @@
-import {
-	ApiError,
-	api,
-	type FailureKind,
-	onPeerSession,
-} from "../api/client.ts";
+import { ApiError, api, onPeerSession } from "../api/client.ts";
 import type {
 	AgentRow,
 	AttentionItem,
@@ -18,6 +13,11 @@ import {
 	type EndedApprovalRecord,
 	selectApprovalItem,
 } from "./approval-item.ts";
+import {
+	type Failure,
+	type FailureEvent,
+	failureNext,
+} from "./failure-state.ts";
 import { reachable, reloadApp } from "./reach.ts";
 import {
 	clearSnapshot,
@@ -85,9 +85,10 @@ export function showToast(text: string, tone: "ok" | "warn" = "ok", ms = 4000) {
 }
 
 export const can = (f: Feature) => hello.value?.features.includes(f) ?? false;
-export const failure = signal<{ kind: FailureKind; detail?: string } | null>(
-	null,
-);
+export const failure = signal<Failure>(null);
+export function fail(e: FailureEvent) {
+	failure.value = failureNext(failure.peek(), e);
+}
 export function offlineView() {
 	const kind = failure.value?.kind;
 	return (
@@ -286,9 +287,7 @@ setInterval(() => {
 export function handleError(err: unknown, soft = false) {
 	if (!(err instanceof ApiError)) return;
 	if (err.kind === "http" || (soft && err.code === "unreachable")) return;
-	// Offline shows the kept data, which a person without access must not see.
-	if (failure.peek()?.kind === "forbidden" && err.kind !== "forbidden") return;
-	failure.value = { kind: err.kind, detail: err.message };
+	fail({ type: "error", kind: err.kind, detail: err.message });
 }
 
 export const lastKnown = (): TreeNode[] => load<TreeNode[]>("lastKnown", []);
@@ -391,19 +390,12 @@ export async function boot() {
 	b.startBridge(first);
 }
 
-let chunkOffline = false;
-addEventListener("pulsar:offline", () => {
-	chunkOffline = true;
-	if (!failure.peek()) failure.value = { kind: "offline" };
-});
-failure.subscribe(() => {
-	if (!failure.peek()) chunkOffline = false;
-});
+addEventListener("pulsar:offline", () => fail({ type: "fileMissing" }));
 
 export async function retry() {
 	if (!(await reachable())) return;
-	if (chunkOffline) return reloadApp();
-	failure.value = null;
+	if (failure.peek()?.reload) return reloadApp();
+	fail({ type: "recovered" });
 	await refreshAll();
 }
 
