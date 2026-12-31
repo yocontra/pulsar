@@ -331,6 +331,25 @@ export class Deliveries {
 		if (this.inFlight.has(key) || this.registry.closed) return;
 		const message = this.store.getMessage(messageId);
 		if (!message) return;
+		const blocked = this.router.inboundBlock(message, agent);
+		if (blocked?.state === "refused") {
+			this.finish(messageId, agent, "refused", blocked.detail);
+			return;
+		}
+		if (blocked) {
+			const p = this.store.pendingDelivery(messageId, agent.id);
+			if (!p) return;
+			const held: Receipt = {
+				...p.receipt,
+				state: "held",
+				via: null,
+				detail: blocked.detail,
+				updatedAt: Date.now(),
+			};
+			this.store.setReceipt(held);
+			this.handedOff(message, agent, held);
+			return;
+		}
 		this.inFlight.add(key);
 		try {
 			const sender = this.registry.senderOf(message);
@@ -528,7 +547,7 @@ export class Deliveries {
 	private finish(
 		messageId: string,
 		agent: Pick<Agent, "id" | "name">,
-		state: "dead" | "expired" | "nacked" | "unknown",
+		state: "dead" | "expired" | "nacked" | "unknown" | "refused",
 		detail: string,
 		result: string | null = null,
 	) {

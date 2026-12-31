@@ -470,6 +470,29 @@ describe("ack, lease, done, nack & dead letters", () => {
 		});
 	});
 
+	test("a redelivery obeys the recipient's current inbound policy", async () => {
+		svc().jobs.stop();
+		const p = await pair("held later", true);
+		await p.b.call("set_identity", { inbound: "hold" });
+		const due = () => svc().store.pendingDelivery(p.q.id, p.b.agent.id)!.dueAt!;
+		await svc().deliveries.tick(due());
+		await roundTrip(p.b.client);
+		expect(pushes(p.b, p.q.id)).toHaveLength(1);
+		expect((await rcpt(p.a, p.q.id)).state).toBe("held");
+		expect(due()).toBe(p.q.sent.message.createdAt + FAST.ttlMs);
+		await p.b.call("set_identity", { inbound: "accept" });
+		await gotPush(p.b, p.q.id, 2);
+		expect(pushes(p.b, p.q.id)[1]!.message.attempt).toBe(2);
+
+		await p.b.call("set_identity", { inbound: "refuse" });
+		await svc().deliveries.tick(due());
+		expect(await p.q.waiting).toMatchObject({
+			event: "refused",
+			receipt: { state: "refused" },
+		});
+		expect(pushes(p.b, p.q.id)).toHaveLength(2);
+	});
+
 	test("ttl expiry, idempotency & daemon restart mid-flight", async () => {
 		const { a, b, q } = await pair("answer once", true);
 		const f1 = await reply(b, q.id, "42");

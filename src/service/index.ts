@@ -671,7 +671,11 @@ export class PulsarService {
 					agent,
 					this.deliveries.config.maxAttempts,
 				);
-				if (!this.registry.closed) await this.router.releaseHeld(agent);
+				if (!this.registry.closed)
+					await this.router.releaseHeld(
+						agent,
+						this.deliveries.config.maxAttempts,
+					);
 			});
 		this.passkeys = new Passkeys(new SqlitePasskeyStore(this.store));
 		this.approvals = new Approvals({
@@ -2595,7 +2599,7 @@ export class PulsarService {
 	async flushConversation(agent: Agent, beforeMs?: number) {
 		if (agent.inbound !== "accept" || !this.sessions.extensionFor(agent.id))
 			return;
-		await this.router.releaseHeld(agent);
+		await this.router.releaseHeld(agent, this.deliveries.config.maxAttempts);
 		await this.router.flushQueued(
 			agent,
 			this.deliveries.config.maxAttempts,
