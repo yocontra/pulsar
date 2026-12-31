@@ -361,7 +361,7 @@ describe("tailer & service transcripts", () => {
 	});
 
 	test("an older page does not replace the current checklist", async () => {
-		const todo = (id: string, ts: number, status: "completed" | "pending") => ({
+		const todo = (id: string, ts: number, status: "done" | "todo") => ({
 			id,
 			ts,
 			role: "assistant" as const,
@@ -377,8 +377,8 @@ describe("tailer & service transcripts", () => {
 							kind: "poll",
 							fetch: async (cursor: string | null) =>
 								cursor
-									? { events: [todo("old", 1, "pending")], cursor: null }
-									: { events: [todo("new", 2, "completed")], cursor: "old" },
+									? { events: [todo("old", 1, "todo")], cursor: null }
+									: { events: [todo("new", 2, "done")], cursor: "old" },
 						},
 						parse: () => [],
 					}),
@@ -389,10 +389,10 @@ describe("tailer & service transcripts", () => {
 			const { transcripts } = rig.service,
 				{ id } = rig.seedAgent();
 			await transcripts.page(id, "old");
-			expect(transcripts.checklist(id)?.[0]?.status).toBe("pending");
+			expect(transcripts.checklist(id)?.[0]?.status).toBe("todo");
 			await transcripts.page(id);
 			await transcripts.page(id, "old");
-			expect(transcripts.checklist(id)?.[0]?.status).toBe("completed");
+			expect(transcripts.checklist(id)?.[0]?.status).toBe("done");
 		} finally {
 			rig.close();
 		}
