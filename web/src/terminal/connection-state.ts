@@ -1,0 +1,33 @@
+export type TerminalState =
+	/** The daemon opens the terminal, and its screen is not here yet. */
+	| { kind: "connecting" }
+	| { kind: "live" }
+	| { kind: "exited"; code: number }
+	| { kind: "error"; text: string };
+
+export type TerminalEvent =
+	/** The user opens a terminal, or opens it again. */
+	| { type: "open" }
+	/** The stream sent the first screen. */
+	| { type: "ready" }
+	/** The process of the terminal ended. */
+	| { type: "exit"; code: number }
+	/** The open request, the stream or the input failed. */
+	| { type: "fail"; text: string };
+
+/** The next state of the terminal, or null when the event is not allowed. */
+export function terminalTransition(
+	state: TerminalState,
+	event: TerminalEvent,
+): TerminalState | null {
+	switch (event.type) {
+		case "open":
+			return { kind: "connecting" };
+		case "ready":
+			return state.kind === "connecting" ? { kind: "live" } : null;
+		case "exit":
+			return { kind: "exited", code: event.code };
+		case "fail":
+			return { kind: "error", text: event.text };
+	}
+}
