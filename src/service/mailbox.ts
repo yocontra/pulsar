@@ -816,8 +816,12 @@ export class Mailbox {
 				(scope && m.fromId !== scope && !this.d.store.receipt(m.id, scope))
 			)
 				fail("not_found", `no message ${messageId}`);
+			const recent = this.d.store.thread(m.threadId, limit, scope);
 			return {
-				messages: shown(this.d.store.thread(m.threadId, limit, scope)),
+				// A long thread can be cut before the message that was asked for.
+				messages: shown(
+					recent.some((x) => x.id === m.id) ? recent : [m, ...recent.slice(1)],
+				),
 				receipts: this.sentView(
 					m,
 					this.d.store.receiptsFor(m.id),
