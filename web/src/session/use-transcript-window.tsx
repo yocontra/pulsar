@@ -3,6 +3,7 @@ import { useStickToBottomContext } from "use-stick-to-bottom";
 import { useLiveEvent, type useTranscript } from "../data/index.ts";
 import { route } from "../lib/router.ts";
 import { JumpToLatest } from "./ConversationView.tsx";
+import { holdPlace, markPlace, type Place } from "./place.ts";
 import { latestStart, SPAN, startLost } from "./window.ts";
 
 const NONE: ReadonlySet<string> = new Set();
@@ -145,20 +146,12 @@ export function useTranscriptWindow(
 		settle.current = setTimeout(() => setStreaming(NONE), 1500);
 	});
 
-	const keep = useRef<{
-		marks: { el: Element; top: number }[];
-		sc: HTMLElement;
-	} | null>(null);
+	const keep = useRef<Place | null>(null);
 	const keepCleanup = useRef<(() => void) | null>(null);
 	useEffect(() => () => keepCleanup.current?.(), []);
 
 	const adjustPlace = () => {
-		const k = keep.current;
-		if (!k) return;
-		const m = k.marks.find((mark) => mark.el.isConnected);
-		if (!m) return;
-		const moved = m.el.getBoundingClientRect().top - m.top;
-		if (Math.abs(moved) >= 1) k.sc.scrollTop += moved;
+		if (keep.current) holdPlace(keep.current);
 	};
 
 	const loadEarlier = async (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -175,11 +168,13 @@ export function useTranscriptWindow(
 			// Turns below the screen count too: the first turn can be rebuilt with
 			// the earlier events, and it can be the only one on screen.
 			const marks = Array.from(sc.querySelectorAll(".ds-conv > *"))
-				.map((el) => ({ el, top: el.getBoundingClientRect().top }))
-				.filter((m) => m.top >= box.top)
-				.slice(0, 6);
+				.filter((el) => el.getBoundingClientRect().top >= box.top)
+				.slice(0, 6)
+				.map((el) => markPlace(el, sc));
 			const anchor = marks.length ? { marks, sc } : null;
 			keep.current = anchor;
+			// The browser must not correct the same movement a second time.
+			if (anchor) sc.style.overflowAnchor = "none";
 			const conv = sc.querySelector(".ds-conv");
 			if (anchor && conv && typeof ResizeObserver !== "undefined") {
 				observer = new ResizeObserver(() => {
@@ -202,17 +197,19 @@ export function useTranscriptWindow(
 			if (!anchor) {
 				observer?.disconnect();
 			} else {
-				const timer = setTimeout(() => {
+				const release = () => {
+					clearTimeout(timer);
 					observer?.disconnect();
+					anchor.sc.style.overflowAnchor = "";
+				};
+				const timer = setTimeout(() => {
+					release();
 					if (keep.current === anchor) {
 						keep.current = null;
 						keepCleanup.current = null;
 					}
 				}, 1000);
-				keepCleanup.current = () => {
-					clearTimeout(timer);
-					observer?.disconnect();
-				};
+				keepCleanup.current = release;
 			}
 		}
 	};
