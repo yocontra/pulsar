@@ -127,6 +127,8 @@ export function Lightbox({
 	};
 
 	const down = (e: ReactPointerEvent) => {
+		// Two fingers make the gesture: more fingers change nothing.
+		if (pointers.current.size > 1) return;
 		(e.target as Element).setPointerCapture?.(e.pointerId);
 		pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		const pts = [...pointers.current.values()];
@@ -157,8 +159,8 @@ export function Lightbox({
 		if (g.scale > 1) setZ({ scale: g.scale, x: g.x + dx, y: g.y + dy });
 	};
 	const up = (e: ReactPointerEvent) => {
+		if (!pointers.current.delete(e.pointerId)) return;
 		const g = gesture.current;
-		pointers.current.delete(e.pointerId);
 		const [rest] = pointers.current.values();
 		if (rest) {
 			// One finger stays: it pans from the zoom that the pinch reached.

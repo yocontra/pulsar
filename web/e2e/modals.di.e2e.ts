@@ -216,6 +216,26 @@ test("image viewer keeps its zoom when one finger leaves", async ({
 	);
 });
 
+test("image viewer does not jump when a third finger touches it", async ({
+	page,
+	request,
+}) => {
+	const { stage, touch } = await openViewer(page, request);
+	await touch([
+		["pointerdown", 1, 100],
+		["pointerdown", 2, 200],
+		["pointermove", 2, 300],
+		["pointerdown", 3, 400],
+		["pointermove", 3, 450],
+		["pointerup", 3, 450],
+		["pointermove", 2, 350],
+	]);
+	await expect(stage.locator("img")).toHaveAttribute(
+		"style",
+		/translate\(0(px)?(, 0px)?\) scale\(2\.5\)/,
+	);
+});
+
 test("image viewer stays open when the system cancels a touch", async ({
 	page,
 	request,
