@@ -212,7 +212,11 @@ export const expanded = signal<Set<string>>(
 	new Set(load<string[] | null>(expandedKey(), null) ?? []),
 );
 let expansionRemembered = load<string[] | null>(expandedKey(), null) !== null;
-effect(() => save(`expanded.${TREE_GROUP}`, [...expanded.value]));
+effect(() => {
+	// An empty set before the first tree is not a choice of the user.
+	const ids = [...expanded.value];
+	if (expansionRemembered || ids.length) save(expandedKey(), ids);
+});
 
 let lastInteraction = 0;
 export function noteInteraction() {
