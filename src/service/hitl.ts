@@ -204,6 +204,11 @@ export class HitlService {
 		return this.store.latestPendingHitlForAgent(agentId);
 	}
 
+	requirePending(req: HitlRequestInfo) {
+		if (req.status !== "pending")
+			fail("conflict", `HITL request ${req.id} is already ${req.status}.`);
+	}
+
 	resolve(
 		id: string,
 		status: Exclude<HitlStatus, "pending">,
@@ -211,8 +216,7 @@ export class HitlService {
 	): HitlRequestInfo {
 		const cur = this.store.getHitlRequest(id);
 		if (!cur) fail("not_found", `No HITL request ${id}.`);
-		if (cur.status !== "pending")
-			fail("conflict", `HITL request ${id} is already ${cur.status}.`);
+		this.requirePending(cur);
 		const updated = this.store.resolveHitlRequest(
 			id,
 			status,
@@ -292,6 +296,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 		await chmod(dir, 0o700).catch(() => {});
 		this.unlinkAfter(target, sec * 1000);
 		return { path: target, expiresAt };
+	}
+
+	async discardSecretFile(target: string): Promise<void> {
+		clearTimeout(this.timers.get(target));
+		this.timers.delete(target);
+		await unlink(target).catch(() => {});
 	}
 
 	private unlinkAfter(target: string, ms: number) {

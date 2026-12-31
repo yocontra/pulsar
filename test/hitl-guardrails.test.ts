@@ -167,6 +167,54 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		expect(store.receipt(message.id, agent.id)?.state).toBe("withdrawn");
 	});
 
+	test("a refused secret release leaves no secret file", () =>
+		withTempDir("pulsar-secrets-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const rig = createServiceRig();
+				cleanups.push(rig.close);
+				const { service } = rig;
+				const { agent } = rig.attachExtension(
+					{ sessionId: "secret-asker", name: "secret-asker" },
+					() => {},
+				);
+				const ask = () =>
+					service.hitl.createRequest({
+						messageId: "m_none",
+						agentId: agent.id,
+						agentName: agent.name,
+						body: "Key?",
+						payload: { kind: "secret", name: "API_KEY" },
+					}).id;
+				const human = {
+					kind: "human" as const,
+					login: OWNER,
+					name: "Operator",
+					node: "mac",
+				};
+				const release = (id: string) =>
+					service.releaseHitlSecretFromApp(human, id, "hunter2");
+				const files = () =>
+					existsSync(secretsDir()) ? readdirSync(secretsDir()) : [];
+				const closed = ask();
+				service.hitl.resolve(closed, "dismissed", null);
+				await expect(release(closed)).rejects.toThrow(/already dismissed/);
+				expect(files()).toEqual([]);
+
+				const raced = ask();
+				const both = await Promise.allSettled([release(raced), release(raced)]);
+				expect(both.map((r) => r.status).sort()).toEqual([
+					"fulfilled",
+					"rejected",
+				]);
+				await until(() => files().length === 1);
+
+				const open = ask();
+				service.registry.markGone(service.registry.get(agent.id)!);
+				await expect(release(open)).rejects.toThrow(/stays open/);
+				expect(files()).toHaveLength(1);
+			}),
+		));
+
 	test("a restart keeps the expiry of a released secret file", () =>
 		withTempDir("pulsar-secrets-", (home) =>
 			withEnv({ PULSAR_HOME: home }, async () => {

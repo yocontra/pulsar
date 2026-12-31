@@ -644,6 +644,13 @@ export async function handleManageRpc(
 	return await handler(service, caller, p);
 }
 
+function hitlSender(
+	service: PulsarService,
+	user: { login: string; name?: string },
+) {
+	return service.registry.user(user.login, service.machine, true, user.name);
+}
+
 async function resolveAndSendHitl(
 	service: PulsarService,
 	user: { login: string; name?: string },
@@ -653,12 +660,7 @@ async function resolveAndSendHitl(
 	body: string,
 	taskAction?: () => void,
 ): Promise<HitlRequestInfo> {
-	const sender = service.registry.user(
-		user.login,
-		service.machine,
-		true,
-		user.name,
-	);
+	const sender = hitlSender(service, user);
 	// The answer has an effect without the agent: a dismissal or a task change.
 	const agentOptional = status === "dismissed" || !!taskAction;
 	if (!agentOptional) await requireHitlAgent(service, sender, id);
@@ -778,6 +780,8 @@ export async function releaseHitlSecretFromApp(
 	if (!cur) fail("not_found", `No HITL request ${id}.`);
 	if (cur.payload.kind !== "secret")
 		fail("bad_request", `HITL request ${cur.id} is not a secret request.`);
+	service.hitl.requirePending(cur);
+	await requireHitlAgent(service, hitlSender(service, principal), cur.id);
 	const ttlSec = cur.payload.ttlSec ?? 300;
 	const { path, expiresAt } = await service.hitl.releaseSecretToFile(
 		cur.payload.name,
@@ -801,7 +805,12 @@ export async function releaseHitlSecretFromApp(
 			},
 		},
 		`Secret "${cur.payload.name}" released to 0600 file: ${path} (expires in ${ttlSec}s). Read directly from that path; do not echo its contents.${envHint}`,
-	);
+	).catch(async (e) => {
+		const answer = service.hitl.get(cur.id)?.answer;
+		if (answer?.secretReleased?.path !== path)
+			await service.hitl.discardSecretFile(path);
+		throw e;
+	});
 	return { request: resolved, path, expiresAt };
 }
 
