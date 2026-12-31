@@ -217,3 +217,23 @@ test("extended underline codes keep the other attributes", () => {
 	for (const sgr of ["58:2::255:0:0", "58:5:4", "58;2;0;5;7", "58;5;7"])
 		expect(style(sgr)).toEqual(red);
 });
+
+describe("long control strings that arrive in parts", () => {
+	const long = "A".repeat(600);
+	for (const [name, chunks] of [
+		["OSC with BEL", [`\x1b]52;c;${long}`, "BBB\x07"]],
+		["OSC with ST", [`\x1b]52;c;${long}`, "BBB\x1b", "\\"]],
+		["OSC in small parts", [...`\x1b]52;c;${long}\x07`]],
+		["DCS", [`\x1bPq${long}`, "B\x07B", "BB\x1b\\"]],
+		["APC", [`\x1b_G${long}\x1b`, "\\"]],
+		["a cancelled OSC", [`\x1b]52;c;${long}`, "BB\x18"]],
+		["an OSC that another sequence ends", [`\x1b]52;c;${long}`, "B\x1b[1m"]],
+	] as const)
+		test(name, () => {
+			const vt = new VtScreen(20, 5);
+			vt.write("before ");
+			for (const c of chunks) vt.write(c);
+			vt.write("after");
+			expect(vt.plainText()).toBe("before after");
+		});
+});

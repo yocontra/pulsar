@@ -197,6 +197,8 @@ export class VtScreen {
 	private active: ScreenBuffer;
 	private attr: CellAttr = {};
 	private pending = "";
+	/** Inside a control string that is too long to keep, up to its end. */
+	private skipping: "osc" | "other" | null = null;
 	/** The character that REP repeats. A control sequence clears it. */
 	private lastGlyph = "";
 	/** Rows do not change after they enter the scrollback. */
@@ -248,6 +250,7 @@ export class VtScreen {
 		this.active = this.mainBuf;
 		this.attr = {};
 		this.pending = "";
+		this.skipping = null;
 		this.lastGlyph = "";
 		this.cursorVisible = true;
 		this.bracketedPaste = false;
@@ -311,6 +314,10 @@ export class VtScreen {
 		this.pending = "";
 
 		for (let i = 0; i < input.length; ) {
+			if (this.skipping) {
+				i = this.skipString(input, i);
+				continue;
+			}
 			const code = input.charCodeAt(i);
 			const ch = input[i]!;
 
@@ -349,6 +356,29 @@ export class VtScreen {
 			this.putChar(glyph);
 			this.lastGlyph = glyph;
 		}
+	}
+
+	private skipString(input: string, start: number): number {
+		for (let i = start; i < input.length; i++) {
+			const ch = input[i];
+			if (ch === ESC) {
+				if (i === input.length - 1) {
+					this.pending = ESC;
+					return input.length;
+				}
+				this.skipping = null;
+				return input[i + 1] === "\\" ? i + 2 : i;
+			}
+			if (
+				ch === "\u0018" ||
+				ch === "\u001a" ||
+				(ch === BEL && this.skipping === "osc")
+			) {
+				this.skipping = null;
+				return i + 1;
+			}
+		}
+		return input.length;
 	}
 
 	private putChar(ch: string): void {
@@ -474,7 +504,9 @@ export class VtScreen {
 				}
 				idx++;
 			}
-			return restLen < 512 ? -1 : 2;
+			if (restLen < 512) return -1;
+			this.skipping = "osc";
+			return 2;
 		}
 
 		if (next === "P" || next === "_" || next === "^" || next === "X") {
@@ -486,7 +518,9 @@ export class VtScreen {
 				}
 				idx++;
 			}
-			return restLen < 512 ? -1 : 2;
+			if (restLen < 512) return -1;
+			this.skipping = "other";
+			return 2;
 		}
 
 		if (next === "(" || next === ")" || next === "*" || next === "+") {
