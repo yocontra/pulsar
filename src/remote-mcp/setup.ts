@@ -92,6 +92,7 @@ export function extractFunnelEnableUrl(text: string): string | null {
 export interface FunnelStatus {
 	active: boolean;
 	publicUrl: string | null;
+	/** Every other serve or Funnel route. A Funnel reset deletes these too. */
 	otherTargets: string[];
 }
 
@@ -119,7 +120,18 @@ export function parseFunnelStatus(raw: string, port: number): FunnelStatus {
 	try {
 		const data = JSON.parse(trimmed) as {
 			AllowFunnel?: Record<string, boolean>;
-			Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }>;
+			Web?: Record<
+				string,
+				{
+					Handlers?: Record<
+						string,
+						{ Proxy?: string; Path?: string; Text?: string }
+					>;
+				}
+			>;
+			TCP?: Record<string, { TCPForward?: string }>;
+			Services?: Record<string, unknown>;
+			Foreground?: Record<string, unknown>;
 		};
 		if (
 			data &&
@@ -131,13 +143,15 @@ export function parseFunnelStatus(raw: string, port: number): FunnelStatus {
 			let active = false;
 			let publicUrl: string | null = null;
 			const otherTargets: string[] = [];
-			for (const [hostKey, enabled] of Object.entries(allow)) {
-				if (enabled !== true) continue;
-				const handlers = web[hostKey]?.Handlers ?? {};
-				for (const handler of Object.values(handlers)) {
+			for (const [hostKey, site] of Object.entries(web)) {
+				for (const [path, handler] of Object.entries(site?.Handlers ?? {})) {
 					const proxy = handler?.Proxy;
-					if (!proxy) continue;
-					if (isLoopbackProxyForPort(proxy, port)) {
+					if (!proxy) {
+						otherTargets.push(handler?.Path ?? `${hostKey}${path}`);
+					} else if (
+						allow[hostKey] === true &&
+						isLoopbackProxyForPort(proxy, port)
+					) {
 						active = true;
 						if (!publicUrl) {
 							publicUrl = `https://${hostKey.replace(/:443$/, "")}`;
@@ -147,6 +161,12 @@ export function parseFunnelStatus(raw: string, port: number): FunnelStatus {
 					}
 				}
 			}
+			for (const tcp of Object.values(data.TCP ?? {}))
+				if (tcp?.TCPForward) otherTargets.push(tcp.TCPForward);
+			otherTargets.push(
+				...Object.keys(data.Services ?? {}),
+				...Object.keys(data.Foreground ?? {}),
+			);
 			return { active, publicUrl, otherTargets };
 		}
 	} catch {
@@ -165,11 +185,10 @@ export function parseFunnelStatus(raw: string, port: number): FunnelStatus {
 			currentFunnelOn = /\(funnel on\)/i.test(hostMatch[2] ?? "");
 			continue;
 		}
-		if (!currentFunnelOn || !currentHost) continue;
-		const proxyMatch = /proxy\s+(https?:\/\/\S+)/i.exec(line);
-		if (!proxyMatch) continue;
-		const proxy = proxyMatch[1]!;
-		if (isLoopbackProxyForPort(proxy, port)) {
+		const route = /^\|--\s+(.+)$/.exec(line.trim())?.[1];
+		if (!route) continue;
+		const proxy = /proxy\s+(\S+)/i.exec(route)?.[1] ?? route;
+		if (currentFunnelOn && currentHost && isLoopbackProxyForPort(proxy, port)) {
 			active = true;
 			if (!publicUrl) publicUrl = currentHost;
 		} else {
@@ -495,7 +514,7 @@ export async function disableFunnelIfOwned(
 	const status = await readFunnelStatus(port, runTailscaleFn);
 	if (!status.active) return { action: "none" };
 	if (status.otherTargets.length > 0) {
-		return { action: "skipped", reason: "other Funnel routes are active" };
+		return { action: "skipped", reason: "other Tailscale routes are active" };
 	}
 	const r = await runTailscaleFn(["funnel", "reset"], 10_000);
 	return r.ok
@@ -518,9 +537,9 @@ export function openBrowserUrl(url: string): Promise<boolean> {
 						? ["cmd", ["/c", "start", "", url]]
 						: ["xdg-open", [url]];
 			const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
-			child.on("error", () => resolve(false));
+			child.once("error", () => resolve(false));
+			child.once("spawn", () => resolve(true));
 			child.unref();
-			resolve(true);
 		} catch {
 			resolve(false);
 		}

@@ -9,6 +9,7 @@ import {
 	disableFunnelIfOwned,
 	extractFunnelEnableUrl,
 	type FetchLike,
+	openBrowserUrl,
 	parseFunnelStatus,
 	probeRemoteMcpHealth,
 	resolveConnectorAlias,
@@ -170,11 +171,58 @@ describe("disableFunnelIfOwned", () => {
 			await disableFunnelIfOwned(7338, fakeTsRunner(FUNNEL_WITH_EXTRA, calls2)),
 		).toEqual({
 			action: "skipped",
-			reason: "other Funnel routes are active",
+			reason: "other Tailscale routes are active",
 		});
 		expect(calls2.some((c) => c[0] === "funnel" && c[1] === "reset")).toBe(
 			false,
 		);
+
+		const own = JSON.parse(FUNNEL_ONLY_7338);
+		const node = "mac.tail123.ts.net";
+		for (const extra of [
+			{
+				Web: {
+					...own.Web,
+					[`${node}:8443`]: {
+						Handlers: { "/": { Proxy: "http://[::1]:3000" } },
+					},
+				},
+			},
+			{
+				Web: {
+					...own.Web,
+					[`${node}:8443`]: { Handlers: { "/": { Text: "hi" } } },
+				},
+			},
+			{
+				Web: {
+					[`${node}:443`]: {
+						Handlers: {
+							...own.Web[`${node}:443`].Handlers,
+							"/files": { Path: "/srv" },
+						},
+					},
+				},
+			},
+			{ TCP: { ...own.TCP, "2222": { TCPForward: "127.0.0.1:22" } } },
+			{ Services: { "svc:web": { TCP: { "443": { HTTPS: true } } } } },
+		]) {
+			const calls: string[][] = [];
+			const runner = fakeTsRunner(JSON.stringify({ ...own, ...extra }), calls);
+			expect((await disableFunnelIfOwned(7338, runner)).action).toBe("skipped");
+			expect(calls.some((c) => c[1] === "reset")).toBe(false);
+		}
+		const text = `
+https://${node} (Funnel on)
+|-- / proxy http://127.0.0.1:7338
+
+https://${node}:8443 (tailnet only)
+|-- / proxy http://127.0.0.1:3000
+`;
+		expect(parseFunnelStatus(text, 7338)).toMatchObject({
+			active: true,
+			otherTargets: ["http://127.0.0.1:3000"],
+		});
 
 		const calls3: string[][] = [];
 		expect(
@@ -186,6 +234,17 @@ describe("disableFunnelIfOwned", () => {
 			false,
 		);
 	});
+});
+
+test("openBrowserUrl reports a missing opener", async () => {
+	if (process.platform === "win32") return;
+	const path = process.env.PATH;
+	process.env.PATH = makeTempDir();
+	try {
+		expect(await openBrowserUrl("https://example.com")).toBe(false);
+	} finally {
+		process.env.PATH = path;
+	}
 });
 
 describe("probeRemoteMcpHealth and waitForLocalHealth", () => {
