@@ -11,6 +11,12 @@ import type { PluginHttpRegistry } from "../plugins/http-registry.ts";
 import type { PluginKernel } from "../plugins/kernel.ts";
 import type { PulsarService } from "../service/index.ts";
 import type { AppStatus } from "../types.ts";
+import {
+	type HostEvent,
+	type HostState,
+	hostStatus,
+	hostTransition,
+} from "./host-state.ts";
 import { HttpTransport } from "./http.ts";
 import type { RemoteApp, RemoteOptions } from "./start.ts";
 
@@ -64,19 +70,14 @@ export class HttpHost {
 	private readonly retryMs: (attempt: number) => number;
 
 	private activeTransport: {
-		key: string;
 		/** A plugin reload gives a new provider with the same key. */
 		provider?: TransportProviderContribution;
 		mode: "local" | "dev" | "remote";
 		started: StartedTransport;
 		activeStreams: () => number;
 	} | null = null;
-	private app: AppStatus = { state: "off" };
-	private retryTimer: ReturnType<typeof setTimeout> | null = null;
-	private retryingKey: string | null = null;
-	private failedKey: string | null = null;
-	private attempt = 0;
-	private stopped = false;
+	private state: HostState = { state: "off" };
+	private retryTimer: ReturnType<typeof setTimeout> | undefined;
 	private chain: Promise<void> = Promise.resolve();
 	private unsubTransport: (() => void) | null = null;
 
@@ -93,7 +94,7 @@ export class HttpHost {
 	}
 
 	start() {
-		this.stopped = false;
+		this.move({ type: "open" });
 		this.plugins.setOnChanged(() => void this.reconcile());
 		this.unsubTransport = this.kernel.observePoint(HTTP_TRANSPORT, () => {
 			void this.reconcile();
@@ -101,8 +102,19 @@ export class HttpHost {
 		return this.reconcile();
 	}
 
+	/** The only writer of the state. False when the event is not allowed. */
+	private move(event: HostEvent): boolean {
+		const next = hostTransition(this.state, event);
+		if (next) this.state = next;
+		return next !== null;
+	}
+
+	private get stopped(): boolean {
+		return this.state.state === "closed";
+	}
+
 	appStatus(): AppStatus {
-		return this.app;
+		return hostStatus(this.state);
 	}
 
 	isRemoteServed(): boolean {
@@ -114,24 +126,15 @@ export class HttpHost {
 	}
 
 	isRemoteStarting(): boolean {
-		if (this.stopped) return false;
-		if (this.app.state === "retrying") return true;
-		if (this.app.state === "starting" && this.app.mode === "remote")
-			return true;
-		return false;
+		return (
+			this.state.state === "retrying" ||
+			(this.state.state === "starting" && this.state.mode === "remote")
+		);
 	}
 
 	get activeStreamCount(): number {
 		const hubCount = this.activeTransport?.activeStreams() ?? 0;
 		return hubCount + this.plugins.activeStreamCount;
-	}
-
-	private clearRetry() {
-		if (this.retryTimer) {
-			clearTimeout(this.retryTimer);
-			this.retryTimer = null;
-		}
-		this.retryingKey = null;
 	}
 
 	private pickTarget():
@@ -192,10 +195,9 @@ export class HttpHost {
 		if (this.stopped) return;
 		const target = this.pickTarget();
 		if (target.kind === "off") {
-			this.clearRetry();
-			this.attempt = 0;
+			clearTimeout(this.retryTimer);
 			await this.stopActive();
-			this.app = { state: "off" };
+			this.move({ type: "stopped" });
 			return;
 		}
 
@@ -208,21 +210,20 @@ export class HttpHost {
 
 		const provider = target.kind === "provider" ? target.provider : undefined;
 		if (
-			this.activeTransport?.key === desiredKey &&
-			this.activeTransport.provider === provider
+			this.state.state === "serving" &&
+			this.state.key === desiredKey &&
+			this.activeTransport?.provider === provider
 		)
 			return;
-		if (this.retryTimer && this.retryingKey === desiredKey) return;
+		if (
+			this.state.state === "retrying" &&
+			this.state.key === desiredKey &&
+			!this.state.due
+		)
+			return;
 
-		this.clearRetry();
+		clearTimeout(this.retryTimer);
 		await this.stopActive();
-		if (this.failedKey !== desiredKey) {
-			// The delay and start time of another transport do not apply here.
-			this.failedKey = null;
-			this.attempt = 0;
-			if (this.app.state === "retrying") this.app = { state: "off" };
-		}
-
 		if (target.kind === "local") {
 			await this.startLocal(desiredKey);
 			return;
@@ -235,7 +236,7 @@ export class HttpHost {
 	}
 
 	private async startLocal(key: string): Promise<void> {
-		this.app = { state: "starting", mode: "local" };
+		if (!this.move({ type: "start", key, mode: "local" })) return;
 		const login = localOsLogin();
 		const transport = new HttpTransport(this.service, {
 			identity: new StaticIdentity(login, "localhost"),
@@ -251,9 +252,7 @@ export class HttpHost {
 				await transport.close();
 				return;
 			}
-			this.attempt = 0;
 			this.activeTransport = {
-				key,
 				mode: "local",
 				started: {
 					url: bound.url,
@@ -263,18 +262,18 @@ export class HttpHost {
 				},
 				activeStreams: () => transport.hub.activeStreamCount,
 			};
-			this.app = {
-				state: "serving",
+			this.move({
+				type: "served",
 				url: bound.url,
 				hosts: ["127.0.0.1"],
 				mode: "local",
-			};
+			});
 			daemonLog(`app (local) at ${bound.url}`);
 		} catch (e) {
 			await transport.close().catch(() => {});
 			if (this.stopped) return;
 			const error = (e as Error).message;
-			this.app = { state: "error", error, mode: "local" };
+			this.move({ type: "local-failed", error });
 			daemonLog(`app (local) not served: ${error}`);
 		}
 	}
@@ -284,9 +283,8 @@ export class HttpHost {
 		cfg: Exclude<RemoteConfig, { mode: "off" }>,
 	): Promise<void> {
 		const isDev = cfg.mode === "dev";
-		if (this.app.state !== "retrying") {
-			this.app = { state: "starting", mode: isDev ? "local" : "remote" };
-		}
+		if (!this.move({ type: "start", key, mode: isDev ? "local" : "remote" }))
+			return;
 		try {
 			let started: StartedTransport;
 			let activeStreams = () => 0;
@@ -349,25 +347,23 @@ export class HttpHost {
 					close: () => remote.close(),
 				};
 			}
-			if (this.attempt > 0) {
-				daemonLog(`app served after ${this.attempt} failed tries`);
+			if (this.failures > 0) {
+				daemonLog(`app served after ${this.failures} failed tries`);
 			}
-			this.attempt = 0;
 			this.activeTransport = {
-				key,
 				mode: isDev ? "dev" : "remote",
 				started,
 				activeStreams,
 			};
-			this.app = {
-				state: "serving",
+			this.move({
+				type: "served",
 				url: started.url,
 				hosts,
 				...(isDev ? { mode: "local" as const } : {}),
-			};
+			});
 		} catch (e) {
 			if (this.stopped) return;
-			await this.handleRemoteError(e, this.retryMs, key);
+			await this.handleRemoteError(e, this.retryMs);
 		}
 	}
 
@@ -375,9 +371,7 @@ export class HttpHost {
 		key: string,
 		provider: TransportProviderContribution,
 	): Promise<void> {
-		if (this.app.state !== "retrying") {
-			this.app = { state: "starting", mode: provider.mode };
-		}
+		if (!this.move({ type: "start", key, mode: provider.mode })) return;
 		try {
 			let lastStreams = () => 0;
 			const started = await provider.start({
@@ -414,67 +408,59 @@ export class HttpHost {
 				await started.close();
 				return;
 			}
-			if (this.attempt > 0) {
-				daemonLog(`app served after ${this.attempt} failed tries`);
+			if (this.failures > 0) {
+				daemonLog(`app served after ${this.failures} failed tries`);
 			}
-			this.attempt = 0;
 			this.activeTransport = {
-				key,
 				provider,
 				mode: provider.mode,
 				started,
 				activeStreams: () => lastStreams(),
 			};
-			this.app = {
-				state: "serving",
+			this.move({
+				type: "served",
 				url: started.url,
 				hosts: started.hosts,
 				...(provider.mode === "local" ? { mode: "local" as const } : {}),
-			};
+			});
 		} catch (e) {
 			if (this.stopped) return;
 			if (provider.mode === "local") {
-				this.app = {
-					state: "error",
-					error: (e as Error).message,
-					mode: "local",
-				};
+				this.move({ type: "local-failed", error: (e as Error).message });
 				daemonLog(`app (local) not served: ${(e as Error).message}`);
 				return;
 			}
-			await this.handleRemoteError(e, provider.retryMs ?? this.retryMs, key);
+			await this.handleRemoteError(e, provider.retryMs ?? this.retryMs);
 		}
+	}
+
+	/** Failed tries of the transport that starts now. */
+	private get failures(): number {
+		return this.state.state === "starting"
+			? (this.state.failure?.attempt ?? 0)
+			: 0;
 	}
 
 	private async handleRemoteError(
 		e: unknown,
 		retryFn: (attempt: number) => number,
-		key: string,
 	) {
-		const delay = retryFn(this.attempt);
+		const delay = retryFn(this.failures);
 		const error = (e as Error).message;
 		const { TailscaleNotReady } = await import("./start.ts");
 		if (this.stopped) return;
-		const since = this.app.state === "retrying" ? this.app.since : Date.now();
-		this.attempt++;
-		this.app = {
-			state: "retrying",
+		this.move({
+			type: "remote-failed",
 			error,
 			tailscale: e instanceof TailscaleNotReady,
-			attempt: this.attempt,
-			since,
-			retryAt: Date.now() + delay,
-		};
+			at: Date.now(),
+			delay,
+		});
 		daemonLog(
 			`app not served: ${error} (retrying in ${Math.round(delay / 1000)} s)`,
 		);
-		this.clearRetry();
-		this.retryingKey = key;
-		this.failedKey = key;
 		this.retryTimer = setTimeout(() => {
-			this.retryTimer = null;
-			this.retryingKey = null;
-			void this.reconcile();
+			if (this.move({ type: "due" })) void this.reconcile();
 		}, delay);
 	}
 
@@ -484,7 +470,7 @@ export class HttpHost {
 				if (this.stopped || !this.activeTransport) return;
 				daemonLog("app: addresses changed; listening again");
 				await this.stopActive();
-				this.app = { state: "starting", mode: "remote" };
+				this.move({ type: "stopped" });
 				await this.doReconcile();
 			},
 			async () => {
@@ -497,13 +483,12 @@ export class HttpHost {
 	}
 
 	async close(): Promise<void> {
-		this.stopped = true;
-		this.clearRetry();
+		this.move({ type: "close" });
+		clearTimeout(this.retryTimer);
 		this.unsubTransport?.();
 		this.unsubTransport = null;
 		await this.chain;
 		await this.stopActive();
 		this.plugins.closeAllStreams();
-		this.app = { state: "off" };
 	}
 }
