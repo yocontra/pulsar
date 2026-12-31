@@ -807,7 +807,7 @@ function useMentions(
 				(e: unknown) => {
 					if ((e as Error).name === "AbortError") return;
 					setItems([]);
-					setReason(apiErrorText(e, "upload the file"));
+					setReason(apiErrorText(e, "search the files"));
 					setLoading(false);
 				},
 			);
