@@ -105,14 +105,21 @@ function loadSplits(): SplitState {
 // The saved split can come from another tab: the page that this tab was
 // opened with must be on screen, in its own pane or in the active one.
 export function showRoute(saved: SplitState, here: Route): SplitState {
-	const { panes, activeId, maximizedId } = saved;
-	if (here.view === "home" || here.view === "broadcast") return saved;
+	const { panes, activeId } = saved;
+	// An older version could save a maximized pane that was not the active one.
+	const activate = (id: string) =>
+		splitTransition(saved, { type: "activate", id }) ?? saved;
 	const shows = (p: SplitPane) => hrefFor(p.route) === hrefFor(here);
-	if (panes.some((p) => p.id === activeId && shows(p))) return saved;
+	if (
+		here.view === "home" ||
+		here.view === "broadcast" ||
+		panes.some((p) => p.id === activeId && shows(p))
+	)
+		return activate(activeId);
 	const id = panes.find(shows)?.id;
-	if (id) return { ...saved, activeId: id, maximizedId: maximizedId && id };
+	if (id) return activate(id);
 	return {
-		...saved,
+		...activate(activeId),
 		panes: panes.map((p) =>
 			p.id === activeId ? { id: p.id, route: here } : p,
 		),
