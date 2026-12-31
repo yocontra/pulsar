@@ -204,7 +204,7 @@ function summaryFacts(summary: string, name: string): string[] {
 	return parts.filter((p) => p !== "exit 0" && p !== "error");
 }
 
-function textOf(ev: TranscriptEvent | undefined): string {
+export function textOf(ev: TranscriptEvent | undefined): string {
 	if (!ev) return "";
 	return ev.images?.length || ev.documents?.length
 		? ev.text.replace(/\[(image|document)\]/g, "").trim()

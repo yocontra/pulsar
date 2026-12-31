@@ -37,7 +37,7 @@ const JsonView = lazy(() => import("./JsonView.tsx"));
 const NotebookCells = lazy(() => import("./Notebook.tsx"));
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
-const rec = (v: unknown): Record<string, unknown> =>
+export const rec = (v: unknown): Record<string, unknown> =>
 	v && typeof v === "object" && !Array.isArray(v)
 		? (v as Record<string, unknown>)
 		: {};

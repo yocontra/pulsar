@@ -41,10 +41,12 @@ import {
 	toggleExpanded,
 	toggleSelect,
 } from "../lib/store.ts";
-import { SubagentsToggle, SubagentTreeRow } from "./SubagentTreeRows.tsx";
+import {
+	indent,
+	SubagentsToggle,
+	SubagentTreeRow,
+} from "./SubagentTreeRows.tsx";
 import { openNode, openRow, type RowViewProps } from "./Tree.tsx";
-
-export const indent = (depth: number) => 4 + depth * 18;
 
 const REACH: Record<string, string> = {
 	"daemon-down": "Offline",

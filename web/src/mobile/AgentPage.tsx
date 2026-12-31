@@ -56,7 +56,7 @@ import { AgentStatus, harnessName } from "../mobile-ui/agent-rows.tsx";
 import { now } from "../mobile-ui/clock.ts";
 import { IonButton, IonToolbar } from "../mobile-ui/ionic.ts";
 import { Menu, type MenuItem } from "../mobile-ui/Menu.tsx";
-import { openHandoff } from "../session/handoff.ts";
+import { lineageText, openHandoff } from "../session/handoff.ts";
 import SessionView from "../session/SessionView.tsx";
 import { AgentBar } from "./AgentBar.tsx";
 import { AgentEmblem } from "./AgentEmblem.tsx";
@@ -95,14 +95,6 @@ const AgentControlPanels = reactLazy(
 const TerminalDrawer = reactLazy(
 	() => import("../terminal/TerminalDrawer.tsx"),
 );
-
-const LINEAGE_VERB = {
-	fork: "Forked from",
-	spawn: "Spawned by",
-	handoff: "Handed off from",
-} as const;
-const lineageText = (l: NonNullable<AgentRow["lineage"]>) =>
-	`${LINEAGE_VERB[l.kind]} ${l.parentName ?? l.parentId}`;
 
 const MoreMenu = observer(function MoreMenu({
 	a,

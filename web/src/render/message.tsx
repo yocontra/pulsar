@@ -1,17 +1,13 @@
 import type { ComponentProps } from "react";
-import { memo, useSyncExternalStore } from "react";
+import { memo } from "react";
 import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
 import {
 	applyChatTextTransforms,
-	chatExtensionsVersion,
 	hasChatTextTransforms,
+	useChatExtVersion,
 } from "../lib/chat-ext.ts";
 import { useSafeStreamdown } from "./streamdown.tsx";
-
-const subscribeChatExt = (fn: () => void) =>
-	chatExtensionsVersion.subscribe(fn);
-const getChatExtVer = () => chatExtensionsVersion.peek();
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
 	/** Opt-in: apply plugin chat text transforms (transcript messages only, never approval/plan dialogs). */
@@ -31,7 +27,7 @@ export const MessageResponse = memo(
 		children,
 		...props
 	}: MessageResponseProps) => {
-		useSyncExternalStore(subscribeChatExt, getChatExtVer, getChatExtVer);
+		useChatExtVersion();
 		const transformed =
 			applyChatTransforms &&
 			typeof children === "string" &&

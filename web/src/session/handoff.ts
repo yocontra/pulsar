@@ -26,6 +26,14 @@ const sess = () => {
 	}
 };
 
+const LINEAGE_VERB = {
+	fork: "Forked from",
+	spawn: "Spawned by",
+	handoff: "Handed off from",
+} as const;
+export const lineageText = (l: NonNullable<AgentRow["lineage"]>) =>
+	`${LINEAGE_VERB[l.kind]} ${l.parentName ?? l.parentId}`;
+
 export function handoffQuote(id?: string): string {
 	return id ? (readStorage(quoteKey(id), sess()) ?? "") : "";
 }
