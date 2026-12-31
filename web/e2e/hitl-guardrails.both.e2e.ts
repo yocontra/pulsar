@@ -17,6 +17,7 @@ import {
 	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
+	withMockSession,
 } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
@@ -225,4 +226,34 @@ test.describe("HITL cards & command guardrails", () => {
 			page.locator('section[aria-labelledby="set-appearance"]'),
 		).toBeVisible();
 	});
+});
+
+test("a guardrail that is not saved keeps its text", async ({
+	page,
+	request,
+	errors,
+}) => {
+	test.skip(isPhone(), "the phone page keeps the text");
+	let fail = true;
+	await page.route("**/api/v1/settings/guardrails", (route) =>
+		fail && route.request().method() === "PUT"
+			? route.fulfill({ status: 500, body: "{}" })
+			: route.fallback(),
+	);
+	await withMockSession(page, request);
+	await page.evaluate(() => (location.hash = "#/settings/control"));
+	const gr = page.getByTestId("guardrails-section");
+	const pattern = gr.getByLabel("Guardrail pattern");
+	await pattern.fill("shutdown now");
+	await gr.getByLabel("Guardrail reason").fill("Keep it on");
+	await gr.getByRole("button", { name: "Add guardrail" }).click();
+	await expectToast(page, "Couldn't save the guardrails.");
+	await expect(pattern).toHaveValue("shutdown now");
+	await expect(gr.getByLabel("Guardrail reason")).toHaveValue("Keep it on");
+	fail = false;
+	await gr.getByRole("button", { name: "Add guardrail" }).click();
+	await expect(gr.getByText("shutdown now")).toBeVisible();
+	await expect(pattern).toHaveValue("");
+	const rest = errors.filter((e) => !/status of 500/.test(e));
+	errors.splice(0, errors.length, ...rest);
 });
