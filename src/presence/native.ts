@@ -209,6 +209,9 @@ const windowsProvider: PresenceProvider = {
 
 const POLKIT_ACTION = "dev.pulsar.confirm";
 
+//@ verify
+//@ ensures \result === "granted" <==> code === 0
+//@ ensures code === null ==> \result === "unavailable"
 export function polkitOutcome(code: number | null): PresenceOutcome {
 	if (code === 0) return "granted";
 	if (code === 1 || code === 3) return "denied";

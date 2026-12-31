@@ -32,7 +32,6 @@ const SHARED_VIEWER_OPS: ReadonlySet<string> = new Set([
 ]);
 
 const SHARED_PARTICIPANT_OPS: ReadonlySet<string> = new Set([
-	...SHARED_VIEWER_OPS,
 	"send",
 	"reply",
 	"chat",
@@ -40,9 +39,16 @@ const SHARED_PARTICIPANT_OPS: ReadonlySet<string> = new Set([
 	"doc.comment",
 ]);
 
+//@ verify
+//@ ensures SHARED_VIEWER_OPS.has(op) ==> \result
+//@ ensures role === "editor" ==> \result
+//@ ensures role === "viewer" ==> (\result <==> SHARED_VIEWER_OPS.has(op))
+//@ ensures role === "viewer" && (op === "send" || op === "reply" || op === "chat.post" || op === "doc.comment") ==> !\result
+//@ ensures role !== "editor" && (op === "terminal.open" || op === "queue.withdraw" || op === "queue.promote" || op === "files.write" || op === "hitl.respond" || op === "stop") ==> !\result
 export function sharedRoleAllows(role: SharingRole, op: string): boolean {
 	if (role === "editor") return true;
-	if (role === "participant") return SHARED_PARTICIPANT_OPS.has(op);
+	if (role === "participant")
+		return SHARED_VIEWER_OPS.has(op) || SHARED_PARTICIPANT_OPS.has(op);
 	if (role === "viewer") return SHARED_VIEWER_OPS.has(op);
 	return false;
 }

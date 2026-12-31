@@ -249,6 +249,8 @@ export class SchedulesService {
 	}
 }
 
+//@ verify
+//@ ensures s.kind !== "cron" ==> \result >= afterMs + 10000
 function computeNext(s: ScheduleInfo, afterMs: number): number {
 	if (s.kind === "cron" && s.expr) return nextCronRun(s.expr, afterMs);
 	const sec = Math.max(s.intervalSec ?? 60, 10);

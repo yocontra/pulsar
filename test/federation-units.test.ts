@@ -7,6 +7,7 @@ import { LocalFeed } from "../src/federation/local.ts";
 import { type FedOutboxCtx, flush } from "../src/federation/outbox.ts";
 import {
 	type FrameResult,
+	fedReceipt,
 	MAX_BATCH_BYTES,
 	negotiate,
 	parseHello,
@@ -28,6 +29,7 @@ import { PulsarService } from "../src/service/index.ts";
 import { PoolMembers } from "../src/service/pool-members.ts";
 import { probePeerPulsar } from "../src/setup/mesh.ts";
 import { Store } from "../src/store.ts";
+import { RECEIPT_STATES, type ReceiptState } from "../src/types.ts";
 import { withTempDir } from "./helpers.ts";
 import { FakePresence, fakeCaller } from "./presence-fake.ts";
 
@@ -319,6 +321,32 @@ describe("federation units", () => {
 			},
 			{ presence: { native } },
 		);
+	});
+
+	test("a receipt reaches an older peer in a state that it knows", () => {
+		const state = (from: ReceiptState, receipts2: boolean, unknown = false) =>
+			fedReceipt(
+				{
+					messageId: "m",
+					agentId: "a",
+					agentName: "a",
+					state: from,
+					via: null,
+					detail: null,
+					updatedAt: 1,
+				},
+				receipts2,
+				unknown,
+			).state;
+		expect(RECEIPT_STATES.map((s) => state(s, true, true))).toEqual([
+			...RECEIPT_STATES,
+		]);
+		expect(state("acked", false)).toBe("read");
+		expect(state("done", false)).toBe("replied");
+		for (const s of ["nacked", "expired", "dead", "withdrawn"] as const)
+			expect(state(s, false)).toBe("failed");
+		expect(state("unknown", false)).toBe("refused");
+		expect(state("unknown", true)).toBe("nacked");
 	});
 
 	test("protocol negotiation & SSE streaming/limits/abort teardown", async () => {

@@ -7,3 +7,15 @@ bun = "1.4.4"
 node = "24.24.0"
 hk = "2.18.0"
 typos = "1.53.0"
+
+# Proves the LemmaScript contracts (`bun run verify`). Bayleaf is a drop-in for
+# the dafny CLI, and lsc starts `dafny`.
+[tools."github:ontospace/bayleaf"]
+version = "0.6.1"
+os = ["linux", "macos"]
+rename_exe = "dafny"
+[tools."github:ontospace/bayleaf".platforms]
+linux-x64 = { checksum = "sha256:27671b354d14d46c6719d5476c72b5741b7aad720b34b3f018e43c52cbc1679a" }
+linux-arm64 = { checksum = "sha256:c9f6fb14dc47b2c92a7df10cb2a11142a1212186d46dea23e8330ed97d43aaee" }
+macos-x64 = { checksum = "sha256:e5e8ed37c83787ba6be82c5f3bd3d61a7b746918c7fd67a55d1acc674659f38c" }
+macos-arm64 = { checksum = "sha256:48951d0f7d14ccd4a081921a39714d2211b4e10425b343c22fef513069925216" }

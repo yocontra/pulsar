@@ -13,10 +13,18 @@ import { conversationScope, inConversation } from "./session-history.ts";
 import { newId } from "./util.ts";
 import type { Waiters } from "./waiters.ts";
 
+//@ verify
+//@ ensures \result ==> r.state === "done"
 export function mayHavePendingPeerReply(r: Receipt) {
 	return r.state === "done" && isAddress(r.agentId) && !r.orderedDone;
 }
 
+//@ verify
+//@ type \result ReceiptState|null
+//@ ensures receipt.state === "dead" || receipt.state === "expired" ==> \result === "dead"
+//@ ensures receipt.state === "nacked" || receipt.state === "refused" || receipt.state === "withdrawn" || receipt.state === "unknown" ==> \result !== null
+//@ ensures receipt.state === "done" && receipt.orderedDone === true ==> \result === "done"
+//@ ensures receipt.state === "queued" || receipt.state === "sent" || receipt.state === "delivered" || receipt.state === "read" || receipt.state === "acked" || receipt.state === "held" ==> \result === null
 export function terminalReplyEvent(receipt: Receipt) {
 	if (mayHavePendingPeerReply(receipt)) return null;
 	const { state } = receipt;
@@ -67,6 +75,10 @@ export function canAck(agent: Agent): boolean {
 	return agent.meta.acks === "1";
 }
 
+//@ verify
+//@ ensures expectReply <==> \result !== 0
+//@ ensures \result === 2 ==> recipients === 1 && !broadcast
+//@ ensures expectReply && recipients === 1 && !broadcast ==> \result === 2
 export function trackLevel(
 	expectReply: boolean,
 	recipients: number,

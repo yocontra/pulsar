@@ -566,8 +566,8 @@ export class PoolState {
 		upserts: unknown[],
 		removes: unknown[],
 	): boolean | "stale" {
-		if (bootId === peer.bootId && seq <= peer.seq) return "stale";
-		if (bootId !== peer.bootId || seq !== peer.seq + 1) return false;
+		const step = deltaStep(bootId === peer.bootId, peer.seq, seq);
+		if (step !== "apply") return step === "stale" ? step : false;
 		for (const raw of upserts) this.put(peer, raw);
 		for (const id of removes) {
 			if (typeof id !== "string") continue;
@@ -759,6 +759,20 @@ export class PoolState {
 
 	selfName = "this machine";
 	selfProtocol: [number, number] = [1, 1];
+}
+
+// Each delta of a boot applies once and in order; a gap needs a new snapshot.
+//@ verify
+//@ ensures \result === "apply" ==> sameBoot && got === have + 1
+//@ ensures sameBoot && got <= have ==> \result === "stale"
+//@ ensures !sameBoot || got > have + 1 ==> \result === "gap"
+function deltaStep(
+	sameBoot: boolean,
+	have: number,
+	got: number,
+): "apply" | "stale" | "gap" {
+	if (sameBoot && got <= have) return "stale";
+	return sameBoot && got === have + 1 ? "apply" : "gap";
 }
 
 export function upgradeReason(

@@ -148,14 +148,34 @@ export const FED_FEATURES = [
 	PROJECT_OVERLAPS,
 ];
 
-const MAP_DOWN: Partial<Record<ReceiptState, ReceiptState>> = {
-	acked: "read",
-	done: "replied",
-	nacked: "failed",
-	expired: "failed",
-	dead: "failed",
-	withdrawn: "failed",
-};
+// The state that a peer can read. Peers without receipts2 know fewer states.
+//@ verify
+//@ ensures !unknown ==> \result !== "unknown"
+//@ ensures !receipts2 ==> \result !== "acked" && \result !== "done" && \result !== "nacked" && \result !== "expired" && \result !== "dead" && \result !== "withdrawn"
+//@ ensures receipts2 && state !== "unknown" ==> \result === state
+//@ ensures state === "queued" || state === "sent" || state === "delivered" || state === "read" || state === "replied" || state === "held" ==> \result === state
+//@ ensures state === "nacked" || state === "expired" || state === "dead" || state === "withdrawn" || state === "failed" || state === "refused" || (state === "unknown" && !unknown) ==> \result === "failed" || \result === "refused" || (receipts2 && (\result === "nacked" || \result === state))
+function peerState(
+	state: ReceiptState,
+	receipts2: boolean,
+	unknown: boolean,
+): ReceiptState {
+	if (state === "unknown" && !unknown) return receipts2 ? "nacked" : "refused";
+	if (receipts2) return state;
+	switch (state) {
+		case "acked":
+			return "read";
+		case "done":
+			return "replied";
+		case "nacked":
+		case "expired":
+		case "dead":
+		case "withdrawn":
+			return "failed";
+		default:
+			return state;
+	}
+}
 
 export function fedReceipt(
 	r: Receipt,
@@ -169,13 +189,8 @@ export function fedReceipt(
 		detail: r.detail,
 		updatedAt: r.updatedAt,
 	};
-	const state =
-		r.state === "unknown" && !unknown
-			? receipts2
-				? "nacked"
-				: "refused"
-			: r.state;
-	if (!receipts2) return { ...base, state: MAP_DOWN[state] ?? state };
+	const state = peerState(r.state, receipts2, unknown);
+	if (!receipts2) return { ...base, state };
 	return {
 		...base,
 		state,
@@ -332,6 +347,11 @@ export type FrameResult =
 	// person. Older machines do not send it.
 	| { ok: false; code: string; message: string; said?: true };
 
+//@ verify
+//@ requires ours.length === 2 && theirs.length === 2
+//@ ensures \result === null <==> (ours[1] < theirs[0] || theirs[1] < ours[0] || ours[1] < ours[0] || theirs[1] < theirs[0])
+//@ ensures \result !== null ==> ours[0] <= \result && \result <= ours[1] && theirs[0] <= \result && \result <= theirs[1]
+//@ ensures \result !== null ==> (\result === ours[1] || \result === theirs[1])
 export function negotiate(
 	ours: [number, number],
 	theirs: [number, number],
