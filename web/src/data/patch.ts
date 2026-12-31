@@ -28,10 +28,8 @@ export function applyListUpdate<T extends { id: string }>(
 	);
 	let items = held.items
 		.filter((n) => !removed.has(n.id))
-		.map((n) => {
-			const c = changed.get(n.id);
-			return c ? { ...n, ...c } : n;
-		});
+		// The server sends whole rows, and leaves out a field that is off.
+		.map((n) => changed.get(n.id) ?? n);
 	const heldIds = new Set(items.map((n) => n.id));
 	const position = new Map(order.map((id, i) => [id, i]));
 	let lastHeld = -1;

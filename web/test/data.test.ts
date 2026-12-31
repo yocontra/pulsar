@@ -11,6 +11,7 @@ import type {
 	SendResult,
 	ServerEvent,
 	StopResult,
+	SubagentRow,
 	TranscriptEvent,
 	TreeNode,
 } from "../src/api/types.ts";
@@ -448,7 +449,6 @@ describe("LiveSync, patching, mutations & SSE", () => {
 		]).toEqual(["forbidden", 15_000]);
 	});
 
-	test("list updates move held rows to the server order", () => {
 	test("a page after a missed span replaces the old window, also with live events", () => {
 		const span = (from: number, to: number) =>
 			Array.from({ length: to - from + 1 }, (_, i) =>
@@ -498,6 +498,7 @@ describe("LiveSync, patching, mutations & SSE", () => {
 		);
 	});
 
+	test("list updates move held rows to the server order", () => {
 		const [a, b, c] = ["a", "b", "c"].map((id) => leaf(id));
 		const isLeaf = (n: TreeNode) => !!n.agent;
 		const update = (ids: string[], order = ids.map((id) => `n:${id}`)) => ({

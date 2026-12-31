@@ -495,9 +495,7 @@ export class LiveSync {
 				);
 				for (const row of data.items)
 					if (c.getQueryData(keys.subagent(row.id)))
-						c.setQueryData<SubagentRow>(keys.subagent(row.id), (old) =>
-							old ? { ...old, ...row } : row,
-						);
+						c.setQueryData<SubagentRow>(keys.subagent(row.id), row);
 				break;
 			}
 			case "agent":
