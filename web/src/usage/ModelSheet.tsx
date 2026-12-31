@@ -409,6 +409,7 @@ export function PricesSheet({
 			</form>
 			{editing && !report.prices.some((p) => p.model === editing) && (
 				<PriceForm
+					key={editing}
 					model={editing}
 					current={null}
 					onSaved={() => setAdding("")}
