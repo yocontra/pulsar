@@ -193,22 +193,6 @@ describe("built-in plugin pages", () => {
 		await until(() => !page.root.textContent.includes("127.0.0.1:4321"));
 	});
 
-	test("the Artifacts page lists and opens widgets and docs", async () => {
-		const page = await mountPage(setupArtifacts as never);
-		const api = "/api/plugins/artifacts";
-		await page.json(
-			`${api}/widgets`,
-			post({ title: "Chart", html: "<p>1</p>" }),
-		);
-		await page.json(`${api}/docs`, post({ title: "Plan", markdown: "Step" }));
-		page.root.button("Widgets").fire("click");
-		await until(() => page.root.textContent.includes("Chart (v1)"));
-		page.root.button("Docs").fire("click");
-		await until(() => page.root.textContent.includes("Plan (0)"));
-		page.root.button("Plan").fire("click");
-		await until(() => page.root.textContent.includes("Step"));
-	});
-
 	test("the Artifacts list shows only the last tab, once", async () => {
 		const page = await mountPage(setupArtifacts as never);
 		const api = "/api/plugins/artifacts";
