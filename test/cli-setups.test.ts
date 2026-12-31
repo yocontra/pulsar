@@ -11,7 +11,12 @@ import {
 	type SetupContext,
 	undoAction,
 } from "../src/setup-kit/actions.ts";
-import { tomlSection, useJsonc } from "../src/setup-kit/files.ts";
+import {
+	removeTomlSection,
+	tomlSection,
+	useJsonc,
+	writeTomlSection,
+} from "../src/setup-kit/files.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
 
 useJsonc(jsonc);
@@ -123,3 +128,23 @@ test("a user hook in Pulsar's group survives repair and uninstall", async () => 
 		expect(stop()).toBeUndefined();
 	});
 });
+
+test("a TOML header with a comment or inner spaces is found, not added twice", () =>
+	withTempDir("pulsar-toml-", (home) => {
+		const file = join(home, "config.toml");
+		const section = "mcp_servers.pulsar";
+		for (const header of [
+			"[mcp_servers.pulsar] # my note",
+			"[ mcp_servers.pulsar ]",
+			"[mcp_servers . pulsar]\t#x",
+		]) {
+			writeFileSync(file, `${header}\ncommand = "old"\n\n[other]\na = 1\n`);
+			writeTomlSection(file, section, { command: '"new"' });
+			expect(readFileSync(file, "utf8")).toBe(
+				`${header}\ncommand = "new"\n\n[other]\na = 1\n`,
+			);
+			expect(tomlSection(file, section)).toEqual({ command: '"new"' });
+			removeTomlSection(file, section);
+			expect(readFileSync(file, "utf8")).toBe("[other]\na = 1\n");
+		}
+	}));
