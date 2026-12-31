@@ -4,7 +4,10 @@ import { join } from "node:path";
 import * as jsonc from "jsonc-parser/lib/esm/main.js";
 import { gemini, grok, museCode } from "../src/harnesses/cli-setups.ts";
 import {
+	addHook,
+	hookIsCurrent,
 	isCurrent,
+	removeHook,
 	type SetupContext,
 	undoAction,
 } from "../src/setup-kit/actions.ts";
@@ -86,5 +89,37 @@ test("grok, muse-code & gemini setup detect, apply, check & undo safely", async 
 				});
 			},
 		);
+	});
+});
+
+test("a user hook in Pulsar's group survives repair and uninstall", async () => {
+	await withTempDir("pulsar-shared-hook-", (home) => {
+		const file = join(home, "settings.json");
+		const ours = { type: "command", command: "node cli.js hook stop" };
+		const mine = { type: "command", command: "say done" };
+		const group = { matcher: "*", hooks: [ours] };
+		const other = { hooks: [{ type: "command", command: "echo hi" }] };
+		const stop = () => JSON.parse(readFileSync(file, "utf8")).hooks?.Stop;
+		const current = () => hookIsCurrent(file, "Stop", "hook stop", group);
+		const write = (groups: unknown[]) =>
+			writeFileSync(file, JSON.stringify({ hooks: { Stop: groups } }));
+
+		write([other, { matcher: "*", hooks: [ours, mine] }]);
+		expect(current()).toBe(true);
+		removeHook(file, "Stop", "hook stop");
+		expect(stop()).toEqual([other, { matcher: "*", hooks: [mine] }]);
+
+		const old = { ...ours, command: "/old/node cli.js hook stop" };
+		write([{ matcher: "*", hooks: [mine, old] }]);
+		expect(current()).toBe(false);
+		addHook(file, "Stop", "hook stop", group);
+		expect(stop()).toEqual([{ matcher: "*", hooks: [mine] }, group]);
+		expect(current()).toBe(true);
+		removeHook(file, "Stop", "hook stop");
+		expect(stop()).toEqual([{ matcher: "*", hooks: [mine] }]);
+
+		write([group]);
+		removeHook(file, "Stop", "hook stop");
+		expect(stop()).toBeUndefined();
 	});
 });
