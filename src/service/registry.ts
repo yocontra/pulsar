@@ -2281,7 +2281,12 @@ export class Registry {
 		) {
 			const before = me.inbound;
 			me.inbound = p.inbound as InboundPolicy;
-			if (before !== "accept" && me.inbound === "accept") this.onRelease(me);
+			if (
+				before !== me.inbound &&
+				before !== "accept" &&
+				(me.inbound === "accept" || me.inbound === "replies")
+			)
+				this.onRelease(me);
 		}
 		this.store.saveIdentity(
 			me.id,
