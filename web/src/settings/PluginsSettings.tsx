@@ -93,6 +93,7 @@ export function PluginsSettings() {
 		path: string,
 		body: Record<string, unknown>,
 		okMsg: string,
+		what: string,
 	) => {
 		if (busyId) return;
 		setBusyId(key);
@@ -109,7 +110,7 @@ export function PluginsSettings() {
 			void refresh();
 		} catch (err) {
 			if (!(err instanceof Error && err.name === "ProveCancelled")) {
-				const msg = apiErrorText(err, okMsg.toLowerCase());
+				const msg = apiErrorText(err, what);
 				setError(msg);
 				void toast(msg, { tone: "error" });
 			}
@@ -143,7 +144,13 @@ export function PluginsSettings() {
 						cls="ds-btn is-sm"
 						disabled={busyId !== null}
 						onClick={() =>
-							void mutate("__all__", "/manage/reload", {}, "Plugins reloaded")
+							void mutate(
+								"__all__",
+								"/manage/reload",
+								{},
+								"Plugins reloaded",
+								"reload the plugins",
+							)
 						}
 					>
 						Reload all
@@ -174,6 +181,7 @@ export function PluginsSettings() {
 								"/manage/ui",
 								{ root: next },
 								next ? `Root UI set to ${next}` : "Root UI reset to default",
+								"change the root UI",
 							);
 						}}
 						options={[
@@ -242,6 +250,7 @@ export function PluginsSettings() {
 													"/manage/reload",
 													{ id: p.id },
 													`Reloaded ${p.name}`,
+													`reload ${p.name}`,
 												)
 											}
 										>
@@ -257,6 +266,7 @@ export function PluginsSettings() {
 													next ? "/manage/enable" : "/manage/disable",
 													{ id: p.id },
 													next ? `Enabled ${p.name}` : `Disabled ${p.name}`,
+													`${next ? "enable" : "disable"} ${p.name}`,
 												)
 											}
 										/>

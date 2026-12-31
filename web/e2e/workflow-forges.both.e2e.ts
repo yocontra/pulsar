@@ -17,6 +17,7 @@ import {
 	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
+	withMockSession,
 } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
@@ -172,5 +173,54 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 		await page.getByLabel("Linear API key").fill("lin_api_forges_test");
 		await page.getByRole("button", { name: "Save Linear" }).click();
 		await expect(linear.getByText("Connected")).toBeVisible();
+	});
+
+	test("a Linear save keeps the typed Jira token, and a failed plugin change says what failed", async ({
+		page,
+		request,
+		errors,
+	}) => {
+		test.skip(isPhone(), "each tracker has its own page on the phone");
+		await page.route("**/api/plugins/web/**", (route) => {
+			const path = new URL(route.request().url()).pathname;
+			if (path.endsWith("/manage/list"))
+				return route.fulfill({
+					json: {
+						plugins: [
+							{
+								id: "demo",
+								name: "Demo",
+								source: "local",
+								enabled: false,
+								status: { state: "disabled" },
+							},
+						],
+					},
+				});
+			if (path.endsWith("/manage/enable"))
+				return route.fulfill({
+					status: 500,
+					json: { error: { message: "disk full" } },
+				});
+			return route.fallback();
+		});
+		await withMockSession(page, request);
+		const nav = page.getByRole("navigation", { name: "Settings sections" });
+		await page.evaluate(() => (location.hash = "#/settings/integrations"));
+		await page.locator('button[data-provider="linear"]').click();
+		await page.locator('button[data-provider="jira"]').click();
+		const token = page.getByLabel("Jira API token");
+		await token.fill("jira-secret");
+		const key = page.getByLabel("Linear API key");
+		await key.fill("lin_api_forges_test");
+		await page.getByRole("button", { name: "Save Linear" }).click();
+		await expect(key).toHaveValue("");
+		await expect(token).toHaveValue("jira-secret");
+
+		await nav.getByRole("button", { name: "Plugins" }).click();
+		await page.getByRole("switch", { name: "Enable Demo" }).click();
+		await expectToast(page, "Couldn't enable Demo.");
+		const rest = errors.filter((e) => !/status of 500/.test(e));
+		errors.splice(0, errors.length, ...rest);
 	});
 });
