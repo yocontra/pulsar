@@ -229,6 +229,7 @@ Use Ctrl in place of Cmd on Linux or Windows.
 ## When something is wrong
 
 - If the app cannot connect, check that Tailscale is on, signed in with your mesh account, and that the target machine is running Pulsar. If that machine is asleep, open the address of another connected machine.
+- If Pulsar works on your iPhone at home but not on cellular or other Wi-Fi, and the [Remote MCP bridge](remote-mcp.md) is on, turn off **Limit IP Address Tracking** in **Settings → Cellular → Cellular Data Options**. Other Wi-Fi networks each have their own switch. [Why this happens](remote-mcp.md#iphone-safari-and-icloud-private-relay)
 - If a message stays queued, open **Queued** to see what it is waiting for. A session without a push route receives inbox messages when it reads its inbox.
 - If the app cannot tell whether a launch finished, use **Check launch status**. For hosted requests, use [the request receipt](hosted.md#recover-a-submission).
 - Run `pulsar doctor` on the affected machine, or use [Diagnostics](#diagnostics) from another connected machine.

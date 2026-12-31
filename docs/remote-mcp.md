@@ -53,7 +53,9 @@ When iOS Safari has **iCloud Private Relay** enabled, it resolves the public DNS
 
 To fix it on iPhone:
 1. Open the Pulsar URL in Safari, tap **Page Menu** → **`•••`** → **Show IP Address** (disables Private Relay for that site).
-2. Or disable **Limit IP Address Tracking** for your Wi-Fi network in iOS Settings.
+2. Or turn off **Limit IP Address Tracking** in iOS Settings. This setting is separate for each network, so Pulsar can work on your home Wi-Fi and fail everywhere else:
+   - **Cellular:** **Settings → Cellular → Cellular Data Options**. With two SIMs, select the line first.
+   - **Wi-Fi:** **Settings → Wi-Fi**, then tap **ⓘ** next to the network. Do this for each network you use.
 
 If you want to avoid sharing a hostname between Funnel and the Pulsar web app, host the Remote MCP bridge on a separate Tailscale node or service.
 

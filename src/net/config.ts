@@ -137,7 +137,7 @@ export function meshIsOn(): boolean {
 export const MESH_OFF = "the agent mesh is off; run `pulsar mesh on`";
 
 export const FUNNEL_PRIVATE_RELAY_HINT =
-	'iPhone Safari note: Tailscale Funnel publishes public DNS for this host. If the Pulsar app (:7337) loads blank on iOS, tap Page Menu -> "..." -> "Show IP Address" (disables iCloud Private Relay for this host).';
+	'iPhone Safari note: Tailscale Funnel publishes public DNS for this host. If the Pulsar app (:7337) loads blank on iOS, tap Page Menu -> "..." -> "Show IP Address" (disables iCloud Private Relay for this host). If it fails only away from home, turn off "Limit IP Address Tracking" in Settings -> Cellular -> Cellular Data Options; each Wi-Fi network has its own switch.';
 
 export function tailnetUrl(dnsName: string, port: number): string {
 	return `https://${dnsName}${port === 443 ? "" : `:${port}`}/`;

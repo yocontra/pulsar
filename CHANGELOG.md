@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- The app guide, the Remote MCP guide, and the iPhone note from the CLI now explain why Pulsar can work on home Wi-Fi but not on cellular: **Limit IP Address Tracking** is a separate iOS setting for each network.
+
 ### Fixed
 
 - OMP, pi, and Antigravity sessions that wait at the prompt while background work runs now receive **Next turn** messages. Pulsar treated the background work as an active turn and held the messages until the work ended.
