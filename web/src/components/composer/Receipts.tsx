@@ -1,8 +1,11 @@
 import { receiptLabel } from "../../../../src/receipt-label.ts";
 import type { ReceiptRow, ReceiptState } from "../../api/types.ts";
 import { useReceipts } from "../../data/hooks.ts";
+import { apiErrorText } from "../../lib/api-error.ts";
 import { num, RECEIPT_WORDS, sentence } from "../../lib/format.ts";
+import { allReceipts } from "../../lib/receipt-pages.ts";
 import { navigate } from "../../lib/router.ts";
+import { toast } from "../../lib/toast.ts";
 
 const STATE_ORDER: ReceiptState[] = [
 	"replied",
@@ -41,8 +44,21 @@ function ReceiptsImpl({
 	const counts = r?.totals ?? { queued: total };
 	const n = r?.total ?? total;
 	const items = r?.items ?? [];
-	const failed = items.filter((i) => i.state === "failed");
-	const nonRepliers = items.filter((i) => i.state !== "replied");
+	const failed = counts.failed ?? 0;
+	const nonRepliers = n - (counts.replied ?? 0);
+	// The loaded page has at most 100 receipts: an action is for all of them.
+	const withAll = async (
+		keep: (row: ReceiptRow) => boolean,
+		act: (ids: string[]) => void,
+	) => {
+		if (!r) return;
+		try {
+			const rows = await allReceipts(messageId, r);
+			act(rows.filter(keep).map((row) => row.agentId));
+		} catch (err) {
+			void toast(apiErrorText(err, "load the recipients"), { tone: "error" });
+		}
+	};
 	const replies = items.filter((i) => i.state === "replied" && i.reply);
 
 	if (n === 1 && !full && failuresOnly) {
@@ -129,24 +145,27 @@ function ReceiptsImpl({
 			</div>
 			<p className="receipt-summary">{summary.join(" · ") || "Waiting…"}</p>
 			<div className="receipt-actions">
-				{failed.length > 0 && onResend && (
+				{failed > 0 && r && onResend && (
 					<button
 						type="button"
 						className="ds-btn is-sm"
-						onClick={() => onResend(failed.map((f) => f.agentId))}
+						onClick={() => void withAll((x) => x.state === "failed", onResend)}
 					>
-						Retry {num(failed.length)} failed
+						Retry {num(failed)} failed
 					</button>
 				)}
-				{expectReply && nonRepliers.length > 0 && r && (
+				{expectReply && nonRepliers > 0 && r && (
 					<button
 						type="button"
 						className="ds-btn is-sm"
 						onClick={() =>
-							navigate({ view: "ids", ids: nonRepliers.map((x) => x.agentId) })
+							void withAll(
+								(x) => x.state !== "replied",
+								(ids) => navigate({ view: "ids", ids }),
+							)
 						}
 					>
-						Message {num(nonRepliers.length)} non-repliers
+						Message {num(nonRepliers)} non-repliers
 					</button>
 				)}
 			</div>
