@@ -57,6 +57,11 @@ export class ArtifactError extends Error {
 	}
 }
 
+/** The trimmed text, cut to `max`, or null for no text. */
+export function trimmed(v: unknown, max?: number): string | null {
+	return (typeof v === "string" && v.trim().slice(0, max)) || null;
+}
+
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -246,6 +251,13 @@ export class WidgetStore {
 		});
 	}
 
+	private must(id: string): WidgetRecord {
+		const w = this.widgets.get(id);
+		if (!w)
+			throw new ArtifactError(`widget "${id}" not found`, "not_found", 404);
+		return w;
+	}
+
 	private summarize(w: WidgetRecord): WidgetSummary {
 		const viewers = this.presence.get(w.id)?.size ?? 0;
 		return {
@@ -273,14 +285,8 @@ export class WidgetStore {
 		if (typeof input.html !== "string" || !input.html.trim()) {
 			throw new ArtifactError("html must be a non-empty string");
 		}
-		const title =
-			typeof input.title === "string" && input.title.trim()
-				? input.title.trim().slice(0, 120)
-				: "Untitled Widget";
-		const sessionId =
-			typeof input.sessionId === "string" && input.sessionId.trim()
-				? input.sessionId.trim()
-				: null;
+		const title = trimmed(input.title, 120) ?? "Untitled Widget";
+		const sessionId = trimmed(input.sessionId);
 		const now = Date.now();
 
 		if (
@@ -291,14 +297,7 @@ export class WidgetStore {
 			if (typeof input.widgetId !== "string") {
 				throw new ArtifactError("widgetId must be a string");
 			}
-			const existing = this.widgets.get(input.widgetId);
-			if (!existing) {
-				throw new ArtifactError(
-					`widget "${input.widgetId}" not found`,
-					"not_found",
-					404,
-				);
-			}
+			const existing = this.must(input.widgetId);
 			const nextVersion = existing.latestVersion + 1;
 			const next: WidgetRecord = {
 				...existing,
@@ -313,9 +312,7 @@ export class WidgetStore {
 				assertWidgetStateSize(input.initialState);
 				next.state = JSON.parse(JSON.stringify(input.initialState));
 			}
-			if (typeof input.title === "string" && input.title.trim()) {
-				next.title = title;
-			}
+			if (trimmed(input.title)) next.title = title;
 			if (input.sessionId !== undefined) {
 				next.sessionId = sessionId;
 			}
@@ -383,10 +380,7 @@ export class WidgetStore {
 		stateBytes: number;
 	}> {
 		await this.ensureLoaded();
-		const w = this.widgets.get(id);
-		if (!w) {
-			throw new ArtifactError(`widget "${id}" not found`, "not_found", 404);
-		}
+		const w = this.must(id);
 		const next = mergeState(w.state, patch);
 		await this.save({ ...w, state: next, updatedAt: Date.now() });
 		const stateBytes = Buffer.byteLength(JSON.stringify(next), "utf8");
@@ -418,9 +412,7 @@ export class WidgetStore {
 		nameRaw?: unknown,
 	): Promise<{ widgetId: string; viewers: WidgetViewer[] }> {
 		await this.ensureLoaded();
-		if (!this.widgets.has(id)) {
-			throw new ArtifactError(`widget "${id}" not found`, "not_found", 404);
-		}
+		this.must(id);
 		let map = this.presence.get(id);
 		if (!map) {
 			map = new Map();
@@ -429,13 +421,8 @@ export class WidgetStore {
 		const now = Date.now();
 		if (action === "join") {
 			const viewerId =
-				typeof viewerIdRaw === "string" && viewerIdRaw.trim()
-					? viewerIdRaw.trim().slice(0, 80)
-					: `v_${randomBytes(4).toString("hex")}`;
-			const name =
-				typeof nameRaw === "string" && nameRaw.trim()
-					? nameRaw.trim().slice(0, 64)
-					: viewerId;
+				trimmed(viewerIdRaw, 80) ?? `v_${randomBytes(4).toString("hex")}`;
+			const name = trimmed(nameRaw, 64) ?? viewerId;
 			const existing = map.get(viewerId);
 			if (existing) {
 				existing.lastSeen = now;
@@ -448,8 +435,9 @@ export class WidgetStore {
 				});
 			}
 		} else if (action === "leave") {
-			if (typeof viewerIdRaw === "string" && viewerIdRaw.trim()) {
-				map.delete(viewerIdRaw.trim());
+			const viewerId = trimmed(viewerIdRaw);
+			if (viewerId) {
+				map.delete(viewerId);
 				if (map.size === 0) this.presence.delete(id);
 			}
 		} else if (action !== "list" && action !== undefined) {
