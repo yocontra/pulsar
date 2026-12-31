@@ -87,6 +87,7 @@
 		"mem": "bun run build && node scripts/mem-report.ts",
 		"test:e2e": "bun run build:web && playwright test -c web/playwright.config.ts && playwright test -c web/playwright.real.config.ts",
 		"shots:audit": "bun run build:web && playwright test -c web/playwright.ui-audit.config.ts",
+		"verify": "lsc check --backend=dafny",
 		"check": "bun run typecheck && bun run lint && bun run test",
 		"prepublishOnly": "bun run build"
 	},
@@ -119,6 +120,7 @@
 		"jsonc-parser": "^3.3.1",
 		"katex": "0.18.2",
 		"konsta": "5.5.0",
+		"lemmascript": "0.6.26",
 		"lucide-react": "1.74.0",
 		"marked": "16.4.2",
 		"mermaid": "11",
