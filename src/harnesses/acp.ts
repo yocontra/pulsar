@@ -1175,6 +1175,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 			this.setStatus(true);
 			try {
 				const content = await this.preparePrompt(prompt);
+				this.flushBlock(turn);
 				if (!prompt.messageId) this.recordTurnPrompt(turn);
 				this.vibeUsage?.begin();
 				this.stepTurn(turn, "sent");
@@ -2096,7 +2097,8 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 	}
 
 	private confirmDelivery(turn: Turn) {
-		if (turn.delivered) return;
+		// Output that comes before the prompt is sent belongs to an earlier turn.
+		if (turn.delivered || turn.phase === "preparing") return;
 		turn.delivered = true;
 		if (turn.prompt?.messageId) {
 			this.recordTurnPrompt(turn);
