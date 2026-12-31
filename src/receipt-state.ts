@@ -1,0 +1,110 @@
+import type { ReceiptState } from "./types.ts";
+
+export type ReceiptEvent =
+	/** A push, a peer or the agent reports the state `to` for one delivery attempt. */
+	| {
+			type: "report";
+			to: ReceiptState;
+			attempt: "earlier" | "same" | "later";
+			/** The report is not older than the stored receipt. */
+			newer: boolean;
+	  }
+	| { type: "inbox_read" }
+	| { type: "reply" }
+	| { type: "withdraw" }
+	| { type: "transcript_confirmed" }
+	| { type: "provider_reserved" }
+	| { type: "provider_released" }
+	| { type: "provider_confirmed" }
+	| { type: "daemon_restarted" };
+
+/** The next state of a receipt, or null when the event must not change it. */
+export function receiptTransition(
+	from: ReceiptState,
+	event: ReceiptEvent,
+): ReceiptState | null {
+	switch (event.type) {
+		case "report":
+			if (event.attempt === "earlier") return null;
+			if (event.attempt === "later")
+				return from === "unknown" ? null : event.to;
+			return sameAttempt(from, event.to, event.newer) ? event.to : null;
+		case "inbox_read":
+			return from === "queued" || from === "delivered" || from === "held"
+				? "read"
+				: null;
+		case "reply":
+			return isClosed(from) ? null : "replied";
+		case "withdraw":
+			return from === "queued" || from === "held" ? "withdrawn" : null;
+		case "transcript_confirmed":
+			return from === "sent" ? "delivered" : null;
+		case "provider_reserved":
+			return from === "queued" || from === "sent" ? "sent" : null;
+		case "provider_released":
+			return "queued";
+		case "provider_confirmed":
+			return from === "sent" || from === "unknown" ? "delivered" : null;
+		case "daemon_restarted":
+			return from === "sent" ? "unknown" : null;
+		default:
+			return event satisfies never;
+	}
+}
+
+function sameAttempt(
+	from: ReceiptState,
+	to: ReceiptState,
+	newer: boolean,
+): boolean {
+	switch (from) {
+		case "queued":
+		case "held":
+		case "sent":
+		case "failed":
+			return true;
+		// The session has the message, so its delivery is not unknown.
+		case "delivered":
+		case "read":
+			return to !== "unknown";
+		case "acked":
+			return (
+				to !== "unknown" && to !== "sent" && to !== "delivered" && to !== "read"
+			);
+		case "unknown":
+			return newer && isProof(to);
+		case "replied":
+			return to === "done";
+		case "done":
+		case "nacked":
+		case "expired":
+		case "dead":
+		case "withdrawn":
+		case "refused":
+			return false;
+		default:
+			return from satisfies never;
+	}
+}
+
+/** States that prove that the session got the message. */
+function isProof(state: ReceiptState): boolean {
+	return (
+		state === "delivered" ||
+		state === "read" ||
+		state === "acked" ||
+		state === "replied" ||
+		state === "done"
+	);
+}
+
+function isClosed(state: ReceiptState): boolean {
+	return (
+		state === "done" ||
+		state === "nacked" ||
+		state === "expired" ||
+		state === "dead" ||
+		state === "withdrawn" ||
+		state === "refused"
+	);
+}

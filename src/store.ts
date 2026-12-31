@@ -37,6 +37,7 @@ import type {
 } from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
 import { ACP_STEER_OWNED, PI_STEER_OWNED } from "./receipt-label.ts";
+import { type ReceiptEvent, receiptTransition } from "./receipt-state.ts";
 import { type LaneTaskEvent, laneTransition } from "./service/lane-state.ts";
 import { loadSqlite } from "./sqlite.ts";
 import type { AcpMediaRef } from "./transcripts/acp-images.ts";
@@ -45,6 +46,7 @@ import {
 	FINAL_STATES,
 	type Message,
 	type ProviderDelivery,
+	RECEIPT_STATES,
 	type Receipt,
 	type ReceiptState,
 } from "./types.ts";
@@ -730,6 +732,35 @@ const toPending = (r: Row): PendingDelivery => ({
 });
 
 const FINAL_SQL = `(${Array.from(FINAL_STATES, (s) => `'${s}'`).join(", ")})`;
+/** SQL guards made from the receipt transition, so that the two cannot differ. */
+const sqlList = (values: string[]) =>
+	`(${values.map((v) => `'${v}'`).join(",")})`;
+const receiptFrom = (type: Exclude<ReceiptEvent["type"], "report">) =>
+	`state IN ${sqlList(RECEIPT_STATES.filter((s) => receiptTransition(s, { type })))}`;
+const reportPairs = (attempt: "same" | "later", newer: boolean) =>
+	sqlList(
+		RECEIPT_STATES.flatMap((from) =>
+			RECEIPT_STATES.filter((to) =>
+				receiptTransition(from, { type: "report", to, attempt, newer }),
+			).map((to) => `${from}>${to}`),
+		),
+	);
+const RECEIPT_ATTEMPT = "COALESCE(?8, receipts.attempt)";
+const REPORT_ALLOWED = `CASE
+	WHEN ${RECEIPT_ATTEMPT} > receipts.attempt THEN receipts.state || '>' || excluded.state IN ${reportPairs("later", false)}
+	WHEN ${RECEIPT_ATTEMPT} < receipts.attempt THEN 0
+	WHEN excluded.updated_at >= receipts.updated_at THEN receipts.state || '>' || excluded.state IN ${reportPairs("same", true)}
+	ELSE receipts.state || '>' || excluded.state IN ${reportPairs("same", false)} END`;
+const FROM = {
+	inboxRead: receiptFrom("inbox_read"),
+	reply: receiptFrom("reply"),
+	withdraw: receiptFrom("withdraw"),
+	transcript: receiptFrom("transcript_confirmed"),
+	reserve: receiptFrom("provider_reserved"),
+	release: receiptFrom("provider_released"),
+	provider: receiptFrom("provider_confirmed"),
+	restart: receiptFrom("daemon_restarted"),
+};
 const IN_CONVERSATION = "(? = 0 OR r.resume_key IS NULL OR r.resume_key = ?)";
 const scopeArgs = (scope?: string | null): [number, string | null] => [
 	num(scope !== undefined),
@@ -1252,8 +1283,7 @@ export class Store {
 		this.writes++;
 		const q = `INSERT OR IGNORE INTO receipts(message_id,agent_id,agent_name,state,updated_at,sharing_revoked) SELECT m.id, path.key, path.key, 'withdrawn', ?, 1 FROM messages m, json_each(m.reply_refs) path WHERE (m.from_id=? OR path.key=?) AND NOT EXISTS (SELECT 1 FROM receipts WHERE message_id=m.id AND agent_id=path.key)`;
 		this.run(q, Date.now(), agentId, agentId);
-		const s =
-			"sharing_revoked=1,state=CASE WHEN state IN ('queued','held') THEN 'withdrawn' ELSE state END,due_at=NULL";
+		const s = `sharing_revoked=1,state=CASE WHEN ${FROM.withdraw} THEN 'withdrawn' ELSE state END,due_at=NULL`;
 		const w =
 			"agent_id=? OR message_id IN (SELECT id FROM messages WHERE from_id=?)";
 		this.u("receipts", s, w, agentId, agentId);
@@ -1371,8 +1401,8 @@ export class Store {
 		queuedAction: QueuedDeliveryAction = "wait",
 	): boolean {
 		this.writes++;
-		const att = "COALESCE(?8, receipts.attempt)";
-		const sql = `INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action, ordered_done) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11, ?12) ON CONFLICT(message_id, agent_id) DO UPDATE SET state = excluded.state, via = COALESCE(excluded.via, receipts.via), detail = excluded.detail, updated_at = excluded.updated_at, ordered_done = excluded.ordered_done, queued_action = excluded.queued_action, attempt = ${att}, result = COALESCE(excluded.result, receipts.result), resume_key = COALESCE(receipts.resume_key, excluded.resume_key), provider_thread = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_thread END, provider_input = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_input END, provider_check_at = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_check_at END WHERE receipts.sharing_revoked=0 AND ((receipts.state <> 'unknown' AND ${att} > receipts.attempt) OR (receipts.state = 'replied' AND excluded.state = 'done' AND ${att} = receipts.attempt) OR (receipts.state = 'unknown' AND ${att} = receipts.attempt AND excluded.state IN ('delivered', 'read', 'acked', 'replied', 'done') AND excluded.updated_at >= receipts.updated_at) OR (${att} = receipts.attempt AND receipts.state NOT IN ${FINAL_SQL} AND (excluded.state <> 'unknown' OR receipts.state IN ('queued', 'sent', 'held', 'failed')) AND NOT (receipts.state = 'acked' AND excluded.state IN ('sent', 'delivered', 'read'))))`;
+		const att = RECEIPT_ATTEMPT;
+		const sql = `INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action, ordered_done) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11, ?12) ON CONFLICT(message_id, agent_id) DO UPDATE SET state = excluded.state, via = COALESCE(excluded.via, receipts.via), detail = excluded.detail, updated_at = excluded.updated_at, ordered_done = excluded.ordered_done, queued_action = excluded.queued_action, attempt = ${att}, result = COALESCE(excluded.result, receipts.result), resume_key = COALESCE(receipts.resume_key, excluded.resume_key), provider_thread = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_thread END, provider_input = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_input END, provider_check_at = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_check_at END WHERE receipts.sharing_revoked=0 AND ${REPORT_ALLOWED}`;
 		const a: SqlParam[] = [
 			r.messageId,
 			r.agentId,
@@ -1400,7 +1430,7 @@ export class Store {
 				"state='queued',via=NULL,provider_thread=NULL,provider_input=NULL,provider_check_at=NULL";
 			this.rcpt(
 				s,
-				"message_id=? AND agent_id=? AND via='codex-queue-pending'",
+				`message_id=? AND agent_id=? AND via='codex-queue-pending' AND ${FROM.release}`,
 				messageId,
 				agentId,
 			);
@@ -1408,8 +1438,7 @@ export class Store {
 		}
 		const s =
 			"state='sent',via='codex-queue-pending',due_at=NULL,provider_thread=?,provider_input=?,provider_check_at=?";
-		const w =
-			"message_id=? AND agent_id=? AND state IN ('queued','sent') AND provider_input IS NULL";
+		const w = `message_id=? AND agent_id=? AND ${FROM.reserve} AND provider_input IS NULL`;
 		return this.rcpt(
 			s,
 			w,
@@ -1451,8 +1480,7 @@ export class Store {
 	confirmProviderDelivery(r: Receipt, id: ProviderDelivery, now: number) {
 		const s =
 			"state='delivered',via='codex-queue-consumed',detail=NULL,updated_at=?,provider_check_at=NULL,due_at=NULL";
-		const w =
-			"message_id=? AND agent_id=? AND provider_thread=? AND provider_input=? AND state IN ('sent','unknown')";
+		const w = `message_id=? AND agent_id=? AND provider_thread=? AND provider_input=? AND ${FROM.provider}`;
 		return this.rcpt(
 			s,
 			w,
@@ -1465,31 +1493,10 @@ export class Store {
 	}
 	recoverNativeHookReceipts() {
 		const s = "state='unknown',due_at=NULL,detail=?,updated_at=?";
-		const w =
-			"state = 'sent' AND via IN ('native-hook','native-wake','codex-queue-pending') AND (instr(agent_id, '/') = 0 OR (instr(agent_id, ':') BETWEEN 1 AND instr(agent_id, '/') - 1 AND substr(agent_id, instr(agent_id, '/'), 5) = '/sub:'))";
+		const w = `${FROM.restart} AND via IN ('native-hook','native-wake','codex-queue-pending') AND (instr(agent_id, '/') = 0 OR (instr(agent_id, ':') BETWEEN 1 AND instr(agent_id, '/') - 1 AND substr(agent_id, instr(agent_id, '/'), 5) = '/sub:'))`;
 		const msg =
 			"Delivery unknown: the daemon restarted before the native session confirmed submission.";
 		this.rcpt(s, w, msg, Date.now());
-	}
-	forceReceipt(r: Receipt) {
-		this.writes++;
-		const s =
-			"state=?,via=COALESCE(?,via),detail=?,updated_at=?,attempt=COALESCE(?,attempt),result=COALESCE(?,result)";
-		const a = [
-			r.state,
-			r.via,
-			r.detail,
-			r.updatedAt,
-			r.attempt ?? null,
-			r.result ?? null,
-		];
-		this.rcpt(
-			s,
-			"message_id = ? AND agent_id = ?",
-			...a,
-			r.messageId,
-			r.agentId,
-		);
 	}
 	setTracked(messageId: string, level: 0 | 1 | 2) {
 		this.u("messages", "tracked=?", "id=?", level, messageId);
@@ -1720,8 +1727,7 @@ export class Store {
 		messageId: string,
 		attempt: number,
 	) {
-		const w =
-			"agent_id = ? AND message_id = ? AND attempt = ? AND state = 'sent' AND (via IS NULL OR via NOT IN (?, ?))";
+		const w = `agent_id = ? AND message_id = ? AND attempt = ? AND ${FROM.transcript} AND (via IS NULL OR via NOT IN (?, ?))`;
 		if (
 			this.rcpt(
 				"state='delivered',updated_at=?",
@@ -1761,7 +1767,7 @@ export class Store {
 	markRead(agentId: string, messageIds: string[], now: number) {
 		this.writes++;
 		const s = this.stmt(
-			"UPDATE receipts SET state = 'read', updated_at = ? WHERE agent_id = ? AND message_id = ? AND state IN ('queued', 'delivered', 'held')",
+			`UPDATE receipts SET state = 'read', updated_at = ? WHERE agent_id = ? AND message_id = ? AND ${FROM.inboxRead}`,
 		);
 		for (const id of messageIds) s.run(now, agentId, id);
 	}
@@ -1769,7 +1775,7 @@ export class Store {
 		this.writes++;
 		this.rcpt(
 			"state='replied',updated_at=?",
-			"agent_id = ? AND message_id = ? AND state <> 'done'",
+			`agent_id = ? AND message_id = ? AND ${FROM.reply}`,
 			now,
 			agentId,
 			messageId,
@@ -1803,7 +1809,7 @@ export class Store {
 		this.writes++;
 		const s =
 			"state='withdrawn',via='operator',detail=?,updated_at=?,due_at=NULL";
-		const w = "message_id = ? AND agent_id = ? AND state IN ('queued', 'held')";
+		const w = `message_id = ? AND agent_id = ? AND ${FROM.withdraw}`;
 		return this.rcpt(s, w, detail, now, messageId, agentId);
 	}
 	setMessageBody(messageId: string, body: string) {

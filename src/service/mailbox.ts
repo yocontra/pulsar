@@ -533,9 +533,7 @@ export class Mailbox {
 				payload: input.payload,
 			};
 			this.d.store.addAddressedMessage(message, [OPERATOR_ID]);
-			const state = latest && this.d.store.receipt(latest.id, sender.id)?.state;
-			if (latest && !(state && CLOSED_REQUEST_STATES.has(state)))
-				this.d.store.markReplied(sender.id, latest.id, Date.now());
+			if (latest) this.d.store.markReplied(sender.id, latest.id, Date.now());
 			const req = this.hitl.createRequest({
 				messageId: message.id,
 				agentId: sender.id,

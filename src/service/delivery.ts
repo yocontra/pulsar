@@ -669,9 +669,9 @@ export class Deliveries {
 			state: "done",
 			via: "agent",
 			detail: null,
-			updatedAt: Date.now(),
+			updatedAt: Math.max(Date.now(), r.updatedAt),
 		};
-		this.store.forceReceipt(receipt);
+		if (!this.store.setReceipt(receipt)) return { ok: true, state: r.state };
 		this.store.setDelivery(messageId, me.id, { dueAt: null });
 		if (r.state !== "replied") this.settle(messageId, receipt);
 		return { ok: true, state: "done" as const };
