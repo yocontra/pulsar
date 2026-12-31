@@ -203,4 +203,32 @@ describe("connection outage and spawn throttling", () => {
 			await maySpawn(sock, t + 10),
 		]).toEqual([false, true, false]);
 	});
+
+	test("a command right after a daemon start waits for the gap and starts a new one", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "pulsar-gap-"));
+		dirs.push(dir);
+		const state = join(dir, "state");
+		mkdirSync(join(dir, "home"));
+		mkdirSync(state, { mode: 0o700 });
+		const base = socketFileBase(socketPathFor(state));
+		mkdirSync(dirname(base), { recursive: true, mode: 0o700 });
+		writeFileSync(`${base}.spawn`, "");
+		const run = (...args: string[]) =>
+			execFileSync(node, [builtCli(), ...args], {
+				encoding: "utf8",
+				env: childEnv({
+					HOME: join(dir, "home"),
+					PULSAR_HOME: state,
+					PULSAR_INSTALL_ROOT: join(dir, "install"),
+					PULSAR_NO_MESH: "1",
+					PULSAR_NO_SCAN: "1",
+					PULSAR_HTTP_PORT: String(20_000 + (process.pid % 20_000)),
+				}),
+			});
+		try {
+			expect(run("ls", "--json")).toContain("[");
+		} finally {
+			run("stop");
+		}
+	}, 30_000);
 });

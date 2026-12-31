@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { formatBlock } from "../src/blocks.ts";
 import { RpcError } from "../src/rpc.ts";
 import { until } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";
+
+const formatBlock = (id: string, data: unknown) =>
+	`\`\`\`json#${id}\n${JSON.stringify(data)}\n\`\`\``;
 
 describe("Room optimistic concurrency, idempotency, blocks, provenance, and inbound=replies", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];

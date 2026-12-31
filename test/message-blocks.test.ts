@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
 	BUILTIN_MESSAGE_SCHEMAS,
-	formatBlock,
 	parseMessageBlocks,
 	validateJsonSchema,
 	validateMessageBlocks,
 } from "../src/blocks.ts";
+
+const formatBlock = (id: string, data: unknown, fence = "```") =>
+	`${fence}json#${id}\n${JSON.stringify(data)}\n${fence}`;
 
 describe("Structured validated message blocks", () => {
 	test("extracts top-level CommonMark fences and ignores nested or blockquoted fences", () => {
@@ -150,13 +152,14 @@ describe("Structured validated message blocks", () => {
 		expect(custom.errors[0]?.message).toContain("maxLength");
 	});
 
-	test("formatBlock uses a longer fence when JSON contains backticks", () => {
-		const formatted = formatBlock("git-commit@1", {
-			sha: "12345678",
-			message: "fix ```nested``` block",
-		});
-		expect(formatted.startsWith("````json#git-commit@1\n")).toBe(true);
-		const parsed = validateMessageBlocks(formatted);
+	test("a longer fence keeps backticks in the JSON", () => {
+		const parsed = validateMessageBlocks(
+			formatBlock(
+				"git-commit@1",
+				{ sha: "12345678", message: "fix ```nested``` block" },
+				"````",
+			),
+		);
 		expect(parsed.errors).toHaveLength(0);
 		expect(parsed.blocks[0]?.data.message).toBe("fix ```nested``` block");
 	});
