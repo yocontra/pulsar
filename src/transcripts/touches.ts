@@ -65,15 +65,17 @@ function resolvePath(path: string, cwd: string | null): string {
 
 export function patchFiles(patch: string): { path: string; verb: string }[] {
 	const out: { path: string; verb: string }[] = [];
-	for (const line of patch.split("\n")) {
-		const m = /^\*\*\* (Update|Add|Delete) File: (.+)$/.exec(line.trim());
+	for (const raw of patch.split("\n")) {
+		// A leading space marks a context line, which can quote a header.
+		const line = raw.trimEnd();
+		const m = /^\*\*\* (Update|Add|Delete) File: (.+)$/.exec(line);
 		if (m)
 			out.push({
 				path: m[2]!.trim(),
 				verb:
 					m[1] === "Add" ? "Wrote" : m[1] === "Delete" ? "Deleted" : "Patched",
 			});
-		const moved = /^\*\*\* Move to: (.+)$/.exec(line.trim());
+		const moved = /^\*\*\* Move to: (.+)$/.exec(line);
 		if (moved) out.push({ path: moved[1]!.trim(), verb: "Wrote" });
 	}
 	return out;
