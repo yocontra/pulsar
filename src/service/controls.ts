@@ -60,6 +60,7 @@ import type { Principal } from "./caller.ts";
 import { type CatalogPorts, Catalogs, type Listed } from "./catalog.ts";
 import { claudeModels, setClaudeModel } from "./claude-models.ts";
 import { codexModels, setCodexModel } from "./codex-models.ts";
+import { guardrailDenial } from "./guardrails.ts";
 import { opencodeModels, setOpencodeModel } from "./opencode-models.ts";
 import { isLocalSubagentId, splitAddress } from "./pool.ts";
 import {
@@ -344,12 +345,7 @@ export class Controls {
 			const line = lineParam(params);
 			const hit = this.d.checkGuardrail?.(line);
 			if (hit?.action === "deny") {
-				fail(
-					"forbidden",
-					hit.reason
-						? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
-						: `Blocked by Pulsar guardrail (${hit.pattern})`,
-				);
+				fail("forbidden", guardrailDenial(hit));
 			}
 			return this.run(await this.localCommand(agent!), line, user);
 		});

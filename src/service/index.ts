@@ -109,7 +109,11 @@ import { EventBus, type ServiceEvents } from "./events.ts";
 import { Files, fileWriteParams } from "./files.ts";
 import { getForgesStatus, saveForgesConfig } from "./forges.ts";
 import { GitOps } from "./git.ts";
-import { type CommandRuleInput, GuardrailsService } from "./guardrails.ts";
+import {
+	type CommandRuleInput,
+	GuardrailsService,
+	guardrailDenial,
+} from "./guardrails.ts";
 import { HitlService } from "./hitl.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
 import { Interest } from "./interest.ts";
@@ -1758,13 +1762,7 @@ export class PulsarService {
 		const hit = [scriptId, ...invocation]
 			.map((command) => this.guardrails.evaluate(command))
 			.find((h) => h?.action === "deny");
-		if (hit)
-			fail(
-				"forbidden",
-				hit.reason
-					? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
-					: `Blocked by Pulsar guardrail (${hit.pattern})`,
-			);
+		if (hit) fail("forbidden", guardrailDenial(hit));
 		return await runRepoScript(cwd, scriptId);
 	}
 	async suggestGit(as: Principal, agentId: string, params: GitSuggestParams) {

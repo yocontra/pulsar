@@ -22,6 +22,11 @@ const SHELL_TOOLS = new Set([
 
 const MAX_PATTERN_LEN = 512;
 
+export const guardrailDenial = (
+	hit: Pick<GuardrailHit, "pattern" | "reason">,
+) =>
+	`Blocked by Pulsar guardrail (${hit.pattern})${hit.reason ? `: ${hit.reason}` : ""}`;
+
 export interface CommandRuleInput {
 	id?: string;
 	pattern: string;
