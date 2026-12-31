@@ -80,7 +80,14 @@ test("retries slow down while the daemon answers but the send fails", async () =
 	expect(waits).toEqual([4000, 8000, 16_000, 32_000, 60_000, 60_000]);
 
 	g.fetch = async () =>
-		new Response(JSON.stringify({ messageId: "m_1", count: 1, totals: {} }));
+		new Response(
+			JSON.stringify({
+				message: { id: "m_1" },
+				count: 1,
+				totals: {},
+				receipts: [],
+			}),
+		);
 	await drain();
 	expect(items.size).toBe(0);
 	waits.length = 0;
@@ -104,7 +111,9 @@ test("Retry during an automatic attempt runs after it", async () => {
 	const sent: string[] = [];
 	const send = spyOn(api, "send").mockImplementation(async (req) => {
 		sent.push(req.clientId!);
-		throw new ApiError("http", "No such agent", 404);
+		throw new ApiError("http", 404, {
+			error: { code: "not_found", message: "No such agent" },
+		});
 	});
 	g.fetch = async () => {
 		throw new TypeError("offline");
