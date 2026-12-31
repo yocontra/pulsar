@@ -256,9 +256,9 @@ async function deliver(e: Entry, manual: boolean, verified: boolean) {
 	} else await send();
 }
 let busy = false;
-let asked: Entry | undefined;
+let asked: Entry[] = [];
 export async function drain(manual?: Entry) {
-	if (busy) asked = manual ?? asked;
+	if (busy && manual) asked.push(manual);
 	if (busy || !navigator.onLine) return;
 	const items = read().filter(
 		(e) => !sending.has(key(e)) && e.owner === ownerOf(hello.peek()),
@@ -283,8 +283,8 @@ export async function drain(manual?: Entry) {
 		schedule();
 		// Retry was tapped during this run.
 		const next = asked;
-		asked = undefined;
-		if (next) void drain(next);
+		asked = [];
+		for (const e of next) void drain(e);
 	}
 }
 

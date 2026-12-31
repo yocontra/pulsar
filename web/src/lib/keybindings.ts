@@ -223,12 +223,9 @@ export function setBinding(id: ShortcutActionId, keys: string[]): void {
 }
 
 export function resetBinding(id: ShortcutActionId): void {
-	const cur = customKeybindings.peek();
-	if (cur[id] === undefined) return;
-	const next = { ...cur };
-	delete next[id];
-	customKeybindings.value = next;
-	persistCustom(next);
+	// The default keys drop the override and free the keys from other actions.
+	if (customKeybindings.peek()[id] !== undefined)
+		setBinding(id, BY_ID.get(id)?.defaultKeys ?? []);
 }
 
 export function resetAllBindings(): void {

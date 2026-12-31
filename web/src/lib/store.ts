@@ -9,7 +9,6 @@ import type {
 	AttentionItem,
 	Feature,
 	Hello,
-	ServerEvents,
 	Subscription,
 	TreeNode,
 } from "../api/types.ts";
@@ -104,9 +103,7 @@ export const attention = signal<AttentionItem[]>([]);
 export const securityVersion = signal(0);
 export const roomsVersion = signal(0);
 export const flightDeckVersion = signal(0);
-export const lastRoomEvent = signal<ServerEvents["room"] | null>(null);
-export function bumpRoomEvent(ev: ServerEvents["room"]) {
-	lastRoomEvent.value = ev;
+export function bumpRoomEvent() {
 	roomsVersion.value++;
 }
 
@@ -188,8 +185,7 @@ interface Branch {
 export const nodes = new Map<string, TreeNode>();
 const agentNodes = new Map<string, string>();
 export function putNode(n: TreeNode) {
-	const prev = nodes.get(n.id);
-	nodes.set(n.id, prev ? { ...prev, ...n } : n);
+	nodes.set(n.id, n);
 	if (n.agent) agentNodes.set(n.agent.id, n.id);
 }
 export function agentNode(agentId: string): TreeNode | undefined {
@@ -213,15 +209,15 @@ export const expanded = signal<Set<string>>(
 	new Set(load<string[] | null>(expandedKey(), null) ?? []),
 );
 let expansionRemembered = load<string[] | null>(expandedKey(), null) !== null;
-effect(() => save(`expanded.${TREE_GROUP}`, [...expanded.value]));
+effect(() => {
+	// An empty set before the first tree is not a choice of the user.
+	const ids = [...expanded.value];
+	if (expansionRemembered || ids.length) save(expandedKey(), ids);
+});
 
 let lastInteraction = 0;
 export function noteInteraction() {
 	lastInteraction = Date.now();
-}
-
-export function loadTop(_opts: { silent?: boolean } = {}) {
-	withData((b) => b.refetchTop());
 }
 
 export function expansionPending() {
@@ -284,7 +280,7 @@ setInterval(() => {
 	)
 		return;
 	if (branches.get("")?.loading) return;
-	loadTop({ silent: true });
+	withData((b) => b.refetchTop());
 }, 15000);
 
 export function handleError(err: unknown, soft = false) {

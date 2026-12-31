@@ -28,10 +28,8 @@ export function applyListUpdate<T extends { id: string }>(
 	);
 	let items = held.items
 		.filter((n) => !removed.has(n.id))
-		.map((n) => {
-			const c = changed.get(n.id);
-			return c ? { ...n, ...c } : n;
-		});
+		// The server sends whole rows, and leaves out a field that is off.
+		.map((n) => changed.get(n.id) ?? n);
 	const heldIds = new Set(items.map((n) => n.id));
 	const position = new Map(order.map((id, i) => [id, i]));
 	let lastHeld = -1;
@@ -259,8 +257,13 @@ export function applyTranscriptPage(
 		!older &&
 		hasReal &&
 		page.events.length &&
-		!held.some((e) => ids.has(e.id)) &&
-		held.every((e) => isLocal(e) || e.ts < pageStart)
+		// A live event during the read does not connect the window to the page.
+		held.every(
+			(e) =>
+				isLocal(e) ||
+				touched?.has(e.id) ||
+				(e.ts < pageStart && !ids.has(e.id)),
+		)
 	)
 		return {
 			events: reconcileLocal(mergeHistory(held.filter(isLocal), page.events)),

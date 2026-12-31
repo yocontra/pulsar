@@ -383,6 +383,10 @@ describe("pulsar setup", () => {
 		expect(run(kiro, ["doctor"], port()).out).toContain(
 			"agents configured: Kiro CLI",
 		);
+		const dev = { ...port(), PULSAR_DEV_IDENTITY: "dev@example.com" };
+		expect(run(kiro, ["doctor"], dev).out.match(/dev mode for/g)).toHaveLength(
+			1,
+		);
 
 		const broken = fakeHome();
 		expect(

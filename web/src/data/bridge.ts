@@ -253,8 +253,8 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			store.securityVersion.value++;
 		});
 	});
-	live.on("room", (ev) => {
-		store.bumpRoomEvent(ev);
+	live.on("room", () => {
+		store.bumpRoomEvent();
 	});
 	live.on("lane", () => {
 		store.flightDeckVersion.value++;

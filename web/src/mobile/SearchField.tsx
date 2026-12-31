@@ -19,6 +19,7 @@ export interface SearchInputProps {
 	value: string;
 	onText: (text: string) => void;
 	focused?: () => boolean;
+	onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
 
 export default function KonstaSearch({
@@ -27,6 +28,7 @@ export default function KonstaSearch({
 	value,
 	onText,
 	focused,
+	onKeyDown,
 }: SearchInputProps) {
 	const box = useRef<HTMLDivElement>(null);
 	useEffect(() => {
@@ -76,15 +78,7 @@ export default function KonstaSearch({
 				onInput={(e: React.FormEvent<HTMLInputElement>) =>
 					onText(e.currentTarget.value)
 				}
-				onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-					if (e.nativeEvent.isComposing) return;
-					if (e.key === "Escape" && value) {
-						e.preventDefault();
-						e.stopPropagation();
-						onText("");
-					}
-					if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-				}}
+				onKeyDown={onKeyDown}
 				clearButton={false}
 			/>
 			{value && (

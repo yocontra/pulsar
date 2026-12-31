@@ -87,6 +87,7 @@ describe("M8 keybindings registry", () => {
 		});
 		resetBinding("palette");
 		expect(bindingFor("palette")).toEqual(["mod", "K"]);
+		expect(bindingFor("broadcast")).toEqual([]);
 		resetAllBindings();
 		expect(hasCustomBindings()).toBe(false);
 		expect(mem.has(KEYBINDINGS_KEY)).toBe(false);

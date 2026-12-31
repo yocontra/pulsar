@@ -120,16 +120,20 @@ test("Retry during an automatic attempt runs after it", async () => {
 	};
 	queue("waiting", "claude:1");
 	queue("review", "claude:2", "Confirm your identity to retry.");
+	queue("other", "claude:3", "Confirm your identity to retry.");
 	const settle = () => new Promise((ok) => realTimeout(ok, 5));
 	const auto = drain();
 	await settle();
-	void drain(JSON.parse(items.get("pulsar.outbox.v1.review")!));
+	for (const id of ["review", "other"])
+		void drain(JSON.parse(items.get(`pulsar.outbox.v1.${id}`)!));
 	answer(host);
 	await auto;
+	for (let i = 0; i < 2; i++) {
+		await settle();
+		answer(host);
+	}
 	await settle();
-	answer(host);
-	await settle();
-	expect(sent).toEqual(["review"]);
+	expect(sent).toEqual(["review", "other"]);
 	expect(pending.value.find((e) => e.req.clientId === "review")?.error).toBe(
 		"No such agent",
 	);

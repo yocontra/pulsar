@@ -11,6 +11,7 @@ import type {
 	SendResult,
 	ServerEvent,
 	StopResult,
+	SubagentRow,
 	TranscriptEvent,
 	TreeNode,
 } from "../src/api/types.ts";
@@ -446,6 +447,55 @@ describe("LiveSync, patching, mutations & SSE", () => {
 			failureKind(403, { error: { code: "not_owner", message: "" } }),
 			retryAfterMs({ headers: new Headers({ "Retry-After": "999" }) }, 500),
 		]).toEqual(["forbidden", 15_000]);
+	});
+
+	test("a page after a missed span replaces the old window, also with live events", () => {
+		const span = (from: number, to: number) =>
+			Array.from({ length: to - from + 1 }, (_, i) =>
+				ev(`e${from + i}`, from + i),
+			);
+		const page = txData(span(251, 300), { cursor: "c251" });
+		// One live event is in the page, one is newer than the page.
+		for (const live of [ev("e300", 300), ev("e301", 301)]) {
+			const held = applyTranscriptLive(txData(span(1, 50), { cursor: "c1" }), [
+				live,
+			]);
+			const touched = new Set([live.id]);
+			const next = applyTranscriptLive(
+				applyTranscriptPage(held, page, false, touched),
+				[live],
+			);
+			expect([next.events[0]!.id, next.cursor]).toEqual(["e251", "c251"]);
+			expect(next.events.at(-1)!.id).toBe(live.id);
+		}
+	});
+
+	test("a changed row drops the fields that the server no longer sends", () => {
+		const { client, live } = rig();
+		const sub = { id: "a/sub:1", state: "running" } as SubagentRow;
+		client.setQueryData(keys.subagents("a"), {
+			items: [{ ...sub, needsYou: true }],
+			nextCursor: null,
+			total: 1,
+		});
+		client.setQueryData(keys.subagent(sub.id), { ...sub, needsYou: true });
+		live.onEvent({
+			type: "subagents",
+			data: {
+				agentId: "a",
+				full: false,
+				items: [sub],
+				removed: [],
+				order: [sub.id],
+				total: 1,
+			},
+		});
+		expect(
+			client.getQueryData<ListData<SubagentRow>>(keys.subagents("a"))!.items,
+		).toEqual([sub]);
+		expect(client.getQueryData<SubagentRow>(keys.subagent(sub.id))).toEqual(
+			sub,
+		);
 	});
 
 	test("list updates move held rows to the server order", () => {

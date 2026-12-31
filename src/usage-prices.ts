@@ -240,7 +240,9 @@ export function billableTokens(
 		!hasHaikuContextTier(model)
 	)
 		return t;
+	const { longContext: _, ...rest } = t;
 	return {
+		...rest,
 		input: t.input + 4 * long.input,
 		output: t.output + 4 * long.output,
 		cacheRead: t.cacheRead + 4 * long.cacheRead,

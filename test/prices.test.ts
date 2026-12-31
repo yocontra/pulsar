@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	billableTokens,
 	costOf,
 	DEFAULT_PRICES,
 	normalizeModel,
@@ -73,6 +74,23 @@ describe("prices", () => {
 			priceFor("acme-coder-mini", custom),
 			priceFor("gpt-6.2-sol", custom),
 		]).toEqual([2, null, null]);
+	});
+
+	test("a long context keeps the tokens with no known tier", () => {
+		const zero = {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite5m: 0,
+			cacheWrite1h: 0,
+		};
+		const extra = { inputUnspecified: 500, cacheWriteUnspecified: 1000 };
+		const t = { ...zero, ...extra, input: 10, longContext: zero };
+		expect(billableTokens(t, "claude", "claude-haiku-5-5", true)).toEqual({
+			...zero,
+			...extra,
+			input: 10,
+		});
 	});
 
 	test("costOf computes token costs and falls back write price to input", () => {

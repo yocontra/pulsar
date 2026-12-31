@@ -56,6 +56,15 @@ describe("subagents display", () => {
 			orderSubagents(visibleSubagents(tree, true)).map((x) => x.level),
 		).toEqual([0, 1]);
 
+		const loop = [
+			row("a", "running", { parentSubId: "claude:p/sub:b" }),
+			row("b", "running", { parentSubId: "claude:p/sub:a" }),
+		];
+		expect(orderSubagents(loop).map((x) => [x.sub.name, x.level])).toEqual([
+			["a", 0],
+			["b", 1],
+		]);
+
 		expect(showInactive.value).toBe(false);
 		setShowInactive(true);
 		expect(showInactive.value).toBe(true);

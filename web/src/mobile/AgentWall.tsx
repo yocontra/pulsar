@@ -20,6 +20,7 @@ import {
 } from "../lib/store.ts";
 import { splitTouch } from "../mobile-ui/platform.ts";
 import { AgentTile } from "./AgentTile.tsx";
+import { groupSelector } from "./projectGroup.ts";
 import WallTasks from "./WallTasks.tsx";
 
 export type WallView = "all" | "projects" | "tasks";
@@ -220,7 +221,7 @@ function AgentWallImpl({
 			{ label: string; machines: Set<string>; items: AgentRow[] }
 		>();
 		for (const a of visible) {
-			const base = a.project?.trim() || "General";
+			const base = a.project?.trim() ?? "";
 			let entry = byProj.get(base);
 			if (!entry) {
 				entry = { label: base, machines: new Set(), items: [] };
@@ -267,6 +268,23 @@ function AgentWallImpl({
 
 	const loading = q.isPending && allAgents.length === 0;
 
+	// Both the All and the Projects view need the rest of the agents.
+	const counted = q.hasNextPage ? "loaded" : "in all";
+	const more = view !== "tasks" && visible.length > 0 && q.hasNextPage && (
+		<div className="cw-more-wrap">
+			<button
+				type="button"
+				className="cw-more-btn"
+				disabled={q.isFetchingNextPage}
+				onClick={() => void q.fetchNextPage()}
+			>
+				{q.isFetchingNextPage
+					? "Loading…"
+					: `Show more (${Math.max(0, q.total - q.items.length)})`}
+			</button>
+		</div>
+	);
+
 	return (
 		<div className="cw-wall" data-testid="agent-wall">
 			<div className="cw-seg-wrap">
@@ -306,60 +324,44 @@ function AgentWallImpl({
 					</p>
 				</div>
 			) : view === "all" ? (
-				<>
-					{buckets.map((group) => (
-						<section
-							key={group.key}
-							className="cw-group"
-							aria-label={group.title}
-						>
-							<div className="p-section cw-group-head">
-								<h2 className={group.blue ? "is-blue" : undefined}>
-									{group.title}
-								</h2>
-								{group.blue && (
-									<span className="cw-group-count is-blue">
-										{group.items.length}
-									</span>
-								)}
-							</div>
-							<div className="cw-grid">
-								{group.items.map((a) => (
-									<AgentTile
-										key={a.id}
-										agent={a}
-										showMachine={showMachine}
-										onSelect={handleSelect}
-									/>
-								))}
-							</div>
-						</section>
-					))}
-					{q.hasNextPage && (
-						<div className="cw-more-wrap">
-							<button
-								type="button"
-								className="cw-more-btn"
-								disabled={q.isFetchingNextPage}
-								onClick={() => void q.fetchNextPage()}
-							>
-								{q.isFetchingNextPage
-									? "Loading…"
-									: `Show more (${Math.max(0, q.total - q.items.length)})`}
-							</button>
+				buckets.map((group) => (
+					<section
+						key={group.key}
+						className="cw-group"
+						aria-label={group.title}
+					>
+						<div className="p-section cw-group-head">
+							<h2 className={group.blue ? "is-blue" : undefined}>
+								{group.title}
+							</h2>
+							{group.blue && (
+								<span className="cw-group-count is-blue">
+									{group.items.length}
+								</span>
+							)}
 						</div>
-					)}
-				</>
+						<div className="cw-grid">
+							{group.items.map((a) => (
+								<AgentTile
+									key={a.id}
+									agent={a}
+									showMachine={showMachine}
+									onSelect={handleSelect}
+								/>
+							))}
+						</div>
+					</section>
+				))
 			) : (
 				projects.map((proj) => (
 					<section
 						key={proj.label}
 						className="cw-group"
-						aria-label={proj.label}
+						aria-label={proj.label || "General"}
 					>
 						<div className="p-section cw-group-head">
 							<h2 className={proj.needs ? "is-blue" : undefined}>
-								{proj.label}
+								{proj.label || "General"}
 							</h2>
 							<button
 								type="button"
@@ -367,12 +369,11 @@ function AgentWallImpl({
 								onClick={() =>
 									navigate({
 										view: "broadcast",
-										selector:
-											proj.label === "General" ? "*" : `project=${proj.label}`,
+										selector: groupSelector(proj.label, proj.items),
 									})
 								}
 							>
-								{proj.open} open, {proj.items.length} in all
+								{proj.open} open, {proj.items.length} {counted}
 							</button>
 						</div>
 						<div className="cw-grid">
@@ -388,6 +389,7 @@ function AgentWallImpl({
 					</section>
 				))
 			)}
+			{more}
 		</div>
 	);
 }

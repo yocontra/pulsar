@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import type { AgentRow, Approval, AttentionItem } from "../src/api/types.ts";
-import { canQuickDecide, requestText } from "../src/mobile/needs-quick.ts";
+import {
+	canQuickDecide,
+	confirmText,
+	requestText,
+} from "../src/mobile/needs-quick.ts";
 
 const agent = { id: "a1", name: "claude@apparish" } as AgentRow;
 const req = (over?: Partial<Approval>): AttentionItem => ({
@@ -49,6 +53,21 @@ test("Inbox swipe answers only plain, pending permission requests", () => {
 	expect(
 		canQuickDecide({ ...req(), kind: "terminal", approval: undefined }, 200),
 	).toBe(false);
+});
+
+test("a request with input that the Allow confirm does not show opens the card", () => {
+	const quick = (input: Record<string, unknown>) =>
+		canQuickDecide(req({ input }), 200);
+	expect(quick({ query: "DROP TABLE users" })).toBe(false);
+	expect(quick({ file_path: "/tmp/a.ts", content: "x".repeat(400) })).toBe(
+		false,
+	);
+	// The confirm shows each short field.
+	const input = { command: "ls", timeout: 5000, note: null, sandbox: false };
+	expect(quick(input)).toBe(true);
+	expect(confirmText(req({ input }))).toBe(
+		"ls · timeout: 5000 · sandbox: false",
+	);
 });
 
 test("requestText picks the command, path or URL of a request", () => {

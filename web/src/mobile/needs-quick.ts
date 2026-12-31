@@ -29,9 +29,22 @@ export function requestText(item: AttentionItem): string | null {
 }
 
 /**
+ * What the Allow confirm shows: the request text, then each other input field.
+ * Null when the request has no text to show.
+ */
+export function confirmText(item: AttentionItem): string | null {
+	const text = requestText(item);
+	if (!text) return null;
+	const rest = Object.entries(item.approval?.input ?? {})
+		.filter(([, v]) => v != null && v !== text)
+		.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+	return [text, ...rest].join(" · ");
+}
+
+/**
  * A plain, pending permission request can be answered from its Inbox row.
- * Plans, questions, terminal prompts, guardrail hits and requests whose text
- * is too long to show in the confirm need the full card.
+ * Plans, questions, terminal prompts, guardrail hits and requests whose input
+ * the confirm cannot show in full need the full card.
  */
 export function canQuickDecide(item: AttentionItem, now = Date.now()) {
 	const ap = item.approval;
@@ -43,7 +56,7 @@ export function canQuickDecide(item: AttentionItem, now = Date.now()) {
 		!ap.guardrail &&
 		!ap.prompt &&
 		ap.expiresAt > now &&
-		(requestText(item)?.length ?? 0) <= CONFIRM_MAX
+		(confirmText(item)?.length ?? Infinity) <= CONFIRM_MAX
 	);
 }
 
@@ -56,7 +69,7 @@ const plain = (text: string) =>
 /**
  * Answers a permission request without opening it. It runs the same signed
  * decision as the card (Face ID when the request asks for it). Allow first
- * shows the whole command; when the answer cannot be sent, the card opens.
+ * shows the whole input; when the answer cannot be sent, the card opens.
  */
 export async function quickDecide(
 	item: AttentionItem,
@@ -65,10 +78,9 @@ export async function quickDecide(
 	const ap = item.approval;
 	if (!ap || !canQuickDecide(item)) return openNeeds(item);
 	if (decision === "allow-once") {
-		const text = requestText(item);
 		const ok = await confirmAction({
 			title: `Allow ${ap.tool} for ${item.agent.name}?`,
-			body: text ? plain(text) : item.title,
+			body: plain(confirmText(item) ?? item.title),
 			confirmLabel: "Allow once",
 		});
 		if (!ok) return;

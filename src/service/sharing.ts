@@ -736,7 +736,7 @@ export class SessionSharing {
 		const approver = requireNonEmpty(approvedBy, "approvedBy");
 		if (
 			!Number.isFinite(ttlSec) ||
-			ttlSec <= 0 ||
+			ttlSec < 1 ||
 			ttlSec > MAX_ELEVATION_TTL_SEC
 		) {
 			fail(

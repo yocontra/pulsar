@@ -21,6 +21,39 @@ afterAll(() => {
 	g.localStorage = saved.localStorage;
 });
 
+describe("a reply that stops in the middle", () => {
+	const cut = (err: Error) => {
+		const res = new Response("{}");
+		res.json = () => Promise.reject(err);
+		return res;
+	};
+	const get = async (err: Error, signal?: AbortSignal) => {
+		const { request } = await import("../src/api/client.ts");
+		const real = g.fetch;
+		g.fetch = async () => cut(err);
+		return request("/usage", { signal })
+			.catch((e: unknown) => e)
+			.finally(() => {
+				g.fetch = real;
+			});
+	};
+
+	test("is an offline error, as when the request itself fails", async () => {
+		for (const err of [
+			new TypeError("network error"),
+			new DOMException("timed out", "TimeoutError"),
+		])
+			expect(await get(err)).toMatchObject({ kind: "offline" });
+	});
+
+	test("keeps the caller's own abort and a bad body", async () => {
+		const abort = new DOMException("aborted", "AbortError");
+		expect(await get(abort, new AbortController().signal)).toBe(abort);
+		const bad = new SyntaxError("Unexpected token");
+		expect(await get(bad)).toBe(bad);
+	});
+});
+
 describe("the first hello", () => {
 	test("fails as 'cannot reach Pulsar' when the daemon does not answer in time", async () => {
 		const { api, ApiError } = await import("../src/api/client.ts");

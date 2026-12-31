@@ -35,7 +35,7 @@ import {
 	togglePin,
 } from "../lib/store.ts";
 import { mobileRows, noMatch, OFFLINE, type Row } from "../shell/treeRows.ts";
-import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
+import { canStop, isPinned, messageGroup, unpin } from "./nav-actions.ts";
 
 const actions = () => import("./actions.ts");
 const agentMenu = (a: AgentRow) => void actions().then((m) => m.agentMenu(a));
@@ -259,7 +259,7 @@ const RowView = memo(
 								{
 									label: "Unpin",
 									color: "warning",
-									run: () => n && togglePin(n),
+									run: () => unpin(p.id),
 								},
 							]}
 						>
@@ -519,7 +519,13 @@ const KonstaSearch = lazy(loadSearch);
 
 let plainFocus = false;
 
-function PlainSearch({ id, placeholder, value, onText }: SearchInputProps) {
+function PlainSearch({
+	id,
+	placeholder,
+	value,
+	onText,
+	onKeyDown,
+}: SearchInputProps) {
 	return (
 		<div className="k-searchbar p-search-plain">
 			<SearchIcon aria-hidden="true" />
@@ -530,6 +536,7 @@ function PlainSearch({ id, placeholder, value, onText }: SearchInputProps) {
 				placeholder={placeholder}
 				value={value}
 				onChange={(e) => onText(e.currentTarget.value)}
+				onKeyDown={onKeyDown}
 				onFocus={() => {
 					plainFocus = true;
 				}}
@@ -554,6 +561,16 @@ function SearchFieldImpl() {
 		value: text,
 		onText: setSearchText,
 		focused: () => plainFocus,
+		// Also for the plain field: a key can come before the full one loads.
+		onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+			if (e.nativeEvent.isComposing) return;
+			if (e.key === "Escape" && text) {
+				e.preventDefault();
+				e.stopPropagation();
+				setSearchText("");
+			}
+			if (e.key === "Enter") e.currentTarget.blur();
+		},
 	};
 	return (
 		<div role="search" className="p-home-search" data-testid="home-search">

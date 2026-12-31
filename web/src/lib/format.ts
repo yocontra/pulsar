@@ -178,7 +178,7 @@ export function timeText(
 
 export function shortModel(model: string | null) {
 	if (!model) return "";
-	const m = model.replace(/^claude-/, "");
+	const m = model.replace(/^claude-|[-@]\d{8}$/g, "");
 	return m.replace(/-(\d+)-(\d+)$/, "-$1.$2");
 }
 
@@ -244,18 +244,6 @@ const NO_ROLLUP: Rollup = {
 
 export function rollupOf(n: { rollup: Rollup | null }): Rollup {
 	return n.rollup ?? NO_ROLLUP;
-}
-
-export function wakeTotals(rows: { wake: Wake }[]): Record<Wake, number> {
-	const t: Record<Wake, number> = {
-		wakes: 0,
-		"inbox-only": 0,
-		held: 0,
-		refuses: 0,
-		queued: 0,
-	};
-	for (const r of rows) t[r.wake]++;
-	return t;
 }
 
 export const STATUS_LABEL: Record<AgentRow["state"], string> = {

@@ -13,6 +13,7 @@ import {
 	noun,
 	plural,
 	STATUS_LABEL,
+	shortModel,
 } from "../src/lib/format.ts";
 import { createHighlighter } from "../src/lib/shiki.ts";
 import { wakeSummary } from "../src/lib/wake.ts";
@@ -22,6 +23,17 @@ import { langForPath, langLabel } from "../src/render/highlight.tsx";
 import { peerFrom, userAuthor } from "../src/session/messages.ts";
 import { toolKind, toolLabel } from "../src/session/ToolCard.tsx";
 import { seriesColor } from "../src/usage/UsageChart.tsx";
+
+test("shortModel leaves out the date of a dated model id", () => {
+	expect(
+		[
+			"claude-haiku-4-5-20251001",
+			"claude-opus-4-20250514",
+			"claude-opus-5-6",
+			"gpt-6.2-sol",
+		].map(shortModel),
+	).toEqual(["haiku-4.5", "opus-4", "opus-5.6", "gpt-6.2-sol"]);
+});
 
 describe("design system helpers & tokens", () => {
 	test("activity, counts, durations, wakeSummary, harnesses & conversation helpers", () => {
