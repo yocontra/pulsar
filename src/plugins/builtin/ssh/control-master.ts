@@ -394,7 +394,8 @@ export async function ensureControlDir(
 			`SSH control directory "${dir}" is owned by uid ${st.uid}, expected ${uid}`,
 		);
 	}
-	if ((st.mode & 0o077) !== 0) {
+	// Windows has no POSIX mode bits: stat always reports group and other access.
+	if (process.platform !== "win32" && (st.mode & 0o077) !== 0) {
 		await chmod(dir, 0o700);
 		const recheck = await lstat(dir);
 		if ((recheck.mode & 0o077) !== 0) {

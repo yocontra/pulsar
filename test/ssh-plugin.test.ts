@@ -408,7 +408,8 @@ describe("ssh validation & security", () => {
 	test("builds hardened ControlMaster argv and private 0700 control dir", async () => {
 		const tmp = makeTmpDir();
 		const cmDir = await ensureControlDir(join(tmp, "cm"));
-		expect(statSync(cmDir).mode & 0o777).toBe(0o700);
+		if (process.platform !== "win32")
+			expect(statSync(cmDir).mode & 0o777).toBe(0o700);
 
 		const host = validateSshHostInput({
 			id: "prod",
