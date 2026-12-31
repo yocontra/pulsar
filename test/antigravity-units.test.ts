@@ -234,6 +234,24 @@ describe("antigravity units", () => {
 					)
 					.run(child);
 				expect(antigravityChildOf(conversations, root, late)).toBeFalse();
+				// More children than the list can hold. The new ones must stay.
+				const pad = (n: number, kind: number) =>
+					`${String(n).padStart(8, "0")}-0000-4000-8000-00000000000${kind}`;
+				for (let n = 0; n < 210; n++)
+					insert.run(pad(n, 1), root, "Old", "", "2020-01-01", I, 0, 0);
+				const newest = pad(0, 2);
+				insert.run(newest, root, "Newest", "", "2999-01-01", R, 0, 0);
+				const many = await support.list(agent);
+				expect(many.length).toBeLessThanOrEqual(200);
+				expect(many.map((c) => c.sessionId)).toContain(newest);
+				expect([
+					antigravityChildOf(conversations, root, newest),
+					antigravityChildOf(conversations, root, pad(209, 1)),
+					antigravityChildOf(conversations, root, unrelated),
+				]).toEqual([true, true, false]);
+				summary.exec(
+					"DELETE FROM conversation_summaries WHERE conversation_id LIKE '%-0000-4000-8000-%'",
+				);
 
 				summary.exec(
 					"ALTER TABLE conversation_summaries ADD COLUMN raw_summary BLOB",

@@ -84,6 +84,19 @@ test("Goose binds completed delegates to live owner and exposes public native me
 			}),
 		).toBeNull();
 
+		// More children than the list can hold. The new one must stay.
+		const many = db.prepare(
+			"INSERT INTO sessions VALUES(?,?,'sub_agent',?,'Many',1,'',?,?)",
+		);
+		for (let n = 100; n < 310; n++) {
+			const at = n === 309 ? "2999-01-01 00:00:00" : "2020-01-01 00:00:00";
+			many.run(`20200101_${n}`, root, dir, at, at);
+		}
+		const kept = await driver.list(agent);
+		expect(kept).toHaveLength(200);
+		expect(kept.map((r) => r.sessionId)).toContain("20200101_309");
+		db.exec("DELETE FROM sessions WHERE name='Many'");
+
 		await mkdir(join(dir, "acp"), { recursive: true });
 		const children = new AcpChildren("goose", root, () => {});
 		const calls: string[] = [];

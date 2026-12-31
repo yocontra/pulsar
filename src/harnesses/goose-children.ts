@@ -76,10 +76,10 @@ async function rows(
 	cwd: string,
 ): Promise<Row[]> {
 	const candidates = db
-		.prepare(`WITH RECURSIVE children(id,depth) AS (
-		SELECT id,1 FROM sessions WHERE parent_session_id=? AND session_type='sub_agent'
-		UNION ALL SELECT s.id,c.depth+1 FROM sessions s JOIN children c ON s.parent_session_id=c.id
-		WHERE s.session_type='sub_agent' AND c.depth<16 LIMIT ?)
+		.prepare(`WITH RECURSIVE children(id,depth,updated) AS (
+		SELECT id,1,unixepoch(updated_at) FROM sessions WHERE parent_session_id=? AND session_type='sub_agent'
+		UNION ALL SELECT s.id,c.depth+1,unixepoch(s.updated_at) FROM sessions s JOIN children c ON s.parent_session_id=c.id
+		WHERE s.session_type='sub_agent' AND c.depth<16 ORDER BY 3 DESC LIMIT ?)
 		SELECT ${cols} FROM sessions s JOIN children c ON s.id=c.id ORDER BY c.depth`)
 		.all(parent, MAX_CHILDREN)
 		.filter((r) => {
