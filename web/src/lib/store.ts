@@ -286,6 +286,8 @@ setInterval(() => {
 export function handleError(err: unknown, soft = false) {
 	if (!(err instanceof ApiError)) return;
 	if (err.kind === "http" || (soft && err.code === "unreachable")) return;
+	// Offline shows the kept data, which a person without access must not see.
+	if (failure.peek()?.kind === "forbidden" && err.kind !== "forbidden") return;
 	failure.value = { kind: err.kind, detail: err.message };
 }
 
@@ -393,6 +395,9 @@ let chunkOffline = false;
 addEventListener("pulsar:offline", () => {
 	chunkOffline = true;
 	if (!failure.peek()) failure.value = { kind: "offline" };
+});
+failure.subscribe(() => {
+	if (!failure.peek()) chunkOffline = false;
 });
 
 export async function retry() {

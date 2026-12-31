@@ -198,7 +198,7 @@ function streamChanged(s: StreamState) {
 
 function failed(err: unknown) {
 	if (err instanceof ApiError) store.handleError(err);
-	else store.failure.value = { kind: "offline" };
+	else store.handleError(new ApiError("offline", 0, null));
 }
 
 let started = false;
