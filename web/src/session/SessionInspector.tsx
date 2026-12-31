@@ -239,7 +239,7 @@ export function SessionInspector({
 					)}
 				</section>
 
-				{/* Per-subagent Token / Cost Breakdown */}
+				{/* Subagents */}
 				<section aria-label="Subagent breakdown">
 					<div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-[var(--ds-text-2)]">
 						<BotIcon className="size-3.5" aria-hidden="true" />
