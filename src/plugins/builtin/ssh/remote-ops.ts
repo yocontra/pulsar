@@ -375,6 +375,17 @@ function mapPorcelainStatus(xy: string): ChangeStatus {
 	return "modified";
 }
 
+/** Goes to the top folder of the repo, because git status prints paths from there. */
+const enterRepo = (cwd: string) =>
+	`top=$(git -C ${shellQuotePosix(cwd)} rev-parse --show-toplevel) && cd "$top" || exit`;
+
+/** Sets $ref and $mb: the base branch, in the order of the local reader, and the merge base. */
+const FIND_BASE = `for r in "$(git symbolic-ref -q refs/remotes/origin/HEAD)" refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master
+do if [ -n "$r" ] && git rev-parse -q --verify "$r^{commit}" >/dev/null; then ref=$r; break; fi; done
+[ -n "$ref" ] && mb=$(git merge-base HEAD "$ref" 2>/dev/null)`;
+
+const inSh = (lines: string[]) => `sh -c ${shellQuotePosix(lines.join("\n"))}`;
+
 /** Run `git status --porcelain=v1 -b` over SSH and map to Pulsar `ChangesSummary`. */
 export async function gitStatus(
 	runner: SshRunner,
@@ -385,8 +396,20 @@ export async function gitStatus(
 	const agent = opts.agent ?? `ssh:${host.id}`;
 	const mode: ChangesMode = opts.mode ?? "worktree";
 	const safeCwd = validateRemotePath(cwd);
-	const qCwd = shellQuotePosix(safeCwd);
-	const cmd = `git -C ${qCwd} status --porcelain=v1 -b`;
+	const cmd = inSh([
+		enterRepo(safeCwd),
+		"head=$(git rev-parse -q --verify HEAD); ref=; mb=; counts=",
+		...(mode === "base"
+			? [
+					FIND_BASE,
+					'[ -n "$mb" ] && counts=$(git rev-list --left-right --count "$ref...HEAD")',
+				]
+			: []),
+		`printf '%s\\0' "$top" "$head" "$ref" "$mb" "$counts"`,
+		"git status --porcelain=v1 -b -z --untracked-files=all || exit",
+		`printf '\\0'`,
+		'if [ -n "$mb" ]; then git diff --name-status -z "$mb"; fi',
+	]);
 	const res = await execRemote(runner, host, cmd, opts);
 	if (res.code !== 0) {
 		const isNotRepo = /not a git repository/i.test(res.stderr);
@@ -414,21 +437,28 @@ export async function gitStatus(
 	let ahead = 0;
 	let behind = 0;
 	let upstreamRef: string | null = null;
-	const files: ChangedFile[] = [];
+	const [root = "", head = "", baseRef = "", mergeBase = "", counts = ""] =
+		res.stdout.split("\0", 5);
+	const rest = res.stdout.split("\0").slice(5);
+	const end = rest.indexOf("");
+	const statusFields = rest.slice(0, end);
+	const diffFields = rest.slice(end + 1).filter(Boolean);
+	let files: ChangedFile[] = [];
 
-	for (const line of res.stdout.split(/\r?\n/)) {
-		if (!line) continue;
+	for (let i = 0; i < statusFields.length; i++) {
+		const line = statusFields[i]!;
 		if (line.startsWith("## ")) {
 			const header = line
 				.slice(3)
 				.replace(/^(No commits yet|Initial commit) on /, "");
+			if (header === "HEAD (no branch)") continue;
 			const brPart = header.split(" ")[0] ?? "";
 			const dots = brPart.indexOf("...");
 			if (dots >= 0) {
 				branch = brPart.slice(0, dots);
 				upstreamRef = brPart.slice(dots + 3);
 			} else {
-				branch = brPart.replace(/\s.*$/, "");
+				branch = brPart;
 			}
 			const aheadMatch = /ahead (\d+)/.exec(header);
 			const behindMatch = /behind (\d+)/.exec(header);
@@ -438,25 +468,46 @@ export async function gitStatus(
 		}
 		if (line.length < 4) continue;
 		const xy = line.slice(0, 2);
-		const pathPart = line.slice(3);
-		const renameIdx = pathPart.indexOf(" -> ");
-		const path = renameIdx >= 0 ? pathPart.slice(renameIdx + 4) : pathPart;
-		const oldPath = renameIdx >= 0 ? pathPart.slice(0, renameIdx) : undefined;
-		const status = mapPorcelainStatus(xy);
-		const staged = xy[0] !== " " && xy[0] !== "?";
-		const unstaged = xy[1] !== " " || xy === "??";
+		const path = line.slice(3);
+		const oldPath = /[RC]/.test(xy) ? statusFields[++i] : undefined;
 		files.push({
 			path,
 			...(oldPath ? { oldPath } : {}),
-			status,
-			staged,
-			unstaged,
+			status: mapPorcelainStatus(xy),
+			staged: xy[0] !== " " && xy[0] !== "?",
+			unstaged: xy[1] !== " " || xy === "??",
 			binary: false,
 			added: null,
 			removed: null,
 			key: `${xy}:${path}`,
 		});
 	}
+
+	if (mode === "base") {
+		const local = new Map(files.map((f) => [f.path, f]));
+		const changed: ChangedFile[] = [];
+		for (let i = 0; i < diffFields.length; ) {
+			const letter = diffFields[i++]![0]!;
+			const oldPath = /[RC]/.test(letter) ? diffFields[i++] : undefined;
+			const path = diffFields[i++];
+			if (!path) break;
+			changed.push({
+				path,
+				...(oldPath ? { oldPath } : {}),
+				status: mapPorcelainStatus(letter),
+				staged: local.get(path)?.staged ?? false,
+				unstaged: local.get(path)?.unstaged ?? false,
+				binary: false,
+				added: null,
+				removed: null,
+				key: `${letter}:${path}`,
+			});
+		}
+		files = mergeBase
+			? [...changed, ...files.filter((f) => f.status === "untracked")]
+			: [];
+	}
+	const [baseBehind = 0, baseAhead = 0] = counts.split(/\s+/).map(Number);
 
 	const stamp = createHash("sha256")
 		.update(res.stdout)
@@ -466,13 +517,22 @@ export async function gitStatus(
 	return {
 		agent,
 		mode,
-		available: true,
-		repo: posix.basename(safeCwd) || safeCwd,
-		root: safeCwd,
+		...(mode === "base" && !mergeBase
+			? { available: false, reason: "no_base" as const }
+			: { available: true }),
+		repo: posix.basename(root) || root,
+		root,
 		branch,
-		head: null,
+		head: head || null,
 		upstream: upstreamRef ? { ref: upstreamRef, ahead, behind } : null,
-		base: null,
+		base: mergeBase
+			? {
+					ref: baseRef.replace(/^refs\/(remotes|heads)\//, ""),
+					mergeBase,
+					ahead: baseAhead,
+					behind: baseBehind,
+				}
+			: null,
 		files,
 		total: files.length,
 		truncated: false,
@@ -494,8 +554,19 @@ export async function gitDiff(
 	const safeCwd = validateRemotePath(cwd);
 	const safeFile = validateRemotePath(filePath);
 	const maxBytes = opts.maxBytes ?? DEFAULT_MAX_DIFF_BYTES;
-	const diffBase = mode === "base" ? "HEAD" : "";
-	const cmd = `git -C ${shellQuotePosix(safeCwd)} diff ${diffBase ? `${diffBase} ` : ""}-- ${shellQuotePosix(safeFile)}`;
+	const cmd = inSh([
+		enterRepo(safeCwd),
+		`file=${shellQuotePosix(safeFile)}; ref=; mb=`,
+		...(mode === "base"
+			? [FIND_BASE, '[ -n "$mb" ] || exit']
+			: [
+					"mb=$(git rev-parse -q --verify HEAD || git hash-object -t tree /dev/null)",
+				]),
+		// Only a file that git lists as untracked is read without the index.
+		'if [ -f "$file" ] && [ -n "$(git --literal-pathspecs ls-files -o --exclude-standard -- "$file" 2>/dev/null)" ]',
+		'then git diff --no-index -- /dev/null "$file"; [ $? -le 1 ]',
+		'else git --literal-pathspecs diff "$mb" -- "$file"; fi',
+	]);
 	const res = await execRemote(runner, host, cmd, {
 		...opts,
 		maxOutputBytes: maxBytes,

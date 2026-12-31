@@ -10,7 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { runPluginConformance } from "../src/conformance.ts";
 import {
@@ -77,6 +77,12 @@ afterEach(() => {
 
 const SAMPLE_ED25519_PUB_LINE =
 	"example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
+/** What the remote status script prints. */
+const statusOutput = (header: string, ...entries: string[]) =>
+	["/srv/app", "", "", "", "", `## ${header}`, ...entries, ""]
+		.map((x) => `${x}\0`)
+		.join("");
 
 function makeMockRunner(
 	handler: (req: SshExecRequest) => SshExecResult | Promise<SshExecResult>,
@@ -513,8 +519,11 @@ describe("remote-ops & CompositePool routing", () => {
 			if (cmd.includes("status --porcelain=v1 -b")) {
 				return {
 					code: 0,
-					stdout:
-						"## main...origin/main [ahead 1]\n M src/app.ts\n?? notes.md\n",
+					stdout: statusOutput(
+						"main...origin/main [ahead 1]",
+						" M src/app.ts",
+						"?? notes.md",
+					),
 					stderr: "",
 				};
 			}
@@ -615,7 +624,7 @@ describe("remote-ops & CompositePool routing", () => {
 		] as const) {
 			const runner = makeMockRunner(() => ({
 				code: 0,
-				stdout: `## ${header}\n`,
+				stdout: statusOutput(header),
 				stderr: "",
 			}));
 			expect(await gitStatus(runner, host, "/srv/app")).toMatchObject({
@@ -633,6 +642,119 @@ describe("remote-ops & CompositePool routing", () => {
 			});
 			return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
 		});
+
+	const remoteRepo = () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "pulsar-ssh-git-")));
+		tempDirs.push(root);
+		const git = (...args: string[]) => {
+			const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+			if (r.status) throw new Error(r.stderr);
+			return r.stdout.trim();
+		};
+		git("init", "-q", "-b", "main");
+		git("config", "user.email", "t@example.com");
+		git("config", "user.name", "t");
+		git("config", "commit.gpgsign", "false");
+		mkdirSync(join(root, "sub"));
+		const write = (name: string, text: string) =>
+			writeFileSync(join(root, name), text);
+		return { root, git, write };
+	};
+
+	test("changes in a subfolder, with special names, or already staged have a diff", async () => {
+		const { root, git, write } = remoteRepo();
+		const runner = localShell();
+		const cwd = join(root, "sub");
+		const patch = async (file: string) =>
+			(await gitDiff(runner, host, cwd, "worktree", file)).patch;
+
+		write("sub/first.txt", "first\n");
+		git("add", ".");
+		expect(await patch("sub/first.txt")).toContain("+first");
+
+		write("sub/a b.txt", "1\n");
+		write("sub/é.txt", "1\n");
+		write("old -> name.txt", "a long line so that git sees the rename\n");
+		git("add", ".");
+		git("commit", "-qm", "one");
+		write("sub/a b.txt", "two\n");
+		write("sub/é.txt", "three\n");
+		git("add", "sub/é.txt");
+		git("mv", "old -> name.txt", "sub/new.txt");
+		write("sub/untracked.txt", "four\n");
+
+		const status = await gitStatus(runner, host, cwd);
+		expect(status).toMatchObject({
+			available: true,
+			root,
+			repo: basename(root),
+			branch: "main",
+			head: git("rev-parse", "HEAD"),
+		});
+		expect(
+			status.files
+				.map((f) => [f.path, f.oldPath, f.status, f.staged, f.unstaged])
+				.sort(),
+		).toEqual(
+			[
+				["sub/a b.txt", undefined, "modified", false, true],
+				["sub/new.txt", "old -> name.txt", "renamed", true, false],
+				["sub/untracked.txt", undefined, "untracked", false, true],
+				["sub/é.txt", undefined, "modified", true, false],
+			].sort(),
+		);
+		expect(await patch("sub/a b.txt")).toContain("+two");
+		expect(await patch("sub/é.txt")).toContain("+three");
+		expect(await patch("sub/untracked.txt")).toContain("+four");
+		expect((await patch("/etc/hosts")) || "").toBe("");
+
+		git("checkout", "-q", "--detach");
+		expect(await gitStatus(runner, host, cwd)).toMatchObject({
+			branch: null,
+			head: git("rev-parse", "HEAD"),
+		});
+	});
+
+	test("branch changes compare with the base branch", async () => {
+		const { root, git, write } = remoteRepo();
+		const runner = localShell();
+		write("a.txt", "a\n");
+		git("add", ".");
+		git("commit", "-qm", "one");
+		const fork = git("rev-parse", "HEAD");
+		git("switch", "-q", "-c", "feat");
+		write("a.txt", "branch\n");
+		write("b.txt", "b\n");
+		git("add", ".");
+		git("commit", "-qm", "two");
+		write("c.txt", "c\n");
+
+		const status = await gitStatus(runner, host, root, { mode: "base" });
+		expect(status).toMatchObject({
+			available: true,
+			branch: "feat",
+			base: { ref: "main", ahead: 1, behind: 0, mergeBase: fork },
+			total: 3,
+		});
+		expect(status.files.map((f) => [f.path, f.status])).toEqual([
+			["a.txt", "modified"],
+			["b.txt", "added"],
+			["c.txt", "untracked"],
+		]);
+		expect(
+			(await gitDiff(runner, host, root, "base", "a.txt")).patch,
+		).toContain("+branch");
+
+		git("branch", "-m", "main", "trunk");
+		expect(await gitStatus(runner, host, root, { mode: "base" })).toMatchObject(
+			{
+				available: false,
+				reason: "no_base",
+				branch: "feat",
+				files: [],
+			},
+		);
+	});
 
 	test("file search outside a repo lists only files", async () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "pulsar-ssh-find-")));
@@ -703,7 +825,7 @@ describe("remote-ops & CompositePool routing", () => {
 			if (cmd.includes("status --porcelain=v1 -b")) {
 				return {
 					code: 0,
-					stdout: "## feat\n M src/ssh.ts\n",
+					stdout: statusOutput("feat", " M src/ssh.ts"),
 					stderr: "",
 				};
 			}
