@@ -325,3 +325,10 @@ describe("wide and combining characters", () => {
 		]);
 	});
 });
+
+test("answers a device attributes query", () => {
+	const replies: string[] = [];
+	const vt = new VtScreen(20, 5, { onReply: (s) => replies.push(s) });
+	vt.write("\x1b[c\x1b[0c\x1b[>c\x1b[1c\x1b[6n");
+	expect(replies).toEqual(["\x1b[?1;2c", "\x1b[?1;2c", "\x1b[1;1R"]);
+});

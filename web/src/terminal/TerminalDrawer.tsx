@@ -330,7 +330,11 @@ function TerminalDrawerImpl({
 
 	const sendInputRef = useRef(sendInput);
 	sendInputRef.current = sendInput;
-	vtRef.current.setReplyHandler((seq) => sendInputRef.current(seq));
+	// In attach mode the agent's own terminal answers. A second answer would be
+	// typed into the agent's session.
+	vtRef.current.setReplyHandler(
+		mode === "shell" ? (seq) => sendInputRef.current(seq) : undefined,
+	);
 
 	const measureGrid = () => {
 		const screenEl = screenRef.current;

@@ -810,6 +810,9 @@ export class VtScreen {
 				b.pendingWrap = false;
 				break;
 			}
+			case "c":
+				if (!numParams[0]) this.onReply?.(`${ESC}[?1;2c`);
+				break;
 			case "n": {
 				const code = numParams[0] ?? 0;
 				if (code === 6) {
