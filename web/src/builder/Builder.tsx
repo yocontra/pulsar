@@ -25,6 +25,7 @@ import { observer } from "../base/signals.ts";
 import { readJsonStorage, writeJsonStorage } from "../base/storage.ts";
 import {
 	DeepLinkBanner,
+	PhoneDelivery,
 	PRIORITY_HINT,
 	Receipts,
 	resendFollowUp,
@@ -55,7 +56,6 @@ import {
 	wakeFor,
 } from "../lib/format.ts";
 import { useInFlight } from "../lib/inflight.ts";
-import { lazy } from "../lib/lazy.tsx";
 import { allReceipts } from "../lib/receipt-pages.ts";
 import { back, hrefFor, navigate, type Route } from "../lib/router.ts";
 import {
@@ -121,14 +121,6 @@ const CLS = {
 // "Next turn" first. The phone menu has no room for the hints, so the phone
 // shows the hint of the current choice next to the chip.
 const DEFAULT_PRIORITY: Priority = "normal";
-const PhoneDelivery = lazy<Parameters<typeof PriorityChip>[0]>(
-	() =>
-		import("../components/composer/ComposerPlus.tsx").then((m) => ({
-			default: m.PhoneDelivery,
-		})),
-	() => <span className="composer-chip w-24 ds-sk" aria-hidden="true" />,
-);
-
 const WAKE = {
 	wakes: {
 		word: "Wake now",
