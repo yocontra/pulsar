@@ -163,6 +163,31 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		]);
 	});
 
+	function twoAgents() {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const ext = (name: string, harness: string) =>
+			rig.attachExtension({ sessionId: `s_${name}`, name, harness }).agent;
+		return {
+			...rig,
+			lead: ext("role-lead", "claude"),
+			peer: ext("role-peer", "codex"),
+		};
+	}
+
+	test("a post stores the structured blocks of the text that a hook changed", async () => {
+		const { service, lead } = twoAgents();
+		service.mailbox.addBeforeSendHook((ctx) => ({
+			action: "modify",
+			body: ctx.body.replaceAll("hunter2", "redacted"),
+		}));
+		const { roomMessage } = await service.rooms.post(lead, "blocks", {
+			body: '```json#test-report@1\n{"status":"pass","summary":"hunter2"}\n```',
+		});
+		expect(roomMessage.blocks).toHaveLength(1);
+		expect(JSON.stringify(roomMessage)).not.toContain("hunter2");
+	});
+
 	test("room wait and read return the oldest unread messages of a long backlog", async () => {
 		const { service, store, attachExtension, close } = createServiceRig();
 		cleanups.push(close);

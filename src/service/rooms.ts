@@ -567,6 +567,10 @@ export class RoomService {
 			: { body: rawBody, priority: rawPriority, labels: rawLabels };
 		const body = hookRes.body;
 		const priority = hookRes.priority;
+		const { blocks } =
+			body === rawBody
+				? validatedBlocks
+				: validateMessageBlocks(body, this.blockSchemaLookup);
 
 		let room = this.d.store.getRoom(slug);
 		let created = false;
@@ -643,7 +647,7 @@ export class RoomService {
 					replyTo: input.replyTo ?? null,
 					pinned: Boolean(input.pinned),
 					idempotencyKey,
-					blocks: validatedBlocks.blocks.length ? validatedBlocks.blocks : null,
+					blocks: blocks.length ? blocks : null,
 					provenance,
 					labels,
 				},
