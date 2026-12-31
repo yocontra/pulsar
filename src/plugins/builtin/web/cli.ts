@@ -8,7 +8,7 @@ import {
 	readSettings,
 	remoteMcpConfig,
 } from "../../../net/config.ts";
-import { definePlugin, type PluginCommand } from "../../../plugin-sdk.ts";
+import type { PluginCommand } from "../../../plugin-sdk.ts";
 import { style } from "../../../style.ts";
 
 export const webCommands: readonly PluginCommand[] = [
@@ -68,9 +68,3 @@ Offers to turn the agent mesh on when it is off.`,
 		},
 	},
 ];
-
-export const webCliPlugin = definePlugin({
-	id: "web",
-	name: "Pulsar Web UI",
-	commands: webCommands,
-});

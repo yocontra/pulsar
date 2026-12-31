@@ -257,16 +257,6 @@ export async function newSession(
 	return { ok: true, pane };
 }
 
-export async function killSession(
-	name: string,
-	opts: TmuxOptions = {},
-): Promise<TmuxResult> {
-	if (!SESSION.test(name))
-		return { ok: false, error: `not a session name: ${name}` };
-	const r = await tmux(["kill-session", "-t", `=${name}`], opts);
-	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
-}
-
 export async function sendRawBytes(
 	pane: string,
 	data: string,

@@ -4,7 +4,7 @@ import {
 	sayHello,
 	withOperatorClient,
 } from "../../../cli/shared.ts";
-import { definePlugin, type PluginCommand } from "../../../plugin-sdk.ts";
+import type { PluginCommand } from "../../../plugin-sdk.ts";
 
 export const meshCommands: readonly PluginCommand[] = [
 	{
@@ -117,9 +117,3 @@ Run pulsar mesh --help for the options.`,
 		},
 	},
 ];
-
-export const meshCliPlugin = definePlugin({
-	id: "mesh",
-	name: "Pulsar Agent Mesh",
-	commands: meshCommands,
-});
