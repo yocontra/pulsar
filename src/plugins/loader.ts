@@ -1,4 +1,5 @@
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { pluginsDir } from "../paths.ts";
@@ -112,6 +113,17 @@ const BUILTIN_PLUGINS: Record<string, () => Promise<PulsarPlugin>> = {
 		(await import("./builtin/artifacts/daemon.ts")).artifactsPlugin,
 };
 
+/** Import a plugin file as it is on disk now, not as it was loaded before. */
+export async function importFresh(entry: string): Promise<unknown> {
+	// Bun ignores the query of a file URL that it already loaded.
+	if (process.versions.bun) {
+		const { cache } = createRequire(import.meta.url);
+		delete cache[entry];
+		delete cache[await realpath(entry).catch(() => entry)];
+	}
+	return import(`${pathToFileURL(entry).href}?t=${Date.now()}`);
+}
+
 export async function loadPluginModule(
 	planned: PlannedPlugin,
 	opts: {
@@ -137,12 +149,9 @@ export async function loadPluginModule(
 	ensurePulsarPluginResolver();
 	const entry = await resolvePluginEntry(planned.source);
 	if (!entry) throw new Error(`could not resolve plugin "${planned.id}"`);
-	const st = await stat(entry).catch(() => null);
-	const url = pathToFileURL(entry).href;
-	const importUrl = opts.bustCache
-		? `${url}?t=${st ? Math.trunc(st.mtimeMs) : Date.now()}-${Date.now()}`
-		: url;
-	const mod = await import(importUrl);
+	const mod = opts.bustCache
+		? await importFresh(entry)
+		: await import(pathToFileURL(entry).href);
 	return {
 		plugin: validateLoadedPlugin(mod, planned.id),
 		entryPath: entry,

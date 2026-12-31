@@ -15,7 +15,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { runningClient, sayHello } from "../cli/shared.ts";
 import { pluginManifestCachePath, pluginsDir } from "../paths.ts";
 import { type PluginCommand, parsePluginId } from "../plugin-sdk.ts";
@@ -28,6 +28,7 @@ import {
 	writePluginsFileAsync,
 } from "./config.ts";
 import {
+	importFresh,
 	loadPluginModule,
 	resolvePluginEntry,
 	validateLoadedPlugin,
@@ -286,9 +287,7 @@ export async function installPlugin(spec: string): Promise<{
 	if (!entryPath) throw new Error(`could not locate entrypoint for "${spec}"`);
 
 	ensurePulsarPluginResolver();
-	const plugin = validateLoadedPlugin(
-		await import(`${pathToFileURL(entryPath).href}?t=${Date.now()}`),
-	);
+	const plugin = validateLoadedPlugin(await importFresh(entryPath));
 
 	const id = parsePluginId(plugin.id);
 	if (!id) throw new Error(`plugin exports invalid id "${plugin.id}"`);
