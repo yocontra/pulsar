@@ -322,3 +322,45 @@ test("search results say how many files are not shown", () => {
 	expect(search(41)).toContain("and 1 more file ");
 	expect(search(40)).not.toContain("more file");
 });
+
+test("an answered question marks each choice and keeps other text", () => {
+	const answered = (answer: string, labels: string[]) => {
+		const h = html(
+			<QuestionBody
+				{...tool}
+				kind="question"
+				input={{
+					questions: [
+						{
+							question: "What next?",
+							multiSelect: true,
+							options: labels.map((label) => ({ label })),
+						},
+					],
+				}}
+				output=""
+				detail={{ answers: [{ question: "What next?", answer }] }}
+			/>,
+		);
+		return {
+			chosen: [...h.matchAll(/<li class="[^"]*is-chosen[\s\S]*?<\/li>/g)].map(
+				(m) => text(m[0]).replace("(your answer)", "").trim(),
+			),
+			other: /You answered\s*([\s\S]*)/.exec(text(h))?.[1]?.trim(),
+		};
+	};
+	const labels = ["Docs", "Tests", "Docs, changelog"];
+	expect(answered("Tests, Docs, changelog", labels)).toEqual({
+		chosen: ["Tests", "Docs, changelog"],
+		other: undefined,
+	});
+	expect(answered("Tests, then stop", labels)).toEqual({
+		chosen: ["Tests"],
+		other: "then stop",
+	});
+	expect(answered("None of them", labels)).toEqual({
+		chosen: [],
+		other: "None of them",
+	});
+	expect(answered("Tests later", labels).chosen).toEqual([]);
+});
