@@ -45,7 +45,22 @@ function run(args: string[]) {
 		err += c;
 	});
 	return new Promise<{ code: number | null; out: string; err: string }>(
-		(resolve) => child.on("close", (code) => resolve({ code, out, err })),
+		(resolve, reject) => {
+			// The spawn timeout ends the process, but "close" did not always follow.
+			const stuck = setTimeout(
+				() =>
+					reject(
+						new Error(
+							`pulsar ${args.join(" ")} did not close: pid ${child.pid}, exit ${child.exitCode}, signal ${child.signalCode}, output ${out.length}, errors ${JSON.stringify(err)}`,
+						),
+					),
+				30_000,
+			);
+			child.on("close", (code) => {
+				clearTimeout(stuck);
+				resolve({ code, out, err });
+			});
+		},
 	);
 }
 
