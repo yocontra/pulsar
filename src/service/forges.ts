@@ -272,24 +272,25 @@ const TRACKER_KEY_STOPWORDS = new Set([
 
 function extractTrackerKey(text: string | null | undefined, re: RegExp) {
 	if (!text) return null;
-	const m = re.exec(text);
-	if (!m) return null;
-	const key = m[1]!;
-	return TRACKER_KEY_STOPWORDS.has(key.split("-")[0]!) ? null : key;
+	for (const m of text.matchAll(re)) {
+		const key = m[1]!;
+		if (!TRACKER_KEY_STOPWORDS.has(key.split("-")[0]!)) return key;
+	}
+	return null;
 }
 
 export const externalKeyFromBranch = (branch: string | null | undefined) =>
 	branch && branch.length <= 250
 		? extractTrackerKey(
 				branch,
-				/(?:^|[/_-])([A-Z][A-Z0-9]{1,7}-\d{1,6})(?=$|[/_.-])/,
+				/(?:^|[/_-])([A-Z][A-Z0-9]{1,7}-\d{1,6})(?=$|[/_.-])/g,
 			)
 		: null;
 
 export const externalKeyFromText = (text: string | null | undefined) =>
 	extractTrackerKey(
 		text?.slice(0, 20_000),
-		/(?:^|[\s([,;:])([A-Z][A-Z0-9]{1,7}-\d{1,6})\b/,
+		/(?:^|[\s([,;:])([A-Z][A-Z0-9]{1,7}-\d{1,6})\b/g,
 	);
 
 export function toBranchSuggestion(
