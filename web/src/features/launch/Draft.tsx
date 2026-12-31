@@ -668,7 +668,8 @@ function DraftImpl({
 				? { effort: settings.effort.trim() }
 				: {}),
 		};
-		if (await run.run(machine, p)) removeStorage(draftStorageKey, session());
+		// The stored draft stays until the launch is done: it can still fail.
+		await run.run(machine, p);
 	}
 
 	async function useNative() {
