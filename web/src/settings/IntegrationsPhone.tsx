@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { observer } from "../base/signals.ts";
 import { ErrorState, StatusDot } from "../ds/index.ts";
 import { showActions } from "../lib/actions.ts";
-import { back, navigate } from "../lib/router.ts";
+import { navigate } from "../lib/router.ts";
 import { GroupedList } from "../mobile-ui/GroupedList.tsx";
 import { LinkRow, ValueRow } from "../mobile-ui/rows.tsx";
 import {
@@ -15,7 +15,13 @@ import {
 	saveIntegrations,
 	saving,
 } from "./data.ts";
-import { ActionRow, FieldRow, RowValue, SkeletonRows } from "./phone-kit.tsx";
+import {
+	ActionRow,
+	FieldRow,
+	leaveLater,
+	RowValue,
+	SkeletonRows,
+} from "./phone-kit.tsx";
 
 const useStatus = (always: boolean) => {
 	useEffect(() => {
@@ -165,13 +171,14 @@ const Linear = observer(function LinearPage() {
 					title="Save Linear"
 					disabled={busy || !key.trim()}
 					onClick={async () => {
+						const leave = leaveLater();
 						if (
 							await saveIntegrations(
 								{ forges: { linearApiKey: key.trim() } },
 								"Saved Linear",
 							)
 						)
-							back();
+							leave();
 					}}
 				/>
 				{info.source === "file" && (
@@ -256,6 +263,7 @@ const Jira = observer(function JiraPage() {
 					title="Save Jira"
 					disabled={busy || !url.trim() || !email.trim()}
 					onClick={async () => {
+						const leave = leaveLater();
 						const saved = await saveIntegrations(
 							{
 								forges: {
@@ -266,7 +274,7 @@ const Jira = observer(function JiraPage() {
 							},
 							"Saved Jira",
 						);
-						if (saved) back();
+						if (saved) leave();
 					}}
 				/>
 				{info.source === "file" && (

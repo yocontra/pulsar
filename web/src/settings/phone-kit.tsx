@@ -1,6 +1,7 @@
 import { CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ErrorState } from "../ds/index.ts";
+import { back } from "../lib/router.ts";
 import { Bar } from "../mobile-ui/agent-rows.tsx";
 import { ListItem } from "../mobile-ui/GroupedList.tsx";
 import { LinkRow } from "../mobile-ui/rows.tsx";
@@ -8,6 +9,14 @@ import { LinkRow } from "../mobile-ui/rows.tsx";
 // Rows that a phone Settings section needs on top of src/mobile-ui/rows.tsx.
 // They go inside a `GroupedList`, so every section has the same card, inset
 // and row height.
+
+/** Call before a slow save: the result goes back only from this same page. */
+export function leaveLater() {
+	const page = location.hash;
+	return () => {
+		if (location.hash === page) back();
+	};
+}
 
 /** A text field in a list: the label above its control. */
 export function FieldRow({

@@ -3,9 +3,11 @@ import { agentId, expect, test } from "./fixtures.ts";
 import {
 	apiGet,
 	expectNoHorizontalOverflow,
+	expectToast,
 	isPhone,
 	mockPost,
 	restoreMock,
+	topPage,
 	VIEWPORTS,
 	withMockSession,
 } from "./helpers.ts";
@@ -239,5 +241,71 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		await dialog.getByLabel("Profile name").fill("Nightly Verifier");
 		await dialog.getByRole("button", { name: "Save profile" }).click();
 		await expect(dialog.getByText("Nightly Verifier")).toBeVisible();
+	});
+
+	test("Fork without a new worktree sends no branch", async ({
+		page,
+		request,
+	}) => {
+		const id = await agentId(request, "name=codex@apparish machine=studio");
+		await withMockSession(page, request);
+		await page.evaluate(
+			(id) => (location.hash = `#/a/${encodeURIComponent(id)}`),
+			id,
+		);
+		await expect(
+			isPhone()
+				? page.locator(".p-nav-title h1").last()
+				: page.locator(".session-header h1"),
+		).toHaveText("codex@apparish");
+		const fork = await openCtrl(
+			page,
+			isPhone(),
+			"Fork",
+			"control-fork-sheet",
+			/Fork · codex@apparish/,
+		);
+		await fork.getByLabel("Branch (optional)").fill("feat/typed");
+		await fork.getByRole("switch", { name: /Create new worktree/ }).click();
+		await page.route(/\/agents\/[^/]+\/fork$/, (r) => r.fulfill({ json: {} }));
+		const sent = page.waitForRequest(/\/agents\/[^/]+\/fork$/);
+		await fork.getByRole("button", { name: /Fork agent/ }).click();
+		const body = (await sent).postDataJSON();
+		expect(body).toMatchObject({ worktree: false });
+		// The server takes the branch of the agent when `base` is absent, and
+		// refuses any branch without a new worktree.
+		expect(body.base).toBe("");
+		expect(body.branch).toBeUndefined();
+	});
+
+	test("a slow profile save does not move a user who left the page", async ({
+		page,
+		request,
+	}) => {
+		test.skip(!isPhone(), "the desktop form does not go back");
+		await withMockSession(page, request);
+		await page.evaluate(() => (location.hash = "#/settings"));
+		await page.getByRole("button", { name: "Agent control" }).click();
+		await page.getByRole("button", { name: "New profile" }).click();
+		await topPage(page).getByLabel("Profile name").fill("Slow one");
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route("**/api/v1/profiles", async (r) => {
+			if (r.request().method() === "POST") await held;
+			await r.fallback();
+		});
+		const sent = page.waitForRequest(
+			(r) => r.method() === "POST" && r.url().endsWith("/profiles"),
+		);
+		await topPage(page).getByRole("button", { name: "Save profile" }).click();
+		await sent;
+		await page.goBack();
+		await expect(page).toHaveURL(/#\/settings\/control$/);
+		release();
+		await expectToast(page, /Saved profile/);
+		await page.waitForTimeout(500);
+		await expect(page).toHaveURL(/#\/settings\/control$/);
 	});
 });
