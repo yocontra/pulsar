@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { secretsDir } from "../src/paths.ts";
+import { HitlService } from "../src/service/hitl.ts";
 import { respondHitlFromApp } from "../src/service/rpc/manage.ts";
-import { withEnv, withTempDir } from "./helpers.ts";
+import { Store } from "../src/store.ts";
+import { until, withEnv, withTempDir } from "./helpers.ts";
 import {
 	createHttpRig,
 	createServiceRig,
@@ -158,6 +166,27 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		});
 		expect(store.receipt(message.id, agent.id)?.state).toBe("withdrawn");
 	});
+
+	test("a restart keeps the expiry of a released secret file", () =>
+		withTempDir("pulsar-secrets-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const store = new Store(":memory:");
+				cleanups.push(() => store.close());
+				let now = Date.now();
+				const service = () => new HitlService({ store, now: () => now });
+				const crashed = service();
+				cleanups.push(() => crashed.stop());
+				const short = await crashed.releaseSecretToFile("A", "one", 60);
+				const long = await crashed.releaseSecretToFile("B", "two", 300);
+				now += 299_900;
+				const restarted = service();
+				cleanups.push(() => restarted.stop());
+				await restarted.sweepExpired();
+				expect(existsSync(short.path)).toBe(false);
+				expect(existsSync(long.path)).toBe(true);
+				await until(() => !existsSync(long.path));
+			}),
+		));
 
 	test("an answer for an agent that is gone is refused and the request stays open", async () => {
 		const rig = createServiceRig();
