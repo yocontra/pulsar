@@ -257,6 +257,53 @@ describe("PluginKernel microkernel", () => {
 		);
 	});
 
+	test("plugins that need another plugin stop and start with it", async () => {
+		const log: string[] = [];
+		const make = (id: string, requires: string[]) =>
+			definePlugin({
+				id,
+				requires,
+				daemon() {
+					log.push(`+${id}`);
+					return () => void log.push(`-${id}`);
+				},
+			});
+		const d = await startDaemon({
+			http: false,
+			plugins: {
+				disableBuiltins: ["web", "mesh"],
+				inlinePlugins: [
+					make("top", ["middle"]),
+					make("middle", ["base"]),
+					make("base", []),
+				],
+			},
+		});
+		cleanups.push(async () => {
+			await d.daemon.stop();
+			d.cleanup();
+		});
+		const take = () => log.splice(0);
+		const up = ["+base", "+middle", "+top"];
+		const down = ["-top", "-middle", "-base"];
+		expect(take()).toEqual(up);
+		await d.daemon.plugins.disable("base");
+		expect(take()).toEqual(down);
+		const top = d.daemon.plugins.list().find((p) => p.id === "top");
+		expect(top?.status).toMatchObject({
+			state: "failed",
+			error: 'required plugin "middle" is not active',
+		});
+		await d.daemon.plugins.enable("base");
+		expect(take()).toEqual(up);
+		await d.daemon.plugins.reload("base");
+		expect(take()).toEqual([...down, ...up]);
+		await d.daemon.plugins.disable("top");
+		await d.daemon.plugins.disable("base");
+		await d.daemon.plugins.enable("base");
+		expect(take()).toEqual([...down, "+base", "+middle"]);
+	});
+
 	test("a plugin turned off in plugins.json stops when another plugin is reloaded", async () => {
 		const plugin = (id: string) =>
 			definePlugin({

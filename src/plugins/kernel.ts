@@ -78,6 +78,9 @@ interface ServiceConsumerEntry {
 	active: boolean;
 }
 
+const missingRequirement = (id: string) =>
+	`required plugin "${id}" is not active`;
+
 interface ManagedPlugin {
 	planned: PlannedPlugin;
 	meta: {
@@ -364,6 +367,7 @@ export class PluginKernel {
 				const planned = this.plan.plugins.find((p) => p.id === pid);
 				if (planned?.enabled) {
 					await this.activateSingle(planned, true);
+					await this.startDependents(pid);
 				} else if (planned) {
 					this.ensureManagedRecord(planned).status = { state: "disabled" };
 				}
@@ -404,6 +408,7 @@ export class PluginKernel {
 			if (planned?.enabled && !this.stopped) {
 				await this.deactivatePlugin(pid);
 				await this.activateSingle(planned, false);
+				await this.startDependents(pid);
 			}
 			this.opts.onChanged?.();
 			return this.list();
@@ -616,7 +621,7 @@ export class PluginKernel {
 		for (const dep of plugin.requires ?? []) {
 			const depRec = this.managed.get(dep as PluginId);
 			if (depRec?.status.state !== "active") {
-				const reason = `required plugin "${dep}" is not active`;
+				const reason = missingRequirement(dep);
 				rec.status = { state: "failed", error: reason, failedAt: Date.now() };
 				this.log(`plugin "${planned.id}" skipped: ${reason}`);
 				return;
@@ -643,8 +648,29 @@ export class PluginKernel {
 	private async deactivatePlugin(id: PluginId): Promise<void> {
 		const rec = this.managed.get(id);
 		if (!rec) return;
+		for (const [other, dependent] of [...this.managed].reverse()) {
+			if (dependent.status.state !== "active") continue;
+			if (!dependent.meta.requires?.includes(id)) continue;
+			await this.deactivatePlugin(other);
+			dependent.status = {
+				state: "failed",
+				error: missingRequirement(id),
+				failedAt: Date.now(),
+			};
+		}
 		await this.runDisposers(id, rec);
 		this.keepAlives.delete(id);
+	}
+
+	/** Starts the plugins that only waited for `id`, and those that wait for them. */
+	private async startDependents(id: PluginId): Promise<void> {
+		if (this.managed.get(id)?.status.state !== "active") return;
+		for (const [other, rec] of [...this.managed]) {
+			if (!rec.planned.enabled || rec.status.state !== "failed") continue;
+			if (rec.status.error !== missingRequirement(id)) continue;
+			await this.activateSingle(rec.planned, false);
+			await this.startDependents(other);
+		}
 	}
 
 	private async runDisposers(id: PluginId, rec: ManagedPlugin): Promise<void> {
