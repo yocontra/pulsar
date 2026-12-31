@@ -801,21 +801,26 @@ export function searchInspectText(
 	for (const idx of hits) {
 		const start = Math.max(0, idx - 2);
 		const end = Math.min(lines.length - 1, idx + 2);
-		if (start <= lastEnd) continue;
+		if (idx <= lastEnd) {
+			shown++;
+			continue;
+		}
+		const joins = start <= lastEnd;
 		const hunkLines: string[] = [];
-		for (let j = start; j <= end; j++) {
+		for (let j = joins ? lastEnd + 1 : start; j <= end; j++) {
 			const mark = lines[j]!.toLowerCase().includes(needle) ? ">" : ":";
 			hunkLines.push(`${j + 1}${mark} ${lines[j]}`);
 		}
 		const block = hunkLines.join("\n");
 		if (used + block.length + 5 > budget && hunks.length > 0) break;
-		hunks.push(block);
+		if (joins) hunks[hunks.length - 1] += `\n${block}`;
+		else if (hunks.length >= 25) break;
+		else hunks.push(block);
 		used += block.length + 5;
 		lastEnd = end;
 		shown++;
-		if (hunks.length >= 25) break;
 	}
-	const headerLine = `Matches for "${one(query).slice(0, 80)}" in ${doc} (${hits.length} matching line${hits.length === 1 ? "" : "s"} across ${lines.length} lines${shown < hits.length ? `, showing first ${shown} hunks` : ""}):`;
+	const headerLine = `Matches for "${one(query).slice(0, 80)}" in ${doc} (${hits.length} matching line${hits.length === 1 ? "" : "s"} across ${lines.length} lines${shown < hits.length ? `, showing first ${shown}` : ""}):`;
 	return fit(
 		`${headerLine}\n\n${hunks.join("\n---\n")}`,
 		footer,
