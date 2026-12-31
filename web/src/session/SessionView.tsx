@@ -333,20 +333,22 @@ function SessionViewImpl({
 		</section>
 	);
 
+	const inspector = agent && inspectorOpen && (
+		<SessionInspector
+			agent={agent}
+			events={events}
+			open={inspectorOpen}
+			onClose={() => setInspectorOpen(false)}
+		/>
+	);
+
 	if (mobile) {
 		return (
 			<>
 				{section}
-				{agent && inspectorOpen && (
+				{inspector && (
 					<Suspense fallback={null}>
-						<div className="fixed inset-y-0 right-0 z-40 flex">
-							<SessionInspector
-								agent={agent}
-								events={events}
-								open={inspectorOpen}
-								onClose={() => setInspectorOpen(false)}
-							/>
-						</div>
+						<div className="fixed inset-y-0 right-0 z-40 flex">{inspector}</div>
 					</Suspense>
 				)}
 			</>
@@ -356,16 +358,7 @@ function SessionViewImpl({
 	return (
 		<div className="flex flex-1 min-h-0 min-w-0">
 			{section}
-			{agent && inspectorOpen && (
-				<Suspense fallback={null}>
-					<SessionInspector
-						agent={agent}
-						events={events}
-						open={inspectorOpen}
-						onClose={() => setInspectorOpen(false)}
-					/>
-				</Suspense>
-			)}
+			{inspector && <Suspense fallback={null}>{inspector}</Suspense>}
 		</div>
 	);
 }
