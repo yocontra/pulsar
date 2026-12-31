@@ -301,12 +301,16 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		).toBe("gone");
 
 		const rOld = await wOk(await up1("old.txt", B("old")), B("old")),
-			kNew = await wOk(await up1("new.txt", B("old")), B("old"));
+			kNew = await wOk(await up1("new.txt", B("old")), B("old")),
+			kPart = await wOk(await up1("archive.part", B("old")), B("old"));
+		const hourAgo = (Date.now() - 60 * 60_000) / 1000;
+		fs.utimesSync(kPart.path, hourAgo, hourAgo);
 		const ts = (Date.now() - ATTACH_LIMITS.keepMs - 60_000) / 1000;
 		fs.utimesSync(rOld.path, ts, ts);
 		expect(await svc.attachments.gc()).toBeGreaterThanOrEqual(1);
 		expect(() => fs.statSync(rOld.path)).toThrow();
 		expect(fs.statSync(kNew.path).isFile()).toBe(true);
+		expect(fs.existsSync(kPart.path)).toBe(true);
 
 		expect(
 			(

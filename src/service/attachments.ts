@@ -10,7 +10,7 @@ import {
 	stat,
 	unlink,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { attachedLine } from "../attached-text.ts";
 import type {
 	AttachmentFileSpec,
@@ -40,6 +40,11 @@ export const ATTACH_LIMITS = {
 	uploadMs: 15 * 60 * 1000,
 	nameChars: 120,
 } as const;
+
+// A finished file starts with up_, so no attachment name can look unfinished.
+const UNFINISHED = "tmp_";
+const unfinished = (path: string) =>
+	join(dirname(path), `${UNFINISHED}${basename(path)}`);
 
 export function safeName(name: string): string {
 	const base = name.split(/[/\\]/).pop() ?? "";
@@ -310,7 +315,7 @@ export class Attachments {
 			if (f.received + data.length > f.spec.size)
 				throw tooLarge(f.spec.name, !!f.image);
 			if (!f.handle) {
-				f.handle = await open(`${f.path}.part`, "w", 0o600);
+				f.handle = await open(unfinished(f.path), "w", 0o600);
 				f.hash = createHash("sha256");
 			}
 			if (data.length) {
@@ -366,7 +371,7 @@ export class Attachments {
 			const pdf = /^%PDF-(1\.[0-7]|2\.0)\s/.test(f.header.toString("latin1"));
 			const type = pdf ? "application/pdf" : savedType(f.spec.type, f.image);
 			try {
-				await rename(`${f.path}.part`, f.path);
+				await rename(unfinished(f.path), f.path);
 				try {
 					const ref = imageRef ?? forwardRef ?? (pdf ? f.id : undefined);
 					const scope =
@@ -565,7 +570,7 @@ export class Attachments {
 				const file = join(dir, n);
 				const st = await stat(file).catch(() => null);
 				if (!st?.isFile()) continue;
-				const cutoff = n.endsWith(".part") ? partBefore : before;
+				const cutoff = n.startsWith(UNFINISHED) ? partBefore : before;
 				if (st.mtimeMs < cutoff) {
 					await unlink(file).catch(() => {});
 					removed++;
@@ -596,7 +601,7 @@ export class Attachments {
 		f.received = 0;
 		f.image = null;
 		f.header = Buffer.alloc(0);
-		await unlink(`${f.path}.part`).catch(() => {});
+		await unlink(unfinished(f.path)).catch(() => {});
 	}
 }
 
