@@ -1,5 +1,5 @@
 import { agentId, expect, test } from "./fixtures.ts";
-import { expectNoHorizontalOverflow, isPhone } from "./helpers.ts";
+import { expectNoHorizontalOverflow, isPhone, mockPost } from "./helpers.ts";
 
 test("editing a broadcast retires its confirmation and late recipient check", async ({
 	page,
@@ -198,4 +198,49 @@ test("the phone sheet does not show the filter text", async ({ page }) => {
 		page.getByRole("button", { name: "Edit filter as text" }),
 	).toHaveCount(isPhone() ? 0 : 1);
 	await expectNoHorizontalOverflow(page);
+});
+
+test("loaded recipients after the first page get later replies", async ({
+	page,
+	request,
+}) => {
+	const second = await agentId(request, "name=codex@apparish");
+	let replied = false;
+	await page.route("**/messages/report-late/receipts*", (route) => {
+		const cursor = new URL(route.request().url()).searchParams.get("cursor");
+		return route.fulfill({
+			json: {
+				message: { id: "report-late", body: "Review the migration" },
+				total: 2,
+				totals: replied ? { replied: 1, held: 1 } : { queued: 1, held: 1 },
+				items: [
+					cursor
+						? {
+								agentId: second,
+								agentName: "Billing",
+								machine: "laptop",
+								state: replied ? "replied" : "queued",
+								...(replied ? { reply: "Done with billing" } : {}),
+							}
+						: {
+								agentId: "first",
+								agentName: "Auth",
+								machine: "studio",
+								state: "held",
+							},
+				],
+				replies: [],
+				nextCursor: cursor ? null : "page-two",
+			},
+		});
+	});
+	await page.goto("/#/broadcast-results/report-late");
+	if (!isPhone()) await page.getByRole("button", { name: "Load more" }).click();
+	await expect(page.getByText("Billing", { exact: true })).toBeVisible();
+	replied = true;
+	// The page reads the live part again after it connects again.
+	await mockPost(request, "restart");
+	await expect(page.getByText("Done with billing")).toBeVisible({
+		timeout: 20_000,
+	});
 });

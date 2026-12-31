@@ -103,3 +103,56 @@ test("a failed refresh during a send does not stop later refreshes", async ({
 	await expect(page.getByText("The answer")).toBeVisible();
 	errors.splice(0, errors.length, ...errors.filter((e) => !NETWORK.test(e)));
 });
+
+test("a sensitive session survives a lost connection and says when it ends", async ({
+	page,
+	request,
+	errors,
+}) => {
+	await withMockSession(page, request);
+	let mode: "ok" | "offline" | "gone" = "ok";
+	let failed = 0;
+	await page.route("**/sensitive", (route) => {
+		const { action } = route.request().postDataJSON();
+		if (action === "read" && mode !== "ok") {
+			failed++;
+			return mode === "offline"
+				? route.abort()
+				: route.fulfill({
+						status: 404,
+						json: { error: { code: "not_found", message: "Session ended" } },
+					});
+		}
+		return route.fulfill({
+			json:
+				action === "list"
+					? []
+					: {
+							id: "local",
+							sessionId: "provider",
+							harness: "kiro",
+							permissions: [],
+							lines: [],
+							version: 1,
+						},
+		});
+	});
+	await page.evaluate(() => {
+		location.hash = "#/new?sensitive=1";
+	});
+	await page.getByLabel("Local workspace").fill("/workspace");
+	await page.getByRole("button", { name: "Open sensitive session" }).click();
+	const box = page.getByPlaceholder("Message this session");
+	await box.fill("not sent yet");
+	mode = "offline";
+	await expect.poll(() => failed, { timeout: 15_000 }).toBeGreaterThan(1);
+	await expect(box).toHaveValue("not sent yet");
+	failed = 0;
+	mode = "gone";
+	await expect(box).toHaveCount(0, { timeout: 15_000 });
+	await expect(page.getByRole("alert")).toContainText(
+		"Couldn't keep the session open.",
+	);
+	// The failed requests are the subject of this test.
+	errors.length = 0;
+});
