@@ -182,3 +182,26 @@ describe("chat blocks", () => {
 		},
 	);
 });
+
+test("a patch with Windows line endings shows its files and clean lines", () => {
+	const patch = [
+		"*** Begin Patch",
+		"*** Update File: a.ts",
+		"*** Move to: b.ts",
+		"@@",
+		" same",
+		"-a",
+		"+b",
+		"*** End Patch",
+	].join("\r\n");
+	expect(patchFiles(patch)).toEqual([
+		{
+			path: "a.ts",
+			op: "update",
+			moveTo: "b.ts",
+			lines: ["@@", " same", "-a", "+b"],
+			added: 1,
+			removed: 1,
+		},
+	]);
+});

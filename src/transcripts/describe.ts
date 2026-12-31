@@ -244,7 +244,7 @@ export interface PatchFile {
 export function patchFiles(patch: string): PatchFile[] {
 	const files: PatchFile[] = [];
 	let cur: PatchFile | null = null;
-	for (const line of patch.split("\n")) {
+	for (const line of patch.split(/\r?\n/)) {
 		const head = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(line);
 		if (head) {
 			cur = {
