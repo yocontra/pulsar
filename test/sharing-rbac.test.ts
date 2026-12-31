@@ -272,6 +272,11 @@ describe("sharing RBAC unit tests", () => {
 		expect(revoked.revokedAt).toBe(now);
 		expect(sharing.activeElevations(key)).toHaveLength(0);
 
+		// Less than one second would be approved and expired at once.
+		expect(() =>
+			sharing.approveElevation(req.id, "owner@example.com", 0.5),
+		).toThrow("ttlSec must be between 1 and");
+
 		// Second elevation expires naturally
 		const req2 = sharing.requestElevation(key, agent.id, "git.push");
 		sharing.approveElevation(req2.id, "owner@example.com", 10);
