@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import { basename, join, sep } from "node:path";
 import { execLsof, freshProcessSnapshot, processStart } from "../processes.ts";
 import { headAsync } from "../util.ts";
@@ -36,9 +37,12 @@ export async function standaloneSessions(
 	const sessions: Scanned[] = [];
 	const table = await freshProcessSnapshot();
 	if (!table || process.platform === "win32") return sessions;
-	const root =
-		join(harness === "codex" ? codexHome() : piAgentDir(harness), "sessions") +
-		sep;
+	// lsof prints resolved paths.
+	const folder = await realpath(
+		join(harness === "codex" ? codexHome() : piAgentDir(harness), "sessions"),
+	).catch(() => null);
+	if (!folder) return sessions;
+	const root = folder + sep;
 	const skip = new Set(known);
 	const candidates: number[] = [];
 	for (const { pid, args } of table.values()) {

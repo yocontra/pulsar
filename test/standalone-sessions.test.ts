@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,5 +63,17 @@ test.if(posix)(
 			"codex -c features.code_mode_host=true app-server --analytics",
 		);
 		expect(await standaloneSessions("codex")).toEqual([]);
+	},
+);
+
+test.if(posix)(
+	"a standalone session is found when the harness home is a symlink",
+	async () => {
+		await holder("codex resume");
+		symlinkSync(join(dir, "codex"), join(dir, "link"));
+		process.env.CODEX_HOME = join(dir, "link");
+		expect(await standaloneSessions("codex")).toMatchObject([
+			{ sessionId: ID },
+		]);
 	},
 );
