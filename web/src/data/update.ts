@@ -3,6 +3,7 @@ import { keepDrafts, openComposers } from "../lib/composer-draft.ts";
 import { inFlight } from "../lib/inflight.ts";
 import { dismissToast, toast } from "../lib/toast.ts";
 import { sendsPending } from "./pending.ts";
+import { type Offer, type OfferEvent, offerNext } from "./update-offer.ts";
 
 export interface Activity {
 	typedAgo: number;
@@ -142,26 +143,30 @@ async function bypassShell() {
 	await Promise.race([answered, wait(500)]);
 }
 
-let applying = false;
+let state: Offer = { kind: "none" };
+function go(e: OfferEvent): boolean {
+	const next = offerNext(state, e);
+	if (next) state = next;
+	return !!next;
+}
 
-async function apply(build: string, tapped: boolean) {
-	if (applying || document.hidden) return;
-	applying = true;
+/** Stages the shell without replacing a document someone may be reading. */
+async function stage(build: string) {
+	if (document.hidden || !go({ type: "stage", build })) return;
 	try {
-		// Stage the shell without replacing a document someone may be reading.
-		if (!tapped) {
-			const ready = await fetchBuild(build);
-			applying = false;
-			if (document.hidden) return;
-			if (!ready) {
-				setTimeout(recheck, RETRY_MS);
-				return;
-			}
-			offer(build);
+		const ready = await fetchBuild(build);
+		if (document.hidden || !ready) {
+			go({ type: "stageFailed" });
+			if (!document.hidden) setTimeout(recheck, RETRY_MS);
 			return;
 		}
-		// The tap used the offer up: if it cannot reload now, offer again.
-		shownFor = null;
+	} catch {}
+	offer(build);
+}
+
+async function reload(build: string) {
+	if (document.hidden || !go({ type: "tap", build })) return;
+	try {
 		const current = activity();
 		if (
 			current.inFlight ||
@@ -169,37 +174,31 @@ async function apply(build: string, tapped: boolean) {
 			current.dictating ||
 			current.unsaved
 		) {
-			applying = false;
+			go({ type: "blocked" });
 			return void toast("Finish pending work before reloading.");
 		}
 		await bypassShell();
-		if (document.hidden) {
-			applying = false;
-			return;
-		}
+		if (document.hidden) return void go({ type: "blocked" });
 		// Save after the download so typing during installation survives.
 		if (!keepDrafts()) {
-			applying = false;
+			go({ type: "blocked" });
 			return void toast("Copy unsaved drafts before reloading.");
 		}
 		sessionStorage.setItem(TRIED, build);
 		location.reload();
 	} catch {
-		applying = false;
 		offer(build);
 	}
 }
 
 let recheck: () => void = () => {};
-let shownFor: string | null = null;
 
 function offer(build: string) {
-	if (shownFor === build) return;
-	shownFor = build;
+	if (!go({ type: "offer", build })) return;
 	void toast("Pulsar updated", {
 		id: "pulsar-update",
 		duration: 8000,
-		action: { label: "Reload", onClick: () => void apply(build, true) },
+		action: { label: "Reload", onClick: () => void reload(build) },
 	});
 }
 
@@ -216,7 +215,8 @@ export function startUpdates(served: () => string | null | undefined) {
 
 	const check = () => {
 		const build = served();
-		if (applying || !build || document.hidden) return;
+		if (state.kind === "staging" || state.kind === "reloading") return;
+		if (!build || document.hidden) return;
 		const d = decide({
 			own,
 			served: build,
@@ -224,13 +224,11 @@ export function startUpdates(served: () => string | null | undefined) {
 			busy: isBusy(activity(), document.hidden),
 		});
 		if (d === "none") {
-			if (shownFor) void dismissToast("pulsar-update");
-			shownFor = null;
+			if (go({ type: "current" })) void dismissToast("pulsar-update");
 			return;
 		}
-		if ((d === "stage" || d === "wait") && shownFor !== build)
-			return void apply(build, false);
-		offer(build);
+		if (d === "toast") offer(build);
+		else void stage(build);
 	};
 	document.addEventListener("input", () => (lastInput = Date.now()), true);
 	recheck = check;
