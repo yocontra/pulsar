@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
 import { bundledCliEntry } from "../client.ts";
+import { shQuote } from "../util.ts";
 import { platformCommandAsync } from "../win-command.ts";
 import { acpTranscriptPath } from "./acp-transcript.ts";
 import { KIMI_SESSION } from "./kimi-state.ts";
@@ -42,11 +43,10 @@ export async function kimiKapPath(
 	directory: string,
 	original: string | undefined,
 ) {
-	const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 	const cli = await bundledCliEntry();
 	await writeFile(
 		join(directory, "pulsar"),
-		`#!/bin/sh\nexec ${quote(process.execPath)} ${quote(cli)} "$@"\n`,
+		`#!/bin/sh\nexec ${shQuote(process.execPath)} ${shQuote(cli)} "$@"\n`,
 		{ flag: "wx", mode: 0o700 },
 	);
 	if (process.platform === "win32") {
