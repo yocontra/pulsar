@@ -10,6 +10,10 @@ import type {
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { EventBus, ServiceEvents } from "./events.ts";
+import {
+	type WatcherRunState,
+	watcherRunTransition,
+} from "./watcher-run-state.ts";
 
 export type WatchableEventName = "room" | "lane" | "agent:status" | "message";
 
@@ -513,85 +517,80 @@ export class WatchersService {
 			finishedAt: null,
 		});
 
-		let lastError = "watcher execution failed";
-		let attemptsUsed = 0;
-		for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
-			if (attempt > 1 && this.baseBackoffMs > 0) {
-				await this.sleep(this.baseBackoffMs * 2 ** (attempt - 2));
+		let run: WatcherRunState = {
+			phase: "waiting",
+			attempts: 0,
+			lastError: null,
+		};
+		while (run.phase !== "finished") {
+			if (run.attempts > 0 && this.baseBackoffMs > 0) {
+				await this.sleep(this.baseBackoffMs * 2 ** (run.attempts - 1));
 			}
 			const current = this.store.getWatcher(watcherId);
 			if (current?.status !== "active") {
-				this.store.finishWatcherRun(
-					runId,
-					attemptsUsed,
-					"failed",
-					lastError,
-					this.now(),
-				);
+				this.saveRun(runId, watcherRunTransition(run, { type: "stop" })!);
 				return;
 			}
-			attemptsUsed = attempt;
-			try {
-				const currentIds = new Set(this.activeWatchers.getStore());
-				currentIds.add(watcherId);
-				const res = await this.activeWatchers.run(currentIds, async () => {
-					if (!this.execute) return { status: "ok" as const, detail: "noop" };
-					return this.execute(current, ev, {
-						runId,
-						attempt,
-						threadKey: ev.threadKey,
-						eventKey: ev.eventKey,
-					});
-				});
-				const status: WatcherRunStatus = res?.status ?? "ok";
-				const detail = res?.detail ?? null;
-				if (status === "error" || status === "failed") {
-					lastError = detail ?? status;
-					this.store.finishWatcherRun(
-						runId,
-						attempt,
-						attempt >= this.maxAttempts ? "failed" : "error",
-						lastError,
-						null,
-					);
-					if (status === "failed") break;
-					continue;
-				}
-				const finishedAt = this.now();
-				this.store.finishWatcherRun(runId, attempt, status, detail, finishedAt);
-				this.store.updateWatcher(
-					watcherId,
-					{ lastStatus: status, lastError: null },
-					finishedAt,
-				);
-				this.onEvent?.({ id: watcherId, action: "fired" });
-				return;
-			} catch (err) {
-				lastError = err instanceof Error ? err.message : String(err);
-				this.store.finishWatcherRun(
-					runId,
-					attempt,
-					attempt >= this.maxAttempts ? "failed" : "error",
-					lastError,
-					null,
-				);
-			}
+			run = watcherRunTransition(run, { type: "start" })!;
+			const result = await this.attempt(current, ev, runId, run.attempts);
+			run = watcherRunTransition(run, {
+				type: "result",
+				...result,
+				attemptsLeft: run.attempts < this.maxAttempts,
+			})!;
+			this.saveRun(runId, run);
 		}
 
-		const finishedAt = this.now();
-		this.store.finishWatcherRun(
-			runId,
-			attemptsUsed || this.maxAttempts,
-			"failed",
-			lastError,
-			finishedAt,
-		);
 		this.store.updateWatcher(
 			watcherId,
-			{ lastStatus: "failed", lastError },
-			finishedAt,
+			{
+				lastStatus: run.status,
+				lastError: run.status === "failed" ? run.detail : null,
+			},
+			this.now(),
 		);
 		this.onEvent?.({ id: watcherId, action: "fired" });
+	}
+
+	private async attempt(
+		watcher: WatcherInfo,
+		ev: MatchedWatcherEvent,
+		runId: string,
+		attempt: number,
+	): Promise<{ status: WatcherRunStatus; detail: string | null }> {
+		const { execute } = this;
+		if (!execute) return { status: "ok", detail: "noop" };
+		try {
+			const currentIds = new Set(this.activeWatchers.getStore());
+			currentIds.add(watcher.id);
+			const res = await this.activeWatchers.run(currentIds, async () =>
+				execute(watcher, ev, {
+					runId,
+					attempt,
+					threadKey: ev.threadKey,
+					eventKey: ev.eventKey,
+				}),
+			);
+			return { status: res?.status ?? "ok", detail: res?.detail ?? null };
+		} catch (err) {
+			return {
+				status: "error",
+				detail: err instanceof Error ? err.message : String(err),
+			};
+		}
+	}
+
+	/** An open row has no `finished_at`. Its status is that of the last attempt. */
+	private saveRun(runId: string, run: WatcherRunState): void {
+		if (run.phase === "running") return;
+		const finished = run.phase === "finished";
+		this.store.finishWatcherRun(
+			runId,
+			run.attempts,
+			finished ? run.status : "error",
+			finished ? run.detail : run.lastError,
+			finished ? this.now() : null,
+		);
 	}
 
 	async drain(): Promise<void> {
