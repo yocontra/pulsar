@@ -256,6 +256,11 @@ export class LanesService {
 		return req.id;
 	}
 
+	private closeTaskHitl(task: LaneTaskInfo) {
+		if (task.hitlId && this.opts.hitl?.get(task.hitlId)?.status === "pending")
+			this.opts.hitl.resolve(task.hitlId, "dismissed", null);
+	}
+
 	private linkTaskThreads(
 		roomSlug: string | null | undefined,
 		taskIds: string[],
@@ -285,17 +290,16 @@ export class LanesService {
 		const doneIds = new Set(
 			tasks.filter((t) => t.status === "done").map((t) => t.id),
 		);
-		let pending = 0;
-		let claimed = 0;
+		let open = 0;
 		let readyCount = 0;
 		for (const t of active) {
-			if (t.status === "claimed") claimed++;
+			if (t.status === "claimed" || t.status === "blocked") open++;
 			else if (t.status === "pending") {
-				pending++;
+				open++;
 				if (t.deps.every((d) => doneIds.has(d))) readyCount++;
 			}
 		}
-		return { readyCount, terminal: pending === 0 && claimed === 0 };
+		return { readyCount, terminal: open === 0 };
 	}
 
 	reclaimOwner(
@@ -454,7 +458,7 @@ export class LanesService {
 		} = {},
 	): LaneClaimedTask | null {
 		const clean = this.requireLane(slug);
-		this.reclaimDeadOwners(clean);
+		this.reclaimExpired(this.now(), clean);
 		const rawToken = randomBytes(32).toString("hex");
 		const task = this.store.claimNextLaneTask({
 			laneSlug: clean,
@@ -555,7 +559,7 @@ export class LanesService {
 		if (task) laneStatus = "claimed";
 		else if (activeTasks.length === 0) laneStatus = "empty";
 		else if (lane.counts.pending === 0 && lane.counts.claimed === 0)
-			laneStatus = "completed";
+			laneStatus = lane.counts.blocked > 0 ? "dependency_blocked" : "completed";
 		else if (blockedTasks.length > 0 && lane.counts.claimed === 0)
 			laneStatus = "dependency_blocked";
 		else laneStatus = "all_claimed";
@@ -658,7 +662,8 @@ export class LanesService {
 		this.emitTask(updated);
 		const detail = this.store.getLane(updated.laneSlug);
 		if (detail) {
-			const rem = detail.counts.pending + detail.counts.claimed;
+			const rem =
+				detail.counts.pending + detail.counts.claimed + detail.counts.blocked;
 			this.notifyRoom(
 				detail.roomSlug,
 				rem === 0
@@ -807,6 +812,7 @@ export class LanesService {
 			fail("conflict", `Task ${taskId} is ${existing.status}, not blocked.`);
 		const updated = this.store.unblockLaneTask(taskId, this.now());
 		if (!updated) fail("conflict", `Could not unblock ${taskId}.`);
+		this.closeTaskHitl(updated);
 		this.emitTask(updated);
 		return updated;
 	}
@@ -857,6 +863,7 @@ export class LanesService {
 	requeue(taskId: string): LaneTaskInfo {
 		const updated = this.store.requeueLaneTask(taskId, this.now());
 		if (!updated) fail("not_found", `No task ${taskId}.`);
+		this.closeTaskHitl(updated);
 		this.emitTask(updated);
 		return updated;
 	}
@@ -867,13 +874,17 @@ export class LanesService {
 		const updated = this.store.cancelLaneTask(taskId, this.now());
 		if (!updated)
 			fail("conflict", `Task ${taskId} is already ${existing.status}.`);
+		this.closeTaskHitl(updated);
 		this.emitTask(updated);
 		return updated;
 	}
 
-	reclaimExpired(now = this.now()): { requeued: string[]; failed: string[] } {
-		this.reclaimDeadOwners(undefined, now);
-		const res = this.store.reclaimExpiredLaneTasks(now);
+	reclaimExpired(
+		now = this.now(),
+		laneSlug?: string,
+	): { requeued: string[]; failed: string[] } {
+		this.reclaimDeadOwners(laneSlug, now);
+		const res = this.store.reclaimExpiredLaneTasks(now, laneSlug);
 		const touched = new Set<string>();
 		for (const id of [...res.requeued, ...res.failed]) {
 			const t = this.store.getLaneTask(id);
@@ -908,6 +919,12 @@ export class LanesService {
 			if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id))
 				fail("bad_request", `Invalid task id "${id}".`);
 			if (knownIds.has(id)) fail("conflict", `Duplicate task id "${id}".`);
+			const other = this.store.getLaneTask(id);
+			if (other)
+				fail(
+					"conflict",
+					`Task id "${id}" is already used in lane:${other.laneSlug}. Choose another id.`,
+				);
 			knownIds.add(id);
 			return {
 				id,

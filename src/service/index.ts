@@ -671,7 +671,11 @@ export class PulsarService {
 					agent,
 					this.deliveries.config.maxAttempts,
 				);
-				if (!this.registry.closed) await this.router.releaseHeld(agent);
+				if (!this.registry.closed)
+					await this.router.releaseHeld(
+						agent,
+						this.deliveries.config.maxAttempts,
+					);
 			});
 		this.passkeys = new Passkeys(new SqlitePasskeyStore(this.store));
 		this.approvals = new Approvals({
@@ -1148,7 +1152,7 @@ export class PulsarService {
 				}
 				if (s.target.startsWith("lane:")) {
 					const slug = s.target.slice(5);
-					const { requeued, failed } = this.store.reclaimExpiredLaneTasks(
+					const { requeued, failed } = this.lanes.reclaimExpired(
 						Date.now(),
 						slug,
 					);
@@ -1742,8 +1746,21 @@ export class PulsarService {
 
 	async execRepoScript(cwd: string, scriptId: string) {
 		if (!scriptId) fail("bad_request", "scriptId is required.");
-		const hit = this.guardrails.evaluate(scriptId);
-		if (hit?.action === "deny")
+		const script = (await detectRepoScripts(cwd)).find(
+			(s) => s.id === scriptId,
+		);
+		const invocation = script
+			? [
+					script.source === "package.json"
+						? `${script.runner} run ${script.name}`
+						: `${script.runner} ${script.name}`,
+					script.command,
+				]
+			: [];
+		const hit = [scriptId, ...invocation]
+			.map((command) => this.guardrails.evaluate(command))
+			.find((h) => h?.action === "deny");
+		if (hit)
 			fail(
 				"forbidden",
 				hit.reason
@@ -2063,6 +2080,7 @@ export class PulsarService {
 			this.queue,
 			this.lag,
 			this.watchers,
+			this.workflows,
 		])
 			s.start();
 		const jobs = this.jobs;
@@ -2222,8 +2240,11 @@ export class PulsarService {
 			baseJobs.push([
 				"schedules:tick",
 				this.schedulerIntervalMs ?? 5000,
-				async () => {
-					await this.schedules.tick();
+				() => {
+					// Not awaited: a workflow can run for minutes.
+					this.schedules.tick().catch((e) => {
+						if (!this.stopped) daemonLog(`schedules failed: ${errMsg(e)}`);
+					});
 					this.lanes.reclaimExpired();
 				},
 			]);
@@ -2266,6 +2287,7 @@ export class PulsarService {
 			this.jobs,
 			this.lag,
 			this.watchers,
+			this.workflows,
 			this.serverPrompts,
 			this.presence,
 			this.approvals,
@@ -2577,7 +2599,7 @@ export class PulsarService {
 	async flushConversation(agent: Agent, beforeMs?: number) {
 		if (agent.inbound !== "accept" || !this.sessions.extensionFor(agent.id))
 			return;
-		await this.router.releaseHeld(agent);
+		await this.router.releaseHeld(agent, this.deliveries.config.maxAttempts);
 		await this.router.flushQueued(
 			agent,
 			this.deliveries.config.maxAttempts,

@@ -33,7 +33,6 @@ export class SchedulesService {
 	) => Promise<ScheduleExecutionResult>;
 	private readonly onEvent?: (ev: ServerEvents["schedule"]) => void;
 	private readonly inFlight = new Set<string>();
-	private ticking = false;
 
 	constructor(opts: SchedulesOptions) {
 		this.store = opts.store;
@@ -68,14 +67,7 @@ export class SchedulesService {
 		const name = params.name.trim();
 		if (!name) fail("bad_request", "Schedule name is required.");
 		const target = validateTarget(params.target);
-		const prompt = params.prompt.trim();
-		if (
-			!prompt &&
-			!target.startsWith("workflow:") &&
-			!target.startsWith("lane:")
-		) {
-			fail("bad_request", "Schedule prompt is required.");
-		}
+		const prompt = validatePrompt(params.prompt, target);
 		const ts = this.now();
 		let expr: string | null = null;
 		let intervalSec: number | null = null;
@@ -98,7 +90,7 @@ export class SchedulesService {
 			expr,
 			intervalSec,
 			target,
-			prompt: (prompt || `Execute ${target}`).slice(0, 8000),
+			prompt,
 			skipIfBusy: params.skipIfBusy ?? true,
 			nextRunAt,
 			createdBy: caller.id ?? null,
@@ -137,7 +129,7 @@ export class SchedulesService {
 							: undefined,
 					prompt:
 						patch.prompt !== undefined
-							? patch.prompt.trim().slice(0, 8000)
+							? validatePrompt(patch.prompt, target)
 							: undefined,
 					skipIfBusy: patch.skipIfBusy,
 				}),
@@ -185,18 +177,11 @@ export class SchedulesService {
 	}
 
 	async tick(at = this.now()): Promise<ScheduleRunInfo[]> {
-		if (this.ticking) return [];
-		this.ticking = true;
-		try {
-			const due = this.store.listDueSchedules(at);
-			const runs: ScheduleRunInfo[] = [];
-			for (const s of due) {
-				runs.push(await this.runSchedule(s, at, true));
-			}
-			return runs;
-		} finally {
-			this.ticking = false;
-		}
+		// Start all of them before the first await, so that no run uses a row
+		// that changed while another run was in progress.
+		return await Promise.all(
+			this.store.listDueSchedules(at).map((s) => this.runSchedule(s, at, true)),
+		);
 	}
 
 	private async runSchedule(
@@ -205,6 +190,9 @@ export class SchedulesService {
 		advanceNext: boolean,
 	): Promise<ScheduleRunInfo> {
 		const runId = `sr_${randomUUID().slice(0, 10)}`;
+		if (advanceNext && s.status === "active") {
+			this.store.updateSchedule(s.id, { nextRunAt: computeNext(s, at) }, at);
+		}
 		if (this.inFlight.has(s.id)) {
 			return this.store.recordScheduleRun({
 				id: runId,
@@ -216,9 +204,6 @@ export class SchedulesService {
 			});
 		}
 		this.inFlight.add(s.id);
-		if (advanceNext && s.status === "active") {
-			this.store.updateSchedule(s.id, { nextRunAt: computeNext(s, at) }, at);
-		}
 		let status: ScheduleRunStatus = "ok";
 		let detail: string | null = null;
 		try {
@@ -279,6 +264,18 @@ function parseHeartbeatSec(raw: unknown): number {
 		);
 	}
 	return Math.round(sec);
+}
+
+function validatePrompt(raw: string, target: string): string {
+	const prompt = raw.trim();
+	if (
+		!prompt &&
+		!target.startsWith("workflow:") &&
+		!target.startsWith("lane:")
+	) {
+		fail("bad_request", "Schedule prompt is required.");
+	}
+	return (prompt || `Execute ${target}`).slice(0, 8000);
 }
 
 function validateTarget(raw: string): string {

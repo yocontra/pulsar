@@ -12,7 +12,7 @@ import type {
 	WatcherFilter,
 } from "../../http/wire.ts";
 import { fail } from "../../rpc.ts";
-import type { Priority } from "../../types.ts";
+import type { Agent, Priority } from "../../types.ts";
 import type { Caller, Principal } from "../caller.ts";
 import { listForgeIssues } from "../forges.ts";
 import type { PulsarService } from "../index.ts";
@@ -27,6 +27,7 @@ import {
 	optStr,
 	optStrOrNull,
 	optStrs,
+	resolveAgentOrSubagent,
 } from "../util.ts";
 import type { WatchersService } from "../watchers.ts";
 import { detectRepoScripts } from "../workspace-detect.ts";
@@ -241,7 +242,7 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 			s.roomSender(c.principal),
 			String(p.slug ?? ""),
 			String(p.member ?? ""),
-			(p.role as RoomRole) ?? "member",
+			(p.role as RoomRole | null | undefined) ?? undefined,
 		),
 	}),
 	"rooms.leave": (s, _c, p) => ({
@@ -643,6 +644,13 @@ export async function handleManageRpc(
 	return await handler(service, caller, p);
 }
 
+function hitlSender(
+	service: PulsarService,
+	user: { login: string; name?: string },
+) {
+	return service.registry.user(user.login, service.machine, true, user.name);
+}
+
 async function resolveAndSendHitl(
 	service: PulsarService,
 	user: { login: string; name?: string },
@@ -650,23 +658,66 @@ async function resolveAndSendHitl(
 	status: "answered" | "dismissed",
 	answer: HitlAnswer | null,
 	body: string,
+	taskAction?: () => void,
 ): Promise<HitlRequestInfo> {
+	const sender = hitlSender(service, user);
+	// The answer has an effect without the agent: a dismissal or a task change.
+	const agentOptional = status === "dismissed" || !!taskAction;
+	if (!agentOptional) await requireHitlAgent(service, sender, id);
 	const resolved = service.hitl.resolve(id, status, answer);
+	taskAction?.();
 	clearAskedIfDone(service, resolved.agentId);
-	const sender = service.registry.user(
-		user.login,
-		service.machine,
-		true,
-		user.name,
-	);
-	await service.mailbox.send(sender, {
-		to: `agent:${resolved.agentId}`,
-		body,
-		priority: "normal",
-		replyTo: resolved.messageId,
-		expectReply: false,
-	});
+	// A lane task card has no message to reply to.
+	const parent = service.store.getMessage(resolved.messageId);
+	try {
+		await service.mailbox.send(sender, {
+			to: `agent:${resolved.agentId}`,
+			body: parent ? body : `${resolved.body}\n\n${body}`,
+			priority: "normal",
+			replyTo: parent?.id ?? null,
+			expectReply: false,
+		});
+	} catch (e) {
+		if (!agentOptional) throw e;
+	}
 	return resolved;
+}
+
+async function requireHitlAgent(
+	service: PulsarService,
+	sender: Agent,
+	id: string,
+) {
+	const cur = service.hitl.get(id);
+	if (cur?.status !== "pending") return;
+	const targets = await resolveAgentOrSubagent(
+		service.store,
+		service.registry,
+		(child) => service.subagents.resolveLocalTarget(child),
+		cur.agentId,
+		sender,
+	);
+	if (!targets.length)
+		fail(
+			"no_recipients",
+			`${cur.agentName} is not running, so it cannot get the answer. The request stays open.`,
+		);
+}
+
+function laneTaskAction(
+	service: PulsarService,
+	hitlId: string,
+	choiceIds: string[] | undefined,
+): (() => void) | undefined {
+	if (!choiceIds?.length) return undefined;
+	const task = service.store.getLaneTaskByHitl(hitlId);
+	if (!task) return undefined;
+	const [choice] = choiceIds;
+	if (choiceIds.length !== 1 || (choice !== "unblock" && choice !== "cancel"))
+		fail("bad_request", 'Choose "unblock" or "cancel" for a lane task.');
+	if (task.status !== "blocked")
+		fail("conflict", `Task ${task.id} is ${task.status}, not blocked.`);
+	return () => void service.lanes[choice](task.id);
 }
 
 export async function respondHitlFromApp(
@@ -712,6 +763,7 @@ export async function respondHitlFromApp(
 			dismiss ? "dismissed" : "answered",
 			answer,
 			replyParts.join("\n\n") || "Answered.",
+			dismiss ? undefined : laneTaskAction(service, id, choiceIds),
 		),
 	};
 }
@@ -728,6 +780,8 @@ export async function releaseHitlSecretFromApp(
 	if (!cur) fail("not_found", `No HITL request ${id}.`);
 	if (cur.payload.kind !== "secret")
 		fail("bad_request", `HITL request ${cur.id} is not a secret request.`);
+	service.hitl.requirePending(cur);
+	await requireHitlAgent(service, hitlSender(service, principal), cur.id);
 	const ttlSec = cur.payload.ttlSec ?? 300;
 	const { path, expiresAt } = await service.hitl.releaseSecretToFile(
 		cur.payload.name,
@@ -751,7 +805,12 @@ export async function releaseHitlSecretFromApp(
 			},
 		},
 		`Secret "${cur.payload.name}" released to 0600 file: ${path} (expires in ${ttlSec}s). Read directly from that path; do not echo its contents.${envHint}`,
-	);
+	).catch(async (e) => {
+		const answer = service.hitl.get(cur.id)?.answer;
+		if (answer?.secretReleased?.path !== path)
+			await service.hitl.discardSecretFile(path);
+		throw e;
+	});
 	return { request: resolved, path, expiresAt };
 }
 

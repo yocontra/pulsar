@@ -21,6 +21,8 @@ const MAX_SECRET_TTL = 900;
 const DEFAULT_SECRET_TTL = 300;
 const ENV_VAR_RE = /^[A-Z_][A-Z0-9_]*$/;
 
+const SECRET_FILE_RE = /^sec_(\d+)_[0-9a-f]+\.secret$/;
+
 export class HitlService {
 	private readonly store: Store;
 	private readonly now: () => number;
@@ -202,6 +204,11 @@ export class HitlService {
 		return this.store.latestPendingHitlForAgent(agentId);
 	}
 
+	requirePending(req: HitlRequestInfo) {
+		if (req.status !== "pending")
+			fail("conflict", `HITL request ${req.id} is already ${req.status}.`);
+	}
+
 	resolve(
 		id: string,
 		status: Exclude<HitlStatus, "pending">,
@@ -209,8 +216,7 @@ export class HitlService {
 	): HitlRequestInfo {
 		const cur = this.store.getHitlRequest(id);
 		if (!cur) fail("not_found", `No HITL request ${id}.`);
-		if (cur.status !== "pending")
-			fail("conflict", `HITL request ${id} is already ${cur.status}.`);
+		this.requirePending(cur);
 		const updated = this.store.resolveHitlRequest(
 			id,
 			status,
@@ -283,17 +289,28 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 		);
 		const dir = secretsDir();
 		const id = randomUUID().replaceAll("-", "");
-		const target = join(dir, `sec_${id}.secret`);
+		const expiresAt = this.now() + sec * 1000;
+		// The name keeps the expiry, so that a restart after a crash can apply it.
+		const target = join(dir, `sec_${expiresAt}_${id}.secret`);
 		await writeFileAtomic(target, value, { mode: 0o600, dirMode: 0o700 });
 		await chmod(dir, 0o700).catch(() => {});
-		const expiresAt = this.now() + sec * 1000;
+		this.unlinkAfter(target, sec * 1000);
+		return { path: target, expiresAt };
+	}
+
+	async discardSecretFile(target: string): Promise<void> {
+		clearTimeout(this.timers.get(target));
+		this.timers.delete(target);
+		await unlink(target).catch(() => {});
+	}
+
+	private unlinkAfter(target: string, ms: number) {
 		const timer = setTimeout(() => {
 			this.timers.delete(target);
 			void unlink(target).catch(() => {});
-		}, sec * 1000);
+		}, ms);
 		timer.unref?.();
 		this.timers.set(target, timer);
-		return { path: target, expiresAt };
 	}
 
 	async sweepExpired(maxAgeMs = MAX_SECRET_TTL * 1000): Promise<void> {
@@ -308,6 +325,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 		for (const name of entries) {
 			if (!name.startsWith("sec_") && !name.startsWith(".sec_")) continue;
 			const full = join(dir, name);
+			const expiresAt = Number(SECRET_FILE_RE.exec(name)?.[1]);
+			if (expiresAt) {
+				const ms = Math.min(expiresAt - this.now(), maxAgeMs);
+				if (ms <= 0) await unlink(full).catch(() => {});
+				else if (!this.timers.has(full)) this.unlinkAfter(full, ms);
+				continue;
+			}
 			try {
 				const st = await stat(full);
 				if (st.mtimeMs < cutoff) {

@@ -163,6 +163,114 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		]);
 	});
 
+	function twoAgents() {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const ext = (name: string, harness: string) =>
+			rig.attachExtension({ sessionId: `s_${name}`, name, harness }).agent;
+		return {
+			...rig,
+			lead: ext("role-lead", "claude"),
+			peer: ext("role-peer", "codex"),
+		};
+	}
+
+	test("a post stores the structured blocks of the text that a hook changed", async () => {
+		const { service, lead } = twoAgents();
+		service.mailbox.addBeforeSendHook((ctx) => ({
+			action: "modify",
+			body: ctx.body.replaceAll("hunter2", "redacted"),
+		}));
+		const { roomMessage } = await service.rooms.post(lead, "blocks", {
+			body: '```json#test-report@1\n{"status":"pass","summary":"hunter2"}\n```',
+		});
+		expect(roomMessage.blocks).toHaveLength(1);
+		expect(JSON.stringify(roomMessage)).not.toContain("hunter2");
+	});
+
+	test("a member that is listed again keeps its role, and join can change it", async () => {
+		const { service, store, lead, peer } = twoAgents();
+		const member = `agent:${peer.id}`;
+		const role = () => store.getRoomMember("roles", peer.id)?.role;
+		await service.rooms.createOrUpdate(lead, { slug: "roles", kind: "swarm" });
+		await service.rooms.join(lead, "roles", member, "verifier");
+		await service.rooms.post(lead, "roles", { body: "Hi", members: [member] });
+		expect(role()).toBe("verifier");
+		await service.rooms.createOrUpdate(lead, {
+			slug: "roles",
+			members: [member],
+		});
+		await service.rooms.join(lead, "roles", member);
+		expect(role()).toBe("verifier");
+		await service.rooms.join(lead, "roles", member, "worker");
+		expect(role()).toBe("worker");
+	});
+
+	test("an advisor request for an unknown agent fails and asks no other agent", async () => {
+		const { service, lead, peer } = twoAgents();
+		const ask = (p: { advisorId?: string; targetAgentId?: string }) =>
+			service.rooms.startAdvisor(lead, { question: "Safe?", ...p });
+		await expect(ask({ advisorId: "agent:nobody" })).rejects.toThrow(/nobody/);
+		await expect(ask({ targetAgentId: "agent:nobody" })).rejects.toThrow(
+			/nobody/,
+		);
+		expect(service.store.listRooms()).toHaveLength(0);
+		const ok = await ask({ advisorId: `agent:${peer.id}` });
+		expect(ok.room.members.map((m) => m.memberId)).toContain(peer.id);
+	});
+
+	test("a message hook runs once for a room, an operator reply and an agent", async () => {
+		const { service, lead, peer } = twoAgents();
+		const user = service.registry.user("op@example.com", "studio", true);
+		await service.mailbox.send(user, {
+			to: `agent:${lead.id}`,
+			body: "Status?",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+		});
+		const seen: string[] = [];
+		service.mailbox.addBeforeSendHook((ctx) => {
+			seen.push(ctx.kind);
+			return { action: "modify", body: `${ctx.body}!` };
+		});
+		const send = async (to: string) =>
+			(
+				await service.mailbox.send(lead, {
+					to,
+					body: "Hi",
+					priority: "normal",
+					replyTo: null,
+					expectReply: false,
+				})
+			).message.body;
+		expect(await send("room:hooks")).toBe("Hi!");
+		expect(await send("operator")).toBe("Hi!");
+		expect(await send(`agent:${peer.id}`)).toBe("Hi!");
+		expect(seen).toEqual(["room", "reply", "send"]);
+	});
+
+	test("two replies at the same time to one message store one reply", async () => {
+		const { service, store, lead } = twoAgents();
+		const user = service.registry.user("op@example.com", "studio", true);
+		const { message } = await service.mailbox.send(user, {
+			to: `agent:${lead.id}`,
+			body: "Status?",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+		});
+		service.mailbox.addBeforeSendHook(async () => {
+			await Bun.sleep(5);
+			return { action: "allow" };
+		});
+		const reply = () =>
+			service.mailbox.reply(lead, message.id, "Done", "normal");
+		const [a, b] = await Promise.all([reply(), reply()]);
+		expect(store.repliesTo(message.id)).toHaveLength(1);
+		expect(b.message.id).toBe(a.message.id);
+	});
+
 	test("room wait and read return the oldest unread messages of a long backlog", async () => {
 		const { service, store, attachExtension, close } = createServiceRig();
 		cleanups.push(close);

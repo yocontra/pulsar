@@ -274,7 +274,8 @@ export class RoomService {
 		slug: string,
 		specs: string[],
 		sender: Agent,
-		defaultRole: RoomRole = "member",
+		defaultRole: RoomRole,
+		replaceRole = false,
 	) {
 		for (const raw of specs) {
 			const trimmed = raw.trim();
@@ -284,7 +285,14 @@ export class RoomService {
 				continue;
 			}
 			for (const a of await this.resolveMemberTargets(trimmed, sender))
-				this.upsertMember(slug, a, this.isHuman(a) ? "operator" : defaultRole);
+				this.upsertMember(
+					slug,
+					a,
+					this.isHuman(a)
+						? "operator"
+						: (!replaceRole && this.d.store.getRoomMember(slug, a.id)?.role) ||
+								defaultRole,
+				);
 		}
 	}
 
@@ -352,10 +360,16 @@ export class RoomService {
 		sender: Agent,
 		rawSlug: string,
 		memberSpec: string,
-		role: RoomRole = "member",
+		role?: RoomRole,
 	): Promise<RoomSummary> {
 		const { slug } = this.requireRoom(rawSlug);
-		await this.addSpecsToRoom(slug, [memberSpec], sender, role);
+		await this.addSpecsToRoom(
+			slug,
+			[memberSpec],
+			sender,
+			role ?? "member",
+			role !== undefined,
+		);
 		this.d.events.emit("room", { slug, action: "member" });
 		return this.summarize(this.d.store.getRoom(slug)!);
 	}
@@ -567,6 +581,10 @@ export class RoomService {
 			: { body: rawBody, priority: rawPriority, labels: rawLabels };
 		const body = hookRes.body;
 		const priority = hookRes.priority;
+		const { blocks } =
+			body === rawBody
+				? validatedBlocks
+				: validateMessageBlocks(body, this.blockSchemaLookup);
 
 		let room = this.d.store.getRoom(slug);
 		let created = false;
@@ -643,7 +661,7 @@ export class RoomService {
 					replyTo: input.replyTo ?? null,
 					pinned: Boolean(input.pinned),
 					idempotencyKey,
-					blocks: validatedBlocks.blocks.length ? validatedBlocks.blocks : null,
+					blocks: blocks.length ? blocks : null,
 					provenance,
 					labels,
 				},
@@ -903,13 +921,13 @@ export class RoomService {
 	}> {
 		const question = params.question.trim();
 		if (!question) fail("bad_request", "Advisor question is required.");
-		const target = params.targetAgentId
-			? ((await this.resolveMemberTargets(params.targetAgentId, sender))[0] ??
-				null)
-			: null;
-		let advisor = params.advisorId
-			? ((await this.resolveMemberTargets(params.advisorId, sender))[0] ?? null)
-			: null;
+		const named = async (spec?: string) => {
+			if (!spec) return null;
+			const [agent] = await this.resolveMemberTargets(spec, sender);
+			return agent ?? fail("no_recipients", `No live agent matches "${spec}".`);
+		};
+		const target = await named(params.targetAgentId);
+		let advisor = await named(params.advisorId);
 		if (!advisor) {
 			const candidates = this.d.registry
 				.live()

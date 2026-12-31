@@ -158,6 +158,10 @@ export class WatchersService {
 	}
 
 	start(): void {
+		this.store.closeOpenWatcherRuns(
+			"Pulsar stopped before this run ended.",
+			this.now(),
+		);
 		if (!this.events || this.unsubs.length > 0) return;
 		for (const evName of VALID_EVENTS) {
 			this.unsubs.push(
@@ -512,10 +516,19 @@ export class WatchersService {
 		let lastError = "watcher execution failed";
 		let attemptsUsed = 0;
 		for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
-			const current = this.store.getWatcher(watcherId);
-			if (current?.status !== "active") return;
 			if (attempt > 1 && this.baseBackoffMs > 0) {
 				await this.sleep(this.baseBackoffMs * 2 ** (attempt - 2));
+			}
+			const current = this.store.getWatcher(watcherId);
+			if (current?.status !== "active") {
+				this.store.finishWatcherRun(
+					runId,
+					attemptsUsed,
+					"failed",
+					lastError,
+					this.now(),
+				);
+				return;
 			}
 			attemptsUsed = attempt;
 			try {

@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import {
+	existsSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { secretsDir } from "../src/paths.ts";
-import { withEnv, withTempDir } from "./helpers.ts";
+import { HitlService } from "../src/service/hitl.ts";
+import { respondHitlFromApp } from "../src/service/rpc/manage.ts";
+import { Store } from "../src/store.ts";
+import { until, withEnv, withTempDir } from "./helpers.ts";
 import {
 	createHttpRig,
 	createServiceRig,
@@ -94,6 +104,166 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		expect(cur?.sessionRules).toBeNull();
 		rig.service.stop();
 		expect(await pendingP).toBeNull();
+	});
+
+	test("a deny rule for a command blocks the repo script that runs it", () =>
+		withTempDir("pulsar-scripts-", async (dir) => {
+			writeFileSync(
+				join(dir, "package.json"),
+				JSON.stringify({
+					packageManager: "npm@10.0.0",
+					scripts: { deploy: "echo deployed", wipe: "rm -rf dist", ok: "true" },
+				}),
+			);
+			writeFileSync(join(dir, "Makefile"), "clean:\n\t@true\n");
+			const rig = createServiceRig();
+			cleanups.push(rig.close);
+			for (const pattern of ["npm run deploy", "rm -rf", "make clean"])
+				rig.service.guardrails.add({
+					pattern,
+					match: "prefix",
+					action: "deny",
+				});
+			for (const id of ["pkg:deploy", "pkg:wipe", "make:clean"])
+				await expect(rig.service.execRepoScript(dir, id)).rejects.toThrow(
+					/Blocked by Pulsar guardrail/,
+				);
+			await expect(
+				rig.service.execRepoScript(dir, "pkg:missing"),
+			).rejects.toThrow(/was not found/);
+			expect((await rig.service.execRepoScript(dir, "pkg:ok")).exitCode).toBe(
+				0,
+			);
+		}));
+
+	test("a question to the operator leaves a withdrawn message withdrawn", async () => {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const { service, store } = rig;
+		const { agent } = rig.attachExtension(
+			{ sessionId: "asker", name: "asker" },
+			() => {},
+		);
+		const user = service.registry.user("op@example.com", "studio", true);
+		const { message } = await service.mailbox.send(user, {
+			to: `agent:${agent.id}`,
+			body: "Start",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+		});
+		store.forceReceipt({
+			...store.receipt(message.id, agent.id)!,
+			state: "withdrawn",
+		});
+		await service.mailbox.send(agent, {
+			to: "operator",
+			body: "Which storage?",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+			payload: { kind: "choices", options: [{ id: "wal", label: "WAL" }] },
+		});
+		expect(store.receipt(message.id, agent.id)?.state).toBe("withdrawn");
+	});
+
+	test("a refused secret release leaves no secret file", () =>
+		withTempDir("pulsar-secrets-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const rig = createServiceRig();
+				cleanups.push(rig.close);
+				const { service } = rig;
+				const { agent } = rig.attachExtension(
+					{ sessionId: "secret-asker", name: "secret-asker" },
+					() => {},
+				);
+				const ask = () =>
+					service.hitl.createRequest({
+						messageId: "m_none",
+						agentId: agent.id,
+						agentName: agent.name,
+						body: "Key?",
+						payload: { kind: "secret", name: "API_KEY" },
+					}).id;
+				const human = {
+					kind: "human" as const,
+					login: OWNER,
+					name: "Operator",
+					node: "mac",
+				};
+				const release = (id: string) =>
+					service.releaseHitlSecretFromApp(human, id, "hunter2");
+				const files = () =>
+					existsSync(secretsDir()) ? readdirSync(secretsDir()) : [];
+				const closed = ask();
+				service.hitl.resolve(closed, "dismissed", null);
+				await expect(release(closed)).rejects.toThrow(/already dismissed/);
+				expect(files()).toEqual([]);
+
+				const raced = ask();
+				const both = await Promise.allSettled([release(raced), release(raced)]);
+				expect(both.map((r) => r.status).sort()).toEqual([
+					"fulfilled",
+					"rejected",
+				]);
+				await until(() => files().length === 1);
+
+				const open = ask();
+				service.registry.markGone(service.registry.get(agent.id)!);
+				await expect(release(open)).rejects.toThrow(/stays open/);
+				expect(files()).toHaveLength(1);
+			}),
+		));
+
+	test("a restart keeps the expiry of a released secret file", () =>
+		withTempDir("pulsar-secrets-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const store = new Store(":memory:");
+				cleanups.push(() => store.close());
+				let now = Date.now();
+				const service = () => new HitlService({ store, now: () => now });
+				const crashed = service();
+				cleanups.push(() => crashed.stop());
+				const short = await crashed.releaseSecretToFile("A", "one", 60);
+				const long = await crashed.releaseSecretToFile("B", "two", 300);
+				now += 299_900;
+				const restarted = service();
+				cleanups.push(() => restarted.stop());
+				await restarted.sweepExpired();
+				expect(existsSync(short.path)).toBe(false);
+				expect(existsSync(long.path)).toBe(true);
+				await until(() => !existsSync(long.path));
+			}),
+		));
+
+	test("an answer for an agent that is gone is refused and the request stays open", async () => {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const { service } = rig;
+		const { agent } = rig.attachExtension(
+			{ sessionId: "gone-asker", name: "gone-asker" },
+			() => {},
+		);
+		const ask = async () => {
+			await service.mailbox.send(agent, {
+				to: "operator",
+				body: "Which storage?",
+				priority: "normal",
+				replyTo: null,
+				expectReply: true,
+				payload: { kind: "choices", options: [{ id: "wal", label: "WAL" }] },
+			});
+			return service.hitl.list({ status: "pending" })[0]!.id;
+		};
+		const user = { login: "op@example.com" };
+		const id = await ask();
+		service.registry.markGone(service.registry.get(agent.id)!);
+		await expect(
+			respondHitlFromApp(service, user, { id, choiceIds: ["wal"] }),
+		).rejects.toThrow(/stays open/);
+		expect(service.hitl.get(id)?.status).toBe("pending");
+		const res = await respondHitlFromApp(service, user, { id, dismiss: true });
+		expect(res.request.status).toBe("dismissed");
 	});
 
 	test("Proactive HITL choices/secret/visual, zero-plaintext & WebAuthn gates", () =>

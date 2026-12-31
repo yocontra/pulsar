@@ -273,6 +273,24 @@ export class Router {
 		return false;
 	}
 
+	/** What the recipient's inbound policy does with this message, if it stops it. */
+	inboundBlock(
+		message: Message,
+		target: Agent,
+	): { state: "refused" | "held"; detail: string } | null {
+		if (target.inbound === "refuse")
+			return { state: "refused", detail: "recipient refuses messages" };
+		if (target.inbound === "hold")
+			return { state: "held", detail: "recipient holds messages" };
+		if (target.inbound === "replies" && !this.isReplyToTarget(target, message))
+			return {
+				state: "held",
+				detail:
+					"recipient only accepts replies to messages it sent (inbound=replies); pass replyTo referencing one of its messages",
+			};
+		return null;
+	}
+
 	private async route(
 		message: Message,
 		sender: Agent,
@@ -283,23 +301,14 @@ export class Router {
 		this.registry.noteMessageFraming(message.id, sender);
 		if (isRemote(target))
 			fail("internal", `${target.id} is not on this machine`);
-		if (target.inbound === "refuse")
-			return this.refused(message.id, target, "recipient refuses messages");
-		if (target.inbound === "hold")
+		const blocked = this.inboundBlock(message, target);
+		if (blocked)
 			return this.receipt(
 				message.id,
 				target,
-				"held",
+				blocked.state,
 				null,
-				"recipient holds messages",
-			);
-		if (target.inbound === "replies" && !this.isReplyToTarget(target, message))
-			return this.receipt(
-				message.id,
-				target,
-				"held",
-				null,
-				"recipient only accepts replies to messages it sent (inbound=replies); pass replyTo referencing one of its messages",
+				blocked.detail,
 			);
 		if (
 			this.store.unreadCount(target.id, conversationScope(target)) >=
@@ -930,7 +939,7 @@ export class Router {
 		if (!this.registry.closed) await this.releaseNextTurn(agent);
 	}
 
-	async releaseHeld(agent: Agent) {
+	async releaseHeld(agent: Agent, maxAttempts?: number) {
 		const scope = conversationScope(agent);
 		for (const msg of this.store.held(agent.id, scope)) {
 			if (this.registry.closed) break;
@@ -938,13 +947,19 @@ export class Router {
 			if (!current) break;
 			if (current.inbound === "replies" && !this.isReplyToTarget(current, msg))
 				continue;
-			if (this.store.receipt(msg.id, current.id)?.state !== "held") continue;
+			const held = this.store.receipt(msg.id, current.id);
+			if (held?.state !== "held") continue;
+			const attempt = held.attempt ?? 1;
+			const push: PushMessage =
+				attempt > 1 && maxAttempts ? { ...msg, attempt, maxAttempts } : msg;
 			const sender = this.registry.senderOf(msg);
 			const queued = this.receipt(msg.id, current, "queued", null, null);
 			this.handedOff(
 				msg,
 				current,
-				msg.priority !== "fyi" ? await this.push(msg, sender, current) : queued,
+				msg.priority !== "fyi"
+					? await this.push(push, sender, current)
+					: queued,
 			);
 		}
 	}

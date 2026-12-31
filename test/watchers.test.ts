@@ -264,4 +264,45 @@ describe("WatchersService", () => {
 		expect(runs.filter((r) => r.status === "failed")).toHaveLength(1);
 		expect(runs.filter((r) => r.status === "ok")).toHaveLength(2);
 	});
+
+	test("a watcher that is paused between attempts does not run again", async () => {
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const bus = new EventBus();
+		let runs = 0;
+		const watchers: WatchersService = new WatchersService({
+			store,
+			events: bus,
+			maxAttempts: 3,
+			baseBackoffMs: 10,
+			sleep: async () => {
+				watchers.pause(w.id);
+			},
+			execute: async () => {
+				runs++;
+				throw new Error("offline");
+			},
+		});
+		watchers.start();
+		cleanups.push(() => watchers.stop());
+		const w = watchers.create({
+			name: "W",
+			filter: { event: "agent:status" },
+			target: "agent:worker",
+			prompt: "Look",
+		});
+		watchers.dispatch("agent:status", {
+			id: "a1",
+			name: "a1",
+			status: "idle",
+		} as never);
+		await watchers.drain();
+		expect(runs).toBe(1);
+		expect(store.listWatcherRuns(w.id)[0]).toMatchObject({
+			status: "failed",
+			attempts: 1,
+			detail: "offline",
+			finishedAt: expect.any(Number),
+		});
+	});
 });

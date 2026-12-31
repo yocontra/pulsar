@@ -9,8 +9,8 @@ import { LanesService } from "../src/service/lanes.ts";
 import { SchedulesService } from "../src/service/schedules.ts";
 import { WorkflowsService } from "../src/service/workflows.ts";
 import { Store } from "../src/store.ts";
-import { startDaemon, until, withTempDir } from "./helpers.ts";
-import { createHttpRig } from "./http-harness.ts";
+import { startDaemon, until, withEnv, withTempDir } from "./helpers.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const pause = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -213,6 +213,263 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 			}
 		});
 	});
+
+	test("cron times always move forward when the clock falls back", () => {
+		const tz = process.env.TZ;
+		process.env.TZ = "America/Los_Angeles";
+		try {
+			const at = (iso: string) => Date.parse(iso);
+			const next = (expr: string, iso: string) =>
+				new Date(nextCronRun(expr, at(iso))).toISOString();
+			expect(next("*/5 * * * *", "2026-11-01T09:31:00Z")).toBe(
+				"2026-11-01T09:35:00.000Z",
+			);
+			expect(next("*/5 * * * *", "2026-11-01T08:56:00Z")).toBe(
+				"2026-11-01T09:00:00.000Z",
+			);
+			// A daily time in the repeated hour runs once.
+			expect(next("30 1 * * *", "2026-11-01T08:00:00Z")).toBe(
+				"2026-11-01T08:30:00.000Z",
+			);
+			expect(next("30 1 * * *", "2026-11-01T08:30:00Z")).toBe(
+				"2026-11-02T09:30:00.000Z",
+			);
+			expect(next("30 9 * * *", "2026-11-01T08:30:00Z")).toBe(
+				"2026-11-01T17:30:00.000Z",
+			);
+			expect(next("30 3 * * *", "2026-03-08T09:00:00Z")).toBe(
+				"2026-03-08T10:30:00.000Z",
+			);
+		} finally {
+			if (tz === undefined) delete process.env.TZ;
+			else process.env.TZ = tz;
+		}
+	});
+
+	test("the cron error names the period that was searched", () => {
+		const after = new Date(2028, 2, 1).getTime();
+		expect(new Date(nextCronRun("0 0 29 2 *", after)).getFullYear()).toBe(2032);
+		expect(() => nextCronRun("0 0 30 2 *", after)).toThrow(/within 4 years/);
+	});
+
+	function slowSchedules() {
+		let now = 1_700_000_000_000;
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const started: string[] = [];
+		let release = () => {};
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		const schedules = new SchedulesService({
+			store,
+			now: () => now,
+			execute: async (s) => {
+				started.push(s.name);
+				if (s.name === "slow") await gate;
+				return { status: "ok" };
+			},
+		});
+		const add = (name: string, intervalSec: number) =>
+			schedules.create({
+				name,
+				kind: "heartbeat",
+				intervalSec,
+				target: "agent:worker",
+				prompt: "Ping",
+			});
+		return {
+			schedules,
+			started,
+			add,
+			release,
+			forward: (ms: number) => {
+				now += ms;
+				return now;
+			},
+		};
+	}
+
+	test("a slow schedule does not delay other schedules or undo a pause", async () => {
+		const { schedules, started, add, release, forward } = slowSchedules();
+		add("slow", 600);
+		const quick = add("quick", 610);
+		const first = schedules.tick(forward(620_000));
+		await pause(5);
+		expect(started).toEqual(["slow", "quick"]);
+		const second = schedules.tick(forward(610_000));
+		await pause(5);
+		expect(started).toEqual(["slow", "quick", "quick"]);
+		schedules.pause(quick.id);
+		release();
+		await Promise.all([first, second]);
+		expect(schedules.get(quick.id)).toMatchObject({
+			status: "paused",
+			nextRunAt: null,
+		});
+	});
+
+	test("a schedule that is due during its own manual run is skipped once", async () => {
+		const { schedules, add, release, forward } = slowSchedules();
+		const slow = add("slow", 600);
+		const manual = schedules.trigger(slow.id);
+		const at = forward(601_000);
+		await schedules.tick(at);
+		await schedules.tick(forward(5000));
+		expect(schedules.runs(slow.id).map((r) => r.status)).toEqual(["skipped"]);
+		expect(schedules.get(slow.id)?.nextRunAt).toBe(at + 600_000);
+		release();
+		await manual;
+	});
+
+	test("a schedule update refuses an empty prompt like a create does", () => {
+		const { schedules, add } = slowSchedules();
+		const s = add("quick", 60);
+		expect(() => schedules.update(s.id, { prompt: "  " })).toThrow(
+			/prompt is required/,
+		);
+		expect(schedules.get(s.id)?.prompt).toBe("Ping");
+		expect(
+			schedules.update(s.id, { prompt: "", target: "workflow:check" }).prompt,
+		).toBe("Execute workflow:check");
+	});
+
+	test("the scheduler reclaims expired lane leases while a schedule still runs", async () => {
+		const rig = createServiceRig({ service: { schedulerIntervalMs: 20 } });
+		cleanups.push(rig.close);
+		const { service, store } = rig;
+		service.schedules.tick = () => new Promise(() => {});
+		service.lanes.create({
+			slug: "lease",
+			title: "Lease",
+			tasks: [{ id: "t1", title: "T1" }],
+		});
+		service.lanes.claim("lease", { id: "operator", name: "op" });
+		service.start();
+		store.run("UPDATE lane_tasks SET lease_until=1 WHERE id='t1'");
+		await until(() => store.getLaneTask("t1")?.status === "pending");
+	});
+
+	test("a lane schedule or an empty claim that reclaims a lease wakes the lane's waiters", async () => {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const { service, store } = rig;
+		const events: string[] = [];
+		service.events.on("lane", (ev) => events.push(`${ev.slug}:${ev.action}`));
+		service.lanes.create({
+			slug: "lease",
+			title: "Lease",
+			tasks: [{ id: "t1", title: "T1", maxAttempts: 1 }],
+		});
+		const expire = () => {
+			service.lanes.claim("lease", { id: "operator", name: "op" });
+			store.run("UPDATE lane_tasks SET lease_until=1 WHERE id='t1'");
+			events.length = 0;
+		};
+		expire();
+		const s = service.schedules.create({
+			name: "sweep",
+			kind: "heartbeat",
+			intervalSec: 60,
+			target: "lane:lease",
+			prompt: "",
+		});
+		await service.schedules.trigger(s.id);
+		expect(store.getLaneTask("t1")?.status).toBe("failed");
+		expect(events).toEqual(["lease:updated"]);
+
+		service.lanes.reopen("t1");
+		expire();
+		expect(
+			service.lanes.claim("lease", { id: "operator", name: "op" }),
+		).toBeNull();
+		expect(events).toEqual(["lease:updated"]);
+	});
+
+	test("a daemon stop ends a running workflow and records it as an error", () =>
+		withTempDir("pulsar-wf-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const store = new Store(":memory:");
+				cleanups.push(() => store.close());
+				const rig = createServiceRig({ store });
+				cleanups.push(rig.close);
+				const { workflows } = rig.service;
+				await workflows.save("hang", "setInterval(() => {}, 1000);");
+				const running = workflows.run("hang");
+				await until(() => store.listWorkflowRuns("hang", 1).length === 1);
+				rig.service.stop();
+				expect(store.listWorkflowRuns("hang", 1)[0]).toMatchObject({
+					status: "error",
+					finishedAt: expect.any(Number),
+					stderr: expect.stringContaining("Pulsar stopped"),
+				});
+				expect((await running).status).toBe("error");
+				await expect(workflows.run("hang")).rejects.toThrow(/stopp/);
+			}),
+		));
+
+	test("a start closes workflow and watcher runs that a crash left open", () => {
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		store.recordWorkflowRun({
+			id: "wf_old",
+			name: "old",
+			args: {},
+			status: "running",
+			exitCode: null,
+			stdout: "",
+			stderr: "",
+			startedAt: 1,
+			finishedAt: null,
+			triggeredBy: null,
+		});
+		const rig = createServiceRig({ store });
+		cleanups.push(rig.close);
+		const watcher = rig.service.watchers.create({
+			name: "W",
+			filter: { event: "room" },
+			target: "agent:worker",
+			prompt: "Look",
+		});
+		store.recordWatcherRun({
+			id: "wrun_old",
+			watcherId: watcher.id,
+			threadKey: "t",
+			eventKey: "e",
+			attempts: 0,
+			status: "ok",
+			detail: null,
+			startedAt: 1,
+			finishedAt: null,
+		});
+		rig.service.start();
+		expect(store.listWorkflowRuns("old", 1)[0]).toMatchObject({
+			status: "error",
+			finishedAt: expect.any(Number),
+		});
+		expect(store.listWatcherRuns(watcher.id)[0]).toMatchObject({
+			status: "failed",
+			finishedAt: expect.any(Number),
+		});
+	});
+
+	test("workflow output keeps a character that arrives in two parts", () =>
+		withTempDir("pulsar-wf-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const store = new Store(":memory:");
+				cleanups.push(() => store.close());
+				const wf = new WorkflowsService({ store });
+				await wf.save(
+					"euro",
+					[
+						'const b = Buffer.from("\u20ac");',
+						"process.stdout.write(b.subarray(0, 1));",
+						"setTimeout(() => process.stdout.write(b.subarray(1)), 200);",
+					].join("\n"),
+				);
+				expect((await wf.run("euro")).stdout).toBe("\u20ac");
+			}),
+		));
 
 	test.skipIf(process.platform === "win32")(
 		"a workflow timeout settles the run and ends a subprocess that holds the pipes",

@@ -134,13 +134,12 @@ export class Deliveries {
 				(p.receipt.attempt ?? 1) === 1
 			)
 				return;
-			const retry = receipt.state === "queued" && p.queuedAction === "retry";
+			if (receipt.state === "queued" && p.queuedAction === "retry") {
+				this.failedRetry(p, agent);
+				return;
+			}
 			this.store.setDelivery(message.id, agent.id, {
-				dueAt: retry
-					? Date.now() + this.backoff(p.receipt.attempt ?? 1)
-					: p.tracked === 2
-						? p.createdAt + this.config.ttlMs
-						: null,
+				dueAt: p.tracked === 2 ? p.createdAt + this.config.ttlMs : null,
 			});
 			return;
 		}
@@ -158,6 +157,40 @@ export class Deliveries {
 				now,
 			),
 		});
+	}
+
+	/** A retry push that fails uses up an attempt, so that retries end. */
+	private failedRetry(p: PendingDelivery, agent: Agent) {
+		const { messageId, detail } = p.receipt;
+		const attempt = (p.receipt.attempt ?? 1) + 1;
+		const max = this.config.maxAttempts;
+		if (attempt <= max) {
+			this.store.setReceipt(
+				{ ...p.receipt, attempt, updatedAt: Date.now() },
+				undefined,
+				"retry",
+			);
+			this.store.setDelivery(messageId, agent.id, {
+				dueAt: Date.now() + this.backoff(attempt),
+			});
+		} else if (p.tracked === 2) {
+			this.finish(
+				messageId,
+				agent,
+				"dead",
+				`gave up after ${max} attempts: ${(detail ?? "push failed").replace(", will retry", "")}`,
+			);
+		} else {
+			this.store.setReceipt({
+				...p.receipt,
+				detail: `push failed after ${max} attempts, waits in the inbox`,
+				updatedAt: Date.now(),
+			});
+			this.store.setDelivery(messageId, agent.id, {
+				dueAt: null,
+				queuedAction: "wait",
+			});
+		}
 	}
 
 	readFromInbox(agent: Agent, messages: Message[]) {
@@ -298,6 +331,25 @@ export class Deliveries {
 		if (this.inFlight.has(key) || this.registry.closed) return;
 		const message = this.store.getMessage(messageId);
 		if (!message) return;
+		const blocked = this.router.inboundBlock(message, agent);
+		if (blocked?.state === "refused") {
+			this.finish(messageId, agent, "refused", blocked.detail);
+			return;
+		}
+		if (blocked) {
+			const p = this.store.pendingDelivery(messageId, agent.id);
+			if (!p) return;
+			const held: Receipt = {
+				...p.receipt,
+				state: "held",
+				via: null,
+				detail: blocked.detail,
+				updatedAt: Date.now(),
+			};
+			this.store.setReceipt(held);
+			this.handedOff(message, agent, held);
+			return;
+		}
 		this.inFlight.add(key);
 		try {
 			const sender = this.registry.senderOf(message);
@@ -495,7 +547,7 @@ export class Deliveries {
 	private finish(
 		messageId: string,
 		agent: Pick<Agent, "id" | "name">,
-		state: "dead" | "expired" | "nacked" | "unknown",
+		state: "dead" | "expired" | "nacked" | "unknown" | "refused",
 		detail: string,
 		result: string | null = null,
 	) {
