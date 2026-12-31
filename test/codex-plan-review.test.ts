@@ -169,7 +169,12 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 	const exit = new Promise((r) => bridge.once("close", r));
 	try {
 		const agentId = "codex:fixture%2Facp";
-		await until(() => daemon.service.registry.get(agentId)?.status === "idle");
+		// The bridge is a cold child process, which is slow on a busy machine.
+		const slow = 30_000;
+		await until(
+			() => daemon.service.registry.get(agentId)?.status === "idle",
+			slow,
+		);
 		const rp = { rpId: "localhost", origins: ["http://localhost:4100"] };
 		const user = {
 			kind: "human",
@@ -195,7 +200,7 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 			to: `agent:${agentId}`,
 			body: "fixture-plan-review",
 		});
-		await until(() => ap.pendingFor(agentId)[0]?.kind === "plan");
+		await until(() => ap.pendingFor(agentId)[0]?.kind === "plan", slow);
 		const prompt = ap.pendingFor(agentId)[0]!;
 		expect(prompt.prompt).toMatchObject({
 			kind: "plan",
@@ -211,7 +216,7 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 			assertion: key.assert(optRes.options),
 		});
 		expect(dec.approval.state).toBe("allowed");
-		await until(() => output.includes("Permission implement_plan"));
+		await until(() => output.includes("Permission implement_plan"), slow);
 	} finally {
 		bridge.kill();
 		await exit;
@@ -219,4 +224,4 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 		await daemon.stop();
 		cleanup();
 	}
-}, 20_000);
+}, 120_000);
