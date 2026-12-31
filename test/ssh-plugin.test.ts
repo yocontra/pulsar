@@ -675,13 +675,16 @@ describe("remote-ops & CompositePool routing", () => {
 
 		write("sub/a b.txt", "1\n");
 		write("sub/é.txt", "1\n");
-		write("old -> name.txt", "a long line so that git sees the rename\n");
+		// Windows does not allow ">" in a file name.
+		const old =
+			process.platform === "win32" ? "old - name.txt" : "old -> name.txt";
+		write(old, "a long line so that git sees the rename\n");
 		git("add", ".");
 		git("commit", "-qm", "one");
 		write("sub/a b.txt", "two\n");
 		write("sub/é.txt", "three\n");
 		git("add", "sub/é.txt");
-		git("mv", "old -> name.txt", "sub/new.txt");
+		git("mv", old, "sub/new.txt");
 		write("sub/untracked.txt", "four\n");
 
 		const status = await gitStatus(runner, host, cwd);
@@ -699,7 +702,7 @@ describe("remote-ops & CompositePool routing", () => {
 		).toEqual(
 			[
 				["sub/a b.txt", undefined, "modified", false, true],
-				["sub/new.txt", "old -> name.txt", "renamed", true, false],
+				["sub/new.txt", old, "renamed", true, false],
 				["sub/untracked.txt", undefined, "untracked", false, true],
 				["sub/é.txt", undefined, "modified", true, false],
 			].sort(),
@@ -1128,7 +1131,7 @@ describe("ssh runner", () => {
 			encoding: "utf8",
 		});
 		expect(r.stderr).toBe("");
-		expect(r.stdout).toMatch(/^controlpath \/tmp\/a b\/[0-9a-f]+$/m);
+		expect(r.stdout).toMatch(/^controlpath [\\/]tmp[\\/]a b[\\/][0-9a-f]+$/m);
 	});
 
 	test("ssh.exe is found on Windows", async () => {

@@ -25,19 +25,31 @@ export function restoreEnv(name: string, value: string | undefined) {
 	else process.env[name] = value;
 }
 
+/**
+ * Windows keeps a folder busy until each child process has closed. The folder
+ * is in the temporary directory, so one that stays busy is not a test failure.
+ */
+function removeTemp(dir: string) {
+	try {
+		rmSync(dir, {
+			recursive: true,
+			force: true,
+			maxRetries: 20,
+			retryDelay: 50,
+		});
+	} catch (e) {
+		const { code } = e as NodeJS.ErrnoException;
+		if (process.platform !== "win32" || code !== "EBUSY") throw e;
+	}
+}
+
 export async function startDaemon(opts: DaemonOptions = {}) {
 	const home = mkdtempSync(join(tmpdir(), "pulsar-test-"));
 	const previous = process.env.PULSAR_HOME;
 	process.env.PULSAR_HOME = home;
 	const cleanup = () => {
 		restoreEnv("PULSAR_HOME", previous);
-		// Windows keeps the folder busy until each child process has closed.
-		rmSync(home, {
-			recursive: true,
-			force: true,
-			maxRetries: 20,
-			retryDelay: 50,
-		});
+		removeTemp(home);
 	};
 	try {
 		const daemon = new Daemon({
@@ -208,7 +220,7 @@ export async function withTempDir<T>(
 	try {
 		return await fn(dir);
 	} finally {
-		rmSync(dir, { recursive: true, force: true });
+		removeTemp(dir);
 	}
 }
 
