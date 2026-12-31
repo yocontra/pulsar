@@ -106,9 +106,7 @@ describe("Room optimistic concurrency, idempotency, blocks, provenance, and inbo
 			cwd: process.cwd(),
 		});
 
-		// Set directly on the live Agent until registry.setIdentity allowlists "replies".
-		const bobLive = service.registry.find(bob.agent.id)!;
-		bobLive.inbound = "replies";
+		await service.handle(bob.caller, "set_identity", { inbound: "replies" });
 
 		// Unsolicited message from alice -> held
 		const unsolicited = (await service.handle(alice.caller, "send", {
