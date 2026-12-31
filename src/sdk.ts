@@ -110,6 +110,19 @@ export interface GuardrailRuleInput {
 	reason?: string | null;
 }
 
+const RESUME_MIN_MS = 250;
+const RESUME_MAX_MS = 10_000;
+
+const SOCKET_EVENTS = [
+	"message",
+	"agent",
+	"attention",
+	"room",
+	"lane",
+	"hitl",
+	"guardrails",
+];
+
 export class PulsarSdkHttpError extends Error {
 	readonly status: number;
 	readonly code: string;
@@ -135,6 +148,16 @@ export class PulsarClient {
 	private readonly autoStart: boolean;
 	private readonly fetchFn: typeof globalThis.fetch;
 	private daemon: DaemonClient | null = null;
+	private connecting: Promise<void> | null = null;
+	/** A reconnect for the subscriptions. It never starts a daemon. */
+	private resuming: Promise<void> | null = null;
+	private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+	private resumeDelay = RESUME_MIN_MS;
+	private readonly subscribers = new Set<
+		(event: { event: string; data: unknown }) => void
+	>();
+	private tailing: { client: DaemonClient; ready: Promise<unknown> } | null =
+		null;
 	private readonly sseControllers = new Set<AbortController>();
 	private closed = false;
 
@@ -152,10 +175,63 @@ export class PulsarClient {
 		if (this.mode === "http") return this;
 		if (this.daemon?.connected) return this;
 		this.closed = false;
-		const client = new DaemonClient();
-		await client.connect(this.autoStart, this.socketPath);
-		this.daemon = client;
+		await this.resuming?.catch(() => {});
+		if (this.daemon?.connected) return this;
+		this.connecting ??= this.open(this.autoStart).finally(() => {
+			this.connecting = null;
+		});
+		await this.connecting;
 		return this;
+	}
+
+	private async open(autoStart: boolean): Promise<void> {
+		const client = new DaemonClient();
+		try {
+			await client.connect(autoStart, this.socketPath);
+			if (this.closed) throw new Error("This Pulsar client was closed.");
+			if (this.subscribers.size) await this.tail(client);
+			if (this.closed) throw new Error("This Pulsar client was closed.");
+		} catch (e) {
+			client.close();
+			throw e;
+		}
+		this.daemon = client;
+		this.resumeDelay = RESUME_MIN_MS;
+	}
+
+	/** Sends the events of one connection to every subscriber. */
+	private async tail(client: DaemonClient): Promise<void> {
+		if (this.tailing?.client !== client) {
+			for (const event of SOCKET_EVENTS)
+				client.on(event, (data) => {
+					for (const fn of [...this.subscribers]) fn({ event, data });
+				});
+			client.onClose(() => {
+				if (this.tailing?.client === client) this.tailing = null;
+				this.resume();
+			});
+			this.tailing = { client, ready: client.call("tail", {}) };
+		}
+		await this.tailing.ready;
+	}
+
+	private resume(): void {
+		if (this.closed || !this.subscribers.size || this.resumeTimer) return;
+		this.resumeTimer = setTimeout(() => {
+			this.resumeTimer = null;
+			if (this.closed || !this.subscribers.size) return;
+			if (this.daemon?.connected || this.connecting) return;
+			this.resuming = this.open(false).finally(() => {
+				this.resuming = null;
+			});
+			this.resuming.catch(() => this.resume());
+		}, this.resumeDelay);
+		this.resumeDelay = Math.min(this.resumeDelay * 2, RESUME_MAX_MS);
+	}
+
+	private stopResume(): void {
+		if (this.resumeTimer) clearTimeout(this.resumeTimer);
+		this.resumeTimer = null;
 	}
 
 	/** Close the active socket connection and any open SSE streams. */
@@ -163,6 +239,8 @@ export class PulsarClient {
 		this.closed = true;
 		for (const ac of this.sseControllers) ac.abort();
 		this.sseControllers.clear();
+		this.subscribers.clear();
+		this.stopResume();
 		this.daemon?.close();
 		this.daemon = null;
 	}
@@ -335,7 +413,13 @@ export class PulsarClient {
 		kind?: RoomKind;
 		members?: string[];
 	}): Promise<RoomDetail> {
-		return this.dual<RoomDetail>("/rooms", "rooms.create", input, input);
+		const { room } = await this.dual<{ room: RoomSummary }>(
+			"/rooms",
+			"rooms.create",
+			input,
+			input,
+		);
+		return { ...(await this.getRoom(room.slug, { markRead: false })), room };
 	}
 
 	async postRoom(
@@ -347,12 +431,24 @@ export class PulsarClient {
 			replyTo?: string | null;
 		},
 	): Promise<{ room: RoomSummary; message: RoomMessageInfo }> {
-		return this.dual<{ room: RoomSummary; message: RoomMessageInfo }>(
+		const posted = await this.dual<{
+			message: Message;
+			roomMessage: RoomMessageInfo;
+		}>(
 			`/rooms/${encodeURIComponent(slug)}/messages`,
 			"rooms.post",
 			{ slug, ...input },
 			input,
 		);
+		const { room } = await this.getRoom(posted.roomMessage.roomSlug, {
+			limit: 1,
+			markRead: false,
+		});
+		return {
+			...posted,
+			message: { ...posted.roomMessage, ...posted.message },
+			room,
+		};
 	}
 
 	async listLanes(includeArchived = false): Promise<{ items: LaneSummary[] }> {
@@ -407,7 +503,7 @@ export class PulsarClient {
 		limit?: number;
 	}): Promise<{ items: HitlRequestInfo[] }> {
 		return this.dual<{ items: HitlRequestInfo[] }>(
-			`/hitl${this.qs({ status: opts?.status, agentId: opts?.agentId })}`,
+			`/hitl${this.qs({ status: opts?.status, agentId: opts?.agentId, limit: opts?.limit })}`,
 			"hitl.list",
 			opts ?? {},
 		);
@@ -416,15 +512,22 @@ export class PulsarClient {
 	async getHitl(id: string): Promise<{ request: HitlRequestInfo }> {
 		return this.dual<{ request: HitlRequestInfo }>(
 			async () => {
-				const list = await this.listHitl();
-				const hit = list.items.find((r) => r.id === id);
-				if (!hit)
+				try {
+					return await this.http<{ request: HitlRequestInfo }>(
+						`/hitl/${encodeURIComponent(id)}`,
+					);
+				} catch (e) {
+					if (!(e instanceof PulsarSdkHttpError) || e.status !== 404) throw e;
+					// An older daemon has no route for one request.
+					const { items } = await this.listHitl({ limit: 500 });
+					const request = items.find((r) => r.id === id);
+					if (request) return { request };
 					throw new PulsarSdkHttpError(
 						404,
 						"not_found",
 						`No HITL request ${id}.`,
 					);
-				return { request: hit };
+				}
 			},
 			"hitl.get",
 			{ id },
@@ -519,7 +622,9 @@ export class PulsarClient {
 
 	/**
 	 * Subscribe to live events: SSE (`/api/v1/events`) in HTTP mode,
-	 * or pushed daemon socket frames in RPC mode.
+	 * or pushed daemon socket frames in RPC mode. The socket sends `message` and
+	 * `agent` events only; use HTTP mode for room, lane, HITL and guardrail events.
+	 * A socket subscription reconnects by itself after the daemon restarts.
 	 */
 	async subscribe(
 		onEvent: (event: { event: string; data: unknown; id?: string }) => void,
@@ -597,39 +702,24 @@ export class PulsarClient {
 			};
 		}
 
-		const client = await this.rpc();
-		let active = true;
-		const disposers: Array<() => void> = [];
-		const events = [
-			"message",
-			"agent",
-			"attention",
-			"room",
-			"lane",
-			"hitl",
-			"guardrails",
-		];
+		const subscriber = (event: { event: string; data: unknown }) =>
+			onEvent(event);
 		const cleanup = () => {
-			if (!active) return;
-			active = false;
-			for (const off of disposers.splice(0)) off();
+			this.subscribers.delete(subscriber);
+			opts?.signal?.removeEventListener("abort", cleanup);
+			if (!this.subscribers.size) this.stopResume();
 		};
-		for (const event of events) {
-			const fn = (data: unknown) => {
-				if (active && !this.closed) onEvent({ event, data });
-			};
-			client.on(event, fn);
-			disposers.push(() => client.off(event, fn));
+		if (opts?.signal?.aborted) return cleanup;
+		opts?.signal?.addEventListener("abort", cleanup, { once: true });
+		try {
+			const client = await this.rpc();
+			this.subscribers.add(subscriber);
+			await this.tail(client);
+		} catch (e) {
+			cleanup();
+			throw e;
 		}
-		if (opts?.signal) {
-			if (opts.signal.aborted) {
-				cleanup();
-				return cleanup;
-			}
-			opts.signal.addEventListener("abort", cleanup, { once: true });
-			disposers.push(() => opts.signal?.removeEventListener("abort", cleanup));
-		}
-		await client.call("tail", {}).catch(() => {});
+		if (opts?.signal?.aborted) cleanup();
 		return cleanup;
 	}
 }

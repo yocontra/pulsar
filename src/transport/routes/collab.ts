@@ -183,7 +183,15 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 			items: service.hitl.list({
 				status,
 				agentId: c.req.query("agentId") || undefined,
+				limit: Math.trunc(Number(c.req.query("limit"))) || undefined,
 			}),
+		};
+	});
+	getAuthed("/hitl/:id", "hitl.get", (c) => {
+		const id = c.req.param("id") ?? "";
+		return {
+			request:
+				service.hitl.get(id) ?? fail("not_found", `No HITL request ${id}.`),
 		};
 	});
 	api.get("/hitl/:id/visual", (c) => {
