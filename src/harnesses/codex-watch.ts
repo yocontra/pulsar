@@ -596,7 +596,6 @@ export class CodexWatch {
 	}
 
 	close() {
-		if (this.link.at === "dialing") return;
 		this.sock?.destroy();
 		this.lost();
 	}
