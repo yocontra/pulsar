@@ -15,6 +15,15 @@ import { apiErrorText, Select } from "../../ds/index.ts";
 import { Btn } from "../../ds/ui/kit.tsx";
 import { hello } from "../../lib/store.ts";
 import { rememberHostedRequest } from "./HostedReceipts.tsx";
+import {
+	type HostedActionEvent,
+	type HostedActionState,
+	isBusy,
+	isCheck,
+	nextHostedAction,
+	settled,
+	submissionOf,
+} from "./hosted-action-state.ts";
 import { providers, taskUrl } from "./providers.ts";
 
 export const NOTE_CLS =
@@ -69,27 +78,28 @@ export function HostedAction({
 	unavailable?: string;
 }) {
 	const machineField = useId();
-	const [busy, setBusy] = useState(false);
+	const [action, setAction] = useState<HostedActionState>({ kind: "draft" });
+	const dispatch = (event: HostedActionEvent) =>
+		setAction((state) => nextHostedAction(state, event) ?? state);
 	const [open, setOpen] = useState(false);
 	const [selected, setSelected] = useState(
 		machines.length === 1 ? (machines[0]?.machineId ?? "") : "",
 	);
-	const [submission, setSubmission] = useState<{
-		machine: string;
-		params: HostedWrite;
-	} | null>(null);
-	const [receipt, setReceipt] = useState<HostedWriteReceipt | null>(null);
 	const [error, setError] = useState("");
-	const receiptUrl =
-		receipt?.state === "accepted" ? taskUrl(receipt.url, provider) : undefined;
-	const checking = !!submission && receipt?.state !== "not-found";
+	const busy = isBusy(action);
+	const checking = isCheck(action);
+	const submission = submissionOf(action);
+	const shown = settled(action);
+	const accepted = shown.kind === "accepted" ? shown.receipt : undefined;
+	const rejected = shown.kind === "draft" ? shown.rejected : undefined;
+	const receiptUrl = accepted && taskUrl(accepted.url, provider);
 	const canSubmit = machines.length > 0;
-	if (!canSubmit && !submission && !receipt && !open)
+	if (!canSubmit && shown.kind === "draft" && !rejected && !open)
 		return unavailable ? <HostedNote>{unavailable}</HostedNote> : null;
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (busy || receipt?.state === "accepted") return;
+		if (busy || accepted) return;
 		const form = event.currentTarget;
 		const fields = new FormData(form);
 		const ref = String(fields.get("ref") ?? "").trim();
@@ -142,7 +152,7 @@ export function HostedAction({
 			taskId: id,
 		};
 		let posted = false;
-		setBusy(true);
+		dispatch({ type: "submit" });
 		setError("");
 		try {
 			const result = await api.actPost<HostedWriteReceipt>(
@@ -155,34 +165,28 @@ export function HostedAction({
 					beforeSend: () => {
 						posted = true;
 						if (!checking) {
-							setSubmission({ machine, params });
-							setReceipt(null);
+							dispatch({ type: "posted", submission: { machine, params } });
 							rememberHostedRequest(source, { state: "unknown" });
 						}
 					},
 				},
 			);
-			setReceipt(result);
+			dispatch({ type: "receipt", receipt: result });
 			rememberHostedRequest(source, result);
-			if (result.state === "rejected") {
-				setSubmission(null);
-				onRejected?.();
-			}
+			if (result.state === "rejected") onRejected?.();
 			if (result.state === "accepted") {
 				form.reset();
-				setSubmission(null);
 				onAccepted();
 			}
 		} catch (e) {
-			if (
+			const refused =
 				!checking &&
 				posted &&
 				e instanceof ApiError &&
-				e.code === "bad_request"
-			) {
-				setSubmission(null);
+				e.code === "bad_request";
+			dispatch({ type: refused ? "refused" : "failed" });
+			if (refused)
 				rememberHostedRequest(source, { state: "rejected", status: e.status });
-			}
 			if (
 				e instanceof ProveCancelled ||
 				(!posted && e instanceof Error && e.name === "NotAllowedError")
@@ -191,8 +195,6 @@ export function HostedAction({
 			setError(
 				apiErrorText(e, checking ? "check the task status" : "start the task"),
 			);
-		} finally {
-			setBusy(false);
 		}
 	}
 
@@ -224,9 +226,7 @@ export function HostedAction({
 			>
 				<fieldset
 					className="grid gap-(--ds-space-2) min-w-0 m-0 p-0 border-0"
-					disabled={
-						busy || !!submission || !canSubmit || receipt?.state === "accepted"
-					}
+					disabled={action.kind !== "draft" || !canSubmit}
 				>
 					<label className={FIELD_CLS} htmlFor={machineField}>
 						Run from machine
@@ -302,21 +302,19 @@ export function HostedAction({
 					</p>
 				)}
 				{error && <HostedNote tone="issue">{error}</HostedNote>}
-				{receipt?.state === "not-found" && (
+				{shown.kind === "missing" && (
 					<HostedNote>
 						The machine has no record of this request. You can send it again
 						from the same machine.
 					</HostedNote>
 				)}
-				{receipt?.state === "unknown" && (
+				{shown.kind === "unknown" && shown.answered && (
 					<HostedNote tone="issue">
 						Check whether the provider accepted this request before starting
 						another run.
 					</HostedNote>
 				)}
-				{receipt?.state === "accepted" && (
-					<HostedNote tone="ready">Task accepted.</HostedNote>
-				)}
+				{accepted && <HostedNote tone="ready">Task accepted.</HostedNote>}
 				{receiptUrl && (
 					<OpenTaskLink
 						href={receiptUrl}
@@ -324,14 +322,14 @@ export function HostedAction({
 						cls="ds-btn justify-self-start"
 					/>
 				)}
-				{receipt?.state === "rejected" && (
+				{rejected && (
 					<p role="status">
-						{id && receipt.status === 409
+						{id && rejected.status === 409
 							? "Your prompt is saved until the provider can start another run."
 							: "The provider rejected this request. Check the fields, then try again."}
 					</p>
 				)}
-				{receipt?.state !== "accepted" && (
+				{!accepted && (
 					<button
 						type="submit"
 						className="ds-btn is-primary justify-self-start"
@@ -356,8 +354,11 @@ export function HostedAction({
 										: "Start task"}
 					</button>
 				)}
-				{receipt?.state === "accepted" && (
-					<Btn cls="ds-btn justify-self-start" onClick={() => setReceipt(null)}>
+				{accepted && (
+					<Btn
+						cls="ds-btn justify-self-start"
+						onClick={() => dispatch({ type: "again" })}
+					>
 						{id ? "Send another follow-up" : "Start another task"}
 					</Btn>
 				)}
