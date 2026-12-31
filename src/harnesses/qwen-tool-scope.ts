@@ -176,16 +176,12 @@ export class QwenToolScopes {
 			if (ack?.cancelled === false) return "not-running";
 			if (ack?.cancelled !== true || ack.status !== "cancelled")
 				return "pending";
-			this.children?.update(
-				entry.parent,
-				{
-					sessionUpdate: "subagent_update",
-					sessionId: actor,
-					capabilities: {},
-					state: { state: "idle", stopReason: "cancelled" },
-				},
-				() => {},
-			);
+			this.children?.update(entry.parent, {
+				sessionUpdate: "subagent_update",
+				sessionId: actor,
+				capabilities: {},
+				state: { state: "idle", stopReason: "cancelled" },
+			});
 			return "interrupted";
 		} catch {
 			return "pending";
@@ -255,17 +251,13 @@ export class QwenToolScopes {
 				return {};
 			this.starts.delete(call);
 			if (this.actors.size >= MAX && !this.actors.has(actor)) return {};
-			this.children.update(
-				birth.parent,
-				{
-					sessionUpdate: "subagent_update",
-					sessionId: actor,
-					title: birth.name || type,
-					state: { state: "running" },
-					...(birth.background && { capabilities: { cancel: {} } }),
-				},
-				() => {},
-			);
+			this.children.update(birth.parent, {
+				sessionUpdate: "subagent_update",
+				sessionId: actor,
+				title: birth.name || type,
+				state: { state: "running" },
+				...(birth.background && { capabilities: { cancel: {} } }),
+			});
 			if (this.children.ownedBy(actor, birth.parent)) {
 				this.actors.set(actor, {
 					parent: birth.parent,
@@ -293,15 +285,11 @@ export class QwenToolScopes {
 					"assistant",
 					frame.last_assistant_message.slice(0, 64_000),
 				);
-			this.children.update(
-				child.parent,
-				{
-					sessionUpdate: "subagent_update",
-					sessionId: actor,
-					state: { state: "idle" },
-				},
-				() => {},
-			);
+			this.children.update(child.parent, {
+				sessionUpdate: "subagent_update",
+				sessionId: actor,
+				state: { state: "idle" },
+			});
 			return {};
 		}
 		if (event !== "PreToolUse") return {};

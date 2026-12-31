@@ -1917,15 +1917,11 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 				const p = path[i - 1]!;
 				const id = path[i]!;
 				if (!this.children.announced(id))
-					this.children.update(
-						p,
-						{
-							sessionUpdate: "subagent_update",
-							sessionId: id,
-							title: "Kilo task",
-						},
-						() => {},
-					);
+					this.children.update(p, {
+						sessionUpdate: "subagent_update",
+						sessionId: id,
+						title: "Kilo task",
+					});
 				if (!this.children.ownedBy(id, p)) return fail;
 			}
 			if (path.length > 1) await this.children.flush();

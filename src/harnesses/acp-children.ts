@@ -239,7 +239,7 @@ export class AcpChildren {
 	update(
 		session: string,
 		update: SessionUpdate,
-		recordRoot: (event: ChildEvent) => void,
+		recordRoot: (event: ChildEvent) => void = () => {},
 		native?: { at?: number; include?: (id: string) => boolean },
 	): boolean {
 		const child = this.children.get(session);
