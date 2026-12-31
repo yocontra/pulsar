@@ -421,6 +421,8 @@ export function ToolCard({
 
 	return (
 		<Collapsible.Root
+			// Radix reads defaultOpen only at mount, and the detail level changes it.
+			key={String(!!defaultOpen)}
 			className={`ev tool ds-tool k-${kind} is-${state}${isError ? " is-error" : ""}${custom?.className ? ` ${custom.className}` : ""}`}
 			data-tool={name}
 			defaultOpen={defaultOpen}
