@@ -110,6 +110,7 @@ class PooledCodexClient {
 	>();
 	private idleTimer: NodeJS.Timeout | null = null;
 	private closedError: Error | null = null;
+	private retired = false;
 	readonly ready: Promise<void>;
 	private onUpgrade: (() => void) | null = null;
 	private onRefused: ((e: Error) => void) | null = null;
@@ -217,7 +218,16 @@ class PooledCodexClient {
 		this.sock.destroy();
 	}
 
+	/** A call got no answer, so new calls use a new connection. Calls that are
+	 * already here can still get their answers. */
+	private retire() {
+		if (pool.get(this.key) === this) pool.delete(this.key);
+		this.retired = true;
+		this.updateIdle();
+	}
+
 	private updateIdle() {
+		if (this.retired && !this.pending.size) return this.close();
 		if (this.pending.size > 0 || this.isClosed) {
 			if (this.idleTimer) {
 				clearTimeout(this.idleTimer);
@@ -250,9 +260,8 @@ class PooledCodexClient {
 		return new Promise<unknown>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
-				const err = new Error("codex app-server timed out");
-				this.fail(err);
-				reject(err);
+				reject(new Error("codex app-server timed out"));
+				this.retire();
 			}, timeoutMs);
 			this.pending.set(id, {
 				resolve: (v) => {
