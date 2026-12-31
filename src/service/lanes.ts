@@ -256,6 +256,11 @@ export class LanesService {
 		return req.id;
 	}
 
+	private closeTaskHitl(task: LaneTaskInfo) {
+		if (task.hitlId && this.opts.hitl?.get(task.hitlId)?.status === "pending")
+			this.opts.hitl.resolve(task.hitlId, "dismissed", null);
+	}
+
 	private linkTaskThreads(
 		roomSlug: string | null | undefined,
 		taskIds: string[],
@@ -807,6 +812,7 @@ export class LanesService {
 			fail("conflict", `Task ${taskId} is ${existing.status}, not blocked.`);
 		const updated = this.store.unblockLaneTask(taskId, this.now());
 		if (!updated) fail("conflict", `Could not unblock ${taskId}.`);
+		this.closeTaskHitl(updated);
 		this.emitTask(updated);
 		return updated;
 	}
@@ -857,6 +863,7 @@ export class LanesService {
 	requeue(taskId: string): LaneTaskInfo {
 		const updated = this.store.requeueLaneTask(taskId, this.now());
 		if (!updated) fail("not_found", `No task ${taskId}.`);
+		this.closeTaskHitl(updated);
 		this.emitTask(updated);
 		return updated;
 	}
@@ -867,6 +874,7 @@ export class LanesService {
 		const updated = this.store.cancelLaneTask(taskId, this.now());
 		if (!updated)
 			fail("conflict", `Task ${taskId} is already ${existing.status}.`);
+		this.closeTaskHitl(updated);
 		this.emitTask(updated);
 		return updated;
 	}

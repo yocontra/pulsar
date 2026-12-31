@@ -224,6 +224,15 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(service.store.getLaneTask("t1")?.status).toBe("pending");
 	});
 
+	test("unblocking, requeuing or cancelling a task closes its open card", () => {
+		const { service, block } = blockedCard();
+		for (const act of ["unblock", "requeue", "cancel"] as const) {
+			const id = block();
+			service.lanes[act]("t1");
+			expect(service.hitl.get(id)?.status).toBe("dismissed");
+		}
+	});
+
 	test("labels and from trust filter on claim", () => {
 		const store = new Store(":memory:");
 		cleanups.push(() => store.close());
