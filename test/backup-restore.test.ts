@@ -16,7 +16,7 @@ import {
 	isExcludedBackupName,
 	restoreState,
 } from "../src/cli/backup.ts";
-import { socketPathFor } from "../src/paths.ts";
+import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import {
 	spawnDetachedRestart,
 	validateRestartTarget,
@@ -228,7 +228,10 @@ test("a lock file of a dead daemon does not block a restore", async () => {
 	await backupState(target, { stateDir: state });
 	const restored = makeTmp("pulsar-restore-");
 	const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-	writeFileSync(`${socketPathFor(restored)}.lock`, String(dead));
+	writeFileSync(
+		`${socketFileBase(socketPathFor(restored))}.lock`,
+		String(dead),
+	);
 	expect((await restoreState(target, { stateDir: restored })).warnings).toEqual(
 		[],
 	);

@@ -537,6 +537,11 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		});
 		expect(code).toBe(1);
 		expect(fails).toHaveLength(1);
+		// On Windows cmd.exe starts, and prints itself that it found no command.
+		if (process.platform === "win32") {
+			expect(fails).toEqual(["exit 1"]);
+			return;
+		}
 		expect(String(fails[0])).toContain(
 			"could not start pulsar-no-such-command",
 		);
