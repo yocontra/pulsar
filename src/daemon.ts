@@ -318,6 +318,7 @@ export class Daemon {
 	idleTooLong(now = Date.now()) {
 		if (this.plugins.hasKeepAlive()) return false;
 		if (this.remote.mode !== "off") return false;
+		if (this.remoteMcpServer) return false;
 		if ((this.httpHost?.activeStreamCount ?? 0) > 0) return false;
 		return this.service.idleTooLong(now);
 	}
