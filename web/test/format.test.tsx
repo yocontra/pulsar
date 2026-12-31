@@ -40,10 +40,15 @@ describe("code formatting & blocks", () => {
 		const long = (s: string) => `${s} ${"x".repeat(60)}`;
 		const atWidth = "echo x && echo ".padEnd(80, "x");
 		expect(splitChain(`${atWidth}x`)).toContain("&&\n");
+		expect(splitChain(long('V="$(git describe)" && echo "$V"'))).toContain(
+			"&&\n",
+		);
 		for (const u of [
 			atWidth,
 			long("echo 'a && b; c'"),
 			long('echo "a && $(b; c)"'),
+			'git commit -m "$(printf "%s" "fix the parser; keep the old flag && update every page")" --no-edit',
+			'git commit -m "`printf "%s" "fix the parser; keep the old flag && update every page"`" --no-edit',
 			long("(cd a && make) | tee log"),
 			long("cat <<EOF && ls"),
 			long("case $x in a) ls;; esac"),
