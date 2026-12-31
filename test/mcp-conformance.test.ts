@@ -125,6 +125,8 @@ interface Step {
 	expect: unknown[];
 	orderOnly?: boolean;
 	ms?: number;
+	/** Ends the step at the answer to a call with this id, sent after the lines. */
+	fence?: number;
 }
 let nextId = 1;
 const s = (
@@ -284,7 +286,7 @@ function script(selfId: string): Step[] {
 				note("notifications/whatever", {}),
 			],
 			expect: [],
-			ms: 1500,
+			fence: 9010,
 		},
 		{
 			name: "out of order",
@@ -295,12 +297,12 @@ function script(selfId: string): Step[] {
 		{
 			name: "cancelled requests get no response",
 			lines: [
-				call(9200, "wait", { timeout_seconds: 2 }),
+				call(9200, "wait", { timeout_seconds: 1 }),
 				note("notifications/cancelled", { requestId: 9200, reason: "test" }),
 				note("notifications/cancelled", { requestId: 424242 }),
 			],
 			expect: [],
-			ms: 4000,
+			ms: 2000,
 		},
 		s("large request (1 MB)", (id) =>
 			call(id, "send", { to: selfId, body: "y".repeat(1024 * 1024) }),
@@ -311,7 +313,7 @@ function script(selfId: string): Step[] {
 				call(9300, "set_identity", { pad: "z".repeat(11 * 1024 * 1024) }),
 			],
 			expect: [],
-			ms: 3000,
+			fence: 9310,
 		},
 		s("ping after the long line", (id) => req(id, "ping")),
 	];
@@ -369,8 +371,13 @@ async function runScript(): Promise<Record<string, unknown>> {
 			if (step.name === "line over 10 MB") await notifications();
 			const from = raw.seen.length;
 			for (const line of step.lines) raw.write(line);
-			await raw.waitFor(step.expect, step.ms);
-			const got = raw.seen.slice(from).filter((m) => m.id !== undefined);
+			if (step.fence) {
+				raw.write(call(step.fence, "set_identity", {}));
+				await raw.waitFor([step.fence]);
+			} else await raw.waitFor(step.expect, step.ms);
+			const got = raw.seen
+				.slice(from)
+				.filter((m) => m.id !== undefined && m.id !== step.fence);
 			out[step.name] = step.orderOnly
 				? got.map((m) => m.id)
 				: normalize(got, selfId);
