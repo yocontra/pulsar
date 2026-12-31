@@ -520,4 +520,28 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		).rejects.toThrow("claim_lost");
 		expect(reconnects).toBe(0);
 	});
+
+	test("runLaneRun says why the command did not start", async () => {
+		const fails: unknown[] = [];
+		const lines: string[] = [];
+		const code = await runLaneRun(["build", "--", "pulsar-no-such-command"], {
+			client: {
+				call: async (method, params = {}) => {
+					if (method === "lanes.fail") fails.push(params.error);
+					return {
+						task: { id: "t_1", laneSlug: "build" },
+					} as never;
+				},
+			},
+			stderr: (line) => lines.push(line),
+		});
+		expect(code).toBe(1);
+		expect(fails).toHaveLength(1);
+		expect(String(fails[0])).toContain(
+			"could not start pulsar-no-such-command",
+		);
+		expect(lines.join("\n")).toContain(
+			"could not start pulsar-no-such-command",
+		);
+	});
 });

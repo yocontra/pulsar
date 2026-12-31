@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { LaneTaskInfo } from "../http/wire.ts";
+import { killTree } from "../win-command.ts";
+import { platformCommand } from "../win-command-sync.ts";
 import { operatorClient } from "./shared.ts";
 
 export interface LaneRunClient {
@@ -134,6 +136,26 @@ const isDisconnected = (err: unknown): boolean =>
 		err.message,
 	);
 
+// npm and other .cmd shims need a shell on Windows, and stop only as a tree.
+const spawnCommand: NonNullable<LaneRunContext["spawn"]> = (
+	cmd,
+	args,
+	opts,
+) => {
+	const run = platformCommand(cmd, args, { env: opts.env });
+	const child = spawn(run.cmd, run.args, {
+		...opts,
+		...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
+	});
+	if (process.platform === "win32")
+		child.kill = (signal) => {
+			if (child.pid === undefined) return false;
+			killTree(child.pid, (signal ?? "SIGTERM") as NodeJS.Signals);
+			return true;
+		};
+	return child;
+};
+
 const FINAL_RETRY_MS = 60_000;
 const RELEASE_RETRY_MS = 5_000;
 
@@ -189,8 +211,7 @@ export async function runLaneRun(
 			}
 		}
 	};
-	const spawnFn =
-		ctx.spawn ?? ((cmd, cmdArgs, opts) => spawn(cmd, cmdArgs, opts));
+	const spawnFn = ctx.spawn ?? spawnCommand;
 	const stdout = ctx.stdout ?? ((line: string) => console.log(line));
 	const stderr =
 		ctx.stderr ?? ((line: string) => process.stderr.write(`${line}\n`));
@@ -307,9 +328,16 @@ export async function runLaneRun(
 		const exit = await new Promise<{
 			code: number | null;
 			signal: NodeJS.Signals | null;
+			error?: string;
 		}>((resolve) => {
 			child.once("exit", (code, signal) => resolve({ code, signal }));
-			child.once("error", () => resolve({ code: 1, signal: null }));
+			child.once("error", (err) =>
+				resolve({
+					code: 1,
+					signal: null,
+					error: `could not start ${parsed.cmd}: ${err.message}`,
+				}),
+			);
 		});
 
 		finished = true;
@@ -317,6 +345,7 @@ export async function runLaneRun(
 		offInt();
 		offTerm();
 
+		if (exit.error) stderr(`pulsar: ${exit.error}`);
 		if (claimLost) return 1;
 		if (interruptedSignal) {
 			await releaseOnce();
@@ -338,7 +367,7 @@ export async function runLaneRun(
 			"lanes.fail",
 			{
 				taskId: task.id,
-				error: `exit ${exit.code ?? exit.signal ?? "unknown"}`,
+				error: exit.error ?? `exit ${exit.code ?? exit.signal ?? "unknown"}`,
 				...auth,
 			},
 			FINAL_RETRY_MS,
