@@ -16,6 +16,7 @@ import { fail, failActionable } from "../rpc.ts";
 import type { StoredRoom } from "../store.ts";
 import type { Agent, Message, Priority, Receipt } from "../types.ts";
 import { LIMITS } from "./limits.ts";
+import type { BeforeSendContext, BeforeSendResult } from "./mailbox.ts";
 import {
 	type BusDeps,
 	defined,
@@ -454,22 +455,9 @@ export class RoomService {
 		return [...matched.values()];
 	}
 
-	private beforeSendHook?: (ctx: {
-		kind: "send" | "reply" | "operator" | "room";
-		fromId: string;
-		fromName: string;
-		to: string;
-		body: string;
-		priority: Priority;
-		replyTo: string | null;
-		roomSlug?: string;
-		source?: string;
-		labels?: Readonly<Record<string, string>>;
-	}) => Promise<{
-		body: string;
-		priority: Priority;
-		labels?: Record<string, string>;
-	}>;
+	private beforeSendHook?: (
+		ctx: BeforeSendContext,
+	) => Promise<BeforeSendResult>;
 
 	setBeforeSendRunner(fn: NonNullable<RoomService["beforeSendHook"]>): void {
 		this.beforeSendHook = fn;
