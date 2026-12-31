@@ -178,15 +178,20 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 		});
 		if (!add.ok)
 			return failed(facts, "git add (a large untracked folder can time out)");
-		const names =
-			out(
-				await runGit(
-					root,
-					["diff", "--cached", "--name-only", "-z", head ?? EMPTY_TREE],
-					{ ...read, env },
-				),
-			) ?? "";
-		const paths = names.split("\0").filter(Boolean);
+		const names = await runGit(
+			root,
+			[
+				"diff",
+				"--cached",
+				"--name-only",
+				"-z",
+				"--no-renames",
+				head ?? EMPTY_TREE,
+			],
+			{ ...read, env },
+		);
+		if (!names.ok) return failed(facts, "listing the uncommitted paths");
+		const paths = names.stdout.split("\0").filter(Boolean);
 		const secret = paths.filter(looksSecret);
 		if (secret.length) {
 			const reset = await runGit(
