@@ -9,7 +9,6 @@ import type {
 	AttentionItem,
 	Feature,
 	Hello,
-	ServerEvents,
 	Subscription,
 	TreeNode,
 } from "../api/types.ts";
@@ -104,9 +103,7 @@ export const attention = signal<AttentionItem[]>([]);
 export const securityVersion = signal(0);
 export const roomsVersion = signal(0);
 export const flightDeckVersion = signal(0);
-export const lastRoomEvent = signal<ServerEvents["room"] | null>(null);
-export function bumpRoomEvent(ev: ServerEvents["room"]) {
-	lastRoomEvent.value = ev;
+export function bumpRoomEvent() {
 	roomsVersion.value++;
 }
 
@@ -223,10 +220,6 @@ export function noteInteraction() {
 	lastInteraction = Date.now();
 }
 
-export function loadTop(_opts: { silent?: boolean } = {}) {
-	withData((b) => b.refetchTop());
-}
-
 export function expansionPending() {
 	return !expansionRemembered && !filter.peek();
 }
@@ -287,7 +280,7 @@ setInterval(() => {
 	)
 		return;
 	if (branches.get("")?.loading) return;
-	loadTop({ silent: true });
+	withData((b) => b.refetchTop());
 }, 15000);
 
 export function handleError(err: unknown, soft = false) {
