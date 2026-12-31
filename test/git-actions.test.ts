@@ -389,6 +389,59 @@ describe("merge", () => {
 			g(d2, "status", "--porcelain"),
 		]).toEqual(["feat", ""]);
 	});
+
+	test("a retry after a failed cleanup does not merge a merged PR again", async () => {
+		const d = project().d,
+			wt = join(tmpFolder(), "wt"),
+			fake = tmpFolder(),
+			state = join(fake, "state");
+		g(d, "worktree", "add", "-q", "-b", "feat", wt, "main");
+		appendFileSync(join(wt, "a.txt"), "four\n");
+		g(wt, "commit", "-qam", "c1");
+		const head = g(wt, "rev-parse", "HEAD").trim();
+		writeFileSync(state, "OPEN");
+		writeFileSync(
+			join(fake, "gh"),
+			`#!/usr/bin/env bun
+const fs = require("node:fs");
+const state = ${JSON.stringify(state)};
+if (process.argv[3] === "merge") fs.writeFileSync(state, "MERGED");
+else console.log(JSON.stringify({ number: 5, url: "https://github.com/${SLUG}/pull/5", title: "t", state: fs.readFileSync(state, "utf8"), isDraft: false, baseRefName: "main", headRefName: "feat", headRefOid: "${head}" }));
+`,
+		);
+		chmodSync(join(fake, "gh"), 0o755);
+		process.env.PATH = `${fake}${delimiter}${PATH}`;
+		const main = g(d, "rev-parse", "main");
+		const merge = () =>
+			mergeBranchOrPr(wt, { deleteBranch: true, removeWorktree: true });
+		try {
+			g(d, "worktree", "lock", wt);
+			expect(await errMsg(merge())).toContain("locked");
+			g(d, "worktree", "unlock", wt);
+
+			expect(await merge()).toMatchObject({
+				via: "gh",
+				prNumber: 5,
+				worktreeRemoved: true,
+				branchDeleted: true,
+			});
+		} finally {
+			process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
+		}
+		expect(g(d, "rev-parse", "main")).toBe(main);
+
+		// Commits made after the PR was merged are not in it: merge them, do not drop them.
+		g(d, "worktree", "add", "-q", "-b", "feat", wt, head);
+		appendFileSync(join(wt, "a.txt"), "five\n");
+		g(wt, "commit", "-qam", "c2");
+		process.env.PATH = `${fake}${delimiter}${PATH}`;
+		try {
+			expect(await merge()).toMatchObject({ via: "local" });
+		} finally {
+			process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
+		}
+		expect(g(d, "show", "main:a.txt")).toContain("five");
+	});
 });
 
 describe("service and routes", () => {

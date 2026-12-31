@@ -896,6 +896,22 @@ function isGitLabRemoteUrl(url: string | null): boolean {
 	return /(?:^|[@/])([^/:]*gitlab[^/:]*|gitlab\.com)[:/]/i.test(url.trim());
 }
 
+/** True when a merged PR contains every commit of the local branch. */
+async function prHasHead(
+	dir: string,
+	root: string,
+	repos: PrRepos,
+	pr: GitPr,
+): Promise<boolean> {
+	const args = ["pr", "view", String(pr.number), "--repo", repos.base];
+	const r = await runGhRead(dir, [...args, "--json", "headRefOid"], root);
+	if (!r.ok) refuse("Could not check the merged PR (gh failed). Try again.");
+	const head = ghJson<{ headRefOid?: string }>(r)?.headRefOid;
+	if (!head) return false;
+	const has = ["merge-base", "--is-ancestor", "HEAD", head];
+	return (await runGit(dir, has, { mode: "read", root })).ok;
+}
+
 export async function mergeBranchOrPr(
 	cwd: string | null,
 	p: GitMergeParams,
@@ -945,6 +961,16 @@ export async function mergeBranchOrPr(
 			root,
 		});
 		if (!res.ok) fail(res, "gh pr merge");
+		via = "gh";
+		prNumber = pr.number;
+		mergedRemote = true;
+		forgetPr(root);
+	} else if (
+		repos &&
+		pr?.state === "merged" &&
+		(await prHasHead(dir, root, repos, pr))
+	) {
+		// An earlier try merged the PR and then failed to clean up.
 		via = "gh";
 		prNumber = pr.number;
 		mergedRemote = true;
