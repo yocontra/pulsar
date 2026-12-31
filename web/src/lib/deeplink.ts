@@ -139,31 +139,15 @@ export function consumeUrlDeepLink(): boolean {
 	} catch {}
 
 	if (parsed.kind === "new") {
-		openDraft({
-			prompt: parsed.prompt,
-			...(parsed.machine ? { machine: parsed.machine } : {}),
-			...(parsed.project ? { project: parsed.project } : {}),
-			...(parsed.workspace ? { workspace: parsed.workspace } : {}),
-		});
+		const { kind: _, ...draft } = parsed;
+		openDraft(draft);
 		void toast("Prompt prefilled from link — review before launching", {
 			tone: "info",
 		});
 		return true;
 	}
 
-	const payload: StoredDeepLink =
-		parsed.kind === "agent"
-			? {
-					key: parsed.key,
-					agentId: parsed.agentId,
-					prompt: parsed.prompt,
-				}
-			: {
-					key: parsed.key,
-					selector: parsed.selector,
-					prompt: parsed.prompt,
-				};
-
+	const { kind: _, ...payload } = parsed;
 	try {
 		sessionStorage.setItem(DEEPLINK_STORAGE_KEY, JSON.stringify(payload));
 	} catch {}
