@@ -20,6 +20,8 @@ import {
 	MAX_WIDGET_STATE_BYTES,
 	WIDGET_FRAME_CSP,
 } from "../src/plugins/builtin/artifacts/daemon.ts";
+import { DocStore } from "../src/plugins/builtin/artifacts/docs.ts";
+import { WidgetStore } from "../src/plugins/builtin/artifacts/widgets.ts";
 
 function makePluginCtx(
 	id: string,
@@ -479,5 +481,69 @@ describe("artifacts plugin commentable markdown docs", () => {
 		} finally {
 			await mounted.cleanup();
 		}
+	});
+});
+
+describe("artifact stores just after a daemon start", () => {
+	const slowStorage = () => {
+		const files = new Map<string, unknown>();
+		let reads = 0;
+		let failNext = false;
+		const storage = {
+			readJson: async (key: string, fallback: unknown) => {
+				reads++;
+				await Bun.sleep(5);
+				if (failNext) {
+					failNext = false;
+					throw new Error("disk busy");
+				}
+				return structuredClone(files.get(key) ?? fallback);
+			},
+			writeJson: async (key: string, value: unknown) => {
+				files.set(key, structuredClone(value));
+			},
+		} as unknown as PluginContext["storage"];
+		return {
+			storage,
+			reads: () => reads,
+			failNextRead: () => {
+				failNext = true;
+			},
+		};
+	};
+
+	test("a write during the first load keeps the saved widgets", async () => {
+		const { storage, reads } = slowStorage();
+		const old = await new WidgetStore(storage).publish({
+			title: "old",
+			html: "<p>old</p>",
+		});
+
+		const store = new WidgetStore(storage);
+		const before = reads();
+		const [, found] = await Promise.all([
+			store.list(),
+			store.get(old.widget.id),
+			store.publish({ title: "new", html: "<p>new</p>" }),
+		]);
+		expect(found?.id).toBe(old.widget.id);
+		expect(reads() - before).toBe(1);
+		const titles = (await new WidgetStore(storage).list()).map((w) => w.title);
+		expect(titles.sort()).toEqual(["new", "old"]);
+	});
+
+	test("a write during the first load keeps the saved docs, and a failed load is tried again", async () => {
+		const { storage, failNextRead } = slowStorage();
+		await new DocStore(storage).create({ title: "old", markdown: "old" });
+
+		const store = new DocStore(storage);
+		failNextRead();
+		await expect(store.list()).rejects.toThrow("disk busy");
+		await Promise.all([
+			store.list(),
+			store.create({ title: "new", markdown: "new" }),
+		]);
+		const titles = (await new DocStore(storage).list()).map((d) => d.title);
+		expect(titles.sort()).toEqual(["new", "old"]);
 	});
 });

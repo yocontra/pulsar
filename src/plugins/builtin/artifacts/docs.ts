@@ -61,15 +61,22 @@ export function formatAnchoredDocComment(
 export class DocStore {
 	private readonly storage: PluginStorageApi;
 	private readonly docs = new Map<string, DocRecord>();
-	private loaded = false;
+	private loading: Promise<void> | null = null;
 
 	constructor(storage: PluginStorageApi) {
 		this.storage = storage;
 	}
 
-	async ensureLoaded(): Promise<void> {
-		if (this.loaded) return;
-		this.loaded = true;
+	/** Every caller waits for the same read, so none writes before it ends. */
+	ensureLoaded(): Promise<void> {
+		this.loading ??= this.load().catch((err) => {
+			this.loading = null;
+			throw err;
+		});
+		return this.loading;
+	}
+
+	private async load(): Promise<void> {
 		const saved = await this.storage.readJson<{ docs?: DocRecord[] }>(
 			DOCS_STORAGE_KEY,
 			{ docs: [] },
