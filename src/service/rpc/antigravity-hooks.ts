@@ -439,8 +439,14 @@ export async function handleAntigravityHookRpc(
 					if (registry.wakeRelay(current))
 						void service.router.releaseNextTurn(current);
 				}
+				if (!stop && p.betweenTurns === true) {
+					registry.noteBetweenTurns(current, true);
+					if (registry.wakeRelay(current))
+						void service.router.releaseNextTurn(current);
+				}
 				return stop ? { messages: [], continueTurn } : { messages: [] };
 			}
+			if (pre && p.status === "busy") registry.noteBetweenTurns(current, false);
 			if (pre && p.status === "busy")
 				registry.noteNativeTurnStatus(current, "busy");
 			return {

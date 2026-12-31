@@ -72,7 +72,7 @@ function recordStatus(daemon: Daemon) {
 		reg = daemon.service.registry,
 		set = reg.setStatus.bind(reg);
 	reg.setStatus = (agent, status) => {
-		if (agent.pid === process.pid) seen.push(status);
+		if (agent.pid === process.pid && seen.at(-1) !== status) seen.push(status);
 		set(agent, status);
 	};
 	return seen;
@@ -296,6 +296,54 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 		},
 	);
 });
+
+for (const omp of [true, false])
+	test(`${omp ? "omp" : "pi"} takes a queued message at its prompt while background tasks still run`, async () => {
+		const delivered: string[] = [];
+		await withDaemonHost(
+			{ omp, sendMessage: (m) => void delivered.push(String(m.content)) },
+			async ({ daemon, host }) => {
+				const sender = await operator();
+				const id = `${omp ? "omp" : "pi"}:pid:${process.pid}`;
+				const send = async (body: string) =>
+					(
+						await sender.call<{ message: { id: string } }>("send", {
+							to: `agent:${id}`,
+							body,
+							priority: "normal",
+						})
+					).message.id;
+				const state = (m: string) => daemon.service.store.receipt(m, id)?.state;
+				try {
+					await host.fire("session_start");
+					await host.fire("agent_start");
+					await until(() => statusOf(daemon) === "busy");
+					const during = await send("sent during the turn");
+					await pause(60);
+					expect([state(during), delivered]).toEqual(["queued", []]);
+
+					host.jobs.push({ type: "task" });
+					await host.fire(omp ? "agent_end" : "agent_settled", {
+						messages: [],
+					});
+					await until(() => state(during) === "delivered");
+					expect(statusOf(daemon)).toBe("busy");
+
+					const parked = await send("sent at the prompt");
+					await until(() => state(parked) === "delivered");
+					expect(delivered).toHaveLength(2);
+
+					await host.fire("agent_start");
+					await pause(60);
+					const next = await send("sent during the next turn");
+					await pause(60);
+					expect(state(next)).toBe("queued");
+				} finally {
+					sender.close();
+				}
+			},
+		);
+	});
 
 describe("omp busy/idle & extension lifecycle", () => {
 	const run = (

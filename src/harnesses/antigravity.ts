@@ -816,6 +816,7 @@ export const antigravity: HarnessDriver = {
 					cwd,
 					model,
 					status: info?.status ?? "unknown",
+					...(info?.betweenTurns && { betweenTurns: true }),
 					waitingFor,
 				});
 			}

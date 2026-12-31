@@ -475,5 +475,18 @@ describe("antigravity units", () => {
 			]);
 			expect(withMissing.has(missing)).toBe(false);
 			expect(withMissing.get(id)?.title).toBe("Updated Title Now Running");
+
+			// An idle run with background work is busy, but no turn is active.
+			await new Promise((r) => setTimeout(r, 20));
+			const db3 = new DatabaseSync(dbPath);
+			db3
+				.prepare(
+					"UPDATE conversation_summaries SET status = ?, title = ?, not_fully_idle = 1 WHERE conversation_id = ?",
+				)
+				.run("CASCADE_RUN_STATUS_IDLE", "Waits for a background task", id);
+			db3.close();
+			expect(
+				(await polledAntigravitySummaries(dbPath, [id])).get(id),
+			).toMatchObject({ status: "busy", betweenTurns: true });
 		}));
 });

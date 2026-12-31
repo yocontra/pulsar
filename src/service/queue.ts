@@ -45,6 +45,8 @@ const WHY = {
 	notMine: "You can edit only your own messages.",
 	noPush:
 		"This agent cannot take it now. It reads the message at its next turn.",
+	noWake:
+		"No turn is active and Pulsar cannot wake this session. Send any prompt in its terminal, or run `pulsar wake` there.",
 	gone: "The agent is offline.",
 	offline: "Its machine is offline. The message goes when the machine is back.",
 	elsewhere: "It already reached another recipient.",
@@ -284,9 +286,7 @@ export class Queue {
 					state,
 					where: "home",
 					dueAt: state === "retrying" ? dueAt : null,
-					...(pushable
-						? {}
-						: { promote: agent.status === "gone" ? WHY.gone : WHY.noPush }),
+					...(pushable ? {} : { promote: this.whyNoPromote(agent) }),
 					...(editable ? {} : { edit: mine ? WHY.elsewhere : WHY.notMine }),
 				}),
 			);
@@ -375,10 +375,7 @@ export class Queue {
 			}
 			case "promote": {
 				if (!this.canPromote(agent))
-					refuse(
-						"unsupported",
-						agent.status === "gone" ? WHY.gone : WHY.noPush,
-					);
+					refuse("unsupported", this.whyNoPromote(agent));
 				const sender = this.registry.senderOf(message);
 				const attempt = current.attempt ?? 1;
 				const push: PushMessage = {
@@ -502,8 +499,15 @@ export class Queue {
 		return (
 			agent.status !== "gone" &&
 			(this.router.canPush(agent) ||
-				(agent.status === "busy" && this.registry.hasNativeHook(agent)))
+				(agent.status === "busy" &&
+					!this.registry.betweenTurns(agent) &&
+					this.registry.hasNativeHook(agent)))
 		);
+	}
+
+	private whyNoPromote(agent: Agent): string {
+		if (agent.status === "gone") return WHY.gone;
+		return this.registry.hasNativeHook(agent) ? WHY.noWake : WHY.noPush;
 	}
 
 	private item(

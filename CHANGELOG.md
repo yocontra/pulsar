@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- OMP, pi, and Antigravity sessions that wait at the prompt while background work runs now receive **Next turn** messages. Pulsar treated the background work as an active turn and held the messages until the work ended.
+- **Send now** wakes an Antigravity session through its relay when only background work runs. Before, it waited for a hook that runs only during a turn.
+- **Send now** uses the Antigravity relay if no hook takes the message in 10 seconds during a turn.
+- **Send now** is not available, and the app gives the reason, when no turn is active and Pulsar has no route to wake the Antigravity session.
+
 ## 2.11.0 - 2026-12-30
 
 ### Added

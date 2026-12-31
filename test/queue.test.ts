@@ -228,6 +228,70 @@ describe("outbound queue", () => {
 		}
 	});
 
+	test("send now wakes a parked session, and uses the relay when no hook runs", async () => {
+		const t = setup();
+		try {
+			const { registry, router } = t.service;
+			const { agent } = t.connect("mcp", { harness: "antigravity" });
+			const live = () => registry.get(agent.id)!;
+			const relayed: string[] = [];
+			const relay = {
+				closed: new AbortController().signal,
+				emit: (_event: string, data: { requestId: string; text: string }) => {
+					relayed.push(data.text);
+					queueMicrotask(() =>
+						router.wakeResult(relay as never, {
+							requestId: data.requestId,
+							ok: true,
+						}),
+					);
+				},
+			};
+			let connected = true;
+			registry.hasNativeHook = () => true;
+			registry.wakeRelay = () => (connected ? (relay as never) : undefined);
+			router.hookGraceMs = 40;
+			const receipt = (m: Message) => t.store.receipt(m.id, agent.id);
+			const promote = (m: Message) =>
+				t.service.queue.act(USER, agent.id, m.id, "promote");
+
+			// An active turn takes it at the next hook, or by relay if none runs.
+			registry.setStatus(live(), "busy");
+			const active = await t.userSend(agent.id, "active turn");
+			expect(receipt(active)?.via).toBe("pulsar-next-turn");
+			await promote(active);
+			expect(receipt(active)?.via).toBe("pulsar-native-steer");
+			expect(relayed).toEqual([]);
+			await Bun.sleep(120);
+			expect(receipt(active)).toMatchObject({
+				state: "delivered",
+				via: "native-wake",
+			});
+			expect(relayed).toHaveLength(1);
+
+			// The end of the turn releases a message although background work runs.
+			const waiting = await t.userSend(agent.id, "waits for the turn");
+			registry.noteBetweenTurns(live(), true);
+			await Bun.sleep(20);
+			expect(receipt(waiting)?.state).toBe("delivered");
+			expect(live().status).toBe("busy");
+			const parked = await t.userSend(agent.id, "now", USER, "urgent");
+			expect(receipt(parked)?.via).toBe("native-wake");
+			expect(relayed).toHaveLength(3);
+
+			// Without a relay nothing can start a turn, so do not offer it.
+			connected = false;
+			const stuck = await t.userSend(agent.id, "no relay");
+			const item = (await t.list(agent.id)).find(
+				(i) => i.messageId === stuck.id,
+			);
+			expect(item?.canPromote).toBe(false);
+			expect(item?.why.promote).toContain("pulsar wake");
+		} finally {
+			t.done();
+		}
+	});
+
 	test("pi-owned steer survives daemon restart & detects replacement owner", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-steer-receipt-")),
 			path = join(dir, "test.db"),

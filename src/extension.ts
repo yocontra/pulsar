@@ -299,15 +299,14 @@ export default function pulsarExtension(
 		pendingAcks.clear();
 		if (!status) {
 			try {
-				status =
-					ctx?.isIdle?.() === false || backgroundWork(ctx) > 0
-						? "busy"
-						: "idle";
+				const active = ctx?.isIdle?.() === false;
+				turnIdle = !active;
+				status = active || backgroundWork(ctx) > 0 ? "busy" : "idle";
 			} catch {
 				status = "idle";
 			}
 		}
-		await client.call("set_status", { status }).catch(() => {});
+		await client.call("set_status", statusReport()).catch(() => {});
 	}
 
 	let reconnecting = false;
@@ -473,11 +472,15 @@ export default function pulsarExtension(
 	);
 
 	let status: "busy" | "idle" | null = null;
-	const setStatus = (next: "busy" | "idle") => {
-		if (next === status) return;
+	let turnIdle = true;
+	/** `busy` with an idle turn means that only background work runs. */
+	const statusReport = () => ({ status, turn: turnIdle ? "idle" : "busy" });
+	const setStatus = (next: "busy" | "idle", idle = next === "idle") => {
+		if (next === status && idle === turnIdle) return;
 		status = next;
+		turnIdle = idle;
 		traceStatus(`${harness} pid ${process.pid} -> ${next}`);
-		notify("set_status", { status: next });
+		notify("set_status", statusReport());
 	};
 
 	let jobsTimer: ReturnType<typeof setInterval> | null = null;
@@ -505,7 +508,7 @@ export default function pulsarExtension(
 			setStatus("idle");
 			return;
 		}
-		setStatus("busy");
+		setStatus("busy", true);
 		if (jobsTimer) return;
 		jobsTimer = setInterval(settle, jobPollMs);
 		jobsTimer.unref?.();

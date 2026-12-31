@@ -3178,6 +3178,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		if (p.status === "busy" || p.status === "idle") {
 			s.registry.setStatus(me, p.status);
 			s.router.reportStatus(caller, me, p.status);
+			s.registry.noteBetweenTurns(me, p.turn === "idle");
 		}
 		return { ok: true };
 	},

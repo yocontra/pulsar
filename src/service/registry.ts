@@ -594,6 +594,24 @@ export class Registry {
 		{ status: "idle" | "busy"; at: number }
 	>();
 
+	private readonly backgroundOnly = new Set<string>();
+	onBetweenTurns: (agent: Agent) => void = () => {};
+
+	/** The harness counts as busy, but only background work runs. It can start a turn. */
+	betweenTurns(agent: Agent): boolean {
+		return agent.status === "busy" && this.backgroundOnly.has(agent.id);
+	}
+
+	noteBetweenTurns(agent: Agent, between: boolean) {
+		if (!between || agent.status !== "busy") {
+			this.backgroundOnly.delete(agent.id);
+			return;
+		}
+		if (this.backgroundOnly.has(agent.id)) return;
+		this.backgroundOnly.add(agent.id);
+		this.onBetweenTurns(agent);
+	}
+
 	needsNativeTurnStatus(agent: Agent, signal: unknown): boolean {
 		if (signal !== "idle" && signal !== "busy") return false;
 		const saved = this.nativeTurnStatus.get(agent);
@@ -1216,6 +1234,7 @@ export class Registry {
 				model: s.model ?? undefined,
 			});
 			seen.add(agent.id);
+			this.noteBetweenTurns(agent, s.betweenTurns === true);
 			if (seenFor) this.scanSeenUntil.set(agent.id, Date.now() + seenFor);
 			if (s.waitingFor !== undefined)
 				this.applyTerminalWait(agent, s.waitingFor);
@@ -1435,6 +1454,7 @@ export class Registry {
 		this.cancelIdle(agent.id);
 		const was = agent.status;
 		agent.status = "gone";
+		this.backgroundOnly.delete(agent.id);
 		this.noteStatus(agent, was);
 		agent.lastSeen = Date.now();
 		this.emitAgent(agent, "gone");

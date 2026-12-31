@@ -51,6 +51,8 @@ In the app, open **Queued** above the composer. The queue can show messages in t
 - **Send now** promotes a waiting message to urgent when the route allows it. If the recipient's machine is offline, the action triggers a retry.
 - **Edit** changes a message you sent while Pulsar still holds it.
 
+A session can be busy with background work, such as a subagent or a background command, while no turn is active. For pi, OMP, and native Antigravity sessions, Pulsar sees this state and starts the next turn. It does not wait for the background work to end.
+
 When the harness owns a queued message, Pulsar disables these actions. Your own messages follow the same authorization as sending. To cancel or promote someone else's message, complete [Prove Human](app.md#prove-human) on the machine that holds it.
 
 ## Giving up

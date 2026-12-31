@@ -23,6 +23,7 @@ export const NATIVE_AWAIT_PROMPT = "pulsar-native-await-prompt";
 
 const HOOK_BATCH = 8;
 const CONTINUATION_TTL_MS = 60_000;
+const HOOK_GRACE_MS = 10_000;
 type Continuation = {
 	pid: number | null;
 	birth: string;
@@ -51,6 +52,8 @@ export class Router {
 	private readonly hookSubmissions = new Map<string, number>();
 	private readonly wakeHinted = new Map<string, number>();
 	private readonly pushing = new Map<string, Promise<Receipt>>();
+	private readonly hookGrace = new Map<string, ReturnType<typeof setTimeout>>();
+	hookGraceMs = HOOK_GRACE_MS;
 	private readonly waking = new Map<string, Promise<Receipt>>();
 	private readonly wakeRequests = new Map<
 		string,
@@ -112,7 +115,15 @@ export class Router {
 							"Delivery unknown: the session did not confirm the message.",
 						),
 					);
-				const v = !ok && busy && via === "acp-child" ? NEXT_TURN : via;
+				const v = ok
+					? via
+					: busy && via === "acp-child"
+						? NEXT_TURN
+						: via === "native-wake" &&
+								message.priority === "urgent" &&
+								this.registry.hasNativeHook(target)
+							? NATIVE_STEER
+							: via;
 				const detail = ok
 					? message.priority === "urgent"
 						? URGENT_HANDOFF
@@ -178,6 +189,7 @@ export class Router {
 		this.sessions = deps.sessions;
 		this.waiters = deps.waiters;
 		this.resolveSubagent = deps.resolveSubagent ?? (async () => undefined);
+		this.registry.onBetweenTurns = (agent) => void this.releaseNextTurn(agent);
 	}
 
 	private receipt(
@@ -383,6 +395,7 @@ export class Router {
 		message: PushMessage,
 		sender: Agent,
 		target: Agent,
+		viaRelay = false,
 	): Promise<Receipt> {
 		const key = JSON.stringify([target.id, message.id]);
 		const pending = this.pushing.get(key);
@@ -402,7 +415,7 @@ export class Router {
 			message.priority === "normal" &&
 			(!isLocalSubagentId(target.id) || this.registry.hasNativeHook(target)) &&
 			this.registry.canSteer(target) &&
-			(target.status === "busy" || !this.extensionReadyForTurn(target))
+			(this.turnActive(target) || !this.extensionReadyForTurn(target))
 		) {
 			return this.queued(
 				message.id,
@@ -416,7 +429,7 @@ export class Router {
 			);
 		}
 		const handoff = Promise.resolve().then(() =>
-			this.handoff(message, sender, target),
+			this.handoff(message, sender, target, viaRelay),
 		);
 		this.pushing.set(key, handoff);
 		try {
@@ -426,13 +439,62 @@ export class Router {
 		}
 	}
 
+	private turnActive(agent: Agent): boolean {
+		return agent.status === "busy" && !this.registry.betweenTurns(agent);
+	}
+
+	/** A hook runs only at a model call. If none runs soon, use the relay. */
+	private relayAfterGrace(messageId: string, agentId: string) {
+		const key = JSON.stringify([agentId, messageId]);
+		clearTimeout(this.hookGrace.get(key));
+		const timer = setTimeout(() => {
+			this.hookGrace.delete(key);
+			this.relayMissedHook(messageId, agentId).catch((error) => {
+				if (!this.registry.closed)
+					daemonLog(`urgent relay fallback failed: ${error}`);
+			});
+		}, this.hookGraceMs);
+		timer.unref?.();
+		this.hookGrace.set(key, timer);
+	}
+
+	private async relayMissedHook(messageId: string, agentId: string) {
+		if (this.registry.closed) return;
+		const agent = isLocalSubagentId(agentId)
+			? this.registry.discoveredSubagent(agentId)
+			: this.registry.get(agentId);
+		const receipt = this.store.receipt(messageId, agentId);
+		const message = this.store.getMessage(messageId);
+		if (
+			!agent ||
+			!message ||
+			agent.status === "gone" ||
+			(agent.inbound !== "accept" && agent.inbound !== "replies") ||
+			receipt?.state !== "queued" ||
+			receipt.via !== NATIVE_STEER ||
+			this.activeHandoff(agentId, messageId) ||
+			!this.registry.wakeRelay(agent)
+		)
+			return;
+		const result = await this.pushCurrent(
+			{ ...message, attempt: receipt.attempt ?? 1, priority: "urgent" },
+			this.registry.senderOf(message),
+			agent,
+			true,
+		);
+		this.handedOff(message, agent, result);
+	}
+
 	private extensionReadyForTurn(agent: Agent): boolean {
 		const extension = this.sessions.extensionFor(agent.id);
 		if (!extension) return this.canPush(agent);
 		if (agent.meta.acp !== "1" && !this.sessions.supports(extension, "steer"))
 			return true;
 		const report = this.reportedExtensionStatus.get(extension);
-		return report?.agentId === agent.id && report.status === "idle";
+		return (
+			report?.agentId === agent.id &&
+			(report.status === "idle" || this.registry.betweenTurns(agent))
+		);
 	}
 
 	reportStatus(caller: Caller, agent: Agent, status: "busy" | "idle") {
@@ -461,7 +523,8 @@ export class Router {
 					!current ||
 					!this.extensionReadyForTurn(current) ||
 					(current.inbound !== "accept" && current.inbound !== "replies") ||
-					(current.status !== "idle" && current.status !== "unknown")
+					current.status === "gone" ||
+					this.turnActive(current)
 				)
 					break;
 				const receipt = this.store.receipt(queued.id, agentId);
@@ -708,6 +771,7 @@ export class Router {
 		message: PushMessage,
 		sender: Agent,
 		target: Agent,
+		viaRelay = false,
 	): Promise<Receipt> {
 		if (this.store.deliveryRevoked(message.id, target.id))
 			return this.store.receipt(message.id, target.id)!;
@@ -760,9 +824,12 @@ export class Router {
 		if (
 			message.priority === "urgent" &&
 			this.registry.hasNativeHook(target) &&
-			(target.status === "busy" || (!relay && !adapter))
-		)
+			!(viaRelay && relay) &&
+			(this.turnActive(target) || (!relay && !adapter))
+		) {
+			if (relay) this.relayAfterGrace(message.id, target.id);
 			return q("Waiting for the session’s next message hook", NATIVE_STEER);
+		}
 		if (relay) return this.wake(relay, target, message, text, images);
 		if (
 			target.meta.subagentPull === "1" ||

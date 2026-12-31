@@ -36,6 +36,8 @@ export interface Scanned {
 	pid: number | null;
 	cwd: string | null;
 	status: AgentStatus;
+	/** Busy only because of background work: no turn is active. */
+	betweenTurns?: boolean;
 	model?: string | null;
 	meta: Record<string, string>;
 	waitingFor?: string | TerminalCommandWait | null;

@@ -8,6 +8,7 @@ import { dbFileStamp } from "./antigravity-dialog.ts";
 
 export interface AntigravitySummaryRow {
 	status: AgentStatus;
+	betweenTurns?: boolean;
 	title?: string;
 	cwd: string | null;
 }
@@ -85,6 +86,8 @@ export async function polledAntigravitySummaries(
 				const name = typeof row.title === "string" ? row.title.trim() : "";
 				rows.set(id, {
 					status: summaryStatus(row.status, row.not_fully_idle),
+					...(row.status === "CASCADE_RUN_STATUS_IDLE" &&
+						row.not_fully_idle === 1 && { betweenTurns: true }),
 					...(name ? { title: name } : {}),
 					cwd: savedWorkspace(row.workspace_uris),
 				});

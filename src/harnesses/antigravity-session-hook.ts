@@ -56,6 +56,12 @@ export async function antigravitySessionHook(
 				: end && input.fullyIdle === true && continuationInactive
 					? "idle"
 					: undefined;
+		const betweenTurns =
+			end &&
+			input.fullyIdle === false &&
+			input.terminationReason === "NO_TOOL_CALL" &&
+			continuationInactive &&
+			noError;
 		const interrupted =
 			end &&
 			status === "idle" &&
@@ -151,6 +157,7 @@ export async function antigravitySessionHook(
 											: "start",
 							status,
 							...(interrupted && { interrupted: true }),
+							...(betweenTurns && { betweenTurns: true }),
 							initialNumSteps: input.initialNumSteps,
 							invocationNum,
 							first: pre && invocationNum === 0,
