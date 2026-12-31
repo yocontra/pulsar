@@ -789,8 +789,10 @@ export class VtScreen {
 						const bl = sub[offset + 2] ?? 0;
 						this.attr = { ...this.attr, [target]: rgbColor(r, g, bl) };
 					}
-					continue;
+				} else if (head === 4) {
+					this.attr = { ...this.attr, underline: sub[1] !== 0 };
 				}
+				continue;
 			}
 			const c = tok === "" ? 0 : Number(tok) || 0;
 			if (c === 0) this.attr = {};
@@ -810,7 +812,11 @@ export class VtScreen {
 			else if (c >= 100 && c <= 107)
 				this.attr = { ...this.attr, bg: c - 100 + 8 };
 			else if (c === 49) this.attr = { ...this.attr, bg: undefined };
-			else if (c === 38 || c === 48) {
+			else if (c === 58) {
+				// The underline color is not shown, but its numbers are not attributes.
+				const mode = Number(tokens[i + 1]);
+				i += mode === 5 ? 2 : mode === 2 ? 4 : 0;
+			} else if (c === 38 || c === 48) {
 				const target = c === 38 ? "fg" : "bg";
 				const mode = Number(tokens[i + 1]);
 				if (mode === 5) {

@@ -204,3 +204,16 @@ test("repeats the last character for REP and only for a character", () => {
 	vt.write("\x1b[2J\x1b[Hz\x1b[99999999b");
 	expect(vt.plainText().replaceAll("\n", "")).toMatch(/^z+$/);
 });
+
+test("extended underline codes keep the other attributes", () => {
+	const style = (sgr: string) => {
+		const vt = new VtScreen(20, 5);
+		vt.write(`\x1b[1;31m\x1b[${sgr}mx`);
+		return vt.renderLines(false)[0]!.spans[0]!;
+	};
+	const red = { text: "x", fg: 1, bold: true };
+	expect(style("4:3")).toEqual({ ...red, underline: true });
+	expect(style("4;4:0")).toEqual(red);
+	for (const sgr of ["58:2::255:0:0", "58:5:4", "58;2;0;5;7", "58;5;7"])
+		expect(style(sgr)).toEqual(red);
+});
