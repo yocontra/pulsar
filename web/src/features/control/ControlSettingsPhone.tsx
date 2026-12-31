@@ -38,6 +38,7 @@ import {
 	type ProfileDraft,
 	ROW_FIELDS,
 	SWITCH_FIELDS,
+	upsertProfile,
 } from "./ControlSettings.tsx";
 
 // One copy for the pages of the stack: the profile page saves, and the list
@@ -210,10 +211,7 @@ const ProfilePage = observer(function ProfilePage({ id }: { id: string }) {
 		const leave = leaveLater();
 		try {
 			const { profile } = await controlApi.saveProfile(draftPayload(draft));
-			const all = profiles.peek() ?? [];
-			profiles.value = all.some((p) => p.id === profile.id)
-				? all.map((p) => (p.id === profile.id ? profile : p))
-				: [...all, profile];
+			profiles.value = upsertProfile(profiles.peek() ?? [], profile);
 			showToast(`Saved profile "${profile.name}"`);
 			leave();
 		} catch (e) {

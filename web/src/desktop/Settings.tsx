@@ -21,11 +21,7 @@ import { Btn } from "../ds/ui/kit.tsx";
 import { Select } from "../ds/ui/select.tsx";
 import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { plural } from "../lib/format.ts";
-import {
-	customKeybindings,
-	hasCustomBindings,
-	resetAllBindings,
-} from "../lib/keybindings.ts";
+import { hasCustomBindings, resetAllBindings } from "../lib/keybindings.ts";
 import {
 	pluginsReady,
 	pluginThemes,
@@ -391,7 +387,6 @@ function SettingsImpl({
 									)}
 									<LeaveButton
 										onClick={() => {
-											void customKeybindings.value;
 											onClose();
 											showHelp.value = true;
 										}}

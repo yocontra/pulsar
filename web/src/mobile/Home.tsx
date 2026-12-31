@@ -7,6 +7,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import { lazy, memo, Suspense, useEffect, useState } from "react";
+import { installedApp } from "../api/client.ts";
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { observer, signal } from "../base/signals.ts";
 import { readStorage, writeStorage } from "../base/storage.ts";
@@ -427,16 +428,9 @@ export const HomeList = observer(HomeListImpl);
 
 type Hint = "install" | null;
 
-function standalone() {
-	return (
-		matchMedia("(display-mode: standalone)").matches ||
-		(navigator as Navigator & { standalone?: boolean }).standalone === true
-	);
-}
-
 function pickHint(): Hint {
 	try {
-		if (!/iPhone|iPad/.test(navigator.userAgent) || standalone()) return null;
+		if (!/iPhone|iPad/.test(navigator.userAgent) || installedApp()) return null;
 		return readStorage("pulsar.installHint") ? null : "install";
 	} catch {
 		return null;

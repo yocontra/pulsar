@@ -5,7 +5,7 @@ import type {
 	CommandRuleMatch,
 } from "../api/types.ts";
 import { observer } from "../base/signals.ts";
-import { confirmAction, EmptyState, ErrorState } from "../ds/index.ts";
+import { EmptyState, ErrorState } from "../ds/index.ts";
 import { showActions } from "../lib/actions.ts";
 import { back, navigate } from "../lib/router.ts";
 import { GroupedList } from "../mobile-ui/GroupedList.tsx";
@@ -20,6 +20,7 @@ import {
 import {
 	ACTION_OPTIONS,
 	changedRules,
+	confirmDeleteRule,
 	MATCH_OPTIONS,
 	newRule,
 	type RuleChange,
@@ -132,13 +133,7 @@ export const GuardrailPage = observer(function GuardrailPage({
 			/>
 		);
 	const remove = async (rule: CommandRule) => {
-		const ok = await confirmAction({
-			title: `Delete the guardrail for “${rule.pattern}”?`,
-			body: "Agents can then run this command with no check from this rule.",
-			confirmLabel: "Delete guardrail",
-			destructive: true,
-		});
-		if (!ok) return;
+		if (!(await confirmDeleteRule(rule))) return;
 		const leave = leaveLater();
 		if (
 			await change({ type: "delete", id: rule.id }, `Deleted ${rule.pattern}`)

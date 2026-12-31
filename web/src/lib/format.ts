@@ -198,14 +198,6 @@ export function worst(r: Rollup): Worst {
 	return "offline";
 }
 
-export const WAKE_LABEL: Record<Wake, string> = {
-	wakes: "Wakes",
-	"inbox-only": "Inbox",
-	held: "Held",
-	refuses: "Refuses",
-	queued: "Queued",
-};
-
 export function wakeFor(a: Pick<AgentRow, "wake">, priority: string): Wake {
 	return a.wake === "wakes" && priority === "fyi" ? "inbox-only" : a.wake;
 }
