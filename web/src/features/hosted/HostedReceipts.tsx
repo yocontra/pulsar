@@ -34,17 +34,34 @@ function recent(): Entry[] {
 
 const entries = signal(recent());
 
+const final = ({ receipt }: Entry) =>
+	receipt.state === "accepted" || receipt.state === "rejected";
+
+/** The requests of this tab and of the other tabs, newest first. */
+function merged(): Entry[] {
+	const all = new Map<string, Entry>();
+	for (const entry of [...entries.peek(), ...recent()]) {
+		const known = all.get(entry.nonce);
+		if (!known || !final(known)) all.set(entry.nonce, entry);
+	}
+	return [...all.values()].sort((a, b) => b.at - a.at);
+}
+
+if (typeof addEventListener === "function")
+	addEventListener("storage", (e) => {
+		if ((e as StorageEvent).key === KEY) entries.value = merged();
+	});
+
 export function rememberHostedRequest(
 	source: Source,
 	receipt: HostedWriteReceipt,
 ) {
-	const previous = entries.peek();
+	const previous = merged();
 	const original = previous.find((entry) => entry.nonce === source.nonce);
-	if (
-		original?.receipt.state === "accepted" ||
-		original?.receipt.state === "rejected"
-	)
+	if (original && final(original)) {
+		entries.value = previous;
 		return;
+	}
 	const next = [
 		{ ...(original ?? source), receipt, at: original?.at ?? Date.now() },
 		...previous.filter(
