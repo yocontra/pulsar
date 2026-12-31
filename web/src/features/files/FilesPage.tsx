@@ -661,12 +661,21 @@ function MediaView({
 	const [failed, setFailed] = useState(false);
 	const [lightbox, setLightbox] = useState(false);
 	const stream = kind === "video" || kind === "audio";
+	const [changes, setChanges] = useState(0);
+	useLiveEvent("git", (e) => {
+		if (e.agentId === agentId) setChanges((n) => n + 1);
+	});
+	// The version on screen stays until the next one has loaded.
+	useEffect(
+		() => () => {
+			if (src) URL.revokeObjectURL(src);
+		},
+		[src],
+	);
 	useEffect(() => {
 		if (stream) return;
-		setSrc(null);
 		setFailed(false);
 		const ac = new AbortController();
-		let url: string | null = null;
 		api
 			.fileImage(agentId, path, ac.signal)
 			.then((b) => {
@@ -679,17 +688,13 @@ function MediaView({
 							)
 				)
 					throw new Error("File type changed");
-				url = URL.createObjectURL(b);
-				setSrc(url);
+				setSrc(URL.createObjectURL(b));
 			})
 			.catch((e) => {
 				if ((e as Error).name !== "AbortError") setFailed(true);
 			});
-		return () => {
-			ac.abort();
-			if (url) URL.revokeObjectURL(url);
-		};
-	}, [agentId, path, kind, stream]);
+		return () => ac.abort();
+	}, [agentId, path, kind, stream, size, changes]);
 
 	if (kind === "video") {
 		const url = api.fileRawUrl(agentId, path, false);
@@ -740,7 +745,7 @@ function MediaView({
 			</div>
 		);
 	}
-	if (failed) return <ErrorState what="load this preview" />;
+	if (failed && !src) return <ErrorState what="load this preview" />;
 	if (!src) return <ContentSkeleton layout="preview" label="Loading preview" />;
 	if (kind === "pdf")
 		return (
@@ -965,7 +970,7 @@ export function FileBody({
 	)
 		return (
 			<MediaView
-				key={path}
+				key={`${agentId}:${path}`}
 				agentId={agentId}
 				path={path}
 				kind={content.kind}
