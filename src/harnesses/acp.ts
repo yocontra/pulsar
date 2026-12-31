@@ -290,7 +290,7 @@ const ADAPTERS: Record<string, AcpProviderAdapter> = {
 	},
 };
 
-class Bridge implements AcpSteerHost, BridgeHost {
+export class Bridge implements AcpSteerHost, BridgeHost {
 	readonly daemon = new DaemonClient();
 	private readonly controls = new AcpSessionControls();
 	private readonly commands: AcpCommandCatalog;
@@ -1121,7 +1121,14 @@ class Bridge implements AcpSteerHost, BridgeHost {
 	private async drain() {
 		const { connection: conn, sessionId: sid } = this;
 		if (!conn || !sid) return;
-		while (!this.stopping && !this.steering) {
+		// While a turn settles, late output or a settings switch can start.
+		// Both call drainQueue() when they end.
+		while (
+			!this.stopping &&
+			!this.steering &&
+			!this.turn &&
+			!this.switchingConfig
+		) {
 			const prompt = this.queue.shift();
 			if (!prompt) return;
 			const confirmLaunch = this.firstPrompt && !!this.options.settings;
