@@ -198,3 +198,82 @@ test("hosted tasks support pagination, details, passkey recovery, and phone offl
 	const aborted = errors.indexOf("Failed to load resource: net::ERR_FAILED");
 	if (aborted >= 0) errors.splice(aborted, 1);
 });
+
+test("older hosted tasks stay listed as last known, and a refresh keeps the follow-up form open", async ({
+	page,
+}) => {
+	const fixture = await hostedFixture(page);
+	const cursorTask = report.tasks[1]!;
+	const live: HostedReport = structuredClone(report);
+	await page.route(
+		(u) => u.pathname === "/api/v1/hosted",
+		(r) => r.fulfill({ json: live }),
+	);
+	await page.route("**/api/v1/hosted/cursor/older?*", (r) =>
+		r.fulfill({
+			json: {
+				state: "ready",
+				tasks: [
+					{
+						id: "bc-older",
+						title: "Earlier experiment",
+						status: "RUNNING",
+						url: null,
+						context: null,
+						updatedAt: 1,
+					},
+				],
+			},
+		}),
+	);
+	fixture.cursorStatus("FINISHED");
+	await ready(page);
+	await page.getByRole("button", { name: "Hosted", exact: true }).click();
+	const cursor = page.getByRole("region", { name: "Cursor Cloud" });
+	await cursor
+		.getByRole("button", { name: "Load older tasks from Remote" })
+		.click();
+	const row = (title: string) =>
+		cursor.getByRole("listitem").filter({ hasText: title }).first();
+	await expect(row("Earlier experiment")).toBeVisible();
+	await expect(row("Earlier experiment")).not.toContainText("Last known");
+
+	// A new task pushes the last recent one off the provider's first page.
+	live.tasks = [
+		...report.tasks.filter((t) => t !== cursorTask),
+		{ ...cursorTask, id: "bc-new", title: "Brand new task" },
+	];
+	const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+	await refresh.click();
+	await expect(row("Brand new task")).toBeVisible();
+	await expect(row("Cursor background task")).toBeVisible();
+	await expect(row("Cursor background task")).toContainText("Last known");
+	await expect(row("Earlier experiment")).toContainText("Last known");
+	await expect(row("Brand new task")).not.toContainText("Last known");
+
+	// The form stays usable while the details load again.
+	await cursor.getByText("Cursor background task").click();
+	await cursor.getByRole("button", { name: "Load provider details" }).click();
+	await cursor.getByText("Follow up", { exact: true }).click();
+	const prompt = row("Cursor background task").getByLabel("Prompt", {
+		exact: true,
+	});
+	await prompt.fill("Keep");
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/api/v1/hosted/cursor/tasks/bc-123?*", async (r) => {
+		await held;
+		await r.fallback();
+	});
+	const again = page.waitForRequest("**/api/v1/hosted/cursor/tasks/bc-123?*");
+	await refresh.click();
+	await again;
+	await expect(
+		row("Cursor background task").getByRole("button", { name: "Loading…" }),
+	).toBeVisible();
+	await expect(prompt).toBeEnabled();
+	release();
+	await expect(prompt).toHaveValue("Keep");
+});

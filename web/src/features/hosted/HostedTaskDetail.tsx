@@ -63,8 +63,7 @@ export function HostedTaskDetail({
 		detail?.state === "ready" && detail.detail.kind === "task"
 			? taskUrl(detail.detail.task.url, provider)
 			: undefined;
-	const ready =
-		shown && !query.isFetching && !query.isError && detail?.state === "ready";
+	const ready = shown && !query.isError && detail?.state === "ready";
 	const followUp =
 		ready &&
 		detail.detail.kind === "task" &&
