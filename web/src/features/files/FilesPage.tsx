@@ -1018,6 +1018,7 @@ export function FileBody({
 		);
 	return (
 		<RichTextBody
+			key={`${agentId}:${path}`}
 			agentId={agentId}
 			path={path}
 			text={content.text ?? ""}
