@@ -109,6 +109,7 @@ test.describe("a deploy under an open phone app", () => {
 		await page.route(
 			/\/_app\/(SettingsPage|NeedsPage|InboxSections|ListFilter|IdsPage|GroupedList|BlockTitle|Menu)\./,
 			async (route) => {
+				if (watchers.get(page)?.loads) return route.continue();
 				// Each answer at its own time, as from a slow network.
 				await new Promise((r) => setTimeout(r, 15 * lost++));
 				await route.fulfill({ status: 404, body: "" });
@@ -123,6 +124,15 @@ test.describe("a deploy under an open phone app", () => {
 		// A page that you open and that is gone still reloads it.
 		await page.getByTestId("tab-settings").click();
 		await expect.poll(() => seen.loads).toBe(1);
+		// The new page gets its files. Wait until it has them, and no late 404 comes.
+		await page.waitForFunction(
+			() =>
+				performance
+					.getEntriesByType("resource")
+					.some((e) => /\/_app\/SettingsPage\./.test(e.name)) &&
+				((window as { __pulsarPrefetching?: number }).__pulsarPrefetching ??
+					0) === 0,
+		);
 		errors.length = 0;
 	});
 });

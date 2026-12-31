@@ -107,7 +107,7 @@ export const test = base.extend<
 				});
 			}
 			const cancelledFetch = (text: string) =>
-				/\/api\/v1\/\S* due to access control checks\.$/.test(text) &&
+				/\/api\/(v1|plugins)\/\S* due to access control checks\.$/.test(text) &&
 				text.includes(new URL(page.url()).host);
 			page.on("console", (m) => {
 				if (m.type() !== "error") return;
