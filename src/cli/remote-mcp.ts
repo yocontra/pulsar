@@ -24,6 +24,7 @@ import {
 	serviceEnv,
 	serviceInstalled,
 } from "../setup/service.ts";
+import { withDaemonClient } from "../setup/shared.ts";
 import { style } from "../style.ts";
 import {
 	BOOL,
@@ -39,8 +40,9 @@ function printJson(value: unknown) {
 	console.log(JSON.stringify(value, null, 2));
 }
 
-function parsePort(raw: string | undefined): number {
-	const value = raw === undefined ? DEFAULT_REMOTE_MCP_PORT : Number(raw);
+function parsePort(raw: string | undefined): number | undefined {
+	if (raw === undefined) return undefined;
+	const value = Number(raw);
 	if (!Number.isInteger(value) || value < 1 || value > 65535) {
 		failUsage(
 			"remote-mcp",
@@ -99,6 +101,21 @@ const CONNECT_FLAGS = {
 	json: BOOL,
 } as const;
 
+/** The flags win, then the defaults. */
+export function bridgeTarget(
+	flags: { port?: number; publicUrl?: string },
+	_saved: { port?: number; publicUrl?: string } | undefined,
+	tailscaleName: string | null,
+): { port: number; publicUrl?: string; ownProxy: boolean } {
+	const publicUrl =
+		flags.publicUrl ?? (tailscaleName ? `https://${tailscaleName}` : undefined);
+	return {
+		port: flags.port ?? DEFAULT_REMOTE_MCP_PORT,
+		...(publicUrl ? { publicUrl } : {}),
+		ownProxy: !isTailscaleHost(flags.publicUrl),
+	};
+}
+
 async function restartDaemonForBridge(): Promise<{
 	restarted: boolean;
 	detail: string;
@@ -111,22 +128,48 @@ async function restartDaemonForBridge(): Promise<{
 		};
 	}
 	const existing = await runningClient();
-	if (existing) {
+	existing?.close();
+	const why = existing && (await stopDaemon());
+	if (why) return { restarted: false, detail: why };
+	// The daemon that stopped can still hold the start stamp: try once more.
+	const { SPAWN_GAP_MS } = await import("../client.ts");
+	let detail = "";
+	for (let attempt = 0; attempt < 2; attempt++) {
+		if (attempt) await sleep(SPAWN_GAP_MS);
 		try {
-			await existing.call("shutdown", {});
-		} catch {
-			// Agent shells or non-local callers may not stop the daemon.
-		} finally {
-			existing.close();
+			(await operatorClient(true)).close();
+			return { restarted: true, detail: "started daemon" };
+		} catch (err) {
+			detail = (err as Error).message;
 		}
 	}
+	return { restarted: false, detail };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Stops an on-demand daemon and waits for its exit; returns why it did not. */
+async function stopDaemon(): Promise<string | null> {
+	let pid: number | undefined;
 	try {
-		const started = await operatorClient(true);
-		started.close();
-		return { restarted: true, detail: "started daemon" };
+		pid = await withDaemonClient(async (client) => {
+			const status = await client.call<{ pid?: number }>("status");
+			await client.call("shutdown", {});
+			return status.pid;
+		});
 	} catch (err) {
-		return { restarted: false, detail: (err as Error).message };
+		return (err as Error).message;
 	}
+	if (!pid) return null;
+	// The socket stays open until the end of the shutdown.
+	for (const end = Date.now() + 10_000; Date.now() < end; await sleep(100)) {
+		try {
+			process.kill(pid, 0);
+		} catch {
+			return null;
+		}
+	}
+	return `the old daemon (pid ${pid}) did not stop`;
 }
 
 function resolveHarnessFlag(raw: string | undefined): string | undefined {
@@ -195,16 +238,14 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 			false,
 			false,
 		);
-		const port = parsePort(values.port);
-		let publicUrl: string | undefined;
-		let explicitNonTailscale = false;
+		const flagPort = parsePort(values.port);
+		let flagUrl: string | undefined;
 		if (values["public-url"]) {
 			try {
 				const parsed = new URL(values["public-url"]);
 				if (parsed.protocol !== "https:")
 					throw new Error("public-url must use https://");
-				publicUrl = parsed.origin;
-				explicitNonTailscale = !isTailscaleHost(publicUrl);
+				flagUrl = parsed.origin;
 			} catch {
 				failUsage(
 					"remote-mcp",
@@ -214,9 +255,13 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 		}
 
 		const ts = await readTailscale(runTailscale);
-		if (!publicUrl && ts.kind === "running") {
-			publicUrl = `https://${ts.self.dnsName}`;
-		}
+		const target = bridgeTarget(
+			{ port: flagPort, publicUrl: flagUrl },
+			readSettings().remoteMcp,
+			ts.kind === "running" ? ts.self.dnsName : null,
+		);
+		const { port } = target;
+		let { publicUrl } = target;
 
 		writeSettings({
 			remoteMcp: {
@@ -254,7 +299,7 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 
 		let funnelResult: Awaited<ReturnType<typeof enableFunnel>> | null = null;
 		let publicReady = false;
-		if (!values["no-funnel"] && !explicitNonTailscale) {
+		if (!values["no-funnel"] && !target.ownProxy) {
 			if (ts.kind !== "running") {
 				const fix = tailscaleFix(ts, process.platform);
 				if (fix) log(`! ${fix}`);
@@ -423,14 +468,29 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 				console.log(`! Could not reset Tailscale Funnel: ${funnel.reason}`);
 			}
 		}
+		const stays = "The bridge stays active until the daemon restarts";
 		if (!values["no-restart"] && serviceInstalled()) {
 			const restarted = await restartService(serviceEnv());
 			console.log(
 				restarted.ok
 					? "✓ Restarted background service."
-					: `! Could not restart background service: ${restarted.why}`,
+					: `! Could not restart background service: ${restarted.why}. ${stays}.`,
 			);
+			return;
 		}
+		const running = await runningClient();
+		if (!running) return;
+		running.close();
+		if (values["no-restart"]) {
+			console.log(`! ${stays}.`);
+			return;
+		}
+		const restarted = await restartDaemonForBridge();
+		console.log(
+			restarted.restarted
+				? "✓ Restarted the daemon."
+				: `! Could not restart the daemon: ${restarted.detail}. If it still runs, the bridge stays active until it stops.`,
+		);
 		return;
 	}
 	if (sub === "pair") {

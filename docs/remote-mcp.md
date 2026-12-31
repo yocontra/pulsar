@@ -105,4 +105,4 @@ pulsar remote-mcp token revoke <id-or-name>
 pulsar remote-mcp disable
 ```
 
-`disable` turns off the bridge, resets Tailscale Funnel only if this node has no other `tailscale serve` or Funnel routes, and restarts the background service. Revoking a token immediately disconnects all active HTTP/SSE sessions and invalidates its refresh token. Pairing a client again under the same name also ends its old sessions, so the new permissions apply at once. Token creation, pairing, listing, and revocation are restricted to local operator terminals.
+`disable` turns off the bridge, resets Tailscale Funnel only if this node has no other `tailscale serve` or Funnel routes, and restarts the Pulsar daemon. Revoking a token immediately disconnects all active HTTP/SSE sessions and invalidates its refresh token. Pairing a client again under the same name also ends its old sessions, so the new permissions apply at once. Token creation, pairing, listing, and revocation are restricted to local operator terminals.
