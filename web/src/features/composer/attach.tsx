@@ -421,7 +421,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 	useDropAndPaste(p, p.viaParent ? null : agent, setDragging);
 	const [menu, text] = useMentions(p, p.viaParent ? null : agent);
 	if (!agent && !files.length) return null;
-	const shownMentions = mentions.filter((m) => text.includes(`@${m}`));
+	const shownMentions = mentions.filter((m) => mentionAt(text, m) >= 0);
 	return (
 		<>
 			{(files.length > 0 || shownMentions.length > 0) && (
@@ -691,10 +691,29 @@ function tokenAt(ta: HTMLTextAreaElement): { start: number; q: string } | null {
 	return m ? { start: before.length - m[2]!.length - 1, q: m[2]! } : null;
 }
 
+/** Where the text mentions this whole path, or -1. A longer path that starts
+ * with it is a different mention. */
+function mentionAt(text: string, path: string): number {
+	const token = `@${path}`;
+	for (
+		let at = text.indexOf(token);
+		at >= 0;
+		at = text.indexOf(token, at + 1)
+	) {
+		const after = text.slice(at + token.length);
+		if (
+			(!at || /\s/.test(text[at - 1]!)) &&
+			/^[.,;:!?)\]}"']*(?:\s|$)/.test(after)
+		)
+			return at;
+	}
+	return -1;
+}
+
 function removeMention(p: ComposerSlotProps, path: string) {
 	const ta = p.textarea.current;
 	if (ta) {
-		const at = ta.value.indexOf(`@${path}`);
+		const at = mentionAt(ta.value, path);
 		if (at >= 0) {
 			const end = at + path.length + 1;
 			setInputValue(ta, "", at, ta.value[end] === " " ? end + 1 : end, {
