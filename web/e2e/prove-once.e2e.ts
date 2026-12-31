@@ -148,3 +148,38 @@ test.describe("Prove Human once", () => {
 		).toBeNull();
 	});
 });
+
+test.describe("proof prompt", () => {
+	test.use({ proveSends: true });
+	test("a message cannot go out unproven while the passkey prompt is open", async ({
+		page,
+		request,
+		context,
+	}) => {
+		await resetPasskeys(request);
+		await context.addInitScript(() => {
+			const c = navigator.credentials;
+			if (!c) return;
+			c.get = () => new Promise(() => {});
+			c.create = () => new Promise(() => {});
+		});
+		const id = await agentId(
+			request,
+			"name=codex@apparish branch=feat/billing",
+		);
+		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
+		await page.locator(".composer-input").last().fill("not proven yet");
+		await page.keyboard.press("ControlOrMeta+Enter");
+		const skip = sheet(page).getByRole("button", {
+			name: "Send without proving",
+		});
+		await expect(skip).toBeEnabled();
+		await sheet(page)
+			.getByRole("button", { name: "Prove with passkey" })
+			.click();
+		await expect(sheet(page).getByRole("status")).toContainText(
+			"Waiting for your passkey",
+		);
+		await expect(skip).toBeDisabled();
+	});
+});
