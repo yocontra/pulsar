@@ -470,6 +470,130 @@ describe("ack, lease, done, nack & dead letters", () => {
 		});
 	});
 
+	test("a session that accepts only replies gets the replies that waited", async () => {
+		const a = await session("s-a");
+		const b = await pi(911_201, "pi:replies-1");
+		const policy = (inbound: string) => b.call("set_identity", { inbound });
+		const first = await send(b, a, "first?", true);
+		const second = await send(b, a, "second?", true);
+		await policy("hold");
+		const held = await reply(a, first.message.id, "one");
+		expect(held.receipts).toMatchObject([{ state: "held" }]);
+		await policy("replies");
+		await gotPush(b, held.message.id);
+
+		await b.kill();
+		const late = await reply(a, second.message.id, "two");
+		expect(late.receipts).toMatchObject([{ state: "queued" }]);
+		const back = await pi(911_201, "pi:replies-1");
+		expect(svc().registry.get(back.agent.id)?.inbound).toBe("replies");
+		await gotPush(back, late.message.id);
+	});
+
+	test("a repeated send or reply returns the first message when a plugin changed it", async () => {
+		const a = await session("s-a");
+		const b = await session("s-b");
+		svc().mailbox.addBeforeSendHook((ctx) => ({
+			action: "modify",
+			body: `${ctx.body} [checked]`,
+			priority: "urgent",
+		}));
+		const agentOf = (s: S) => svc().registry.get(s.agent.id)!;
+		const input = {
+			to: ref(b),
+			body: "deploy? ",
+			priority: "normal" as const,
+			replyTo: null,
+			expectReply: true,
+		};
+		const post = (over: object = {}) =>
+			svc().mailbox.send(
+				agentOf(a),
+				{ ...input, ...over },
+				undefined,
+				"m_confirmed",
+			);
+		const first = await post();
+		expect(first.message).toMatchObject({
+			body: "deploy? [checked]",
+			priority: "urgent",
+		});
+		expect((await post()).message).toEqual(first.message);
+		for (const other of [
+			{ body: "deploy? [checked]" },
+			{ priority: "urgent" as const },
+		])
+			expect(await errorCodeOf(post(other))).toBe("forbidden");
+
+		const answer = await reply(b, first.message.id, "yes ");
+		expect(answer.message.body).toBe("yes [checked]");
+		expect((await reply(b, first.message.id, "yes")).message.id).toBe(
+			answer.message.id,
+		);
+		expect(await errorCodeOf(reply(b, first.message.id, "no"))).toBe(
+			"conflict",
+		);
+
+		const { message } = await send(a, b, "offline?", true);
+		await a.kill();
+		const late = await reply(b, message.id, "later");
+		expect((await reply(b, message.id, "later")).message.id).toBe(
+			late.message.id,
+		);
+	});
+
+	test("an expired image ends the request", async () => {
+		const a = await session("s-a");
+		const b = await session("s-b", { meta: { acpImage: "1" } });
+		const from = svc().registry.get(a.agent.id)!;
+		const message: Message = {
+			id: "m_image",
+			threadId: "t_image",
+			fromId: from.id,
+			fromName: from.name,
+			to: ref(b),
+			body: "look",
+			priority: "urgent",
+			replyTo: null,
+			expectReply: true,
+			createdAt: Date.now(),
+			tracked: 2,
+			imageRefs: ["expired"],
+		};
+		daemon.store.addMessage(message);
+		const waiting = waitR(a, message.id, 5);
+		await roundTrip(a.client);
+		await svc().router.deliver(message, from, svc().registry.get(b.agent.id)!);
+		expect(await waiting).toMatchObject({
+			event: "dead",
+			receipt: { state: "failed" },
+		});
+	});
+
+	test("a message that the agent took during a failed push stays taken", async () => {
+		const opened: Array<() => void> = [];
+		const { target } = await drv(
+			"slow-push",
+			() => [row("slow-push", { status: "idle" })],
+			{
+				deliver: async () => {
+					await new Promise<void>((resolve) => opened.push(resolve));
+					return { ok: false, via: "fixture", detail: "offline" };
+				},
+			},
+		);
+		const a = await session("s-a");
+		for (const [n, state] of (["read", "acked"] as const).entries()) {
+			const sending = send(a, target, `take ${state}`, "urgent");
+			await until(() => opened.length === n + 1);
+			const [m] = svc().mailbox.inbox(target, true, 10).messages;
+			if (state === "acked") svc().deliveries.ack(target, m!.id);
+			opened[n]!();
+			expect((await sending).receipts).toMatchObject([{ state }]);
+			expect(svc().mailbox.inbox(target, true, 10).messages).toEqual([]);
+		}
+	});
+
 	test("a redelivery obeys the recipient's current inbound policy", async () => {
 		svc().jobs.stop();
 		const p = await pair("held later", true);

@@ -195,6 +195,8 @@ export const CLOSED_REQUEST_STATES: ReadonlySet<ReceiptState> = new Set([
 export const FINAL_STATES: ReadonlySet<ReceiptState> = new Set([
 	...CLOSED_REQUEST_STATES,
 	"replied",
+	// An older peer sends this for nacked, expired, dead and withdrawn.
+	"failed",
 	"unknown",
 ]);
 

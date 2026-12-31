@@ -65,6 +65,11 @@ import {
 import { claudeModes } from "./recorded-mode.ts";
 import type { Sessions } from "./sessions.ts";
 import {
+	type QuietStatus,
+	type StatusState,
+	statusTransition,
+} from "./status-state.ts";
+import {
 	defined,
 	delivered,
 	newId,
@@ -371,25 +376,52 @@ export class Registry {
 
 	private heldIdle = new Map<
 		string,
-		{ at: number; status: AgentStatus; timer: ReturnType<typeof setTimeout> }
+		{ at: number; status: QuietStatus; timer: ReturnType<typeof setTimeout> }
 	>();
 
-	private holdIdle(agent: Agent, status: AgentStatus, at: number): boolean {
-		const settle = this.idleSettleMs;
-		if (agent.status !== "busy" || settle <= 0 || this.closed) {
+	private statusState(agent: Agent): StatusState {
+		const held = this.heldIdle.get(agent.id);
+		return agent.status === "busy" && held
+			? { kind: "settling", next: held.status, at: held.at }
+			: { kind: agent.status };
+	}
+
+	/** Takes a status report. Returns true while the agent must still show as busy. */
+	private settling(
+		agent: Agent,
+		status: AgentStatus,
+		at: number,
+		immediate = false,
+	): boolean {
+		const state = this.statusState(agent);
+		const left = this.idleSettleMs - (Date.now() - at);
+		const next = statusTransition(
+			state,
+			status === "busy" || status === "gone"
+				? { type: status }
+				: {
+						type: "quiet",
+						status,
+						at,
+						settle:
+							!immediate &&
+							!this.closed &&
+							this.idleSettleMs > 0 &&
+							(state.kind === "settling" || left > 0),
+					},
+		);
+		if (next?.kind !== "settling") {
 			this.cancelIdle(agent.id);
 			return false;
 		}
 		const held = this.heldIdle.get(agent.id);
 		if (held) {
-			held.status = status;
+			held.status = next.next;
 			return true;
 		}
-		const left = settle - (Date.now() - at);
-		if (left <= 0) return false;
 		const timer = setTimeout(() => this.showIdle(agent.id), left);
 		timer.unref?.();
-		this.heldIdle.set(agent.id, { at, status, timer });
+		this.heldIdle.set(agent.id, { at: next.at, status: next.next, timer });
 		traceStatus(`${agent.id} idle held (${left} ms)`);
 		return true;
 	}
@@ -405,10 +437,12 @@ export class Registry {
 	private showIdle(id: string) {
 		const held = this.heldIdle.get(id);
 		if (!held) return;
-		this.cancelIdle(id);
 		const agent = this.agents.get(id);
-		if (agent?.status !== "busy" || this.closed) return;
-		agent.status = held.status;
+		const next =
+			agent && statusTransition(this.statusState(agent), { type: "settled" });
+		this.cancelIdle(id);
+		if (!agent || !next || next.kind === "settling" || this.closed) return;
+		agent.status = next.kind;
 		this.noteStatus(agent, "busy", held.at);
 		traceStatus(`${id} -> ${held.status} (since ${held.at})`);
 		this.waiters.resolveIdle(agent);
@@ -1094,12 +1128,9 @@ export class Registry {
 		else if (
 			input.status !== undefined &&
 			existing &&
-			previousStatus === "busy"
-		) {
-			if (agent.status === "idle" || agent.status === "unknown") {
-				if (this.holdIdle(existing, agent.status, now)) agent.status = "busy";
-			} else this.cancelIdle(id);
-		}
+			this.settling(existing, agent.status, now)
+		)
+			agent.status = "busy";
 		this.agents.set(id, agent);
 		this.bumpVersion();
 		if (agent.harness === "claude")
@@ -1446,7 +1477,7 @@ export class Registry {
 	}
 
 	markGone(agent: Agent) {
-		if (agent.status === "gone") return;
+		if (!statusTransition(this.statusState(agent), { type: "gone" })) return;
 		this.terminalSeen.delete(agent.id);
 		this.liveness.forget(agent.id);
 		this.scanSeenUntil.delete(agent.id);
@@ -2316,9 +2347,7 @@ export class Registry {
 		if (isLocalSubagentId(agent.id)) this.childReportsStatus.add(agent);
 		const was = agent.status;
 		agent.lastSeen = Date.now();
-		if (status === "idle" || status === "unknown") {
-			if (this.holdIdle(agent, status, agent.lastSeen)) return;
-		} else this.cancelIdle(agent.id);
+		if (this.settling(agent, status, agent.lastSeen)) return;
 		agent.status = status;
 		this.noteStatus(agent, was);
 		this.bumpVersion();
@@ -2334,8 +2363,7 @@ export class Registry {
 		if (this.agents.get(agent.id) !== agent || agent.status === "gone") return;
 		if ((this.nativeTurnStatus.get(agent)?.at ?? 0) > since) return;
 		const at = Math.min(since, Date.now());
-		if (status === "busy" || immediate) this.cancelIdle(agent.id);
-		else if (this.holdIdle(agent, status, at)) return;
+		if (this.settling(agent, status, at, immediate)) return;
 		const was = agent.status;
 		if (was === status) {
 			if (at > this.statusSince(agent)) {

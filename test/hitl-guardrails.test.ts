@@ -152,7 +152,7 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			replyTo: null,
 			expectReply: true,
 		});
-		store.forceReceipt({
+		store.setReceipt({
 			...store.receipt(message.id, agent.id)!,
 			state: "withdrawn",
 		});

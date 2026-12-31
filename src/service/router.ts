@@ -209,7 +209,11 @@ export class Router {
 			detail,
 			queuedAction,
 		);
-		if (receipt.state === "unknown" || receipt.state === "refused")
+		if (
+			receipt.state === "unknown" ||
+			receipt.state === "refused" ||
+			receipt.state === "failed"
+		)
 			this.onTerminalReceipt(receipt);
 		return receipt;
 	}

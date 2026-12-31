@@ -68,15 +68,17 @@ export function outboxTick(ctx: FedOutboxCtx) {
 			const address = `${e.peer}/${id}`;
 			const target =
 				ctx.service.registry.find(address) ?? ctx.sender(address, id);
-			if (target)
-				writeReceipt(
-					store,
-					e.messageId,
-					target,
-					"failed",
-					"pool",
-					`${peer?.name ?? e.peer} stayed offline; not delivered`,
-				);
+			if (!target) continue;
+			const receipt = writeReceipt(
+				store,
+				e.messageId,
+				target,
+				"failed",
+				"pool",
+				`${peer?.name ?? e.peer} stayed offline; not delivered`,
+			);
+			if (receipt.state === "failed")
+				ctx.service.deliveries.settle(e.messageId, receipt);
 		}
 	}
 	for (const machineId of store.outboxDuePeers(now)) flushSafe(ctx, machineId);
