@@ -9,6 +9,7 @@ import {
 	skippedForSends,
 } from "./prove-state.ts";
 import { readSseStream } from "./sse.ts";
+import { firstLink, linkNext, type StreamLinkEvent } from "./stream-state.ts";
 import { shareToken } from "./token-share.ts";
 import {
 	type AgentChecklistSummary,
@@ -939,38 +940,42 @@ export function openEvents(
 	},
 	stallMs = EVENTS_STALL_MS,
 ): { close: () => void; nudge: () => void; lastHeardAt: () => number } {
+	let link = firstLink;
 	let ctrl: AbortController | null = null;
-	let closed = false;
-	let retry = 1000;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let watchdog: ReturnType<typeof setTimeout> | undefined;
-	let gen = 0;
 	let lastHeard = Date.now();
-	const later = () => {
-		handlers.onState("retrying");
+	const go = (e: StreamLinkEvent): boolean => {
+		const next = linkNext(link, e);
+		if (!next) return false;
+		link = next;
 		clearTimeout(timer);
-		timer = setTimeout(connect, retry);
-		retry = Math.min(retry * 2, 15000);
+		if (next.kind !== "open") clearTimeout(watchdog);
+		if (next.kind === "waiting") {
+			handlers.onState("retrying");
+			timer = setTimeout(() => {
+				if (go({ type: "timer" })) void connect();
+			}, next.waitMs);
+		}
+		return true;
 	};
 	const connect = async () => {
-		if (closed) return;
-		const myGen = ++gen;
+		if (link.kind === "closed") return;
+		const { gen } = link;
 		const myCtrl = new AbortController();
 		ctrl = myCtrl;
-		const live = () => !closed && myGen === gen;
+		const live = () =>
+			(link.kind === "connecting" || link.kind === "open") && link.gen === gen;
 		const heard = () => {
 			if (!live()) return;
 			lastHeard = Date.now();
 			clearTimeout(watchdog);
 			watchdog = setTimeout(() => {
-				if (!live()) return;
-				// The aborted read must not schedule a second retry.
-				gen++;
-				myCtrl.abort();
-				later();
+				if (go({ type: "failed", gen })) myCtrl.abort();
 			}, stallMs);
 		};
 		heard();
+		let retryAfter: number | undefined;
 		try {
 			const res = await fetch(`${API_BASE}/events`, {
 				headers: {
@@ -984,11 +989,11 @@ export function openEvents(
 			});
 			if (!live()) return;
 			if (!res.ok || !res.body) {
-				if (res.status === 503) retry = retryAfterMs(res, retry);
+				if (res.status === 503) retryAfter = retryAfterMs(res, 0) || undefined;
 				throw new Error(`events ${res.status}`);
 			}
+			go({ type: "answered", gen });
 			handlers.onState("open");
-			retry = 1000;
 			heard();
 			await readSseStream(res.body, {
 				signal: myCtrl.signal,
@@ -1005,29 +1010,19 @@ export function openEvents(
 					} catch {}
 				},
 			});
-		} catch {
-			if (!live()) return;
-		} finally {
-			if (myGen === gen) clearTimeout(watchdog);
-		}
-		if (live()) later();
+		} catch {}
+		go({ type: "failed", gen, retryAfterMs: retryAfter });
 	};
 	void connect();
 	return {
 		close() {
-			closed = true;
-			gen++;
-			clearTimeout(timer);
-			clearTimeout(watchdog);
+			go({ type: "close" });
 			ctrl?.abort();
 			handlers.onState("closed");
 		},
 		nudge() {
-			if (closed) return;
-			clearTimeout(timer);
-			clearTimeout(watchdog);
-			retry = 1000;
 			const prev = ctrl;
+			if (!go({ type: "nudge" })) return;
 			void connect();
 			prev?.abort();
 		},
