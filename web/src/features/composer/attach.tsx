@@ -170,18 +170,17 @@ async function uploadBatch(
 	batch: DraftFile[],
 	forwardTo?: string,
 ) {
-	const specs: AttachmentFileSpec[] = [];
-	const ok: DraftFile[] = [];
+	const hashed: { f: DraftFile; spec: AttachmentFileSpec }[] = [];
 	for (const f of batch) {
 		if (!f.file) continue;
 		try {
-			specs.push({
+			const spec = {
 				name: f.name,
 				type: f.file.type,
 				size: f.size,
 				sha256: await sha256(f.file),
-			});
-			ok.push(f);
+			};
+			hashed.push({ f, spec });
 		} catch {
 			draft.update(f.key, {
 				state: "failed",
@@ -189,10 +188,15 @@ async function uploadBatch(
 			});
 		}
 	}
-	if (!ok.length) return;
+	// Files removed meanwhile need no upload, and no passkey for one.
+	const left = hashed.filter(({ f }) =>
+		draft.files.peek().some((x) => x.key === f.key),
+	);
+	if (!left.length) return;
+	const ok = left.map(({ f }) => f);
 	const manifest = {
 		nonce: nonce(),
-		files: specs,
+		files: left.map(({ spec }) => spec),
 		...(forwardTo && { forwardTo }),
 	};
 	let up: AttachmentUpload;
@@ -232,7 +236,10 @@ async function uploadBatch(
 async function putFile(draft: ComposerDraft, key: string, retrying = false) {
 	const u = uploads.get(key);
 	const f = draft.files.value.find((x) => x.key === key);
-	if (!u || !f?.file) return;
+	if (!u || !f?.file) {
+		uploads.delete(key);
+		return;
+	}
 	const abort = new AbortController();
 	draft.update(key, {
 		state: "uploading",
