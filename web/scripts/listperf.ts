@@ -55,85 +55,90 @@ async function measure(
 	profile: "desktop" | "phone",
 	cpu: number,
 ): Promise<Run[]> {
-	const { browser, context } = await openPerfContext(profile, MARKS);
-	// Home on the phone is the agent wall: it has no machine rows, so no `tree`
-	// and `children` marks.
-	const hasTree = profile === "desktop";
-	const out: Run[] = [];
-	for (const visit of ["cold", "warm"] as const) {
-		const page = await context.newPage();
-		if (cpu > 1 && profile === "desktop") {
-			const cdp = await context.newCDPSession(page);
-			await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
-		}
-		await page.goto("/");
-		await page
-			.waitForFunction(
-				(tree) => {
-					const m = (window as unknown as { __marks: Record<string, number> })
-						.__marks;
-					return m?.agent && (m.tree || !tree);
-				},
-				hasTree,
-				{ timeout: 60_000 },
-			)
-			.catch((e) => failWithPerfDebug(page, "listperf", profile, e));
-		if (hasTree)
+	const { context, close } = await openPerfContext(profile, MARKS);
+	try {
+		// Home on the phone is the agent wall: it has no machine rows, so no `tree`
+		// and `children` marks.
+		const hasTree = profile === "desktop";
+		const out: Run[] = [];
+		for (const visit of ["cold", "warm"] as const) {
+			const page = await context.newPage();
+			if (cpu > 1 && profile === "desktop") {
+				const cdp = await context.newCDPSession(page);
+				await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+			}
+			await page.goto("/");
 			await page
 				.waitForFunction(
-					() =>
-						(window as unknown as { __marks: Record<string, number> }).__marks
-							.children,
-					undefined,
-					{ timeout: 5000 },
+					(tree) => {
+						const m = (window as unknown as { __marks: Record<string, number> })
+							.__marks;
+						return m?.agent && (m.tree || !tree);
+					},
+					hasTree,
+					{ timeout: 60_000 },
 				)
-				.catch(() => {});
-		await page.waitForTimeout(300);
-		if (visit === "cold") {
-			await page
-				.waitForFunction(
-					() => localStorage.getItem("pulsar.snapshot"),
-					undefined,
-					{ timeout: 5000 },
-				)
-				.catch(() => {});
-			await waitForSwActive(page);
-		}
-		const r = await page.evaluate(() => {
-			const marks = (window as unknown as { __marks: Record<string, number> })
-				.__marks;
-			const requests = (
-				performance.getEntriesByType("resource") as PerformanceResourceTiming[]
-			).map((e) => ({
-				name: new URL(e.name).pathname + new URL(e.name).search,
-				start: Math.round(e.startTime),
-				ttfb: Math.round(e.responseStart || e.startTime),
-				end: Math.round(e.responseEnd),
-			}));
-			const nav = performance.getEntriesByType(
-				"navigation",
-			)[0] as PerformanceNavigationTiming;
-			requests.unshift({
-				name: "(document)",
-				start: 0,
-				ttfb: Math.round(nav.responseStart),
-				end: Math.round(nav.responseEnd),
+				.catch((e) => failWithPerfDebug(page, "listperf", profile, e));
+			if (hasTree)
+				await page
+					.waitForFunction(
+						() =>
+							(window as unknown as { __marks: Record<string, number> }).__marks
+								.children,
+						undefined,
+						{ timeout: 5000 },
+					)
+					.catch(() => {});
+			await page.waitForTimeout(300);
+			if (visit === "cold") {
+				await page
+					.waitForFunction(
+						() => localStorage.getItem("pulsar.snapshot"),
+						undefined,
+						{ timeout: 5000 },
+					)
+					.catch(() => {});
+				await waitForSwActive(page);
+			}
+			const r = await page.evaluate(() => {
+				const marks = (window as unknown as { __marks: Record<string, number> })
+					.__marks;
+				const requests = (
+					performance.getEntriesByType(
+						"resource",
+					) as PerformanceResourceTiming[]
+				).map((e) => ({
+					name: new URL(e.name).pathname + new URL(e.name).search,
+					start: Math.round(e.startTime),
+					ttfb: Math.round(e.responseStart || e.startTime),
+					end: Math.round(e.responseEnd),
+				}));
+				const nav = performance.getEntriesByType(
+					"navigation",
+				)[0] as PerformanceNavigationTiming;
+				requests.unshift({
+					name: "(document)",
+					start: 0,
+					ttfb: Math.round(nav.responseStart),
+					end: Math.round(nav.responseEnd),
+				});
+				return { marks: { ...marks }, requests };
 			});
-			return { marks: { ...marks }, requests };
-		});
-		out.push({
-			profile,
-			visit,
-			cpu,
-			marks: Object.fromEntries(
-				Object.entries(r.marks).map(([k, v]) => [k, Math.round(v as number)]),
-			),
-			requests: r.requests,
-		});
-		await page.close();
+			out.push({
+				profile,
+				visit,
+				cpu,
+				marks: Object.fromEntries(
+					Object.entries(r.marks).map(([k, v]) => [k, Math.round(v as number)]),
+				),
+				requests: r.requests,
+			});
+			await page.close();
+		}
+		return out;
+	} finally {
+		await close();
 	}
-	await browser.close();
-	return out;
 }
 
 const all: Run[] = [];

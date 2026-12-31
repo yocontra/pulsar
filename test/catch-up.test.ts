@@ -177,7 +177,7 @@ describe("CatchUp rescans", () => {
 			store.one(
 				"SELECT 1 FROM catch_up_turn WHERE json_extract(value, '$.event')='missed-answer'",
 			),
-		).toBeTruthy();
+		).toEqual({ 1: 1 });
 	});
 
 	test("an unchanged finished conversation is not read again", async () => {

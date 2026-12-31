@@ -7,7 +7,7 @@ import { HARNESSES } from "../src/harness-catalog/catalog.ts";
 test("pulsar handoff --to <harness> starts a known harness binary with the message as its last argument", () => {
 	for (const [id, argv] of Object.entries(HANDOFF_ARGV)) {
 		const harness = HARNESSES.find((h) => h.id === id);
-		expect(harness, id).toBeDefined();
+		expect<string | undefined>(harness?.id).toBe(id);
 		const cmd = argv("take over");
 		expect(cmd[0]).toBe(harness!.bin);
 		expect(cmd.at(-1)).toBe("take over");

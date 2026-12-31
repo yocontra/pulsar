@@ -457,7 +457,7 @@ describe("sharing RBAC HTTP integration", () => {
 				body: JSON.stringify({ role: "participant", maxUses: 1 }),
 			});
 			expect(linkRes.status).toBe(200);
-			expect(linkRes.body.token).toBeTruthy();
+			expect(linkRes.body.token).toEqual(expect.stringMatching(/\S/));
 
 			const redeemRes = await rig.json<{
 				grant: { principal: string; role: string };

@@ -84,6 +84,7 @@ test("subscribePlugin gives named events in a browser, and stops on a refusal", 
 	await until(() => errors.length === 2, 5000);
 	expect(events).toEqual([["widget:state", { on: true }]]);
 	expect(errors[1]).toMatchObject({ status: 404 });
+	// Wait past RETRY_MIN_MS (500 ms) to confirm a 404 stops retries.
 	await Bun.sleep(600);
 	expect(opened).toHaveLength(2);
 });

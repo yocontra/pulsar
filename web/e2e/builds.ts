@@ -9,7 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Browser } from "@e2e-dev/web";
+import type { APIRequest } from "e2e";
 import { expect } from "./fixtures.ts";
 import { mockPost } from "./helpers.ts";
 
@@ -24,7 +25,7 @@ export function current() {
 }
 
 export async function serve(
-	request: APIRequestContext,
+	request: APIRequest,
 	body: {
 		root?: string;
 		htmlDelayMs?: number;
@@ -37,14 +38,13 @@ export async function serve(
 
 const staged: string[] = [];
 export async function resetBuild({
-	page,
+	browser,
 	request,
 }: {
-	page: Page;
-	request: APIRequestContext;
+	browser: Browser;
+	request: APIRequest;
 }) {
-	// A reloaded page can still load chunks of the build that goes away here.
-	await page.goto("about:blank");
+	await browser.goto("about:blank");
 	await serve(request);
 	for (const dir of staged.splice(0))
 		rmSync(dir, { recursive: true, force: true });

@@ -1,8 +1,9 @@
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { Browser } from "@e2e-dev/web";
+import type { APIRequest, Locator, Screen } from "e2e";
 import type { Approval, AttentionList } from "../../src/http/wire.ts";
 import {
-	addAuthenticator,
 	agentId,
+	describe,
 	expect,
 	localhostBase,
 	proveInSheet,
@@ -16,38 +17,47 @@ import {
 	mockRealtime,
 	setupPlatformPasskey,
 } from "./helpers.ts";
+import { softAuthenticator } from "./soft-webauthn.ts";
 
 const change = mockRealtime;
-async function open(page: Page, agent: string): Promise<Locator> {
-	await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(agent)}`);
-	const card = page.locator(".prompt-inline .interaction-card");
+async function open(
+	browser: Browser,
+	baseUrl: string,
+	agent: string,
+): Promise<Locator> {
+	await browser.goto(
+		`${localhostBase(baseUrl)}/#/approval/${encodeURIComponent(agent)}`,
+	);
+	const card = browser.locator(".prompt-inline .interaction-card");
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	return card;
 }
-const addFixture = (r: APIRequestContext, name: string) =>
+const addFixture = (r: APIRequest, name: string) =>
 	change<{ id: string }>(r, {
 		action: "add-agent",
 		name,
 		harness: "claude",
 	}).then((x) => x.id);
 
-test.describe("interactions", () => {
-	test.afterEach(async ({ page, request }) => {
+describe("interactions", { tags: ["phone", "ios"] }, () => {
+	test.afterEach(async ({ browser, request }) => {
 		try {
-			if (!page.isClosed()) await page.goto("about:blank");
+			await browser.goto("about:blank");
 		} finally {
 			await change(request, { action: "restore" });
 		}
 	});
 
 	test("server approval waits before provider confirms and Needs You groups requests", async ({
-		page,
+		browser,
+		screen,
 		request,
-		context,
+		app,
 	}) => {
+		const local = localhostBase(app.baseUrl);
 		await resetPasskeys(request);
-		await page.goto(localhostBase());
-		await addAuthenticator(page, context);
+		await softAuthenticator(browser);
+		await browser.goto(local);
 		const { id } = await change(request, {
 			action: "add-agent",
 			name: "Provider approval fixture",
@@ -59,12 +69,12 @@ test.describe("interactions", () => {
 		).items.find((i) => i.approval?.agentId === id)!.approval!;
 		const path = `/api/v1/approvals/${encodeURIComponent(approval.requestId)}/decide`;
 		let decision:
-			| { data: unknown; headers: Record<string, string> }
+			| { json: unknown; headers: Record<string, string> }
 			| undefined;
-		await page.route(`**${path}`, async (route) => {
+		await browser.route(`**${path}`, async (route) => {
 			decision = {
-				data: route.request().postDataJSON(),
-				headers: route.request().headers(),
+				json: JSON.parse(route.request.postData ?? "{}"),
+				headers: { ...route.request.headers },
 			};
 			await route.fulfill({
 				json: {
@@ -74,28 +84,32 @@ test.describe("interactions", () => {
 						state: "awaiting-provider",
 						outcome: "Answer submitted. Waiting for provider confirmation.",
 					},
-				},
+				} as never,
 			});
 		});
-		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id!)}`);
-		await page
+		await browser.goto(`${local}/#/approval/${encodeURIComponent(id!)}`);
+		await browser
 			.locator(".prompt-inline .approval-card")
 			.getByRole("button", { name: /allow once/i })
 			.click();
-		await proveInSheet(page);
-		const outcome = page.locator(".prompt-outcome");
+		await proveInSheet(screen);
+		const outcome = browser.locator(".prompt-outcome");
 		await expect(outcome).toContainText("Waiting for provider confirmation.");
-		expect(
-			(await request.post(`${localhostBase()}${path}`, decision!)).ok(),
-		).toBe(true);
+		const res = await request.post(`${local}${path}`, {
+			json: decision!.json,
+			headers: decision!.headers,
+		});
+		expect(res).toBeOK();
 		await expect(outcome).toContainText(/Allowed once by/);
 	});
 
 	test("Needs You groups requests and cross-agent flow", async ({
-		page,
+		browser,
+		screen,
 		request,
-		context,
+		app,
 	}) => {
+		const local = localhostBase(app.baseUrl);
 		await change(request, { action: "restore" });
 		const [question, permission, plan, parent] = [
 			await agentId(request, "name=apparish-auth"),
@@ -111,49 +125,52 @@ test.describe("interactions", () => {
 			kind: "question",
 			summaryId: parent,
 		});
-		await setupPlatformPasskey(page, request, context);
-		await page.goto(`${localhostBase()}/#/needs`);
-		const needs = page.locator(".needs-list").or(page.getByTestId("needs"));
+		await setupPlatformPasskey(browser, request, app.baseUrl);
+		await browser.goto(`${local}/#/needs`);
+		const needs = browser
+			.locator(".needs-list")
+			.or(screen.getByTestId("needs"));
 		for (const name of ["Permissions", "Plans", "Questions"])
 			await expect(
 				needs
-					.getByRole("heading", { name, exact: true })
-					.or(needs.getByRole("region", { name, exact: true })),
+					.getByRole("heading", { name })
+					.or(needs.getByRole("region", { name })),
 			).toBeVisible();
 		await needs
-			// The phone row starts with the action, the desktop row with the agent.
 			.getByRole("button", {
 				name: /^Answer, .*Reported parent|^Reported parent, Answer, /,
 			})
 			.click();
-		const card = page.locator(".prompt-inline .interaction-card");
+		const card = browser.locator(".prompt-inline .interaction-card");
 		await card.getByRole("radio", { name: /OAuth/ }).check();
 		await card.getByRole("checkbox", { name: /staging/ }).check();
 		await card.getByRole("button", { name: /^Send answer/ }).click();
-		const outcome = page.locator(".prompt-outcome");
-		await proveInSheet(page);
+		const outcome = browser.locator(".prompt-outcome");
+		await proveInSheet(screen);
 		await expect(outcome).toContainText("Answered: OAuth");
 		await change(request, { action: "answered-locally", id: plan });
-		await page.getByRole("button", { name: "Next request" }).click();
-		await expect(page).toHaveURL(
-			`${localhostBase()}/#/approval/${encodeURIComponent(permission)}`,
+		await screen.getByRole("button", { name: "Next request" }).click();
+		await expect(browser).toHaveURL(
+			`${local}/#/approval/${encodeURIComponent(permission)}`,
 		);
 	});
 
 	test("question Other + 409 race, plan feedback, omp dialog, and Codex plan/question flows", async ({
 		errors,
-		page,
+		browser,
+		screen,
 		request,
-		context,
+		app,
 	}) => {
+		const local = localhostBase(app.baseUrl);
 		const id = await agentId(request, "name=apparish-auth");
-		await setupPlatformPasskey(page, request, context);
+		await setupPlatformPasskey(browser, request, app.baseUrl);
 		const { requestId } = await mockRealtime<{ requestId: string }>(request, {
 			action: "interaction",
 			id,
 			kind: "question",
 		});
-		const card = await open(page, id);
+		const card = await open(browser, app.baseUrl, id);
 		await card.getByRole("radio", { name: /OAuth/ }).check();
 		await card.getByRole("checkbox", { name: /staging/ }).check();
 		await card.getByRole("checkbox", { name: "Other" }).check();
@@ -165,15 +182,15 @@ test.describe("interactions", () => {
 				name: /^Send answer( · (?:Face ID|Touch ID|passkey))?$/,
 			})
 			.click();
-		await proveInSheet(page);
-		await expect(page.locator(".prompt-outcome")).toContainText(
+		await proveInSheet(screen);
+		await expect(browser.locator(".prompt-outcome")).toContainText(
 			/Answered: OAuth · staging, canary by You/,
 		);
 		const late = await request.post(
 			`/api/v1/approvals/${encodeURIComponent(requestId!)}/options`,
 			{
 				headers: H,
-				data: {
+				json: {
 					decision: "answer",
 					answer: {
 						kind: "question",
@@ -185,13 +202,12 @@ test.describe("interactions", () => {
 				},
 			},
 		);
-		expect(late.status()).toBe(409);
+		expect(late.status).toBe(409);
 
 		await change(request, { action: "restore" });
 		await change(request, { action: "interaction", id, kind: "plan" });
-		const planCard = await open(page, id);
+		const planCard = await open(browser, app.baseUrl, id);
 		const feedback = planCard.getByLabel("Feedback for the agent");
-		// A live update can replace the card and close the form again.
 		await expect(async () => {
 			if (!(await feedback.isVisible()))
 				await planCard
@@ -200,17 +216,17 @@ test.describe("interactions", () => {
 			await feedback.fill("Add a load test", { timeout: 2_000 });
 		}).toPass({ timeout: 15_000 });
 		await planCard.getByRole("button", { name: "Keep planning" }).click();
-		await expect(page.locator(".prompt-outcome")).toContainText(
+		await expect(browser.locator(".prompt-outcome")).toContainText(
 			/^Keep planning by You /,
 		);
 
 		const omp = await agentId(request, "name=omp@apparish");
 		await change(request, { action: "restore" });
 		await change(request, { action: "interaction", id: omp, kind: "select" });
-		await (await open(page, omp))
+		await (await open(browser, app.baseUrl, omp))
 			.getByRole("button", { name: /^staging/ })
 			.click();
-		await expect(page.locator(".prompt-outcome")).toContainText(
+		await expect(browser.locator(".prompt-outcome")).toContainText(
 			"Picked: staging by You",
 		);
 
@@ -221,14 +237,14 @@ test.describe("interactions", () => {
 			id: codex,
 			kind: "codex-live",
 		});
-		let codexCard = await open(page, codex);
+		let codexCard = await open(browser, app.baseUrl, codex);
 		await codexCard.getByRole("radio", { name: /staging/ }).check();
 		await codexCard
 			.getByRole("button", {
 				name: /^Send answer( · (?:Face ID|Touch ID|passkey))?$/,
 			})
 			.click();
-		await expect(page.locator(".prompt-outcome")).toContainText(
+		await expect(browser.locator(".prompt-outcome")).toContainText(
 			/Answered: staging by You/,
 		);
 
@@ -240,8 +256,8 @@ test.describe("interactions", () => {
 			planId: "latest-plan",
 			text: "## Implement the parser",
 		});
-		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(codex)}`);
-		const action = page.getByRole("button", {
+		await browser.goto(`${local}/#/a/${encodeURIComponent(codex)}`);
+		const action = screen.getByRole("button", {
 			name: "Implement in this thread",
 		});
 		await expect(action).toBeVisible();
@@ -251,14 +267,11 @@ test.describe("interactions", () => {
 			kind: "codex-plan-with-clear-context",
 		});
 		await expect(action).toHaveCount(0);
-		codexCard = await open(page, codex);
+		codexCard = await open(browser, app.baseUrl, codex);
 		await codexCard
-			.getByRole("button", {
-				name: "Yes, clear context and implement",
-				exact: true,
-			})
+			.getByRole("button", { name: "Yes, clear context and implement" })
 			.click();
-		await expect(page.locator(".prompt-outcome")).toContainText(
+		await expect(browser.locator(".prompt-outcome")).toContainText(
 			"Yes, clear context and implement by You",
 		);
 		expect(
@@ -270,7 +283,7 @@ test.describe("interactions", () => {
 
 		await change(request, { action: "restore" });
 		await change(request, { action: "interaction", id: codex, kind: "codex" });
-		codexCard = await open(page, codex);
+		codexCard = await open(browser, app.baseUrl, codex);
 		await expect(codexCard).toContainText(
 			"Waiting for an answer in the terminal on",
 		);
@@ -279,11 +292,11 @@ test.describe("interactions", () => {
 				name: /^Send answer( · (?:Face ID|Touch ID|passkey))?$/,
 			}),
 		).toHaveCount(0);
-		const opened = page.waitForRequest(
-			(r) => r.method() === "POST" && r.url().endsWith("/terminals"),
+		const opened = browser.waitForRequest(
+			(r) => r.method === "POST" && r.url.endsWith("/terminals"),
 		);
 		await codexCard.getByRole("button", { name: "Answer in terminal" }).click();
-		expect((await opened).postDataJSON()).toMatchObject({
+		expect(JSON.parse((await opened).postData ?? "{}")).toMatchObject({
 			mode: "attach",
 			expectedPid: 12345,
 		});
@@ -297,16 +310,18 @@ test.describe("interactions", () => {
 			release = resolve;
 		});
 		let sends = 0;
-		await page.route("**/terminals/*/input", async (route) => {
+		await browser.route("**/terminals/*/input", async (route) => {
 			sends++;
 			await held;
 			await route.fulfill({ status: 409, json: { error: "gone" } });
 		});
-		const input = page.waitForRequest(
-			(r) => r.method() === "POST" && r.url().endsWith("/input"),
+		const input = browser.waitForRequest(
+			(r) => r.method === "POST" && r.url.endsWith("/input"),
 		);
 		await drawer.getByRole("button", { name: "ArrowDown" }).click();
-		expect((await input).postDataJSON()).toMatchObject({ data: "\x1b[B" });
+		expect(JSON.parse((await input).postData ?? "{}")).toMatchObject({
+			data: "\x1b[B",
+		});
 		await drawer.getByRole("button", { name: "Enter" }).click();
 		release();
 		await expect(drawer.getByRole("alert")).toContainText("unconfirmed input");
@@ -318,48 +333,58 @@ test.describe("interactions", () => {
 	});
 
 	test("the note about the other machine goes away when you answer again", async ({
-		page,
+		browser,
 		request,
-		context,
+		app,
 	}) => {
+		const local = localhostBase(app.baseUrl);
 		await resetPasskeys(request);
-		await page.goto(localhostBase());
-		await addAuthenticator(page, context);
-		await page.goto("about:blank");
+		await browser.goto(local);
+		await softAuthenticator(browser);
+		await browser.goto("about:blank");
 		const { id } = await change(request, {
 			action: "add-agent",
 			name: "Other machine fixture",
 			harness: "opencode",
 		});
 		await change(request, { action: "needs-you", id });
-		const local = (
+		const reqId = (
 			await apiGet<AttentionList>(request, "/api/v1/attention")
 		).items.find((i) => i.approval?.agentId === id)!.approval!.requestId;
-		await page.route("**/api/v1/**", async (route) => {
-			const url = route.request().url();
-			// The live stream would bring the prompt back as one of this machine.
-			if (/\/events/.test(url)) return;
+		const eventsHold = Promise.withResolvers<void>();
+		await browser.route("**/api/v1/**", async (route) => {
+			const url = route.request.url;
+			if (/\/events/.test(url)) {
+				await eventsHold.promise;
+				return route.abort().catch(() => {});
+			}
 			if (/\/approvals\//.test(url)) return route.continue();
 			const res = await route.fetch();
 			const body = await res.text();
 			return route.fulfill({
-				response: res,
-				body: body.replaceAll(`"${local}"`, `"laptop/${local}"`),
+				status: res.status,
+				headers: res.headers,
+				body: body.replaceAll(`"${reqId}"`, `"laptop/${reqId}"`),
 			});
 		});
 		let asked = 0;
-		await page.route("**/approvals/*/options", (route) => {
+		await browser.route("**/approvals/*/options", (route) => {
 			if (++asked === 1) return route.fulfill({ json: { needsProof: true } });
+			return route.continue();
 		});
-		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id!)}`);
-		const card = page.locator(".prompt-inline .approval-card");
-		const allow = card.getByRole("button", { name: /allow once/i });
-		await expect(allow).toBeVisible();
-		await allow.click();
-		const note = card.getByText(/doesn't know this device yet/);
-		await expect(note).toBeVisible();
-		await allow.click();
-		await expect.poll(() => asked).toBe(2);
-		await expect(note).toHaveCount(0);
+		try {
+			await browser.goto(`${local}/#/approval/${encodeURIComponent(id!)}`);
+			const card = browser.locator(".prompt-inline .approval-card");
+			const allow = card.getByRole("button", { name: /allow once/i });
+			await expect(allow).toBeVisible();
+			await allow.click();
+			const note = card.getByText(/doesn't know this device yet/);
+			await expect(note).toBeVisible();
+			await allow.click();
+			await expect.poll(() => asked).toBe(2);
+			await expect(note).toHaveCount(0);
+		} finally {
+			eventsHold.resolve();
+		}
 	});
 });

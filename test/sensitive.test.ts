@@ -108,7 +108,7 @@ for await(const line of createInterface({input:process.stdin})){
 						});
 						expect(opened.status).toBe(200);
 						const id = opened.body.id;
-						expect(id).toBeTruthy();
+						expect(id).toEqual(expect.stringMatching(/\S/));
 						expect(
 							(await r.post(path, { action: "read", id })).status,
 						).not.toBe(200);

@@ -474,7 +474,10 @@ test.skipIf(process.platform === "win32")(
 					agent: { id, registered: true },
 					unread: 1,
 				});
-				expect(daemon.store.receipt(sent.message.id, id)).toBeTruthy();
+				expect(daemon.store.receipt(sent.message.id, id)).toMatchObject({
+					messageId: sent.message.id,
+					agentId: id,
+				});
 			} finally {
 				op.close();
 				old.client.close();

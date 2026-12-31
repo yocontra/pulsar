@@ -1,56 +1,58 @@
-import { expect, proveInSheet, test } from "../fixtures.ts";
+import { proveInSheet } from "../fixtures.ts";
 import { allow409, apiGet } from "../helpers.ts";
-import { REAL_LOCAL, realPasskey } from "./helpers.ts";
+import { describe, expect, test } from "./fixtures.ts";
+import { realPasskey } from "./helpers.ts";
 
-test.describe("terminal on a real daemon @real", () => {
+describe("terminal on a real daemon @real", { tags: ["phone"] }, () => {
 	for (const phone of [false, true])
 		test(`a shell runs a command and shows its output on ${phone ? "the phone" : "desktop"} @real`, async ({
-			page,
+			browser,
+			screen,
 			request,
-			context,
+			services,
 			errors,
 		}) => {
 			test.setTimeout(60_000);
-			if (phone) await page.setViewportSize({ width: 390, height: 844 });
+			const { url } = services.real;
+			const local = url.replace("127.0.0.1", "localhost");
+			if (phone) await browser.setViewport({ width: 390, height: 844 });
 			const { items } = await apiGet<{
 				items: { id: string; name: string }[];
-			}>(request, `${REAL_LOCAL}/api/v1/agents`);
-			// "differ" works in a folder that exists.
+			}>(request, `${local}/api/v1/agents`);
 			const id = items.find((a) => a.name === "differ")!.id;
-			await realPasskey(page, request, context);
-			await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(id)}`);
+			await realPasskey(browser, request, url);
+			await browser.goto(`${local}/#/a/${encodeURIComponent(id)}`);
 			if (phone) {
-				await page
-					.getByRole("button", { name: /^More/i })
-					.filter({ visible: true })
+				await screen
+					.getByRole("button", { name: /^More/i, visible: true })
 					.first()
 					.click();
-				await page
+				await screen
 					.getByText(/^Project/)
 					.last()
 					.click();
-				await page.getByText("Terminal", { exact: true }).last().click();
-			} else
-				await page
-					.getByRole("button", { name: "Terminal", exact: true })
-					.first()
-					.click();
-			const term = page.getByRole("region", { name: "Integrated terminal" });
-			// The open sheet hides the page from roles, so find the text by class.
-			await expect(page.locator(".d-term-screen")).toContainText(
+				await screen.getByText("Terminal").last().click();
+			} else {
+				await screen.getByRole("button", { name: "Terminal" }).first().click();
+			}
+			const term = screen.getByRole("region", { name: "Integrated terminal" });
+			await expect(browser.locator(".d-term-screen")).toContainText(
 				"Confirm it's you to open the terminal.",
 			);
-			await proveInSheet(page);
+			await proveInSheet(screen);
 			await term.getByRole("button", { name: "Open a new shell" }).click();
-			await expect(term.getByText("Connected", { exact: true })).toBeVisible({
+			await expect(term.getByText("Connected")).toBeVisible({
 				timeout: 30_000,
 			});
-			await term.locator(".d-term-screen").click();
-			await page.keyboard.type("echo OUT_$((40+2))");
-			await page.keyboard.press("Enter");
-			await expect(term.getByRole("log")).toContainText("OUT_42", {
-				timeout: 20_000,
-			});
+			await browser.locator(".d-term-screen").click();
+			await browser.keyboard.type("echo OUT_$((40+2))");
+			await browser.keyboard.press("Enter");
+			await expect(browser.locator('[role="log"]').last()).toContainText(
+				"OUT_42",
+				{
+					timeout: 20_000,
+				},
+			);
 			allow409(errors);
 		});
 });

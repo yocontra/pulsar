@@ -46,7 +46,7 @@ describe("pulsar command shim", () => {
 		writeShim(process.execPath, cli, home);
 		const path = shimPath(home);
 		if (process.platform !== "win32")
-			expect(statSync(path).mode & 0o111).toBeTruthy();
+			expect(statSync(path).mode & 0o111).toBeGreaterThan(0);
 		expect(shimTarget(path)).toEqual({ node: process.execPath, cli });
 		const run = platformCommand(path, ["ls", "a b"]);
 		expect(

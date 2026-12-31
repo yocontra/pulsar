@@ -1,9 +1,7 @@
-import type { APIRequestContext, Page } from "@playwright/test";
-import { animationsDone, settled } from "./ui-audit.ts";
+import { type AuditPage, animationsDone, settled } from "./ui-audit.ts";
 
 /** The routes and states of the UI audit. The capture
- * (playwright.ui-audit.config.ts) screenshots every one in six variants; the
- * overflow spec (overflow.both.e2e.ts) checks the `main` ones in each run. */
+ * (web/scripts/ui-audit.ts) screenshots every one in six variants. */
 export interface AuditIds {
 	auth: string;
 	some: string[];
@@ -13,7 +11,7 @@ export interface AuditState {
 	name: string;
 	path: (ids: AuditIds) => string;
 	/** Runs after the route has loaded. */
-	act?: (page: Page, phone: boolean) => Promise<void>;
+	act?: (page: AuditPage, phone: boolean) => Promise<void>;
 	only?: "desktop" | "phone";
 	/** offline: every API call fails. slow: every API call takes 15 s. */
 	net?: "offline" | "slow";
@@ -24,15 +22,17 @@ export interface AuditState {
 const e = encodeURIComponent;
 const H = { "X-Pulsar": "1" };
 
-export async function auditIds(request: APIRequestContext): Promise<AuditIds> {
-	const list = async (query: string) =>
-		(
-			(await (
-				await request.get(`/api/v1/agents?${query}`, { headers: H })
-			).json()) as {
-				items: { id: string }[];
-			}
-		).items.map((a) => a.id);
+export async function auditIds(baseUrl: string): Promise<AuditIds> {
+	const list = async (query: string) => {
+		const res = await fetch(`${baseUrl}/api/v1/agents?${query}`, {
+			headers: H,
+		});
+		if (!res.ok)
+			throw new Error(`agents query failed: HTTP ${res.status} (${query})`);
+		return ((await res.json()) as { items: { id: string }[] }).items.map(
+			(a) => a.id,
+		);
+	};
 	const [auth] = await list(`selector=${e("name=apparish-auth")}&limit=1`);
 	if (!auth) throw new Error("the mock has no apparish-auth agent");
 	return { auth, some: await list("limit=3") };
@@ -73,11 +73,11 @@ export const PHONE_SETTINGS = [
 	"integrations",
 ] as const;
 
-const visible = (page: Page, selector: string) =>
+const visible = (page: AuditPage, selector: string) =>
 	page.locator(selector).locator("visible=true");
 
 async function fill(
-	page: Page,
+	page: AuditPage,
 	selector: string,
 	value: string,
 	pick: "first" | "last" = "first",
@@ -94,7 +94,7 @@ const FILTER =
 const SEARCH =
 	'input[type=search], input[placeholder*="Search" i], ion-searchbar input';
 
-async function palette(page: Page, query = "") {
+async function palette(page: AuditPage, query = "") {
 	const dialog = page.getByRole("dialog").first();
 	// The first key press is lost when the app does not have focus yet.
 	for (let i = 0; i < 3 && !(await dialog.isVisible()); i++) {
@@ -109,7 +109,7 @@ async function palette(page: Page, query = "") {
 }
 
 /** Scrolls the page's main scroller: the top Ionic page on the phone. */
-async function scrollMain(page: Page, phone: boolean, to: number | "end") {
+async function scrollMain(page: AuditPage, phone: boolean, to: number | "end") {
 	await page.evaluate(
 		async ({ phone, to }) => {
 			type Content = HTMLElement & {
@@ -139,7 +139,10 @@ async function scrollMain(page: Page, phone: boolean, to: number | "end") {
 	await page.waitForTimeout(700);
 }
 
-async function desktopSection(page: Page, id: keyof typeof DESKTOP_SETTINGS) {
+async function desktopSection(
+	page: AuditPage,
+	id: keyof typeof DESKTOP_SETTINGS,
+) {
 	const nav = page.getByRole("navigation", { name: "Settings sections" });
 	// Until the app has `#/settings/<section>`, Settings is a dialog.
 	if (!(await nav.isVisible().catch(() => false))) {
@@ -397,7 +400,7 @@ export const AUDIT_STATES: AuditState[] = [
 /** Passkey and install-hint flags, and the root font size. Playwright's
  * WebKit is desktop Safari: there `font: -apple-system-body` (styles/ios.css)
  * is 13 px, not the iPhone's 17 px, so the phone variants set the root. */
-export async function prepare(page: Page, rootPx?: number) {
+export async function prepare(page: AuditPage, rootPx?: number) {
 	await page.addInitScript((px) => {
 		const pkc = window.PublicKeyCredential as unknown as
 			| {
@@ -422,7 +425,7 @@ export async function prepare(page: Page, rootPx?: number) {
  * state's action, if it had one (the capture records it; the page stays as it
  * is). */
 export async function openState(
-	page: Page,
+	page: AuditPage,
 	state: AuditState,
 	ids: AuditIds,
 	phone: boolean,

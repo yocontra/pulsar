@@ -85,7 +85,7 @@ describe("pi child subagents", () => {
 						child.id,
 						chosen.id,
 					);
-					expect(scope).toBeTruthy();
+					expect(scope).toEqual(expect.stringMatching(/\S/));
 					await expect(
 						daemon.service.app.send(user, { ids: [child.id], body: "x" }),
 					).rejects.toMatchObject({ code: "subagent_unreachable" });

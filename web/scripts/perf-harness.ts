@@ -2,7 +2,17 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { resolve } from "node:path";
-import { chromium, devices, type Page, webkit } from "@playwright/test";
+import { launch } from "@e2e-dev/core";
+import { surfaceOf, web } from "@e2e-dev/web/engine";
+import {
+	DESKTOP_VIEWPORT,
+	IOS_VIEWPORT,
+	IPHONE_13_MINI_UA,
+} from "../e2e/services.ts";
+
+export type PerfPage = ReturnType<
+	NonNullable<ReturnType<typeof surfaceOf>>["page"]
+>;
 
 export const arg = (name: string, fallback: string) => {
 	const i = process.argv.indexOf(`--${name}`);
@@ -107,22 +117,47 @@ export async function openPerfContext(
 	profile: "desktop" | "phone",
 	marksScript: string,
 ) {
-	const browser = await (profile === "desktop" ? chromium : webkit).launch();
-	const context = await browser.newContext({
+	const baseURL = TLS
+		? `https://localhost:${PROXY_PORT}`
+		: `http://127.0.0.1:${PROXY_PORT}`;
+	const engine = web({
+		browser: profile === "desktop" ? "chromium" : "webkit",
+		viewport: profile === "desktop" ? DESKTOP_VIEWPORT : IOS_VIEWPORT,
+	});
+	const host = await launch(engine, { app: { url: baseURL } });
+	const session = await host.newSession();
+	const pwBrowser = surfaceOf(engine)?.context().browser();
+	if (!pwBrowser) {
+		await session.close();
+		await host.close();
+		throw new Error("could not access browser instance");
+	}
+	const context = await pwBrowser.newContext({
 		...(profile === "desktop"
-			? { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }
-			: devices["iPhone 13 Mini"]),
-		baseURL: TLS
-			? `https://localhost:${PROXY_PORT}`
-			: `http://127.0.0.1:${PROXY_PORT}`,
+			? { viewport: DESKTOP_VIEWPORT }
+			: {
+					viewport: IOS_VIEWPORT,
+					deviceScaleFactor: 3,
+					userAgent: IPHONE_13_MINI_UA,
+					isMobile: true,
+					hasTouch: true,
+				}),
+		baseURL,
 		ignoreHTTPSErrors: TLS,
 		serviceWorkers: "allow",
 	});
 	await context.addInitScript(marksScript);
-	return { browser, context };
+	return {
+		context,
+		close: async () => {
+			await context.close();
+			await session.close();
+			await host.close();
+		},
+	};
 }
 
-export const waitForSwActive = (page: Page) =>
+export const waitForSwActive = (page: PerfPage) =>
 	page
 		.waitForFunction(
 			async () => Boolean((await navigator.serviceWorker?.ready)?.active),
@@ -132,7 +167,7 @@ export const waitForSwActive = (page: Page) =>
 		.catch(() => {});
 
 export async function failWithPerfDebug(
-	page: Page,
+	page: PerfPage,
 	prefix: string,
 	profile: string,
 	err: unknown,

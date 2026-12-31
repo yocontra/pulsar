@@ -71,7 +71,7 @@ test("child changes page forward without skipping results separated from older c
 					expect(summary.nextCursor).toBeUndefined();
 				} else {
 					expect(summary.files).toEqual([]);
-					expect(summary.nextCursor).toBeTruthy();
+					expect(summary.nextCursor).toEqual(expect.stringMatching(/\S/));
 					expect(summary.nextCursor).not.toBe(cursor);
 				}
 				cursor = summary.nextCursor;

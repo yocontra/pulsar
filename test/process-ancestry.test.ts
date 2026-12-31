@@ -126,7 +126,7 @@ test.if(posix)("reads the real parent of this process", async () => {
 	delete process.env.PULSAR_PS;
 	const row = await processRow(process.ppid);
 	expect(row?.pid).toBe(process.ppid);
-	expect(row?.args).toBeTruthy();
+	expect(row?.args).toEqual(expect.stringMatching(/\S/));
 });
 
 test("lsof output for several processes is split by process", () => {

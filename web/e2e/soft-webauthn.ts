@@ -1,14 +1,18 @@
 // @ts-nocheck: browser-side byte juggling, checked by running it (the daemon verifies every response).
-import type { Page } from "@playwright/test";
+import type { Browser } from "@e2e-dev/web";
 
-export async function softAuthenticator(page: Page) {
-	await page.addInitScript(() => {
+export async function softAuthenticator(browser: Browser) {
+	await browser.addInitScript(() => {
 		const enc = new TextEncoder();
 		const b64u = (b: ArrayBuffer | Uint8Array) =>
 			btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer)))
 				.replace(/\+/g, "-")
 				.replace(/\//g, "_")
 				.replace(/=+$/, "");
+		const fromB64u = (s: string) =>
+			Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
+				c.charCodeAt(0),
+			);
 		const cat = (...parts: Uint8Array[]) => {
 			const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 			let o = 0;
@@ -49,13 +53,26 @@ export async function softAuthenticator(page: Page) {
 			const body = cat(int(raw.slice(0, 32)), int(raw.slice(32)));
 			return cat(new Uint8Array([0x30, body.length]), body);
 		};
-		const creds: Array<{
-			id: Uint8Array;
-			key: CryptoKey;
+		const NAME_PREFIX = "__pulsar_soft_webauthn__:";
+		type StoredCred = {
+			id: string;
+			jwk: JsonWebKey;
 			rpId: string;
-			user: Uint8Array;
+			user: string;
 			count: number;
-		}> = [];
+		};
+		const loadCreds = (): StoredCred[] => {
+			try {
+				if (window.name.startsWith(NAME_PREFIX))
+					return JSON.parse(window.name.slice(NAME_PREFIX.length));
+			} catch {}
+			return [];
+		};
+		const saveCreds = (list: StoredCred[]) => {
+			try {
+				window.name = NAME_PREFIX + JSON.stringify(list);
+			} catch {}
+		};
 		const bytes = (b: BufferSource) =>
 			new Uint8Array(
 				b instanceof ArrayBuffer ? b : (b as ArrayBufferView).buffer,
@@ -102,27 +119,25 @@ export async function softAuthenticator(page: Page) {
 		container.create = (async (o: CredentialCreationOptions) => {
 			const pk = o.publicKey!;
 			const rpId = pk.rp.id ?? location.hostname;
+			const creds = loadCreds();
 			for (const ex of pk.excludeCredentials ?? [])
-				if (creds.some((c) => same(c.id, ex.id as BufferSource)))
+				if (creds.some((c) => same(fromB64u(c.id), ex.id as BufferSource)))
 					throw new DOMException("already registered", "InvalidStateError");
 			const pair = (await crypto.subtle.generateKey(
 				{ name: "ECDSA", namedCurve: "P-256" },
-				false,
+				true,
 				["sign"],
 			)) as CryptoKeyPair;
-			const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-			const xy = (s: string) =>
-				Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
-					c.charCodeAt(0),
-				);
+			const pubJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+			const privJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
 			const id = crypto.getRandomValues(new Uint8Array(16));
 			const cose = cbor(
 				new Map<number, Cbor>([
 					[1, 2],
 					[3, -7],
 					[-1, 1],
-					[-2, xy(jwk.x!)],
-					[-3, xy(jwk.y!)],
+					[-2, fromB64u(pubJwk.x!)],
+					[-3, fromB64u(pubJwk.y!)],
 				]),
 			);
 			const authData = cat(
@@ -134,12 +149,13 @@ export async function softAuthenticator(page: Page) {
 				cose,
 			);
 			creds.push({
-				id,
-				key: pair.privateKey,
+				id: b64u(id),
+				jwk: privJwk,
 				rpId,
-				user: bytes(pk.user.id),
+				user: b64u(bytes(pk.user.id)),
 				count: 0,
 			});
+			saveCreds(creds);
 			const attestationObject = cbor(
 				new Map<string, Cbor>([
 					["fmt", "none"],
@@ -158,14 +174,23 @@ export async function softAuthenticator(page: Page) {
 			const pk = o.publicKey!;
 			const rpId = pk.rpId ?? location.hostname;
 			const allow = pk.allowCredentials ?? [];
+			const creds = loadCreds();
 			const cred = creds.find(
 				(c) =>
 					c.rpId === rpId &&
 					(allow.length === 0 ||
-						allow.some((a) => same(c.id, a.id as BufferSource))),
+						allow.some((a) => same(fromB64u(c.id), a.id as BufferSource))),
 			);
 			if (!cred) throw new DOMException("no passkey", "NotAllowedError");
 			cred.count++;
+			saveCreds(creds);
+			const key = await crypto.subtle.importKey(
+				"jwk",
+				cred.jwk,
+				{ name: "ECDSA", namedCurve: "P-256" },
+				false,
+				["sign"],
+			);
 			const authData = cat(
 				await sha(enc.encode(rpId)),
 				new Uint8Array([
@@ -180,15 +205,15 @@ export async function softAuthenticator(page: Page) {
 			const raw = new Uint8Array(
 				await crypto.subtle.sign(
 					{ name: "ECDSA", hash: "SHA-256" },
-					cred.key,
+					key,
 					cat(authData, await sha(cdj)),
 				),
 			);
-			return credential(cred.id, {
+			return credential(fromB64u(cred.id), {
 				clientDataJSON: cdj.buffer,
 				authenticatorData: authData.buffer,
 				signature: der(raw).buffer,
-				userHandle: cred.user.buffer,
+				userHandle: fromB64u(cred.user).buffer,
 			});
 		}) as typeof CredentialsContainer.prototype.get;
 	});

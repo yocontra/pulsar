@@ -172,7 +172,8 @@ test("a daemon that drops each hello gets one retry at a time", async () => {
 		throw new Error("daemon connection closed");
 	}) as typeof s.client.call;
 	await expect(s.ensure()).rejects.toThrow("closed");
-	await Bun.sleep(1500);
+	const deadline = Date.now() + 5000;
+	while (hellos < 3 && Date.now() < deadline) await Bun.sleep(10);
 	s.close();
 	// The first call, then retries after 250 ms and 500 ms more.
 	expect(hellos).toBe(3);

@@ -908,8 +908,9 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 
 				const ask = c.service.ask;
 				const origAsk = ask.local.bind(ask);
+				const askGate = Promise.withResolvers<void>();
 				ask.local = async (q, opts) => {
-					await Bun.sleep(8000);
+					await askGate.promise;
 					return origAsk(q, opts);
 				};
 				try {
@@ -920,6 +921,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						),
 					).toMatchObject({ partial: true, missing: ["c"] });
 				} finally {
+					askGate.resolve();
 					ask.local = origAsk;
 				}
 

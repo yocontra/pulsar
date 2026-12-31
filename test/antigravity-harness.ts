@@ -6,6 +6,14 @@ import { createInterface } from "node:readline";
 
 const CLI = join(import.meta.dir, "../src/cli.ts");
 
+export function cleanAgyEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+	const out: NodeJS.ProcessEnv = {};
+	for (const [k, v] of Object.entries(process.env)) {
+		if (!k.startsWith("ANTIGRAVITY_")) out[k] = v;
+	}
+	return { ...out, ...extra };
+}
+
 export function varint(n: number): number[] {
 	return n < 128 ? [n] : [(n & 127) | 128, ...varint(Math.floor(n / 128))];
 }
@@ -97,13 +105,12 @@ export async function spawnAgyLockHolder(
 			? { env: opts.env }
 			: opts.interactive
 				? {
-						env: {
-							...process.env,
+						env: cleanAgyEnv({
 							HOOK_FIXTURE_SIDE: "hook",
 							HOOK_FIXTURE_CLI: CLI,
 							ANTIGRAVITY_CONVERSATION_ID: "",
 							ANTIGRAVITY_LS_ADDRESS: "",
-						},
+						}),
 					}
 				: {}),
 	});

@@ -355,11 +355,19 @@ async function runScript(): Promise<Record<string, unknown>> {
 		const notifications = async () => {
 			const from = raw.seen.length;
 			await peer.call("send", { to: selfId, body: "incoming one" });
-			await Bun.sleep(800);
+			const waitNote = async (after: number, ms: number) => {
+				const end = Date.now() + ms;
+				while (Date.now() < end) {
+					if (raw.seen.slice(after).some((m) => m.id === undefined)) return;
+					await Bun.sleep(20);
+				}
+			};
+			await waitNote(from, 2000);
 			raw.write(req(9400, "logging/setLevel", { level: "error" }));
 			await raw.waitFor([9400]);
+			const afterErr = raw.seen.length;
 			await peer.call("send", { to: selfId, body: "incoming two" });
-			await Bun.sleep(800);
+			await waitNote(afterErr, 300);
 			raw.write(req(9401, "logging/setLevel", { level: "debug" }));
 			await raw.waitFor([9401]);
 			out.notifications = normalize(
@@ -562,17 +570,18 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			peer.close();
 		}
 
-		const child = spawn(NODE, [CLI, "mcp"], {
-			cwd: work,
-			env: serverEnv("copilot", "eof"),
-			stdio: ["pipe", "ignore", "ignore"],
-		});
-		await Bun.sleep(500);
-		const t0 = Date.now();
-		child.stdin?.end();
-		expect([
-			await new Promise((r) => child.once("exit", r)),
-			Date.now() - t0 < 5000,
-		]).toEqual([0, true]);
+		const eofPeer = new Raw("copilot", "eof");
+		try {
+			eofPeer.write(req(1, "ping"));
+			await eofPeer.waitFor([1]);
+			const t0 = Date.now();
+			eofPeer.child.stdin?.end();
+			expect([
+				await new Promise((r) => eofPeer.child.once("exit", r)),
+				Date.now() - t0 < 5000,
+			]).toEqual([0, true]);
+		} finally {
+			eofPeer.close();
+		}
 	});
 });

@@ -1,175 +1,209 @@
-import {
-	type APIRequestContext,
-	test as base,
-	expect,
-	type Locator,
-	type Page,
-} from "@playwright/test";
-import { type E2EWorkerOptions, serverDirty, startServer } from "./infra.ts";
+import { type Browser, test as base } from "@e2e-dev/web";
+import { type APIRequest, expect, type Screen } from "e2e";
+import type mockConfig from "../../e2e.config.ts";
+import type { MockServiceValue } from "./services.ts";
+import { softAuthenticator } from "./soft-webauthn.ts";
+
+const errorFilters = new WeakMap<string[], RegExp[]>();
+
+export function allowError(errors: string[], pattern: RegExp) {
+	const list = errorFilters.get(errors) ?? [];
+	list.push(pattern);
+	errorFilters.set(errors, list);
+}
+
+export function initErrorFilter(errors: string[]) {
+	errorFilters.set(errors, []);
+}
+
+export function filterErrors(errors: string[], pageErrors: string[]): string[] {
+	const filters = errorFilters.get(errors) ?? [];
+	return [...errors, ...pageErrors].filter(
+		(e) => !filters.some((f) => f.test(e)),
+	);
+}
+
+export async function installErrorCapture(browser: Browser) {
+	await browser.addInitScript(() => {
+		const w = window as unknown as {
+			__pulsarE2EErrors?: string[];
+			__pulsarE2EErrorHooked?: boolean;
+		};
+		if (w.__pulsarE2EErrorHooked) return;
+		w.__pulsarE2EErrorHooked = true;
+		const key = "__pulsarE2EErrors";
+		const read = (): string[] => {
+			if (!Array.isArray(w[key])) w[key] = [];
+			return w[key]!;
+		};
+		const push = (msg: string) => {
+			if (/Viewport argument key "interactive-widget"/.test(msg)) return;
+			read().push(msg);
+		};
+		const origError = console.error.bind(console);
+		console.error = (...args: unknown[]) => {
+			const text = args
+				.map((a) => (typeof a === "string" ? a : String(a)))
+				.join(" ");
+			push(text);
+			origError(...args);
+		};
+		window.addEventListener("error", (ev) => {
+			push(ev.message || String(ev.error ?? "error"));
+		});
+		window.addEventListener("unhandledrejection", (ev) => {
+			push(String(ev.reason ?? "unhandledrejection"));
+		});
+		document.addEventListener(
+			"securitypolicyviolation",
+			(e) => {
+				if (
+					/^style-src-(attr|elem)$/.test(e.violatedDirective) &&
+					/\/(mermaid|d3-|cytoscape|purify)[^/]*\.js$/.test(e.sourceFile) &&
+					!(e.target instanceof Element && e.target.isConnected)
+				)
+					return;
+				push(
+					`CSP violation: ${e.violatedDirective} blocked ${e.blockedURI} (${e.sourceFile})`,
+				);
+			},
+			true,
+		);
+	});
+}
+
+export async function drainPageErrors(browser: Browser): Promise<string[]> {
+	try {
+		const list = await browser.evaluate<string[]>(() => {
+			const w = window as unknown as { __pulsarE2EErrors?: string[] };
+			return Array.isArray(w.__pulsarE2EErrors) ? [...w.__pulsarE2EErrors] : [];
+		});
+		return Array.isArray(list) ? list : [];
+	} catch {
+		return [];
+	}
+}
+
+export async function bypassBootstrap(browser: Browser) {
+	await browser.route("**/api/v1/bootstrap*", (r) =>
+		r.fulfill({ status: 204, body: "" }),
+	);
+}
+
+const cleanServerFixture = [
+	async (
+		{ services }: { services: { mock?: MockServiceValue } },
+		use: (v: undefined) => Promise<void>,
+	) => {
+		if (services.mock) await services.mock.resetIfDirty();
+		await use(undefined);
+	},
+	{ auto: true },
+] as const;
+
+const swGateFixture = [
+	async (
+		{ browser }: { browser: Browser },
+		use: (v: undefined) => Promise<void>,
+	) => {
+		await browser.addInitScript(() => {
+			try {
+				const sw = navigator.serviceWorker;
+				if (sw) sw.register = () => new Promise(() => {});
+			} catch {}
+		});
+		await use(undefined);
+	},
+	{ auto: true },
+] as const;
+
+const sendGateFixture = [
+	async (
+		{ browser }: { browser: Browser },
+		use: (v: undefined) => Promise<void>,
+	) => {
+		await browser.addInitScript(() => {
+			try {
+				sessionStorage.setItem("pulsar.sendUnproven", "1");
+			} catch {}
+		});
+		await use(undefined);
+	},
+	{ auto: true },
+] as const;
+
+export const errorsFixture = [
+	async (
+		{ browser }: { browser: Browser },
+		use: (v: string[]) => Promise<void>,
+	) => {
+		const errors: string[] = [];
+		initErrorFilter(errors);
+		await installErrorCapture(browser);
+		const unsubDialog = await browser.onDialog(async (d) => {
+			errors.push(`dialog: ${d.message}`);
+			await d.dismiss();
+		});
+		try {
+			await use(errors);
+			const remaining = filterErrors(errors, await drainPageErrors(browser));
+			expect(remaining, "console errors / CSP violations / dialogs").toEqual(
+				[],
+			);
+		} finally {
+			await unsubDialog().catch(() => {});
+			await browser.unrouteAll().catch(() => {});
+		}
+	},
+	{ auto: true },
+] as const;
 
 export const test = base.extend<
-	{ errors: string[]; proveSends: boolean; cleanServer: undefined },
-	E2EWorkerOptions & { serverProcess: (() => Promise<void>) | undefined }
->({
-	server: [null, { scope: "worker", option: true }],
-	serverProcess: [
-		async ({ server }, use, workerInfo) => {
-			if (!server) return use(undefined);
-			const start = () => startServer(server, workerInfo.workerIndex);
-			let stop = await start();
-			try {
-				await use(async () => {
-					await stop();
-					stop = await start();
-				});
-			} finally {
-				await stop();
-			}
-		},
-		{ scope: "worker", auto: true, timeout: 60_000 },
-	],
-	// Each test gets a mock server without the changes of earlier tests, so the
-	// result does not depend on the order or on the CI shard.
-	cleanServer: [
-		async ({ server, serverProcess }, use) => {
-			if (server?.name === "mock" && (await serverDirty(server)))
-				await serverProcess?.();
-			await use(undefined);
-		},
-		{ auto: true, timeout: 60_000 },
-	],
-	proveSends: [false, { option: true }],
-	page: async ({ page, proveSends, cleanServer: _ }, use) => {
-		if (!proveSends)
-			await page.addInitScript(() => {
-				try {
-					sessionStorage.setItem("pulsar.sendUnproven", "1");
-				} catch {}
-			});
-		const origRoute = page.route.bind(page);
-		let bootstrapBypassed = false;
-		let explicitBootstrap = false;
-		page.route = (async (
-			url: Parameters<typeof page.route>[0],
-			handler: Parameters<typeof page.route>[1],
-			options?: Parameters<typeof page.route>[2],
-		) => {
-			if (typeof url === "string" && url.includes("bootstrap")) {
-				explicitBootstrap = true;
-			} else if (url instanceof RegExp && url.test("/api/v1/bootstrap")) {
-				explicitBootstrap = true;
-			}
-			const touchesBootPart =
-				typeof url === "string"
-					? /api\/v1\/(hello|tree|attention|recent)|\*\/api\/v1\/\*/.test(url)
-					: url instanceof RegExp
-						? ["hello", "tree", "attention", "recent"].some((p) =>
-								url.test(`/api/v1/${p}`),
-							)
-						: false;
-			if (touchesBootPart && !bootstrapBypassed && !explicitBootstrap) {
-				bootstrapBypassed = true;
-				await origRoute("**/api/v1/bootstrap*", (r) =>
-					r.fulfill({ status: 204, body: "" }),
-				);
-			}
-			return origRoute(url, handler, options);
-		}) as typeof page.route;
-		await use(page);
+	{
+		errors: string[];
+		cleanServer: undefined;
+		swGate: undefined;
+		sendGate: undefined;
 	},
-	errors: [
-		async ({ page, browserName }, use) => {
-			const errors: string[] = [];
-			const webkit = browserName === "webkit";
-			let mermaidStyleEvents = 0;
-			if (webkit) {
-				await page.exposeFunction("__pulsarMermaidStyle", () => {
-					mermaidStyleEvents++;
-				});
-				await page.addInitScript(() => {
-					document.addEventListener(
-						"securitypolicyviolation",
-						(e) => {
-							if (!/^style-src-(attr|elem)$/.test(e.violatedDirective)) return;
-							if (
-								!/\/(mermaid|d3-|cytoscape|purify)[^/]*\.js$/.test(e.sourceFile)
-							)
-								return;
-							if (e.target instanceof Element && e.target.isConnected) return;
-							void (
-								window as unknown as {
-									__pulsarMermaidStyle: () => Promise<void>;
-								}
-							).__pulsarMermaidStyle();
-						},
-						true,
-					);
-				});
-			}
-			const cancelledFetch = (text: string) =>
-				/\/api\/(v1|plugins)\/\S* due to access control checks\.$/.test(text) &&
-				text.includes(new URL(page.url()).host);
-			page.on("console", (m) => {
-				if (m.type() !== "error") return;
-				const url = m.location().url;
-				if (
-					process.env.PULSAR_BLOCK_SHOTS &&
-					/^Refused to apply a stylesheet/.test(m.text())
-				)
-					return;
-				if (/Viewport argument key "interactive-widget"/.test(m.text())) return;
-				if (cancelledFetch(m.text())) return;
-				if (
-					/Content Security Policy/.test(m.text()) &&
-					/\/(mermaid|d3-|cytoscape)[^/]*\.js/.test(url)
-				)
-					return;
-				errors.push(m.text());
-			});
-			page.on("pageerror", (e) => {
-				if (
-					e.name.startsWith("Fetch API cannot load") &&
-					cancelledFetch(`${e.name}:${e.message}`)
-				)
-					return;
-				errors.push(e.message);
-			});
-			page.on("dialog", (d) => {
-				errors.push(`dialog: ${d.message()}`);
-				void d.dismiss();
-			});
-			try {
-				await use(errors);
-				if (webkit) {
-					await page
-						.evaluate(() => new Promise((r) => setTimeout(r, 0)))
-						.catch(() => {});
-					for (let i = errors.length - 1; i >= 0 && mermaidStyleEvents > 0; i--)
-						if (/^Refused to apply a stylesheet/.test(errors[i] ?? "")) {
-							errors.splice(i, 1);
-							mermaidStyleEvents--;
-						}
-				}
-				expect(errors, "console errors / CSP violations / dialogs").toEqual([]);
-			} finally {
-				await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
-			}
-		},
-		{ auto: true },
-	],
+	{},
+	typeof mockConfig
+>({
+	cleanServer: cleanServerFixture,
+	swGate: swGateFixture,
+	sendGate: sendGateFixture,
+	errors: errorsFixture,
 });
 
+export const testWithSw = base.extend<
+	{ errors: string[]; cleanServer: undefined; sendGate: undefined },
+	{},
+	typeof mockConfig
+>({
+	cleanServer: cleanServerFixture,
+	sendGate: sendGateFixture,
+	errors: errorsFixture,
+});
+
+export const testProveSends = base.extend<
+	{ errors: string[]; cleanServer: undefined; swGate: undefined },
+	{},
+	typeof mockConfig
+>({
+	cleanServer: cleanServerFixture,
+	swGate: swGateFixture,
+	errors: errorsFixture,
+});
+
+export const describe = test.describe;
 export { expect };
 
 export async function agentId(
-	request: APIRequestContext,
+	request: APIRequest,
 	selector: string,
 ): Promise<string> {
 	const res = await request.get(
 		`/api/v1/agents?selector=${encodeURIComponent(selector)}&limit=1`,
-		{
-			headers: { "X-Pulsar": "1" },
-		},
+		{ headers: { "X-Pulsar": "1" } },
 	);
 	const body = (await res.json()) as { items: { id: string }[] };
 	const id = body.items[0]?.id;
@@ -177,9 +211,8 @@ export async function agentId(
 	return id;
 }
 
-/** Desktop: open the Details panel of the session header (issue, context, cost). */
-export async function openHeaderDetails(page: Page) {
-	const button = page
+export async function openHeaderDetails(browser: Browser) {
+	const button = browser
 		.locator(".session-header")
 		.first()
 		.getByRole("button", { name: "Details" });
@@ -187,27 +220,29 @@ export async function openHeaderDetails(page: Page) {
 		await button.click();
 }
 
-export async function ready(page: Page) {
-	await page.goto("/");
+export async function ready(browser: Browser, _screen?: Screen) {
+	await browser.goto("/");
 	await expect(
-		page.locator('[data-node="m:studio"], [data-testid="wall-tile"]').first(),
+		browser
+			.locator('[data-node="m:studio"], [data-testid="wall-tile"]')
+			.first(),
 	).toBeVisible();
-	await expect(page.locator(".p-search-plain")).toHaveCount(0);
+	await expect(browser.locator(".p-search-plain")).toHaveCount(0);
 }
 
 export async function withPasskey(
-	page: Page,
-	request: APIRequestContext,
-	context: import("@playwright/test").BrowserContext,
+	browser: Browser,
+	request: APIRequest,
 	opts: { mock?: boolean } = {},
 ) {
 	if (opts.mock !== false) await resetPasskeys(request);
-	await addAuthenticator(page, context);
-	await registerPasskey(page);
+	await softAuthenticator(browser);
+	await browser.reload();
+	await registerPasskey(browser);
 }
 
-export async function registerPasskey(page: Page) {
-	const ok = await page.evaluate(async () => {
+export async function registerPasskey(browser: Browser) {
+	const ok = await browser.evaluate<boolean>(async () => {
 		const b64 = (s: string) =>
 			Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
 				c.charCodeAt(0),
@@ -260,46 +295,36 @@ export async function registerPasskey(page: Page) {
 	expect(ok).toBe(true);
 }
 
-export async function addAuthenticator(
-	page: Page,
-	context: import("@playwright/test").BrowserContext,
-) {
-	const cdp = await context.newCDPSession(page);
-	await cdp.send("WebAuthn.enable");
-	const { authenticatorId } = await cdp.send(
-		"WebAuthn.addVirtualAuthenticator",
-		{
-			options: {
-				protocol: "ctap2",
-				transport: "internal",
-				hasUserVerification: true,
-				isUserVerified: true,
-				hasResidentKey: true,
-			},
-		},
-	);
-	return { cdp, authenticatorId };
-}
-
-export async function proveInSheet(page: Page) {
-	const sheet = page.getByRole("dialog", { name: "Confirm it's you" });
+export async function proveInSheet(screen: Screen) {
+	const sheet = screen.getByRole("dialog", { name: "Confirm it's you" });
 	await expect(sheet).toBeVisible();
 	await sheet.getByRole("button", { name: /^Prove with/ }).click();
 	await expect(sheet).toHaveCount(0);
 }
 
-export function localhostBase() {
-	return test.info().project.use.baseURL!.replace("127.0.0.1", "localhost");
+export function localhostBase(baseUrl: string) {
+	return baseUrl.replace("127.0.0.1", "localhost");
 }
 
-export async function resetPasskeys(request: APIRequestContext) {
+export async function resetPasskeys(request: APIRequest) {
 	await request.post("/api/v1/__mock/reset-passkeys", {
 		headers: { "X-Pulsar": "1" },
 	});
 }
 
-export const scrollConversationUp = (scroller: Locator, by: number | "top") =>
-	scroller.evaluate((s, by) => {
-		s.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
-		s.scrollTop = by === "top" ? 0 : Math.max(0, s.scrollTop - by);
-	}, by);
+export async function scrollConversationUp(
+	browser: Browser,
+	selector: string,
+	by: number | "top",
+) {
+	await browser.evaluate(
+		({ selector, by }) => {
+			const s = document.querySelector(selector);
+			if (!s) return null;
+			s.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+			s.scrollTop = by === "top" ? 0 : Math.max(0, s.scrollTop - by);
+			return null;
+		},
+		{ selector, by },
+	);
+}

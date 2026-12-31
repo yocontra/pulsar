@@ -1,7 +1,9 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Browser } from "@e2e-dev/web";
+import type { APIRequest } from "e2e";
 import type { AgentsPage } from "../src/api/types.ts";
 import {
 	agentId,
+	allowError,
 	expect,
 	localhostBase,
 	proveInSheet,
@@ -15,52 +17,48 @@ import {
 	setupPasskey,
 } from "./helpers.ts";
 
-const faults = (r: APIRequestContext, body: Record<string, unknown> = {}) =>
+const faults = (r: APIRequest, body: Record<string, unknown> = {}) =>
 	mockPost(r, "faults", body);
-const held = async (r: APIRequestContext, name: string) =>
+const held = async (r: APIRequest, name: string) =>
 	(
 		await apiGet<{ waiting: number }>(
 			r,
 			`/api/v1/__mock/held?hold=${encodeURIComponent(name)}`,
 		)
 	).waiting;
-const release = (r: APIRequestContext, name: string) =>
+const release = (r: APIRequest, name: string) =>
 	mockPost(r, "release", { hold: name });
 
 test.afterEach(async ({ request, errors }) => {
 	await faults(request);
-	for (let i = errors.length - 1; i >= 0; i--)
-		if (
-			/^Failed to load resource: the server responded with a status of 50[023]/.test(
-				errors[i]!,
-			)
-		)
-			errors.splice(i, 1);
+	allowError(errors, /status of 50[023]|\b50[023]\b/);
 });
 
-const bubbles = (p: Page, text: string) =>
-	p.locator(".ds-turn--user, .ds-turn--peer.is-app", { hasText: text });
-const echoed = (p: Page, text: string) =>
-	p.locator(".ds-turn[data-pulsar-id]:not([data-msg-id^='local:'])", {
-		hasText: text,
-	});
-async function send(p: Page, text: string) {
-	await p.locator(".composer-input").fill(text);
-	await p.keyboard.press("ControlOrMeta+Enter");
+const bubbles = (b: Browser, text: string) =>
+	b.locator(".ds-turn--user, .ds-turn--peer.is-app").filter({ hasText: text });
+const echoed = (b: Browser, text: string) =>
+	b
+		.locator(".ds-turn[data-pulsar-id]:not([data-msg-id^='local:'])")
+		.filter({ hasText: text });
+async function send(b: Browser, text: string) {
+	await b.locator(".composer-input").fill(text);
+	await b.keyboard.press("ControlOrMeta+Enter");
 }
 
 test("pending send stays out of chat, Retry/dedup, broadcast retry, Answering…, and Stop Stopping…", async ({
-	page,
+	browser,
+	screen,
 	request,
-	context,
+	app,
 	errors,
 }) => {
+	const local = localhostBase(app.baseUrl);
 	const [id, other] = [
 		await agentId(request, "name=codex@apparish"),
 		await agentId(request, "name=apparish-auth"),
 	];
-	await page.goto(`/#/a/${encodeURIComponent(id)}`);
-	await expect(page.locator(".transcript-skel")).toHaveCount(0, {
+	await browser.goto(`/#/a/${encodeURIComponent(id)}`);
+	await expect(browser.locator(".transcript-skel")).toHaveCount(0, {
 		timeout: 15_000,
 	});
 	await faults(request, {
@@ -68,53 +66,57 @@ test("pending send stays out of chat, Retry/dedup, broadcast retry, Answering…
 		echoHold: "echo",
 	});
 	const text = `slow send ${Date.now()}`;
-	await send(page, text);
-	await expect(page.locator(".composer-input")).toHaveValue("");
+	await send(browser, text);
+	await expect(browser.locator(".composer-input")).toHaveValue("");
 	await expect.poll(() => held(request, "send")).toBe(1);
-	await expect(bubbles(page, text)).toHaveCount(0);
-	await page.evaluate(
-		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
-		other,
-	);
-	await expect(bubbles(page, text)).toHaveCount(0);
-	await page.evaluate(
-		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
-		id,
-	);
-	await expect(page.locator(".composer-input")).toBeVisible();
-	await expect(bubbles(page, text)).toHaveCount(0);
+	await expect(bubbles(browser, text)).toHaveCount(0);
+	await browser.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
+		return null;
+	}, other);
+	await expect(bubbles(browser, text)).toHaveCount(0);
+	await browser.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
+		return null;
+	}, id);
+	await expect(browser.locator(".composer-input")).toBeVisible();
+	await expect(bubbles(browser, text)).toHaveCount(0);
 	await release(request, "send");
 	await expect.poll(() => held(request, "echo")).toBe(1);
 	await release(request, "echo");
-	await expect(echoed(page, text)).toHaveCount(1);
-	await expect(bubbles(page, text).locator(".ds-delivery")).toHaveText(
-		/^(Sent|Delivered|Read|Replied)/,
-	);
+	await expect(echoed(browser, text)).toHaveCount(1);
+	await expect(
+		browser
+			.locator(
+				".ds-turn--user .ds-delivery, .ds-turn--peer.is-app .ds-delivery",
+			)
+			.last(),
+	).toHaveText(/^(Sent|Delivered|Read|Replied)/);
 
 	await faults(request, {
 		rules: [{ method: "POST", path: "/send", failAfter: 502, count: 1 }],
 		echoMs: 1200,
 	});
 	const lost = `lost response ${Date.now()}`;
-	await send(page, lost);
-	const box = page.getByRole("region", { name: "Device outbox" }).last();
+	await send(browser, lost);
+	const box = screen.getByRole("region", { name: "Device outbox" }).last();
 	await expect(box).toContainText(lost);
 	await box.getByRole("button", { name: "Retry" }).click();
 	await expect(box).toHaveCount(0);
-	await expect(echoed(page, lost)).toHaveCount(1, { timeout: 10_000 });
+	await expect(echoed(browser, lost)).toHaveCount(1, { timeout: 10_000 });
 	await mockRealtime(request, {
 		action: "receipt",
-		messageId: await echoed(page, lost).getAttribute("data-pulsar-id"),
+		messageId: await echoed(browser, lost).getAttribute("data-pulsar-id"),
 		state: "failed",
 	});
-	await page.reload();
+	await browser.reload();
 	await expect(
-		echoed(page, lost).getByRole("button", { name: "Retry" }),
+		echoed(browser, lost).getByRole("button", { name: "Retry" }),
 	).toBeVisible();
 
 	const ids: string[] = [];
-	await page.route("**/api/v1/send", async (route) => {
-		const input = route.request().postDataJSON();
+	await browser.route("**/api/v1/send", async (route) => {
+		const input = JSON.parse(route.request.postData ?? "{}");
 		if (input.dryRun) return route.continue();
 		ids.push(input.clientId);
 		if (ids.length === 1)
@@ -130,19 +132,19 @@ test("pending send stays out of chat, Retry/dedup, broadcast retry, Answering…
 			});
 		return route.continue();
 	});
-	await page.goto("/#/broadcast?s=name%3Dapparish-auth");
-	await page.getByLabel("Message to agents").fill("Check revised audience");
-	await page.locator(".bc-send-btn").click();
-	await page
+	await browser.goto("/#/broadcast?s=name%3Dapparish-auth");
+	await screen.getByLabel("Message to agents").fill("Check revised audience");
+	await browser.locator(".bc-send-btn").click();
+	await screen
 		.getByRole("alertdialog", { name: "Confirm send" })
 		.getByRole("button", { name: "Confirm send to 1" })
 		.click();
-	await page
+	await browser
 		.locator(".bc-error")
 		.getByRole("button", { name: "Retry" })
 		.click();
 	await expect(
-		page.getByRole("link", { name: "View recipients and follow up" }),
+		screen.getByRole("link", { name: "View recipients and follow up" }),
 	).toBeVisible();
 	expect(ids).toHaveLength(3);
 	expect(ids[1]).not.toBe(ids[0]);
@@ -150,25 +152,26 @@ test("pending send stays out of chat, Retry/dedup, broadcast retry, Answering…
 	allow409(errors);
 
 	const ompId = await agentId(request, "name=omp@apparish");
-	await setupPasskey(page, request, context);
+	await setupPasskey(browser, request, app.baseUrl);
 	await mockRealtime(request, {
 		action: "interaction",
 		id: ompId,
 		kind: "confirm",
 	});
-	await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(ompId)}`);
-	const card = page.locator(".prompt-inline .interaction-card");
+	await browser.goto(`${local}/#/approval/${encodeURIComponent(ompId)}`);
+	const card = browser.locator(".prompt-inline .interaction-card");
 	await faults(request, {
 		rules: [{ method: "POST", path: "/approvals/", beforeMs: 1200 }],
 	});
 	await card
 		.getByRole("button", { name: /^Yes( · (?:Face ID|Touch ID|passkey))?$/ })
 		.click();
-	await proveInSheet(page);
+	await proveInSheet(screen);
 	await expect(card.getByRole("status")).toContainText("Answering…");
-	await expect(page.locator(".prompt-outcome")).toContainText("Confirmed by", {
-		timeout: 10_000,
-	});
+	await expect(browser.locator(".prompt-outcome")).toContainText(
+		"Confirmed by",
+		{ timeout: 10_000 },
+	);
 
 	const busy = (
 		await apiGet<AgentsPage>(
@@ -176,17 +179,17 @@ test("pending send stays out of chat, Retry/dedup, broadcast retry, Answering…
 			`/api/v1/agents?selector=${encodeURIComponent("status=busy")}&limit=500&sort=name`,
 		)
 	).items.find((a) => a.canStop && !a.name.startsWith("apparish"))!;
-	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(busy.id)}`);
+	await browser.goto(`${local}/#/a/${encodeURIComponent(busy.id)}`);
 	await faults(request, {
 		rules: [{ method: "POST", path: `/agents/${busy.id}/stop`, hold: "stop" }],
 	});
-	await page.getByRole("button", { name: "Stop", exact: true }).click();
-	const cStop = page.getByRole("alertdialog", { name: "Confirm stop" });
+	await screen.getByRole("button", { name: "Stop" }).click();
+	const cStop = screen.getByRole("alertdialog", { name: "Confirm stop" });
 	await cStop.getByRole("button", { name: "Stop this turn" }).click();
 	await expect.poll(() => held(request, "stop")).toBe(1);
 	await expect(cStop.getByRole("button", { name: "Stopping…" })).toBeDisabled();
 	await release(request, "stop");
-	await expect(page.locator(".toast")).toHaveText(
+	await expect(browser.locator(".toast")).toHaveText(
 		`Stopped ${busy.name}'s turn`,
 	);
 });

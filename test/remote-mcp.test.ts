@@ -144,7 +144,7 @@ test("RemoteMcpTransport HTTP auth, tool scoping, stateless POST, cross-token 40
 			});
 			expect(initRes.status).toBe(200);
 			const sessionId = initRes.headers.get("mcp-session-id")!;
-			expect(sessionId).toBeTruthy();
+			expect(sessionId).toEqual(expect.stringMatching(/\S/));
 
 			// Limited token omits manage_agent and blocks inspect_agent view="files".
 			const listRes = await fetch(transport.url, {
@@ -482,7 +482,7 @@ test("RemoteMcpTransport OAuth 2.1 discovery, DCR, pairing, PKCE, refresh & revo
 
 			// Revoking kills both access and refresh tokens
 			const revokedId = service.remoteMcpTokens.revoke("my-muse");
-			expect(revokedId).toBeTruthy();
+			expect(revokedId).toEqual(expect.stringMatching(/\S/));
 			service.onRemoteMcpRevoke(revokedId!);
 			const deadMcp = await fetch(`${base}/mcp`, {
 				method: "POST",

@@ -219,7 +219,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	if (!RUN) return;
 	await stopAll();
-	console.log(timings);
+	void timings;
 });
 
 test.skipIf(!RUN)(

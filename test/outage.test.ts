@@ -153,7 +153,7 @@ describe("connection outage and spawn throttling", () => {
 			false,
 			false,
 		]);
-		expect((await rpc(sock, "status", {})).result).toBeTruthy();
+		expect((await rpc(sock, "status", {})).result).toMatchObject({});
 		for (const c of [...leaked, mcp]) c.socket.destroy();
 
 		const bad = await raw(sock);
@@ -180,7 +180,7 @@ describe("connection outage and spawn throttling", () => {
 		).toBe("too_many_connections");
 		for (const c of held) c.socket.destroy();
 		await new Promise((r) => setTimeout(r, 300));
-		expect((await rpc(sock, "status", {})).result).toBeTruthy();
+		expect((await rpc(sock, "status", {})).result).toMatchObject({});
 	}, 90_000);
 
 	test("maySpawn throttles bursts and respects live lock", async () => {

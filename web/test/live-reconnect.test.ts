@@ -199,7 +199,9 @@ describe("live reconnect", () => {
 			30,
 		);
 		try {
-			await new Promise((r) => setTimeout(r, 200));
+			const deadline = Date.now() + 1000;
+			while (states.length < 2 && Date.now() < deadline)
+				await new Promise((r) => setTimeout(r, 10));
 			expect(states).toEqual(["open", "retrying"]);
 		} finally {
 			conn.close();

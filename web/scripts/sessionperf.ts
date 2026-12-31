@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import {
 	arg,
 	DAEMON_PORT,
@@ -7,6 +6,7 @@ import {
 	medianMark,
 	ONLY,
 	openPerfContext,
+	type PerfPage,
 	printWaterfall,
 	RTT,
 	RUNS,
@@ -59,7 +59,7 @@ interface Run {
 	requests: Array<{ name: string; start: number; end: number }>;
 }
 
-const ready = (page: Page) =>
+const ready = (page: PerfPage) =>
 	page.waitForFunction(
 		() => {
 			const m = (window as unknown as { __marks: Marks }).__marks;
@@ -69,7 +69,7 @@ const ready = (page: Page) =>
 		{ timeout: 60_000 },
 	);
 
-async function collect(page: Page, since = 0) {
+async function collect(page: PerfPage, since = 0) {
 	await page.waitForTimeout(300);
 	return page.evaluate((since) => {
 		const marks = (window as unknown as { __marks: Marks }).__marks;
@@ -95,37 +95,40 @@ async function measure(
 	profile: "desktop" | "phone",
 	id: string,
 ): Promise<Run[]> {
-	const { browser, context } = await openPerfContext(profile, MARKS);
-	const out: Run[] = [];
-	for (const visit of ["cold", "warm"]) {
+	const { context, close } = await openPerfContext(profile, MARKS);
+	try {
+		const out: Run[] = [];
+		for (const visit of ["cold", "warm"]) {
+			const page = await context.newPage();
+			await page.goto(`/#/a/${encodeURIComponent(id)}`);
+			await ready(page).catch((e) =>
+				failWithPerfDebug(page, "session", profile, e),
+			);
+			out.push({ profile, visit: `link-${visit}`, ...(await collect(page)) });
+			if (visit === "cold") await waitForSwActive(page);
+			await page.close();
+		}
 		const page = await context.newPage();
-		await page.goto(`/#/a/${encodeURIComponent(id)}`);
-		await ready(page).catch((e) =>
-			failWithPerfDebug(page, "session", profile, e),
-		);
-		out.push({ profile, visit: `link-${visit}`, ...(await collect(page)) });
-		if (visit === "cold") await waitForSwActive(page);
-		await page.close();
+		await page.goto("/");
+		const row = page
+			.locator("[data-agent], .d-card-row")
+			.filter({ hasText: "bigchat" })
+			.first();
+		await row.waitFor({ timeout: 30_000 });
+		await page.waitForTimeout(1500);
+		const since = await page.evaluate(() => {
+			const w = window as unknown as { __marks: Marks; __t0: number };
+			w.__marks = {};
+			w.__t0 = performance.now();
+			return w.__t0;
+		});
+		await row.click();
+		await ready(page);
+		out.push({ profile, visit: "tap", ...(await collect(page, since)) });
+		return out;
+	} finally {
+		await close();
 	}
-	const page = await context.newPage();
-	await page.goto("/");
-	const row = page
-		.locator("[data-agent], .d-card-row")
-		.filter({ hasText: "bigchat" })
-		.first();
-	await row.waitFor({ timeout: 30_000 });
-	await page.waitForTimeout(1500);
-	const since = await page.evaluate(() => {
-		const w = window as unknown as { __marks: Marks; __t0: number };
-		w.__marks = {};
-		w.__t0 = performance.now();
-		return w.__t0;
-	});
-	await row.click();
-	await ready(page);
-	out.push({ profile, visit: "tap", ...(await collect(page, since)) });
-	await browser.close();
-	return out;
 }
 
 const all: Run[] = [];

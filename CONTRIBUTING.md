@@ -17,7 +17,7 @@ The hk hooks only check. Before a commit they run typos and Biome on the staged 
 
 `bun run test` runs each test file under `test/` and `web/test/` in its own `bun test` process, using half the cores locally. CI splits the files over four jobs. Set `PULSAR_TEST_JOBS` to choose a worker count.
 
-`bun run test:e2e` runs the Playwright suites. Each worker starts a mock server or real daemon on its own port. Local runs use half the cores by default. Set `PULSAR_E2E_WORKERS` to a count or percentage to change concurrency. Each test gets a mock server without the changes of earlier tests. Find server logs in `web/e2e-logs/`.
+`bun run test:e2e` runs the `e2e` suites (`real-desktop`, `desktop`, and `phone`). Each run starts a mock server or real daemon on its own port and stores failure traces and reports in `.e2e/`. Find server logs in `web/e2e-logs/`.
 
 ### CI
 

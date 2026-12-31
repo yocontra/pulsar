@@ -596,7 +596,7 @@ describe("ports plugin reverse proxy, RBAC, MCP, and CLI", () => {
 
 			// CLI command dispatches to ports.open / ports.list / ports.close RPCs.
 			const cmd = mounted.commands.find((c) => c.name === "port")!;
-			expect(cmd).toBeDefined();
+			expect(cmd?.name).toBe("port");
 			const calls: Array<{ method: string; params?: Record<string, unknown> }> =
 				[];
 			const cliCtx = {

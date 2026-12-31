@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
-import { chromium } from "@playwright/test";
+import { launch } from "@e2e-dev/core";
+import { surfaceOf, web } from "@e2e-dev/web/engine";
 
 const slow = process.argv.includes("--slow");
 
@@ -42,55 +43,63 @@ const hello = (await (await fetch(`${base}/api/v1/hello`)).json()) as {
 	machineId: string;
 };
 
-const browser = await chromium.launch();
+const engine = web();
+const host = await launch(engine, { app: { url: base } });
 try {
-	for (const sw of ["block", "allow"] as const) {
-		const context = await browser.newContext({ serviceWorkers: sw });
-		const page = await context.newPage();
-		const cdp = await context.newCDPSession(page);
-		await cdp.send("Network.enable");
-		if (slow)
-			await cdp.send("Network.emulateNetworkConditions", {
-				offline: false,
-				latency: 400,
-				downloadThroughput: 50_000,
-				uploadThroughput: 50_000,
+	const session = await host.newSession();
+	try {
+		const pwBrowser = surfaceOf(engine)?.context().browser();
+		if (!pwBrowser) throw new Error("could not access browser instance");
+		for (const sw of ["block", "allow"] as const) {
+			const context = await pwBrowser.newContext({ serviceWorkers: sw });
+			const page = await context.newPage();
+			const cdp = await context.newCDPSession(page);
+			await cdp.send("Network.enable");
+			if (slow)
+				await cdp.send("Network.emulateNetworkConditions", {
+					offline: false,
+					latency: 400,
+					downloadThroughput: 50_000,
+					uploadThroughput: 50_000,
+				});
+			let bytes = 0;
+			let requests = 0;
+			const pending: Promise<void>[] = [];
+			context.on("requestfinished", (req) => {
+				if (new URL(req.url()).pathname.startsWith("/api/")) return;
+				pending.push(
+					(async () => {
+						const res = await req.response();
+						if (!res || res.fromServiceWorker()) return;
+						const sizes = await req.sizes();
+						bytes += sizes.responseBodySize + sizes.responseHeadersSize;
+						requests++;
+					})(),
+				);
 			});
-		let bytes = 0;
-		let requests = 0;
-		const pending: Promise<void>[] = [];
-		context.on("requestfinished", (req) => {
-			if (new URL(req.url()).pathname.startsWith("/api/")) return;
-			pending.push(
-				(async () => {
-					const res = await req.response();
-					if (!res || res.fromServiceWorker()) return;
-					const sizes = await req.sizes();
-					bytes += sizes.responseBodySize + sizes.responseHeadersSize;
-					requests++;
-				})(),
-			);
-		});
-		const machine = page.locator(`[data-node="m:${hello.machineId}"]`);
-		const run = async (label: string, go: () => Promise<unknown>) => {
-			bytes = 0;
-			requests = 0;
-			const t0 = Date.now();
-			await go();
-			await machine.waitFor({ timeout: 120_000 });
-			const ms = Date.now() - t0;
-			await page.waitForTimeout(1500);
-			await Promise.all(pending.splice(0));
-			console.log(
-				`${`sw ${sw}`.padEnd(9)} ${label.padEnd(9)} ${(bytes / 1024).toFixed(1).padStart(7)} KB in ${String(requests).padStart(2)} requests, app in ${ms} ms`,
-			);
-		};
-		await run("cold", () => page.goto(`${base}/`));
-		await run("reload", () => page.reload());
-		await run("reload 2", () => page.reload());
-		await context.close();
+			const machine = page.locator(`[data-node="m:${hello.machineId}"]`);
+			const run = async (label: string, go: () => Promise<unknown>) => {
+				bytes = 0;
+				requests = 0;
+				const t0 = Date.now();
+				await go();
+				await machine.waitFor({ timeout: 120_000 });
+				const ms = Date.now() - t0;
+				await page.waitForTimeout(1500);
+				await Promise.all(pending.splice(0));
+				console.log(
+					`${`sw ${sw}`.padEnd(9)} ${label.padEnd(9)} ${(bytes / 1024).toFixed(1).padStart(7)} KB in ${String(requests).padStart(2)} requests, app in ${ms} ms`,
+				);
+			};
+			await run("cold", () => page.goto(`${base}/`));
+			await run("reload", () => page.reload());
+			await run("reload 2", () => page.reload());
+			await context.close();
+		}
+	} finally {
+		await session.close();
 	}
 } finally {
-	await browser.close();
+	await host.close();
 	daemon.kill();
 }

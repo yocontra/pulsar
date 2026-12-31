@@ -235,7 +235,7 @@ test("Codex shows older messages when a thread continues on a later day", () =>
 			});
 			const page = await tailer.read(thread);
 			expect(page?.events.map((x) => x.text)).toEqual(["current"]);
-			expect(page?.cursor).toBeTruthy();
+			expect(page?.cursor).toEqual(expect.stringMatching(/\S/));
 			expect(
 				(await tailer.read(thread, page!.cursor))?.events.map((x) => x.text),
 			).toEqual(["before"]);

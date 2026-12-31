@@ -1,19 +1,12 @@
-import type {
-	APIRequestContext,
-	BrowserContext,
-	Locator,
-	Page,
-} from "@playwright/test";
+import type { Browser } from "@e2e-dev/web";
+import { type APIRequest, expect, type Locator, type Screen } from "e2e";
 import {
 	agentId,
-	expect,
+	allowError,
 	localhostBase,
 	ready,
-	resetPasskeys,
-	test,
 	withPasskey,
 } from "./fixtures.ts";
-import { softAuthenticator } from "./soft-webauthn.ts";
 
 export const H = { "X-Pulsar": "1" };
 export const MOD = process.platform === "darwin" ? "Meta" : "Control";
@@ -28,63 +21,57 @@ export const VIEWPORTS = {
 	mini: { width: 375, height: 812 },
 } as const;
 
-export const isPhone = () =>
-	/^(ios|android|mobile|.*-phone)$/.test(test.info().project.name);
-
-export function skipWithoutWebAuthn(browserName: string) {
-	test.skip(
-		process.platform === "linux" && browserName === "webkit",
-		"no WebAuthn in Linux WebKit",
-	);
+export async function isPhone(browser: Browser): Promise<boolean> {
+	return browser.evaluate<boolean>(() => window.innerWidth < 768);
 }
 
-export const topPage = (page: Page) =>
-	page.locator("ion-nav > .ion-page:not(.ion-page-hidden)").last();
+export const topPage = (browser: Browser) =>
+	browser.locator("ion-nav > .ion-page:not(.ion-page-hidden)").last();
 
-export const activeRoot = (page: Page) => (isPhone() ? topPage(page) : page);
+export const activeRoot = async (browser: Browser) =>
+	(await isPhone(browser)) ? topPage(browser) : browser.locator("body");
 
 export function allow409(errors: string[]) {
-	errors.splice(
-		0,
-		errors.length,
-		...errors.filter((e) => !/status of 409/.test(e)),
-	);
+	allowError(errors, /status of 409|\b409\b/);
 }
 
+export const isOk = (r: { status: number }) =>
+	r.status >= 200 && r.status < 300;
+
 export async function apiGet<T = unknown>(
-	request: APIRequestContext,
+	request: APIRequest,
 	path: string,
 ): Promise<T> {
 	const res = await request.get(path, { headers: H });
-	expect(res.ok()).toBe(true);
+	expect(res).toBeOK();
 	return (await res.json()) as T;
 }
 
 export async function apiPost<T = unknown>(
-	request: APIRequestContext,
+	request: APIRequest,
 	path: string,
 	body: object = {},
 ): Promise<T> {
-	const res = await request.post(path, { headers: H, data: body });
-	expect(res.ok()).toBe(true);
+	const res = await request.post(path, { headers: H, json: body });
+	expect(res).toBeOK();
 	return (await res.json()) as T;
 }
 
 export async function mockPost(
-	request: APIRequestContext,
+	request: APIRequest,
 	path: string,
 	body: object = {},
 ) {
 	const res = await request.post(`/api/v1/__mock/${path}`, {
 		headers: H,
-		data: body,
+		json: body,
 	});
-	expect(res.ok()).toBe(true);
+	expect(res).toBeOK();
 	return res;
 }
 
 export async function mockJson<T = unknown>(
-	request: APIRequestContext,
+	request: APIRequest,
 	path: string,
 	body: object = {},
 ): Promise<T> {
@@ -93,59 +80,64 @@ export async function mockJson<T = unknown>(
 }
 
 export async function mockRealtime<T = { id: string; [key: string]: unknown }>(
-	request: APIRequestContext,
+	request: APIRequest,
 	body: object,
 ): Promise<T> {
 	return mockJson<T>(request, "realtime", body);
 }
 
-export async function restoreMock(request: APIRequestContext) {
+export async function restoreMock(request: APIRequest) {
 	await mockPost(request, "realtime", { action: "restore" });
 }
 
-export async function withMockSession(page: Page, request: APIRequestContext) {
-	await page.addInitScript(() => {
+export async function withMockSession(browser: Browser, request: APIRequest) {
+	await browser.addInitScript(() => {
 		(window as { __pulsarE2E?: object }).__pulsarE2E = {};
 	});
-	await ready(page);
-	await setMockSession(page, request);
+	await ready(browser);
+	await setMockSession(browser, request);
 }
 
-export async function setMockSession(page: Page, request: APIRequestContext) {
-	const { token } = await mockJson<{ token: string }>(request, "session");
-	await page.evaluate((t) => {
+export async function setMockSession(browser: Browser, _request: APIRequest) {
+	// Fetch inside the browser so the session binds to the browser's device UA (e.g. phone vs desktop).
+	await browser.evaluate(async () => {
+		const res = await fetch("/api/v1/__mock/session", {
+			method: "POST",
+			headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
+			body: "{}",
+		});
+		if (!res.ok) throw new Error(`mock session failed: HTTP ${res.status}`);
+		const { token } = (await res.json()) as { token: string };
 		(
 			window as unknown as {
 				__pulsarE2E: { setSessionToken: (token: string) => void };
 			}
-		).__pulsarE2E.setSessionToken(t);
-	}, token);
+		).__pulsarE2E.setSessionToken(token);
+		return null;
+	});
 }
 
 export async function setupPasskey(
-	page: Page,
-	request: APIRequestContext,
-	context: BrowserContext,
+	browser: Browser,
+	request: APIRequest,
+	baseUrl: string,
 	opts: { mock?: boolean } = {},
 ) {
-	await page.goto(`${localhostBase()}/`);
-	await withPasskey(page, request, context, opts);
+	await browser.goto(`${localhostBase(baseUrl)}/`);
+	await withPasskey(browser, request, opts);
 }
 
 export async function setupPlatformPasskey(
-	page: Page,
-	request: APIRequestContext,
-	context: BrowserContext,
+	browser: Browser,
+	request: APIRequest,
+	baseUrl: string,
 ) {
-	if (isPhone()) {
-		await resetPasskeys(request);
-		await softAuthenticator(page);
-	} else await setupPasskey(page, request, context);
+	await setupPasskey(browser, request, baseUrl);
 }
 
 export async function openAgent(
-	page: Page,
-	request: APIRequestContext,
+	browser: Browser,
+	request: APIRequest,
 	selector: string,
 	opts: {
 		route?: "a" | "file" | "approval";
@@ -153,73 +145,91 @@ export async function openAgent(
 		ready?: boolean;
 		session?: boolean;
 		localhost?: boolean;
+		baseUrl?: string;
 	} = {},
 ): Promise<string> {
 	const id = await agentId(request, selector);
 	const hash = `#/${opts.route ?? "a"}/${encodeURIComponent(id)}${opts.query ?? ""}`;
 	if (opts.session) {
-		await withMockSession(page, request);
-		await page.evaluate((h) => {
+		await withMockSession(browser, request);
+		await browser.evaluate((h) => {
 			location.hash = h;
+			return null;
 		}, hash);
-		const composer = page.locator(".composer").last();
-		await expect(composer.locator(".composer-input")).toBeVisible();
+		const composer = browser.locator(".composer").last();
+		await expect(browser.locator(".composer-input").last()).toBeVisible();
 		await expect(composer).toHaveAttribute("data-attach", "ready");
 	} else if (opts.ready) {
-		await ready(page);
-		await page.evaluate((h) => {
+		await ready(browser);
+		await browser.evaluate((h) => {
 			location.hash = h;
+			return null;
 		}, hash);
 	} else {
-		const prefix = opts.localhost ? `${localhostBase()}/` : "/";
-		await page.goto(`${prefix}${hash}`);
+		const prefix =
+			opts.localhost && opts.baseUrl ? `${localhostBase(opts.baseUrl)}/` : "/";
+		await browser.goto(`${prefix}${hash}`);
 	}
 	return id;
 }
 
 export async function openComposer(
-	page: Page,
-	request: APIRequestContext,
+	browser: Browser,
+	request: APIRequest,
 	selector: string,
 ): Promise<Locator> {
-	await openAgent(page, request, selector, { session: true });
-	return page.locator(".composer").last();
+	await openAgent(browser, request, selector, { session: true });
+	return browser.locator(".composer").last();
 }
 
 export async function expectToast(
-	page: Page,
+	browser: Browser,
 	text: string | RegExp,
 	opts?: { timeout?: number },
 ): Promise<Locator> {
-	const toast = page.locator("[data-sonner-toast]").filter({ hasText: text });
+	const toast = browser
+		.locator("[data-sonner-toast]")
+		.filter({ hasText: text });
 	await expect(toast.first()).toBeVisible(opts);
 	return toast.first();
 }
 
 export async function expectNoHorizontalOverflow(
-	page: Page,
+	browser: Browser,
 	maxWidth?: number,
 	tolerance = 0,
 ) {
-	const dims = await page.evaluate(() => ({
-		scroll: document.documentElement.scrollWidth,
-		client: document.documentElement.clientWidth,
-	}));
+	const dims = await browser.evaluate<{ scroll: number; client: number }>(
+		() => ({
+			scroll: document.documentElement.scrollWidth,
+			client: document.documentElement.clientWidth,
+		}),
+	);
 	expect(dims.scroll).toBeLessThanOrEqual(
 		(maxWidth ?? dims.client) + tolerance,
 	);
 }
 
-export async function expectElementFits(el: Locator, tolerance = 1) {
-	const fits = await el.evaluate(
-		(node, tol) => node.scrollWidth <= node.clientWidth + tol,
-		tolerance,
+export async function expectElementFits(
+	browser: Browser,
+	selector: string,
+	tolerance = 1,
+) {
+	const fits = await browser.evaluate<
+		boolean,
+		{ selector: string; tolerance: number }
+	>(
+		({ selector: sel, tolerance: tol }) => {
+			const node = document.querySelector(sel);
+			return !!node && node.scrollWidth <= node.clientWidth + tol;
+		},
+		{ selector, tolerance },
 	);
 	expect(fits).toBe(true);
 }
 
-export async function recordCopies(page: Page) {
-	await page.addInitScript(() => {
+export async function recordCopies(browser: Browser) {
+	await browser.addInitScript(() => {
 		const w = window as unknown as { __copied: string[] };
 		w.__copied = [];
 		Object.defineProperty(navigator, "clipboard", {
@@ -233,17 +243,36 @@ export async function recordCopies(page: Page) {
 	});
 }
 
-export const copies = (page: Page) =>
-	page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+export const copies = (browser: Browser) =>
+	browser.evaluate<string[]>(
+		() => (window as unknown as { __copied: string[] }).__copied,
+	);
+
+export async function settled(browser: Browser) {
+	let [last, stable] = [-1, Date.now()];
+	for (const end = Date.now() + 10_000; Date.now() < end; ) {
+		const n = await browser.evaluate<number>(
+			() =>
+				performance
+					.getEntriesByType("resource")
+					.filter((e) => !/\/api\//.test(e.name)).length,
+		);
+		if (n !== last) {
+			last = n;
+			stable = Date.now();
+		} else if (Date.now() - stable >= 600) return;
+		await new Promise((r) => setTimeout(r, 100));
+	}
+}
 
 export const PNG = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 	"base64",
 );
 
-export async function plusMenu(page: Page, composer: Locator) {
+export async function plusMenu(screen: Screen, composer: Locator) {
 	await composer.getByRole("button", { name: /^Message options/ }).click();
-	const menu = page.getByRole("menu", { name: "Message options" });
+	const menu = screen.getByRole("menu", { name: "Message options" });
 	await expect(menu).toBeVisible();
 	return menu;
 }
@@ -251,13 +280,11 @@ export async function plusMenu(page: Page, composer: Locator) {
 const REFRESH =
 	/^(refresh|reload|re-?fetch|check again|sync now|pull to refresh)\b/i;
 
-export async function refreshControls(page: Page): Promise<string[]> {
-	return page.evaluate((src) => {
+export async function refreshControls(browser: Browser): Promise<string[]> {
+	return browser.evaluate<string[], string>((src) => {
 		const re = new RegExp(src, "i");
 		const icon = /\blucide-(refresh|rotate-c)/;
 		const bad: string[] = [];
-		// Home and Inbox have pull to refresh (web/DESIGN.md). They stay in the
-		// DOM under a pushed page, so only the page on top counts.
 		const top = [
 			...document.querySelectorAll("ion-nav > .ion-page:not(.ion-page-hidden)"),
 		].at(-1);

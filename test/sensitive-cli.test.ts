@@ -1,4 +1,4 @@
-import { test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -70,7 +70,7 @@ test.skipIf(process.platform === "win32")(
 				await until(() => out.includes("card answered"), 15_000);
 				await until(() => out.includes("turn cancelled"), 5_000);
 				child.stdin.write("/quit\n");
-				await closed;
+				expect(await closed).toBe(0);
 			} finally {
 				child.kill("SIGKILL");
 			}

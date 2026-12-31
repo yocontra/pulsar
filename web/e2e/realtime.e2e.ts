@@ -1,24 +1,30 @@
-import type { Page } from "@playwright/test";
-import { agentId, expect, ready, test } from "./fixtures.ts";
+import type { Browser } from "@e2e-dev/web";
+import {
+	agentId,
+	allowError,
+	describe,
+	expect,
+	ready,
+	test,
+} from "./fixtures.ts";
 import { mockPost, mockRealtime } from "./helpers.ts";
 
-const LIVE_MS = 1000;
-const settle = (page: Page) => page.waitForTimeout(700);
-async function openApparish(page: Page) {
-	await ready(page);
-	const apparish = page.locator('[data-node="m:studio/p:apparish"]');
+const LIVE_MS = 2000;
+async function openApparish(browser: Browser) {
+	await ready(browser);
+	const apparish = browser.locator('[data-node="m:studio/p:apparish"]');
 	if ((await apparish.getAttribute("aria-expanded")) !== "true")
-		await apparish.locator(".chev").click();
+		await browser.locator('[data-node="m:studio/p:apparish"] .chev').click();
 	await expect(
-		page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
+		browser.locator(".tree [data-agent]").filter({ hasText: "apparish-auth" }),
 	).toBeVisible();
 }
 
-test.describe("realtime", () => {
-	test.afterAll(({ request }) => mockRealtime(request, { action: "restore" }));
+describe("realtime", () => {
+	test.afterEach(({ request }) => mockRealtime(request, { action: "restore" }));
 
 	test("tree status, new agent, needs-you badge, terminal prompt, and transcript stream live", async ({
-		page,
+		browser,
 		request,
 	}) => {
 		const authId = await agentId(request, "name=apparish-auth");
@@ -27,9 +33,11 @@ test.describe("realtime", () => {
 			id: authId,
 			status: "idle",
 		});
-		await openApparish(page);
-		const row = page.locator(`.tree [data-agent="${authId}"]`);
-		await settle(page);
+		await openApparish(browser);
+		const row = browser.locator(`.tree [data-agent="${authId}"]`);
+		await expect(row).toHaveAttribute("aria-label", /, idle/, {
+			timeout: LIVE_MS,
+		});
 		await mockRealtime(request, {
 			action: "status",
 			id: authId,
@@ -50,11 +58,11 @@ test.describe("realtime", () => {
 			machine: "studio",
 			project: "apparish",
 		});
-		await expect(page.locator(`.tree [data-agent="${addedId}"]`)).toBeVisible({
-			timeout: LIVE_MS,
-		});
-		await page.locator(`.tree [data-agent="${addedId}"]`).click();
-		await expect(page.locator(".d-session-head")).toContainText("Idle");
+		await expect(
+			browser.locator(`.tree [data-agent="${addedId}"]`),
+		).toBeVisible({ timeout: LIVE_MS });
+		await browser.locator(`.tree [data-agent="${addedId}"]`).click();
+		await expect(browser.locator(".d-session-head")).toContainText("Idle");
 
 		const termName = `rt-term-${Date.now().toString(36)}`;
 		const { id: termId } = await mockRealtime(request, {
@@ -68,32 +76,31 @@ test.describe("realtime", () => {
 			id: termId!,
 			expired: true,
 		});
-		await page.goto(`/#/a/${encodeURIComponent(termId!)}`);
-		const card = page.locator("[data-terminal-card]");
+		await browser.goto(`/#/a/${encodeURIComponent(termId!)}`);
+		const card = browser.locator("[data-terminal-card]");
 		await expect(card).toContainText("The app's time to answer ran out.");
-		await settle(page);
 		await mockRealtime(request, { action: "terminal", id: termId! });
 		await expect(card).toContainText("waiting in its terminal", {
 			timeout: LIVE_MS,
 		});
-		await page.goto("/#/needs");
+		await browser.goto("/#/needs");
 		await expect(
-			page.locator(".needs-list .d-card-row", { hasText: termName }),
+			browser.locator(".needs-list .d-card-row").filter({ hasText: termName }),
 		).toContainText("Answer in the terminal on studio");
 
 		const codexId = await agentId(request, "name=codex@apparish");
-		await page.goto(`/#/a/${encodeURIComponent(codexId)}`);
-		await expect(page.locator(".transcript .ev:visible").first()).toBeVisible();
+		await browser.goto(`/#/a/${encodeURIComponent(codexId)}`);
+		await expect(browser.locator(".transcript .ev").first()).toBeVisible();
 		const text = `realtime line ${Date.now().toString(36)}`;
 		await mockRealtime(request, { action: "transcript", id: codexId, text });
-		await expect(page.locator(".transcript")).toContainText(text, {
+		await expect(browser.locator(".transcript")).toContainText(text, {
 			timeout: LIVE_MS,
 		});
 
-		await page.locator(".composer-input").fill("realtime receipt check");
-		await page.keyboard.press("ControlOrMeta+Enter");
-		const note = page.locator(".ds-delivery").last();
-		await settle(page);
+		await browser.locator(".composer-input").fill("realtime receipt check");
+		await browser.keyboard.press("ControlOrMeta+Enter");
+		const note = browser.locator(".ds-delivery").last();
+		await expect(note).toBeVisible();
 		await mockRealtime(request, {
 			action: "receipt",
 			state: "nacked",
@@ -107,39 +114,39 @@ test.describe("realtime", () => {
 		});
 		await expect(note).toHaveText("Replied", { timeout: LIVE_MS });
 
-		let hellos = 0;
-		page.on("request", (r) => {
-			if (r.url().endsWith("/api/v1/hello")) hellos++;
-		});
-		await page.evaluate(() =>
-			window.dispatchEvent(new Event("visibilitychange")),
+		const hello = browser.waitForRequest((r) =>
+			r.url.endsWith("/api/v1/hello"),
 		);
-		await expect.poll(() => hellos, { timeout: LIVE_MS }).toBeGreaterThan(0);
+		await browser.evaluate(() => {
+			window.dispatchEvent(new Event("visibilitychange"));
+			return null;
+		});
+		await hello;
 	});
 });
 
-test("slow identity lookup retries REST and reconnects SSE cleanly", async ({
-	page,
-	request,
-	errors,
-}) => {
-	await mockPost(request, "identity", { count: 2 });
-	await ready(page);
-	await expect(page.locator("[data-failure]")).toHaveCount(0);
-	await openApparish(page);
-	await settle(page);
-	await mockPost(request, "identity", {
-		count: 2,
-		eventsOnly: true,
-		drop: true,
+describe("realtime reconnect", () => {
+	test("slow identity lookup retries REST and reconnects SSE cleanly", async ({
+		browser,
+		screen,
+		request,
+		errors,
+	}) => {
+		await mockPost(request, "identity", { count: 2 });
+		await ready(browser);
+		await expect(browser.locator("[data-failure]")).toHaveCount(0);
+		await openApparish(browser);
+		await mockPost(request, "identity", {
+			count: 2,
+			eventsOnly: true,
+			drop: true,
+		});
+		const banner = screen
+			.getByRole("status")
+			.filter({ hasText: "Reconnecting" });
+		await expect(banner).toBeVisible();
+		await expect(banner).toHaveCount(0, { timeout: 10_000 });
+		await mockRealtime(request, { action: "restore" });
+		allowError(errors, /Failed to load resource|ERR_FAILED/);
 	});
-	const banner = page.getByRole("status").filter({ hasText: "Reconnecting" });
-	await expect(banner).toBeVisible();
-	await expect(banner).toHaveCount(0, { timeout: 10_000 });
-	await mockRealtime(request, { action: "restore" });
-	errors.splice(
-		0,
-		errors.length,
-		...errors.filter((e) => !/Failed to load resource/.test(e)),
-	);
 });

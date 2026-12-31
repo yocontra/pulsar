@@ -35,7 +35,7 @@ describe("Hardened LanesService & pulsar lane run", () => {
 			{ leaseSec: 30 },
 		)!;
 		expect(claim1.claimEpoch).toBe(1);
-		expect(claim1.claimToken).toBeTruthy();
+		expect(claim1.claimToken).toEqual(expect.stringMatching(/\S/));
 
 		// Stored task must never leak raw token
 		expect(
@@ -140,7 +140,7 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(blocked.status).toBe("blocked");
 		expect(blocked.blockedKind).toBe("needs_input");
 		expect(blocked.blockedReason).toBe("Need API key decision");
-		expect(blocked.hitlId).toBeTruthy();
+		expect(blocked.hitlId).toEqual(expect.stringMatching(/\S/));
 		expect(hitl.get(blocked.hitlId!)?.status).toBe("pending");
 		expect(lanes.get("ops")?.lane.counts.blocked).toBe(1);
 

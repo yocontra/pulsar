@@ -7,7 +7,7 @@ web/.astro/
 web/test-results/
 web/test-results-real/
 web/e2e-logs/
-web/playwright-report/
+.e2e/
 web/screenshots/
 .cache/
 evals/results/

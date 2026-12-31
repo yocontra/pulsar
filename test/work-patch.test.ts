@@ -139,7 +139,7 @@ test("workPatch handles no upstream, non-git, broken git object, and default-bra
 	const tree = git(local, "rev-parse", "HEAD^{tree}").trim();
 	rmSync(join(local, ".git", "objects", tree.slice(0, 2), tree.slice(2)));
 	const broken = await workPatch(local);
-	expect(broken?.failed).toBeTruthy();
+	expect(broken?.failed).toEqual(expect.stringMatching(/\S/));
 	expect(broken?.uncommittedPatch).toBe("");
 });
 

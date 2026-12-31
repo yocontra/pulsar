@@ -285,9 +285,9 @@ describe("MCP_TOOL extension point and plugin MCP tools", () => {
 			() => {},
 			{ env: { PULSAR_PLUGIN_MCP_TOOLS: "1" } },
 		);
-		expect(core.getTool("plugin_list")).toBeDefined();
-		expect(core.getTool("plugin_docs")).toBeDefined();
-		expect(core.getTool("plugin_reload")).toBeDefined();
+		expect(core.getTool("plugin_list")?.name).toBe("plugin_list");
+		expect(core.getTool("plugin_docs")?.name).toBe("plugin_docs");
+		expect(core.getTool("plugin_reload")?.name).toBe("plugin_reload");
 
 		for (const name of ["plugin_list", "plugin_docs", "plugin_reload"]) {
 			const res = (await core.handle("tools/call", {

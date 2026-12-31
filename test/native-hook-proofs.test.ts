@@ -67,7 +67,7 @@ test("observed hook proofs survive restart only for same config and process birt
 		try {
 			await writeFile(config, configured);
 			const rev = (await antigravityHookConfig(config, command))?.revision;
-			expect(rev).toBeDefined();
+			expect(rev).toEqual(expect.stringMatching(/\S/));
 			const runtime = mkProofs();
 			await runtime.refresh();
 			expect(runtime.has(root)).toBe(false);

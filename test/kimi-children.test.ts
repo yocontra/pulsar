@@ -118,7 +118,7 @@ test("Kimi shows selected native child's prompt, calls, attachments & reply", ()
 				const imgId = (await tailer.read("kimi:root/sub:agent-0"))?.events.find(
 					(r) => r.id === "picture",
 				)?.images?.[0]?.id;
-				expect(imgId).toBeDefined();
+				expect(imgId).toEqual(expect.stringMatching(/\S/));
 				expect(await tailer.image("kimi:root/sub:agent-0", imgId!)).toEqual({
 					ok: true,
 					mediaType: "image/png",

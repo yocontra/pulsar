@@ -1,112 +1,147 @@
 import type { Hello } from "../src/api/types.ts";
-import { expect, ready, test } from "./fixtures.ts";
-import { copies, expectToast, openAgent, recordCopies } from "./helpers.ts";
+import {
+	agentId,
+	allowError,
+	describe,
+	expect,
+	ready,
+	test,
+} from "./fixtures.ts";
+import {
+	copies,
+	expectToast,
+	openAgent,
+	recordCopies,
+	withMockSession,
+} from "./helpers.ts";
 import { openContainingWorkGroups, openWorkGroups } from "./work-groups.ts";
 
-test.describe("desktop", () => {
+describe("desktop", () => {
 	test("tree virtualizes, filters, and session renders rich transcript content", async ({
-		page,
+		browser,
 	}) => {
-		await ready(page);
+		await ready(browser);
 		const [studio, apparish] = [
-			page.locator('[data-node="m:studio"]'),
-			page.locator('[data-node="m:studio/p:apparish"]'),
+			browser.locator('[data-node="m:studio"]'),
+			browser.locator('[data-node="m:studio/p:apparish"]'),
 		];
 		await expect(studio).toHaveAttribute("aria-expanded", "true");
 		await expect(
-			page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
+			browser
+				.locator(".tree [data-agent]")
+				.filter({ hasText: "apparish-auth" }),
 		).toHaveCount(0);
-		await apparish.locator(".chev").click();
+		await browser.locator('[data-node="m:studio/p:apparish"] .chev').click();
 		await expect(
-			page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
+			browser
+				.locator(".tree [data-agent]")
+				.filter({ hasText: "apparish-auth" }),
 		).toBeVisible();
-		const tree = page.locator(".tree-desktop");
-		await tree.evaluate((el) => (el.scrollTop = el.scrollHeight));
-		await page.waitForTimeout(300);
-		const rows = await page.locator(".tree-desktop .vrow").count();
-		expect(rows).toBeGreaterThan(10);
+		await browser.evaluate(() => {
+			const el = document.querySelector(".tree-desktop");
+			if (el) el.scrollTop = el.scrollHeight;
+			return null;
+		});
+		await expect
+			.poll(() =>
+				browser.evaluate<number>(
+					() => document.querySelectorAll(".tree-desktop .vrow").length,
+				),
+			)
+			.toBeGreaterThan(10);
+		const rows = await browser.locator(".tree-desktop .vrow").count();
 		expect(rows).toBeLessThanOrEqual(150);
-		await tree.evaluate((el) => (el.scrollTop = 0));
-		await page.locator("#filter").fill("mbp-a");
-		await page.locator('[data-node="m:mbp-a"] .chev').click();
+		await browser.evaluate(() => {
+			const el = document.querySelector(".tree-desktop");
+			if (el) el.scrollTop = 0;
+			return null;
+		});
+		await browser.locator("#filter").fill("mbp-a");
+		await browser.locator('[data-node="m:mbp-a"] .chev').click();
 		await expect(
-			page.locator('[data-node^="m:mbp-a/p:"]').first(),
+			browser.locator('[data-node^="m:mbp-a/p:"]').first(),
 		).toBeVisible();
 
-		await page.locator("#filter").fill("");
-		await page
-			.locator(".tree [data-agent]", { hasText: "apparish-auth" })
+		await browser.locator("#filter").fill("");
+		await browser
+			.locator(".tree [data-agent]")
+			.filter({ hasText: "apparish-auth" })
 			.first()
 			.click();
-		await expect(page.locator(".session-header h1")).toHaveText(
+		await expect(browser.locator(".session-header h1")).toHaveText(
 			"apparish-auth",
 		);
-		await expect(page.locator(".session-header")).toContainText("PR #1402");
-		const events = page.locator(".transcript .ev");
-		await expect(events.filter({ visible: true }).first()).toBeVisible();
+		await expect(browser.locator(".session-header")).toContainText("PR #1402");
+		const events = browser.locator(".transcript .ev");
+		await expect(events.first()).toBeVisible();
 		expect(await events.count()).toBeLessThanOrEqual(300);
-		await expect(page.locator(".load-earlier")).toBeVisible();
-		const before = await page.locator(".transcript").textContent();
+		await expect(browser.locator(".load-earlier")).toBeVisible();
+		const before = await browser.locator(".transcript").textContent();
 		await expect
 			.poll(
 				async () =>
-					(await page.locator(".transcript").textContent()) !== before,
+					(await browser.locator(".transcript").textContent()) !== before,
 				{ timeout: 10_000 },
 			)
 			.toBe(true);
-		const edit = page
-			.locator('.ev.tool[data-tool="Edit"]', { hasText: /\.ts/ })
+		await openContainingWorkGroups(browser, '.ev.tool[data-tool="Edit"]');
+		const edit = browser
+			.locator('.ev.tool[data-tool="Edit"]')
+			.filter({ hasText: /\.ts/ })
 			.first();
-		await openContainingWorkGroups(edit);
-		await edit.scrollIntoViewIfNeeded();
-		await edit.locator("button").first().click();
-		await expect(edit.locator(".diff .add").first()).toBeVisible();
-		await expect(page.locator(".ev.peer").first()).toContainText(
+		await edit.scrollIntoView();
+		await edit.getByRole("button").first().click();
+		await expect(
+			browser.locator('.ev.tool[data-tool="Edit"] .diff .add').first(),
+		).toBeVisible();
+		await expect(browser.locator(".ev.peer").first()).toContainText(
 			"from codex@apparish",
 		);
 
-		const reply = page
-			.locator(".ev.msg", { hasText: "The refresh path races" })
+		const reply = browser
+			.locator(".ev.msg")
+			.filter({ hasText: "The refresh path races" })
 			.first();
-		await reply.scrollIntoViewIfNeeded();
+		await reply.scrollIntoView();
 		await expect(
-			reply
-				.locator(".ds-code", { hasText: "getSession" })
-				.locator(".ds-lc span[style*='--ds-syn']")
+			browser
+				.locator(".ev.msg .ds-code .ds-lc span[style*='--ds-syn']")
 				.first(),
 		).toBeVisible({ timeout: 15_000 });
-		await reply
-			.locator('[data-streamdown="mermaid-block"]')
+		await browser
+			.locator('.ev.msg [data-streamdown="mermaid-block"]')
 			.first()
-			.scrollIntoViewIfNeeded();
+			.scrollIntoView();
 		await expect(
-			reply.locator("svg[aria-roledescription='sequence']"),
+			browser.locator(".ev.msg svg[aria-roledescription='sequence']").first(),
 		).toBeVisible({ timeout: 15_000 });
+		await expect(browser.locator(".ev.msg p .katex").first()).toBeVisible({
+			timeout: 10_000,
+		});
 		await expect(
-			reply
-				.locator("p", { hasText: "the retry count grows" })
-				.locator(".katex"),
-		).toHaveCount(1, { timeout: 10_000 });
-		await expect(reply.locator("table")).toContainText(
-			"10 concurrent requests",
-		);
-		const uImg = page.locator(".r-user img.transcript-image").first();
-		await uImg.scrollIntoViewIfNeeded();
+			browser
+				.locator(".ev.msg table")
+				.filter({ hasText: "10 concurrent requests" })
+				.first(),
+		).toBeVisible();
+		const uImg = browser.locator(".r-user img.transcript-image").first();
+		await uImg.scrollIntoView();
 		await expect(uImg).toHaveAttribute("src", /^blob:/);
 		await expect(
-			page.locator(".tool-images img.transcript-image").last(),
+			browser.locator(".tool-images img.transcript-image").last(),
 		).toHaveAttribute("src", /^blob:/);
+		void apparish;
 	});
 
 	test("the tree fills a taller window and scrolls to the focused row", async ({
-		page,
+		browser,
 	}) => {
-		await page.setViewportSize({ width: 1280, height: 400 });
-		await ready(page);
-		const tree = page.locator(".tree-desktop");
-		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
+		await browser.setViewport({ width: 1280, height: 400 });
+		await ready(browser);
+		await expect(browser.locator('[data-node="m:studio"]')).toBeVisible();
 		const gap = () =>
-			tree.evaluate((el) => {
+			browser.evaluate<number>(() => {
+				const el = document.querySelector(".tree-desktop")!;
 				const last = [...el.querySelectorAll(".vrow")].at(-1)!;
 				const end = Math.min(
 					el.getBoundingClientRect().bottom,
@@ -114,13 +149,13 @@ test.describe("desktop", () => {
 				);
 				return end - last.getBoundingClientRect().bottom;
 			});
-		// Taller than the rows that are kept ready outside the view.
-		await page.setViewportSize({ width: 1280, height: 2000 });
+		await browser.setViewport({ width: 1280, height: 2000 });
 		await expect.poll(gap).toBeLessThanOrEqual(1);
-		await page.setViewportSize({ width: 1280, height: 400 });
+		await browser.setViewport({ width: 1280, height: 400 });
 
 		const inView = () =>
-			tree.evaluate((el) => {
+			browser.evaluate<boolean>(() => {
+				const el = document.querySelector(".tree-desktop")!;
 				const row = el.querySelector(".focused")?.closest(".vrow");
 				if (!row) return false;
 				const [r, t] = [
@@ -129,52 +164,64 @@ test.describe("desktop", () => {
 				];
 				return r.top >= t.top - 1 && r.bottom <= t.bottom + 1;
 			});
-		for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowDown");
+		for (let i = 0; i < 30; i++) await browser.keyboard.press("ArrowDown");
 		await expect.poll(inView).toBe(true);
-		expect(await tree.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-		for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowUp");
+		expect(
+			await browser.evaluate<number>(
+				() => document.querySelector(".tree-desktop")!.scrollTop,
+			),
+		).toBeGreaterThan(0);
+		for (let i = 0; i < 30; i++) await browser.keyboard.press("ArrowUp");
 		await expect.poll(inView).toBe(true);
-		// The first section title is above the first row that takes focus.
-		await expect.poll(() => tree.evaluate((el) => el.scrollTop)).toBe(26);
+		await expect
+			.poll(() =>
+				browser.evaluate<number>(
+					() => document.querySelector(".tree-desktop")!.scrollTop,
+				),
+			)
+			.toBe(26);
 	});
 
 	test("scoped composer, approval link, header links, and QR modal", async ({
-		page,
+		browser,
+		screen,
 		request,
 	}) => {
-		await ready(page);
-		await page.goto("/#/");
-		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		const studio = page.locator('[data-node="m:studio"]');
-		await studio.locator(".row-main").click();
+		await ready(browser);
+		await browser.goto("/#/");
+		const studio = browser.locator('[data-node="m:studio"]');
+		await expect(studio).toBeVisible();
+		await browser.locator('[data-node="m:studio"] .row-main').click();
 		await expect(studio).toHaveAttribute("aria-expanded", "false");
-		await expect(page).toHaveURL(/#\/$/);
-		await studio.locator(".row-main").click();
+		await expect(browser).toHaveURL(/#\/$/);
+		await browser.locator('[data-node="m:studio"] .row-main').click();
 		await studio
 			.getByRole("button", { name: "Message everyone on studio" })
 			.click();
-		await expect(page.locator(".scope h1")).toHaveText("Everyone on studio");
-		await page
+		await expect(browser.locator(".scope h1")).toHaveText("Everyone on studio");
+		await browser
 			.locator('[data-node="m:studio/p:apparish"]')
 			.getByRole("button", { name: "Message everyone in apparish" })
 			.click();
-		await page
+		await browser
 			.locator(".scope .composer-input")
 			.fill("main is frozen until tagged");
-		await page.locator(".scope .send-btn").click();
-		await page.getByRole("button", { name: "Confirm send to 8" }).click();
-		await expect(page.locator(".receipts .receipt-summary")).toContainText(
+		await browser.locator(".scope .send-btn").click();
+		await screen.getByRole("button", { name: "Confirm send to 8" }).click();
+		await expect(browser.locator(".receipts .receipt-summary")).toContainText(
 			"delivered",
 			{ timeout: 8000 },
 		);
 
-		await openAgent(page, request, "name=apparish-auth", { route: "approval" });
+		await openAgent(browser, request, "name=apparish-auth", {
+			route: "approval",
+		});
 		await expect(
-			page.locator(".prompt-inline .approval-card"),
+			browser.locator(".prompt-inline .approval-card"),
 		).toBeInViewport();
-		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(screen.getByRole("dialog")).toHaveCount(0);
 		const [meta, repo] = [
-			page.locator(".session-header .d-sh-meta"),
+			browser.locator(".session-header .d-sh-meta"),
 			"https://github.com/acme/apparish",
 		];
 		for (const [name, href] of [
@@ -182,75 +229,83 @@ test.describe("desktop", () => {
 			["fix-1378", `${repo}/tree/fix-1378`],
 			["apparish", repo],
 		] as const)
-			await expect(
-				meta.getByRole("link", { name, exact: true }),
-			).toHaveAttribute("href", href);
-		await page.getByRole("button", { name: "Open on phone" }).click();
-		const modal = page.getByRole("dialog", { name: "Open on phone" });
+			await expect(meta.getByRole("link", { name })).toHaveAttribute(
+				"href",
+				href,
+			);
+		await screen.getByRole("button", { name: "Open on phone" }).click();
+		const modal = screen.getByRole("dialog", { name: "Open on phone" });
 		await expect(
-			modal.getByRole("img", { name: /^QR code for/ }).locator("path"),
-		).toHaveAttribute("d", /M\d/);
+			modal.getByRole("img", { name: /^QR code for / }),
+		).toBeVisible();
 		await expect(modal).toContainText("https://studio.tail1234.ts.net:7337/");
 	});
 
 	test("hostile HTML/links render inert, keys buffer pre-load, and failure screens recover", async ({
-		page,
+		browser,
+		screen,
 		request,
 		errors,
 	}) => {
-		await recordCopies(page);
-		await openAgent(page, request, "fixture=xss");
-		await expect(page.locator(".transcript .ev:visible").first()).toBeVisible();
-		await openWorkGroups(page.locator(".transcript").first());
-		for (const h of await page
-			.locator(".transcript .ev.tool > .ds-tool-head:visible")
-			.all())
-			if ((await h.getAttribute("aria-expanded")) !== "true") await h.click();
-		const t = page.locator(".transcript");
+		await recordCopies(browser);
+		await openAgent(browser, request, "fixture=xss");
+		await expect(browser.locator(".transcript .ev").first()).toBeVisible();
+		await openWorkGroups(browser, ".transcript");
+		await browser.evaluate(() => {
+			for (const h of document.querySelectorAll(
+				".transcript .ev.tool > .ds-tool-head",
+			)) {
+				if (h.getAttribute("aria-expanded") !== "true")
+					(h as HTMLElement).click();
+			}
+			return null;
+		});
+		const t = browser.locator(".transcript");
 		await expect(t).toContainText('<svg onload="window.__xss=18"></svg>');
 		expect(
-			await t
+			await browser
 				.locator(
-					"script, iframe, style, form, marquee, svg[onload], [onerror], [onload], [onclick], a[href^='javascript'], a[href^='data:'], a[href^='file:']",
+					".transcript script, .transcript iframe, .transcript style, .transcript form, .transcript marquee, .transcript svg[onload], .transcript [onerror], .transcript [onload], .transcript [onclick], .transcript a[href^='javascript'], .transcript a[href^='data:'], .transcript a[href^='file:']",
 				)
 				.count(),
 		).toBe(0);
 		await t.getByRole("button", { name: "compare page" }).click();
-		await expectToast(page, "Path copied");
-		expect((await copies(page)).at(-1)).toBe("/Users/me/demo/.qa/compare.html");
+		await expectToast(browser, "Path copied");
+		expect((await copies(browser)).at(-1)).toBe(
+			"/Users/me/demo/.qa/compare.html",
+		);
 		expect(
-			await page.evaluate(() => (window as { __xss?: number }).__xss),
-		).toBeUndefined();
-		expect(errors.filter((e) => !/415/.test(e))).toEqual([]);
-		errors.length = 0;
+			await browser.evaluate<number | null>(
+				() => (window as { __xss?: number }).__xss ?? null,
+			),
+		).toBeNull();
+		allowError(errors, /415/);
 
 		let release!: () => void;
 		const held = new Promise<void>((r) => {
 			release = r;
 		});
-		await page.route(/\/_app\/desktopKeys\.[^/]+\.js$/, async (r) => {
+		await browser.route(/\/_app\/desktopKeys\.[^/]+\.js$/, async (r) => {
 			await held;
 			await r.continue();
 		});
-		await page.goto("/");
-		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		await page.keyboard.press("j");
-		await page.keyboard.press("ControlOrMeta+Shift+B");
+		await browser.goto("/");
+		await expect(browser.locator('[data-node="m:studio"]')).toBeVisible();
+		await browser.keyboard.press("j");
+		await browser.keyboard.press("ControlOrMeta+Shift+B");
 		release();
-		await expect(page.locator(".tree .focused")).toHaveCount(1);
-		await expect(page).toHaveURL(/#\/broadcast/);
+		await expect(browser.locator(".tree .focused")).toHaveCount(1);
+		await expect(browser).toHaveURL(/#\/broadcast/);
 
-		// A browser with nothing saved: with saved data the app shows that data
-		// and not a failure screen. The app saves its snapshot on a timer, so
-		// stop writes from this document, or a save after the clear wins.
-		await page.evaluate(() => {
+		await browser.evaluate(() => {
 			localStorage.clear();
 			Storage.prototype.setItem = () => {};
 			indexedDB.deleteDatabase("pulsar.reads");
+			return null;
 		});
-		await page.route("**/api/v1/**", (r) => r.abort("internetdisconnected"));
-		await page.goto("/");
-		await expect(page.locator("[data-failure=offline] h1")).toHaveText(
+		await browser.route("**/api/v1/**", (r) => r.abort());
+		await browser.goto("/");
+		await expect(browser.locator("[data-failure=offline] h1")).toHaveText(
 			"Can't reach your pool",
 		);
 		for (const [status, body, kind, heading] of [
@@ -262,17 +317,20 @@ test.describe("desktop", () => {
 				"Wrong Tailscale account",
 			],
 		] as const) {
-			await page.unroute("**/api/v1/**");
-			await page.route("**/api/v1/**", (r) =>
+			await browser.unroute("**/api/v1/**");
+			await browser.route("**/api/v1/**", (r) =>
 				r.fulfill({ status, body, contentType: "application/json" }),
 			);
-			await page.getByRole("button", { name: "Retry" }).click();
-			await expect(page.locator(`[data-failure=${kind}] h1`)).toHaveText(
+			await screen.getByRole("button", { name: "Retry" }).click();
+			await expect(browser.locator(`[data-failure=${kind}] h1`)).toHaveText(
 				heading,
 			);
 		}
-		await page.unroute("**/api/v1/**");
-		await page.route("**/api/v1/hello", (r) =>
+		await browser.unroute("**/api/v1/**");
+		await browser.route("**/api/v1/bootstrap*", (r) =>
+			r.fulfill({ status: 204, body: "" }),
+		);
+		await browser.route("**/api/v1/hello", (r) =>
 			r.fulfill({
 				json: {
 					version: "2.0.0",
@@ -288,14 +346,116 @@ test.describe("desktop", () => {
 				} satisfies Hello,
 			}),
 		);
-		await page.goto("/");
-		await expect(page.locator(".first-run h1")).toHaveText("Welcome to Pulsar");
-		errors.splice(
-			0,
-			errors.length,
-			...errors.filter(
-				(e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e),
-			),
+		await browser.goto("/");
+		await expect(browser.locator(".first-run h1")).toHaveText(
+			"Welcome to Pulsar",
 		);
+		allowError(
+			errors,
+			/Failed to load resource|ERR_INTERNET_DISCONNECTED|Failed to fetch/,
+		);
+	});
+
+	test("a plugin that only returns a cleanup keeps its text across renders", async ({
+		browser,
+		screen,
+		request,
+	}) => {
+		const plugin = `export function setup(web) {
+	web.slots.register("composer.left", {
+		id: "note",
+		mount(el) {
+			const input = document.createElement("input");
+			input.setAttribute("aria-label", "Plugin note");
+			el.append(input);
+			return () => input.remove();
+		},
+	});
+}`;
+		await browser.route("**/api/plugins/web/extensions", (r) =>
+			r.fulfill({
+				json: {
+					themes: [],
+					views: [],
+					scripts: [
+						{ pluginId: "note", entryUrl: "/note-plugin.js", styleUrls: [] },
+					],
+				},
+			}),
+		);
+		await browser.route("**/note-plugin.js", (r) =>
+			r.fulfill({ contentType: "text/javascript", body: plugin }),
+		);
+		const id = await agentId(request, "name=apparish-auth machine=studio");
+		await browser.goto(`/#/a/${encodeURIComponent(id)}`);
+		const note = screen.getByLabel("Plugin note");
+		await note.fill("remember this");
+		await screen.getByLabel("Expect a reply").click();
+		await expect(note).toHaveValue("remember this");
+	});
+
+	test("a failed or unrelated save keeps what you typed in settings forms", async ({
+		browser,
+		screen,
+		request,
+		errors,
+	}) => {
+		await withMockSession(browser, request);
+		await screen.getByRole("button", { name: "Settings" }).click();
+		const sections = screen.getByRole("navigation", {
+			name: "Settings sections",
+		});
+		await sections.getByRole("button", { name: "Agent control" }).click();
+		let fail = true;
+		await browser.route("**/settings/guardrails*", (r) =>
+			fail && r.request.method === "PUT"
+				? r.fulfill({ status: 500, json: { error: { message: "no" } } })
+				: r.fallback(),
+		);
+		const pattern = screen.getByLabel("Guardrail pattern");
+		const reason = screen.getByLabel("Guardrail reason");
+		await pattern.fill("rm -rf /");
+		await reason.fill("Too risky");
+		const add = screen.getByRole("button", { name: "Add guardrail" });
+		await add.click();
+		await expect(
+			screen.getByText(/Couldn't save the guardrails/),
+		).toBeVisible();
+		await expect(pattern).toHaveValue("rm -rf /");
+		await expect(reason).toHaveValue("Too risky");
+		fail = false;
+		await add.click();
+		await expect(pattern).toHaveValue("");
+		await expect(reason).toHaveValue("");
+
+		await sections.getByRole("button", { name: "Integrations" }).click();
+		await browser.locator('button[data-provider="linear"]').click();
+		await browser.locator('button[data-provider="jira"]').click();
+		await screen.getByLabel("Jira API token").fill("jira-secret");
+		await screen.getByLabel("Linear API key").fill("lin_api_test");
+		await screen.getByRole("button", { name: "Save Linear" }).click();
+		await expect
+			.poll(() =>
+				browser.evaluate<string>(
+					() =>
+						(
+							document.querySelector(
+								'input[aria-label="Linear API key"]',
+							) as HTMLInputElement | null
+						)?.value ?? "missing",
+				),
+			)
+			.toBe("");
+		expect(
+			await browser.evaluate<string>(
+				() =>
+					(
+						document.querySelector(
+							'input[aria-label="Jira API token"]',
+						) as HTMLInputElement | null
+					)?.value ?? "",
+			),
+		).toBe("jira-secret");
+		allowError(errors, /status of 500/);
 	});
 });

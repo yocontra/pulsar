@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import { driverFor } from "../src/harnesses/index.ts";
 import { PROTOCOL_VERSION, type Receipt } from "../src/types.ts";
 import {
 	agyLockPath,
+	cleanAgyEnv,
 	runAgyHook,
 	spawnAgyLockHolder,
 	writeFakeAgentapi,
@@ -20,6 +21,21 @@ import {
 	until,
 	writeFakeBin,
 } from "./helpers.ts";
+
+const savedAgyEnv: Array<[string, string | undefined]> = [];
+beforeAll(() => {
+	for (const k of Object.keys(process.env)) {
+		if (!k.startsWith("ANTIGRAVITY_")) continue;
+		savedAgyEnv.push([k, process.env[k]]);
+		delete process.env[k];
+	}
+});
+afterAll(() => {
+	for (const [k, v] of savedAgyEnv) {
+		if (v === undefined) delete process.env[k];
+		else process.env[k] = v;
+	}
+});
 
 const sessionId = "891ffebd-6d62-42ee-9307-60daffce3c1a";
 const other = "a85919cf-aaf9-4b28-9696-622b10585f75";
@@ -56,13 +72,12 @@ test.skipIf(process.platform === "win32")(
 		const helper = writeFakeAgentapi(home);
 		const calls = join(home, "calls.jsonl");
 		const host = await spawnAgyLockHolder(home, lock);
-		const env = {
-			...process.env,
+		const env = cleanAgyEnv({
 			ANTIGRAVITY_LS_ADDRESS: "fixture",
 			ANTIGRAVITY_CONVERSATION_ID: sessionId,
 			ANTIGRAVITY_AGENTAPI_EXE: helper,
 			WAKE_FIXTURE_CALLS: calls,
-		};
+		});
 		const unbound = { ANTIGRAVITY_LS_ADDRESS: "" };
 		const hook = (
 			event = "SessionStart",
@@ -531,12 +546,11 @@ test.skipIf(process.platform === "win32")(
 			try {
 				const runProto = (payload: Record<string, unknown>) =>
 					runAgyHook({
-						env: {
-							...process.env,
+						env: cleanAgyEnv({
 							ANTIGRAVITY_CONVERSATION_ID: session2,
 							ANTIGRAVITY_LS_ADDRESS: "",
 							ANTIGRAVITY_AGENTAPI_EXE: helper,
-						},
+						}),
 						payload: { conversationId: session2, ...payload },
 					});
 				await runProto({ hookEventName: "PreInvocation" });
@@ -582,13 +596,12 @@ test.skipIf(process.platform === "win32")(
 		const helper = writeFakeAgentapi(home);
 		const calls = join(home, "calls.jsonl");
 		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId));
-		const env = {
-			...process.env,
+		const env = cleanAgyEnv({
 			ANTIGRAVITY_LS_ADDRESS: "fixture",
 			ANTIGRAVITY_CONVERSATION_ID: sessionId,
 			ANTIGRAVITY_AGENTAPI_EXE: helper,
 			WAKE_FIXTURE_CALLS: calls,
-		};
+		});
 		const unbound = { ANTIGRAVITY_LS_ADDRESS: "" };
 		const hook = (
 			event: string,

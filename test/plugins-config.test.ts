@@ -199,7 +199,10 @@ test.skipIf(process.platform === "win32")(
 				plugins: { greeter: { source: "npm", package: "greeter" } },
 			});
 			await expect(uninstallPlugin("greeter")).rejects.toThrow("no access");
-			expect((await readPluginsFileAsync()).plugins.greeter).toBeDefined();
+			expect((await readPluginsFileAsync()).plugins.greeter).toEqual({
+				source: "npm",
+				package: "greeter",
+			});
 			writeFakeBin(dir, "npm", "#!/bin/sh\nexit 0\n");
 			expect((await uninstallPlugin("greeter")).removed).toBe(true);
 			expect((await readPluginsFileAsync()).plugins.greeter).toBeUndefined();

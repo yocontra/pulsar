@@ -105,7 +105,10 @@ test("rollingSummary, inspector view=checkpoints, HTTP /fleet & MCP list_agents 
 				busyAgents: 1,
 			});
 			expect(Array.isArray(fleet.overlaps)).toBe(true);
-			expect(fleet.limits).toBeTruthy();
+			expect(fleet.limits).toMatchObject({
+				limits: expect.any(Array),
+				settings: { enabled: true, thresholds: [80, 95] },
+			});
 
 			const tools = new Map<string, Tool>();
 			const session: PulsarToolSession = {
