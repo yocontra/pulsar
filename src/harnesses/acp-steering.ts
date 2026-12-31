@@ -453,7 +453,16 @@ export async function steerPi(
 			const result = await piHost.steer(
 				prompt.providerText ?? prompt.text,
 				(outcome) => {
-					finish(outcome === "injected" ? "later" : "uncertain");
+					if (outcome !== "idle")
+						finish(outcome === "injected" ? "later" : "uncertain");
+					else if (host.stopping) {
+						failStopping();
+						host.received.delete(messageId);
+					} else {
+						// Pi refused it before submission, so it is still ours to send.
+						prompt.urgent = undefined;
+						host.queue.unshift(prompt);
+					}
 					host.drainQueue();
 				},
 			);

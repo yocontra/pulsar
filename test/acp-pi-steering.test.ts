@@ -6,6 +6,11 @@ import {
 	bindPiAcpHost,
 	PiAcpSteering,
 } from "../src/harnesses/acp-pi-steering.ts";
+import {
+	type AcpSteerHost,
+	type AcpSteerTurn,
+	steerPi,
+} from "../src/harnesses/acp-steering.ts";
 
 test("managed pi steers only its active session and confirms the exact native message", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pulsar-pi-steer-"));
@@ -81,5 +86,53 @@ test("managed pi steers only its active session and confirms the exact native me
 	} finally {
 		bridge.close();
 		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("a message that pi refused after the turn ended goes to the next turn", async () => {
+	for (const stopping of [false, true]) {
+		const prompt = { text: "urgent", messageId: "m1", urgent: true };
+		const receipts: unknown[][] = [];
+		let drained = 0;
+		const host = {
+			stopping: false,
+			queue: [prompt, { text: "later" }],
+			received: new Set(["m1"]),
+			daemon: { call: async () => ({ ok: true }) },
+			receipt: (...args: unknown[]) => receipts.push(args),
+			saveReceipt: (...args: unknown[]) => receipts.push(args),
+			recordSteeredPrompt: () => {},
+			drainQueue: () => drained++,
+		};
+		const turn = { prompt: { text: "first" }, providerPromptInFlight: true };
+		Object.assign(host, { turn });
+		let late: (outcome: "idle") => void = () => {};
+		await steerPi(
+			host as unknown as AcpSteerHost,
+			0,
+			turn as unknown as AcpSteerTurn,
+			{
+				canSubmit: true,
+				steer: async (_: string, after: typeof late) => {
+					late = after;
+					return "retained";
+				},
+			} as unknown as PiAcpSteering,
+		);
+		expect(host.queue).toEqual([{ text: "later" }]);
+		host.stopping = stopping;
+		late("idle");
+		expect(drained).toBe(1);
+		if (stopping) {
+			expect(receipts).toEqual([
+				["m1", false, "ACP session closed before delivery"],
+			]);
+			expect([...host.received]).toEqual([]);
+		} else {
+			expect(receipts).toEqual([]);
+			expect(host.queue.map((p) => p.text)).toEqual(["urgent", "later"]);
+			expect(host.queue[0]).toMatchObject({ urgent: undefined });
+			expect([...host.received]).toEqual(["m1"]);
+		}
 	}
 });
