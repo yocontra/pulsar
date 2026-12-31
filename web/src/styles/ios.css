@@ -655,24 +655,6 @@
 		display: none;
 	}
 
-	.m-deny {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.m-deny textarea {
-		width: 100%;
-		min-height: 44px;
-		padding: 10px 12px;
-		border: 0;
-		border-radius: 10px;
-		background: var(--m-cell);
-		color: var(--m-label);
-		font-size: 1rem;
-		resize: none;
-	}
-
 	.m-outcome {
 		display: flex;
 		flex-direction: column;

@@ -136,71 +136,50 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 			</p>
 		) : (
 			<>
-				{denying ? (
-					<div className="deny-note m-deny">
-						{noteInput}
-						<div className="m-ap-row">
-							<Btn cls="m-btn gray" onClick={() => setDenying(false)}>
-								Cancel
-							</Btn>
-							<Btn
-								cls="m-btn danger filled"
-								disabled={busy}
-								onClick={() => decide("deny")}
-							>
-								{asks && <VerifyMark />} Deny
-							</Btn>
-						</div>
-					</div>
-				) : (
-					<>
-						{sessionEffect}
-						<input
-							type="text"
-							className="cw-ask-note"
-							value={note}
-							aria-label="Note if you deny"
-							placeholder="If you deny: what should it do instead?"
-							onChange={(e) => setNote(e.currentTarget.value)}
-						/>
-						<div className="m-ap-row cw-ask-row">
-							<Btn
-								cls="m-btn gray cw-ask-deny"
-								disabled={!canApprove || busy}
-								onClick={() => decide("deny")}
-							>
-								Deny
-							</Btn>
-							<Btn
-								cls="m-btn cw-ask-allow"
-								disabled={!canApprove || busy}
-								onClick={() => decide("allow-once")}
-								aria-label={faceIdLabel(
-									turnGrant ? "Allow for turn" : "Allow once",
-									asks,
-								)}
-							>
-								{asks && <VerifyMark />}{" "}
-								{turnGrant ? "Allow for turn" : "Allow"}
-							</Btn>
-						</div>
-						{canSession && (
-							<Btn
-								cls="m-btn tinted wide cw-ask-session"
-								disabled={!canApprove || busy}
-								onClick={() => decide("allow-session")}
-							>
-								{persistent ? "Always allow" : "Allow for session"}
-							</Btn>
+				{sessionEffect}
+				<input
+					type="text"
+					className="cw-ask-note"
+					value={note}
+					aria-label="Note if you deny"
+					placeholder="If you deny: what should it do instead?"
+					onChange={(e) => setNote(e.currentTarget.value)}
+				/>
+				<div className="m-ap-row cw-ask-row">
+					<Btn
+						cls="m-btn gray cw-ask-deny"
+						disabled={!canApprove || busy}
+						onClick={() => decide("deny")}
+					>
+						Deny
+					</Btn>
+					<Btn
+						cls="m-btn cw-ask-allow"
+						disabled={!canApprove || busy}
+						onClick={() => decide("allow-once")}
+						aria-label={faceIdLabel(
+							turnGrant ? "Allow for turn" : "Allow once",
+							asks,
 						)}
-						{canSession && ruleWarning && (
-							<p className="m-ap-note warn" role="note">
-								{ruleWarning}
-							</p>
-						)}
-						{!canSession && <p className="m-ap-note">{NO_RULE}</p>}
-					</>
+					>
+						{asks && <VerifyMark />} {turnGrant ? "Allow for turn" : "Allow"}
+					</Btn>
+				</div>
+				{canSession && (
+					<Btn
+						cls="m-btn tinted wide cw-ask-session"
+						disabled={!canApprove || busy}
+						onClick={() => decide("allow-session")}
+					>
+						{persistent ? "Always allow" : "Allow for session"}
+					</Btn>
 				)}
+				{canSession && ruleWarning && (
+					<p className="m-ap-note warn" role="note">
+						{ruleWarning}
+					</p>
+				)}
+				{!canSession && <p className="m-ap-note">{NO_RULE}</p>}
 				{feedback}
 			</>
 		);
@@ -262,7 +241,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	return (
 		<article
 			ref={ref}
-			className={`approval-card cw-ask${mobile ? " phone" : ""}`}
+			className="approval-card cw-ask"
 			aria-label={`Approval: ${a.name} wants to run ${ap.tool}`}
 		>
 			<header>
