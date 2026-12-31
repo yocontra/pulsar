@@ -124,8 +124,8 @@ export default function Sensitive({
 				if (!stopped && n === sequence.current) {
 					setCurrent(undefined);
 					setText("");
+					return;
 				}
-				return;
 			}
 			if (!stopped) timer = setTimeout(read, 800);
 		}
