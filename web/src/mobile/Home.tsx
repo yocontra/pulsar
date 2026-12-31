@@ -35,7 +35,7 @@ import {
 	togglePin,
 } from "../lib/store.ts";
 import { mobileRows, noMatch, OFFLINE, type Row } from "../shell/treeRows.ts";
-import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
+import { canStop, isPinned, messageGroup, unpin } from "./nav-actions.ts";
 
 const actions = () => import("./actions.ts");
 const agentMenu = (a: AgentRow) => void actions().then((m) => m.agentMenu(a));
@@ -259,7 +259,7 @@ const RowView = memo(
 								{
 									label: "Unpin",
 									color: "warning",
-									run: () => n && togglePin(n),
+									run: () => unpin(p.id),
 								},
 							]}
 						>

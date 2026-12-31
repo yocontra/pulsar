@@ -7,8 +7,10 @@ import {
 	expanded,
 	filter,
 	nodes,
+	pins,
 	putNode,
 } from "../src/lib/store.ts";
+import { unpin } from "../src/mobile/nav-actions.ts";
 import { revealAgent, revealStep, revealWant } from "../src/shell/treeRows.ts";
 
 const request = (input: Record<string, unknown> | null): AttentionItem =>
@@ -44,8 +46,6 @@ describe("requestDetail", () => {
 	});
 });
 
-describe("reveal of the open agent in the tree", () => {
-	const agent = {
 test("a machine that reconnects loses its old offline reason", () => {
 	const m = { id: "m:air", kind: "machine", label: "air" } as TreeNode;
 	putNode({ ...m, link: "asleep" as TreeNode["link"], reason: "asleep 5m" });
@@ -62,6 +62,8 @@ test("Unpin works for a pin whose row is not loaded", () => {
 	expect(pins.value).toEqual([]);
 });
 
+describe("reveal of the open agent in the tree", () => {
+	const agent = {
 		id: "a1",
 		name: "auth",
 		machineId: "studio",
