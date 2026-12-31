@@ -128,6 +128,37 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			);
 		}));
 
+	test("a question to the operator leaves a withdrawn message withdrawn", async () => {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const { service, store } = rig;
+		const { agent } = rig.attachExtension(
+			{ sessionId: "asker", name: "asker" },
+			() => {},
+		);
+		const user = service.registry.user("op@example.com", "studio", true);
+		const { message } = await service.mailbox.send(user, {
+			to: `agent:${agent.id}`,
+			body: "Start",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+		});
+		store.forceReceipt({
+			...store.receipt(message.id, agent.id)!,
+			state: "withdrawn",
+		});
+		await service.mailbox.send(agent, {
+			to: "operator",
+			body: "Which storage?",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+			payload: { kind: "choices", options: [{ id: "wal", label: "WAL" }] },
+		});
+		expect(store.receipt(message.id, agent.id)?.state).toBe("withdrawn");
+	});
+
 	test("an answer for an agent that is gone is refused and the request stays open", async () => {
 		const rig = createServiceRig();
 		cleanups.push(rig.close);
