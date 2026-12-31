@@ -554,7 +554,7 @@ export class Approvals {
 		let cmd: string | null = null;
 		for (const text of commands) {
 			const match = this.guardrails.evaluate(text);
-			if (!match || (hit && match.action === "allow")) continue;
+			if (!match) continue;
 			hit = match;
 			cmd = text;
 			if (hit.action === "deny") break;

@@ -1,5 +1,6 @@
 import { parseAddress } from "../../address.ts";
 import type {
+	CommandRuleAction,
 	HitlAnswer,
 	HitlRequestInfo,
 	HitlStatus,
@@ -585,8 +586,7 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 				pattern: str(p.pattern),
 				match:
 					p.match === "contains" || p.match === "regex" ? p.match : "prefix",
-				action:
-					p.action === "deny" || p.action === "allow" ? p.action : "confirm",
+				action: (p.action ?? "confirm") as CommandRuleAction,
 				reason: optStr(p.reason) ?? null,
 			}),
 		};

@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
 	createPluginMcpToolSyncer,
 	pluginMcpToolsEnabled,
@@ -14,6 +18,7 @@ import {
 	registration,
 	rejectionOf,
 	startDaemon,
+	until,
 } from "./helpers.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -426,4 +431,79 @@ describe("MCP_TOOL extension point and plugin MCP tools", () => {
 			respond: "Try later",
 		});
 	});
+
+	test("an agent sees and calls the tools of plugins when the switch is on", async () => {
+		const plugin = definePlugin({
+			id: "acme-tools",
+			daemon(ctx) {
+				for (const [name, access] of [
+					["ping", "agent"],
+					["admin", "operator"],
+				] as const)
+					ctx.contribute(MCP_TOOL, {
+						name,
+						title: name,
+						description: name,
+						inputSchema: {
+							type: "object",
+							properties: { msg: { type: "string" } },
+						},
+						access,
+						handler: (args) => ({ echo: args.msg }),
+					});
+			},
+		});
+		const d = await startDaemon({
+			http: false,
+			plugins: {
+				disableBuiltins: ["web", "mesh", "ssh", "ports", "artifacts"],
+				inlinePlugins: [plugin],
+			},
+		});
+		cleanups.push(async () => {
+			await d.daemon.stop();
+			d.cleanup();
+		});
+		const connect = async (on: string) => {
+			const client = new Client({ name: "pulsar-test", version: "0.0.0" });
+			let changed = 0;
+			client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+				changed++;
+			});
+			await client.connect(
+				new StdioClientTransport({
+					command: "node",
+					args: [join(import.meta.dir, "../src/cli.ts"), "mcp"],
+					env: {
+						...(process.env as Record<string, string>),
+						PULSAR_HOME: d.home,
+						PULSAR_HARNESS: "claude",
+						PULSAR_SESSION_ID: `plugin-tools-${on || "off"}`,
+						PULSAR_PLUGIN_MCP_TOOLS: on,
+					},
+					stderr: "ignore",
+				}),
+			);
+			cleanups.push(() => client.close());
+			await client.callTool({ name: "list_agents", arguments: {} });
+			return {
+				client,
+				changed: () => changed,
+				names: async () => (await client.listTools()).tools.map((t) => t.name),
+			};
+		};
+		const on = await connect("1");
+		await until(() => on.changed() > 0);
+		const names = await on.names();
+		expect(names).toContain("plugin_acme_tools_ping");
+		expect(names).not.toContain("plugin_acme_tools_admin");
+		const r = await on.client.callTool({
+			name: "plugin_acme_tools_ping",
+			arguments: { msg: "hi" },
+		});
+		expect(JSON.stringify(r.content)).toContain("hi");
+
+		const off = await connect("");
+		expect((await off.names()).join()).not.toContain("acme");
+	}, 20_000);
 });

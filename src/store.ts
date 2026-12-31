@@ -939,7 +939,7 @@ const T = {
 		"id messageId agentId agentName kind title body payload=payload_json:json createdAt",
 	],
 	command_rules: [
-		"id pattern match=match_type:enum(regex,contains|prefix) action:enum(deny,allow|confirm) reason:optStr enabled:bool1 createdAt:num updatedAt:num",
+		"id pattern match=match_type:enum(regex,contains|prefix) action:enum(deny|confirm) reason:optStr enabled:bool1 createdAt:num updatedAt:num",
 	],
 } as const;
 type TKey = keyof typeof T;
@@ -3164,7 +3164,11 @@ export class Store {
 		return this.getHitlRequest(id);
 	}
 	listCommandRules() {
-		return this.l("command_rules", "ORDER BY created_at ASC, id ASC");
+		// "allow" rules of older versions had no effect.
+		return this.l(
+			"command_rules",
+			"WHERE action != 'allow' ORDER BY created_at ASC, id ASC",
+		);
 	}
 	upsertCommandRule(rule: CommandRule): CommandRule {
 		this.writes++;
