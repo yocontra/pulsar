@@ -103,11 +103,17 @@ function canInterruptClaude(agent: Agent) {
 	return entry.owned;
 }
 
+/** Claude reports `shell` when the turn ended and only a background shell runs. */
+const claudeTurnEnded = (status: string | undefined) =>
+	status === "idle" || status === "shell";
+
 async function claudeReturnedIdle(pid: number, sessionId: string) {
 	const idle = async () => {
 		const rec = await readClaudeSessionAsync(pid);
 		return (
-			rec?.pid === pid && rec.sessionId === sessionId && rec.status === "idle"
+			rec?.pid === pid &&
+			rec.sessionId === sessionId &&
+			claudeTurnEnded(rec.status)
 		);
 	};
 	const controller = new AbortController();
@@ -259,7 +265,7 @@ function claudeStatus(
 	if (!status) return "unknown";
 	if (status === "waiting")
 		return waitingFor === "dialog open" && !delegated ? "idle" : "busy";
-	return status === "idle" ? "idle" : "busy";
+	return claudeTurnEnded(status) ? "idle" : "busy";
 }
 
 async function delegatedActive(
@@ -598,7 +604,7 @@ export const claude: HarnessDriver = {
 			const token = await claudePeerToken(pid, socketFile);
 			const claudePriority = deliverNow(
 				priority,
-				(record?.status ?? agent.status) === "idle",
+				claudeTurnEnded(record?.status ?? agent.status),
 			)
 				? "next"
 				: "later";
