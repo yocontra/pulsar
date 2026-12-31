@@ -93,7 +93,7 @@ function TaskCard({
 function WallTasksImpl() {
 	const q = useAgentTasks(true);
 	const items = q.data?.items ?? [];
-	const [openId, setOpenId] = useState<string | null>(null);
+	const [openId, setOpenId] = useState<string | null>();
 	const [lanes, setLanes] = useState<LaneSummary[]>([]);
 
 	useEffect(() => {
@@ -109,8 +109,9 @@ function WallTasksImpl() {
 		};
 	}, []);
 
+	// The first card opens once; `null` means that the user closed the card.
 	useEffect(() => {
-		if (openId === null && items.length > 0) setOpenId(items[0]!.agentId);
+		if (openId === undefined && items.length > 0) setOpenId(items[0]!.agentId);
 	}, [items, openId]);
 
 	if (q.isPending && !items.length) {
