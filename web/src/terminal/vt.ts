@@ -525,7 +525,7 @@ export class VtScreen {
 		const b = this.active;
 		let prefix = "";
 		let body = raw;
-		if (body.startsWith("?") || body.startsWith(">") || body.startsWith("=")) {
+		if (/^[<=>?]/.test(body)) {
 			prefix = body[0]!;
 			body = body.slice(1);
 		}
