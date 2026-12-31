@@ -112,11 +112,7 @@ function refuseEntries(
 export async function flush(ctx: FedOutboxCtx, machineId: string) {
 	const peer = ctx.state.peers.get(machineId);
 	if (peer?.link !== "tailnet" || ctx.stopped) return;
-	if (peer.flushing) {
-		peer.flushAgain = true;
-		return;
-	}
-	peer.flushing = true;
+	if (ctx.state.flush(machineId, "request") !== "idle") return;
 	const { store } = ctx.service;
 	const retry = (id: string, attempts: number, err: string) =>
 		store.outboxRetry(
@@ -214,11 +210,8 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 			}
 		}
 	} finally {
-		peer.flushing = false;
-		if (peer.flushAgain) {
-			peer.flushAgain = false;
+		if (ctx.state.flush(machineId, "end") === "again")
 			setImmediate(() => flushSafe(ctx, machineId));
-		}
 	}
 }
 
