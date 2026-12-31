@@ -690,6 +690,9 @@ export class Mailbox {
 			replyTo: original.id,
 		});
 		const checked = hookRes.body;
+		// Another reply can arrive while the hooks run.
+		const same = this.sameReply(sender, original.id, checked);
+		if (same) return same;
 		this.checkRate(sender, false);
 		this.recordSend(sender, false);
 		const message: Message = {

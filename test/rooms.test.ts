@@ -250,6 +250,27 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(seen).toEqual(["room", "reply", "send"]);
 	});
 
+	test("two replies at the same time to one message store one reply", async () => {
+		const { service, store, lead } = twoAgents();
+		const user = service.registry.user("op@example.com", "studio", true);
+		const { message } = await service.mailbox.send(user, {
+			to: `agent:${lead.id}`,
+			body: "Status?",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+		});
+		service.mailbox.addBeforeSendHook(async () => {
+			await Bun.sleep(5);
+			return { action: "allow" };
+		});
+		const reply = () =>
+			service.mailbox.reply(lead, message.id, "Done", "normal");
+		const [a, b] = await Promise.all([reply(), reply()]);
+		expect(store.repliesTo(message.id)).toHaveLength(1);
+		expect(b.message.id).toBe(a.message.id);
+	});
+
 	test("room wait and read return the oldest unread messages of a long backlog", async () => {
 		const { service, store, attachExtension, close } = createServiceRig();
 		cleanups.push(close);
