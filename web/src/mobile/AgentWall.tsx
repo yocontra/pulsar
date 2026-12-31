@@ -1,7 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { observer, type Signal } from "../base/signals.ts";
-import { readStorage, writeStorage } from "../base/storage.ts";
 import { useAgents } from "../data/hooks.ts";
 import { navigate, route } from "../lib/router.ts";
 import {
@@ -22,42 +21,16 @@ import { splitTouch } from "../mobile-ui/platform.ts";
 import { AgentTile } from "./AgentTile.tsx";
 import { groupSelector } from "./projectGroup.ts";
 import WallTasks from "./WallTasks.tsx";
-
-export type WallView = "all" | "projects" | "tasks";
-
-const VIEW_KEY = "pulsar.wallView";
-const VIEW_OPTIONS = [
-	{ value: "all", label: "All" },
-	{ value: "projects", label: "Projects" },
-	{ value: "tasks", label: "Tasks" },
-] as const;
+import {
+	bucketAgents,
+	groupByProject,
+	mergeAgents,
+	useWallView,
+	WallMore,
+	WallTabs,
+} from "./wall.tsx";
 
 const NO_PINS: Pin[] = [];
-
-function readInitialView(): WallView {
-	try {
-		const v = readStorage(VIEW_KEY);
-		if (v === "all" || v === "projects" || v === "tasks") return v;
-	} catch {}
-	return "all";
-}
-
-function mergeAgents(live: AgentRow[], fallbackRecent: AgentRow[]): AgentRow[] {
-	const byId = new Map<string, AgentRow>();
-	for (const a of live) byId.set(a.id, a);
-	if (byId.size === 0) {
-		for (const a of fallbackRecent) byId.set(a.id, a);
-		for (const n of nodes.values()) {
-			if (n.kind === "agent" && n.agent && !byId.has(n.agent.id))
-				byId.set(n.agent.id, n.agent);
-		}
-	}
-	// Ensure any agent currently waiting in attention appears right away.
-	for (const att of attention.value) {
-		if (!byId.has(att.agent.id)) byId.set(att.agent.id, att.agent);
-	}
-	return [...byId.values()];
-}
 
 function matchesQuery(a: AgentRow, raw: string): boolean {
 	const q = raw.trim().toLowerCase();
@@ -71,19 +44,6 @@ function matchesQuery(a: AgentRow, raw: string): boolean {
 		a.needsYou?.detail,
 		a.branch,
 	].some((part) => part?.toLowerCase().includes(q));
-}
-
-function isEarlier(a: AgentRow): boolean {
-	return (
-		Boolean(a.archived) ||
-		Boolean(a.softArchived) ||
-		a.state === "offline" ||
-		a.state === "unknown"
-	);
-}
-
-function sortGroup(list: AgentRow[]): AgentRow[] {
-	return [...list].sort((a, b) => b.lastSeen - a.lastSeen);
 }
 
 function revealRecent(agent: AgentRow, searchText: Signal<string>) {
@@ -140,7 +100,7 @@ function AgentWallImpl({
 	searchText?: Signal<string>;
 	onReveal?: (id: string) => void;
 }) {
-	const [view, setView] = useState<WallView>(readInitialView);
+	const [view, changeView] = useWallView();
 	const q = useAgents({ selector: "*", sort: "attention", limit: 100 });
 	// Subscribe to treeVersion/attention/recent for instant snapshot rendering.
 	const _tv = treeVersion.value;
@@ -158,13 +118,6 @@ function AgentWallImpl({
 		if (reveal && searchText) revealRecent(a, searchText);
 	};
 
-	const changeView = (next: WallView) => {
-		setView(next);
-		try {
-			writeStorage(VIEW_KEY, next);
-		} catch {}
-	};
-
 	const allAgents = useMemo(
 		() => mergeAgents(q.items, _rec),
 		[q.items, _rec, _tv, _att],
@@ -177,134 +130,20 @@ function AgentWallImpl({
 		(hello.value?.machines ?? 1) > 1 ||
 		new Set(allAgents.map((a) => a.machineId)).size > 1;
 
-	const buckets = useMemo(() => {
-		const pinIds = new Set(pinned.map((p) => p.agentId));
-		const needs: AgentRow[] = [];
-		const pinnedAgents: AgentRow[] = [];
-		const working: AgentRow[] = [];
-		const done: AgentRow[] = [];
-		const earlier: AgentRow[] = [];
-		for (const a of visible) {
-			if (!isEarlier(a) && a.state === "needs-you") needs.push(a);
-			else if (pinIds.has(a.id)) pinnedAgents.push(a);
-			else if (isEarlier(a)) earlier.push(a);
-			else if (a.state === "busy") working.push(a);
-			else done.push(a);
-		}
-		return [
-			{ key: "needs", title: "Needs you", blue: true, items: sortGroup(needs) },
-			{
-				key: "pinned",
-				title: "Pinned",
-				blue: false,
-				items: sortGroup(pinnedAgents),
-			},
-			{
-				key: "working",
-				title: "Working now",
-				blue: false,
-				items: sortGroup(working),
-			},
-			{ key: "done", title: "Done", blue: false, items: sortGroup(done) },
-			{
-				key: "earlier",
-				title: "Earlier",
-				blue: false,
-				items: sortGroup(earlier),
-			},
-		].filter((g) => g.items.length > 0);
-	}, [visible, pinned]);
-
-	const projects = useMemo(() => {
-		const byProj = new Map<
-			string,
-			{ label: string; machines: Set<string>; items: AgentRow[] }
-		>();
-		for (const a of visible) {
-			const base = a.project?.trim() ?? "";
-			let entry = byProj.get(base);
-			if (!entry) {
-				entry = { label: base, machines: new Set(), items: [] };
-				byProj.set(base, entry);
-			}
-			if (a.machine) entry.machines.add(a.machine);
-			entry.items.push(a);
-		}
-		return [...byProj.values()]
-			.map((g) => {
-				const open = g.items.filter(
-					(a) =>
-						!isEarlier(a) && (a.state === "needs-you" || a.state === "busy"),
-				).length;
-				const needs = g.items.some(
-					(a) => !isEarlier(a) && a.state === "needs-you",
-				);
-				const lastSeen = Math.max(...g.items.map((a) => a.lastSeen));
-				return {
-					...g,
-					open,
-					needs,
-					lastSeen,
-					items: [...g.items].sort((a, b) => {
-						const rank = (x: AgentRow) =>
-							isEarlier(x)
-								? 3
-								: x.state === "needs-you"
-									? 0
-									: x.state === "busy"
-										? 1
-										: 2;
-						return rank(a) - rank(b) || b.lastSeen - a.lastSeen;
-					}),
-				};
-			})
-			.sort(
-				(a, b) =>
-					Number(b.needs) - Number(a.needs) ||
-					b.open - a.open ||
-					b.lastSeen - a.lastSeen,
-			);
-	}, [visible]);
+	const buckets = useMemo(
+		() => bucketAgents(visible, new Set(pinned.map((p) => p.agentId))),
+		[visible, pinned],
+	);
+	const projects = useMemo(() => groupByProject(visible), [visible]);
 
 	const loading = q.isPending && allAgents.length === 0;
 
 	// Both the All and the Projects view need the rest of the agents.
 	const counted = q.hasNextPage ? "loaded" : "in all";
-	const more = view !== "tasks" && visible.length > 0 && q.hasNextPage && (
-		<div className="cw-more-wrap">
-			<button
-				type="button"
-				className="cw-more-btn"
-				disabled={q.isFetchingNextPage}
-				onClick={() => void q.fetchNextPage()}
-			>
-				{q.isFetchingNextPage
-					? "Loading…"
-					: `Show more (${Math.max(0, q.total - q.items.length)})`}
-			</button>
-		</div>
-	);
-
 	return (
 		<div className="cw-wall" data-testid="agent-wall">
 			<div className="cw-seg-wrap">
-				<div className="cw-seg" role="tablist" aria-label="Agent wall views">
-					{VIEW_OPTIONS.map((o) => {
-						const active = view === o.value;
-						return (
-							<button
-								key={o.value}
-								type="button"
-								role="tab"
-								aria-selected={active}
-								className={`cw-seg-tab${active ? " is-active" : ""}`}
-								onClick={() => changeView(o.value)}
-							>
-								{o.label}
-							</button>
-						);
-					})}
-				</div>
+				<WallTabs className="cw-seg" view={view} onChange={changeView} />
 			</div>
 
 			{view === "tasks" ? (
@@ -389,7 +228,9 @@ function AgentWallImpl({
 					</section>
 				))
 			)}
-			{more}
+			{view !== "tasks" && visible.length > 0 && q.hasNextPage && (
+				<WallMore q={q} />
+			)}
 		</div>
 	);
 }
