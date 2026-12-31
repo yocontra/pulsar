@@ -1061,7 +1061,26 @@ export class Controls {
 		if (!pane || !SCREENS.has(agent.harness)) return unsup("tmux", NOT_IN_TMUX);
 		return agent.harness === "antigravity"
 			? withAntigravityPane(agent.id, () => this.cycle(agent, pane, target))
-			: this.cycle(agent, pane, target);
+			: this.inTerminal(agent, () => this.cycle(agent, pane, target));
+	}
+
+	/**
+	 * Each operation reads the prompt, sends keys, then reads it again. A second
+	 * one in the same terminal would join its text or keys to the first.
+	 */
+	private readonly inUse = new Set<string>();
+	private async inTerminal(
+		agent: Agent,
+		operation: () => Promise<Omit<ControlResult, "agentId">>,
+	): Promise<Omit<ControlResult, "agentId">> {
+		if (this.inUse.has(agent.id))
+			return ctrl("busy", "tmux", "Wait for the current operation to finish.");
+		this.inUse.add(agent.id);
+		try {
+			return await operation();
+		} finally {
+			this.inUse.delete(agent.id);
+		}
 	}
 
 	private async cycle(
@@ -1307,8 +1326,10 @@ export class Controls {
 						);
 						break;
 					case "claude":
-						result = await setClaudeModel(agent, value, this.ports, (pane) =>
-							this.type(agent, pane, "/model"),
+						result = await this.inTerminal(agent, () =>
+							setClaudeModel(agent, value, this.ports, (pane) =>
+								this.typeLine(agent, pane, "/model"),
+							),
 						);
 						break;
 					case "codex":
@@ -1470,7 +1491,11 @@ export class Controls {
 		return this.type(agent, pane, typed);
 	}
 
-	private async type(
+	private type(agent: Agent, pane: string, line: string) {
+		return this.inTerminal(agent, () => this.typeLine(agent, pane, line));
+	}
+
+	private async typeLine(
 		agent: Agent,
 		pane: string,
 		line: string,

@@ -424,6 +424,31 @@ describe("controls", () => {
 		await act(rig({ pane: null }).c.run(a, "/compact"), "unsupported");
 	});
 
+	test("only one operation at a time types in a terminal", async () => {
+		const a = aOf("claude");
+		const pane = makePane("claude", CLAUDE_CYCLE, "default");
+		const { c } = rig({ pane });
+		const results = async (ops: Promise<{ result: ControlOutcome }>[]) =>
+			(await Promise.all(ops)).map((r) => r.result);
+
+		expect(await results([c.run(a, "/compact"), c.run(a, "/compact")])).toEqual(
+			["ok", "busy"],
+		);
+		expect(pane.submitted).toEqual(["/compact"]);
+
+		expect(
+			await results([c.setMode(a, "plan"), c.setMode(a, "acceptEdits")]),
+		).toEqual(["ok", "busy"]);
+		expect(pane.mode).toBe("plan");
+		expect(pane.keys.filter((k) => k === "BTab")).toHaveLength(2);
+
+		expect(
+			await results([c.setMode(a, "acceptEdits"), c.run(a, "/recap")]),
+		).toEqual(["ok", "busy"]);
+		await act(c.run(a, "/recap"), "ok");
+		expect(pane.submitted).toEqual(["/compact", "/recap"]);
+	});
+
 	test("Codex, OpenCode (root/child/API/TUI), pi & omp controls", async () => {
 		const a = aOf("codex", "t1");
 		const r = rig({ codexReady: true, agents: [a] });
