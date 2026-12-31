@@ -23,6 +23,8 @@ import {
 	who,
 } from "../http-schemas.ts";
 
+type TeamEnv = { Bindings: { outer: Context<Env> } };
+
 export function registerSharedTeamRoutes(opts: {
 	api: Hono<Env>;
 	service: PulsarService;
@@ -31,9 +33,7 @@ export function registerSharedTeamRoutes(opts: {
 }) {
 	const { api, service, sharingOwner, relyingParty } = opts;
 	const svc = service.app;
-	const team = new Hono<{ Bindings: { outer: Context<Env> } }>().basePath(
-		"/api/v1",
-	);
+	const team = new Hono<TeamEnv>().basePath("/api/v1");
 	team.onError((e) => {
 		throw e;
 	});
@@ -146,6 +146,14 @@ export function registerSharedTeamRoutes(opts: {
 			prompt: prompt ? decodeParam(parts[3]!) : "",
 		};
 	};
+	/** The caller and the shared session of the path, after the role check. */
+	const teamAgent = (c: Context<TeamEnv>, op: string) => {
+		const user = requireTeam(c);
+		const id = c.req.param("id")!;
+		const a = target(id).agent;
+		requireRole(user.login, a, op);
+		return { user, id, a };
+	};
 	const teamPrompt = (approval: Approval, revision: number): Approval => ({
 		...approval,
 		agentId: sharedAddress(approval.agentId, revision),
@@ -211,11 +219,7 @@ export function registerSharedTeamRoutes(opts: {
 		return c.json({ items, total: items.length, recentApprovals });
 	});
 	team.get("/agents/:id/transcript", async (c) => {
-		requireSession(c.env.outer);
-		const user = who(c.env.outer);
-		const id = c.req.param("id");
-		const a = target(id).agent;
-		requireRole(user.login, a, "transcript.read");
+		const { user, id, a } = teamAgent(c, "transcript.read");
 		const q = parse(Q.transcript, c.req.query());
 		const page = await service.transcripts.page(a.id, q.cursor ?? null, user);
 		target(id);
@@ -251,10 +255,7 @@ export function registerSharedTeamRoutes(opts: {
 		});
 	});
 	team.post("/agents/:id/stop", async (c) => {
-		const user = requireTeam(c);
-		const id = c.req.param("id");
-		const a = target(id).agent;
-		requireRole(user.login, a, "stop");
+		const { user, id, a } = teamAgent(c, "stop");
 		return c.json({
 			...(await service.stopAgent(user, a.id)),
 			agentId: id,
@@ -279,10 +280,7 @@ export function registerSharedTeamRoutes(opts: {
 		return c.json({ ...r, approval: teamPrompt(r.approval, t.revision) });
 	});
 	team.get("/agents/:id/queue", async (c) => {
-		const user = requireTeam(c);
-		const id = c.req.param("id");
-		const a = target(id).agent;
-		requireRole(user.login, a, "queue.list");
+		const { user, id, a } = teamAgent(c, "queue.list");
 		const q = await service.queue.list(user, a.id);
 		target(id);
 		return c.json({
@@ -303,10 +301,7 @@ export function registerSharedTeamRoutes(opts: {
 	});
 	for (const action of ["withdraw", "promote"] as const)
 		team.post(`/agents/:id/queue/:messageId/${action}`, async (c) => {
-			const user = requireTeam(c);
-			const id = c.req.param("id")!;
-			const a = target(id).agent;
-			requireRole(user.login, a, `queue.${action}`);
+			const { user, id, a } = teamAgent(c, `queue.${action}`);
 			await service.acting.runShared(
 				user,
 				`queue.${action}`,
@@ -318,20 +313,14 @@ export function registerSharedTeamRoutes(opts: {
 		});
 	for (const resource of ["modes", "commands"] as const)
 		team.get(`/agents/:id/${resource}`, async (c) => {
-			const user = requireTeam(c);
-			const id = c.req.param("id")!;
-			const a = target(id).agent;
-			requireRole(user.login, a, resource);
+			const { user, id, a } = teamAgent(c, resource);
 			const result = await service.controls[resource](a.id, user);
 			target(id);
 			return c.json(result);
 		});
 	for (const [path, op, key] of CONTROL_ROUTES)
 		team.post(`/agents/:id/${path}`, async (c) => {
-			const user = requireTeam(c);
-			const id = c.req.param("id")!;
-			const a = target(id).agent;
-			requireRole(user.login, a, op);
+			const { user, id, a } = teamAgent(c, op);
 			const params = parse(
 				z.record(z.string(), z.string().max(4000)),
 				await jsonBody(c.env.outer),
@@ -348,10 +337,7 @@ export function registerSharedTeamRoutes(opts: {
 			);
 		});
 	team.post("/agents/:id/yolo", async (c) => {
-		const user = requireTeam(c);
-		const id = c.req.param("id")!;
-		const a = target(id).agent;
-		requireRole(user.login, a, "agents.yolo");
+		const { user, id, a } = teamAgent(c, "agents.yolo");
 		const raw = await jsonObject(c.env.outer);
 		const enabled = raw.enabled;
 		if (typeof enabled !== "boolean")
