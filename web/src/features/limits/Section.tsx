@@ -11,7 +11,8 @@ import { OFF_HELP, THRESHOLD_HELP } from "./thresholds.ts";
 export const HELP =
 	"Pulsar notifies you when a limit passes one of these percentages or is reached, one time for each limit period. Codex, Claude Code, Google Antigravity and OpenCode Go report percentages; Pi and OMP only report a reached limit.";
 
-export function useSettings() {
+/** The settings, one save, and the state of the threshold fields. */
+export function useLimitSettings() {
 	const q = useLimits();
 	const settings = q.data?.settings ?? DEFAULT_SETTINGS;
 	const [error, setError] = useState<string | null>(null);
@@ -26,17 +27,27 @@ export function useSettings() {
 			return false;
 		}
 	};
-	return { settings, loaded: Boolean(q.data), error, save };
-}
-
-export function DesktopSection() {
-	const { settings, loaded, error, save } = useSettings();
+	const loaded = Boolean(q.data);
 	const edit = useThresholdEdit(
 		settings.thresholds,
 		(thresholds) => void save({ thresholds }),
 	);
-	const helpId = useId();
 	const off = loaded && !settings.enabled;
+	return {
+		settings,
+		loaded,
+		error,
+		save,
+		edit,
+		disabled: !loaded || !settings.enabled,
+		hint: edit.why ?? (off ? OFF_HELP : THRESHOLD_HELP),
+	};
+}
+
+export function DesktopSection() {
+	const { settings, loaded, error, save, edit, disabled, hint } =
+		useLimitSettings();
+	const helpId = useId();
 	return (
 		<SetCard section="usage-limits">
 			<SetRow
@@ -54,13 +65,13 @@ export function DesktopSection() {
 			<SetRow
 				label="Warn at"
 				helpId={helpId}
-				help={edit.why ?? (off ? OFF_HELP : THRESHOLD_HELP)}
+				help={hint}
 				alert={Boolean(edit.why)}
 			>
 				<ThresholdFields
 					values={settings.thresholds}
 					edit={edit}
-					disabled={!loaded || !settings.enabled}
+					disabled={disabled}
 					helpId={helpId}
 				/>
 			</SetRow>
