@@ -53,13 +53,16 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 		}> = [];
 		const peerListeners = new Set<(machines: PoolMachineInfo[]) => void>();
 		const extCleanups: Array<() => void> = [];
-
-		const syncExtensionsToFed = () => {
+		const drainCleanups = () => {
 			for (const fn of extCleanups.splice(0)) {
 				try {
 					fn();
 				} catch {}
 			}
+		};
+
+		const syncExtensionsToFed = () => {
+			drainCleanups();
 			const fed = activeFed;
 			if (!fed) return;
 			for (const { pluginId, value } of extensions) {
@@ -318,11 +321,7 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 							close: async () => {
 								stopRenew();
 								offFedRoute();
-								for (const fn of extCleanups.splice(0)) {
-									try {
-										fn();
-									} catch {}
-								}
+								drainCleanups();
 								if (activeFed === fed) {
 									activeFed = null;
 									activeOffPool = null;
@@ -337,11 +336,7 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 			);
 
 			return () => {
-				for (const fn of extCleanups.splice(0)) {
-					try {
-						fn();
-					} catch {}
-				}
+				drainCleanups();
 				if (activeFed) {
 					activeFed.stop();
 					activeFed = null;
