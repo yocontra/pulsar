@@ -17,6 +17,13 @@ Run pulsar mesh --help for the options.`,
 		async run(rest) {
 			const [verb, ...args] = rest;
 			const mesh = await import("../../../setup/mesh-cli.ts");
+			if (
+				(verb === "on" || verb === "off") &&
+				args.some((a) => a === "--help" || a === "-h")
+			) {
+				console.log(mesh.MESH_HELP);
+				return 0;
+			}
 			switch (verb) {
 				case undefined:
 				case "status": {

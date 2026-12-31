@@ -1,16 +1,24 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as netIdentity from "../src/net/identity.ts";
+import { pluginsConfigPath } from "../src/paths.ts";
 import {
 	definePlugin,
 	HTTP_TRANSPORT,
 	MESH_EXTENSION,
 	WEB_EXTENSION,
 } from "../src/plugin-sdk.ts";
+import { meshCommands } from "../src/plugins/builtin/mesh/cli.ts";
 import { HttpTransport } from "../src/transport/http.ts";
-import { operator, rejectionOf, startDaemon, until } from "./helpers.ts";
+import {
+	operator,
+	rejectionOf,
+	restoreEnv,
+	startDaemon,
+	until,
+} from "./helpers.ts";
 
 const dirs: string[] = [];
 const cleanups: Array<() => Promise<void>> = [];
@@ -310,5 +318,39 @@ describe("built-in web and mesh plugins", () => {
 			deniedMate: "not_in_pool",
 			unknown: "not_identified",
 		});
+	});
+
+	test("help for mesh on and off changes no settings", async () => {
+		const home = mkdtempSync(join(tmpdir(), "pulsar-test-"));
+		dirs.push(home);
+		const previous = process.env.PULSAR_HOME;
+		process.env.PULSAR_HOME = home;
+		const log = spyOn(console, "log").mockImplementation(() => {});
+		try {
+			for (const args of [
+				["off", "--help"],
+				["on", "-h"],
+			]) {
+				expect(await meshCommands[0]!.run(args)).toBe(0);
+				expect(log.mock.calls.flat().join("")).toContain("Usage: pulsar mesh");
+				expect(existsSync(pluginsConfigPath())).toBe(false);
+			}
+		} finally {
+			log.mockRestore();
+			restoreEnv("PULSAR_HOME", previous);
+		}
+	});
+
+	test("the pages of the ssh, ports and artifacts plugins are loaded by the app", async () => {
+		const d = await startDaemon({ http: { port: 0 } });
+		cleanups.push(async () => {
+			await d.daemon.stop();
+			d.cleanup();
+		});
+		const scripts = d.daemon.plugins
+			.getContributions(WEB_EXTENSION)
+			.filter((e) => e.value.scripts?.some((s) => s.entry === "extension.js"))
+			.map((e) => String(e.pluginId));
+		expect(scripts.sort()).toEqual(["artifacts", "ports", "ssh"]);
 	});
 });

@@ -110,6 +110,8 @@ interface SseClient {
 
 const SSE_KEEPALIVE_MS = 25_000;
 const MAX_SSE_PER_PLUGIN = 32;
+/** Bytes that may wait for a client that does not read. */
+const MAX_SSE_QUEUE = 8 * 1024 * 1024;
 
 export class PluginHttpRegistry {
 	private readonly apis = new Map<string, PluginApiEntry>();
@@ -389,11 +391,17 @@ export class PluginHttpRegistry {
 			this.stopKeepaliveIfIdle();
 		};
 
-		return new ReadableStream<Uint8Array>({
+		const source: UnderlyingDefaultSource<Uint8Array> = {
 			start: (controller) => {
 				client = {
 					send: (chunk) => {
-						if (!closed) controller.enqueue(encoder.encode(chunk));
+						if (closed) return;
+						if ((controller.desiredSize ?? 0) <= 0) {
+							cleanup();
+							controller.error(new Error("the client is too slow"));
+							return;
+						}
+						controller.enqueue(encoder.encode(chunk));
 					},
 					close: () => {
 						cleanup();
@@ -416,7 +424,11 @@ export class PluginHttpRegistry {
 			cancel: () => {
 				cleanup();
 			},
-		});
+		};
+		return new ReadableStream(
+			source,
+			new ByteLengthQueuingStrategy({ highWaterMark: MAX_SSE_QUEUE }),
+		);
 	}
 
 	closeAllStreams() {

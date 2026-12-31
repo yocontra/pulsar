@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { definePlugin } from "../src/plugin-sdk.ts";
-import { buildPluginCsp } from "../src/plugins/http-registry.ts";
+import {
+	buildPluginCsp,
+	PluginHttpRegistry,
+} from "../src/plugins/http-registry.ts";
+import { EventBus } from "../src/service/events.ts";
 import { startDaemon, until } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -219,4 +223,33 @@ describe("plugin HTTP, SSE, UI, CSP, Range, and root switching", () => {
 		expect((await fetch(`${base}/`)).status).toBe(404);
 		expect((await fetch(`${base}/p/office-3d/`)).status).toBe(200);
 	});
+});
+
+test("a plugin event stream that nobody reads is dropped before it fills memory", async () => {
+	const events = new EventBus();
+	const registry = new PluginHttpRegistry({ events });
+	const stalled = registry.openSse("demo").getReader();
+	const healthy = registry.openSse("demo").getReader();
+	let read = 0;
+	const reading = (async () => {
+		for (;;) {
+			const { done, value } = await healthy.read();
+			if (done) return;
+			read += value.length;
+		}
+	})();
+	const chunk = "x".repeat(1024 * 1024);
+	for (let i = 0; i < 40; i++) {
+		events.emitPlugin("demo", "state", chunk);
+		await Bun.sleep(1);
+	}
+	expect(registry.activeStreamCount).toBe(1);
+	await expect(
+		(async () => {
+			while (!(await stalled.read()).done);
+		})(),
+	).rejects.toThrow("too slow");
+	expect(read).toBeGreaterThan(39 * chunk.length);
+	registry.closeAllStreams();
+	await reading;
 });
