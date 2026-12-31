@@ -360,6 +360,44 @@ describe("tailer & service transcripts", () => {
 		expect(tailer.watching).toBe(0);
 	});
 
+	test("an older page does not replace the current checklist", async () => {
+		const todo = (id: string, ts: number, status: "completed" | "pending") => ({
+			id,
+			ts,
+			role: "assistant" as const,
+			kind: "text" as const,
+			text: id,
+			checklist: [{ text: "ship", status }],
+		});
+		const rig = createServiceRig({
+			service: {
+				transcripts: {
+					resolve: () => ({
+						source: {
+							kind: "poll",
+							fetch: async (cursor: string | null) =>
+								cursor
+									? { events: [todo("old", 1, "pending")], cursor: null }
+									: { events: [todo("new", 2, "completed")], cursor: "old" },
+						},
+						parse: () => [],
+					}),
+				},
+			},
+		});
+		try {
+			const { transcripts } = rig.service,
+				{ id } = rig.seedAgent();
+			await transcripts.page(id, "old");
+			expect(transcripts.checklist(id)?.[0]?.status).toBe("pending");
+			await transcripts.page(id);
+			await transcripts.page(id, "old");
+			expect(transcripts.checklist(id)?.[0]?.status).toBe("completed");
+		} finally {
+			rig.close();
+		}
+	});
+
 	test("service page, follow & ACLs", async () => {
 		const file = join(dir, "svc-pi.jsonl");
 		copyFileSync(PI, file);
