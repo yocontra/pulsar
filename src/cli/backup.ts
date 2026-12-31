@@ -342,8 +342,7 @@ async function detectDaemonRunning(dir: string): Promise<boolean> {
 	try {
 		const sock = socketPathFor(dir);
 		const lock = new DaemonLock(sock);
-		const holder = await lock.holder();
-		return holder !== null;
+		return await lock.heldByLive();
 	} catch {
 		return false;
 	}

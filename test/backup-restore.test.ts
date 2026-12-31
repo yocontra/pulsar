@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -15,6 +16,7 @@ import {
 	isExcludedBackupName,
 	restoreState,
 } from "../src/cli/backup.ts";
+import { socketPathFor } from "../src/paths.ts";
 import {
 	spawnDetachedRestart,
 	validateRestartTarget,
@@ -216,5 +218,18 @@ test("a failed backup keeps the earlier backup in the same folder", async () => 
 	await restoreState(target, { stateDir: restored });
 	expect(readFileSync(join(restored, "settings.json"), "utf8")).toContain(
 		"false",
+	);
+});
+
+test("a lock file of a dead daemon does not block a restore", async () => {
+	const state = makeTmp("pulsar-state-");
+	const target = makeTmp("pulsar-backup-");
+	writeFileSync(join(state, "settings.json"), "{}\n");
+	await backupState(target, { stateDir: state });
+	const restored = makeTmp("pulsar-restore-");
+	const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+	writeFileSync(`${socketPathFor(restored)}.lock`, String(dead));
+	expect((await restoreState(target, { stateDir: restored })).warnings).toEqual(
+		[],
 	);
 });
