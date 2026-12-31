@@ -1,4 +1,4 @@
-import { access, readFile, realpath, stat } from "node:fs/promises";
+import { access, readFile, stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import {
 	createSecureServer,
@@ -7,7 +7,7 @@ import {
 } from "node:http2";
 import { createServer as createHttpsServer } from "node:https";
 import type { Socket } from "node:net";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
@@ -39,7 +39,6 @@ import {
 	normalizeAddr,
 } from "../net/identity.ts";
 import { tailnetRpId } from "../net/tailnet.ts";
-import { installRoot, retainedBuilds } from "../paths.ts";
 import type { PluginHttpRegistry } from "../plugins/http-registry.ts";
 import { fail } from "../rpc.ts";
 import { principalLabel } from "../service/caller.ts";
@@ -72,6 +71,7 @@ import { registerCollabRoutes } from "./routes/collab.ts";
 import { sensitiveRoutes } from "./routes/sensitive.ts";
 import { registerSharedTeamRoutes } from "./routes/shared-team.ts";
 import { negotiate, serveStatic } from "./static.ts";
+import { olderWebRootsReader, webBuildReader } from "./web-builds.ts";
 
 export type { FedHandler };
 
@@ -139,7 +139,11 @@ export class HttpTransport {
 	private boundPort = 0;
 	private allowedHosts = new Set<string>();
 	private allowedOrigins = new Set<string>();
-	private readonly webRoot: Promise<string | null>;
+	private readonly webApp: Promise<{
+		root: string;
+		build: () => Promise<string | undefined>;
+		olderRoots: () => Promise<string[]>;
+	} | null>;
 	private identities = new WeakMap<Socket, Promise<Identity | null>>();
 	private conns = new Set<Socket>();
 	private sessions = new Set<ServerHttp2Session>();
@@ -163,12 +167,21 @@ export class HttpTransport {
 		this.service = service;
 		this.opts = opts;
 		this.plugins = opts.plugins ?? null;
-		this.webRoot =
+		const webRoot =
 			opts.webRoot === undefined
 				? opts.plugins
 					? Promise.resolve(null)
 					: defaultWebRoot()
 				: Promise.resolve(opts.webRoot);
+		this.webApp = webRoot.then((root) =>
+			root
+				? {
+						root,
+						build: webBuildReader(root),
+						olderRoots: olderWebRootsReader(root),
+					}
+				: null,
+		);
 		this.hub = new EventHub(service, opts.hub);
 		this.routes();
 	}
@@ -1311,8 +1324,6 @@ export class HttpTransport {
 		});
 	}
 
-	private builtApp: { mtime: number; build: string | undefined } | null = null;
-
 	private async webBuild(): Promise<string | undefined> {
 		if (this.plugins) {
 			const rootUi = this.plugins.resolveRootUi() ?? this.plugins.getUi("web");
@@ -1320,46 +1331,7 @@ export class HttpTransport {
 				return rootUi.contribution.webBuild();
 			}
 		}
-		const root = await this.webRoot;
-		if (!root) return undefined;
-		const file = join(root, "index.html");
-		try {
-			const mtime = (await stat(file)).mtimeMs;
-			if (this.builtApp?.mtime !== mtime) {
-				const html = await readFile(file, "utf8");
-				const build = /<meta name="pulsar-build" content="([0-9a-f]+)">/.exec(
-					html,
-				)?.[1];
-				this.builtApp = { mtime, build };
-			}
-			return this.builtApp.build;
-		} catch {
-			return undefined;
-		}
-	}
-
-	private olderApps: { at: number; roots: Promise<string[]> } | null = null;
-
-	private olderWebRoots(root: string): Promise<string[]> {
-		const now = Date.now();
-		if (this.olderApps && now - this.olderApps.at < 30_000)
-			return this.olderApps.roots;
-		const roots = (async () => {
-			try {
-				const own = await realpath(root);
-				const install = await realpath(installRoot());
-				const version = dirname(dirname(own));
-				if (dirname(version) !== install) return [];
-				const self = version.slice(install.length + 1);
-				return (await retainedBuilds(install))
-					.filter((v) => v !== self)
-					.map((v) => join(install, v, "dist", "web"));
-			} catch {
-				return [];
-			}
-		})();
-		this.olderApps = { at: now, roots };
-		return roots;
+		return (await this.webApp)?.build();
 	}
 
 	private async pluginStaticFile(c: Context<Env>) {
@@ -1407,15 +1379,14 @@ export class HttpTransport {
 				? this.plugins.getUi("web")
 				: this.plugins.resolveRootUi();
 			if (entry) return this.serveUiEntry(c, entry, c.req.path);
-			const fallbackRoot = await this.webRoot;
-			if (!fallbackRoot)
+			if (!(await this.webApp))
 				return c.text("no root UI plugin is enabled on this node", 404);
 		}
-		const root = await this.webRoot;
-		if (!root) return c.text("the Pulsar app is not built on this node", 404);
+		const app = await this.webApp;
+		if (!app) return c.text("the Pulsar app is not built on this node", 404);
 		const path = c.req.path;
 		const r = await serveStatic(
-			root,
+			app.root,
 			path,
 			{
 				acceptEncoding: c.req.header("accept-encoding"),
@@ -1423,7 +1394,7 @@ export class HttpTransport {
 				accept: c.req.header("accept"),
 				range: c.req.header("range"),
 			},
-			path.startsWith("/_app/") ? await this.olderWebRoots(root) : [],
+			path.startsWith("/_app/") ? await app.olderRoots() : [],
 		);
 		if (r.body === null) return c.body(null, 304, r.headers);
 		return c.body(r.body, r.status as 200, r.headers);

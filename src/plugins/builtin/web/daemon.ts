@@ -1,7 +1,6 @@
-import { access, readFile, realpath, stat } from "node:fs/promises";
-import { dirname, extname, join, normalize, resolve, sep } from "node:path";
+import { access, readFile } from "node:fs/promises";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { installRoot, retainedBuilds } from "../../../paths.ts";
 import {
 	definePlugin,
 	HTTP_ROUTE,
@@ -12,6 +11,10 @@ import {
 	type WebExtensionContribution,
 } from "../../../plugin-sdk.ts";
 import type { PulsarService } from "../../../service/index.ts";
+import {
+	olderWebRootsReader,
+	webBuildReader,
+} from "../../../transport/web-builds.ts";
 import { INTERNAL_SERVICE } from "../../internal.ts";
 
 const MAX_TOTAL_ERRORS = 200;
@@ -128,54 +131,12 @@ export const webPlugin = definePlugin({
 
 	async daemon(ctx) {
 		const webRoot = await findWebRoot();
-		let builtApp: { mtime: number; build: string | undefined } | null = null;
-		let olderApps: { at: number; roots: Promise<string[]> } | null = null;
-
-		const readWebBuild = async (): Promise<string | undefined> => {
-			if (!webRoot) return undefined;
-			const file = join(webRoot, "index.html");
-			try {
-				const mtime = (await stat(file)).mtimeMs;
-				if (builtApp?.mtime !== mtime) {
-					const html = await readFile(file, "utf8");
-					const build = /<meta name="pulsar-build" content="([0-9a-f]+)">/.exec(
-						html,
-					)?.[1];
-					builtApp = { mtime, build };
-				}
-				return builtApp.build;
-			} catch {
-				return undefined;
-			}
-		};
-
-		const readOlderDirs = async (): Promise<string[]> => {
-			if (!webRoot) return [];
-			const now = Date.now();
-			if (olderApps && now - olderApps.at < 30_000) return olderApps.roots;
-			const roots = (async () => {
-				try {
-					const own = await realpath(webRoot);
-					const install = await realpath(installRoot());
-					const version = dirname(dirname(own));
-					if (dirname(version) !== install) return [];
-					const self = version.slice(install.length + 1);
-					return (await retainedBuilds(install))
-						.filter((v) => v !== self)
-						.map((v) => join(install, v, "dist", "web"));
-				} catch {
-					return [];
-				}
-			})();
-			olderApps = { at: now, roots };
-			return roots;
-		};
 
 		if (webRoot) {
 			ctx.contribute(HTTP_UI, {
 				dir: webRoot,
-				olderDirs: readOlderDirs,
-				webBuild: readWebBuild,
+				olderDirs: olderWebRootsReader(webRoot),
+				webBuild: webBuildReader(webRoot),
 				spa: true,
 				title: "Pulsar",
 				rootCandidate: true,
