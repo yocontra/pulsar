@@ -1,5 +1,5 @@
 import type { TailnetNode } from "../net/tailnet.ts";
-import { authorize } from "../service/authorize.ts";
+import { authorize, sharedRoleAllows } from "../service/authorize.ts";
 import type { Principal } from "../service/caller.ts";
 import { mayHavePendingPeerReply } from "../service/delivery.ts";
 import type { PulsarService } from "../service/index.ts";
@@ -199,6 +199,19 @@ export async function receiveFrame(
 		})
 	)
 		return fail("no_recipients", "no eligible recipient");
+	// A teammate's agent gets the role that the teammate has in the app.
+	if (team && !copy.replyTo) {
+		const { sharing } = ctx.service;
+		for (const id of targets) {
+			const role = sharing.roleFor(
+				registry.get(id)!,
+				sharing.homeOperator ?? "",
+				operator ?? undefined,
+			);
+			if (!role || !sharedRoleAllows(role, "send"))
+				return fail("forbidden", "your role in this session is read-only");
+		}
+	}
 	const wireTargets = [...targets];
 	let privateRecipient: string | null = null;
 	if (team && !f.replyRefs)
