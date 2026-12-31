@@ -1,10 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AgentRow, Approval, AttentionItem } from "../src/api/types.ts";
-import {
-	canQuickDecide,
-	confirmText,
-	requestText,
-} from "../src/mobile/needs-quick.ts";
+import { requestText } from "../src/approval/requestText.ts";
+import { canQuickDecide, confirmText } from "../src/mobile/needs-quick.ts";
 
 const agent = { id: "a1", name: "claude@apparish" } as AgentRow;
 const req = (over?: Partial<Approval>): AttentionItem => ({

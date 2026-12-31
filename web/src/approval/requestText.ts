@@ -11,17 +11,19 @@ const FIELDS = [
 	"url",
 ] as const;
 
-/**
- * The command, path or URL that a permission request asks for, cut to 160
- * characters. Null when the request has none. Both shells show this text in
- * the Inbox row, and the Inbox filter searches it.
- */
-export function requestDetail(item: AttentionItem): string | null {
-	const input = item.approval?.input as Record<string, unknown> | undefined;
-	if (!input) return null;
+/** The command, path or URL that a permission request is about. */
+export function requestText(item: AttentionItem): string | null {
+	const input = (item.approval?.input ?? {}) as Record<string, unknown>;
 	for (const key of FIELDS) {
 		const v = input[key];
-		if (typeof v === "string" && v) return v.length > 160 ? v.slice(0, 160) : v;
+		if (typeof v === "string" && v) return v;
 	}
 	return null;
 }
+
+/**
+ * That text cut to 160 characters. Both shells show it in the Inbox row, and
+ * the Inbox filter searches it.
+ */
+export const requestDetail = (item: AttentionItem): string | null =>
+	requestText(item)?.slice(0, 160) ?? null;
