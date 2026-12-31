@@ -196,3 +196,11 @@ test("ignores the kitty keyboard pop sequence", () => {
 	vt.write("one\r\ntwo\r\nthree\x1b[<uX\x1b[<1uY");
 	expect(vt.plainText()).toBe("one\ntwo\nthreeXY");
 });
+
+test("repeats the last character for REP and only for a character", () => {
+	const vt = new VtScreen(20, 5);
+	vt.write("-\x1b[9b|\r\nx\x1b[1m\x1b[4by");
+	expect(vt.plainText()).toBe("----------|\nxy");
+	vt.write("\x1b[2J\x1b[Hz\x1b[99999999b");
+	expect(vt.plainText().replaceAll("\n", "")).toMatch(/^z+$/);
+});

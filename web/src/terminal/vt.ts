@@ -197,6 +197,8 @@ export class VtScreen {
 	private active: ScreenBuffer;
 	private attr: CellAttr = {};
 	private pending = "";
+	/** The character that REP repeats. A control sequence clears it. */
+	private lastGlyph = "";
 	/** Rows do not change after they enter the scrollback. */
 	private scrollbackSpans = new WeakMap<Cell[], VtSpan[]>();
 
@@ -246,6 +248,7 @@ export class VtScreen {
 		this.active = this.mainBuf;
 		this.attr = {};
 		this.pending = "";
+		this.lastGlyph = "";
 		this.cursorVisible = true;
 		this.bracketedPaste = false;
 		this.appCursor = false;
@@ -323,6 +326,7 @@ export class VtScreen {
 
 			if (code < 0x20 || code === 0x7f) {
 				i++;
+				this.lastGlyph = "";
 				if (ch === "\r") {
 					this.active.col = 0;
 					this.active.pendingWrap = false;
@@ -343,6 +347,7 @@ export class VtScreen {
 			const glyph = String.fromCodePoint(cp);
 			i += glyph.length;
 			this.putChar(glyph);
+			this.lastGlyph = glyph;
 		}
 	}
 
@@ -436,6 +441,7 @@ export class VtScreen {
 		if (restLen < 2) return -1;
 		const next = input[start + 1]!;
 
+		if (next !== "[") this.lastGlyph = "";
 		if (next === "[") {
 			// Scan CSI: ESC [ [prefix?] [params & intermediates] [final 0x40..0x7e]
 			let idx = start + 2;
@@ -523,6 +529,8 @@ export class VtScreen {
 
 	private handleCsi(raw: string, final: string): void {
 		const b = this.active;
+		const glyph = this.lastGlyph;
+		this.lastGlyph = "";
 		let prefix = "";
 		let body = raw;
 		if (/^[<=>?]/.test(body)) {
@@ -613,6 +621,13 @@ export class VtScreen {
 				b.row = Math.max(0, Math.min(this._rows - 1, p1() - 1));
 				b.col = Math.max(0, Math.min(this._cols - 1, p2() - 1));
 				break;
+			case "b": {
+				if (!glyph) break;
+				const count = Math.min(p1(), this._cols * this._rows);
+				for (let n = 0; n < count; n++) this.putChar(glyph);
+				this.lastGlyph = glyph;
+				break;
+			}
 			case "s":
 				this.saveCursor();
 				break;
