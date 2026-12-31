@@ -147,11 +147,13 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 					nextWaiting: ["Q"],
 					focusFilter: ["F"],
 					help: ["H"],
+					palette: ["mod", "J"],
 				}),
 			);
 		});
 		await page.goto("/#/");
 		const hints = page.getByRole("region", { name: "Keyboard shortcuts" });
+		await expect(hints).toContainText(/J\s*Search or ask/);
 		await expect(hints).toContainText(/F\s*Filter/);
 		await expect(hints).toContainText(/Q\s*Next waiting/);
 		await expect(hints).toContainText(/H\s*All shortcuts/);

@@ -149,7 +149,7 @@ function HomeImpl() {
 					aria-label="Keyboard shortcuts"
 				>
 					<button type="button" onClick={() => (showPalette.value = true)}>
-						<Kbd keys={["mod", "K"]} /> Search or ask
+						<ActionKeys id="palette" keys="mod K" /> Search or ask
 					</button>
 					<span>
 						<ActionKeys id="focusFilter" keys="/" /> Filter
