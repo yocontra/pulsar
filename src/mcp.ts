@@ -190,7 +190,17 @@ export class Session implements PulsarToolSession {
 		await this.hello();
 	}
 
-	async refresh() {
+	private refreshing: Promise<void> | null = null;
+
+	/** Parallel calls share one refresh, so none runs under the old identity. */
+	refresh(): Promise<void> {
+		this.refreshing ??= this.refreshNow().finally(() => {
+			this.refreshing = null;
+		});
+		return this.refreshing;
+	}
+
+	private async refreshNow() {
 		const reg = this.registration;
 		if (reg.meta?.acp === "1" || reg.meta?.nativeToolContext === "1") return;
 		const ident = identFor(reg.harness);
@@ -198,6 +208,7 @@ export class Session implements PulsarToolSession {
 			const now = await ident.currentSession(reg);
 			if (now && now !== reg.sessionId) {
 				debug(`session switched: ${reg.sessionId} -> ${now}`);
+				const old = { sessionId: reg.sessionId, meta: reg.meta };
 				reg.sessionId = now;
 				const found = await ident.identify?.({
 					pid: reg.pid,
@@ -212,7 +223,12 @@ export class Session implements PulsarToolSession {
 					...meta
 				} = reg.meta ?? {};
 				reg.meta = { ...meta, ...found?.meta };
-				await this.hello();
+				try {
+					await this.hello();
+				} catch (e) {
+					if (reg.sessionId === now) Object.assign(reg, old);
+					throw e;
+				}
 			}
 			return;
 		}
