@@ -461,4 +461,63 @@ describe("Hardened LanesService & pulsar lane run", () => {
 			expect(renewMs(sec)).toBeLessThan(task!.leaseUntil! - now);
 		}
 	});
+
+	test("runLaneRun reconnects and records the result after a daemon restart", async () => {
+		const done: string[] = [];
+		const child = new EventEmitter();
+		let down = false;
+		let tries = 0;
+		const code = await runLaneRun(["build", "--", "true"], {
+			client: {
+				call: async (method) => {
+					if (down) throw new Error("not connected to the Pulsar daemon");
+					expect(method).toBe("lanes.claim");
+					return {
+						task: { id: "t_1", laneSlug: "build", claimEpoch: 2 },
+						claimToken: "tok",
+					} as never;
+				},
+			},
+			reconnect: async () => {
+				if (++tries === 1) throw new Error("daemon is starting");
+				return {
+					call: async (method, params = {}) => {
+						done.push(`${method} ${params.epoch} ${params.token}`);
+						return {} as never;
+					},
+				};
+			},
+			spawn: () => {
+				down = true;
+				queueMicrotask(() => child.emit("exit", 0, null));
+				return Object.assign(child, { kill: () => true }) as never;
+			},
+		});
+		expect(code).toBe(0);
+		expect(done).toEqual(["lanes.complete 2 tok"]);
+	});
+
+	test("runLaneRun does not retry a refusal from the daemon", async () => {
+		const child = new EventEmitter();
+		let reconnects = 0;
+		await expect(
+			runLaneRun(["build", "--", "true"], {
+				client: {
+					call: async (method) => {
+						if (method !== "lanes.claim") throw new Error("claim_lost");
+						return { task: { id: "t_1", laneSlug: "build" } } as never;
+					},
+				},
+				reconnect: async () => {
+					reconnects++;
+					throw new Error("unexpected");
+				},
+				spawn: () => {
+					queueMicrotask(() => child.emit("exit", 0, null));
+					return Object.assign(child, { kill: () => true }) as never;
+				},
+			}),
+		).rejects.toThrow("claim_lost");
+		expect(reconnects).toBe(0);
+	});
 });

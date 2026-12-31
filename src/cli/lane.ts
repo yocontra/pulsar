@@ -12,6 +12,8 @@ export interface LaneRunClient {
 
 export interface LaneRunContext {
 	client?: LaneRunClient;
+	/** Opens a new client after the daemon closed the connection. */
+	reconnect?: () => Promise<LaneRunClient>;
 	spawn?: (
 		cmd: string,
 		args: string[],
@@ -125,6 +127,16 @@ function isClaimLostError(err: unknown): boolean {
 	);
 }
 
+// The two errors that DaemonClient gives when the socket is gone.
+const isDisconnected = (err: unknown): boolean =>
+	err instanceof Error &&
+	/^(not connected to the Pulsar daemon|daemon connection closed)/.test(
+		err.message,
+	);
+
+const FINAL_RETRY_MS = 60_000;
+const RELEASE_RETRY_MS = 5_000;
+
 /**
  * Implements `pulsar lane run <slug> [--label k=v] [--from owner] [--lease sec] -- <cmd>`.
  * Claims a task, sets `PULSAR_TASK_ID`, renews the lease at 1/3 interval,
@@ -137,7 +149,46 @@ export async function runLaneRun(
 ): Promise<number> {
 	const parsed = parseLaneRunArgs(args);
 	const ownClient = !ctx.client;
-	const client = ctx.client ?? (await operatorClient());
+	let client: LaneRunClient = ctx.client ?? (await operatorClient());
+	const connect = ctx.reconnect ?? (ownClient ? operatorClient : null);
+	let closed = false;
+	let reconnecting: Promise<void> | null = null;
+	const reconnect = (dead: LaneRunClient) => {
+		if (client !== dead) return Promise.resolve();
+		reconnecting ??= connect!()
+			.then((fresh) => {
+				if (closed) return fresh.close?.();
+				dead.close?.();
+				client = fresh;
+			})
+			.finally(() => {
+				reconnecting = null;
+			});
+		return reconnecting;
+	};
+	// A daemon restart closes the socket, but the claim stays valid.
+	const callAgain = async (
+		method: string,
+		params: Record<string, unknown>,
+		retryMs: number,
+	) => {
+		const end = Date.now() + retryMs;
+		for (;;) {
+			const used = client;
+			try {
+				return await used.call(method, params);
+			} catch (err) {
+				if (!connect || !isDisconnected(err)) throw err;
+				if (closed || Date.now() >= end) throw err;
+			}
+			try {
+				await reconnect(used);
+			} catch (err) {
+				if (closed || Date.now() >= end) throw err;
+				await new Promise((r) => setTimeout(r, 500));
+			}
+		}
+	};
 	const spawnFn =
 		ctx.spawn ?? ((cmd, cmdArgs, opts) => spawn(cmd, cmdArgs, opts));
 	const stdout = ctx.stdout ?? ((line: string) => console.log(line));
@@ -202,33 +253,40 @@ export async function runLaneRun(
 
 		const releaseOnce = () => {
 			if (!releasePromise) {
-				releasePromise = client
-					.call("lanes.release", { taskId: task.id, ...auth })
-					.catch(() => {});
+				releasePromise = callAgain(
+					"lanes.release",
+					{ taskId: task.id, ...auth },
+					RELEASE_RETRY_MS,
+				).catch(() => {});
 			}
 			return releasePromise;
 		};
 
 		let timer: ReturnType<typeof setInterval> | null = setInterval(() => {
 			if (finished || claimLost || interruptedSignal) return;
-			void client
-				.call("lanes.heartbeat", {
+			void callAgain(
+				"lanes.heartbeat",
+				{
 					taskId: task.id,
 					leaseSec: parsed.leaseSec,
 					...auth,
-				})
-				.catch((err) => {
-					if (finished || claimLost || interruptedSignal) return;
-					if (isClaimLostError(err)) {
-						claimLost = true;
-						if (timer) {
-							clearInterval(timer);
-							timer = null;
-						}
-						stderr(`pulsar: claim lost for ${task.id}; stopping child.`);
-						child.kill("SIGTERM");
+				},
+				renewMs(parsed.leaseSec) / 2,
+			).catch((err) => {
+				if (finished || claimLost || interruptedSignal) return;
+				if (isClaimLostError(err)) {
+					claimLost = true;
+					if (timer) {
+						clearInterval(timer);
+						timer = null;
 					}
-				});
+					stderr(`pulsar: claim lost for ${task.id}; stopping child.`);
+					child.kill("SIGTERM");
+				} else
+					stderr(
+						`pulsar: could not renew the lease of ${task.id}: ${(err as Error).message}`,
+					);
+			});
 		}, renewMs(parsed.leaseSec));
 		if (typeof timer.unref === "function") timer.unref();
 
@@ -265,20 +323,29 @@ export async function runLaneRun(
 			return interruptedSignal === "SIGINT" ? 130 : 143;
 		}
 		if (exit.code === 0) {
-			await client.call("lanes.complete", {
-				taskId: task.id,
-				result: "exit 0",
-				...auth,
-			});
+			await callAgain(
+				"lanes.complete",
+				{
+					taskId: task.id,
+					result: "exit 0",
+					...auth,
+				},
+				FINAL_RETRY_MS,
+			);
 			return 0;
 		}
-		await client.call("lanes.fail", {
-			taskId: task.id,
-			error: `exit ${exit.code ?? exit.signal ?? "unknown"}`,
-			...auth,
-		});
+		await callAgain(
+			"lanes.fail",
+			{
+				taskId: task.id,
+				error: `exit ${exit.code ?? exit.signal ?? "unknown"}`,
+				...auth,
+			},
+			FINAL_RETRY_MS,
+		);
 		return exit.code && exit.code !== 0 ? exit.code : 1;
 	} finally {
+		closed = true;
 		if (ownClient) client.close?.();
 	}
 }
