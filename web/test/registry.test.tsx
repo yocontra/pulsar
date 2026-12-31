@@ -7,6 +7,7 @@ import {
 	matchingCommands,
 	pageFor,
 	pageProps,
+	pluginsReady,
 	Registry,
 	registerCommand,
 	registerPage,
@@ -16,6 +17,10 @@ import {
 	shownSettingsSections,
 	slotEntries,
 } from "../src/lib/registry.tsx";
+
+test("plugins are not ready before the app loads them", () => {
+	expect(pluginsReady.value).toBe("pending");
+});
 
 describe("web registry, slots, settings, commands, and pages", () => {
 	test("Registry orders, unregisters, and rejects duplicates", () => {

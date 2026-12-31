@@ -4,13 +4,14 @@ import { App } from "./App.tsx";
 import { api, request, setSessionToken } from "./api/client.ts";
 import { reportLoad } from "./lib/load-report.ts";
 import {
+	pluginsReady,
 	registerCommand,
 	registerPage,
 	registerPaletteProvider,
 	registerSettingsSection,
 	registerSlot,
 } from "./lib/registry.tsx";
-import { boot, setDataLayer } from "./lib/store.ts";
+import { boot, hello, setDataLayer } from "./lib/store.ts";
 import { toast } from "./lib/toast.ts";
 
 setDataLayer(() => import("./data/bridge.ts"));
@@ -92,16 +93,19 @@ if (root) {
 		);
 	else {
 		appRoot.render(<App />);
-		void boot().then(async () => {
-			try {
-				const { hello } = await import("./lib/store.ts");
-				if (hello.value?.sharedAccess) return;
-				const { loadWebPluginExtensions } = await import(
-					"./lib/plugin-runtime.tsx"
-				);
-				await loadWebPluginExtensions();
-			} catch {}
-		});
+		void boot()
+			.then(async () => {
+				try {
+					if (hello.value?.sharedAccess) return;
+					const { loadWebPluginExtensions } = await import(
+						"./lib/plugin-runtime.tsx"
+					);
+					await loadWebPluginExtensions();
+				} catch {}
+			})
+			.finally(() => {
+				pluginsReady.value = "ready";
+			});
 	}
 	document.documentElement.setAttribute("data-booted", "");
 }
