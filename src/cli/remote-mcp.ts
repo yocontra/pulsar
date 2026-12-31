@@ -79,9 +79,8 @@ function printExposeHint(port: number, publicUrl?: string) {
 	console.log(`  URL: ${mcpEndpointUrl(publicUrl)}`);
 }
 
-const TOKEN_FLAGS = {
+const GRANT_FLAGS = {
 	name: STR,
-	harness: STR,
 	tag: { type: "string", multiple: true },
 	"webhook-url": STR,
 	"webhook-secret": STR,
@@ -90,16 +89,36 @@ const TOKEN_FLAGS = {
 	json: BOOL,
 } as const;
 
-const CONNECT_FLAGS = {
-	name: STR,
-	tag: { type: "string", multiple: true },
-	"webhook-url": STR,
-	"webhook-secret": STR,
-	"allow-manage": BOOL,
-	"allow-inspect-files": BOOL,
-	"no-open": BOOL,
-	json: BOOL,
-} as const;
+const TOKEN_FLAGS = { ...GRANT_FLAGS, harness: STR } as const;
+
+const CONNECT_FLAGS = { ...GRANT_FLAGS, "no-open": BOOL } as const;
+
+function grantParams(values: {
+	tag?: unknown;
+	"allow-manage"?: boolean;
+	"allow-inspect-files"?: boolean;
+	"webhook-url"?: string;
+	"webhook-secret"?: string;
+}) {
+	return {
+		tags: values.tag,
+		allowManage: values["allow-manage"] === true,
+		allowInspectFiles: values["allow-inspect-files"] === true,
+		webhookUrl: values["webhook-url"],
+		webhookSecret: values["webhook-secret"],
+	};
+}
+
+const pair = (params: Record<string, unknown>) =>
+	withOperatorClient((c) =>
+		c.call<{
+			id: string;
+			code: string;
+			name: string;
+			harness: string;
+			expiresAt: number;
+		}>("remote_mcp.pair", params),
+	);
 
 /** The flags win, then the values of an earlier `enable`, then the defaults. */
 export function bridgeTarget(
@@ -399,23 +418,11 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 			return;
 		}
 		const name = values.name ?? spec.defaultName;
-		const res = await withOperatorClient((c) =>
-			c.call<{
-				id: string;
-				code: string;
-				name: string;
-				harness: string;
-				expiresAt: number;
-			}>("remote_mcp.pair", {
-				name,
-				harness,
-				tags: values.tag,
-				allowManage: values["allow-manage"] === true,
-				allowInspectFiles: values["allow-inspect-files"] === true,
-				webhookUrl: values["webhook-url"],
-				webhookSecret: values["webhook-secret"],
-			}),
-		);
+		const res = await pair({
+			name,
+			harness,
+			...grantParams(values),
+		});
 		const mcpUrl = mcpEndpointUrl(cfg.publicUrl);
 		if (values.json) {
 			return printJson({ ...res, mcpUrl, connectorUrl: spec.url });
@@ -507,23 +514,11 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 				`Specify --name <name> [--harness <${REMOTE_MCP_HARNESSES.join("|")}>]`,
 			);
 		}
-		const res = await withOperatorClient((c) =>
-			c.call<{
-				id: string;
-				code: string;
-				name: string;
-				harness: string;
-				expiresAt: number;
-			}>("remote_mcp.pair", {
-				name,
-				harness,
-				tags: values.tag,
-				allowManage: values["allow-manage"] === true,
-				allowInspectFiles: values["allow-inspect-files"] === true,
-				webhookUrl: values["webhook-url"],
-				webhookSecret: values["webhook-secret"],
-			}),
-		);
+		const res = await pair({
+			name,
+			harness,
+			...grantParams(values),
+		});
 		if (values.json) return printJson(res);
 		const cfg = remoteMcpConfig(process.env, readSettings());
 		console.log(
@@ -593,11 +588,7 @@ export async function runRemoteMcpCommand(args: string[]): Promise<void> {
 				}>("remote_mcp.create", {
 					name: values.name,
 					harness,
-					tags: values.tag,
-					allowManage: values["allow-manage"] === true,
-					allowInspectFiles: values["allow-inspect-files"] === true,
-					webhookUrl: values["webhook-url"],
-					webhookSecret: values["webhook-secret"],
+					...grantParams(values),
 				}),
 			);
 			if (values.json) return printJson(res);
