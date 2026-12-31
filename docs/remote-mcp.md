@@ -93,6 +93,8 @@ When another Pulsar agent messages that peer, Pulsar POSTs JSON (`event: "pulsar
 - If `--webhook-secret` starts with `whsec_`, Pulsar signs the payload using **Standard Webhooks** (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64-hmac-sha256>`).
 - Otherwise, Pulsar sends `Authorization: Bearer <secret>`.
 
+Pulsar sends one webhook for each message, also when the peer has no open session and after a Pulsar restart. A repeat of the same message has the same `webhook-id`.
+
 Webhook URLs must be `https://` domain names, refuse redirects, and are blocked if DNS resolves to private, loopback, link-local, CGNAT, or reserved IP ranges.
 
 ## Manage and revoke
@@ -103,4 +105,4 @@ pulsar remote-mcp token revoke <id-or-name>
 pulsar remote-mcp disable
 ```
 
-`disable` turns off the bridge, resets Tailscale Funnel only if no other Funnel routes are configured, and restarts the background service. Revoking a token immediately disconnects all active HTTP/SSE sessions and invalidates its refresh token. Token creation, pairing, listing, and revocation are restricted to local operator terminals.
+`disable` turns off the bridge, resets Tailscale Funnel only if no other Funnel routes are configured, and restarts the background service. Revoking a token immediately disconnects all active HTTP/SSE sessions and invalidates its refresh token. Pairing a client again under the same name also ends its old sessions, so the new permissions apply at once. Token creation, pairing, listing, and revocation are restricted to local operator terminals.

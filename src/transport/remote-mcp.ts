@@ -80,6 +80,8 @@ export class RemoteMcpTransport {
 	private server: Server | null = null;
 	private boundPort = 0;
 	private readonly sessions = new Map<string, RemoteSession>();
+	/** One caller for each webhook token. It outlives the token's sessions. */
+	private readonly wakes = new Map<string, AbortController>();
 	private readonly rateBuckets = new Map<string, number[]>();
 	private sweepTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -118,6 +120,7 @@ export class RemoteMcpTransport {
 		this.server = server;
 		this.sweepTimer = setInterval(() => this.sweepIdle(), SWEEP_MS);
 		this.sweepTimer.unref();
+		this.syncWakes();
 	}
 
 	async close(): Promise<void> {
@@ -126,6 +129,7 @@ export class RemoteMcpTransport {
 			this.sweepTimer = null;
 		}
 		for (const id of this.sessions.keys()) this.dropSession(id);
+		for (const id of this.wakes.keys()) this.dropWake(id);
 		const server = this.server;
 		this.server = null;
 		if (!server) return;
@@ -136,6 +140,61 @@ export class RemoteMcpTransport {
 		for (const [id, session] of this.sessions.entries()) {
 			if (session.token.id === tokenId) this.dropSession(id);
 		}
+		this.dropWake(tokenId);
+	}
+
+	private dropWake(tokenId: string): void {
+		const wake = this.wakes.get(tokenId);
+		this.wakes.delete(tokenId);
+		wake?.abort();
+	}
+
+	/** Keeps a webhook peer online with no session, also after a restart. */
+	private syncWakes(): void {
+		const peers = this.tokens.webhookPeers();
+		const ids = new Set(peers.map((p) => p.id));
+		for (const id of this.wakes.keys()) if (!ids.has(id)) this.dropWake(id);
+		for (const token of peers) {
+			if (this.wakes.has(token.id)) continue;
+			const closed = new AbortController();
+			const caller: Caller = {
+				principal: { kind: "terminal" },
+				closed: closed.signal,
+				emit: (event, data) => {
+					if (event === "message")
+						void deliverWebhookWake(token, data as DeliveredMessage);
+				},
+				close: () => this.dropWake(token.id),
+			};
+			this.wakes.set(token.id, closed);
+			this.service.attach(caller);
+			try {
+				this.register(caller, token);
+			} catch (e) {
+				this.dropWake(token.id);
+				daemonLog(
+					`remote-mcp webhook peer ${token.id} is not online: ${(e as Error).message}`,
+				);
+			}
+		}
+	}
+
+	private register(caller: Caller, token: RemoteMcpTokenRecord) {
+		const registration: Registration = {
+			role: "mcp",
+			harness: token.harness,
+			sessionId: `remote-mcp:${token.id}`,
+			pid: null,
+			cwd: null,
+			project: null,
+			branch: null,
+			name: token.name,
+			tags: ["cloud", "remote-mcp", ...token.tags],
+			capabilities: ["acks"],
+			meta: { remoteMcp: "1", tokenId: token.id },
+		};
+		this.service.setRole(caller, "mcp");
+		return this.service.registerAgent(caller, registration);
 	}
 
 	private dropSession(id: string): void {
@@ -148,8 +207,10 @@ export class RemoteMcpTransport {
 
 	private sweepIdle(now = Date.now()): void {
 		for (const [id, session] of this.sessions.entries()) {
+			if (session.listeners.size) continue;
 			if (now - session.lastActivity > SESSION_IDLE_MS) this.dropSession(id);
 		}
+		this.syncWakes();
 	}
 
 	private checkRateLimit(bucket: string, max = RATE_LIMIT_MAX): boolean {
@@ -221,9 +282,6 @@ export class RemoteMcpTransport {
 					session.unreadAt = Date.now();
 				}
 				for (const listener of listeners) listener(msg);
-				if (token.webhookUrl) {
-					void deliverWebhookWake(token, msg);
-				}
 			},
 			close: () => this.dropSession(id),
 		};
@@ -244,26 +302,13 @@ export class RemoteMcpTransport {
 
 		const ensureReady = async (): Promise<PulsarToolSession> => {
 			if (!session.ready) {
-				const registration: Registration = {
-					role: "mcp",
-					harness: token.harness,
-					sessionId: `remote-mcp:${token.id}`,
-					pid: null,
-					cwd: null,
-					project: null,
-					branch: null,
-					name: token.name,
-					tags: ["cloud", "remote-mcp", ...token.tags],
-					capabilities: ["acks"],
-					meta: { remoteMcp: "1", tokenId: token.id },
-				};
 				session.ready = Promise.resolve()
 					.then(() => {
-						this.service.setRole(caller, "mcp");
-						const agent = this.service.registerAgent(caller, registration);
+						const agent = this.register(caller, token);
 						session.me = this.service.publicAgent(agent);
 						session.unread = this.service.unreadFor(agent);
 						session.unreadAt = Date.now();
+						if (token.webhookUrl) this.syncWakes();
 					})
 					.catch((err) => {
 						session.ready = null;
@@ -602,6 +647,8 @@ export class RemoteMcpTransport {
 					exchanged.spec,
 					exchanged.clientId,
 				);
+				for (const id of issued.replacedIds) this.revokeTokenSessions(id);
+				this.syncWakes();
 				return c.json({
 					access_token: issued.accessToken,
 					token_type: "Bearer",
@@ -649,7 +696,8 @@ export class RemoteMcpTransport {
 		});
 
 		app.post("/mcp", limit, async (c) => {
-			const token = this.authenticate(c.req.header("authorization"));
+			const bearer = c.req.header("authorization");
+			let token = this.authenticate(bearer);
 			if (!token) return this.unauthorized(this.originOf(c.req.raw));
 			if (!this.checkRateLimit(token.id)) {
 				return c.json({ error: "Rate limit exceeded" }, 429);
@@ -667,6 +715,9 @@ export class RemoteMcpTransport {
 					400,
 				);
 			}
+			// A slow body can outlast a new pairing or a revoke.
+			token = this.authenticate(bearer);
+			if (!token) return this.unauthorized(this.originOf(c.req.raw));
 			const isBatch = Array.isArray(payload);
 			const messages = (isBatch ? payload : [payload]) as JsonRpcRequest[];
 			if (messages.length === 0) {
@@ -700,6 +751,8 @@ export class RemoteMcpTransport {
 			session.lastActivity = Date.now();
 			const responses: Record<string, unknown>[] = [];
 			for (const msg of messages) {
+				if (session.closed.signal.aborted)
+					return c.json({ error: "Session not found" }, 404);
 				if (
 					!msg ||
 					typeof msg !== "object" ||
@@ -790,6 +843,7 @@ export class RemoteMcpTransport {
 				session.closed.signal.addEventListener("abort", close, { once: true });
 				const keepalive = setInterval(() => {
 					if (!open) return;
+					session.lastActivity = Date.now();
 					void stream.write(": keepalive\n\n").catch(close);
 				}, SSE_KEEPALIVE_MS);
 				keepalive.unref();
