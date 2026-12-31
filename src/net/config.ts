@@ -71,13 +71,36 @@ export async function readSettingsAsync(): Promise<Settings> {
 	}
 }
 
+// A typo in a hand edit must stop the write: a merge into {} loses the rest.
+function settingsForWrite(): Settings {
+	let text: string;
+	try {
+		// sync-ok: CLI only
+		text = readFileSync(settingsPath(), "utf8");
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+		throw e;
+	}
+	if (!text.trim()) return {};
+	let raw: unknown;
+	try {
+		raw = JSON.parse(text);
+	} catch {}
+	if (!raw || typeof raw !== "object" || Array.isArray(raw))
+		throw new Error(
+			`${settingsPath()} is not a valid JSON object; fix the file, then try again`,
+		);
+	return raw as Settings;
+}
+
 export function writeSettings(next: Settings) {
+	const current = settingsForWrite();
 	// sync-ok: CLI only
 	mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
 	// sync-ok: CLI only
 	writeFileSync(
 		settingsPath(),
-		`${JSON.stringify({ ...readSettings(), ...next }, null, "\t")}\n`,
+		`${JSON.stringify({ ...current, ...next }, null, "\t")}\n`,
 		{ mode: 0o600 },
 	);
 }
