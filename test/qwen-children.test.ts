@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
+import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hash } from "../src/harnesses/acp-child-index.ts";
 import { qwenProject } from "../src/harnesses/acp-qwen-steering.ts";
@@ -7,7 +7,10 @@ import {
 	parentMessageInstruction,
 	parentMessageRecipient,
 } from "../src/harnesses/parent-message.ts";
-import { qwenChildEvents } from "../src/harnesses/qwen-children.ts";
+import {
+	qwenChildEvents,
+	qwenManagedChildren,
+} from "../src/harnesses/qwen-children.ts";
 import { SessionHistory } from "../src/service/session-history.ts";
 import { newParseState } from "../src/transcripts/types.ts";
 import {
@@ -138,6 +141,24 @@ test("Qwen recovers child addresses from native journal without bridge index", a
 			join(dir, `agent-${bg}.meta.json`),
 			join(dir, "agent-task-link.meta.json"),
 		);
+
+		// More children than the list can hold. The newest ones must stay.
+		const many = Array.from({ length: 250 }, (_, n) => `task-many${n}`);
+		const newest = many.slice(-50);
+		for (const id of many)
+			await fixture(id, {
+				lastUpdatedAt: newest.includes(id)
+					? "2026-12-30T00:00:00Z"
+					: "2026-11-01T00:00:00Z",
+			});
+		const kept = (await qwenManagedChildren.subagents!.list(parent)).map(
+			(row) => row.sessionId,
+		);
+		expect(kept).toHaveLength(200);
+		expect(newest.filter((id) => !kept.includes(id))).toEqual([]);
+		for (const id of many)
+			for (const end of ["meta.json", "jsonl"])
+				await rm(join(dir, `agent-${id}.${end}`));
 
 		new SessionHistory(svc.store, svc.machineId).remember(parent);
 		const archived = await svc.subagents.list(parentId);
