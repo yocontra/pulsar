@@ -39,8 +39,10 @@ export type HostedActionEvent =
 	| { type: "receipt"; receipt: HostedWriteReceipt }
 	/** The machine refused the request before it reached the provider. */
 	| { type: "refused" }
-	/** No answer, or the person cancelled. */
+	/** No answer. */
 	| { type: "failed" }
+	/** The person did not prove who they are, so the machine did nothing. */
+	| { type: "cancelled" }
 	| { type: "again" };
 
 /** The next state, or null when the event is not allowed. */
@@ -78,11 +80,14 @@ export function nextHostedAction(
 		case "refused":
 			return state.kind === "sending" ? { kind: "draft" } : null;
 		case "failed":
+		case "cancelled":
 			if (state.kind === "starting" || state.kind === "checking")
 				return state.from;
-			return state.kind === "sending"
+			if (state.kind !== "sending") return null;
+			// The machine can ask for a new proof after the request went out.
+			return event.type === "failed"
 				? { kind: "unknown", submission: state.submission, answered: false }
-				: null;
+				: { kind: "draft" };
 		case "again":
 			return state.kind === "accepted" ? { kind: "draft" } : null;
 	}

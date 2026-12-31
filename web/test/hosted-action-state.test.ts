@@ -119,3 +119,14 @@ test("hosted action: what each state allows", () => {
 test("hosted action: the first request is not a status check", () => {
 	expect(named(isCheck)).toEqual(["unknown", "checking"]);
 });
+
+test("hosted action: a cancelled proof means that nothing was accepted", () => {
+	const cancel = (from: HostedActionState) =>
+		nextHostedAction(from, { type: "cancelled" });
+	expect(cancel(states.starting)).toEqual(draft);
+	expect(cancel(states["starting again"])).toEqual(missing);
+	expect(cancel(sending)).toEqual(draft);
+	expect(cancel(states.checking)).toEqual(unknown);
+	for (const from of [draft, unknown, missing, accepted])
+		expect(cancel(from)).toBeNull();
+});

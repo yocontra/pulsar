@@ -184,11 +184,16 @@ export function HostedAction({
 				posted &&
 				e instanceof ApiError &&
 				e.code === "bad_request";
-			dispatch({ type: refused ? "refused" : "failed" });
+			const cancelled = e instanceof ProveCancelled;
+			dispatch({
+				type: refused ? "refused" : cancelled ? "cancelled" : "failed",
+			});
 			if (refused)
 				rememberHostedRequest(source, { state: "rejected", status: e.status });
+			else if (cancelled && posted && !checking)
+				rememberHostedRequest(source, { state: "not-found" });
 			if (
-				e instanceof ProveCancelled ||
+				cancelled ||
 				(!posted && e instanceof Error && e.name === "NotAllowedError")
 			)
 				return;
