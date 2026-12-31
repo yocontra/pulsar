@@ -30,6 +30,7 @@ const MAX_RETRY_MS = 10_000;
 const FIRST_REFUSAL_MS = 1000;
 const MAX_REFUSAL_MS = 60_000;
 
+//@ verify
 const attempt = (retry: number, refusal: number): SessionLink => ({
 	at: "connecting",
 	retry,
@@ -37,6 +38,7 @@ const attempt = (retry: number, refusal: number): SessionLink => ({
 	dropped: false,
 });
 
+//@ verify
 function onConnect(link: SessionLink, now: number): SessionLink | null {
 	switch (link.at) {
 		case "offline":
@@ -53,6 +55,7 @@ function onConnect(link: SessionLink, now: number): SessionLink | null {
 	}
 }
 
+//@ verify
 function onRefused(link: SessionLink, now: number): SessionLink | null {
 	if (link.at !== "connecting") return null;
 	const delay = link.refusal
@@ -61,6 +64,7 @@ function onRefused(link: SessionLink, now: number): SessionLink | null {
 	return { at: "refused", until: now + delay, delay };
 }
 
+//@ verify
 function onFailed(link: SessionLink): SessionLink | null {
 	if (link.at !== "connecting") return null;
 	// A refused session reconnects only for a call, and may do so at once.
@@ -72,6 +76,7 @@ function onFailed(link: SessionLink): SessionLink | null {
 		: { at: "offline" };
 }
 
+//@ verify
 function onDropped(link: SessionLink): SessionLink | null {
 	switch (link.at) {
 		case "offline":
@@ -88,6 +93,14 @@ function onDropped(link: SessionLink): SessionLink | null {
 }
 
 /** The next state, or null when the event changes nothing. */
+//@ verify
+//@ ensures link.at === "closed" ==> \result === null
+//@ ensures link.at === "refused" && event.type === "connect" && event.now < link.until ==> \result === null
+//@ ensures link.at === "connecting" && event.type === "connect" ==> \result === null
+//@ ensures event.type === "close" && link.at !== "closed" ==> \result !== null && \result.at === "closed"
+//@ ensures event.type === "refused" && \result !== null ==> \result.at === "refused" && \result.until === event.now + \result.delay && FIRST_REFUSAL_MS <= \result.delay && \result.delay <= MAX_REFUSAL_MS || (link.at === "connecting" && link.refusal !== 0 && link.refusal < FIRST_REFUSAL_MS)
+//@ ensures link.at === "connecting" && link.refusal === 0 && link.retry === 0 && !link.dropped && event.type === "failed" ==> \result !== null && \result.at === "offline"
+//@ ensures link.at === "connecting" && 0 <= link.retry && link.retry <= MAX_RETRY_MS && event.type === "failed" && \result !== null && \result.at === "waiting" ==> link.retry <= \result.delay && 0 < \result.delay && \result.delay <= MAX_RETRY_MS
 export function nextSessionLink(
 	link: SessionLink,
 	event: SessionLinkEvent,

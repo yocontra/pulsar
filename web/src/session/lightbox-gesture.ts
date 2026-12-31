@@ -2,6 +2,13 @@ export type View = { scale: number; x: number; y: number };
 
 export const MIN = 1;
 export const MAX = 6;
+//@ verify
+//@ type v real
+//@ type lo real
+//@ type hi real
+//@ type \result real
+//@ ensures lo <= hi ==> lo <= \result && \result <= hi
+//@ ensures lo <= v && v <= hi ==> \result === v
 export const clamp = (v: number, lo: number, hi: number) =>
 	Math.min(hi, Math.max(lo, v));
 

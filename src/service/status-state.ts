@@ -7,7 +7,8 @@ export type QuietStatus = "idle" | "unknown";
 export type StatusState =
 	| { kind: "busy" }
 	| { kind: "settling"; next: QuietStatus; at: number }
-	| { kind: QuietStatus }
+	| { kind: "idle" }
+	| { kind: "unknown" }
 	| { kind: "gone" };
 
 export type StatusEvent =
@@ -22,6 +23,13 @@ export type StatusEvent =
  * The next state, or null when the event does not apply to this state. `gone` is
  * final: a session that comes back gets a new agent record in `Registry.upsert`.
  */
+//@ verify
+//@ ensures state.kind === "gone" ==> \result === null
+//@ ensures event.type === "busy" && state.kind !== "gone" ==> \result !== null && \result.kind === "busy"
+//@ ensures event.type === "gone" && state.kind !== "gone" ==> \result !== null && \result.kind === "gone"
+//@ ensures state.kind === "settling" && \result !== null && \result.kind === "settling" ==> \result.at === state.at
+//@ ensures state.kind === "busy" && event.type === "quiet" && event.settle ==> \result !== null && \result.kind === "settling" && \result.at === event.at
+//@ ensures event.type === "settled" && state.kind !== "settling" ==> \result === null
 export function statusTransition(
 	state: StatusState,
 	event: StatusEvent,
@@ -31,18 +39,21 @@ export function statusTransition(
 		case "busy":
 			return { kind: "busy" };
 		case "quiet":
-			if (!event.settle) return { kind: event.status };
+			if (!event.settle) return quiet(event.status);
 			if (state.kind === "busy")
 				return { kind: "settling", next: event.status, at: event.at };
 			// A repeated report does not restart the settle time.
 			if (state.kind === "settling")
 				return { kind: "settling", next: event.status, at: state.at };
-			return { kind: event.status };
+			return quiet(event.status);
 		case "settled":
-			return state.kind === "settling" ? { kind: state.next } : null;
+			return state.kind === "settling" ? quiet(state.next) : null;
 		case "gone":
 			return { kind: "gone" };
-		default:
-			return event satisfies never;
 	}
+}
+
+//@ verify
+function quiet(status: QuietStatus): StatusState {
+	return status === "idle" ? { kind: "idle" } : { kind: "unknown" };
 }

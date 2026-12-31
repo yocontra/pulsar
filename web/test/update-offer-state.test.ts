@@ -5,7 +5,7 @@ import {
 	offerNext,
 } from "../src/data/update-offer.ts";
 
-const none: Offer = { kind: "none" };
+const none: Offer = { kind: "idle" };
 const staging: Offer = { kind: "staging", build: "b", shown: null };
 const stagingOver: Offer = { kind: "staging", build: "b", shown: "a" };
 const offeredA: Offer = { kind: "offered", build: "a" };

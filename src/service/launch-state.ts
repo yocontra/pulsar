@@ -1,6 +1,8 @@
 import type { LaunchState, LaunchStep } from "../http/wire.ts";
 
 /** A final step never changes. */
+//@ verify
+//@ ensures \result <==> step === "done" || step === "failed"
 export function isFinalStep(step: LaunchStep): boolean {
 	switch (step) {
 		case "done":
@@ -29,6 +31,12 @@ export type FollowEvent =
 	| { type: "lost" };
 
 /** The next view of a remote launch, or null when the event changes nothing. */
+//@ verify
+//@ ensures held.step === "done" || held.step === "failed" ==> \result === null
+//@ ensures \result !== null ==> \result.updatedAt >= held.updatedAt
+//@ ensures event.type === "report" && event.updatedAt < held.updatedAt ==> \result === null
+//@ ensures \result !== null ==> (\result.reconnecting <==> event.type === "lost")
+//@ ensures event.type === "lost" && \result !== null ==> \result.step === held.step && \result.updatedAt === held.updatedAt
 export function followTransition(
 	held: FollowedLaunch,
 	event: FollowEvent,

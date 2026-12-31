@@ -30,6 +30,9 @@ export type FileEditEvent =
 	/** The page has another version of the file. */
 	| { type: "file-changed"; file: FileVersion };
 
+//@ verify
+//@ ensures editing ==> \result.kind === "editing" && \result.file === file && \result.draft === file.text
+//@ ensures !editing ==> \result.kind === "reading" && \result.file === file
 export const startFile = (
 	file: FileVersion,
 	editing: boolean,
@@ -39,6 +42,14 @@ export const startFile = (
 		: { kind: "reading", file };
 
 /** The next state of the file editor, or null when the event is not allowed. */
+//@ verify
+//@ ensures event.type === "file-changed" && state.kind !== "reading" ==> \result === null
+//@ ensures state.kind === "saving" && (event.type === "save" || event.type === "cancel" || event.type === "edit" || event.type === "reload") ==> \result === null
+//@ ensures state.kind === "saving" && event.type === "saved" && state.draft !== state.sent ==> \result !== null && \result.kind === "editing" && \result.draft === state.draft && \result.file === event.file
+//@ ensures state.kind === "saving" && event.type === "save-failed" ==> \result !== null && \result.kind === "editing" && \result.draft === state.draft && \result.file === state.file
+//@ ensures state.kind === "saving" && \result !== null && \result.kind === "reading" ==> event.type === "saved" && state.draft === state.sent
+//@ ensures state.kind === "editing" && \result !== null && \result.kind === "reading" ==> event.type === "cancel"
+//@ ensures \result !== null && \result.kind === "saving" && state.kind === "editing" ==> \result.sent === state.draft
 export function fileEditTransition(
 	state: FileEditState,
 	event: FileEditEvent,
