@@ -101,41 +101,6 @@ export function codexLines(
 	return out;
 }
 
-export function piLines(
-	t: number,
-	model: string,
-	usage: {
-		input: number;
-		output: number;
-		cacheRead: number;
-		cacheWrite: number;
-	}[],
-): string[] {
-	return [
-		JSON.stringify({
-			type: "session",
-			version: 3,
-			id: "s",
-			timestamp: new Date(t).toISOString(),
-			cwd: "/work/tool",
-		}),
-		...usage.map((u, i) =>
-			JSON.stringify({
-				type: "message",
-				id: `m${i}`,
-				timestamp: new Date(t + i * 1000).toISOString(),
-				message: {
-					role: "assistant",
-					content: [],
-					provider: "anthropic",
-					model,
-					usage: { ...u, totalTokens: 0, cost: { total: 0 } },
-				},
-			}),
-		),
-	];
-}
-
 export function write(file: string, lines: string[], partial = "") {
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, lines.map((l) => `${l}\n`).join("") + partial);

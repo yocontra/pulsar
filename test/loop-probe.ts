@@ -26,11 +26,6 @@ export async function longestLoopBlock(
 	return { cpuMs, wallMs };
 }
 
-export function burnCpu(ms: number) {
-	const start = process.threadCpuUsage();
-	while (threadCpuMs(start) < ms) {}
-}
-
 export function cpuMsOf(fn: () => unknown) {
 	const start = process.threadCpuUsage();
 	fn();
