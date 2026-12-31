@@ -174,17 +174,12 @@ function sameAttr(a: CellAttr, b: CellAttr): boolean {
 	);
 }
 
-function isBlankDefault(c: Cell): boolean {
-	return (
-		c.ch === " " &&
-		c.fg === undefined &&
-		c.bg === undefined &&
-		!c.bold &&
-		!c.dim &&
-		!c.italic &&
-		!c.underline &&
-		!c.inverse
-	);
+const NO_ATTR: CellAttr = {};
+
+const isBlankDefault = (c: Cell) => c.ch === " " && sameAttr(c, NO_ATTR);
+
+function erase(row: Cell[], from: number, to: number, bg?: number): void {
+	for (let c = from; c < to; c++) row[c] = blankCell(bg);
 }
 
 function trimmedRowLength(row: Cell[]): number {
@@ -192,6 +187,13 @@ function trimmedRowLength(row: Cell[]): number {
 	while (len > 0 && isBlankDefault(row[len - 1]!)) len--;
 	return len;
 }
+
+const rowText = (row: Cell[]) =>
+	row
+		.slice(0, trimmedRowLength(row))
+		.map((c) => c.ch)
+		.join("")
+		.replace(/ +$/, "");
 
 function resizeGrid(
 	grid: Cell[][],
@@ -722,15 +724,12 @@ export class VtScreen {
 				b.pendingWrap = false;
 				const mode = numParams[0] ?? 0;
 				if (mode === 0) {
-					const cur = b.grid[b.row]!;
-					for (let c = b.col; c < this._cols; c++) cur[c] = blankCell(bg);
+					erase(b.grid[b.row]!, b.col, this._cols, bg);
 					for (let r = b.row + 1; r < this._rows; r++)
 						b.grid[r] = makeRow(this._cols, bg);
 				} else if (mode === 1) {
 					for (let r = 0; r < b.row; r++) b.grid[r] = makeRow(this._cols, bg);
-					const cur = b.grid[b.row]!;
-					for (let c = 0; c <= b.col && c < this._cols; c++)
-						cur[c] = blankCell(bg);
+					erase(b.grid[b.row]!, 0, Math.min(b.col + 1, this._cols), bg);
 				} else if (mode === 2 || mode === 3) {
 					b.grid = makeGrid(this._cols, this._rows, bg);
 					if (mode === 3) b.scrollback = [];
@@ -743,10 +742,9 @@ export class VtScreen {
 				const mode = numParams[0] ?? 0;
 				const cur = b.grid[b.row]!;
 				if (mode === 0) {
-					for (let c = b.col; c < this._cols; c++) cur[c] = blankCell(bg);
+					erase(cur, b.col, this._cols, bg);
 				} else if (mode === 1) {
-					for (let c = 0; c <= b.col && c < this._cols; c++)
-						cur[c] = blankCell(bg);
+					erase(cur, 0, Math.min(b.col + 1, this._cols), bg);
 				} else if (mode === 2) {
 					b.grid[b.row] = makeRow(this._cols, bg);
 				}
@@ -755,8 +753,7 @@ export class VtScreen {
 			}
 			case "X": {
 				const count = Math.min(p1(), this._cols - b.col);
-				const cur = b.grid[b.row]!;
-				for (let c = 0; c < count; c++) cur[b.col + c] = blankCell(bg);
+				erase(b.grid[b.row]!, b.col, b.col + count, bg);
 				mendWide(b.grid[b.row]!);
 				break;
 			}
@@ -1024,18 +1021,11 @@ export class VtScreen {
 		const lines: string[] = [];
 		if (!this.inAltScreen) {
 			for (const sb of b.scrollback) {
-				const len = trimmedRowLength(sb);
-				let s = "";
-				for (let c = 0; c < len; c++) s += sb[c]!.ch;
-				lines.push(s.replace(/ +$/, ""));
+				lines.push(rowText(sb));
 			}
 		}
 		for (let r = 0; r < limit; r++) {
-			const row = b.grid[r]!;
-			const len = trimmedRowLength(row);
-			let s = "";
-			for (let c = 0; c < len; c++) s += row[c]!.ch;
-			lines.push(s.replace(/ +$/, ""));
+			lines.push(rowText(b.grid[r]!));
 		}
 		return lines.join("\n").trimEnd();
 	}
