@@ -10,6 +10,7 @@ import {
 } from "@agentclientprotocol/sdk";
 import { ACP_PROVIDERS } from "../harness-catalog/acp-catalog.ts";
 import { refuse } from "../rpc.ts";
+import { killTree, platformCommandAsync } from "../win-command.ts";
 import { ACP_IDENTITY_ENV, ACP_UNSCOPED_SHELL } from "./acp-identity.ts";
 
 /** Sensitive errors as sentences for the person. The error `code` stays for programs. */
@@ -52,6 +53,7 @@ export class SensitiveSession {
 	readonly harness: string;
 	private cwd: string;
 	private changed: () => void;
+	private kill?: () => void;
 	constructor(harness: string, cwd: string, changed = () => {}) {
 		this.harness = harness;
 		this.cwd = cwd;
@@ -115,12 +117,26 @@ export class SensitiveSession {
 	async open(resume?: string, discover = false) {
 		const p = ACP_PROVIDERS.find((p) => p.id === this.harness);
 		if (!p) refuse("unsupported", SENSITIVE_SAYS.harness);
-		const child = spawn(p.binary, [...p.args], {
+		const env = {
+			...process.env,
+			...p.env,
+			[ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL,
+		};
+		const run = await platformCommandAsync(p.binary, [...p.args], {
+			env,
 			cwd: this.cwd,
-			env: { ...process.env, ...p.env, [ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL },
+		});
+		if (this.closed) refuse("unavailable", SENSITIVE_SAYS.open);
+		const child = spawn(run.cmd, run.args, {
+			cwd: this.cwd,
+			env,
+			...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
 			stdio: ["pipe", "pipe", "ignore"],
 		});
 		this.process = child;
+		// A .cmd file runs in cmd.exe, so the agent is a child of that process.
+		if (run.windowsVerbatimArguments)
+			this.kill = () => child.pid && killTree(child.pid, "SIGTERM");
 		child.once("error", () => this.close());
 		child.once("exit", () => this.close());
 		child.stdin.on("error", () => this.close());
@@ -297,7 +313,8 @@ export class SensitiveSession {
 		if (this.closed) return;
 		this.closed = true;
 		this.cancel();
-		this.process?.kill();
+		if (this.kill) this.kill();
+		else this.process?.kill();
 		this.details.clear();
 		this.lines = [];
 		this.length = 0;
