@@ -14,6 +14,7 @@ import type {
 	AgentsPage,
 	ProjectOverlaps,
 	TreeNode,
+	Wake,
 } from "../api/types.ts";
 import { observer } from "../base/signals.ts";
 import { Composer, type Target } from "../components/Composer.tsx";
@@ -32,10 +33,22 @@ import {
 import { Btn } from "../ds/ui/kit.tsx";
 import { CloseX } from "../lib/CloseX.tsx";
 import { copyText } from "../lib/clipboard.ts";
-import { num, plural, rollupOf, sentence, wakeTotals } from "../lib/format.ts";
+import { num, plural, rollupOf, sentence } from "../lib/format.ts";
 import { back, hrefFor, navigate } from "../lib/router.ts";
 import { nodes, treeVersion } from "../lib/store.ts";
 import { GroupSelection } from "./GroupSelection.tsx";
+
+function wakeTotals(rows: { wake: Wake }[]): Record<Wake, number> {
+	const t: Record<Wake, number> = {
+		wakes: 0,
+		"inbox-only": 0,
+		held: 0,
+		refuses: 0,
+		queued: 0,
+	};
+	for (const r of rows) t[r.wake]++;
+	return t;
+}
 
 const SCOPE_SEC =
 	"scope bg-[var(--d-bg)] [&>:not(.pane-header)]:w-[calc(100%-64px)] [&>:not(.pane-header)]:max-w-[736px] [&>:not(.pane-header)]:mx-auto";
