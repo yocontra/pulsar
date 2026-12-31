@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageReport, UsageRow } from "../src/api/types.ts";
 import {
+	bucketLabel,
 	buckets,
 	byHarness,
 	byModel,
@@ -227,4 +228,19 @@ test("unknown costs stay distinct from zero and cache rates require a complete s
 		"Other input": "40",
 		"Processed tokens": "108",
 	});
+});
+
+test("a day label is the day that the daemon counted, also before a clock change", () => {
+	// Los Angeles in summer: the daemon starts each day at 07:00 UTC, also in
+	// February, when that is 23:00 of the day before.
+	const zone = process.env.TZ;
+	process.env.TZ = "America/Los_Angeles";
+	try {
+		const start = Date.UTC(2026, 1, 10, 7);
+		expect(bucketLabel(start, "day", -420)).toMatch(/10/);
+		expect(bucketLabel(Date.UTC(2026, 6, 10, 7), "day", -420)).toMatch(/10/);
+	} finally {
+		if (zone === undefined) delete process.env.TZ;
+		else process.env.TZ = zone;
+	}
 });

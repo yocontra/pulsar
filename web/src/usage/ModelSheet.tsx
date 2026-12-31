@@ -40,6 +40,10 @@ function Sheet({
 	children: ReactNode;
 }) {
 	const ref = useRef<HTMLDivElement>(null);
+	const close = useRef(onClose);
+	useEffect(() => {
+		close.current = onClose;
+	}, [onClose]);
 	useEffect(() => {
 		const back = document.activeElement as HTMLElement | null;
 		ref.current?.focus();
@@ -47,14 +51,14 @@ function Sheet({
 			if (e.key !== "Escape") return;
 			e.stopImmediatePropagation();
 			e.preventDefault();
-			onClose();
+			close.current();
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => {
 			window.removeEventListener("keydown", onKey, true);
 			back?.focus?.();
 		};
-	}, [onClose]);
+	}, []);
 	return (
 		<div className="usage-sheet-wrap absolute inset-0 z-10 flex items-start justify-center overflow-y-auto px-4 py-6">
 			<button
@@ -155,7 +159,9 @@ function PriceForm({
 					);
 			}}
 		>
-			<p className="ds-muted m-0">US dollars per million tokens.</p>
+			<p className="ds-muted m-0 [overflow-wrap:anywhere]">
+				{modelName(model)}: US dollars per million tokens.
+			</p>
 			<div className="usage-price-grid">
 				{FIELDS.map((f) => {
 					const bad =

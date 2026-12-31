@@ -12,7 +12,10 @@ export type PushState =
 	| "off"
 	| "on";
 
-const isIos = () => /iPhone|iPad/.test(navigator.userAgent);
+// Safari on an iPad says that it is a Mac.
+export const isIos = () =>
+	/iPhone|iPad/.test(navigator.userAgent) ||
+	(/\bMacintosh\b/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const standalone = () =>
 	matchMedia("(display-mode: standalone)").matches ||
 	(navigator as Navigator & { standalone?: boolean }).standalone === true;

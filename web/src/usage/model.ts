@@ -464,12 +464,19 @@ export function compact(n: number): string {
 
 export const percent = (x: number) =>
 	`${x > 0 && x < 0.01 ? "<1" : Math.round(x * 100)}%`;
-export const bucketLabel = (t: number, bucket: "hour" | "day") =>
+// The daemon starts each day at one fixed offset, so the label uses it too: the
+// zone's own offset is different on the other side of a clock change.
+export const bucketLabel = (
+	t: number,
+	bucket: "hour" | "day",
+	tz = localTz(),
+) =>
 	bucket === "hour"
 		? new Date(t).toLocaleTimeString(undefined, { hour: "numeric" })
-		: new Date(t).toLocaleDateString(undefined, {
+		: new Date(t + tz * 60_000).toLocaleDateString(undefined, {
 				month: "short",
 				day: "numeric",
+				timeZone: "UTC",
 			});
 export const localTz = () => -new Date().getTimezoneOffset();
 

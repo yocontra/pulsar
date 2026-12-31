@@ -17,6 +17,7 @@ export const guardrailsFailed = signal(false);
 /** A save is in flight: every save control waits. */
 export const saving = signal(false);
 
+// A save counts as a load: a load that began before it can have the old values.
 let statusLoad = 0;
 export async function loadIntegrations() {
 	const mine = ++statusLoad;
@@ -68,12 +69,14 @@ export const saveIntegrations = (
 	done: string,
 ) =>
 	runSave(done, "save the integration", async () => {
-		integrations.value = await api.actPost<IntegrationsStatus>(
+		const saved = await api.actPost<IntegrationsStatus>(
 			"settings.integrations",
 			{},
 			"/settings/integrations",
 			payload,
 		);
+		statusLoad++;
+		integrations.value = saved;
 	});
 
 /** Saves the whole list. Never saves over rules that did not load. */
@@ -87,6 +90,7 @@ export async function saveGuardrails(next: CommandRule[], done: string) {
 			{ rules: next },
 			{ method: "PUT" },
 		);
+		rulesLoad++;
 		guardrails.value = res.rules;
 	});
 }

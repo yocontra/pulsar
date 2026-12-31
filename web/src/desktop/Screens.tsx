@@ -110,8 +110,9 @@ function FailureScreenImpl({
 									{n.label}
 								</span>
 								<span className="text-[var(--d-fg-3)]">
-									{plural(rollupOf(n).agents, "agent")} · seen{" "}
-									{age(rollupOf(n).lastActive ?? 0)} ago
+									{plural(rollupOf(n).agents, "agent")}
+									{rollupOf(n).lastActive !== null &&
+										` · seen ${age(rollupOf(n).lastActive!)} ago`}
 								</span>
 							</li>
 						))}

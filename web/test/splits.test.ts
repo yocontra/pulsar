@@ -94,3 +94,31 @@ test("opening in a split from one pane shows both pages", () => {
 	expect(s.activePaneId.value).toBe(s.splitPanes.value[1]!.id);
 	expect(hrefFor(route.value)).toBe("#/a/d");
 });
+
+test("a grid row or column can shrink to 15% without a reset of the other panes", () => {
+	const saved = s.splitPanes.value;
+	s.setSplitLayout("grid");
+	s.splitPanes.value = ["a", "b", "c", "d"].map((x) => pane(x, x)) as never;
+	s.setSplitSizes([7.5, 7.5, 42.5, 42.5]);
+	expect(s.splitSizes.value).toEqual([7.5, 7.5, 42.5, 42.5]);
+	s.setSplitSizes([7.5, 42.5, 2.3, 12.7].map((v, i) => (i < 2 ? v * 1.7 : v)));
+	expect(s.splitSizes.value[2]).toBe(2.3);
+	s.setSplitSizes([1, 9, 45, 45]);
+	expect(s.splitSizes.value).toEqual([25, 25, 25, 25]);
+	s.setSplitLayout("horizontal");
+	s.setSplitSizes([7.5, 7.5, 42.5, 42.5]);
+	expect(s.splitSizes.value).toEqual([25, 25, 25, 25]);
+	s.splitPanes.value = saved;
+});
+
+test("a grid of three keeps even rows when a pane opens or closes", () => {
+	s.setSplitLayout("grid");
+	s.splitPanes.value = [pane("p1", "a"), pane("p2", "b")] as never;
+	s.activePaneId.value = "p1";
+	s.addSplitPane({ view: "home" });
+	expect(s.splitSizes.value).toEqual([25, 25, 50]);
+	s.addSplitPane({ view: "home" });
+	expect(s.splitSizes.value).toEqual([25, 25, 25, 25]);
+	s.closeSplitPane(s.activePaneId.value);
+	expect(s.splitSizes.value).toEqual([25, 25, 50]);
+});

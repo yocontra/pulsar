@@ -54,15 +54,15 @@ function normalizeSizes(
 	count: number,
 	layout: SplitLayout,
 ): number[] {
-	// A grid pane is a share of a row, so it can be under the minimum of a row.
-	const min = layout === "grid" ? 0.1 : MIN_PANE_PCT;
+	// A grid pane can be 15% of a row that is 15% high.
+	const min = layout === "grid" ? 2 : MIN_PANE_PCT;
 	if (
 		!Array.isArray(sizes) ||
 		sizes.length !== count ||
 		!sizes.every((v) => Number.isFinite(v) && v >= min)
 	)
 		return defaultSizes(layout, count);
-	const nums: number[] = sizes;
+	const nums = sizes as number[];
 	const total = nums.reduce((a, b) => a + b, 0);
 	return nums.map((v) => Math.round((v / total) * 1000) / 10);
 }
@@ -215,7 +215,7 @@ export function addSplitPane(nextRoute?: Route, title?: string) {
 	batch(() => {
 		splitPanes.value = next;
 		activePaneId.value = added.id;
-		splitSizes.value = equalSizes(next.length);
+		splitSizes.value = defaultSizes(splitLayout.peek(), next.length);
 		maximizedPaneId.value = null;
 	});
 	persistSplits();
@@ -236,7 +236,7 @@ export function closeSplitPane(id: string) {
 	batch(() => {
 		splitPanes.value = next;
 		activePaneId.value = nextActive;
-		splitSizes.value = equalSizes(next.length);
+		splitSizes.value = defaultSizes(splitLayout.peek(), next.length);
 		if (maximizedPaneId.peek() === id || next.length <= 1)
 			maximizedPaneId.value = null;
 	});
@@ -315,10 +315,7 @@ export function setSplitSizes(sizes: number[], save = true) {
 }
 
 export function resetSplitSizes() {
-	setSplitSizes(
-		defaultSizes(splitLayout.peek(), splitPanes.peek().length),
-		true,
-	);
+	setSplitSizes(defaultSizes(splitLayout.peek(), splitPanes.peek().length));
 }
 
 export function toggleMaximizePane(id: string) {

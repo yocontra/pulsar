@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ensureSession } from "../api/client.ts";
+import { authHeaders, ensureSession } from "../api/client.ts";
 import { Btn } from "../ds/ui/kit.tsx";
 import { Select } from "../ds/ui/select.tsx";
 import { apiErrorText } from "../lib/api-error.ts";
@@ -25,10 +25,15 @@ export interface BrowserPluginErrorInfo {
 	at: number;
 }
 
-async function webFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-	const headers = new Headers(init.headers);
-	headers.set("X-Pulsar", "1");
-	if (init.body !== undefined) headers.set("Content-Type", "application/json");
+export async function webFetch<T>(
+	path: string,
+	init: { method?: string; body?: string } = {},
+): Promise<T> {
+	const headers = authHeaders(
+		init.body !== undefined
+			? { "Content-Type": "application/json" }
+			: undefined,
+	);
 	const res = await fetch(`/api/plugins/web${path}`, { ...init, headers });
 	const data = await res.json().catch(() => null);
 	if (!res.ok) {

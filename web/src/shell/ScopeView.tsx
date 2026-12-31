@@ -33,6 +33,7 @@ import {
 import { Btn } from "../ds/ui/kit.tsx";
 import { CloseX } from "../lib/CloseX.tsx";
 import { copyText } from "../lib/clipboard.ts";
+import { directDraftKey, moveDraft } from "../lib/composer-draft.ts";
 import { num, plural, rollupOf, sentence } from "../lib/format.ts";
 import { back, hrefFor, navigate } from "../lib/router.ts";
 import { nodes, treeVersion } from "../lib/store.ts";
@@ -599,12 +600,11 @@ function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 			<Preview
 				page={page}
 				mobile={mobile}
-				onRemove={(gone) =>
-					navigate(
-						{ view: "ids", ids: ids.filter((x) => x !== gone) },
-						{ replace: true },
-					)
-				}
+				onRemove={(gone) => {
+					const left = ids.filter((x) => x !== gone);
+					moveDraft(directDraftKey(ids), directDraftKey(left));
+					navigate({ view: "ids", ids: left }, { replace: true });
+				}}
 			/>
 			<Composer
 				key={ids.join(",")}

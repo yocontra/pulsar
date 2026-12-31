@@ -45,7 +45,7 @@ export function setAppearance(a: Appearance) {
 }
 
 if (typeof addEventListener === "function")
-	addEventListener("storage", (e) => {
+	addEventListener("storage", (e: StorageEvent) => {
 		if (e.key !== KEY && e.key !== null) return;
 		apply(read());
 	});

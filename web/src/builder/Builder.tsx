@@ -17,6 +17,7 @@ import type {
 	Facet,
 	FacetKey,
 	Priority,
+	ReceiptRow,
 	SendRequest,
 	SendResult,
 } from "../api/types.ts";
@@ -55,6 +56,7 @@ import {
 } from "../lib/format.ts";
 import { useInFlight } from "../lib/inflight.ts";
 import { lazy } from "../lib/lazy.tsx";
+import { allReceipts } from "../lib/receipt-pages.ts";
 import { back, hrefFor, navigate, type Route } from "../lib/router.ts";
 import {
 	addTerm,
@@ -333,6 +335,7 @@ function BuilderImpl({
 		api
 			.agents({ selector: debounced, limit: PAGE, sort: "attention" }, signal)
 			.then((p) => {
+				if (signal?.aborted) return;
 				setPreview(p);
 				setItems(p.items);
 			});
@@ -343,15 +346,18 @@ function BuilderImpl({
 	);
 
 	const live = queryCount.value;
-	useEffect(() => {
-		if (
-			live &&
-			live.selector === debounced &&
-			preview &&
-			live.total !== preview.total
-		)
-			void loadPreview();
-	}, [live]);
+	useAbortEffect(
+		(signal) => {
+			if (
+				live &&
+				live.selector === debounced &&
+				preview &&
+				live.total !== preview.total
+			)
+				void loadPreview(signal).catch(() => {});
+		},
+		[live, debounced],
+	);
 
 	const fs = useDebounced(facetSearch, 150);
 	useAbortEffect(
@@ -403,16 +409,17 @@ function BuilderImpl({
 			setDeepLinkNotice(null);
 			setSendState(IDLE);
 		} catch (err) {
-			if (
-				err instanceof ProveCancelled ||
-				checkedRevision !== revision.current
-			) {
+			if (err instanceof ProveCancelled) {
 				setSendState(IDLE);
 				return;
 			}
+			const error = apiErrorText(err, "send the message");
 			setSendState({
 				phase: "idle",
-				error: apiErrorText(err, "send the message"),
+				error:
+					checkedRevision === revision.current
+						? error
+						: `${error} Retry sends the message from before your change.`,
 				failed: request,
 			});
 		}
@@ -541,7 +548,8 @@ function BuilderImpl({
 							className={mobile ? "m-btn gray" : "ds-btn"}
 							onClick={() => {
 								setSent(null);
-								setBody("");
+								// Text that was not in the sent message stays.
+								if (body.trim() === sent.req.body) setBody("");
 							}}
 						>
 							New message
@@ -1171,8 +1179,25 @@ function ResultsBoardImpl({
 	known: Map<string, AgentRow>;
 }) {
 	const { data: r } = useReceipts(messageId);
+	const [all, setAll] = useState<ReceiptRow[]>([]);
+	// The receipts after the first page are loaded again when the totals change.
+	const states = useDebounced(JSON.stringify(r?.nextCursor && r.totals), 500);
+	useAbortEffect(
+		(signal) => {
+			if (!r?.nextCursor) return;
+			void allReceipts(messageId, r)
+				.then((rows) => {
+					if (!signal.aborted) setAll(rows);
+				})
+				.catch(() => {});
+		},
+		[messageId, states],
+	);
+	const rows = new Map(
+		[...all, ...(r?.items ?? [])].map((it) => [it.agentId, it]),
+	);
 	const machines = [
-		...groupBy(r?.items ?? [], (it) => it.machine).entries(),
+		...groupBy([...rows.values()], (it) => it.machine).entries(),
 	].sort((a, b) => b[1].length - a[1].length);
 	const shown = machines.slice(0, CARDS);
 	const totals = r?.totals ?? { queued: total };

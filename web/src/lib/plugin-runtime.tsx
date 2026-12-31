@@ -22,6 +22,7 @@ import {
 	themeVersion,
 } from "./registry.tsx";
 import { navigate, parseHash } from "./router.ts";
+import { appearance, setAppearance } from "./theme.ts";
 
 export { openPluginView, safePluginFullscreenUrl };
 
@@ -54,6 +55,7 @@ interface ExtensionsManifest {
 
 const THEME_STORAGE_KEY = "pulsar.pluginTheme";
 let started = false;
+let barColored = false;
 const activeCleanups: Array<() => void> = [];
 const themeLinks = new Map<string, HTMLLinkElement>();
 
@@ -72,8 +74,6 @@ function saveTheme(key: string | null) {
 	} catch {}
 }
 
-let tint = "";
-
 export function applyPluginTheme(key: string | null) {
 	selectedPluginTheme.value = key;
 	saveTheme(key);
@@ -91,19 +91,15 @@ export function applyPluginTheme(key: string | null) {
 		link.disabled = !shouldEnable;
 	}
 	const active = key ? list.find((t) => t.key === key) : undefined;
-	const color = active?.themeColor ?? "";
-	if (tint || color)
-		for (const m of document.querySelectorAll<HTMLMetaElement>(
-			'meta[name="theme-color"]',
-		)) {
-			// Another color means that the user changed the appearance since then.
-			if (tint && m.content === tint) m.content = m.dataset.own ?? "";
-			if (color) {
-				m.dataset.own = m.content;
-				m.content = color;
-			}
+	if (active?.themeColor) {
+		for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
+			m.setAttribute("content", active.themeColor);
 		}
-	tint = color;
+		barColored = true;
+	} else if (barColored) {
+		barColored = false;
+		setAppearance(appearance.peek()); // writes the default bar color
+	}
 	themeVersion.value++;
 }
 
@@ -122,6 +118,49 @@ function attachStylesheet(key: string, href: string, enabled: boolean) {
 
 type MinimalClient = PulsarWebApi["client"];
 
+const RETRY_MIN_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+
+async function readEvents(
+	body: ReadableStream<Uint8Array>,
+	signal: AbortSignal,
+	onEvent: (event: string, data: unknown) => void,
+) {
+	const reader = body.getReader();
+	const dec = new TextDecoder();
+	let buf = "";
+	let name = "message";
+	let lines: string[] = [];
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return;
+		buf += dec.decode(value, { stream: true });
+		for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
+			const line = buf.slice(0, nl).replace(/\r$/, "");
+			buf = buf.slice(nl + 1);
+			if (line.startsWith("event:")) name = line.slice(6).trim();
+			else if (line.startsWith("data:")) lines.push(line.slice(5).trimStart());
+			if (line) continue;
+			const event = name;
+			const raw = lines.join("\n");
+			const empty = !lines.length;
+			name = "message";
+			lines = [];
+			if (empty) continue;
+			if (signal.aborted) return;
+			let data: unknown = raw;
+			try {
+				data = JSON.parse(raw);
+			} catch {}
+			try {
+				onEvent(event, data);
+			} catch (err) {
+				console.error("web plugin event handler failed:", err);
+			}
+		}
+	}
+}
+
 function createInlineClient(fetchFn: typeof fetch): MinimalClient {
 	const request = (path: string, init: RequestInit = {}) => {
 		const headers = new Headers(init.headers);
@@ -139,17 +178,33 @@ function createInlineClient(fetchFn: typeof fetch): MinimalClient {
 		pluginId: string,
 		onEvent: (event: string, data: unknown) => void,
 	) => {
+		// EventSource cannot report an event whose name it does not know.
 		const url = `/api/plugins/${encodeURIComponent(pluginId)}/events`;
-		if (typeof EventSource === "undefined") return () => {};
-		const es = new EventSource(url);
-		es.onmessage = (ev) => {
-			let data: unknown = ev.data;
-			try {
-				data = JSON.parse(String(ev.data));
-			} catch {}
-			onEvent("message", data);
-		};
-		return () => es.close();
+		const ac = new AbortController();
+		void (async () => {
+			let delay = RETRY_MIN_MS;
+			while (!ac.signal.aborted) {
+				const openedAt = Date.now();
+				try {
+					const res = await request(url, {
+						headers: { Accept: "text/event-stream" },
+						signal: ac.signal,
+					});
+					if (res.ok && res.body)
+						await readEvents(res.body, ac.signal, onEvent);
+					else if (
+						res.status >= 400 &&
+						res.status < 500 &&
+						![401, 408, 429].includes(res.status)
+					)
+						return;
+				} catch {}
+				if (Date.now() - openedAt > RETRY_MAX_MS) delay = RETRY_MIN_MS;
+				await new Promise((r) => setTimeout(r, delay));
+				delay = Math.min(delay * 2, RETRY_MAX_MS);
+			}
+		})();
+		return () => ac.abort();
 	};
 	return {
 		request,
