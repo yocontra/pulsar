@@ -134,10 +134,39 @@ function isImmutableFile(
 	return false;
 }
 
+interface ByteRange {
+	start: number;
+	end: number;
+}
+
+/** Bytes `first` to `last`, or null when they are not in the file. */
+//@ verify
+//@ ensures \result !== null ==> 0 <= \result.start && \result.start <= \result.end && \result.end < size
+//@ ensures \result !== null ==> \result.start === first && \result.end <= last
+//@ ensures \result === null ==> first < 0 || first >= size || last < first
+function rangeFrom(
+	first: number,
+	last: number,
+	size: number,
+): ByteRange | null {
+	if (first < 0 || first >= size || last < first) return null;
+	return { start: first, end: Math.min(last, size - 1) };
+}
+
+/** The last `count` bytes, or null when there are none. */
+//@ verify
+//@ ensures \result !== null ==> 0 <= \result.start && \result.start <= \result.end && \result.end === size - 1
+//@ ensures \result !== null && count <= size ==> \result.end - \result.start + 1 === count
+//@ ensures \result === null ==> count <= 0 || size <= 0
+function rangeOfLast(count: number, size: number): ByteRange | null {
+	if (count <= 0 || size <= 0) return null;
+	return { start: Math.max(0, size - count), end: size - 1 };
+}
+
 function parseRange(
 	header: string | undefined,
 	size: number,
-): { start: number; end: number } | "invalid" | null {
+): ByteRange | "invalid" | null {
 	if (!header) return null;
 	const m = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
 	if (!m) return null;
@@ -145,20 +174,13 @@ function parseRange(
 	if (!rawStart && !rawEnd) return "invalid";
 	if (!rawStart) {
 		const suffix = Number(rawEnd);
-		if (!Number.isFinite(suffix) || suffix <= 0 || size <= 0) return "invalid";
-		return { start: Math.max(0, size - suffix), end: size - 1 };
+		if (!Number.isFinite(suffix)) return "invalid";
+		return rangeOfLast(suffix, size) ?? "invalid";
 	}
 	const start = Number(rawStart);
 	const end = rawEnd ? Number(rawEnd) : size - 1;
-	if (
-		!Number.isFinite(start) ||
-		!Number.isFinite(end) ||
-		start < 0 ||
-		start >= size ||
-		end < start
-	)
-		return "invalid";
-	return { start, end: Math.min(end, size - 1) };
+	if (!Number.isFinite(start) || !Number.isFinite(end)) return "invalid";
+	return rangeFrom(start, end, size) ?? "invalid";
 }
 
 type CachedVariant = {

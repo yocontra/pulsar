@@ -89,6 +89,27 @@ export function trackLevel(
 	return recipients === 1 && !broadcast ? 2 : 1;
 }
 
+type RetryStep =
+	| { step: "retry"; attempt: number }
+	/** The sender waits for an answer, so the message fails. */
+	| { step: "give-up" }
+	| { step: "stop" };
+
+/** What happens after delivery attempt number `attempt` did not work. */
+//@ verify
+//@ ensures \result.step === "retry" <==> attempt < max
+//@ ensures \result.step === "retry" ==> \result.attempt === attempt + 1 && \result.attempt <= max
+//@ ensures \result.step === "give-up" ==> tracked === 2
+//@ ensures \result.step === "stop" ==> tracked !== 2
+function nextAttempt(
+	attempt: number,
+	max: number,
+	tracked: 0 | 1 | 2,
+): RetryStep {
+	if (attempt + 1 <= max) return { step: "retry", attempt: attempt + 1 };
+	return tracked === 2 ? { step: "give-up" } : { step: "stop" };
+}
+
 export class Deliveries {
 	readonly config: DeliveryConfig;
 	private readonly store: Store;
@@ -175,9 +196,10 @@ export class Deliveries {
 	/** A retry push that fails uses up an attempt, so that retries end. */
 	private failedRetry(p: PendingDelivery, agent: Agent) {
 		const { messageId, detail } = p.receipt;
-		const attempt = (p.receipt.attempt ?? 1) + 1;
 		const max = this.config.maxAttempts;
-		if (attempt <= max) {
+		const next = nextAttempt(p.receipt.attempt ?? 1, max, p.tracked);
+		if (next.step === "retry") {
+			const { attempt } = next;
 			this.store.setReceipt(
 				{ ...p.receipt, attempt, updatedAt: Date.now() },
 				undefined,
@@ -186,7 +208,7 @@ export class Deliveries {
 			this.store.setDelivery(messageId, agent.id, {
 				dueAt: Date.now() + this.backoff(attempt),
 			});
-		} else if (p.tracked === 2) {
+		} else if (next.step === "give-up") {
 			this.finish(
 				messageId,
 				agent,
@@ -306,10 +328,10 @@ export class Deliveries {
 			(now.attempt ?? 1) !== (p.receipt.attempt ?? 1)
 		)
 			return;
-		const attempt = (p.receipt.attempt ?? 1) + 1;
 		const max = this.config.maxAttempts;
-		if (attempt > max) {
-			if (p.tracked === 2)
+		const next = nextAttempt(p.receipt.attempt ?? 1, max, p.tracked);
+		if (next.step !== "retry") {
+			if (next.step === "give-up")
 				this.finish(
 					messageId,
 					agent,
@@ -319,6 +341,7 @@ export class Deliveries {
 			else this.store.setDelivery(messageId, agent.id, { dueAt: null });
 			return;
 		}
+		const { attempt } = next;
 		this.store.setReceipt({
 			...p.receipt,
 			state: "queued",
@@ -691,9 +714,13 @@ export class Deliveries {
 		if (FINAL_STATES.has(r.state)) return { ok: true, state: r.state };
 		const message = this.store.getMessage(messageId);
 		if (retry) {
-			const attempt = (r.attempt ?? 1) + 1;
-			if (attempt > this.config.maxAttempts) {
-				if (message?.tracked !== 2) return { ok: true, state: r.state };
+			const next = nextAttempt(
+				r.attempt ?? 1,
+				this.config.maxAttempts,
+				message?.tracked ?? 0,
+			);
+			if (next.step !== "retry") {
+				if (next.step === "stop") return { ok: true, state: r.state };
 				this.finish(
 					messageId,
 					me,
@@ -702,6 +729,7 @@ export class Deliveries {
 				);
 				return { ok: true, state: "dead" as const };
 			}
+			const { attempt } = next;
 			this.store.setReceipt(
 				{
 					...r,

@@ -20,6 +20,7 @@ src/service/protect-state.ts
 src/service/schedules.ts
 src/service/sharing.ts
 src/service/status-state.ts
+src/transport/static.ts
 src/usage/limits.ts
 web/src/api/client.ts
 web/src/api/stream-state.ts
