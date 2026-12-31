@@ -54,6 +54,12 @@ import {
 	PriorityPicker,
 } from "./composer/PriorityPicker.tsx";
 import { Receipts } from "./composer/Receipts.tsx";
+import {
+	SEND_IDLE,
+	type SendEvent,
+	type SendNote,
+	sendTransition,
+} from "./composer/send-state.ts";
 
 export type { Target };
 
@@ -113,20 +119,20 @@ function ComposerImpl({
 	const [priority, setPriority] = useState<Priority>(defaultPriority);
 	const [expectReply, setExpectReply] = useState(false);
 	const [actions, actionsApi] = useComposerActions();
-	const [phase, setPhase] = useState<
-		"idle" | "checking" | "confirm" | "sending"
-	>("idle");
-	useInFlight(inSheet && phase === "sending" && !proveAsk.value);
-	const [dry, setDry] = useState<SendResult | null>(null);
-	const [drift, setDrift] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [ran, setRan] = useState<{ command: string; detail?: string } | null>(
-		null,
-	);
+	const [flow, setFlow] = useState(SEND_IDLE);
+	const flowNow = useRef(flow);
+	const step = (event: SendEvent) => {
+		const next = sendTransition(flowNow.current, event);
+		if (!next) return false;
+		flowNow.current = next;
+		setFlow(next);
+		return true;
+	};
+	const note = flow.kind === "idle" ? flow.note : null;
+	useInFlight(inSheet && flow.kind === "sending" && !proveAsk.value);
 	const [deepLinkNotice, setDeepLinkNotice] = useState<LinkedPrompt | null>(
 		null,
 	);
-	const [failed, setFailed] = useState<SendRequest | null>(null);
 	const [last, setLast] = useState<{
 		id: string;
 		req: SendRequest;
@@ -159,12 +165,8 @@ function ComposerImpl({
 			prevResetKey.current = key;
 			setDeepLinkNotice(null);
 		}
-		setPhase("idle");
-		setDry(null);
+		step({ type: "reset" });
 		setLast(null);
-		setError(null);
-		setFailed(null);
-		setRan(null);
 		setPriority(defaultPriority);
 	}, [key]);
 
@@ -248,16 +250,20 @@ function ComposerImpl({
 	});
 
 	const doSend = async (token?: string, again?: SendRequest) => {
-		const attempt = pending.current;
-		const { revision } = attempt;
+		const { revision } = pending.current;
 		if (!again && draft.checkpoint().revision !== revision) {
-			setPhase("idle");
-			setDry(null);
-			return setError("Check recipients again after editing the draft.");
+			step({
+				type: "end",
+				op: flowNow.current.op,
+				note: {
+					kind: "error",
+					text: "Check recipients again after editing the draft.",
+				},
+			});
+			return;
 		}
-		setPhase("sending");
-		setError(null);
-		setFailed(null);
+		if (!step({ type: "send" })) return;
+		const { op } = flowNow.current;
 		const request = again ?? { ...base(), resolveToken: token };
 		const req = { ...request, clientId: request.clientId ?? newClientId() };
 		const p = sendMessage({
@@ -281,7 +287,7 @@ function ComposerImpl({
 				draft.clear();
 				clearField(ta.current);
 			}
-			setPhase("idle");
+			step({ type: "shown", op });
 		}
 		const restore = () => {
 			const open = openComposers.get(key);
@@ -295,53 +301,61 @@ function ComposerImpl({
 		try {
 			const r = await p;
 			if (shown && (r.drift || r.reconfirm)) restore();
-			if (active.current !== draft || pending.current !== attempt) return;
+			if (active.current !== draft) return;
 			if (r.drift || r.reconfirm) {
-				setDry(r);
-				setDrift(true);
-				return setPhase("confirm");
+				step({ type: "ask", op, dry: r });
+				return;
 			}
-			setPhase("idle");
-			setDry(null);
-			setDrift(false);
+			if (!step({ type: "end", op, note: null })) return;
 			if (r.localQueued) return;
 			setLast({ id: r.messageId!, req, total: r.total });
 			onSent?.(r, req);
 		} catch (err) {
 			if (err instanceof ProveCancelled && shown) return restore();
-			if (active.current !== draft || pending.current !== attempt) return;
-			setPhase("idle");
-			if (err instanceof ProveCancelled || shown) return;
-			setError(apiErrorText(err, "send the message"));
-			setFailed(req);
+			if (active.current !== draft) return;
+			step({
+				type: "end",
+				op,
+				note:
+					err instanceof ProveCancelled
+						? null
+						: {
+								kind: "error",
+								text: apiErrorText(err, "send the message"),
+								retry: req,
+							},
+			});
 		}
 	};
 
 	const commandAgent = composerCommandAgent(target, viaParent);
 	const runSlash = async (line: string, fromDraft: boolean) => {
-		if (!commandAgent || phase !== "idle") return;
-		setError(null);
-		setFailed(null);
-		setRan(null);
+		if (!commandAgent || flowNow.current.kind !== "idle") return;
 		const { revision } = draft.checkpoint();
-		// The receipt of a message sent before must not end this command.
-		pending.current = { body: "", revision };
-		setPhase("sending");
+		step({ type: "send" });
+		const { op } = flowNow.current;
+		const command = line.split(" ")[0]!;
+		const end = (note: SendNote | null) => {
+			if (active.current === draft) step({ type: "end", op, note });
+		};
 		try {
 			const r = await api.runCommand(commandAgent.id, line);
-			if (r.result === "ok" && fromDraft) accept(revision);
-			if (active.current !== draft) return;
-			setPhase("idle");
-			if (r.result === "ok")
-				return setRan({ command: line.split(" ")[0]!, detail: r.detail });
-			setError(
-				`${line.split(" ")[0]} didn't run. ${r.detail ?? "The agent did not accept it."}`,
+			const ok = r.result === "ok";
+			if (ok && fromDraft) accept(revision);
+			end(
+				ok
+					? { kind: "ran", command, detail: r.detail }
+					: {
+							kind: "error",
+							text: `${command} didn't run. ${r.detail ?? "The agent did not accept it."}`,
+						},
 			);
 		} catch (err) {
-			if (active.current !== draft) return;
-			setPhase("idle");
-			if (!(err instanceof ProveCancelled))
-				setError(apiErrorText(err, `run ${line.split(" ")[0]}`));
+			end(
+				err instanceof ProveCancelled
+					? null
+					: { kind: "error", text: apiErrorText(err, `run ${command}`) },
+			);
 		}
 	};
 
@@ -374,7 +388,7 @@ function ComposerImpl({
 		if (
 			(!text.trim() && !draft.ready().length) ||
 			draft.blocked() ||
-			phase !== "idle" ||
+			flowNow.current.kind !== "idle" ||
 			!ta.current
 		)
 			return;
@@ -384,10 +398,6 @@ function ComposerImpl({
 				? commandLine(text)
 				: null;
 		if (line && commandAgent) return runSlash(line, true);
-		setRan(null);
-		// Retry of the message before must not run beside this one.
-		setError(null);
-		setFailed(null);
 		const files = draft.ready();
 		if (
 			viaParent &&
@@ -395,10 +405,13 @@ function ComposerImpl({
 			(target.kind !== "ids" ||
 				!target.forwardAttachmentParent ||
 				files.some((file) => !file.forwardRef))
-		)
-			return setError(
-				"Remove the attachments or wait for forwarding to become available.",
-			);
+		) {
+			step({
+				type: "refuse",
+				text: "Remove the attachments or wait for forwarding to become available.",
+			});
+			return;
+		}
 		pending.current = {
 			body: viaParent ? text.trim() : draft.body(text),
 			...(viaParent
@@ -417,29 +430,22 @@ function ComposerImpl({
 			(target.kind === "ids" && target.ids.length === 1)
 		)
 			return doSend();
-		setPhase("checking");
+		step({ type: "check" });
+		const { op } = flowNow.current;
+		const fail = (text: string) =>
+			void step({ type: "end", op, note: { kind: "error", text } });
 		await preflightSend({
 			req: base(),
 			everyone,
-			isCurrent: () => active.current === draft,
-			onEmpty: () => {
-				setError("No agents match.");
-				setPhase("idle");
-			},
+			isCurrent: () => active.current === draft && flowNow.current.op === op,
+			onEmpty: () => fail("No agents match."),
 			onDirect: (r) => doSend(r.resolveToken),
-			onConfirm: (r) => {
-				setDry(r);
-				setDrift(false);
-				setPhase("confirm");
-			},
-			onError: (msg) => {
-				setError(msg);
-				setPhase("idle");
-			},
+			onConfirm: (dry) => void step({ type: "ask", op, dry }),
+			onError: fail,
 		});
 	};
 
-	const pendingSubmit = phase === "checking" || phase === "sending";
+	const pendingSubmit = flow.kind === "checking" || flow.kind === "sending";
 	const slot: ComposerSlotProps = {
 		viaParent,
 		runCommand: (line) => void runSlash(line, false),
@@ -488,7 +494,11 @@ function ComposerImpl({
 				blocked ?? (compact ? sendLabel : withKeys(sendLabel, ["mod", "enter"]))
 			}
 			disabled={
-				!((hasText || draft.ready().length > 0) && !blocked && phase === "idle")
+				!(
+					(hasText || draft.ready().length > 0) &&
+					!blocked &&
+					flow.kind === "idle"
+				)
 			}
 		>
 			{!pendingSubmit ? (
@@ -605,39 +615,38 @@ function ComposerImpl({
 					</PromptInputFooter>
 				</PromptInput>
 			)}
-			{phase === "checking" && (
+			{flow.kind === "checking" && (
 				<p className="muted small" role="status">
 					Checking recipients…
 				</p>
 			)}
-			{ran && !error && (
+			{note?.kind === "ran" && (
 				<p
 					className="whitespace-pre-wrap [overflow-wrap:anywhere] overflow-x-hidden overflow-y-auto max-h-[20dvh] mt-1 mb-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)]"
 					role="status"
 				>
-					{ran.detail || (
+					{note.detail || (
 						<>
-							Ran <code>{ran.command}</code> in{" "}
+							Ran <code>{note.command}</code> in{" "}
 							{target.kind === "agent" ? target.agent.name : "the agent"}'s
 							session
 						</>
 					)}
 				</p>
 			)}
-			<SendError
-				error={error}
-				onRetry={failed ? () => void doSend(undefined, failed) : undefined}
-			/>
-			{phase === "confirm" && (
+			{note?.kind === "error" && (
+				<SendError
+					error={note.text}
+					onRetry={note.retry && (() => void doSend(undefined, note.retry))}
+				/>
+			)}
+			{flow.kind === "confirm" && (
 				<SendConfirm
-					dry={dry}
-					drift={drift}
+					dry={flow.dry}
+					drift={flow.drift}
 					everyone={everyone}
-					onCancel={() => {
-						setPhase("idle");
-						setDry(null);
-					}}
-					onConfirm={() => doSend(dry?.resolveToken)}
+					onCancel={() => step({ type: "cancel" })}
+					onConfirm={() => doSend(flow.dry.resolveToken)}
 				/>
 			)}
 			{inlineReceipts && last && (
