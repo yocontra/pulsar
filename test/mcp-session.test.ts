@@ -145,3 +145,35 @@ test("parallel calls after a session switch wait for the new identity", async ()
 		Object.assign(ident, saved);
 	}
 });
+
+test("a daemon that drops each hello gets one retry at a time", async () => {
+	const s = new Session(
+		registration({ harness: "claude", sessionId: "drop", role: "mcp" }),
+		() => {},
+	);
+	let connected = false;
+	let hellos = 0;
+	const { closeHandlers } = s.client as unknown as {
+		closeHandlers: Set<() => void>;
+	};
+	Object.defineProperty(s.client, "connected", { get: () => connected });
+	s.client.connect = async () => {
+		connected = true;
+		return s.client;
+	};
+	const drop = () => {
+		connected = false;
+		for (const h of closeHandlers) h();
+	};
+	s.client.call = (async () => {
+		hellos++;
+		await Bun.sleep(1);
+		drop();
+		throw new Error("daemon connection closed");
+	}) as typeof s.client.call;
+	await expect(s.ensure()).rejects.toThrow("closed");
+	await Bun.sleep(1500);
+	s.close();
+	// The first call, then retries after 250 ms and 500 ms more.
+	expect(hellos).toBe(3);
+});

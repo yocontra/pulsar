@@ -27,38 +27,50 @@ import { acpCommandEntries, acpReportedModel } from "./acp-controls.ts";
 import { type AcpMediaRef, AcpMediaWriter } from "./acp-media.ts";
 import { AcpPlans, isPlanUpdate } from "./acp-plan.ts";
 import { AcpCompactions, conversationTitle } from "./acp-session-info.ts";
+import { nextStop, type StopEvent, type StopState } from "./acp-stop-state.ts";
 import { AcpToolResults, acpToolMedia } from "./acp-tool-results.ts";
 import { acpTranscriptPath } from "./acp-transcript.ts";
 import { vibeSpawnId } from "./acp-vibe-children.ts";
 
+const STOP_WAIT_MS = 1500;
+
 export class AcpTurnStop {
-	private request?: Promise<InterruptResult>;
-	private resolve?: (result: InterruptResult) => void;
+	private state: StopState = { at: "idle" };
+	private resolve!: (result: InterruptResult) => void;
+	private reject!: (error: unknown) => void;
+	private readonly answer = new Promise<InterruptResult>((resolve, reject) => {
+		this.resolve = resolve;
+		this.reject = reject;
+	});
+	private timer?: ReturnType<typeof setTimeout>;
 
 	send(cancel: () => Promise<void>): Promise<InterruptResult> {
-		this.request ??= new Promise<InterruptResult>((resolve, reject) => {
-			const timer = setTimeout(() => resolve("pending"), 1500);
-			timer.unref();
-			this.resolve = (result) => {
-				clearTimeout(timer);
-				resolve(result);
-			};
-			void cancel().catch((err) => {
-				clearTimeout(timer);
-				reject(err);
-			});
-		});
-		return this.request;
+		if (this.step({ type: "send" })) {
+			this.timer = setTimeout(
+				() => this.step({ type: "timeout" }),
+				STOP_WAIT_MS,
+			);
+			this.timer.unref();
+			void cancel().catch((err) => this.step({ type: "rejected" }, err));
+		}
+		return this.answer;
 	}
 
 	ended(reason?: unknown) {
-		this.resolve?.(
-			reason === "cancelled"
-				? "interrupted"
-				: typeof reason === "string" && reason
-					? "not-running"
-					: "pending",
-		);
+		this.step({
+			type: "ended",
+			reason: typeof reason === "string" ? reason : "",
+		});
+	}
+
+	private step(event: StopEvent, error?: unknown) {
+		const next = nextStop(this.state, event);
+		if (!next) return false;
+		this.state = next;
+		if (next.at === "answered") this.resolve(next.result);
+		else if (next.at === "failed") this.reject(error);
+		if (next.at !== "sent") clearTimeout(this.timer);
+		return true;
 	}
 }
 

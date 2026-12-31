@@ -24,6 +24,11 @@ import {
 	kimiKapVisibleCommand,
 	kimiKapVisibleText,
 } from "./kimi-kap-visible.ts";
+import {
+	nextPromptReceipt,
+	type PromptReceipt,
+	type PromptReceiptEvent,
+} from "./kimi-receipt-state.ts";
 
 function kimiKapImages(attachments: unknown): ContentBlock[] {
 	if (!Array.isArray(attachments)) return [];
@@ -58,6 +63,14 @@ type Receipt = {
 
 	agent: string;
 };
+
+/** Whether a prompt for `expected` landed in it, or in its direct continuation. */
+const inExpectedTurn = (expected: string, turn: KapTurn, prior?: KapTurn) =>
+	expected === turn.turn_id ||
+	(prior?.turn_id === expected &&
+		prior.continuation === "turn" &&
+		turn.ordinal === prior.ordinal + 1);
+
 type KapTransport = Pick<KimiKapClient, "request" | "closed">;
 type State = {
 	previous: Map<string, string>;
@@ -378,43 +391,40 @@ export class KimiKapAgent {
 		});
 		if (this.stopped) throw new Error("Kimi owner closed");
 		return new Promise<KapTurn>((resolve, reject) => {
-			let seen = false;
+			let state: PromptReceipt = { at: "submitted", steer: !!expectedTurn };
+			/** Returns the new state, or null when nothing changed. */
+			const step = (event: PromptReceiptEvent) => {
+				const next = nextPromptReceipt(state, event);
+				if (!next) return null;
+				state = next;
+				clearTimeout(timeout);
+				if (next.at !== "placed") this.receipts.delete(id);
+				return next.at;
+			};
 			const timeout = setTimeout(() => {
-				this.receipts.delete(id);
-				reject(new Error("Kimi did not confirm prompt placement"));
+				if (step({ type: "expired" }))
+					reject(new Error("Kimi did not confirm prompt placement"));
 			}, 30000);
 			timeout.unref();
 			this.receipts.set(id, {
 				agent,
 
 				fail: (error) => {
-					clearTimeout(timeout);
-					reject(error);
+					if (step({ type: "failed" })) reject(error);
 				},
 				done: (turn, prior, terminal) => {
-					if (!seen) {
-						clearTimeout(timeout);
-						if (
-							expectedTurn &&
-							expectedTurn !== turn.turn_id &&
-							!(
-								prior?.turn_id === expectedTurn &&
-								prior.continuation === "turn" &&
-								turn.ordinal === prior.ordinal + 1
-							)
-						) {
-							this.receipts.delete(id);
-							reject(
-								new Error("Kimi did not confirm delivery in the same turn"),
-							);
-							return;
-						}
-						seen = true;
-						confirmed?.();
-					}
-					if (expectedTurn || terminal) {
-						this.receipts.delete(id);
-						resolve(terminal ?? turn);
+					const first = state.at === "submitted";
+					const at = step({
+						type: "seen",
+						sameTurn:
+							!expectedTurn || inExpectedTurn(expectedTurn, turn, prior),
+						ended: !!terminal,
+					});
+					if (at === "misplaced")
+						reject(new Error("Kimi did not confirm delivery in the same turn"));
+					else if (at) {
+						if (first) confirmed?.();
+						if (at === "completed") resolve(terminal ?? turn);
 					}
 				},
 			});

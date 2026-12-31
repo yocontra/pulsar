@@ -225,6 +225,15 @@ describe("Codex prompts answered from the app", () => {
 		]).toEqual([key, true, [{ id: idR, result: { decision: "accept" } }]]);
 	});
 
+	test("a watch closed while it connects stays closed", async () => {
+		const f = await fake(),
+			w = watchOn(f);
+		f.loaded.add(T1);
+		const synced = w.sync([T1]);
+		w.close();
+		expect([await synced, w.connected]).toEqual([false, false]);
+	});
+
 	test("unresumable starvation guard, unsubscribe left threads & missing socket", async () => {
 		const f = await fake(),
 			waiting = Array.from({ length: 8 }, (_, i) => `unready-${i}`),

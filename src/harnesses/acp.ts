@@ -116,6 +116,14 @@ import {
 	acpTranscriptPath,
 	acpUsagePath,
 } from "./acp-transcript.ts";
+import {
+	canSteerTurn,
+	canStopTurn,
+	isDetached,
+	nextTurn,
+	queueAction,
+	type TurnEvent,
+} from "./acp-turn-state.ts";
 import { acpTurnUsage, supportsAcpTurnUsage } from "./acp-turn-usage.ts";
 import { AcpUsageWriter, loadAcpUsage } from "./acp-usage.ts";
 import { applyVibeChild } from "./acp-vibe-children.ts";
@@ -334,7 +342,6 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 	private readonly childInteractions = new Map<string, Turn>();
 	detachedActivity?: "usage-settled" | "quiet";
 	private detachedTimeout?: ReturnType<typeof setTimeout>;
-	private detachedSettled = false;
 	private draining?: Promise<void>;
 	private steering?: Promise<void>;
 	kiroSteering?: KiroSteering;
@@ -385,7 +392,8 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 		if (kap) {
 			this.detachedActivity = "quiet";
 			kap.onRootIdle = () => {
-				if (this.turn && !this.turn.prompt) this.settleDetached(this.turn);
+				if (this.turn && isDetached(this.turn.phase))
+					this.settleDetached(this.turn);
 			};
 		}
 		if (kiloEvents) {
@@ -478,8 +486,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 				if (
 					!a ||
 					a.turn !== t ||
-					!t.providerPromptInFlight ||
-					t.cancelled ||
+					!canSteerTurn(t.phase, t.cancelled) ||
 					this.stopping
 				)
 					return { items: [] };
@@ -1058,29 +1065,49 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 		this.drainQueue();
 	}
 
+	/** The only writer of the turn and its phase. */
+	private stepTurn(turn: Turn, event: TurnEvent): boolean {
+		if (this.turn && this.turn !== turn) return false;
+		const next = nextTurn(this.turn?.phase ?? "idle", event);
+		if (!next) return false;
+		if (next === "idle") this.turn = undefined;
+		else {
+			turn.phase = next;
+			this.turn = turn;
+		}
+		return true;
+	}
+
+	private queueAction() {
+		return queueAction({
+			ready: this.ready,
+			stopping: this.stopping,
+			switchingConfig: this.switchingConfig,
+			steering: !!this.steering,
+			phase: this.turn?.phase ?? "idle",
+			cancelled: !!this.turn?.cancelled,
+		});
+	}
+
 	drainQueue() {
-		if (
-			!this.ready ||
-			this.stopping ||
-			(this.turn && !this.turn.prompt) ||
-			this.switchingConfig ||
-			this.steering ||
-			!this.queue.length
-		)
-			return;
-		const turn = this.turn;
+		if (!this.queue.length) return;
+		const action = this.queueAction();
+		if (action === "steer") this.steerQueue(this.turn!);
+		else if (action === "start")
+			this.draining ??= this.drain().finally(() => {
+				this.draining = undefined;
+				this.drainQueue();
+			});
+	}
+
+	private steerQueue(turn: Turn) {
 		const canSteer =
 			this.steeringProtocol ||
 			this.antigravityPromptSteering ||
 			this.piSteering?.canSubmit ||
 			(this.diracSteering && !this.diracInput) ||
 			this.qwenSteering;
-		if (
-			turn?.providerPromptInFlight &&
-			!turn.cancelled &&
-			canSteer &&
-			(this.steeringProtocol !== "goose" || turn.gooseRunId)
-		) {
+		if (canSteer && (this.steeringProtocol !== "goose" || turn.gooseRunId)) {
 			const idx = this.queue.findIndex(
 				(p) =>
 					p.urgent &&
@@ -1109,13 +1136,8 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 						if (!this.turn && !this.queue.length) this.setStatus(false);
 						this.drainQueue();
 					});
-				return;
 			}
 		}
-		this.draining ??= this.drain().finally(() => {
-			this.draining = undefined;
-			this.drainQueue();
-		});
 	}
 
 	private async drain() {
@@ -1123,12 +1145,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 		if (!conn || !sid) return;
 		// While a turn settles, late output or a settings switch can start.
 		// Both call drainQueue() when they end.
-		while (
-			!this.stopping &&
-			!this.steering &&
-			!this.turn &&
-			!this.switchingConfig
-		) {
+		while (this.queueAction() === "start") {
 			const prompt = this.queue.shift();
 			if (!prompt) return;
 			const confirmLaunch = this.firstPrompt && !!this.options.settings;
@@ -1154,13 +1171,14 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 				printed: false,
 				permissions: new Map(),
 			};
-			this.turn = turn;
+			this.stepTurn(turn, "start");
 			this.setStatus(true);
 			try {
 				const content = await this.preparePrompt(prompt);
+				this.flushBlock(turn);
 				if (!prompt.messageId) this.recordTurnPrompt(turn);
 				this.vibeUsage?.begin();
-				turn.providerPromptInFlight = true;
+				this.stepTurn(turn, "sent");
 				const response = conn.agent.request("session/prompt", {
 					sessionId: sid,
 					prompt: content,
@@ -1198,14 +1216,15 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 						text: "Turn stopped",
 					});
 			} catch (err) {
-				if (turn.providerPromptInFlight) this.vibeUsage?.finish(null);
+				const sent = turn.phase === "running";
+				if (sent) this.vibeUsage?.finish(null);
 				this.writeBlock(turn);
 				const detail = String(err).slice(0, MAX_TEXT);
 				console.error(detail);
 				this.record({ role: "system", kind: "system", text: detail });
 				if (
 					prompt.messageId &&
-					turn.providerPromptInFlight &&
+					sent &&
 					!turn.delivered &&
 					!refusedPrompt(err, sid)
 				)
@@ -1225,7 +1244,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 	}
 
 	private async settleTurn(turn: Turn, prompt: AcpSteerPrompt) {
-		turn.providerPromptInFlight = false;
+		this.stepTurn(turn, "answered");
 		turn.stop?.ended();
 		const retained = this.diracInput;
 		if (retained?.turn === turn) {
@@ -1245,15 +1264,15 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 		if (this.antigravityPromptSteering && this.steering) {
 			// The steered prompt still runs. A new Stop must reach it.
 			turn.stop = new AcpTurnStop();
-			turn.steeredPromptInFlight = true;
+			this.stepTurn(turn, "steer-started");
 			await this.steering;
-			turn.steeredPromptInFlight = false;
+			this.stepTurn(turn, "steer-ended");
 			turn.stop.ended();
 			this.writeBlock(turn);
 		}
 		for (const c of turn.permissions.values()) c();
 		if (prompt.messageId) this.received.delete(prompt.messageId);
-		this.turn = undefined;
+		this.stepTurn(turn, "finished");
 		if (turn.printed) this.print("\n");
 		if ((!this.queue.length && !this.steering) || this.stopping)
 			this.setStatus(false);
@@ -1292,14 +1311,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 			);
 		}
 		const { turn, sessionId: sid } = this;
-		if (
-			!turn ||
-			!sid ||
-			(turn.prompt &&
-				!turn.providerPromptInFlight &&
-				!turn.steeredPromptInFlight)
-		)
-			return "not-running";
+		if (!turn || !sid || !canStopTurn(turn.phase)) return "not-running";
 		turn.stop ??= new AcpTurnStop();
 		return turn.stop.send(async () => {
 			turn.cancelled = true;
@@ -1560,10 +1572,10 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 					this.childInteractions.get(turn.childSessionId) === turn
 				)
 					this.childInteractions.delete(turn.childSessionId);
-			} else if (!turn.prompt && this.detachedSettled && !turn.permissions.size)
+			} else if (turn.phase === "detached-ended" && !turn.permissions.size)
 				setImmediate(
 					() =>
-						this.detachedSettled &&
+						turn.phase === "detached-ended" &&
 						!turn.permissions.size &&
 						this.finishDetached(turn),
 				);
@@ -1738,13 +1750,13 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 		} else if (t === "usage_update") {
 			this.usageWriter?.add(update);
 			this.vibeUsage?.observe(update._meta);
-			if (this.turn && !this.turn.prompt) {
+			if (this.turn && isDetached(this.turn.phase)) {
 				if (this.detachedActivity === "usage-settled")
 					this.settleDetached(this.turn);
 				else this.refreshDetached(this.turn);
 			}
 		} else if (this.turn) {
-			if (!this.turn.prompt) this.refreshDetached(this.turn);
+			if (isDetached(this.turn.phase)) this.refreshDetached(this.turn);
 			this.update(this.turn, update);
 		} else if (this.detachedActivity) {
 			if (
@@ -1826,22 +1838,21 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 			printed: false,
 			permissions: new Map(),
 		};
-		this.turn = turn;
+		this.stepTurn(turn, "output");
 		this.setStatus(true);
 		this.refreshDetached(turn);
 		return turn;
 	}
 
 	private refreshDetached(turn: Turn) {
-		this.detachedSettled = false;
+		this.stepTurn(turn, "output");
 		clearTimeout(this.detachedTimeout);
 		this.detachedTimeout = setTimeout(() => this.settleDetached(turn), 30_000);
 		this.detachedTimeout.unref();
 	}
 
 	private settleDetached(turn: Turn) {
-		if (turn !== this.turn) return;
-		this.detachedSettled = true;
+		if (!this.stepTurn(turn, "quiet")) return;
 		if (!turn.permissions.size) this.finishDetached(turn);
 	}
 
@@ -1851,7 +1862,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 		clearTimeout(this.detachedTimeout);
 		this.writeBlock(turn);
 		if (turn.printed) this.print("\n");
-		this.turn = undefined;
+		this.stepTurn(turn, "finished");
 		void this.flushNativeToolMedia();
 		this.setStatus(false);
 		this.drainQueue();
@@ -2086,7 +2097,8 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 	}
 
 	private confirmDelivery(turn: Turn) {
-		if (turn.delivered) return;
+		// Output that comes before the prompt is sent belongs to an earlier turn.
+		if (turn.delivered || turn.phase === "preparing") return;
 		turn.delivered = true;
 		if (turn.prompt?.messageId) {
 			this.recordTurnPrompt(turn);
@@ -2095,7 +2107,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 	}
 
 	recordSteeredPrompt(owner: AcpSteerTurn, prompt: AcpSteerPrompt) {
-		if (this.turn === owner && owner.providerPromptInFlight) {
+		if (this.turn === owner && owner.phase === "running") {
 			this.confirmDelivery(owner as Turn);
 			this.flushBlock(owner as Turn);
 		}
@@ -2356,7 +2368,7 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 		if (this.turn) {
 			this.turn.cancelled = true;
 			for (const c of this.turn.permissions.values()) c();
-			if (!this.turn.prompt) this.writeBlock(this.turn);
+			if (isDetached(this.turn.phase)) this.writeBlock(this.turn);
 		}
 		const conn = this.connection;
 		if (

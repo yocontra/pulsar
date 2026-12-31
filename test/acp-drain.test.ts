@@ -68,3 +68,38 @@ test("the next prompt waits for a mode switch", () =>
 		await change;
 		await until(() => sent.length === 2);
 	}));
+
+test("late output does not confirm a prompt that was not sent yet", () =>
+	withTempDir("acp-drain-", async (dir) => {
+		const { bridge } = settling(dir);
+		const prepared = Promise.withResolvers<object[]>();
+		const receipts: unknown[][] = [];
+		const inside = bridge as unknown as {
+			sessionUpdate(update: object): void;
+		};
+		const events: unknown[] = [];
+		Object.assign(bridge, {
+			preparePrompt: () => prepared.promise,
+			receipt: (...args: unknown[]) => receipts.push(args.slice(0, 2)),
+			record: (event: { role: string; text: string }) =>
+				events.push([event.role, event.text]),
+			flushNativeToolMedia: async () => {},
+			connection: {
+				agent: {
+					request: async () => {
+						throw Object.assign(new Error("refused"), { code: -32602 });
+					},
+				},
+			},
+		});
+		bridge.enqueue({ text: "one", messageId: "m1" });
+		inside.sessionUpdate({
+			sessionUpdate: "agent_message_chunk",
+			content: { type: "text", text: "late" },
+		});
+		prepared.resolve([]);
+		await until(() => receipts.length > 0);
+		expect(receipts).toEqual([["m1", false]]);
+		expect(events[0]).toEqual(["assistant", "late"]);
+		expect(events).not.toContainEqual(["user", "one"]);
+	}));

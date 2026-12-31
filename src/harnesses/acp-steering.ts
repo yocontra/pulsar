@@ -10,6 +10,7 @@ import type { AcpTurnStop } from "./acp-children.ts";
 import { diracTaskJournal, diracWhisperReceipt } from "./acp-dirac-steering.ts";
 import type { PiAcpSteering } from "./acp-pi-steering.ts";
 import { QwenSteeringInput } from "./acp-qwen-steering.ts";
+import { canSteerTurn, type TurnPhase } from "./acp-turn-state.ts";
 import {
 	VIBE_STEER_CAPABILITY,
 	VIBE_STEER_METHOD,
@@ -31,9 +32,8 @@ export interface AcpSteerPrompt {
 export interface AcpSteerTurn {
 	prompt?: AcpSteerPrompt;
 	promptRecorded?: true;
-	providerPromptInFlight?: boolean;
-	/** The first prompt ended, but the prompt that steered it still runs. */
-	steeredPromptInFlight?: boolean;
+	/** Absent for a child interaction and for replayed history. */
+	phase?: TurnPhase;
 	stop?: AcpTurnStop;
 	gooseRunId?: string;
 	cancelled: boolean;
@@ -180,8 +180,35 @@ export function gooseRunRejected(error: unknown, run: string) {
 const turnActive = (host: AcpSteerHost, turn: AcpSteerTurn) =>
 	!host.stopping &&
 	host.turn === turn &&
-	!turn.cancelled &&
-	Boolean(turn.providerPromptInFlight);
+	canSteerTurn(turn.phase, turn.cancelled);
+
+/** How one attempt to steer a queued message ended. */
+export type SteerOutcome =
+	/** It is in the queue again, as a normal prompt. */
+	| "requeued"
+	/** The provider holds it. A later provider event decides about it. */
+	| "pending"
+	| "injected"
+	/** It was submitted, but the provider did not confirm it. */
+	| "uncertain"
+	/** It was never submitted. */
+	| "failed"
+	/** The daemon did not let this session send it. */
+	| "withdrawn";
+
+/** Whether the session still owns the message after the attempt. */
+export function keepsMessage(outcome: SteerOutcome): boolean {
+	switch (outcome) {
+		case "requeued":
+		case "pending":
+			return true;
+		case "injected":
+		case "uncertain":
+		case "failed":
+		case "withdrawn":
+			return false;
+	}
+}
 
 async function runSteerAttempt(
 	host: AcpSteerHost,
@@ -195,9 +222,11 @@ async function runSteerAttempt(
 			messageId: string;
 			connection: ClientConnection;
 			sessionId: string;
+			/** Puts the message back. Returns false while the session closes. */
 			requeue: () => boolean;
-			failStopping: () => void;
-		}) => Promise<boolean | undefined>;
+			/** Puts the message back, or fails it while the session closes. */
+			giveBack: () => "requeued" | "failed";
+		}) => Promise<SteerOutcome>;
 	},
 ) {
 	const prompt = host.queue[index];
@@ -208,36 +237,34 @@ async function runSteerAttempt(
 		return;
 	const { messageId } = prompt;
 	host.queue.splice(index, 1);
-	let keepReceived = false;
 	const requeue = () => {
 		if (host.stopping) return false;
 		prompt.urgent = undefined;
 		if (opts.clearImagesOnRequeue) delete prompt.verifiedImages;
 		host.queue.splice(index, 0, prompt);
-		keepReceived = true;
 		return true;
 	};
-	const failStopping = () => {
+	const giveBack = () => {
+		if (requeue()) return "requeued";
 		host.receipt(
 			messageId,
 			false,
 			opts.stoppingFailReason ?? "Session closed before submission",
 		);
+		return "failed";
 	};
+	let outcome: SteerOutcome = "failed";
 	try {
-		if (
-			(await opts.run({
-				prompt,
-				messageId,
-				connection: host.connection!,
-				sessionId: host.sessionId!,
-				requeue,
-				failStopping,
-			})) === true
-		)
-			keepReceived = true;
+		outcome = await opts.run({
+			prompt,
+			messageId,
+			connection: host.connection!,
+			sessionId: host.sessionId!,
+			requeue,
+			giveBack,
+		});
 	} finally {
-		if (!keepReceived) host.received.delete(messageId);
+		if (!keepsMessage(outcome)) host.received.delete(messageId);
 	}
 }
 
@@ -248,36 +275,23 @@ export async function steerDirac(
 ) {
 	await runSteerAttempt(host, index, {
 		stoppingFailReason: "Session closed before whisper submission",
-		run: async ({
-			prompt,
-			messageId,
-			connection,
-			sessionId,
-			requeue,
-			failStopping,
-		}) => {
+		run: async ({ prompt, messageId, connection, sessionId, giveBack }) => {
 			const journal = await diracTaskJournal(sessionId, host.options.cwd, {
 				...process.env,
 				...host.options.env,
 			});
-			if (!journal || !turnActive(host, turn)) {
-				if (host.stopping) failStopping();
-				else requeue();
-				return;
-			}
+			if (!journal || !turnActive(host, turn)) return giveBack();
 			try {
 				const res = await host.daemon.call<{ ok: boolean }>(
 					"acp.steer",
 					{ messageId, phase: "reserve" },
 					4000,
 				);
-				if (!res.ok) return;
+				if (!res.ok) return "withdrawn";
 			} catch {
-				requeue();
-				return;
+				return giveBack();
 			}
-			if (host.stopping) return void failStopping();
-			if (!turnActive(host, turn)) return void requeue();
+			if (!turnActive(host, turn)) return giveBack();
 			host.diracInput = { turn, prompt, sent: new Map(), journal, checks: 0 };
 			try {
 				await connection.agent.notify("dev.dirac/whisper", {
@@ -286,8 +300,9 @@ export async function steerDirac(
 				});
 			} catch {
 				finishDiracWhisper(host, "uncertain");
+				return "uncertain";
 			}
-			return true;
+			return "pending";
 		},
 	});
 }
@@ -396,22 +411,26 @@ export async function steerQwen(
 				host.qwenSteering = false;
 				host.refreshCapabilities();
 			}
-			if (result === "unclaimed" && requeue()) return true;
-			if (result === "unconfirmed")
-				host.unconfirmedHandoff(
-					messageId,
-					"Qwen did not confirm in-turn delivery",
-				);
-			else
-				host.receipt(
-					messageId,
-					result === "recorded",
-					result === "unclaimed"
-						? "Session closed before submission"
-						: undefined,
-					true,
-				);
-			return false;
+			switch (result) {
+				case "recorded":
+					host.receipt(messageId, true, undefined, true);
+					return "injected";
+				case "unconfirmed":
+					host.unconfirmedHandoff(
+						messageId,
+						"Qwen did not confirm in-turn delivery",
+					);
+					return "uncertain";
+				case "unclaimed":
+					if (requeue()) return "requeued";
+					host.receipt(
+						messageId,
+						false,
+						"Session closed before submission",
+						true,
+					);
+					return "failed";
+			}
 		},
 	});
 }
@@ -425,23 +444,18 @@ export async function steerPi(
 	await runSteerAttempt(host, index, {
 		requireConnection: false,
 		stoppingFailReason: "ACP session closed before delivery",
-		run: async ({ prompt, messageId, requeue, failStopping }) => {
-			const fallback = () => (host.stopping ? failStopping() : requeue());
+		run: async ({ prompt, messageId, giveBack }) => {
 			try {
 				const reserved = await host.daemon.call<{ ok: boolean }>(
 					"acp.pi.steer",
 					{ messageId, phase: "reserve" },
 					4000,
 				);
-				if (!reserved.ok) return false;
-				if (!turnActive(host, turn) || !piHost.canSubmit) {
-					fallback();
-					return !host.stopping;
-				}
+				if (!reserved.ok) return "withdrawn";
 			} catch {
-				fallback();
-				return !host.stopping;
+				return giveBack();
 			}
+			if (!turnActive(host, turn) || !piHost.canSubmit) return giveBack();
 			const finish = (phase: "injected" | "later" | "uncertain") => {
 				if (phase !== "uncertain") host.recordSteeredPrompt(turn, prompt);
 				host.received.delete(messageId);
@@ -456,7 +470,7 @@ export async function steerPi(
 					if (outcome !== "idle")
 						finish(outcome === "injected" ? "later" : "uncertain");
 					else if (host.stopping) {
-						failStopping();
+						giveBack();
 						host.received.delete(messageId);
 					} else {
 						// Pi refused it before submission, so it is still ours to send.
@@ -466,13 +480,10 @@ export async function steerPi(
 					host.drainQueue();
 				},
 			);
-			if (result === "idle") {
-				fallback();
-				return !host.stopping;
-			}
-			if (result === "retained") return true;
+			if (result === "idle") return giveBack();
+			if (result === "retained") return "pending";
 			finish(result);
-			return false;
+			return result;
 		},
 	});
 }
@@ -484,17 +495,24 @@ export async function steerProtocol(
 ) {
 	await runSteerAttempt(host, index, {
 		clearImagesOnRequeue: true,
-		run: async ({ prompt, messageId, connection, sessionId, requeue }) => {
+		run: async ({
+			prompt,
+			messageId,
+			connection,
+			sessionId,
+			requeue,
+			giveBack,
+		}) => {
 			const protocol = host.steeringProtocol;
 			const run = protocol === "goose" ? turn.gooseRunId : undefined;
 			let submitted = false;
 			try {
 				const content = await host.preparePrompt(prompt);
 				if (host.stopping) throw new Error("ACP session is closing");
-				if (!turnActive(host, turn)) return requeue();
+				if (!turnActive(host, turn)) return giveBack();
 				if (protocol === "kiro" && host.kiroSteering) {
 					if (content.length !== 1 || content[0]?.type !== "text")
-						return requeue();
+						return giveBack();
 					submitted = true;
 					const result = await connection.agent.request<{
 						queued?: boolean;
@@ -507,7 +525,7 @@ export async function steerProtocol(
 							stopWaitingOnCancel: true,
 						},
 					);
-					if (result.queued === false && requeue()) return true;
+					if (result.queued === false && requeue()) return "requeued";
 					if (
 						result.queued &&
 						typeof result.messageId === "string" &&
@@ -515,12 +533,13 @@ export async function steerProtocol(
 					) {
 						host.recordSteeredPrompt(turn, prompt);
 						host.receipt(messageId, true, undefined, true);
-					} else
-						host.unconfirmedHandoff(
-							messageId,
-							"Kiro did not confirm in-turn delivery",
-						);
-					return false;
+						return "injected";
+					}
+					host.unconfirmedHandoff(
+						messageId,
+						"Kiro did not confirm in-turn delivery",
+					);
+					return "uncertain";
 				}
 				const inputId = protocol === "vibe" ? randomUUID() : undefined;
 				const refuseUsageSteer = inputId
@@ -560,7 +579,9 @@ export async function steerProtocol(
 				if (ok) {
 					host.recordSteeredPrompt(turn, prompt);
 					host.receipt(messageId, true, undefined, true);
-				} else if (
+					return "injected";
+				}
+				if (
 					!run &&
 					result?.outcome === "promptRequired" &&
 					(result.reason === "noRunningTurn" ||
@@ -568,13 +589,13 @@ export async function steerProtocol(
 					requeue()
 				) {
 					refuseUsageSteer?.();
-					return true;
-				} else {
-					host.unconfirmedHandoff(
-						messageId,
-						"ACP did not confirm in-turn delivery",
-					);
+					return "requeued";
 				}
+				host.unconfirmedHandoff(
+					messageId,
+					"ACP did not confirm in-turn delivery",
+				);
+				return "uncertain";
 			} catch (error) {
 				if (
 					protocol === "kiro" &&
@@ -582,17 +603,18 @@ export async function steerProtocol(
 					(error as { code?: number })?.code === -32601 &&
 					requeue()
 				)
-					return true;
-				if (run && gooseRunRejected(error, run) && requeue()) return true;
-				if (submitted)
+					return "requeued";
+				if (run && gooseRunRejected(error, run) && requeue()) return "requeued";
+				if (submitted) {
 					host.unconfirmedHandoff(
 						messageId,
 						"ACP did not confirm in-turn delivery",
 					);
-				else
-					host.receipt(messageId, false, "ACP prompt was not submitted", true);
+					return "uncertain";
+				}
+				host.receipt(messageId, false, "ACP prompt was not submitted", true);
+				return "failed";
 			}
-			return false;
 		},
 	});
 }
@@ -603,12 +625,12 @@ export async function steerAntigravity(
 	turn: AcpSteerTurn,
 ) {
 	await runSteerAttempt(host, index, {
-		run: async ({ prompt, messageId, connection, sessionId, requeue }) => {
+		run: async ({ prompt, messageId, connection, sessionId, giveBack }) => {
 			let submitted = false;
 			try {
 				const content = await host.preparePrompt(prompt);
 				if (host.stopping) throw new Error("ACP session is closing");
-				if (!turnActive(host, turn)) return requeue();
+				if (!turnActive(host, turn)) return giveBack();
 				host.recordTurnPrompt(turn);
 				host.writeBlock(turn);
 				turn.block = undefined;
@@ -619,20 +641,22 @@ export async function steerAntigravity(
 				submitted = true;
 				host.recordPrompt(prompt);
 				const result = await response;
-				if (turn.steeredPromptInFlight) turn.stop?.ended(result.stopReason);
+				if (turn.phase === "steered") turn.stop?.ended(result.stopReason);
 				if (!result.stopReason || result.stopReason === "cancelled")
 					throw new Error("ACP did not confirm completion");
 				host.receipt(messageId, true, undefined, true);
+				return "injected";
 			} catch {
-				if (submitted)
+				if (submitted) {
 					host.unconfirmedHandoff(
 						messageId,
 						"ACP did not confirm the Antigravity prompt",
 					);
-				else
-					host.receipt(messageId, false, "ACP prompt was not submitted", true);
+					return "uncertain";
+				}
+				host.receipt(messageId, false, "ACP prompt was not submitted", true);
+				return "failed";
 			}
-			return false;
 		},
 	});
 }
