@@ -3,6 +3,7 @@ import { sha256hex } from "../canonical.ts";
 import type { UserSessionInfo } from "../http/wire.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
+import { BoundedMap } from "../util.ts";
 
 export type SessionStore = Pick<
 	Store,
@@ -35,7 +36,7 @@ export class UserSessions {
 	private readonly store: SessionStore;
 	private readonly passkeys: Passkeys;
 	private readonly now: () => number;
-	private pending = new Map<
+	private pending = new BoundedMap<
 		string,
 		{
 			login: string;
@@ -44,7 +45,7 @@ export class UserSessions {
 			nodeId: string;
 			expiresAt: number;
 		}
-	>();
+	>(MAX_PENDING);
 
 	private byId = new Map<string, Stored>();
 	private byHash = new Map<string, Stored>();
@@ -90,11 +91,6 @@ export class UserSessions {
 			Math.max(0, mine.length - MAX_PENDING_PER_NODE + 1),
 		))
 			this.pending.delete(k);
-		while (this.pending.size >= MAX_PENDING) {
-			const oldest = this.pending.keys().next().value;
-			if (oldest === undefined) break;
-			this.pending.delete(oldest);
-		}
 		this.pending.set(requestId, {
 			login,
 			device: label,

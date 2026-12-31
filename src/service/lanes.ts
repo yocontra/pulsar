@@ -22,7 +22,7 @@ import { fail, failActionable } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { HitlService } from "./hitl.ts";
 import { laneTransition } from "./lane-state.ts";
-import { clampInt } from "./util.ts";
+import { clampInt, sanitizeLabels } from "./util.ts";
 
 const DEFAULT_LEASE_SEC = 300;
 const MIN_LEASE_SEC = 10;
@@ -65,18 +65,6 @@ function safeHashEqual(a: string, b: string): boolean {
 	const bb = Buffer.from(b, "utf8");
 	if (ab.length !== bb.length) return false;
 	return timingSafeEqual(ab, bb);
-}
-
-function sanitizeLabels(raw?: Record<string, string>): Record<string, string> {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-	const out: Record<string, string> = {};
-	for (const [k, v] of Object.entries(raw)) {
-		const key = k.trim();
-		if (!key || typeof v !== "string") continue;
-		out[key.slice(0, 64)] = v.slice(0, 256);
-		if (Object.keys(out).length >= 32) break;
-	}
-	return out;
 }
 
 const normalizeFilePath = (p: string) =>
@@ -706,14 +694,8 @@ export class LanesService {
 			epoch: opts.epoch,
 			token: opts.token,
 		});
-		const detail = this.get(updated.laneSlug);
-		const tasks = detail?.tasks ?? [];
-		const doneIds = new Set(
-			tasks.filter((t) => t.status === "done").map((t) => t.id),
-		);
-		const readyCount = tasks.filter(
-			(t) => t.status === "pending" && t.deps.every((d) => doneIds.has(d)),
-		).length;
+		const counts = this.store.getLane(updated.laneSlug)?.counts ?? null;
+		const { readyCount } = this.laneWaitState(updated.laneSlug);
 		const nextClaim = opts.claimNext
 			? this.claimWithContext(
 					updated.laneSlug,
@@ -727,7 +709,7 @@ export class LanesService {
 			: undefined;
 		return {
 			task: updated,
-			counts: detail?.lane.counts ?? null,
+			counts,
 			readyCount,
 			...(nextClaim ? { nextClaim } : {}),
 		};
@@ -826,38 +808,6 @@ export class LanesService {
 		const updated = this.store.reopenLaneTask(taskId, this.now());
 		if (!updated) fail("conflict", `Could not reopen ${taskId}.`);
 		this.emitTask(updated);
-		return updated;
-	}
-
-	autoBlockIfEdited(
-		taskId: string,
-		editorId: string,
-		reason?: string,
-	): LaneTaskInfo {
-		const task = this.store.getLaneTask(taskId);
-		if (!task) fail("not_found", `No task ${taskId}.`);
-		if (!laneTransition(task.status, { type: "block" })) return task;
-		const owner = task.status === "claimed" ? task.ownerId : task.createdBy;
-		if (!owner || owner === editorId) return task;
-		const why =
-			reason?.trim().slice(0, 2000) ||
-			`Task spec modified by non-owner ${editorId}.`;
-		const hitlId = this.createTaskHitl(task, "edited", why);
-		const updated = this.store.blockLaneTask(taskId, {
-			kind: "edited",
-			reason: why,
-			hitlId,
-			now: this.now(),
-		});
-		if (!updated) return task;
-		this.emitTask(updated);
-		const lane = this.store.getLane(updated.laneSlug);
-		this.notifyRoom(
-			lane?.roomSlug,
-			lane
-				? `[lane:${lane.slug}] Task ${updated.id} auto-blocked (edited): ${why}`
-				: "",
-		);
 		return updated;
 	}
 

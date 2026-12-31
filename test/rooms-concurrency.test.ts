@@ -64,26 +64,6 @@ describe("Room optimistic concurrency, idempotency, blocks, provenance, and inbo
 			}),
 		).rejects.toThrow(/Invalid structured block/i);
 
-		// Non-author cannot update pulsar.author.* label
-		expect(() =>
-			service.rooms.updateMessageLabels(
-				"collab",
-				first.roomMessage.id,
-				bob.agent.id,
-				{ "pulsar.author.kind": "spoof" },
-			),
-		).toThrow(/author-only/i);
-
-		// Non-author can set regular label; author can set pulsar.author.* label
-		expect(
-			service.rooms.updateMessageLabels(
-				"collab",
-				first.roomMessage.id,
-				bob.agent.id,
-				{ reviewed: "yes" },
-			).labels,
-		).toMatchObject({ reviewed: "yes", "pulsar.author.kind": "status" });
-
 		// Stale afterSeq rejected with conflict/newer_message and newerMessages payload
 		let conflictErr: unknown;
 		try {

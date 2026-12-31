@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { parseAddress, roomAddr } from "../address.ts";
 import { agentAddr } from "../agent-addr.ts";
-import { type BlockSchemaLookup, validateMessageBlocks } from "../blocks.ts";
+import { validateMessageBlocks } from "../blocks.ts";
 import type {
 	InboxRoomSummary,
 	MessageProvenance,
@@ -16,6 +16,7 @@ import { fail, failActionable } from "../rpc.ts";
 import type { StoredRoom } from "../store.ts";
 import type { Agent, Message, Priority, Receipt } from "../types.ts";
 import { LIMITS } from "./limits.ts";
+import type { BeforeSendContext, BeforeSendResult } from "./mailbox.ts";
 import {
 	type BusDeps,
 	defined,
@@ -23,6 +24,7 @@ import {
 	newId,
 	normalPriority,
 	resolveAgentOrSubagent,
+	sanitizeLabels,
 } from "./util.ts";
 
 const SLUG_SAFE_CLEAN = /[^a-z0-9_-]+/g;
@@ -78,34 +80,33 @@ export interface RoomPostInput {
 	labels?: Record<string, string>;
 }
 
-const AUTHOR_LABEL_PREFIX = "pulsar.author.";
-
-function sanitizeRoomLabels(
-	raw?: Record<string, string>,
-): Record<string, string> {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-	const out: Record<string, string> = {};
-	for (const [k, v] of Object.entries(raw)) {
-		const key = k.trim();
-		if (!key || typeof v !== "string") continue;
-		out[key.slice(0, 64)] = v.slice(0, 256);
-		if (Object.keys(out).length >= 32) break;
-	}
-	return out;
-}
+/** The answer for a post that repeats a stored message. */
+const duplicate = (m: RoomMessageInfo, priority: Priority) => ({
+	message: {
+		id: m.id,
+		threadId: roomAddr(m.roomSlug),
+		fromId: m.fromId,
+		fromName: m.fromName,
+		to: roomAddr(m.roomSlug),
+		body: m.body,
+		priority,
+		replyTo: m.replyTo,
+		expectReply: false,
+		createdAt: m.createdAt,
+	},
+	roomMessage: m,
+	receipts: [],
+	wokenWaiters: 0,
+	deduplicated: true,
+});
 
 export class RoomService {
 	private readonly d: BusDeps;
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
-	private blockSchemaLookup?: BlockSchemaLookup;
 
 	constructor(d: BusDeps) {
 		this.d = d;
 		this.resolveSubagent = d.resolveSubagent ?? (async () => undefined);
-	}
-
-	setBlockSchemaLookup(fn: BlockSchemaLookup): void {
-		this.blockSchemaLookup = fn;
 	}
 
 	private isHuman = (agent: Agent) =>
@@ -404,36 +405,6 @@ export class RoomService {
 		return updated;
 	}
 
-	updateMessageLabels(
-		rawSlug: string,
-		msgId: string,
-		actorId: string,
-		patch: Record<string, string>,
-	): RoomMessageInfo {
-		const slug = normalizeRoomSlug(rawSlug);
-		const msg = this.d.store.getRoomMessage(msgId);
-		if (!msg || msg.roomSlug !== slug)
-			fail("not_found", `No message ${msgId} in ${roomAddr(slug)}.`);
-		const clean = sanitizeRoomLabels(patch);
-		for (const key of Object.keys(clean)) {
-			if (key.startsWith(AUTHOR_LABEL_PREFIX) && msg.fromId !== actorId) {
-				fail(
-					"forbidden",
-					`Label "${key}" is author-only and can only be set by ${msg.fromName}.`,
-				);
-			}
-		}
-		const merged = { ...(msg.labels ?? {}), ...clean };
-		const updated = this.d.store.setRoomMessageLabels(msgId, merged)!;
-		this.d.events.emit("room", {
-			slug,
-			action: "updated",
-			message: updated,
-			seq: updated.seq,
-		});
-		return updated;
-	}
-
 	archive(rawSlug: string, archived = true): RoomSummary {
 		const slug = normalizeRoomSlug(rawSlug);
 		const updated = this.d.store.archiveRoom(slug, archived);
@@ -479,22 +450,9 @@ export class RoomService {
 		return [...matched.values()];
 	}
 
-	private beforeSendHook?: (ctx: {
-		kind: "send" | "reply" | "operator" | "room";
-		fromId: string;
-		fromName: string;
-		to: string;
-		body: string;
-		priority: Priority;
-		replyTo: string | null;
-		roomSlug?: string;
-		source?: string;
-		labels?: Readonly<Record<string, string>>;
-	}) => Promise<{
-		body: string;
-		priority: Priority;
-		labels?: Record<string, string>;
-	}>;
+	private beforeSendHook?: (
+		ctx: BeforeSendContext,
+	) => Promise<BeforeSendResult>;
 
 	setBeforeSendRunner(fn: NonNullable<RoomService["beforeSendHook"]>): void {
 		this.beforeSendHook = fn;
@@ -527,30 +485,10 @@ export class RoomService {
 				idempotencyKey,
 			);
 			if (existing) {
-				return {
-					message: {
-						id: existing.id,
-						threadId: roomAddr(slug),
-						fromId: existing.fromId,
-						fromName: existing.fromName,
-						to: roomAddr(slug),
-						body: existing.body,
-						priority: normalPriority(input.priority ?? "normal"),
-						replyTo: existing.replyTo,
-						expectReply: false,
-						createdAt: existing.createdAt,
-					},
-					roomMessage: existing,
-					receipts: [],
-					wokenWaiters: 0,
-					deduplicated: true,
-				};
+				return duplicate(existing, normalPriority(input.priority ?? "normal"));
 			}
 		}
-		const validatedBlocks = validateMessageBlocks(
-			rawBody,
-			this.blockSchemaLookup,
-		);
+		const validatedBlocks = validateMessageBlocks(rawBody);
 		if (validatedBlocks.errors.length > 0) {
 			const first = validatedBlocks.errors[0]!;
 			failActionable(
@@ -562,7 +500,7 @@ export class RoomService {
 			);
 		}
 		const rawPriority = normalPriority(input.priority ?? "normal");
-		const rawLabels = sanitizeRoomLabels(input.labels);
+		const rawLabels = sanitizeLabels(input.labels);
 		const hookRes = this.beforeSendHook
 			? await this.beforeSendHook({
 					kind: "room",
@@ -576,15 +514,13 @@ export class RoomService {
 					...(input.provenance?.source
 						? { source: input.provenance.source }
 						: {}),
-					...(rawLabels ? { labels: rawLabels } : {}),
+					labels: rawLabels,
 				})
 			: { body: rawBody, priority: rawPriority, labels: rawLabels };
 		const body = hookRes.body;
 		const priority = hookRes.priority;
 		const { blocks } =
-			body === rawBody
-				? validatedBlocks
-				: validateMessageBlocks(body, this.blockSchemaLookup);
+			body === rawBody ? validatedBlocks : validateMessageBlocks(body);
 
 		let room = this.d.store.getRoom(slug);
 		let created = false;
@@ -629,8 +565,8 @@ export class RoomService {
 			);
 		}
 
-		const labels = sanitizeRoomLabels({
-			...(rawLabels ?? {}),
+		const labels = sanitizeLabels({
+			...rawLabels,
 			...(hookRes.labels ?? {}),
 		});
 		const provenance: MessageProvenance | null = input.provenance
@@ -687,47 +623,13 @@ export class RoomService {
 					idempotencyKey,
 				);
 				if (dup) {
-					return {
-						message: {
-							id: dup.id,
-							threadId: roomAddr(slug),
-							fromId: dup.fromId,
-							fromName: dup.fromName,
-							to: roomAddr(slug),
-							body: dup.body,
-							priority,
-							replyTo: dup.replyTo,
-							expectReply: false,
-							createdAt: dup.createdAt,
-						},
-						roomMessage: dup,
-						receipts: [],
-						wokenWaiters: 0,
-						deduplicated: true,
-					};
+					return duplicate(dup, priority);
 				}
 			}
 			throw err;
 		}
 		if (deduplicated) {
-			return {
-				message: {
-					id: roomMessage.id,
-					threadId: roomAddr(slug),
-					fromId: roomMessage.fromId,
-					fromName: roomMessage.fromName,
-					to: roomAddr(slug),
-					body: roomMessage.body,
-					priority,
-					replyTo: roomMessage.replyTo,
-					expectReply: false,
-					createdAt: roomMessage.createdAt,
-				},
-				roomMessage,
-				receipts: [],
-				wokenWaiters: 0,
-				deduplicated: true,
-			};
+			return duplicate(roomMessage, priority);
 		}
 		this.d.store.updateRoomMemberReadSeq(slug, sender.id, roomMessage.seq);
 		if (created) this.d.events.emit("room", { slug, action: "created" });

@@ -13,6 +13,13 @@ type ChildBinding = { child: Agent; parent: Agent };
 
 export const SERVER_PROMPT_TIMEOUT_MS = 86_400_000;
 
+interface ServerInteractionsOptions {
+	registry: Registry;
+	approvals: Approvals;
+	children?: (harness: string) => ChildBinding[];
+	timeoutMs?: number;
+}
+
 export class ServerInteractions {
 	private unconfirmed = new Map<string, string>();
 	private failures = new Set<string>();
@@ -20,19 +27,9 @@ export class ServerInteractions {
 		string,
 		{ gone: AbortController; signature: string; group: string }
 	>();
-	private readonly o: {
-		registry: Registry;
-		approvals: Approvals;
-		children?: (harness: string) => ChildBinding[];
-		timeoutMs?: number;
-	};
+	private readonly o: ServerInteractionsOptions;
 
-	constructor(o: {
-		registry: Registry;
-		approvals: Approvals;
-		children?: (harness: string) => ChildBinding[];
-		timeoutMs?: number;
-	}) {
+	constructor(o: ServerInteractionsOptions) {
 		this.o = o;
 	}
 

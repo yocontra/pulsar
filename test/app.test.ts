@@ -164,10 +164,10 @@ describe("app messaging, ACLs, idempotency, needs-you & wakeability", () => {
 				t.connect({ harness: "user", sessionId: "me@example.com" }),
 			).toThrow("reserved");
 			expect(
-				t.service.registry.isUserSender({
+				t.service.registry.userFraming({
 					...t.service.registry.user("me@example.com", "x"),
 				}),
-			).toBe(false);
+			).toBeNull();
 			await expect(
 				t.service.app.send({ kind: "terminal" }, { to: "select:*", body: "x" }),
 			).rejects.toMatchObject({ code: "forbidden" });

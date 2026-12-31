@@ -8,6 +8,7 @@ import type {
 } from "../http/wire.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
+import { BoundedMap } from "../util.ts";
 
 const SHELL_TOOLS = new Set([
 	"bash",
@@ -21,6 +22,11 @@ const SHELL_TOOLS = new Set([
 ]);
 
 const MAX_PATTERN_LEN = 512;
+
+export const guardrailDenial = (
+	hit: Pick<GuardrailHit, "pattern" | "reason">,
+) =>
+	`Blocked by Pulsar guardrail (${hit.pattern})${hit.reason ? `: ${hit.reason}` : ""}`;
 
 export interface CommandRuleInput {
 	id?: string;
@@ -123,7 +129,7 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 	};
 }
 
-const REGEX_CACHE = new Map<string, RegExp | null>();
+const REGEX_CACHE = new BoundedMap<string, RegExp | null>(512);
 
 function cachedRegex(pattern: string): RegExp | null {
 	let re = REGEX_CACHE.get(pattern);
@@ -132,10 +138,6 @@ function cachedRegex(pattern: string): RegExp | null {
 		re = new RegExp(pattern, "i");
 	} catch {
 		re = null;
-	}
-	if (REGEX_CACHE.size >= 512) {
-		const first = REGEX_CACHE.keys().next().value;
-		if (first !== undefined) REGEX_CACHE.delete(first);
 	}
 	REGEX_CACHE.set(pattern, re);
 	return re;

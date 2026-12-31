@@ -17,6 +17,7 @@ import type {
 import { isAutoTag } from "../tags.ts";
 import { type AgentWork, workFrom } from "../transcripts/touches.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
+import { BoundedMap } from "../util.ts";
 import { parseQuestion, rank } from "./ask-core.ts";
 import type { Principal } from "./caller.ts";
 import { type PoolView, splitAddress } from "./pool.ts";
@@ -37,6 +38,10 @@ function isGhostUnknown(r: AgentRow): boolean {
 const MAX_READ = 150;
 const PAGES = 2;
 const MAX_CACHED = 300;
+
+type Placed = { path: string; machine: string };
+const byPlace = (a: Placed, b: Placed) =>
+	a.path.localeCompare(b.path) || a.machine.localeCompare(b.machine);
 const CONCURRENCY = 8;
 
 function inside(root: string, path: string) {
@@ -50,7 +55,9 @@ export class Lookup {
 	private readonly views: Views;
 	private readonly transcripts: Transcripts;
 	private readonly pool?: () => PoolView | null;
-	private cache = new Map<string, { stamp: string; work: AgentWork }>();
+	private cache = new BoundedMap<string, { stamp: string; work: AgentWork }>(
+		MAX_CACHED,
+	);
 	reads = 0;
 
 	constructor(deps: {
@@ -270,19 +277,13 @@ export class Lookup {
 			items: [
 				...[...paths.values()].filter((p) => p.agents.length > 1),
 				...peerResults.flatMap((result) => result.items),
-			].sort(
-				(a, b) =>
-					a.path.localeCompare(b.path) || a.machine.localeCompare(b.machine),
-			),
+			].sort(byPlace),
 			counterparts: [
 				...[...counterparts.values()]
 					.filter((group) => group.roots.size > 1)
 					.map(({ path, machine, agents }) => ({ path, machine, agents })),
 				...peerResults.flatMap((result) => result.counterparts),
-			].sort(
-				(a, b) =>
-					a.path.localeCompare(b.path) || a.machine.localeCompare(b.machine),
-			),
+			].sort(byPlace),
 			skipped:
 				skipped + peerResults.reduce((sum, result) => sum + result.skipped, 0),
 			...defined({
@@ -300,11 +301,7 @@ export class Lookup {
 				: await this.transcripts.stamp(row.id);
 		if (!stamp) return null;
 		const hit = this.cache.get(row.id);
-		if (hit?.stamp === stamp) {
-			this.cache.delete(row.id);
-			this.cache.set(row.id, hit);
-			return hit.work;
-		}
+		if (hit?.stamp === stamp) return hit.work;
 		const events: TranscriptEvent[] = [];
 		try {
 			let cursor: string | null = null;
@@ -323,13 +320,7 @@ export class Lookup {
 			row.id.includes("/sub:") ? events : events.filter((e) => !e.sidechain),
 			row.cwd,
 		);
-		this.cache.delete(row.id);
 		this.cache.set(row.id, { stamp, work });
-		while (this.cache.size > MAX_CACHED) {
-			const oldest = this.cache.keys().next().value;
-			if (oldest === undefined) break;
-			this.cache.delete(oldest);
-		}
 		return work;
 	}
 }

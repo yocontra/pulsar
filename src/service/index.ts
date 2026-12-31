@@ -109,9 +109,12 @@ import { EventBus, type ServiceEvents } from "./events.ts";
 import { Files, fileWriteParams } from "./files.ts";
 import { getForgesStatus, saveForgesConfig } from "./forges.ts";
 import { GitOps } from "./git.ts";
-import { type CommandRuleInput, GuardrailsService } from "./guardrails.ts";
+import {
+	type CommandRuleInput,
+	GuardrailsService,
+	guardrailDenial,
+} from "./guardrails.ts";
 import { HitlService } from "./hitl.ts";
-import { InboxStateService } from "./inbox-state.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
 import { Interest } from "./interest.ts";
 import { IssueOps } from "./issues.ts";
@@ -408,7 +411,6 @@ export class PulsarService {
 	readonly sharing: SessionSharing;
 	readonly sessionPresence = new SessionPresenceTracker();
 	readonly preferences: UserPreferences;
-	readonly inboxState: InboxStateService;
 	readonly events = new EventBus();
 	readonly sessions = new Sessions();
 	readonly piChildren = new PiChildren(this);
@@ -540,7 +542,6 @@ export class PulsarService {
 		this.checkpoints = new CheckpointService(this.store);
 		this.sharing = new SessionSharing(this.store);
 		this.preferences = new UserPreferences(this.store);
-		this.inboxState = new InboxStateService({ store: this.store });
 		this.sharing.setCallbacks({
 			onElevation: (ev) => this.events.emit("elevation", ev),
 			onChat: (ev) => this.events.emit("sessionChat", ev),
@@ -858,7 +859,7 @@ export class PulsarService {
 							: driverMissing(agent)),
 			},
 		);
-		this.catchUp = new CatchUp(this.store, Date.now, this.inboxState);
+		this.catchUp = new CatchUp(this.store);
 		this.turns = this.createTurns(
 			history,
 			resolveTranscript,
@@ -1761,13 +1762,7 @@ export class PulsarService {
 		const hit = [scriptId, ...invocation]
 			.map((command) => this.guardrails.evaluate(command))
 			.find((h) => h?.action === "deny");
-		if (hit)
-			fail(
-				"forbidden",
-				hit.reason
-					? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
-					: `Blocked by Pulsar guardrail (${hit.pattern})`,
-			);
+		if (hit) fail("forbidden", guardrailDenial(hit));
 		return await runRepoScript(cwd, scriptId);
 	}
 	async suggestGit(as: Principal, agentId: string, params: GitSuggestParams) {
@@ -2734,15 +2729,8 @@ export class PulsarService {
 					continue;
 				}
 			}
-			out.push({
-				pluginId: tool.pluginId,
-				name: tool.name,
-				title: tool.title,
-				description: tool.description,
-				inputSchema: tool.inputSchema,
-				access: tool.access,
-				...(tool.readOnly !== undefined ? { readOnly: tool.readOnly } : {}),
-			});
+			const { handler: _handler, ...info } = tool;
+			out.push(info);
 		}
 		return out;
 	}

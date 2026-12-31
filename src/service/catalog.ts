@@ -354,9 +354,6 @@ export class Catalogs {
 				out.push(...(await skillsIn(join(home, ".agents", "skills"), "user")));
 				return out;
 			}
-			case "pi":
-			case "omp":
-				return [];
 			default:
 				return [];
 		}

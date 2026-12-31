@@ -50,7 +50,11 @@ import {
 	requesterOf,
 } from "./caller.ts";
 import type { EventBus } from "./events.ts";
-import { extractCommandText, type GuardrailsService } from "./guardrails.ts";
+import {
+	extractCommandText,
+	type GuardrailsService,
+	guardrailDenial,
+} from "./guardrails.ts";
 import {
 	type ApprovalBinding,
 	type Passkeys,
@@ -531,7 +535,9 @@ export class Approvals {
 		agent: Agent,
 		caller: Caller,
 		req: Pick<ApprovalRequest, "tool" | "input">,
-	): { deny: HookDecision } | { hit: GuardrailHit | null } {
+	):
+		| { deny: { behavior: "deny"; message: string } }
+		| { hit: GuardrailHit | null } {
 		if (!this.guardrails) return { hit: null };
 		const command = extractCommandText(req.tool, req.input);
 		const commands =
@@ -564,11 +570,10 @@ export class Approvals {
 				"guardrail",
 				`Blocked ${agent.name} command matching guardrail "${hit.pattern}"`,
 			);
-			const extra = hit.reason ? `: ${hit.reason}` : "";
 			return {
 				deny: {
 					behavior: "deny",
-					message: `Blocked by Pulsar guardrail (${hit.pattern})${extra}`,
+					message: guardrailDenial(hit),
 				},
 			};
 		}
@@ -675,14 +680,10 @@ export class Approvals {
 		) {
 			const guardrail = this.checkGuardrails(agent, caller, req);
 			if ("deny" in guardrail) {
-				const note =
-					guardrail.deny.behavior === "deny"
-						? guardrail.deny.message
-						: "Blocked by Pulsar guardrail";
 				return replyDirect(providerReply, {
 					decision: "deny",
 					answer: null,
-					note,
+					note: guardrail.deny.message,
 				});
 			}
 			guardrailHit = guardrail.hit;

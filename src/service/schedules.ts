@@ -217,15 +217,16 @@ export class SchedulesService {
 			this.inFlight.delete(s.id);
 		}
 		const finished = this.now();
+		const run = {
+			id: runId,
+			scheduleId: s.id,
+			startedAt: at,
+			finishedAt: finished,
+			status,
+			detail,
+		};
 		if (!this.store.getSchedule(s.id)) {
-			return {
-				id: runId,
-				scheduleId: s.id,
-				startedAt: at,
-				finishedAt: finished,
-				status,
-				detail,
-			};
+			return run;
 		}
 		this.store.updateSchedule(
 			s.id,
@@ -236,16 +237,9 @@ export class SchedulesService {
 			},
 			finished,
 		);
-		const run = this.store.recordScheduleRun({
-			id: runId,
-			scheduleId: s.id,
-			startedAt: at,
-			finishedAt: finished,
-			status,
-			detail,
-		});
+		const recorded = this.store.recordScheduleRun(run);
 		this.onEvent?.({ id: s.id, action: "ran", status });
-		return run;
+		return recorded;
 	}
 }
 

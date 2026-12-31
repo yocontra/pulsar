@@ -387,15 +387,6 @@ export interface WatcherRunInfo {
 	finishedAt: number | null;
 }
 
-export interface InboxEntryState {
-	actorId: string;
-	targetKey: string;
-	following: boolean | null;
-	unreadFrom: string | null;
-	snoozedUntil: number | null;
-	updatedAt: number;
-}
-
 export type SharingRole = "viewer" | "participant" | "editor";
 
 export interface SharingGrantInfo {

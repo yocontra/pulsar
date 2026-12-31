@@ -930,10 +930,6 @@ export class Registry {
 		return `${harness}@${project ?? (cwd ? slug(basename(cwd)) : "unknown")}`;
 	}
 
-	private harnessNameFor(meta: Record<string, string>): string | null {
-		return pulsarNameFor(meta);
-	}
-
 	private savedSelfName(saved: string | null, fromHarness: string | null) {
 		if (!saved || saved.includes("@")) return false;
 		return !fromHarness || saved.replace(/-\d+$/, "") !== fromHarness;
@@ -1031,7 +1027,7 @@ export class Registry {
 			existing.meta.resumeKey !== meta.resumeKey
 		)
 			this.onSessionClosed?.(existing);
-		const fromHarness = this.harnessNameFor(meta);
+		const fromHarness = pulsarNameFor(meta);
 		const live = !!existing && existing.status !== "gone";
 		const selfNamed =
 			existing?.meta.nameFrom === "self" ||
@@ -2150,10 +2146,6 @@ export class Registry {
 		);
 	}
 
-	isUserSender(agent: Agent): boolean {
-		return this.userFraming(agent) === "verified";
-	}
-
 	userFraming(agent: Agent): "verified" | "unverified" | null {
 		if (!this.userAgents.has(agent)) return null;
 		return agent.meta.verified === "1" ? "verified" : "unverified";
@@ -2205,7 +2197,7 @@ export class Registry {
 			return this.remoteUser(
 				parts.machineId,
 				parts.localId.slice(USER_PREFIX.length),
-				this.users.get(id)?.machine ?? machine.name,
+				machine.name,
 			);
 		}
 		return this.find(id) ?? this.pool.sender(id, fromName) ?? undefined;
@@ -2274,8 +2266,8 @@ export class Registry {
 	}
 
 	setIdentity(me: Agent, p: SetIdentityInput) {
-		if (typeof p.name === "string" && p.name.trim()) me.meta.nameFrom = "self";
 		if (typeof p.name === "string" && p.name.trim()) {
+			me.meta.nameFrom = "self";
 			const name = this.uniqueName(slug(p.name.trim()) || me.name, me.id);
 			if (name !== me.name && me.status !== "gone")
 				this.rememberName(me.name, me.id);

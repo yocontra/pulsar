@@ -410,10 +410,8 @@ export class Views {
 		const localRows = live.map((a) => this.localRow(a, priority, full));
 		const remote = this.d.registry.remoteAgents(includeSubagents);
 		const combined = [...localRows];
-		if (remote.length > 0) {
-			for (const a of remote)
-				if (a.status !== "gone") combined.push(this.remoteRow(a, priority));
-		}
+		for (const a of remote)
+			if (a.status !== "gone") combined.push(this.remoteRow(a, priority));
 		this.rowsCache.set(rKey, { live, rows: localRows, combined });
 		return combined;
 	}
@@ -785,22 +783,6 @@ export class Views {
 				const rows = this.rows();
 				const top = q.top ?? 8;
 				const needle = q.q?.toLowerCase() ?? "";
-				const finishFacet = (
-					counts: Map<string, number>,
-					key: FacetKey,
-				): Facet => {
-					const sorted = [...counts.entries()].sort(
-						(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-					);
-					return {
-						values: sorted.slice(0, top).map(([value, count]) => ({
-							value,
-							count,
-							term: facetTerm(key, value),
-						})),
-						more: Math.max(0, sorted.length - top),
-					};
-				};
 				const total = this.matching(selector, rows).length;
 				const one = (key: FacetKey): Facet => {
 					const counts = new Map<string, number>();
@@ -812,7 +794,17 @@ export class Views {
 						for (const v of new Set(facetValues(r, key)))
 							if (!needle || v.toLowerCase().includes(needle))
 								counts.set(v, (counts.get(v) ?? 0) + 1);
-					return finishFacet(counts, key);
+					const sorted = [...counts.entries()].sort(
+						(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+					);
+					return {
+						values: sorted.slice(0, top).map(([value, count]) => ({
+							value,
+							count,
+							term: facetTerm(key, value),
+						})),
+						more: Math.max(0, sorted.length - top),
+					};
 				};
 				return q.facet
 					? { total, facet: q.facet, ...one(q.facet) }

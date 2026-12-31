@@ -83,6 +83,12 @@ export function actDigest(params: unknown): string {
 
 const bindTarget = (agent: string | null) => agent ?? "machine:";
 
+const bindingOf = (act: RelayedAct) => ({
+	op: act.op,
+	target: bindTarget(act.agent),
+	digest: actDigest(act.params),
+});
+
 interface ActingOptions {
 	registry: Registry;
 	store: Store;
@@ -199,16 +205,7 @@ export class Acting {
 		requester: string,
 	): Promise<unknown> {
 		const login = await this.homeCheck(user, act);
-		return this.o.passkeys.actOptions(
-			login,
-			rp,
-			{
-				op: act.op,
-				target: bindTarget(act.agent),
-				digest: actDigest(act.params),
-			},
-			requester,
-		);
+		return this.o.passkeys.actOptions(login, rp, bindingOf(act), requester);
 	}
 
 	async runFor(
@@ -221,11 +218,7 @@ export class Acting {
 		const signer = await this.o.passkeys.verifyAct(
 			login,
 			rp,
-			{
-				op: act.op,
-				target: bindTarget(act.agent),
-				digest: actDigest(act.params),
-			},
+			bindingOf(act),
 			act.assertion,
 		);
 		const verified = { ...(user as VerifiedUser), verified: true as const };

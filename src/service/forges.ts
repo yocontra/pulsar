@@ -51,8 +51,8 @@ const forgeIssue = (
 	issue: { provider, key, number: number ?? 0, ...issue },
 });
 
-const isClosedState = (v: unknown) =>
-	String(v ?? "").toLowerCase() === "closed";
+const issueState = (v: unknown) =>
+	String(v ?? "").toLowerCase() === "closed" ? "closed" : "open";
 
 const trimStr = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
@@ -348,7 +348,7 @@ async function readGitLabIssue(
 		const author = raw.author as { username?: unknown } | undefined;
 		return forgeIssue("gitlab", `#${iid}`, iid, {
 			title: String(raw.title ?? ""),
-			state: isClosedState(raw.state) ? "closed" : "open",
+			state: issueState(raw.state),
 			stateReason: null,
 			url: httpsUrl(raw.web_url),
 			labels: (Array.isArray(raw.labels) ? raw.labels : [])
@@ -377,10 +377,6 @@ async function readGitLabIssue(
 			"Unreadable reply from glab.",
 		);
 	}
-}
-
-function issueState(raw: unknown) {
-	return isClosedState(raw) ? "closed" : "open";
 }
 
 async function forgeFetch<T>(
@@ -422,6 +418,20 @@ function jiraFetch<T>(
 		headers: { Authorization: `Basic ${auth}`, Accept: "application/json" },
 	});
 }
+
+const httpErr = (
+	provider: ForgeProvider,
+	label: string,
+	key: string,
+	status: number,
+) =>
+	forgeErr(
+		provider,
+		key,
+		null,
+		status === 404 ? "not_found" : "gh_error",
+		`${label} API returned HTTP ${status}.`,
+	);
 
 const apiErr = (
 	provider: ForgeProvider,
@@ -466,14 +476,7 @@ async function readLinearIssue(
 				labels?: { nodes?: { name?: string; color?: string }[] };
 			} | null;
 		}>(apiKey, fetchImpl, query, { id: key });
-		if (!res.ok)
-			return forgeErr(
-				"linear",
-				key,
-				null,
-				res.status === 404 ? "not_found" : "gh_error",
-				`Linear API returned HTTP ${res.status}.`,
-			);
+		if (!res.ok) return httpErr("linear", "Linear", key, res.status);
 		const item = res.data.issue;
 		if (!item)
 			return forgeErr(
@@ -534,14 +537,7 @@ async function readJiraIssue(
 			fetchImpl,
 			`/rest/api/3/issue/${encodeURIComponent(key)}`,
 		);
-		if (!res.ok)
-			return forgeErr(
-				"jira",
-				key,
-				null,
-				res.status === 404 ? "not_found" : "gh_error",
-				`Jira API returned HTTP ${res.status}.`,
-			);
+		if (!res.ok) return httpErr("jira", "Jira", key, res.status);
 		const f = res.data.fields ?? {};
 		const done = f.status?.statusCategory?.key === "done";
 		const desc =

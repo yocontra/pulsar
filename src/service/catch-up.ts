@@ -4,7 +4,6 @@ import type { Store } from "../store.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { type Agent, isFolderGuess } from "../types.ts";
 import type { Principal } from "./caller.ts";
-import type { InboxStateService } from "./inbox-state.ts";
 import { isLocalSubagentId, splitAddress } from "./pool.ts";
 import { archiveAddress } from "./session-history.ts";
 import type { Transcripts } from "./transcripts.ts";
@@ -94,12 +93,10 @@ export class CatchUp {
 	private readonly unavailable = new Map<string, string>();
 	private readonly store: Store;
 	private readonly now: () => number;
-	private inboxState?: InboxStateService;
 
-	constructor(store: Store, now = Date.now, inboxState?: InboxStateService) {
+	constructor(store: Store, now = Date.now) {
 		this.store = store;
 		this.now = now;
-		this.inboxState = inboxState;
 		store.db.exec(`
 			CREATE TABLE IF NOT EXISTS catch_up_turn (
 				agent TEXT NOT NULL, at INTEGER NOT NULL, value TEXT NOT NULL,
@@ -514,24 +511,7 @@ export class CatchUp {
 			.map((row) => {
 				const { resultAt: _resultAt, ...item } = parseTurn(row.value);
 				return item;
-			})
-			.filter((item) => {
-				if (!this.inboxState) return true;
-				const actor = login.startsWith("user:") ? login : `user:${login}`;
-				const target = `agent:${item.id}`;
-				const now = this.now();
-				if (actor === login) {
-					return this.inboxState.isFollowing(login, target, { now });
-				}
-				return (
-					this.inboxState.isFollowing(actor, target, { now }) &&
-					this.inboxState.isFollowing(login, target, { now })
-				);
 			});
-	}
-
-	setInboxState(inboxState: InboxStateService): void {
-		this.inboxState = inboxState;
 	}
 
 	async review(
@@ -563,9 +543,7 @@ export class CatchUp {
 			if (!page?.available) break;
 			pages.unshift(page.events);
 			const events = [...new Map(pages.flat().map((e) => [e.id, e])).values()];
-			const result = item.event
-				? events.findIndex((e) => e.id === item.event)
-				: -1;
+			const result = events.findIndex((e) => e.id === item.event);
 			const start = item.turnId
 				? events.findIndex((e) => e.id === item.turnId && startsTurn(e))
 				: result >= 0

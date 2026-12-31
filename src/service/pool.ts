@@ -347,6 +347,50 @@ export interface RemoteQueue {
 	wake(machineId: string): void;
 }
 
+interface PoolAnswers<T> {
+	answers: T[];
+	missing: string[];
+}
+
+async function fanOut<T>(
+	pools: PoolView[],
+	call: (pool: PoolView) => Promise<T[]>,
+): Promise<T[]> {
+	if (pools.length === 1) return call(pools[0]!);
+	return (await Promise.all(pools.map(call))).flat();
+}
+
+async function fanAnswers<T>(
+	pools: PoolView[],
+	call: (pool: PoolView) => Promise<PoolAnswers<T>>,
+): Promise<PoolAnswers<T>> {
+	if (pools.length === 1) return call(pools[0]!);
+	const results = await Promise.all(pools.map(call));
+	return {
+		answers: results.flatMap((r) => r.answers),
+		missing: [...new Set(results.flatMap((r) => r.missing))],
+	};
+}
+
+/** Lists every pool's items. The first pool that has a key wins. */
+function firstBy<T>(
+	pools: PoolView[],
+	list: (pool: PoolView) => T[],
+	key: (item: T) => string,
+): T[] {
+	const seen = new Set<string>();
+	const out: T[] = [];
+	for (const pool of pools) {
+		for (const item of list(pool)) {
+			const k = key(item);
+			if (seen.has(k)) continue;
+			seen.add(k);
+			out.push(item);
+		}
+	}
+	return out;
+}
+
 /**
  * Aggregates multiple `PoolView` contributions (e.g. `mesh` + `ssh`) behind a
  * single `PoolView`, routing calls by `machineId` ownership or `<provider>:`
@@ -434,6 +478,35 @@ export class CompositePool implements PoolView {
 		return this.singlePool();
 	}
 
+	private agentPool(address: string): PoolView {
+		const pool = this.ownerOfAddress(address);
+		if (!pool) throw new Error(`no pool owns agent ${address}`);
+		return pool;
+	}
+
+	private machinePool(machineId: string): PoolView {
+		const pool = this.ownerOfMachine(machineId);
+		if (!pool) throw new Error(`no pool owns machine ${machineId}`);
+		return pool;
+	}
+
+	private agentPart<
+		K extends "transcripts" | "changes" | "attachments" | "controls" | "usage",
+	>(address: string, key: K): NonNullable<PoolView[K]> {
+		const part = this.ownerOfAddress(address)?.[key];
+		if (!part) throw new Error(`no pool owns agent ${address}`);
+		return part;
+	}
+
+	private machinePart<K extends "terminals" | "hosted">(
+		machineId: string,
+		key: K,
+	): NonNullable<PoolView[K]> {
+		const part = this.ownerOfMachine(machineId)?.[key];
+		if (!part) throw new Error(`no pool owns machine ${machineId}`);
+		return part;
+	}
+
 	private firstPool<T>(fn: (pool: PoolView) => T | undefined): T | undefined {
 		for (const pool of this.entries.values()) {
 			const v = fn(pool);
@@ -456,29 +529,19 @@ export class CompositePool implements PoolView {
 	}
 
 	agents(): Agent[] {
-		const seen = new Set<string>();
-		const out: Agent[] = [];
-		for (const pool of this.entries.values()) {
-			for (const a of pool.agents()) {
-				if (seen.has(a.id)) continue;
-				seen.add(a.id);
-				out.push(a);
-			}
-		}
-		return out;
+		return firstBy(
+			this.allPools(),
+			(p) => p.agents(),
+			(a) => a.id,
+		);
 	}
 
 	observedSubagents(): Agent[] {
-		const seen = new Set<string>();
-		const out: Agent[] = [];
-		for (const pool of this.entries.values()) {
-			for (const a of pool.observedSubagents?.() ?? []) {
-				if (seen.has(a.id)) continue;
-				seen.add(a.id);
-				out.push(a);
-			}
-		}
-		return out;
+		return firstBy(
+			this.allPools(),
+			(p) => p.observedSubagents?.() ?? [],
+			(a) => a.id,
+		);
 	}
 
 	observedSubagent(address: string): Agent | undefined {
@@ -523,9 +586,7 @@ export class CompositePool implements PoolView {
 	}
 
 	async stopOptions(address: string, as: Principal): Promise<unknown> {
-		const pool = this.ownerOfAddress(address);
-		if (!pool) throw new Error(`no pool owns agent ${address}`);
-		return pool.stopOptions(address, as);
+		return this.agentPool(address).stopOptions(address, as);
 	}
 
 	async stopAgent(
@@ -533,9 +594,7 @@ export class CompositePool implements PoolView {
 		as: Principal,
 		assertion?: unknown,
 	): Promise<unknown> {
-		const pool = this.ownerOfAddress(address);
-		if (!pool) throw new Error(`no pool owns agent ${address}`);
-		return pool.stopAgent(address, as, assertion);
+		return this.agentPool(address).stopAgent(address, as, assertion);
 	}
 
 	async launchRead(
@@ -574,16 +633,11 @@ export class CompositePool implements PoolView {
 	}
 
 	machines(): PoolMachine[] {
-		const seen = new Set<string>();
-		const out: PoolMachine[] = [];
-		for (const pool of this.entries.values()) {
-			for (const m of pool.machines()) {
-				if (seen.has(m.machineId)) continue;
-				seen.add(m.machineId);
-				out.push(m);
-			}
-		}
-		return out;
+		return firstBy(
+			this.allPools(),
+			(p) => p.machines(),
+			(m) => m.machineId,
+		);
 	}
 
 	machine(machineId: string): PoolMachine | undefined {
@@ -621,38 +675,19 @@ export class CompositePool implements PoolView {
 	async ask(
 		q: AskRequest,
 		as?: Principal,
-	): Promise<{
-		answers: { machineId: string; response: AskResponse }[];
-		missing: string[];
-	}> {
-		const pools = this.allPools();
-		if (pools.length === 0) return { answers: [], missing: [] };
-		if (pools.length === 1) return pools[0]!.ask(q, as);
-		const results = await Promise.all(pools.map((p) => p.ask(q, as)));
-		return {
-			answers: results.flatMap((r) => r.answers),
-			missing: [...new Set(results.flatMap((r) => r.missing))],
-		};
+	): Promise<PoolAnswers<{ machineId: string; response: AskResponse }>> {
+		return fanAnswers(this.allPools(), (p) => p.ask(q, as));
 	}
 
 	async searchMessages(
 		q: string,
 		limit: number,
 		as?: Principal,
-	): Promise<{
-		answers: { machineId: string; hits: MessageHit[] }[];
-		missing: string[];
-	}> {
-		const pools = this.allPools().filter((p) => p.searchMessages);
-		if (pools.length === 0) return { answers: [], missing: [] };
-		if (pools.length === 1) return pools[0]!.searchMessages!(q, limit, as);
-		const results = await Promise.all(
-			pools.map((p) => p.searchMessages!(q, limit, as)),
+	): Promise<PoolAnswers<{ machineId: string; hits: MessageHit[] }>> {
+		return fanAnswers(
+			this.allPools().filter((p) => p.searchMessages),
+			(p) => p.searchMessages!(q, limit, as),
 		);
-		return {
-			answers: results.flatMap((r) => r.answers),
-			missing: [...new Set(results.flatMap((r) => r.missing))],
-		};
 	}
 
 	async projectOverlaps(
@@ -673,27 +708,20 @@ export class CompositePool implements PoolView {
 		limit: number,
 		previous: SavedSearchPeer[],
 	): Promise<SavedSearchPeer[]> {
-		const pools = this.allPools().filter((p) => p.searchSavedMessages);
-		if (pools.length === 0) return [];
-		if (pools.length === 1)
-			return pools[0]!.searchSavedMessages!(q, as, limit, previous);
-		const results = await Promise.all(
-			pools.map((p) => p.searchSavedMessages!(q, as, limit, previous)),
+		return fanOut(
+			this.allPools().filter((p) => p.searchSavedMessages),
+			(p) => p.searchSavedMessages!(q, as, limit, previous),
 		);
-		return results.flat();
 	}
 
 	async searchSavedSessions(
 		query: string,
 		as: Principal,
 	): Promise<SavedSessionHit[]> {
-		const pools = this.allPools().filter((p) => p.searchSavedSessions);
-		if (pools.length === 0) return [];
-		if (pools.length === 1) return pools[0]!.searchSavedSessions!(query, as);
-		const results = await Promise.all(
-			pools.map((p) => p.searchSavedSessions!(query, as)),
+		return fanOut(
+			this.allPools().filter((p) => p.searchSavedSessions),
+			(p) => p.searchSavedSessions!(query, as),
 		);
-		return results.flat();
 	}
 
 	async savedAgent(address: string, as: Principal): Promise<AgentRow> {
@@ -759,18 +787,10 @@ export class CompositePool implements PoolView {
 	}
 
 	readonly transcripts: RemoteTranscripts = {
-		page: (address, cursor, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.transcripts.page(address, cursor, as);
-		},
-		image: (address, imageId, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.transcripts.image(address, imageId, as);
-		},
+		page: async (address, cursor, as) =>
+			this.agentPart(address, "transcripts").page(address, cursor, as),
+		image: async (address, imageId, as) =>
+			this.agentPart(address, "transcripts").image(address, imageId, as),
 		subscribe: (address, fn) => {
 			const pool = this.ownerOfAddress(address);
 			if (!pool) return () => {};
@@ -779,18 +799,10 @@ export class CompositePool implements PoolView {
 	};
 
 	readonly changes: RemoteChanges = {
-		summary: (address, mode, as, cursor) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.changes)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.changes.summary(address, mode, as, cursor);
-		},
-		file: (address, mode, path, as, cursor) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.changes)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.changes.file(address, mode, path, as, cursor);
-		},
+		summary: async (address, mode, as, cursor) =>
+			this.agentPart(address, "changes").summary(address, mode, as, cursor),
+		file: async (address, mode, path, as, cursor) =>
+			this.agentPart(address, "changes").file(address, mode, path, as, cursor),
 		watch: (address, mode, fn) => {
 			const pool = this.ownerOfAddress(address);
 			if (!pool?.changes) return () => {};
@@ -805,57 +817,25 @@ export class CompositePool implements PoolView {
 				return Promise.reject(new Error("no pool supports attachment forward"));
 			return pool.attachments.forwardLines(parent, child, refs, as, session);
 		},
-		progress: (address, file, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.attachments)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.attachments.progress(address, file, as);
-		},
-		chunk: (address, chunk, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.attachments)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.attachments.chunk(address, chunk, as);
-		},
-		files: (address, q, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.attachments)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.attachments.files(address, q, as);
-		},
-		tree: (address, path, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.attachments)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.attachments.tree(address, path, as);
-		},
-		read: (address, path, as, reveal) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.attachments)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.attachments.read(address, path, as, reveal);
-		},
-		image: (address, path, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.attachments)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.attachments.image(address, path, as);
-		},
+		progress: async (address, file, as) =>
+			this.agentPart(address, "attachments").progress(address, file, as),
+		chunk: async (address, chunk, as) =>
+			this.agentPart(address, "attachments").chunk(address, chunk, as),
+		files: async (address, q, as) =>
+			this.agentPart(address, "attachments").files(address, q, as),
+		tree: async (address, path, as) =>
+			this.agentPart(address, "attachments").tree(address, path, as),
+		read: async (address, path, as, reveal) =>
+			this.agentPart(address, "attachments").read(address, path, as, reveal),
+		image: async (address, path, as) =>
+			this.agentPart(address, "attachments").image(address, path, as),
 	};
 
 	readonly controls: RemoteControls = {
-		modes: (address, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.controls)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.controls.modes(address, as);
-		},
-		commands: (address, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.controls)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.controls.commands(address, as);
-		},
+		modes: async (address, as) =>
+			this.agentPart(address, "controls").modes(address, as),
+		commands: async (address, as) =>
+			this.agentPart(address, "controls").commands(address, as),
 	};
 
 	readonly approvals: RemoteApprovals = {
@@ -895,40 +875,23 @@ export class CompositePool implements PoolView {
 	};
 
 	readonly usage: PoolUsage = {
-		usage: async (period, tzMinutes, as) => {
-			const pools = this.allPools().filter((p) => p.usage);
-			if (pools.length === 0) return [];
-			if (pools.length === 1)
-				return pools[0]!.usage!.usage(period, tzMinutes, as);
-			const results = await Promise.all(
-				pools.map((p) => p.usage!.usage(period, tzMinutes, as)),
-			);
-			return results.flat();
-		},
-		agentUsage: (address, as) => {
-			const pool = this.ownerOfAddress(address);
-			if (!pool?.usage)
-				return Promise.reject(new Error(`no pool owns agent ${address}`));
-			return pool.usage.agentUsage(address, as);
-		},
+		usage: async (period, tzMinutes, as) =>
+			fanOut(
+				this.allPools().filter((p) => p.usage),
+				(p) => p.usage!.usage(period, tzMinutes, as),
+			),
+		agentUsage: async (address, as) =>
+			this.agentPart(address, "usage").agentUsage(address, as),
 	};
 
 	readonly hosted: RemoteHostedPort = {
-		observe: async (as, fresh) => {
-			const pools = this.allPools().filter((p) => p.hosted);
-			if (pools.length === 0) return [];
-			if (pools.length === 1) return pools[0]!.hosted!.observe(as, fresh);
-			const results = await Promise.all(
-				pools.map((p) => p.hosted!.observe(as, fresh)),
-			);
-			return results.flat();
-		},
-		detail: (provider, id, machineId, as) => {
-			const pool = this.ownerOfMachine(machineId);
-			if (!pool?.hosted)
-				return Promise.reject(new Error(`no pool owns machine ${machineId}`));
-			return pool.hosted.detail(provider, id, machineId, as);
-		},
+		observe: async (as, fresh) =>
+			fanOut(
+				this.allPools().filter((p) => p.hosted),
+				(p) => p.hosted!.observe(as, fresh),
+			),
+		detail: async (provider, id, machineId, as) =>
+			this.machinePart(machineId, "hosted").detail(provider, id, machineId, as),
 		older: (q, as) => {
 			const pool = this.ownerOfMachine(q.machine);
 			if (!pool?.hosted?.older)
@@ -952,45 +915,39 @@ export class CompositePool implements PoolView {
 	};
 
 	readonly terminals: RemoteTerminals = {
-		list: async (ownerLogin) => {
-			const pools = this.allPools().filter((p) => p.terminals);
-			if (pools.length === 0) return [];
-			if (pools.length === 1) return pools[0]!.terminals!.list(ownerLogin);
-			const results = await Promise.all(
-				pools.map((p) => p.terminals!.list(ownerLogin)),
-			);
-			return results.flat();
-		},
-		poll: (machineId, localTermId, cursor, ownerLogin) => {
-			const pool = this.ownerOfMachine(machineId);
-			if (!pool?.terminals)
-				return Promise.reject(new Error(`no pool owns machine ${machineId}`));
-			return pool.terminals.poll(machineId, localTermId, cursor, ownerLogin);
-		},
-		write: (machineId, localTermId, data, ownerLogin) => {
-			const pool = this.ownerOfMachine(machineId);
-			if (!pool?.terminals)
-				return Promise.reject(new Error(`no pool owns machine ${machineId}`));
-			return pool.terminals.write(machineId, localTermId, data, ownerLogin);
-		},
-		resize: (machineId, localTermId, cols, rows, ownerLogin) => {
-			const pool = this.ownerOfMachine(machineId);
-			if (!pool?.terminals)
-				return Promise.reject(new Error(`no pool owns machine ${machineId}`));
-			return pool.terminals.resize(
+		list: async (ownerLogin) =>
+			fanOut(
+				this.allPools().filter((p) => p.terminals),
+				(p) => p.terminals!.list(ownerLogin),
+			),
+		poll: async (machineId, localTermId, cursor, ownerLogin) =>
+			this.machinePart(machineId, "terminals").poll(
+				machineId,
+				localTermId,
+				cursor,
+				ownerLogin,
+			),
+		write: async (machineId, localTermId, data, ownerLogin) =>
+			this.machinePart(machineId, "terminals").write(
+				machineId,
+				localTermId,
+				data,
+				ownerLogin,
+			),
+		resize: async (machineId, localTermId, cols, rows, ownerLogin) =>
+			this.machinePart(machineId, "terminals").resize(
 				machineId,
 				localTermId,
 				cols,
 				rows,
 				ownerLogin,
-			);
-		},
-		close: (machineId, localTermId, ownerLogin) => {
-			const pool = this.ownerOfMachine(machineId);
-			if (!pool?.terminals)
-				return Promise.reject(new Error(`no pool owns machine ${machineId}`));
-			return pool.terminals.close(machineId, localTermId, ownerLogin);
-		},
+			),
+		close: async (machineId, localTermId, ownerLogin) =>
+			this.machinePart(machineId, "terminals").close(
+				machineId,
+				localTermId,
+				ownerLogin,
+			),
 	};
 
 	sender(id: string, fromName: string): Agent | null {
@@ -1002,9 +959,7 @@ export class CompositePool implements PoolView {
 		act: import("./acting.ts").RelayedAct,
 		as: Principal,
 	): Promise<unknown> {
-		const pool = this.ownerOfMachine(machineId);
-		if (!pool) throw new Error(`no pool owns machine ${machineId}`);
-		return pool.actingOptions(machineId, act, as);
+		return this.machinePool(machineId).actingOptions(machineId, act, as);
 	}
 
 	async acting(
@@ -1012,9 +967,7 @@ export class CompositePool implements PoolView {
 		act: import("./acting.ts").RelayedAct & { assertion: unknown },
 		as: Principal,
 	): Promise<unknown> {
-		const pool = this.ownerOfMachine(machineId);
-		if (!pool) throw new Error(`no pool owns machine ${machineId}`);
-		return pool.acting(machineId, act, as);
+		return this.machinePool(machineId).acting(machineId, act, as);
 	}
 
 	machineIdOf(machine: string): string | null {

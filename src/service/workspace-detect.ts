@@ -203,21 +203,17 @@ export async function runRepoScript(
 			`Script "${scriptId}" was not found in package.json, Makefile, or justfile.`,
 		);
 	}
-	let cmd: string;
-	let args: string[];
-	if (script.source === "package.json") {
-		cmd = script.runner;
-		args = ["run", script.name];
-	} else if (script.source === "Makefile") {
-		cmd = "make";
-		args = [script.name];
-	} else {
-		cmd = "just";
-		args = [script.name];
-	}
+	const args =
+		script.source === "package.json" ? ["run", script.name] : [script.name];
 	const timeoutMs = opts.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS;
 	const maxBytes = opts.maxOutputBytes ?? MAX_SCRIPT_OUTPUT_BYTES;
-	return await runBoundedCommand(root, cmd, args, timeoutMs, maxBytes);
+	return await runBoundedCommand(
+		root,
+		script.runner,
+		args,
+		timeoutMs,
+		maxBytes,
+	);
 }
 
 export async function runConfiguredSetupCommand(
