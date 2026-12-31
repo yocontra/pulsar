@@ -288,7 +288,7 @@ export function parseIdentity(text: string): {
 	const harness = field("harness");
 	const activity = field("activity");
 	return {
-		...(me && { name: me[1]!, id: me[2]! }),
+		...(me && { name: bare(me[1]!), id: bare(me[2]!) }),
 		...(harness && { harness }),
 		...(activity && { activity }),
 		tags: tags ? tags.split(/,\s*/).filter(Boolean) : [],
@@ -328,7 +328,7 @@ export function parseSend(text: string): SendOutcome {
 		return {
 			receipts: [],
 			reply: {
-				from: reply[1]!,
+				from: bare(reply[1]!),
 				body: reply[2]!,
 				...(reply[3] && { id: reply[3] }),
 			},
@@ -387,7 +387,7 @@ export function parseWait(text: string): WaitOutcome {
 	const t = resultBody(text);
 	if (/^Nothing happened within \d+s\.$/.test(t)) return { timedOut: true };
 	const idle = /^(.+) is idle\.$/.exec(t);
-	if (idle) return { idle: idle[1]! };
+	if (idle) return { idle: bare(idle[1]!) };
 	const ev = /^([a-z]+):\n([\s\S]*)$/.exec(t);
 	if (ev) {
 		const message = parseMessages(ev[2]!)[0];

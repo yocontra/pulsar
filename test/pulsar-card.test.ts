@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { agentsText, askText, terminalReplyText } from "../src/format.ts";
+import {
+	agentsText,
+	askText,
+	messageText,
+	receiptsText,
+	terminalReplyText,
+	waitText,
+} from "../src/format.ts";
 import type { AskResponse } from "../src/http/wire.ts";
 import {
 	describePulsar,
@@ -13,7 +20,7 @@ import {
 	recipients,
 	resultBody,
 } from "../src/transcripts/pulsar.ts";
-import type { PublicAgent, Receipt } from "../src/types.ts";
+import type { DeliveredMessage, PublicAgent, Receipt } from "../src/types.ts";
 
 const SEND_OUT =
 	"Sent m_42 to 4 agents:\n- reviewer: delivered via push\n- builder: read\n- docs: queued\n- old: sent via cli (handed over)\n\n📨 2 unread Pulsar messages: call inbox to read.";
@@ -256,5 +263,37 @@ test("the agent list card reads the rows that list_agents prints", () => {
 			["bob", "codex:abc", "codex", "needs-you"],
 			["bob", "muse-code:1", "muse-code", "idle"],
 		],
+	]);
+});
+
+test("reply, wait and identity cards show agent names without the address prefix", () => {
+	const message = {
+			id: "m_2",
+			from: { id: "codex:abc", name: "bob", harness: "codex", project: "p" },
+			fromId: "codex:abc",
+			fromName: "bob",
+			body: "Yes",
+			priority: "normal",
+			createdAt: Date.now(),
+		} as DeliveredMessage,
+		receipt = {
+			agentId: "codex:abc",
+			agentName: "bob",
+			state: "delivered",
+		} as Receipt;
+	expect([
+		parseSend("Reply from agent:bob:\nYes\n(message m_2)").reply,
+		parseWait(waitText({ event: "idle", agent: peer() }, 60)).idle,
+		parseWait(waitText({ event: "reply", message }, 60)).message?.from,
+		parseMessages(messageText(message))[0]?.from,
+		parseSend(`Sent m_1 to 1 agent:\n${receiptsText([receipt])}`).receipts,
+		parseIdentity("You are agent:bob (agent:codex:abc)\nunread: 0"),
+	]).toEqual([
+		{ from: "bob", body: "Yes", id: "m_2" },
+		"bob",
+		{ name: "bob", harness: "codex" },
+		{ name: "bob", harness: "codex" },
+		[{ name: "bob", state: "delivered" }],
+		{ name: "bob", id: "codex:abc", tags: [], unread: 0 },
 	]);
 });
