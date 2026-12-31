@@ -155,6 +155,38 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		});
 	});
 
+	test("commits made between turns are not attributed to the agent", async () => {
+		const repo = initRepo(),
+			{ store, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
+		const checkpoints = new CheckpointService(store),
+			{ agent } = attachExtension({
+				sessionId: "s_between",
+				harness: "claude",
+				cwd: repo,
+			}),
+			commit = (msg: string) =>
+				runGit(repo, ["commit", "-q", "--allow-empty", "-m", msg]),
+			ended = async () =>
+				(await checkpoints.syncCommitAttributions(agent)).map((c) => c.summary);
+
+		await checkpoints.observeBusy(agent);
+		commit("agent one");
+		// The next turn can start while the end of this one is still recorded.
+		const first = ended();
+		const next = checkpoints.observeBusy(agent);
+		expect(await first).toEqual(["agent one"]);
+		await next;
+		expect(await ended()).toEqual([]);
+
+		commit("human");
+		await checkpoints.observeBusy(agent);
+		commit("agent two");
+		// A short idle moment inside one turn reports busy again.
+		await checkpoints.observeBusy(agent);
+		expect(await ended()).toEqual(["agent two"]);
+	});
+
 	test("manage_agent checkpoint auto-allows owned descendant while restore requires confirmation", async () => {
 		const repo = initRepo(),
 			{ store, service, attachExtension, enrollPasskey, close } =
