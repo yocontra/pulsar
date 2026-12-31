@@ -219,6 +219,37 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(ok.room.members.map((m) => m.memberId)).toContain(peer.id);
 	});
 
+	test("a message hook runs once for a room, an operator reply and an agent", async () => {
+		const { service, lead, peer } = twoAgents();
+		const user = service.registry.user("op@example.com", "studio", true);
+		await service.mailbox.send(user, {
+			to: `agent:${lead.id}`,
+			body: "Status?",
+			priority: "normal",
+			replyTo: null,
+			expectReply: true,
+		});
+		const seen: string[] = [];
+		service.mailbox.addBeforeSendHook((ctx) => {
+			seen.push(ctx.kind);
+			return { action: "modify", body: `${ctx.body}!` };
+		});
+		const send = async (to: string) =>
+			(
+				await service.mailbox.send(lead, {
+					to,
+					body: "Hi",
+					priority: "normal",
+					replyTo: null,
+					expectReply: false,
+				})
+			).message.body;
+		expect(await send("room:hooks")).toBe("Hi!");
+		expect(await send("operator")).toBe("Hi!");
+		expect(await send(`agent:${peer.id}`)).toBe("Hi!");
+		expect(seen).toEqual(["room", "reply", "send"]);
+	});
+
 	test("room wait and read return the oldest unread messages of a long backlog", async () => {
 		const { service, store, attachExtension, close } = createServiceRig();
 		cleanups.push(close);

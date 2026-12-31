@@ -288,17 +288,24 @@ export class Mailbox {
 				};
 			}
 		}
-		const hookRes = await this.runBeforeSendHooks({
-			kind: input.replyTo ? "reply" : "send",
-			fromId: sender.id,
-			fromName: sender.name,
-			to: input.to,
-			body: rawBody,
-			priority: rawPriority,
-			replyTo: input.replyTo,
-			...(input.source ? { source: input.source } : {}),
-			...(input.labels ? { labels: input.labels } : {}),
-		});
+		const addr = resolved ? null : parseAddress(input.to);
+		// A room post and an operator reply run the hooks themselves.
+		const hooksLater =
+			addr?.kind === "room" ||
+			(addr?.kind === "operator" && !(input.payload && this.hitl));
+		const hookRes = hooksLater
+			? { body: rawBody, priority: rawPriority }
+			: await this.runBeforeSendHooks({
+					kind: input.replyTo ? "reply" : "send",
+					fromId: sender.id,
+					fromName: sender.name,
+					to: input.to,
+					body: rawBody,
+					priority: rawPriority,
+					replyTo: input.replyTo,
+					...(input.source ? { source: input.source } : {}),
+					...(input.labels ? { labels: input.labels } : {}),
+				});
 		const body = hookRes.body;
 		const priority = hookRes.priority;
 		const validatedPayload =
@@ -317,14 +324,13 @@ export class Mailbox {
 			);
 		let broadcast = false;
 		let targets: Agent[] = [];
-		if (resolved) {
-			targets = [...new Map(resolved.map((t) => [t.id, t])).values()];
+		if (!addr) {
+			targets = [...new Map(resolved?.map((t) => [t.id, t])).values()];
 			const rawSel = input.to.startsWith("select:")
 				? input.to.slice(7)
 				: input.to;
 			broadcast = isBroadcast(parseSelector(rawSel));
 		} else {
-			const addr = parseAddress(input.to);
 			if (addr.kind === "operator") {
 				if (this.d.registry.human(sender.id))
 					fail("no_recipients", `no live agent matches "${input.to}".`);
