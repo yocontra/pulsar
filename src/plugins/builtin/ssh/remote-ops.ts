@@ -15,6 +15,7 @@ import type {
 } from "../../../http/wire/workspace.ts";
 import {
 	buildSshArgs,
+	errText,
 	type SshHostConfig,
 	type SshRunner,
 	shellQuotePosix,
@@ -144,7 +145,7 @@ export async function listRemoteFiles(
 			agent,
 			path: subPath,
 			available: false,
-			reason: err instanceof Error ? err.message : String(err),
+			reason: errText(err),
 			entries: [],
 		};
 	}
@@ -214,7 +215,7 @@ export async function readRemoteFile(
 			agent,
 			path: filePath,
 			available: false,
-			reason: err instanceof Error ? err.message : String(err),
+			reason: errText(err),
 		};
 	}
 	const cmd = `head -c ${maxBytes + 1} -- ${shellQuotePosix(targetFile)}`;
@@ -280,7 +281,7 @@ export async function searchRemoteFiles(
 		return {
 			agent,
 			available: false,
-			reason: err instanceof Error ? err.message : String(err),
+			reason: errText(err),
 			items: [],
 		};
 	}

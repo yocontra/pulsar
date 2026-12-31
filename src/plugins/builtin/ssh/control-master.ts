@@ -103,6 +103,9 @@ export interface SshArgsOptions {
 	readonly disablePty?: boolean;
 }
 
+export const errText = (err: unknown): string =>
+	err instanceof Error ? err.message : String(err);
+
 function normalizeKeyName(key: string): string {
 	return key.toLowerCase().replaceAll("_", "").replaceAll("-", "");
 }
@@ -544,6 +547,19 @@ export async function probeSshHost(
 		}
 	}
 
+	const hostKey = {
+		...(hostKeyType ? { hostKeyType } : {}),
+		...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
+	};
+	const failed = (latencyMs: number, error: string): SshHostProbeResult => ({
+		ok: false,
+		reachable: false,
+		hostId: host.id,
+		target,
+		latencyMs,
+		...hostKey,
+		error,
+	});
 	try {
 		const res = await runner.exec({
 			bin: "ssh",
@@ -565,8 +581,7 @@ export async function probeSshHost(
 				target,
 				latencyMs,
 				...(remoteUname ? { remoteUname } : {}),
-				...(hostKeyType ? { hostKeyType } : {}),
-				...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
+				...hostKey,
 			};
 		}
 		const detail =
@@ -574,27 +589,9 @@ export async function probeSshHost(
 			(res.timedOut
 				? "SSH connection timed out"
 				: `ssh exited with ${res.code}`);
-		return {
-			ok: false,
-			reachable: false,
-			hostId: host.id,
-			target,
-			latencyMs,
-			...(hostKeyType ? { hostKeyType } : {}),
-			...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
-			error: detail,
-		};
+		return failed(latencyMs, detail);
 	} catch (err) {
-		return {
-			ok: false,
-			reachable: false,
-			hostId: host.id,
-			target,
-			latencyMs: Math.max(0, Date.now() - start),
-			...(hostKeyType ? { hostKeyType } : {}),
-			...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
-			error: err instanceof Error ? err.message : String(err),
-		};
+		return failed(Math.max(0, Date.now() - start), errText(err));
 	}
 }
 

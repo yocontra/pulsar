@@ -14,6 +14,7 @@ import { sshCommands } from "./cli.ts";
 import {
 	assertNoSecretFields,
 	ensureControlDir,
+	errText,
 	formatSshTarget,
 	parseStoredHosts,
 	resolveControlDir,
@@ -305,6 +306,16 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 				}),
 			);
 
+			const removeHostReply = async (id: unknown): Promise<Response> => {
+				try {
+					if (!(await removeHost(id)))
+						return notFound(`SSH host "${String(id)}" not found`);
+					return Response.json({ removed: true, id });
+				} catch (err) {
+					return badRequest(errText(err));
+				}
+			};
+
 			offs.push(
 				ctx.contribute(HTTP_ROUTE, {
 					allowTeam: false,
@@ -327,9 +338,7 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 								const host = await addHost(body);
 								return Response.json({ host }, { status: 201 });
 							} catch (err) {
-								return badRequest(
-									err instanceof Error ? err.message : String(err),
-								);
+								return badRequest(errText(err));
 							}
 						}
 
@@ -346,16 +355,7 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 									return badRequest("missing host id");
 								}
 							}
-							try {
-								const removed = await removeHost(rawId);
-								if (!removed)
-									return notFound(`SSH host "${String(rawId)}" not found`);
-								return Response.json({ removed: true, id: rawId });
-							} catch (err) {
-								return badRequest(
-									err instanceof Error ? err.message : String(err),
-								);
-							}
+							return removeHostReply(rawId);
 						}
 
 						const testMatch = /^\/hosts\/([^/]+)\/test$/.exec(path);
@@ -373,9 +373,7 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 									status: result.ok ? 200 : 502,
 								});
 							} catch (err) {
-								return badRequest(
-									err instanceof Error ? err.message : String(err),
-								);
+								return badRequest(errText(err));
 							}
 						}
 
@@ -393,16 +391,7 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 								return Response.json({ host: item });
 							}
 							if (method === "DELETE") {
-								try {
-									const removed = await removeHost(rawId);
-									if (!removed)
-										return notFound(`SSH host "${rawId}" not found`);
-									return Response.json({ removed: true, id: rawId });
-								} catch (err) {
-									return badRequest(
-										err instanceof Error ? err.message : String(err),
-									);
-								}
+								return removeHostReply(rawId);
 							}
 						}
 
