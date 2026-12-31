@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
 	closeSync,
 	fstatSync,
@@ -25,6 +25,7 @@ import type {
 	Stream,
 } from "@agentclientprotocol/sdk";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
+import { sha256hex } from "../canonical.ts";
 import { DaemonClient } from "../client.ts";
 import type { LaunchSettings } from "../http/wire.ts";
 import { ensureDir, stateDir } from "../paths.ts";
@@ -647,10 +648,7 @@ async function prepareStdioTransport(
 		opts.harness === "deepagents-code" &&
 		!args.some((a) => a === "--no-mcp" || a.split("=")[0] === "--mcp-config")
 	) {
-		const id = createHash("sha256")
-			.update(resolve(stateDir()))
-			.digest("hex")
-			.slice(0, 12);
+		const id = sha256hex(resolve(stateDir())).slice(0, 12);
 		const path = join(idDir, "mcp.json");
 		const cfg = {
 			mcpServers: {

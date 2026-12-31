@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import { sha256hex } from "../canonical.ts";
 import type { TranscriptEvent, TranscriptTodo } from "../transcripts/types.ts";
 
 export type AcpPlanUpdate = Extract<
@@ -17,9 +17,9 @@ export function isPlanUpdate(update: SessionUpdate): update is AcpPlanUpdate {
 
 export function planKey(sessionId: string, update: AcpPlanUpdate): string {
 	const plan = update.sessionUpdate === "plan_update" ? update.plan : update;
-	return createHash("sha256")
-		.update(JSON.stringify([sessionId, "planId" in plan ? plan.planId : null]))
-		.digest("hex");
+	return sha256hex(
+		JSON.stringify([sessionId, "planId" in plan ? plan.planId : null]),
+	);
 }
 
 export function acpPlanEvent(
@@ -83,9 +83,7 @@ export class AcpPlans {
 
 	apply(sessionId: string, update: AcpPlanUpdate) {
 		const event = acpPlanEvent(sessionId, update);
-		const digest = createHash("sha256")
-			.update(JSON.stringify(event))
-			.digest("hex");
+		const digest = sha256hex(JSON.stringify(event));
 		if (this.latest.get(event.id) === digest) return null;
 		this.latest.delete(event.id);
 		this.latest.set(event.id, digest);

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { closeSync } from "node:fs";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ import {
 	type SessionUpdate,
 	type Stream,
 } from "@agentclientprotocol/sdk";
+import { sha256hex } from "../canonical.ts";
 import { DaemonClient } from "../client.ts";
 import { gitInfoAsync } from "../git.ts";
 import type { InterruptResult } from "../http/wire.ts";
@@ -1656,18 +1657,15 @@ export class Bridge implements AcpSteerHost, BridgeHost {
 	private runtimeMeta() {
 		const commands = this.commands.list(this.controls.catalog());
 		const entries = [...commands.values()];
-		const digest = createHash("sha256")
-			.update(
-				JSON.stringify([
-					entries.map(({ entry }) => entry),
-					this.controls.selection?.current,
-					this.controls.current("collaboration"),
-					this.controls.permissionPolicy,
-					this.controls.modeChoices(),
-				]),
-			)
-			.digest("hex")
-			.slice(0, 16);
+		const digest = sha256hex(
+			JSON.stringify([
+				entries.map(({ entry }) => entry),
+				this.controls.selection?.current,
+				this.controls.current("collaboration"),
+				this.controls.permissionPolicy,
+				this.controls.modeChoices(),
+			]),
+		).slice(0, 16);
 		const steer =
 			this.steeringProtocol ||
 			this.antigravityPromptSteering ||

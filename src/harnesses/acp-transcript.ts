@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { sha256hex } from "../canonical.ts";
 import { stateDir } from "../paths.ts";
 import { validAcpMediaRef } from "../transcripts/acp-images.ts";
 import {
@@ -16,9 +16,7 @@ import type {
 import type { SessionRef } from "./types.ts";
 
 export function acpTranscriptPath(harness: string, sessionId: string): string {
-	const key = createHash("sha256")
-		.update(JSON.stringify([harness, sessionId]))
-		.digest("hex");
+	const key = sha256hex(JSON.stringify([harness, sessionId]));
 	return join(stateDir(), "acp", `${key}.jsonl`);
 }
 
