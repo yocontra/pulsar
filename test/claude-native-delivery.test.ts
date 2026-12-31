@@ -63,8 +63,9 @@ test("Claude refuses a different conversation on the same PID, including a cache
 		await claude.push!.deliver(agent, "queued prompt", "normal", "tester");
 		expect(received.join("")).toContain('"priority":"later"');
 		await setSession("original", "shell");
-		const [scanned] = await claude.scan!.sessions();
-		expect(scanned).toMatchObject({ sessionId: "original", status: "idle" });
+		expect(await claude.scan!.sessions()).toMatchObject([
+			{ sessionId: "original", status: "idle" },
+		]);
 		await claude.push!.deliver(agent, "after shell", "normal", "tester");
 		expect(received.at(-1)).toContain("after shell");
 		expect(received.at(-1)).toContain('"priority":"next"');
