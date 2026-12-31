@@ -291,6 +291,37 @@ test.describe("ios gestures", () => {
 		await expect(title(page)).toHaveText("codex@apparish");
 	});
 
+	test("a page that opens during a swipe back: Back leaves it", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await openSession(page);
+		const y = 420;
+		await touch(page, "touchstart", { x: 4, y });
+		for (let x = 30; x <= 320; x += 29) {
+			await touch(page, "touchmove", { x, y });
+			await page.waitForTimeout(20);
+		}
+		await tile(page, "apparish-auth")
+			.first()
+			.evaluate((el) => (el as HTMLElement).click());
+		await page.waitForTimeout(300);
+		await touch(page, "touchend", { x: 320, y });
+		const pages = () =>
+			page.evaluate(() =>
+				(
+					document.querySelector("ion-nav") as unknown as {
+						getLength(): Promise<number>;
+					}
+				).getLength(),
+			);
+		await expect.poll(pages).toBe(3);
+		await expect(title(page).last()).toHaveText("apparish-auth");
+		await page.goBack();
+		await expect.poll(pages).toBe(2);
+		await expect(title(page)).toHaveText("codex@apparish");
+	});
+
 	test("long-press message, group composer sheet drag, and WebKit Prove Human approval", async ({
 		page,
 	}) => {
