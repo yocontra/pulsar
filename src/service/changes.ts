@@ -1,4 +1,4 @@
-import { readChanges, readFileDiff } from "../changes/read.ts";
+import { readChanges, readFileDiff, unavailable } from "../changes/read.ts";
 import type { Lane } from "../exec.ts";
 import type { ChangesMode, ChangesSummary, FileDiff } from "../http/wire.ts";
 import { fail } from "../rpc.ts";
@@ -203,25 +203,7 @@ export class Changes {
 				.summary;
 		if (cursor) fail("bad_cursor", "Only child changes have older windows");
 		const agent = this.agent(agentId);
-		if (!agent.cwd)
-			return {
-				agent: agentId,
-				mode,
-				available: false,
-				reason: "no_cwd",
-				repo: null,
-				root: null,
-				branch: null,
-				head: null,
-				upstream: null,
-				base: null,
-				files: [],
-				total: 0,
-				truncated: false,
-				added: 0,
-				removed: 0,
-				stamp: "no_cwd",
-			};
+		if (!agent.cwd) return { agent: agentId, ...unavailable(mode, "no_cwd") };
 		const cwd = agent.cwd;
 		const key = `changes.seen:${agent.id}:${agent.sessionId ?? agent.meta.gen ?? agent.createdAt}`;
 		const resumeKey = agent.meta.resumeKey;
