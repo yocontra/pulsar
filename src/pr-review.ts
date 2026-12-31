@@ -209,13 +209,7 @@ export function fileOf(f: RawFile): {
 			path: String(f.filename),
 			oldPath: f.previous_filename ? String(f.previous_filename) : null,
 			status:
-				s === "added"
-					? "added"
-					: s === "removed"
-						? "removed"
-						: s === "renamed"
-							? "renamed"
-							: "modified",
+				s === "added" || s === "removed" || s === "renamed" ? s : "modified",
 			added: Number(f.additions) || 0,
 			removed: Number(f.deletions) || 0,
 			binary: false,
