@@ -490,6 +490,58 @@ describe("ack, lease, done, nack & dead letters", () => {
 		await gotPush(back, late.message.id);
 	});
 
+	test("a repeated send or reply returns the first message when a plugin changed it", async () => {
+		const a = await session("s-a");
+		const b = await session("s-b");
+		svc().mailbox.addBeforeSendHook((ctx) => ({
+			action: "modify",
+			body: `${ctx.body} [checked]`,
+			priority: "urgent",
+		}));
+		const agentOf = (s: S) => svc().registry.get(s.agent.id)!;
+		const input = {
+			to: ref(b),
+			body: "deploy? ",
+			priority: "normal" as const,
+			replyTo: null,
+			expectReply: true,
+		};
+		const post = (over: object = {}) =>
+			svc().mailbox.send(
+				agentOf(a),
+				{ ...input, ...over },
+				undefined,
+				"m_confirmed",
+			);
+		const first = await post();
+		expect(first.message).toMatchObject({
+			body: "deploy? [checked]",
+			priority: "urgent",
+		});
+		expect((await post()).message).toEqual(first.message);
+		for (const other of [
+			{ body: "deploy? [checked]" },
+			{ priority: "urgent" as const },
+		])
+			expect(await errorCodeOf(post(other))).toBe("forbidden");
+
+		const answer = await reply(b, first.message.id, "yes ");
+		expect(answer.message.body).toBe("yes [checked]");
+		expect((await reply(b, first.message.id, "yes")).message.id).toBe(
+			answer.message.id,
+		);
+		expect(await errorCodeOf(reply(b, first.message.id, "no"))).toBe(
+			"conflict",
+		);
+
+		const { message } = await send(a, b, "offline?", true);
+		await a.kill();
+		const late = await reply(b, message.id, "later");
+		expect((await reply(b, message.id, "later")).message.id).toBe(
+			late.message.id,
+		);
+	});
+
 	test("an expired image ends the request", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { meta: { acpImage: "1" } });

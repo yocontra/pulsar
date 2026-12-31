@@ -45,6 +45,39 @@ afterEach(() => {
 });
 
 describe("Store migrations, schema, queries & observatory", () => {
+	test("a database without the sent_as column upgrades and keeps its messages", () => {
+		const path = tempDb();
+		const before = new Store(path);
+		before.addMessage(message({ id: "old" }));
+		before.db.exec(
+			`ALTER TABLE messages DROP COLUMN sent_as; PRAGMA user_version = ${SCHEMA_VERSION - 1};`,
+		);
+		before.close();
+		const store = new Store(path);
+		const given = { body: "raw", priority: "normal" as const };
+		store.addMessage(message({ id: "new", body: "changed" }), { given });
+		store.addMessage(message({ id: "same", body: "raw" }), { given });
+		const old = store.getMessage("old")!;
+		const changed = store.getMessage("new")!;
+		expect([
+			store.version(),
+			store.sentWith(old, { body: old.body }),
+			store.sentWith(old, { body: "raw" }),
+			store.sentWith(changed, given),
+			store.sentWith(changed, { body: "raw" }),
+			store.sentWith(changed, { ...given, priority: "urgent" }),
+			store.sentWith(changed, { body: "changed" }),
+			store.sentWith(store.getMessage("same")!, given),
+		]).toEqual([SCHEMA_VERSION, true, false, true, true, false, false, true]);
+		// The text can hold a secret that a plugin removed.
+		expect(
+			JSON.stringify(
+				store.db.prepare("SELECT * FROM messages WHERE id='new'").get(),
+			),
+		).not.toContain("raw");
+		store.close();
+	});
+
 	test("a released Codex submission does not make a confirmed message unread", () => {
 		const store = new Store(":memory:");
 		const identity = { threadId: "t", inputId: "i" };

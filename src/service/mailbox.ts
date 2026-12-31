@@ -268,14 +268,14 @@ export class Mailbox {
 			);
 		const rawBody = this.checkBody(input.body);
 		const rawPriority = normalPriority(input.priority);
+		const given = { body: rawBody, priority: rawPriority };
 		if (confirmedId) {
 			const prior = this.d.store.getMessage(confirmedId);
 			if (prior) {
 				if (
 					prior.fromId !== sender.id ||
 					prior.to !== input.to ||
-					prior.body !== rawBody ||
-					prior.priority !== rawPriority ||
+					!this.d.store.sentWith(prior, given) ||
 					prior.expectReply !== input.expectReply
 				)
 					fail(
@@ -435,7 +435,7 @@ export class Mailbox {
 				this.recipient(sender, parent.id);
 			if (targets.length !== 1 || targets[0]?.id !== parent.fromId)
 				fail("forbidden", "a reply can only reach its original sender");
-			const same = this.sameReply(sender, parent.id, body);
+			const same = this.sameReply(sender, parent.id, rawBody);
 			if (same) return same;
 		}
 		const tracked = trackLevel(input.expectReply, targets.length, broadcast);
@@ -459,6 +459,7 @@ export class Mailbox {
 		this.d.store.addAddressedMessage(
 			message,
 			targets.map((target) => target.id),
+			given,
 		);
 		if (parent) this.d.store.markReplied(sender.id, parent.id, Date.now());
 		this.d.events.emit("message", {
@@ -592,7 +593,7 @@ export class Mailbox {
 		const earlier = this.d.store
 			.repliesTo(parentId)
 			.find((m) => m.fromId === sender.id);
-		if (earlier && earlier.body !== body)
+		if (earlier && !this.d.store.sentWith(earlier, { body }))
 			fail("conflict", "this recipient already answered the message");
 		if (!earlier) {
 			const state = this.d.store.receipt(parentId, sender.id)?.state;
@@ -680,18 +681,20 @@ export class Mailbox {
 		priority: Priority,
 		opts: { to: string; offline: boolean },
 	) {
+		const given = {
+			body: this.checkBody(body),
+			priority: normalPriority(priority),
+		};
 		const hookRes = await this.runBeforeSendHooks({
 			kind: "reply",
 			fromId: sender.id,
 			fromName: sender.name,
 			to: opts.to,
-			body: this.checkBody(body),
-			priority: normalPriority(priority),
+			...given,
 			replyTo: original.id,
 		});
-		const checked = hookRes.body;
 		// Another reply can arrive while the hooks run.
-		const same = this.sameReply(sender, original.id, checked);
+		const same = this.sameReply(sender, original.id, given.body);
 		if (same) return same;
 		this.checkRate(sender, false);
 		this.recordSend(sender, false);
@@ -701,13 +704,13 @@ export class Mailbox {
 			fromId: sender.id,
 			fromName: sender.name,
 			to: opts.to,
-			body: checked,
+			body: hookRes.body,
 			priority: hookRes.priority,
 			replyTo: original.id,
 			expectReply: false,
 			createdAt: Date.now(),
 		};
-		this.d.store.addAddressedMessage(message, [recipient.id]);
+		this.d.store.addAddressedMessage(message, [recipient.id], given);
 		this.d.store.markReplied(sender.id, original.id, Date.now());
 		const r = opts.offline
 			? writeOfflineReceipt(this.d.store, message.id, recipient)

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmod } from "node:fs/promises";
 import type {
 	DatabaseSync as DatabaseSyncType,
@@ -593,6 +593,7 @@ WHERE policy IS NOT NULL AND json_valid(policy);`,
 			updated_at INTEGER NOT NULL, PRIMARY KEY(principal, key)
 		);`);
 	}),
+	ensureCols("messages", [["sent_as", "TEXT"]]),
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;
@@ -708,6 +709,11 @@ function toReceipt(r: Row, prefix = ""): Receipt {
 		...(prefix ? {} : { result: optStr(g("result")) }),
 	};
 }
+
+type SentText = Pick<Message, "body" | "priority">;
+/** A hash, because a plugin can remove a secret from the text. */
+const sentHash = (id: string, body: string) =>
+	createHash("sha256").update(`${id}\0${body}`).digest("hex");
 
 export type QueuedDeliveryAction = "wait" | "retry";
 export interface PendingDelivery {
@@ -906,7 +912,7 @@ function toInboxEntryState(r: Row): InboxEntryState {
 const T = {
 	messages: [
 		toMessage,
-		"id threadId fromId fromName to=to_spec body priority replyTo expectReply createdAt originMachine receivedAt tracked imageRefs:json replyRefs:json originOperator payload=payload_json:json",
+		"id threadId fromId fromName to=to_spec body priority replyTo expectReply createdAt originMachine receivedAt tracked imageRefs:json replyRefs:json originOperator sentAs payload=payload_json:json",
 	],
 	receipts: [(r: Row) => toReceipt(r), ""],
 	pool_members: ["nodeId name login:optStr verdict:enum(deny|allow) at:num"],
@@ -1259,6 +1265,7 @@ export class Store {
 			originOperator?: string | null;
 			receivedAt?: number;
 			replyRefs?: Record<string, string>;
+			given?: SentText;
 		} = {},
 	): boolean {
 		this.writes++;
@@ -1270,14 +1277,32 @@ export class Store {
 			receivedAt: opts.receivedAt ?? m.createdAt,
 			replyRefs: opts.replyRefs ?? null,
 			originOperator: opts.originOperator ?? null,
+			sentAs:
+				opts.given &&
+				(opts.given.body !== m.body || opts.given.priority !== m.priority)
+					? `${opts.given.priority}:${sentHash(m.id, opts.given.body)}`
+					: null,
 		};
 		return num(this.putT("messages", row, { or: "IGNORE" }).changes) > 0;
 	}
-	addAddressedMessage(message: Message, recipients: string[]) {
+	/** Whether the sender gave this text. A plugin can change it before it is stored. */
+	sentWith(m: Message, given: Pick<SentText, "body"> & Partial<SentText>) {
+		const sentAs = optStr(this.col("messages", "sent_as", "id=?", m.id));
+		const [priority, hash] = sentAs?.split(":") ?? [m.priority];
+		return (
+			(given.priority === undefined || given.priority === priority) &&
+			(hash ? hash === sentHash(m.id, given.body) : given.body === m.body)
+		);
+	}
+	addAddressedMessage(
+		message: Message,
+		recipients: string[],
+		given?: SentText,
+	) {
 		const replyRefs = Object.fromEntries(
 			recipients.map((id) => [id, randomUUID()]),
 		);
-		return this.addMessage(message, { replyRefs });
+		return this.addMessage(message, { replyRefs, given });
 	}
 	revokeSessionDeliveries(agentId: string) {
 		this.writes++;
