@@ -141,4 +141,6 @@ jobs:
       - uses: ./.github/actions/setup
       # mise.toml pins the version and the checksums.
       - run: mise install github:ontospace/bayleaf
-      - run: mise exec -- bun run verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: PATH="$(mise where github:ontospace/bayleaf):$PATH" bun run verify
