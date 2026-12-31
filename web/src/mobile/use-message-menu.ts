@@ -59,7 +59,7 @@ export function useMessageMenu(id: string, onCheckpoints?: () => void) {
 	// The click that follows stays: a message has links and buttons.
 	const { onClickCapture, onContextMenu, ...press } = useLongPress(
 		(target) => void open(target),
-		{ ms: 500, slop: 8, oneFinger: true },
+		{ ms: 500, slop: 8 },
 	);
 	return {
 		...press,

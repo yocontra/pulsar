@@ -3,11 +3,7 @@ import { nextPress, type PressEvent, type PressState } from "./press-state.ts";
 
 export function useLongPress(
 	open: (target: EventTarget) => void,
-	{
-		ms = 450,
-		slop = 10,
-		oneFinger = false,
-	}: { ms?: number; slop?: number; oneFinger?: boolean } = {},
+	{ ms = 450, slop = 10 }: { ms?: number; slop?: number } = {},
 ) {
 	const state = useRef<PressState>({ kind: "idle" });
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -23,11 +19,12 @@ export function useLongPress(
 	return {
 		onTouchStart(e: React.TouchEvent) {
 			const p = e.touches[0];
-			if (!p || (oneFinger && e.touches.length > 1)) return;
-			const { target } = e;
-			on({ type: "start", x: p.clientX, y: p.clientY }, target);
+			if (!p) return;
+			const { target, touches } = e;
 			clearTimeout(timer.current);
 			timer.current = setTimeout(() => on({ type: "timer" }, target), ms);
+			const fingers = touches.length;
+			on({ type: "start", x: p.clientX, y: p.clientY, fingers }, target);
 		},
 		onTouchMove(e: React.TouchEvent) {
 			const p = e.touches[0];

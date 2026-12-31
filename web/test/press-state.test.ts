@@ -9,10 +9,12 @@ import {
 const idle: PressState = { kind: "idle" };
 const pressing: PressState = { kind: "pressing", x: 10, y: 20 };
 const fired: PressState = { kind: "fired" };
-const states = { idle, pressing, fired };
+const released: PressState = { kind: "released" };
+const states = { idle, pressing, fired, released };
 
 const events = {
-	start: { type: "start", x: 10, y: 20 },
+	start: { type: "start", x: 10, y: 20, fingers: 1 },
+	"second finger": { type: "start", x: 10, y: 20, fingers: 2 },
 	"small move": { type: "move", x: 18, y: 12, slop: 8 },
 	"move to the side": { type: "move", x: 19, y: 20, slop: 8 },
 	"move down": { type: "move", x: 10, y: 29, slop: 8 },
@@ -22,22 +24,40 @@ const events = {
 	click: { type: "click" },
 } satisfies Record<string, PressEvent>;
 
-// One row for each event: the result from idle, pressing and fired.
+const stay = Object.values(states).map((state) => ({ state }));
+const [, , inFired, inReleased] = stay as [
+	PressStep,
+	PressStep,
+	PressStep,
+	PressStep,
+];
+const cancelled = [{ state: idle }, { state: idle }, inFired, inReleased];
+// One row for each event: the result from idle, pressing, fired and released.
 const table: Record<keyof typeof events, PressStep[]> = {
-	start: [{ state: pressing }, { state: pressing }, { state: pressing }],
-	"small move": [{ state: idle }, { state: pressing }, { state: fired }],
-	"move to the side": [{ state: idle }, { state: idle }, { state: fired }],
-	"move down": [{ state: idle }, { state: idle }, { state: fired }],
-	end: [{ state: idle }, { state: idle }, { state: fired }],
-	timer: [{ state: idle }, { state: fired, effect: "open" }, { state: fired }],
+	start: stay.map(() => ({ state: pressing })),
+	"second finger": cancelled,
+	"small move": stay,
+	"move to the side": cancelled,
+	"move down": cancelled,
+	end: [{ state: idle }, { state: idle }, inReleased, inReleased],
+	timer: [
+		{ state: idle },
+		{ state: fired, effect: "open" },
+		inFired,
+		inReleased,
+	],
 	contextmenu: [
-		{ state: idle, effect: "open" },
+		// A right click: no finger is down, so the next click is a new one.
 		{ state: idle, effect: "open" },
 		{ state: fired, effect: "open" },
+		// Android sends this for the long press that opened the menu.
+		inFired,
+		{ state: released, effect: "open" },
 	],
 	click: [
 		{ state: idle },
 		{ state: pressing },
+		{ state: idle, effect: "swallow-click" },
 		{ state: idle, effect: "swallow-click" },
 	],
 };
