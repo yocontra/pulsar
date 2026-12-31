@@ -19,6 +19,10 @@ export const SHARING_ROLES: readonly SharingRole[] = [
 	"editor",
 ];
 
+/** A session from before default roles reads as editor, an unknown role as viewer. */
+const storedRole = (v: unknown): SharingRole =>
+	v == null ? "editor" : isSharingRole(v) ? v : "viewer";
+
 const MAX_CHAT_BODY = 8000;
 const MAX_CHAT_LIMIT = 1000;
 const DEFAULT_ELEVATION_TTL_SEC = 300;
@@ -175,12 +179,7 @@ export class SessionSharing {
 			this.published.set(String(row.session), {
 				operator: String(row.operator),
 				revision: Number(row.revision),
-				defaultRole:
-					row.default_role == null
-						? "editor"
-						: isSharingRole(row.default_role)
-							? row.default_role
-							: "viewer",
+				defaultRole: storedRole(row.default_role),
 			});
 		}
 	}
@@ -197,10 +196,6 @@ export class SessionSharing {
 	}
 
 	sessionKey(agent: Agent): string {
-		return this.key(agent);
-	}
-
-	private key(agent: Agent) {
 		const key = archiveAddress(agent);
 		if (!key || agent.meta.machineId || isFolderGuess(agent))
 			fail(
@@ -213,18 +208,13 @@ export class SessionSharing {
 	get(agent: Agent, operator: string): SharingState {
 		const row = this.store.one(
 			"SELECT shared, revision, default_role FROM session_sharing WHERE session=? AND operator=?",
-			this.key(agent),
+			this.sessionKey(agent),
 			operator,
 		);
 		return {
 			shared: row?.shared === 1,
 			revision: Number(row?.revision ?? 0),
-			defaultRole:
-				row?.default_role == null
-					? "editor"
-					: isSharingRole(row.default_role)
-						? row.default_role
-						: "viewer",
+			defaultRole: storedRole(row?.default_role),
 		};
 	}
 
@@ -246,7 +236,7 @@ export class SessionSharing {
 		revision?: number,
 	): SharingState | null {
 		if (!this.supported(agent)) return null;
-		const record = this.published.get(this.key(agent));
+		const record = this.published.get(this.sessionKey(agent));
 		if (!record || record.operator !== operator) return null;
 		const state: SharingState = {
 			shared: true,
@@ -264,7 +254,7 @@ export class SessionSharing {
 		actor: string,
 		defaultRole?: SharingRole,
 	): SharingState {
-		const key = this.key(agent);
+		const key = this.sessionKey(agent);
 		const nextRoleArg =
 			defaultRole !== undefined ? parseSharingRole(defaultRole) : undefined;
 		const current = this.store.transaction(() => {
@@ -277,12 +267,7 @@ export class SessionSharing {
 			const state: SharingState = {
 				shared: prior?.shared === 1,
 				revision: Number(prior?.revision ?? 0),
-				defaultRole:
-					prior?.default_role == null
-						? "editor"
-						: isSharingRole(prior.default_role)
-							? prior.default_role
-							: "viewer",
+				defaultRole: storedRole(prior?.default_role),
 			};
 			if (state.revision !== revision)
 				fail("conflict", "The sharing setting changed. Refresh and try again.");
@@ -361,7 +346,7 @@ export class SessionSharing {
 		viewerLogin?: string,
 	): SharingRole | null {
 		if (!this.supported(agent)) return null;
-		const key = this.key(agent);
+		const key = this.sessionKey(agent);
 		const record = this.published.get(key);
 		if (!record || record.operator !== operator) return null;
 		if (viewerLogin) {
@@ -382,6 +367,24 @@ export class SessionSharing {
 
 	// ---- Per-principal grants ----
 
+	private putGrant(grant: SharingGrantInfo) {
+		this.store.run(
+			`INSERT INTO session_sharing_grants(session, principal, role, expires_at, created_by, created_at)
+			 VALUES(?,?,?,?,?,?)
+			 ON CONFLICT(session, principal) DO UPDATE SET
+			   role=excluded.role,
+			   expires_at=excluded.expires_at,
+			   created_by=excluded.created_by,
+			   created_at=excluded.created_at`,
+			grant.session,
+			grant.principal,
+			grant.role,
+			grant.expiresAt,
+			grant.createdBy,
+			grant.createdAt,
+		);
+	}
+
 	setGrant(
 		session: string,
 		principal: string,
@@ -394,22 +397,15 @@ export class SessionSharing {
 		const r = parseSharingRole(role);
 		const exp = parseOptionalExpiresAt(expiresAt);
 		const actor = requireNonEmpty(createdBy, "createdBy");
-		const createdAt = this.now();
-		this.store.run(
-			`INSERT INTO session_sharing_grants(session, principal, role, expires_at, created_by, created_at)
-			 VALUES(?,?,?,?,?,?)
-			 ON CONFLICT(session, principal) DO UPDATE SET
-			   role=excluded.role,
-			   expires_at=excluded.expires_at,
-			   created_by=excluded.created_by,
-			   created_at=excluded.created_at`,
-			s,
-			p,
-			r,
-			exp,
-			actor,
-			createdAt,
-		);
+		const grant: SharingGrantInfo = {
+			session: s,
+			principal: p,
+			role: r,
+			expiresAt: exp,
+			createdBy: actor,
+			createdAt: this.now(),
+		};
+		this.putGrant(grant);
 		this.store.audit({
 			principal: actor,
 			op: "sharing.grant",
@@ -418,14 +414,7 @@ export class SessionSharing {
 			ok: true,
 		});
 		this._version++;
-		return {
-			session: s,
-			principal: p,
-			role: r,
-			expiresAt: exp,
-			createdBy: actor,
-			createdAt,
-		};
+		return grant;
 	}
 
 	removeGrant(session: string, principal: string): boolean {
@@ -560,21 +549,15 @@ export class SessionSharing {
 				nextUses,
 				link.id,
 			);
-			this.store.run(
-				`INSERT INTO session_sharing_grants(session, principal, role, expires_at, created_by, created_at)
-				 VALUES(?,?,?,?,?,?)
-				 ON CONFLICT(session, principal) DO UPDATE SET
-				   role=excluded.role,
-				   expires_at=excluded.expires_at,
-				   created_by=excluded.created_by,
-				   created_at=excluded.created_at`,
-				link.session,
-				p,
-				link.role,
-				link.expiresAt,
-				link.createdBy,
-				now,
-			);
+			const grant: SharingGrantInfo = {
+				session: link.session,
+				principal: p,
+				role: link.role,
+				expiresAt: link.expiresAt,
+				createdBy: link.createdBy,
+				createdAt: now,
+			};
+			this.putGrant(grant);
 			this.store.audit({
 				principal: p,
 				op: "sharing.link.redeem",
@@ -586,14 +569,7 @@ export class SessionSharing {
 				}),
 				ok: true,
 			});
-			const grant: SharingGrantInfo = {
-				session: link.session,
-				principal: p,
-				role: link.role,
-				expiresAt: link.expiresAt,
-				createdBy: link.createdBy,
-				createdAt: now,
-			};
+
 			return { grant, link: { ...link, uses: nextUses } };
 		});
 		this._version++;
