@@ -27,7 +27,8 @@ export function parseCsv(
 			} else cell += ch;
 			continue;
 		}
-		if (ch === '"') {
+		// A quote opens a cell only at its start: 5" is text.
+		if (ch === '"' && !cell.trim()) {
 			quoted = true;
 		} else if (ch === delimiter) {
 			row.push(cell);
