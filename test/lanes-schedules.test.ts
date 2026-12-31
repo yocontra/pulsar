@@ -10,7 +10,7 @@ import { SchedulesService } from "../src/service/schedules.ts";
 import { WorkflowsService } from "../src/service/workflows.ts";
 import { Store } from "../src/store.ts";
 import { startDaemon, until, withTempDir } from "./helpers.ts";
-import { createHttpRig } from "./http-harness.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const pause = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -213,6 +213,76 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 			}
 		});
 	});
+
+	test("cron times always move forward when the clock falls back", () => {
+		const tz = process.env.TZ;
+		process.env.TZ = "America/Los_Angeles";
+		try {
+			const at = (iso: string) => Date.parse(iso);
+			const next = (expr: string, iso: string) =>
+				new Date(nextCronRun(expr, at(iso))).toISOString();
+			expect(next("*/5 * * * *", "2026-11-01T09:31:00Z")).toBe(
+				"2026-11-01T09:35:00.000Z",
+			);
+			expect(next("*/5 * * * *", "2026-11-01T08:56:00Z")).toBe(
+				"2026-11-01T09:00:00.000Z",
+			);
+			// A daily time in the repeated hour runs once.
+			expect(next("30 1 * * *", "2026-11-01T08:00:00Z")).toBe(
+				"2026-11-01T08:30:00.000Z",
+			);
+			expect(next("30 1 * * *", "2026-11-01T08:30:00Z")).toBe(
+				"2026-11-02T09:30:00.000Z",
+			);
+			expect(next("30 9 * * *", "2026-11-01T08:30:00Z")).toBe(
+				"2026-11-01T17:30:00.000Z",
+			);
+			expect(next("30 3 * * *", "2026-03-08T09:00:00Z")).toBe(
+				"2026-03-08T10:30:00.000Z",
+			);
+		} finally {
+			if (tz === undefined) delete process.env.TZ;
+			else process.env.TZ = tz;
+		}
+	});
+
+	function slowSchedules() {
+		let now = 1_700_000_000_000;
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const started: string[] = [];
+		let release = () => {};
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		const schedules = new SchedulesService({
+			store,
+			now: () => now,
+			execute: async (s) => {
+				started.push(s.name);
+				if (s.name === "slow") await gate;
+				return { status: "ok" };
+			},
+		});
+		const add = (name: string, intervalSec: number) =>
+			schedules.create({
+				name,
+				kind: "heartbeat",
+				intervalSec,
+				target: "agent:worker",
+				prompt: "Ping",
+			});
+		return {
+			schedules,
+			started,
+			add,
+			release,
+			forward: (ms: number) => {
+				now += ms;
+				return now;
+			},
+		};
+	}
 
 	test.skipIf(process.platform === "win32")(
 		"a workflow timeout settles the run and ends a subprocess that holds the pipes",

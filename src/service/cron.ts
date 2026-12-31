@@ -134,6 +134,18 @@ export function validateCronExpr(expr: string): void {
 	parseCron(expr);
 }
 
+/** True in the second pass of an hour that the clock repeats. */
+function isRepeatedTime(d: Date): boolean {
+	const first = new Date(
+		d.getFullYear(),
+		d.getMonth(),
+		d.getDate(),
+		d.getHours(),
+		d.getMinutes(),
+	);
+	return first.getTime() < d.getTime();
+}
+
 export function nextCronRun(expr: string, afterMs: number): number {
 	const every = parseEveryMs(expr);
 	if (every !== null) return afterMs + every;
@@ -161,11 +173,16 @@ export function nextCronRun(expr: string, afterMs: number): number {
 			continue;
 		}
 		if (!spec.hour.values.has(d.getHours())) {
-			d.setHours(d.getHours() + 1, 0, 0, 0);
+			// Step in elapsed time: a local setter goes back to the first pass
+			// of an hour that the clock repeats.
+			d.setTime(d.getTime() + (60 - d.getMinutes()) * 60_000);
 			continue;
 		}
-		if (!spec.minute.values.has(d.getMinutes())) {
-			d.setMinutes(d.getMinutes() + 1, 0, 0);
+		if (
+			!spec.minute.values.has(d.getMinutes()) ||
+			(!spec.hour.wildcard && isRepeatedTime(d))
+		) {
+			d.setTime(d.getTime() + 60_000);
 			continue;
 		}
 		return d.getTime();
