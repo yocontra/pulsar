@@ -37,6 +37,7 @@ import type {
 } from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
 import { ACP_STEER_OWNED, PI_STEER_OWNED } from "./receipt-label.ts";
+import { type LaneTaskEvent, laneTransition } from "./service/lane-state.ts";
 import { loadSqlite } from "./sqlite.ts";
 import type { AcpMediaRef } from "./transcripts/acp-images.ts";
 import {
@@ -2728,8 +2729,10 @@ export class Store {
 				const id = str(r.id);
 				const laneSlug = str(r.lane_slug);
 				const ownerName = optStr(r.owner_name);
-				const status: LaneTaskStatus =
-					num(r.attempts) < num(r.max_attempts) ? "pending" : "failed";
+				const status = laneTransition("claimed", {
+					type: "reclaim",
+					attemptsLeft: num(r.attempts) < num(r.max_attempts),
+				})!;
 				const err = `reclaimed: ${ownerName ?? ownerId} ${reason}`;
 				this.lt(
 					`status=?,${CLAIM_CLEAR},error=?,updated_at=?`,
@@ -2754,14 +2757,18 @@ export class Store {
 		this.transaction(() => {
 			for (const r of this.all(q, ...(laneSlug ? [laneSlug] : []), now)) {
 				const id = str(r.id);
-				const requeue = num(r.attempts) < num(r.max_attempts);
+				const next = laneTransition("claimed", {
+					type: "reclaim",
+					attemptsLeft: num(r.attempts) < num(r.max_attempts),
+				})!;
+				const requeue = next === "pending";
 				const err = requeue
 					? "error"
 					: "COALESCE(error, 'lease expired after max attempts')";
 				this.lt(
 					`status=?,${CLAIM_CLEAR},error=${err},updated_at=?`,
 					"id=? AND status='claimed'",
-					requeue ? "pending" : "failed",
+					next,
 					now,
 					id,
 				);
@@ -2814,11 +2821,13 @@ export class Store {
 			});
 			if (!ready) return null;
 			const id = str(ready.id);
+			const next = laneTransition("pending", { type: "claim" })!;
 			const s =
-				"status='claimed',owner_id=?,owner_name=?,lease_until=?,attempts=attempts+1,claim_epoch=claim_epoch+1,claim_token_hash=?,updated_at=?";
+				"status=?,owner_id=?,owner_name=?,lease_until=?,attempts=attempts+1,claim_epoch=claim_epoch+1,claim_token_hash=?,updated_at=?";
 			const ok = this.lt(
 				s,
 				"id=? AND status='pending'",
+				next,
 				input.ownerId,
 				input.ownerName,
 				input.now + input.leaseMs,
@@ -2830,45 +2839,69 @@ export class Store {
 			return ok ? this.getLaneTask(id) : null;
 		});
 	}
+	/**
+	 * `laneTransition` decides the next status. The WHERE clause confirms that no
+	 * other process changed the task after it was read.
+	 */
+	private moveLaneTask(
+		id: string,
+		now: number,
+		event: (t: LaneTaskInfo) => LaneTaskEvent,
+		set: (t: LaneTaskInfo, next: LaneTaskStatus) => [string, ...SqlParam[]],
+	): LaneTaskInfo | null {
+		const t = this.getLaneTask(id);
+		const next = t && laneTransition(t.status, event(t));
+		if (!next) return null;
+		const [columns, ...values] = set(t, next);
+		const moved = this.lt(
+			`status=?,${columns},updated_at=?`,
+			"id=? AND status=?",
+			next,
+			...values,
+			now,
+			id,
+			t.status,
+		);
+		if (!moved) return null;
+		this.touchLane(t.laneSlug, now);
+		return this.getLaneTask(id);
+	}
 	heartbeatLaneTask(id: string, leaseUntil: number, now: number) {
 		const w = "id=? AND status='claimed'";
 		return this.lt("lease_until=?,updated_at=?", w, leaseUntil, now, id)
 			? this.getLaneTask(id)
 			: null;
 	}
-	private updateLaneTask(
-		id: string,
-		now: number,
-		apply: (t: LaneTaskInfo) => boolean,
-	): LaneTaskInfo | null {
-		const t = this.getLaneTask(id);
-		if (!t || !apply(t)) return null;
-		this.touchLane(t.laneSlug, now);
-		return this.getLaneTask(id);
-	}
 	completeLaneTask(id: string, result: string | null, now: number) {
-		const s =
-			"status='done',lease_until=NULL,claim_token_hash=NULL,result=?,error=NULL,updated_at=?";
-		return this.updateLaneTask(id, now, () =>
-			this.lt(s, "id=? AND status IN ('claimed','pending')", result, now, id),
+		return this.moveLaneTask(
+			id,
+			now,
+			() => ({ type: "complete" }),
+			() => [
+				"lease_until=NULL,claim_token_hash=NULL,result=?,error=NULL",
+				result,
+			],
 		);
 	}
 	failLaneTask(id: string, error: string | null, now: number) {
-		const s =
-			"status=?,owner_id=?,owner_name=?,lease_until=NULL,claim_token_hash=NULL,error=?,updated_at=?";
-		const w = "id=? AND status IN ('claimed','pending')";
-		return this.updateLaneTask(id, now, (t) => {
-			const next: LaneTaskStatus =
-				t.attempts < t.maxAttempts ? "pending" : "failed";
-			const [oid, oname] =
-				next === "pending" ? [null, null] : [t.ownerId, t.ownerName];
-			return this.lt(s, w, next, oid, oname, error, now, id);
-		});
+		return this.moveLaneTask(
+			id,
+			now,
+			(t) => ({ type: "fail", attemptsLeft: t.attempts < t.maxAttempts }),
+			(t, next) => [
+				"owner_id=?,owner_name=?,lease_until=NULL,claim_token_hash=NULL,error=?",
+				next === "pending" ? null : t.ownerId,
+				next === "pending" ? null : t.ownerName,
+				error,
+			],
+		);
 	}
 	releaseLaneTask(id: string, now: number) {
-		const s = `status='pending',${CLAIM_CLEAR},attempts=MAX(attempts-1,0),updated_at=?`;
-		return this.updateLaneTask(id, now, () =>
-			this.lt(s, "id=? AND status='claimed'", now, id),
+		return this.moveLaneTask(
+			id,
+			now,
+			() => ({ type: "release" }),
+			() => [`${CLAIM_CLEAR},attempts=MAX(attempts-1,0)`],
 		);
 	}
 	blockLaneTask(
@@ -2880,43 +2913,48 @@ export class Store {
 			now: number;
 		},
 	) {
-		const s = `status='blocked',${CLAIM_CLEAR},blocked_kind=?,blocked_reason=?,hitl_id=COALESCE(?,hitl_id),updated_at=?`;
-		return this.updateLaneTask(id, opts.now, () =>
-			this.lt(
-				s,
-				"id=? AND status IN ('claimed','pending')",
+		return this.moveLaneTask(
+			id,
+			opts.now,
+			() => ({ type: "block" }),
+			() => [
+				`${CLAIM_CLEAR},blocked_kind=?,blocked_reason=?,hitl_id=COALESCE(?,hitl_id)`,
 				opts.kind,
 				opts.reason,
 				opts.hitlId ?? null,
-				opts.now,
-				id,
-			),
+			],
 		);
 	}
 	unblockLaneTask(id: string, now: number) {
-		const s = `status='pending',${CLAIM_CLEAR},blocked_kind=NULL,blocked_reason=NULL,updated_at=?`;
-		return this.updateLaneTask(id, now, () =>
-			this.lt(s, "id=? AND status='blocked'", now, id),
+		return this.moveLaneTask(
+			id,
+			now,
+			() => ({ type: "unblock" }),
+			() => [`${CLAIM_CLEAR},blocked_kind=NULL,blocked_reason=NULL`],
 		);
 	}
 	reopenLaneTask(id: string, now: number) {
-		const s = `status='pending',${CLAIM_CLEAR},attempts=0,error=NULL,blocked_kind=NULL,blocked_reason=NULL,updated_at=?`;
-		return this.updateLaneTask(id, now, () =>
-			this.lt(s, "id=? AND status='failed'", now, id),
-		);
+		return this.restartLaneTask(id, now, { type: "reopen" });
 	}
 	requeueLaneTask(id: string, now: number) {
-		const s = `status='pending',${CLAIM_CLEAR},attempts=0,error=NULL,blocked_kind=NULL,blocked_reason=NULL,updated_at=?`;
-		return this.updateLaneTask(id, now, () => {
-			this.lt(s, "id=?", now, id);
-			return true;
-		});
+		return this.restartLaneTask(id, now, { type: "requeue" });
+	}
+	private restartLaneTask(id: string, now: number, event: LaneTaskEvent) {
+		return this.moveLaneTask(
+			id,
+			now,
+			() => event,
+			() => [
+				`${CLAIM_CLEAR},attempts=0,error=NULL,blocked_kind=NULL,blocked_reason=NULL`,
+			],
+		);
 	}
 	cancelLaneTask(id: string, now: number) {
-		const s =
-			"status='cancelled',lease_until=NULL,claim_token_hash=NULL,updated_at=?";
-		return this.updateLaneTask(id, now, () =>
-			this.lt(s, "id=? AND status!='done'", now, id),
+		return this.moveLaneTask(
+			id,
+			now,
+			() => ({ type: "cancel" }),
+			() => ["lease_until=NULL,claim_token_hash=NULL"],
 		);
 	}
 
