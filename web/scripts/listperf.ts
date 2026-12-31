@@ -56,6 +56,9 @@ async function measure(
 	cpu: number,
 ): Promise<Run[]> {
 	const { browser, context } = await openPerfContext(profile, MARKS);
+	// Home on the phone is the agent wall: it has no machine rows, so no `tree`
+	// and `children` marks.
+	const hasTree = profile === "desktop";
 	const out: Run[] = [];
 	for (const visit of ["cold", "warm"] as const) {
 		const page = await context.newPage();
@@ -66,24 +69,25 @@ async function measure(
 		await page.goto("/");
 		await page
 			.waitForFunction(
-				() => {
+				(tree) => {
 					const m = (window as unknown as { __marks: Record<string, number> })
 						.__marks;
-					return m?.tree && m.agent;
+					return m?.agent && (m.tree || !tree);
 				},
-				undefined,
+				hasTree,
 				{ timeout: 60_000 },
 			)
 			.catch((e) => failWithPerfDebug(page, "listperf", profile, e));
-		await page
-			.waitForFunction(
-				() =>
-					(window as unknown as { __marks: Record<string, number> }).__marks
-						.children,
-				undefined,
-				{ timeout: 5000 },
-			)
-			.catch(() => {});
+		if (hasTree)
+			await page
+				.waitForFunction(
+					() =>
+						(window as unknown as { __marks: Record<string, number> }).__marks
+							.children,
+					undefined,
+					{ timeout: 5000 },
+				)
+				.catch(() => {});
 		await page.waitForTimeout(300);
 		if (visit === "cold") {
 			await page
