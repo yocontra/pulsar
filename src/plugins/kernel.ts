@@ -67,20 +67,11 @@ interface ContributionEntry {
 	dispose: () => void;
 }
 
-interface ObserverEntry {
-	pluginId: PluginId;
-	fn: (
-		entries: ReadonlyArray<{ pluginId: PluginId; value: unknown }>,
-		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
-	) => void | (() => void);
-	cleanup?: () => void;
-	active: boolean;
-}
-
-interface ServiceConsumerEntry {
+/** An observer of an extension point, or a consumer of a service. */
+interface CallbackEntry {
 	pluginId: PluginId;
 	// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
-	fn: (impl: unknown) => void | (() => void);
+	fn: (arg: unknown) => void | (() => void);
 	cleanup?: () => void;
 	active: boolean;
 }
@@ -231,15 +222,12 @@ export class PluginKernel {
 	private readonly stopTimeoutMs: number;
 
 	private readonly contributions = new Map<string, ContributionEntry[]>();
-	private readonly observers = new Map<string, Set<ObserverEntry>>();
+	private readonly observers = new Map<string, Set<CallbackEntry>>();
 	private readonly services = new Map<
 		string,
 		{ pluginId: PluginId; impl: unknown }
 	>();
-	private readonly serviceConsumers = new Map<
-		string,
-		Set<ServiceConsumerEntry>
-	>();
+	private readonly serviceConsumers = new Map<string, Set<CallbackEntry>>();
 	private readonly keepAlives = new Map<string, Set<string>>();
 	private readonly managed = new Map<PluginId, ManagedPlugin>();
 	private readonly inlineById = new Map<string, PulsarPlugin>();
@@ -668,24 +656,49 @@ export class PluginKernel {
 		}
 	}
 
+	/** Runs the cleanup of the last call, then calls again with the new argument, if any. */
+	private runCallback(
+		entry: CallbackEntry,
+		label: string,
+		next: { arg: unknown } | null,
+	): void {
+		safeCall(this.log, label, () => {
+			const prev = entry.cleanup;
+			entry.cleanup = undefined;
+			prev?.();
+			if (!next) return;
+			const res = entry.fn(next.arg);
+			if (typeof res === "function") entry.cleanup = res;
+		});
+	}
+
+	private subscribe(
+		map: Map<string, Set<CallbackEntry>>,
+		key: string,
+		entry: CallbackEntry,
+		cleanupLabel: string,
+	): () => void {
+		let set = map.get(key);
+		if (!set) {
+			set = new Set();
+			map.set(key, set);
+		}
+		set.add(entry);
+		return () => {
+			if (!entry.active) return;
+			entry.active = false;
+			set.delete(entry);
+			this.runCallback(entry, cleanupLabel, null);
+		};
+	}
+
 	private notifyObservers(pointId: string): void {
 		const set = this.observers.get(pointId);
 		if (!set || set.size === 0) return;
-		const snapshot = (this.contributions.get(pointId) ?? []).map((e) => ({
-			pluginId: e.pluginId,
-			value: e.value,
-		}));
+		const arg = this.getContributions({ id: pointId });
 		for (const obs of [...set]) {
 			if (!obs.active) continue;
-			safeCall(this.log, `${obs.pluginId}:observe:${pointId}`, () => {
-				if (obs.cleanup) {
-					const prev = obs.cleanup;
-					obs.cleanup = undefined;
-					prev();
-				}
-				const res = obs.fn(snapshot);
-				if (typeof res === "function") obs.cleanup = res;
-			});
+			this.runCallback(obs, `${obs.pluginId}:observe:${pointId}`, { arg });
 		}
 	}
 
@@ -767,36 +780,22 @@ export class PluginKernel {
 			// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		) => void | (() => void),
 	): () => void {
-		let set = this.observers.get(point.id);
-		if (!set) {
-			set = new Set();
-			this.observers.set(point.id, set);
-		}
-		const obs: ObserverEntry = {
+		const obs: CallbackEntry = {
 			pluginId,
-			fn: fn as ObserverEntry["fn"],
+			fn: fn as CallbackEntry["fn"],
 			active: true,
 		};
-		set.add(obs);
+		const unsubscribe = this.subscribe(
+			this.observers,
+			point.id,
+			obs,
+			`${pluginId}:observe-cleanup:${point.id}`,
+		);
 		// Initial delivery with current contributions.
-		const snapshot = (this.contributions.get(point.id) ?? []).map((e) => ({
-			pluginId: e.pluginId,
-			value: e.value,
-		}));
-		safeCall(this.log, `${pluginId}:observe:${point.id}`, () => {
-			const res = obs.fn(snapshot);
-			if (typeof res === "function") obs.cleanup = res;
+		this.runCallback(obs, `${pluginId}:observe:${point.id}`, {
+			arg: this.getContributions(point),
 		});
-		return () => {
-			if (!obs.active) return;
-			obs.active = false;
-			set.delete(obs);
-			if (obs.cleanup) {
-				const prev = obs.cleanup;
-				obs.cleanup = undefined;
-				safeCall(this.log, `${pluginId}:observe-cleanup:${point.id}`, prev);
-			}
-		};
+		return unsubscribe;
 	}
 
 	private notifyServiceConsumers(tokenId: string): void {
@@ -805,17 +804,11 @@ export class PluginKernel {
 		const svc = this.services.get(tokenId);
 		for (const c of [...set]) {
 			if (!c.active) continue;
-			safeCall(this.log, `${c.pluginId}:use:${tokenId}`, () => {
-				if (c.cleanup) {
-					const prev = c.cleanup;
-					c.cleanup = undefined;
-					prev();
-				}
-				if (svc) {
-					const res = c.fn(svc.impl);
-					if (typeof res === "function") c.cleanup = res;
-				}
-			});
+			this.runCallback(
+				c,
+				`${c.pluginId}:use:${tokenId}`,
+				svc ? { arg: svc.impl } : null,
+			);
 		}
 	}
 
@@ -850,34 +843,23 @@ export class PluginKernel {
 		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		fn: (impl: T) => void | (() => void),
 	): () => void {
-		let set = this.serviceConsumers.get(token.id);
-		if (!set) {
-			set = new Set();
-			this.serviceConsumers.set(token.id, set);
-		}
-		const consumer: ServiceConsumerEntry = {
+		const consumer: CallbackEntry = {
 			pluginId,
-			fn: fn as ServiceConsumerEntry["fn"],
+			fn: fn as CallbackEntry["fn"],
 			active: true,
 		};
-		set.add(consumer);
+		const unsubscribe = this.subscribe(
+			this.serviceConsumers,
+			token.id,
+			consumer,
+			`${pluginId}:use-cleanup:${token.id}`,
+		);
 		const svc = this.services.get(token.id);
-		if (svc) {
-			safeCall(this.log, `${pluginId}:use:${token.id}`, () => {
-				const res = consumer.fn(svc.impl);
-				if (typeof res === "function") consumer.cleanup = res;
+		if (svc)
+			this.runCallback(consumer, `${pluginId}:use:${token.id}`, {
+				arg: svc.impl,
 			});
-		}
-		return () => {
-			if (!consumer.active) return;
-			consumer.active = false;
-			set.delete(consumer);
-			if (consumer.cleanup) {
-				const prev = consumer.cleanup;
-				consumer.cleanup = undefined;
-				safeCall(this.log, `${pluginId}:use-cleanup:${token.id}`, prev);
-			}
-		};
+		return unsubscribe;
 	}
 
 	private createContext(
