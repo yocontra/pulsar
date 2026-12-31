@@ -557,8 +557,11 @@ export function RoomWorkspace({
 		setGoalOpen(false);
 	}, [room.slug, room.goal]);
 
+	const goalRequest = useRef(editGoalRequest);
 	useEffect(() => {
-		if (editGoalRequest) {
+		// A request for the group before this one does not count.
+		if (editGoalRequest !== goalRequest.current) {
+			goalRequest.current = editGoalRequest;
 			setEditingGoal(true);
 			if (scrollRef.current) scrollRef.current.scrollTop = 0;
 		}

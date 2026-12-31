@@ -115,6 +115,7 @@ export const RoomsPhone = observer(function RoomsPhone({
 					/>
 				) : data.detail ? (
 					<RoomWorkspace
+						key={data.detail.room.slug}
 						detail={data.detail}
 						agents={data.agents}
 						onRefresh={data.refreshNow}

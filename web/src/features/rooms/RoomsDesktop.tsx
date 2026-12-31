@@ -89,6 +89,7 @@ export const RoomsDesktop = observer(function RoomsDesktop({
 						/>
 					) : data.detail ? (
 						<RoomWorkspace
+							key={data.detail.room.slug}
 							detail={data.detail}
 							agents={data.agents}
 							onRefresh={data.refreshNow}
