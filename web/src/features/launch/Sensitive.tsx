@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ensureSession, post } from "../../api/client.ts";
+import { ApiError, ensureSession, post } from "../../api/client.ts";
 import { ToolInput } from "../../approval/ToolInput.tsx";
 import {
 	apiErrorText,
@@ -69,7 +69,8 @@ export default function Sensitive({
 	async function run(action: string, data: Record<string, unknown> = {}) {
 		const n = ++sequence.current;
 		setBusy(true);
-		setError("");
+		// The list loads after a session ends: keep the reason on the screen.
+		if (action !== "list") setError("");
 		setNotice("");
 		try {
 			await ensureSession("act");
@@ -108,6 +109,7 @@ export default function Sensitive({
 		let stopped = false;
 		let version = current?.version;
 		let timer: ReturnType<typeof setTimeout>;
+		let wait = 800;
 		async function read() {
 			const n = sequence.current;
 			try {
@@ -120,14 +122,20 @@ export default function Sensitive({
 					version = next.version;
 					setCurrent(next);
 				}
-			} catch {
-				if (!stopped && n === sequence.current) {
+				wait = 800;
+			} catch (e) {
+				const ended =
+					e instanceof ApiError && [401, 403, 404].includes(e.status);
+				if (ended && !stopped && n === sequence.current) {
 					setCurrent(undefined);
 					setText("");
+					setError(apiErrorText(e, "keep the session open"));
 					return;
 				}
+				// A lost connection does not end the session: read again, later.
+				wait = Math.min(wait * 2, 10_000);
 			}
-			if (!stopped) timer = setTimeout(read, 800);
+			if (!stopped) timer = setTimeout(read, wait);
 		}
 		timer = setTimeout(read, 800);
 		return () => {
