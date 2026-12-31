@@ -122,7 +122,6 @@ export class PluginHttpRegistry {
 	private rootUiPref: string | null | undefined = undefined;
 	private kernel: PluginKernel | null = null;
 	private events: EventBus | null = null;
-	private legacyFed: FedHandler | null = null;
 	private onChanged: () => void = () => {};
 	private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
 	private unsubRoutes: (() => void) | null = null;
@@ -186,10 +185,6 @@ export class PluginHttpRegistry {
 		this.onChanged();
 	}
 
-	setLegacyFed(fed: FedHandler | null) {
-		this.legacyFed = fed;
-	}
-
 	getFed(): FedHandler | null {
 		const top = this.topPrefixes.get("/fed");
 		if (top) {
@@ -214,7 +209,7 @@ export class PluginHttpRegistry {
 				},
 			};
 		}
-		return this.legacyFed;
+		return null;
 	}
 
 	getApi(pluginId: string): PluginApiEntry | undefined {
