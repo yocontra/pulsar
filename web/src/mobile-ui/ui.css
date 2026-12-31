@@ -744,9 +744,6 @@ html.k-material .k-list-item .p-set-icon svg {
 .p-li-note.is-alert {
 	color: var(--ds-danger-text);
 }
-.p-li-muted {
-	color: var(--ds-text-2);
-}
 .k-list-item .p-set-action {
 	min-height: 0;
 	padding: 0 0 0 8px;

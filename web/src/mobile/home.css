@@ -70,7 +70,7 @@ html.md .p-home-search input {
 }
 /* Saved-data view (offline strip in App.tsx): nothing on Home claims to be
    live. Status marks turn grey. */
-.p-home-body.is-stale :is(.ds-avatar-status, .ds-status-dot) {
+.p-home-body.is-stale .ds-avatar-status {
 	filter: grayscale(1);
 	opacity: 0.55;
 }

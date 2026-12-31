@@ -143,8 +143,7 @@
 	}
 }
 .cv-notes,
-.cv-placeholder,
-.cv-empty {
+.cv-placeholder {
 	@apply m-0 text-[var(--ds-text-2)];
 }
 .cv-notes {
@@ -152,17 +151,13 @@
 	font-size: var(--ds-text-footnote);
 	overflow-wrap: anywhere;
 }
-.cv-placeholder,
-.cv-empty {
+.cv-placeholder {
 	padding: 20px 16px;
 	font-size: var(--ds-text-secondary);
 	@apply text-center;
 }
 :is(.cv-history, .cv-review-form) :is(.ds-btn, input, .ds-select-control) {
 	min-height: var(--ds-hit);
-}
-.cv-empty {
-	@apply text-center pt-12;
 }
 .cv-phone {
 	@apply min-w-0;
