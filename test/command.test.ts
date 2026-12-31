@@ -48,6 +48,37 @@ describe("Codex script & command formatting", () => {
 		expect(execCalls(src)).toEqual([...expected]);
 	});
 
+	const run = (value: string) => ({ cmd: value });
+	const opaque = { call: "tools.exec_command({cmd})" };
+	const CALL = "await tools.exec_command({cmd});";
+
+	test.each([
+		[
+			`{const cmd = "ls"; ${CALL}} {const cmd = "rm x"; ${CALL}}`,
+			[run("ls"), opaque],
+		],
+		[
+			`const cmd = "ls"; ${CALL} {const cmd = next(); ${CALL}}`,
+			[run("ls"), opaque],
+		],
+		[`const cmd = "ls"; for (const cmd of list) ${CALL}`, [opaque]],
+		[`const cmd = "ls"; for (const [cmd, x] of list) ${CALL}`, [opaque]],
+		[`const cmd = "ls"; { const { cmd } = next; ${CALL} }`, [opaque]],
+		[`const cmd = "ls"; list.map((cmd) => ${CALL})`, [opaque]],
+		[`const cmd = "ls"; list.map(async cmd => { ${CALL} })`, [opaque]],
+		[`const cmd = "ls"; async function go(a, cmd) { ${CALL} }`, [opaque]],
+		[`let cmd = "a"; { const cmd = "ls"; } ${CALL}`, [opaque]],
+		[`const cmd = "ls"; { let x = 1, cmd = "rm x"; ${CALL} }`, [opaque]],
+		[`const cmd = "ls"; { let cmd: string = "rm x"; ${CALL} }`, [opaque]],
+		[`const cmd = "ls"; if (cmd === "ls" && o.cmd) { ${CALL} }`, [run("ls")]],
+		[`const cmd = "ls"; o.cmd = "x"; const cmds = [cmd]; ${CALL}`, [run("ls")]],
+	])(
+		"execCalls shows no value for a name with two bindings: %s",
+		(src, expected) => {
+			expect(execCalls(src)).toEqual(expected);
+		},
+	);
+
 	test("execCalls bounds huge/unterminated scripts and keeps evil text literal", () => {
 		expect(execCalls("const x = 1; text(String(x));")).toEqual([]);
 		expect(execCalls('tools.exec_command({cmd: "unterminated')).toEqual([]);
