@@ -25,7 +25,7 @@ import {
 	validateHostId,
 	validateSshHostInput,
 } from "./control-master.ts";
-import { SshPoolProvider } from "./pool.ts";
+import { SshPoolProvider, sameHost } from "./pool.ts";
 
 const HOSTS_STORAGE_KEY = "hosts.json";
 
@@ -180,8 +180,11 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 				if (!host) return null;
 				const controlDir = await getControlDir();
 				const probe = await probeSshHost(runner, host, { controlDir });
-				lastProbes.set(id, probe);
-				pool?.applyProbeResult(id, probe);
+				const current = hosts.find((h) => h.id === id);
+				if (current && sameHost(current, host)) {
+					lastProbes.set(id, probe);
+					pool?.applyProbeResult(id, probe, host);
+				}
 				return probe;
 			};
 

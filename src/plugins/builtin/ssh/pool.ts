@@ -83,6 +83,18 @@ export function parseSshAddress(
  * PoolView implementation that exposes configured SSH hosts as `ssh:<hostId>`
  * machines and their remote tmux sessions as agents inside `CompositePool`.
  */
+/** False when an edit makes earlier results for the host invalid. */
+export function sameHost(a: SshHostConfig, b: SshHostConfig): boolean {
+	return (
+		a.host === b.host &&
+		a.user === b.user &&
+		a.port === b.port &&
+		a.identityFile === b.identityFile &&
+		a.defaultCwd === b.defaultCwd &&
+		a.label === b.label
+	);
+}
+
 export class SshPoolProvider implements PoolView {
 	private readonly runner: SshRunner;
 	private readonly getControlDir: SshPoolProviderOptions["controlDir"];
@@ -123,14 +135,7 @@ export class SshPoolProvider implements PoolView {
 					sessions: [],
 				});
 				changed = true;
-			} else if (
-				existing.host.host !== host.host ||
-				existing.host.user !== host.user ||
-				existing.host.port !== host.port ||
-				existing.host.identityFile !== host.identityFile ||
-				existing.host.defaultCwd !== host.defaultCwd ||
-				existing.host.label !== host.label
-			) {
+			} else if (!sameHost(existing.host, host)) {
 				this.states.set(host.id, {
 					host,
 					status: "unknown",
@@ -150,9 +155,14 @@ export class SshPoolProvider implements PoolView {
 		return [...this.states.values()];
 	}
 
-	applyProbeResult(hostId: string, result: SshHostProbeResult): void {
+	/** `probed` is the host as it was when the probe started. */
+	applyProbeResult(
+		hostId: string,
+		result: SshHostProbeResult,
+		probed?: SshHostConfig,
+	): void {
 		const st = this.states.get(hostId);
-		if (!st) return;
+		if (!st || (probed && !sameHost(st.host, probed))) return;
 		st.status = result.reachable ? "online" : "offline";
 		st.lastCheckedAt = this.now();
 		st.latencyMs = result.latencyMs;
@@ -174,7 +184,7 @@ export class SshPoolProvider implements PoolView {
 		if (!st) return null;
 		const controlDir = await this.getControlDir?.();
 		const probe = await probeSshHost(this.runner, st.host, { controlDir });
-		this.applyProbeResult(hostId, probe);
+		this.applyProbeResult(hostId, probe, st.host);
 		if (probe.reachable) {
 			st.sessions = await listRemoteSessions(this.runner, st.host, {
 				controlDir,

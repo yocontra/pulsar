@@ -616,6 +616,26 @@ describe("remote-ops & CompositePool routing", () => {
 		}
 	});
 
+	test("a probe of the old address does not change a host that was edited", async () => {
+		const gate = Promise.withResolvers<void>();
+		const runner = makeMockRunner(async (req) => {
+			await gate.promise;
+			return req.bin === "ssh-keyscan"
+				? { code: 0, stdout: `${SAMPLE_ED25519_PUB_LINE}\n`, stderr: "" }
+				: { code: 0, stdout: "__PULSAR_SSH_OK__\nLinux\n", stderr: "" };
+		});
+		const pool = new SshPoolProvider([host], { runner });
+		const refresh = pool.refreshHost(host.id);
+		pool.setHosts([{ ...host, host: "new.example.com" }]);
+		gate.resolve();
+		await refresh;
+		expect(pool.getHostState(host.id)).toEqual({
+			host: { ...host, host: "new.example.com" },
+			status: "unknown",
+			sessions: [],
+		});
+	});
+
 	test("SshPoolProvider integrates with CompositePool for ssh:<hostId> routing", async () => {
 		const runner = makeMockRunner((req) => {
 			const cmd = req.args.at(-1) ?? "";
