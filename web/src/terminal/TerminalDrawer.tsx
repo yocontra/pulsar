@@ -43,6 +43,7 @@ import {
 import { findAgent } from "../lib/store.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { ansiClass } from "../render/ansi.ts";
+import { pasteBytes } from "./input.ts";
 import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 
 const RECONNECT =
@@ -813,11 +814,7 @@ function TerminalDrawerImpl({
 						const text = e.clipboardData.getData("text");
 						if (text) {
 							e.preventDefault();
-							sendInput(
-								vtRef.current.bracketedPaste
-									? `\x1b[200~${text}\x1b[201~`
-									: text,
-							);
+							sendInput(pasteBytes(text, vtRef.current.bracketedPaste));
 						}
 					}}
 				/>
