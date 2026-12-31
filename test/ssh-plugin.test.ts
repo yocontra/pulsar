@@ -662,62 +662,66 @@ describe("remote-ops & CompositePool routing", () => {
 		return { root, git, write };
 	};
 
-	test("changes in a subfolder, with special names, or already staged have a diff", async () => {
-		const { root, git, write } = remoteRepo();
-		const runner = localShell();
-		const cwd = join(root, "sub");
-		const patch = async (file: string) =>
-			(await gitDiff(runner, host, cwd, "worktree", file)).patch;
+	// The remote machine has a POSIX shell and POSIX paths.
+	const posixTest = test.skipIf(process.platform === "win32");
 
-		write("sub/first.txt", "first\n");
-		git("add", ".");
-		expect(await patch("sub/first.txt")).toContain("+first");
+	posixTest(
+		"changes in a subfolder, with special names, or already staged have a diff",
+		async () => {
+			const { root, git, write } = remoteRepo();
+			const runner = localShell();
+			const cwd = join(root, "sub");
+			const patch = async (file: string) =>
+				(await gitDiff(runner, host, cwd, "worktree", file)).patch;
 
-		write("sub/a b.txt", "1\n");
-		write("sub/é.txt", "1\n");
-		// Windows does not allow ">" in a file name.
-		const old =
-			process.platform === "win32" ? "old - name.txt" : "old -> name.txt";
-		write(old, "a long line so that git sees the rename\n");
-		git("add", ".");
-		git("commit", "-qm", "one");
-		write("sub/a b.txt", "two\n");
-		write("sub/é.txt", "three\n");
-		git("add", "sub/é.txt");
-		git("mv", old, "sub/new.txt");
-		write("sub/untracked.txt", "four\n");
+			write("sub/first.txt", "first\n");
+			git("add", ".");
+			expect(await patch("sub/first.txt")).toContain("+first");
 
-		const status = await gitStatus(runner, host, cwd);
-		expect(status).toMatchObject({
-			available: true,
-			root,
-			repo: basename(root),
-			branch: "main",
-			head: git("rev-parse", "HEAD"),
-		});
-		expect(
-			status.files
-				.map((f) => [f.path, f.oldPath, f.status, f.staged, f.unstaged])
-				.sort(),
-		).toEqual(
-			[
-				["sub/a b.txt", undefined, "modified", false, true],
-				["sub/new.txt", old, "renamed", true, false],
-				["sub/untracked.txt", undefined, "untracked", false, true],
-				["sub/é.txt", undefined, "modified", true, false],
-			].sort(),
-		);
-		expect(await patch("sub/a b.txt")).toContain("+two");
-		expect(await patch("sub/é.txt")).toContain("+three");
-		expect(await patch("sub/untracked.txt")).toContain("+four");
-		expect((await patch("/etc/hosts")) || "").toBe("");
+			write("sub/a b.txt", "1\n");
+			write("sub/é.txt", "1\n");
+			const old = "old -> name.txt";
+			write(old, "a long line so that git sees the rename\n");
+			git("add", ".");
+			git("commit", "-qm", "one");
+			write("sub/a b.txt", "two\n");
+			write("sub/é.txt", "three\n");
+			git("add", "sub/é.txt");
+			git("mv", old, "sub/new.txt");
+			write("sub/untracked.txt", "four\n");
 
-		git("checkout", "-q", "--detach");
-		expect(await gitStatus(runner, host, cwd)).toMatchObject({
-			branch: null,
-			head: git("rev-parse", "HEAD"),
-		});
-	});
+			const status = await gitStatus(runner, host, cwd);
+			expect(status).toMatchObject({
+				available: true,
+				root,
+				repo: basename(root),
+				branch: "main",
+				head: git("rev-parse", "HEAD"),
+			});
+			expect(
+				status.files
+					.map((f) => [f.path, f.oldPath, f.status, f.staged, f.unstaged])
+					.sort(),
+			).toEqual(
+				[
+					["sub/a b.txt", undefined, "modified", false, true],
+					["sub/new.txt", old, "renamed", true, false],
+					["sub/untracked.txt", undefined, "untracked", false, true],
+					["sub/é.txt", undefined, "modified", true, false],
+				].sort(),
+			);
+			expect(await patch("sub/a b.txt")).toContain("+two");
+			expect(await patch("sub/é.txt")).toContain("+three");
+			expect(await patch("sub/untracked.txt")).toContain("+four");
+			expect((await patch("/etc/hosts")) || "").toBe("");
+
+			git("checkout", "-q", "--detach");
+			expect(await gitStatus(runner, host, cwd)).toMatchObject({
+				branch: null,
+				head: git("rev-parse", "HEAD"),
+			});
+		},
+	);
 
 	test("branch changes compare with the base branch", async () => {
 		const { root, git, write } = remoteRepo();
