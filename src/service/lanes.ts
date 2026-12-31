@@ -694,14 +694,8 @@ export class LanesService {
 			epoch: opts.epoch,
 			token: opts.token,
 		});
-		const detail = this.get(updated.laneSlug);
-		const tasks = detail?.tasks ?? [];
-		const doneIds = new Set(
-			tasks.filter((t) => t.status === "done").map((t) => t.id),
-		);
-		const readyCount = tasks.filter(
-			(t) => t.status === "pending" && t.deps.every((d) => doneIds.has(d)),
-		).length;
+		const counts = this.store.getLane(updated.laneSlug)?.counts ?? null;
+		const { readyCount } = this.laneWaitState(updated.laneSlug);
 		const nextClaim = opts.claimNext
 			? this.claimWithContext(
 					updated.laneSlug,
@@ -715,7 +709,7 @@ export class LanesService {
 			: undefined;
 		return {
 			task: updated,
-			counts: detail?.lane.counts ?? null,
+			counts,
 			readyCount,
 			...(nextClaim ? { nextClaim } : {}),
 		};
