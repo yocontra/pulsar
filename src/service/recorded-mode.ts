@@ -1,5 +1,6 @@
 import type { Stats } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
+import { BoundedMap } from "../util.ts";
 
 const CHUNK = 256 * 1024;
 const MAX_ROW = 4 * 1024 * 1024;
@@ -154,10 +155,10 @@ async function latestMode(
 	return latest.mode || latest.permissionPolicy ? latest : null;
 }
 
-const cache = new Map<
+const cache = new BoundedMap<
 	string,
 	{ version: string; tail: Buffer; mode: RecordedSettings | null }
->();
+>(CACHE_SIZE);
 
 function revision(s: Stats): string {
 	return `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
@@ -192,8 +193,6 @@ export async function readRecordedSettings(
 		const mode = await latestMode(file, harness, before.size, sessionId);
 		const after = await file.stat();
 		if (revision(after) === version) {
-			cache.delete(key);
-			if (cache.size === CACHE_SIZE) cache.delete(cache.keys().next().value!);
 			cache.set(key, { version, tail, mode });
 		} else if (after.size <= before.size) {
 			return null;

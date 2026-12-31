@@ -5,6 +5,7 @@ import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import type { Agent } from "../types.ts";
+import { BoundedMap } from "../util.ts";
 import type { Principal } from "./caller.ts";
 import { hasHistoricalEdits } from "./changes-history.ts";
 import type { ChildHistoryWindows, ChildPage } from "./child-changes.ts";
@@ -40,10 +41,10 @@ export class Changes {
 	private readonly machineId: string | undefined;
 	private windows?: ChildHistoryWindows;
 	private readonly child: ChangesOptions["child"];
-	private readonly childSummaries = new Map<
+	private readonly childSummaries = new BoundedMap<
 		string,
 		{ revision: string; summary: ChangesSummary; until: number }
-	>();
+	>(64);
 	private readonly history = new WeakMap<
 		Agent,
 		{ identity: string; until: number; result: Promise<boolean | null> }
@@ -165,9 +166,6 @@ export class Changes {
 				output.summary.hasChanges = true;
 		}
 		if (path === undefined && !cursor && stamp && output.summary.available) {
-			this.childSummaries.delete(id);
-			if (this.childSummaries.size >= 64)
-				this.childSummaries.delete(this.childSummaries.keys().next().value!);
 			this.childSummaries.set(id, {
 				revision,
 				summary: output.summary,
