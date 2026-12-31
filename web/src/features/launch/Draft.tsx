@@ -63,6 +63,7 @@ import {
 	launchError,
 	launchOptions,
 	launchRefs,
+	leastBusyMachine,
 	newNonce,
 	stepText,
 	useLaunchAttempt,
@@ -398,9 +399,20 @@ function DraftImpl({
 	const heldRef = useRef(false);
 	const [hasText, setHasText] = useState(!!initialPrompt.trim());
 	const ta = useRef<HTMLTextAreaElement>(null);
+	const issueText = useRef("");
 	const { launch, error, setError } = run;
 	const elapsed = useElapsed(launch ? launch.startedAt : null);
 
+	const setBody = (body: string) => {
+		promptRef.current = body;
+		setHasText(!!body.trim());
+		persistDraft();
+		if (handoff && params.handoff) {
+			try {
+				saveHandoff(params.handoff, { ...handoff, body });
+			} catch {}
+		}
+	};
 	const persistDraft = () => {
 		if (!run.attempt && !sensitive)
 			writeJsonStorage(
@@ -463,6 +475,13 @@ function DraftImpl({
 		(live) => {
 			setOpts(null);
 			setOptsError(null);
+			if (machine === "auto") {
+				leastBusyMachine().then(
+					(m) => live() && dispatch({ type: "machine", machine: m }),
+					(e: unknown) => live() && setOptsError(launchError(e, machine)),
+				);
+				return;
+			}
 			launchOptions(machine).then(
 				(o) => {
 					if (!live()) return;
@@ -660,7 +679,8 @@ function DraftImpl({
 				? { effort: settings.effort.trim() }
 				: {}),
 		};
-		if (await run.run(machine, p)) removeStorage(draftStorageKey, session());
+		// The stored draft stays until the launch is done: it can still fail.
+		await run.run(machine, p);
 	}
 
 	async function useNative() {
@@ -981,12 +1001,16 @@ function DraftImpl({
 						onProvider={setIssueProvider}
 						onPick={(item) => {
 							const text = `Work on ${item.provider.toUpperCase()} ${item.key}: ${item.title}${item.url ? `\n${item.url}` : ""}`;
+							const typed = promptRef.current;
+							const body =
+								typed.trim() && typed !== issueText.current
+									? `${text}\n\n${typed}`
+									: text;
+							issueText.current = text;
 							patch({ workspace: "worktree" });
-							promptRef.current = text;
-							if (ta.current) ta.current.value = text;
-							setHasText(true);
+							if (ta.current) ta.current.value = body;
 							setIssuePickerOpen(false);
-							persistDraft();
+							setBody(body);
 						}}
 					/>
 				)}
@@ -1108,16 +1132,8 @@ function DraftImpl({
 							aria-label="First message"
 							disabled={busy}
 							onChange={(e) => {
-								const body = e.currentTarget.value;
 								heldRef.current = false;
-								promptRef.current = body;
-								setHasText(!!body.trim());
-								persistDraft();
-								if (handoff && params.handoff) {
-									try {
-										saveHandoff(params.handoff, { ...handoff, body });
-									} catch {}
-								}
+								setBody(e.currentTarget.value);
 							}}
 						/>
 					</PromptInputBody>

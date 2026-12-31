@@ -25,6 +25,7 @@ import {
 } from "react";
 import { api } from "../../api/client.ts";
 import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
+import { keyCombo } from "../../ds/ui/kbd.tsx";
 import "../control/control.css";
 import "./rooms.css";
 import type {
@@ -166,6 +167,9 @@ const KIND_TONE: Record<RoomSummary["kind"], string> = {
 	committee: "ds-tone-peer",
 	room: "ds-tone-primary",
 };
+
+/** The unsent message of each group, for the time that the page is open. */
+const unsent = new Map<string, string>();
 
 function renderMentions(body: string): ReactNode {
 	return body.split(MENTION_RE).map((part, idx) =>
@@ -537,10 +541,13 @@ export function RoomWorkspace({
 	const [goalLong, setGoalLong] = useState(false);
 	const goalRef = useRef<HTMLSpanElement | null>(null);
 	const [pinnedOpen, setPinnedOpen] = useState(true);
-	const [body, setBody] = useState("");
+	const [body, setBody] = useState(() => unsent.get(room.slug) ?? "");
 	const [pinOnSend, setPinOnSend] = useState(false);
 	const [replyTo, setReplyTo] = useState<RoomMessageInfo | null>(null);
 	const [sending, setSending] = useState(false);
+	useEffect(() => {
+		unsent.set(room.slug, sending ? "" : body);
+	}, [room.slug, body, sending]);
 	const [sendError, setSendError] = useState<string | null>(null);
 	const [archiving, setArchiving] = useState(false);
 	const [pinBusyId, setPinBusyId] = useState<string | null>(null);
@@ -552,13 +559,15 @@ export function RoomWorkspace({
 	const lastMessage = useRef(latest);
 
 	useEffect(() => {
-		setGoalDraft(room.goal ?? "");
-		setEditingGoal(false);
-		setGoalOpen(false);
-	}, [room.slug, room.goal]);
+		if (!editingGoal) setGoalDraft(room.goal ?? "");
+	}, [room.goal, editingGoal]);
+	useEffect(() => setGoalOpen(false), [room.goal]);
 
+	const goalRequest = useRef(editGoalRequest);
 	useEffect(() => {
-		if (editGoalRequest) {
+		// A request for the group before this one does not count.
+		if (editGoalRequest !== goalRequest.current) {
+			goalRequest.current = editGoalRequest;
 			setEditingGoal(true);
 			if (scrollRef.current) scrollRef.current.scrollTop = 0;
 		}
@@ -683,6 +692,8 @@ export function RoomWorkspace({
 			setReplyTo(null);
 			await onRefresh(room.slug);
 		} catch (err) {
+			// The user can be in another group now: keep the text for this one.
+			if (!unsent.get(room.slug)) unsent.set(room.slug, body);
 			setSendError(apiErrorText(err, "send the message"));
 		} finally {
 			setSending(false);
@@ -813,7 +824,7 @@ export function RoomWorkspace({
 											{goalOpen ? "Show less" : "Show more"}
 										</button>
 									)}
-									{(!mobile || !room.goal) && (
+									{!room.archived && (!mobile || !room.goal) && (
 										<button
 											type="button"
 											className="ds-btn is-sm"
@@ -825,7 +836,7 @@ export function RoomWorkspace({
 											{room.goal ? "Edit goal" : "Set goal"}
 										</button>
 									)}
-									{!mobile && room.goal && (
+									{!room.archived && !mobile && room.goal && (
 										<button
 											type="button"
 											className="ds-btn is-sm"
@@ -1129,7 +1140,7 @@ export function RoomWorkspace({
 					</label>
 					{!mobile && (
 						<span className="ml-auto text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
-							⌘↵ to send
+							{keyCombo(["mod", "enter"])} to send
 						</span>
 					)}
 					<button

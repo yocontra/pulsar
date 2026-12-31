@@ -42,13 +42,18 @@ export const RoomsPhone = observer(function RoomsPhone({
 		await showActions({
 			header: room.title,
 			buttons: [
-				{
-					text: room.goal ? "Edit goal" : "Set goal",
-					handler: () => {
-						pick = "edit";
-					},
-				},
-				...(room.goal
+				// A goal save restores an archived group, so restore it first.
+				...(room.archived
+					? []
+					: [
+							{
+								text: room.goal ? "Edit goal" : "Set goal",
+								handler: () => {
+									pick = "edit";
+								},
+							},
+						]),
+				...(room.goal && !room.archived
 					? [
 							{
 								text: "Clear goal",
@@ -115,6 +120,7 @@ export const RoomsPhone = observer(function RoomsPhone({
 					/>
 				) : data.detail ? (
 					<RoomWorkspace
+						key={data.detail.room.slug}
 						detail={data.detail}
 						agents={data.agents}
 						onRefresh={data.refreshNow}

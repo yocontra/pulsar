@@ -24,6 +24,7 @@ export interface MockMachine {
 }
 
 export interface MockAgent {
+	sharedRevision?: number;
 	controlsRevision?: string;
 	id: string;
 	machineId: string;

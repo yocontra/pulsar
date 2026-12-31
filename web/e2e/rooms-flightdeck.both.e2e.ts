@@ -7,6 +7,8 @@ import {
 	test,
 } from "./fixtures.ts";
 import {
+	allow409,
+	apiPost,
 	expectNoHorizontalOverflow,
 	isPhone,
 	mockPost,
@@ -15,6 +17,7 @@ import {
 	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
+	withMockSession,
 } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
@@ -299,5 +302,235 @@ test.describe("Groups, tasks and automations", () => {
 		await expect(
 			view.getByRole("region", { name: "Workflow runs" }),
 		).toContainText("release-check: checks green");
+	});
+
+	test("a message in another group keeps the open group and its draft", async ({
+		page,
+		request,
+	}) => {
+		test.skip(isPhone(), "The phone opens a group from its list.");
+		await page.goto("/#/rooms");
+		const scope = page.getByRole("main", { name: "Groups" });
+		const title = scope.locator(".rooms-board-head h2");
+		await expect(title).toHaveText("Auth Migration Swarm");
+		const field = scope.getByRole("textbox", { name: "Group message" });
+		await field.fill("only for the auth group");
+		await apiPost(request, "/api/v1/rooms/ops-release/messages", {
+			body: "Release is ready",
+		});
+		await expect(scope.locator("[data-room-slug]").first()).toHaveAttribute(
+			"data-room-slug",
+			"ops-release",
+		);
+		await expect(title).toHaveText("Auth Migration Swarm");
+		await expect(field).toHaveValue("only for the auth group");
+	});
+
+	test("an unsent message stays with its group", async ({ page }) => {
+		test.skip(isPhone(), "The phone shows one group on each page.");
+		await page.goto("/#/rooms/swarm-auth-migration");
+		const scope = page.getByRole("main", { name: "Groups" });
+		const title = scope.locator(".rooms-board-head h2");
+		const open = async (slug: string, name: string) => {
+			await scope.locator(`[data-room-slug="${slug}"]`).click();
+			await expect(title).toHaveText(name);
+		};
+		await open("ops-release", "Ops Release");
+		await open("swarm-auth-migration", "Auth Migration Swarm");
+		const field = scope.getByRole("textbox", { name: "Group message" });
+		const pin = scope.getByRole("checkbox", { name: "Pin as brief" });
+		await field.fill("only for the auth group");
+		await pin.check();
+		await open("ops-release", "Ops Release");
+		await expect(field).toHaveValue("");
+		await expect(pin).not.toBeChecked();
+		await open("swarm-auth-migration", "Auth Migration Swarm");
+		await expect(field).toHaveValue("only for the auth group");
+	});
+
+	test("a goal change by an agent keeps the goal edit", async ({
+		page,
+		request,
+	}) => {
+		const phone = isPhone();
+		await page.goto("/#/rooms/ops-release");
+		const scope = phone
+			? topPage(page)
+			: page.getByRole("main", { name: "Groups" });
+		if (phone) {
+			await scope.getByRole("button", { name: "Group actions" }).click();
+			await page
+				.getByRole("button", { name: "Edit goal", exact: true })
+				.click();
+		} else await scope.getByRole("button", { name: "Edit goal" }).click();
+		const goal = scope.getByRole("textbox", { name: "Group goal" });
+		await goal.fill("My new goal");
+		const read = page.waitForResponse(
+			async (r) =>
+				/\/rooms\/ops-release\?/.test(r.url()) &&
+				(await r.text()).includes("Goal from an agent"),
+		);
+		await apiPost(request, "/api/v1/rooms", {
+			slug: "ops-release",
+			goal: "Goal from an agent",
+		});
+		await read;
+		await page.waitForTimeout(200);
+		await expect(goal).toHaveValue("My new goal");
+		await scope.getByRole("button", { name: "Cancel", exact: true }).click();
+		await expect(scope.locator(".rooms-goal-banner")).toContainText(
+			"Goal from an agent",
+		);
+	});
+
+	test("an archived group does not offer a goal edit that restores it", async ({
+		page,
+		request,
+	}) => {
+		const phone = isPhone();
+		await apiPost(request, "/api/v1/rooms/ops-release/archive");
+		await page.goto("/#/rooms/ops-release");
+		const scope = phone
+			? topPage(page)
+			: page.getByRole("main", { name: "Groups" });
+		if (phone)
+			await scope.getByRole("button", { name: "Group actions" }).click();
+		await expect(
+			page.getByRole("button", { name: /^Restore(?: group)?$/ }),
+		).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: /^(?:(?:Edit|Set|Clear) goal|Clear)$/ }),
+		).toHaveCount(0);
+	});
+
+	test("groups accept titles in any script and titles that share an address", async ({
+		page,
+		errors,
+	}) => {
+		const phone = isPhone();
+		const slugs: string[] = [];
+		await page.route("**/api/v1/rooms", async (route) => {
+			if (route.request().method() !== "POST") return route.fallback();
+			const { slug } = route.request().postDataJSON();
+			if (slugs.includes(slug))
+				return route.fulfill({
+					status: 409,
+					json: { error: { code: "conflict", message: "in use" } },
+				});
+			slugs.push(slug);
+			return route.fallback();
+		});
+		const create = async (title: string) => {
+			await page.goto("/#/rooms");
+			await page
+				.getByRole("button", { name: phone ? "New group" : /New group/ })
+				.first()
+				.click();
+			await page.getByRole("textbox", { name: "Title" }).fill(title);
+			await page.getByRole("button", { name: "Create group" }).click();
+		};
+		for (const title of ["Миграция", "C++", "C#"]) {
+			await create(title);
+			await expect(page).toHaveURL(/#\/rooms\/./);
+			await expect(
+				phone
+					? topPage(page).getByText(title, { exact: true }).first()
+					: page.locator(".rooms-board-head h2"),
+			).toHaveText(title);
+		}
+		expect(new Set(slugs).size).toBe(3);
+		for (const slug of slugs)
+			expect(slug).toMatch(/^[a-z0-9][a-z0-9_-]{0,63}$/);
+		await create("C#");
+		await expect(page.getByRole("alert")).toContainText(
+			"A group with this title already exists.",
+		);
+		allow409(errors);
+	});
+
+	test("a task list accepts a title in any script", async ({
+		page,
+		request,
+	}) => {
+		await withMockSession(page, request);
+		await page.evaluate(() => {
+			location.hash = "#/flightdeck";
+		});
+		const view = isPhone()
+			? topPage(page).getByTestId("flightdeck-phone")
+			: page.getByRole("main", { name: "Tasks" });
+		await view.getByRole("button", { name: "New list" }).click();
+		await view.getByLabel("Title").fill("認証の移行");
+		await view.getByRole("button", { name: "Create list" }).click();
+		await expect(
+			view.getByRole("region", { name: "Selected tasks" }),
+		).toContainText("認証の移行");
+	});
+
+	test("a cancelled new task list keeps the open list", async ({
+		page,
+		request,
+		context,
+	}) => {
+		test.skip(isPhone(), "The phone uses the same task lists.");
+		await setupPlatformPasskey(page, request, context);
+		await page.goto(`${localhostBase()}/#/flightdeck`);
+		const view = page.getByRole("main", { name: "Tasks" });
+		const shown = view
+			.getByRole("region", { name: "Selected tasks" })
+			.locator(".fd-title")
+			.first();
+		await expect(shown).toBeVisible();
+		const before = await shown.textContent();
+		await view.getByRole("button", { name: "New list" }).click();
+		await view.getByLabel("Title").fill("Later");
+		await view.getByRole("button", { name: "Create list" }).click();
+		const sheet = page.getByRole("dialog", { name: "Confirm it's you" });
+		await sheet
+			.getByRole("button", { name: /close|cancel/i })
+			.first()
+			.click();
+		await expect(sheet).toHaveCount(0);
+		await expect(shown).toHaveText(before!);
+	});
+
+	test("a failed refresh keeps the open schedule form", async ({
+		page,
+		errors,
+	}) => {
+		await page.goto("/#/flightdeck?tab=schedules");
+		const view = isPhone()
+			? topPage(page).getByTestId("flightdeck-phone")
+			: page.getByRole("main", { name: "Automations" });
+		await view.getByRole("button", { name: "New schedule" }).click();
+		const name = view.getByLabel("Name");
+		await name.fill("Nightly check");
+		await page.route("**/api/v1/workflows", (route) => route.abort());
+		await view.getByRole("button", { name: "Refresh Automations" }).click();
+		const alert = view.getByRole("alert");
+		await expect(alert).toContainText("Couldn't load automations");
+		await expect(name).toHaveValue("Nightly check");
+		await page.unroute("**/api/v1/workflows");
+		await alert.getByRole("button", { name: /Retry|Try again/ }).click();
+		await expect(alert).toHaveCount(0);
+		await expect(name).toHaveValue("Nightly check");
+		// The failed request is the subject of this test.
+		errors.length = 0;
+	});
+
+	test("key hints use Ctrl off the Mac", async ({ page }) => {
+		test.skip(isPhone(), "The phone shows no key hints.");
+		await page.addInitScript(() =>
+			Object.defineProperty(navigator, "platform", { get: () => "Win32" }),
+		);
+		await page.goto("/#/rooms");
+		await expect(page.locator(".rooms-composer")).toContainText(
+			"Ctrl+Enter to send",
+		);
+		await expect(
+			page.getByRole("button", { name: "Usage", exact: true }).first(),
+		).toHaveAttribute("title", "Usage (Ctrl+U)");
+		await page.goto("/#/broadcast?s=project%3Dapparish");
+		await expect(page.locator(".bc-send-btn")).toContainText("Ctrl+Enter");
 	});
 });

@@ -1,5 +1,6 @@
 import { ChartColumnIcon } from "lucide-react";
 import { observer } from "../../base/signals.ts";
+import { withKeys } from "../../ds/ui/kbd.tsx";
 import { lazy } from "../../lib/lazy.tsx";
 import {
 	registerCommand,
@@ -37,7 +38,7 @@ registerSlot("sidebar.header", {
 				type="button"
 				className="ds-btn is-ghost is-sm is-icon"
 				aria-label="Usage"
-				title="Usage (⌘U)"
+				title={withKeys("Usage", ["mod", "u"])}
 				onMouseEnter={() => void UsageDesktop.preload()}
 				onClick={open}
 			>
@@ -75,6 +76,8 @@ registerCommand({
 
 if (typeof window !== "undefined")
 	window.addEventListener("keydown", (e) => {
+		// The terminal takes Ctrl+U for the shell.
+		if (e.defaultPrevented) return;
 		if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
 		if (e.key !== "u" && e.key !== "U") return;
 		if (!offered()) return;

@@ -94,6 +94,7 @@ export interface BackdoorDeps {
 }
 
 type RealtimeChange =
+	| { action: "share"; id: string }
 	| { action: "status"; id: string; status: "busy" | "idle" }
 	| {
 			action: "turn";
@@ -157,6 +158,9 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 	switch (c.action) {
 		case "controls":
 			rtTouch(agentOr404(c.id)).controlsRevision = c.revision;
+			break;
+		case "share":
+			rtTouch(agentOr404(c.id)).sharedRevision = 1;
 			break;
 		case "status": {
 			const a = rtTouch(agentOr404(c.id));
@@ -376,6 +380,7 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 				if (a)
 					Object.assign(a, saved, {
 						approval: saved.approval,
+						sharedRevision: saved.sharedRevision,
 						attentionSummaryId: saved.attentionSummaryId,
 						needs: saved.needs,
 					});

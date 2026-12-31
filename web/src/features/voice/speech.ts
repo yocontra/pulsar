@@ -52,9 +52,12 @@ export function setVoicePrefs(patch: Partial<VoicePrefs>): void {
 }
 
 export function stripMarkdownForSpeech(markdown: string): string {
+	// Code keeps its characters: it goes back in after the markers are gone.
+	const code: string[] = [];
 	const cleaned = markdown
+		.replace(/\0/g, "")
 		.replace(/```[\s\S]*?```/g, " code block ")
-		.replace(/`([^`]*)`/g, "$1")
+		.replace(/`([^`]*)`/g, (_, text: string) => `\0${code.push(text) - 1}\0`)
 		.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt: string) =>
 			alt.trim() ? alt : "image",
 		)
@@ -62,7 +65,11 @@ export function stripMarkdownForSpeech(markdown: string): string {
 		.replace(/^\s{0,3}#{1,6}\s+/gm, "")
 		.replace(/^\s{0,3}>\s?/gm, "")
 		.replace(/^\s{0,3}(?:[-*+]|\d+\.)\s+/gm, "")
-		.replace(/(\*\*|__|\*|_|~~)/g, "")
+		.replace(/(\*\*|~~)(?=\S)(.*?\S)\1/g, "$2")
+		.replace(/\*(?=\S)([^*\n]*[^\s*])\*/g, "$1")
+		// "_" marks emphasis only at the edges of a word, not in a file name.
+		.replace(/(^|[^\w])(__|_)(?=\S)(.*?\S)\2(?!\w)/g, "$1$3")
+		.replace(/\0(\d+)\0/g, (_, i: string) => code[Number(i)]!)
 		.replace(/\|/g, " ")
 		.replace(/\s+/g, " ")
 		.trim();

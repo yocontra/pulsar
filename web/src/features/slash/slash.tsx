@@ -344,9 +344,15 @@ function SlashButtonImpl(p: ComposerSlotProps) {
 						if (!ta) return;
 						noteRecent(agent.harness, c.name);
 						p.draft.asText.value = false;
-						setInputValue(ta, insertText(c), 0, ta.value.length, {
-							focus: true,
-						});
+						// The command replaces a typed command, and keeps the rest.
+						const end = slashToken(ta.value, 1)?.end ?? 0;
+						setInputValue(
+							ta,
+							insertText(c),
+							0,
+							end && ta.value[end] === " " ? end + 1 : end,
+							{ focus: true },
+						);
 					}}
 				/>
 			)}

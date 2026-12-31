@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { receiptLabel } from "../../../../src/receipt-label.ts";
 import { ApiError, api } from "../../api/client.ts";
 import type { ReceiptRow, ReceiptState } from "../../api/types.ts";
@@ -58,6 +58,20 @@ export function useAudience(id: string) {
 		},
 		queryClient,
 	);
+	// Only the first page is live: read the loaded later pages again when a
+	// recipient changes state.
+	const totals = JSON.stringify(live.data?.totals);
+	const seen = useRef(totals);
+	const { data: pages, isFetching, refetch } = older;
+	useEffect(() => {
+		if (!pages) seen.current = totals;
+		if (isFetching || seen.current === totals) return;
+		const timer = setTimeout(() => {
+			seen.current = totals;
+			void refetch();
+		}, 1000);
+		return () => clearTimeout(timer);
+	}, [totals, pages, isFetching, refetch]);
 	const selectionKey = `pulsar.broadcast.selection:${id}`;
 	const [selected, setSelected] = useState(() => readSelection(selectionKey));
 	const saveSelection = (next: string[]) => {
@@ -81,8 +95,8 @@ export function useAudience(id: string) {
 		for (const row of page.items)
 			if (!rows.has(row.agentId)) rows.set(row.agentId, row);
 	const loaded = Array.from(rows.values());
-	const totals = live.data.totals ?? {};
-	const counts = bucketCounts(totals);
+	const byState = live.data.totals ?? {};
+	const counts = bucketCounts(byState);
 	const visible = filterRows(loaded, filter);
 	return {
 		...base,
@@ -92,7 +106,7 @@ export function useAudience(id: string) {
 			total: live.data.total,
 			loaded,
 			counts,
-			options: filterOptions(totals, live.data.total, filter),
+			options: filterOptions(byState, live.data.total, filter),
 			filter,
 			visible,
 			visibleIds: visible.map((row) => row.agentId),

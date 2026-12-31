@@ -2,9 +2,11 @@ import { agentId, expect, test } from "./fixtures.ts";
 import {
 	apiGet,
 	isPhone,
+	mockRealtime,
 	openComposer,
 	PNG,
 	plusMenu,
+	restoreMock,
 	withMockSession,
 } from "./helpers.ts";
 
@@ -253,4 +255,140 @@ test("a message comes back when you cancel the passkey prompt after typing more"
 		.click();
 	await expect(field).toHaveValue("the first message\n\nx");
 	errors.splice(0, errors.length, ...errors.filter((e) => !/ 401 /.test(e)));
+});
+
+test("removing a mention chip leaves a mention with a longer path", async ({
+	page,
+	request,
+}) => {
+	await page.route("**/agents/*/files*", (route) => {
+		const q = new URL(route.request().url()).searchParams.get("q") ?? "";
+		return route.fulfill({
+			json: {
+				agent: "x",
+				available: true,
+				items: q.startsWith("src/")
+					? [{ path: "src/app.tsx", kind: "file" }]
+					: q
+						? [{ path: "src/app.ts", kind: "file" }]
+						: [{ path: "src", kind: "dir" }],
+			},
+		});
+	});
+	const composer = await openComposer(page, request, "name=apparish-auth");
+	const field = composer.locator(".composer-input");
+	await field.click();
+	await field.pressSequentially("@");
+	await page.getByRole("option", { name: /src/ }).click();
+	await page.getByRole("option", { name: /app\.tsx/ }).click();
+	await expect(field).toHaveValue("@src/app.tsx ");
+	// The folder was only a step to the file: it has no chip of its own.
+	await expect(composer.getByRole("button", { name: /^Remove @/ })).toHaveCount(
+		1,
+	);
+	await field.pressSequentially("@a");
+	await page.getByRole("option", { name: /app\.ts\b/ }).click();
+	await expect(field).toHaveValue("@src/app.tsx @src/app.ts ");
+	await composer
+		.getByRole("button", { name: "Remove @src/app.ts", exact: true })
+		.click();
+	await expect(field).toHaveValue("@src/app.tsx ");
+});
+
+test("Enter waits for the files of the typed name, and a failed search says so", async ({
+	page,
+	request,
+	errors,
+}) => {
+	const held = Promise.withResolvers<void>();
+	await page.route("**/agents/*/files*", async (route) => {
+		const q = new URL(route.request().url()).searchParams.get("q") ?? "";
+		if (q === "off") return route.abort();
+		if (q === "new") await held.promise;
+		return route.fulfill({
+			json: {
+				agent: "x",
+				available: true,
+				items: [{ path: `${q}.ts`, kind: "file" }],
+			},
+		});
+	});
+	const composer = await openComposer(page, request, "name=apparish-auth");
+	const field = composer.locator(".composer-input");
+	await field.click();
+	await field.pressSequentially("@old");
+	await expect(page.getByRole("option", { name: /old\.ts/ })).toBeVisible();
+	await field.press("Enter");
+	await expect(field).toHaveValue("@old.ts ");
+	await field.pressSequentially("@new");
+	await field.press("Enter");
+	await field.press("Tab");
+	await expect(field).toHaveValue("@old.ts @new");
+	held.resolve();
+	await expect(page.getByRole("option", { name: /new\.ts/ })).toBeVisible();
+	await field.press("Enter");
+	await expect(field).toHaveValue("@old.ts @new.ts ");
+	await field.pressSequentially("@off");
+	await expect(page.getByRole("listbox", { name: "Files" })).toContainText(
+		"Couldn't search the files.",
+	);
+	// The failed request is the subject of this test.
+	errors.length = 0;
+});
+
+test("chat mode sends to people only, and keeps files and newer text", async ({
+	page,
+	request,
+	errors,
+}) => {
+	test.skip(!isPhone(), "Only the phone composer has the chat switch.");
+	const id = await agentId(request, "name=apparish-auth");
+	await mockRealtime(request, { action: "share", id });
+	const chats: string[] = [];
+	const sends: string[] = [];
+	const held = Promise.withResolvers<void>();
+	await page.route("**/sharing/chat", async (route) => {
+		chats.push(route.request().postDataJSON().body);
+		await held.promise;
+		return route.fulfill({ json: { id: "c1" } });
+	});
+	page.on("request", (r) => {
+		if (r.method() === "POST" && r.url().endsWith("/api/v1/send"))
+			sends.push(r.url());
+	});
+	const composer = await openComposer(page, request, "name=apparish-auth");
+	const field = composer.locator(".composer-input");
+	const send = composer.getByRole("button", {
+		name: /^(?:Send|Queue message)$/,
+	});
+	await composer.getByTestId("chat-mode-toggle").click();
+	await field.fill("lunch at noon?");
+	await send.click();
+	await expect.poll(() => chats).toEqual(["lunch at noon?"]);
+	await field.fill("newer text");
+	held.resolve();
+	await expect(
+		page.getByText("Sent to session chat", { exact: true }).first(),
+	).toBeVisible();
+	await expect(field).toHaveValue("newer text");
+	await composer.getByTestId("attach-files").setInputFiles({
+		name: "notes.txt",
+		mimeType: "text/plain",
+		buffer: Buffer.from("hi"),
+	});
+	const tile = composer.getByTestId("attachment");
+	await expect(tile).toHaveAttribute("data-state", "done");
+	await send.click();
+	await expect(
+		page.getByText("Remove the attachments", { exact: false }).first(),
+	).toBeVisible();
+	await expect(tile).toHaveCount(1);
+	await tile.getByRole("button", { name: "Remove notes.txt" }).click();
+	await send.click();
+	await expect(field).toHaveValue("");
+	expect(chats).toEqual(["lunch at noon?", "newer text"]);
+	// The mock server has no sharing routes for the shared agent.
+	errors.length = 0;
+	await restoreMock(request);
+	expect(sends).toEqual([]);
 });

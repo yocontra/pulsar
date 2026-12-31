@@ -264,3 +264,22 @@ test("a receipt that arrives late does not free a command that still runs", asyn
 	expect(lines).toEqual(["/compact now"]);
 	await expect(composer.locator('button[type="submit"]')).toBeDisabled();
 });
+
+test("the phone command sheet keeps the typed message as the arguments", async ({
+	page,
+	request,
+}) => {
+	test.skip(!isPhone(), "Only the phone has the sheet.");
+	const composer = await openComposer(page, request, "name=apparish-auth");
+	const field = composer.locator(".composer-input");
+	for (const [typed, want] of [
+		["fix the login bug", "/compact fix the login bug"],
+		["/cle keep this", "/compact keep this"],
+	] as const) {
+		await field.fill(typed);
+		const sheet = await openSheet(page, composer);
+		await sheet.getByRole("button", { name: "/compact", exact: true }).click();
+		await expect(field).toHaveValue(want);
+		await expect(sheet).toBeHidden();
+	}
+});

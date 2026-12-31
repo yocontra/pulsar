@@ -77,27 +77,29 @@ export function RoomModalBody({
 			if (mode === "create") {
 				if (initialMembers && !members)
 					return setError("Select at least one participant.");
-				// The address comes from the title; the form does not show it.
-				const finalSlug = slugify(t, { allowUnderscore: true });
-				if (!finalSlug)
-					return setError("Enter a title with letters or numbers.");
-				let res: Awaited<ReturnType<typeof api.createRoom>>;
-				try {
-					res = await api.createRoom({
+				if (!t) return setError("Enter a title.");
+				// The address comes from the title; the form does not show it. A
+				// title in another script gets a made-up address.
+				const base = slugify(t, { allowUnderscore: true });
+				const create = (slug: string) =>
+					api.createRoom({
 						createOnly: true,
-						slug: finalSlug,
+						slug,
 						title: t,
 						...(goal.trim() && { goal: goal.trim() }),
 						kind,
 						...(members && { members }),
 					});
-				} catch (err) {
-					if ((err as { status?: number } | null)?.status === 409)
-						return setError(
-							"A group with this title already exists. Choose another title.",
-						);
-					throw err;
-				}
+				const unique = `${base || "group"}-${Date.now().toString(36)}`;
+				const res = await create(base || unique).catch(async (err) => {
+					if ((err as { status?: number } | null)?.status !== 409) throw err;
+					const { items } = await api.rooms(true);
+					return items.some((r) => r.title === t) ? null : create(unique);
+				});
+				if (!res)
+					return setError(
+						"A group with this title already exists. Choose another title.",
+					);
 				showToast(`Created ${res.room.title}`);
 				return onCreated(res.room.slug);
 			}

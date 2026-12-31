@@ -421,7 +421,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 	useDropAndPaste(p, p.viaParent ? null : agent, setDragging);
 	const [menu, text] = useMentions(p, p.viaParent ? null : agent);
 	if (!agent && !files.length) return null;
-	const shownMentions = mentions.filter((m) => text.includes(`@${m}`));
+	const shownMentions = mentions.filter((m) => mentionAt(text, m) >= 0);
 	return (
 		<>
 			{(files.length > 0 || shownMentions.length > 0) && (
@@ -691,10 +691,29 @@ function tokenAt(ta: HTMLTextAreaElement): { start: number; q: string } | null {
 	return m ? { start: before.length - m[2]!.length - 1, q: m[2]! } : null;
 }
 
+/** Where the text mentions this whole path, or -1. A longer path that starts
+ * with it is a different mention. */
+function mentionAt(text: string, path: string): number {
+	const token = `@${path}`;
+	for (
+		let at = text.indexOf(token);
+		at >= 0;
+		at = text.indexOf(token, at + 1)
+	) {
+		const after = text.slice(at + token.length);
+		if (
+			(!at || /\s/.test(text[at - 1]!)) &&
+			/^[.,;:!?)\]}"']*(?:\s|$)/.test(after)
+		)
+			return at;
+	}
+	return -1;
+}
+
 function removeMention(p: ComposerSlotProps, path: string) {
 	const ta = p.textarea.current;
 	if (ta) {
-		const at = ta.value.indexOf(`@${path}`);
+		const at = mentionAt(ta.value, path);
 		if (at >= 0) {
 			const end = at + path.length + 1;
 			setInputValue(ta, "", at, ta.value[end] === " " ? end + 1 : end, {
@@ -715,6 +734,9 @@ function useMentions(
 	const [reason, setReason] = useState<string | null>(null);
 	const [truncated, setTruncated] = useState(false);
 
+	// The query that the shown files belong to.
+	const found = useRef<string | null>(null);
+
 	const { open, active, setActive, listRef, pick } = useComposerAutocomplete<
 		{ start: number; q: string },
 		FileHit
@@ -730,6 +752,8 @@ function useMentions(
 		onTextChange: setText,
 		deps: [p.draft],
 		onPick: (h, o, ta) => {
+			// Enter before the search ends: the row is for the query before.
+			if (found.current !== o.q) return { keepOpen: true };
 			const path = h.kind === "dir" ? `${h.path}/` : h.path;
 			setInputValue(
 				ta,
@@ -766,12 +790,14 @@ function useMentions(
 
 	const q = open?.q ?? null;
 	useEffect(() => {
+		found.current = null;
 		if (q === null || !agent) return;
 		const ac = new AbortController();
 		setLoading(true);
 		const t = setTimeout(() => {
 			api.files(agent, q, ac.signal).then(
 				(r) => {
+					found.current = q;
 					setItems(r.items);
 					setReason(r.available ? null : (r.reason ?? null));
 					setTruncated(r.truncated === true);
@@ -781,7 +807,7 @@ function useMentions(
 				(e: unknown) => {
 					if ((e as Error).name === "AbortError") return;
 					setItems([]);
-					setReason(apiErrorText(e, "upload the file"));
+					setReason(apiErrorText(e, "search the files"));
 					setLoading(false);
 				},
 			);
@@ -829,6 +855,8 @@ function useMentions(
 							className="mention-item"
 							onMouseDown={(e) => {
 								e.preventDefault();
+								// A click names its row, also while a search runs.
+								found.current = open.q;
 								pick(h);
 							}}
 							onMouseEnter={() => setActive(i)}
