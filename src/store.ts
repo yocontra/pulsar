@@ -2166,11 +2166,6 @@ export class Store {
 	getLineage(agentId: string) {
 		return this.loadLineage().get(agentId) ?? null;
 	}
-	lineageChildren(parentId: string) {
-		const q =
-			"SELECT agent_id FROM agent_lineage WHERE parent_id=? ORDER BY created_at DESC";
-		return this.mapAll(q, (r) => str(r.agent_id), parentId);
-	}
 	isDescendantAgent(ancestorId: string, targetId: string): boolean {
 		if (!ancestorId || !targetId || ancestorId === targetId) return false;
 		const seen = new Set<string>([targetId]);
@@ -2205,10 +2200,6 @@ export class Store {
 	isArchived(agentId: string) {
 		return this.loadArchives().has(agentId);
 	}
-	archivedAgentIds() {
-		return new Set(this.loadArchives());
-	}
-
 	listProfiles() {
 		return this.l("agent_profiles", "ORDER BY LOWER(name), updated_at DESC");
 	}
