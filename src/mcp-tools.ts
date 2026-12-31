@@ -10,6 +10,7 @@ import { registerPluginManagementTools } from "./mcp/plugins.ts";
 import {
 	errorText,
 	type McpToolCtx,
+	type McpToolDef,
 	type PulsarToolSession,
 	type ToolMeta,
 	text,
@@ -120,14 +121,7 @@ export function registerPulsarTools(
 
 	function tool<A>(
 		name: string,
-		def: {
-			title: string;
-			description: string;
-			input: ReturnType<typeof $.object>;
-			readOnly?: boolean;
-			hidden?: boolean;
-			positional?: string[];
-		},
+		def: McpToolDef,
 		run: (s: PulsarToolSession, args: A) => Promise<ReturnType<typeof text>>,
 	) {
 		register({
