@@ -1,6 +1,6 @@
 import { RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, request } from "../../api/client.ts";
+import { api, ProveCancelled, request } from "../../api/client.ts";
 import type {
 	AgentRow,
 	LaneDetail,
@@ -44,7 +44,7 @@ export function useFlightDeckAction(
 			await loadAll();
 			return res;
 		} catch (e) {
-			if ((e as { name?: string })?.name !== "ProveCancelled")
+			if (!(e instanceof ProveCancelled))
 				showToast(known?.(e) ?? apiErrorText(e, what), "warn");
 			return undefined;
 		} finally {

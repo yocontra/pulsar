@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { authHeaders, ensureSession } from "../api/client.ts";
+import { authHeaders, ensureSession, ProveCancelled } from "../api/client.ts";
 import { Btn } from "../ds/ui/kit.tsx";
 import { Select } from "../ds/ui/select.tsx";
 import { apiErrorText } from "../lib/api-error.ts";
@@ -114,7 +114,7 @@ export function PluginsSettings() {
 			void toast(okMsg, { tone: "success" });
 			void refresh();
 		} catch (err) {
-			if (!(err instanceof Error && err.name === "ProveCancelled")) {
+			if (!(err instanceof ProveCancelled)) {
 				const msg = apiErrorText(err, what);
 				setError(msg);
 				void toast(msg, { tone: "error" });
