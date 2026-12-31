@@ -75,6 +75,8 @@ export function terminalCommandIn(text: string): TerminalCommand | null {
 	return pending.size === 1 ? [...pending.values()][0]! : null;
 }
 
+const PROMPT = "Would you like to run the following command?";
+
 export function matchesCommand(
 	screen: string,
 	command: string,
@@ -84,9 +86,7 @@ export function matchesCommand(
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean);
-	const start = lines.lastIndexOf(
-		"Would you like to run the following command?",
-	);
+	const start = lines.lastIndexOf(PROMPT);
 	if (start < 0) return false;
 	const [environment, why, cmd, yes, ...choices] = lines.slice(start + 1);
 	if (
@@ -236,5 +236,14 @@ export async function replyTerminal(
 		);
 		if (outcome) return outcome === r.decision;
 	}
-	return false;
+	if (r.decision !== "allow-once") return false;
+	// Codex reports a command only when it ends. If the prompt closed and the turn
+	// still waits for this call, the command runs.
+	const screen = await capture(data.terminal);
+	return (
+		!!screen &&
+		!screen.includes(PROMPT) &&
+		(await ownsThread(data, p.sessionId)) &&
+		terminalCommandIn(await read())?.id === p.key
+	);
 }

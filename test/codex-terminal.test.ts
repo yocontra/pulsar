@@ -1,10 +1,15 @@
 import { expect, test } from "bun:test";
+import { writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { codexPendingIn } from "../src/harnesses/codex-interactions.ts";
 import {
 	commandResult,
 	matchesCommand,
+	replyTerminal,
 	terminalCommandIn,
 } from "../src/harnesses/codex-terminal.ts";
+import type { ServerPrompt, ServerReply } from "../src/harnesses/types.ts";
+import { withEnv, withTempDir } from "./helpers.ts";
 
 const command = "printf verified > approval-result.txt";
 const reason = "Write an isolated test marker?";
@@ -106,3 +111,77 @@ test("terminal confirmation requires the same thread, turn, call and decision", 
 	])
 		expect(commandResult(text, "session", "turn", "call")).toBeNull();
 });
+
+test.skipIf(process.platform === "win32")(
+	"an approved command that still runs is confirmed when its prompt closes",
+	() =>
+		withTempDir("codex-terminal-", async (dir) => {
+			const id = "019b0000-0000-7000-8000-000000000001";
+			const rollout = join(dir, `rollout-2026-12-31T00-00-00-${id}.jsonl`);
+			const row = (type: string, payload: unknown) =>
+				`${JSON.stringify({ type, payload })}\n`;
+			const pending =
+				row("session_meta", { id, cwd: dir }) +
+				row("turn_context", { cwd: dir, turn_id: "turn" }) +
+				row("response_item", {
+					type: "function_call",
+					name: "exec_command",
+					call_id: "call",
+					arguments: JSON.stringify({
+						cmd: command,
+						justification: reason,
+						sandbox_permissions: "require_escalated",
+					}),
+				});
+			const aborted = row("event_msg", {
+				type: "turn_aborted",
+				turn_id: "turn",
+			});
+			// The key press replaces the screen, and can also end the turn.
+			await writeFile(
+				join(dir, "tmux"),
+				`#!/bin/sh
+case "$*" in
+  *display-message*pane_pid*) echo "${process.pid} 0 0 0" ;;
+  *capture-pane*) cat "${dir}/screen" ;;
+  *if-shell*) cp "${dir}/next-screen" "${dir}/screen"; cat "${dir}/next-rows" >> "${rollout}" ;;
+esac
+`,
+				{ mode: 0o755 },
+			);
+			await writeFile(
+				join(dir, "lsof"),
+				`#!/bin/sh\necho 'p${process.pid}\nn${rollout}'\n`,
+				{ mode: 0o755 },
+			);
+			const reply = async (nextScreen: string, rows = "") => {
+				await writeFile(rollout, pending);
+				await writeFile(join(dir, "screen"), screen);
+				await writeFile(join(dir, "next-screen"), nextScreen);
+				await writeFile(join(dir, "next-rows"), rows);
+				return replyTerminal(
+					{
+						sessionId: id,
+						key: "call",
+						kind: "permission",
+						tool: "exec",
+						input: { command, reason, cwd: dir },
+						prompt: null,
+						sessionRules: null,
+						data: { terminal: "%7", pid: process.pid, turnId: "turn" },
+					} as unknown as ServerPrompt,
+					{ decision: "allow-once" } as ServerReply,
+					async () => rollout,
+				);
+			};
+			await withEnv(
+				{ PATH: `${dir}${delimiter}${process.env.PATH}` },
+				async () => {
+					expect(await reply("• Running the build\n")).toBe(true);
+					expect(await reply("• Stopped\n", aborted)).toBe(false);
+					expect(await reply(screen)).toBe(false);
+				},
+			);
+		}),
+	30_000,
+);
