@@ -316,4 +316,50 @@ test.describe("interactions", () => {
 		await drawer.getByRole("button", { name: "Close terminal" }).click();
 		await expect(drawer).toHaveCount(0);
 	});
+
+	test("the note about the other machine goes away when you answer again", async ({
+		page,
+		request,
+		context,
+	}) => {
+		await resetPasskeys(request);
+		await page.goto(localhostBase());
+		await addAuthenticator(page, context);
+		await page.goto("about:blank");
+		const { id } = await change(request, {
+			action: "add-agent",
+			name: "Other machine fixture",
+			harness: "opencode",
+		});
+		await change(request, { action: "needs-you", id });
+		const local = (
+			await apiGet<AttentionList>(request, "/api/v1/attention")
+		).items.find((i) => i.approval?.agentId === id)!.approval!.requestId;
+		await page.route("**/api/v1/**", async (route) => {
+			const url = route.request().url();
+			// The live stream would bring the prompt back as one of this machine.
+			if (/\/events/.test(url)) return;
+			if (/\/approvals\//.test(url)) return route.continue();
+			const res = await route.fetch();
+			const body = await res.text();
+			return route.fulfill({
+				response: res,
+				body: body.replaceAll(`"${local}"`, `"laptop/${local}"`),
+			});
+		});
+		let asked = 0;
+		await page.route("**/approvals/*/options", (route) => {
+			if (++asked === 1) return route.fulfill({ json: { needsProof: true } });
+		});
+		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id!)}`);
+		const card = page.locator(".prompt-inline .approval-card");
+		const allow = card.getByRole("button", { name: /allow once/i });
+		await expect(allow).toBeVisible();
+		await allow.click();
+		const note = card.getByText(/doesn't know this device yet/);
+		await expect(note).toBeVisible();
+		await allow.click();
+		await expect.poll(() => asked).toBe(2);
+		await expect(note).toHaveCount(0);
+	});
 });

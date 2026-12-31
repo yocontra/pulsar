@@ -83,6 +83,7 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 		proved = false,
 	): Promise<void> => {
 		setError(null);
+		setElsewhere(false);
 		setDeciding(decision);
 		setPhase("send");
 		try {
