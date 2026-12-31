@@ -49,7 +49,9 @@ test("home glass wall switches between All, Projects, and Tasks", async ({
 	await expect(wall.getByTestId("wall-tile").first()).toBeVisible();
 
 	await wall.getByRole("tab", { name: "Projects" }).click();
-	await expect(wall.getByText(/open, \d+ in all/).first()).toBeVisible();
+	await expect(
+		wall.getByText(/open, \d+ (in all|loaded)/).first(),
+	).toBeVisible();
 
 	await wall.getByRole("tab", { name: "Tasks" }).click();
 	const heads = wall.getByTestId("wall-task-card").locator(".cw-task-head");

@@ -20,6 +20,7 @@ import {
 } from "../lib/store.ts";
 import { AgentEmblem } from "../mobile/AgentEmblem.tsx";
 import { emblemCss, moodOf } from "../mobile/emblem.ts";
+import { groupSelector } from "../mobile/projectGroup.ts";
 import WallTasks from "../mobile/WallTasks.tsx";
 import "../mobile/wall.css";
 
@@ -208,7 +209,7 @@ export default observer(function RecentWork() {
 	const projects = useMemo(() => {
 		const byProj = new Map<string, { label: string; items: AgentRow[] }>();
 		for (const a of allAgents) {
-			const base = a.project?.trim() || "General";
+			const base = a.project?.trim() ?? "";
 			let entry = byProj.get(base);
 			if (!entry) {
 				entry = { label: base, items: [] };
@@ -257,6 +258,23 @@ export default observer(function RecentWork() {
 	const failed =
 		q.isError && recentRead.value === "error" && allAgents.length === 0;
 
+	// Both the All and the Projects view need the rest of the agents.
+	const counted = q.hasNextPage ? "loaded" : "in all";
+	const more = view !== "tasks" && q.hasNextPage && (
+		<div className="cw-more-wrap">
+			<button
+				type="button"
+				className="cw-more-btn"
+				disabled={q.isFetchingNextPage}
+				onClick={() => void q.fetchNextPage()}
+			>
+				{q.isFetchingNextPage
+					? "Loading…"
+					: `Show more (${Math.max(0, q.total - q.items.length)})`}
+			</button>
+		</div>
+	);
+
 	return (
 		<section className="d-block" aria-labelledby="home-recent">
 			<div className="d-block-head">
@@ -292,51 +310,31 @@ export default observer(function RecentWork() {
 			) : allAgents.length === 0 && otherItems.length === 0 ? (
 				<EmptyState text="No agent was active recently." />
 			) : view === "all" ? (
-				<>
-					{buckets.map((group) => (
-						<div key={group.key} className="cw-group">
-							<div className="d-block-head">
-								<h2 className={group.blue ? "!text-[var(--cw-blue-text)]" : ""}>
-									{group.title}
-									{group.blue && (
-										<span className="ml-1.5 tabular-nums">
-											{group.items.length}
-										</span>
-									)}
-								</h2>
-							</div>
-							<div className="d-wall-grid">
-								{group.items.map((a) => (
-									<DesktopAgentTile
-										key={a.id}
-										a={a}
-										showMachine={showMachine}
-									/>
-								))}
-							</div>
+				buckets.map((group) => (
+					<div key={group.key} className="cw-group">
+						<div className="d-block-head">
+							<h2 className={group.blue ? "!text-[var(--cw-blue-text)]" : ""}>
+								{group.title}
+								{group.blue && (
+									<span className="ml-1.5 tabular-nums">
+										{group.items.length}
+									</span>
+								)}
+							</h2>
 						</div>
-					))}
-					{q.hasNextPage && (
-						<div className="cw-more-wrap">
-							<button
-								type="button"
-								className="cw-more-btn"
-								disabled={q.isFetchingNextPage}
-								onClick={() => void q.fetchNextPage()}
-							>
-								{q.isFetchingNextPage
-									? "Loading…"
-									: `Show more (${Math.max(0, q.total - q.items.length)})`}
-							</button>
+						<div className="d-wall-grid">
+							{group.items.map((a) => (
+								<DesktopAgentTile key={a.id} a={a} showMachine={showMachine} />
+							))}
 						</div>
-					)}
-				</>
+					</div>
+				))
 			) : (
 				projects.map((proj) => (
 					<div key={proj.label} className="cw-group">
 						<div className="d-block-head">
 							<h2 className={proj.needs ? "!text-[var(--cw-blue-text)]" : ""}>
-								{proj.label}
+								{proj.label || "General"}
 							</h2>
 							<button
 								type="button"
@@ -344,12 +342,11 @@ export default observer(function RecentWork() {
 								onClick={() =>
 									navigate({
 										view: "broadcast",
-										selector:
-											proj.label === "General" ? "*" : `project=${proj.label}`,
+										selector: groupSelector(proj.label, proj.items),
 									})
 								}
 							>
-								{proj.open} open, {proj.items.length} in all
+								{proj.open} open, {proj.items.length} {counted}
 							</button>
 						</div>
 						<div className="d-wall-grid">
@@ -360,6 +357,7 @@ export default observer(function RecentWork() {
 					</div>
 				))
 			)}
+			{more}
 			{view !== "tasks" && otherItems.length > 0 && (
 				<div className="cw-group mt-6">
 					<div className="d-block-head">
