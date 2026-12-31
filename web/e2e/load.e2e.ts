@@ -337,3 +337,27 @@ test("a failed chunk does not reload over a draft that cannot be saved", async (
 	await expect(box).toHaveValue("my unsaved draft");
 	allow(errors, DOWNLOAD_ERRORS);
 });
+
+test("a navigation that keeps the page does not stop the chunk recovery", async ({
+	page,
+	errors,
+}) => {
+	await page.goto("/");
+	await expect(app(page)).toBeVisible();
+	await page.route("**/no-content", (r) => r.fulfill({ status: 204 }));
+	await page.evaluate(() => {
+		addEventListener("beforeunload", () => {
+			(window as { __left?: boolean }).__left = true;
+		});
+		location.href = "/no-content";
+	});
+	await expect
+		.poll(() => page.evaluate(() => (window as { __left?: boolean }).__left))
+		.toBe(true);
+	await page.waitForTimeout(3500);
+	const reloaded = page.waitForEvent("load", { timeout: 10_000 });
+	await page.evaluate(() => void import(`${location.origin}/_app/missing.js`));
+	await reloaded;
+	await expect(app(page)).toBeVisible();
+	allow(errors, DOWNLOAD_ERRORS);
+});

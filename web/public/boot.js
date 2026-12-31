@@ -73,6 +73,10 @@
 	let leaving = false;
 	addEventListener("beforeunload", () => {
 		leaving = true;
+		// Still here: the page stayed (a download, a mailto: link).
+		setTimeout(() => {
+			if (!reloading) leaving = false;
+		}, 3000);
 	});
 	// Back from the back/forward cache: here again.
 	addEventListener("pageshow", () => {
