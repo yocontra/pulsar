@@ -201,14 +201,16 @@ class PooledCodexClient {
 		return this.closedError !== null || this.sock.destroyed;
 	}
 
+	private clearIdle() {
+		if (this.idleTimer) clearTimeout(this.idleTimer);
+		this.idleTimer = null;
+	}
+
 	private fail(err: Error) {
 		if (this.closedError) return;
 		this.closedError = err;
 		if (pool.get(this.key) === this) pool.delete(this.key);
-		if (this.idleTimer) {
-			clearTimeout(this.idleTimer);
-			this.idleTimer = null;
-		}
+		this.clearIdle();
 		// Before the upgrade nothing is pending yet, so `ready` waits on this alone.
 		this.onRefused?.(err);
 		this.onUpgrade = null;
@@ -229,10 +231,7 @@ class PooledCodexClient {
 	private updateIdle() {
 		if (this.retired && !this.pending.size) return this.close();
 		if (this.pending.size > 0 || this.isClosed) {
-			if (this.idleTimer) {
-				clearTimeout(this.idleTimer);
-				this.idleTimer = null;
-			}
+			this.clearIdle();
 			this.sock.ref();
 			return;
 		}
@@ -253,10 +252,7 @@ class PooledCodexClient {
 	): Promise<unknown> {
 		if (this.closedError) return Promise.reject(this.closedError);
 		this.sock.ref();
-		if (this.idleTimer) {
-			clearTimeout(this.idleTimer);
-			this.idleTimer = null;
-		}
+		this.clearIdle();
 		return new Promise<unknown>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
