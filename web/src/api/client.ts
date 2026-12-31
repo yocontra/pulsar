@@ -327,18 +327,17 @@ export async function request<T>(
 					cache: "no-store",
 					signal,
 				}));
+			if (res.ok) return (await res.json()) as T;
 		} catch (err) {
 			const name = (err as Error).name;
-			if (init.signal && name === "AbortError") throw err;
+			// A bad body, or a stop that the caller asked for.
 			if (
-				useDefaultTimeout &&
-				(name === "TimeoutError" || name === "AbortError")
+				name === "SyntaxError" ||
+				(name === "AbortError" && !useDefaultTimeout)
 			)
-				throw new ApiError("offline", 0, null);
-			if (name === "AbortError") throw err;
+				throw err;
 			throw new ApiError("offline", 0, null);
 		}
-		if (res.ok) return (await res.json()) as T;
 		let body: ApiErrorBody | null = null;
 		try {
 			body = (await res.json()) as ApiErrorBody;
