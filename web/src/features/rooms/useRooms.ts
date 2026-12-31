@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { AgentRow, RoomKind, RoomRole } from "../../api/types.ts";
 import { queryClient } from "../../data/runtime.ts";
@@ -113,10 +113,14 @@ export function useRoomsData(
 		});
 	}, [rooms, showArchived, kindFilter]);
 
+	// The newest group opens by default, and stays open while it is in the
+	// list: a message in another group changes the order.
+	const auto = useRef("");
 	const activeSlug = useMemo(() => {
-		if (arg) return arg;
-		if (mobile) return "";
-		return filteredRooms[0]?.slug ?? "";
+		if (arg || mobile) auto.current = "";
+		else if (!filteredRooms.some((r) => r.slug === auto.current))
+			auto.current = filteredRooms[0]?.slug ?? "";
+		return arg || auto.current;
 	}, [arg, mobile, filteredRooms]);
 
 	const room = useQuery(
