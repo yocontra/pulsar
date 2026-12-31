@@ -232,3 +232,21 @@ export function writeOfflineReceipt(
 		OFFLINE_INBOX_DETAIL,
 	);
 }
+
+export const stripPrefix = (s: string, prefix: string) =>
+	s.startsWith(prefix) ? s.slice(prefix.length) : s;
+
+/** Keeps at most 32 string labels, cut to the stored key and value lengths. */
+export function sanitizeLabels(
+	raw?: Record<string, string>,
+): Record<string, string> {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(raw)) {
+		const key = k.trim();
+		if (!key || typeof v !== "string") continue;
+		out[key.slice(0, 64)] = v.slice(0, 256);
+		if (Object.keys(out).length >= 32) break;
+	}
+	return out;
+}

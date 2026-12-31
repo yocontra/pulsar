@@ -10,6 +10,8 @@ import type {
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { EventBus, ServiceEvents } from "./events.ts";
+import { extractMentions } from "./rooms.ts";
+import { stripPrefix } from "./util.ts";
 import {
 	type WatcherRunState,
 	watcherRunTransition,
@@ -75,21 +77,8 @@ const VALID_EVENTS = new Set<WatchableEventName>([
 	"agent:status",
 	"message",
 ]);
-const MENTION_RE = /(?:^|[\s(])@([a-zA-Z0-9._:@/-]{1,64})/g;
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_BASE_BACKOFF_MS = 200;
-
-const stripPrefix = (v: string, p: string) =>
-	v.startsWith(p) ? v.slice(p.length) : v;
-
-function extractMentionsLower(text: string): Set<string> {
-	const found = new Set<string>();
-	for (const m of text.matchAll(MENTION_RE)) {
-		const tok = m[1]?.replace(/[.,!?;:)]+$/, "").toLowerCase();
-		if (tok) found.add(tok);
-	}
-	return found;
-}
 
 function defaultSleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -368,11 +357,11 @@ export class WatchersService {
 				if (!m) return false;
 				const hasMention =
 					m.mentions.some((x) => x.toLowerCase() === needle) ||
-					extractMentionsLower(m.body).has(needle);
+					extractMentions(m.body).includes(needle);
 				if (!hasMention) return false;
 			} else if (eventName === "message") {
 				const m = (data as ServiceEvents["message"]).message;
-				if (!extractMentionsLower(m.body).has(needle)) return false;
+				if (!extractMentions(m.body).includes(needle)) return false;
 			} else {
 				return false;
 			}

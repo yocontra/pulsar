@@ -22,7 +22,7 @@ import { fail, failActionable } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { HitlService } from "./hitl.ts";
 import { laneTransition } from "./lane-state.ts";
-import { clampInt } from "./util.ts";
+import { clampInt, sanitizeLabels } from "./util.ts";
 
 const DEFAULT_LEASE_SEC = 300;
 const MIN_LEASE_SEC = 10;
@@ -65,18 +65,6 @@ function safeHashEqual(a: string, b: string): boolean {
 	const bb = Buffer.from(b, "utf8");
 	if (ab.length !== bb.length) return false;
 	return timingSafeEqual(ab, bb);
-}
-
-function sanitizeLabels(raw?: Record<string, string>): Record<string, string> {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-	const out: Record<string, string> = {};
-	for (const [k, v] of Object.entries(raw)) {
-		const key = k.trim();
-		if (!key || typeof v !== "string") continue;
-		out[key.slice(0, 64)] = v.slice(0, 256);
-		if (Object.keys(out).length >= 32) break;
-	}
-	return out;
 }
 
 const normalizeFilePath = (p: string) =>

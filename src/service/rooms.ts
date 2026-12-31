@@ -23,6 +23,7 @@ import {
 	newId,
 	normalPriority,
 	resolveAgentOrSubagent,
+	sanitizeLabels,
 } from "./util.ts";
 
 const SLUG_SAFE_CLEAN = /[^a-z0-9_-]+/g;
@@ -76,20 +77,6 @@ export interface RoomPostInput {
 	idempotencyKey?: string | null;
 	provenance?: MessageProvenance | null;
 	labels?: Record<string, string>;
-}
-
-function sanitizeRoomLabels(
-	raw?: Record<string, string>,
-): Record<string, string> {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-	const out: Record<string, string> = {};
-	for (const [k, v] of Object.entries(raw)) {
-		const key = k.trim();
-		if (!key || typeof v !== "string") continue;
-		out[key.slice(0, 64)] = v.slice(0, 256);
-		if (Object.keys(out).length >= 32) break;
-	}
-	return out;
 }
 
 /** The answer for a post that repeats a stored message. */
@@ -533,7 +520,7 @@ export class RoomService {
 			);
 		}
 		const rawPriority = normalPriority(input.priority ?? "normal");
-		const rawLabels = sanitizeRoomLabels(input.labels);
+		const rawLabels = sanitizeLabels(input.labels);
 		const hookRes = this.beforeSendHook
 			? await this.beforeSendHook({
 					kind: "room",
@@ -600,7 +587,7 @@ export class RoomService {
 			);
 		}
 
-		const labels = sanitizeRoomLabels({
+		const labels = sanitizeLabels({
 			...(rawLabels ?? {}),
 			...(hookRes.labels ?? {}),
 		});

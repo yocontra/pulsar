@@ -28,12 +28,11 @@ import {
 	optStrOrNull,
 	optStrs,
 	resolveAgentOrSubagent,
+	stripPrefix,
 } from "../util.ts";
 import type { WatchersService } from "../watchers.ts";
 import { detectRepoScripts } from "../workspace-detect.ts";
 
-const stripPrefix = (s: string, prefix: string) =>
-	s.startsWith(prefix) ? s.slice(prefix.length) : s;
 const stripLane = (s: string) => stripPrefix(s, "lane:");
 const stripRoom = (s: string) => stripPrefix(s, "room:");
 const stripSchedule = (s: string) => stripPrefix(s, "schedule:");
