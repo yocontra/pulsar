@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Tailnet, TailnetStatus } from "../src/net/tailnet.ts";
+import { definePlugin, HTTP_TRANSPORT } from "../src/plugin-sdk.ts";
 import { takeOver } from "../src/run-daemon.ts";
 import { appWaitingLine } from "../src/setup/mesh-doctor.ts";
 import { defaultAppRetryMs, HttpHost } from "../src/transport/host.ts";
@@ -278,4 +279,47 @@ test("a transport plugin that reloads during its start is served by the new copy
 	expect(log).toEqual(["start old", "close old", "start new"]);
 	expect(host.appStatus()).toMatchObject({ state: "serving", url: "new" });
 	await host.close();
+});
+
+test("a new transport starts with its own retry delay and start time", async () => {
+	const attempts: Record<string, number[]> = { broken: [], next: [] };
+	const failing = (id: string, priority: number) =>
+		definePlugin({
+			id,
+			daemon(ctx) {
+				ctx.contribute(HTTP_TRANSPORT, {
+					id,
+					priority,
+					mode: "remote",
+					retryMs: (attempt) => {
+						attempts[id]!.push(attempt);
+						return id === "broken" ? 20 : 60_000;
+					},
+					start: async () => {
+						throw new Error(`${id} is down`);
+					},
+				});
+			},
+		});
+	const d = await startDaemon({
+		http: { port: 0 },
+		plugins: {
+			disableBuiltins: ["web", "mesh"],
+			inlinePlugins: [failing("broken", 200), failing("next", 100)],
+		},
+	});
+	cleanups.push(async () => {
+		await d.daemon.stop();
+		d.cleanup();
+	});
+	await until(() => attempts.broken!.length >= 3);
+	const switched = Date.now();
+	await d.daemon.plugins.disable("broken");
+	await until(() => attempts.next!.length > 0);
+	expect(attempts.next).toEqual([0]);
+	await until(() => d.daemon.appStatus().state === "retrying");
+	const app = d.daemon.appStatus();
+	if (app.state !== "retrying") throw new Error("expected retrying");
+	expect(app.attempt).toBe(1);
+	expect(app.since).toBeGreaterThanOrEqual(switched);
 });

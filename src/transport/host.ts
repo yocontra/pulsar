@@ -74,6 +74,7 @@ export class HttpHost {
 	private app: AppStatus = { state: "off" };
 	private retryTimer: ReturnType<typeof setTimeout> | null = null;
 	private retryingKey: string | null = null;
+	private failedKey: string | null = null;
 	private attempt = 0;
 	private stopped = false;
 	private chain: Promise<void> = Promise.resolve();
@@ -215,6 +216,12 @@ export class HttpHost {
 
 		this.clearRetry();
 		await this.stopActive();
+		if (this.failedKey !== desiredKey) {
+			// The delay and start time of another transport do not apply here.
+			this.failedKey = null;
+			this.attempt = 0;
+			if (this.app.state === "retrying") this.app = { state: "off" };
+		}
 
 		if (target.kind === "local") {
 			await this.startLocal(desiredKey);
@@ -463,6 +470,7 @@ export class HttpHost {
 		);
 		this.clearRetry();
 		this.retryingKey = key;
+		this.failedKey = key;
 		this.retryTimer = setTimeout(() => {
 			this.retryTimer = null;
 			this.retryingKey = null;
