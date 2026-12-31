@@ -66,4 +66,14 @@ test("the shell gets the size that the screen has", async () => {
 	sender.stop();
 	await settle();
 	expect(sent).toEqual([B]);
+
+	// The screen object changes in place after its size was sent.
+	const screen = { ...B };
+	sender.opened(A, screen);
+	await settle();
+	screen.rows = 30;
+	sender.sync({ cols: 80, rows: 30 });
+	await settle();
+	expect(sent.at(-1)).toEqual({ cols: 80, rows: 30 });
+	expect(sent).toHaveLength(3);
 });

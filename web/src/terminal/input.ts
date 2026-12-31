@@ -45,12 +45,12 @@ type Size = { cols: number; rows: number };
 export function resizeSender(send: (size: Size) => void, delay = 100) {
 	let last: Size | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	const sync = (size: Size) => {
+	const sync = ({ cols, rows }: Size) => {
 		clearTimeout(timer);
-		if (!last || (last.cols === size.cols && last.rows === size.rows)) return;
+		if (!last || (last.cols === cols && last.rows === rows)) return;
 		timer = setTimeout(() => {
-			last = size;
-			send(size);
+			last = { cols, rows };
+			send(last);
 		}, delay);
 	};
 	return {
