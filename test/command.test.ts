@@ -190,11 +190,31 @@ describe("Codex script & command formatting", () => {
 			folderLabel("/w/demo/web/", "/w/demo"),
 			folderLabel("/Users/sam/notes", "/w/demo")?.text,
 			folderLabel(undefined, "/w/demo"),
+			...[
+				".github/workflows",
+				".git",
+				"./web",
+				".",
+				"./",
+				"a/../b",
+				"..",
+				"../sib",
+				"../../..",
+			].map((dir) => folderLabel(dir, "/w/demo")),
 		]).toEqual([
 			{ text: "demo", title: "/w/demo" },
 			{ text: "web/", title: "/w/demo/web" },
 			"~/notes",
 			null,
+			{ text: ".github/workflows/", title: "/w/demo/.github/workflows" },
+			{ text: ".git/", title: "/w/demo/.git" },
+			{ text: "web/", title: "/w/demo/web" },
+			{ text: "demo", title: "/w/demo" },
+			{ text: "demo", title: "/w/demo" },
+			{ text: "b/", title: "/w/demo/b" },
+			{ text: "/w", title: "/w" },
+			{ text: "/w/sib", title: "/w/sib" },
+			{ text: "/", title: "/" },
 		]);
 	});
 });

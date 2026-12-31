@@ -757,8 +757,15 @@ export function folderLabel(
 	if (!dir?.trim()) return null;
 	const root = project?.replace(/\/+$/, "");
 	let abs = dir.trim();
-	if (!abs.startsWith("/") && !abs.startsWith("~") && root)
-		abs = `${root}/${abs.replace(/^\.\/?/, "")}`;
+	if (!abs.startsWith("/") && !abs.startsWith("~") && root) {
+		const parts = root.split("/");
+		for (const part of abs.split("/")) {
+			if (part === "..") {
+				if (parts.length > 1) parts.pop();
+			} else if (part && part !== ".") parts.push(part);
+		}
+		abs = parts.join("/");
+	}
 	abs = abs.replace(/\/+$/, "") || "/";
 	if (root) {
 		if (abs === root)
