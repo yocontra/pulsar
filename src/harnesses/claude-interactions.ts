@@ -16,19 +16,35 @@ const PLAN_CHOICES: PlanChoice[] = [
 	},
 ];
 
+const questionsOf = (input: Record<string, unknown>) =>
+	Array.isArray(input.questions) ? input.questions : [];
+
+const questionPrompt = (questions: unknown[]) =>
+	cleanPrompt({
+		kind: "question",
+		questions: questions.map((q) => {
+			const x = (q ?? {}) as Record<string, unknown>;
+			return { ...x, id: x.question, allowOther: true };
+		}),
+	});
+
+/** Claude finds an answer by the full question. A prompt ID can be a shorter copy. */
+function fullQuestions(input: Record<string, unknown>) {
+	const full = new Map<string, string>();
+	for (const q of questionsOf(input)) {
+		const one = questionPrompt([q]);
+		const id = one?.kind === "question" && one.questions[0]?.id;
+		if (id && typeof q?.question === "string") full.set(id, q.question);
+	}
+	return full;
+}
+
 export function classifyClaude(
 	tool: string,
 	input: Record<string, unknown>,
 ): InteractionPrompt | null {
 	if (tool === "AskUserQuestion") {
-		const qs = Array.isArray(input.questions) ? input.questions : [];
-		return cleanPrompt({
-			kind: "question",
-			questions: qs.map((q) => {
-				const x = (q ?? {}) as Record<string, unknown>;
-				return { ...x, id: x.question, allowOther: true };
-			}),
-		});
+		return questionPrompt(questionsOf(input));
 	}
 	if (tool === "EnterPlanMode")
 		return cleanPrompt({
@@ -55,8 +71,9 @@ export function decideClaude(
 ): HookDecision {
 	if (prompt.kind === "question" && answer.kind === "question") {
 		const answers: Record<string, string> = {};
+		const full = fullQuestions(input);
 		for (const q of prompt.questions)
-			answers[q.id] = (answer.answers[q.id] ?? []).join(", ");
+			answers[full.get(q.id) ?? q.id] = (answer.answers[q.id] ?? []).join(", ");
 		return { behavior: "allow", updatedInput: { ...input, answers } };
 	}
 	if (
