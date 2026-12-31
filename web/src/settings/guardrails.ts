@@ -34,7 +34,6 @@ export const MATCH_OPTIONS: { value: CommandRuleMatch; label: string }[] = [
 export const ACTION_OPTIONS: { value: CommandRuleAction; label: string }[] = [
 	{ value: "confirm", label: "Ask for my passkey" },
 	{ value: "deny", label: "Block" },
-	{ value: "allow", label: "Allow" },
 ];
 
 const MATCH_TEXT: Record<CommandRuleMatch, string> = {
@@ -46,7 +45,6 @@ const MATCH_TEXT: Record<CommandRuleMatch, string> = {
 const ACTION_TEXT: Record<CommandRuleAction, string> = {
 	confirm: "Asks for your passkey before",
 	deny: "Blocks",
-	allow: "Allows",
 };
 
 /** "Blocks a command that starts with this", in place of the stored values. */
@@ -56,7 +54,6 @@ export const ruleText = (r: Pick<CommandRule, "action" | "match">) =>
 const ACTION_WORD: Record<CommandRuleAction, string> = {
 	confirm: "Asks first",
 	deny: "Blocks",
-	allow: "Allows",
 };
 
 /** One or two words for a list row: "Blocks", "Asks first", "Paused". */

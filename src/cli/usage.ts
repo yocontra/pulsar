@@ -489,7 +489,7 @@ Commands:
   remove <id>    remove a rule
 
 Options for add:
-  --action deny|confirm|allow    what the rule does
+  --action deny|confirm          what the rule does (default: confirm)
   --match prefix|contains|regex  how the pattern matches
   --reason <text>                why, shown to the agent`,
 	},

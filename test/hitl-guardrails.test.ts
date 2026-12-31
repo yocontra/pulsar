@@ -33,12 +33,9 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		expect(() =>
 			g.add({ pattern: "[unclosed(", match: "regex", action: "deny" }),
 		).toThrow(/Invalid guardrail regex/);
-		g.add({
-			pattern: "git push",
-			match: "prefix",
-			action: "allow",
-			reason: "Normal",
-		});
+		expect(() =>
+			g.add({ pattern: "git push", action: "allow" as never }),
+		).toThrow(/use deny or confirm/);
 		g.add({
 			pattern: "git push --force",
 			match: "contains",
@@ -58,11 +55,17 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 			reason: "Dangerous",
 		});
 		expect([
-			g.evaluate("git push origin feat")?.action,
+			g.evaluate("git push origin feat"),
 			g.evaluate("git push --force origin feat")?.action,
 			g.evaluate("git push --force origin main")?.action,
 			g.evaluate("ls -la"),
-		]).toEqual(["allow", "confirm", "deny", null]);
+		]).toEqual([null, "confirm", "deny", null]);
+		// An "allow" rule of an older version must not start to ask.
+		rig.store.db.exec(
+			"INSERT INTO command_rules SELECT 'old', 'git status', 'prefix', 'allow', reason, enabled, created_at, updated_at FROM command_rules LIMIT 1",
+		);
+		expect(g.evaluate("git status")).toBeNull();
+		expect(g.list().map((r) => r.id)).not.toContain("old");
 
 		const { caller, agent } = rig.attachExtension(
 			{ sessionId: "gr-test", name: "gr-agent", harness: "claude" },

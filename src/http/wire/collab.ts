@@ -325,7 +325,7 @@ export interface HitlRequestInfo {
 	answeredAt: number | null;
 }
 
-export type CommandRuleAction = "deny" | "confirm" | "allow";
+export type CommandRuleAction = "deny" | "confirm";
 export type CommandRuleMatch = "prefix" | "contains" | "regex";
 
 export interface CommandRule {

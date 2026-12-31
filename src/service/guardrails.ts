@@ -107,14 +107,10 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 		}
 	}
 	const rawAction = input.action;
-	if (
-		rawAction !== "deny" &&
-		rawAction !== "confirm" &&
-		rawAction !== "allow"
-	) {
+	if (rawAction !== "deny" && rawAction !== "confirm") {
 		fail(
 			"bad_request",
-			`Invalid guardrail action "${String(input.action)}": use deny, confirm, or allow.`,
+			`Invalid guardrail action "${String(input.action)}": use deny or confirm.`,
 		);
 	}
 	return {
@@ -223,7 +219,7 @@ export class GuardrailsService {
 		const trimmed = command.trim();
 		if (!trimmed) return null;
 		const rules = this.store.listCommandRules().filter((r) => r.enabled);
-		for (const phase of ["deny", "confirm", "allow"] as const) {
+		for (const phase of ["deny", "confirm"] as const) {
 			for (const r of rules) {
 				if (r.action !== phase) continue;
 				if (matchesRule(r, trimmed)) {

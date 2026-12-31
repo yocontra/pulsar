@@ -20,6 +20,10 @@ import { IDENTS, identFor } from "./harnesses/ident.ts";
 import { kiloToolClaim } from "./harnesses/kilo-tool-scope.ts";
 import { OPENCODE_SESSION_ID } from "./harnesses/opencode-ident.ts";
 import { detectRegistration } from "./identity.ts";
+import {
+	createPluginMcpToolSyncer,
+	pluginMcpToolsEnabled,
+} from "./mcp/plugins.ts";
 import { McpStdioServer } from "./mcp-server.ts";
 import {
 	nextSessionLink,
@@ -302,6 +306,7 @@ function leanJit() {
 }
 
 const IDLE_GC_MS = 30_000;
+const PLUGIN_TOOLS_MS = 30_000;
 
 export async function runMcp() {
 	leanJit();
@@ -345,11 +350,15 @@ export async function runMcp() {
 					reg.harness !== "codex" &&
 					!identFor(reg.harness)?.toolSessions
 				) {
-					void baseSession.ensure().catch((e) => {
-						process.stderr.write(
-							`pulsar: could not reach the daemon yet (${(e as Error).message}); retrying on first use\n`,
-						);
-					});
+					const session = baseSession;
+					void session.ensure().then(
+						() => readPluginTools(session),
+						(e) => {
+							process.stderr.write(
+								`pulsar: could not reach the daemon yet (${(e as Error).message}); retrying on first use\n`,
+							);
+						},
+					);
 				}
 				return reg;
 			});
@@ -674,7 +683,38 @@ export async function runMcp() {
 		return baseSession!;
 	}
 
-	registerPulsarTools((tool) => server.tool(tool), sessionFor, active);
+	const pluginTools = pluginMcpToolsEnabled()
+		? createPluginMcpToolSyncer({
+				target: {
+					tool: (tool) => server.tool(tool),
+					deleteTool: (name) => server.deleteTool(name),
+					onToolsListChanged: () => server.sendToolsListChanged(),
+				},
+				sessionFor,
+				active,
+			})
+		: null;
+	let pluginToolsAt = 0;
+	/** Read the tools of the plugins, at most once in PLUGIN_TOOLS_MS. */
+	function readPluginTools(session: unknown) {
+		if (!pluginTools || !(session instanceof Session)) return;
+		if (Date.now() - pluginToolsAt < PLUGIN_TOOLS_MS) return;
+		pluginToolsAt = Date.now();
+		pluginTools.sync(session).catch((e) => {
+			pluginToolsAt = 0;
+			debug(`plugin tools not read: ${(e as Error).message}`);
+		});
+	}
+
+	registerPulsarTools(
+		(tool) => server.tool(tool),
+		async (...call) => {
+			const session = await sessionFor(...call);
+			readPluginTools(session);
+			return session;
+		},
+		active,
+	);
 
 	server.resource({
 		uri: "pulsar://inbox",

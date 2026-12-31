@@ -154,6 +154,32 @@ export const setup: WebPluginModule["setup"] = (web) => {
 };
 ```
 
+## Giving Agents MCP Tools
+
+A plugin can offer tools to agents with the `MCP_TOOL` extension point:
+
+```ts
+import { definePlugin, MCP_TOOL } from "pulsar/plugin";
+
+export default definePlugin({
+	id: "acme",
+	daemon(ctx) {
+		ctx.contribute(MCP_TOOL, {
+			name: "ping",
+			title: "Ping",
+			description: "Answer with the same text.",
+			inputSchema: { type: "object", properties: { msg: { type: "string" } } },
+			access: "agent", // or "operator", "any"
+			handler: (args) => ({ echo: args.msg }),
+		});
+	},
+});
+```
+
+The agent sees this tool as `plugin_acme_ping`. The built-in `ports` and `artifacts` plugins offer `port_open`, `widget_publish`, `doc_create`, and more in the same way.
+
+These tools are off by default, because each one takes space in the context of every agent. To turn them on, set `PULSAR_PLUGIN_MCP_TOOLS=1` in the environment of the Pulsar MCP server of your harness, and start the session again. An agent gets the tools of a new plugin within about 30 seconds, at its next Pulsar call. Remote MCP clients do not get plugin tools.
+
 ## Extending the Built-in `mesh` Plugin
 
 ```ts
