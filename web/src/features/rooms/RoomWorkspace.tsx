@@ -815,7 +815,7 @@ export function RoomWorkspace({
 											{goalOpen ? "Show less" : "Show more"}
 										</button>
 									)}
-									{(!mobile || !room.goal) && (
+									{!room.archived && (!mobile || !room.goal) && (
 										<button
 											type="button"
 											className="ds-btn is-sm"
@@ -827,7 +827,7 @@ export function RoomWorkspace({
 											{room.goal ? "Edit goal" : "Set goal"}
 										</button>
 									)}
-									{!mobile && room.goal && (
+									{!room.archived && !mobile && room.goal && (
 										<button
 											type="button"
 											className="ds-btn is-sm"
