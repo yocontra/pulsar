@@ -73,13 +73,12 @@ function osUser(): string {
 	}
 }
 
+const shortHash = (text: string, length: number): string =>
+	lazyCrypto().createHash("sha256").update(text).digest("hex").slice(0, length);
+
 export function socketFileBase(sock: string): string {
 	if (!isPipe(sock)) return sock;
-	pipeUser ??= lazyCrypto()
-		.createHash("sha256")
-		.update(osUser())
-		.digest("hex")
-		.slice(0, 8);
+	pipeUser ??= shortHash(osUser(), 8);
 	return join(
 		tmpdir(),
 		`pulsar-pipes-${pipeUser}`,
@@ -92,11 +91,7 @@ export function socketPathFor(
 	platform: NodeJS.Platform = process.platform,
 ): string {
 	if (platform === "win32") {
-		const hash = lazyCrypto()
-			.createHash("sha256")
-			.update(state.toLowerCase())
-			.digest("hex")
-			.slice(0, 16);
+		const hash = shortHash(state.toLowerCase(), 16);
 		return `${PIPE_PREFIX}pulsar-${hash}`;
 	}
 	const path = join(state, "bus.sock");
@@ -106,11 +101,7 @@ export function socketPathFor(
 
 function shortSocketPath(state: string): string {
 	const uid = process.getuid?.() ?? 0;
-	const hash = lazyCrypto()
-		.createHash("sha256")
-		.update(state)
-		.digest("hex")
-		.slice(0, 16);
+	const hash = shortHash(state, 16);
 	for (const base of [tmpdir(), "/tmp"]) {
 		const path = join(base, `pulsar-${uid}`, `${hash}.sock`);
 		if (Buffer.byteLength(path) <= MAX_SOCKET_PATH) return path;

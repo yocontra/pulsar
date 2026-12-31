@@ -105,9 +105,20 @@ export function writeSettings(next: Settings) {
 	);
 }
 
+const validPort = (n: unknown): n is number =>
+	typeof n === "number" && Number.isInteger(n) && n > 0 && n < 65536;
+
+/** An on/off variable, or null when it is not set to a known word. */
+function envFlag(value: string | undefined): boolean | null {
+	const flag = value?.trim().toLowerCase();
+	if (flag === "1" || flag === "true" || flag === "on") return true;
+	if (flag === "0" || flag === "false" || flag === "off") return false;
+	return null;
+}
+
 export function envPort(env: NodeJS.ProcessEnv = process.env): number {
 	const n = Number(env.PULSAR_HTTP_PORT);
-	return Number.isInteger(n) && n > 0 && n < 65536 ? n : DEFAULT_PORT;
+	return validPort(n) ? n : DEFAULT_PORT;
 }
 
 export function remoteConfig(
@@ -116,13 +127,7 @@ export function remoteConfig(
 ): RemoteConfig {
 	const dev = env.PULSAR_DEV_IDENTITY?.trim();
 	if (dev) return { mode: "dev", login: dev, port: envPort(env) };
-	const flag = env.PULSAR_REMOTE?.trim().toLowerCase();
-	const on =
-		flag === "1" || flag === "true" || flag === "on"
-			? true
-			: flag === "0" || flag === "false" || flag === "off"
-				? false
-				: settings.remote === true;
+	const on = envFlag(env.PULSAR_REMOTE) ?? settings.remote === true;
 	return on ? { mode: "tailscale", port: envPort(env) } : { mode: "off" };
 }
 
@@ -130,24 +135,15 @@ export function remoteMcpConfig(
 	env: NodeJS.ProcessEnv = process.env,
 	settings: Settings = readSettings(),
 ): RemoteMcpConfig {
-	const flag = env.PULSAR_REMOTE_MCP?.trim().toLowerCase();
 	const enabled =
-		flag === "1" || flag === "true" || flag === "on"
-			? true
-			: flag === "0" || flag === "false" || flag === "off"
-				? false
-				: settings.remoteMcp?.enabled === true;
+		envFlag(env.PULSAR_REMOTE_MCP) ?? settings.remoteMcp?.enabled === true;
 	const envPortRaw = Number(env.PULSAR_REMOTE_MCP_PORT);
 	const settingPort = settings.remoteMcp?.port;
-	const port =
-		Number.isInteger(envPortRaw) && envPortRaw > 0 && envPortRaw < 65536
-			? envPortRaw
-			: typeof settingPort === "number" &&
-					Number.isInteger(settingPort) &&
-					settingPort > 0 &&
-					settingPort < 65536
-				? settingPort
-				: DEFAULT_REMOTE_MCP_PORT;
+	const port = validPort(envPortRaw)
+		? envPortRaw
+		: validPort(settingPort)
+			? settingPort
+			: DEFAULT_REMOTE_MCP_PORT;
 	const envPublicUrl = env.PULSAR_REMOTE_MCP_PUBLIC_URL?.trim();
 	const publicUrl = envPublicUrl || settings.remoteMcp?.publicUrl || undefined;
 	return { enabled, port, ...(publicUrl ? { publicUrl } : {}) };
