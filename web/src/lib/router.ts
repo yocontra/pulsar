@@ -158,12 +158,20 @@ export function seatHome() {
 	depth = 1;
 }
 
+/** An overlay that still closes has one more history entry on top. */
+function goBack(n: number) {
+	const close = history.state?.pulsarOverlay ? overlayBack : null;
+	if (close) overlayBack = null;
+	history.go(close ? -n - 1 : -n);
+	close?.();
+}
+
 export function backBy(n: number) {
 	if (n <= 0) return;
 	const k = Math.min(n, depth);
 	if (k > 0) {
 		if (k < n) pendingHome = true;
-		history.go(-k);
+		goBack(k);
 	} else {
 		history.replaceState({ depth: 0 }, "", "#/");
 		stack.value = [HOME];
@@ -188,7 +196,7 @@ export function back(opts: { animated?: boolean } | object = {}) {
 	if (depth > 0) {
 		pendingPop = how;
 		const sub = (history.state as { sub?: boolean } | null)?.sub;
-		history.go(sub ? -2 : -1);
+		goBack(sub ? 2 : 1);
 	} else {
 		history.replaceState({ depth: 0 }, "", "#/");
 		stack.value = [HOME];

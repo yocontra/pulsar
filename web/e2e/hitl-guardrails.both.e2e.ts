@@ -183,6 +183,8 @@ test.describe("HITL cards & command guardrails", () => {
 		await expect(gr).toContainText(rule);
 		await page.getByRole("button", { name: "Delete guardrail" }).click();
 		await expect(gr).not.toContainText(rule);
+		// The page of the deleted rule closes.
+		if (phone) await expect(page).toHaveURL(/#\/settings\/control(%3A|:)?$/);
 	});
 
 	test("a failed guardrails load shows an error and locks the form", async ({
