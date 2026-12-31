@@ -17,10 +17,6 @@ import {
 	restoreState,
 } from "../src/cli/backup.ts";
 import { socketFileBase, socketPathFor } from "../src/paths.ts";
-import {
-	spawnDetachedRestart,
-	validateRestartTarget,
-} from "../src/run-daemon.ts";
 import { loadSqlite } from "../src/sqlite.ts";
 
 const dirs: string[] = [];
@@ -153,49 +149,6 @@ describe("backup and restore", () => {
 				isDaemonRunning: async () => false,
 			}),
 		).rejects.toThrow(/checksum/);
-	});
-
-	test("safe restart guard validates target syntax/exports and spawns detached handover", async () => {
-		const dir = makeTmp("pulsar-restart-");
-		const good = join(dir, "good.js");
-		const bad = join(dir, "bad.js");
-		const marker = join(dir, "restarted.txt");
-		writeFileSync(good, "export const ready = true;\n");
-		writeFileSync(bad, "export const broken = (\n");
-
-		expect((await validateRestartTarget(good)).ok).toBe(true);
-		expect(
-			(
-				await validateRestartTarget(good, {
-					expectedExports: ["ready"],
-				})
-			).ok,
-		).toBe(true);
-		const missingExport = await validateRestartTarget(good, {
-			expectedExports: ["nope"],
-		});
-		expect(missingExport.ok).toBe(false);
-		const badSyntax = await validateRestartTarget(bad);
-		expect(badSyntax.ok).toBe(false);
-		const missingFile = await validateRestartTarget(join(dir, "missing.js"));
-		expect(missingFile.ok).toBe(false);
-
-		const writer = join(dir, "writer.js");
-		writeFileSync(
-			writer,
-			`import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "ok");\n`,
-		);
-		const spawned = spawnDetachedRestart({
-			entry: writer,
-			args: [],
-			delayMs: 25,
-		});
-		expect(typeof spawned.pid).toBe("number");
-		const deadline = Date.now() + 3000;
-		while (!existsSync(marker) && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 25));
-		}
-		expect(readFileSync(marker, "utf8")).toBe("ok");
 	});
 });
 

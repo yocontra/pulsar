@@ -52,11 +52,6 @@ export function normalizeAddr(addr: string): string {
 	return (mapped ? mapped[1]! : a).toLowerCase();
 }
 
-export function whoisTarget(addr: string, port: number): string {
-	const a = normalizeAddr(addr);
-	return isIP(a) === 6 ? `[${a}]:${port}` : `${a}:${port}`;
-}
-
 export function isTailscaleAddr(addr: string): boolean {
 	const a = normalizeAddr(addr);
 	if (isIP(a) === 4) {

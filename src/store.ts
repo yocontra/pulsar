@@ -1009,6 +1009,24 @@ interface TableRow {
 	command_rules: CommandRule;
 }
 
+interface RoomMessageInput {
+	id: string;
+	roomSlug: string;
+	fromId: string;
+	fromName: string;
+	fromHarness?: string | null;
+	fromKind?: "agent" | "operator" | "system";
+	body: string;
+	mentions?: string[];
+	replyTo?: string | null;
+	pinned?: boolean;
+	createdAt?: number;
+	idempotencyKey?: string | null;
+	blocks?: MessageBlockInfo[] | null;
+	provenance?: MessageProvenance | null;
+	labels?: Record<string, string> | null;
+}
+
 export class Store {
 	readonly db: DatabaseSyncType;
 	readonly path: string;
@@ -2436,23 +2454,7 @@ export class Store {
 		);
 	}
 
-	private insertRoomMessage(input: {
-		id: string;
-		roomSlug: string;
-		fromId: string;
-		fromName: string;
-		fromHarness?: string | null;
-		fromKind?: "agent" | "operator" | "system";
-		body: string;
-		mentions?: string[];
-		replyTo?: string | null;
-		pinned?: boolean;
-		createdAt?: number;
-		idempotencyKey?: string | null;
-		blocks?: MessageBlockInfo[] | null;
-		provenance?: MessageProvenance | null;
-		labels?: Record<string, string> | null;
-	}): RoomMessageInfo {
+	private insertRoomMessage(input: RoomMessageInput): RoomMessageInfo {
 		const now = input.createdAt ?? Date.now();
 		const q =
 			"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?";
@@ -2483,28 +2485,8 @@ export class Store {
 		return this.getRoomMessage(input.id)!;
 	}
 
-	appendRoomMessage(input: {
-		id: string;
-		roomSlug: string;
-		fromId: string;
-		fromName: string;
-		fromHarness?: string | null;
-		fromKind?: "agent" | "operator" | "system";
-		body: string;
-		mentions?: string[];
-		replyTo?: string | null;
-		pinned?: boolean;
-		createdAt?: number;
-		idempotencyKey?: string | null;
-		blocks?: MessageBlockInfo[] | null;
-		provenance?: MessageProvenance | null;
-		labels?: Record<string, string> | null;
-	}): RoomMessageInfo {
-		return this.transaction(() => this.insertRoomMessage(input));
-	}
-
 	appendRoomMessageGuarded(
-		input: Parameters<Store["appendRoomMessage"]>[0],
+		input: RoomMessageInput,
 		guard: { afterSeq?: number },
 	):
 		| { status: "ok"; message: RoomMessageInfo }

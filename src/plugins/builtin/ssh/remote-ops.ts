@@ -16,7 +16,6 @@ import {
 	buildSshArgs,
 	type SshHostConfig,
 	type SshRunner,
-	type SshStreamHandle,
 	shellQuotePosix,
 	validateRemotePath,
 } from "./control-master.ts";
@@ -25,7 +24,6 @@ const DEFAULT_MAX_FILE_BYTES = 256 * 1024;
 const DEFAULT_MAX_TREE_ENTRIES = 500;
 const DEFAULT_MAX_SEARCH_HITS = 200;
 const DEFAULT_MAX_DIFF_BYTES = 512 * 1024;
-const SESSION_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
 export interface RemoteSessionInfo {
 	readonly id: string;
@@ -40,15 +38,6 @@ export interface RemoteOpsOptions {
 	readonly controlDir?: string;
 	readonly timeoutMs?: number;
 	readonly signal?: AbortSignal;
-}
-
-export function validateSessionName(raw: string): string {
-	if (!raw || !SESSION_NAME_RE.test(raw)) {
-		throw new Error(
-			`invalid tmux session name "${raw}": use letters, digits, ".", "_", or "-"`,
-		);
-	}
-	return raw;
 }
 
 function normalizeRoot(rootPath: string): string {
@@ -131,45 +120,6 @@ export async function listRemoteSessions(
 		});
 	}
 	return sessions;
-}
-
-/** Launch a detached tmux session on the remote host. */
-export async function launchRemoteSession(
-	runner: SshRunner,
-	host: SshHostConfig,
-	input: {
-		sessionName: string;
-		cwd?: string;
-		command?: string;
-	},
-	opts: RemoteOpsOptions = {},
-): Promise<{ ok: boolean; sessionName: string; error?: string }> {
-	const sessionName = validateSessionName(input.sessionName);
-	const parts = [
-		"tmux",
-		"new-session",
-		"-d",
-		"-s",
-		shellQuotePosix(sessionName),
-	];
-	if (input.cwd) {
-		parts.push("-c", shellQuotePosix(validateRemotePath(input.cwd)));
-	}
-	if (input.command) {
-		if (input.command.includes("\0")) {
-			throw new Error("session command must not contain null bytes");
-		}
-		parts.push(shellQuotePosix(input.command));
-	}
-	const res = await execRemote(runner, host, parts.join(" "), opts);
-	if (res.code !== 0) {
-		return {
-			ok: false,
-			sessionName,
-			error: res.stderr.trim() || `tmux exited with ${res.code}`,
-		};
-	}
-	return { ok: true, sessionName };
 }
 
 /** List directory entries on the remote host, bounded and traversal-safe. */
@@ -581,38 +531,4 @@ export async function gitDiff(
 		patch: res.code === 0 ? res.stdout : null,
 		key: `${mode}:${safeFile}`,
 	};
-}
-
-/** Open a remote interactive shell / PTY or pipe stream over SSH. */
-export function openRemoteTerminal(
-	runner: SshRunner,
-	host: SshHostConfig,
-	opts: {
-		controlDir?: string;
-		cwd?: string;
-		command?: string;
-		pty?: boolean;
-		signal?: AbortSignal;
-	} = {},
-): SshStreamHandle {
-	if (!runner.openStream) {
-		throw new Error("SSH runner does not support interactive streams");
-	}
-	let remoteCommand: string | undefined;
-	if (opts.cwd) {
-		const qCwd = shellQuotePosix(validateRemotePath(opts.cwd));
-		remoteCommand = opts.command
-			? `cd ${qCwd} && ${opts.command}`
-			: `cd ${qCwd} && exec "\${SHELL:-/bin/sh}" -l`;
-	} else if (opts.command) {
-		remoteCommand = opts.command;
-	}
-	if (remoteCommand?.includes("\0")) {
-		throw new Error("remote terminal command must not contain null bytes");
-	}
-	const args = buildSshArgs(host, remoteCommand, {
-		controlDir: opts.controlDir,
-		pty: opts.pty !== false,
-	});
-	return runner.openStream({ bin: "ssh", args, signal: opts.signal });
 }

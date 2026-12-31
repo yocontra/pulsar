@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Readable, Writable } from "node:stream";
 import { stateDir } from "../../../paths.ts";
 
 export const SSH_DEFAULT_CONNECT_TIMEOUT_SEC = 10;
@@ -80,21 +79,8 @@ export interface SshExecResult {
 	readonly truncated?: boolean;
 }
 
-export interface SshStreamHandle {
-	readonly stdin: Writable;
-	readonly stdout: Readable;
-	readonly stderr: Readable;
-	readonly exited: Promise<number>;
-	close(): void;
-}
-
 export interface SshRunner {
 	exec(req: SshExecRequest): Promise<SshExecResult>;
-	openStream?(req: {
-		bin: "ssh";
-		args: readonly string[];
-		signal?: AbortSignal;
-	}): SshStreamHandle;
 	which?(bin: string): Promise<string | null>;
 }
 
@@ -114,7 +100,6 @@ export interface SshArgsOptions {
 	readonly controlDir?: string;
 	readonly connectTimeoutSec?: number;
 	readonly controlPersistSec?: number;
-	readonly pty?: boolean;
 	readonly disablePty?: boolean;
 	readonly controlCommand?: "check" | "exit" | "stop";
 }
@@ -455,9 +440,7 @@ export function buildSshArgs(
 	if (opts.controlCommand) {
 		args.push("-O", opts.controlCommand);
 	}
-	if (opts.pty) {
-		args.push("-tt");
-	} else if (opts.disablePty) {
+	if (opts.disablePty) {
 		args.push("-T");
 	}
 	if (safePort !== undefined) {
@@ -769,43 +752,5 @@ export const spawnSshRunner: SshRunner = {
 				child.stdin.end();
 			}
 		});
-	},
-	openStream(req): SshStreamHandle {
-		const child = spawn(req.bin, [...req.args], {
-			shell: false,
-			stdio: ["pipe", "pipe", "pipe"],
-		});
-		const onAbort = () => {
-			try {
-				child.kill("SIGTERM");
-			} catch {}
-		};
-		if (req.signal?.aborted) {
-			onAbort();
-		} else {
-			req.signal?.addEventListener("abort", onAbort, { once: true });
-		}
-		const exited = new Promise<number>((resolvePromise) => {
-			child.once("close", (code) => {
-				req.signal?.removeEventListener("abort", onAbort);
-				resolvePromise(code ?? 1);
-			});
-			child.once("error", () => {
-				req.signal?.removeEventListener("abort", onAbort);
-				resolvePromise(127);
-			});
-		});
-		return {
-			stdin: child.stdin,
-			stdout: child.stdout,
-			stderr: child.stderr,
-			exited,
-			close() {
-				req.signal?.removeEventListener("abort", onAbort);
-				try {
-					child.kill("SIGTERM");
-				} catch {}
-			},
-		};
 	},
 };
