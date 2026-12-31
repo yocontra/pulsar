@@ -139,6 +139,26 @@ test("content reads text/binary/PDF/PNG, blocks .git/escapes, guards secrets & c
 		rawDl.headers.get("content-disposition"),
 		rawDl.headers.get("x-content-type-options"),
 	]).toEqual([200, 'attachment; filename="bin.dat"', "nosniff"]);
+	for (const [name, header] of [
+		[
+			"Screenshot 2026-01-02 at 3.04.05\u202fPM.png",
+			`attachment; filename="Screenshot 2026-01-02 at 3.04.05_PM.png"; filename*=UTF-8''Screenshot%202026-01-02%20at%203.04.05%E2%80%AFPM.png`,
+		],
+		[
+			"報告 (1).txt",
+			`attachment; filename="__ (1).txt"; filename*=UTF-8''%E5%A0%B1%E5%91%8A%20%281%29.txt`,
+		],
+	] as const) {
+		writeFileSync(join(repo, name), "data");
+		const res = await api(
+			`/agents/${encodeURIComponent(agentId)}/files/content?path=${encodeURIComponent(name)}&raw=1&download=1`,
+		);
+		expect([res.status, res.headers.get("content-disposition")]).toEqual([
+			200,
+			header,
+		]);
+		expect(await res.text()).toBe("data");
+	}
 	const rangeRes = await api(
 		`/agents/${encodeURIComponent(agentId)}/files/content?path=report.pdf&raw=1`,
 		{ headers: { Range: "bytes=0-4" } },

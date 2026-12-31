@@ -44,6 +44,18 @@ import {
 	who,
 } from "../http-schemas.ts";
 
+/** A header holds only Latin-1, so other names need the RFC 5987 form. */
+function attachmentHeader(name: string): string {
+	const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+	if (plain === name.replace(/["\\\r\n]/g, "_"))
+		return `attachment; filename="${plain}"`;
+	const encoded = encodeURIComponent(name).replace(
+		/['()*]/g,
+		(c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+	);
+	return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}
+
 export function registerAgentRoutes(ctx: HttpRouteContext) {
 	const { api, service, resolveAgentId } = ctx;
 	const svc = service.app;
@@ -144,10 +156,7 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 			);
 		const download = q.download === "1";
 		const res = await service.files.media(id, q.path, who(c), { download });
-		const safeName = res.name.replace(/["\\\r\n]/g, "_");
-		const disposition = download
-			? `attachment; filename="${safeName}"`
-			: "inline";
+		const disposition = download ? attachmentHeader(res.name) : "inline";
 		if (res.kind === "buffer") {
 			if (!download)
 				return inlineImageResponse(c, {
