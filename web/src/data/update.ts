@@ -91,6 +91,15 @@ function activity(): Activity {
 	};
 }
 
+declare global {
+	interface Window {
+		__pulsarUnsaved?: () => boolean;
+	}
+}
+// For public/boot.js, which reloads the page by itself.
+if (typeof window !== "undefined")
+	window.__pulsarUnsaved = () => activity().unsaved;
+
 function tried(served: string): string | null {
 	try {
 		return sessionStorage.getItem(TRIED);
@@ -151,6 +160,8 @@ async function apply(build: string, tapped: boolean) {
 			offer(build);
 			return;
 		}
+		// The tap used the offer up: if it cannot reload now, offer again.
+		shownFor = null;
 		const current = activity();
 		if (
 			current.inFlight ||
@@ -175,7 +186,6 @@ async function apply(build: string, tapped: boolean) {
 		location.reload();
 	} catch {
 		applying = false;
-		shownFor = null;
 		offer(build);
 	}
 }

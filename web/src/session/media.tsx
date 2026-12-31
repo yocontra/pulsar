@@ -159,7 +159,12 @@ export function Lightbox({
 	const up = (e: ReactPointerEvent) => {
 		const g = gesture.current;
 		pointers.current.delete(e.pointerId);
-		if (pointers.current.size > 0) return;
+		const [rest] = pointers.current.values();
+		if (rest) {
+			// One finger stays: it pans from the zoom that the pinch reached.
+			if (g) gesture.current = { ...g, ...z, px: rest.x, py: rest.y };
+			return;
+		}
 		gesture.current = null;
 		if (!g) return;
 		if (!g.moved && !g.dist && e.target === e.currentTarget) {
@@ -176,6 +181,11 @@ export function Lightbox({
 			if (now - lastTap.current < 300) setZ(toggleZoom);
 			lastTap.current = now;
 		}
+	};
+
+	const cancel = (e: ReactPointerEvent) => {
+		pointers.current.delete(e.pointerId);
+		gesture.current = null;
 	};
 
 	return (
@@ -197,7 +207,7 @@ export function Lightbox({
 						onPointerDown={down}
 						onPointerMove={move}
 						onPointerUp={up}
-						onPointerCancel={up}
+						onPointerCancel={cancel}
 						onDoubleClick={() => setZ(toggleZoom)}
 						onWheel={(e) => zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15)}
 					>

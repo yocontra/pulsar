@@ -18,7 +18,14 @@ import {
 	MusicIcon,
 	PencilIcon,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { api } from "../../api/client.ts";
 import type { FileContent, FileEntry, FileTree } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
@@ -35,6 +42,7 @@ import {
 	SkeletonText,
 } from "../../ds/ui/skeleton.tsx";
 import { humanSize as formatBytes } from "../../lib/attachments.ts";
+import { confirmAction } from "../../lib/confirm.ts";
 import { fileRoute } from "../../lib/file-links.ts";
 import { plural } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
@@ -653,12 +661,21 @@ function MediaView({
 	const [failed, setFailed] = useState(false);
 	const [lightbox, setLightbox] = useState(false);
 	const stream = kind === "video" || kind === "audio";
+	const [changes, setChanges] = useState(0);
+	useLiveEvent("git", (e) => {
+		if (e.agentId === agentId) setChanges((n) => n + 1);
+	});
+	// The version on screen stays until the next one has loaded.
+	useEffect(
+		() => () => {
+			if (src) URL.revokeObjectURL(src);
+		},
+		[src],
+	);
 	useEffect(() => {
 		if (stream) return;
-		setSrc(null);
 		setFailed(false);
 		const ac = new AbortController();
-		let url: string | null = null;
 		api
 			.fileImage(agentId, path, ac.signal)
 			.then((b) => {
@@ -671,17 +688,13 @@ function MediaView({
 							)
 				)
 					throw new Error("File type changed");
-				url = URL.createObjectURL(b);
-				setSrc(url);
+				setSrc(URL.createObjectURL(b));
 			})
 			.catch((e) => {
 				if ((e as Error).name !== "AbortError") setFailed(true);
 			});
-		return () => {
-			ac.abort();
-			if (url) URL.revokeObjectURL(url);
-		};
-	}, [agentId, path, kind, stream]);
+		return () => ac.abort();
+	}, [agentId, path, kind, stream, size, changes]);
 
 	if (kind === "video") {
 		const url = api.fileRawUrl(agentId, path, false);
@@ -732,7 +745,7 @@ function MediaView({
 			</div>
 		);
 	}
-	if (failed) return <ErrorState what="load this preview" />;
+	if (failed && !src) return <ErrorState what="load this preview" />;
 	if (!src) return <ContentSkeleton layout="preview" label="Loading preview" />;
 	if (kind === "pdf")
 		return (
@@ -817,6 +830,7 @@ function RichTextBody({
 				: "source",
 	);
 	const [startEditing, setStartEditing] = useState(false);
+	const unsaved = useRef(false);
 	useEffect(() => {
 		setStartEditing(false);
 		setMode(
@@ -844,8 +858,21 @@ function RichTextBody({
 								role="tab"
 								aria-selected={mode === m}
 								className={`ds-btn is-sm ds-focus-ring${mode === m ? " is-primary" : ""}`}
-								onClick={() => {
-									if (m === "preview") setStartEditing(false);
+								onClick={async () => {
+									if (m === "preview") {
+										if (
+											unsaved.current &&
+											!(await confirmAction({
+												title: "Discard your changes?",
+												body: `Your edits to ${nameOf(path)} are not saved.`,
+												confirmLabel: "Discard changes",
+												cancelLabel: "Keep editing",
+												destructive: true,
+											}))
+										)
+											return;
+										setStartEditing(false);
+									}
 									setMode(m);
 								}}
 							>
@@ -901,6 +928,7 @@ function RichTextBody({
 					hash={hash}
 					truncated={truncated}
 					initialEditing={startEditing}
+					unsaved={unsaved}
 				/>
 			)}
 		</div>
@@ -942,7 +970,7 @@ export function FileBody({
 	)
 		return (
 			<MediaView
-				key={path}
+				key={`${agentId}:${path}`}
 				agentId={agentId}
 				path={path}
 				kind={content.kind}
@@ -990,6 +1018,7 @@ export function FileBody({
 		);
 	return (
 		<RichTextBody
+			key={`${agentId}:${path}`}
 			agentId={agentId}
 			path={path}
 			text={content.text ?? ""}

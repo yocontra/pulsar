@@ -1,6 +1,15 @@
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
-import { apiGet, copies, isPhone, recordCopies, topPage } from "./helpers.ts";
+import {
+	apiGet,
+	copies,
+	expectToast,
+	isPhone,
+	mockRealtime,
+	recordCopies,
+	topPage,
+	withMockSession,
+} from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
 const ref = (page: Page, name: string) =>
@@ -9,6 +18,11 @@ const ref = (page: Page, name: string) =>
 		.first()
 		.getByRole("button", { name, exact: true })
 		.last();
+
+const fileView = (page: Page) =>
+	isPhone()
+		? topPage(page).getByTestId("files-page")
+		: page.getByRole("main", { name: "Files" });
 
 test.describe("file viewer", () => {
 	test.beforeEach(({ page }) => recordCopies(page));
@@ -162,5 +176,112 @@ test.describe("file viewer", () => {
 		await expect(c).not.toContainText("API_TOKEN");
 		await c.getByRole("button", { name: "Show", exact: true }).click();
 		await expect(c.locator(".ds-code")).toContainText("API_TOKEN=");
+	});
+
+	test("Preview asks before it discards an unsaved edit", async ({
+		page,
+		request,
+	}) => {
+		const id = await agentId(request, "fixture=blocks");
+		await page.goto(`/#/file/${encodeURIComponent(id)}?path=README.md`);
+		const view = fileView(page);
+		await view.getByRole("button", { name: "Edit", exact: true }).click();
+		const editor = view.getByRole("textbox", { name: /^Edit/ });
+		const preview = view.getByRole("tab", { name: "Preview" });
+		await editor.fill("my unsaved text");
+		await preview.click();
+		await page.getByRole("button", { name: "Keep editing" }).click();
+		await expect(editor).toHaveValue("my unsaved text");
+		await preview.click();
+		await page.getByRole("button", { name: "Discard changes" }).click();
+		await expect(preview).toHaveAttribute("aria-selected", "true");
+		await expect(editor).toHaveCount(0);
+	});
+
+	test("text typed while a save is on its way stays in the editor", async ({
+		page,
+		request,
+	}) => {
+		const id = await agentId(request, "fixture=blocks");
+		await withMockSession(page, request);
+		await page.evaluate(
+			(hash) => {
+				location.hash = hash;
+			},
+			`#/file/${encodeURIComponent(id)}?path=README.md`,
+		);
+		let answer = () => {};
+		const held = new Promise<void>((ok) => {
+			answer = ok;
+		});
+		const writes: string[] = [];
+		await page.route("**/files/write", async (route) => {
+			writes.push(route.request().postDataJSON().content);
+			if (writes.length === 1) await held;
+			await route.fulfill({
+				json: { ok: true, path: "README.md", hash: `h${writes.length}` },
+			});
+		});
+		const view = fileView(page);
+		await view.getByRole("button", { name: "Edit", exact: true }).click();
+		const editor = view.getByRole("textbox", { name: /^Edit/ });
+		await editor.fill("first");
+		await editor.press("ControlOrMeta+s");
+		await expect.poll(() => writes).toEqual(["first"]);
+		await editor.fill("first and more");
+		answer();
+		await expectToast(page, "Saved README.md");
+		await expect(editor).toHaveValue("first and more");
+		await expect(view.getByText("Unsaved changes")).toBeVisible();
+		await view.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(editor).toHaveCount(0);
+		expect(writes).toEqual(["first", "first and more"]);
+	});
+
+	test("an open image shows the new version when the agent changes it", async ({
+		page,
+		request,
+	}) => {
+		const id = await agentId(request, "fixture=blocks");
+		await page.goto(`/#/file/${encodeURIComponent(id)}?path=docs%2Fshot.png`);
+		const image = fileView(page).getByRole("img", { name: "shot.png" });
+		await expect(image).toBeVisible();
+		const first = await image.getAttribute("src");
+		await expect
+			.poll(async () => {
+				await mockRealtime(request, { action: "git", id });
+				return image.getAttribute("src", { timeout: 1000 });
+			})
+			.not.toBe(first);
+		await expect
+			.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth))
+			.toBeGreaterThan(0);
+	});
+
+	test("a file opened after Edit on a preview opens for reading", async ({
+		page,
+		request,
+	}) => {
+		test.skip(isPhone(), "the phone opens each file on its own page");
+		const id = await agentId(request, "fixture=blocks");
+		const open = (path: string) =>
+			page.evaluate(
+				(hash) => {
+					location.hash = hash;
+				},
+				`#/file/${encodeURIComponent(id)}?path=${encodeURIComponent(path)}`,
+			);
+		await page.goto("/");
+		const view = fileView(page);
+		await open("src/auth/refresh.ts");
+		const code = view.getByRole("region", {
+			name: "File contents: refresh.ts",
+		});
+		await expect(code).toBeVisible();
+		await open("README.md");
+		await view.getByRole("button", { name: "Edit", exact: true }).click();
+		await expect(view.getByRole("textbox", { name: /^Edit/ })).toBeVisible();
+		await open("src/auth/refresh.ts");
+		await expect(code).toBeVisible();
 	});
 });

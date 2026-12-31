@@ -91,6 +91,7 @@ function write(e: Entry) {
 	}
 }
 function remove(e: Entry) {
+	delay = 2000;
 	localStorage.removeItem(key(e));
 	refresh();
 }
@@ -255,7 +256,9 @@ async function deliver(e: Entry, manual: boolean, verified: boolean) {
 	} else await send();
 }
 let busy = false;
+let asked: Entry | undefined;
 export async function drain(manual?: Entry) {
+	if (busy) asked = manual ?? asked;
 	if (busy || !navigator.onLine) return;
 	const items = read().filter(
 		(e) => !sending.has(key(e)) && e.owner === ownerOf(hello.peek()),
@@ -268,7 +271,6 @@ export async function drain(manual?: Entry) {
 		const h = await api.hello(AbortSignal.timeout(10000));
 		const owner = ownerOf(h);
 		if (owner !== ownerOf(hello.peek())) return;
-		delay = 2000;
 		for (const e of items) {
 			if (e.owner !== owner || (manual && key(e) !== key(manual))) continue;
 			await deliver(e, !!manual, !!h.session);
@@ -279,6 +281,10 @@ export async function drain(manual?: Entry) {
 		busy = false;
 		refresh();
 		schedule();
+		// Retry was tapped during this run.
+		const next = asked;
+		asked = undefined;
+		if (next) void drain(next);
 	}
 }
 

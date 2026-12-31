@@ -117,12 +117,35 @@ function loadSplits(): PersistedSplits {
 		seen.has(data.maximizedId)
 			? data.maximizedId
 			: null;
+	return showRoute(
+		{
+			panes,
+			activeId,
+			layout,
+			sizes: normalizeSizes(data.sizes, panes.length),
+			maximizedId,
+		},
+		route.peek(),
+	);
+}
+
+// The saved split can come from another tab: the page that this tab was
+// opened with must be on screen, in its own pane or in the active one.
+export function showRoute(
+	saved: PersistedSplits,
+	here: Route,
+): PersistedSplits {
+	const { panes, activeId, maximizedId } = saved;
+	if (here.view === "home" || here.view === "broadcast") return saved;
+	const shows = (p: SplitPane) => hrefFor(p.route) === hrefFor(here);
+	if (panes.some((p) => p.id === activeId && shows(p))) return saved;
+	const id = panes.find(shows)?.id;
+	if (id) return { ...saved, activeId: id, maximizedId: maximizedId && id };
 	return {
-		panes,
-		activeId,
-		layout,
-		sizes: normalizeSizes(data.sizes, panes.length),
-		maximizedId,
+		...saved,
+		panes: panes.map((p) =>
+			p.id === activeId ? { id: p.id, route: here } : p,
+		),
 	};
 }
 
@@ -149,36 +172,19 @@ function persistSplits() {
 	writeJsonStorage(SPLITS_KEY, payload);
 }
 
+function follow(next: Route) {
+	if (hrefFor(next) !== hrefFor(route.peek()))
+		navigate(next, { replace: true });
+}
+
 export function openInSplit(nextRoute: Route, title?: string) {
 	const panes = splitPanes.peek();
-	if (panes.length <= 1) {
-		const p1: SplitPane = {
-			id: panes[0]?.id ?? nextId(),
-			route: route.peek(),
-		};
-		const p2: SplitPane = {
-			id: nextId(),
-			route: nextRoute,
-			...(title ? { title } : {}),
-		};
-		batch(() => {
-			splitPanes.value = [p1, p2];
-			activePaneId.value = p2.id;
-			splitSizes.value = [50, 50];
-			maximizedPaneId.value = null;
-		});
-		persistSplits();
-		if (hrefFor(nextRoute) !== hrefFor(route.peek()))
-			navigate(nextRoute, { replace: true });
-		return;
-	}
 	if (panes.length < MAX_PANES) {
 		addSplitPane(nextRoute, title);
 		return;
 	}
 	setPaneRoute(activePaneId.peek(), nextRoute, title);
-	if (hrefFor(nextRoute) !== hrefFor(route.peek()))
-		navigate(nextRoute, { replace: true });
+	follow(nextRoute);
 }
 
 export function addSplitPane(nextRoute?: Route, title?: string) {
@@ -202,8 +208,7 @@ export function addSplitPane(nextRoute?: Route, title?: string) {
 		maximizedPaneId.value = null;
 	});
 	persistSplits();
-	if (hrefFor(target) !== hrefFor(route.peek()))
-		navigate(target, { replace: true });
+	follow(target);
 }
 
 export function closeSplitPane(id: string) {
@@ -225,8 +230,7 @@ export function closeSplitPane(id: string) {
 			maximizedPaneId.value = null;
 	});
 	persistSplits();
-	if (activeRoute && hrefFor(activeRoute) !== hrefFor(route.peek()))
-		navigate(activeRoute, { replace: true });
+	if (activeRoute) follow(activeRoute);
 }
 
 export function exitSplit() {
@@ -240,8 +244,7 @@ export function exitSplit() {
 		maximizedPaneId.value = null;
 	});
 	persistSplits();
-	if (hrefFor(active.route) !== hrefFor(route.peek()))
-		navigate(active.route, { replace: true });
+	follow(active.route);
 }
 
 export function setActivePane(id: string) {
@@ -249,12 +252,14 @@ export function setActivePane(id: string) {
 	const pane = panes.find((p) => p.id === id);
 	if (!pane) return;
 	if (activePaneId.peek() !== id) {
-		activePaneId.value = id;
+		batch(() => {
+			activePaneId.value = id;
+			// Only the maximized pane is on screen, so it follows the active one.
+			if (maximizedPaneId.peek()) maximizedPaneId.value = id;
+		});
 		persistSplits();
 	}
-	if (panes.length > 1 && hrefFor(pane.route) !== hrefFor(route.peek())) {
-		navigate(pane.route, { replace: true });
-	}
+	if (panes.length > 1) follow(pane.route);
 }
 
 export function setPaneRoute(id: string, nextRoute: Route, title?: string) {

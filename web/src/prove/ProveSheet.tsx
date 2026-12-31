@@ -210,6 +210,7 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 						<button
 							type="button"
 							className={btn()}
+							disabled={busy}
 							onClick={() => closeProve("skipped")}
 						>
 							Send without proving

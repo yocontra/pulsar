@@ -21,6 +21,10 @@
 	// a failed prefetch is not the app failing, so never reload over it.
 	const quiet = () => booted() && (window.__pulsarPrefetching ?? 0) > 0;
 
+	// Text outside the composers (a file, a room message), which a reload
+	// loses: asked of the app (src/data/update.ts), if it ever loaded.
+	const unsaved = () => store(() => window.__pulsarUnsaved?.()) === true;
+
 	// Reload with navigations going to the network (not the cached shell),
 	// keeping composer text (src/lib/composer-draft.ts).
 	function reload() {
@@ -264,7 +268,12 @@
 	document.addEventListener("visibilitychange", again);
 	window.__pulsarReach = reach;
 	// A reload (a chunk failed) wins over an in-place retry.
-	const home = () => window.__pulsarReload();
+	// With unsaved text on the page it waits, and asks again.
+	const home = () => {
+		if (!unsaved()) return window.__pulsarReload();
+		back = home;
+		timer = setTimeout(again, 30_000);
+	};
 	window.__pulsarWhenBack = (go) => {
 		if (!back) timer = setTimeout(again, 1000);
 		if (back !== home) back = go;
@@ -294,7 +303,7 @@
 	let reloading = false;
 	function retry() {
 		if (reloading) return true;
-		if (leaving) return false;
+		if (leaving || unsaved()) return false;
 		const last = store(() => Number(sessionStorage.getItem(KEY)) || 0) ?? 0;
 		if (Date.now() - last <= WINDOW_MS) return false;
 		if (

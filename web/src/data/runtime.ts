@@ -97,6 +97,7 @@ export function startLive(stream = true) {
 				live.reconnectNow();
 		});
 	onlineManager.subscribe((online) => {
+		if (document.hidden) return;
 		if (online && (live.state !== "open" || live.isStale(STALE_RESUME_MS)))
 			live.reconnectNow();
 	});

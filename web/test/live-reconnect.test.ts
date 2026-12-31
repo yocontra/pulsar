@@ -182,6 +182,55 @@ describe("live reconnect", () => {
 		}
 	});
 
+	test("one stall of the event stream schedules one retry", async () => {
+		const { openEvents } = await import("../src/api/client.ts");
+		g.fetch = () =>
+			Promise.resolve(
+				new Response(
+					new ReadableStream({ pull: () => new Promise(() => {}) }),
+					{
+						status: 200,
+					},
+				),
+			);
+		const states: string[] = [];
+		const conn = openEvents(
+			{ onEvent: () => {}, onState: (s) => states.push(s) },
+			30,
+		);
+		try {
+			await new Promise((r) => setTimeout(r, 200));
+			expect(states).toEqual(["open", "retrying"]);
+		} finally {
+			conn.close();
+		}
+	});
+
+	test("a hidden page does not open the event stream when the network returns", async () => {
+		const { live, onlineManager, startLive } = await import(
+			"../src/data/runtime.ts"
+		);
+		g.fetch = () => new Promise(() => {});
+		const doc = g.document;
+		const page = { hidden: true, addEventListener: () => {} };
+		g.document = page;
+		try {
+			startLive();
+			// What the page does 10 s after it is hidden.
+			live.stop();
+			onlineManager.setOnline(false);
+			onlineManager.setOnline(true);
+			expect(live.state).toBe("closed");
+			page.hidden = false;
+			onlineManager.setOnline(false);
+			onlineManager.setOnline(true);
+			expect(live.state).toBe("connecting");
+		} finally {
+			live.stop();
+			g.document = doc;
+		}
+	});
+
 	test("LiveSync.reconnectNow() nudges existing transport and isStale() checks lastHeardAt", () => {
 		let now = 10_000;
 		let nudged = 0;

@@ -148,6 +148,13 @@ html.md .p-agent-actions ion-button {
 :is(.p-agent, .p-ids-dock) .m-composer .m-prompt > div {
 	gap: 4px;
 }
+/* On a short screen the full header and the keyboard leave no room for the
+   composer. Keep the title and the approval banner. */
+@media (max-height: 740px) {
+	html[data-vv] .p-agent-header :is(.cw-conv-bar, .p-subs-bar) {
+		display: none;
+	}
+}
 /* The keyboard already covers the home indicator. Size the draft against the visible viewport. */
 html[data-vv] .p-agent .session.mobile:has(.m-composer textarea:focus) {
 	--sab: 0px;

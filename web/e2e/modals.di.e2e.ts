@@ -161,3 +161,70 @@ test("focus returns after Escape and send-in-flight blocks dismiss", async ({
 		(mobile ? box : page).getByRole("dialog", { name: "Message results" }),
 	).toBeVisible();
 });
+
+async function openViewer(page: Page, request: APIRequestContext) {
+	const viewer = await MODALS.find((m) => m.name === "image viewer")!.open(
+		page,
+		request,
+	);
+	await expect(viewer).toBeVisible();
+	const stage = viewer.locator(".ds-lightbox-stage");
+	const touch = (steps: [type: string, id: number, x: number][]) =>
+		stage.evaluate(async (el, all) => {
+			// Made-up touches have no pointer that can be captured.
+			Element.prototype.setPointerCapture = () => {};
+			for (const [type, pointerId, clientX] of all) {
+				el.dispatchEvent(
+					new PointerEvent(type, {
+						pointerId,
+						clientX,
+						clientY: 200,
+						pointerType: "touch",
+						bubbles: true,
+					}),
+				);
+				await new Promise((ok) => requestAnimationFrame(ok));
+			}
+		}, steps);
+	return { viewer, stage, touch };
+}
+
+test("image viewer keeps its zoom when one finger leaves", async ({
+	page,
+	request,
+}) => {
+	const { stage, touch } = await openViewer(page, request);
+	await touch([
+		["pointerdown", 1, 100],
+		["pointerdown", 2, 200],
+		["pointermove", 2, 300],
+		["pointerup", 2, 300],
+		["pointerup", 1, 100],
+	]);
+	const image = stage.locator("img");
+	await expect(image).toHaveAttribute("style", /scale\(2\)/);
+	await touch([
+		["pointerdown", 1, 100],
+		["pointerdown", 2, 200],
+		["pointermove", 2, 300],
+		["pointerup", 2, 300],
+		["pointermove", 1, 110],
+	]);
+	await expect(image).toHaveAttribute(
+		"style",
+		/translate\(10px(, 0px)?\) scale\(4\)/,
+	);
+});
+
+test("image viewer stays open when the system cancels a touch", async ({
+	page,
+	request,
+}) => {
+	const { viewer, touch } = await openViewer(page, request);
+	await touch([
+		["pointerdown", 1, 100],
+		["pointercancel", 1, 100],
+	]);
+	await page.waitForTimeout(300);
+	await expect(viewer).toBeVisible();
+});

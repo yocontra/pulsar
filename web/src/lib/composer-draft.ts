@@ -101,7 +101,7 @@ export class ComposerDraft {
 		this.files.value = [
 			...saved.files.map(
 				(file, index): DraftFile => ({
-					key: `saved-${index}`,
+					key: `${saved.revision}-${index}`,
 					name: file.name,
 					size: file.size,
 					image: file.type.startsWith("image/"),
@@ -179,16 +179,31 @@ export class ComposerDraft {
 		this.text = "";
 	}
 
+	// Puts a sent message back in the draft, in front of text typed since.
 	restoreDetached(revision: string) {
-		const saved = submitted.get(revision);
+		const sent = submitted.get(revision);
+		if (!sent) return false;
 		submitted.delete(revision);
-		const current = read(this.storageKey);
-		if (!this.detached || !saved || (current && current.revision !== revision))
-			return false;
-		this.restore(saved);
+		const stored = this.detached && read(this.storageKey);
+		if (
+			stored &&
+			stored.revision !== revision &&
+			!submitted.has(stored.revision)
+		) {
+			this.detached = false;
+			this.restore(stored);
+		}
+		const typed = this.detached ? "" : this.text;
+		const files = this.detached ? [] : this.files.peek();
+		const mentions = this.detached ? [] : this.mentions.peek();
 		this.detached = false;
+		this.restore({
+			...sent,
+			text: [sent.text, typed].filter((text) => text.trim()).join("\n\n"),
+			mentions: [...new Set([...sent.mentions, ...mentions])],
+		});
 		this.kept = false;
-		this.checkpoint();
+		this.saveFiles([...this.files.peek(), ...files]);
 		return true;
 	}
 

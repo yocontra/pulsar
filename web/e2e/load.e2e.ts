@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { current, resetBuild, serve, stageBuild } from "./builds.ts";
-import { expect, test } from "./fixtures.ts";
+import { agentId, expect, test } from "./fixtures.ts";
 import { apiGet, mockPost, openAgent } from "./helpers.ts";
 
 test.afterEach(resetBuild);
@@ -271,3 +271,41 @@ test("chunk load error report copies client diagnostics", async ({
 	await mockPost(request, "client-errors");
 	allow(errors, DOWNLOAD_ERRORS);
 });
+
+for (const offline of [false, true])
+	test(`a failed chunk does not reload over unsaved text (${offline ? "after an outage" : "daemon reachable"})`, async ({
+		page,
+		request,
+		errors,
+	}) => {
+		const id = await agentId(request, "fixture=blocks");
+		await page.goto(`/#/file/${encodeURIComponent(id)}?path=README.md`);
+		await page.getByRole("button", { name: "Edit", exact: true }).click();
+		const editor = page.getByRole("textbox", { name: /^Edit/ });
+		await editor.fill("my unsaved text");
+		let probes = 0;
+		await page.route("**/api/v1/hello", (r) =>
+			++probes === 1 && offline ? r.abort("failed") : r.continue(),
+		);
+		await page.evaluate(() => {
+			(window as { __same?: boolean }).__same = true;
+			void import(`${location.origin}/_app/missing.js`);
+		});
+		await expect
+			.poll(() => probes, { timeout: 10_000 })
+			.toBeGreaterThanOrEqual(offline ? 2 : 1);
+		await page.waitForTimeout(2500);
+		const same = () =>
+			page.evaluate(() => (window as { __same?: boolean }).__same === true);
+		expect(await same()).toBe(true);
+		await expect(editor).toHaveValue("my unsaved text");
+		if (offline) {
+			// Without the text, the reload it was waiting for goes ahead.
+			await page.getByRole("button", { name: "Cancel", exact: true }).click();
+			const reloaded = page.waitForEvent("load");
+			await page.evaluate(() => dispatchEvent(new Event("online")));
+			await reloaded;
+			expect(await same()).toBe(false);
+		}
+		allow(errors, DOWNLOAD_ERRORS);
+	});

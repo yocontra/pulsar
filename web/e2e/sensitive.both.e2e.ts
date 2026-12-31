@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures.ts";
 import { isPhone, withMockSession } from "./helpers.ts";
 
+const NETWORK = /Failed to load resource|due to access control checks/;
+
 test("sensitive chat keeps prompts out of browser storage", async ({
 	page,
 	request,
@@ -52,4 +54,52 @@ test("sensitive chat keeps prompts out of browser storage", async ({
 	expect(
 		await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
 	).not.toContain(unsent);
+});
+
+test("a failed refresh during a send does not stop later refreshes", async ({
+	page,
+	request,
+	errors,
+}) => {
+	await withMockSession(page, request);
+	let reads = 0;
+	let failRead = () => {};
+	const failing = new Promise<void>((ok) => {
+		failRead = ok;
+	});
+	await page.route("**/sensitive", async (route) => {
+		const { action } = route.request().postDataJSON();
+		if (action === "read" && ++reads === 1) {
+			await failing;
+			return route.abort("failed");
+		}
+		await route.fulfill({
+			json:
+				action === "list"
+					? []
+					: {
+							id: "local",
+							sessionId: "provider",
+							harness: "kiro",
+							permissions: [],
+							lines: [
+								{ role: "assistant", text: reads > 1 ? "The answer" : "Hi" },
+							],
+							version: reads + 1,
+						},
+		});
+	});
+	await (isPhone() ? page : page.getByRole("complementary", { name: "Pool" }))
+		.getByRole("button", { name: "New agent" })
+		.click();
+	await page.getByRole("radio", { name: "Sensitive", exact: true }).click();
+	await page.getByLabel("Local workspace").fill("/workspace");
+	await page.getByRole("button", { name: "Open sensitive session" }).click();
+	await expect.poll(() => reads).toBe(1);
+	await page.getByPlaceholder("Message this session").fill("question");
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect(page.getByPlaceholder("Message this session")).toHaveValue("");
+	failRead();
+	await expect(page.getByText("The answer")).toBeVisible();
+	errors.splice(0, errors.length, ...errors.filter((e) => !NETWORK.test(e)));
 });

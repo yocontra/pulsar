@@ -117,6 +117,40 @@ test.describe("queue strip", () => {
 		expect(posts).toBe(1);
 	});
 
+	test("an edit is saved once when the shortcut repeats", async ({
+		page,
+		request,
+	}) => {
+		await mockPost(request, "queue", {
+			reset: true,
+			agent: "codex@apparish",
+			items: [{ body: "Fix the typo", state: "next-turn" }],
+		});
+		let posts = 0;
+		await page.route("**/queue/*/edit", () => {
+			posts++;
+		});
+		await page.addInitScript(() => {
+			(window as { __pulsarE2E?: object }).__pulsarE2E = {};
+		});
+		await openAgent(page, request, "name=codex@apparish branch=feat/billing", {
+			session: true,
+		});
+		const head = strip(page).locator(".q-head");
+		if ((await head.getAttribute("aria-expanded")) !== "true")
+			await head.click();
+		await row(page, "Fix the typo")
+			.getByRole("button", { name: /^Edit/ })
+			.click();
+		const field = strip(page).getByRole("textbox", { name: "Edit message" });
+		await field.fill("Fix both typos");
+		await field.press("ControlOrMeta+Enter");
+		await expect.poll(() => posts).toBe(1);
+		await field.press("ControlOrMeta+Enter");
+		await page.waitForTimeout(300);
+		expect(posts).toBe(1);
+	});
+
 	test("Undo puts a removed message back, or keeps its text", async ({
 		page,
 		request,
