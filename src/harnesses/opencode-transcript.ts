@@ -21,7 +21,7 @@ import { subagentRow, withReadOnlyDb } from "./shared.ts";
 import type { FoundSubagent, SessionRef } from "./types.ts";
 
 export function opencodeDbPath(): string {
-	const data = process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share");
+	const data = process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
 	return join(data, "opencode", "opencode.db");
 }
 

@@ -19,7 +19,7 @@ export interface ClaudeSessionRecord {
 }
 
 export function configDir(): string {
-	return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+	return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 }
 
 export function claudeSessionsDir(): string {
