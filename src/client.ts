@@ -176,7 +176,9 @@ export class DaemonClient {
 		if (!p) return;
 		this.pending.delete(frame.id);
 		if ("error" in frame)
-			p.reject(new RpcError(frame.error.code, frame.error.message));
+			p.reject(
+				new RpcError(frame.error.code, frame.error.message, frame.error.data),
+			);
 		else if ("result" in frame) p.resolve(frame.result);
 	}
 

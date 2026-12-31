@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { dirname } from "node:path";
+import { DaemonClient } from "../src/client.ts";
 import { ensureDir, isPipe, socketPathFor } from "../src/paths.ts";
+import { fail, failActionable } from "../src/rpc.ts";
 import { connectPulsar, PulsarClient } from "../src/sdk.ts";
 import { SendBody } from "../src/transport/http-schemas.ts";
 import { SocketTransport } from "../src/transport/socket.ts";
@@ -11,6 +13,39 @@ describe("pulsar/client SDK", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];
 	afterEach(async () => {
 		for (const fn of cleanups.splice(0).reverse()) await fn();
+	});
+
+	test("a socket error keeps its reason, next steps and data", async () => {
+		const rig = createServiceRig({ prefix: "sdk-error", tempDir: true });
+		const sockPath = socketPathFor(rig.dir!);
+		if (!isPipe(sockPath)) await ensureDir(dirname(sockPath));
+		const sock = new SocketTransport(rig.service, sockPath);
+		await sock.listen();
+		cleanups.push(async () => {
+			await sock.close();
+			rig.close();
+		});
+		const client = new DaemonClient();
+		await client.connect(false, sockPath);
+		cleanups.push(() => client.close());
+		const handle = spyOn(rig.service, "handle");
+		cleanups.push(() => handle.mockRestore());
+		handle.mockImplementationOnce(() =>
+			failActionable("conflict", "claim_lost", "Claim epoch mismatch", [
+				"pulsar lane list",
+			]),
+		);
+		const lost = await client.call("lanes.heartbeat").catch((e) => e);
+		expect(lost).toMatchObject({
+			code: "conflict",
+			message: "Claim epoch mismatch",
+			reason: "claim_lost",
+			next: ["pulsar lane list"],
+			data: { reason: "claim_lost" },
+		});
+		handle.mockImplementationOnce(() => fail("not_found", "no lane"));
+		const plain = await client.call("lanes.get").catch((e) => e);
+		expect(plain).toMatchObject({ code: "not_found", data: undefined });
 	});
 
 	test("RPC mode exercises agents, rooms, lanes, and guardrails", async () => {
