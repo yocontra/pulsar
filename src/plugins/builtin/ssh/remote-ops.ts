@@ -111,7 +111,8 @@ export async function listRemoteSessions(
 ): Promise<RemoteSessionInfo[]> {
 	const fmt =
 		"#{session_id}\t#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_created}\t#{pane_current_path}";
-	const cmd = `tmux list-sessions -F ${shellQuotePosix(fmt)} 2>/dev/null || true`;
+	// Without -u and a UTF-8 locale, tmux prints each tab as "_".
+	const cmd = `tmux -u list-sessions -F ${shellQuotePosix(fmt)} 2>/dev/null || true`;
 	const res = await execRemote(runner, host, cmd, opts);
 	if (res.code !== 0 || !res.stdout.trim()) return [];
 	const sessions: RemoteSessionInfo[] = [];
@@ -124,7 +125,7 @@ export async function listRemoteSessions(
 			id: id || name,
 			name,
 			windows: Number.parseInt(windowsStr ?? "1", 10) || 1,
-			attached: attachedStr === "1",
+			attached: Number(attachedStr) > 0,
 			createdAt: (Number.parseInt(createdStr ?? "0", 10) || 0) * 1000,
 			...(cwd ? { cwd } : {}),
 		});
@@ -335,8 +336,8 @@ export async function searchRemoteFiles(
 	const qRoot = shellQuotePosix(safeRoot);
 	const safePattern = query.trim();
 	const cmd = safePattern
-		? `cd ${qRoot} && (git ls-files 2>/dev/null || find . -maxdepth 5 -not -path '*/.git/*') | grep -i -F -- ${shellQuotePosix(safePattern)} | head -n ${limit + 1}`
-		: `cd ${qRoot} && (git ls-files 2>/dev/null || find . -maxdepth 4 -not -path '*/.git/*') | head -n ${limit + 1}`;
+		? `cd ${qRoot} && (git ls-files 2>/dev/null || find . -maxdepth 5 -type f -not -path '*/.git/*') | grep -i -F -- ${shellQuotePosix(safePattern)} | head -n ${limit + 1}`
+		: `cd ${qRoot} && (git ls-files 2>/dev/null || find . -maxdepth 4 -type f -not -path '*/.git/*') | head -n ${limit + 1}`;
 	const res = await execRemote(runner, host, cmd, opts);
 	if (res.code !== 0) {
 		return {

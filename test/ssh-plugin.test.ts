@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -482,7 +491,7 @@ describe("remote-ops & CompositePool routing", () => {
 					stderr: "",
 				};
 			}
-			if (cmd.includes("tmux list-sessions")) {
+			if (cmd.includes("list-sessions")) {
 				return {
 					code: 0,
 					stdout: "$1\twork\t2\t1\t1700000000\t/srv/app\n",
@@ -616,6 +625,39 @@ describe("remote-ops & CompositePool routing", () => {
 		}
 	});
 
+	/** Runs the remote command on this machine, as sshd would. */
+	const localShell = () =>
+		makeMockRunner((req) => {
+			const r = spawnSync("sh", ["-c", req.args.at(-1)!], {
+				encoding: "utf8",
+			});
+			return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+		});
+
+	test("file search outside a repo lists only files", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "pulsar-ssh-find-")));
+		tempDirs.push(root);
+		mkdirSync(join(root, "sub"));
+		writeFileSync(join(root, "sub", "sub.txt"), "x");
+		for (const query of ["", "sub"])
+			expect(
+				(await searchRemoteFiles(localShell(), host, root, query)).items,
+			).toEqual([{ path: "sub/sub.txt", kind: "file" }]);
+	});
+
+	test("tmux sessions are read without a UTF-8 locale, also with two clients", async () => {
+		const two = makeMockRunner(() => ({
+			code: 0,
+			stdout: "$0\tdev\t1\t2\t1700000000\t/srv\n",
+			stderr: "",
+		}));
+		expect((await listRemoteSessions(two, host))[0]).toMatchObject({
+			name: "dev",
+			attached: true,
+		});
+		expect(two.calls[0]!.args.at(-1)).toContain("tmux -u list-sessions");
+	});
+
 	test("a probe of the old address does not change a host that was edited", async () => {
 		const gate = Promise.withResolvers<void>();
 		const runner = makeMockRunner(async (req) => {
@@ -642,7 +684,7 @@ describe("remote-ops & CompositePool routing", () => {
 			if (cmd.includes("__PULSAR_SSH_OK__")) {
 				return { code: 0, stdout: "__PULSAR_SSH_OK__\nLinux\n", stderr: "" };
 			}
-			if (cmd.includes("tmux list-sessions")) {
+			if (cmd.includes("list-sessions")) {
 				return {
 					code: 0,
 					stdout: "$0\tdev\t1\t0\t1700000000\t/srv/app\n",
