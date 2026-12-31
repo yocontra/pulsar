@@ -331,7 +331,7 @@ describe("built-in web and mesh plugins", () => {
 				["off", "--help"],
 				["on", "-h"],
 			]) {
-				expect(await meshCommands[0]!.run(args)).toBe(0);
+				expect(await meshCommands[0]!.run(args, {} as never)).toBe(0);
 				expect(log.mock.calls.flat().join("")).toContain("Usage: pulsar mesh");
 				expect(existsSync(pluginsConfigPath())).toBe(false);
 			}

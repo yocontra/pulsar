@@ -391,43 +391,44 @@ export class PluginHttpRegistry {
 			this.stopKeepaliveIfIdle();
 		};
 
-		const source: UnderlyingDefaultSource<Uint8Array> = {
-			start: (controller) => {
-				client = {
-					send: (chunk) => {
-						if (closed) return;
-						if ((controller.desiredSize ?? 0) <= 0) {
+		return new ReadableStream<Uint8Array>(
+			{
+				start: (controller) => {
+					client = {
+						send: (chunk) => {
+							if (closed) return;
+							if ((controller.desiredSize ?? 0) <= 0) {
+								cleanup();
+								controller.error(new Error("the client is too slow"));
+								return;
+							}
+							controller.enqueue(encoder.encode(chunk));
+						},
+						close: () => {
 							cleanup();
-							controller.error(new Error("the client is too slow"));
-							return;
-						}
-						controller.enqueue(encoder.encode(chunk));
-					},
-					close: () => {
-						cleanup();
-						try {
-							controller.close();
-						} catch {}
-					},
-				};
-				set.add(client);
-				this.ensureKeepalive();
-				client.send(`event: ready\ndata: ${JSON.stringify({ pluginId })}\n\n`);
-				signal?.addEventListener(
-					"abort",
-					() => {
-						client?.close();
-					},
-					{ once: true },
-				);
+							try {
+								controller.close();
+							} catch {}
+						},
+					};
+					set.add(client);
+					this.ensureKeepalive();
+					client.send(
+						`event: ready\ndata: ${JSON.stringify({ pluginId })}\n\n`,
+					);
+					signal?.addEventListener(
+						"abort",
+						() => {
+							client?.close();
+						},
+						{ once: true },
+					);
+				},
+				cancel: () => {
+					cleanup();
+				},
 			},
-			cancel: () => {
-				cleanup();
-			},
-		};
-		return new ReadableStream(
-			source,
-			new ByteLengthQueuingStrategy({ highWaterMark: MAX_SSE_QUEUE }),
+			{ highWaterMark: MAX_SSE_QUEUE, size: (chunk) => chunk?.byteLength ?? 0 },
 		);
 	}
 

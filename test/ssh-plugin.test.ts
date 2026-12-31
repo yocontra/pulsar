@@ -1110,7 +1110,7 @@ describe("ssh runner", () => {
 	test("a timeout ends the call when a child of ssh keeps the output open", async () => {
 		const start = Date.now();
 		const res = await spawnSshRunner.exec({
-			bin: "sh",
+			bin: "sh" as "ssh",
 			args: ["-c", "echo out; sleep 6 & exec sleep 6"],
 			timeoutMs: 200,
 		});

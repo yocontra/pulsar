@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { userInfo } from "node:os";
+// @ts-expect-error: a plain browser script without types.
 import { setup as setupArtifacts } from "../src/plugins/builtin/artifacts/web/extension.js";
+// @ts-expect-error: a plain browser script without types.
 import { setup as setupPorts } from "../src/plugins/builtin/ports/web/extension.js";
+// @ts-expect-error: a plain browser script without types.
 import { setup as setupSsh } from "../src/plugins/builtin/ssh/web/extension.js";
 import { startDaemon, until } from "./helpers.ts";
 
@@ -20,7 +23,10 @@ class FakeElement {
 	};
 	private own = "";
 	private readonly listeners = new Map<string, Array<(e: unknown) => void>>();
-	constructor(readonly tag: string) {}
+	readonly tag: string;
+	constructor(tag: string) {
+		this.tag = tag;
+	}
 	set textContent(v: string) {
 		this.own = v;
 		this.children = [];
