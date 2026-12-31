@@ -1,5 +1,5 @@
 import { CopyIcon, Link2Icon, Trash2Icon, UsersIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { del, ensureSession, post, put, request } from "../../api/client.ts";
 import type {
 	AgentRow,
@@ -11,6 +11,7 @@ import type {
 } from "../../api/types.ts";
 import { Layer } from "../../ds/Layer.tsx";
 import { Select } from "../../ds/ui/select.tsx";
+import { ErrorState } from "../../ds/ui/states.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import { copyText } from "../../lib/clipboard.ts";
 import { confirmAction } from "../../lib/confirm.ts";
@@ -84,7 +85,9 @@ export function PresenceChip({
 								? data.session === sessionKey
 								: !data.session ||
 									data.session === agentId ||
-									data.session.includes(agentId)
+									// Another machine puts its name before the id. A subagent id only
+									// starts with it.
+									data.session.endsWith(`/${agentId}`)
 						) {
 							setViewers(data.viewers);
 						}
@@ -300,31 +303,35 @@ function ShareDialog({
 	onClose: () => void;
 }) {
 	const base = `/agents/${encodeURIComponent(agent.id)}/sharing`;
-	const [grants, setGrants] = useState<SharingGrantInfo[]>([]);
-	const [links, setLinks] = useState<ShareLinkInfo[]>([]);
+	// `null` until a load works: a failed load must not read as "nobody".
+	const [grants, setGrants] = useState<SharingGrantInfo[] | null>(null);
+	const [links, setLinks] = useState<ShareLinkInfo[] | null>(null);
 	const [elevations, setElevations] = useState<SessionElevationInfo[]>([]);
 	const [newPrincipal, setNewPrincipal] = useState("");
 	const [newGrantRole, setNewGrantRole] = useState<SharingRole>("participant");
 	const [newLinkRole, setNewLinkRole] = useState<SharingRole>("viewer");
 	const [newLinkMaxUses, setNewLinkMaxUses] = useState("");
+	const usesInput = useRef<HTMLInputElement>(null);
+	const [badUses, setBadUses] = useState(false);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [createdToken, setCreatedToken] = useState<string | null>(null);
 	const [dialogBusy, setDialogBusy] = useState(false);
 
 	const loadAll = useCallback(async () => {
-		const [gRes, lRes, eRes] = await Promise.all([
-			request<{ items: SharingGrantInfo[] }>(`${base}/grants`).catch(() => ({
-				items: [],
-			})),
-			request<{ items: ShareLinkInfo[] }>(`${base}/links`).catch(() => ({
-				items: [],
-			})),
-			request<{ items: SessionElevationInfo[] }>(`${base}/elevations`).catch(
-				() => ({ items: [] }),
-			),
+		const load = <T,>(part: string, set: (items: T[]) => void) =>
+			request<{ items: T[] }>(`${base}/${part}`).then(
+				(res) => {
+					set(res.items ?? []);
+					return true;
+				},
+				() => false,
+			);
+		const loaded = await Promise.all([
+			load("grants", setGrants),
+			load("links", setLinks),
+			load("elevations", setElevations),
 		]);
-		setGrants(gRes.items ?? []);
-		setLinks(lRes.items ?? []);
-		setElevations(eRes.items ?? []);
+		setLoadFailed(loaded.includes(false));
 	}, [base]);
 
 	useEffect(() => {
@@ -373,18 +380,19 @@ function ShareDialog({
 
 	const createLink = async () => {
 		if (dialogBusy) return;
+		// Bad text has the value "", so only the browser can tell it from empty.
+		const bad = usesInput.current?.validity.valid === false;
+		setBadUses(bad);
+		if (bad) return;
 		setDialogBusy(true);
 		setCreatedToken(null);
 		try {
 			await ensureSession("share");
-			const parsedUses = Number(newLinkMaxUses);
 			const res = await post<{ link: ShareLinkInfo; token: string }>(
 				`${base}/links`,
 				{
 					role: newLinkRole,
-					...(Number.isInteger(parsedUses) && parsedUses > 0
-						? { maxUses: parsedUses }
-						: {}),
+					...(newLinkMaxUses ? { maxUses: Number(newLinkMaxUses) } : {}),
 				},
 			);
 			setCreatedToken(res.token ?? null);
@@ -455,6 +463,10 @@ function ShareDialog({
 				</button>
 			</div>
 
+			{loadFailed && (
+				<ErrorState inline what="load who has access" onRetry={loadAll} />
+			)}
+
 			<ElevationRevokeBanner
 				agentId={agent.id}
 				elevations={elevations}
@@ -515,7 +527,7 @@ function ShareDialog({
 						Add grant
 					</button>
 				</div>
-				{grants.length === 0 ? (
+				{!grants ? null : grants.length === 0 ? (
 					<p className="m-0 text-[12px] text-[var(--ds-text-3)]">
 						No explicit user grants.
 					</p>
@@ -560,10 +572,15 @@ function ShareDialog({
 						options={ROLES.map((r) => ({ value: r, label: r }))}
 					/>
 					<input
+						ref={usesInput}
 						type="number"
 						min={1}
 						value={newLinkMaxUses}
-						onChange={(e) => setNewLinkMaxUses(e.target.value)}
+						aria-invalid={badUses}
+						onChange={(e) => {
+							setNewLinkMaxUses(e.target.value);
+							setBadUses(false);
+						}}
 						placeholder="Max uses (optional)"
 						aria-label="Max uses"
 						className="w-[150px] rounded-md border border-[var(--d-line)] bg-[var(--ds-surface-1)] px-2.5 py-1 text-[13px]"
@@ -578,6 +595,13 @@ function ShareDialog({
 						Create link
 					</button>
 				</div>
+
+				{badUses && (
+					<p className="ds-alert m-0" role="alert">
+						Max uses must be a whole number of 1 or more. Leave it empty for no
+						limit.
+					</p>
+				)}
 
 				{createdToken && (
 					<div
@@ -595,9 +619,9 @@ function ShareDialog({
 								type="button"
 								className="ds-btn is-sm"
 								onClick={() => {
-									void copyText(createdToken).then(() =>
-										toast("Token copied", { tone: "success" }),
-									);
+									void copyText(createdToken).then((ok) => {
+										if (ok) void toast("Token copied", { tone: "success" });
+									});
 								}}
 							>
 								<CopyIcon className="size-3.5" aria-hidden="true" />
@@ -607,7 +631,7 @@ function ShareDialog({
 					</div>
 				)}
 
-				{links.length === 0 ? (
+				{!links ? null : links.length === 0 ? (
 					<p className="m-0 text-[12px] text-[var(--ds-text-3)]">
 						No share links created.
 					</p>
