@@ -95,7 +95,8 @@ export function orderSubagents(
 		out.push({ sub: r, level });
 		for (const k of kids.get(r.id) ?? []) add(k, Math.min(level + 1, 3));
 	};
-	for (const r of top) add(r, 0);
+	// Two rows can name each other as parent: neither is on top.
+	for (const r of [...top, ...sorted]) add(r, 0);
 	return out;
 }
 
