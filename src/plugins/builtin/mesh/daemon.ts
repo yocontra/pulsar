@@ -34,7 +34,7 @@ import {
 import type { Caller } from "../../../service/caller.ts";
 import type { PoolVerb } from "../../../service/pool-admin.ts";
 import { TailscaleNotReady, watchAddresses } from "../../../transport/start.ts";
-import { INTERNAL_SERVICE } from "../../internal.ts";
+import { fedIdentities, INTERNAL_SERVICE } from "../../internal.ts";
 
 const RENEW_MS = 24 * 3600_000;
 
@@ -267,17 +267,7 @@ export const meshPlugin = definePlugin<{ active?: boolean; port?: number }>({
 						const offFedRoute = ctx.contribute(HTTP_ROUTE, {
 							prefix: "/fed",
 							fetch: (req, rctx) =>
-								fed.handle(
-									req,
-									rctx.principal.kind === "human"
-										? {
-												login: rctx.principal.login,
-												node: rctx.principal.node,
-												nodeId: rctx.principal.nodeId ?? "",
-												displayName: rctx.principal.name ?? "",
-											}
-										: null,
-								),
+								fed.handle(req, fedIdentities.get(rctx) ?? null),
 						});
 
 						void fed

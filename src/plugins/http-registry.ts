@@ -8,6 +8,7 @@ import type {
 import { HTTP_ROUTE, HTTP_UI } from "../plugin-sdk.ts";
 import type { EventBus } from "../service/events.ts";
 import type { FedHandler } from "../transport/http-schemas.ts";
+import { fedIdentities } from "./internal.ts";
 import type { PluginKernel } from "./kernel.ts";
 
 const SAFE_TOKEN_RE = /^[a-zA-Z0-9'":/._*?+-]+$/;
@@ -191,8 +192,8 @@ export class PluginHttpRegistry {
 		const top = this.topPrefixes.get("/fed");
 		if (top) {
 			return {
-				handle: async (req, who) =>
-					await top.contribution.fetch(req, {
+				handle: async (req, who) => {
+					const ctx = {
 						pluginId: top.pluginId,
 						principal: (who
 							? {
@@ -205,7 +206,10 @@ export class PluginHttpRegistry {
 						session: null,
 						path: new URL(req.url).pathname,
 						params: {},
-					}),
+					};
+					if (who) fedIdentities.set(ctx, who);
+					return await top.contribution.fetch(req, ctx);
+				},
 			};
 		}
 		return this.legacyFed;
