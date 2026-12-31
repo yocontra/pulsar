@@ -6,6 +6,7 @@ import { daemonLog } from "../log.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { DeliveredMessage } from "../types.ts";
+import { parseJsonSafe } from "../util.ts";
 
 export const REMOTE_MCP_HARNESSES = [
 	"grok-bot",
@@ -112,6 +113,10 @@ export function isPrivateIp(address: string): boolean {
 	return true;
 }
 
+export function isLocalHost(host: string): boolean {
+	return host === "localhost" || /\.(localhost|local|internal)$/.test(host);
+}
+
 export function validateWebhookUrl(raw: string): URL {
 	let url: URL;
 	try {
@@ -125,12 +130,7 @@ export function validateWebhookUrl(raw: string): URL {
 		fail("bad_request", "Webhook URL must not include credentials");
 	const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
 	if (!host) fail("bad_request", "Webhook URL must have a hostname");
-	if (
-		host === "localhost" ||
-		host.endsWith(".localhost") ||
-		host.endsWith(".local") ||
-		host.endsWith(".internal")
-	)
+	if (isLocalHost(host))
 		fail("bad_request", "Webhook URL host cannot be local or internal");
 	if (isIP(host)) fail("bad_request", "Webhook URL must use a domain name");
 	return url;
@@ -205,6 +205,65 @@ export function hashesEqual(a: string, b: string): boolean {
 	return timingSafeEqual(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
 }
 
+/** Compares every item, so the time does not tell which one matches. */
+export function findByHash<T>(
+	items: readonly T[],
+	candidate: string,
+	hashOf: (item: T) => string | undefined,
+): T | null {
+	let found: T | null = null;
+	for (const item of items) {
+		const hash = hashOf(item);
+		if (hash && hashesEqual(hash, candidate)) found = item;
+	}
+	return found;
+}
+
+export type MetaStore = Pick<Store, "metaGet" | "metaSet">;
+
+export function readList<T>(store: MetaStore, key: string): T[] {
+	const raw = store.metaGet(key);
+	if (!raw) return [];
+	const parsed = parseJsonSafe(raw);
+	return Array.isArray(parsed) ? (parsed as T[]) : [];
+}
+
+export function writeList<T>(store: MetaStore, key: string, items: T[]): void {
+	store.metaSet(key, JSON.stringify(items));
+}
+
+const newSecret = (prefix: string) =>
+	`${prefix}${randomBytes(32).toString("base64url")}`;
+
+/** New raw tokens, and what their record keeps of them. */
+function newPair(now: number) {
+	const accessToken = newSecret(TOKEN_PREFIX);
+	const refreshToken = newSecret(REFRESH_PREFIX);
+	return {
+		accessToken,
+		refreshToken,
+		kept: {
+			hash: sha256hex(accessToken),
+			refreshHash: sha256hex(refreshToken),
+			expiresAt: now + OAUTH_ACCESS_TTL_MS,
+			refreshExpiresAt: now + OAUTH_REFRESH_TTL_MS,
+			lastUsedAt: now,
+		},
+	};
+}
+
+function issued(
+	record: RemoteMcpTokenRecord,
+	pair: ReturnType<typeof newPair>,
+): IssuedOAuthTokens {
+	return {
+		record: redactToken(record),
+		accessToken: pair.accessToken,
+		refreshToken: pair.refreshToken,
+		expiresIn: Math.floor(OAUTH_ACCESS_TTL_MS / 1000),
+	};
+}
+
 export function signStandardWebhook(
 	secret: string,
 	id: string,
@@ -232,25 +291,18 @@ export interface PairedOAuthTokens extends IssuedOAuthTokens {
 }
 
 export class RemoteMcpTokenStore {
-	private readonly store: Pick<Store, "metaGet" | "metaSet">;
+	private readonly store: MetaStore;
 
-	constructor(store: Pick<Store, "metaGet" | "metaSet">) {
+	constructor(store: MetaStore) {
 		this.store = store;
 	}
 
 	private readAll(): RemoteMcpTokenRecord[] {
-		const raw = this.store.metaGet(META_KEY);
-		if (!raw) return [];
-		try {
-			const parsed = JSON.parse(raw) as unknown;
-			return Array.isArray(parsed) ? (parsed as RemoteMcpTokenRecord[]) : [];
-		} catch {
-			return [];
-		}
+		return readList(this.store, META_KEY);
 	}
 
 	private writeAll(records: RemoteMcpTokenRecord[]) {
-		this.store.metaSet(META_KEY, JSON.stringify(records));
+		writeList(this.store, META_KEY, records);
 	}
 
 	create(input: CreateRemoteMcpTokenInput): {
@@ -264,7 +316,7 @@ export class RemoteMcpTokenStore {
 				"conflict",
 				`A Remote MCP token named "${spec.name}" already exists`,
 			);
-		const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+		const token = newSecret(TOKEN_PREFIX);
 		const record: RemoteMcpTokenRecord = {
 			id: randomBytes(6).toString("hex"),
 			...spec,
@@ -284,8 +336,7 @@ export class RemoteMcpTokenStore {
 	): PairedOAuthTokens {
 		const spec = validateTokenInput(input);
 		const now = Date.now();
-		const accessToken = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-		const refreshToken = `${REFRESH_PREFIX}${randomBytes(32).toString("base64url")}`;
+		const pair = newPair(now);
 		const all = this.readAll();
 		const existing = all.find(
 			(r) =>
@@ -295,13 +346,9 @@ export class RemoteMcpTokenStore {
 		const record: RemoteMcpTokenRecord = {
 			id: existing?.id ?? randomBytes(6).toString("hex"),
 			...spec,
-			hash: sha256hex(accessToken),
-			refreshHash: sha256hex(refreshToken),
-			expiresAt: now + OAUTH_ACCESS_TTL_MS,
-			refreshExpiresAt: now + OAUTH_REFRESH_TTL_MS,
+			...pair.kept,
 			clientId,
 			createdAt: existing?.createdAt ?? now,
-			lastUsedAt: now,
 		};
 		const replaced = existing
 			? [existing]
@@ -312,10 +359,7 @@ export class RemoteMcpTokenStore {
 		this.writeAll(next);
 		return {
 			replacedIds: replaced.map((r) => r.id),
-			record: redactToken(record),
-			accessToken,
-			refreshToken,
-			expiresIn: Math.floor(OAUTH_ACCESS_TTL_MS / 1000),
+			...issued(record, pair),
 		};
 	}
 
@@ -326,34 +370,16 @@ export class RemoteMcpTokenStore {
 		if (!refreshToken.startsWith(REFRESH_PREFIX)) return null;
 		const candidate = sha256hex(refreshToken);
 		const all = this.readAll();
-		let found: RemoteMcpTokenRecord | null = null;
-		for (const record of all) {
-			if (record.refreshHash && hashesEqual(record.refreshHash, candidate)) {
-				found = record;
-			}
-		}
+		const found = findByHash(all, candidate, (r) => r.refreshHash);
 		if (!found) return null;
 		const now = Date.now();
 		if (found.clientId !== clientId) return null;
 		if (found.refreshExpiresAt != null && now >= found.refreshExpiresAt)
 			return null;
-		const accessToken = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-		const nextRefresh = `${REFRESH_PREFIX}${randomBytes(32).toString("base64url")}`;
-		const updated: RemoteMcpTokenRecord = {
-			...found,
-			hash: sha256hex(accessToken),
-			refreshHash: sha256hex(nextRefresh),
-			expiresAt: now + OAUTH_ACCESS_TTL_MS,
-			refreshExpiresAt: now + OAUTH_REFRESH_TTL_MS,
-			lastUsedAt: now,
-		};
-		this.writeAll(all.map((r) => (r.id === found!.id ? updated : r)));
-		return {
-			record: redactToken(updated),
-			accessToken,
-			refreshToken: nextRefresh,
-			expiresIn: Math.floor(OAUTH_ACCESS_TTL_MS / 1000),
-		};
+		const pair = newPair(now);
+		const updated: RemoteMcpTokenRecord = { ...found, ...pair.kept };
+		this.writeAll(all.map((r) => (r.id === found.id ? updated : r)));
+		return issued(updated, pair);
 	}
 
 	/** Tokens in use that have a webhook and can still get access. */
@@ -386,10 +412,7 @@ export class RemoteMcpTokenStore {
 		if (!bearer.startsWith(TOKEN_PREFIX)) return null;
 		const candidate = sha256hex(bearer);
 		const all = this.readAll();
-		let found: RemoteMcpTokenRecord | null = null;
-		for (const record of all) {
-			if (hashesEqual(record.hash, candidate)) found = record;
-		}
+		const found = findByHash(all, candidate, (r) => r.hash);
 		if (!found) return null;
 		const now = Date.now();
 		if (found.expiresAt != null && now >= found.expiresAt) return null;
@@ -399,7 +422,7 @@ export class RemoteMcpTokenStore {
 		) {
 			found.lastUsedAt = now;
 			this.writeAll(
-				all.map((r) => (r.id === found!.id ? { ...r, lastUsedAt: now } : r)),
+				all.map((r) => (r.id === found.id ? { ...r, lastUsedAt: now } : r)),
 			);
 		}
 		return found;

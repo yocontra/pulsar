@@ -2,12 +2,16 @@ import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { sha256hex } from "../canonical.ts";
 import { fail } from "../rpc.ts";
-import type { Store } from "../store.ts";
 import {
 	type CreateRemoteMcpTokenInput,
+	findByHash,
 	hashesEqual,
+	isLocalHost,
+	type MetaStore,
+	readList,
 	type ValidatedTokenSpec,
 	validateTokenInput,
+	writeList,
 } from "./tokens.ts";
 
 const PAIRINGS_KEY = "remote-mcp:oauth-pairings";
@@ -92,15 +96,7 @@ function isValidCimdClientId(raw: string): boolean {
 		const url = new URL(raw);
 		if (url.protocol !== "https:" || url.username || url.password) return false;
 		const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-		if (
-			!host ||
-			host === "localhost" ||
-			host.endsWith(".localhost") ||
-			host.endsWith(".local") ||
-			host.endsWith(".internal") ||
-			isIP(host)
-		)
-			return false;
+		if (!host || isLocalHost(host) || isIP(host)) return false;
 		return true;
 	} catch {
 		return false;
@@ -205,25 +201,10 @@ export function renderAuthorizePage(opts: {
 }
 
 export class RemoteMcpOAuthStore {
-	private readonly store: Pick<Store, "metaGet" | "metaSet">;
+	private readonly store: MetaStore;
 
-	constructor(store: Pick<Store, "metaGet" | "metaSet">) {
+	constructor(store: MetaStore) {
 		this.store = store;
-	}
-
-	private readList<T>(key: string): T[] {
-		const raw = this.store.metaGet(key);
-		if (!raw) return [];
-		try {
-			const parsed = JSON.parse(raw) as unknown;
-			return Array.isArray(parsed) ? (parsed as T[]) : [];
-		} catch {
-			return [];
-		}
-	}
-
-	private writeList<T>(key: string, items: T[]): void {
-		this.store.metaSet(key, JSON.stringify(items));
 	}
 
 	createPairing(input: CreateRemoteMcpTokenInput): CreatedPairing {
@@ -237,11 +218,11 @@ export class RemoteMcpOAuthStore {
 			createdAt: now,
 			expiresAt: now + PAIRING_TTL_MS,
 		};
-		const active = this.readList<StoredPairing>(PAIRINGS_KEY).filter(
+		const active = readList<StoredPairing>(this.store, PAIRINGS_KEY).filter(
 			(p) => p.expiresAt > now,
 		);
 		const kept = [...active, entry].slice(-MAX_PAIRINGS);
-		this.writeList(PAIRINGS_KEY, kept);
+		writeList(this.store, PAIRINGS_KEY, kept);
 		return {
 			id: entry.id,
 			code,
@@ -256,20 +237,18 @@ export class RemoteMcpOAuthStore {
 		if (normalized.length < 8) return null;
 		const candidate = sha256hex(normalized);
 		const now = Date.now();
-		const all = this.readList<StoredPairing>(PAIRINGS_KEY).filter(
+		const all = readList<StoredPairing>(this.store, PAIRINGS_KEY).filter(
 			(p) => p.expiresAt > now,
 		);
-		let match: StoredPairing | null = null;
-		for (const item of all) {
-			if (hashesEqual(item.hash, candidate)) match = item;
-		}
+		const match = findByHash(all, candidate, (p) => p.hash);
 		if (!match) {
-			this.writeList(PAIRINGS_KEY, all);
+			writeList(this.store, PAIRINGS_KEY, all);
 			return null;
 		}
-		this.writeList(
+		writeList(
+			this.store,
 			PAIRINGS_KEY,
-			all.filter((p) => p.id !== match!.id),
+			all.filter((p) => p.id !== match.id),
 		);
 		return match.spec;
 	}
@@ -308,8 +287,12 @@ export class RemoteMcpOAuthStore {
 			tokenEndpointAuthMethod: "none",
 			createdAt: Date.now(),
 		};
-		const existing = this.readList<OAuthClientRecord>(CLIENTS_KEY);
-		this.writeList(CLIENTS_KEY, [...existing, record].slice(-MAX_CLIENTS));
+		const existing = readList<OAuthClientRecord>(this.store, CLIENTS_KEY);
+		writeList(
+			this.store,
+			CLIENTS_KEY,
+			[...existing, record].slice(-MAX_CLIENTS),
+		);
 		return {
 			client_id: record.clientId,
 			client_name: record.clientName,
@@ -325,7 +308,7 @@ export class RemoteMcpOAuthStore {
 		redirectUri: string,
 	): { clientId: string; clientName: string } | null {
 		if (!clientId || !redirectUri) return null;
-		const client = this.readList<OAuthClientRecord>(CLIENTS_KEY).find(
+		const client = readList<OAuthClientRecord>(this.store, CLIENTS_KEY).find(
 			(c) => c.clientId === clientId,
 		);
 		if (client) {
@@ -363,10 +346,10 @@ export class RemoteMcpOAuthStore {
 			spec: opts.spec,
 			expiresAt: now + AUTH_CODE_TTL_MS,
 		};
-		const active = this.readList<StoredAuthCode>(CODES_KEY).filter(
+		const active = readList<StoredAuthCode>(this.store, CODES_KEY).filter(
 			(c) => c.expiresAt > now,
 		);
-		this.writeList(CODES_KEY, [...active, entry].slice(-MAX_CODES));
+		writeList(this.store, CODES_KEY, [...active, entry].slice(-MAX_CODES));
 		return code;
 	}
 
@@ -379,15 +362,13 @@ export class RemoteMcpOAuthStore {
 		if (!opts.code.startsWith("pmca_") || !opts.codeVerifier) return null;
 		const candidate = sha256hex(opts.code);
 		const now = Date.now();
-		const all = this.readList<StoredAuthCode>(CODES_KEY).filter(
+		const all = readList<StoredAuthCode>(this.store, CODES_KEY).filter(
 			(c) => c.expiresAt > now,
 		);
-		let match: StoredAuthCode | null = null;
-		for (const item of all) {
-			if (hashesEqual(item.hash, candidate)) match = item;
-		}
+		const match = findByHash(all, candidate, (c) => c.hash);
 		// Always consume the code on attempt (single-use).
-		this.writeList(
+		writeList(
+			this.store,
 			CODES_KEY,
 			match ? all.filter((c) => !hashesEqual(c.hash, candidate)) : all,
 		);
