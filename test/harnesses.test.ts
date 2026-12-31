@@ -98,6 +98,33 @@ describe("harness contracts", () => {
 		}
 	});
 
+	test("a command that only names a pi or omp folder is not that harness", () => {
+		const lib = "/usr/lib/node_modules";
+		const cases: Array<[string, string | undefined]> = [
+			['/bin/zsh -lc "cd /Users/me/omp && pulsar send x y; true"', undefined],
+			["zsh -lc cd ~/code/pi-coding-agent && pulsar inbox; true", undefined],
+			["vim /Users/me/omp", undefined],
+			["omp --resume", "omp"],
+			["/usr/bin/omp acp", "omp"],
+			[`node ${lib}/@oh-my-pi/pi-coding-agent/dist/cli.js`, "omp"],
+			["bun /Users/me/.bun/bin/omp --model x", "omp"],
+			["pi --extension /x/omp", "pi"],
+			["node /opt/homebrew/bin/pi", "pi"],
+			["/bin/sh /opt/homebrew/bin/pi", "pi"],
+			[
+				`node --no-warnings --import tsx ${lib}/@mariozechner/pi-coding-agent/dist/cli.js`,
+				"pi",
+			],
+			[
+				'"C:\\Program Files\\nodejs\\node.exe" "C:\\n\\@oh-my-pi\\pi-coding-agent\\dist\\cli.js"',
+				"omp",
+			],
+		];
+		expect(cases.map(([args]) => [args, driverForProcess(args)?.id])).toEqual(
+			cases,
+		);
+	});
+
 	test.each(DRIVERS.map((d) => [d.id, d] as const))(
 		"driver %s contract invariants",
 		(id, d) => {
