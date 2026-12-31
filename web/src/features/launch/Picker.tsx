@@ -103,6 +103,15 @@ export function Picker({
 		);
 		if (!mobile) input.current?.focus();
 	}, [open]);
+	// The highlight stays in view. The mouse already points at a visible row.
+	const byMouse = useRef(false);
+	useEffect(() => {
+		if (open && !mobile && !byMouse.current)
+			document
+				.getElementById(listId)
+				?.children[active]?.scrollIntoView({ block: "nearest" });
+		byMouse.current = false;
+	}, [open, active, mobile, listId]);
 	usePopoverDismiss(open && !mobile, [box], close);
 	const pick = (o: PickerOption | undefined) => {
 		if (!o || o.disabled || loading || disabled) return;
@@ -177,7 +186,10 @@ export function Picker({
 							tabIndex={-1}
 							title={o.disabled ? undefined : (o.sub ?? undefined)}
 							className={`lp-opt w-full flex items-center gap-2 px-2 py-1.5 border-0 rounded-sm text-left text-inherit [font:inherit] cursor-pointer ${i === active ? "bg-accent" : "bg-transparent"}${o.disabled ? " opacity-50 cursor-not-allowed" : ""}`}
-							onMouseEnter={() => setActive(i)}
+							onMouseEnter={() => {
+								byMouse.current = i !== active;
+								setActive(i);
+							}}
 							onClick={() => pick(o)}
 						>
 							{o.icon && (
