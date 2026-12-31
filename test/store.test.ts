@@ -45,6 +45,32 @@ afterEach(() => {
 });
 
 describe("Store migrations, schema, queries & observatory", () => {
+	test("a released Codex submission does not make a confirmed message unread", () => {
+		const store = new Store(":memory:");
+		const identity = { threadId: "t", inputId: "i" };
+		for (const seen of [false, true]) {
+			const messageId = `release-${seen}`;
+			store.setReceipt({
+				messageId,
+				agentId: "a",
+				agentName: "a",
+				state: "queued",
+				via: null,
+				detail: null,
+				updatedAt: 1,
+			});
+			expect(store.reserveProviderDelivery(messageId, "a", identity)).toBe(
+				true,
+			);
+			if (seen) store.confirmTranscriptDelivery("a", messageId, 1);
+			store.reserveProviderDelivery(messageId, "a", null);
+			expect(store.receipt(messageId, "a")?.state).toBe(
+				seen ? "delivered" : "queued",
+			);
+		}
+		store.close();
+	});
+
 	test("startup waits for the previous SQLite connection to release its lock", async () => {
 		const path = tempDb();
 		const previous = new DatabaseSync(path);

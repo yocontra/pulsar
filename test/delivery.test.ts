@@ -470,6 +470,30 @@ describe("ack, lease, done, nack & dead letters", () => {
 		});
 	});
 
+	test("a message that the agent took during a failed push stays taken", async () => {
+		const opened: Array<() => void> = [];
+		const { target } = await drv(
+			"slow-push",
+			() => [row("slow-push", { status: "idle" })],
+			{
+				deliver: async () => {
+					await new Promise<void>((resolve) => opened.push(resolve));
+					return { ok: false, via: "fixture", detail: "offline" };
+				},
+			},
+		);
+		const a = await session("s-a");
+		for (const [n, state] of (["read", "acked"] as const).entries()) {
+			const sending = send(a, target, `take ${state}`, "urgent");
+			await until(() => opened.length === n + 1);
+			const [m] = svc().mailbox.inbox(target, true, 10).messages;
+			if (state === "acked") svc().deliveries.ack(target, m!.id);
+			opened[n]!();
+			expect((await sending).receipts).toMatchObject([{ state }]);
+			expect(svc().mailbox.inbox(target, true, 10).messages).toEqual([]);
+		}
+	});
+
 	test("a redelivery obeys the recipient's current inbound policy", async () => {
 		svc().jobs.stop();
 		const p = await pair("held later", true);

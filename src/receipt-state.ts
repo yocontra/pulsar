@@ -42,7 +42,7 @@ export function receiptTransition(
 		case "provider_reserved":
 			return from === "queued" || from === "sent" ? "sent" : null;
 		case "provider_released":
-			return "queued";
+			return from === "sent" ? "queued" : null;
 		case "provider_confirmed":
 			return from === "sent" || from === "unknown" ? "delivered" : null;
 		case "daemon_restarted":
@@ -65,12 +65,13 @@ function sameAttempt(
 			return true;
 		// The session has the message, so its delivery is not unknown.
 		case "delivered":
-		case "read":
 			return to !== "unknown";
+		// The agent took the message itself. The result of a push that ends later
+		// must not put it back into the inbox. A retry uses a later attempt.
+		case "read":
+			return to !== "unknown" && !isInTransit(to);
 		case "acked":
-			return (
-				to !== "unknown" && to !== "sent" && to !== "delivered" && to !== "read"
-			);
+			return to !== "unknown" && !isInTransit(to) && to !== "read";
 		case "unknown":
 			return newer && isProof(to);
 		case "replied":
@@ -85,6 +86,16 @@ function sameAttempt(
 		default:
 			return from satisfies never;
 	}
+}
+
+/** States that say how far a push got, not what the agent did. */
+function isInTransit(state: ReceiptState): boolean {
+	return (
+		state === "queued" ||
+		state === "held" ||
+		state === "sent" ||
+		state === "delivered"
+	);
 }
 
 /** States that prove that the session got the message. */
