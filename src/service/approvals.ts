@@ -37,6 +37,11 @@ import { operatorName } from "../human-tag.ts";
 import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
+import {
+	approvalTransition,
+	type PendingApprovalEvent,
+	type ProviderApprovalEvent,
+} from "./approval-state.ts";
 import { authorize } from "./authorize.ts";
 import {
 	type Caller,
@@ -324,13 +329,15 @@ export class Approvals {
 
 	expireStale() {
 		const now = this.now();
+		const expired = approvalTransition("pending", { type: "expire" });
 		for (const r of this.o.store.all(
 			"SELECT id FROM approvals WHERE state = 'pending'",
 		)) {
 			const id = String(r.id);
 			if (!this.waiting.has(id))
 				this.o.store.run(
-					"UPDATE approvals SET state = 'expired', answered_by = 'restart', decided_at = ? WHERE id = ? AND state = 'pending'",
+					"UPDATE approvals SET state = ?, answered_by = 'restart', decided_at = ? WHERE id = ? AND state = 'pending'",
+					expired,
 					now,
 					id,
 				);
@@ -340,7 +347,7 @@ export class Approvals {
 		)) {
 			const id = String(r.id);
 			if (!this.providerReplies.has(id))
-				this.providerFinished(id, "provider-unconfirmed");
+				this.providerFinished(id, { type: "provider-unconfirmed" });
 		}
 	}
 
@@ -351,9 +358,9 @@ export class Approvals {
 	stop() {
 		this.stopping = true;
 		for (const id of this.providerReplies)
-			this.providerFinished(id, "provider-unconfirmed");
+			this.providerFinished(id, { type: "provider-unconfirmed" });
 		for (const id of [...this.waiting.keys()])
-			this.finish(id, "expired", { answeredBy: "stopped" }, null);
+			this.finish(id, { type: "expire" }, { answeredBy: "stopped" }, null);
 		if (this.poll) clearInterval(this.poll);
 		this.poll = null;
 	}
@@ -470,7 +477,7 @@ export class Approvals {
 				const providerReply = w.providerReply;
 				const won = this.finish(
 					id,
-					providerReply ? "awaiting-provider" : "allowed",
+					{ type: "answer", allowed: true, viaProvider: !!providerReply },
 					{
 						answeredBy: "yolo",
 						decision: "allow-once",
@@ -487,7 +494,7 @@ export class Approvals {
 				if (!won) continue;
 				if (providerReply) awaitingProvider++;
 				else approvedPending++;
-				this.dispatchProviderReply(id, providerReply, result, "allowed");
+				this.dispatchProviderReply(id, providerReply, result, true);
 			}
 		}
 		return {
@@ -502,7 +509,7 @@ export class Approvals {
 		id: string,
 		providerReply: ProviderReply | undefined,
 		result: InteractionResult,
-		okState: "allowed" | "denied",
+		allowed: boolean,
 	) {
 		if (!providerReply) return;
 		this.providerReplies.add(id);
@@ -510,8 +517,13 @@ export class Approvals {
 			.then(() => !this.stopping && providerReply(result))
 			.then(
 				(ok) =>
-					this.providerFinished(id, ok ? okState : "provider-unconfirmed"),
-				() => this.providerFinished(id, "provider-unconfirmed"),
+					this.providerFinished(
+						id,
+						ok
+							? { type: "provider-confirmed", allowed }
+							: { type: "provider-unconfirmed" },
+					),
+				() => this.providerFinished(id, { type: "provider-unconfirmed" }),
 			);
 	}
 
@@ -717,7 +729,7 @@ export class Approvals {
 		const agent = child ?? this.caller(caller, "interaction.ask");
 		return this.finish(
 			this.extensionId(agent.id, ref),
-			"answered-locally",
+			{ type: "answered-locally" },
 			{ answeredBy: "local" },
 			null,
 		);
@@ -788,7 +800,7 @@ export class Approvals {
 		const answer: InteractionAnswer = { kind: "confirm", confirmed };
 		return this.finish(
 			id,
-			confirmed ? "allowed" : "denied",
+			{ type: "answer", allowed: confirmed, viaProvider: false },
 			{
 				answeredBy: "native",
 				decision: "answer",
@@ -811,7 +823,7 @@ export class Approvals {
 
 	cancelPresence(id: string) {
 		if (this.row(id)?.source !== "presence") return;
-		this.finish(id, "expired", { answeredBy: "cancelled" }, null);
+		this.finish(id, { type: "expire" }, { answeredBy: "cancelled" }, null);
 	}
 
 	private caller(caller: Caller, op: string): Agent {
@@ -915,7 +927,8 @@ export class Approvals {
 		);
 		return new Promise<InteractionResult | null>((resolve) => {
 			const timer = setTimeout(
-				() => this.finish(id, "expired", { answeredBy: "timeout" }, null),
+				() =>
+					this.finish(id, { type: "expire" }, { answeredBy: "timeout" }, null),
 				rec.timeoutMs,
 			);
 			timer.unref();
@@ -923,13 +936,13 @@ export class Approvals {
 				if (caller.closed.reason === NATIVE_PROMPT_CLOSED)
 					return this.finish(
 						id,
-						"answered-locally",
+						{ type: "answered-locally" },
 						{ answeredBy: "local" },
 						null,
 					);
 				return this.finish(
 					id,
-					"expired",
+					{ type: "expire" },
 					{
 						answeredBy:
 							rec.source === "presence" ? "cancelled" : "disconnected",
@@ -1025,7 +1038,12 @@ export class Approvals {
 						w.hook?.overlap === overlap;
 				} catch {}
 				if (answered && this.waiting.has(id))
-					this.finish(id, "answered-locally", { answeredBy: "local" }, null);
+					this.finish(
+						id,
+						{ type: "answered-locally" },
+						{ answeredBy: "local" },
+						null,
+					);
 			}
 		} finally {
 			this.checking = false;
@@ -1038,7 +1056,7 @@ export class Approvals {
 
 	private finish(
 		id: string,
-		state: Exclude<ApprovalState, "pending">,
+		event: PendingApprovalEvent,
 		f: {
 			answeredBy: string;
 			decision?: ApprovalDecision;
@@ -1050,6 +1068,8 @@ export class Approvals {
 		},
 		result: InteractionResult | null,
 	): boolean {
+		// The SQL confirms that the row is still pending.
+		const state = approvalTransition("pending", event)!;
 		const r = this.o.store.run(
 			`UPDATE approvals SET state = ?, answered_by = ?, decision = ?, note = ?, answer = ?, decided_by = ?,
 			   decided_device = ?, decided_method = ?, decided_on = ?, decided_at = ?
@@ -1514,15 +1534,12 @@ export class Approvals {
 		return this.settle(p, login, id, body.decision, note, answer, signer);
 	}
 
-	private providerFinished(
-		id: string,
-		state: "allowed" | "denied" | "provider-unconfirmed",
-	) {
+	private providerFinished(id: string, event: ProviderApprovalEvent) {
 		if (!this.providerReplies.delete(id) && this.stopping) return;
 		if (
 			this.o.store.changes(
 				"UPDATE approvals SET state = ?, decided_at = ? WHERE id = ? AND state = 'awaiting-provider'",
-				state,
+				approvalTransition("awaiting-provider", event),
 				this.now(),
 				id,
 			)
@@ -1554,11 +1571,10 @@ export class Approvals {
 				? signer.method
 				: proverMethod(human?.os);
 		const providerReply = this.waiting.get(id)?.providerReply;
-		const decided = allowed ? "allowed" : "denied";
 		const result = { decision, answer, note };
 		const won = this.finish(
 			id,
-			providerReply ? "awaiting-provider" : decided,
+			{ type: "answer", allowed, viaProvider: !!providerReply },
 			{
 				answeredBy: "app",
 				decision,
@@ -1570,7 +1586,7 @@ export class Approvals {
 			},
 			result,
 		);
-		if (won) this.dispatchProviderReply(id, providerReply, result, decided);
+		if (won) this.dispatchProviderReply(id, providerReply, result, allowed);
 		this.audit(p, "approval.decide", id, {
 			decision,
 			won,

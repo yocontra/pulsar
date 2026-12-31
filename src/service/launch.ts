@@ -42,6 +42,12 @@ import { isFolderGuess } from "../types.ts";
 import type { Acting, VerifiedUser } from "./acting.ts";
 import { type Principal, principalLabel } from "./caller.ts";
 import type { EventBus } from "./events.ts";
+import {
+	endAfterRestart,
+	type FollowEvent,
+	followTransition,
+	isFinalStep,
+} from "./launch-state.ts";
 import { LIMITS } from "./limits.ts";
 import type { Registry } from "./registry.ts";
 import { checkLaunchPolicy } from "./sensitive-policy.ts";
@@ -441,7 +447,6 @@ function launchId(login: string, nonce: string) {
 	return `l${sha256hex(canonicalJson([login.toLowerCase(), nonce])).slice(0, 24)}`;
 }
 
-const FINAL = new Set(["done", "failed"]);
 const HANDED: ReadonlySet<ReceiptState> = new Set([
 	"sent",
 	"delivered",
@@ -524,17 +529,17 @@ export class Launches {
 		const active = this.runs.get(id)?.state;
 		if (active) return active;
 		const saved = this.receipt(id)?.state;
-		if (!saved || FINAL.has(saved.step)) return saved ?? null;
-		if (saved.sent && saved.agentId)
-			return { ...saved, step: "done", detail: null };
-		const mayHaveSent = saved.prompt && saved.step === "sending" && !saved.sent;
+		if (!saved || isFinalStep(saved.step)) return saved ?? null;
+		const end = endAfterRestart(saved);
+		if (end === "done") return { ...saved, step: "done", detail: null };
 		return {
 			...saved,
 			step: "failed",
 			uncertain: true,
-			error: mayHaveSent
-				? "Pulsar restarted before confirming the first message. Check the original session before trying again."
-				: "Pulsar restarted while this agent was starting. Check the original terminal before trying again.",
+			error:
+				end === "message-unknown"
+					? "Pulsar restarted before confirming the first message. Check the original session before trying again."
+					: "Pulsar restarted while this agent was starting. Check the original terminal before trying again.",
 		};
 	}
 
@@ -1304,7 +1309,7 @@ export class Launches {
 
 	private set(run: Running, patch: Partial<LaunchState>) {
 		const s = run.state;
-		if (FINAL.has(s.step)) return;
+		if (isFinalStep(s.step)) return;
 		let changed = false;
 		for (const [k, v] of Object.entries(patch) as [keyof LaunchState, never][])
 			if (s[k] !== v) {
@@ -1323,7 +1328,7 @@ export class Launches {
 		error: string,
 		flags?: Pick<LaunchState, "uncertain" | "nativeFallback">,
 	) {
-		if (FINAL.has(run.state.step)) return;
+		if (isFinalStep(run.state.step)) return;
 		this.set(run, {
 			step: "failed",
 			error: error.slice(0, 500),
@@ -1362,7 +1367,7 @@ export class Launches {
 		for (const [id, r] of this.runs)
 			if (
 				now - r.state.updatedAt > this.t.keepMs &&
-				(FINAL.has(r.state.step) || (!r.digest && !this.following.has(id)))
+				(isFinalStep(r.state.step) || (!r.digest && !this.following.has(id)))
 			)
 				this.runs.delete(id);
 		if (now - this.lastReceiptPrune < this.t.keepMs) return;
@@ -1372,6 +1377,17 @@ export class Launches {
 			if (now - r.state.updatedAt > RECEIPT_KEEP_MS)
 				this.d.store.metaDelete(key);
 		}
+	}
+
+	private followed(run: Running, event: FollowEvent) {
+		const { step, updatedAt, reconnecting = false } = run.state;
+		return followTransition({ step, updatedAt, reconnecting }, event);
+	}
+
+	private lost(run: Running) {
+		if (!this.followed(run, { type: "lost" })) return;
+		run.state = { ...run.state, reconnecting: true };
+		this.emit(run);
 	}
 
 	private follow(
@@ -1398,11 +1414,12 @@ export class Launches {
 			},
 		};
 		const initial = local(first);
-		if (held && initial.updatedAt < held.state.updatedAt) return held.state;
+		if (held && !this.followed(held, { type: "report", ...initial }))
+			return held.state;
 		run.state = initial;
 		this.runs.set(id, run);
 		this.emit(run);
-		if (FINAL.has(run.state.step) || this.following.has(id))
+		if (isFinalStep(run.state.step) || this.following.has(id))
 			return { ...run.state };
 		const controller = new AbortController();
 		this.following.set(id, controller);
@@ -1413,7 +1430,7 @@ export class Launches {
 			const until = Date.now() + this.t.readyMs + this.t.terminalMs + 60_000;
 			while (
 				!controller.signal.aborted &&
-				!FINAL.has(run.state.step) &&
+				!isFinalStep(run.state.step) &&
 				Date.now() < until
 			) {
 				const wait =
@@ -1447,6 +1464,7 @@ export class Launches {
 						doneSeen ??= Date.now();
 						if (Date.now() - doneSeen < 15_000) continue;
 					}
+					if (!this.followed(run, { type: "report", ...l })) continue;
 					const changed =
 						l.updatedAt !== run.state.updatedAt ||
 						l.step !== run.state.step ||
@@ -1454,16 +1472,10 @@ export class Launches {
 					run.state = l;
 					if (changed) this.emit(run);
 				} catch {
-					if (++misses === 3) {
-						run.state = { ...run.state, reconnecting: true };
-						this.emit(run);
-					}
+					if (++misses === 3) this.lost(run);
 				}
 			}
-			if (!controller.signal.aborted && !FINAL.has(run.state.step)) {
-				run.state = { ...run.state, reconnecting: true };
-				this.emit(run);
-			}
+			if (!controller.signal.aborted) this.lost(run);
 		})().finally(() => {
 			if (this.following.get(id) === controller) this.following.delete(id);
 		});

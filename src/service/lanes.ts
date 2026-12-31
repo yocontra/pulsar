@@ -21,6 +21,7 @@ import type {
 import { fail, failActionable } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { HitlService } from "./hitl.ts";
+import { laneTransition } from "./lane-state.ts";
 import { clampInt } from "./util.ts";
 
 const DEFAULT_LEASE_SEC = 300;
@@ -808,7 +809,7 @@ export class LanesService {
 	unblock(taskId: string): LaneTaskInfo {
 		const existing = this.store.getLaneTask(taskId);
 		if (!existing) fail("not_found", `No task ${taskId}.`);
-		if (existing.status !== "blocked")
+		if (!laneTransition(existing.status, { type: "unblock" }))
 			fail("conflict", `Task ${taskId} is ${existing.status}, not blocked.`);
 		const updated = this.store.unblockLaneTask(taskId, this.now());
 		if (!updated) fail("conflict", `Could not unblock ${taskId}.`);
@@ -820,7 +821,7 @@ export class LanesService {
 	reopen(taskId: string): LaneTaskInfo {
 		const existing = this.store.getLaneTask(taskId);
 		if (!existing) fail("not_found", `No task ${taskId}.`);
-		if (existing.status !== "failed")
+		if (!laneTransition(existing.status, { type: "reopen" }))
 			fail("conflict", `Task ${taskId} is ${existing.status}, not failed.`);
 		const updated = this.store.reopenLaneTask(taskId, this.now());
 		if (!updated) fail("conflict", `Could not reopen ${taskId}.`);
@@ -835,7 +836,7 @@ export class LanesService {
 	): LaneTaskInfo {
 		const task = this.store.getLaneTask(taskId);
 		if (!task) fail("not_found", `No task ${taskId}.`);
-		if (task.status !== "claimed" && task.status !== "pending") return task;
+		if (!laneTransition(task.status, { type: "block" })) return task;
 		const owner = task.status === "claimed" ? task.ownerId : task.createdBy;
 		if (!owner || owner === editorId) return task;
 		const why =

@@ -1,12 +1,21 @@
 import { expect, test } from "bun:test";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
 import { attachedLine } from "../src/attached-text.ts";
 import { acpTranscriptPath } from "../src/harnesses/acp-transcript.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { OutgoingPreviews } from "../src/service/outgoing-previews.ts";
 import { protectSession } from "../src/service/protect-session.ts";
-import { checkLaunchPolicy, protect } from "../src/service/sensitive-policy.ts";
+import {
+	checkLaunchPolicy,
+	protect,
+	protectedId,
+} from "../src/service/sensitive-policy.ts";
+import { Store } from "../src/store.ts";
 import { LiveHistory } from "../src/transcripts/live-history.ts";
 import { until, withEnv, withTempDir } from "./helpers.ts";
 import { createHttpRig, createServiceRig } from "./http-harness.ts";
@@ -277,6 +286,92 @@ test("protecting a session removes its saved data when the agent does not discon
 	expect(left).toEqual({ files: [], messages: 0 });
 	expect(result).toContain("did not disconnect");
 });
+
+/** Makes a session sensitive, then runs `after` with its transcript and store. */
+const interrupted = async (
+	disconnectMs: number,
+	after: (t: {
+		path: string;
+		restart: () => PulsarService;
+		pending: () => number;
+		agent: ChildProcess;
+		request: Promise<unknown>;
+	}) => Promise<void>,
+) =>
+	withTempDir("ps-protect-", (dir) =>
+		withEnv({ PULSAR_HOME: join(dir, "state") }, async () => {
+			const agent = spawn(process.execPath, [
+				"-e",
+				"setInterval(() => {}, 1000)",
+			]);
+			const store = new Store(":memory:");
+			const rigs = [createServiceRig({ store })];
+			try {
+				const conn = rigs[0]!.attachExtension({
+					sessionId: "protect-3",
+					pid: agent.pid!,
+					cwd: dir,
+					meta: { acpProtect: "1", acpResume: "1" },
+				});
+				await conn.call("set_status", { status: "idle" });
+				const path = acpTranscriptPath(conn.agent.harness, "protect-3");
+				await mkdir(dirname(path), { recursive: true });
+				await writeFile(path, "private words\n");
+				const request = protectSession(
+					rigs[0]!.service,
+					"me@example.com",
+					conn.agent.id,
+					0,
+					disconnectMs,
+				).catch((e) => String(e));
+				await after({
+					path,
+					agent,
+					request,
+					pending: () => store.metaByPrefix("protect:purge:").length,
+					restart: () => {
+						const rig = createServiceRig({ store });
+						rigs.push(rig);
+						rig.service.start();
+						return rig.service;
+					},
+				});
+				for (const rig of rigs) rig.close();
+				await request;
+			} finally {
+				for (const rig of rigs) rig.close();
+				store.close();
+				agent.kill("SIGKILL");
+			}
+		}),
+	);
+
+test("a daemon start finishes a deletion that a daemon stop interrupted", async () =>
+	interrupted(60_000, async ({ path, restart }) => {
+		await until(async () => protectedId("pi", "protect-3"));
+		expect(existsSync(path)).toBe(true);
+		restart();
+		await until(() => !existsSync(path));
+	}));
+
+test("saved data that a sensitive agent writes after the disconnect is removed until it exits", async () =>
+	interrupted(20, async ({ path, agent, request, pending, restart }) => {
+		expect(await request).toContain("did not disconnect");
+		await writeFile(path, "more private words\n");
+		const service = restart();
+		await until(() => !existsSync(path));
+		expect(pending()).toBe(1);
+
+		await writeFile(path, "last private words\n");
+		const exited = once(agent, "exit");
+		agent.kill("SIGKILL");
+		await exited;
+		await until(() => {
+			service.jobs.wake("purge-protected");
+			return pending() === 0;
+		});
+		expect(existsSync(path)).toBe(false);
+	}));
 
 test("Kiro steering requires a matching injection, including early acknowledgments", async () => {
 	const { KiroSteering } = await import("../src/harnesses/kiro-steering.ts");

@@ -287,6 +287,83 @@ test("a profile cannot add settings that a resumed or native launch refuses", as
 	);
 });
 
+/** Follows a launch on another machine. The test answers each status poll. */
+function followRig() {
+	const polls: ReturnType<typeof Promise.withResolvers<LaunchState>>[] = [];
+	const state = (over: Partial<LaunchState>) =>
+		({
+			id: "l1",
+			step: "waiting",
+			agentId: null,
+			updatedAt: 10,
+			...over,
+		}) as LaunchState;
+	let answer = state({});
+	const launches = new Launches({
+		machineId: () => "here",
+		machine: () => "here",
+		acting: { run: async () => answer },
+		events: { emit: () => {} },
+		registry: {
+			find: () => ({}),
+			pool: {
+				machineIdOf: () => "far",
+				machines: () => [],
+				launchRead: () => {
+					const poll = Promise.withResolvers<LaunchState>();
+					polls.push(poll);
+					return poll.promise;
+				},
+			},
+		},
+		store: { metaByPrefix: () => [] },
+		timing: { followMs: 1 },
+	} as unknown as LaunchDeps);
+	return {
+		state,
+		launch: (over: Partial<LaunchState>) => {
+			answer = state(over);
+			return launches.launch({ kind: "local" } as never, "far", {});
+		},
+		poll: async (n: number) => {
+			await until(() => polls.length >= n);
+			return polls[n - 1]!;
+		},
+		held: () => launches.get("far/l1")!,
+		stop: () => launches.stopFollowing(),
+	};
+}
+
+test("a late status reply does not move a finished remote launch back", async () => {
+	const rig = followRig();
+	try {
+		await rig.launch({});
+		const late = await rig.poll(1);
+		await rig.launch({ step: "done", agentId: "a", updatedAt: 20 });
+		late.resolve(rig.state({}));
+		await Bun.sleep(20);
+		expect(rig.held().step).toBe("done");
+	} finally {
+		rig.stop();
+	}
+});
+
+test("a late poll failure does not show a finished remote launch as reconnecting", async () => {
+	const rig = followRig();
+	try {
+		await rig.launch({});
+		for (const n of [1, 2]) (await rig.poll(n)).reject(new Error("offline"));
+		const late = await rig.poll(3);
+		await rig.launch({ step: "done", agentId: "a", updatedAt: 20 });
+		late.reject(new Error("offline"));
+		await Bun.sleep(20);
+		expect(rig.held().step).toBe("done");
+		expect(rig.held().reconnecting).toBeUndefined();
+	} finally {
+		rig.stop();
+	}
+});
+
 describe.skipIf(!HAS_TMUX)(
 	"launching locally, resume, worktree, remote & HTTP",
 	() => {
