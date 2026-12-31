@@ -206,6 +206,19 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(role()).toBe("worker");
 	});
 
+	test("an advisor request for an unknown agent fails and asks no other agent", async () => {
+		const { service, lead, peer } = twoAgents();
+		const ask = (p: { advisorId?: string; targetAgentId?: string }) =>
+			service.rooms.startAdvisor(lead, { question: "Safe?", ...p });
+		await expect(ask({ advisorId: "agent:nobody" })).rejects.toThrow(/nobody/);
+		await expect(ask({ targetAgentId: "agent:nobody" })).rejects.toThrow(
+			/nobody/,
+		);
+		expect(service.store.listRooms()).toHaveLength(0);
+		const ok = await ask({ advisorId: `agent:${peer.id}` });
+		expect(ok.room.members.map((m) => m.memberId)).toContain(peer.id);
+	});
+
 	test("room wait and read return the oldest unread messages of a long backlog", async () => {
 		const { service, store, attachExtension, close } = createServiceRig();
 		cleanups.push(close);

@@ -921,13 +921,13 @@ export class RoomService {
 	}> {
 		const question = params.question.trim();
 		if (!question) fail("bad_request", "Advisor question is required.");
-		const target = params.targetAgentId
-			? ((await this.resolveMemberTargets(params.targetAgentId, sender))[0] ??
-				null)
-			: null;
-		let advisor = params.advisorId
-			? ((await this.resolveMemberTargets(params.advisorId, sender))[0] ?? null)
-			: null;
+		const named = async (spec?: string) => {
+			if (!spec) return null;
+			const [agent] = await this.resolveMemberTargets(spec, sender);
+			return agent ?? fail("no_recipients", `No live agent matches "${spec}".`);
+		};
+		const target = await named(params.targetAgentId);
+		let advisor = await named(params.advisorId);
 		if (!advisor) {
 			const candidates = this.d.registry
 				.live()
