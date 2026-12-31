@@ -231,6 +231,18 @@ describe("sharing RBAC unit tests", () => {
 		store.close();
 	});
 
+	test("the chat list without a start time returns the newest messages", () => {
+		let now = 1_000;
+		const store = openStore();
+		const sharing = new SessionSharing(store, { now: () => now++ });
+		for (let i = 0; i < 5; i++) sharing.postChat("s", "a@x", "A", `m${i}`);
+		const bodies = (opts: Parameters<typeof sharing.listChat>[1]) =>
+			sharing.listChat("s", opts).map((m) => m.body);
+		expect(bodies({ limit: 2 })).toEqual(["m3", "m4"]);
+		expect(bodies({ limit: 2, since: 0 })).toEqual(["m0", "m1"]);
+		store.close();
+	});
+
 	test("elevations lifecycle emits events and filters inactive entries", () => {
 		let now = 3_000_000;
 		const events: ServerEvents["elevation"][] = [];

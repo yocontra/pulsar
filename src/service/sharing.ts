@@ -871,24 +871,30 @@ export class SessionSharing {
 		const clauses = ["session=?"];
 		const params: (string | number)[] = [s];
 		if (opts?.onlyUnread) clauses.push("heard_by_agent=0");
-		if (opts?.since !== undefined && Number.isFinite(opts.since)) {
+		const since =
+			opts?.since !== undefined && Number.isFinite(opts.since)
+				? Math.floor(opts.since)
+				: null;
+		if (since !== null) {
 			clauses.push("created_at > ?");
-			params.push(Math.floor(opts.since));
+			params.push(since);
 		}
 		const limit = Math.min(
 			Math.max(1, Math.floor(opts?.limit ?? 200)),
 			MAX_CHAT_LIMIT,
 		);
 		params.push(limit);
-		return this.store
+		const order = since === null ? "DESC" : "ASC";
+		const rows = this.store
 			.all(
 				`SELECT * FROM session_chat
 				 WHERE ${clauses.join(" AND ")}
-				 ORDER BY created_at ASC, rowid ASC
+				 ORDER BY created_at ${order}, rowid ${order}
 				 LIMIT ?`,
 				...params,
 			)
 			.map(mapChat);
+		return since === null ? rows.reverse() : rows;
 	}
 
 	peekUnreadChat(session: string): SessionChatMessage[] {
