@@ -40,6 +40,7 @@ import { branchLink, prLink, repoLink } from "../lib/links.ts";
 import { slotEntries } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import {
+	activePaneId,
 	openInSplit,
 	terminalDrawer,
 	toggleTerminalDrawer,
@@ -210,15 +211,20 @@ function DesktopSessionHeaderImpl({
 	const [head, setHead] = useState<HTMLElement | null>(null);
 	const narrow = useNarrow(head);
 	const details = useDetailsPanel(agentId);
+	const { panel } = details;
 	const detailsId = useId();
 	const canStop = !!agent?.canStop && can("stop");
 	useEffect(() => {
 		setConfirmId(agentId && takeStopAsk(agentId) && canStop ? agentId : null);
 		if (!canStop || !agentId) return;
 		const ask = (event: Event) => {
+			// The shortcut has no agent: it is for the active pane.
+			const pane =
+				panel.current?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
 			if (
-				event instanceof CustomEvent &&
-				(event.detail !== agentId || !takeStopAsk(agentId))
+				event instanceof CustomEvent
+					? event.detail !== agentId || !takeStopAsk(agentId)
+					: pane && pane !== activePaneId.peek()
 			)
 				return;
 			setConfirmId(agentId);
@@ -435,7 +441,7 @@ function DesktopSessionHeaderImpl({
 						<Btn
 							cls="ds-btn is-sm d-stop"
 							onClick={() => setConfirmId(agent.id)}
-							title={withKeys("Stop the current turn", ["mod", "."])}
+							title={withKeys("Stop the current turn", bindingFor("stopTurn"))}
 						>
 							<SquareIcon aria-hidden="true" />
 							<span className="d-btn-label">Stop</span>

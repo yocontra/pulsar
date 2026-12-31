@@ -1,7 +1,10 @@
+import type { AgentRow } from "../src/api/types.ts";
 import { agentId, expect, test } from "./fixtures.ts";
 import {
 	allow409,
+	apiGet,
 	expectNoHorizontalOverflow,
+	MOD,
 	restoreMock,
 	VIEWPORTS,
 	withMockSession,
@@ -93,5 +96,77 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 		await expect(drawer).toBeVisible();
 		await expect(drawer.getByRole("alert")).toContainText("in iTerm2 on a Mac");
 		allow409(errors);
+	});
+
+	test("the stop shortcut and its hints follow the active pane and your own keys", async ({
+		page,
+		request,
+	}) => {
+		const { items } = await apiGet<{ items: AgentRow[] }>(
+			request,
+			"/api/v1/agents?selector=*&limit=100",
+		);
+		const active = items.find((a) => !a.canStop)!;
+		const [first, second] = items.filter((a) => a.canStop);
+		const pane = (a: AgentRow) => ({
+			id: `p-${a.id}`,
+			route: { view: "agent", id: a.id },
+		});
+		const panes = [active, first!, second!].map(pane);
+		await page.addInitScript((p) => {
+			localStorage.setItem(
+				"pulsar.splits.v1",
+				JSON.stringify({ panes: p, activeId: p[0]!.id, sizes: [33, 33, 34] }),
+			);
+		}, panes);
+		await page.goto(`/#/a/${encodeURIComponent(active.id)}`);
+		await expect(page.locator(".session-header h1")).toHaveCount(3);
+		await expect(
+			page.getByRole("button", { name: "Stop", exact: true }),
+		).toHaveCount(2);
+		const dialog = page.getByRole("alertdialog");
+		await page.locator(".session-header").nth(0).locator("h1").click();
+		await page.keyboard.press(`${MOD}+.`);
+		await page.waitForTimeout(500);
+		await expect(dialog).toHaveCount(0);
+		await page.locator(".session-header").nth(1).locator("h1").click();
+		await page.keyboard.press(`${MOD}+.`);
+		await expect(dialog).toHaveCount(1);
+		await expect(dialog).toContainText(first!.name);
+	});
+
+	test("shortcut hints show the keys that you chose", async ({
+		page,
+		request,
+	}) => {
+		await page.addInitScript(() => {
+			localStorage.setItem(
+				"pulsar.keybindings.v1",
+				JSON.stringify({
+					stopTurn: ["mod", "shift", "Y"],
+					nextWaiting: ["Q"],
+					focusFilter: ["F"],
+					help: ["H"],
+				}),
+			);
+		});
+		await page.goto("/#/");
+		const hints = page.getByRole("region", { name: "Keyboard shortcuts" });
+		await expect(hints).toContainText(/F\s*Filter/);
+		await expect(hints).toContainText(/Q\s*Next waiting/);
+		await expect(hints).toContainText(/H\s*All shortcuts/);
+		const { items } = await apiGet<{ items: AgentRow[] }>(
+			request,
+			"/api/v1/agents?selector=*&limit=100",
+		);
+		const busy = items.find((a) => a.state === "busy" && a.canStop)!;
+		await page.evaluate((id) => {
+			location.hash = `#/a/${encodeURIComponent(id)}`;
+		}, busy.id);
+		await expect(
+			page
+				.locator(".session-header")
+				.getByRole("button", { name: "Stop", exact: true }),
+		).toHaveAttribute("title", /Y/);
 	});
 });

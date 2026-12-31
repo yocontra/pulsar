@@ -6,6 +6,7 @@ import { Kbd } from "../ds/ui/kbd.tsx";
 import { NeedsBadge } from "../ds/ui/status.tsx";
 import { openDraft } from "../lib/draft-seed.ts";
 import { num, plural, rollupOf } from "../lib/format.ts";
+import type { ShortcutActionId } from "../lib/keybindings.ts";
 import { lazy, PageWait } from "../lib/lazy.tsx";
 import { hrefFor } from "../lib/router.ts";
 import {
@@ -48,17 +49,23 @@ function fleetCounts() {
 	return sum;
 }
 
-// The keys for New agent. The shortcut table is not part of the first
+// The keys of an action. The shortcut table is not part of the first
 // download: the default (as in SHORTCUTS) shows first, then a remapped
 // shortcut replaces it.
-function NewAgentKeys() {
-	const [keys, setKeys] = useState(["mod", "alt", "N"]);
+function ActionKeys({
+	id,
+	keys: first,
+}: {
+	id: ShortcutActionId;
+	keys: string;
+}) {
+	const [keys, setKeys] = useState(() => first.split(" "));
 	useEffect(() => {
 		let stop: (() => void) | undefined;
 		let live = true;
 		void import("../lib/keybindings.ts").then((m) => {
 			if (!live) return;
-			const read = () => setKeys(m.bindingFor("newAgent"));
+			const read = () => setKeys(m.bindingFor(id));
 			read();
 			stop = m.customKeybindings.subscribe(read);
 		});
@@ -66,7 +73,7 @@ function NewAgentKeys() {
 			live = false;
 			stop?.();
 		};
-	}, []);
+	}, [id]);
 	return <Kbd keys={keys} />;
 }
 
@@ -126,7 +133,7 @@ function HomeImpl() {
 						>
 							<SquarePenIcon aria-hidden="true" />
 							New agent
-							<NewAgentKeys />
+							<ActionKeys id="newAgent" keys="mod alt N" />
 						</button>
 					)}
 				</header>
@@ -145,13 +152,13 @@ function HomeImpl() {
 						<Kbd keys={["mod", "K"]} /> Search or ask
 					</button>
 					<span>
-						<Kbd keys={["/"]} /> Filter
+						<ActionKeys id="focusFilter" keys="/" /> Filter
 					</span>
 					<span>
-						<Kbd keys={["N"]} /> Next waiting
+						<ActionKeys id="nextWaiting" keys="N" /> Next waiting
 					</span>
 					<button type="button" onClick={() => (showHelp.value = true)}>
-						<Kbd keys={["?"]} /> All shortcuts
+						<ActionKeys id="help" keys="?" /> All shortcuts
 					</button>
 				</section>
 			</section>
