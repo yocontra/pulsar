@@ -118,7 +118,14 @@ if (a[0] === "api" && a.includes("POST")) {
 	console.log(JSON.stringify({ id: 1 }));
 	process.exit(0);
 }
-if (a[0] === "api") { console.log(JSON.stringify(st.comments ?? [])); process.exit(0); }
+if (a[0] === "api") {
+	// Like GitHub: oldest first unless the caller asks for desc, one page at a time.
+	const f = fields();
+	const all = [...(st.comments ?? [])];
+	if (f.sort && f.direction === "desc") all.reverse();
+	console.log(JSON.stringify(all.slice(0, Number(f.per_page ?? 30))));
+	process.exit(0);
+}
 console.error("fake gh: unknown command " + a.join(" "));
 process.exit(2);
 `;

@@ -7,6 +7,7 @@ import {
 	ghReason,
 	httpsUrl,
 	locatePr,
+	noPrReason,
 	PR_FIELDS,
 	type PrLocated,
 	parseReviews,
@@ -251,7 +252,7 @@ export async function prReview(
 	fresh = false,
 ): Promise<GitPrReview> {
 	const at = await locatePr(cwd);
-	if (!at) return empty(agent, cwd ? undefined : "no_github");
+	if (!at) return empty(agent, await noPrReason(cwd));
 	const key = keyOf(at);
 	const hit = reviewCache.get(key);
 	if (!fresh && hit && Date.now() - hit.at < REVIEW_TTL_MS)

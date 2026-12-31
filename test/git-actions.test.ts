@@ -205,6 +205,24 @@ describe("status & commit", () => {
 		).toBe("git_failed");
 		expect(g(d2, "branch", "--list", "try/1")).toBe("");
 	});
+
+	test("commits a deletion that is already staged", async () => {
+		const d = project().d;
+		g(d, "switch", "-q", "-c", "feat");
+		writeFileSync(join(d, "gone.txt"), "x\n");
+		g(d, "add", "gone.txt");
+		g(d, "commit", "-qm", "add");
+		g(d, "rm", "-q", "gone.txt");
+		appendFileSync(join(d, "a.txt"), "more\n");
+		await commit(d, { files: ["gone.txt", "a.txt"], message: "both" });
+		expect(lines(g(d, "show", "--name-status", "--format=", "HEAD"))).toEqual([
+			"M\ta.txt",
+			"D\tgone.txt",
+		]);
+		g(d, "rm", "-q", "a.txt");
+		await commit(d, { files: ["a.txt"], message: "only" });
+		expect(g(d, "status", "--porcelain")).toBe("");
+	});
 });
 
 describe("push & PR", () => {
@@ -347,6 +365,42 @@ describe("push & PR", () => {
 			checkOf({ status: "COMPLETED", conclusion: "SKIPPED" }).state,
 		]).toEqual([3, "changes_requested", "fail", 1, "skipped"]);
 	});
+
+	test("PR details keep the newest inline comments, oldest first, and name a missing GitHub remote", async () => {
+		const d = project().d;
+		g(d, "switch", "-q", "-c", "feat");
+		gh.set({
+			prs: {
+				feat: {
+					number: 3,
+					url: `https://github.com/${SLUG}/pull/3`,
+					title: "Fix",
+					state: "OPEN",
+					isDraft: false,
+					baseRefName: "main",
+					headRefName: "feat",
+				},
+			},
+			comments: Array.from({ length: 130 }, (_, i) => ({
+				user: { login: "rev" },
+				body: `c${i + 1}`,
+				path: "a.txt",
+				line: 1,
+			})),
+		});
+		const bodies = (await prDetails("a", d)).comments.map((c) => c.body);
+		expect([bodies.length, bodies[0], bodies.at(-1)]).toEqual([
+			50,
+			"c81",
+			"c130",
+		]);
+
+		const local = gitRepo();
+		g(local, "switch", "-q", "-c", "feat");
+		expect((await prDetails("a", local)).reason).toBe("no_github");
+		g(local, "switch", "-q", "--detach");
+		expect((await prDetails("a", local)).reason).toBeUndefined();
+	});
 });
 
 describe("merge", () => {
@@ -388,6 +442,32 @@ describe("merge", () => {
 			g(d2, "branch", "--show-current").trim(),
 			g(d2, "status", "--porcelain"),
 		]).toEqual(["feat", ""]);
+	});
+
+	test("a local merge from a linked worktree leaves the main checkout on its own branch", async () => {
+		const d = gitRepo(),
+			wt = join(tmpFolder(), "wt");
+		g(d, "worktree", "add", "-q", "-b", "feat", wt, "main");
+		appendFileSync(join(wt, "a.txt"), "theirs\n");
+		g(wt, "commit", "-qam", "c1");
+		appendFileSync(join(d, "a.txt"), "ours\n");
+		g(d, "commit", "-qam", "conflict");
+		g(d, "switch", "-q", "-c", "userwork");
+		expect(await code(mergeBranchOrPr(wt, {}))).toBe("git_failed");
+		expect(g(d, "branch", "--show-current").trim()).toBe("userwork");
+
+		g(wt, "reset", "-q", "--hard", "main");
+		writeFileSync(join(wt, "b.txt"), "b\n");
+		g(wt, "add", "b.txt");
+		g(wt, "commit", "-qm", "c2");
+		const head = g(d, "rev-parse", "HEAD");
+		g(d, "switch", "-q", "--detach");
+		await mergeBranchOrPr(wt, {});
+		expect([
+			g(d, "branch", "--show-current").trim(),
+			g(d, "rev-parse", "HEAD"),
+			g(d, "show", "main:b.txt"),
+		]).toEqual(["", head, "b\n"]);
 	});
 
 	test("a retry after a failed cleanup does not merge a merged PR again", async () => {
