@@ -627,8 +627,8 @@ async function doctorChecks(
 				);
 		}
 	}
-	if (remote.mode !== "off") await mesh();
-	else if (!opts.quiet) {
+	if (remote.mode === "tailscale") await mesh();
+	else if (remote.mode === "off" && !opts.quiet) {
 		const { MESH_OFF_HINT } = await import("./mesh-cli.ts");
 		checks.group = "mesh";
 		note(MESH_OFF_HINT);
