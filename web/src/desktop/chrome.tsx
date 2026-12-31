@@ -5,13 +5,11 @@ import { lazy } from "../lib/lazy.tsx";
 const none = () => <span hidden />;
 const LAYER = { layer: true };
 
-export const SessionView = lazy(() => import("../session/SessionView.tsx"));
 export const Builder = lazy(
 	() => import("../builder/Builder.tsx"),
 	none,
 	LAYER,
 );
-export const ApprovalCard = lazy(() => import("../approval/ApprovalCard.tsx"));
 export const Palette = lazy(() => import("./Palette.tsx"), none, LAYER);
 export const ScopeView = lazy<{ id: string; mobile: boolean }>(() =>
 	import("../shell/ScopeView.tsx").then((m) => ({ default: m.ScopeView })),
@@ -39,12 +37,6 @@ export const QrModal = lazy<{ onClose: () => void }>(
 	none,
 	LAYER,
 );
-
-export const SettingsModal = lazy<{
-	onClose: () => void;
-	section?: string;
-	onSection?: (id: string) => void;
-}>(() => import("./Settings.tsx"), none, LAYER);
 
 export const showQr = signal(false);
 export const showSettings = signal(false);
