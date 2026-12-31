@@ -248,7 +248,9 @@ export async function spawnPtyShell(opts: SpawnPtyOptions): Promise<PtyHandle> {
 			isPty: true,
 			write(data: string) {
 				if (!child.stdin?.writable) return false;
-				return child.stdin.write(data);
+				// False from this write means that the input waits in a queue.
+				child.stdin.write(data);
+				return true;
 			},
 			resize(cols: number, rows: number) {
 				if (ctl?.writable) {

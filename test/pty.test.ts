@@ -108,3 +108,18 @@ test.skipIf(!python)(
 	},
 	30_000,
 );
+
+test.skipIf(!python)(
+	"input stays accepted while the program does not read it",
+	() =>
+		withPty(
+			"#!/bin/sh\nstty raw -echo\necho ready\nexec sleep 60\n",
+			async (pty, seen) => {
+				await until(() => seen.out.includes("ready"));
+				const accepted: boolean[] = [];
+				for (let i = 0; i < 40; i++)
+					accepted.push(pty.write("x".repeat(16_000)));
+				expect(accepted).not.toContain(false);
+			},
+		),
+);
