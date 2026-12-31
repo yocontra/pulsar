@@ -43,12 +43,15 @@ import {
 import { findAgent } from "../lib/store.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { ansiClass } from "../render/ansi.ts";
-import { inputChunks, pasteBytes } from "./input.ts";
+import { altBytes, inputChunks, pasteBytes } from "./input.ts";
 import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 
 const RECONNECT =
 	"The connection to the terminal ended. Reconnect to open it again.";
 const SLOW_MS = 5000;
+const isApple = /Mac|iPhone|iPad/.test(
+	navigator.platform || navigator.userAgent,
+);
 
 // The home folder as "~": the end of the path is the part that matters.
 const shortPath = (path: string) =>
@@ -148,7 +151,7 @@ function keyToBytes(
 	}
 
 	if (e.altKey && !e.ctrlKey && key.length === 1) {
-		return `\x1b${key}`;
+		return altBytes(key, isApple);
 	}
 
 	if (!e.ctrlKey && !e.altKey && key.length === 1) {

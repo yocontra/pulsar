@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { inputChunks, pasteBytes } from "../src/terminal/input.ts";
+import { altBytes, inputChunks, pasteBytes } from "../src/terminal/input.ts";
 
 test("a bracketed paste cannot end itself", () => {
 	expect(pasteBytes("a\x1b[201~\nrm x\n", true)).toBe(
@@ -27,4 +27,10 @@ test("long input goes in parts that the daemon accepts", () => {
 		expect(parts.length).toBe(Math.ceil(bytes(text) / 16_384));
 	}
 	expect(inputChunks("ls\r")).toEqual(["ls\r"]);
+});
+
+test("Option types its character on a Mac, and Alt is Meta elsewhere", () => {
+	for (const key of ["@", "|", "[", "{", "~", "∫"])
+		expect(altBytes(key, true)).toBe(key);
+	expect(altBytes("b", false)).toBe("\x1bb");
 });

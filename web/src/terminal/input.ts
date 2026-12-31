@@ -31,3 +31,10 @@ export function inputChunks(data: string): string[] {
 	parts.push(data.slice(start));
 	return parts;
 }
+
+/**
+ * The input for a character key with Alt. On a Mac, Option makes the character
+ * itself, such as "@" and "[" on a German keyboard.
+ */
+export const altBytes = (key: string, mac: boolean): string =>
+	mac ? key : `\x1b${key}`;
