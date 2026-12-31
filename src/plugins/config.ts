@@ -182,50 +182,30 @@ export function resolvePluginPlan(
 	const disabledOpt = new Set(opts.disableBuiltins ?? []);
 	const noMesh = truthyEnv(env.PULSAR_NO_MESH);
 	const noWeb = truthyEnv(env.PULSAR_NO_WEB);
+	const on = (id: string, entry: PluginConfigEntry | undefined) =>
+		entry?.enabled !== false && !disabledEnv.has(id) && !disabledOpt.has(id);
 	const plugins: PlannedPlugin[] = [];
 
 	// Built-in: web
 	const webEntry = file.plugins.web;
-	const webEnabled =
-		webEntry?.enabled !== false &&
-		!disabledEnv.has("web") &&
-		!disabledOpt.has("web") &&
-		!noWeb;
 	plugins.push({
 		id: "web" as PluginId,
 		source: { kind: "builtin" },
-		enabled: webEnabled,
+		enabled: on("web", webEntry) && !noWeb,
 		config: { ...(webEntry?.config ?? {}) },
 	});
 
 	// Built-in: mesh
 	const meshEntry = file.plugins.mesh;
 	const envRemoteFlag = env.PULSAR_REMOTE?.trim();
-	const meshExplicitlyDisabled =
-		meshEntry?.enabled === false ||
-		disabledEnv.has("mesh") ||
-		disabledOpt.has("mesh") ||
-		(noMesh && !truthyEnv(envRemoteFlag));
-	const meshEnabled = !meshExplicitlyDisabled;
-
-	const legacyActive =
+	const envRemoteOn = truthyEnv(envRemoteFlag);
+	const meshEnabled = on("mesh", meshEntry) && (!noMesh || envRemoteOn);
+	const meshWanted =
 		opts.legacyRemoteMode !== undefined
 			? opts.legacyRemoteMode === "tailscale"
-			: truthyEnv(envRemoteFlag)
-				? true
-				: falsyEnv(envRemoteFlag)
-					? false
-					: settings.remote === true;
-	const meshConfigActive =
-		typeof meshEntry?.config?.active === "boolean"
-			? meshEntry.config.active
-			: undefined;
-	const effectiveActive =
-		meshEnabled &&
-		(opts.legacyRemoteMode !== undefined
-			? opts.legacyRemoteMode === "tailscale"
-			: (legacyActive || meshConfigActive === true) &&
-				!(falsyEnv(envRemoteFlag) && opts.legacyRemoteMode === undefined));
+			: envRemoteOn ||
+				(!falsyEnv(envRemoteFlag) &&
+					(settings.remote === true || meshEntry?.config?.active === true));
 
 	plugins.push({
 		id: "mesh" as PluginId,
@@ -233,19 +213,17 @@ export function resolvePluginPlan(
 		enabled: meshEnabled,
 		config: {
 			...(meshEntry?.config ?? {}),
-			active: effectiveActive,
+			active: meshEnabled && meshWanted,
 		},
 	});
 
 	// Built-in: ssh, ports, artifacts (ssh & ports remain dormant until configured/used)
 	for (const id of ["ssh", "ports", "artifacts"] as const) {
 		const entry = file.plugins[id];
-		const enabled =
-			entry?.enabled !== false && !disabledEnv.has(id) && !disabledOpt.has(id);
 		plugins.push({
 			id: id as PluginId,
 			source: { kind: "builtin" },
-			enabled,
+			enabled: on(id, entry),
 			config: { ...(entry?.config ?? {}) },
 		});
 	}
@@ -255,8 +233,7 @@ export function resolvePluginPlan(
 		if (isBuiltinPluginId(rawId)) continue;
 		const id = parsePluginId(rawId);
 		if (!id) continue;
-		const enabled =
-			entry.enabled !== false && !disabledEnv.has(id) && !disabledOpt.has(id);
+		const enabled = on(id, entry);
 		if (entry.source === "local" && entry.path) {
 			plugins.push({
 				id,
