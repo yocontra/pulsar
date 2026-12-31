@@ -340,7 +340,7 @@ export class PluginKernel {
 		return this.enqueue(async () => {
 			this.stopped = false;
 			await this.loadPlanFromDisk();
-			await this.activatePlannedPlugins(false);
+			await this.activate(this.plan.plugins, false);
 			this.opts.onChanged?.();
 		});
 	}
@@ -364,9 +364,10 @@ export class PluginKernel {
 				const pid = parsePluginId(id);
 				if (!pid) throw new Error(`invalid plugin id "${id}"`);
 				await this.deactivatePlugin(pid);
+				await this.startNew(pid);
 				const planned = this.plan.plugins.find((p) => p.id === pid);
 				if (planned?.enabled) {
-					await this.activateSingle(planned, true);
+					await this.activate([planned], true);
 					await this.startDependents(pid);
 				} else if (planned) {
 					this.ensureManagedRecord(planned).status = { state: "disabled" };
@@ -376,7 +377,7 @@ export class PluginKernel {
 				for (const existing of ids) {
 					await this.deactivatePlugin(existing);
 				}
-				await this.activatePlannedPlugins(true);
+				await this.activate(this.plan.plugins, true);
 			}
 			this.opts.onChanged?.();
 			return this.list();
@@ -407,7 +408,8 @@ export class PluginKernel {
 			const planned = this.plan.plugins.find((p) => p.id === pid);
 			if (planned?.enabled && !this.stopped) {
 				await this.deactivatePlugin(pid);
-				await this.activateSingle(planned, false);
+				await this.startNew(pid);
+				await this.activate([planned], false);
 				await this.startDependents(pid);
 			}
 			this.opts.onChanged?.();
@@ -434,6 +436,7 @@ export class PluginKernel {
 				rec.planned.enabled = false;
 				rec.status = { state: "disabled" };
 			}
+			if (!this.stopped) await this.startNew(pid);
 			this.opts.onChanged?.();
 			return this.list();
 		});
@@ -505,7 +508,7 @@ export class PluginKernel {
 			rec = {
 				planned,
 				meta: { name: planned.id },
-				status: planned.enabled ? { state: "loading" } : { state: "disabled" },
+				status: { state: "disabled" },
 				disposers: [],
 				entryPath: null,
 			};
@@ -514,8 +517,23 @@ export class PluginKernel {
 		return rec;
 	}
 
-	private async activatePlannedPlugins(bustCache: boolean): Promise<void> {
-		const enabled = this.plan.plugins.filter((p) => p.enabled);
+	/** Starts the plugins that plugins.json turned on, except `id`. */
+	private async startNew(id: PluginId): Promise<void> {
+		const added = this.plan.plugins.filter(
+			(p) =>
+				p.id !== id &&
+				p.enabled &&
+				this.ensureManagedRecord(p).status.state === "disabled",
+		);
+		await this.activate(added, false);
+		for (const p of added) await this.startDependents(p.id);
+	}
+
+	private async activate(
+		plugins: PlannedPlugin[],
+		bustCache: boolean,
+	): Promise<void> {
+		const enabled = plugins.filter((p) => p.enabled);
 		// Pre-load modules so we can respect `requires` ordering.
 		const loaded = new Map<
 			PluginId,
@@ -579,39 +597,6 @@ export class PluginKernel {
 		}
 	}
 
-	private async activateSingle(
-		planned: PlannedPlugin,
-		bustCache: boolean,
-	): Promise<void> {
-		const rec = this.ensureManagedRecord(planned);
-		rec.status = { state: "loading" };
-		try {
-			const inline = this.inlineById.get(planned.id);
-			const res = inline
-				? { plugin: inline, entryPath: null }
-				: await loadPluginModule(planned, {
-						bustCache,
-						builtinLoader: this.opts.builtinLoader,
-					});
-			rec.meta = {
-				name: res.plugin.name ?? res.plugin.id,
-				...(res.plugin.version ? { version: res.plugin.version } : {}),
-				...(res.plugin.description
-					? { description: res.plugin.description }
-					: {}),
-				...(res.plugin.requires?.length
-					? { requires: res.plugin.requires }
-					: {}),
-			};
-			rec.entryPath = res.entryPath;
-			await this.startLoadedPlugin(planned, res.plugin);
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			rec.status = { state: "failed", error: msg, failedAt: Date.now() };
-			this.log(`plugin "${planned.id}" failed to load: ${msg}`);
-		}
-	}
-
 	private async startLoadedPlugin(
 		planned: PlannedPlugin,
 		plugin: PulsarPlugin,
@@ -668,7 +653,7 @@ export class PluginKernel {
 		for (const [other, rec] of [...this.managed]) {
 			if (!rec.planned.enabled || rec.status.state !== "failed") continue;
 			if (rec.status.error !== missingRequirement(id)) continue;
-			await this.activateSingle(rec.planned, false);
+			await this.activate([rec.planned], false);
 			await this.startDependents(other);
 		}
 	}
