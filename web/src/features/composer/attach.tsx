@@ -734,6 +734,9 @@ function useMentions(
 	const [reason, setReason] = useState<string | null>(null);
 	const [truncated, setTruncated] = useState(false);
 
+	// The query that the shown files belong to.
+	const found = useRef<string | null>(null);
+
 	const { open, active, setActive, listRef, pick } = useComposerAutocomplete<
 		{ start: number; q: string },
 		FileHit
@@ -749,6 +752,8 @@ function useMentions(
 		onTextChange: setText,
 		deps: [p.draft],
 		onPick: (h, o, ta) => {
+			// Enter before the search ends: the row is for the query before.
+			if (found.current !== o.q) return { keepOpen: true };
 			const path = h.kind === "dir" ? `${h.path}/` : h.path;
 			setInputValue(
 				ta,
@@ -785,12 +790,14 @@ function useMentions(
 
 	const q = open?.q ?? null;
 	useEffect(() => {
+		found.current = null;
 		if (q === null || !agent) return;
 		const ac = new AbortController();
 		setLoading(true);
 		const t = setTimeout(() => {
 			api.files(agent, q, ac.signal).then(
 				(r) => {
+					found.current = q;
 					setItems(r.items);
 					setReason(r.available ? null : (r.reason ?? null));
 					setTruncated(r.truncated === true);
@@ -848,6 +855,8 @@ function useMentions(
 							className="mention-item"
 							onMouseDown={(e) => {
 								e.preventDefault();
+								// A click names its row, also while a search runs.
+								found.current = open.q;
 								pick(h);
 							}}
 							onMouseEnter={() => setActive(i)}
