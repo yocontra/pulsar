@@ -57,7 +57,8 @@ install_node() {
 }
 
 main() {
-	if node_ok node; then
+	# Some distributions package npm, and so npx, separately from Node.js.
+	if node_ok node && command -v npx >/dev/null 2>&1; then
 		say "using $(command -v node) ($(node -v))"
 	else
 		install_node
