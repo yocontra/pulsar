@@ -117,12 +117,35 @@ function loadSplits(): PersistedSplits {
 		seen.has(data.maximizedId)
 			? data.maximizedId
 			: null;
+	return showRoute(
+		{
+			panes,
+			activeId,
+			layout,
+			sizes: normalizeSizes(data.sizes, panes.length),
+			maximizedId,
+		},
+		route.peek(),
+	);
+}
+
+// The saved split can come from another tab: the page that this tab was
+// opened with must be on screen, in its own pane or in the active one.
+export function showRoute(
+	saved: PersistedSplits,
+	here: Route,
+): PersistedSplits {
+	const { panes, activeId, maximizedId } = saved;
+	if (here.view === "home" || here.view === "broadcast") return saved;
+	const shows = (p: SplitPane) => hrefFor(p.route) === hrefFor(here);
+	if (panes.some((p) => p.id === activeId && shows(p))) return saved;
+	const id = panes.find(shows)?.id;
+	if (id) return { ...saved, activeId: id, maximizedId: maximizedId && id };
 	return {
-		panes,
-		activeId,
-		layout,
-		sizes: normalizeSizes(data.sizes, panes.length),
-		maximizedId,
+		...saved,
+		panes: panes.map((p) =>
+			p.id === activeId ? { id: p.id, route: here } : p,
+		),
 	};
 }
 
@@ -249,7 +272,11 @@ export function setActivePane(id: string) {
 	const pane = panes.find((p) => p.id === id);
 	if (!pane) return;
 	if (activePaneId.peek() !== id) {
-		activePaneId.value = id;
+		batch(() => {
+			activePaneId.value = id;
+			// Only the maximized pane is on screen, so it follows the active one.
+			if (maximizedPaneId.peek()) maximizedPaneId.value = id;
+		});
 		persistSplits();
 	}
 	if (panes.length > 1 && hrefFor(pane.route) !== hrefFor(route.peek())) {
