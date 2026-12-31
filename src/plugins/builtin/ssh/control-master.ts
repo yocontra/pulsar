@@ -448,7 +448,9 @@ export function buildSshArgs(
 	];
 
 	if (opts.controlDir) {
-		args.push("-o", `ControlPath=${join(opts.controlDir, "%C")}`);
+		// ssh splits an option value at spaces unless it is quoted.
+		const path = join(opts.controlDir, "%C");
+		args.push("-o", `ControlPath=${/\s/.test(path) ? `"${path}"` : path}`);
 	}
 	if (opts.controlCommand) {
 		args.push("-O", opts.controlCommand);
@@ -642,9 +644,11 @@ export async function closeControlMaster(
 
 async function defaultWhich(bin: string): Promise<string | null> {
 	const pathEnv = process.env.PATH ?? "";
-	for (const entry of pathEnv.split(process.platform === "win32" ? ";" : ":")) {
+	const win = process.platform === "win32";
+	const file = win && !/\.exe$/i.test(bin) ? `${bin}.exe` : bin;
+	for (const entry of pathEnv.split(win ? ";" : ":")) {
 		if (!entry) continue;
-		const full = join(entry, bin);
+		const full = join(entry, file);
 		try {
 			const st = await lstat(full);
 			if (st.isFile() || st.isSymbolicLink()) return full;
@@ -744,6 +748,15 @@ export const spawnSshRunner: SshRunner = {
 			child.on("error", (err) => {
 				stderrChunks.push(Buffer.from(err.message));
 				finish(127);
+			});
+
+			// A child of ssh, such as a ProxyCommand, can keep the pipes open.
+			child.on("exit", () => {
+				if (!timedOut) return;
+				setTimeout(() => {
+					child.stdout.destroy();
+					child.stderr.destroy();
+				}, 500).unref();
 			});
 
 			child.on("close", (code) => {

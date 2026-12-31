@@ -41,6 +41,7 @@ import {
 	type SshHostConfig,
 	type SshRunner,
 	shellQuotePosix,
+	spawnSshRunner,
 	validateSshHostInput,
 } from "../src/plugins/builtin/ssh/control-master.ts";
 import {
@@ -1102,5 +1103,46 @@ describe("HTTP routes, RPC handlers, and CLI commands", () => {
 		expect(edited).not.toHaveProperty("remoteUname");
 		expect(edited).not.toHaveProperty("latencyMs");
 		if (typeof stop === "function") await stop();
+	});
+});
+
+describe("ssh runner", () => {
+	test("a timeout ends the call when a child of ssh keeps the output open", async () => {
+		const start = Date.now();
+		const res = await spawnSshRunner.exec({
+			bin: "sh",
+			args: ["-c", "echo out; sleep 6 & exec sleep 6"],
+			timeoutMs: 200,
+		});
+		expect(res).toMatchObject({ timedOut: true, stdout: "out\n" });
+		expect(Date.now() - start).toBeLessThan(4000);
+	});
+
+	test("ssh accepts a control folder with a space", () => {
+		const args = buildSshArgs(
+			validateSshHostInput({ id: "box", target: "example.com" }),
+			undefined,
+			{ controlDir: "/tmp/a b", disablePty: true },
+		);
+		const r = spawnSync("ssh", ["-G", "-F", "/dev/null", ...args], {
+			encoding: "utf8",
+		});
+		expect(r.stderr).toBe("");
+		expect(r.stdout).toMatch(/^controlpath \/tmp\/a b\/[0-9a-f]+$/m);
+	});
+
+	test("ssh.exe is found on Windows", async () => {
+		const dir = makeTmpDir();
+		writeFileSync(join(dir, "ssh.exe"), "");
+		const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+		const path = process.env.PATH;
+		Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+		process.env.PATH = dir;
+		try {
+			expect(await spawnSshRunner.which!("ssh")).toBe(join(dir, "ssh.exe"));
+		} finally {
+			process.env.PATH = path;
+			Object.defineProperty(process, "platform", platform);
+		}
 	});
 });
