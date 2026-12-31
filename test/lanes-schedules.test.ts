@@ -284,6 +284,54 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 		};
 	}
 
+	test("a slow schedule does not delay other schedules or undo a pause", async () => {
+		const { schedules, started, add, release, forward } = slowSchedules();
+		add("slow", 600);
+		const quick = add("quick", 610);
+		const first = schedules.tick(forward(620_000));
+		await pause(5);
+		expect(started).toEqual(["slow", "quick"]);
+		const second = schedules.tick(forward(610_000));
+		await pause(5);
+		expect(started).toEqual(["slow", "quick", "quick"]);
+		schedules.pause(quick.id);
+		release();
+		await Promise.all([first, second]);
+		expect(schedules.get(quick.id)).toMatchObject({
+			status: "paused",
+			nextRunAt: null,
+		});
+	});
+
+	test("a schedule that is due during its own manual run is skipped once", async () => {
+		const { schedules, add, release, forward } = slowSchedules();
+		const slow = add("slow", 600);
+		const manual = schedules.trigger(slow.id);
+		const at = forward(601_000);
+		await schedules.tick(at);
+		await schedules.tick(forward(5000));
+		expect(schedules.runs(slow.id).map((r) => r.status)).toEqual(["skipped"]);
+		expect(schedules.get(slow.id)?.nextRunAt).toBe(at + 600_000);
+		release();
+		await manual;
+	});
+
+	test("the scheduler reclaims expired lane leases while a schedule still runs", async () => {
+		const rig = createServiceRig({ service: { schedulerIntervalMs: 20 } });
+		cleanups.push(rig.close);
+		const { service, store } = rig;
+		service.schedules.tick = () => new Promise(() => {});
+		service.lanes.create({
+			slug: "lease",
+			title: "Lease",
+			tasks: [{ id: "t1", title: "T1" }],
+		});
+		service.lanes.claim("lease", { id: "operator", name: "op" });
+		service.start();
+		store.run("UPDATE lane_tasks SET lease_until=1 WHERE id='t1'");
+		await until(() => store.getLaneTask("t1")?.status === "pending");
+	});
+
 	test.skipIf(process.platform === "win32")(
 		"a workflow timeout settles the run and ends a subprocess that holds the pipes",
 		async () => {

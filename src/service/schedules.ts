@@ -33,7 +33,6 @@ export class SchedulesService {
 	) => Promise<ScheduleExecutionResult>;
 	private readonly onEvent?: (ev: ServerEvents["schedule"]) => void;
 	private readonly inFlight = new Set<string>();
-	private ticking = false;
 
 	constructor(opts: SchedulesOptions) {
 		this.store = opts.store;
@@ -185,18 +184,11 @@ export class SchedulesService {
 	}
 
 	async tick(at = this.now()): Promise<ScheduleRunInfo[]> {
-		if (this.ticking) return [];
-		this.ticking = true;
-		try {
-			const due = this.store.listDueSchedules(at);
-			const runs: ScheduleRunInfo[] = [];
-			for (const s of due) {
-				runs.push(await this.runSchedule(s, at, true));
-			}
-			return runs;
-		} finally {
-			this.ticking = false;
-		}
+		// Start all of them before the first await, so that no run uses a row
+		// that changed while another run was in progress.
+		return await Promise.all(
+			this.store.listDueSchedules(at).map((s) => this.runSchedule(s, at, true)),
+		);
 	}
 
 	private async runSchedule(
@@ -205,6 +197,9 @@ export class SchedulesService {
 		advanceNext: boolean,
 	): Promise<ScheduleRunInfo> {
 		const runId = `sr_${randomUUID().slice(0, 10)}`;
+		if (advanceNext && s.status === "active") {
+			this.store.updateSchedule(s.id, { nextRunAt: computeNext(s, at) }, at);
+		}
 		if (this.inFlight.has(s.id)) {
 			return this.store.recordScheduleRun({
 				id: runId,
@@ -216,9 +211,6 @@ export class SchedulesService {
 			});
 		}
 		this.inFlight.add(s.id);
-		if (advanceNext && s.status === "active") {
-			this.store.updateSchedule(s.id, { nextRunAt: computeNext(s, at) }, at);
-		}
 		let status: ScheduleRunStatus = "ok";
 		let detail: string | null = null;
 		try {

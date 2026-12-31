@@ -2222,8 +2222,11 @@ export class PulsarService {
 			baseJobs.push([
 				"schedules:tick",
 				this.schedulerIntervalMs ?? 5000,
-				async () => {
-					await this.schedules.tick();
+				() => {
+					// Not awaited: a workflow can run for minutes.
+					this.schedules.tick().catch((e) => {
+						if (!this.stopped) daemonLog(`schedules failed: ${errMsg(e)}`);
+					});
 					this.lanes.reclaimExpired();
 				},
 			]);
