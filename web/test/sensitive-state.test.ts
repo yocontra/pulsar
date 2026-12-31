@@ -71,6 +71,19 @@ const cases: [string, State, Event, State | null][] = [
 		null,
 	],
 
+	[
+		"a read that is older than the view",
+		{ ...open, view: fresh },
+		{ type: "read", seq: 2, view: old },
+		null,
+	],
+	[
+		"a read of the same version",
+		open,
+		{ type: "read", seq: 2, view: old },
+		open,
+	],
+
 	["ended", list, { type: "ended", seq: 2 }, null],
 	["ended", listBusy, { type: "ended", seq: 2 }, null],
 	["ended", open, { type: "ended", seq: 2 }, list],

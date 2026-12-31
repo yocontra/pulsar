@@ -36,7 +36,11 @@ export function nextSensitive<V extends SensitiveView>(
 				? { kind: "list", seq, busy: false }
 				: { kind: "session", seq, busy: false, view: event.view };
 		case "read":
-			return state.kind === "session" && state.view.id === event.view.id
+			// The read can start during an action and end after it, with an older
+			// view: that would show a permission request that you answered.
+			return state.kind === "session" &&
+				state.view.id === event.view.id &&
+				event.view.version >= state.view.version
 				? { ...state, view: event.view }
 				: null;
 		case "ended":
