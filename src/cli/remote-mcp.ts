@@ -101,18 +101,22 @@ const CONNECT_FLAGS = {
 	json: BOOL,
 } as const;
 
-/** The flags win, then the defaults. */
+/** The flags win, then the values of an earlier `enable`, then the defaults. */
 export function bridgeTarget(
 	flags: { port?: number; publicUrl?: string },
-	_saved: { port?: number; publicUrl?: string } | undefined,
+	saved: { port?: number; publicUrl?: string } | undefined,
 	tailscaleName: string | null,
 ): { port: number; publicUrl?: string; ownProxy: boolean } {
+	const port = flags.port ?? saved?.port ?? DEFAULT_REMOTE_MCP_PORT;
+	const own = isTailscaleHost(saved?.publicUrl) ? undefined : saved?.publicUrl;
 	const publicUrl =
-		flags.publicUrl ?? (tailscaleName ? `https://${tailscaleName}` : undefined);
+		flags.publicUrl ??
+		own ??
+		(tailscaleName ? `https://${tailscaleName}` : saved?.publicUrl);
 	return {
-		port: flags.port ?? DEFAULT_REMOTE_MCP_PORT,
+		port,
 		...(publicUrl ? { publicUrl } : {}),
-		ownProxy: !isTailscaleHost(flags.publicUrl),
+		ownProxy: !isTailscaleHost(publicUrl),
 	};
 }
 

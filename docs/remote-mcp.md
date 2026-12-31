@@ -30,7 +30,7 @@ Supported targets (and aliases):
 - `gemini-agent` (`gemini`)
 - `cloud-mcp` (`mcp`, `cloud`)
 
-Useful flags on `enable`: `--port <n>`, `--public-url <https://...>`, `--no-funnel`, `--no-restart`, `--no-open`, `--no-wait`, `--json`.
+Useful flags on `enable`: `--port <n>`, `--public-url <https://...>`, `--no-funnel`, `--no-restart`, `--no-open`, `--no-wait`, `--json`. Without `--port` or `--public-url`, `enable` keeps the port and the non-Tailscale URL of an earlier `enable`.
 
 Useful flags on `connect`: `--name <name>`, `--tag <tag>`, `--webhook-url <url>`, `--webhook-secret <secret>`, `--allow-manage`, `--allow-inspect-files`, `--no-open`, `--json`.
 

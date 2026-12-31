@@ -4,9 +4,31 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bridgeTarget } from "../src/cli/remote-mcp.ts";
 import { DaemonLock } from "../src/daemon-lock.ts";
 import { socketPathFor } from "../src/paths.ts";
 import { childEnv, until, withTempDir } from "./helpers.ts";
+
+test("enable without flags keeps the saved port and public URL", () => {
+	const own = { port: 9000, publicUrl: "https://mcp.example.com" };
+	const ts = "studio.tail1.ts.net";
+	expect(bridgeTarget({}, own, ts)).toEqual({ ...own, ownProxy: true });
+	expect(bridgeTarget({ port: 9001 }, own, ts).port).toBe(9001);
+	// A Tailscale name can change, so the current one wins over a saved one.
+	expect(
+		bridgeTarget({}, { publicUrl: "https://old.tail1.ts.net" }, ts),
+	).toEqual({ port: 7338, publicUrl: `https://${ts}`, ownProxy: false });
+	expect(
+		bridgeTarget({}, { publicUrl: "https://old.tail1.ts.net" }, null).publicUrl,
+	).toBe("https://old.tail1.ts.net");
+	expect(bridgeTarget({ publicUrl: `https://${ts}` }, own, ts).ownProxy).toBe(
+		false,
+	);
+	expect(bridgeTarget({}, undefined, null)).toEqual({
+		port: 7338,
+		ownProxy: false,
+	});
+});
 
 async function freePort(): Promise<number> {
 	const s = createServer();
