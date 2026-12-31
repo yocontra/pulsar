@@ -916,6 +916,12 @@ export class LanesService {
 			if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id))
 				fail("bad_request", `Invalid task id "${id}".`);
 			if (knownIds.has(id)) fail("conflict", `Duplicate task id "${id}".`);
+			const other = this.store.getLaneTask(id);
+			if (other)
+				fail(
+					"conflict",
+					`Task id "${id}" is already used in lane:${other.laneSlug}. Choose another id.`,
+				);
 			knownIds.add(id);
 			return {
 				id,

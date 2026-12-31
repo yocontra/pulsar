@@ -271,6 +271,20 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(lanes.laneWaitState("half").terminal).toBe(true);
 	});
 
+	test("a task id that another lane uses is refused with the name of that lane", () => {
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const lanes = new LanesService({ store });
+		const tasks = [{ id: "wave0_types", title: "Types" }];
+		lanes.create({ slug: "one", title: "One", tasks });
+		expect(() => lanes.create({ slug: "two", title: "Two", tasks })).toThrow(
+			/wave0_types.*lane:one/,
+		);
+		lanes.create({ slug: "two", title: "Two" });
+		expect(() => lanes.addTasks("two", tasks)).toThrow(/wave0_types.*lane:one/);
+		expect(() => lanes.addTasks("one", tasks)).toThrow(/Duplicate task id/);
+	});
+
 	test("labels and from trust filter on claim", () => {
 		const store = new Store(":memory:");
 		cleanups.push(() => store.close());
