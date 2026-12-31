@@ -131,8 +131,16 @@ const PTY_BRIDGE_PY = [
 	"    except ChildProcessError: break",
 	"try: os.close(master)",
 	"except OSError: pass",
-	"try: os.waitpid(pid, os.WNOHANG)",
-	"except ChildProcessError: pass",
+	// The terminal can end just before the shell can be reaped. The wait has a
+	// limit, because a shell can also close its terminal and stay alive.
+	"deadline = time.monotonic() + 0.5",
+	"while time.monotonic() < deadline:",
+	"    try: wpid, st = os.waitpid(pid, os.WNOHANG)",
+	"    except ChildProcessError: break",
+	"    if wpid == pid:",
+	"        code = os.waitstatus_to_exitcode(st)",
+	"        break",
+	"    time.sleep(0.01)",
 	"sys.exit(max(0, min(255, code)) if code >= 0 else 128 + (-code))",
 ].join("\n");
 

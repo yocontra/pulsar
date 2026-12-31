@@ -89,3 +89,22 @@ test.skipIf(!python)(
 			},
 		),
 );
+
+test.skipIf(!python)(
+	"the exit code is kept when the terminal ends before the shell can be reaped",
+	async () => {
+		const codes: Array<number | null> = [];
+		const one = () =>
+			withPty("#!/bin/sh\nexec /bin/sh\n", async (pty, seen) => {
+				await until(() => seen.out.length > 0, 10_000);
+				await new Promise((r) => setTimeout(r, 60));
+				pty.write("exit 7\r");
+				await until(() => seen.exits.length > 0, 10_000);
+				codes.push(...seen.exits);
+			});
+		for (let i = 0; i < 10; i++)
+			await Promise.all(Array.from({ length: 6 }, one));
+		expect(codes.filter((c) => c !== 7)).toEqual([]);
+	},
+	30_000,
+);
