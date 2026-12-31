@@ -48,6 +48,12 @@ export async function setup(web) {
 				render();
 			};
 
+			const fail = (what, err) =>
+				setStatus(
+					`${what}: ${err instanceof Error ? err.message : String(err)}`,
+					"error",
+				);
+
 			const loadHosts = async () => {
 				try {
 					const data = await web.api.json(`${API_BASE}/hosts`);
@@ -56,10 +62,7 @@ export async function setup(web) {
 					render();
 				} catch (err) {
 					if (disposed) return;
-					setStatus(
-						`Failed to load SSH hosts: ${err instanceof Error ? err.message : String(err)}`,
-						"error",
-					);
+					fail("Failed to load SSH hosts", err);
 				}
 			};
 
@@ -74,10 +77,7 @@ export async function setup(web) {
 					setStatus(`Added host "${payload.id}".`, "ok");
 					await loadHosts();
 				} catch (err) {
-					setStatus(
-						`Add failed: ${err instanceof Error ? err.message : String(err)}`,
-						"error",
-					);
+					fail("Add failed", err);
 				}
 			};
 
@@ -90,10 +90,7 @@ export async function setup(web) {
 					setStatus(`Removed host "${id}".`, "ok");
 					await loadHosts();
 				} catch (err) {
-					setStatus(
-						`Remove failed: ${err instanceof Error ? err.message : String(err)}`,
-						"error",
-					);
+					fail("Remove failed", err);
 				}
 			};
 
@@ -121,10 +118,7 @@ export async function setup(web) {
 					await loadHosts();
 				} catch (err) {
 					if (disposed) return;
-					setStatus(
-						`Test failed: ${err instanceof Error ? err.message : String(err)}`,
-						"error",
-					);
+					fail("Test failed", err);
 				}
 			};
 
