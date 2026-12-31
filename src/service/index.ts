@@ -1742,8 +1742,21 @@ export class PulsarService {
 
 	async execRepoScript(cwd: string, scriptId: string) {
 		if (!scriptId) fail("bad_request", "scriptId is required.");
-		const hit = this.guardrails.evaluate(scriptId);
-		if (hit?.action === "deny")
+		const script = (await detectRepoScripts(cwd)).find(
+			(s) => s.id === scriptId,
+		);
+		const invocation = script
+			? [
+					script.source === "package.json"
+						? `${script.runner} run ${script.name}`
+						: `${script.runner} ${script.name}`,
+					script.command,
+				]
+			: [];
+		const hit = [scriptId, ...invocation]
+			.map((command) => this.guardrails.evaluate(command))
+			.find((h) => h?.action === "deny");
+		if (hit)
 			fail(
 				"forbidden",
 				hit.reason

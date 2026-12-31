@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { secretsDir } from "../src/paths.ts";
 import { respondHitlFromApp } from "../src/service/rpc/manage.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
@@ -96,6 +97,36 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 		rig.service.stop();
 		expect(await pendingP).toBeNull();
 	});
+
+	test("a deny rule for a command blocks the repo script that runs it", () =>
+		withTempDir("pulsar-scripts-", async (dir) => {
+			writeFileSync(
+				join(dir, "package.json"),
+				JSON.stringify({
+					packageManager: "npm@10.0.0",
+					scripts: { deploy: "echo deployed", wipe: "rm -rf dist", ok: "true" },
+				}),
+			);
+			writeFileSync(join(dir, "Makefile"), "clean:\n\t@true\n");
+			const rig = createServiceRig();
+			cleanups.push(rig.close);
+			for (const pattern of ["npm run deploy", "rm -rf", "make clean"])
+				rig.service.guardrails.add({
+					pattern,
+					match: "prefix",
+					action: "deny",
+				});
+			for (const id of ["pkg:deploy", "pkg:wipe", "make:clean"])
+				await expect(rig.service.execRepoScript(dir, id)).rejects.toThrow(
+					/Blocked by Pulsar guardrail/,
+				);
+			await expect(
+				rig.service.execRepoScript(dir, "pkg:missing"),
+			).rejects.toThrow(/was not found/);
+			expect((await rig.service.execRepoScript(dir, "pkg:ok")).exitCode).toBe(
+				0,
+			);
+		}));
 
 	test("an answer for an agent that is gone is refused and the request stays open", async () => {
 		const rig = createServiceRig();
