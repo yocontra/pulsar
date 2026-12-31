@@ -208,6 +208,28 @@ test("legacy ACP model launch and /model round trip", () =>
 		}
 	}));
 
+test(
+	"the bridge reports an ACP agent that stops by itself",
+	() =>
+		withDaemon(async ({ daemon, home }) => {
+			installBin(home, "agy");
+			const bridge = spawnAcp(home, "antigravity", { capture: true });
+			const current = () =>
+				daemon.service.registry.find("antigravity:fixture%2Facp");
+			try {
+				await until(() => bridge.output().includes("ACP session"));
+				await until(() => current()?.status === "idle");
+				process.kill(current()!.pid!, "SIGKILL");
+				expect(await bridge.exit).toBe(1);
+				expect(bridge.output()).toMatch(/ACP agent exited \((SIGKILL|1)\)/);
+			} finally {
+				bridge.child.kill("SIGTERM");
+				await bridge.exit;
+			}
+		}),
+	15_000,
+);
+
 test("managed ACP lifecycle, controls, media, permissions, subagents, steering, load & archive", async () => {
 	let answerable = false;
 	const env = await startDaemon({
@@ -867,6 +889,52 @@ test(
 						e.text.includes("Urgent reply complete"),
 					),
 				]).toEqual(["queued", true]);
+			} finally {
+				gate.stop(true);
+				b.child.kill("SIGTERM");
+				await b.exit;
+				op.close();
+			}
+		}),
+	15_000,
+);
+
+test(
+	"Stop reaches an urgent Antigravity prompt that outlives the first prompt",
+	() =>
+		withDaemon(async ({ daemon, home }) => {
+			const op = await operator();
+			installBin(home, "agy");
+			const gate = Bun.serve({
+				hostname: "127.0.0.1",
+				port: 0,
+				fetch: () => new Promise<Response>(() => {}),
+			});
+			const b = spawnAcp(home, "antigravity", {
+				mode: "antigravity-overlap",
+				env: { ACP_FIXTURE_STEER_GATE: gate.url.href },
+			});
+			const id = "antigravity:fixture%2Facp";
+			const cur = () => daemon.service.registry.get(id);
+			const shows = (text: string) =>
+				until(async () =>
+					(await daemon.service.transcripts.page(id)).events.some((e) =>
+						e.text.includes(text),
+					),
+				);
+			const send = (body: string, priority = "normal") =>
+				op.call("send", { to: `agent:${id}`, body, priority });
+			try {
+				await until(() => cur()?.status === "idle");
+				await send("fixture-initial");
+				await shows("Original model request active");
+				await send("fixture-urgent", "urgent");
+				await shows("Original response settled");
+				expect(cur()?.status).toBe("busy");
+				expect(await op.call("stop", { agent: `agent:${id}` })).toMatchObject({
+					result: "interrupted",
+				});
+				await until(() => cur()?.status === "idle");
 			} finally {
 				gate.stop(true);
 				b.child.kill("SIGTERM");

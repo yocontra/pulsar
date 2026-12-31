@@ -192,6 +192,40 @@ describe("codex & claude interrupts", () => {
 				next === "thread-1" ? "interrupted" : "pending",
 			);
 		}
+		record(910002, {
+			status: "waiting",
+			waitingFor: "permission prompt",
+			tmux: "work:@3.%17",
+		});
+		writeFileSync(
+			join(config, "next.json"),
+			JSON.stringify({
+				pid: 910002,
+				sessionId: "thread-1",
+				status: "idle",
+				tmux: "work:@3.%17",
+			}),
+		);
+		expect((await claude.interrupt!(a)).result).toBe("interrupted");
+		record(910002, {
+			status: "waiting",
+			waitingFor: "dialog open",
+			tmux: "work:@3.%17",
+		});
+		expect((await claude.interrupt!(a)).result).toBe("not-running");
+		// The turn stopped, but its background shell still runs.
+		record(910002, { status: "busy", tmux: "work:@3.%17" });
+		writeFileSync(
+			join(config, "next.json"),
+			JSON.stringify({
+				pid: 910002,
+				sessionId: "thread-1",
+				status: "shell",
+				tmux: "work:@3.%17",
+			}),
+		);
+		expect((await claude.interrupt!(a)).result).toBe("interrupted");
+		expect((await claude.interrupt!(a)).result).toBe("not-running");
 		expect(
 			(
 				await claude.interrupt!(

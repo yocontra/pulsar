@@ -75,15 +75,16 @@ function rows(
 				const killed = columns.has("killed") ? "s.killed" : "0 AS killed";
 				return db
 					.prepare(`
-			WITH RECURSIVE children(id, depth) AS (
-				SELECT conversation_id, 1
+			WITH RECURSIVE children(id, depth, modified) AS (
+				SELECT conversation_id, 1, last_modified_time
 				FROM conversation_summaries
 				WHERE parent_conversation_id = ?1 AND conversation_id <> ?1
 				UNION ALL
-				SELECT summaries.conversation_id, children.depth + 1
+				SELECT summaries.conversation_id, children.depth + 1, summaries.last_modified_time
 				FROM conversation_summaries AS summaries
 				JOIN children ON summaries.parent_conversation_id = children.id
 				WHERE children.depth < ${MAX_DEPTH} AND summaries.conversation_id <> ?1
+				ORDER BY 3 DESC
 				LIMIT ${MAX_CHILDREN}
 			)
 			SELECT
@@ -140,21 +141,34 @@ export function antigravityChildOf(
 		!ANTIGRAVITY_SESSION_ID.test(child)
 	)
 		return false;
-	const active = new Set([root]);
-	for (const row of rows(directory, root)) {
-		const id = row.conversation_id;
-		if (
-			typeof id !== "string" ||
-			!ANTIGRAVITY_SESSION_ID.test(id) ||
-			typeof row.parent_conversation_id !== "string" ||
-			!active.has(row.parent_conversation_id) ||
-			state(row) === "done"
-		)
-			continue;
-		if (id === child) return true;
-		active.add(id);
+	// Walk up from the child. The child list has a limit, this check has none.
+	try {
+		return withReadOnlyDb(
+			join(dirname(directory), "conversation_summaries.db"),
+			(db) => {
+				const find = db.prepare(
+					"SELECT * FROM conversation_summaries WHERE conversation_id = ?",
+				);
+				let id = child;
+				for (let depth = 0; depth < MAX_DEPTH; depth++) {
+					const row = find.get(id);
+					const parent = row?.parent_conversation_id;
+					if (
+						!row ||
+						typeof parent !== "string" ||
+						!ANTIGRAVITY_SESSION_ID.test(parent) ||
+						state(row) === "done"
+					)
+						return false;
+					if (parent === root) return true;
+					id = parent;
+				}
+				return false;
+			},
+		);
+	} catch {
+		return false;
 	}
-	return false;
 }
 
 export async function waitForAntigravityChild(

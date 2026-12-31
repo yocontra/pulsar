@@ -1,7 +1,7 @@
 import { open, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Agent } from "../types.ts";
+import { codexHome } from "./codex-rpc.ts";
 import type { HarnessName } from "./types.ts";
 
 const MAX_NAMES = 5000;
@@ -93,10 +93,7 @@ export class CodexNameIndex {
 }
 
 const index = new CodexNameIndex(() =>
-	join(
-		process.env.CODEX_HOME ?? join(homedir(), ".codex"),
-		"session_index.jsonl",
-	),
+	join(codexHome(), "session_index.jsonl"),
 );
 
 export async function searchCodexNames(terms: string[]) {

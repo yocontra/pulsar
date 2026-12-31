@@ -6,6 +6,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 import type { DaemonClient } from "../client.ts";
 import type { UploadedImage } from "../upload-images.ts";
+import type { AcpTurnStop } from "./acp-children.ts";
 import { diracTaskJournal, diracWhisperReceipt } from "./acp-dirac-steering.ts";
 import type { PiAcpSteering } from "./acp-pi-steering.ts";
 import { QwenSteeringInput } from "./acp-qwen-steering.ts";
@@ -31,6 +32,9 @@ export interface AcpSteerTurn {
 	prompt?: AcpSteerPrompt;
 	promptRecorded?: true;
 	providerPromptInFlight?: boolean;
+	/** The first prompt ended, but the prompt that steered it still runs. */
+	steeredPromptInFlight?: boolean;
+	stop?: AcpTurnStop;
 	gooseRunId?: string;
 	cancelled: boolean;
 	block?: {
@@ -449,7 +453,16 @@ export async function steerPi(
 			const result = await piHost.steer(
 				prompt.providerText ?? prompt.text,
 				(outcome) => {
-					finish(outcome === "injected" ? "later" : "uncertain");
+					if (outcome !== "idle")
+						finish(outcome === "injected" ? "later" : "uncertain");
+					else if (host.stopping) {
+						failStopping();
+						host.received.delete(messageId);
+					} else {
+						// Pi refused it before submission, so it is still ours to send.
+						prompt.urgent = undefined;
+						host.queue.unshift(prompt);
+					}
 					host.drainQueue();
 				},
 			);
@@ -606,6 +619,7 @@ export async function steerAntigravity(
 				submitted = true;
 				host.recordPrompt(prompt);
 				const result = await response;
+				if (turn.steeredPromptInFlight) turn.stop?.ended(result.stopReason);
 				if (!result.stopReason || result.stopReason === "cancelled")
 					throw new Error("ACP did not confirm completion");
 				host.receipt(messageId, true, undefined, true);

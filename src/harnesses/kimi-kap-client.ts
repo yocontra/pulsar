@@ -34,7 +34,8 @@ function stop() {
 	deadline = setTimeout(() => server.kill("SIGKILL"), 1500);
 }
 process.stdin.on("end", stop).on("error", stop).resume();
-for (const signal of ["SIGTERM","SIGINT","SIGHUP"]) process.once(signal,stop);
+// A second signal must not end this process before it can stop the server.
+for (const signal of ["SIGTERM","SIGINT","SIGHUP"]) process.on(signal,stop);
 server.once("spawn", () => process.stderr.write(String(server.pid) + "\n"));
 server.once("error", () => { process.exitCode = 1; });
 server.once("close", (code) => {

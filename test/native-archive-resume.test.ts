@@ -184,3 +184,60 @@ test("Codex writer changes preserve only the inherited prefix and never register
 			expect(tailer.read(id, `base:${end + 1}`)).rejects.toThrow();
 		}),
 	));
+
+test("Codex shows older messages when a thread continues on a later day", () =>
+	withTempDir("pulsar-writer-", async (root) =>
+		withEnv({ CODEX_HOME: root }, async () => {
+			const started = new Date(2026, 11, 11, 23, 50);
+			const time = started.getTime().toString(16).padStart(12, "0");
+			const thread = `${time.slice(0, 8)}-${time.slice(8)}-7000-8000-000000000001`;
+			const row = (text: string) => ({
+				type: "response_item",
+				payload: {
+					type: "message",
+					role: "user",
+					content: [{ type: "input_text", text }],
+				},
+			});
+			const before = row("before");
+			const end = Buffer.byteLength(JSON.stringify(before)) + 1;
+			const day = (n: string) => join(root, "sessions/2026/12", n);
+			write(join(day("11"), `rollout-01-${thread}.jsonl`), before);
+			const live = join(day("14"), `rollout-02-${thread}_${other}.jsonl`);
+			write(
+				live,
+				{
+					type: "session_meta",
+					payload: {
+						id: thread,
+						history_base: { thread_id: thread, end_byte_offset: end },
+					},
+				},
+				row("current"),
+			);
+			const db = new DatabaseSync(join(root, "state_5.sqlite"));
+			db.exec(
+				"CREATE TABLE threads(id TEXT, rollout_path TEXT, archived INTEGER)",
+			);
+			db.prepare("INSERT INTO threads VALUES(?,?,0)").run(thread, live);
+			db.close();
+			const transcript = driverFor("codex")!.transcript!;
+			const source = await transcript.locate({
+				harness: "codex",
+				sessionId: thread,
+				cwd: root,
+				pid: null,
+			});
+			expect(source).toMatchObject({ path: live });
+			const { TranscriptTailer } = await import("../src/transcripts/tailer.ts");
+			const tailer = new TranscriptTailer({
+				resolve: () => ({ source: source!, parse: transcript.parse! }),
+			});
+			const page = await tailer.read(thread);
+			expect(page?.events.map((x) => x.text)).toEqual(["current"]);
+			expect(page?.cursor).toBeTruthy();
+			expect(
+				(await tailer.read(thread, page!.cursor))?.events.map((x) => x.text),
+			).toEqual(["before"]);
+		}),
+	));

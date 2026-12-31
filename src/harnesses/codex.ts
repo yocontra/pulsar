@@ -208,6 +208,29 @@ const codexWatch = () => {
 	return watch;
 };
 
+async function originalRollouts(dir: string, id: string) {
+	const names = await readdir(dir).catch(() => []);
+	return names
+		.filter((name) => name.endsWith(`-${id}.jsonl`))
+		.map((name) => join(dir, name));
+}
+
+/** The day folders where a thread can have started. Its UUIDv7 has the time, and
+ * the folder uses a local date, so the days next to it are possible too. */
+function startDays(id: string): string[] {
+	if (id[14] !== "7") return [];
+	const at = Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
+	return [-1, 0, 1].map((shift) => {
+		const day = new Date(at);
+		day.setDate(day.getDate() + shift);
+		return join(
+			String(day.getFullYear()),
+			String(day.getMonth() + 1).padStart(2, "0"),
+			String(day.getDate()).padStart(2, "0"),
+		);
+	});
+}
+
 // A continuation inherits only the prefix before the fork point, never
 // subsequent writes from the original writer or another thread.
 async function historyBase(path: string, id: string) {
@@ -224,12 +247,18 @@ async function historyBase(path: string, id: string) {
 			end <= 0
 		)
 			return null;
-		const dir = dirname(path);
-		const files = (await readdir(dir)).filter((f) =>
-			f.endsWith(`-${id}.jsonl`),
-		);
+		const here = dirname(path);
+		let files = await originalRollouts(here, id);
+		if (!files.length)
+			files = (
+				await Promise.all(
+					startDays(id).map((day) =>
+						originalRollouts(join(here, "../../..", day), id),
+					),
+				)
+			).flat();
 		if (files.length !== 1) return null;
-		const file = join(dir, files[0]!);
+		const file = files[0]!;
 		if (((await statAsync(file))?.size ?? 0) < end) return null;
 		return { path: file, end };
 	} catch {

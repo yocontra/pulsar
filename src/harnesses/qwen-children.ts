@@ -187,9 +187,10 @@ async function qwenSavedChildren(
 			next = parentActor;
 		}
 		if (next === null && selected) result.push(selected);
-		if (result.length >= MAX_CHILDREN) break;
 	}
-	return result;
+	return result
+		.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+		.slice(0, MAX_CHILDREN);
 }
 
 export function qwenChildEvents(

@@ -62,6 +62,13 @@ test("Claude refuses a different conversation on the same PID, including a cache
 		await setSession("original", "busy");
 		await claude.push!.deliver(agent, "queued prompt", "normal", "tester");
 		expect(received.join("")).toContain('"priority":"later"');
+		await setSession("original", "shell");
+		expect(await claude.scan!.sessions()).toMatchObject([
+			{ sessionId: "original", status: "idle" },
+		]);
+		await claude.push!.deliver(agent, "after shell", "normal", "tester");
+		expect(received.at(-1)).toContain("after shell");
+		expect(received.at(-1)).toContain('"priority":"next"');
 		await setSession("replacement");
 		expect(
 			await claude.push!.deliver(agent, "wrong turn", "urgent", "tester"),
@@ -73,7 +80,7 @@ test("Claude refuses a different conversation on the same PID, including a cache
 		expect(
 			await claude.push!.deliver(agent, "cached fallback", "normal", "tester"),
 		).toMatchObject({ ok: false });
-		expect(received).toHaveLength(2);
+		expect(received).toHaveLength(3);
 	} finally {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 		restoreEnv("CLAUDE_CONFIG_DIR", previous);

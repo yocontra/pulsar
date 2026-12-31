@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFile, writeFile } from "node:fs/promises";
+import { appendFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	antigravitySettingsFromLog,
@@ -222,5 +222,27 @@ test("native log parsing tracks mode, model, effort, skip-permissions & large fi
 		);
 		await appendFile(f1, select("second"));
 		expect(await readAntigravitySettings(f1, "first", 42)).toBeNull();
+
+		// A new subagent makes Pulsar read a long log again from its start.
+		const f2 = join(dir, "long.log");
+		const filler = "ignored log line\n".repeat(560_000);
+		await writeFile(
+			f2,
+			`${start(42)}${setAdmin("auto")}${select("first")}${filler}${setAdmin("plan")}${filler}`,
+		);
+		for (const childIds of [new Set<string>(), new Set(["child"])])
+			expect(
+				(await readAntigravitySettings(f2, "first", 42, { childIds }))?.mode,
+			).toBe("plan");
+
+		// A range that is too long to read leaves the mode unknown, not old.
+		const f3 = join(dir, "huge.log");
+		await writeFile(f3, `${start(42)}${setAdmin("auto")}${select("first")}`);
+		await truncate(f3, 70 * 1024 * 1024);
+		await appendFile(f3, `\n${"ignored log line\n".repeat(10)}`);
+		expect(await readAntigravitySettings(f3, "first", 42)).toMatchObject({
+			mode: null,
+			model: null,
+		});
 	});
 });

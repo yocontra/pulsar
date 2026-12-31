@@ -86,7 +86,10 @@ const LISTS: Record<string, unknown[]> = {
 		},
 	],
 };
-const ACTIVE = { ses_busy: { type: "running" }, ses_kid: { type: "running" } };
+const ACTIVE: Record<string, { type: string }> = {
+	ses_busy: { type: "running" },
+	ses_kid: { type: "running" },
+};
 
 function answer(path: string, prompt?: { id: string }): unknown {
 	const u = new URL(path, "http://x");
@@ -212,6 +215,23 @@ describe("OpenCode scan, push & binary selection", () => {
 			},
 		});
 		expect([httpHits > 0, existsSync(cliLog)]).toEqual([true, false]);
+
+		// OpenCode can fail to describe a session that it lists as active.
+		const { ses_busy, ses_kid } = SESSIONS;
+		try {
+			delete SESSIONS.ses_busy;
+			delete SESSIONS.ses_kid;
+			ACTIVE.ses_gone = { type: "running" };
+			const partial = byId(await scanOpencode());
+			expect(Object.keys(partial).sort()).toEqual(["ses_busy", "ses_new"]);
+			expect(partial.ses_busy).toMatchObject({
+				status: "busy",
+				cwd: "/work/busy",
+			});
+		} finally {
+			Object.assign(SESSIONS, { ses_busy, ses_kid });
+			delete ACTIVE.ses_gone;
+		}
 
 		const tabDir = join(stateDir, "opencode/latest/tui");
 		mkdirSync(tabDir, { recursive: true });
