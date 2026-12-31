@@ -546,4 +546,35 @@ describe("artifact stores just after a daemon start", () => {
 		const titles = (await new DocStore(storage).list()).map((d) => d.title);
 		expect(titles.sort()).toEqual(["new", "old"]);
 	});
+
+	test("a widget version that is too large to save does not block other widgets", async () => {
+		const files = new Map<string, unknown>();
+		const store = new WidgetStore({
+			readJson: async (key: string, fallback: unknown) =>
+				files.get(key) ?? fallback,
+			writeJson: async (key: string, value: unknown) => {
+				if (JSON.stringify(value).length > 2000) throw new Error("too large");
+				files.set(key, structuredClone(value));
+			},
+		} as unknown as PluginContext["storage"]);
+		const html = "<p>1</p>";
+		const big = (await store.publish({ title: "Big", html })).widget.id;
+		const small = (await store.publish({ title: "Small", html })).widget.id;
+		const huge = "x".repeat(3000);
+		await expect(
+			store.publish({ title: "New name", html: huge, widgetId: big }),
+		).rejects.toThrow("too large");
+		await expect(store.publish({ title: "Third", html: huge })).rejects.toThrow(
+			"too large",
+		);
+		await expect(store.updateState(big, { huge })).rejects.toThrow("too large");
+		expect(await store.get(big)).toMatchObject({
+			title: "Big",
+			latestVersion: 1,
+			state: {},
+		});
+		expect(await store.list()).toHaveLength(2);
+		await store.updateState(small, { count: 1 });
+		expect((await store.get(small))?.state).toEqual({ count: 1 });
+	});
 });
