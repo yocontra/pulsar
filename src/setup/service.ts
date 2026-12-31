@@ -506,6 +506,18 @@ async function stopDaemonHere(env: ServiceEnv) {
 	}
 }
 
+async function outcome(
+	env: ServiceEnv,
+	cmd: string,
+	args: string[],
+): Promise<{ ok: boolean; why: string }> {
+	const r = await env.run(cmd, args);
+	return {
+		ok: r.ok,
+		why: r.ok ? "" : firstLine(r.stderr || r.stdout).slice(0, 200) || "failed",
+	};
+}
+
 export async function startService(
 	env: ServiceEnv,
 ): Promise<{ ok: boolean; why: string }> {
@@ -517,11 +529,7 @@ export async function startService(
 			: rec.kind === "schtasks"
 				? ["schtasks", ["/Run", "/TN", WINDOWS_TASK]]
 				: ["systemctl", ["--user", "start", SYSTEMD_UNIT]];
-	const r = await env.run(cmd, args);
-	return {
-		ok: r.ok,
-		why: r.ok ? "" : firstLine(r.stderr || r.stdout).slice(0, 200) || "failed",
-	};
+	return outcome(env, cmd, args);
 }
 
 export async function restartService(
@@ -532,23 +540,13 @@ export async function restartService(
 	if (rec.kind === "schtasks") {
 		await env.run("schtasks", ["/End", "/TN", WINDOWS_TASK]);
 		await stopDaemonHere(env);
-		const r = await env.run("schtasks", ["/Run", "/TN", WINDOWS_TASK]);
-		return {
-			ok: r.ok,
-			why: r.ok
-				? ""
-				: firstLine(r.stderr || r.stdout).slice(0, 200) || "failed",
-		};
+		return outcome(env, "schtasks", ["/Run", "/TN", WINDOWS_TASK]);
 	}
 	const [cmd, args]: [string, string[]] =
 		rec.kind === "launchd"
 			? ["launchctl", ["kickstart", "-k", launchdTarget(env)]]
 			: ["systemctl", ["--user", "restart", SYSTEMD_UNIT]];
-	const r = await env.run(cmd, args);
-	return {
-		ok: r.ok,
-		why: r.ok ? "" : firstLine(r.stderr || r.stdout).slice(0, 200) || "failed",
-	};
+	return outcome(env, cmd, args);
 }
 
 export async function removeService(env: ServiceEnv): Promise<string | null> {
