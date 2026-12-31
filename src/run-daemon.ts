@@ -22,6 +22,8 @@ const GC_EVERY_MS = 5 * 60_000;
 
 const log = daemonLog;
 
+const STOP_WAITS_FOR_START_MS = 5_000;
+
 async function exit(code: number): Promise<never> {
 	await flushLog();
 	process.exit(code);
@@ -55,29 +57,37 @@ export async function runDaemon(opts: { service?: boolean } = {}) {
 		);
 	if (!locked) await exit(0);
 	const daemon = new Daemon({ serviceMode: service, lock });
-	let started = await daemon.start();
+	let starting: Promise<unknown> = Promise.resolve();
+	const start = () => {
+		const run = daemon.start();
+		starting = run.catch(() => {});
+		return run;
+	};
+	const stop = async (why: string, code = 0) => {
+		log(`daemon stopping: ${why}`);
+		await Promise.race([
+			starting,
+			new Promise((r) => setTimeout(r, STOP_WAITS_FOR_START_MS).unref()),
+		]);
+		await daemon.stop();
+		await leave(code);
+	};
+	// Before the start: the socket answers before the start returns, and an
+	// unhandled signal then ends the daemon without its cleanup.
+	process.on("SIGTERM", () => void stop("SIGTERM"));
+	process.on("SIGINT", () => void stop("SIGINT"));
+	process.on("SIGHUP", () => void stop("SIGHUP", service ? 1 : 0));
+	let started = await start();
 	if (!started && service)
-		started = await serviceTakeOver(
-			() => daemon.start(),
-			async () => null,
-			leave,
-		);
+		started = await serviceTakeOver(start, async () => null, leave);
 	if (!started) await exit(0);
 	log(
 		`daemon ${VERSION} started (pid ${process.pid}${service ? ", service mode" : ""})`,
 	);
-	const stop = async (why: string, code = 0) => {
-		log(`daemon stopping: ${why}`);
-		await daemon.stop();
-		await leave(code);
-	};
 	daemon.onOrphan = () => {
 		log("daemon exiting: another daemon owns the socket");
 		void leave(service ? 1 : 0);
 	};
-	process.on("SIGTERM", () => void stop("SIGTERM"));
-	process.on("SIGINT", () => void stop("SIGINT"));
-	process.on("SIGHUP", () => void stop("SIGHUP", service ? 1 : 0));
 	process.on("uncaughtException", (e) => {
 		log(`uncaught: ${e.stack ?? e.message}`);
 		void daemon.stop().finally(() => leave(1));

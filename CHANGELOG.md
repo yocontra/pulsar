@@ -11,6 +11,7 @@
 - OMP, pi, and Antigravity sessions that wait at the prompt while background work runs now receive **Next turn** messages. Pulsar treated the background work as an active turn and held the messages until the work ended.
 - **Send now** wakes an Antigravity session through its relay when only background work runs. Before, it waited for a hook that runs only during a turn.
 - **Send now** uses the Antigravity relay if no hook takes the message in 10 seconds during a turn.
+- The daemon now stops cleanly if it receives a stop signal immediately after it starts.
 - The queue shows **Sending now** in place of the button after you select **Send now**. A repeated request does not send the message again or make it wait longer.
 - **Send now** is not available, and the app gives the reason, when no turn is active and Pulsar has no route to wake the Antigravity session.
 
