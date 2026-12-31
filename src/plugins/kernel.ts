@@ -94,7 +94,6 @@ interface ManagedPlugin {
 	};
 	state: PluginState;
 	disposers: Array<() => void | Promise<void>>;
-	entryPath: string | null;
 }
 
 export interface PluginKernelHost {
@@ -287,22 +286,9 @@ export class PluginKernel {
 		return this.addObserver("core" as PluginId, point, fn);
 	}
 
-	getService<T>(token: ServiceToken<T>): T | undefined {
-		return this.services.get(token.id)?.impl as T | undefined;
-	}
-
 	/** Core/host registration of an internal singleton service. */
 	registerHostService<T>(token: ServiceToken<T>, impl: T): () => void {
 		return this.addService("core" as PluginId, token, impl);
-	}
-
-	/** Core/host observation of a singleton service. */
-	useService<T>(
-		token: ServiceToken<T>,
-		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
-		fn: (impl: T) => void | (() => void),
-	): () => void {
-		return this.addServiceConsumer("core" as PluginId, token, fn);
 	}
 
 	getPluginMeta(
@@ -468,7 +454,7 @@ export class PluginKernel {
 			legacyRemoteMode: this.opts.legacyRemoteMode,
 		});
 		// Include inline plugins passed directly to KernelOptions.
-		for (const [rawId, p] of this.inlineById) {
+		for (const rawId of this.inlineById.keys()) {
 			const pid = parsePluginId(rawId);
 			if (!pid) continue;
 			if (!this.plan.plugins.some((x) => x.id === pid)) {
@@ -480,7 +466,6 @@ export class PluginKernel {
 					config: { ...(entry?.config ?? {}) },
 				});
 			}
-			void p;
 		}
 		// Keep records for known plugins; drop uninstalled entries cleanly.
 		const plannedIds = new Set(this.plan.plugins.map((p) => p.id));
@@ -505,7 +490,6 @@ export class PluginKernel {
 				meta: { name: planned.id },
 				state: { state: "disabled" },
 				disposers: [],
-				entryPath: null,
 			};
 			this.managed.set(planned.id, rec);
 		}
@@ -532,35 +516,28 @@ export class PluginKernel {
 		// Pre-load modules so we can respect `requires` ordering.
 		const loaded = new Map<
 			PluginId,
-			{ planned: PlannedPlugin; plugin: PulsarPlugin; entryPath: string | null }
+			{ planned: PlannedPlugin; plugin: PulsarPlugin }
 		>();
 		for (const planned of enabled) {
 			const rec = this.ensureManagedRecord(planned);
 			if (!this.move(rec, { type: "load" })) continue;
 			try {
 				const inline = this.inlineById.get(planned.id);
-				const res = inline
-					? { plugin: inline, entryPath: null }
-					: await loadPluginModule(planned, {
+				const plugin =
+					inline ??
+					(
+						await loadPluginModule(planned, {
 							bustCache,
 							builtinLoader: this.opts.builtinLoader,
-						});
+						})
+					).plugin;
 				rec.meta = {
-					name: res.plugin.name ?? res.plugin.id,
-					...(res.plugin.version ? { version: res.plugin.version } : {}),
-					...(res.plugin.description
-						? { description: res.plugin.description }
-						: {}),
-					...(res.plugin.requires?.length
-						? { requires: res.plugin.requires }
-						: {}),
+					name: plugin.name ?? plugin.id,
+					...(plugin.version ? { version: plugin.version } : {}),
+					...(plugin.description ? { description: plugin.description } : {}),
+					...(plugin.requires?.length ? { requires: plugin.requires } : {}),
 				};
-				rec.entryPath = res.entryPath;
-				loaded.set(planned.id, {
-					planned,
-					plugin: res.plugin,
-					entryPath: res.entryPath,
-				});
+				loaded.set(planned.id, { planned, plugin });
 			} catch (err) {
 				const msg = err instanceof Error ? err.message : String(err);
 				this.move(rec, { type: "failed", error: msg, at: Date.now() });
@@ -1072,11 +1049,6 @@ export class PluginKernel {
 					),
 			},
 		};
-	}
-
-	/** Exposed for CLI manifest discovery tests. */
-	getEntryPath(id: string): string | null {
-		return this.managed.get(id as PluginId)?.entryPath ?? null;
 	}
 }
 
