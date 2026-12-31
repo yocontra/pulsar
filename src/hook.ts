@@ -400,6 +400,12 @@ export async function claudeSessionHook(
 	}
 }
 
+function writeLine(text: string): Promise<void> {
+	return new Promise((resolve, reject) => {
+		process.stdout.write(`${text}\n`, (err) => (err ? reject(err) : resolve()));
+	});
+}
+
 export async function runHook(
 	name: string | undefined,
 	args: readonly string[] = [],
@@ -414,16 +420,9 @@ export async function runHook(
 		const { antigravitySessionHook } = await import(
 			"./harnesses/antigravity-session-hook.ts"
 		);
-		await antigravitySessionHook(
-			await readStdin(),
-			(result) =>
-				new Promise<void>((resolve, reject) => {
-					if (result === null) return resolve();
-					process.stdout.write(`${JSON.stringify(result)}\n`, (err) =>
-						err ? reject(err) : resolve(),
-					);
-				}),
-		);
+		await antigravitySessionHook(await readStdin(), async (result) => {
+			if (result !== null) await writeLine(JSON.stringify(result));
+		});
 		process.exit(0);
 	}
 	const quit = () => process.exit(0);
@@ -444,12 +443,7 @@ export async function runHook(
 			const deadline = Date.now() + SESSION_HOOK_TIMEOUT_MS;
 			await claudeSessionHook(
 				await readStdin(SESSION_HOOK_TIMEOUT_MS),
-				(context) =>
-					new Promise<void>((resolve, reject) => {
-						process.stdout.write(`${context}\n`, (error) =>
-							error ? reject(error) : resolve(),
-						);
-					}),
+				writeLine,
 				undefined,
 				process.ppid,
 				name === "claude-turn" ? "turn" : "child",

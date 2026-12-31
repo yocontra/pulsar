@@ -123,18 +123,23 @@ function summarizeAgent(role: string, r: OmpRunResult): AgentStat {
 	};
 }
 
-function gradeRepo(repoDir: string, task: EvalTask) {
-	let tscOk = false;
+/** The compiler output when tsc fails (it can be empty), or null when it passes. */
+function runTsc(repoDir: string): string | null {
 	try {
 		execFileSync(TSC_BIN, ["--noEmit"], {
 			cwd: repoDir,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
 		});
-		tscOk = true;
-	} catch {
-		tscOk = false;
+		return null;
+	} catch (err) {
+		const e = err as { stdout?: string; stderr?: string };
+		return `${e.stdout ?? ""}\n${e.stderr ?? ""}`.trim();
 	}
+}
+
+function gradeRepo(repoDir: string, task: EvalTask) {
+	const tscOk = runTsc(repoDir) === null;
 
 	const testFile = join(repoDir, ".eval-grade.test.ts");
 	writeFileSync(testFile, task.gradeTestCode);
@@ -397,18 +402,7 @@ Do NOT run tsc, tests, or git commands; stop immediately once the files and lane
 			}
 		}
 
-		let precheckErr = "";
-		try {
-			execFileSync(TSC_BIN, ["--noEmit"], {
-				cwd: repo,
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "pipe"],
-			});
-		} catch (err) {
-			const e = err as { stdout?: string; stderr?: string };
-			precheckErr = `${e.stdout ?? ""}\n${e.stderr ?? ""}`.trim();
-		}
-
+		const precheckErr = runTsc(repo);
 		if (precheckErr) {
 			const integratePrompt = `You are the Pulsar Swarm Integrator.
 All worker branches merged into this repo, and \`tsc --noEmit\` reported these errors:

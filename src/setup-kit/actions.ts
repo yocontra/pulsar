@@ -299,6 +299,12 @@ const matchCommand = (handler: unknown, marker: string, exact = false) => {
 	return t.endsWith(marker) || t.includes(`${marker} `);
 };
 
+/** Stricter than `matchCommand`: no arguments may follow the marker. */
+const endsWithMarker = (handler: unknown, marker: string) => {
+	const cmd = getPath(handler, ["command"]);
+	return typeof cmd === "string" && cmd.trimEnd().endsWith(marker);
+};
+
 const hookGroups = (file: string, event: string, loose = false) => {
 	const list = getPath(readJsonc(file, loose), ["hooks", event]);
 	return Array.isArray(list) ? (list as HookGroup[]) : null;
@@ -378,9 +384,7 @@ export function updateNamedHook(
 	const handlers: unknown[] = existing ?? [];
 	const installed: number[] = [];
 	for (const [i, h] of handlers.entries()) {
-		const cmd = getPath(h, ["command"]);
-		if (typeof cmd === "string" && cmd.trimEnd().endsWith(marker))
-			installed.push(i);
+		if (endsWithMarker(h, marker)) installed.push(i);
 	}
 	if (hook) {
 		const primary = installed.shift();
@@ -401,10 +405,7 @@ export function namedHookIsCurrent(
 ) {
 	const list = getPath(readJsonc(file, true), [group, event]);
 	if (!Array.isArray(list)) return false;
-	const ours = list.filter((h) => {
-		const cmd = getPath(h, ["command"]);
-		return typeof cmd === "string" && cmd.trimEnd().endsWith(marker);
-	});
+	const ours = list.filter((h) => endsWithMarker(h, marker));
 	return ours.length === 1 && isDeepStrictEqual(ours[0], hook);
 }
 
