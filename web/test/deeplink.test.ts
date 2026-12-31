@@ -62,5 +62,14 @@ describe("M8 safe non-auto-executing prompt deep links", () => {
 				"https://pulsar.local/?prompt=hi&agent=a1&keep=yes#/a/a1?prompt=hi&tab=files",
 			),
 		).toBe("/?keep=yes#/a/a1?tab=files");
+
+		// "?" is legal in a fragment, and browsers do not encode it.
+		const link = "#/a/a1?prompt=Is%20CI%20green?%20If%20not,%20fix&tab=files";
+		expect(parsePromptDeepLink("", link)?.prompt).toBe(
+			"Is CI green? If not, fix",
+		);
+		expect(stripDeepLinkUrl(`https://pulsar.local/${link}`)).toBe(
+			"/#/a/a1?tab=files",
+		);
 	});
 });

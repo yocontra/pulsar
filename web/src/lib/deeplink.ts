@@ -60,8 +60,9 @@ export function parsePromptDeepLink(
 		search.startsWith("?") ? search : search ? `?${search}` : "",
 	);
 	const rawHash = hash.replace(/^#/, "");
-	const [hashPath = "", hashQs = ""] = rawHash.split("?");
-	const hashParams = new URLSearchParams(hashQs);
+	// Only the first "?" starts the parameters: a prompt can have more.
+	const [hashPath = "", ...hashQs] = rawHash.split("?");
+	const hashParams = new URLSearchParams(hashQs.join("?"));
 
 	const param = (name: string) =>
 		searchParams.get(name) ?? hashParams.get(name);
@@ -118,8 +119,8 @@ export function stripDeepLinkUrl(urlHref: string): string {
 	const u = new URL(urlHref, "http://localhost");
 	for (const k of STRIP_PARAMS) u.searchParams.delete(k);
 	if (u.hash.includes("?")) {
-		const [path = "", qs = ""] = u.hash.slice(1).split("?");
-		const hp = new URLSearchParams(qs);
+		const [path = "", ...qs] = u.hash.slice(1).split("?");
+		const hp = new URLSearchParams(qs.join("?"));
 		hp.delete("prompt");
 		const nextQs = hp.toString();
 		u.hash = nextQs ? `#${path}?${nextQs}` : `#${path}`;
