@@ -1063,4 +1063,44 @@ describe("HTTP routes, RPC handlers, and CLI commands", () => {
 		expect(await runSshCli(["rm", "box1"], mockCtx, io)).toBe(1);
 		expect(err.some((l) => l.includes("not found"))).toBe(true);
 	});
+
+	test("host edits are not lost or mixed, and a test finds the tmux sessions", async () => {
+		const runner = makeMockRunner((req) => {
+			const cmd = req.args.at(-1) ?? "";
+			const stdout = cmd.includes("__PULSAR_SSH_OK__")
+				? "__PULSAR_SSH_OK__\nLinux\n"
+				: cmd.includes("list-sessions")
+					? "$0\tdev\t1\t0\t1700000000\t/srv/app\n"
+					: "";
+			return { code: 0, stdout, stderr: "" };
+		});
+		const harness = makeHarnessContext();
+		const stop = await createSshPlugin({ runner, controlDir: makeTmpDir() })
+			.daemon!(harness.ctx);
+		const call = (method: string, params: Record<string, unknown> = {}) =>
+			harness
+				.getAll<RpcContribution>(RPC)
+				.find((r) => r.method === method)!
+				.handler(params, {} as never) as Promise<Record<string, unknown>>;
+		const hosts = async () =>
+			(await call("hosts.list")).hosts as Record<string, unknown>[];
+
+		await Promise.all([
+			call("hosts.add", { id: "one", target: "one.example.com" }),
+			call("hosts.add", { id: "two", target: "two.example.com" }),
+		]);
+		expect((await hosts()).map((h) => h.id)).toEqual(["one", "two"]);
+
+		await call("hosts.test", { id: "one" });
+		const pool = harness.getAll<SshPoolProvider>(POOL)[0]!;
+		expect(pool.agents().map((a) => a.id)).toEqual(["ssh:one/dev"]);
+		expect((await hosts())[0]).toMatchObject({ remoteUname: "Linux" });
+
+		await call("hosts.add", { id: "one", target: "new.example.com" });
+		const edited = (await hosts())[0]!;
+		expect(edited).toMatchObject({ host: "new.example.com" });
+		expect(edited).not.toHaveProperty("remoteUname");
+		expect(edited).not.toHaveProperty("latencyMs");
+		if (typeof stop === "function") await stop();
+	});
 });
