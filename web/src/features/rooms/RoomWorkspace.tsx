@@ -552,10 +552,9 @@ export function RoomWorkspace({
 	const lastMessage = useRef(latest);
 
 	useEffect(() => {
-		setGoalDraft(room.goal ?? "");
-		setEditingGoal(false);
-		setGoalOpen(false);
-	}, [room.slug, room.goal]);
+		if (!editingGoal) setGoalDraft(room.goal ?? "");
+	}, [room.goal, editingGoal]);
+	useEffect(() => setGoalOpen(false), [room.goal]);
 
 	const goalRequest = useRef(editGoalRequest);
 	useEffect(() => {
