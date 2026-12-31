@@ -6,6 +6,11 @@ import {
 	extensionCommands,
 	registerExtensionControls,
 } from "./extension-controls.ts";
+import {
+	type LinkEvent,
+	type LinkState,
+	linkTransition,
+} from "./extension-link-state.ts";
 import { ompChildKey, ompRootId } from "./harnesses/omp-child-id.ts";
 import {
 	type InputSchema,
@@ -240,22 +245,27 @@ export function ompChildMessaging(
 			!!next && next.file === route?.file && next.sessionId === route.sessionId
 		);
 	}
-	let ready = false;
+	let link: LinkState = { state: "idle" };
+	const move = (event: LinkEvent) => {
+		const next = linkTransition(link, event);
+		if (next) link = next;
+		return next;
+	};
+	const stopped = () => link.state === "stopped";
+	const ready = () => link.state === "bound";
 	const session: PulsarToolSession = {
 		me: null,
 		async call(method, params, timeoutMs) {
 			await connect();
-			if (stopped) throw new RpcError("closed", "OMP child session ended.");
-			if (!ready || !client.connected)
+			if (stopped()) throw new RpcError("closed", "OMP child session ended.");
+			if (!ready() || !client.connected)
 				throw new Error("Pulsar child connection is unavailable.");
 			return client.call(method, params, timeoutMs);
 		},
 	};
-	let stopped = false;
-	let unsupported = false;
-	let connecting: Promise<void> | null = null;
-	let retry: ReturnType<typeof setTimeout> | null = null;
-	let retryMs = 500;
+	/** The try that runs in the state `connecting`. */
+	let attempt: Promise<void> = Promise.resolve();
+	let retry: ReturnType<typeof setTimeout> | undefined;
 	const buffered: unknown[] = [];
 	const pendingAcks = new Set<string>();
 
@@ -268,26 +278,30 @@ export function ompChildMessaging(
 		}
 	}
 
-	function schedule() {
-		if (stopped || unsupported || ready || !route || retry) return;
-		retry = setTimeout(() => {
-			retry = null;
-			void connect();
-		}, retryMs);
+	function connectLater(event: LinkEvent) {
+		const next = move(event);
+		if (next?.state !== "waiting") return;
+		retry = setTimeout(
+			() => {
+				if (move({ type: "timer" })) attempt = tryBind();
+			},
+			Math.min(500 * 2 ** next.step, 15_000),
+		);
 		retry.unref?.();
-		retryMs = Math.min(retryMs * 2, 15_000);
 	}
 
-	async function bind(target: Route) {
+	async function bind() {
+		const target = route;
+		if (!target) return;
 		await client.connect(false);
-		if (stopped) return client.close();
+		if (stopped()) return client.close();
 		const hello = await client.call<{ ompChildMessaging?: boolean }>("hello", {
 			protocol: PROTOCOL_VERSION,
 			version: VERSION,
 		});
-		if (stopped) return client.close();
+		if (stopped()) return client.close();
 		if (hello.ompChildMessaging !== true) {
-			unsupported = true;
+			move({ type: "unsupported" });
 			return client.close();
 		}
 		let hasSkill = false;
@@ -328,34 +342,38 @@ export function ompChildMessaging(
 			version: VERSION,
 			registration,
 		});
-		if (stopped) return client.close();
+		if (stopped()) return client.close();
 		if (
 			!reply.agent?.id?.endsWith(`/sub:${ompChildKey(target.sessionId)}`) ||
 			!ompRootId(reply.agent.id.split("/sub:")[0]) ||
 			target.sessionId !== reply.agent.sessionId
 		) {
-			unsupported = true;
+			move({ type: "unsupported" });
 			throw new Error("Pulsar did not bind the OMP child connection");
 		}
+		if (!client.connected || !move({ type: "bound" }))
+			throw new Error("The Pulsar child connection closed.");
 		session.me = reply.agent;
-		ready = true;
-		retryMs = 500;
 		for (const id of pendingAcks) void ack(id);
 		for (const data of buffered.splice(0)) void push(data);
 	}
 
+	async function tryBind() {
+		try {
+			await bind();
+		} catch {
+			buffered.length = 0;
+			client.close();
+			connectLater({ type: "failed", claimed: false });
+		}
+	}
+
 	function connect() {
-		if (stopped || unsupported || ready || !route) return Promise.resolve();
-		connecting ??= bind(route)
-			.catch(() => {
-				buffered.length = 0;
-				client.close();
-			})
-			.finally(() => {
-				connecting = null;
-				schedule();
-			});
-		return connecting;
+		if (route && move({ type: "open" })) {
+			clearTimeout(retry);
+			attempt = tryBind();
+		}
+		return link.state === "connecting" ? attempt : Promise.resolve();
 	}
 
 	async function push(data: unknown) {
@@ -363,7 +381,7 @@ export function ompChildMessaging(
 			message?: DeliveredMessage;
 			text?: string;
 		};
-		if (!message?.id || typeof text !== "string" || stopped || !ready) return;
+		if (!message?.id || typeof text !== "string" || !ready()) return;
 		if (pendingAcks.has(message.id)) return ack(message.id);
 		try {
 			if (!ownsRoute(current)) throw new Error("OMP child session changed");
@@ -383,17 +401,16 @@ export function ompChildMessaging(
 	}
 
 	registerExtensionControls(client, "omp", api, () =>
-		ready && !stopped && ownsRoute(current) ? current : undefined,
+		ready() && ownsRoute(current) ? current : undefined,
 	);
 	client.on("push", (data) => {
-		if (ready) void push(data);
-		else if (connecting && !stopped && buffered.length < 128)
+		if (ready()) void push(data);
+		else if (link.state === "connecting" && buffered.length < 128)
 			buffered.push(data);
 	});
 	client.onClose(() => {
-		ready = false;
 		buffered.length = 0;
-		if (!connecting) schedule();
+		connectLater({ type: "lost" });
 	});
 
 	return {
@@ -406,7 +423,7 @@ export function ompChildMessaging(
 				registerOmpTools(
 					api,
 					session,
-					(context) => !stopped && ownsRoute(context),
+					(context) => !stopped() && ownsRoute(context),
 				);
 			}
 			return connect();
@@ -415,11 +432,9 @@ export function ompChildMessaging(
 			if (isOmpChild(ctx)) current = ctx;
 		},
 		stop() {
-			stopped = true;
-			ready = false;
+			move({ type: "stop" });
 			buffered.length = 0;
-			if (retry) clearTimeout(retry);
-			retry = null;
+			clearTimeout(retry);
 			client.close();
 		},
 		blockParentMcp(

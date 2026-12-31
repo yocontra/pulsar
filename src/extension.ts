@@ -10,6 +10,11 @@ import {
 	relayUi,
 } from "./extension-interactions.ts";
 import {
+	type LinkEvent,
+	type LinkState,
+	linkTransition,
+} from "./extension-link-state.ts";
+import {
 	deliverExtensionMessage,
 	isOmpChild,
 	type OmpChildApi,
@@ -178,7 +183,7 @@ export default function pulsarExtension(
 	let piToolNames: Set<string> | undefined;
 	if (nestedPi()) {
 		piToolNames = registerHostTools(pi, "pulsar_child_", (c) =>
-			boundChild && !stopped && c.sessionManager === piChildManager
+			boundChild && !stopped() && c.sessionManager === piChildManager
 				? piChildToolSession(c.sessionManager)
 				: null,
 		);
@@ -223,7 +228,13 @@ export default function pulsarExtension(
 	const client = new DaemonClient();
 	const piChildren =
 		harness === "pi" && pi.events ? piChildMessaging(pi.events, client) : null;
-	let stopped = false;
+	let link: LinkState = { state: "idle" };
+	const move = (event: LinkEvent) => {
+		const next = linkTransition(link, event);
+		if (next) link = next;
+		return next;
+	};
+	const stopped = () => link.state === "stopped";
 	let resumeKey: string | undefined;
 	let sessionFile: string | undefined;
 	let named: { name: string; source: "user" | "auto" } | null = null;
@@ -276,11 +287,11 @@ export default function pulsarExtension(
 	}
 
 	async function connect() {
-		if (stopped) return;
+		if (stopped()) return;
 		await client.connect(true);
 		try {
 			const reg = await registration();
-			if (stopped) return client.close();
+			if (stopped()) return client.close();
 			const hello = await client.call<{ agent: PublicAgent }>("hello", {
 				protocol: PROTOCOL_VERSION,
 				version: VERSION,
@@ -288,7 +299,7 @@ export default function pulsarExtension(
 			});
 			boundAgent = hello.agent;
 			piChildren?.connected();
-			if (stopped) return client.close();
+			if (stopped()) return client.close();
 			const model = ctx?.model?.id;
 			if (model) notify("set_identity", { model });
 		} catch (e) {
@@ -309,43 +320,36 @@ export default function pulsarExtension(
 		await client.call("set_status", statusReport()).catch(() => {});
 	}
 
-	let reconnecting = false;
-	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-	let failures = 0;
-	function reconnectLater() {
-		if (stopped || reconnecting) return;
-		reconnecting = true;
-		const base = Math.min(500 * 2 ** failures, 30_000);
+	async function tryConnect() {
+		let claimed = false;
+		try {
+			await connect();
+		} catch (e) {
+			claimed = (e as { code?: string }).code === "session_claimed";
+		}
+		// It can close again before connect() ends.
+		if (client.connected && move({ type: "bound" })) return;
+		connectLater({ type: "failed", claimed });
+	}
+
+	let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+	function connectLater(event: LinkEvent) {
+		const next = move(event);
+		if (next?.state !== "waiting") return;
+		const base = Math.min(500 * 2 ** next.step, 30_000);
 		reconnectTimer = setTimeout(
 			() => {
-				reconnectTimer = null;
-				connect()
-					.then(() => {
-						reconnecting = false;
-						if (client.connected || stopped) {
-							failures = 0;
-							return;
-						}
-						// It closed again before connect() ended, so onClose set no timer.
-						failures = Math.min(failures + 1, 10);
-						reconnectLater();
-					})
-					.catch((e) => {
-						failures +=
-							(e as { code?: string }).code === "session_claimed" ? 3 : 1;
-						failures = Math.min(failures, 10);
-						reconnecting = false;
-						reconnectLater();
-					});
+				if (move({ type: "timer" })) void tryConnect();
 			},
 			base / 2 + Math.random() * (base / 2),
-		).unref();
+		);
+		reconnectTimer.unref();
 	}
 
 	client.onClose(() => {
 		boundAgent = null;
 		piChildren?.disconnected();
-		reconnectLater();
+		connectLater({ type: "lost" });
 	});
 
 	client.on("push", async (data) => {
@@ -582,14 +586,14 @@ export default function pulsarExtension(
 						boundAgent = agent;
 					},
 					async call(method, params, timeoutMs) {
-						if (stopped || !client.connected || !boundAgent)
+						if (stopped() || !client.connected || !boundAgent)
 							throw new Error("Pulsar session is disconnected.");
 						return client.call(method, params, timeoutMs);
 					},
 				},
 				(context) =>
 					boundParent &&
-					!stopped &&
+					!stopped() &&
 					!isSub(context) &&
 					context.sessionManager?.getSessionFile?.() ===
 						ctx?.sessionManager?.getSessionFile?.(),
@@ -604,8 +608,7 @@ export default function pulsarExtension(
 				});
 			} catch {}
 		}
-		if (!client.connected && !reconnecting)
-			await connect().catch(() => reconnectLater());
+		if (link.state === "idle" && move({ type: "open" })) await tryConnect();
 	});
 	pi.on("agent_start", (_e, c) => {
 		if (boundChild && isSub(c)) {
@@ -648,10 +651,10 @@ export default function pulsarExtension(
 			return;
 		}
 		if (isSub(c)) return;
-		stopped = true;
+		move({ type: "stop" });
 		if (processOwners[ownership] === instance) delete processOwners[ownership];
 		piChildren?.close();
-		if (reconnectTimer) clearTimeout(reconnectTimer);
+		clearTimeout(reconnectTimer);
 		stopWatchingJobs();
 		client.close();
 	});
