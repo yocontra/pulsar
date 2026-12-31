@@ -26,6 +26,7 @@ import {
 	actingSchemaPost,
 	authedGet,
 	CheckpointCreateBody,
+	CONTROL_ROUTES,
 	ControlPolicyBody,
 	ForkBody,
 	type HttpRouteContext,
@@ -58,6 +59,9 @@ function attachmentHeader(name: string): string {
 
 export function registerAgentRoutes(ctx: HttpRouteContext) {
 	const { api, service, resolveAgentId } = ctx;
+	const agentTarget = (c: { req: { param(k: string): string } }) => ({
+		agent: c.req.param("id"),
+	});
 	const svc = service.app;
 	api.get("/agents/:id", async (c) =>
 		c.json(await svc.agent(who(c), resolveAgentId(c.req.param("id")))),
@@ -157,44 +161,38 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		const download = q.download === "1";
 		const res = await service.files.media(id, q.path, who(c), { download });
 		const disposition = download ? attachmentHeader(res.name) : "inline";
+		const baseHeaders: Record<string, string> = {
+			"Content-Type": res.mediaType,
+			"Content-Disposition": disposition,
+			"X-Content-Type-Options": "nosniff",
+			"Content-Security-Policy": "sandbox; default-src 'none'",
+		};
 		if (res.kind === "buffer") {
 			if (!download)
 				return inlineImageResponse(c, {
 					data: res.data,
 					mediaType: res.mediaType,
 				});
-			return c.body(new Uint8Array(res.data), 200, {
-				"Content-Type": res.mediaType,
-				"Content-Disposition": disposition,
-				"X-Content-Type-Options": "nosniff",
-				"Content-Security-Policy": "sandbox; default-src 'none'",
-			});
+			return c.body(new Uint8Array(res.data), 200, baseHeaders);
 		}
-		const baseHeaders: Record<string, string> = {
-			"Content-Type": res.mediaType,
-			"Content-Disposition": disposition,
-			"Accept-Ranges": "bytes",
-			"X-Content-Type-Options": "nosniff",
-			"Content-Security-Policy": "sandbox; default-src 'none'",
-		};
+		baseHeaders["Accept-Ranges"] = "bytes";
+		const unsatisfiable = () =>
+			c.body(null, 416, {
+				"Content-Range": `bytes */${res.size}`,
+				"Accept-Ranges": "bytes",
+			});
 		const range = c.req.header("range");
 		if (range && res.size > 0 && !download) {
 			const m = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
 			if (!m || (!m[1] && !m[2])) {
-				return c.body(null, 416, {
-					"Content-Range": `bytes */${res.size}`,
-					"Accept-Ranges": "bytes",
-				});
+				return unsatisfiable();
 			}
 			let start: number;
 			let end: number;
 			if (!m[1]) {
 				const suffix = Number(m[2]);
 				if (!Number.isSafeInteger(suffix) || suffix <= 0)
-					return c.body(null, 416, {
-						"Content-Range": `bytes */${res.size}`,
-						"Accept-Ranges": "bytes",
-					});
+					return unsatisfiable();
 				start = Math.max(0, res.size - suffix);
 				end = res.size - 1;
 			} else {
@@ -208,10 +206,7 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 				start > end ||
 				start >= res.size
 			) {
-				return c.body(null, 416, {
-					"Content-Range": `bytes */${res.size}`,
-					"Accept-Ranges": "bytes",
-				});
+				return unsatisfiable();
 			}
 			const stream = Readable.toWeb(
 				createReadStream(res.file, { start, end }),
@@ -237,7 +232,7 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		});
 	});
 	actingPost(ctx, "/agents/:id/files/write", "files.write", {
-		target: (c) => ({ agent: c.req.param("id") }),
+		target: agentTarget,
 		check: fileWriteParams,
 	});
 	api.post("/acting/options", async (c) => {
@@ -417,13 +412,9 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 	authedGet(ctx, "/agents/:id/commands", "transcript.read", (c, id) =>
 		service.controls.commands(id, who(c)),
 	);
-	for (const [path, op, key] of [
-		["mode", "agents.mode", "mode"],
-		["command", "agents.command", "line"],
-		["controls/plan", "agents.plan", "planId"],
-	] as const)
+	for (const [path, op, key] of CONTROL_ROUTES)
 		actingPost(ctx, `/agents/:id/${path}`, op, {
-			target: (c) => ({ agent: c.req.param("id") }),
+			target: agentTarget,
 			params: (_c, rest) => {
 				const value = rest[key];
 				if (typeof value !== "string" || value.length > 4000)
@@ -456,9 +447,6 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 	api.get("/agents/:id/scripts", async (c) =>
 		c.json(await service.agentScripts(c.req.param("id"), who(c))),
 	);
-	const agentTarget = (c: { req: { param(k: string): string } }) => ({
-		agent: c.req.param("id"),
-	});
 	actingSchemaPost(
 		ctx,
 		"/agents/:id/scripts/run",
@@ -534,7 +522,7 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 		["review", "git.review", reviewParams],
 	] as const)
 		actingPost(ctx, `/agents/:id/git/${path}`, op, {
-			target: (c) => ({ agent: c.req.param("id") }),
+			target: agentTarget,
 			check,
 		});
 	api.post("/agents/:id/git/suggest", async (c) => {

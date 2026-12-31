@@ -556,6 +556,13 @@ export function inlineImageResponse(
 	});
 }
 
+/** The path, the operation and the parameter of each session control. */
+export const CONTROL_ROUTES = [
+	["mode", "agents.mode", "mode"],
+	["command", "agents.command", "line"],
+	["controls/plan", "agents.plan", "planId"],
+] as const;
+
 export function actingPost(
 	ctx: HttpRouteContext,
 	path: string,

@@ -10,6 +10,7 @@ import { LIMITS } from "../../service/limits.ts";
 import { Views } from "../../service/views.ts";
 import { sharedAddress } from "../../shared-address.ts";
 import {
+	CONTROL_ROUTES,
 	DecideBody,
 	decodeParam,
 	type Env,
@@ -325,11 +326,7 @@ export function registerSharedTeamRoutes(opts: {
 			target(id);
 			return c.json(result);
 		});
-	for (const [path, op, key] of [
-		["mode", "agents.mode", "mode"],
-		["command", "agents.command", "line"],
-		["controls/plan", "agents.plan", "planId"],
-	] as const)
+	for (const [path, op, key] of CONTROL_ROUTES)
 		team.post(`/agents/:id/${path}`, async (c) => {
 			const user = requireTeam(c);
 			const id = c.req.param("id")!;
