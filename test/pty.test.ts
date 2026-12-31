@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findPython3, spawnPtyShell } from "../src/service/pty.ts";
@@ -40,4 +40,52 @@ test.skipIf(process.platform === "win32")(
 			rmSync(cwd, { recursive: true, force: true });
 		}
 	},
+);
+
+const python = process.platform === "win32" ? null : await findPython3();
+
+async function withPty(
+	shell: string,
+	run: (
+		pty: Awaited<ReturnType<typeof spawnPtyShell>>,
+		seen: { out: string; exits: Array<number | null> },
+	) => Promise<void>,
+) {
+	const cwd = mkdtempSync(join(tmpdir(), "pulsar-pty-"));
+	const seen = { out: "", exits: [] as Array<number | null> };
+	const script = join(cwd, "shell");
+	writeFileSync(script, shell, { mode: 0o755 });
+	const pty = await spawnPtyShell({
+		shell: script,
+		cwd,
+		cols: 80,
+		rows: 24,
+		env: process.env,
+		onData: (chunk) => {
+			seen.out += chunk;
+		},
+		onExit: (code) => seen.exits.push(code),
+		onError: () => {},
+	});
+	try {
+		await run(pty, seen);
+	} finally {
+		await pty.kill();
+		rmSync(cwd, { recursive: true, force: true });
+	}
+}
+
+test.skipIf(!python)(
+	"a large paste into a program that echoes does not freeze the terminal",
+	() =>
+		withPty(
+			"#!/bin/sh\nstty raw -echo\necho ready\nexec cat\n",
+			async (pty, seen) => {
+				await until(() => seen.out.includes("ready"));
+				pty.write("x".repeat(16_000));
+				await until(() => seen.out.split("x").length > 16_000);
+				pty.write("after");
+				await until(() => seen.out.includes("after"));
+			},
+		),
 );
