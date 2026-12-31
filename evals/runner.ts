@@ -75,6 +75,13 @@ function git(cwd: string, args: string[]): { ok: boolean; out: string } {
 	}
 }
 
+function commitAll(dir: string, message: string) {
+	git(dir, ["add", "-A"]);
+	if (git(dir, ["status", "--porcelain"]).out.length > 0) {
+		git(dir, ["commit", "-m", message]);
+	}
+}
+
 function initRepo(task: EvalTask): string {
 	const dir = mkdtempSync(join(tmpdir(), `pulsar-eval-${task.id}-`));
 	for (const [rel, content] of Object.entries(task.seedFiles)) {
@@ -277,10 +284,7 @@ async function runNaiveParallel(
 Implement ONLY your slice (${slice.ownedFile}) AND define any shared types you need in ${task.contractFile} (and export your module in ${task.indexFile} if helpful) so your branch compiles under \`${TSC_BIN} --noEmit\`.
 Commit your changes cleanly on branch ${branch} with git.`;
 				const res = await runOmp({ cwd: wt, prompt, maxTimeSec });
-				git(wt, ["add", "-A"]);
-				if (git(wt, ["status", "--porcelain"]).out.length > 0) {
-					git(wt, ["commit", "-m", `feat: ${slice.id}`]);
-				}
+				commitAll(wt, `feat: ${slice.id}`);
 				return { role: slice.id, res };
 			}),
 		);
@@ -357,14 +361,7 @@ Do NOT run tsc, tests, or git commands; stop immediately once the files and lane
 			maxTimeSec,
 		});
 		runs.push({ role: "coordinator-plan", res: coordRes });
-		git(repo, ["add", "-A"]);
-		if (git(repo, ["status", "--porcelain"]).out.length > 0) {
-			git(repo, [
-				"commit",
-				"-m",
-				"chore: lock shared types contract and barrel",
-			]);
-		}
+		commitAll(repo, "chore: lock shared types contract and barrel");
 
 		// Stage 2: Launch 3 parallel worktree workers using single-call rich `lane claim`
 		const workerRuns = await Promise.all(
@@ -384,10 +381,7 @@ Do NOT run tsc, tests, or git commands; stop immediately once the files and lane
 					agentName: workerName,
 					maxTimeSec,
 				});
-				git(wt, ["add", "-A"]);
-				if (git(wt, ["status", "--porcelain"]).out.length > 0) {
-					git(wt, ["commit", "-m", `feat: ${slice.id}`]);
-				}
+				commitAll(wt, `feat: ${slice.id}`);
 				return { role: workerName, res };
 			}),
 		);

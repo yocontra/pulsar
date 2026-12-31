@@ -1,3 +1,4 @@
+import { BASE_TSCONFIG, basePackageJson } from "./base.ts";
 import type { EvalTask } from "./types.ts";
 
 const SPEC = `# KV-Sync Vector-Clock Multi-Module TypeScript Library
@@ -61,35 +62,6 @@ Export:
 ### 5. \`src/index.ts\`
 Re-export everything publicly from \`./types.ts\`, \`./clock.ts\`, \`./store.ts\`, and \`./protocol.ts\`.
 `;
-
-const BASE_PACKAGE_JSON = JSON.stringify(
-	{
-		name: "kv-sync",
-		version: "0.1.0",
-		type: "module",
-		scripts: { typecheck: "tsc --noEmit" },
-	},
-	null,
-	2,
-);
-
-const BASE_TSCONFIG = JSON.stringify(
-	{
-		compilerOptions: {
-			target: "ES2023",
-			module: "ESNext",
-			moduleResolution: "Bundler",
-			strict: true,
-			noUncheckedIndexedAccess: true,
-			allowImportingTsExtensions: true,
-			noEmit: true,
-			skipLibCheck: true,
-		},
-		include: ["src/**/*.ts"],
-	},
-	null,
-	2,
-);
 
 const GRADE_TESTS = `
 import { describe, expect, test } from "bun:test";
@@ -200,7 +172,7 @@ export const kvSyncTask: EvalTask = {
 	contractFile: "src/types.ts",
 	indexFile: "src/index.ts",
 	seedFiles: {
-		"package.json": BASE_PACKAGE_JSON,
+		"package.json": basePackageJson("kv-sync"),
 		"tsconfig.json": BASE_TSCONFIG,
 		"SPEC.md": SPEC,
 	},
