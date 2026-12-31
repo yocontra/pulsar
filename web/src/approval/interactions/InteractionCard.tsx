@@ -38,6 +38,7 @@ export default function InteractionCard({
 		error,
 		elsewhere,
 		s,
+		expired,
 		ref,
 		sign,
 		pending,
@@ -47,7 +48,6 @@ export default function InteractionCard({
 	const submit = (answer: InteractionAnswer) =>
 		sign("answer", { answer }, "Answered");
 
-	const expired = s === 0 && !outcome;
 	const canAnswer = sup === "platform";
 	const busy = phase !== "idle";
 	const title = interactionTitle(a.harness, ap);

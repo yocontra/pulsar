@@ -65,3 +65,12 @@ export function answerStep(state: AnswerState): AnswerStep | "idle" {
 		? state.kind
 		: "idle";
 }
+
+/** The time ran out before anybody answered, and no answer is on its way. */
+export function isExpired(state: AnswerState, secondsLeft: number): boolean {
+	return (
+		secondsLeft === 0 &&
+		state.kind !== "answered" &&
+		answerStep(state) === "idle"
+	);
+}

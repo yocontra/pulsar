@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	type AnswerEvent,
 	type AnswerState,
+	isExpired,
 	nextAnswer,
 } from "../src/approval/answer-state.ts";
 
@@ -81,3 +82,11 @@ for (const [from, row] of Object.entries(table))
 				row[i]!,
 			);
 		});
+
+test("a card does not expire while its answer is on the way", () => {
+	const expired = Object.entries(states)
+		.filter(([, state]) => isExpired(state, 0))
+		.map(([name]) => name);
+	expect(expired).toEqual(["idle", "failed", "elsewhere"]);
+	expect(isExpired(states.idle, 1)).toBe(false);
+});

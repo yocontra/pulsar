@@ -31,6 +31,7 @@ import {
 	type AnswerState,
 	type AnswerStep,
 	answerStep,
+	isExpired,
 	nextAnswer,
 } from "./answer-state.ts";
 import { answered } from "./attention.ts";
@@ -168,6 +169,7 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 		error: answer.kind === "failed" ? answer.error : null,
 		elsewhere: answer.kind === "elsewhere",
 		s,
+		expired: isExpired(answer, s),
 		ref,
 		sign,
 		pending:

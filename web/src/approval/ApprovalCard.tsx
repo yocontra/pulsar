@@ -44,13 +44,23 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	const a = item.agent;
 	const [note, setNote] = useState("");
 	const [denying, setDenying] = useState(false);
-	const { sup, phase, outcome, error, elsewhere, s, ref, sign, pending, next } =
-		usePromptCard(ap, autofocus);
+	const {
+		sup,
+		phase,
+		outcome,
+		error,
+		elsewhere,
+		s,
+		expired,
+		ref,
+		sign,
+		pending,
+		next,
+	} = usePromptCard(ap, autofocus);
 	const label = formatClock(s);
 	const decide = (decision: ApprovalDecision) =>
 		sign(decision, decision === "deny" && note ? { note } : {}, "Decided");
 
-	const expired = s === 0 && !outcome;
 	const canSession = Boolean(ap.sessionRules?.length) && !ap.guardrail;
 	const turnGrant =
 		ap.tool === "request_permissions" && ap.input.scope === "turn";
