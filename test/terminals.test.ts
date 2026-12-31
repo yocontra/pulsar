@@ -461,7 +461,7 @@ describe("Integrated PTY terminals & attach metadata", () => {
 	test("abandoned attach terminals are collected while the pane prints and the pipe log stays capped", async () => {
 		const t = await tmuxRig({
 			idleTtlMs: 400,
-			orphanGraceMs: 150,
+			orphanGraceMs: 0,
 			maxLogBytes: 2048,
 		});
 		if (!t) return;
@@ -482,8 +482,16 @@ describe("Integrated PTY terminals & attach metadata", () => {
 			8000,
 		);
 		await new Promise((r) => setTimeout(r, 700));
+		expect(await count()).toBe(1);
 		terminals.sweepIdle();
 		await until(async () => (await count()) === 0, 2000);
+	});
+
+	test("attach terminals end soon after their viewer leaves", async () => {
+		const t = await tmuxRig({ orphanGraceMs: 150 });
+		if (!t) return;
+		const terminals = t.rig.service.terminals,
+			count = async () => (await terminals.list(user.login)).length;
 
 		// A viewer that leaves and does not return loses its session soon.
 		const left = await t.open();
