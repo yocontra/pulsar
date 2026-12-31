@@ -161,14 +161,14 @@ export class WorkflowsService {
 				detached: OWN_GROUP,
 			});
 
-			const append = (cur: string, chunk: Buffer) => {
+			const append = (cur: string, chunk: string) => {
 				if (cur.length >= MAX_OUTPUT_BYTES) return cur;
-				return (cur + chunk.toString("utf8")).slice(0, MAX_OUTPUT_BYTES);
+				return (cur + chunk).slice(0, MAX_OUTPUT_BYTES);
 			};
-			child.stdout.on("data", (d: Buffer) => {
+			child.stdout.setEncoding("utf8").on("data", (d: string) => {
 				stdout = append(stdout, d);
 			});
-			child.stderr.on("data", (d: Buffer) => {
+			child.stderr.setEncoding("utf8").on("data", (d: string) => {
 				stderr = append(stderr, d);
 			});
 
@@ -218,13 +218,13 @@ export class WorkflowsService {
 
 			const end = () => {
 				killGroup(child, "SIGKILL");
-				stderr = append(stderr, Buffer.from(STOPPED_DETAIL));
+				stderr = append(stderr, STOPPED_DETAIL);
 				finish("error", null);
 			};
 			this.active.add(end);
 
 			child.on("error", (err) => {
-				stderr = append(stderr, Buffer.from(err.message));
+				stderr = append(stderr, err.message);
 				finish("error", null);
 			});
 			child.on("exit", (code) => {

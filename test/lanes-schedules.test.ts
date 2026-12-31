@@ -453,6 +453,24 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 		});
 	});
 
+	test("workflow output keeps a character that arrives in two parts", () =>
+		withTempDir("pulsar-wf-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const store = new Store(":memory:");
+				cleanups.push(() => store.close());
+				const wf = new WorkflowsService({ store });
+				await wf.save(
+					"euro",
+					[
+						'const b = Buffer.from("\u20ac");',
+						"process.stdout.write(b.subarray(0, 1));",
+						"setTimeout(() => process.stdout.write(b.subarray(1)), 200);",
+					].join("\n"),
+				);
+				expect((await wf.run("euro")).stdout).toBe("\u20ac");
+			}),
+		));
+
 	test.skipIf(process.platform === "win32")(
 		"a workflow timeout settles the run and ends a subprocess that holds the pipes",
 		async () => {
