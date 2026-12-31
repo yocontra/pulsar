@@ -205,6 +205,14 @@ function sseResponse(body: ReadableStream<Uint8Array>): Response {
 
 const ACTING_RUN_TIMEOUT_MS = 180_000;
 
+type PluginActionHandler = (
+	params: Record<string, unknown>,
+	ctx: { peerMachineId: string; user: Principal; verified: boolean },
+) => unknown | Promise<unknown>;
+
+const asRpcError = (e: unknown): RpcError =>
+	e instanceof RpcError ? e : new RpcError("internal", (e as Error).message);
+
 export class Federation implements PoolView {
 	readonly state = new PoolState();
 	readonly feed: LocalFeed;
@@ -283,10 +291,7 @@ export class Federation implements PoolView {
 	registerPluginAction(
 		pluginId: string,
 		op: string,
-		handler: (
-			params: Record<string, unknown>,
-			ctx: { peerMachineId: string; user: Principal; verified: boolean },
-		) => unknown | Promise<unknown>,
+		handler: PluginActionHandler,
 	): () => void {
 		const key = `plugin.${pluginId}.${op}`;
 		this.pluginActions.set(key, handler);
@@ -350,13 +355,7 @@ export class Federation implements PoolView {
 	private readonly protocol: [number, number];
 	private readonly baseFeatures: string[];
 	private readonly pluginFeatures = new Set<string>();
-	private readonly pluginActions = new Map<
-		string,
-		(
-			params: Record<string, unknown>,
-			ctx: { peerMachineId: string; user: Principal; verified: boolean },
-		) => unknown | Promise<unknown>
-	>();
+	private readonly pluginActions = new Map<string, PluginActionHandler>();
 	private readonly port: number;
 	readonly members: PoolMembers;
 	private readonly iv: FederationIntervals;
@@ -465,10 +464,10 @@ export class Federation implements PoolView {
 				this.log(`discovery failed: ${(e as Error).message}`),
 			),
 		);
-		every(this.iv.outboxTickMs, () => this.outboxTick());
+		every(this.iv.outboxTickMs, () => outboxTick(this.outboxCtx));
 		every(this.iv.discoverMs, () => this.forgetStale());
 		every(this.iv.receiptTickMs, () =>
-			this.receiptTick().catch((e) =>
+			receiptTick(this.outboxCtx).catch((e) =>
 				this.log(`receipts failed: ${(e as Error).message}`),
 			),
 		);
@@ -1929,16 +1928,12 @@ export class Federation implements PoolView {
 			peerHas: (machineId: string, feature: string) =>
 				this.peerHas(machineId, feature),
 			readyReceipt: (peer: string, receipt: Receipt) =>
-				this.readyReceipt(peer, receipt),
+				readyReceipt(this.outboxCtx, peer, receipt),
 		};
 	}
 	private get outboxCtx(): FedOutboxCtx {
 		if (!this._outboxCtx) this._outboxCtx = this.buildOutboxCtx();
 		return this._outboxCtx;
-	}
-
-	private outboxTick() {
-		outboxTick(this.outboxCtx);
 	}
 
 	private flushSafe(machineId: string) {
@@ -1949,23 +1944,11 @@ export class Federation implements PoolView {
 		return flush(this.outboxCtx, machineId);
 	}
 
-	private returnAlias(peer: string, thread: string, sender: string) {
-		return returnAlias(this.outboxCtx, peer, thread, sender);
-	}
-
 	private peerHas(machineId: string, feature: string): boolean {
 		return (
 			this.state.peers.get(machineId)?.hello?.features.includes(feature) ??
 			false
 		);
-	}
-
-	private readyReceipt(peer: string, receipt: Receipt): boolean {
-		return readyReceipt(this.outboxCtx, peer, receipt);
-	}
-
-	private async receiptTick() {
-		return receiptTick(this.outboxCtx);
 	}
 
 	async handle(req: Request, who: Identity | null): Promise<Response> {
@@ -2078,10 +2061,7 @@ export class Federation implements PoolView {
 					);
 			}
 		} catch (e) {
-			const err =
-				e instanceof RpcError
-					? e
-					: new RpcError("internal", (e as Error).message);
+			const err = asRpcError(e);
 			return refuse(ERR_STATUS[err.code] ?? 400, err.code, err.message);
 		}
 		return refuse(404, "unsupported", `this node does not serve ${path}`);
@@ -2378,7 +2358,7 @@ export class Federation implements PoolView {
 				case "deliver":
 					authorize(principal, "fed.deliver");
 					this.heard(peer);
-					return await this.receive(peer, f, userCapable);
+					return await receiveFrame(this.receiveCtx, peer, f, userCapable);
 				case "receipts": {
 					authorize(principal, "fed.receipts");
 					const message = this.service.store.getMessage(String(f.messageId));
@@ -2424,10 +2404,7 @@ export class Federation implements PoolView {
 					);
 			}
 		} catch (e) {
-			const err =
-				e instanceof RpcError
-					? e
-					: new RpcError("internal", (e as Error).message);
+			const err = asRpcError(e);
 			return fail(err.code, err.message, isSaid(err));
 		}
 	}
@@ -2459,22 +2436,14 @@ export class Federation implements PoolView {
 				checkRate: (key, cap, now) => this.checkRate(key, cap, now),
 				forwardedUser: (as) => this.forwardedUser(as),
 				peerHas: (machineId, feature) => this.peerHas(machineId, feature),
-				readyReceipt: (p, r) => this.readyReceipt(p, r),
-				returnAlias: (p, t, s) => this.returnAlias(p, t, s),
+				readyReceipt: (p, r) => readyReceipt(this.outboxCtx, p, r),
+				returnAlias: (p, t, s) => returnAlias(this.outboxCtx, p, t, s),
 				sender: (id, fromName) => this.sender(id, fromName),
 				subagentTarget: (id) => this.subagentTarget(id),
 				teamOperator: (p) => this.teamOperator(p),
 				teamPeer: (node) => this.teamPeer(node),
 			};
 		return this._receiveCtx;
-	}
-
-	private async receive(
-		peer: Peer,
-		f: Extract<UpFrame, { type: "deliver" }>,
-		userCapable: boolean,
-	): Promise<FrameResult> {
-		return receiveFrame(this.receiveCtx, peer, f, userCapable);
 	}
 
 	private async perform(
