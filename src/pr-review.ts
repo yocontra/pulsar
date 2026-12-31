@@ -12,6 +12,7 @@ import {
 	type PrLocated,
 	parseReviews,
 	prKey,
+	prViewArgs,
 	type RawCheck,
 	type RawPr,
 	type RawReview,
@@ -209,13 +210,7 @@ export function fileOf(f: RawFile): {
 			path: String(f.filename),
 			oldPath: f.previous_filename ? String(f.previous_filename) : null,
 			status:
-				s === "added"
-					? "added"
-					: s === "removed"
-						? "removed"
-						: s === "renamed"
-							? "renamed"
-							: "modified",
+				s === "added" || s === "removed" || s === "renamed" ? s : "modified",
 			added: Number(f.additions) || 0,
 			removed: Number(f.deletions) || 0,
 			binary: false,
@@ -258,15 +253,13 @@ export async function prReview(
 	if (!fresh && hit && Date.now() - hit.at < REVIEW_TTL_MS)
 		return { agent, ...hit.review };
 	const { repos } = at;
-	const view = await gh(at.cwd, [
-		"pr",
-		"view",
-		repos.headRef,
-		"--repo",
-		repos.base,
-		"--json",
-		`${PR_FIELDS},body,headRefOid,author,reviewDecision,statusCheckRollup,reviews,changedFiles`,
-	]);
+	const view = await gh(
+		at.cwd,
+		prViewArgs(
+			repos,
+			`${PR_FIELDS},body,headRefOid,author,reviewDecision,statusCheckRollup,reviews,changedFiles`,
+		),
+	);
 	if (!view.ok) {
 		const reason = ghReason(view);
 		return reason ? empty(agent, reason, view.message) : empty(agent);
@@ -400,15 +393,7 @@ async function current(
 ): Promise<PrLocated & { head: string | null }> {
 	const at = await locatePr(cwd);
 	if (!at) refuse("This branch has no PR on GitHub.");
-	const r = await gh(at.cwd, [
-		"pr",
-		"view",
-		at.repos.headRef,
-		"--repo",
-		at.repos.base,
-		"--json",
-		"number,headRefOid,state",
-	]);
+	const r = await gh(at.cwd, prViewArgs(at.repos, "number,headRefOid,state"));
 	if (!r.ok) {
 		if (ghFailure(r) === "none") refuse("This branch has no PR any more.");
 		failed(r, "gh pr view");

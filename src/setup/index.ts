@@ -99,29 +99,21 @@ async function uninstall(yes: boolean, dryRun: boolean) {
 	console.log(`  - remove ${tilde(installRoot())}`);
 	if (dryRun) return 0;
 	const run = async () => {
-		try {
+		const attempt = async (name: string, step: () => unknown) => {
+			try {
+				await step();
+			} catch (e) {
+				console.log(`  ${s.sym.warn} ${s.harness(name)} ${s.warn(err(e))}`);
+			}
+		};
+		await attempt("claude", async () =>
 			(
 				await import("../harnesses/claude-limits-setup.ts")
-			).configureClaudeLimits(true, false);
-		} catch (e) {
-			console.log(`  ${s.sym.warn} ${s.harness("claude")} ${s.warn(err(e))}`);
-		}
-		if (service) {
-			try {
-				await removeService(serviceEnv());
-			} catch (e) {
-				console.log(
-					`  ${s.sym.warn} ${s.harness("service")} ${s.warn(err(e))}`,
-				);
-			}
-		}
-		for (const u of [...(state?.undo ?? [])].reverse()) {
-			try {
-				undoAction(u.undo);
-			} catch (e) {
-				console.log(`  ${s.sym.warn} ${s.harness(u.client)} ${s.warn(err(e))}`);
-			}
-		}
+			).configureClaudeLimits(true, false),
+		);
+		if (service) await attempt("service", () => removeService(serviceEnv()));
+		for (const u of [...(state?.undo ?? [])].reverse())
+			await attempt(u.client, () => undoAction(u.undo));
 		rmSync(installRoot(), { recursive: true, force: true });
 		rmSync(stateFile(), { force: true });
 		console.log(

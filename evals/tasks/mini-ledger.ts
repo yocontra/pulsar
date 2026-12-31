@@ -1,3 +1,4 @@
+import { BASE_TSCONFIG, basePackageJson } from "./base.ts";
 import type { EvalTask } from "./types.ts";
 
 const SPEC = `# Mini-Ledger Multi-Module TypeScript Library
@@ -63,35 +64,6 @@ Export:
 ### 5. \`src/index.ts\`
 Re-export everything publicly from \`./types.ts\`, \`./ledger.ts\`, \`./reconcile.ts\`, and \`./reports.ts\`.
 `;
-
-const BASE_PACKAGE_JSON = JSON.stringify(
-	{
-		name: "mini-ledger",
-		version: "0.1.0",
-		type: "module",
-		scripts: { typecheck: "tsc --noEmit" },
-	},
-	null,
-	2,
-);
-
-const BASE_TSCONFIG = JSON.stringify(
-	{
-		compilerOptions: {
-			target: "ES2023",
-			module: "ESNext",
-			moduleResolution: "Bundler",
-			strict: true,
-			noUncheckedIndexedAccess: true,
-			allowImportingTsExtensions: true,
-			noEmit: true,
-			skipLibCheck: true,
-		},
-		include: ["src/**/*.ts"],
-	},
-	null,
-	2,
-);
 
 const GRADE_TESTS = `
 import { describe, expect, test } from "bun:test";
@@ -394,7 +366,7 @@ export const miniLedgerTask: EvalTask = {
 	contractFile: "src/types.ts",
 	indexFile: "src/index.ts",
 	seedFiles: {
-		"package.json": BASE_PACKAGE_JSON,
+		"package.json": basePackageJson("mini-ledger"),
 		"tsconfig.json": BASE_TSCONFIG,
 		"SPEC.md": SPEC,
 	},

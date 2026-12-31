@@ -40,6 +40,14 @@ export async function paneRoots(opts: TmuxOptions = {}) {
 	return byPid;
 }
 
+const notPane = (pane: string): TmuxResult => ({
+	ok: false,
+	error: `not a tmux pane: ${pane}`,
+});
+
+const outcome = (r: { ok: boolean; error?: string | null }): TmuxResult =>
+	r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
+
 type InputOptions = TmuxOptions & { rootPid?: number };
 
 async function targetedInput(
@@ -48,7 +56,7 @@ async function targetedInput(
 	opts: InputOptions,
 	bracketed = false,
 ): Promise<TmuxResult> {
-	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	if (!isPane(pane)) return notPane(pane);
 	let condition = "#{==:#{synchronize-panes},0}";
 	if (opts.rootPid !== undefined) {
 		condition =
@@ -70,7 +78,7 @@ async function targetedInput(
 		],
 		opts,
 	);
-	if (!result.ok) return { ok: false, error: result.error ?? "tmux failed" };
+	if (!result.ok) return outcome(result);
 	return result.stdout.trim() === "refused"
 		? {
 				ok: false,
@@ -87,7 +95,7 @@ async function paste(
 ): Promise<TmuxResult> {
 	const buffer = `pulsar-${lazyCrypto().randomUUID()}`;
 	const loaded = await tmux(["load-buffer", "-b", buffer, "-"], opts, text);
-	if (!loaded.ok) return { ok: false, error: loaded.error ?? "tmux failed" };
+	if (!loaded.ok) return outcome(loaded);
 	try {
 		return await targetedInput(
 			pane,
@@ -180,7 +188,7 @@ export async function sendKeys(
 	input: { text: string } | { keys: string[] },
 	opts: InputOptions = {},
 ): Promise<TmuxResult> {
-	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	if (!isPane(pane)) return notPane(pane);
 	if ("text" in input) {
 		if (!input.text) return { ok: true };
 		return paste(pane, input.text, opts, false);
@@ -257,22 +265,12 @@ export async function newSession(
 	return { ok: true, pane };
 }
 
-export async function killSession(
-	name: string,
-	opts: TmuxOptions = {},
-): Promise<TmuxResult> {
-	if (!SESSION.test(name))
-		return { ok: false, error: `not a session name: ${name}` };
-	const r = await tmux(["kill-session", "-t", `=${name}`], opts);
-	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
-}
-
 export async function sendRawBytes(
 	pane: string,
 	data: string,
 	opts: InputOptions = {},
 ): Promise<TmuxResult> {
-	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	if (!isPane(pane)) return notPane(pane);
 	const buf = Buffer.from(data, "utf8");
 	if (buf.length === 0) return { ok: true };
 	const CHUNK = 128;
@@ -298,16 +296,14 @@ export async function resizePane(
 	rows: number,
 	opts: TmuxOptions = {},
 ): Promise<TmuxResult> {
-	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	if (!isPane(pane)) return notPane(pane);
 	const c = Math.max(20, Math.min(400, Math.floor(cols)));
 	const r = Math.max(5, Math.min(150, Math.floor(rows)));
 	const res = await tmux(
 		["resize-window", "-t", pane, "-x", String(c), "-y", String(r)],
 		opts,
 	);
-	return res.ok
-		? { ok: true }
-		: { ok: false, error: res.error ?? "tmux failed" };
+	return outcome(res);
 }
 
 export async function sessionOfPane(
@@ -328,20 +324,20 @@ export async function pipePaneStart(
 	logPath: string,
 	opts: TmuxOptions = {},
 ): Promise<TmuxResult> {
-	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	if (!isPane(pane)) return notPane(pane);
 	const safe = logPath.replaceAll("'", "'\\''");
 	const r = await tmux(
 		["pipe-pane", "-o", "-t", pane, `cat >> '${safe}'`],
 		opts,
 	);
-	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
+	return outcome(r);
 }
 
 export async function pipePaneStop(
 	pane: string,
 	opts: TmuxOptions = {},
 ): Promise<TmuxResult> {
-	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	if (!isPane(pane)) return notPane(pane);
 	const r = await tmux(["pipe-pane", "-t", pane], opts);
-	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
+	return outcome(r);
 }

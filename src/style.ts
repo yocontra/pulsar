@@ -78,35 +78,29 @@ const HARNESS_COLOR: Record<
 	omp: "magenta",
 };
 
+const STATUS_FORMATS = new Map<string, TextFormat>([
+	["busy", "yellow"],
+	["running", "yellow"],
+	["idle", "green"],
+	["ready", "green"],
+	["delivered", "green"],
+	["ok", "green"],
+	["interrupted", "green"],
+	["done", "green"],
+	["queued", "cyan"],
+	["sent", "cyan"],
+	["held", "cyan"],
+	["pending", "cyan"],
+	["refused", "red"],
+	["dead", "red"],
+	["nacked", "red"],
+	["failed", "red"],
+	["error", "red"],
+	["unsupported", "red"],
+]);
+
 function statusFormat(state: string): TextFormat {
-	const normalized = state.trim().toLowerCase();
-	if (normalized === "busy" || normalized === "running") return "yellow";
-	if (
-		normalized === "idle" ||
-		normalized === "ready" ||
-		normalized === "delivered" ||
-		normalized === "ok" ||
-		normalized === "interrupted" ||
-		normalized === "done"
-	)
-		return "green";
-	if (
-		normalized === "queued" ||
-		normalized === "sent" ||
-		normalized === "held" ||
-		normalized === "pending"
-	)
-		return "cyan";
-	if (
-		normalized === "refused" ||
-		normalized === "dead" ||
-		normalized === "nacked" ||
-		normalized === "failed" ||
-		normalized === "error" ||
-		normalized === "unsupported"
-	)
-		return "red";
-	return "dim";
+	return STATUS_FORMATS.get(state.trim().toLowerCase()) ?? "dim";
 }
 
 export function createStyle(enabled: boolean | (() => boolean)): Style {

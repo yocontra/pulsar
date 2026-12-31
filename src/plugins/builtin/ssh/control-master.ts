@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Readable, Writable } from "node:stream";
 import { stateDir } from "../../../paths.ts";
 
 export const SSH_DEFAULT_CONNECT_TIMEOUT_SEC = 10;
@@ -80,21 +79,8 @@ export interface SshExecResult {
 	readonly truncated?: boolean;
 }
 
-export interface SshStreamHandle {
-	readonly stdin: Writable;
-	readonly stdout: Readable;
-	readonly stderr: Readable;
-	readonly exited: Promise<number>;
-	close(): void;
-}
-
 export interface SshRunner {
 	exec(req: SshExecRequest): Promise<SshExecResult>;
-	openStream?(req: {
-		bin: "ssh";
-		args: readonly string[];
-		signal?: AbortSignal;
-	}): SshStreamHandle;
 	which?(bin: string): Promise<string | null>;
 }
 
@@ -114,10 +100,11 @@ export interface SshArgsOptions {
 	readonly controlDir?: string;
 	readonly connectTimeoutSec?: number;
 	readonly controlPersistSec?: number;
-	readonly pty?: boolean;
 	readonly disablePty?: boolean;
-	readonly controlCommand?: "check" | "exit" | "stop";
 }
+
+export const errText = (err: unknown): string =>
+	err instanceof Error ? err.message : String(err);
 
 function normalizeKeyName(key: string): string {
 	return key.toLowerCase().replaceAll("_", "").replaceAll("-", "");
@@ -326,11 +313,6 @@ export function validateSshHostInput(
 	};
 }
 
-export interface StoredHostsFile {
-	readonly version: 1;
-	readonly hosts: SshHostConfig[];
-}
-
 export function parseStoredHosts(raw: unknown): SshHostConfig[] {
 	const list = Array.isArray(raw)
 		? raw
@@ -452,12 +434,7 @@ export function buildSshArgs(
 		const path = join(opts.controlDir, "%C");
 		args.push("-o", `ControlPath=${/\s/.test(path) ? `"${path}"` : path}`);
 	}
-	if (opts.controlCommand) {
-		args.push("-O", opts.controlCommand);
-	}
-	if (opts.pty) {
-		args.push("-tt");
-	} else if (opts.disablePty) {
+	if (opts.disablePty) {
 		args.push("-T");
 	}
 	if (safePort !== undefined) {
@@ -570,6 +547,19 @@ export async function probeSshHost(
 		}
 	}
 
+	const hostKey = {
+		...(hostKeyType ? { hostKeyType } : {}),
+		...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
+	};
+	const failed = (latencyMs: number, error: string): SshHostProbeResult => ({
+		ok: false,
+		reachable: false,
+		hostId: host.id,
+		target,
+		latencyMs,
+		...hostKey,
+		error,
+	});
 	try {
 		const res = await runner.exec({
 			bin: "ssh",
@@ -591,8 +581,7 @@ export async function probeSshHost(
 				target,
 				latencyMs,
 				...(remoteUname ? { remoteUname } : {}),
-				...(hostKeyType ? { hostKeyType } : {}),
-				...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
+				...hostKey,
 			};
 		}
 		const detail =
@@ -600,45 +589,9 @@ export async function probeSshHost(
 			(res.timedOut
 				? "SSH connection timed out"
 				: `ssh exited with ${res.code}`);
-		return {
-			ok: false,
-			reachable: false,
-			hostId: host.id,
-			target,
-			latencyMs,
-			...(hostKeyType ? { hostKeyType } : {}),
-			...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
-			error: detail,
-		};
+		return failed(latencyMs, detail);
 	} catch (err) {
-		return {
-			ok: false,
-			reachable: false,
-			hostId: host.id,
-			target,
-			latencyMs: Math.max(0, Date.now() - start),
-			...(hostKeyType ? { hostKeyType } : {}),
-			...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
-			error: err instanceof Error ? err.message : String(err),
-		};
-	}
-}
-
-/** Close an existing ControlMaster socket cleanly. */
-export async function closeControlMaster(
-	runner: SshRunner,
-	host: SshHostConfig,
-	controlDir: string,
-): Promise<boolean> {
-	try {
-		const args = buildSshArgs(host, undefined, {
-			controlDir,
-			controlCommand: "exit",
-		});
-		const res = await runner.exec({ bin: "ssh", args, timeoutMs: 5_000 });
-		return res.code === 0;
-	} catch {
-		return false;
+		return failed(Math.max(0, Date.now() - start), errText(err));
 	}
 }
 
@@ -769,43 +722,5 @@ export const spawnSshRunner: SshRunner = {
 				child.stdin.end();
 			}
 		});
-	},
-	openStream(req): SshStreamHandle {
-		const child = spawn(req.bin, [...req.args], {
-			shell: false,
-			stdio: ["pipe", "pipe", "pipe"],
-		});
-		const onAbort = () => {
-			try {
-				child.kill("SIGTERM");
-			} catch {}
-		};
-		if (req.signal?.aborted) {
-			onAbort();
-		} else {
-			req.signal?.addEventListener("abort", onAbort, { once: true });
-		}
-		const exited = new Promise<number>((resolvePromise) => {
-			child.once("close", (code) => {
-				req.signal?.removeEventListener("abort", onAbort);
-				resolvePromise(code ?? 1);
-			});
-			child.once("error", () => {
-				req.signal?.removeEventListener("abort", onAbort);
-				resolvePromise(127);
-			});
-		});
-		return {
-			stdin: child.stdin,
-			stdout: child.stdout,
-			stderr: child.stderr,
-			exited,
-			close() {
-				req.signal?.removeEventListener("abort", onAbort);
-				try {
-					child.kill("SIGTERM");
-				} catch {}
-			},
-		};
 	},
 };

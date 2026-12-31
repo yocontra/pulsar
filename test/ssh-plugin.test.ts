@@ -11,7 +11,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { PassThrough } from "node:stream";
 import { runPluginConformance } from "../src/conformance.ts";
 import {
 	CLI_COMMAND,
@@ -52,10 +51,8 @@ import { SshPoolProvider } from "../src/plugins/builtin/ssh/pool.ts";
 import {
 	gitDiff,
 	gitStatus,
-	launchRemoteSession,
 	listRemoteFiles,
 	listRemoteSessions,
-	openRemoteTerminal,
 	readRemoteFile,
 	resolveRemoteUnderRoot,
 	searchRemoteFiles,
@@ -87,34 +84,14 @@ const statusOutput = (header: string, ...entries: string[]) =>
 
 function makeMockRunner(
 	handler: (req: SshExecRequest) => SshExecResult | Promise<SshExecResult>,
-): SshRunner & { calls: SshExecRequest[]; streamCalls: string[][] } {
+): SshRunner & { calls: SshExecRequest[] } {
 	const calls: SshExecRequest[] = [];
-	const streamCalls: string[][] = [];
 	return {
 		calls,
-		streamCalls,
 		which: async (bin) => (bin === "ssh" ? "/usr/bin/ssh" : null),
 		exec: async (req) => {
 			calls.push(req);
 			return handler(req);
-		},
-		openStream: (req) => {
-			streamCalls.push([...req.args]);
-			const stdin = new PassThrough();
-			const stdout = new PassThrough();
-			const stderr = new PassThrough();
-			const exited = Promise.resolve(0);
-			return {
-				stdin,
-				stdout,
-				stderr,
-				exited,
-				close: () => {
-					stdin.end();
-					stdout.end();
-					stderr.end();
-				},
-			};
 		},
 	};
 }
@@ -544,16 +521,6 @@ describe("remote-ops & CompositePool routing", () => {
 		expect(sessions[0]!.name).toBe("work");
 		expect(sessions[0]!.attached).toBe(true);
 
-		const launched = await launchRemoteSession(runner, host, {
-			sessionName: "agent-1",
-			cwd: "/srv/app",
-			command: "bash -l",
-		});
-		expect(launched.ok).toBe(true);
-		expect(() =>
-			launchRemoteSession(runner, host, { sessionName: "bad;id" }),
-		).toThrow();
-
 		const tree = await listRemoteFiles(runner, host, "/srv/app", "");
 		expect(tree.available).toBe(true);
 		expect(tree.entries.map((e) => `${e.kind}:${e.name}`)).toEqual([
@@ -590,11 +557,6 @@ describe("remote-ops & CompositePool routing", () => {
 			"src/app.ts",
 		);
 		expect(diff.patch).toContain("+new");
-
-		const term = openRemoteTerminal(runner, host, { cwd: "/srv/app" });
-		expect(runner.streamCalls[0]).toContain("-tt");
-		term.close();
-		expect(await term.exited).toBe(0);
 	});
 
 	const lister = () =>

@@ -245,10 +245,6 @@ export class McpCore {
 		return this.tools.delete(name);
 	}
 
-	listTools(): Tool[] {
-		return [...this.tools.values()];
-	}
-
 	resource(r: Resource) {
 		this.resources.set(r.uri, r);
 	}

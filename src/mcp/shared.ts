@@ -45,17 +45,19 @@ export interface PulsarToolSession {
 	closeTool?(): void;
 }
 
+export interface McpToolDef {
+	title: string;
+	description: string;
+	input: ReturnType<typeof $.object>;
+	readOnly?: boolean;
+	hidden?: boolean;
+	positional?: string[];
+}
+
 export interface McpToolCtx {
 	tool<A>(
 		name: string,
-		def: {
-			title: string;
-			description: string;
-			input: ReturnType<typeof $.object>;
-			readOnly?: boolean;
-			hidden?: boolean;
-			positional?: string[];
-		},
+		def: McpToolDef,
 		run: (s: PulsarToolSession, args: A) => Promise<ReturnType<typeof text>>,
 	): void;
 	withInboxNote(

@@ -46,16 +46,19 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 			createdByName: "coord",
 		});
 		expect(
-			s1.appendRoomMessage({
-				id: "rm_1",
-				roomSlug: "ops-release",
-				fromId: "claude:1",
-				fromName: "coord",
-				body: "Hello @alice!",
-				mentions: ["alice"],
-				pinned: true,
-			}).seq,
-		).toBe(1);
+			s1.appendRoomMessageGuarded(
+				{
+					id: "rm_1",
+					roomSlug: "ops-release",
+					fromId: "claude:1",
+					fromName: "coord",
+					body: "Hello @alice!",
+					mentions: ["alice"],
+					pinned: true,
+				},
+				{},
+			),
+		).toMatchObject({ status: "ok", message: { seq: 1 } });
 		s1.close();
 		const s2 = new Store(dbPath);
 		expect([

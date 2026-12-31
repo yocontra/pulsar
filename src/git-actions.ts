@@ -357,6 +357,16 @@ export async function noPrReason(
 	return head.ok ? "no_github" : undefined;
 }
 
+export const prViewArgs = (repos: PrRepos, fields: string) => [
+	"pr",
+	"view",
+	repos.headRef,
+	"--repo",
+	repos.base,
+	"--json",
+	fields,
+];
+
 export const prKey = (root: string, repos: PrRepos) =>
 	`${root}\0${repos.base}\0${repos.headRef}`;
 
@@ -369,11 +379,7 @@ async function lookupPr(
 	const key = prKey(root, repos);
 	const hit = prCache.get(key);
 	if (!fresh && hit && Date.now() - hit.at < PR_TTL_MS) return hit;
-	const r = await runGhRead(
-		cwd,
-		["pr", "view", repos.headRef, "--repo", repos.base, "--json", PR_FIELDS],
-		root,
-	);
+	const r = await runGhRead(cwd, prViewArgs(repos, PR_FIELDS), root);
 	const parsed = r.ok ? ghJson<RawPr>(r) : null;
 	const out: { gh: GhState; pr: GitPr | null } = r.ok
 		? parsed
@@ -556,15 +562,10 @@ export async function prDetails(
 		return { agent, ...hit.details };
 	const r = await runGhRead(
 		at.cwd,
-		[
-			"pr",
-			"view",
-			at.repos.headRef,
-			"--repo",
-			at.repos.base,
-			"--json",
+		prViewArgs(
+			at.repos,
 			`${PR_FIELDS},reviewDecision,statusCheckRollup,reviews`,
-		],
+		),
 		at.root,
 	);
 	if (!r.ok) {

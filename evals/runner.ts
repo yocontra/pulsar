@@ -75,6 +75,13 @@ function git(cwd: string, args: string[]): { ok: boolean; out: string } {
 	}
 }
 
+function commitAll(dir: string, message: string) {
+	git(dir, ["add", "-A"]);
+	if (git(dir, ["status", "--porcelain"]).out.length > 0) {
+		git(dir, ["commit", "-m", message]);
+	}
+}
+
 function initRepo(task: EvalTask): string {
 	const dir = mkdtempSync(join(tmpdir(), `pulsar-eval-${task.id}-`));
 	for (const [rel, content] of Object.entries(task.seedFiles)) {
@@ -116,18 +123,23 @@ function summarizeAgent(role: string, r: OmpRunResult): AgentStat {
 	};
 }
 
-function gradeRepo(repoDir: string, task: EvalTask) {
-	let tscOk = false;
+/** The compiler output when tsc fails (it can be empty), or null when it passes. */
+function runTsc(repoDir: string): string | null {
 	try {
 		execFileSync(TSC_BIN, ["--noEmit"], {
 			cwd: repoDir,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
 		});
-		tscOk = true;
-	} catch {
-		tscOk = false;
+		return null;
+	} catch (err) {
+		const e = err as { stdout?: string; stderr?: string };
+		return `${e.stdout ?? ""}\n${e.stderr ?? ""}`.trim();
 	}
+}
+
+function gradeRepo(repoDir: string, task: EvalTask) {
+	const tscOk = runTsc(repoDir) === null;
 
 	const testFile = join(repoDir, ".eval-grade.test.ts");
 	writeFileSync(testFile, task.gradeTestCode);
@@ -277,10 +289,7 @@ async function runNaiveParallel(
 Implement ONLY your slice (${slice.ownedFile}) AND define any shared types you need in ${task.contractFile} (and export your module in ${task.indexFile} if helpful) so your branch compiles under \`${TSC_BIN} --noEmit\`.
 Commit your changes cleanly on branch ${branch} with git.`;
 				const res = await runOmp({ cwd: wt, prompt, maxTimeSec });
-				git(wt, ["add", "-A"]);
-				if (git(wt, ["status", "--porcelain"]).out.length > 0) {
-					git(wt, ["commit", "-m", `feat: ${slice.id}`]);
-				}
+				commitAll(wt, `feat: ${slice.id}`);
 				return { role: slice.id, res };
 			}),
 		);
@@ -357,14 +366,7 @@ Do NOT run tsc, tests, or git commands; stop immediately once the files and lane
 			maxTimeSec,
 		});
 		runs.push({ role: "coordinator-plan", res: coordRes });
-		git(repo, ["add", "-A"]);
-		if (git(repo, ["status", "--porcelain"]).out.length > 0) {
-			git(repo, [
-				"commit",
-				"-m",
-				"chore: lock shared types contract and barrel",
-			]);
-		}
+		commitAll(repo, "chore: lock shared types contract and barrel");
 
 		// Stage 2: Launch 3 parallel worktree workers using single-call rich `lane claim`
 		const workerRuns = await Promise.all(
@@ -384,10 +386,7 @@ Do NOT run tsc, tests, or git commands; stop immediately once the files and lane
 					agentName: workerName,
 					maxTimeSec,
 				});
-				git(wt, ["add", "-A"]);
-				if (git(wt, ["status", "--porcelain"]).out.length > 0) {
-					git(wt, ["commit", "-m", `feat: ${slice.id}`]);
-				}
+				commitAll(wt, `feat: ${slice.id}`);
 				return { role: workerName, res };
 			}),
 		);
@@ -403,18 +402,7 @@ Do NOT run tsc, tests, or git commands; stop immediately once the files and lane
 			}
 		}
 
-		let precheckErr = "";
-		try {
-			execFileSync(TSC_BIN, ["--noEmit"], {
-				cwd: repo,
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "pipe"],
-			});
-		} catch (err) {
-			const e = err as { stdout?: string; stderr?: string };
-			precheckErr = `${e.stdout ?? ""}\n${e.stderr ?? ""}`.trim();
-		}
-
+		const precheckErr = runTsc(repo);
 		if (precheckErr) {
 			const integratePrompt = `You are the Pulsar Swarm Integrator.
 All worker branches merged into this repo, and \`tsc --noEmit\` reported these errors:

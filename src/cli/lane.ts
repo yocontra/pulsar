@@ -35,14 +35,15 @@ export interface ParsedLaneRunArgs {
 	cmdArgs: string[];
 }
 
+const LANE_RUN_USAGE =
+	"Usage: pulsar lane run <slug> [--label k=v] [--from owner] [--lease sec] -- <cmd>";
+
 export function parseLaneRunArgs(args: string[]): ParsedLaneRunArgs {
 	const sepIdx = args.indexOf("--");
 	const optArgs = sepIdx === -1 ? args : args.slice(0, sepIdx);
 	const cmdArgv = sepIdx === -1 ? [] : args.slice(sepIdx + 1);
 	if (cmdArgv.length === 0 || !cmdArgv[0]) {
-		throw new Error(
-			"Usage: pulsar lane run <slug> [--label k=v] [--from owner] [--lease sec] -- <cmd>",
-		);
+		throw new Error(LANE_RUN_USAGE);
 	}
 
 	const labels: Record<string, string> = {};
@@ -52,36 +53,22 @@ export function parseLaneRunArgs(args: string[]): ParsedLaneRunArgs {
 
 	for (let i = 0; i < optArgs.length; i++) {
 		const tok = optArgs[i]!;
-		if (tok === "--label") {
-			const pair = optArgs[++i];
-			const eq = pair?.indexOf("=") ?? -1;
-			if (!pair || eq <= 0) {
-				throw new Error(`Invalid --label "${pair ?? ""}"; expected k=v.`);
-			}
-			labels[pair.slice(0, eq).trim()] = pair.slice(eq + 1);
-		} else if (tok.startsWith("--label=")) {
-			const pair = tok.slice(8);
+		// The value is the text after "=", or the next argument.
+		const option = /^(--label|--from|--lease)(?:=([\s\S]*))?$/.exec(tok);
+		const value = option ? (option[2] ?? optArgs[++i]) : undefined;
+		if (option?.[1] === "--label") {
+			const pair = value ?? "";
 			const eq = pair.indexOf("=");
 			if (eq <= 0) {
 				throw new Error(`Invalid --label "${pair}"; expected k=v.`);
 			}
 			labels[pair.slice(0, eq).trim()] = pair.slice(eq + 1);
-		} else if (tok === "--from") {
-			const owner = optArgs[++i]?.trim();
+		} else if (option?.[1] === "--from") {
+			const owner = value?.trim();
 			if (!owner) throw new Error("--from requires an owner id.");
 			from.push(owner);
-		} else if (tok.startsWith("--from=")) {
-			const owner = tok.slice(7).trim();
-			if (!owner) throw new Error("--from requires an owner id.");
-			from.push(owner);
-		} else if (tok === "--lease") {
-			const raw = Number(optArgs[++i]);
-			if (!Number.isFinite(raw) || raw < 10) {
-				throw new Error("--lease must be a number >= 10 seconds.");
-			}
-			leaseSec = Math.round(raw);
-		} else if (tok.startsWith("--lease=")) {
-			const raw = Number(tok.slice(8));
+		} else if (option) {
+			const raw = Number(value);
 			if (!Number.isFinite(raw) || raw < 10) {
 				throw new Error("--lease must be a number >= 10 seconds.");
 			}
@@ -94,9 +81,7 @@ export function parseLaneRunArgs(args: string[]): ParsedLaneRunArgs {
 	}
 
 	if (!slug) {
-		throw new Error(
-			"Usage: pulsar lane run <slug> [--label k=v] [--from owner] [--lease sec] -- <cmd>",
-		);
+		throw new Error(LANE_RUN_USAGE);
 	}
 
 	return {

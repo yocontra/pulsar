@@ -29,6 +29,11 @@ import {
 
 const home = homedir();
 
+const isLegacyAntigravityUndo = (u: SetupState["undo"][number]) =>
+	u.client === "antigravity" &&
+	u.undo.type === "hook" &&
+	u.undo.marker === " hook antigravity-permission";
+
 export const MESH_OFF_HINT =
 	"mesh off · `pulsar mesh on` adds phone remote control and your other machines";
 
@@ -264,14 +269,7 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 		);
 	}
 	if (removeAntigravityApprovalHook()) {
-		state.undo = state.undo.filter(
-			(u) =>
-				!(
-					u.client === "antigravity" &&
-					u.undo.type === "hook" &&
-					u.undo.marker === " hook antigravity-permission"
-				),
-		);
+		state.undo = state.undo.filter((u) => !isLegacyAntigravityUndo(u));
 		console.log(
 			`  ${style.sym.ok} ${style.harness("antigravity")} removed the legacy approvals hook`,
 		);
@@ -345,12 +343,7 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 			state.undo = state.undo.filter(
 				(u) =>
 					!removedUndos.has(JSON.stringify(u.undo)) &&
-					!(
-						removedLegacyAntigravity &&
-						u.client === "antigravity" &&
-						u.undo.type === "hook" &&
-						u.undo.marker === " hook antigravity-permission"
-					),
+					!(removedLegacyAntigravity && isLegacyAntigravityUndo(u)),
 			);
 			saveState(state);
 		}

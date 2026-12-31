@@ -1,3 +1,4 @@
+import { BASE_TSCONFIG, basePackageJson } from "./base.ts";
 import type { EvalTask } from "./types.ts";
 
 const SPEC = `# Task-DAG Engine Multi-Module TypeScript Library
@@ -51,35 +52,6 @@ Export:
 ### 5. \`src/index.ts\`
 Re-export all public exports from \`./types.ts\`, \`./graph.ts\`, \`./scheduler.ts\`, and \`./metrics.ts\`.
 `;
-
-const BASE_PACKAGE_JSON = JSON.stringify(
-	{
-		name: "task-dag",
-		version: "0.1.0",
-		type: "module",
-		scripts: { typecheck: "tsc --noEmit" },
-	},
-	null,
-	2,
-);
-
-const BASE_TSCONFIG = JSON.stringify(
-	{
-		compilerOptions: {
-			target: "ES2023",
-			module: "ESNext",
-			moduleResolution: "Bundler",
-			strict: true,
-			noUncheckedIndexedAccess: true,
-			allowImportingTsExtensions: true,
-			noEmit: true,
-			skipLibCheck: true,
-		},
-		include: ["src/**/*.ts"],
-	},
-	null,
-	2,
-);
 
 const GRADE_TESTS = `
 import { describe, expect, test } from "bun:test";
@@ -265,7 +237,7 @@ export const taskDagTask: EvalTask = {
 	contractFile: "src/types.ts",
 	indexFile: "src/index.ts",
 	seedFiles: {
-		"package.json": BASE_PACKAGE_JSON,
+		"package.json": basePackageJson("task-dag"),
 		"tsconfig.json": BASE_TSCONFIG,
 		"SPEC.md": SPEC,
 	},

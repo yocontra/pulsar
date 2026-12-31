@@ -733,39 +733,15 @@ async function main(argv: string[]) {
 			console.log(style.ok("daemon stopped"));
 			return;
 		}
-		case "qr": {
-			const { runBuiltinPluginCommand } = await import(
-				"./plugins/cli-dispatch.ts"
-			);
-			process.exitCode = await runBuiltinPluginCommand("qr", rest);
-			return;
-		}
-		case "ui": {
-			const { runBuiltinPluginCommand } = await import(
-				"./plugins/cli-dispatch.ts"
-			);
-			process.exitCode = await runBuiltinPluginCommand("ui", rest);
-			return;
-		}
-		case "mesh": {
-			const { runBuiltinPluginCommand } = await import(
-				"./plugins/cli-dispatch.ts"
-			);
-			process.exitCode = await runBuiltinPluginCommand("mesh", rest);
-			return;
-		}
-		case "ssh": {
-			const { runBuiltinPluginCommand } = await import(
-				"./plugins/cli-dispatch.ts"
-			);
-			process.exitCode = await runBuiltinPluginCommand("ssh", rest);
-			return;
-		}
+		case "qr":
+		case "ui":
+		case "mesh":
+		case "ssh":
 		case "port": {
 			const { runBuiltinPluginCommand } = await import(
 				"./plugins/cli-dispatch.ts"
 			);
-			process.exitCode = await runBuiltinPluginCommand("port", rest);
+			process.exitCode = await runBuiltinPluginCommand(command, rest);
 			return;
 		}
 		case "wake": {

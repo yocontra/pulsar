@@ -7,18 +7,6 @@ import { validateLoadedPlugin } from "./loader.ts";
 import { readManifestCacheSync } from "./manager.ts";
 import { ensurePulsarPluginResolver } from "./module-hook.ts";
 
-async function openUrl(url: string): Promise<boolean> {
-	const { runCommand } = await import("../setup/service.ts");
-	const opener =
-		process.platform === "darwin"
-			? "open"
-			: process.platform === "win32"
-				? "explorer"
-				: "xdg-open";
-	const res = await runCommand(opener, [url]);
-	return res.ok;
-}
-
 function makeCliContext(
 	pluginId: string,
 	config: Record<string, unknown>,
@@ -33,9 +21,28 @@ function makeCliContext(
 			const base = r.url.replace(/\/+$/, "");
 			return `${base}/p/${encodeURIComponent(targetId)}/`;
 		},
-		openUrl,
+		openUrl: async (url) => (await import("../setup/service.ts")).openUrl(url),
 	};
 }
+
+const loadWebCommands = async () =>
+	(await import("./builtin/web/cli.ts")).webCommands;
+
+const BUILTIN_COMMANDS: Record<
+	"ui" | "qr" | "ssh" | "port",
+	{ id: string; load: () => Promise<readonly PluginCommand[]> }
+> = {
+	ui: { id: "web", load: loadWebCommands },
+	qr: { id: "web", load: loadWebCommands },
+	ssh: {
+		id: "ssh",
+		load: async () => (await import("./builtin/ssh/cli.ts")).sshCommands,
+	},
+	port: {
+		id: "ports",
+		load: async () => (await import("./builtin/ports/cli.ts")).portsCommands,
+	},
+};
 
 export async function runBuiltinPluginCommand(
 	command: "ui" | "qr" | "mesh" | "ssh" | "port",
@@ -44,46 +51,18 @@ export async function runBuiltinPluginCommand(
 	const file = await readPluginsFileAsync();
 	const plan = resolvePluginPlan(file);
 
-	if (command === "ssh") {
-		const ssh = plan.plugins.find((p) => p.id === "ssh");
-		if (!ssh?.enabled) {
+	if (command !== "mesh") {
+		const { id, load } = BUILTIN_COMMANDS[command];
+		const plugin = plan.plugins.find((p) => p.id === id);
+		if (!plugin?.enabled) {
 			console.error(
-				`The "ssh" plugin is disabled. Enable it with \`pulsar plugin enable ssh\`.`,
+				`The "${id}" plugin is disabled. Enable it with \`pulsar plugin enable ${id}\`.`,
 			);
 			return 1;
 		}
-		const { sshCommands } = await import("./builtin/ssh/cli.ts");
-		const cmd = sshCommands.find((c) => c.name === "ssh");
+		const cmd = (await load()).find((c) => c.name === command);
 		if (!cmd) return 1;
-		return (await cmd.run(rest, makeCliContext("ssh", ssh.config))) ?? 0;
-	}
-
-	if (command === "port") {
-		const ports = plan.plugins.find((p) => p.id === "ports");
-		if (!ports?.enabled) {
-			console.error(
-				`The "ports" plugin is disabled. Enable it with \`pulsar plugin enable ports\`.`,
-			);
-			return 1;
-		}
-		const { portsCommands } = await import("./builtin/ports/cli.ts");
-		const cmd = portsCommands.find((c) => c.name === "port");
-		if (!cmd) return 1;
-		return (await cmd.run(rest, makeCliContext("ports", ports.config))) ?? 0;
-	}
-
-	if (command === "ui" || command === "qr") {
-		const web = plan.plugins.find((p) => p.id === "web");
-		if (!web?.enabled) {
-			console.error(
-				`The "web" plugin is disabled. Enable it with \`pulsar plugin enable web\`.`,
-			);
-			return 1;
-		}
-		const { webCommands } = await import("./builtin/web/cli.ts");
-		const cmd = webCommands.find((c) => c.name === command);
-		if (!cmd) return 1;
-		return (await cmd.run(rest, makeCliContext("web", web.config))) ?? 0;
+		return (await cmd.run(rest, makeCliContext(id, plugin.config))) ?? 0;
 	}
 
 	// command === "mesh": keep management verbs (status, on, help, --help, -h)

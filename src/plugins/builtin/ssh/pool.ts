@@ -1,3 +1,4 @@
+import { unavailable } from "../../../changes/read.ts";
 import type {
 	AskRequest,
 	AskResponse,
@@ -151,10 +152,6 @@ export class SshPoolProvider implements PoolView {
 		return this.states.get(hostId);
 	}
 
-	listHostStates(): SshHostState[] {
-		return [...this.states.values()];
-	}
-
 	/** `probed` is the host as it was when the probe started. */
 	applyProbeResult(
 		hostId: string,
@@ -216,6 +213,12 @@ export class SshPoolProvider implements PoolView {
 			: undefined;
 		const cwd = session?.cwd ?? state.host.defaultCwd ?? ".";
 		return { state, cwd };
+	}
+
+	private async locate(address: string) {
+		const resolved = this.resolveHostAndCwd(address);
+		if (!resolved) return null;
+		return { ...resolved, controlDir: await this.getControlDir?.() };
 	}
 
 	private toAgent(state: SshHostState, session: RemoteSessionInfo): Agent {
@@ -404,8 +407,8 @@ export class SshPoolProvider implements PoolView {
 			throw new Error("attachment upload is not supported on SSH hosts");
 		},
 		files: async (address, q): Promise<FileSearch> => {
-			const resolved = this.resolveHostAndCwd(address);
-			if (!resolved) {
+			const at = await this.locate(address);
+			if (!at) {
 				return {
 					agent: address,
 					available: false,
@@ -413,21 +416,14 @@ export class SshPoolProvider implements PoolView {
 					items: [],
 				};
 			}
-			const controlDir = await this.getControlDir?.();
-			return searchRemoteFiles(
-				this.runner,
-				resolved.state.host,
-				resolved.cwd,
-				q,
-				{
-					controlDir,
-					agent: address,
-				},
-			);
+			return searchRemoteFiles(this.runner, at.state.host, at.cwd, q, {
+				controlDir: at.controlDir,
+				agent: address,
+			});
 		},
 		tree: async (address, path): Promise<FileTree> => {
-			const resolved = this.resolveHostAndCwd(address);
-			if (!resolved) {
+			const at = await this.locate(address);
+			if (!at) {
 				return {
 					agent: address,
 					path,
@@ -436,21 +432,14 @@ export class SshPoolProvider implements PoolView {
 					entries: [],
 				};
 			}
-			const controlDir = await this.getControlDir?.();
-			return listRemoteFiles(
-				this.runner,
-				resolved.state.host,
-				resolved.cwd,
-				path,
-				{
-					controlDir,
-					agent: address,
-				},
-			);
+			return listRemoteFiles(this.runner, at.state.host, at.cwd, path, {
+				controlDir: at.controlDir,
+				agent: address,
+			});
 		},
 		read: async (address, path): Promise<FileContent> => {
-			const resolved = this.resolveHostAndCwd(address);
-			if (!resolved) {
+			const at = await this.locate(address);
+			if (!at) {
 				return {
 					agent: address,
 					path,
@@ -458,17 +447,10 @@ export class SshPoolProvider implements PoolView {
 					reason: `unknown SSH host for "${address}"`,
 				};
 			}
-			const controlDir = await this.getControlDir?.();
-			return readRemoteFile(
-				this.runner,
-				resolved.state.host,
-				resolved.cwd,
-				path,
-				{
-					controlDir,
-					agent: address,
-				},
-			);
+			return readRemoteFile(this.runner, at.state.host, at.cwd, path, {
+				controlDir: at.controlDir,
+				agent: address,
+			});
 		},
 		image: async () => {
 			throw new Error("attachment image read is not supported on SSH hosts");
@@ -477,30 +459,15 @@ export class SshPoolProvider implements PoolView {
 
 	readonly changes: RemoteChanges = {
 		summary: async (address, mode: ChangesMode): Promise<ChangesSummary> => {
-			const resolved = this.resolveHostAndCwd(address);
-			if (!resolved) {
+			const at = await this.locate(address);
+			if (!at) {
 				return {
 					agent: address,
-					mode,
-					available: false,
-					reason: "unsupported",
-					repo: null,
-					root: null,
-					branch: null,
-					head: null,
-					upstream: null,
-					base: null,
-					files: [],
-					total: 0,
-					truncated: false,
-					added: 0,
-					removed: 0,
-					stamp: "ssh:missing",
+					...unavailable(mode, "unsupported", { stamp: "ssh:missing" }),
 				};
 			}
-			const controlDir = await this.getControlDir?.();
-			return gitStatus(this.runner, resolved.state.host, resolved.cwd, {
-				controlDir,
+			return gitStatus(this.runner, at.state.host, at.cwd, {
+				controlDir: at.controlDir,
 				agent: address,
 				mode,
 			});
@@ -510,8 +477,8 @@ export class SshPoolProvider implements PoolView {
 			mode: ChangesMode,
 			path: string,
 		): Promise<FileDiff> => {
-			const resolved = this.resolveHostAndCwd(address);
-			if (!resolved) {
+			const at = await this.locate(address);
+			if (!at) {
 				return {
 					path,
 					status: "modified",
@@ -521,17 +488,9 @@ export class SshPoolProvider implements PoolView {
 					key: `${mode}:${path}`,
 				};
 			}
-			const controlDir = await this.getControlDir?.();
-			return gitDiff(
-				this.runner,
-				resolved.state.host,
-				resolved.cwd,
-				mode,
-				path,
-				{
-					controlDir,
-				},
-			);
+			return gitDiff(this.runner, at.state.host, at.cwd, mode, path, {
+				controlDir: at.controlDir,
+			});
 		},
 		watch: () => () => {},
 	};

@@ -186,6 +186,12 @@ function tomlHeader(lines: string[], section: string): number {
 	return lines.findIndex((l) => header.test(l));
 }
 
+/** The line of the next section header, or the end of the file. */
+function tomlSectionEnd(lines: string[], header: number): number {
+	const end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
+	return end === -1 ? lines.length : end;
+}
+
 export function tomlSection(
 	file: string,
 	section: string,
@@ -213,8 +219,7 @@ export function setTomlKey(
 	const lines = readFileSync(file, "utf8").split("\n");
 	const header = tomlHeader(lines, section);
 	if (header === -1) return;
-	let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
-	if (end === -1) end = lines.length;
+	const end = tomlSectionEnd(lines, header);
 	const keyPattern = new RegExp(
 		`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`,
 	);
@@ -242,8 +247,7 @@ export function writeTomlSection(
 	const header = tomlHeader(lines, section);
 	let next: string;
 	if (header !== -1) {
-		let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
-		if (end === -1) end = lines.length;
+		let end = tomlSectionEnd(lines, header);
 		while (end > header + 1 && lines[end - 1]?.trim() === "") end--;
 		const updated = [
 			...lines.slice(0, header + 1),
@@ -270,8 +274,7 @@ export function removeTomlSection(file: string, section: string) {
 	const lines = text.split("\n");
 	const header = tomlHeader(lines, section);
 	if (header === -1) return;
-	let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
-	if (end === -1) end = lines.length;
+	const end = tomlSectionEnd(lines, header);
 	let start = header;
 	while (start > 0 && lines[start - 1]?.trim() === "" && end < lines.length) {
 		start--;

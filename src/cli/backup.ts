@@ -135,6 +135,12 @@ function sqliteEscapePath(path: string): string {
 	return path.replace(/'/g, "''");
 }
 
+/** Make a copied file private and describe it for the manifest. */
+async function sealFile(file: string, path: string): Promise<BackupFileEntry> {
+	await chmod(file, 0o600);
+	return { path, ...(await fileSha256AndSize(file)) };
+}
+
 async function copyDirFiltered(
 	srcDir: string,
 	destDir: string,
@@ -159,9 +165,7 @@ async function copyDirFiltered(
 		} else if (entry.isFile()) {
 			await mkdir(dirname(destPath), { recursive: true, mode: 0o700 });
 			await copyFile(srcPath, destPath);
-			await chmod(destPath, 0o600);
-			const meta = await fileSha256AndSize(destPath);
-			out.push({ path: rel, ...meta });
+			out.push(await sealFile(destPath, rel));
 		}
 	}
 }
@@ -235,9 +239,7 @@ async function stageBackup(
 		} finally {
 			db.close();
 		}
-		await chmod(destDbPath, 0o600);
-		const meta = await fileSha256AndSize(destDbPath);
-		files.push({ path: "pulsar.db", ...meta });
+		files.push(await sealFile(destDbPath, "pulsar.db"));
 	}
 
 	// Copy allowed top-level config files.
@@ -252,9 +254,7 @@ async function stageBackup(
 		}
 		const destPath = join(destDir, name);
 		await copyFile(srcPath, destPath);
-		await chmod(destPath, 0o600);
-		const meta = await fileSha256AndSize(destPath);
-		files.push({ path: name, ...meta });
+		files.push(await sealFile(destPath, name));
 	}
 
 	// Copy workflows/ directory (filtered).

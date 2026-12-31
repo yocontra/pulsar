@@ -276,6 +276,20 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 				if (!id) throw new Error("task_id is required.");
 				return id;
 			};
+			/** Forgets the cached claim only after the call succeeds. */
+			const endClaim = async (
+				method: string,
+				params: Record<string, unknown> = {},
+			): Promise<LaneTaskInfo> => {
+				const taskId = reqTaskId();
+				const { epoch, token } = authFor(s.me?.id, taskId, a.epoch, a.token);
+				const r = await s.call<{ task: LaneTaskInfo }>(method, {
+					taskId,
+					...defined({ ...params, epoch, token }),
+				});
+				claimCache.delete(claimKey(s.me?.id, taskId));
+				return r.task;
+			};
 			const parseLabels = (
 				raw?: string,
 			): Record<string, string> | undefined => {
@@ -442,43 +456,21 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						return `${base}\n\n${next}`;
 					}
 					case "fail": {
-						const taskId = reqTaskId();
-						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
-						const r = await s.call<{ task: LaneTaskInfo }>("lanes.fail", {
-							taskId,
-							...defined({
-								error: a.error || undefined,
-								epoch: auth.epoch,
-								token: auth.token,
-							}),
+						const task = await endClaim("lanes.fail", {
+							error: a.error || undefined,
 						});
-						claimCache.delete(claimKey(s.me?.id, taskId));
-						return `Task ${r.task.id} -> ${r.task.status}${r.task.error ? ` (${r.task.error})` : ""}.`;
+						return `Task ${task.id} -> ${task.status}${task.error ? ` (${task.error})` : ""}.`;
 					}
 					case "release": {
-						const taskId = reqTaskId();
-						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
-						const r = await s.call<{ task: LaneTaskInfo }>("lanes.release", {
-							taskId,
-							...defined({ epoch: auth.epoch, token: auth.token }),
-						});
-						claimCache.delete(claimKey(s.me?.id, taskId));
-						return `Task ${r.task.id} -> ${r.task.status}.`;
+						const task = await endClaim("lanes.release");
+						return `Task ${task.id} -> ${task.status}.`;
 					}
 					case "block": {
-						const taskId = reqTaskId();
-						const auth = authFor(s.me?.id, taskId, a.epoch, a.token);
-						const r = await s.call<{ task: LaneTaskInfo }>("lanes.block", {
-							taskId,
+						const task = await endClaim("lanes.block", {
 							reason: a.reason ?? "blocked",
-							...defined({
-								kind: a.blocked_kind,
-								epoch: auth.epoch,
-								token: auth.token,
-							}),
+							kind: a.blocked_kind,
 						});
-						claimCache.delete(claimKey(s.me?.id, taskId));
-						return `Task ${r.task.id} -> ${r.task.status} (${r.task.blockedKind ?? "needs_input"}: ${r.task.blockedReason ?? ""}).`;
+						return `Task ${task.id} -> ${task.status} (${task.blockedKind ?? "needs_input"}: ${task.blockedReason ?? ""}).`;
 					}
 					case "unblock":
 					case "reopen":

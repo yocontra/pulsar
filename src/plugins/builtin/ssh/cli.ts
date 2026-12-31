@@ -30,24 +30,22 @@ export function parseSshAddArgs(args: readonly string[]): SshHostConfig {
 	let defaultCwd: string | undefined;
 	let label: string | undefined;
 
-	for (let i = 0; i < args.length; i++) {
+	let i = 0;
+	const value = (missing: string): string => {
+		const val = args[++i];
+		if (!val) throw new Error(missing);
+		return val;
+	};
+	for (; i < args.length; i++) {
 		const arg = args[i]!;
 		if (arg === "-i" || arg === "--identity") {
-			const val = args[++i];
-			if (!val) throw new Error(`${arg} requires a key file path`);
-			identityFile = val;
+			identityFile = value(`${arg} requires a key file path`);
 		} else if (arg === "-p" || arg === "--port") {
-			const val = args[++i];
-			if (!val) throw new Error(`${arg} requires a port number`);
-			port = val;
+			port = value(`${arg} requires a port number`);
 		} else if (arg === "--cwd") {
-			const val = args[++i];
-			if (!val) throw new Error("--cwd requires a remote directory path");
-			defaultCwd = val;
+			defaultCwd = value("--cwd requires a remote directory path");
 		} else if (arg === "--label") {
-			const val = args[++i];
-			if (!val) throw new Error("--label requires a label string");
-			label = val;
+			label = value("--label requires a label string");
 		} else if (arg.startsWith("-")) {
 			throw new Error(`unknown flag "${arg}"`);
 		} else {

@@ -29,10 +29,6 @@ export async function repoOf(
 	return { slug: githubSlug(remote), url: remoteWebUrl(remote) };
 }
 
-export async function repoSlug(cwd: string): Promise<string | null> {
-	return githubSlug(await pushRemoteUrl(cwd));
-}
-
 export async function prFromRefs(cwd: string): Promise<number | null> {
 	const tip = await git(cwd, ["rev-parse", "-q", "--verify", "HEAD"]);
 	if (!tip) return null;

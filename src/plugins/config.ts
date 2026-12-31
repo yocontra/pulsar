@@ -28,11 +28,6 @@ export interface PluginsFile {
 	ui?: { root?: string | null };
 }
 
-export const EMPTY_PLUGINS_FILE: PluginsFile = {
-	version: 1,
-	plugins: {},
-};
-
 export function isBuiltinPluginId(id: string): id is BuiltinPluginId {
 	return (BUILTIN_PLUGIN_IDS as readonly string[]).includes(id);
 }

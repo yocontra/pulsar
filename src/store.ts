@@ -645,6 +645,12 @@ const READERS: Record<string, (v: unknown) => unknown> = {
 	arr: jsonArr,
 	json: jsonParse,
 	jsonReq: (v) => JSON.parse(str(v)),
+	obj: (v) => {
+		const parsed = safeJsonParse<object>(v);
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+			? parsed
+			: {};
+	},
 };
 
 function readRow<T>(spec: string, r: Row, extra?: Record<string, unknown>): T {
@@ -668,7 +674,12 @@ const encodeVals = (
 ): SqlParam[] =>
 	tokens.map(({ key, kind }) => {
 		const v = src[key];
-		if (kind === "json" || kind === "arr" || kind === "jsonReq")
+		if (
+			kind === "json" ||
+			kind === "arr" ||
+			kind === "jsonReq" ||
+			kind === "obj"
+		)
 			return v != null ? JSON.stringify(v) : null;
 		if (kind === "bool" || kind === "bool1") return v ? 1 : 0;
 		return (v ?? null) as SqlParam;
@@ -851,50 +862,6 @@ function toLaneTask(r: Row): LaneTaskInfo {
 	return t;
 }
 
-function toWatcher(r: Row): WatcherInfo {
-	const parsed = safeJsonParse<WatcherFilter>(r.event_filter);
-	return {
-		id: str(r.id),
-		name: str(r.name),
-		filter:
-			parsed && typeof parsed === "object" && !Array.isArray(parsed)
-				? parsed
-				: {},
-		target: str(r.target),
-		prompt: str(r.prompt),
-		cooldownSec: num(r.cooldown_sec ?? 0),
-		status: oneOf(r.status, ["paused"], "active") as WatcherStatus,
-		lastFiredAt: optNum(r.last_fired_at),
-		lastStatus: oneOf(
-			r.last_status,
-			["ok", "skipped", "error", "failed"],
-			null,
-		) as WatcherRunStatus | null,
-		lastError: optStr(r.last_error),
-		createdBy: optStr(r.created_by),
-		createdAt: num(r.created_at),
-		updatedAt: num(r.updated_at),
-	};
-}
-
-function toWatcherRun(r: Row): WatcherRunInfo {
-	return {
-		id: str(r.id),
-		watcherId: str(r.watcher_id),
-		threadKey: str(r.thread_key),
-		eventKey: str(r.event_key),
-		attempts: num(r.attempts ?? 1),
-		status: oneOf(
-			r.status,
-			["ok", "skipped", "error", "failed"],
-			"error",
-		) as WatcherRunStatus,
-		detail: optStr(r.detail),
-		startedAt: num(r.started_at),
-		finishedAt: optNum(r.finished_at),
-	};
-}
-
 function toInboxEntryState(r: Row): InboxEntryState {
 	return {
 		actorId: str(r.actor_id),
@@ -965,6 +932,12 @@ const T = {
 		toLaneTask,
 		"id laneSlug title description priority deps:json files:json maxAttempts labels:json createdBy roomThreadId createdAt updatedAt",
 	],
+	watchers: [
+		"id name filter=event_filter:obj target prompt cooldownSec:num0 status:enum(paused|active) lastFiredAt:optNum lastStatus:enum(ok,skipped,error,failed|) lastError:optStr createdBy:optStr createdAt:num updatedAt:num",
+	],
+	watcher_runs: [
+		"id watcherId threadKey eventKey attempts:num status:enum(ok,skipped,error,failed|error) detail:optStr startedAt:num finishedAt:optNum",
+	],
 	schedules: [
 		"id name kind:enum(heartbeat|cron) expr:optStr intervalSec:optNum target prompt skipIfBusy:bool1 status:enum(paused|active) nextRunAt:optNum lastRunAt:optNum lastStatus:enum(ok,skipped,error|) lastError:optStr createdBy:optStr createdAt:num updatedAt:num",
 		"id name kind expr intervalSec target prompt skipIfBusy:bool nextRunAt createdBy createdAt updatedAt",
@@ -1002,11 +975,31 @@ interface TableRow {
 	room_messages: RoomMessageInfo;
 	lanes: Omit<LaneSummary, "counts">;
 	lane_tasks: LaneTaskInfo;
+	watchers: WatcherInfo;
+	watcher_runs: WatcherRunInfo;
 	schedules: ScheduleInfo;
 	schedule_runs: ScheduleRunInfo;
 	workflow_runs: WorkflowRunInfo;
 	hitl_requests: HitlRequestInfo;
 	command_rules: CommandRule;
+}
+
+interface RoomMessageInput {
+	id: string;
+	roomSlug: string;
+	fromId: string;
+	fromName: string;
+	fromHarness?: string | null;
+	fromKind?: "agent" | "operator" | "system";
+	body: string;
+	mentions?: string[];
+	replyTo?: string | null;
+	pinned?: boolean;
+	createdAt?: number;
+	idempotencyKey?: string | null;
+	blocks?: MessageBlockInfo[] | null;
+	provenance?: MessageProvenance | null;
+	labels?: Record<string, string> | null;
 }
 
 export class Store {
@@ -2148,11 +2141,6 @@ export class Store {
 	getLineage(agentId: string) {
 		return this.loadLineage().get(agentId) ?? null;
 	}
-	lineageChildren(parentId: string) {
-		const q =
-			"SELECT agent_id FROM agent_lineage WHERE parent_id=? ORDER BY created_at DESC";
-		return this.mapAll(q, (r) => str(r.agent_id), parentId);
-	}
 	isDescendantAgent(ancestorId: string, targetId: string): boolean {
 		if (!ancestorId || !targetId || ancestorId === targetId) return false;
 		const seen = new Set<string>([targetId]);
@@ -2187,10 +2175,6 @@ export class Store {
 	isArchived(agentId: string) {
 		return this.loadArchives().has(agentId);
 	}
-	archivedAgentIds() {
-		return new Set(this.loadArchives());
-	}
-
 	listProfiles() {
 		return this.l("agent_profiles", "ORDER BY LOWER(name), updated_at DESC");
 	}
@@ -2436,23 +2420,7 @@ export class Store {
 		);
 	}
 
-	private insertRoomMessage(input: {
-		id: string;
-		roomSlug: string;
-		fromId: string;
-		fromName: string;
-		fromHarness?: string | null;
-		fromKind?: "agent" | "operator" | "system";
-		body: string;
-		mentions?: string[];
-		replyTo?: string | null;
-		pinned?: boolean;
-		createdAt?: number;
-		idempotencyKey?: string | null;
-		blocks?: MessageBlockInfo[] | null;
-		provenance?: MessageProvenance | null;
-		labels?: Record<string, string> | null;
-	}): RoomMessageInfo {
+	private insertRoomMessage(input: RoomMessageInput): RoomMessageInfo {
 		const now = input.createdAt ?? Date.now();
 		const q =
 			"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?";
@@ -2483,28 +2451,8 @@ export class Store {
 		return this.getRoomMessage(input.id)!;
 	}
 
-	appendRoomMessage(input: {
-		id: string;
-		roomSlug: string;
-		fromId: string;
-		fromName: string;
-		fromHarness?: string | null;
-		fromKind?: "agent" | "operator" | "system";
-		body: string;
-		mentions?: string[];
-		replyTo?: string | null;
-		pinned?: boolean;
-		createdAt?: number;
-		idempotencyKey?: string | null;
-		blocks?: MessageBlockInfo[] | null;
-		provenance?: MessageProvenance | null;
-		labels?: Record<string, string> | null;
-	}): RoomMessageInfo {
-		return this.transaction(() => this.insertRoomMessage(input));
-	}
-
 	appendRoomMessageGuarded(
-		input: Parameters<Store["appendRoomMessage"]>[0],
+		input: RoomMessageInput,
 		guard: { afterSeq?: number },
 	):
 		| { status: "ok"; message: RoomMessageInfo }
@@ -3000,37 +2948,22 @@ export class Store {
 		createdBy?: string | null;
 		now: number;
 	}): WatcherInfo {
-		this.run(
-			`INSERT INTO watchers (id, name, event_filter, target, prompt, cooldown_sec, status, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			input.id,
-			input.name,
-			JSON.stringify(input.filter),
-			input.target,
-			input.prompt,
-			input.cooldownSec,
-			input.status ?? "active",
-			input.createdBy ?? null,
-			input.now,
-			input.now,
-		);
+		this.putT("watchers", {
+			...input,
+			status: input.status ?? "active",
+			createdAt: input.now,
+			updatedAt: input.now,
+		});
 		return this.getWatcher(input.id)!;
 	}
 	getWatcher(id: string): WatcherInfo | null {
-		return this.mapOne("SELECT * FROM watchers WHERE id=?", toWatcher, id);
+		return this.g("watchers", "id=?", id);
 	}
 	listWatchers(status?: WatcherStatus): WatcherInfo[] {
-		if (status) {
-			return this.mapAll(
-				"SELECT * FROM watchers WHERE status=? ORDER BY created_at DESC, id ASC",
-				toWatcher,
-				status,
-			);
-		}
-		return this.mapAll(
-			"SELECT * FROM watchers ORDER BY created_at DESC, id ASC",
-			toWatcher,
-		);
+		const order = "ORDER BY created_at DESC, id ASC";
+		return status
+			? this.l("watchers", `WHERE status=? ${order}`, status)
+			: this.l("watchers", order);
 	}
 	updateWatcher(
 		id: string,
@@ -3049,18 +2982,12 @@ export class Store {
 	): WatcherInfo | null {
 		const cur = this.getWatcher(id);
 		if (!cur) return null;
-		this.run(
-			`UPDATE watchers SET name=?, event_filter=?, target=?, prompt=?, cooldown_sec=?, status=?, last_fired_at=?, last_status=?, last_error=?, updated_at=? WHERE id=?`,
-			patch.name ?? cur.name,
-			JSON.stringify(patch.filter ?? cur.filter),
-			patch.target ?? cur.target,
-			patch.prompt ?? cur.prompt,
-			patch.cooldownSec ?? cur.cooldownSec,
-			patch.status ?? cur.status,
-			patch.lastFiredAt !== undefined ? patch.lastFiredAt : cur.lastFiredAt,
-			patch.lastStatus !== undefined ? patch.lastStatus : cur.lastStatus,
-			patch.lastError !== undefined ? patch.lastError : cur.lastError,
-			now,
+		this.patchFrom(
+			"watchers",
+			{ ...cur },
+			{ ...patch, updatedAt: now },
+			"name filter=event_filter:obj target prompt cooldownSec status lastFiredAt lastStatus lastError updatedAt",
+			"id=?",
 			id,
 		);
 		return this.getWatcher(id);
@@ -3079,24 +3006,8 @@ export class Store {
 		startedAt: number;
 		finishedAt: number | null;
 	}): WatcherRunInfo {
-		this.run(
-			`INSERT INTO watcher_runs (id, watcher_id, thread_key, event_key, attempts, status, detail, started_at, finished_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			input.id,
-			input.watcherId,
-			input.threadKey,
-			input.eventKey,
-			input.attempts,
-			input.status,
-			input.detail,
-			input.startedAt,
-			input.finishedAt,
-		);
-		return this.mapOne(
-			"SELECT * FROM watcher_runs WHERE id=?",
-			toWatcherRun,
-			input.id,
-		)!;
+		this.putT("watcher_runs", input);
+		return this.g("watcher_runs", "id=?", input.id)!;
 	}
 	finishWatcherRun(
 		id: string,
@@ -3122,9 +3033,9 @@ export class Store {
 		);
 	}
 	listWatcherRuns(watcherId: string, limit = 25): WatcherRunInfo[] {
-		return this.mapAll(
-			"SELECT * FROM watcher_runs WHERE watcher_id=? ORDER BY started_at DESC, id DESC LIMIT ?",
-			toWatcherRun,
+		return this.l(
+			"watcher_runs",
+			"WHERE watcher_id=? ORDER BY started_at DESC, id DESC LIMIT ?",
 			watcherId,
 			limit,
 		);

@@ -11,16 +11,20 @@ import {
 import { style } from "../style.ts";
 import { fail, failUsage, outJson } from "./shared.ts";
 
+async function loadPlan() {
+	return resolvePluginPlan(await readPluginsFileAsync());
+}
+
 export async function runPluginCli(rest: string[]): Promise<void> {
 	const [sub = "list", ...args] = rest;
 	const json = args.includes("--json");
 	const cleanArgs = args.filter((a) => a !== "--json");
+	const needArg = () => cleanArgs[0] || failUsage("plugin");
 
 	switch (sub) {
 		case "list":
 		case "ls": {
-			const file = await readPluginsFileAsync();
-			const plan = resolvePluginPlan(file);
+			const plan = await loadPlan();
 			const live = await daemonPluginList();
 			const liveMap = new Map((live?.plugins ?? []).map((p) => [p.id, p]));
 			const rows = plan.plugins.map((p) => {
@@ -55,8 +59,7 @@ export async function runPluginCli(rest: string[]): Promise<void> {
 
 		case "install":
 		case "add": {
-			const spec = cleanArgs[0];
-			if (!spec) failUsage("plugin");
+			const spec = needArg();
 			const res = await installPlugin(spec);
 			console.log(
 				`${style.ok("Installed")} ${style.bold(res.id)} (${res.source})${res.reloaded ? " · reloaded daemon" : ""}`,
@@ -67,8 +70,7 @@ export async function runPluginCli(rest: string[]): Promise<void> {
 		case "uninstall":
 		case "remove":
 		case "rm": {
-			const id = cleanArgs[0];
-			if (!id) failUsage("plugin");
+			const id = needArg();
 			const res = await uninstallPlugin(id);
 			if (!res.removed) fail(`plugin "${id}" is not installed`);
 			console.log(
@@ -77,27 +79,21 @@ export async function runPluginCli(rest: string[]): Promise<void> {
 			return;
 		}
 
-		case "enable": {
-			const id = cleanArgs[0];
-			if (!id) failUsage("plugin");
-			await setPluginEnabled(id, true);
-			console.log(`${style.ok("Enabled")} ${style.bold(id)}`);
-			return;
-		}
-
+		case "enable":
 		case "disable": {
-			const id = cleanArgs[0];
-			if (!id) failUsage("plugin");
-			await setPluginEnabled(id, false);
-			console.log(`${style.ok("Disabled")} ${style.bold(id)}`);
+			const id = needArg();
+			const enabled = sub === "enable";
+			await setPluginEnabled(id, enabled);
+			console.log(
+				`${style.ok(enabled ? "Enabled" : "Disabled")} ${style.bold(id)}`,
+			);
 			return;
 		}
 
 		case "ui": {
 			const target = cleanArgs[0];
 			if (!target) {
-				const file = await readPluginsFileAsync();
-				const plan = resolvePluginPlan(file);
+				const plan = await loadPlan();
 				console.log(plan.rootUi === null ? "none" : (plan.rootUi ?? "web"));
 				return;
 			}
@@ -112,21 +108,14 @@ export async function runPluginCli(rest: string[]): Promise<void> {
 		}
 
 		case "open": {
-			const id = cleanArgs[0];
-			if (!id) failUsage("plugin");
+			const id = needArg();
 			const r = await localOrRemoteAppUrl();
 			if ("reason" in r) fail(r.reason);
 			const url = `${r.url.replace(/\/+$/, "")}/p/${encodeURIComponent(id)}/`;
-			const { runCommand } = await import("../setup/service.ts");
-			const opener =
-				process.platform === "darwin"
-					? "open"
-					: process.platform === "win32"
-						? "explorer"
-						: "xdg-open";
-			const opened = await runCommand(opener, [url]);
+			const { openUrl } = await import("../setup/service.ts");
+			const opened = await openUrl(url);
 			console.log(
-				opened.ok
+				opened
 					? `${style.ok("Opened")} ${style.url(url)}`
 					: `Open ${style.url(url)}`,
 			);
@@ -142,10 +131,8 @@ export async function runPluginCli(rest: string[]): Promise<void> {
 		}
 
 		case "info": {
-			const id = cleanArgs[0];
-			if (!id) failUsage("plugin");
-			const file = await readPluginsFileAsync();
-			const plan = resolvePluginPlan(file);
+			const id = needArg();
+			const plan = await loadPlan();
 			const p = plan.plugins.find((x) => x.id === id);
 			if (!p) fail(`plugin "${id}" not found`);
 			const live = await daemonPluginList();

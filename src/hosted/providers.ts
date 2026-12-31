@@ -198,12 +198,23 @@ function parseTimestamp(updated: unknown): number | null {
 	return null;
 }
 
-function claudeManagedHeaders(key: string): Record<string, string> {
-	return {
-		"x-api-key": key,
-		"anthropic-version": "2023-06-01",
-		"anthropic-beta": "managed-agents-2026-04-01",
-	};
+function readClaudeManaged(
+	path: string,
+	key: string,
+	body?: object,
+): Promise<unknown> {
+	return readJsonApi(
+		"claude-managed",
+		`https://api.anthropic.com/v1/sessions${path}`,
+		{
+			headers: {
+				"x-api-key": key,
+				"anthropic-version": "2023-06-01",
+				"anthropic-beta": "managed-agents-2026-04-01",
+			},
+			...(body ? { body } : {}),
+		},
+	);
 }
 
 function cursorRepository(value: unknown): string | null {
@@ -545,11 +556,7 @@ const providers = {
 				limit: "20",
 				...defined({ page: cursor }),
 			});
-			return readJsonApi(
-				"claude-managed",
-				`https://api.anthropic.com/v1/sessions?${query}`,
-				{ headers: claudeManagedHeaders(key) },
-			);
+			return readClaudeManaged(`?${query}`, key);
 		},
 		listItems: (value) => object(value)?.data,
 		nextCursor: (value) => object(value)?.next_page,
@@ -566,11 +573,7 @@ const providers = {
 		},
 		async view(key, id) {
 			const row = object(
-				await readJsonApi(
-					"claude-managed",
-					`https://api.anthropic.com/v1/sessions/${encodeURIComponent(id)}`,
-					{ headers: claudeManagedHeaders(key) },
-				),
+				await readClaudeManaged(`/${encodeURIComponent(id)}`, key),
 			);
 			if (row?.id !== id) return null;
 			const task = normalize(this, row);
@@ -583,41 +586,31 @@ const providers = {
 		async write(key, write) {
 			try {
 				if (write.action === "follow-up") {
-					await readJsonApi(
-						"claude-managed",
-						`https://api.anthropic.com/v1/sessions/${encodeURIComponent(write.id)}/events`,
+					await readClaudeManaged(
+						`/${encodeURIComponent(write.id)}/events`,
+						key,
 						{
-							headers: claudeManagedHeaders(key),
-							body: {
-								events: [
-									{
-										type: "user.message",
-										content: [{ type: "text", text: write.prompt }],
-									},
-								],
-							},
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: write.prompt }],
+								},
+							],
 						},
 					);
 					return { state: "accepted", id: write.id };
 				}
 				const value = object(
-					await readJsonApi(
-						"claude-managed",
-						"https://api.anthropic.com/v1/sessions",
-						{
-							headers: claudeManagedHeaders(key),
-							body: {
-								agent: write.agent,
-								environment_id: write.environment,
-								initial_events: [
-									{
-										type: "user.message",
-										content: [{ type: "text", text: write.prompt }],
-									},
-								],
+					await readClaudeManaged("", key, {
+						agent: write.agent,
+						environment_id: write.environment,
+						initial_events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: write.prompt }],
 							},
-						},
-					),
+						],
+					}),
 				);
 				const id = hostedId.safeParse(value?.id);
 				return id.success ? { state: "accepted", id: id.data } : null;

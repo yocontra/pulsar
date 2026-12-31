@@ -112,23 +112,15 @@ for (const [label, base] of [
 	);
 }
 
-const remote = await until(
-	async () =>
-		(
-			await api<{ items: { id: string; name: string }[] }>(
-				MAC,
-				`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
-			)
-		).body.items?.length
-			? (
-					await api<{ items: { id: string; name: string }[] }>(
-						MAC,
-						`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
-					)
-				).body.items
-			: null,
-	30_000,
-);
+const remote = await until(async () => {
+	const { items } = (
+		await api<{ items: { id: string; name: string }[] }>(
+			MAC,
+			`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
+		)
+	).body;
+	return items?.length ? items : null;
+}, 30_000);
 result(
 	Boolean(remote),
 	"Mac lists the remote fake agents",

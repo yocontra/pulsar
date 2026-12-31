@@ -16,11 +16,7 @@ export const OFFLINE_HELD_DETAIL =
 export function isOfflineInboxDetail(
 	detail: string | null | undefined,
 ): boolean {
-	return (
-		detail === OFFLINE_INBOX_DETAIL ||
-		detail === OFFLINE_HELD_DETAIL ||
-		(typeof detail === "string" && detail.startsWith("agent is offline;"))
-	);
+	return typeof detail === "string" && detail.startsWith("agent is offline;");
 }
 
 export function receiptLabel(receipt: {

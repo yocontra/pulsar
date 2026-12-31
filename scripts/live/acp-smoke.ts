@@ -66,18 +66,16 @@ try {
 		);
 		if (!flag) {
 			const marker = crypto.randomUUID();
-			await service.app.send(
-				{
-					kind: "human",
-					login: "operator@example.test",
-					node: "localhost",
-					verified: true,
-				},
-				{
-					ids: [agent.id],
-					body: `Reply with only ${marker}. Do not use tools.`,
-				},
-			);
+			const user = {
+				kind: "human",
+				login: "operator@example.test",
+				node: "localhost",
+				verified: true,
+			} as const;
+			await service.app.send(user, {
+				ids: [agent.id],
+				body: `Reply with only ${marker}. Do not use tools.`,
+			});
 			await check(async () =>
 				(await service.transcripts.page(agent.id)).events.some(
 					(e) => e.role === "assistant" && e.text.includes(marker),
@@ -86,12 +84,6 @@ try {
 			console.log(id, "reply verified");
 			if (id === "kiro" && process.env.PULSAR_TEST_STEER === "1") {
 				await check(() => !!find());
-				const user = {
-					kind: "human",
-					login: "operator@example.test",
-					node: "localhost",
-					verified: true,
-				} as const;
 				await service.app.send(user, {
 					ids: [agent.id],
 					body: "Count from one to one hundred. No tools.",

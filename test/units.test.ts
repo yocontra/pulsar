@@ -22,13 +22,7 @@ import {
 	ensureStateDir,
 	MAX_SOCKET_PATH,
 } from "../src/paths.ts";
-import {
-	githubSlug,
-	prFromRefs,
-	prFromText,
-	repoOf,
-	repoSlug,
-} from "../src/prs.ts";
+import { githubSlug, prFromRefs, prFromText, repoOf } from "../src/prs.ts";
 import { cleanRepoUrl, remoteWebUrl } from "../src/repo-url.ts";
 import { type Frame, readFrames } from "../src/rpc.ts";
 import { setTomlKey } from "../src/setup-kit/files.ts";
@@ -253,10 +247,10 @@ test("PRs, repo URLs, process ancestors & deep socket path", async () => {
 	git(repo, "update-ref", "refs/remotes/origin/pr/1402", "HEAD");
 	expect(await prFromRefs(repo)).toBe(1402);
 	git(repo, "remote", "add", "origin", "git@github.com:yocontra/pulsar.git");
-	expect([await repoSlug(repo), await repoOf(repo)]).toEqual([
-		"yocontra/pulsar",
-		{ slug: "yocontra/pulsar", url: "https://github.com/yocontra/pulsar" },
-	]);
+	expect(await repoOf(repo)).toEqual({
+		slug: "yocontra/pulsar",
+		url: "https://github.com/yocontra/pulsar",
+	});
 	expect([
 		remoteWebUrl("https://user:ghp_secret@github.com/o/r.git?token=x#y"),
 		remoteWebUrl("javascript://host/o/r"),

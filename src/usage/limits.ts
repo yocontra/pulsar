@@ -329,21 +329,12 @@ export function limitMatchesModel(
 	}
 	if (limit.harness === "claude") {
 		const win = limit.window.toLowerCase();
-		if (win.endsWith("_opus"))
-			return (
-				m.includes("opus") ||
-				(!m.includes("sonnet") && !m.includes("haiku") && !m.includes("fable"))
-			);
-		if (win.endsWith("_sonnet"))
-			return (
-				m.includes("sonnet") ||
-				(!m.includes("opus") && !m.includes("haiku") && !m.includes("fable"))
-			);
-		if (win.endsWith("_haiku"))
-			return (
-				m.includes("haiku") ||
-				(!m.includes("opus") && !m.includes("sonnet") && !m.includes("fable"))
-			);
+		for (const family of ["opus", "sonnet", "haiku"])
+			if (win.endsWith(`_${family}`))
+				return (
+					m.includes(family) ||
+					!["opus", "sonnet", "haiku", "fable"].some((x) => m.includes(x))
+				);
 	}
 	return true;
 }

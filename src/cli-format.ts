@@ -178,13 +178,3 @@ export function agentsTable(
 	out.push(s.dim(`${count}${scope}`));
 	return out.join("\n");
 }
-
-export function formatWaitHint(
-	cursor: string | number,
-	opts?: { target?: string; command?: string; style?: Style },
-): string {
-	const cmd = opts?.command?.trim() || "pulsar";
-	const target = opts?.target?.trim() ? ` ${opts.target.trim()}` : "";
-	const line = `Next: ${cmd}${target} --wait --after ${cursor}`;
-	return opts?.style ? opts.style.dim(line) : line;
-}

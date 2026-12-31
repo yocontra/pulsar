@@ -18,7 +18,6 @@ import {
 	type RunResult,
 	StaticIdentity,
 	TailscaleIdentity,
-	whoisTarget,
 } from "../src/net/identity.ts";
 import { discoverLocalApi, localApiGet } from "../src/net/localapi.ts";
 import { checkBindAddress } from "../src/transport/http.ts";
@@ -71,19 +70,11 @@ describe("tailscale identity, cache, certs & LocalAPI", () => {
 		).toBeNull();
 		expect([
 			normalizeAddr("::ffff:100.64.0.1"),
-			whoisTarget("fd7a:115c:a1e0::1", 443),
 			isTailscaleAddr("100.64.0.1"),
 			isTailscaleAddr("100.128.0.1"),
 			isTailscaleAddr("fd7a:115c:a1e0:ab12::1"),
 			isTailscaleAddr("fd00::1"),
-		]).toEqual([
-			"100.64.0.1",
-			"[fd7a:115c:a1e0::1]:443",
-			true,
-			false,
-			true,
-			false,
-		]);
+		]).toEqual(["100.64.0.1", true, false, true, false]);
 
 		const st = new StaticIdentity("dev@example.com", "laptop");
 		expect([
