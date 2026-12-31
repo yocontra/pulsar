@@ -474,10 +474,7 @@ export class CodexWatch {
 	}
 
 	covers(threadId: string): boolean {
-		if (this.subscribed.has(threadId)) return true;
-		for (const r of this.requests.values())
-			if (r.threadId === threadId) return true;
-		return false;
+		return this.subscribed.has(threadId) || this.holds(threadId);
 	}
 
 	async sync(threadIds: readonly string[]): Promise<boolean> {
