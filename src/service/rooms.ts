@@ -514,7 +514,7 @@ export class RoomService {
 					...(input.provenance?.source
 						? { source: input.provenance.source }
 						: {}),
-					...(rawLabels ? { labels: rawLabels } : {}),
+					labels: rawLabels,
 				})
 			: { body: rawBody, priority: rawPriority, labels: rawLabels };
 		const body = hookRes.body;
@@ -566,7 +566,7 @@ export class RoomService {
 		}
 
 		const labels = sanitizeLabels({
-			...(rawLabels ?? {}),
+			...rawLabels,
 			...(hookRes.labels ?? {}),
 		});
 		const provenance: MessageProvenance | null = input.provenance

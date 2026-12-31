@@ -543,9 +543,7 @@ export class CatchUp {
 			if (!page?.available) break;
 			pages.unshift(page.events);
 			const events = [...new Map(pages.flat().map((e) => [e.id, e])).values()];
-			const result = item.event
-				? events.findIndex((e) => e.id === item.event)
-				: -1;
+			const result = events.findIndex((e) => e.id === item.event);
 			const start = item.turnId
 				? events.findIndex((e) => e.id === item.turnId && startsTurn(e))
 				: result >= 0

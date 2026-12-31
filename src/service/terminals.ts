@@ -308,7 +308,6 @@ export class TerminalManager {
 		if (params.expectedPid !== undefined && pane) {
 			const rootPid =
 				params.mode === "attach" &&
-				pane &&
 				agent.status !== "gone" &&
 				agent.pid === params.expectedPid
 					? await paneContainsPid(pane, params.expectedPid, this.tmuxOpts)
@@ -316,7 +315,7 @@ export class TerminalManager {
 			if (!rootPid)
 				fail(
 					"failed_precondition",
-					pane && agent.pid === params.expectedPid && agent.status !== "gone"
+					agent.pid === params.expectedPid && agent.status !== "gone"
 						? "The agent's tmux pane cannot take input now. It can be in scroll (copy) mode, synchronized with other panes, or closed. Leave that mode, then retry."
 						: "The agent does not run in that terminal anymore. Open the agent again, then retry.",
 				);

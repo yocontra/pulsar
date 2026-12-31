@@ -166,14 +166,13 @@ export class Push {
 
 	private attentionNotice(
 		key: string,
-		category: "questions" | "permissions" | "commands",
+		category: "questions" | "permissions",
 		agent: string,
 		badge: number,
 	): PushItem {
 		const titles = {
 			questions: "Answer needed",
 			permissions: "Approval needed",
-			commands: "Approval needed",
 		};
 		return {
 			key,

@@ -494,8 +494,8 @@ export class Mailbox {
 	private async toOperator(
 		sender: Agent,
 		input: SendInput,
-		login?: string,
-		hooked?: { body: string; priority: Priority },
+		login: string | undefined,
+		hooked: { body: string; priority: Priority },
 	): Promise<{ message: Message; receipts: Receipt[] }> {
 		const recent = this.d.store.fromHumansTo(sender.id, 5);
 		const want = login ? aliasKey(login) : null;
@@ -509,8 +509,7 @@ export class Mailbox {
 			);
 		const latest = matching[0];
 		if (input.payload && this.hitl) {
-			const checked = hooked ? hooked.body : this.checkBody(input.body);
-			const prio = hooked ? hooked.priority : normalPriority(input.priority);
+			const { body: checked, priority: prio } = hooked;
 			this.checkRate(sender, false);
 			this.recordSend(sender, false);
 			const op = this.d.registry.operator();
