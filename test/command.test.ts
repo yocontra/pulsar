@@ -79,6 +79,22 @@ describe("Codex script & command formatting", () => {
 		},
 	);
 
+	test.each([
+		[`const cmd = "ls"\n${CALL}`, [run("ls")]],
+		[`const cmd = "ls" // list\r\n\r\n${CALL}`, [run("ls")]],
+		[`const cmd = "ls" /* list */;\n${CALL}`, [run("ls")]],
+		[`const cmd = "ls"\n  + dir\n${CALL}`, [opaque]],
+		[`const cmd = "ls" // list\n  + dir\n${CALL}`, [opaque]],
+		[`const cmd = "ls"\n  .concat(dir)\n${CALL}`, [opaque]],
+		[`const cmd = "ls"\n  in dirs\n${CALL}`, [opaque]],
+		[`const cmd = "ls" + dir\n${CALL}`, [opaque]],
+	])(
+		"execCalls ends a value at a line break only when the statement ends: %j",
+		(src, expected) => {
+			expect(execCalls(src)).toEqual(expected);
+		},
+	);
+
 	test("execCalls bounds huge/unterminated scripts and keeps evil text literal", () => {
 		expect(execCalls("const x = 1; text(String(x));")).toEqual([]);
 		expect(execCalls('tools.exec_command({cmd: "unterminated')).toEqual([]);

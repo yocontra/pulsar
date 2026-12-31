@@ -218,8 +218,7 @@ export function execCalls(
 			if (isQuote(src[at])) {
 				const v = readString(src, at, consts);
 				if (!v) break;
-				const after = skipSpace(src, v.end);
-				bind(decl[1]!, /^[;\n]|^$/.test(src[after] ?? "") ? v.value : null);
+				bind(decl[1]!, statementEnds(src, v.end) ? v.value : null);
 				i = v.end;
 			} else {
 				bind(decl[1]!);
@@ -241,6 +240,18 @@ export function execCalls(
 		i++;
 	}
 	return out;
+}
+
+/** True when no operator on this line or the next one continues the value. */
+function statementEnds(src: string, from: number): boolean {
+	const next = skipGap(src, from);
+	if (next >= src.length || src[next] === ";") return true;
+	return (
+		src.slice(from, next).includes("\n") &&
+		/^(?!(?:in|instanceof|as|satisfies)\b)[\w$}]/.test(
+			src.slice(next, next + 12),
+		)
+	);
 }
 
 function toolStep(
