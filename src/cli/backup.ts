@@ -184,6 +184,31 @@ export async function backupState(
 	}
 
 	await mkdir(destDir, { recursive: true, mode: 0o700 });
+	const now = Date.now();
+	// Build the full copy beside the earlier backup, so a failure keeps it.
+	const stage = join(destDir, `.backup-${process.pid}-${now}.tmp`);
+	try {
+		await mkdir(stage, { mode: 0o700 });
+		const manifest = await stageBackup(srcState, stage, now);
+		for (const { path } of manifest.files) {
+			await mkdir(dirname(join(destDir, path)), {
+				recursive: true,
+				mode: 0o700,
+			});
+			await rename(join(stage, path), join(destDir, path));
+		}
+		await rename(join(stage, MANIFEST_NAME), join(destDir, MANIFEST_NAME));
+		return manifest;
+	} finally {
+		await rm(stage, { recursive: true, force: true }).catch(() => {});
+	}
+}
+
+async function stageBackup(
+	srcState: string,
+	destDir: string,
+	now: number,
+): Promise<BackupManifest> {
 	const files: BackupFileEntry[] = [];
 	let schemaVersion = 0;
 
@@ -198,7 +223,6 @@ export async function backupState(
 	}
 	if (hasDb) {
 		const destDbPath = join(destDir, "pulsar.db");
-		await rm(destDbPath, { force: true });
 		const { DatabaseSync } = loadSqlite();
 		const db = new DatabaseSync(srcDbPath);
 		try {
@@ -241,7 +265,6 @@ export async function backupState(
 		files,
 	);
 
-	const now = Date.now();
 	const manifest: BackupManifest = {
 		version: 1,
 		pulsarVersion: VERSION,
@@ -250,20 +273,11 @@ export async function backupState(
 		schemaVersion,
 		files,
 	};
-	const manifestPath = join(destDir, MANIFEST_NAME);
-	const tmpManifest = join(
-		destDir,
-		`.${MANIFEST_NAME}.${process.pid}.${now}.tmp`,
+	await writeFile(
+		join(destDir, MANIFEST_NAME),
+		`${JSON.stringify(manifest, null, "\t")}\n`,
+		{ mode: 0o600 },
 	);
-	try {
-		await writeFile(tmpManifest, `${JSON.stringify(manifest, null, "\t")}\n`, {
-			mode: 0o600,
-		});
-		await rename(tmpManifest, manifestPath);
-	} catch (err) {
-		await rm(tmpManifest, { force: true }).catch(() => {});
-		throw err;
-	}
 	return manifest;
 }
 

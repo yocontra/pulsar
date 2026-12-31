@@ -3,6 +3,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -194,4 +195,26 @@ describe("backup and restore", () => {
 		}
 		expect(readFileSync(marker, "utf8")).toBe("ok");
 	});
+});
+
+test("a failed backup keeps the earlier backup in the same folder", async () => {
+	const state = makeTmp("pulsar-state-");
+	const target = makeTmp("pulsar-backup-");
+	const { DatabaseSync } = loadSqlite();
+	const db = new DatabaseSync(join(state, "pulsar.db"));
+	db.exec("CREATE TABLE items (id TEXT); INSERT INTO items VALUES ('k1');");
+	db.close();
+	writeFileSync(join(state, "settings.json"), '{"remote":false}\n');
+	await backupState(target, { stateDir: state });
+	const before = readdirSync(target).sort();
+
+	writeFileSync(join(state, "settings.json"), '{"remote":true}\n');
+	writeFileSync(join(state, "pulsar.db"), "not a database ".repeat(100));
+	await expect(backupState(target, { stateDir: state })).rejects.toThrow();
+	expect(readdirSync(target).sort()).toEqual(before);
+	const restored = makeTmp("pulsar-restore-");
+	await restoreState(target, { stateDir: restored });
+	expect(readFileSync(join(restored, "settings.json"), "utf8")).toContain(
+		"false",
+	);
 });
