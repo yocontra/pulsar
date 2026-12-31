@@ -577,4 +577,31 @@ describe("artifact stores just after a daemon start", () => {
 		await store.updateState(small, { count: 1 });
 		expect((await store.get(small))?.state).toEqual({ count: 1 });
 	});
+
+	test("a doc edit or a new doc that fails changes nothing", async () => {
+		let saved: unknown;
+		const store = new DocStore({
+			readJson: async (_key: string, fallback: unknown) => fallback,
+			writeJson: async (_key: string, value: unknown) => {
+				if (JSON.stringify(value).length > 2000) throw new Error("too large");
+				saved = structuredClone(value);
+			},
+		} as unknown as PluginContext["storage"]);
+		const doc = await store.create({ title: "A", markdown: "text" });
+		await expect(
+			store.edit(doc.id, { title: "B", old: "absent", new: "x" }),
+		).rejects.toThrow("not found in document");
+		const huge = "x".repeat(3000);
+		await expect(
+			store.edit(doc.id, { title: "B", markdown: huge }),
+		).rejects.toThrow("too large");
+		await expect(store.create({ title: "C", markdown: huge })).rejects.toThrow(
+			"too large",
+		);
+		await store.edit(doc.id, { markdown: "next" });
+		expect(saved).toMatchObject({
+			docs: [{ title: "A", markdown: "next", version: 2 }],
+		});
+		expect(await store.list()).toHaveLength(1);
+	});
 });

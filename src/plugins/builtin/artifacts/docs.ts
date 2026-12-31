@@ -91,6 +91,21 @@ export class DocStore {
 		}
 	}
 
+	/** Saves one new or changed doc; a failed write leaves the old one. */
+	private async save(next: DocRecord): Promise<void> {
+		const before = this.docs.get(next.id);
+		this.docs.set(next.id, next);
+		try {
+			await this.persist();
+		} catch (err) {
+			if (this.docs.get(next.id) === next) {
+				if (before) this.docs.set(next.id, before);
+				else this.docs.delete(next.id);
+			}
+			throw err;
+		}
+	}
+
 	private async persist(): Promise<void> {
 		await this.storage.writeJson(DOCS_STORAGE_KEY, {
 			docs: [...this.docs.values()],
@@ -145,8 +160,7 @@ export class DocStore {
 			createdAt: now,
 			updatedAt: now,
 		};
-		this.docs.set(id, doc);
-		await this.persist();
+		await this.save(doc);
 		return doc;
 	}
 
@@ -179,10 +193,11 @@ export class DocStore {
 		},
 	): Promise<DocRecord> {
 		await this.ensureLoaded();
-		const doc = this.docs.get(docId);
-		if (!doc) {
+		const current = this.docs.get(docId);
+		if (!current) {
 			throw new ArtifactError(`doc "${docId}" not found`, "not_found", 404);
 		}
+		const doc = { ...current };
 		let changed = false;
 		if (typeof input.title === "string" && input.title.trim()) {
 			doc.title = input.title.trim().slice(0, 140);
@@ -212,7 +227,7 @@ export class DocStore {
 		}
 		doc.version++;
 		doc.updatedAt = Date.now();
-		await this.persist();
+		await this.save(doc);
 		return doc;
 	}
 
