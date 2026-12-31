@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { terminalReplyText } from "../src/format.ts";
 import {
 	describePulsar,
 	parseAgents,
@@ -11,6 +12,7 @@ import {
 	recipients,
 	resultBody,
 } from "../src/transcripts/pulsar.ts";
+import type { Receipt } from "../src/types.ts";
 
 const SEND_OUT =
 	"Sent m_42 to 4 agents:\n- reviewer: delivered via push\n- builder: read\n- docs: queued\n- old: sent via cli (handed over)\n\n📨 2 unread Pulsar messages: call inbox to read.";
@@ -145,4 +147,44 @@ describe("pulsarTool, recipients & parsers", () => {
 			).error,
 		).toBe("No agent matches \u201cx\u201d");
 	});
+});
+
+test("a send card names every final outcome that send can print", () => {
+	const outcome = (event: string, state: string, detail?: string) => {
+		const receipt = {
+				agentId: "codex:abc",
+				agentName: "bob",
+				state,
+				detail,
+			} as Receipt,
+			text = terminalReplyText("m_1", { event, receipt }, [receipt])!,
+			sent = parseSend(text);
+		return [
+			sent.messageId,
+			sent.terminal,
+			sent.receipts.map((r) => `${r.name} ${r.state}`),
+			describePulsar(
+				"send",
+				{ to: "agent:bob", body: "Hi", await_reply: true },
+				{ done: true, output: text },
+			).facts,
+		];
+	};
+	expect([
+		outcome("refused", "refused", "no"),
+		outcome("done", "done"),
+		outcome("nacked", "nacked", "busy"),
+		outcome("nacked", "nacked", "Delivery unknown: lost"),
+		outcome("dead", "dead"),
+		outcome("withdrawn", "withdrawn"),
+		outcome("unknown", "unknown"),
+	]).toEqual([
+		["m_1", "refused", ["bob refused"], ["refused"]],
+		["m_1", "done without a reply", ["bob done"], ["done without a reply"]],
+		["m_1", "declined", ["bob nacked"], ["declined"]],
+		["m_1", "unconfirmed", ["bob unconfirmed"], ["unconfirmed"]],
+		["m_1", "given up", ["bob dead"], ["given up"]],
+		["m_1", "withdrawn", ["bob withdrawn"], ["withdrawn"]],
+		["m_1", "unconfirmed", ["bob unconfirmed"], ["unconfirmed"]],
+	]);
 });

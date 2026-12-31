@@ -188,6 +188,9 @@ function SendView(p: BodyProps & { tool: PulsarTool }) {
 					{
 						{
 							declined: "The recipient declined it.",
+							refused: "The message was refused.",
+							"done without a reply":
+								"The recipient marked it done without a reply.",
 							withdrawn: "The operator withdrew it.",
 							unconfirmed: "Pulsar could not confirm delivery.",
 							"given up": "Pulsar gave up delivering it.",

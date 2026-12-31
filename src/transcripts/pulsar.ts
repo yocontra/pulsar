@@ -292,10 +292,18 @@ export interface SendOutcome {
 	summary?: string[];
 	reply?: { from: string; body: string; id?: string };
 	timedOut?: boolean;
-	terminal?: "declined" | "given up" | "withdrawn" | "unconfirmed";
+	terminal?:
+		| "declined"
+		| "refused"
+		| "done without a reply"
+		| "given up"
+		| "withdrawn"
+		| "unconfirmed";
 }
 
 const NACK_TERMINAL: Record<string, NonNullable<SendOutcome["terminal"]>> = {
+	"was refused": "refused",
+	"was marked done without a reply": "done without a reply",
 	"was withdrawn by the operator": "withdrawn",
 	"was given up on": "given up",
 	"has unconfirmed delivery": "unconfirmed",
@@ -326,7 +334,7 @@ export function parseSend(text: string): SendOutcome {
 			timedOut: true,
 		};
 	const nack =
-		/^(\S+) (was declined|was given up on|was withdrawn by the operator|has unconfirmed delivery): ([\s\S]*)$/.exec(
+		/^(\S+) (was declined|was refused|was marked done without a reply|was given up on|was withdrawn by the operator|has unconfirmed delivery): ([\s\S]*)$/.exec(
 			t,
 		);
 	if (nack) {
