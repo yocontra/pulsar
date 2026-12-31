@@ -289,6 +289,7 @@ function MessageList({ messages }: { messages: PulsarMessage[] }) {
 
 function WaitView(p: BodyProps) {
 	if (!p.done) return <p className="ds-tool-note">Waiting…</p>;
+	if (p.isError) return null;
 	const w = parseWait(p.output);
 	if (w.message) return <MessageList messages={[w.message]} />;
 	if (w.receipts?.length) return <Receipts receipts={w.receipts} />;
@@ -358,7 +359,7 @@ function AgentsView(p: BodyProps) {
 }
 
 function InboxView(p: BodyProps) {
-	if (!p.done) return null;
+	if (!p.done || p.isError) return null;
 	const msgs = parseMessages(resultBody(p.output));
 	if (!msgs.length)
 		return (
