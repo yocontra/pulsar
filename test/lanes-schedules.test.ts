@@ -9,7 +9,7 @@ import { LanesService } from "../src/service/lanes.ts";
 import { SchedulesService } from "../src/service/schedules.ts";
 import { WorkflowsService } from "../src/service/workflows.ts";
 import { Store } from "../src/store.ts";
-import { startDaemon, until, withTempDir } from "./helpers.ts";
+import { startDaemon, until, withEnv, withTempDir } from "./helpers.ts";
 import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
@@ -384,6 +384,73 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 			service.lanes.claim("lease", { id: "operator", name: "op" }),
 		).toBeNull();
 		expect(events).toEqual(["lease:updated"]);
+	});
+
+	test("a daemon stop ends a running workflow and records it as an error", () =>
+		withTempDir("pulsar-wf-", (home) =>
+			withEnv({ PULSAR_HOME: home }, async () => {
+				const store = new Store(":memory:");
+				cleanups.push(() => store.close());
+				const rig = createServiceRig({ store });
+				cleanups.push(rig.close);
+				const { workflows } = rig.service;
+				await workflows.save("hang", "setInterval(() => {}, 1000);");
+				const running = workflows.run("hang");
+				await until(() => store.listWorkflowRuns("hang", 1).length === 1);
+				rig.service.stop();
+				expect(store.listWorkflowRuns("hang", 1)[0]).toMatchObject({
+					status: "error",
+					finishedAt: expect.any(Number),
+					stderr: expect.stringContaining("Pulsar stopped"),
+				});
+				expect((await running).status).toBe("error");
+				await expect(workflows.run("hang")).rejects.toThrow(/stopp/);
+			}),
+		));
+
+	test("a start closes workflow and watcher runs that a crash left open", () => {
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		store.recordWorkflowRun({
+			id: "wf_old",
+			name: "old",
+			args: {},
+			status: "running",
+			exitCode: null,
+			stdout: "",
+			stderr: "",
+			startedAt: 1,
+			finishedAt: null,
+			triggeredBy: null,
+		});
+		const rig = createServiceRig({ store });
+		cleanups.push(rig.close);
+		const watcher = rig.service.watchers.create({
+			name: "W",
+			filter: { event: "room" },
+			target: "agent:worker",
+			prompt: "Look",
+		});
+		store.recordWatcherRun({
+			id: "wrun_old",
+			watcherId: watcher.id,
+			threadKey: "t",
+			eventKey: "e",
+			attempts: 0,
+			status: "ok",
+			detail: null,
+			startedAt: 1,
+			finishedAt: null,
+		});
+		rig.service.start();
+		expect(store.listWorkflowRuns("old", 1)[0]).toMatchObject({
+			status: "error",
+			finishedAt: expect.any(Number),
+		});
+		expect(store.listWatcherRuns(watcher.id)[0]).toMatchObject({
+			status: "failed",
+			finishedAt: expect.any(Number),
+		});
 	});
 
 	test.skipIf(process.platform === "win32")(

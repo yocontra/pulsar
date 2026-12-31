@@ -158,6 +158,10 @@ export class WatchersService {
 	}
 
 	start(): void {
+		this.store.closeOpenWatcherRuns(
+			"Pulsar stopped before this run ended.",
+			this.now(),
+		);
 		if (!this.events || this.unsubs.length > 0) return;
 		for (const evName of VALID_EVENTS) {
 			this.unsubs.push(

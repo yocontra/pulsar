@@ -13,14 +13,27 @@ import { KILL_GRACE_MS, killGroup, OWN_GROUP } from "./process-group.ts";
 const EXTS = [".ts", ".mts", ".js", ".mjs"] as const;
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
+const STOPPED_DETAIL = "Pulsar stopped before this run ended.";
 
 export class WorkflowsService {
 	private readonly store: Store;
 	private readonly now: () => number;
+	private readonly active = new Set<() => void>();
+	private stopped = false;
 
 	constructor(opts: { store: Store; now?: () => number }) {
 		this.store = opts.store;
 		this.now = opts.now ?? Date.now;
+	}
+
+	/** Closes the runs that a crash left open. */
+	start(): void {
+		this.store.closeOpenWorkflowRuns(STOPPED_DETAIL, this.now());
+	}
+
+	stop(): void {
+		this.stopped = true;
+		for (const end of [...this.active]) end();
 	}
 
 	async list(): Promise<WorkflowInfo[]> {
@@ -106,6 +119,7 @@ export class WorkflowsService {
 			} catch {}
 		}
 		if (!scriptPath) fail("not_found", `Workflow "${clean}" not found.`);
+		if (this.stopped) fail("gone", "Pulsar is stopping.");
 
 		const id = `wf_${randomUUID().slice(0, 12)}`;
 		const startedAt = this.now();
@@ -173,6 +187,7 @@ export class WorkflowsService {
 			) => {
 				if (settled) return;
 				settled = true;
+				this.active.delete(end);
 				clearTimeout(timer);
 				if (timedOut) {
 					child.stdout.destroy();
@@ -200,6 +215,13 @@ export class WorkflowsService {
 					},
 				);
 			};
+
+			const end = () => {
+				killGroup(child, "SIGKILL");
+				stderr = append(stderr, Buffer.from(STOPPED_DETAIL));
+				finish("error", null);
+			};
+			this.active.add(end);
 
 			child.on("error", (err) => {
 				stderr = append(stderr, Buffer.from(err.message));

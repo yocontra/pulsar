@@ -3045,6 +3045,13 @@ export class Store {
 			id,
 		);
 	}
+	closeOpenWatcherRuns(detail: string, now: number) {
+		this.run(
+			"UPDATE watcher_runs SET status='failed', detail=COALESCE(detail, ?), finished_at=? WHERE finished_at IS NULL",
+			detail,
+			now,
+		);
+	}
 	listWatcherRuns(watcherId: string, limit = 25): WatcherRunInfo[] {
 		return this.mapAll(
 			"SELECT * FROM watcher_runs WHERE watcher_id=? ORDER BY started_at DESC, id DESC LIMIT ?",
@@ -3200,6 +3207,13 @@ export class Store {
 			id,
 		);
 		return this.g("workflow_runs", "id=?", id);
+	}
+	closeOpenWorkflowRuns(detail: string, now: number) {
+		this.run(
+			"UPDATE workflow_runs SET status='error', stderr=?, finished_at=? WHERE status='running'",
+			detail,
+			now,
+		);
 	}
 	listWorkflowRuns(name?: string, limit = 25) {
 		const t = `${name ? "WHERE name=? " : ""}ORDER BY started_at DESC LIMIT ?`;

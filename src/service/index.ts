@@ -2063,6 +2063,7 @@ export class PulsarService {
 			this.queue,
 			this.lag,
 			this.watchers,
+			this.workflows,
 		])
 			s.start();
 		const jobs = this.jobs;
@@ -2269,6 +2270,7 @@ export class PulsarService {
 			this.jobs,
 			this.lag,
 			this.watchers,
+			this.workflows,
 			this.serverPrompts,
 			this.presence,
 			this.approvals,
