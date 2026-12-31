@@ -133,6 +133,21 @@ function parseOptionalExpiresAt(
 	return Math.floor(expiresAt);
 }
 
+//@ verify
+//@ ensures link.revokedAt !== null ==> \result !== null
+//@ ensures link.expiresAt !== null && link.expiresAt <= now ==> \result !== null
+//@ ensures \result === null && link.maxUses !== null ==> link.uses + 1 <= link.maxUses
+//@ ensures link.revokedAt === null && link.expiresAt === null && link.maxUses === null ==> \result === null
+function linkRefusal(
+	link: ShareLinkInfo,
+	now: number,
+): "revoked" | "expired" | "used up" | null {
+	if (link.revokedAt !== null) return "revoked";
+	if (link.expiresAt !== null && link.expiresAt <= now) return "expired";
+	if (link.maxUses !== null && link.uses >= link.maxUses) return "used up";
+	return null;
+}
+
 export class SessionSharing {
 	private readonly store: Store;
 	private readonly now: () => number;
@@ -530,13 +545,11 @@ export class SessionSharing {
 			);
 			if (!row) fail("not_found", "Share link not found");
 			const link = mapShareLink(row);
-			if (link.revokedAt !== null) fail("gone", "Share link has been revoked");
-			if (link.expiresAt !== null && link.expiresAt <= now) {
-				fail("gone", "Share link has expired");
-			}
-			if (link.maxUses !== null && link.uses >= link.maxUses) {
+			const refusal = linkRefusal(link, now);
+			if (refusal === "revoked") fail("gone", "Share link has been revoked");
+			if (refusal === "expired") fail("gone", "Share link has expired");
+			if (refusal === "used up")
 				fail("conflict", "Share link has reached its maximum uses");
-			}
 
 			const held = this.heldAccess(link, p, now);
 			if (held) return { grant: held, link };

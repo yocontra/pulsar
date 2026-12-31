@@ -13,9 +13,12 @@ export const APPROVAL_RETRY_MS = [250, 500, 1000, 2000];
 const NO_DAEMON_MS = 10_000;
 const PARENT_CHECK_MS = 10_000;
 
+//@ verify
+//@ ensures 1000 <= \result && \result <= 2147483647
+//@ ensures hookTimeoutS !== null && hookTimeoutS >= 21 ==> \result + GIVE_UP_MARGIN_MS <= hookTimeoutS * 1000
 export function giveUpMs(hookTimeoutS: number | null): number {
 	const ms = (hookTimeoutS ?? DEFAULT_HOOK_TIMEOUT_S) * 1000;
-	return Math.min(2 ** 31 - 1, Math.max(1000, ms - GIVE_UP_MARGIN_MS));
+	return Math.min(2_147_483_647, Math.max(1000, ms - GIVE_UP_MARGIN_MS));
 }
 
 interface HookInput {

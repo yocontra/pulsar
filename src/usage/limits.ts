@@ -176,6 +176,8 @@ const freshness = (s: LimitState) =>
 
 const SAME_WINDOW_MS = 30 * MIN;
 
+//@ verify
+//@ ensures s.resetsAt !== null && s.resetsAt <= now ==> !\result
 export const current = (s: LimitState, now: number) =>
 	s.resetsAt !== null ? s.resetsAt > now : now - s.at < NO_RESET_MS;
 

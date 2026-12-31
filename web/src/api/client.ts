@@ -217,6 +217,7 @@ export function setSessionPersist(v: boolean) {
 	else if (sessionToken) writeStorage(TOKEN_KEY, sessionToken);
 }
 
+//@ skip
 const helloToken = new WeakMap<Hello, string | null>();
 export function dropStaleSession(h: Hello) {
 	if (!h.session && sessionToken && helloToken.get(h) === sessionToken)
@@ -254,6 +255,10 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 		});
 	});
 
+//@ verify
+//@ ensures \result === "daemon-down" ==> status === 502 || status === 503 || status === 504
+//@ ensures status === 502 || status === 504 ==> \result === "daemon-down"
+//@ ensures \result === "forbidden" ==> status === 403
 export function failureKind(
 	status: number,
 	body: ApiErrorBody | null,
