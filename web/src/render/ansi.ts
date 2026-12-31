@@ -24,8 +24,8 @@ function settle(text: string): string {
 	return text
 		.split("\n")
 		.map((line) => {
-			const i = line.replace(/\r$/, "").lastIndexOf("\r");
-			return i >= 0 ? line.slice(i + 1) : line.replace(/\r$/, "");
+			const l = line.replace(/\r+$/, "");
+			return l.slice(l.lastIndexOf("\r") + 1);
 		})
 		.join("\n");
 }
