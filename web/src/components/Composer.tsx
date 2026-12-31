@@ -323,6 +323,8 @@ function ComposerImpl({
 		setFailed(null);
 		setRan(null);
 		const { revision } = draft.checkpoint();
+		// The receipt of a message sent before must not end this command.
+		pending.current = { body: "", revision };
 		setPhase("sending");
 		try {
 			const r = await api.runCommand(commandAgent.id, line);

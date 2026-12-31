@@ -226,3 +226,41 @@ for (const [current, policyLive, expected] of [
 			);
 	});
 }
+
+test("a receipt that arrives late does not free a command that still runs", async ({
+	page,
+	request,
+}) => {
+	const composer = await openComposer(
+		page,
+		request,
+		"name=codex@apparish branch=feat/billing",
+	);
+	const field = composer.locator(".composer-input");
+	let release = () => {};
+	const held = new Promise<void>((ok) => {
+		release = ok;
+	});
+	await page.route("**/api/v1/send", async (route) => {
+		await held;
+		await route.continue();
+	});
+	const lines: string[] = [];
+	await page.route("**/command", (route) => {
+		lines.push(route.request().postDataJSON().line);
+	});
+	await field.fill("hello first");
+	await send(composer);
+	await expect(field).toHaveValue("");
+	await field.fill("/compact now");
+	await send(composer);
+	await expect.poll(() => lines.length).toBe(1);
+	const receipt = page.waitForResponse("**/api/v1/send");
+	release();
+	await (await receipt).finished();
+	await page.waitForTimeout(300);
+	await field.press("ControlOrMeta+Enter");
+	await page.waitForTimeout(300);
+	expect(lines).toEqual(["/compact now"]);
+	await expect(composer.locator('button[type="submit"]')).toBeDisabled();
+});
