@@ -18,6 +18,11 @@ test("detail level 4 opens the steps that are already shown", async ({
 	await expect(rows(false)).toHaveCount(0);
 	await level.getByRole("button").nth(2).click();
 	await expect(rows(true)).toHaveCount(0);
+	// The mock keeps the level for the next tests.
+	const r = await request.delete("/api/v1/preferences/transcript.detailLevel", {
+		headers: { "X-Pulsar": "1" },
+	});
+	expect(await r.json()).toMatchObject({ removed: true });
 });
 
 test("a scroll while earlier messages load is kept", async ({
