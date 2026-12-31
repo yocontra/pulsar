@@ -38,7 +38,7 @@ test("a Dirac message fails when the session closes during its reservation", () 
 		const receipts: unknown[][] = [];
 		const turn = {
 			prompt: { text: "first" },
-			providerPromptInFlight: true,
+			phase: "running",
 			cancelled: false,
 		} as AcpSteerTurn;
 		const host = {

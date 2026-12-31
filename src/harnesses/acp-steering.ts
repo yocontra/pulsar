@@ -10,6 +10,7 @@ import type { AcpTurnStop } from "./acp-children.ts";
 import { diracTaskJournal, diracWhisperReceipt } from "./acp-dirac-steering.ts";
 import type { PiAcpSteering } from "./acp-pi-steering.ts";
 import { QwenSteeringInput } from "./acp-qwen-steering.ts";
+import { canSteerTurn, type TurnPhase } from "./acp-turn-state.ts";
 import {
 	VIBE_STEER_CAPABILITY,
 	VIBE_STEER_METHOD,
@@ -31,9 +32,8 @@ export interface AcpSteerPrompt {
 export interface AcpSteerTurn {
 	prompt?: AcpSteerPrompt;
 	promptRecorded?: true;
-	providerPromptInFlight?: boolean;
-	/** The first prompt ended, but the prompt that steered it still runs. */
-	steeredPromptInFlight?: boolean;
+	/** Absent for a child interaction and for replayed history. */
+	phase?: TurnPhase;
 	stop?: AcpTurnStop;
 	gooseRunId?: string;
 	cancelled: boolean;
@@ -180,8 +180,7 @@ export function gooseRunRejected(error: unknown, run: string) {
 const turnActive = (host: AcpSteerHost, turn: AcpSteerTurn) =>
 	!host.stopping &&
 	host.turn === turn &&
-	!turn.cancelled &&
-	Boolean(turn.providerPromptInFlight);
+	canSteerTurn(turn.phase, turn.cancelled);
 
 /** How one attempt to steer a queued message ended. */
 export type SteerOutcome =
@@ -642,7 +641,7 @@ export async function steerAntigravity(
 				submitted = true;
 				host.recordPrompt(prompt);
 				const result = await response;
-				if (turn.steeredPromptInFlight) turn.stop?.ended(result.stopReason);
+				if (turn.phase === "steered") turn.stop?.ended(result.stopReason);
 				if (!result.stopReason || result.stopReason === "cancelled")
 					throw new Error("ACP did not confirm completion");
 				host.receipt(messageId, true, undefined, true);

@@ -104,7 +104,7 @@ test("a message that pi refused after the turn ended goes to the next turn", asy
 			recordSteeredPrompt: () => {},
 			drainQueue: () => drained++,
 		};
-		const turn = { prompt: { text: "first" }, providerPromptInFlight: true };
+		const turn = { prompt: { text: "first" }, phase: "running" };
 		Object.assign(host, { turn });
 		let late: (outcome: "idle") => void = () => {};
 		await steerPi(
