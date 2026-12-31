@@ -171,7 +171,7 @@ export async function readAntigravitySettings(
 			offset = saved.offset;
 			state = { ...saved.state };
 		}
-		const limit = 8 * 1024 * 1024;
+		const limit = 64 * 1024 * 1024;
 		let skipPartial = false;
 		if (!offset || size - offset > limit) {
 			const preLen = Math.min(size, 64 * 1024);
@@ -185,6 +185,10 @@ export async function readAntigravitySettings(
 				if (lastNl >= 0)
 					consume(preText.slice(0, lastNl + 1), pid, state, opts?.childIds);
 				if (state.invalid || !state.ownsLog) return null;
+				// The skipped range can hold a later change.
+				state.mode = null;
+				state.processMode = null;
+				state.model = null;
 				offset = size - limit;
 				skipPartial = true;
 			}
