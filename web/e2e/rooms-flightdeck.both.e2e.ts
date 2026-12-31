@@ -326,9 +326,7 @@ test.describe("Groups, tasks and automations", () => {
 		await expect(field).toHaveValue("only for the auth group");
 	});
 
-	test("an unsent message and its pin stay out of the next group", async ({
-		page,
-	}) => {
+	test("an unsent message stays with its group", async ({ page }) => {
 		test.skip(isPhone(), "The phone shows one group on each page.");
 		await page.goto("/#/rooms/swarm-auth-migration");
 		const scope = page.getByRole("main", { name: "Groups" });
@@ -346,6 +344,8 @@ test.describe("Groups, tasks and automations", () => {
 		await open("ops-release", "Ops Release");
 		await expect(field).toHaveValue("");
 		await expect(pin).not.toBeChecked();
+		await open("swarm-auth-migration", "Auth Migration Swarm");
+		await expect(field).toHaveValue("only for the auth group");
 	});
 
 	test("a goal change by an agent keeps the goal edit", async ({

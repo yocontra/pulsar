@@ -168,6 +168,9 @@ const KIND_TONE: Record<RoomSummary["kind"], string> = {
 	room: "ds-tone-primary",
 };
 
+/** The unsent message of each group, for the time that the page is open. */
+const unsent = new Map<string, string>();
+
 function renderMentions(body: string): ReactNode {
 	return body.split(MENTION_RE).map((part, idx) =>
 		part.startsWith("@") && part.length > 1 ? (
@@ -538,10 +541,13 @@ export function RoomWorkspace({
 	const [goalLong, setGoalLong] = useState(false);
 	const goalRef = useRef<HTMLSpanElement | null>(null);
 	const [pinnedOpen, setPinnedOpen] = useState(true);
-	const [body, setBody] = useState("");
+	const [body, setBody] = useState(() => unsent.get(room.slug) ?? "");
 	const [pinOnSend, setPinOnSend] = useState(false);
 	const [replyTo, setReplyTo] = useState<RoomMessageInfo | null>(null);
 	const [sending, setSending] = useState(false);
+	useEffect(() => {
+		unsent.set(room.slug, sending ? "" : body);
+	}, [room.slug, body, sending]);
 	const [sendError, setSendError] = useState<string | null>(null);
 	const [archiving, setArchiving] = useState(false);
 	const [pinBusyId, setPinBusyId] = useState<string | null>(null);
@@ -686,6 +692,8 @@ export function RoomWorkspace({
 			setReplyTo(null);
 			await onRefresh(room.slug);
 		} catch (err) {
+			// The user can be in another group now: keep the text for this one.
+			if (!unsent.get(room.slug)) unsent.set(room.slug, body);
 			setSendError(apiErrorText(err, "send the message"));
 		} finally {
 			setSending(false);
