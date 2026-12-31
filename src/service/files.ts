@@ -96,17 +96,19 @@ export class Files {
 		this.git = git;
 	}
 
+	/** The link to the machine that has an agent this machine does not know. */
+	private home(agentId: string): RemoteAttachments {
+		if (this.remote && splitAddress(agentId)) return this.remote;
+		fail("not_found", `no agent ${agentId}`);
+	}
+
 	async search(
 		agentId: string,
 		q: string,
 		as?: Principal,
 	): Promise<FileSearch> {
 		const agent = await this.lookup(agentId);
-		if (!agent) {
-			if (this.remote && splitAddress(agentId))
-				return this.remote.files(agentId, q, as);
-			fail("not_found", `no agent ${agentId}`);
-		}
+		if (!agent) return this.home(agentId).files(agentId, q, as);
 		const folder = await workspaceFolder(agent.cwd);
 		if (!folder.ok)
 			return {
@@ -139,11 +141,7 @@ export class Files {
 
 	async tree(agentId: string, path: string, as?: Principal): Promise<FileTree> {
 		const agent = await this.lookup(agentId);
-		if (!agent) {
-			if (this.remote && splitAddress(agentId))
-				return this.remote.tree(agentId, path, as);
-			fail("not_found", `no agent ${agentId}`);
-		}
+		if (!agent) return this.home(agentId).tree(agentId, path, as);
 		const none = (reason: string): FileTree => ({
 			agent: agentId,
 			path,
@@ -203,11 +201,7 @@ export class Files {
 		reveal = false,
 	): Promise<FileContent> {
 		const agent = await this.lookup(agentId);
-		if (!agent) {
-			if (this.remote && splitAddress(agentId))
-				return this.remote.read(agentId, path, as, reveal);
-			fail("not_found", `no agent ${agentId}`);
-		}
+		if (!agent) return this.home(agentId).read(agentId, path, as, reveal);
 		const opened = await this.openFile(agent, path);
 		if (!opened.ok)
 			return {
@@ -306,11 +300,7 @@ export class Files {
 		as?: Principal,
 	): Promise<{ mediaType: string; data: Buffer }> {
 		const agent = await this.lookup(agentId);
-		if (!agent) {
-			if (this.remote && splitAddress(agentId))
-				return this.remote.image(agentId, path, as);
-			fail("not_found", `no agent ${agentId}`);
-		}
+		if (!agent) return this.home(agentId).image(agentId, path, as);
 		const opened = await this.openFile(agent, path);
 		if (!opened.ok) fail("not_found", "no such file");
 		if (opened.size > PDF_MAX) fail("too_large", "the file is too large");
@@ -339,16 +329,13 @@ export class Files {
 	> {
 		const agent = await this.lookup(agentId);
 		if (!agent) {
-			if (this.remote && splitAddress(agentId)) {
-				const remote = await this.remote.image(agentId, path, as);
-				return {
-					kind: "buffer",
-					data: remote.data,
-					mediaType: remote.mediaType,
-					name: basename(path) || "file",
-				};
-			}
-			fail("not_found", `no agent ${agentId}`);
+			const remote = await this.home(agentId).image(agentId, path, as);
+			return {
+				kind: "buffer",
+				data: remote.data,
+				mediaType: remote.mediaType,
+				name: basename(path) || "file",
+			};
 		}
 		const opened = await this.openFile(agent, path);
 		if (!opened.ok) fail("not_found", "no such file");
