@@ -1,6 +1,6 @@
 import { CopyIcon, SquareTerminalIcon } from "lucide-react";
 import type { AttentionItem } from "../api/types.ts";
-import { showToast } from "../lib/store.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { ApprovalDetails, Marked } from "./ApprovalDetails.tsx";
 import { PromptTerminal } from "./PromptTerminal.tsx";
 import { ToolInput } from "./ToolInput.tsx";
@@ -11,14 +11,8 @@ import {
 	terminalWhy,
 } from "./terminal.ts";
 
-async function copy(text: string) {
-	try {
-		await navigator.clipboard.writeText(text);
-		showToast("Copied command");
-	} catch {
-		showToast("Couldn't copy the command", "warn");
-	}
-}
+const copy = (command: string) =>
+	void copyText(command, "Copied command", "Couldn't copy the command");
 
 export default function TerminalCard({
 	item,
@@ -88,7 +82,7 @@ export default function TerminalCard({
 							<button
 								type="button"
 								className="ds-btn"
-								onClick={() => void copy(attach)}
+								onClick={() => copy(attach)}
 							>
 								<CopyIcon size={14} aria-hidden="true" /> Copy tmux attach
 								command
@@ -98,7 +92,7 @@ export default function TerminalCard({
 							<button
 								type="button"
 								className="ds-btn"
-								onClick={() => void copy(command)}
+								onClick={() => copy(command)}
 							>
 								<CopyIcon size={14} aria-hidden="true" /> Copy command
 							</button>

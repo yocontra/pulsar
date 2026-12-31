@@ -1,11 +1,12 @@
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { confirmStop } from "../components/confirm-stop.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { fileRoute } from "../lib/file-links.ts";
 import { tagValue } from "../lib/format.ts";
 import { issueOf, showIssue } from "../lib/issue-link.ts";
 import { branchLink, prLink, repoLink } from "../lib/links.ts";
 import { navigate } from "../lib/router.ts";
-import { agentNode, showToast, togglePin } from "../lib/store.ts";
+import { agentNode, togglePin } from "../lib/store.ts";
 import { harnessName } from "../mobile-ui/agent-rows.tsx";
 import { canStop, isPinned, messageGroup } from "./nav-actions.ts";
 
@@ -19,15 +20,6 @@ export {
 import { type ActionButton, showActions } from "../lib/actions.ts";
 
 export { confirmStop };
-
-async function copy(text: string, what: string) {
-	try {
-		await navigator.clipboard.writeText(text);
-		showToast(`Copied ${what}`);
-	} catch {
-		showToast(`Couldn't copy ${what}`, "warn");
-	}
-}
 
 function openExternal(url: string) {
 	window.open(url, "_blank", "noopener,noreferrer");
@@ -163,7 +155,7 @@ export function agentButtons(a: AgentRow, inRepo: boolean): AgentButton[] {
 		{
 			kind: "copy" as const,
 			text: "Copy name",
-			handler: () => void copy(a.name, "name"),
+			handler: () => void copyText(a.name, "Copied name", "Couldn't copy name"),
 		},
 		...(canStop(a)
 			? [
