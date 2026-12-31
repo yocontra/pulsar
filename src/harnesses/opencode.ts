@@ -11,7 +11,7 @@ import {
 import { jsonAction, skillFor } from "../setup-kit/actions.ts";
 import { exists, getPath, readJsonc, which } from "../setup-kit/files.ts";
 import { type Agent, deliverNow, isFolderGuess } from "../types.ts";
-import { headAsync, statAsync } from "../util.ts";
+import { BoundedMap, headAsync, statAsync } from "../util.ts";
 import { listOpencodeSubagents } from "./more-subagents.ts";
 import {
 	opencodeGet,
@@ -165,6 +165,8 @@ async function soleTabs(): Promise<Map<string, string>> {
 	}
 }
 
+const described = new BoundedMap<string, SessionInfo>(500);
+
 export async function scanOpencode(): Promise<Scanned[]> {
 	const table = await processSnapshot();
 	if (!opencodeServiceRunning(table)) return [];
@@ -202,11 +204,14 @@ export async function scanOpencode(): Promise<Scanned[]> {
 		},
 	});
 	for (const [id, state] of Object.entries(active)) {
-		const info = await opencodeGet<SessionInfo>(
+		const read = await opencodeGet<SessionInfo>(
 			table,
 			`/api/session/${encodeURIComponent(id)}`,
 		);
-		if (info?.parentID) continue;
+		if (read?.id === id) described.set(id, read);
+		// Without a description this can be a child session, so do not show it.
+		const info = described.get(id);
+		if (!info || info.parentID) continue;
 		taken.add(id);
 		const dir = dirOf(info);
 		if (dir) busyDirs.add(dir);
