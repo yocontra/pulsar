@@ -1,19 +1,98 @@
 # Changelog
 
-## Unreleased
+## 2.12.0 - 2026-12-31
+
+This release fixes more than 200 bugs that an audit of the whole project found.
+
+### Added
+
+- `bun run verify` proves core decision rules with LemmaScript, and CI runs it. The rules cover message delivery, federation, sharing access, and more.
+- The browser SDK delivers named plugin events and opens ended streams again. Socket errors in the SDKs keep their reason, next steps, and data.
+- Agents can use the MCP tools of plugins, such as `port_open`, `widget_publish`, and `doc_create`. Set `PULSAR_PLUGIN_MCP_TOOLS=1` for the Pulsar MCP server to turn them on. They were announced in 2.10.0, but no agent could see them.
+
+### Removed
+
+- The "allow" action of guardrails. It never had an effect. Rules that you saved earlier are ignored, as before.
 
 ### Changed
 
 - The app guide, the Remote MCP guide, and the iPhone note from the CLI now explain why Pulsar can work on home Wi-Fi but not on cellular: **Limit IP Address Tracking** is a separate iOS setting for each network.
+- Message hooks run once for each message. A room send shows a hook only `kind: "room"`, and a text reply to the operator shows only `reply`.
+- `failed` is a final receipt state. Only later proof of delivery, or `unknown`, can change it.
+- The API returns 416 for a range request on an empty file, 409 for `unsupported`, and 503 for `unavailable`.
+- The browser SDK no longer accepts the old `window`, `results`, and `changes` subscription shapes. The server always refused them.
+- An Inbox request with no command, path, or URL, or with more than 400 characters, has no swipe Allow or Deny. Open its card to answer it.
+- Option types characters such as `@` and `|` in the web terminal on a Mac. It no longer works as Meta there.
+- Each daemon indexes its transcripts again once, because more kinds of credentials are removed from search.
+- Lanes, approvals, receipts, agent status, plugins, merges, the composer, and other parts now have one explicit state each. The `messages` table gets one new column, `sent_as`.
+
+### Security and privacy
+
+- Work patches contain no secret file content after a rename, or when the path listing fails.
+- Making a session sensitive removes its saved data, including subagent transcripts. Pulsar finishes the deletion after a restart.
+- A teammate who can only view a shared session can no longer send to it through an agent on the mesh.
+- A new Remote MCP pairing ends the old sessions of that name at once.
+- A weaker share link no longer lowers a teammate's access.
+- Deny rules apply to the command of a repo script, not only to its name.
+- Text that imitates the operator tag is marked in rooms and lanes.
+- Edit approvals show every field of each change, and pasted text cannot end the paste and run commands.
 
 ### Fixed
 
-- OMP, pi, and Antigravity sessions that wait at the prompt while background work runs now receive **Next turn** messages. Pulsar treated the background work as an active turn and held the messages until the work ended.
-- **Send now** wakes an Antigravity session through its relay when only background work runs. Before, it waited for a hook that runs only during a turn.
-- **Send now** uses the Antigravity relay if no hook takes the message in 10 seconds during a turn.
-- The daemon now stops cleanly if it receives a stop signal immediately after it starts.
-- The queue shows **Sending now** in place of the button after you select **Send now**. A repeated request does not send the message again or make it wait longer.
-- **Send now** is not available, and the app gives the reason, when no turn is active and Pulsar has no route to wake the Antigravity session.
+**Messages and agents**
+- **Next turn** messages reach OMP, pi, and Antigravity sessions that wait at the prompt while background work runs. Pulsar treated the background work as an active turn and held the messages until the work ended.
+- **Send now** wakes an Antigravity session through its relay when only background work runs, and uses the relay if no hook takes the message in 10 seconds during a turn.
+- The queue shows **Sending now** after you select **Send now**. A repeated request does not send the message again. When Pulsar has no route to wake the session, the app gives the reason.
+- A wait for a reply ends when delivery fails, and a message that an agent reads during a failed push does not come back to its inbox.
+- Held replies are delivered when an agent starts to accept replies, and a withdrawn message stays withdrawn.
+- A message is not sent twice when a linked machine is removed and added again during a send.
+- Stop works in Claude Code while a permission prompt is open, and in Antigravity while it answers an urgent message.
+- Claude Code agents that only have a background shell left show as idle.
+- One slow Codex call no longer fails the other calls on the connection, and older messages show when a thread continues on another day.
+- The next ACP prompt waits for late output, and a refused prompt is not reported as delivered.
+- Kimi sessions stay observed after a failed poll, and OpenCode subagents are not listed as main agents.
+- Empty `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `XDG_DATA_HOME` use the default folder.
+
+**Lanes, schedules, and rooms**
+- The card of a blocked lane task can unblock or cancel the task, and a lane with blocked tasks is not reported as completed.
+- A slow schedule does not delay the others, and schedules do not repeat when the clock falls back.
+- Runs that a crash left open are closed at the next start.
+- Two identical replies at the same time store one reply.
+
+**Web app**
+- Drafts and unsaved edits stay after a cancelled passkey prompt, a failed download, a failed start, or a group change. The page does not reload over a draft that it cannot save.
+- Live updates retry after a stall, load missed messages after a reconnect, and keep a change that arrives while the page still reads older data.
+- "Retry failed", "Message non-repliers", and the machine cards of a broadcast use all recipients, not only the first 100.
+- An approval card cannot send two answers, and does not say "expired" while your answer is on its way.
+- Plugin changes in Settings work again.
+- The Artifacts, Port Forwards, and SSH pages load and keep the text in forms.
+- The web terminal handles large pastes, wide characters, accents, colored underlines, and images. It reports the real exit code.
+- Command, patch, and Pulsar cards in transcripts show the correct result.
+- Preview and Table ask before they discard an edit, and an open image or PDF shows its new version.
+- The Auto machine choice works, and you can fork an agent on a git branch without a new worktree.
+- Desktop splits keep their sizes and the active pane, and the stop shortcut acts only on that pane.
+- The phone app no longer reloads by itself when a background download fails.
+- Back on the phone shows the correct page when another page opened during the swipe.
+- Usage filters, prices, and the context size are correct.
+
+**Remote access, git, and SSH**
+- Remote MCP clients stay connected after 30 minutes, and hosted agents with a webhook stay online.
+- Disabling Remote MCP keeps your other Tailscale routes.
+- A merged PR is not merged a second time after a failed cleanup, and a local merge from a worktree leaves the main checkout on its branch.
+- The SSH plugin shows correct changes and files for renames, subfolders, and special characters, and works on Windows.
+- Files with names in any language download, and PDFs up to 32 MB open from a linked machine.
+
+**Setup, CLI, and plugins**
+- Setup and uninstall keep your own hooks that share a group with the Pulsar hook.
+- A typo in `settings.json` or `plugins.json` is reported, and the file is not overwritten.
+- A failed backup keeps the last good backup.
+- On Windows, the service starts when the user folder has non-ASCII letters, npm plugins install, and `lane run` starts `.cmd` commands.
+- `lane run` survives a daemon restart and renews long leases in time.
+- With Bun, a plugin that reloads runs its changed code.
+- A plugin stops when `plugins.json` turns it off, and starts and stops together with the plugin that it needs.
+- The daemon stops cleanly if it receives a stop signal immediately after it starts.
+- A command right after a daemon start no longer fails with "Pulsar daemon did not start". It waits a moment and starts the daemon.
+- `pulsar doctor` no longer reports a missing program when the install path has a single quote.
 
 ## 2.11.0 - 2026-12-30
 
