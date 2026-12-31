@@ -361,7 +361,9 @@ export function DiagnosticsSkew({
 /** The machines to list, in groups, and the controls that pick them. */
 export function useMachineList(d: Diagnostics) {
 	const [shown, setShown] = useState<Shown>("all");
-	const [older, setOlder] = useState(false);
+	const [olderAsked, setOlder] = useState(false);
+	// Its button goes away with the last old machine.
+	const older = olderAsked && d.machines.some((m) => m.upgrade);
 	const [asked, setAsked] = useState<boolean | null>(null);
 	const base = pickMachines(d.machines, { shown, older, term: "" });
 	const filter = useListFilter(base, "Filter machines", (m) => m.name);
@@ -373,7 +375,7 @@ export function useMachineList(d: Diagnostics) {
 	return {
 		shown,
 		setShown,
-		older: older && d.machines.some((m) => m.upgrade),
+		older,
 		setOlder,
 		problems: d.machines.filter(hasProblem).length,
 		field: filter.field,
