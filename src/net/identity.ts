@@ -267,17 +267,22 @@ export const runTailscale: TailscaleRunner = async (args, timeoutMs = 3000) => {
 	return last;
 };
 
+const REDISCOVER_MS = 30_000;
+
 export function localApiRunner(
 	opts: {
 		fallback?: TailscaleRunner;
 		discover?: () => Promise<LocalApiEndpoint | null> | LocalApiEndpoint | null;
 		get?: typeof localApiGet;
+		now?: () => number;
 	} = {},
 ): TailscaleRunner {
 	const fallback = opts.fallback ?? runTailscale;
 	const discover = opts.discover ?? (() => discoverLocalApi());
 	const get = opts.get ?? localApiGet;
-	let ep: LocalApiEndpoint | null | undefined;
+	const now = opts.now ?? Date.now;
+	let ep: LocalApiEndpoint | null = null;
+	let lookAt = 0;
 	return async (args, timeoutMs = 3000) => {
 		let path: string | null = null;
 		const isWhois =
@@ -289,7 +294,10 @@ export function localApiRunner(
 		else if (isStatus) path = "/localapi/v0/status";
 		if (!path) return fallback(args, timeoutMs);
 		for (let i = 0; i < 2; i++) {
-			if (ep === undefined || i > 0) ep = await discover();
+			if (i > 0 || (!ep && now() >= lookAt)) {
+				ep = await discover();
+				if (!ep) lookAt = now() + REDISCOVER_MS;
+			}
 			if (!ep) break;
 			try {
 				const r = await get(ep, path, timeoutMs);
