@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import { createAdaptorServer } from "@hono/node-server";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { daemonLog } from "../log.ts";
@@ -18,6 +18,7 @@ import {
 } from "../remote-mcp/oauth.ts";
 import {
 	deliverWebhookWake,
+	type IssuedOAuthTokens,
 	type RemoteMcpTokenRecord,
 	type RemoteMcpTokenStore,
 } from "../remote-mcp/tokens.ts";
@@ -253,6 +254,24 @@ export class RemoteMcpTransport {
 		return this.tokens.authenticate(match[1]!);
 	}
 
+	/** The session that the header names, or the refusal. */
+	private boundSession(c: Context): RemoteSession | Response {
+		const token = this.authenticate(c.req.header("authorization"));
+		if (!token) return this.unauthorized(this.originOf(c.req.raw));
+		if (!this.checkRateLimit(token.id)) {
+			return c.json({ error: "Rate limit exceeded" }, 429);
+		}
+		const sessionHeader = c.req.header("mcp-session-id")?.trim();
+		if (!sessionHeader) {
+			return c.json({ error: "Missing Mcp-Session-Id header" }, 400);
+		}
+		const session = this.sessions.get(sessionHeader);
+		if (!session) return c.json({ error: "Session not found" }, 404);
+		if (session.token.id !== token.id)
+			return c.json({ error: "Forbidden" }, 403);
+		return session;
+	}
+
 	private createSession(token: RemoteMcpTokenRecord): RemoteSession {
 		if (this.sessions.size >= MAX_SESSIONS) {
 			this.sweepIdle();
@@ -484,11 +503,8 @@ export class RemoteMcpTransport {
 			scope: get("scope").trim() || "mcp:tools offline_access",
 		});
 
-		app.get("/oauth/authorize", (c) => {
-			const p = authorizeParams((k) => c.req.query(k) ?? "");
-			if (p.responseType !== "code") {
-				return c.json({ error: "unsupported_response_type" }, 400);
-			}
+		type AuthorizeParams = ReturnType<typeof authorizeParams>;
+		const checkAuthorize = (c: Context, p: AuthorizeParams) => {
 			if (p.codeChallengeMethod !== "S256" || !p.codeChallenge) {
 				return c.json(
 					{
@@ -511,11 +527,18 @@ export class RemoteMcpTransport {
 					400,
 				);
 			}
-			const redirectHost = new URL(p.redirectUri).host;
-			return c.html(
+			return client;
+		};
+		const authorizePage = (
+			c: Context,
+			p: AuthorizeParams,
+			client: { clientName: string },
+			error?: string,
+		) =>
+			c.html(
 				renderAuthorizePage({
 					clientName: client.clientName,
-					redirectHost,
+					redirectHost: new URL(p.redirectUri).host,
 					clientId: p.clientId,
 					redirectUri: p.redirectUri,
 					state: p.state,
@@ -523,10 +546,20 @@ export class RemoteMcpTransport {
 					codeChallengeMethod: p.codeChallengeMethod,
 					resource: p.resource || `${this.originOf(c.req.raw)}/mcp`,
 					scope: p.scope,
+					...(error ? { error } : {}),
 				}),
-				200,
+				error ? 400 : 200,
 				{ "Content-Security-Policy": authorizeCsp(p.redirectUri) },
 			);
+
+		app.get("/oauth/authorize", (c) => {
+			const p = authorizeParams((k) => c.req.query(k) ?? "");
+			if (p.responseType !== "code") {
+				return c.json({ error: "unsupported_response_type" }, 400);
+			}
+			const client = checkAuthorize(c, p);
+			if (client instanceof Response) return client;
+			return authorizePage(c, p, client);
 		});
 
 		app.post("/oauth/authorize", oauthLimit, async (c) => {
@@ -538,46 +571,15 @@ export class RemoteMcpTransport {
 				typeof form[k] === "string" ? (form[k] as string) : "";
 			const p = authorizeParams(strField);
 			const pairingCode = strField("pairing_code").trim();
-			if (p.codeChallengeMethod !== "S256" || !p.codeChallenge) {
-				return c.json(
-					{
-						error: "invalid_request",
-						error_description: "PKCE S256 code_challenge is required",
-					},
-					400,
-				);
-			}
-			const client = this.oauth.validateClientRedirect(
-				p.clientId,
-				p.redirectUri,
-			);
-			if (!client) {
-				return c.json(
-					{
-						error: "invalid_client",
-						error_description: "Unknown client_id or disallowed redirect_uri",
-					},
-					400,
-				);
-			}
+			const client = checkAuthorize(c, p);
+			if (client instanceof Response) return client;
 			const spec = this.oauth.consumePairing(pairingCode);
 			if (!spec) {
-				return c.html(
-					renderAuthorizePage({
-						clientName: client.clientName,
-						redirectHost: new URL(p.redirectUri).host,
-						clientId: p.clientId,
-						redirectUri: p.redirectUri,
-						state: p.state,
-						codeChallenge: p.codeChallenge,
-						codeChallengeMethod: p.codeChallengeMethod,
-						resource: p.resource || `${this.originOf(c.req.raw)}/mcp`,
-						scope: p.scope,
-						error:
-							"Invalid or expired pairing code. Generate a new code with `pulsar remote-mcp pair`.",
-					}),
-					400,
-					{ "Content-Security-Policy": authorizeCsp(p.redirectUri) },
+				return authorizePage(
+					c,
+					p,
+					client,
+					"Invalid or expired pairing code. Generate a new code with `pulsar remote-mcp pair`.",
 				);
 			}
 			const code = this.oauth.issueAuthCode({
@@ -591,6 +593,14 @@ export class RemoteMcpTransport {
 			target.searchParams.set("code", code);
 			if (p.state) target.searchParams.set("state", p.state);
 			return c.redirect(target.toString(), 302);
+		});
+
+		const tokenResponse = (issued: IssuedOAuthTokens) => ({
+			access_token: issued.accessToken,
+			token_type: "Bearer",
+			expires_in: issued.expiresIn,
+			refresh_token: issued.refreshToken,
+			scope: "mcp:tools offline_access",
 		});
 
 		app.post("/oauth/token", oauthLimit, async (c) => {
@@ -649,13 +659,7 @@ export class RemoteMcpTransport {
 				);
 				for (const id of issued.replacedIds) this.revokeTokenSessions(id);
 				this.syncWakes();
-				return c.json({
-					access_token: issued.accessToken,
-					token_type: "Bearer",
-					expires_in: issued.expiresIn,
-					refresh_token: issued.refreshToken,
-					scope: "mcp:tools offline_access",
-				});
+				return c.json(tokenResponse(issued));
 			}
 			if (grantType === "refresh_token") {
 				const rotated = this.tokens.rotateRefreshToken(
@@ -671,13 +675,7 @@ export class RemoteMcpTransport {
 						400,
 					);
 				}
-				return c.json({
-					access_token: rotated.accessToken,
-					token_type: "Bearer",
-					expires_in: rotated.expiresIn,
-					refresh_token: rotated.refreshToken,
-					scope: "mcp:tools offline_access",
-				});
+				return c.json(tokenResponse(rotated));
 			}
 			return c.json({ error: "unsupported_grant_type" }, 400);
 		});
@@ -803,19 +801,8 @@ export class RemoteMcpTransport {
 		});
 
 		app.get("/mcp", (c) => {
-			const token = this.authenticate(c.req.header("authorization"));
-			if (!token) return this.unauthorized(this.originOf(c.req.raw));
-			if (!this.checkRateLimit(token.id)) {
-				return c.json({ error: "Rate limit exceeded" }, 429);
-			}
-			const sessionHeader = c.req.header("mcp-session-id")?.trim();
-			if (!sessionHeader) {
-				return c.json({ error: "Missing Mcp-Session-Id header" }, 400);
-			}
-			const session = this.sessions.get(sessionHeader);
-			if (!session) return c.json({ error: "Session not found" }, 404);
-			if (session.token.id !== token.id)
-				return c.json({ error: "Forbidden" }, 403);
+			const session = this.boundSession(c);
+			if (session instanceof Response) return session;
 			session.lastActivity = Date.now();
 			return streamSSE(c, async (stream) => {
 				let open = true;
@@ -868,20 +855,9 @@ export class RemoteMcpTransport {
 		});
 
 		app.delete("/mcp", (c) => {
-			const token = this.authenticate(c.req.header("authorization"));
-			if (!token) return this.unauthorized(this.originOf(c.req.raw));
-			if (!this.checkRateLimit(token.id)) {
-				return c.json({ error: "Rate limit exceeded" }, 429);
-			}
-			const sessionHeader = c.req.header("mcp-session-id")?.trim();
-			if (!sessionHeader) {
-				return c.json({ error: "Missing Mcp-Session-Id header" }, 400);
-			}
-			const session = this.sessions.get(sessionHeader);
-			if (!session) return c.json({ error: "Session not found" }, 404);
-			if (session.token.id !== token.id)
-				return c.json({ error: "Forbidden" }, 403);
-			this.dropSession(sessionHeader);
+			const session = this.boundSession(c);
+			if (session instanceof Response) return session;
+			this.dropSession(session.id);
 			return c.body(null, 204);
 		});
 
