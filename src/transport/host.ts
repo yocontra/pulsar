@@ -128,7 +128,8 @@ export class HttpHost {
 	isRemoteStarting(): boolean {
 		return (
 			this.state.state === "retrying" ||
-			(this.state.state === "starting" && this.state.mode === "remote")
+			(this.state.state === "starting" &&
+				(this.state.mode === "remote" || this.state.failure !== null))
 		);
 	}
 
