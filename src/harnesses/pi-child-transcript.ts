@@ -1,9 +1,10 @@
-import { lstat, open, realpath, stat } from "node:fs/promises";
+import { lstat, open, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { headAsync } from "../util.ts";
 import type { PiJournalIndex } from "./pi-child-journal.ts";
 import { piAgentDir } from "./pi-paths.ts";
 import { hostSessionId, piSessionFileById } from "./pi-sessions.ts";
+import { isFile, realpathOrNull } from "./shared.ts";
 import type { FoundSubagent, SessionRef } from "./types.ts";
 
 const SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -40,19 +41,13 @@ export async function verifyPiChildTranscript(
 	)
 		return;
 	const [root, path] = await Promise.all([
-		realpath(join(piAgentDir("pi"), "sessions")).catch(() => null),
-		realpath(file).catch(() => null),
+		realpathOrNull(join(piAgentDir("pi"), "sessions")),
+		realpathOrNull(file),
 	]);
 	const inRoot = (candidate: string, session: string) =>
 		dirname(dirname(candidate)) === root &&
 		basename(candidate).endsWith(`_${session}.jsonl`);
-	if (
-		!root ||
-		!path ||
-		!inRoot(path, id) ||
-		!(await stat(path).catch(() => null))?.isFile()
-	)
-		return;
+	if (!root || !path || !inRoot(path, id) || !(await isFile(path))) return;
 	const child = await header(path);
 	if (
 		child?.id !== id ||
@@ -61,20 +56,14 @@ export async function verifyPiChildTranscript(
 		!isAbsolute(child.parentSession)
 	)
 		return;
-	const owner = await realpath(child.parentSession).catch(() => null);
+	const owner = await realpathOrNull(child.parentSession);
 	if (expectedParentFile && owner !== expectedParentFile) return;
 	if (owner) {
-		if (
-			!inRoot(owner, parentId) ||
-			!(await stat(owner).catch(() => null))?.isFile()
-		)
-			return;
+		if (!inRoot(owner, parentId) || !(await isFile(owner))) return;
 		const parentHeader = await header(owner);
 		return parentHeader?.id === parentId ? path : undefined;
 	}
-	const parentFolder = await realpath(dirname(child.parentSession)).catch(
-		() => null,
-	);
+	const parentFolder = await realpathOrNull(dirname(child.parentSession));
 	const missing = await lstat(child.parentSession).then(
 		() => false,
 		(error) => error.code === "ENOENT",
@@ -96,8 +85,8 @@ export async function readPiChildArchives(
 	const source = await piSessionFileById(".pi", parent.cwd, rootId);
 	if (!source) return [];
 	const [root, path] = await Promise.all([
-		realpath(join(piAgentDir("pi"), "sessions")).catch(() => null),
-		realpath(source).catch(() => null),
+		realpathOrNull(join(piAgentDir("pi"), "sessions")),
+		realpathOrNull(source),
 	]);
 	if (!root || !path || dirname(dirname(path)) !== root) return [];
 	const handle = await open(path, "r").catch(() => null);
