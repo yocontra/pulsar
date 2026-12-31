@@ -144,11 +144,49 @@ export class PluginErrorBoundary extends Component<
 	}
 }
 
+type StableFns = Map<string, { now: unknown; stable: unknown }>;
+
+/**
+ * Hosts make new functions on each render. The plugin gets one function per
+ * prop that always calls the latest one, so that a new one is not a change.
+ * `renderBuiltIn` is an exception: a new one has new content to draw.
+ */
+function stableProps<TProps>(props: TProps, fns: StableFns): TProps {
+	return Object.fromEntries(
+		Object.entries(props as object).map(([key, now]) => {
+			if (typeof now !== "function" || key === "renderBuiltIn")
+				return [key, now];
+			const fn = fns.get(key) ?? {
+				now,
+				stable: (...args: unknown[]) =>
+					(fns.get(key)!.now as (...a: unknown[]) => unknown)(...args),
+			};
+			fn.now = now;
+			fns.set(key, fn);
+			return [key, fn.stable];
+		}),
+	) as TProps;
+}
+
+const isPlain = (v: unknown): v is Record<string, unknown> =>
+	!!v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
+
+/** `depth` 2 also looks in a prop such as `{ kind, agent }` that hosts make inline. */
+function same(a: unknown, b: unknown, depth = 2): boolean {
+	if (Object.is(a, b)) return true;
+	if (!depth || !isPlain(a) || !isPlain(b)) return false;
+	const keys = Object.keys(a);
+	return (
+		keys.length === Object.keys(b).length &&
+		keys.every((k) => k in b && same(a[k], b[k], depth - 1))
+	);
+}
+
 function PluginMountInner<TProps>({
 	label,
 	pluginId,
 	mount,
-	props,
+	props: given,
 	className,
 }: {
 	label: string;
@@ -160,11 +198,17 @@ function PluginMountInner<TProps>({
 	const hostRef = useRef<HTMLDivElement | null>(null);
 	const handleRef = useRef<MountHandle<TProps>>(undefined);
 	const mountedForRef = useRef<MountFn<TProps> | null>(null);
+	const fns = useRef<StableFns>(new Map());
+	const shown = useRef<TProps>(undefined);
 
 	useEffect(() => {
 		const el = hostRef.current;
 		if (!el) return;
+		const props = stableProps(given, fns.current);
+		const before = shown.current;
+		shown.current = props;
 		if (mountedForRef.current === mount) {
+			if (same(before, props)) return;
 			const h = handleRef.current;
 			if (h && typeof h === "object" && h.update) {
 				try {
@@ -197,7 +241,7 @@ function PluginMountInner<TProps>({
 				source: "mount",
 			});
 		}
-	}, [label, pluginId, mount, props]);
+	}, [label, pluginId, mount, given]);
 
 	useEffect(
 		() => () => {
