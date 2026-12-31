@@ -118,12 +118,12 @@ export function rank(
 		let score = 0;
 		let strongMatch = false;
 		const w = specific ? work(r) : null;
+		const touched = (t: AgentWork["touches"][number]) =>
+			`${t.verb} ${shortPath(t.path, r.cwd)} ${ago(t.at, now)}`;
 		for (const p of intent.paths)
 			for (const t of w?.touches ?? [])
 				if (pathMatches(t.path, p)) {
-					evidence.push(
-						`${t.verb} ${shortPath(t.path, r.cwd)} ${ago(t.at, now)}`,
-					);
+					evidence.push(touched(t));
 					score += 100 + Math.max(0, 50 - (now - t.at) / 60_000);
 					strongMatch = true;
 				}
@@ -161,10 +161,7 @@ export function rank(
 			if (r.activity) evidence.push(`says: ${r.activity}`);
 			if (w?.lastText) evidence.push(`last said: ${w.lastText}`);
 			const t = w?.touches[0];
-			if (t)
-				evidence.push(
-					`${t.verb} ${shortPath(t.path, r.cwd)} ${ago(t.at, now)}`,
-				);
+			if (t) evidence.push(touched(t));
 			if (!evidence.length)
 				evidence.push(`${r.state}, seen ${ago(r.lastSeen, now)}`);
 		}
@@ -184,9 +181,7 @@ export function rank(
 				strongMatch = true;
 			} else if (w?.touches.some((t) => t.path.toLowerCase().includes(word))) {
 				const t = w.touches.find((t) => t.path.toLowerCase().includes(word))!;
-				evidence.push(
-					`${t.verb} ${shortPath(t.path, r.cwd)} ${ago(t.at, now)}`,
-				);
+				evidence.push(touched(t));
 				score += 15;
 				strongMatch = true;
 			}

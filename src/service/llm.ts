@@ -180,11 +180,12 @@ export async function suggestGitText(
 	let commits: string[] = [];
 	if (params.kind === "pr" && branch) {
 		const def = gst?.defaultBranch ?? null;
-		const range = def ? `${def}..HEAD` : "-n 15";
-		const logArgs =
-			range === "-n 15"
-				? ["log", "--oneline", "-n", "15"]
-				: ["log", "--oneline", "-n", "20", range];
+		const logArgs = [
+			"log",
+			"--oneline",
+			"-n",
+			...(def ? ["20", `${def}..HEAD`] : ["15"]),
+		];
 		const logRes = await runGit(cwd, logArgs, { mode: "read", lane: "user" });
 		if (logRes.ok)
 			commits = logRes.stdout

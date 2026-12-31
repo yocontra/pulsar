@@ -34,11 +34,11 @@ export interface TranscriptPageResult extends TranscriptPage {
 	missing?: TranscriptMissing;
 }
 
+const supportOf = (agent: Agent) =>
+	agent.meta.acp === "1" ? acpTranscript : driverFor(agent.harness)?.transcript;
+
 export function driverMissing(agent: Agent): TranscriptMissing {
-	const support =
-		agent.meta.acp === "1"
-			? acpTranscript
-			: driverFor(agent.harness)?.transcript;
+	const support = supportOf(agent);
 	if (!support) return "unsupported";
 	if (support.needsSession && !agent.sessionId) return "no_session";
 	return "not_found";
@@ -47,10 +47,7 @@ export function driverMissing(agent: Agent): TranscriptMissing {
 export async function driverTranscript(
 	agent: Agent,
 ): Promise<ResolvedTranscript | null> {
-	const support =
-		agent.meta.acp === "1"
-			? acpTranscript
-			: driverFor(agent.harness)?.transcript;
+	const support = supportOf(agent);
 	const source = await support?.locate(agent);
 	if (agent.status === "gone" && source?.kind === "file" && source.guess)
 		return null;

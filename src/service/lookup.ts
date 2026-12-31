@@ -38,6 +38,10 @@ function isGhostUnknown(r: AgentRow): boolean {
 const MAX_READ = 150;
 const PAGES = 2;
 const MAX_CACHED = 300;
+
+type Placed = { path: string; machine: string };
+const byPlace = (a: Placed, b: Placed) =>
+	a.path.localeCompare(b.path) || a.machine.localeCompare(b.machine);
 const CONCURRENCY = 8;
 
 function inside(root: string, path: string) {
@@ -273,19 +277,13 @@ export class Lookup {
 			items: [
 				...[...paths.values()].filter((p) => p.agents.length > 1),
 				...peerResults.flatMap((result) => result.items),
-			].sort(
-				(a, b) =>
-					a.path.localeCompare(b.path) || a.machine.localeCompare(b.machine),
-			),
+			].sort(byPlace),
 			counterparts: [
 				...[...counterparts.values()]
 					.filter((group) => group.roots.size > 1)
 					.map(({ path, machine, agents }) => ({ path, machine, agents })),
 				...peerResults.flatMap((result) => result.counterparts),
-			].sort(
-				(a, b) =>
-					a.path.localeCompare(b.path) || a.machine.localeCompare(b.machine),
-			),
+			].sort(byPlace),
 			skipped:
 				skipped + peerResults.reduce((sum, result) => sum + result.skipped, 0),
 			...defined({
