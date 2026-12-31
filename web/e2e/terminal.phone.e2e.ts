@@ -155,3 +155,37 @@ test("phone terminal keys fit in one row, above the keyboard", async ({
 	expect(Math.max(...boxes.map((b) => b.height))).toBeLessThanOrEqual(36);
 	allow409(errors);
 });
+
+test("a wide character takes two columns on the screen", async ({
+	page,
+	request,
+	errors,
+}) => {
+	const term = await openTerminal(page, request);
+	const log = term.getByRole("log");
+	await expect(log).toContainText("pulsar terminal ready");
+	await term.locator(".d-term-screen").tap();
+	await page.keyboard.insertText("日本|");
+	await page.keyboard.insertText("aaaa|");
+	await expect(log).toContainText("日本|aaaa|");
+	const [wide, narrow] = await log.evaluate((el) => {
+		const width = (text: string) => {
+			const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+			for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+				const at = n.textContent!.indexOf(text);
+				if (at < 0) continue;
+				const box = n.parentElement!;
+				if (text.length === 1) return box.getBoundingClientRect().width;
+				const r = document.createRange();
+				r.setStart(n, at);
+				r.setEnd(n, at + text.length);
+				return r.getBoundingClientRect().width;
+			}
+			return 0;
+		};
+		return [width("日"), width("aaaa") / 2];
+	});
+	expect(narrow).toBeGreaterThan(0);
+	expect(Math.abs(wide! - narrow!)).toBeLessThan(0.5);
+	allow409(errors);
+});
