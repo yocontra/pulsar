@@ -244,6 +244,75 @@ describe("redelivery across machines", () => {
 		lRecip.close();
 	});
 
+	test("a failed receipt ends the wait: an older peer's dead letter, and a peer that stays offline", async () => {
+		const notices = (n: Node, sender: string, id: string) =>
+			n.store
+				.unread(sender)
+				.filter((m) => m.fromId === "system:pulsar" && m.body.includes(id));
+		// `old` does not announce the newer receipt states, so `b` sends it "failed".
+		const asker = agent(old, "ask-old", "ask-old", 920_291),
+			target = agent(b, "dies-old", "dies-old", 920_292),
+			id = await sendAsk(asker, old, "dies-old", "still there?", target),
+			waiting = asker.call<WaitResult>("wait", {
+				for: `reply:${id}`,
+				timeoutSeconds: 12,
+			});
+		target.close();
+		expect(await waiting).toMatchObject({
+			event: "dead",
+			receipt: { state: "failed" },
+		});
+		await until(() => notices(old, asker.agent.id, id).length === 1);
+		expect(notices(old, asker.agent.id, id)[0]!.body).toContain("failed");
+
+		// The outbox gives up on a peer that did not come back.
+		const local = agent(a, "ask-dark", "ask-dark", 920_294);
+		await local.call("inbox", {});
+		const now = Date.now();
+		const base = {
+			threadId: "t_dark",
+			fromId: local.agent.id,
+			fromName: local.agent.name,
+			to: "agent:m-dark/x",
+			body: "anyone?",
+			priority: "normal" as const,
+			replyTo: null,
+			expectReply: true,
+			createdAt: now,
+			tracked: 2 as const,
+		};
+		a.store.addMessage({ ...base, id: "m_dark" });
+		a.store.setReceipt({
+			messageId: "m_dark",
+			agentId: "m-dark/x",
+			agentName: "x",
+			state: "queued",
+			via: "pool",
+			detail: null,
+			updatedAt: now,
+		});
+		const gaveUp = local.call<WaitResult>("wait", {
+			for: "reply:m_dark",
+			timeoutSeconds: 5,
+		});
+		a.store.outboxAdd("m-dark", "m_dark", ["x"], now + 60_000, now + 200);
+		expect(await gaveUp).toMatchObject({
+			event: "dead",
+			receipt: { state: "failed" },
+		});
+		await until(() => notices(a, local.agent.id, "m_dark").length === 1);
+		// Late proof that the peer did get the message still counts.
+		expect(
+			a.store.setReceipt({
+				...a.store.receipt("m_dark", "m-dark/x")!,
+				state: "delivered",
+				updatedAt: now,
+			}),
+		).toBe(true);
+		asker.close();
+		local.close();
+	});
+
 	test("done waits for outbox reply, empty done proceeds, and offline remote sender queues reply in inbox", async () => {
 		const sender = agent(a, "ask-result", "ask-result", 920_283);
 		const recipient = agent(b, "send-result", "send-result", 920_284);

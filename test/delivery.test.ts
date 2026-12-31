@@ -470,6 +470,34 @@ describe("ack, lease, done, nack & dead letters", () => {
 		});
 	});
 
+	test("an expired image ends the request", async () => {
+		const a = await session("s-a");
+		const b = await session("s-b", { meta: { acpImage: "1" } });
+		const from = svc().registry.get(a.agent.id)!;
+		const message: Message = {
+			id: "m_image",
+			threadId: "t_image",
+			fromId: from.id,
+			fromName: from.name,
+			to: ref(b),
+			body: "look",
+			priority: "urgent",
+			replyTo: null,
+			expectReply: true,
+			createdAt: Date.now(),
+			tracked: 2,
+			imageRefs: ["expired"],
+		};
+		daemon.store.addMessage(message);
+		const waiting = waitR(a, message.id, 5);
+		await roundTrip(a.client);
+		await svc().router.deliver(message, from, svc().registry.get(b.agent.id)!);
+		expect(await waiting).toMatchObject({
+			event: "dead",
+			receipt: { state: "failed" },
+		});
+	});
+
 	test("a message that the agent took during a failed push stays taken", async () => {
 		const opened: Array<() => void> = [];
 		const { target } = await drv(

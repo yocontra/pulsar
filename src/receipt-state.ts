@@ -61,7 +61,6 @@ function sameAttempt(
 		case "queued":
 		case "held":
 		case "sent":
-		case "failed":
 			return true;
 		// The session has the message, so its delivery is not unknown.
 		case "delivered":
@@ -72,6 +71,9 @@ function sameAttempt(
 			return to !== "unknown" && !isInTransit(to);
 		case "acked":
 			return to !== "unknown" && !isInTransit(to) && to !== "read";
+		// The clock of a peer can be behind, so any proof counts here.
+		case "failed":
+			return to === "unknown" || isProof(to);
 		case "unknown":
 			return newer && isProof(to);
 		case "replied":

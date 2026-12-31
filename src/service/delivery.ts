@@ -36,7 +36,8 @@ export function terminalReplyEvent(receipt: Receipt) {
 		state === "refused"
 	)
 		return state;
-	if (state === "dead" || state === "expired") return "dead";
+	if (state === "dead" || state === "expired" || state === "failed")
+		return "dead";
 	return null;
 }
 
@@ -606,7 +607,7 @@ export class Deliveries {
 			body:
 				receipt.state === "withdrawn"
 					? `Your message ${message.id} to ${receipt.agentName} was withdrawn by the operator before it arrived. It said: ${message.body.slice(0, 200)}`
-					: `Your message ${message.id} to ${receipt.agentName} was not done: ${receipt.state === "dead" ? "gave up" : "expired"} (${receipt.detail ?? "no reason"}). It said: ${message.body.slice(0, 200)}`,
+					: `Your message ${message.id} to ${receipt.agentName} was not done: ${receipt.state === "dead" ? "gave up" : receipt.state} (${receipt.detail ?? "no reason"}). It said: ${message.body.slice(0, 200)}`,
 			priority: "fyi",
 			replyTo: null,
 			expectReply: false,

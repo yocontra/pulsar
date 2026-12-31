@@ -41,7 +41,7 @@ const SAME: Record<ReceiptState, { any: string; late?: string }> = {
 	done: { any: "" },
 	nacked: { any: "" },
 	refused: { any: "" },
-	failed: { any: "qhsdraRDnxfeXwu" },
+	failed: { any: "draRDu" },
 	expired: { any: "" },
 	dead: { any: "" },
 	withdrawn: { any: "" },
