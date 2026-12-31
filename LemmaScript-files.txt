@@ -22,5 +22,11 @@ src/service/sharing.ts
 src/service/status-state.ts
 src/usage/limits.ts
 web/src/api/client.ts
+web/src/api/stream-state.ts
 web/src/approval/attention.ts
+web/src/changes/panel-state.ts
+web/src/data/update-offer.ts
+web/src/features/files/edit-state.ts
+web/src/mobile/press-state.ts
 web/src/session/window.ts
+web/src/terminal/connection-state.ts

@@ -143,7 +143,7 @@ async function bypassShell() {
 	await Promise.race([answered, wait(500)]);
 }
 
-let state: Offer = { kind: "none" };
+let state: Offer = { kind: "idle" };
 function go(e: OfferEvent): boolean {
 	const next = offerNext(state, e);
 	if (next) state = next;

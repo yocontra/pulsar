@@ -16,6 +16,11 @@ export type TerminalEvent =
 	| { type: "fail"; text: string };
 
 /** The next state of the terminal, or null when the event is not allowed. */
+//@ verify
+//@ ensures \result !== null && \result.kind === "live" ==> state.kind === "connecting" && event.type === "ready"
+//@ ensures (state.kind === "exited" || state.kind === "error") && event.type !== "open" ==> \result === null
+//@ ensures event.type === "open" ==> \result !== null && \result.kind === "connecting"
+//@ ensures \result !== null && \result.kind === "exited" ==> event.type === "exit" && \result.code === event.code
 export function terminalTransition(
 	state: TerminalState,
 	event: TerminalEvent,
@@ -33,6 +38,7 @@ export function terminalTransition(
 }
 
 /** After an exit or an error, the end of the stream says nothing new. */
+//@ verify
 function isOpen(state: TerminalState): boolean {
 	return state.kind === "connecting" || state.kind === "live";
 }

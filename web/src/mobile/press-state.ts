@@ -27,6 +27,13 @@ const IDLE: PressState = { kind: "idle" };
 const FIRED: PressState = { kind: "fired" };
 const RELEASED: PressState = { kind: "released" };
 
+//@ verify
+//@ ensures \result.effect === "swallow-click" ==> event.type === "click" && (state.kind === "fired" || state.kind === "released")
+//@ ensures event.type === "timer" && state.kind !== "pressing" ==> \result.effect === undefined
+//@ ensures state.kind === "fired" ==> \result.effect !== "open"
+//@ ensures event.type === "end" && state.kind === "fired" ==> \result.state.kind === "released"
+//@ ensures event.type === "click" ==> \result.state.kind !== "fired" && \result.state.kind !== "released"
+//@ ensures \result.state.kind === "fired" && state.kind !== "fired" ==> \result.effect === "open"
 export function nextPress(state: PressState, event: PressEvent): PressStep {
 	const stopped = state.kind === "pressing" ? IDLE : state;
 	switch (event.type) {
