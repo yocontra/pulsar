@@ -27,7 +27,7 @@ test("long input goes in parts that the daemon accepts", () => {
 		expect(parts.join("")).toBe(text);
 		for (const p of parts) {
 			expect(bytes(p)).toBeLessThanOrEqual(16_384);
-			expect(p.isWellFormed()).toBe(true);
+			expect(new TextDecoder().decode(new TextEncoder().encode(p))).toBe(p);
 		}
 		expect(parts.length).toBe(Math.ceil(bytes(text) / 16_384));
 	}
