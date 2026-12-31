@@ -132,3 +132,30 @@ test("remote inspect reads summary, brief, and view=files patches applying clean
 		"untracked\n",
 	]);
 });
+
+test("a failed refresh of remote files is not reused as a good copy", async () => {
+	const inspect = (refresh: boolean) =>
+		relay.service.handle(reader, "agents.inspect", {
+			agent: `agent:${address}`,
+			view: "files",
+			refresh,
+		}) as Promise<InspectResult>;
+	await inspect(true);
+	const { remote } = (
+		relay.service.inspector as unknown as {
+			d: { remote: { part: (...args: unknown[]) => Promise<unknown> } };
+		}
+	).d;
+	const part = remote.part;
+	remote.part = async () => {
+		throw new Error("link lost");
+	};
+	try {
+		await expect(inspect(true)).rejects.toThrow("link lost");
+	} finally {
+		remote.part = part;
+	}
+	const again = await inspect(false);
+	expect(again.files?.length).toBeGreaterThan(0);
+	for (const f of again.files!) expect(statSync(f.path).size).toBe(f.bytes);
+});
