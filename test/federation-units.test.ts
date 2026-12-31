@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { RemoteFilesRelay } from "../src/federation/attachments.ts";
 import { readPoolConfig } from "../src/federation/config.ts";
 import { Federation } from "../src/federation/index.ts";
 import { LocalFeed } from "../src/federation/local.ts";
@@ -25,6 +26,7 @@ import {
 	TailscaleTailnet,
 	tailnetRpId,
 } from "../src/net/tailnet.ts";
+import { IMAGE_MAX, PDF_MAX } from "../src/service/files.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { PoolMembers } from "../src/service/pool-members.ts";
 import { probePeerPulsar } from "../src/setup/mesh.ts";
@@ -797,4 +799,23 @@ describe("federation units", () => {
 			await flush(ctx, peer.machineId);
 			expect(failed).toBe(1);
 		}));
+});
+
+test("a PDF from a linked machine has the PDF size limit, an image the image limit", async () => {
+	const relay = (mediaType: string, size: number) =>
+		new RemoteFilesRelay({
+			act: async () => ({
+				mediaType,
+				data: Buffer.alloc(size).toString("base64"),
+			}),
+		} as unknown as Federation).image("m1/a1", "file");
+	const pdf = await relay("application/pdf", IMAGE_MAX + 1);
+	expect(pdf.data.length).toBe(IMAGE_MAX + 1);
+	for (const [type, max] of [
+		["image/png", IMAGE_MAX],
+		["application/pdf", PDF_MAX],
+	] as const)
+		await expect(relay(type, max + 1)).rejects.toMatchObject({
+			code: "too_large",
+		});
 });

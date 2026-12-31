@@ -10,7 +10,7 @@ import type {
 import { RpcError } from "../rpc.ts";
 import { ATTACH_LIMITS } from "../service/attachments.ts";
 import type { Principal } from "../service/caller.ts";
-import { IMAGE_MAX, TEXT_MAX, TREE_MAX } from "../service/files.ts";
+import { IMAGE_MAX, PDF_MAX, TEXT_MAX, TREE_MAX } from "../service/files.ts";
 import type { RemoteAttachments } from "../service/pool.ts";
 import { UPLOAD_IMAGE_ID } from "../upload-images.ts";
 import type { Federation } from "./index.ts";
@@ -129,12 +129,11 @@ export class RemoteFilesRelay {
 		const data =
 			typeof r.data === "string" ? Buffer.from(r.data, "base64") : null;
 		const media = String(r.mediaType);
-		if (
-			!data ||
-			(!VIEW_IMAGES.has(media) && media !== "application/pdf") ||
-			data.length > IMAGE_MAX
-		)
+		const pdf = media === "application/pdf";
+		if (!data || (!VIEW_IMAGES.has(media) && !pdf))
 			throw new RpcError("unsupported_media", "the home node sent no image");
+		if (data.length > (pdf ? PDF_MAX : IMAGE_MAX))
+			throw new RpcError("too_large", "the file is too large");
 		return { mediaType: media, data };
 	}
 
