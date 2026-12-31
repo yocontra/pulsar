@@ -21,6 +21,7 @@ import {
 	removeShim,
 	shimPath,
 	shimScript,
+	shimStatus,
 	shimTarget,
 	writeShim,
 } from "../src/setup-kit/shim.ts";
@@ -110,6 +111,22 @@ describe("pulsar command shim", () => {
 			join(home, ".profile"),
 			'if [ -d "$HOME/.local/bin" ] ; then\n    PATH="$HOME/.local/bin:$PATH"\nfi\n',
 		);
-		expect(pathAdvice(home)).toContain("new login shell");
+		expect(pathAdvice(home, "/bin/bash")).toContain("new login shell");
+		expect(pathAdvice(home, "/bin/sh")).toContain("new login shell");
+		// zsh and fish do not read ~/.profile, and bash reads only its own file.
+		expect(pathAdvice(home, "/bin/zsh")).toContain("~/.zshrc");
+		expect(pathAdvice(home, "/usr/bin/fish")).toContain("fish_add_path");
+		writeFileSync(join(home, ".bash_profile"), "");
+		expect(pathAdvice(home, "/bin/bash")).toContain("export PATH");
+	});
+
+	test("doctor does not accept ~/.profile for zsh", () => {
+		const home = tmp();
+		const cli = join(home, "cli.js");
+		writeFileSync(cli, "");
+		writeShim(process.execPath, cli, home);
+		writeFileSync(join(home, ".profile"), "PATH=$HOME/.local/bin:$PATH\n");
+		expect(shimStatus(home, "/usr/bin", "/bin/zsh").ok).toBe(false);
+		expect(shimStatus(home, "/usr/bin", "/bin/sh").ok).toBe(true);
 	});
 });

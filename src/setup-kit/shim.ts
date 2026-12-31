@@ -14,6 +14,7 @@ import { which } from "./files.ts";
 const SHIM_MARKER = "# pulsar shim: written by `pulsar setup`";
 
 const WINDOWS = process.platform === "win32";
+const MAC = process.platform === "darwin";
 
 export function binDir(home = homedir()): string {
 	return join(home, ".local", "bin");
@@ -108,7 +109,18 @@ export function pathHint(
 	return { command: `echo '${line}' >> ~/.profile`, file: "~/.profile" };
 }
 
-function profileAddsBin(home = homedir()): boolean {
+// Only sh-like shells read ~/.profile, and bash prefers its own login files.
+function readsProfile(home: string, shell: string): boolean {
+	const name = basename(shell);
+	if (name === "bash")
+		return ![".bash_profile", ".bash_login"].some((f) =>
+			existsSync(join(home, f)),
+		);
+	return name ? /^(sh|dash|ash|ksh)$/.test(name) : !MAC;
+}
+
+function profileAddsBin(home: string, shell: string): boolean {
+	if (!readsProfile(home, shell)) return false;
 	try {
 		return readFileSync(join(home, ".profile"), "utf8").includes(".local/bin");
 	} catch {
@@ -116,10 +128,13 @@ function profileAddsBin(home = homedir()): boolean {
 	}
 }
 
-export function pathAdvice(home = homedir()): string {
-	if (profileAddsBin(home))
+export function pathAdvice(
+	home = homedir(),
+	shell = process.env.SHELL ?? "",
+): string {
+	if (profileAddsBin(home, shell))
 		return "~/.profile adds it at login: open a new login shell (or log in again)";
-	const hint = pathHint();
+	const hint = pathHint(shell);
 	return `add it (${hint.file}), then open a new terminal:\n    ${hint.command}`;
 }
 
@@ -142,6 +157,7 @@ export function shimTarget(path: string): { node: string; cli: string } | null {
 export function shimStatus(
 	home = homedir(),
 	envPath = process.env.PATH ?? "",
+	shell = process.env.SHELL ?? "",
 ): { ok: boolean; message: string } {
 	const path = shimPath(home);
 	const resolved = which("pulsar", envPath);
@@ -162,8 +178,8 @@ export function shimStatus(
 		};
 	if (!onPath(binDir(home), envPath))
 		return {
-			ok: profileAddsBin(home),
-			message: `${tildeOf(binDir(home), home)} is not on PATH here, so \`pulsar\` won't run yet: ${pathAdvice(home).replace(/\n\s+/, " ")}`,
+			ok: profileAddsBin(home, shell),
+			message: `${tildeOf(binDir(home), home)} is not on PATH here, so \`pulsar\` won't run yet: ${pathAdvice(home, shell).replace(/\n\s+/, " ")}`,
 		};
 	const samePath =
 		resolved &&
