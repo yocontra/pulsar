@@ -313,7 +313,7 @@ function Row({ item }: { item: QueueItem }) {
 							if (e.key === "Escape") setDraft(null);
 							if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 								e.preventDefault();
-								if (draft.trim()) void act("edit", draft);
+								if (draft.trim() && !busy) void act("edit", draft);
 							}
 						}}
 					/>
