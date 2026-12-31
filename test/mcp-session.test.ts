@@ -109,7 +109,7 @@ test("parallel calls after a session switch wait for the new identity", async ()
 	ident.currentSession = async () => now;
 	ident.identify = async () => {
 		await Bun.sleep(10);
-		return null;
+		return { meta: {} };
 	};
 	try {
 		const s = new Session(
