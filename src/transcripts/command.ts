@@ -232,6 +232,7 @@ export function execCalls(
 			for (const name of other
 				.slice(1)
 				.join(" ")
+				.replace(/=[^,]*/g, "")
 				.match(/[A-Za-z_$][\w$]*/g) ?? [])
 				bind(name);
 			i += other[0].length;

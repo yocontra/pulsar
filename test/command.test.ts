@@ -70,6 +70,7 @@ describe("Codex script & command formatting", () => {
 		[`let cmd = "a"; { const cmd = "ls"; } ${CALL}`, [opaque]],
 		[`const cmd = "ls"; { let x = 1, cmd = "rm x"; ${CALL} }`, [opaque]],
 		[`const cmd = "ls"; { let cmd: string = "rm x"; ${CALL} }`, [opaque]],
+		[`const cmd = "ls"; const go = (a, b = cmd) => a; ${CALL}`, [run("ls")]],
 		[`const cmd = "ls"; if (cmd === "ls" && o.cmd) { ${CALL} }`, [run("ls")]],
 		[`const cmd = "ls"; o.cmd = "x"; const cmds = [cmd]; ${CALL}`, [run("ls")]],
 	])(
