@@ -51,14 +51,20 @@ export function validateSessionName(raw: string): string {
 	return raw;
 }
 
+function normalizeRoot(rootPath: string): string {
+	const root = posix.normalize(validateRemotePath(rootPath));
+	return root.length > 1 ? root.replace(/\/$/, "") : root;
+}
+
 /** Resolve a relative or nested path safely within `rootPath` without escaping it. */
 export function resolveRemoteUnderRoot(rootPath: string, rel: string): string {
-	const safeRoot = posix.normalize(validateRemotePath(rootPath));
+	const safeRoot = normalizeRoot(rootPath);
+	const inside = safeRoot === "/" ? "/" : `${safeRoot}/`;
 	if (!rel || rel === "." || rel === "/") return safeRoot;
 	const safeRel = validateRemotePath(rel);
 	if (posix.isAbsolute(safeRel)) {
 		const norm = posix.normalize(safeRel);
-		if (norm === safeRoot || norm.startsWith(`${safeRoot}/`)) return norm;
+		if (norm === safeRoot || norm.startsWith(inside)) return norm;
 		throw new Error(`remote path "${rel}" escapes root "${rootPath}"`);
 	}
 	const joined = posix.normalize(posix.join(safeRoot, safeRel));
@@ -72,10 +78,7 @@ export function resolveRemoteUnderRoot(rootPath: string, rel: string): string {
 		}
 		return joined;
 	}
-	if (
-		joined !== safeRoot &&
-		!joined.startsWith(safeRoot === "/" ? "/" : `${safeRoot}/`)
-	) {
+	if (joined !== safeRoot && !joined.startsWith(inside)) {
 		throw new Error(`remote path "${rel}" escapes root "${rootPath}"`);
 	}
 	return joined;
@@ -206,11 +209,7 @@ export async function listRemoteFiles(
 			entries: [],
 		};
 	}
-	const safeRoot = posix.normalize(validateRemotePath(rootPath));
-	const relPrefix =
-		targetDir === safeRoot
-			? ""
-			: targetDir.slice(safeRoot.length).replace(/^\/+/, "");
+	const relPrefix = posix.relative(normalizeRoot(rootPath), targetDir);
 	const entries: FileEntry[] = [];
 	const lines = res.stdout.split(/\r?\n/).filter(Boolean);
 	const truncated = lines.length > limit;
@@ -419,7 +418,9 @@ export async function gitStatus(
 	for (const line of res.stdout.split(/\r?\n/)) {
 		if (!line) continue;
 		if (line.startsWith("## ")) {
-			const header = line.slice(3);
+			const header = line
+				.slice(3)
+				.replace(/^(No commits yet|Initial commit) on /, "");
 			const brPart = header.split(" ")[0] ?? "";
 			const dots = brPart.indexOf("...");
 			if (dots >= 0) {

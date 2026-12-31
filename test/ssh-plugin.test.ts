@@ -578,6 +578,44 @@ describe("remote-ops & CompositePool routing", () => {
 		expect(await term.exited).toBe(0);
 	});
 
+	const lister = () =>
+		makeMockRunner(() => ({ code: 0, stdout: "f\ta.ts\n", stderr: "" }));
+
+	test("files below the login folder keep the full folder name", async () => {
+		const tree = await listRemoteFiles(lister(), host, ".", "src");
+		expect(tree.entries.map((e) => e.path)).toEqual(["src/a.ts"]);
+	});
+
+	test("a root with a slash at the end opens its subfolders and still blocks escapes", async () => {
+		const root = "/home/u/";
+		expect(resolveRemoteUnderRoot(root, "src")).toBe("/home/u/src");
+		expect(resolveRemoteUnderRoot(root, "/home/u/src")).toBe("/home/u/src");
+		expect(resolveRemoteUnderRoot("/", "/etc")).toBe("/etc");
+		for (const bad of ["../other", "/home/user2", "/etc"])
+			expect(() => resolveRemoteUnderRoot(root, bad)).toThrow("escapes root");
+		const tree = await listRemoteFiles(lister(), host, root, "src");
+		expect(tree.entries.map((e) => e.path)).toEqual(["src/a.ts"]);
+	});
+
+	test("git status names the branch of a repo with no commits", async () => {
+		for (const [header, branch, upstream] of [
+			["No commits yet on main", "main", null],
+			["No commits yet on dev...origin/dev", "dev", { ref: "origin/dev" }],
+			["Initial commit on main", "main", null],
+			["No", "No", null],
+		] as const) {
+			const runner = makeMockRunner(() => ({
+				code: 0,
+				stdout: `## ${header}\n`,
+				stderr: "",
+			}));
+			expect(await gitStatus(runner, host, "/srv/app")).toMatchObject({
+				branch,
+				upstream,
+			});
+		}
+	});
+
 	test("SshPoolProvider integrates with CompositePool for ssh:<hostId> routing", async () => {
 		const runner = makeMockRunner((req) => {
 			const cmd = req.args.at(-1) ?? "";
