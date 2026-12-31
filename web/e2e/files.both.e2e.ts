@@ -163,4 +163,26 @@ test.describe("file viewer", () => {
 		await c.getByRole("button", { name: "Show", exact: true }).click();
 		await expect(c.locator(".ds-code")).toContainText("API_TOKEN=");
 	});
+
+	test("Preview asks before it discards an unsaved edit", async ({
+		page,
+		request,
+	}) => {
+		const id = await agentId(request, "fixture=blocks");
+		await page.goto(`/#/file/${encodeURIComponent(id)}?path=README.md`);
+		const view = isPhone()
+			? topPage(page).getByTestId("files-page")
+			: page.getByRole("main", { name: "Files" });
+		await view.getByRole("button", { name: "Edit", exact: true }).click();
+		const editor = view.getByRole("textbox", { name: /^Edit/ });
+		const preview = view.getByRole("tab", { name: "Preview" });
+		await editor.fill("my unsaved text");
+		await preview.click();
+		await page.getByRole("button", { name: "Keep editing" }).click();
+		await expect(editor).toHaveValue("my unsaved text");
+		await preview.click();
+		await page.getByRole("button", { name: "Discard changes" }).click();
+		await expect(preview).toHaveAttribute("aria-selected", "true");
+		await expect(editor).toHaveCount(0);
+	});
 });

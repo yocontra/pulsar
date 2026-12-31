@@ -18,7 +18,14 @@ import {
 	MusicIcon,
 	PencilIcon,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { api } from "../../api/client.ts";
 import type { FileContent, FileEntry, FileTree } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
@@ -35,6 +42,7 @@ import {
 	SkeletonText,
 } from "../../ds/ui/skeleton.tsx";
 import { humanSize as formatBytes } from "../../lib/attachments.ts";
+import { confirmAction } from "../../lib/confirm.ts";
 import { fileRoute } from "../../lib/file-links.ts";
 import { plural } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
@@ -817,6 +825,7 @@ function RichTextBody({
 				: "source",
 	);
 	const [startEditing, setStartEditing] = useState(false);
+	const unsaved = useRef(false);
 	useEffect(() => {
 		setStartEditing(false);
 		setMode(
@@ -844,8 +853,21 @@ function RichTextBody({
 								role="tab"
 								aria-selected={mode === m}
 								className={`ds-btn is-sm ds-focus-ring${mode === m ? " is-primary" : ""}`}
-								onClick={() => {
-									if (m === "preview") setStartEditing(false);
+								onClick={async () => {
+									if (m === "preview") {
+										if (
+											unsaved.current &&
+											!(await confirmAction({
+												title: "Discard your changes?",
+												body: `Your edits to ${nameOf(path)} are not saved.`,
+												confirmLabel: "Discard changes",
+												cancelLabel: "Keep editing",
+												destructive: true,
+											}))
+										)
+											return;
+										setStartEditing(false);
+									}
 									setMode(m);
 								}}
 							>
@@ -901,6 +923,7 @@ function RichTextBody({
 					hash={hash}
 					truncated={truncated}
 					initialEditing={startEditing}
+					unsaved={unsaved}
 				/>
 			)}
 		</div>

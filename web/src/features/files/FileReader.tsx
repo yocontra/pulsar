@@ -9,6 +9,7 @@ import {
 import {
 	type KeyboardEvent,
 	memo,
+	type RefObject,
 	useEffect,
 	useId,
 	useMemo,
@@ -40,6 +41,8 @@ type ReaderP = {
 	hash?: string;
 	truncated?: boolean;
 	initialEditing?: boolean;
+	/** True while the editor holds text that is not saved. */
+	unsaved?: RefObject<boolean>;
 };
 
 const toLf = (s: string) => s.replace(/\r\n/g, "\n");
@@ -59,6 +62,7 @@ export function FileReader({
 	hash,
 	truncated,
 	initialEditing,
+	unsaved,
 }: ReaderP) {
 	const [editing, setEditing] = useState(Boolean(initialEditing));
 	const [draft, setDraft] = useState(text);
@@ -85,6 +89,14 @@ export function FileReader({
 	const title = path.split("/").at(-1) ?? path;
 	const dirty = editing && toLf(draft) !== toLf(displayText);
 	const adopted = useRef({ text, hash });
+
+	useEffect(() => {
+		if (!unsaved) return;
+		unsaved.current = dirty;
+		return () => {
+			unsaved.current = false;
+		};
+	}, [dirty, unsaved]);
 
 	useEffect(() => {
 		if (editing) return;
