@@ -70,6 +70,25 @@ describe("inbox, canonical operator replies, and MCP positionals", () => {
 			).rejects.toMatchObject({ code: "not_found" });
 		}));
 
+	test("history by message id keeps an old message of a long thread", () =>
+		withRig(async ({ rig, connect, sendOp }) => {
+			const a = connect({ sessionId: "omp-1", harness: "omp" });
+			const first = await sendOp(a.agent.id, "first");
+			for (let i = 0; i < 4; i++)
+				rig.store.addMessage({
+					...rig.store.getMessage(first.id)!,
+					id: `later${i}`,
+					fromId: a.agent.id,
+					createdAt: first.createdAt + i + 1,
+				});
+			const { messages } = (await rig.service.handle(a.caller, "history", {
+				messageId: first.id,
+				limit: 3,
+			})) as { messages: Message[] };
+			expect(messages[0]?.id).toBe(first.id);
+			expect(messages).toHaveLength(3);
+		}));
+
 	test("canonical operator addressing replies to latest and rejects aliases", () =>
 		withRig(async ({ rig, connect, sendOp }) => {
 			const noOp = connect({ sessionId: "n1" });

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import {
 	appendFileSync,
 	chmodSync,
@@ -322,5 +322,35 @@ test("hub.open detaches cleanly when AbortSignal aborts and HttpTransport disabl
 		expect(servers.every((s) => s.requestTimeout === 0)).toBe(true);
 	} finally {
 		await http.close();
+	}
+});
+
+test("a remote queue loads after the peer that owns the agent links", async () => {
+	const id = "peer-1/claude:remote";
+	const item = { messageId: "m_home", createdAt: 1 };
+	const list = mock(async () => [item]);
+	const registry = service.registry as unknown as {
+		pool: unknown;
+		find(id: string): unknown;
+	};
+	registry.pool = {
+		version: () => 1,
+		agents: () => [],
+		queue: { list },
+	};
+	const find = spyOn(registry, "find").mockImplementation(() => undefined);
+	const s = await openStream();
+	try {
+		hub.setSubscription(s.streamId, OWNER, { ...NONE, queue: [id] });
+		await s.waitFor("machine_silent");
+		s.clear();
+		find.mockImplementation(() => ({ id, machine: "peer" }));
+		service.events.emit("pool", undefined as never);
+		await s.waitFor("m_home");
+		expect(await s.drain(30)).not.toContain("machine_silent");
+	} finally {
+		await s.cancel();
+		find.mockRestore();
+		registry.pool = null;
 	}
 });

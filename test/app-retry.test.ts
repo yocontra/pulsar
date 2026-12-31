@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Tailnet, TailnetStatus } from "../src/net/tailnet.ts";
 import { takeOver } from "../src/run-daemon.ts";
 import { appWaitingLine } from "../src/setup/mesh-doctor.ts";
-import { defaultAppRetryMs } from "../src/transport/host.ts";
+import { defaultAppRetryMs, HttpHost } from "../src/transport/host.ts";
 import type { HttpTransport } from "../src/transport/http.ts";
 import type { RemoteApp, RemoteOptions } from "../src/transport/start.ts";
 import { TailscaleNotReady, watchAddresses } from "../src/transport/start.ts";
@@ -237,4 +237,45 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 			{ timeoutMs: 5000, pollMs: 10 },
 		),
 	).toBe("claimed");
+});
+
+test("a transport plugin that reloads during its start is served by the new copy", async () => {
+	const log: string[] = [];
+	const opened = Promise.withResolvers<void>();
+	const provider = (name: string, wait?: Promise<void>) => ({
+		id: "mesh",
+		priority: 1,
+		mode: "remote" as const,
+		start: async () => {
+			log.push(`start ${name}`);
+			await wait;
+			return {
+				url: name,
+				hosts: [],
+				port: 1,
+				close: async () => void log.push(`close ${name}`),
+			};
+		},
+	});
+	let current = [{ pluginId: "mesh", value: provider("old", opened.promise) }];
+	const host = new HttpHost({
+		service: {},
+		plugins: {
+			setOnChanged() {},
+			wantsHttp: () => false,
+			closeAllStreams() {},
+		},
+		kernel: { getContributions: () => current, observePoint: () => () => {} },
+	} as unknown as ConstructorParameters<typeof HttpHost>[0]);
+	const first = host.start();
+	await until(() => log.length === 1);
+	current = [];
+	const removed = host.reconcile();
+	current = [{ pluginId: "mesh", value: provider("new") }];
+	const added = host.reconcile();
+	opened.resolve();
+	await Promise.all([first, removed, added]);
+	expect(log).toEqual(["start old", "close old", "start new"]);
+	expect(host.appStatus()).toMatchObject({ state: "serving", url: "new" });
+	await host.close();
 });

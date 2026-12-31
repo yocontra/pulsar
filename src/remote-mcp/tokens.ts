@@ -1,15 +1,11 @@
-import {
-	createHmac,
-	randomBytes,
-	randomUUID,
-	timingSafeEqual,
-} from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { sha256hex } from "../canonical.ts";
 import { daemonLog } from "../log.ts";
 import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
+import type { DeliveredMessage } from "../types.ts";
 
 export const REMOTE_MCP_HARNESSES = [
 	"grok-bot",
@@ -230,6 +226,11 @@ export interface IssuedOAuthTokens {
 	expiresIn: number;
 }
 
+export interface PairedOAuthTokens extends IssuedOAuthTokens {
+	/** Records this pairing replaced. Their sessions keep the old permissions. */
+	replacedIds: string[];
+}
+
 export class RemoteMcpTokenStore {
 	private readonly store: Pick<Store, "metaGet" | "metaSet">;
 
@@ -280,7 +281,7 @@ export class RemoteMcpTokenStore {
 	createOAuthToken(
 		input: CreateRemoteMcpTokenInput,
 		clientId: string,
-	): IssuedOAuthTokens {
+	): PairedOAuthTokens {
 		const spec = validateTokenInput(input);
 		const now = Date.now();
 		const accessToken = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
@@ -302,16 +303,15 @@ export class RemoteMcpTokenStore {
 			createdAt: existing?.createdAt ?? now,
 			lastUsedAt: now,
 		};
+		const replaced = existing
+			? [existing]
+			: all.filter((r) => r.name.toLowerCase() === spec.name.toLowerCase());
 		const next = existing
 			? all.map((r) => (r.id === existing.id ? record : r))
-			: [
-					...all.filter(
-						(r) => r.name.toLowerCase() !== spec.name.toLowerCase(),
-					),
-					record,
-				];
+			: [...all.filter((r) => !replaced.includes(r)), record];
 		this.writeAll(next);
 		return {
+			replacedIds: replaced.map((r) => r.id),
 			record: redactToken(record),
 			accessToken,
 			refreshToken,
@@ -356,6 +356,16 @@ export class RemoteMcpTokenStore {
 		};
 	}
 
+	/** Tokens in use that have a webhook and can still get access. */
+	webhookPeers(now = Date.now()): RemoteMcpTokenRecord[] {
+		return this.readAll().filter((r) => {
+			const until = r.refreshExpiresAt ?? r.expiresAt;
+			return (
+				r.webhookUrl && r.lastUsedAt !== null && (until == null || now < until)
+			);
+		});
+	}
+
 	list(): RedactedRemoteMcpToken[] {
 		return this.readAll().map(redactToken);
 	}
@@ -398,7 +408,7 @@ export class RemoteMcpTokenStore {
 
 export async function deliverWebhookWake(
 	record: Pick<RemoteMcpTokenRecord, "id" | "webhookUrl" | "webhookSecret">,
-	payload: unknown,
+	msg: DeliveredMessage,
 ): Promise<boolean> {
 	if (!record.webhookUrl) return false;
 	try {
@@ -410,23 +420,19 @@ export async function deliverWebhookWake(
 			);
 			return false;
 		}
-		const msg =
-			payload && typeof payload === "object"
-				? (payload as Record<string, unknown>)
-				: {};
 		const body = JSON.stringify({
 			event: "pulsar.message",
-			messageId: msg.id ?? msg.messageId ?? null,
-			from: msg.from ?? null,
-			text: typeof msg.text === "string" ? msg.text.slice(0, 4000) : null,
-			priority: msg.priority ?? "normal",
-			sentAt: msg.sentAt ?? Date.now(),
+			messageId: msg.id,
+			from: msg.from,
+			text: msg.body.slice(0, 4000),
+			priority: msg.priority,
+			sentAt: msg.createdAt,
 		});
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
 		};
 		if (record.webhookSecret?.startsWith("whsec_")) {
-			const id = `msg_${randomUUID()}`;
+			const id = `msg_${sha256hex(`${record.id}:${msg.id}`).slice(0, 32)}`;
 			const timestamp = String(Math.floor(Date.now() / 1000));
 			headers["webhook-id"] = id;
 			headers["webhook-timestamp"] = timestamp;

@@ -1851,15 +1851,15 @@ export class Store {
 	}
 	thread(threadId: string, limit = 200, agentId: string | null = null) {
 		const q = agentId
-			? `SELECT m.* FROM messages m WHERE thread_id = ? AND (m.from_id = ? OR EXISTS (SELECT 1 FROM receipts r WHERE r.message_id = m.id AND r.agent_id = ?)) ORDER BY m.created_at ASC LIMIT ?`
-			: "SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at ASC LIMIT ?";
+			? `SELECT m.* FROM messages m WHERE thread_id = ? AND (m.from_id = ? OR EXISTS (SELECT 1 FROM receipts r WHERE r.message_id = m.id AND r.agent_id = ?)) ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`
+			: "SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?";
 		return this.mapAll(
 			q,
 			toMessage,
 			threadId,
 			...(agentId ? [agentId, agentId] : []),
 			limit,
-		);
+		).reverse();
 	}
 	search(agentId: string | null, query: string, limit = 50) {
 		const like = `%${query.replace(/[\\%_]/g, "\\$&")}%`;

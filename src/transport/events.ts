@@ -576,15 +576,20 @@ export class EventHub {
 
 	private watchQueue(topic: Topic) {
 		const [login = "", id = ""] = topic.args;
-		const agent = this.service.registry.find(id);
-		const remote = this.service.registry.pool?.queue;
-		if (!agent || !id.includes("/") || !remote) return;
+		if (!id.includes("/")) return;
 		const user = { kind: "human" as const, login, node: "" };
 		let loading = false;
 		let again = false;
 		const load = () => {
 			if (loading) {
 				again = true;
+				return;
+			}
+			// After a restart, the agent is unknown until its machine links.
+			const agent = this.service.registry.find(id);
+			const remote = this.service.registry.pool?.queue;
+			if (!agent || !remote) {
+				topic.queuePartial = machineSilent().partial;
 				return;
 			}
 			loading = true;
@@ -862,7 +867,11 @@ export class EventHub {
 				const user = { kind: "human" as const, login: a, node: "" };
 				const queue = this.service.queue;
 				const agent = this.service.registry.find(b);
-				if (!agent) return whole("queue", { agentId: b, items: [] });
+				const partial = topic.queuePartial
+					? { partial: topic.queuePartial, partialCode: "machine_silent" }
+					: {};
+				if (!agent)
+					return whole("queue", { agentId: b, items: [], ...partial });
 				if (!b.includes("/"))
 					return whole("queue", {
 						agentId: b,
@@ -875,9 +884,7 @@ export class EventHub {
 				return whole("queue", {
 					agentId: b,
 					items: list,
-					...(topic.queuePartial
-						? { partial: topic.queuePartial, partialCode: "machine_silent" }
-						: {}),
+					...partial,
 				});
 			}
 			case "subagents": {

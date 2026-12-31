@@ -11,14 +11,27 @@ export interface PulsarBrowserClientOptions {
 	fetch?: typeof globalThis.fetch;
 }
 
+/** The body of `PUT /api/v1/subscriptions/:id`. */
 export interface PulsarSubscription {
 	expanded?: string[];
-	window?: { before?: string; limit?: number } | null;
+	window?: {
+		group: "machines" | "projects";
+		filter?: string;
+		sort?: "needs" | "busy" | "recent" | "name";
+	} | null;
 	session?: string | null;
+	subagents?: string[];
 	query?: string | null;
-	results?: string | null;
+	results?: {
+		selector: string;
+		sort?: "attention" | "recent" | "name" | "busy";
+		offset?: number;
+		limit?: number;
+	} | null;
 	receipts?: string[];
-	changes?: { agentId: string; mode?: "worktree" | "base" } | null;
+	queue?: string[];
+	git?: string[];
+	changes?: { agent: string; mode: "worktree" | "base" } | null;
 }
 
 export interface PulsarPluginListing {
@@ -35,6 +48,9 @@ export interface PulsarPluginListing {
 	apiPath: string | null;
 	eventsPath: string;
 }
+
+const RETRY_MIN_MS = 500;
+const RETRY_MAX_MS = 30_000;
 
 export class PulsarBrowserError extends Error {
 	readonly status: number;
@@ -204,96 +220,42 @@ export class PulsarBrowserClient {
 		onEvent: (event: string, data: unknown) => void,
 		opts?: { onError?: (err: unknown) => void },
 	): () => void {
-		const ac = new AbortController();
 		let streamId: string | null = null;
-		let stopped = false;
-
-		const run = async () => {
-			try {
-				const res = await this.request("/api/v1/events", {
-					headers: { Accept: "text/event-stream" },
-					signal: ac.signal,
-				});
-				if (!res.ok || !res.body) {
-					throw new PulsarBrowserError(
-						res.status,
-						"sse_failed",
-						"SSE stream failed",
-					);
-				}
-				const reader = res.body.getReader();
-				const dec = new TextDecoder();
-				let buf = "";
-				let evName = "message";
-				let dataLines: string[] = [];
-
-				const dispatch = () => {
-					if (dataLines.length === 0) return;
-					const raw = dataLines.join("\n");
-					dataLines = [];
-					let parsed: unknown = raw;
-					try {
-						parsed = JSON.parse(raw);
-					} catch {}
-					const name = evName;
-					evName = "message";
-					if (
-						(name === "ready" || name === "stream") &&
-						parsed &&
-						typeof parsed === "object"
-					) {
-						const id =
-							(parsed as { streamId?: unknown; id?: unknown }).streamId ??
-							(parsed as { id?: unknown }).id;
-						if (typeof id === "string" && id !== streamId) {
-							streamId = id;
-							void this.json(
-								`/api/v1/subscriptions/${encodeURIComponent(id)}?ifOpen=1`,
-								{
-									method: "PUT",
-									body: JSON.stringify({
-										expanded: [],
-										window: null,
-										session: null,
-										query: null,
-										results: null,
-										receipts: [],
-										changes: null,
-										...subscription,
-									}),
-								},
-							).catch((e) => opts?.onError?.(e));
-						}
-					}
-					onEvent(name, parsed);
-				};
-
-				while (!stopped) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					buf += dec.decode(value, { stream: true });
-					for (;;) {
-						const nl = buf.indexOf("\n");
-						if (nl < 0) break;
-						const line = buf.slice(0, nl).replace(/\r$/, "");
-						buf = buf.slice(nl + 1);
-						if (line === "") dispatch();
-						else if (line.startsWith(":")) continue;
-						else if (line.startsWith("event:")) evName = line.slice(6).trim();
-						else if (line.startsWith("data:"))
-							dataLines.push(line.slice(5).trimStart());
+		return this.stream(
+			"/api/v1/events",
+			(name, parsed) => {
+				if (
+					(name === "ready" || name === "stream") &&
+					parsed &&
+					typeof parsed === "object"
+				) {
+					const id =
+						(parsed as { streamId?: unknown; id?: unknown }).streamId ??
+						(parsed as { id?: unknown }).id;
+					if (typeof id === "string" && id !== streamId) {
+						streamId = id;
+						void this.json(
+							`/api/v1/subscriptions/${encodeURIComponent(id)}?ifOpen=1`,
+							{
+								method: "PUT",
+								body: JSON.stringify({
+									expanded: [],
+									window: null,
+									session: null,
+									query: null,
+									results: null,
+									receipts: [],
+									changes: null,
+									...subscription,
+								}),
+							},
+						).catch((e) => opts?.onError?.(e));
 					}
 				}
-			} catch (err) {
-				if (!stopped && !ac.signal.aborted) opts?.onError?.(err);
-			}
-		};
-
-		void run();
-		return () => {
-			stopped = true;
-			ac.abort();
-		};
+				onEvent(name, parsed);
+			},
+			opts?.onError,
+		);
 	}
 
 	/** Subscribe to a plugin's SSE stream at `/api/plugins/<id>/events`. */
@@ -302,91 +264,107 @@ export class PulsarBrowserClient {
 		onEvent: (event: string, data: unknown) => void,
 		opts?: { onError?: (err: unknown) => void },
 	): () => void {
-		const url = `${this.baseUrl}/api/plugins/${encodeURIComponent(pluginId)}/events`;
-		if (typeof EventSource !== "undefined" && !this.baseUrl) {
-			const es = new EventSource(url);
-			const seen = new Set<string>();
-			const listen = (name: string) => {
-				if (seen.has(name)) return;
-				seen.add(name);
-				es.addEventListener(name, (ev) => {
-					const msg = ev as MessageEvent;
-					let data: unknown = msg.data;
-					try {
-						data = JSON.parse(String(msg.data));
-					} catch {}
-					onEvent(name, data);
-				});
-			};
-			es.onmessage = (ev) => {
-				let parsed: unknown = ev.data;
-				try {
-					parsed = JSON.parse(String(ev.data));
-				} catch {}
-				if (
-					parsed &&
-					typeof parsed === "object" &&
-					"event" in parsed &&
-					"data" in parsed
-				) {
-					const p = parsed as { event: string; data: unknown };
-					onEvent(p.event, p.data);
-				} else {
-					onEvent("message", parsed);
-				}
-			};
-			es.onerror = (ev) => opts?.onError?.(ev);
-			listen("plugin");
-			return () => es.close();
-		}
+		// EventSource cannot report an event whose name it does not know.
+		return this.stream(
+			`/api/plugins/${encodeURIComponent(pluginId)}/events`,
+			onEvent,
+			opts?.onError,
+		);
+	}
+
+	/**
+	 * Reads an SSE stream and opens it again when it ends. `onError` gets each
+	 * failure. A refusal that a retry cannot change ends the stream.
+	 */
+	private stream(
+		path: string,
+		onEvent: (event: string, data: unknown) => void,
+		onError?: (err: unknown) => void,
+	): () => void {
 		const ac = new AbortController();
-		let stopped = false;
-		void (async () => {
-			try {
-				const res = await this.fetchFn(url, {
-					headers: this.headers({ Accept: "text/event-stream" }),
-					signal: ac.signal,
-				});
-				if (!res.ok || !res.body) return;
-				const reader = res.body.getReader();
-				const dec = new TextDecoder();
-				let buf = "";
-				let evName = "message";
-				let dataLines: string[] = [];
-				while (!stopped) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					buf += dec.decode(value, { stream: true });
-					for (;;) {
-						const nl = buf.indexOf("\n");
-						if (nl < 0) break;
-						const line = buf.slice(0, nl).replace(/\r$/, "");
-						buf = buf.slice(nl + 1);
-						if (line === "") {
-							if (dataLines.length > 0) {
-								const raw = dataLines.join("\n");
-								dataLines = [];
-								let parsed: unknown = raw;
-								try {
-									parsed = JSON.parse(raw);
-								} catch {}
-								onEvent(evName, parsed);
-								evName = "message";
-							}
-						} else if (line.startsWith("event:")) {
-							evName = line.slice(6).trim();
-						} else if (line.startsWith("data:")) {
-							dataLines.push(line.slice(5).trimStart());
-						}
-					}
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let lastId: string | null = null;
+		let delay = RETRY_MIN_MS;
+
+		const read = async () => {
+			const res = await this.request(path, {
+				headers: {
+					Accept: "text/event-stream",
+					...(lastId ? { "Last-Event-ID": lastId } : {}),
+				},
+				signal: ac.signal,
+			});
+			if (!res.ok || !res.body)
+				throw new PulsarBrowserError(
+					res.status,
+					"sse_failed",
+					"SSE stream failed",
+				);
+			const reader = res.body.getReader();
+			const dec = new TextDecoder();
+			let buf = "";
+			let name = "message";
+			let dataLines: string[] = [];
+			const dispatch = () => {
+				const event = name;
+				const raw = dataLines.join("\n");
+				const empty = dataLines.length === 0;
+				name = "message";
+				dataLines = [];
+				if (empty) return;
+				let parsed: unknown = raw;
+				try {
+					parsed = JSON.parse(raw);
+				} catch {}
+				onEvent(event, parsed);
+			};
+			while (!ac.signal.aborted) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				buf += dec.decode(value, { stream: true });
+				for (;;) {
+					const nl = buf.indexOf("\n");
+					if (nl < 0) break;
+					const line = buf.slice(0, nl).replace(/\r$/, "");
+					buf = buf.slice(nl + 1);
+					if (line === "") dispatch();
+					else if (line.startsWith("event:")) name = line.slice(6).trim();
+					else if (line.startsWith("id:")) lastId = line.slice(3).trim();
+					else if (line.startsWith("data:"))
+						dataLines.push(line.slice(5).trimStart());
 				}
-			} catch (err) {
-				if (!stopped && !ac.signal.aborted) opts?.onError?.(err);
 			}
-		})();
+			throw new PulsarBrowserError(
+				0,
+				"stream_closed",
+				"The server closed the event stream",
+			);
+		};
+
+		const run = async () => {
+			const openedAt = Date.now();
+			try {
+				await read();
+			} catch (err) {
+				if (ac.signal.aborted) return;
+				onError?.(err);
+				if (ac.signal.aborted) return;
+				const status = err instanceof PulsarBrowserError ? err.status : 0;
+				// A token can arrive later, so 401 is worth another try.
+				if (status >= 400 && status < 500 && ![401, 408, 429].includes(status))
+					return;
+				// The delay grows for a stream that ends soon after it opens, so
+				// that clients over the stream limit do not evict each other fast.
+				if (Date.now() - openedAt > RETRY_MAX_MS) delay = RETRY_MIN_MS;
+				timer = setTimeout(() => void run(), delay);
+				delay = Math.min(delay * 2, RETRY_MAX_MS);
+			}
+		};
+
+		void run();
 		return () => {
-			stopped = true;
 			ac.abort();
+			clearTimeout(timer);
 		};
 	}
 }

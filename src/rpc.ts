@@ -3,7 +3,7 @@ import type { Socket } from "node:net";
 export type Frame =
 	| { id: number; method: string; params?: unknown }
 	| { id: number; result: unknown }
-	| { id: number; error: { code: string; message: string } }
+	| { id: number; error: { code: string; message: string; data?: unknown } }
 	| { event: string; data: unknown };
 
 const MAX_LINE = 2 * 1024 * 1024;

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { identFor } from "../src/harnesses/ident.ts";
 import { driverFor } from "../src/harnesses/index.ts";
 import { assertManagedAcpToolSession, Session } from "../src/mcp.ts";
 import { agentClient, registration, withDaemon } from "./helpers.ts";
@@ -97,3 +98,50 @@ test("MCP Session enforces managed ACP identity, migrates claimed session ids, a
 		await expect(s2.call("whoami")).rejects.toMatchObject({ code: "closed" });
 		expect(s2.client.connected).toBe(false);
 	}));
+
+test("parallel calls after a session switch wait for the new identity", async () => {
+	const ident = identFor("claude")!;
+	const saved = {
+		currentSession: ident.currentSession,
+		identify: ident.identify,
+	};
+	let now = "old";
+	ident.currentSession = async () => now;
+	ident.identify = async () => {
+		await Bun.sleep(10);
+		return { meta: {} };
+	};
+	try {
+		const s = new Session(
+			registration({ harness: "claude", sessionId: "old", role: "mcp" }),
+			() => {},
+		);
+		const sent: string[] = [];
+		let refuse = false;
+		Object.defineProperty(s.client, "connected", { get: () => true });
+		s.client.call = (async (method: string) => {
+			sent.push(method);
+			if (method === "hello") {
+				await Bun.sleep(5);
+				if (refuse) throw new Error("daemon connection closed");
+				return { agent: { id: s.registration.sessionId } };
+			}
+			return null;
+		}) as typeof s.client.call;
+		await s.ensure();
+		sent.length = 0;
+		now = "new";
+		await Promise.all([s.call("send"), s.call("inbox")]);
+		expect(sent).toEqual(["hello", "send", "inbox"]);
+
+		sent.length = 0;
+		now = "third";
+		refuse = true;
+		await expect(s.call("send")).rejects.toThrow("closed");
+		refuse = false;
+		await s.call("send");
+		expect(sent).toEqual(["hello", "hello", "send"]);
+	} finally {
+		Object.assign(ident, saved);
+	}
+});

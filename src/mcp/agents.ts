@@ -9,6 +9,7 @@ import {
 	waitText,
 } from "../format.ts";
 import type { AskResponse, FleetStatus, RoomSummary } from "../http/wire.ts";
+import { neutralizeHumanTag } from "../human-tag.ts";
 import {
 	INSPECT_FILES_TIMEOUT_MS,
 	INSPECT_VIEWS,
@@ -191,7 +192,10 @@ export function registerAgentReadTools(ctx: McpToolCtx) {
 					? INSPECT_FILES_TIMEOUT_MS
 					: undefined,
 			);
-			return withInboxNote(s, r.text);
+			return withInboxNote(
+				s,
+				addr.kind === "room" ? neutralizeHumanTag(r.text) : r.text,
+			);
 		},
 	);
 }

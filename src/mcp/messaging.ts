@@ -12,6 +12,7 @@ import type {
 	RoomDetail,
 	RoomKind,
 } from "../http/wire.ts";
+import { neutralizeHumanTag } from "../human-tag.ts";
 import { schema as $ } from "../mcp-server.ts";
 import { isOfflineInboxDetail } from "../receipt-label.ts";
 import { RpcError } from "../rpc.ts";
@@ -52,6 +53,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			body: string;
 			priority?: string;
 			payload?: HitlPayload;
+			room?: Record<string, unknown>;
 		},
 		timeout: number,
 	) {
@@ -61,7 +63,13 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			priority: args.priority ?? "urgent",
 			expectReply: true,
 			...(args.payload ? { payload: args.payload } : {}),
+			...args.room,
 		});
+		if (sent.roomMessage && !sent.receipts.length)
+			return withInboxNote(
+				s,
+				`${roomPostText(sent, sent.roomMessage)}\nThe message reached no member directly, so there is no reply to wait for.`,
+			);
 		const r = await waitReply(s, sent.message.id, timeout);
 		const ended = terminalReplyText(sent.message.id, r, sent.receipts);
 		if (ended) return text(ended);
@@ -74,6 +82,19 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			s,
 			`Reply from ${agentAddr(r.message.from.name)}:\n${r.message.body}\n(message ${r.message.id})`,
 		);
+	}
+
+	function roomPostText(
+		r: SendResult,
+		posted: NonNullable<SendResult["roomMessage"]>,
+	) {
+		const woken = r.wokenWaiters ?? 0;
+		const note = r.receipts.length
+			? `\n${receiptsText(r.receipts)}`
+			: woken > 0
+				? ` (woke ${woken} waiting agent${woken === 1 ? "" : "s"})`
+				: " (saved silently to room board; no agents woken)";
+		return `Posted #${posted.seq} (${posted.id}) to room:${posted.roomSlug}${note}`;
 	}
 
 	const offlineHint = (r?: Receipt) =>
@@ -332,10 +353,18 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				};
 			}
 			const parsedTo = parseAddress(a.to);
+			const room = defined({
+				title: a.title,
+				goal: a.goal,
+				kind: a.kind,
+				members: a.members,
+				pinned: a.pinned,
+				wake: a.wake,
+			});
 			if (a.await_reply)
 				return askAndWait(
 					s,
-					{ to: a.to, body: a.body, priority: a.priority, payload },
+					{ to: a.to, body: a.body, priority: a.priority, payload, room },
 					a.timeout_seconds ?? 120,
 				);
 			const r = await s.call<SendResult>("send", {
@@ -343,32 +372,16 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				body: a.body,
 				priority: a.priority,
 				expectReply: a.expect_reply,
-				...defined({
-					payload,
-					title: a.title,
-					goal: a.goal,
-					kind: a.kind,
-					members: a.members,
-					pinned: a.pinned,
-					wake: a.wake,
-				}),
+				...defined({ payload }),
+				...room,
 			});
 			if (
 				s.unread !== undefined &&
 				r.receipts.some((x) => x.agentId === s.me?.id)
 			)
 				s.unread = null;
-			if (parsedTo.kind === "room" && r.roomMessage) {
-				const note = r.receipts.length
-					? `\n${receiptsText(r.receipts)}`
-					: (r.wokenWaiters ?? 0) > 0
-						? ` (woke ${r.wokenWaiters} waiting agent${r.wokenWaiters === 1 ? "" : "s"})`
-						: " (saved silently to room board; no agents woken)";
-				return withInboxNote(
-					s,
-					`Posted #${r.roomMessage.seq} (${r.roomMessage.id}) to room:${r.roomMessage.roomSlug}${note}`,
-				);
-			}
+			if (parsedTo.kind === "room" && r.roomMessage)
+				return withInboxNote(s, roomPostText(r, r.roomMessage));
 			if (toHuman(r.message.to))
 				return withInboxNote(
 					s,
@@ -490,7 +503,9 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				});
 				return withInboxNote(
 					s,
-					r.text ?? `room:${addr.slug}: ${r.messages.length} message(s)`,
+					r.text
+						? neutralizeHumanTag(r.text)
+						: `room:${addr.slug}: ${r.messages.length} message(s)`,
 				);
 			}
 			if (a.query || a.message_id || a.thread_id) return history(s, a);

@@ -142,3 +142,25 @@ describe("negotiate & serveStatic", () => {
 		expect(bytes(plain.body).byteLength).toBe(MB);
 	}, 30_000);
 });
+
+test("a range request on an empty file is not satisfiable", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pulsar-static-empty-"));
+	try {
+		writeFileSync(join(dir, "empty.txt"), "");
+		writeFileSync(join(dir, "five.txt"), "12345");
+		for (const range of ["bytes=-5", "bytes=0-"]) {
+			const res = await serveStatic(dir, "/empty.txt", { range });
+			expect([res.status, res.headers["Content-Range"]]).toEqual([
+				416,
+				"bytes */0",
+			]);
+		}
+		const tail = await serveStatic(dir, "/five.txt", { range: "bytes=-9" });
+		expect([tail.status, tail.headers["Content-Range"]]).toEqual([
+			206,
+			"bytes 0-4/5",
+		]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

@@ -289,6 +289,28 @@ describe("Store migrations, schema, queries & observatory", () => {
 		}
 	});
 
+	test("a long thread returns its newest messages, oldest first", () => {
+		const store = new Store(tempDb());
+		try {
+			for (let i = 1; i <= 5; i++)
+				store.addMessage(
+					message({ id: `m${i}`, createdAt: 1000 + Math.floor(i / 2) }),
+				);
+			expect(store.thread("t1", 3).map((m) => m.id)).toEqual([
+				"m3",
+				"m4",
+				"m5",
+			]);
+			expect(store.thread("t1", 3, "pi:a").map((m) => m.id)).toEqual([
+				"m3",
+				"m4",
+				"m5",
+			]);
+			expect(store.thread("t1").map((m) => m.id)).toHaveLength(5);
+		} finally {
+			store.close();
+		}
+	});
 	test("message search treats a backslash in the query as a literal", () => {
 		const mem = new Store(":memory:");
 		const bodies = [

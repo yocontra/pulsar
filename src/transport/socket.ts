@@ -201,7 +201,7 @@ export class SocketTransport {
 					: new RpcError("internal", (e as Error).message);
 			writeFrame(socket, {
 				id: frame.id,
-				error: { code: err.code, message: err.message },
+				error: { code: err.code, message: err.message, data: err.data },
 			});
 			if (frame.method === "hello") socket.end();
 		}
