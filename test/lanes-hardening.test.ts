@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { runLaneRun } from "../src/cli/lane.ts";
+import { renewMs, runLaneRun } from "../src/cli/lane.ts";
 import { RpcError } from "../src/rpc.ts";
 import { HitlService } from "../src/service/hitl.ts";
 import { LanesService } from "../src/service/lanes.ts";
@@ -441,5 +441,24 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(codeTerm).toBe(143);
 		expect(cTerm.kills).toContain("SIGTERM");
 		expect(calls.some((c) => c.method === "lanes.release")).toBe(true);
+	});
+
+	test("runLaneRun renews before the server's longest lease ends", () => {
+		const now = 1_700_000_000_000;
+		for (const sec of [10, 300, 86_400, 300_000]) {
+			const store = new Store(":memory:");
+			cleanups.push(() => store.close());
+			const lanes = new LanesService({ store, now: () => now });
+			lanes.create(
+				{ slug: "long", title: "Long", tasks: [{ title: "Long" }] },
+				{ id: "user:alice", name: "alice" },
+			);
+			const task = lanes.claim(
+				"long",
+				{ id: "agent:w1", name: "w1" },
+				{ leaseSec: sec },
+			);
+			expect(renewMs(sec)).toBeLessThan(task!.leaseUntil! - now);
+		}
 	});
 });

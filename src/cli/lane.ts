@@ -105,6 +105,12 @@ export function parseLaneRunArgs(args: string[]): ParsedLaneRunArgs {
 	};
 }
 
+// The daemon limits a lease to one day (clampLeaseSec in service/lanes.ts).
+const MAX_LEASE_SEC = 86_400;
+
+export const renewMs = (leaseSec: number) =>
+	Math.max(1000, Math.floor((Math.min(leaseSec, MAX_LEASE_SEC) * 1000) / 3));
+
 function isClaimLostError(err: unknown): boolean {
 	if (!err || typeof err !== "object") return false;
 	const e = err as {
@@ -203,7 +209,6 @@ export async function runLaneRun(
 			return releasePromise;
 		};
 
-		const renewMs = Math.max(1000, Math.floor((parsed.leaseSec * 1000) / 3));
 		let timer: ReturnType<typeof setInterval> | null = setInterval(() => {
 			if (finished || claimLost || interruptedSignal) return;
 			void client
@@ -224,7 +229,7 @@ export async function runLaneRun(
 						child.kill("SIGTERM");
 					}
 				});
-		}, renewMs);
+		}, renewMs(parsed.leaseSec));
 		if (typeof timer.unref === "function") timer.unref();
 
 		const onSig = (sig: NodeJS.Signals) => {
