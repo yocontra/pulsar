@@ -118,14 +118,27 @@ test("IonNav sets its animation transition after the lazy module loads", async (
 test("search filters wall tiles and clearing restores the full list", async ({
 	page,
 }) => {
+	// The plain field takes the keys until the full one loads.
+	let load = () => {};
+	const held = new Promise<void>((ok) => {
+		load = ok;
+	});
+	await page.route(/\/SearchField\.[^/]*\.js/, async (route) => {
+		await held;
+		await route.continue();
+	});
 	await ready(page);
 	await page.getByRole("button", { name: "Search agents" }).click();
 	const search = page.getByLabel("Search agents and messages");
+	await expect(page.locator(".p-search-plain")).toBeVisible();
 	await search.fill("apparish");
+	await search.press("Enter");
+	await expect(search).not.toBeFocused();
+	load();
+	await expect(page.locator(".p-search-field")).toBeVisible();
 	await expect(
 		page.getByTestId("wall-tile").filter({ hasText: "apparish-auth" }).first(),
 	).toBeVisible();
-	await search.press("Enter");
 	await expect(search).not.toBeFocused();
 	await page.getByRole("button", { name: "Clear search" }).click();
 	await expect(search).toBeFocused();
