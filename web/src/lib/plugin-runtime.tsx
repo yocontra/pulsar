@@ -72,6 +72,8 @@ function saveTheme(key: string | null) {
 	} catch {}
 }
 
+let tint = "";
+
 export function applyPluginTheme(key: string | null) {
 	selectedPluginTheme.value = key;
 	saveTheme(key);
@@ -89,11 +91,19 @@ export function applyPluginTheme(key: string | null) {
 		link.disabled = !shouldEnable;
 	}
 	const active = key ? list.find((t) => t.key === key) : undefined;
-	if (active?.themeColor) {
-		for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
-			m.setAttribute("content", active.themeColor);
+	const color = active?.themeColor ?? "";
+	if (tint || color)
+		for (const m of document.querySelectorAll<HTMLMetaElement>(
+			'meta[name="theme-color"]',
+		)) {
+			// Another color means that the user changed the appearance since then.
+			if (tint && m.content === tint) m.content = m.dataset.own ?? "";
+			if (color) {
+				m.dataset.own = m.content;
+				m.content = color;
+			}
 		}
-	}
+	tint = color;
 	themeVersion.value++;
 }
 
