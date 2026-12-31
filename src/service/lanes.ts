@@ -290,17 +290,16 @@ export class LanesService {
 		const doneIds = new Set(
 			tasks.filter((t) => t.status === "done").map((t) => t.id),
 		);
-		let pending = 0;
-		let claimed = 0;
+		let open = 0;
 		let readyCount = 0;
 		for (const t of active) {
-			if (t.status === "claimed") claimed++;
+			if (t.status === "claimed" || t.status === "blocked") open++;
 			else if (t.status === "pending") {
-				pending++;
+				open++;
 				if (t.deps.every((d) => doneIds.has(d))) readyCount++;
 			}
 		}
-		return { readyCount, terminal: pending === 0 && claimed === 0 };
+		return { readyCount, terminal: open === 0 };
 	}
 
 	reclaimOwner(
@@ -560,7 +559,7 @@ export class LanesService {
 		if (task) laneStatus = "claimed";
 		else if (activeTasks.length === 0) laneStatus = "empty";
 		else if (lane.counts.pending === 0 && lane.counts.claimed === 0)
-			laneStatus = "completed";
+			laneStatus = lane.counts.blocked > 0 ? "dependency_blocked" : "completed";
 		else if (blockedTasks.length > 0 && lane.counts.claimed === 0)
 			laneStatus = "dependency_blocked";
 		else laneStatus = "all_claimed";
@@ -663,7 +662,8 @@ export class LanesService {
 		this.emitTask(updated);
 		const detail = this.store.getLane(updated.laneSlug);
 		if (detail) {
-			const rem = detail.counts.pending + detail.counts.claimed;
+			const rem =
+				detail.counts.pending + detail.counts.claimed + detail.counts.blocked;
 			this.notifyRoom(
 				detail.roomSlug,
 				rem === 0

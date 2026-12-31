@@ -233,6 +233,44 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		}
 	});
 
+	test("a lane with blocked tasks is not reported as completed", () => {
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const notices: string[] = [];
+		const lanes = new LanesService({
+			store,
+			onRoomNotice: (_slug, text) => notices.push(text),
+		});
+		lanes.create({
+			slug: "half",
+			title: "Half",
+			roomSlug: "half-room",
+			tasks: [
+				{ id: "b", title: "B", priority: 5 },
+				{ id: "a", title: "A" },
+			],
+		});
+		const w = { id: "agent:w1", name: "w1" };
+		const b = lanes.claim("half", w)!;
+		lanes.block("b", w.id, {
+			reason: "input",
+			epoch: b.claimEpoch,
+			token: b.claimToken,
+		});
+		const a = lanes.claim("half", w)!;
+		lanes.complete("a", w.id, null, {
+			epoch: a.claimEpoch,
+			token: a.claimToken,
+		});
+		expect(lanes.laneWaitState("half").terminal).toBe(false);
+		expect(lanes.claimWithContext("half", w).context?.laneStatus).toBe(
+			"dependency_blocked",
+		);
+		expect(notices.at(-1)).toContain("1 task(s) remaining");
+		lanes.cancel("b");
+		expect(lanes.laneWaitState("half").terminal).toBe(true);
+	});
+
 	test("labels and from trust filter on claim", () => {
 		const store = new Store(":memory:");
 		cleanups.push(() => store.close());
