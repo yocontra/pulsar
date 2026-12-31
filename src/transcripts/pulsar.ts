@@ -126,6 +126,9 @@ export function errorMessage(text: string): string {
 	return q.charAt(0).toUpperCase() + q.slice(1);
 }
 
+/** Pulsar prints an agent name or ID as an `agent:` address. */
+const bare = (address: string) => address.replace(/^agent:/, "");
+
 export interface Receipt {
 	name: string;
 	state: string;
@@ -223,25 +226,32 @@ export function parseAgents(text: string): {
 	for (const line of t.split("\n")) {
 		const list = /^- (.+?) · \[([^\]]+)\](.*)$/.exec(line);
 		if (list) {
-			const bits = (list[3] ?? "").split(" · ").map((b) => b.trim());
+			const bits = (list[3] ?? "")
+				.split(" · ")
+				.map((b) => b.trim().replace(/^idle \d+[smhd]$/, "idle"));
 			const status = bits.find((b) =>
-				/^(idle|busy|working|needs-you|waiting|offline|unknown)$/.test(b),
+				/^(idle|busy|working|needs-you|waiting|offline|gone|unknown)$/.test(b),
 			);
 			const id = bits.find((b) => b.startsWith("id="))?.slice(3);
 			cur = {
-				name: list[1]!,
+				name: bare(list[1]!),
 				harness: list[2]!,
 				...(status && { status }),
-				...(id && { id }),
+				...(id && { id: bare(id) }),
 			};
 			agents.push(cur);
 			continue;
 		}
-		const who = /^- (.+?) \(([^)\s]+)\)(?: \S+)? \[([^\]]+)\]$/.exec(line);
+		const who = /^- (.+?) \(([^)\s]+)\)(?: .*)? \[([^\]]+)\]$/.exec(line);
 		if (who) {
-			const id = who[2]!;
-			const harness = /^([a-z]+):/.exec(id)?.[1];
-			cur = { name: who[1]!, id, status: who[3]!, ...(harness && { harness }) };
+			const id = bare(who[2]!);
+			const harness = /^([a-z][a-z-]*):/.exec(id)?.[1];
+			cur = {
+				name: bare(who[1]!),
+				id,
+				status: who[3]!,
+				...(harness && { harness }),
+			};
 			agents.push(cur);
 			continue;
 		}

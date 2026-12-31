@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { terminalReplyText } from "../src/format.ts";
+import { agentsText, askText, terminalReplyText } from "../src/format.ts";
+import type { AskResponse } from "../src/http/wire.ts";
 import {
 	describePulsar,
 	parseAgents,
@@ -12,7 +13,7 @@ import {
 	recipients,
 	resultBody,
 } from "../src/transcripts/pulsar.ts";
-import type { Receipt } from "../src/types.ts";
+import type { PublicAgent, Receipt } from "../src/types.ts";
 
 const SEND_OUT =
 	"Sent m_42 to 4 agents:\n- reviewer: delivered via push\n- builder: read\n- docs: queued\n- old: sent via cli (handed over)\n\n📨 2 unread Pulsar messages: call inbox to read.";
@@ -186,5 +187,74 @@ test("a send card names every final outcome that send can print", () => {
 		["m_1", "given up", ["bob dead"], ["given up"]],
 		["m_1", "withdrawn", ["bob withdrawn"], ["withdrawn"]],
 		["m_1", "unconfirmed", ["bob unconfirmed"], ["unconfirmed"]],
+	]);
+});
+
+const peer = (over: Partial<PublicAgent> = {}) =>
+	({
+		id: "codex:abc",
+		name: "bob",
+		harness: "codex",
+		project: "p",
+		tags: [],
+		status: "idle",
+		activity: "Reviewing",
+		inbound: "accept",
+		registered: true,
+		reach: "push",
+		lastSeen: Date.now(),
+		...over,
+	}) as PublicAgent;
+
+test("the agent list card reads the rows that list_agents prints", () => {
+	const listed = parseAgents(
+		agentsText(
+			[
+				peer({ lastSeen: Date.now() - 300_000 }),
+				peer(),
+				peer({ status: "gone" }),
+				peer({ id: "muse-code:1", harness: "muse-code", status: "busy" }),
+			],
+			"select:*",
+		),
+	);
+	expect(listed.agents.map((a) => [a.name, a.id, a.harness, a.status])).toEqual(
+		[
+			["bob", "codex:abc", "codex", "idle"],
+			["bob", "codex:abc", "codex", "idle"],
+			["bob", "codex:abc", "codex", "gone"],
+			["bob", "muse-code:1", "muse-code", "busy"],
+		],
+	);
+
+	const match = (over: object) => ({
+			agent: { ...peer(), state: "idle", ...over },
+			score: 1,
+			evidence: ["Edited a.ts"],
+		}),
+		found = parseAgents(
+			askText({
+				question: "who",
+				matches: [
+					match({ machine: "mac" }),
+					match({ machine: null, project: null }),
+					match({ machine: "Sam's Mac", state: "needs-you" }),
+					match({ id: "muse-code:1" }),
+				],
+				total: 6,
+				scanned: 9,
+			} as unknown as AskResponse),
+		);
+	expect([
+		found.total,
+		found.agents.map((a) => [a.name, a.id, a.harness, a.status]),
+	]).toEqual([
+		6,
+		[
+			["bob", "codex:abc", "codex", "idle"],
+			["bob", "codex:abc", "codex", "idle"],
+			["bob", "codex:abc", "codex", "needs-you"],
+			["bob", "muse-code:1", "muse-code", "idle"],
+		],
 	]);
 });
