@@ -4,6 +4,7 @@ import {
 	type HostedActionState,
 	type HostedSubmission,
 	isBusy,
+	isCheck,
 	nextHostedAction,
 	submissionOf,
 } from "../src/features/hosted/hosted-action-state.ts";
@@ -113,4 +114,8 @@ test("hosted action: what each state allows", () => {
 		"checking",
 		"missing",
 	]);
+});
+
+test("hosted action: the first request is not a status check", () => {
+	expect(named(isCheck)).toEqual(["unknown", "checking"]);
 });

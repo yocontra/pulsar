@@ -114,9 +114,5 @@ export function submissionOf(
 
 /** The button reads the status and does not send the task. */
 export function isCheck(state: HostedActionState): boolean {
-	return (
-		state.kind === "unknown" ||
-		state.kind === "checking" ||
-		state.kind === "sending"
-	);
+	return state.kind === "unknown" || state.kind === "checking";
 }
