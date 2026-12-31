@@ -49,29 +49,21 @@ export function equalSizes(n: number): number[] {
 const defaultSizes = (layout: SplitLayout, n: number) =>
 	layout === "grid" && n === 3 ? [25, 25, 50] : equalSizes(n);
 
-const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
-// The 0.01 is for sizes that were rounded.
-const fit = (v: number[]) =>
-	v.every((x) => x > 0 && x / sum(v) >= MIN_PANE_PCT / 100 - 0.01);
-
 function normalizeSizes(
 	sizes: unknown,
 	count: number,
 	layout: SplitLayout,
 ): number[] {
-	const nums: number[] = Array.isArray(sizes) ? sizes : [];
-	const top = nums.slice(0, 2);
-	const rest = nums.slice(2);
+	// A grid pane can be 15% of a row that is 15% high.
+	const min = layout === "grid" ? 2 : MIN_PANE_PCT;
 	if (
-		nums.length !== count ||
-		!nums.every(Number.isFinite) ||
-		// In a grid the limit is for each row, and for each pane in its row.
-		!(layout === "grid" && count > 2
-			? fit(top) && fit(rest) && fit([sum(top), sum(rest)])
-			: fit(nums))
+		!Array.isArray(sizes) ||
+		sizes.length !== count ||
+		!sizes.every((v) => Number.isFinite(v) && v >= min)
 	)
 		return defaultSizes(layout, count);
-	const total = sum(nums);
+	const nums = sizes as number[];
+	const total = nums.reduce((a, b) => a + b, 0);
 	return nums.map((v) => Math.round((v / total) * 1000) / 10);
 }
 

@@ -232,6 +232,7 @@ describe("web plugin runtime and routing", () => {
 		globalThis.document = {
 			documentElement: { setAttribute() {}, removeAttribute() {} },
 			querySelectorAll: () => metas,
+			querySelector: () => null,
 		} as unknown as Document;
 		try {
 			pluginThemes.value = [

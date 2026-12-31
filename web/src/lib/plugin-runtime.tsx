@@ -22,7 +22,7 @@ import {
 	themeVersion,
 } from "./registry.tsx";
 import { navigate, parseHash } from "./router.ts";
-import { applyBarColor } from "./theme.ts";
+import { appearance, setAppearance } from "./theme.ts";
 
 export { openPluginView, safePluginFullscreenUrl };
 
@@ -55,6 +55,7 @@ interface ExtensionsManifest {
 
 const THEME_STORAGE_KEY = "pulsar.pluginTheme";
 let started = false;
+let barColored = false;
 const activeCleanups: Array<() => void> = [];
 const themeLinks = new Map<string, HTMLLinkElement>();
 
@@ -94,7 +95,11 @@ export function applyPluginTheme(key: string | null) {
 		for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
 			m.setAttribute("content", active.themeColor);
 		}
-	} else applyBarColor();
+		barColored = true;
+	} else if (barColored) {
+		barColored = false;
+		setAppearance(appearance.peek()); // writes the default bar color
+	}
 	themeVersion.value++;
 }
 

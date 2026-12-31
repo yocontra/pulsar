@@ -21,8 +21,10 @@ function read(): Appearance {
 
 export const appearance = signal<Appearance>(read());
 
-/** The browser and status bar color of Pulsar's own theme. */
-export function applyBarColor(a: Appearance = appearance.peek()) {
+function apply(a: Appearance) {
+	const root = document.documentElement;
+	if (a === "system") root.removeAttribute("data-theme");
+	else root.setAttribute("data-theme", a);
 	for (const m of document.querySelectorAll<HTMLMetaElement>(
 		'meta[name="theme-color"]',
 	)) {
@@ -31,13 +33,6 @@ export function applyBarColor(a: Appearance = appearance.peek()) {
 		const scheme = a === "system" ? (/dark/.test(media) ? "dark" : "light") : a;
 		m.content = COLORS[scheme][layout];
 	}
-}
-
-function apply(a: Appearance) {
-	const root = document.documentElement;
-	if (a === "system") root.removeAttribute("data-theme");
-	else root.setAttribute("data-theme", a);
-	applyBarColor(a);
 	document
 		.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
 		?.setAttribute("content", a === "system" ? "light dark" : a);
@@ -50,7 +45,7 @@ export function setAppearance(a: Appearance) {
 }
 
 if (typeof addEventListener === "function")
-	addEventListener("storage", (e) => {
+	addEventListener("storage", (e: StorageEvent) => {
 		if (e.key !== KEY && e.key !== null) return;
 		apply(read());
 	});

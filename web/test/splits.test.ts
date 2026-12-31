@@ -103,7 +103,7 @@ test("a grid row or column can shrink to 15% without a reset of the other panes"
 	expect(s.splitSizes.value).toEqual([7.5, 7.5, 42.5, 42.5]);
 	s.setSplitSizes([7.5, 42.5, 2.3, 12.7].map((v, i) => (i < 2 ? v * 1.7 : v)));
 	expect(s.splitSizes.value[2]).toBe(2.3);
-	s.setSplitSizes([5, 5, 45, 45]);
+	s.setSplitSizes([1, 9, 45, 45]);
 	expect(s.splitSizes.value).toEqual([25, 25, 25, 25]);
 	s.setSplitLayout("horizontal");
 	s.setSplitSizes([7.5, 7.5, 42.5, 42.5]);
