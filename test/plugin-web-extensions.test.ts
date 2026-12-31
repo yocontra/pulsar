@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { userInfo } from "node:os";
 import { setup as setupArtifacts } from "../src/plugins/builtin/artifacts/web/extension.js";
 import { setup as setupPorts } from "../src/plugins/builtin/ports/web/extension.js";
+import { setup as setupSsh } from "../src/plugins/builtin/ssh/web/extension.js";
 import { startDaemon, until } from "./helpers.ts";
 
 /** The few DOM parts that the built-in plugin pages use. */
@@ -35,7 +36,20 @@ class FakeElement {
 		if (this.parent)
 			this.parent.children = this.parent.children.filter((c) => c !== this);
 	}
-	setAttribute() {}
+	attributes: Record<string, string> = {};
+	setAttribute(name: string, value: string) {
+		this.attributes[name] = value;
+	}
+	appendChild(el: FakeElement) {
+		this.append(el);
+	}
+	replaceChildren(...els: FakeElement[]) {
+		this.textContent = "";
+		this.append(...els);
+	}
+	reset() {
+		for (const input of this.all("input")) input.value = "";
+	}
 	addEventListener(type: string, fn: (e: unknown) => void) {
 		this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
 	}
@@ -65,7 +79,10 @@ afterEach(async () => {
 type Listener = (event: string, data: unknown) => void;
 
 /** Mounts a plugin page the way the app does: paths go to the app origin as they are. */
-async function mountPage(setup: (web: never) => unknown) {
+async function mountPage(
+	setup: (web: never) => unknown,
+	stub: (path: string) => unknown = () => undefined,
+) {
 	const d = await startDaemon({ http: { port: 0 } });
 	cleanups.push(async () => {
 		await d.daemon.stop();
@@ -80,6 +97,8 @@ async function mountPage(setup: (web: never) => unknown) {
 	let gate: Promise<void> | null = null;
 	const request = async (path: string, init: RequestInit = {}) => {
 		requests.push(`${init.method ?? "GET"} ${path} ${init.body ?? ""}`);
+		const stubbed = stub(path);
+		if (stubbed) return Response.json(stubbed);
 		const headers = new Headers(init.headers);
 		headers.set("X-Pulsar", "1");
 		if (init.body) headers.set("Content-Type", "application/json");
@@ -182,6 +201,64 @@ describe("built-in plugin pages", () => {
 		await until(() => page.root.textContent.includes("Plan (0)"));
 		page.root.button("Plan").fire("click");
 		await until(() => page.root.textContent.includes("Step"));
+	});
+
+	test("the Artifacts list shows only the last tab, once", async () => {
+		const page = await mountPage(setupArtifacts as never);
+		const api = "/api/plugins/artifacts";
+		await page.json(
+			`${api}/widgets`,
+			post({ title: "Chart", html: "<p>1</p>" }),
+		);
+		await page.json(`${api}/docs`, post({ title: "Plan", markdown: "Step" }));
+		const release = page.holdResponses();
+		page.root.button("Widgets").fire("click");
+		page.root.button("Docs").fire("click");
+		page.root.button("Docs").fire("click");
+		release();
+		await until(() => page.root.textContent.includes("Plan (0)"));
+		await Bun.sleep(100);
+		expect(page.root.textContent).not.toContain("Chart (v1)");
+		expect(page.root.textContent.split("Plan (0)")).toHaveLength(2);
+	});
+
+	test("the SSH page keeps the form, its styles, and no old test result", async () => {
+		const page = await mountPage(setupSsh as never, (path) =>
+			path.endsWith("/test")
+				? { ok: true, latencyMs: 1, hostKeyFingerprint: "SHA256:old" }
+				: undefined,
+		);
+		await until(() => page.root.textContent.includes("No SSH hosts"));
+		const fill = (values: Record<string, string>) => {
+			for (const input of page.root.all("input"))
+				input.value = values[input.attributes.name!] ?? "";
+		};
+		const typed = () => page.root.all("input").map((i) => i.value);
+		const submit = () => page.root.all("form")[0]!.fire("submit");
+
+		// The app's CSP refuses style attributes.
+		const styled = ["div", "p", "form", "input"].flatMap((t) =>
+			page.root.all(t),
+		);
+		expect(styled.some((e) => "style" in e.attributes)).toBe(false);
+		expect(page.root.all("form")[0]!.style.cssText).toContain("display:flex");
+
+		fill({ id: "box", target: "-oProxyCommand=id" });
+		submit();
+		await until(() => page.root.textContent.includes("Add failed"));
+		expect(typed().slice(0, 2)).toEqual(["box", "-oProxyCommand=id"]);
+
+		fill({ id: "box", target: "one.example.com" });
+		submit();
+		await until(() => page.root.textContent.includes("box (unknown)"));
+		expect(typed().join("")).toBe("");
+		page.root.button("Test").fire("click");
+		await until(() => page.root.textContent.includes("Host key: SHA256:old"));
+
+		fill({ id: "box", target: "two.example.com" });
+		submit();
+		await until(() => page.root.textContent.includes("two.example.com"));
+		expect(page.root.textContent).not.toContain("Host key: SHA256:old");
 	});
 
 	test("the Artifacts page keeps each widget and doc apart", async () => {

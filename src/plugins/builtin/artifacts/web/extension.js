@@ -290,13 +290,16 @@ export function setup(web) {
 				}
 			};
 
+			let lastLoad = 0;
 			const loadList = async () => {
 				if (disposed) return;
+				const load = ++lastLoad;
+				const stale = () => disposed || load !== lastLoad;
 				sidebar.textContent = "";
 				try {
 					if (activeTab === "widgets") {
 						const res = await web.api.json(`${API_BASE}/widgets`);
-						if (disposed) return;
+						if (stale()) return;
 						for (const w of res.widgets || []) {
 							const btn = document.createElement("button");
 							btn.type = "button";
@@ -307,7 +310,7 @@ export function setup(web) {
 						}
 					} else {
 						const res = await web.api.json(`${API_BASE}/docs`);
-						if (disposed) return;
+						if (stale()) return;
 						for (const d of res.docs || []) {
 							const btn = document.createElement("button");
 							btn.type = "button";
@@ -319,7 +322,7 @@ export function setup(web) {
 					}
 					statusEl.textContent = "";
 				} catch (err) {
-					if (!disposed) statusEl.textContent = String(err);
+					if (!stale()) statusEl.textContent = String(err);
 				}
 			};
 
