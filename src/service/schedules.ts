@@ -67,14 +67,7 @@ export class SchedulesService {
 		const name = params.name.trim();
 		if (!name) fail("bad_request", "Schedule name is required.");
 		const target = validateTarget(params.target);
-		const prompt = params.prompt.trim();
-		if (
-			!prompt &&
-			!target.startsWith("workflow:") &&
-			!target.startsWith("lane:")
-		) {
-			fail("bad_request", "Schedule prompt is required.");
-		}
+		const prompt = validatePrompt(params.prompt, target);
 		const ts = this.now();
 		let expr: string | null = null;
 		let intervalSec: number | null = null;
@@ -97,7 +90,7 @@ export class SchedulesService {
 			expr,
 			intervalSec,
 			target,
-			prompt: (prompt || `Execute ${target}`).slice(0, 8000),
+			prompt,
 			skipIfBusy: params.skipIfBusy ?? true,
 			nextRunAt,
 			createdBy: caller.id ?? null,
@@ -136,7 +129,7 @@ export class SchedulesService {
 							: undefined,
 					prompt:
 						patch.prompt !== undefined
-							? patch.prompt.trim().slice(0, 8000)
+							? validatePrompt(patch.prompt, target)
 							: undefined,
 					skipIfBusy: patch.skipIfBusy,
 				}),
@@ -271,6 +264,18 @@ function parseHeartbeatSec(raw: unknown): number {
 		);
 	}
 	return Math.round(sec);
+}
+
+function validatePrompt(raw: string, target: string): string {
+	const prompt = raw.trim();
+	if (
+		!prompt &&
+		!target.startsWith("workflow:") &&
+		!target.startsWith("lane:")
+	) {
+		fail("bad_request", "Schedule prompt is required.");
+	}
+	return (prompt || `Execute ${target}`).slice(0, 8000);
 }
 
 function validateTarget(raw: string): string {

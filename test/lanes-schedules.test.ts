@@ -316,6 +316,18 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 		await manual;
 	});
 
+	test("a schedule update refuses an empty prompt like a create does", () => {
+		const { schedules, add } = slowSchedules();
+		const s = add("quick", 60);
+		expect(() => schedules.update(s.id, { prompt: "  " })).toThrow(
+			/prompt is required/,
+		);
+		expect(schedules.get(s.id)?.prompt).toBe("Ping");
+		expect(
+			schedules.update(s.id, { prompt: "", target: "workflow:check" }).prompt,
+		).toBe("Execute workflow:check");
+	});
+
 	test("the scheduler reclaims expired lane leases while a schedule still runs", async () => {
 		const rig = createServiceRig({ service: { schedulerIntervalMs: 20 } });
 		cleanups.push(rig.close);
