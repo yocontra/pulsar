@@ -275,7 +275,8 @@ export function assertLoopbackTargetUrl(
 			403,
 		);
 	}
-	if (parsed.port !== String(expectedPort)) {
+	// The URL parser removes the default port of http.
+	if ((parsed.port || "80") !== String(expectedPort)) {
 		throw new PortValidationError(
 			`target port "${parsed.port}" does not match allowed forward port "${expectedPort}"`,
 			"ssrf_blocked",
@@ -575,6 +576,11 @@ export class PortForwardRegistry {
 		const onAbort = () => ac.abort();
 		req.signal.addEventListener("abort", onAbort, { once: true });
 		this.inFlight.add(ac);
+		const done = () => {
+			req.signal.removeEventListener("abort", onAbort);
+			this.inFlight.delete(ac);
+		};
+		let streams = false;
 
 		try {
 			const method = req.method.toUpperCase();
@@ -613,7 +619,31 @@ export class PortForwardRegistry {
 				);
 			}
 
-			return new Response(upstream.body, {
+			let body: ReadableStream<Uint8Array> | null = null;
+			if (upstream.body) {
+				// The request stays in flight until its body ends.
+				streams = true;
+				const reader = upstream.body.getReader();
+				body = new ReadableStream<Uint8Array>({
+					async pull(controller) {
+						try {
+							const chunk = await reader.read();
+							if (!chunk.done) return controller.enqueue(chunk.value);
+							done();
+							controller.close();
+						} catch (err) {
+							done();
+							controller.error(err);
+						}
+					},
+					async cancel(reason) {
+						done();
+						await reader.cancel(reason).catch(() => {});
+						ac.abort();
+					},
+				});
+			}
+			return new Response(body, {
 				status: upstream.status,
 				statusText: upstream.statusText,
 				headers: resHeaders,
@@ -629,8 +659,7 @@ export class PortForwardRegistry {
 				{ status: 502 },
 			);
 		} finally {
-			req.signal.removeEventListener("abort", onAbort);
-			this.inFlight.delete(ac);
+			if (!streams) done();
 		}
 	}
 

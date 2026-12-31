@@ -159,9 +159,11 @@ export const portsPlugin = definePlugin<PortsConfig>({
 				},
 				required: ["port"],
 			},
-			handler: (args, mctx) => ({
-				forward: registry.open(args, mctx.principal, getPoolOwner()),
-			}),
+			handler: (args, mctx) => {
+				const forward = registry.open(args, mctx.principal, getPoolOwner());
+				ctx.pulsar.emit("opened", forward);
+				return { forward };
+			},
 		});
 
 		const offMcpList = ctx.contribute(MCP_TOOL, {
@@ -193,13 +195,15 @@ export const portsPlugin = definePlugin<PortsConfig>({
 				},
 				required: ["id"],
 			},
-			handler: (args, mctx) => ({
-				closed: registry.close(
+			handler: (args, mctx) => {
+				const closed = registry.close(
 					typeof args.id === "string" ? args.id : "",
 					mctx.principal,
 					getPoolOwner(),
-				),
-			}),
+				);
+				ctx.pulsar.emit("closed", { id: closed.id });
+				return { closed };
+			},
 		});
 
 		const offHttp = ctx.contribute(HTTP_ROUTE, {
