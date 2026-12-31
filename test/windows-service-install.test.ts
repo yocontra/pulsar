@@ -58,3 +58,22 @@ test("the Windows launcher is UTF-16 with a BOM, and an old UTF-8 one is outdate
 		expect((await installService(env)).change).toBe("updated");
 		expect(await serviceNeedsRepair(env)).toBeNull();
 	}));
+
+test("a translated task state is unknown, not stopped", async () => {
+	for (const [query, running, repair] of [
+		["Status: Running\r\n", true, null],
+		["Status: Ready\r\n", false, "stopped"],
+		["Status: Wird ausgeführt\r\n", null, null],
+		["Estado: En ejecución\r\n", null, null],
+	] as const)
+		await withService(query, async (env) => {
+			await installService(env);
+			const status = await serviceStatus(env);
+			expect(status?.loaded).toBe(true);
+			expect(status?.running).toBe(running);
+			expect(typeof status?.inspectionError === "string").toBe(
+				running === null,
+			);
+			expect(await serviceNeedsRepair(env)).toBe(repair);
+		});
+});

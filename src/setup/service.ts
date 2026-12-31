@@ -588,6 +588,14 @@ export interface ServiceStatus {
 	args: string[];
 }
 
+// schtasks translates its labels and states, so other text means unknown.
+const taskRunning = (status: string | undefined): boolean | null =>
+	status === "Running"
+		? true
+		: /^(Ready|Disabled|Queued|Could not start)$/.test(status ?? "")
+			? false
+			: null;
+
 export async function serviceStatus(
 	env: ServiceEnv,
 ): Promise<ServiceStatus | null> {
@@ -614,8 +622,10 @@ export async function serviceStatus(
 			: /cannot find|does not exist/i.test(r.stderr)
 				? false
 				: null;
-		running = loaded === null ? null : loaded && status === "Running";
-		err = firstLine(r.stderr || r.stdout) || "schtasks /Query failed";
+		running = loaded ? taskRunning(status) : loaded;
+		err = loaded
+			? "schtasks did not report a known task state"
+			: firstLine(r.stderr || r.stdout) || "schtasks /Query failed";
 		args = launcherArgs(text);
 	} else if (rec.kind === "launchd") {
 		const r = await env.run("launchctl", ["print", launchdTarget(env)]);
@@ -662,7 +672,7 @@ export async function serviceStatus(
 		kind: rec.kind,
 		file: rec.file,
 		fileExists,
-		...(loaded === null && { inspectionError: err }),
+		...(running === null && { inspectionError: err }),
 		loaded,
 		running,
 		pid,
