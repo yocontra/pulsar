@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { runningClient, sayHello } from "../cli/shared.ts";
 import { pluginManifestCachePath, pluginsDir } from "../paths.ts";
 import { type PluginCommand, parsePluginId } from "../plugin-sdk.ts";
+import { platformCommandAsync } from "../win-command.ts";
 import {
 	isBuiltinPluginId,
 	type PluginsFile,
@@ -108,13 +109,17 @@ function ensurePulsarSymlink() {
 	} catch {}
 }
 
-function runProcess(
+async function runProcess(
 	cmd: string,
 	args: string[],
 	cwd: string,
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+	// npm is npm.cmd on Windows, which spawn cannot start by itself.
+	const run = await platformCommandAsync(cmd, args, { cwd });
 	return new Promise((done) => {
-		const child = spawn(cmd, args, {
+		const child = spawn(run.cmd, run.args, {
+			windowsHide: true,
+			...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
 			cwd,
 			stdio: ["ignore", "pipe", "pipe"],
 			env: process.env,
@@ -337,7 +342,7 @@ export async function uninstallPlugin(
 		const dir = pluginsDir();
 		// sync-ok: CLI only
 		if (existsSync(join(dir, "package.json"))) {
-			await runProcess(
+			const res = await runProcess(
 				"npm",
 				[
 					"uninstall",
@@ -350,6 +355,10 @@ export async function uninstallPlugin(
 				],
 				dir,
 			);
+			if (!res.ok)
+				throw new Error(
+					`npm uninstall failed: ${res.stderr.trim() || res.stdout.trim()}`,
+				);
 		}
 	}
 	delete file.plugins[id];
