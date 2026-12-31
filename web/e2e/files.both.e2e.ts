@@ -236,7 +236,9 @@ test.describe("file viewer", () => {
 				await page
 					.locator("ion-nav")
 					.first()
-					.evaluate((nav) => (nav as HTMLIonNavElement).swipeGesture),
+					.evaluate(
+						(nav) => (nav as unknown as { swipeGesture: boolean }).swipeGesture,
+					),
 			).toBe(false);
 			await topPage(page)
 				.getByRole("button", { name: /^Back/ })
