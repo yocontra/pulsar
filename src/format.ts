@@ -144,15 +144,18 @@ export function fleetText(
 	return lines.join("\n");
 }
 
+// Agents write these fields, so none of them may show the operator's tag.
+const clean = neutralizeHumanTag;
+
 export function roomsText(rooms: RoomSummary[], s: Style = plainStyle): string {
 	if (rooms.length === 0) return s.dim("No bus rooms.");
 	return `${s.heading(`${rooms.length} room${rooms.length === 1 ? "" : "s"}`)}\n${rooms
 		.map((r) => {
 			const tail = r.latestMessage
-				? ` · #${r.latestMessage.seq} ${r.latestMessage.fromName}: ${r.latestMessage.body.replace(/\n+/g, " ").slice(0, 80)}`
+				? ` · #${r.latestMessage.seq} ${clean(r.latestMessage.fromName)}: ${clean(r.latestMessage.body.replace(/\n+/g, " ")).slice(0, 80)}`
 				: "";
-			const goal = r.goal ? ` — ${r.goal.slice(0, 80)}` : "";
-			return `- ${s.bold(roomAddr(r.slug))} [${r.kind}] ${r.title} (${r.memberCount} members, ${r.messageCount} msgs)${goal}${tail}`;
+			const goal = r.goal ? ` — ${clean(r.goal).slice(0, 80)}` : "";
+			return `- ${s.bold(roomAddr(r.slug))} [${r.kind}] ${clean(r.title)} (${r.memberCount} members, ${r.messageCount} msgs)${goal}${tail}`;
 		})
 		.join("\n")}`;
 }
@@ -163,14 +166,14 @@ export function lanesText(lanes: LaneSummary[], s: Style = plainStyle): string {
 		.map((l) => {
 			const c = l.counts;
 			const room = l.roomSlug ? ` · ${roomAddr(l.roomSlug)}` : "";
-			const goal = l.goal ? ` — ${l.goal.slice(0, 80)}` : "";
+			const goal = l.goal ? ` — ${clean(l.goal).slice(0, 80)}` : "";
 			const extraCounts = [
 				c.failed ? `${c.failed} failed` : "",
 				c.cancelled ? `${c.cancelled} cancelled` : "",
 			]
 				.filter(Boolean)
 				.join(", ");
-			return `- ${s.bold(laneAddr(l.slug))} ${l.title} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})${room}${goal}`;
+			return `- ${s.bold(laneAddr(l.slug))} ${clean(l.title)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})${room}${goal}`;
 		})
 		.join("\n")}`;
 }
@@ -188,34 +191,34 @@ export function laneDetailText(
 		.filter(Boolean)
 		.join(", ");
 	const lines = [
-		`${s.heading(`${laneAddr(lane.slug)} — ${lane.title}`)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})`,
+		`${s.heading(`${laneAddr(lane.slug)} — ${clean(lane.title)}`)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})`,
 	];
-	if (lane.goal) lines.push(`Goal: ${lane.goal}`);
+	if (lane.goal) lines.push(`Goal: ${clean(lane.goal)}`);
 	if (lane.roomSlug) lines.push(`Room: ${roomAddr(lane.roomSlug)}`);
 	if (tasks.length === 0) {
 		lines.push(s.dim("No tasks yet."));
 		return lines.join("\n");
 	}
 	for (const t of tasks) {
-		const owner = t.ownerName ? ` @${t.ownerName}` : "";
-		const deps = t.deps.length ? ` deps=[${t.deps.join(",")}]` : "";
-		const files = t.files.length ? ` files=[${t.files.join(",")}]` : "";
+		const owner = t.ownerName ? ` @${clean(t.ownerName)}` : "";
+		const deps = t.deps.length ? ` deps=[${clean(t.deps.join(","))}]` : "";
+		const files = t.files.length ? ` files=[${clean(t.files.join(","))}]` : "";
 		const updated = ` updated=${ago(t.updatedAt)}`;
 		const extra = t.error
-			? ` err="${t.error.slice(0, 4000)}"`
+			? ` err="${clean(t.error).slice(0, 4000)}"`
 			: t.result
-				? ` result="${t.result.slice(0, 4000)}"`
+				? ` result="${clean(t.result).slice(0, 4000)}"`
 				: "";
 		lines.push(
-			`- [${t.status}] ${s.bold(t.id)} ${t.title} (p${t.priority})${owner}${deps}${files}${updated}${extra}`,
+			`- [${t.status}] ${s.bold(t.id)} ${clean(t.title)} (p${t.priority})${owner}${deps}${files}${updated}${extra}`,
 		);
 		if (t.description) {
-			lines.push(`  desc: ${t.description.slice(0, 4000)}`);
+			lines.push(`  desc: ${clean(t.description).slice(0, 4000)}`);
 		}
 	}
 	if (detail.warnings?.length) {
 		lines.push(`Warnings (${detail.warnings.length}):`);
-		for (const w of detail.warnings) lines.push(`! ${w}`);
+		for (const w of detail.warnings) lines.push(`! ${clean(w)}`);
 	}
 	return lines.join("\n");
 }
