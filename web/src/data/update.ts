@@ -91,6 +91,15 @@ function activity(): Activity {
 	};
 }
 
+declare global {
+	interface Window {
+		__pulsarUnsaved?: () => boolean;
+	}
+}
+// For public/boot.js, which reloads the page by itself.
+if (typeof window !== "undefined")
+	window.__pulsarUnsaved = () => activity().unsaved;
+
 function tried(served: string): string | null {
 	try {
 		return sessionStorage.getItem(TRIED);
