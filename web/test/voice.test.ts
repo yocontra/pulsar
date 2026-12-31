@@ -177,6 +177,18 @@ describe("voice dictation & TTS", () => {
 			),
 		).toBe("Summary Fixed router & auth.ts. code block Done: pass.");
 		expect(
+			stripMarkdownForSpeech(
+				"Set `MAX_RETRY_COUNT` in my_config_file.ts, then 2 * 3 * 4 and `**kw`.",
+			),
+		).toBe(
+			"Set MAX_RETRY_COUNT in my_config_file.ts, then 2 * 3 * 4 and **kw.",
+		);
+		expect(
+			stripMarkdownForSpeech(
+				"***Both***, *one*, __two__, _three_, ~~old~~ and **run `a_b` now**",
+			),
+		).toBe("Both, one, two, three, old and run a_b now");
+		expect(
 			stripMarkdownForSpeech("word ".repeat(1000)).length,
 		).toBeLessThanOrEqual(MAX_SPEECH_CHARS);
 
