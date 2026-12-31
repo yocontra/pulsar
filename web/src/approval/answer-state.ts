@@ -8,7 +8,9 @@ export type AnswerState =
 	/** The machine of this prompt must know this device first. */
 	| { kind: "elsewhere" }
 	/** An answer is on its way. The decision is only for the label. */
-	| { kind: AnswerStep; decision: ApprovalDecision }
+	| { kind: "prove"; decision: ApprovalDecision }
+	| { kind: "sign"; decision: ApprovalDecision }
+	| { kind: "send"; decision: ApprovalDecision }
 	/** The prompt has an outcome, from this card or from somewhere else. */
 	| { kind: "answered"; text: string; state: Approval["state"] };
 
@@ -58,6 +60,9 @@ export function nextAnswer(
 	}
 }
 
+//@ verify
+//@ type \result string
+//@ ensures \result === "idle" <==> state.kind !== "prove" && state.kind !== "sign" && state.kind !== "send"
 export function answerStep(state: AnswerState): AnswerStep | "idle" {
 	return state.kind === "prove" ||
 		state.kind === "sign" ||
@@ -67,6 +72,9 @@ export function answerStep(state: AnswerState): AnswerStep | "idle" {
 }
 
 /** The time ran out before anybody answered, and no answer is on its way. */
+//@ verify
+//@ ensures state.kind === "prove" || state.kind === "sign" || state.kind === "send" || state.kind === "answered" ==> !\result
+//@ ensures secondsLeft > 0 ==> !\result
 export function isExpired(state: AnswerState, secondsLeft: number): boolean {
 	return (
 		secondsLeft === 0 &&
