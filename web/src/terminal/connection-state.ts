@@ -26,8 +26,13 @@ export function terminalTransition(
 		case "ready":
 			return state.kind === "connecting" ? { kind: "live" } : null;
 		case "exit":
-			return { kind: "exited", code: event.code };
+			return isOpen(state) ? { kind: "exited", code: event.code } : null;
 		case "fail":
-			return { kind: "error", text: event.text };
+			return isOpen(state) ? { kind: "error", text: event.text } : null;
 	}
+}
+
+/** After an exit or an error, the end of the stream says nothing new. */
+function isOpen(state: TerminalState): boolean {
+	return state.kind === "connecting" || state.kind === "live";
 }

@@ -28,12 +28,13 @@ const table: [TerminalState, TerminalEvent, TerminalState | null][] = [
 	[live, fail, lost],
 	[exited, open, connecting],
 	[exited, ready, null],
-	[exited, exit, ended],
-	[exited, fail, lost],
+	[exited, exit, null],
+	[exited, fail, null],
 	[error, open, connecting],
 	[error, ready, null],
-	[error, exit, ended],
-	[error, fail, lost],
+	[error, exit, null],
+	// The first reason stays: the user must check input that is not confirmed.
+	[error, fail, null],
 ];
 
 for (const [from, event, to] of table)
