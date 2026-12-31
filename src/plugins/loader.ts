@@ -103,6 +103,15 @@ export async function resolvePluginEntry(
 	return resolveEntryFromDir(pkgDir);
 }
 
+const BUILTIN_PLUGINS: Record<string, () => Promise<PulsarPlugin>> = {
+	web: async () => (await import("./builtin/web/daemon.ts")).webPlugin,
+	mesh: async () => (await import("./builtin/mesh/daemon.ts")).meshPlugin,
+	ssh: async () => (await import("./builtin/ssh/daemon.ts")).sshPlugin,
+	ports: async () => (await import("./builtin/ports/daemon.ts")).portsPlugin,
+	artifacts: async () =>
+		(await import("./builtin/artifacts/daemon.ts")).artifactsPlugin,
+};
+
 export async function loadPluginModule(
 	planned: PlannedPlugin,
 	opts: {
@@ -117,26 +126,11 @@ export async function loadPluginModule(
 				entryPath: null,
 			};
 		}
-		if (planned.id === "web") {
-			const mod = await import("./builtin/web/daemon.ts");
-			return { plugin: mod.webPlugin, entryPath: null };
-		}
-		if (planned.id === "mesh") {
-			const mod = await import("./builtin/mesh/daemon.ts");
-			return { plugin: mod.meshPlugin, entryPath: null };
-		}
-		if (planned.id === "ssh") {
-			const mod = await import("./builtin/ssh/daemon.ts");
-			return { plugin: mod.sshPlugin, entryPath: null };
-		}
-		if (planned.id === "ports") {
-			const mod = await import("./builtin/ports/daemon.ts");
-			return { plugin: mod.portsPlugin, entryPath: null };
-		}
-		if (planned.id === "artifacts") {
-			const mod = await import("./builtin/artifacts/daemon.ts");
-			return { plugin: mod.artifactsPlugin, entryPath: null };
-		}
+		if (Object.hasOwn(BUILTIN_PLUGINS, planned.id))
+			return {
+				plugin: await BUILTIN_PLUGINS[planned.id]!(),
+				entryPath: null,
+			};
 		throw new Error(`unknown built-in plugin "${planned.id}"`);
 	}
 

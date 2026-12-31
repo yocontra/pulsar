@@ -9,13 +9,15 @@ function checkKey(key: string): string {
 	if (!key || typeof key !== "string") {
 		throw new Error("plugin storage key must be a non-empty string");
 	}
-	if (key.includes("\0") || key.includes("/") || key.includes("\\")) {
-		throw new Error(`invalid plugin storage key "${key}"`);
-	}
-	if (key === "." || key === ".." || key.includes("..")) {
-		throw new Error(`invalid plugin storage key "${key}"`);
-	}
-	if (isAbsolute(key) || normalize(key) !== key) {
+	if (
+		key.includes("\0") ||
+		key.includes("/") ||
+		key.includes("\\") ||
+		key === "." ||
+		key.includes("..") ||
+		isAbsolute(key) ||
+		normalize(key) !== key
+	) {
 		throw new Error(`invalid plugin storage key "${key}"`);
 	}
 	return key;
