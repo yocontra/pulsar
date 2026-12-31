@@ -1,5 +1,5 @@
 import type { AgentRow, AttachmentSaved } from "../api/types.ts";
-import { signal } from "../base/signals.ts";
+import { batch, signal } from "../base/signals.ts";
 import { attachedLine } from "./attachments.ts";
 import { can } from "./store.ts";
 
@@ -66,7 +66,7 @@ export class ComposerDraft {
 	private content = "";
 	private detached = false;
 	private kept = true;
-	private readonly storageKey: string;
+	private storageKey: string;
 
 	static open(storageKey: string, legacyKey: string | null) {
 		return (
@@ -246,9 +246,24 @@ export class ComposerDraft {
 			f.abort?.abort();
 			if (f.preview && !f.saved) URL.revokeObjectURL(f.preview);
 		}
-		this.mentions.value = [];
-		this.asText.value = false;
-		this.saveFiles([]);
+		// A watcher that ran before the files are gone would end the detached state.
+		batch(() => {
+			this.mentions.value = [];
+			this.asText.value = false;
+			this.saveFiles([]);
+		});
+	}
+
+	moveTo(key: string) {
+		if (!this.text.trim() && !this.files.peek().length) return;
+		if (uploadingDrafts.get(this.storageKey) === this)
+			uploadingDrafts.delete(this.storageKey);
+		try {
+			write(this.storageKey, null);
+		} catch {}
+		this.storageKey = key;
+		this.kept = false;
+		this.saveFiles(this.files.peek());
 	}
 
 	blocked(): string | null {
@@ -287,6 +302,12 @@ export const openComposers = new Map<
 
 export function directDraftKey(ids: string[] | undefined, viaParent = false) {
 	return JSON.stringify([ids, viaParent]);
+}
+
+/** Keeps the message when its recipients change. A draft at `to` wins. */
+export function moveDraft(from: string, to: string) {
+	if (read(to) || uploadingDrafts.has(to)) return;
+	(openComposers.get(from)?.draft ?? ComposerDraft.open(from, null)).moveTo(to);
 }
 
 export function setInputValue(

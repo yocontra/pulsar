@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import type { AttachmentSaved } from "../src/api/types.ts";
-import { ComposerDraft } from "../src/lib/composer-draft.ts";
+import { ComposerDraft, moveDraft } from "../src/lib/composer-draft.ts";
 
 const g = globalThis as { sessionStorage?: unknown };
 const before = g.sessionStorage;
@@ -90,4 +90,56 @@ test("a cancelled send joins a draft typed in a page opened since", () => {
 	expect(old.restoreDetached(sent)).toBe(true);
 	expect(open("reopened").text).toBe("first\n\nnewer");
 	expect(old.restoreDetached(sent)).toBe(false);
+});
+
+test("a send with a file stays stored until it is accepted", () => {
+	const draft = open("file");
+	const off = draft.watch(() => draft.checkpoint());
+	attach(draft, "one.txt");
+	type(draft, "with a file");
+	const sent = send(draft);
+	expect(JSON.parse(sessionStorage.getItem("pulsar:draft:file")!).text).toBe(
+		"with a file",
+	);
+	expect(draft.restoreDetached(sent)).toBe(true);
+	expect(draft.text).toBe("with a file");
+	expect(draft.ready().map((f) => f.name)).toEqual(["one.txt"]);
+	off();
+});
+
+test("a draft moves to a new set of recipients, with its files", () => {
+	const draft = open("a,b");
+	type(draft, "hello");
+	attach(draft, "one.txt");
+	draft.add({
+		key: "up",
+		file: new File(["x"], "up.txt"),
+		name: "up.txt",
+		size: 1,
+		image: false,
+		preview: null,
+		state: "uploading",
+		progress: 0,
+		error: null,
+		saved: null,
+	});
+	moveDraft("a,b", "a");
+	const moved = open("a");
+	expect(moved).toBe(draft);
+	expect(moved.text).toBe("hello");
+	moved.update("up", {
+		state: "done",
+		saved: file("up.txt") as AttachmentSaved,
+	});
+	expect(
+		open("a")
+			.ready()
+			.map((f) => f.name),
+	).toEqual(["one.txt", "up.txt"]);
+	expect(open("a,b").text).toBe("");
+
+	type(open("c"), "mine");
+	moveDraft("a", "c");
+	expect(open("c").text).toBe("mine");
+	expect(open("a").text).toBe("hello");
 });
