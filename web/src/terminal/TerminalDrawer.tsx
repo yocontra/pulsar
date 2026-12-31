@@ -43,7 +43,7 @@ import {
 import { findAgent } from "../lib/store.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { ansiClass } from "../render/ansi.ts";
-import { pasteBytes } from "./input.ts";
+import { inputChunks, pasteBytes } from "./input.ts";
 import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 
 const RECONNECT =
@@ -306,7 +306,10 @@ function TerminalDrawerImpl({
 		pendingInputRef.current = "";
 		writes.current = writes.current
 			.then(async () => {
-				if (termIdRef.current === id) await api.terminalInput(id, data);
+				for (const part of inputChunks(data)) {
+					if (termIdRef.current !== id) return;
+					await api.terminalInput(id, part);
+				}
 			})
 			.catch(() => {
 				if (termIdRef.current === id) {

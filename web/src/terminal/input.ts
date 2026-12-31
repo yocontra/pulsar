@@ -7,3 +7,27 @@ export function pasteBytes(text: string, bracketed: boolean): string {
 	const safe = text.replaceAll("\x1b", "").replaceAll("\x9b", "");
 	return `\x1b[200~${safe}\x1b[201~`;
 }
+
+/** The daemon refuses one input that is longer (TerminalInputBody). */
+const MAX_INPUT_BYTES = 16_384;
+
+/** Splits input between characters into parts that the daemon accepts. */
+export function inputChunks(data: string): string[] {
+	const parts: string[] = [];
+	let start = 0;
+	let bytes = 0;
+	let at = 0;
+	for (const ch of data) {
+		const cp = ch.codePointAt(0)!;
+		const size = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+		if (bytes + size > MAX_INPUT_BYTES) {
+			parts.push(data.slice(start, at));
+			start = at;
+			bytes = 0;
+		}
+		bytes += size;
+		at += ch.length;
+	}
+	parts.push(data.slice(start));
+	return parts;
+}

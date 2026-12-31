@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { pasteBytes } from "../src/terminal/input.ts";
+import { inputChunks, pasteBytes } from "../src/terminal/input.ts";
 
 test("a bracketed paste cannot end itself", () => {
 	expect(pasteBytes("a\x1b[201~\nrm x\n", true)).toBe(
@@ -9,4 +9,22 @@ test("a bracketed paste cannot end itself", () => {
 	expect(nested.indexOf("\x1b[201~")).toBe(nested.length - 6);
 	expect(nested).not.toContain("\x9b");
 	expect(pasteBytes("a\nb", false)).toBe("a\nb");
+});
+
+test("long input goes in parts that the daemon accepts", () => {
+	const bytes = (s: string) => new TextEncoder().encode(s).length;
+	for (const text of [
+		"a".repeat(40_000),
+		`a${"é".repeat(20_000)}`,
+		`ab${"👍".repeat(10_000)}你`,
+	]) {
+		const parts = inputChunks(text);
+		expect(parts.join("")).toBe(text);
+		for (const p of parts) {
+			expect(bytes(p)).toBeLessThanOrEqual(16_384);
+			expect(p.isWellFormed()).toBe(true);
+		}
+		expect(parts.length).toBe(Math.ceil(bytes(text) / 16_384));
+	}
+	expect(inputChunks("ls\r")).toEqual(["ls\r"]);
 });
