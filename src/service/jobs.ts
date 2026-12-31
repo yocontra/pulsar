@@ -138,16 +138,7 @@ export class Jobs {
 	}
 
 	stats() {
-		return [...this.states.values()].map(
-			({ name, running, runs, lastMs, maxMs, nextMs }) => ({
-				name,
-				running,
-				runs,
-				lastMs,
-				maxMs,
-				nextMs,
-			}),
-		);
+		return [...this.states.values()].map((s) => ({ ...s }));
 	}
 
 	stop() {
