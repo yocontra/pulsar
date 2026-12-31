@@ -9,6 +9,7 @@ import { useEffect, useId, useState } from "react";
 import { api, SendCancelled } from "../../api/client.ts";
 import type { ReceiptState } from "../../api/types.ts";
 import { observer } from "../../base/signals.ts";
+import { readJsonStorage, sessionStore } from "../../base/storage.ts";
 import {
 	useAgent,
 	useAgents,
@@ -62,13 +63,8 @@ type Result = {
 };
 const attemptLimit = 9 * 60_000;
 
-function readAttempt(key: string): Attempt | null {
-	try {
-		return JSON.parse(sessionStorage.getItem(key) ?? "null") as Attempt | null;
-	} catch {
-		return null;
-	}
-}
+const readAttempt = (key: string) =>
+	readJsonStorage<Attempt | null>(key, null, sessionStore());
 
 function HandoffReview({
 	source,

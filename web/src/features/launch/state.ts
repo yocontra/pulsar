@@ -9,6 +9,11 @@ import type {
 	LaunchState,
 } from "../../api/types.ts";
 import { signal } from "../../base/signals.ts";
+import {
+	removeStorage,
+	sessionStore,
+	writeJsonStorage,
+} from "../../base/storage.ts";
 import { live } from "../../data/runtime.ts";
 import { harnessName } from "../../ds/ui/agent-avatar.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
@@ -154,10 +159,8 @@ export function useLaunchAttempt(key: string) {
 	function remember(value: LaunchAttempt | null) {
 		setAttempt(value);
 		setMissing(false);
-		try {
-			if (value) sessionStorage.setItem(attemptKey(key), JSON.stringify(value));
-			else sessionStorage.removeItem(attemptKey(key));
-		} catch {}
+		if (value) writeJsonStorage(attemptKey(key), value, sessionStore());
+		else removeStorage(attemptKey(key), sessionStore());
 	}
 
 	async function check(value = attempt) {

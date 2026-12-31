@@ -1,21 +1,18 @@
 import { signal } from "../base/signals.ts";
+import {
+	readJsonStorage,
+	sessionStore,
+	writeJsonStorage,
+} from "../base/storage.ts";
 
 const KEY = "pulsar.sentHere";
 const sentVersion = signal(0);
 
-function read(): string[] {
-	try {
-		return JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as string[];
-	} catch {
-		return [];
-	}
-}
+const read = () => readJsonStorage<string[]>(KEY, [], sessionStore());
 
 export function noteSent(id: string) {
-	try {
-		const ids = [...read().filter((x) => x !== id), id].slice(-50);
-		sessionStorage.setItem(KEY, JSON.stringify(ids));
-	} catch {}
+	const ids = [...read().filter((x) => x !== id), id].slice(-50);
+	writeJsonStorage(KEY, ids, sessionStore());
 	sentVersion.value++;
 }
 
