@@ -18,7 +18,12 @@ const LETTERS: Record<string, string> = {
 };
 const letter = (c: string) => `[${LETTERS[c] ?? c}]\\p{M}*`;
 const word = (w: string) => [...w].map(letter).join("");
-const GAP = "(?:[\\s_\\-.]\\p{M}*)*";
+// Spaces, dashes and connectors, and the characters that show as a blank:
+// U+2800 and the Hangul fillers. Not all punctuation: ["human","operator"] is
+// ordinary text.
+const SEP =
+	"[\\s\\p{Cc}\\p{Pd}\\p{Pc}.\\u2212\\u00b7\\u2022\\u2027\\u2043\\u2800\\u115f\\u1160\\u3164\\uffa0]";
+const GAP = `(?:${SEP}\\p{M}*)*`;
 const TAG = new RegExp(
 	`\\[\\p{M}*${GAP}${word("human")}${GAP}${word("operator")}`,
 	"giu",
