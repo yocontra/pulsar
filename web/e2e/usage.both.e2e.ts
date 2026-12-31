@@ -198,3 +198,82 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 	await page.locator(".d-session-head .usage-agent button").click();
 	await expect(page.getByLabel("Session tokens")).toContainText("Cache writes");
 });
+
+test("a harness with no usage in the new period stays visible in the filter", async ({
+	page,
+}) => {
+	test.skip(isPhone(), "the phone row shows the filter itself");
+	let empty = false;
+	await page.route("**/api/v1/usage?*", async (r) => {
+		const res = await r.fetch();
+		const report: UsageReport = await res.json();
+		if (empty) {
+			report.rows = report.rows.filter((row) => row.harness !== "codex");
+			report.limits = report.limits?.filter((l) => l.harness !== "codex");
+		}
+		await r.fulfill({ response: res, json: report });
+	});
+	await ready(page);
+	await page.evaluate(() => (location.hash = "#/usage"));
+	const u = page.getByRole("main", { name: "Usage" });
+	const harness = u.getByRole("combobox", { name: "Harness" });
+	await harness.selectOption("codex");
+	empty = true;
+	await u
+		.locator(".usage-seg-period")
+		.getByRole("radio", { name: "90d" })
+		.click();
+	await expect(u.locator('[data-state="empty"]')).toBeVisible();
+	await expect(harness).toHaveValue("codex");
+	await harness.selectOption("");
+	await expect(u.locator(".usage-breakdown .usage-row").first()).toBeVisible();
+});
+
+test("a price typed for one model does not move to another model", async ({
+	page,
+}) => {
+	test.skip(isPhone(), "one form on both shells");
+	await page.route("**/api/v1/usage?*", async (r) => {
+		const res = await r.fetch();
+		const report: UsageReport = await res.json();
+		const row = report.rows[0]!;
+		report.rows.push(
+			{ ...row, model: "alpha-1", cost: null },
+			{ ...row, model: "beta-1", cost: null },
+		);
+		await r.fulfill({ response: res, json: report });
+	});
+	await ready(page);
+	await page.evaluate(() => (location.hash = "#/usage"));
+	await page.getByRole("button", { name: "Model prices", exact: true }).click();
+	const sheet = page.getByRole("dialog", { name: "Model prices" });
+	await sheet.getByRole("button", { name: "alpha-1" }).click();
+	const input = sheet.getByLabel("Input", { exact: true });
+	await input.fill("7");
+	await sheet.getByRole("button", { name: "beta-1" }).click();
+	await expect(sheet.getByRole("form", { name: /beta-1/ })).toBeVisible();
+	await expect(input).toHaveValue("");
+});
+
+test("the inspector shows the context the harness reports", async ({
+	page,
+	request,
+}) => {
+	test.skip(isPhone(), "one inspector on both shells");
+	const id = await agentId(request, "name=codex@apparish");
+	await page.route(/\/api\/v1\/agents\/[^/]+\/usage$/, async (r) => {
+		const res = await r.fetch();
+		await r.fulfill({
+			response: res,
+			json: {
+				...(await res.json()),
+				context: { used: 50_000, window: 400_000 },
+			},
+		});
+	});
+	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	await page.getByRole("button", { name: "Inspector", exact: true }).click();
+	await expect(
+		page.getByRole("region", { name: "Context meter" }),
+	).toContainText(/Context\s*50\.0k \/ 400\.0k \(13%\)/);
+});
