@@ -37,6 +37,8 @@ const stripLane = (s: string) => stripPrefix(s, "lane:");
 const stripRoom = (s: string) => stripPrefix(s, "room:");
 const stripSchedule = (s: string) => stripPrefix(s, "schedule:");
 const str = (v: unknown) => String(v ?? "");
+const optInt = (v: unknown) =>
+	typeof v === "number" ? Math.trunc(v) : undefined;
 const reqAgentId = (c: Caller) =>
 	c.principal.kind === "agent" ? c.principal.agentId : null;
 const optRoomKind = (v: unknown): RoomKind | undefined =>
@@ -126,7 +128,7 @@ function optProvenance(v: unknown): MessageProvenance | undefined {
 
 function optClaimAuth(p: Record<string, unknown>) {
 	return defined({
-		epoch: typeof p.epoch === "number" ? Math.trunc(p.epoch) : undefined,
+		epoch: optInt(p.epoch),
 		token: optStr(p.token),
 	});
 }
@@ -200,8 +202,7 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	"rooms.get": (s, c, p) =>
 		s.rooms.get(String(p.slug ?? ""), {
 			...defined({
-				sinceSeq:
-					typeof p.sinceSeq === "number" ? Math.trunc(p.sinceSeq) : undefined,
+				sinceSeq: optInt(p.sinceSeq),
 			}),
 			limit: clampInt(p.limit, 100, 1, 200),
 			markRead: p.markRead !== false,
@@ -229,8 +230,7 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 				priority: optPriority(p.priority),
 				pinned: optBool(p.pinned),
 				replyTo: optNullableStr(p.replyTo),
-				afterSeq:
-					typeof p.afterSeq === "number" ? Math.trunc(p.afterSeq) : undefined,
+				afterSeq: optInt(p.afterSeq),
 				idempotencyKey: optNullableStr(p.idempotencyKey),
 				provenance: optProvenance(p.provenance),
 				labels: optStrMap(p.labels),
@@ -298,11 +298,7 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	},
 	"scripts.exec": (s, c, p) => {
 		requireHuman(c, "Agents cannot run arbitrary scripts directly over RPC.");
-		const target = parseAgentAddr(str(p.agent), "scripts.exec");
-		const found = s.registry.resolveAgentAddress(
-			target,
-			s.registry.operator(),
-		)[0];
+		const found = resolveAgentAddr(s.registry, c, str(p.agent), "scripts.exec");
 		if (!found?.cwd) fail("not_found", "Agent workspace folder is unknown.");
 		return s.execRepoScript(found.cwd, str(p.scriptId));
 	},
@@ -434,12 +430,11 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 			{
 				claimNext: p.claimNext === true,
 				ownerName: callerIdent(c, s.registry).name,
+				...optClaimAuth(p),
 				...defined({
 					leaseSec: optNum(p.leaseSec),
 					commitSha: optStr(p.commitSha),
 					branch: optStr(p.branch),
-					epoch: typeof p.epoch === "number" ? Math.trunc(p.epoch) : undefined,
-					token: optStr(p.token),
 					label: optStrMap(p.label),
 					from: optStrs(p.from),
 				}),
@@ -459,11 +454,8 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 	"lanes.block": (s, c, p) => ({
 		task: s.lanes.block(str(p.taskId), reqAgentId(c), {
 			reason: optStr(p.reason) ?? "blocked",
-			...defined({
-				kind: optStr(p.kind) as LaneBlockedKind | undefined,
-				epoch: typeof p.epoch === "number" ? Math.trunc(p.epoch) : undefined,
-				token: optStr(p.token),
-			}),
+			...defined({ kind: optStr(p.kind) as LaneBlockedKind | undefined }),
+			...optClaimAuth(p),
 		}),
 	}),
 	"lanes.unblock": (s, _c, p) => ({
