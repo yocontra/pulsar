@@ -286,7 +286,7 @@ function ComposerImpl({
 			const open = openComposers.get(key);
 			const current = open?.draft ?? draft;
 			const field = open?.field();
-			if (current.restoreDetached(revision) && field && !field.value) {
+			if (current.restoreDetached(revision) && field) {
 				field.value = current.text;
 				field.dispatchEvent(new Event("input", { bubbles: true }));
 			}
