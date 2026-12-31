@@ -984,6 +984,8 @@ export function openEvents(
 			clearTimeout(watchdog);
 			watchdog = setTimeout(() => {
 				if (!live()) return;
+				// The aborted read must not schedule a second retry.
+				gen++;
 				myCtrl.abort();
 				later();
 			}, stallMs);
