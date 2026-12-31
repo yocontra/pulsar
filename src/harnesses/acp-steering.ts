@@ -276,14 +276,7 @@ export async function steerDirac(
 ) {
 	await runSteerAttempt(host, index, {
 		stoppingFailReason: "Session closed before whisper submission",
-		run: async ({
-			prompt,
-			messageId,
-			connection,
-			sessionId,
-			requeue,
-			giveBack,
-		}) => {
+		run: async ({ prompt, messageId, connection, sessionId, giveBack }) => {
 			const journal = await diracTaskJournal(sessionId, host.options.cwd, {
 				...process.env,
 				...host.options.env,
@@ -297,7 +290,7 @@ export async function steerDirac(
 				);
 				if (!res.ok) return "withdrawn";
 			} catch {
-				return requeue() ? "requeued" : "failed";
+				return giveBack();
 			}
 			if (!turnActive(host, turn)) return giveBack();
 			host.diracInput = { turn, prompt, sent: new Map(), journal, checks: 0 };
