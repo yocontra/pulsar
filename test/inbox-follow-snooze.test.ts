@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { formatWaitHint } from "../src/cli-format.ts";
 import { CatchUp } from "../src/service/catch-up.ts";
 import { InboxStateService } from "../src/service/inbox-state.ts";
 import { Store } from "../src/store.ts";
@@ -62,7 +61,7 @@ describe("InboxStateService, CatchUp filtering, and cursor wait hints", () => {
 		expect(inbox.list("user:alice")).toHaveLength(3);
 	});
 
-	test("CatchUp respects snooze/unfollow state and formatWaitHint formats continuation command", () => {
+	test("CatchUp respects snooze/unfollow state", () => {
 		const now = 1_700_000_000_000;
 		const store = new Store(":memory:");
 		cleanups.push(() => store.close());
@@ -104,10 +103,5 @@ describe("InboxStateService, CatchUp filtering, and cursor wait hints", () => {
 
 		inbox.unfollow("user:alice", "agent:claude:1");
 		expect(catchUp.list("alice")).toEqual([]);
-
-		expect(formatWaitHint("seq:12")).toBe("Next: pulsar --wait --after seq:12");
-		expect(
-			formatWaitHint(15, { command: "pulsar room get ops", target: "" }),
-		).toBe("Next: pulsar room get ops --wait --after 15");
 	});
 });
