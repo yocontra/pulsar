@@ -117,16 +117,10 @@ export async function runPluginCli(rest: string[]): Promise<void> {
 			const r = await localOrRemoteAppUrl();
 			if ("reason" in r) fail(r.reason);
 			const url = `${r.url.replace(/\/+$/, "")}/p/${encodeURIComponent(id)}/`;
-			const { runCommand } = await import("../setup/service.ts");
-			const opener =
-				process.platform === "darwin"
-					? "open"
-					: process.platform === "win32"
-						? "explorer"
-						: "xdg-open";
-			const opened = await runCommand(opener, [url]);
+			const { openUrl } = await import("../setup/service.ts");
+			const opened = await openUrl(url);
 			console.log(
-				opened.ok
+				opened
 					? `${style.ok("Opened")} ${style.url(url)}`
 					: `Open ${style.url(url)}`,
 			);

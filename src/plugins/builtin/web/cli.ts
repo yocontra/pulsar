@@ -20,16 +20,10 @@ export const webCommands: readonly PluginCommand[] = [
 		async run() {
 			const r = await localOrRemoteAppUrl();
 			if ("reason" in r) fail(r.reason);
-			const { runCommand } = await import("../../../setup/service.ts");
-			const opener =
-				process.platform === "darwin"
-					? "open"
-					: process.platform === "win32"
-						? "explorer"
-						: "xdg-open";
-			const opened = await runCommand(opener, [r.url]);
+			const { openUrl } = await import("../../../setup/service.ts");
+			const opened = await openUrl(r.url);
 			console.log(
-				opened.ok
+				opened
 					? `${style.ok("Opened")} ${style.url(r.url)}`
 					: `Open ${style.url(r.url)}`,
 			);

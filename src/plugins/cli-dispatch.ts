@@ -7,18 +7,6 @@ import { validateLoadedPlugin } from "./loader.ts";
 import { readManifestCacheSync } from "./manager.ts";
 import { ensurePulsarPluginResolver } from "./module-hook.ts";
 
-async function openUrl(url: string): Promise<boolean> {
-	const { runCommand } = await import("../setup/service.ts");
-	const opener =
-		process.platform === "darwin"
-			? "open"
-			: process.platform === "win32"
-				? "explorer"
-				: "xdg-open";
-	const res = await runCommand(opener, [url]);
-	return res.ok;
-}
-
 function makeCliContext(
 	pluginId: string,
 	config: Record<string, unknown>,
@@ -33,7 +21,7 @@ function makeCliContext(
 			const base = r.url.replace(/\/+$/, "");
 			return `${base}/p/${encodeURIComponent(targetId)}/`;
 		},
-		openUrl,
+		openUrl: async (url) => (await import("../setup/service.ts")).openUrl(url),
 	};
 }
 

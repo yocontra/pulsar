@@ -79,6 +79,17 @@ export interface ServiceEnv {
 	wait?: (ms: number) => Promise<void>;
 }
 
+/** Open a URL in the default browser; false when the opener fails. */
+export async function openUrl(url: string): Promise<boolean> {
+	const opener =
+		process.platform === "darwin"
+			? "open"
+			: process.platform === "win32"
+				? "explorer"
+				: "xdg-open";
+	return (await runCommand(opener, [url])).ok;
+}
+
 export function serviceEnv(run: CommandRunner = runCommand): ServiceEnv {
 	return {
 		platform: process.platform,

@@ -73,6 +73,7 @@ export async function offerProveHuman(opts: {
 				return false;
 			}
 			const before = snapshotPasskeys(existing);
+			const { openUrl } = await import("./service.ts");
 			const opened = await openUrl(url);
 			const { terminalQr } = await import("./mesh.ts");
 			console.log(
@@ -147,15 +148,4 @@ export async function waitForPasskey(
 		rl.removeListener("close", stop);
 		rl.close();
 	}
-}
-
-const OPENERS: Partial<Record<NodeJS.Platform, string>> = {
-	darwin: "open",
-	win32: "explorer",
-};
-
-async function openUrl(url: string): Promise<boolean> {
-	const { runCommand } = await import("./service.ts");
-	const opener = OPENERS[process.platform] ?? "xdg-open";
-	return (await runCommand(opener, [url])).ok;
 }
