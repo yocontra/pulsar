@@ -102,30 +102,58 @@ export async function loadPreference<T>(
 	return readLocalPreference(key, fallback);
 }
 
+// Keys changed here that the server has not accepted yet. A read must not put
+// the old value back, so it sends these again.
+const UNSENT_KEY = "pulsar.prefs.unsent";
+const readUnsent = () => readJsonStorage<string[]>(UNSENT_KEY, []);
+const edits = new Map<string, number>();
+let edit = 0;
+
+function setUnsent(key: string, unsent: boolean) {
+	const others = readUnsent().filter((k) => k !== key);
+	writeJsonStorage(UNSENT_KEY, unsent ? [...others, key] : others);
+}
+
+async function send(
+	key: string,
+	init: RequestInit,
+	opts?: { fetcher?: typeof fetch },
+): Promise<boolean> {
+	const mine = ++edit;
+	edits.set(key, mine);
+	setUnsent(key, true);
+	const fetcher = opts?.fetcher ?? defaultFetcher();
+	if (!fetcher) return false;
+	try {
+		const { ok } = await fetcher(
+			`/api/v1/preferences/${encodeURIComponent(key)}`,
+			init,
+		);
+		if (ok && edits.get(key) === mine) setUnsent(key, false);
+		return ok;
+	} catch {
+		return false;
+	}
+}
+
 export async function savePreference<T>(
 	key: string,
 	value: T,
 	opts?: { fetcher?: typeof fetch },
 ): Promise<boolean> {
 	writeLocalPreference(key, value);
-	const fetcher = opts?.fetcher ?? defaultFetcher();
-	if (!fetcher) return false;
-	try {
-		const res = await fetcher(
-			`/api/v1/preferences/${encodeURIComponent(key)}`,
-			{
-				method: "PUT",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Pulsar": "1",
-				},
-				body: JSON.stringify({ value }),
+	return send(
+		key,
+		{
+			method: "PUT",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Pulsar": "1",
 			},
-		);
-		return res.ok;
-	} catch {
-		return false;
-	}
+			body: JSON.stringify({ value }),
+		},
+		opts,
+	);
 }
 
 export async function deletePreference(
@@ -133,20 +161,7 @@ export async function deletePreference(
 	opts?: { fetcher?: typeof fetch },
 ): Promise<boolean> {
 	removeLocalPreference(key);
-	const fetcher = opts?.fetcher ?? defaultFetcher();
-	if (!fetcher) return false;
-	try {
-		const res = await fetcher(
-			`/api/v1/preferences/${encodeURIComponent(key)}`,
-			{
-				method: "DELETE",
-				headers: { "X-Pulsar": "1" },
-			},
-		);
-		return res.ok;
-	} catch {
-		return false;
-	}
+	return send(key, { method: "DELETE", headers: { "X-Pulsar": "1" } }, opts);
 }
 
 export async function loadAllPreferences(opts?: {
@@ -154,6 +169,7 @@ export async function loadAllPreferences(opts?: {
 }): Promise<Record<string, unknown>> {
 	const fetcher = opts?.fetcher ?? defaultFetcher();
 	if (!fetcher) return {};
+	const asked = edit;
 	try {
 		const res = await fetcher("/api/v1/preferences", {
 			headers: { "X-Pulsar": "1" },
@@ -164,8 +180,18 @@ export async function loadAllPreferences(opts?: {
 		};
 		const prefs =
 			body?.preferences && typeof body.preferences === "object"
-				? body.preferences
+				? { ...body.preferences }
 				: {};
+		const unsent = readUnsent();
+		const newer = [...edits].flatMap(([k, n]) => (n > asked ? [k] : []));
+		for (const key of new Set([...unsent, ...newer])) {
+			const local = readLocalPreference<unknown>(key, undefined);
+			if (local === undefined) delete prefs[key];
+			else prefs[key] = local;
+			if (!unsent.includes(key)) continue;
+			if (local === undefined) void deletePreference(key, opts);
+			else void savePreference(key, local, opts);
+		}
 		for (const [k, v] of Object.entries(prefs)) {
 			writeLocalPreference(k, v);
 		}
@@ -216,5 +242,6 @@ export function resetPreferencesForTest(): void {
 	removeStorage(DETAIL_LEVEL_STORAGE_KEY);
 	removeLocalPreference(TRANSCRIPT_DETAIL_LEVEL_KEY);
 	removeLocalPreference(KEYBINDINGS_OVERRIDES_KEY);
+	removeStorage(UNSENT_KEY);
 	detailLevel.value = 2;
 }
