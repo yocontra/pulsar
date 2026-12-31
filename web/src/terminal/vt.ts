@@ -105,13 +105,14 @@ export function cssColor(c: number | undefined): string | undefined {
 		: undefined;
 }
 
-const blankCell = (): Cell => ({ ch: " " });
+const blankCell = (bg?: number): Cell =>
+	bg === undefined ? { ch: " " } : { ch: " ", bg };
 
-const makeRow = (cols: number): Cell[] =>
-	Array.from({ length: cols }, blankCell);
+const makeRow = (cols: number, bg?: number): Cell[] =>
+	Array.from({ length: cols }, () => blankCell(bg));
 
-const makeGrid = (cols: number, rows: number): Cell[][] =>
-	Array.from({ length: rows }, () => makeRow(cols));
+const makeGrid = (cols: number, rows: number, bg?: number): Cell[][] =>
+	Array.from({ length: rows }, () => makeRow(cols, bg));
 
 function createBuffer(cols: number, rows: number): ScreenBuffer {
 	return {
@@ -434,7 +435,7 @@ export class VtScreen {
 					b.dropped++;
 				}
 			}
-			b.grid.splice(bottom, 0, makeRow(this._cols));
+			b.grid.splice(bottom, 0, makeRow(this._cols, this.attr.bg));
 		}
 	}
 
@@ -447,7 +448,7 @@ export class VtScreen {
 		const n = Math.max(1, Math.min(count, bottom - top + 1));
 		for (let s = 0; s < n; s++) {
 			b.grid.splice(bottom, 1);
-			b.grid.splice(top, 0, makeRow(this._cols));
+			b.grid.splice(top, 0, makeRow(this._cols, this.attr.bg));
 		}
 	}
 
@@ -563,6 +564,8 @@ export class VtScreen {
 
 	private handleCsi(raw: string, final: string): void {
 		const b = this.active;
+		// An erased cell gets the current background, as terminfo "bce" says.
+		const bg = this.attr.bg;
 		const glyph = this.lastGlyph;
 		this.lastGlyph = "";
 		let prefix = "";
@@ -673,16 +676,16 @@ export class VtScreen {
 				const mode = numParams[0] ?? 0;
 				if (mode === 0) {
 					const cur = b.grid[b.row]!;
-					for (let c = b.col; c < this._cols; c++) cur[c] = blankCell();
+					for (let c = b.col; c < this._cols; c++) cur[c] = blankCell(bg);
 					for (let r = b.row + 1; r < this._rows; r++)
-						b.grid[r] = makeRow(this._cols);
+						b.grid[r] = makeRow(this._cols, bg);
 				} else if (mode === 1) {
-					for (let r = 0; r < b.row; r++) b.grid[r] = makeRow(this._cols);
+					for (let r = 0; r < b.row; r++) b.grid[r] = makeRow(this._cols, bg);
 					const cur = b.grid[b.row]!;
 					for (let c = 0; c <= b.col && c < this._cols; c++)
-						cur[c] = blankCell();
+						cur[c] = blankCell(bg);
 				} else if (mode === 2 || mode === 3) {
-					b.grid = makeGrid(this._cols, this._rows);
+					b.grid = makeGrid(this._cols, this._rows, bg);
 					if (mode === 3) b.scrollback = [];
 				}
 				break;
@@ -692,32 +695,32 @@ export class VtScreen {
 				const mode = numParams[0] ?? 0;
 				const cur = b.grid[b.row]!;
 				if (mode === 0) {
-					for (let c = b.col; c < this._cols; c++) cur[c] = blankCell();
+					for (let c = b.col; c < this._cols; c++) cur[c] = blankCell(bg);
 				} else if (mode === 1) {
 					for (let c = 0; c <= b.col && c < this._cols; c++)
-						cur[c] = blankCell();
+						cur[c] = blankCell(bg);
 				} else if (mode === 2) {
-					b.grid[b.row] = makeRow(this._cols);
+					b.grid[b.row] = makeRow(this._cols, bg);
 				}
 				break;
 			}
 			case "X": {
 				const count = Math.min(p1(), this._cols - b.col);
 				const cur = b.grid[b.row]!;
-				for (let c = 0; c < count; c++) cur[b.col + c] = blankCell();
+				for (let c = 0; c < count; c++) cur[b.col + c] = blankCell(bg);
 				break;
 			}
 			case "P": {
 				const count = Math.min(p1(), this._cols - b.col);
 				const cur = b.grid[b.row]!;
 				cur.splice(b.col, count);
-				while (cur.length < this._cols) cur.push(blankCell());
+				while (cur.length < this._cols) cur.push(blankCell(bg));
 				break;
 			}
 			case "@": {
 				const count = Math.min(p1(), this._cols - b.col);
 				const cur = b.grid[b.row]!;
-				const blanks = Array.from({ length: count }, blankCell);
+				const blanks = makeRow(count, bg);
 				cur.splice(b.col, 0, ...blanks);
 				cur.length = this._cols;
 				break;
@@ -959,7 +962,7 @@ export class VtScreen {
 				const len = trimmedRowLength(sb);
 				let s = "";
 				for (let c = 0; c < len; c++) s += sb[c]!.ch;
-				lines.push(s);
+				lines.push(s.replace(/ +$/, ""));
 			}
 		}
 		for (let r = 0; r < limit; r++) {
@@ -967,7 +970,7 @@ export class VtScreen {
 			const len = trimmedRowLength(row);
 			let s = "";
 			for (let c = 0; c < len; c++) s += row[c]!.ch;
-			lines.push(s);
+			lines.push(s.replace(/ +$/, ""));
 		}
 		return lines.join("\n").trimEnd();
 	}

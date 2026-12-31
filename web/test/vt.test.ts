@@ -237,3 +237,33 @@ describe("long control strings that arrive in parts", () => {
 			expect(vt.plainText()).toBe("before after");
 		});
 });
+
+test("erased cells keep the background color", () => {
+	const bar = (seq: string) => {
+		const vt = new VtScreen(20, 5);
+		vt.write(`\x1b[1;44mhi${seq}`);
+		return { vt, lines: vt.renderLines(false).map((l) => l.spans) };
+	};
+	const width = (spans: { text: string; bg?: number }[]) =>
+		spans.filter((s) => s.bg === 4).reduce((n, s) => n + s.text.length, 0);
+	for (const seq of [
+		"\x1b[K",
+		"\x1b[2K",
+		"\x1b[J",
+		"\x1b[18X",
+		"\x1b[1G\x1b[18@",
+	])
+		expect(width(bar(seq).lines[0]!), seq).toBe(20);
+	expect(width(bar("\x1b[2D\x1b[P").lines[0]!)).toBe(2);
+	expect(bar("\x1b[2J").lines.map(width)).toEqual([20, 20, 20, 20, 20]);
+	expect(width(bar("\x1b[5;1H\n").lines.at(-1)!)).toBe(20);
+	expect(width(bar("\x1b[H\x1b[L").lines[0]!)).toBe(20);
+	// The color is not text: a copy has no spaces for it.
+	expect(bar("\x1b[K").vt.plainText()).toBe("hi");
+	// Bold is not kept, and a reset gives the normal background again.
+	expect(bar("\x1b[K").lines[0]!.at(-1)).toEqual({
+		text: " ".repeat(18),
+		bg: 4,
+	});
+	expect(width(bar("\x1b[0m\x1b[K").lines[0]!)).toBe(2);
+});
