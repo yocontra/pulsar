@@ -10,6 +10,7 @@ bun install --frozen-lockfile
 bun run build    # build the CLI, extensions, and web app
 bun run check    # typecheck (tsrs), lint (Biome), and run the tests
 bun run lint:type-aware   # type-aware oxlint, report-only for now
+bun run verify   # prove the LemmaScript contracts
 ```
 
 The hk hooks only check. Before a commit they run typos and Biome on the staged files; before a push they run the typecheck and lint.
@@ -77,5 +78,6 @@ After a build, run `bun run mem` to see process and heap sizes. Run `bun run tes
 - Apply bug fixes and improvements across all harnesses. Put shared behavior in the service or UI, and keep native protocol differences in the adapters. Test each affected route, including what the operator sees when a harness lacks a capability.
 
 - Tests for every behavior change (`test/`). Delivery and setup changes need an end-to-end check against the real harness. Say in the PR which version you tested.
+- Prove pure decision logic with `//@` contracts ([LemmaScript](https://lemmascript.org)) and list the file in `LemmaScript-files.txt`. After a change to a proved file, run `bunx lsc regen <file>`, then `bun run verify`. Never use `//@ assume`.
 - Never touch a user's real agent configs in tests. `test/setup.test.ts` shows how to use a fake `HOME`.
 - Do not make Pulsar claim things on a harness's behalf, such as a permission mode, that it cannot verify.
