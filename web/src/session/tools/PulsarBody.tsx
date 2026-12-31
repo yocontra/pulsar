@@ -421,24 +421,20 @@ export default function PulsarBody(p: BodyProps) {
 	const [open, setOpen] = useState(false);
 	if (!tool) return null;
 	const failed = p.isError && p.done;
+	const View = VIEWS[tool];
 	return (
 		<div className="ds-pulsar">
 			{p.detail?.denied || p.detail?.interrupted ? (
 				<StateNote {...p} />
 			) : (
-				(() => {
-					const View = VIEWS[tool];
-					return (
-						<>
-							{View && <View {...p} tool={tool} />}
-							{failed && p.output.trim() && (
-								<p className="ds-pulsar-error" role="alert">
-									{errorMessage(p.output)}
-								</p>
-							)}
-						</>
-					);
-				})()
+				<>
+					{View && <View {...p} tool={tool} />}
+					{failed && p.output.trim() && (
+						<p className="ds-pulsar-error" role="alert">
+							{errorMessage(p.output)}
+						</p>
+					)}
+				</>
 			)}
 			<button
 				type="button"
