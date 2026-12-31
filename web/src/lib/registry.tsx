@@ -50,6 +50,11 @@ export interface ComposerSlotProps {
 	hasText: boolean;
 	textarea: RefObject<HTMLTextAreaElement | null>;
 	draft: ComposerDraft;
+	/** Set it to take a submit before the composer sends it to the agent.
+	 * Return true when it took the text; `accept` clears that revision. */
+	intercept: RefObject<
+		((text: string, accept: (revision: string) => void) => boolean) | null
+	>;
 }
 
 export interface SlotProps {

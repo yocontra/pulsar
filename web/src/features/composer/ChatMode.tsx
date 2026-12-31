@@ -1,5 +1,5 @@
 import { MessageSquareIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { post } from "../../api/client.ts";
 import type { SessionChatMessage } from "../../api/types.ts";
 import { observer, signal } from "../../base/signals.ts";
@@ -61,7 +61,12 @@ export function ChatBadge() {
 	);
 }
 
-function ChatModeToggleImpl({ target, textarea, draft }: ComposerSlotProps) {
+function ChatModeToggleImpl({
+	target,
+	textarea,
+	draft,
+	intercept,
+}: ComposerSlotProps) {
 	const agent = target.kind === "agent" ? target.agent : null;
 	const isShared = Boolean(
 		agent &&
@@ -70,56 +75,63 @@ function ChatModeToggleImpl({ target, textarea, draft }: ComposerSlotProps) {
 			agent.sharedRevision > 0,
 	);
 	const mode: ComposerMode = agent ? getChatMode(agent.id) : "agent";
-	const [sending, setSending] = useState(false);
+	const sending = useRef(false);
 
 	useEffect(() => {
 		if (!isShared || !agent) return;
 		const field = textarea.current;
 		if (!field) return;
 		const agentId = agent.id;
+		// Cmd/Ctrl+Shift+Enter toggles chat vs agent mode.
 		const onKey = (e: KeyboardEvent) => {
-			if (e.isComposing || e.key !== "Enter") return;
-			const hasMod = e.metaKey || e.ctrlKey;
-			if (!hasMod) return;
-			// Cmd/Ctrl+Shift+Enter toggles chat vs agent mode.
-			if (e.shiftKey) {
-				e.preventDefault();
-				e.stopPropagation();
-				const next = toggleChatMode(agentId);
-				void toast(
-					next === "chat"
-						? "Chat mode: messages go to humans only"
-						: "Agent mode: messages go to the agent",
-				);
-				return;
-			}
-			// Cmd/Ctrl+Enter while in chat mode sends a human-only chat message.
-			if (peekChatMode(agentId) === "chat") {
-				const text = field.value.trim();
-				if (!text) return;
-				e.preventDefault();
-				e.stopPropagation();
-				if (sending) return;
-				setSending(true);
-				void sendSessionChat(agentId, text)
-					.then(() => {
-						draft.text = "";
-						draft.clear();
-						field.value = "";
-						field.dispatchEvent(new Event("input", { bubbles: true }));
-						void toast("Sent to session chat", { tone: "success" });
-					})
-					.catch((err) => {
-						void toast(apiErrorText(err, "send chat message"), {
-							tone: "error",
-						});
-					})
-					.finally(() => setSending(false));
-			}
+			if (e.isComposing || e.key !== "Enter" || !e.shiftKey) return;
+			if (!e.metaKey && !e.ctrlKey) return;
+			e.preventDefault();
+			e.stopPropagation();
+			const next = toggleChatMode(agentId);
+			void toast(
+				next === "chat"
+					? "Chat mode: messages go to humans only"
+					: "Agent mode: messages go to the agent",
+			);
 		};
+		// Each way to submit the composer comes here, so a message for people
+		// never goes to the agent.
+		const send = (text: string, accept: (revision: string) => void) => {
+			if (peekChatMode(agentId) !== "chat") return false;
+			if (draft.files.peek().length) {
+				void toast(
+					"Remove the attachments. The session chat takes text only.",
+					{ tone: "error" },
+				);
+				return true;
+			}
+			if (sending.current) return true;
+			sending.current = true;
+			const { revision } = draft.checkpoint();
+			void sendSessionChat(agentId, text)
+				.then(() => {
+					// Text typed since then stays.
+					accept(revision);
+					void toast("Sent to session chat", { tone: "success" });
+				})
+				.catch((err) => {
+					void toast(apiErrorText(err, "send chat message"), {
+						tone: "error",
+					});
+				})
+				.finally(() => {
+					sending.current = false;
+				});
+			return true;
+		};
+		intercept.current = send;
 		field.addEventListener("keydown", onKey, true);
-		return () => field.removeEventListener("keydown", onKey, true);
-	}, [isShared, agent?.id, textarea, draft, sending]);
+		return () => {
+			if (intercept.current === send) intercept.current = null;
+			field.removeEventListener("keydown", onKey, true);
+		};
+	}, [isShared, agent?.id, textarea, draft, intercept]);
 
 	if (!isShared) return null;
 

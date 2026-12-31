@@ -133,6 +133,7 @@ function ComposerImpl({
 		total: number;
 	} | null>(null);
 	const ta = useRef<HTMLTextAreaElement>(null);
+	const intercept: ComposerSlotProps["intercept"] = useRef(null);
 	const pending = useRef<{
 		body: string;
 		revision: string;
@@ -377,6 +378,7 @@ function ComposerImpl({
 			!ta.current
 		)
 			return;
+		if (intercept.current?.(text, accept)) return;
 		const line =
 			commandAgent && !draft.asText.value && !draft.files.value.length
 				? commandLine(text)
@@ -444,6 +446,7 @@ function ComposerImpl({
 		hasText,
 		textarea: ta,
 		draft,
+		intercept,
 	};
 	const blocked = draft.blocked();
 	const stopMode = showsStop(
