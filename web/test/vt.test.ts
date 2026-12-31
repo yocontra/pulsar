@@ -267,3 +267,61 @@ test("erased cells keep the background color", () => {
 	});
 	expect(width(bar("\x1b[0m\x1b[K").lines[0]!)).toBe(2);
 });
+
+describe("wide and combining characters", () => {
+	const screen = (s: string, rows = 5) => {
+		const vt = new VtScreen(20, rows);
+		vt.write(s);
+		return vt;
+	};
+	test("a wide character takes two columns", () => {
+		expect(screen("你好\x1b[5GX").plainText()).toBe("你好X");
+		expect(screen("👍\x1b[3GX한\x1b[6GY").plainText()).toBe("👍X한Y");
+		expect(screen("你好").cursorCol).toBe(4);
+		// A symbol with text style stays narrow.
+		expect(screen("✓→é│").cursorCol).toBe(4);
+	});
+	test("a wide character does not split at the last column", () => {
+		expect(screen(`${"a".repeat(19)}你b`).plainText()).toBe(
+			`${"a".repeat(19)}\n你b`,
+		);
+		expect(screen(`${"a".repeat(18)}你b`).plainText()).toBe(
+			`${"a".repeat(18)}你\nb`,
+		);
+	});
+	test("a combining mark joins the character before it", () => {
+		expect(screen("e\u0301X\x1b[2G|").plainText()).toBe("e\u0301|");
+		expect(screen("好\u0301x").plainText()).toBe("好\u0301x");
+		expect(screen(`${"a".repeat(20)}\u0301b`).plainText()).toBe(
+			`${"a".repeat(20)}\u0301\nb`,
+		);
+		expect(screen("\u0301a").plainText()).toBe("a");
+	});
+	test("half of a wide character never stays", () => {
+		expect(screen("你好\b\b \b\b").plainText()).toBe("你");
+		expect(screen("你好\x1b[2GX").plainText()).toBe(" X好");
+		expect(screen("你好\x1b[1GX").plainText()).toBe("X 好");
+		expect(screen("a你\x1b[1G好").plainText()).toBe("好");
+		expect(screen("你好c\x1b[2G\x1b[P").plainText()).toBe(" 好c");
+		expect(screen("你好c\x1b[2G\x1b[X").plainText()).toBe("  好c");
+		expect(screen("你好c\x1b[4G\x1b[K").plainText()).toBe("你");
+		const vt = new VtScreen(22, 5);
+		vt.write(`${"a".repeat(19)}你`);
+		vt.resize(20, 5);
+		expect(vt.plainText()).toBe("a".repeat(19));
+	});
+	test("the renderer gets each wide character apart, with its cursor", () => {
+		const spans = (s: string) => screen(s).renderLines(true)[0]!.spans;
+		expect(spans("a你好b")).toEqual([
+			{ text: "a" },
+			{ text: "你", wide: true },
+			{ text: "好", wide: true },
+			{ text: "b" },
+			{ text: " ", cursor: true },
+		]);
+		expect(spans("你好\b")).toEqual([
+			{ text: "你", wide: true },
+			{ text: "好", wide: true, cursor: true },
+		]);
+	});
+});

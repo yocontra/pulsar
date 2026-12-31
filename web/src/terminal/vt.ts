@@ -3,6 +3,8 @@ import type { AnsiSpan } from "../render/ansi.ts";
 export interface VtSpan extends AnsiSpan {
 	inverse?: boolean;
 	cursor?: boolean;
+	/** One character that takes two columns. */
+	wide?: boolean;
 }
 
 export interface VtRenderedLine {
@@ -23,7 +25,9 @@ interface CellAttr {
 }
 
 interface Cell extends CellAttr {
+	/** Empty in the second column of a wide character. */
 	ch: string;
+	wide?: boolean;
 }
 
 interface ScreenBuffer {
@@ -105,6 +109,30 @@ export function cssColor(c: number | undefined): string | undefined {
 		: undefined;
 }
 
+const ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cf}\u1160-\u11ff]$/u;
+// The East Asian Wide and Fullwidth blocks, and emoji that show as pictures.
+const WIDE =
+	/^[\u1100-\u115f\u2329\u232a\u2e80-\u303e\u3041-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{16fe0}-\u{18dff}\u{1aff0}-\u{1b2ff}\u{1f200}-\u{1f265}\u{20000}-\u{3fffd}\p{Emoji_Presentation}]$/u;
+const FLAG_LETTER = /^[\u{1f1e6}-\u{1f1ff}]$/u;
+/** The most marks that join one character. */
+const MAX_CLUSTER = 32;
+
+/** The columns that a character takes, as the wcwidth function counts them. */
+function charWidth(ch: string): 0 | 1 | 2 {
+	if (ch < "\u0300" || ch === "\u00ad") return 1;
+	if (ZERO_WIDTH.test(ch)) return 0;
+	return WIDE.test(ch) && !FLAG_LETTER.test(ch) ? 2 : 1;
+}
+
+/** Clears each half of a wide character that lost its other half. */
+function mendWide(row: Cell[]): void {
+	for (let c = 0; c < row.length; c++) {
+		const cell = row[c]!;
+		if (cell.wide ? row[c + 1]?.ch !== "" : cell.ch === "" && !row[c - 1]?.wide)
+			row[c] = { ...cell, ch: " ", wide: undefined };
+	}
+}
+
 const blankCell = (bg?: number): Cell =>
 	bg === undefined ? { ch: " " } : { ch: " ", bg };
 
@@ -178,6 +206,7 @@ function resizeGrid(
 		if (src) {
 			const limit = Math.min(src.length, nextCols);
 			for (let c = 0; c < limit; c++) row[c] = cloneCell(src[c]!);
+			mendWide(row);
 		}
 		out.push(row);
 	}
@@ -384,18 +413,36 @@ export class VtScreen {
 
 	private putChar(ch: string): void {
 		const b = this.active;
+		const width = charWidth(ch);
+		if (width === 0) {
+			const row = b.grid[b.row]!;
+			let col = b.pendingWrap ? b.col : b.col - 1;
+			if (row[col]?.ch === "") col--;
+			const cell = row[col];
+			if (cell && cell.ch.length < MAX_CLUSTER)
+				row[col] = { ...cell, ch: cell.ch + ch };
+			return;
+		}
+		if (width === 2 && b.col === this._cols - 1) b.pendingWrap = true;
 		if (b.pendingWrap) {
 			b.pendingWrap = false;
 			b.col = 0;
 			this.lineFeed();
 		}
 		const row = b.grid[b.row]!;
+		const end = b.col + width - 1;
+		const mend = row[b.col]!.ch === "" || row[end]!.wide;
 		row[b.col] = { ch, ...this.attr };
-		if (b.col >= this._cols - 1) {
+		if (width === 2) {
+			row[b.col]!.wide = true;
+			row[end] = { ch: "", ...this.attr };
+		}
+		if (mend) mendWide(row);
+		if (end >= this._cols - 1) {
 			b.col = this._cols - 1;
 			b.pendingWrap = true;
 		} else {
-			b.col++;
+			b.col = end + 1;
 		}
 	}
 
@@ -688,6 +735,7 @@ export class VtScreen {
 					b.grid = makeGrid(this._cols, this._rows, bg);
 					if (mode === 3) b.scrollback = [];
 				}
+				mendWide(b.grid[b.row]!);
 				break;
 			}
 			case "K": {
@@ -702,12 +750,14 @@ export class VtScreen {
 				} else if (mode === 2) {
 					b.grid[b.row] = makeRow(this._cols, bg);
 				}
+				mendWide(b.grid[b.row]!);
 				break;
 			}
 			case "X": {
 				const count = Math.min(p1(), this._cols - b.col);
 				const cur = b.grid[b.row]!;
 				for (let c = 0; c < count; c++) cur[b.col + c] = blankCell(bg);
+				mendWide(b.grid[b.row]!);
 				break;
 			}
 			case "P": {
@@ -715,6 +765,7 @@ export class VtScreen {
 				const cur = b.grid[b.row]!;
 				cur.splice(b.col, count);
 				while (cur.length < this._cols) cur.push(blankCell(bg));
+				mendWide(b.grid[b.row]!);
 				break;
 			}
 			case "@": {
@@ -723,6 +774,7 @@ export class VtScreen {
 				const blanks = makeRow(count, bg);
 				cur.splice(b.col, 0, ...blanks);
 				cur.length = this._cols;
+				mendWide(b.grid[b.row]!);
 				break;
 			}
 			case "L":
@@ -923,11 +975,20 @@ export class VtScreen {
 				? Math.min(this._cols, Math.max(trimLen, b.col + 1))
 				: trimLen;
 		const spans: VtSpan[] = [];
+		const cursorCol = cells[b.col]?.ch === "" ? b.col - 1 : b.col;
 		for (let c = 0; c < end; c++) {
 			const cell = cells[c] ?? blankCell();
-			const isCursor = isCursorRow && drawCursor && c === b.col;
+			if (cell.ch === "") continue;
+			const isCursor = isCursorRow && drawCursor && c === cursorCol;
 			const prev = spans[spans.length - 1];
-			if (!isCursor && prev && !prev.cursor && sameAttr(prev, cell)) {
+			if (
+				!isCursor &&
+				!cell.wide &&
+				prev &&
+				!prev.wide &&
+				!prev.cursor &&
+				sameAttr(prev, cell)
+			) {
 				prev.text += cell.ch;
 			} else {
 				const span: VtSpan = { text: cell.ch };
@@ -938,6 +999,7 @@ export class VtScreen {
 				if (cell.italic) span.italic = true;
 				if (cell.underline) span.underline = true;
 				if (cell.inverse) span.inverse = true;
+				if (cell.wide) span.wide = true;
 				if (isCursor) span.cursor = true;
 				spans.push(span);
 			}

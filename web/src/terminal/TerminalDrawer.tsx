@@ -171,7 +171,15 @@ function vtSpanClass(s: VtSpan): string | undefined {
 	return parts.length ? parts.join(" ") : undefined;
 }
 
+// The font for a wide character is often not two columns wide.
+const WIDE: CSSProperties = { display: "inline-block", width: "2ch" };
+
 function vtSpanStyle(s: VtSpan): CSSProperties | undefined {
+	const color = vtSpanColor(s);
+	return s.wide ? { ...WIDE, ...color } : color;
+}
+
+function vtSpanColor(s: VtSpan): CSSProperties | undefined {
 	if (s.cursor) return undefined;
 	const { fg, bg } = onBackground(s);
 	if (!fg && !bg) return undefined;
