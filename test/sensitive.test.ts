@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { attachedLine } from "../src/attached-text.ts";
+import { acpTranscriptPath } from "../src/harnesses/acp-transcript.ts";
 import { OutgoingPreviews } from "../src/service/outgoing-previews.ts";
 import { protectSession } from "../src/service/protect-session.ts";
 import { checkLaunchPolicy, protect } from "../src/service/sensitive-policy.ts";
@@ -209,6 +210,73 @@ test("protecting a session removes its archived outgoing attachments and upload 
 			}
 		}),
 	));
+
+const leftovers = async (closes: boolean) =>
+	withTempDir("ps-protect-", (dir) =>
+		withEnv({ PULSAR_HOME: join(dir, "state") }, async () => {
+			const rig = createServiceRig();
+			try {
+				const { service, store } = rig;
+				let close = () => {};
+				const conn = rig.attachExtension(
+					{
+						sessionId: "protect-2",
+						cwd: dir,
+						meta: { acpProtect: "1", acpResume: "1" },
+					},
+					(event) => {
+						if (event === "acp.protect" && closes) close();
+					},
+				);
+				close = conn.close;
+				await conn.call("set_status", { status: "idle" });
+				const peer = rig.attachExtension({ sessionId: "peer", cwd: dir });
+				await conn.call("send", {
+					to: `agent:${peer.agent.id}`,
+					body: "private words",
+				});
+				const path = acpTranscriptPath(conn.agent.harness, "protect-2");
+				await mkdir(dirname(path), { recursive: true });
+				await writeFile(path, "private words\n");
+				await writeFile(`${path}.${"c".repeat(64)}.jsonl`, "child words\n");
+				const other = acpTranscriptPath(conn.agent.harness, "other");
+				await writeFile(other, "other session\n");
+				const result = await protectSession(
+					service,
+					"me@example.com",
+					conn.agent.id,
+					0,
+					20,
+				).then(
+					() => "done",
+					(e) => String(e),
+				);
+				return {
+					result,
+					files: (await readdir(dirname(path))).filter(
+						(f) => f !== basename(other),
+					),
+					messages: store.one("SELECT count(*) AS n FROM messages")?.n,
+				};
+			} finally {
+				rig.close();
+			}
+		}),
+	);
+
+test("protecting a session removes the transcripts of its subagents", async () => {
+	expect(await leftovers(true)).toEqual({
+		result: "done",
+		files: [],
+		messages: 0,
+	});
+});
+
+test("protecting a session removes its saved data when the agent does not disconnect", async () => {
+	const { result, ...left } = await leftovers(false);
+	expect(left).toEqual({ files: [], messages: 0 });
+	expect(result).toContain("did not disconnect");
+});
 
 test("Kiro steering requires a matching injection, including early acknowledgments", async () => {
 	const { KiroSteering } = await import("../src/harnesses/kiro-steering.ts");
