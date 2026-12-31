@@ -37,10 +37,7 @@ export const ROLES: RoomRole[] = [
 ];
 
 /** Fetched agents plus the ones the app already knows, for pickers. */
-export const knownAgents = (fetched: AgentRow[] = []) =>
-	collectKnownAgents(fetched);
-
-function collectKnownAgents(fetched: AgentRow[]): AgentRow[] {
+export function knownAgents(fetched: AgentRow[] = []): AgentRow[] {
 	const byId = new Map<string, AgentRow>();
 	for (const a of fetched) byId.set(a.id, a);
 	for (const a of recent.value) if (!byId.has(a.id)) byId.set(a.id, a);
@@ -48,6 +45,9 @@ function collectKnownAgents(fetched: AgentRow[]): AgentRow[] {
 		if (!byId.has(a.id)) byId.set(a.id, a);
 	return [...byId.values()].filter((a) => !a.archived && a.state !== "offline");
 }
+
+const modalFor = (a: string | undefined): ModalMode | null =>
+	a === "committee" || a === "advisor" || a === "create" ? a : null;
 
 export function useRoomsData(
 	arg: string,
@@ -71,15 +71,12 @@ export function useRoomsData(
 	const loadingRooms = list.isPending;
 	const roomsError = list.error && !list.data ? list.error : null;
 	const [liveAgents, setLiveAgents] = useState<AgentRow[]>([]);
-	const [modal, setModal] = useState<ModalMode | null>(() => {
-		const a = params.action;
-		return a === "committee" || a === "advisor" || a === "create" ? a : null;
-	});
+	const action = modalFor(params.action);
+	const [modal, setModal] = useState<ModalMode | null>(action);
 
 	useEffect(() => {
-		const a = params.action;
-		if (a === "committee" || a === "advisor" || a === "create") setModal(a);
-	}, [params.action]);
+		if (action) setModal(action);
+	}, [action]);
 
 	const closeModal = useCallback(() => {
 		setModal(null);
@@ -135,7 +132,7 @@ export function useRoomsData(
 	const detail = room.data ?? null;
 	const loadingDetail = !!activeSlug && room.isPending;
 	const detailError = room.error && !room.data ? room.error : null;
-	const agents = useMemo(() => collectKnownAgents(liveAgents), [liveAgents]);
+	const agents = useMemo(() => knownAgents(liveAgents), [liveAgents]);
 	const refreshNow = useCallback(async (slug?: string) => {
 		await Promise.all([
 			queryClient.invalidateQueries({ queryKey: ["rooms"] }),

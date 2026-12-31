@@ -20,21 +20,17 @@ export function useEscapeDismiss(
 }
 
 export function useMenuDismiss(open: boolean, onDismiss: () => void) {
+	useEscapeDismiss(open, onDismiss);
 	const cb = useRef(onDismiss);
 	cb.current = onDismiss;
 	useEffect(() => {
 		if (!open) return;
 		const close = () => cb.current();
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") close();
-		};
 		addEventListener("click", close);
 		addEventListener("blur", close);
-		addEventListener("keydown", onKey);
 		return () => {
 			removeEventListener("click", close);
 			removeEventListener("blur", close);
-			removeEventListener("keydown", onKey);
 		};
 	}, [open]);
 }

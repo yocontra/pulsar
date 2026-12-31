@@ -26,14 +26,6 @@ interface AlertItem {
 
 const DONE_DEDUP_MS = 15_000;
 
-function findAgent(id: string): AgentRow | undefined {
-	for (const a of recent.peek()) {
-		if (a.id === id) return a;
-	}
-	const n = nodes.get(id);
-	return n?.kind === "agent" && n.agent ? n.agent : undefined;
-}
-
 function activeAgentId(): string | null {
 	const r = route.peek();
 	if (r.view === "agent" || r.view === "approval" || r.view === "changes")
@@ -78,11 +70,9 @@ function AgentAlertBannerImpl() {
 				if (incoming.kind === "done" || incoming.kind === "failed") {
 					recentDone.current.set(incoming.agentId, Date.now());
 				}
-				const agent = findAgent(incoming.agentId);
 				show({
 					key: incoming.key,
 					agentId: incoming.agentId,
-					...(agent ? { agent } : {}),
 					kind: incoming.kind,
 					...(incoming.title ? { title: incoming.title } : {}),
 					detail: incoming.detail,
