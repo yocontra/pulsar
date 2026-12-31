@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { realpath } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
 	AgentContext,
 	CreateElicitationRequest,
@@ -15,7 +16,7 @@ import {
 	type KapTurn,
 	KimiKapSession,
 } from "../src/harnesses/kimi-kap-session.ts";
-import { withTempDir, writeFakeBin } from "./helpers.ts";
+import { until, withTempDir, writeFakeBin } from "./helpers.ts";
 
 const ROOT = "session_06c1e6c4-61c9-421f-a0a9-9843d51978ca";
 const S4 = "session_d436c3e2-a95a-4d9f-97c8-b3524d5b709b";
@@ -450,4 +451,128 @@ describe("kimi-kap owner, usage, questions, controls, session & agent", () => {
 			await b2.close();
 		}
 	});
+
+	/** A KAP session with one submitted prompt. The test controls its turns. */
+	const observed = async (
+		body: (ctx: {
+			turns: KapTurn[];
+			texts: string[];
+			prompt: Promise<unknown>;
+			fail: (count: number) => void;
+		}) => Promise<void>,
+	) => {
+		const cwd = await realpath(process.cwd());
+		const turns: KapTurn[] = [];
+		const texts: string[] = [];
+		const started = Promise.withResolvers<void>();
+		const closed = Promise.withResolvers<void>();
+		let failures = 0;
+		const request = async <T>(
+			_method: string,
+			path: string,
+			data?: unknown,
+		): Promise<T> => {
+			if (path === "/api/v1/sessions" || path.endsWith(`/${S4}`))
+				return { id: S4, cwd, environment_id: "local" } as T;
+			if (path.endsWith("/profile"))
+				return {
+					session: { id: S4 },
+					agent: { status: "idle", permission_mode: "manual" },
+				} as T;
+			if (path.endsWith("/models") || path.endsWith("/interactions"))
+				return { items: [] } as T;
+			if (path.endsWith("/skills")) return { skills: [] } as T;
+			if (path.includes("/agents/main/turns")) {
+				if (failures-- > 0) throw new Error("one failed poll");
+				return { turns: structuredClone(turns), has_more: false } as T;
+			}
+			const { prompt_id } = data as { prompt_id: string };
+			turns.push({
+				turn_id: "turn-0",
+				ordinal: 0,
+				status: "running",
+				items: [
+					{
+						item_id: prompt_id,
+						type: "user_message",
+						prompt_ids: [prompt_id],
+						text: "start",
+					},
+				],
+			});
+			started.resolve();
+			return { prompt_id, status: "running" } as T;
+		};
+		const kap = new KimiKapAgent({ closed: closed.promise, request }, cwd);
+		const client = new ClientApp()
+			.onNotification("session/update", ({ params: { update } }) => {
+				if (
+					update.sessionUpdate === "agent_message_chunk" &&
+					update.content.type === "text"
+				)
+					texts.push(update.content.text);
+			})
+			.connect(kap.app);
+		try {
+			await client.agent.request("initialize", {
+				protocolVersion: PROTOCOL_VERSION,
+				clientCapabilities: {},
+			});
+			const { sessionId } = await client.agent.request("session/new", {
+				cwd,
+				mcpServers: [],
+			});
+			const prompt = client.agent.request("session/prompt", {
+				sessionId,
+				prompt: [{ type: "text", text: "start" }],
+			});
+			prompt.catch(() => {});
+			await started.promise;
+			await body({
+				turns,
+				texts,
+				prompt,
+				fail: (count) => {
+					failures = count;
+				},
+			});
+		} finally {
+			closed.resolve();
+			kap.close();
+			client.close();
+		}
+	};
+	const say = (text: string) => ({
+		item_id: `say-${text}`,
+		type: "assistant_message" as const,
+		text,
+	});
+
+	test("a turn that background work starts later is observed", () =>
+		observed(async ({ turns, texts, prompt }) => {
+			Object.assign(turns[0]!, {
+				status: "ended",
+				outcome: "completed",
+				continuation: "background",
+			});
+			expect(await prompt).toMatchObject({ stopReason: "end_turn" });
+			await delay(300);
+			turns.push({
+				turn_id: "turn-1",
+				ordinal: 1,
+				status: "running",
+				items: [say("the build ended")],
+			});
+			await until(() => texts.includes("the build ended"), 4000);
+		}));
+
+	test("one failed poll does not fail a prompt that still runs", () =>
+		observed(async ({ turns, texts, prompt, fail }) => {
+			fail(1);
+			await delay(300);
+			turns[0]!.items.push(say("still here"));
+			await until(() => texts.includes("still here"), 4000);
+			Object.assign(turns[0]!, { status: "ended", outcome: "completed" });
+			expect(await prompt).toMatchObject({ stopReason: "end_turn" });
+		}));
 });

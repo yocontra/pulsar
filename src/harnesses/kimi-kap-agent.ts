@@ -59,7 +59,16 @@ type Receipt = {
 	agent: string;
 };
 type KapTransport = Pick<KimiKapClient, "request" | "closed">;
-type State = { previous: Map<string, string>; status?: string; idle: boolean };
+type State = {
+	previous: Map<string, string>;
+	status?: string;
+	idle: boolean;
+	/** The turn ended, but its background work can start a new turn. */
+	background?: boolean;
+};
+const POLL_MS = 180;
+const BACKGROUND_POLL_MS = 1500;
+const MAX_POLL_FAILURES = 5;
 const MAX_CHILDREN = 200;
 
 export class KimiKapAgent {
@@ -77,6 +86,7 @@ export class KimiKapAgent {
 	private refreshRequested = false;
 	private idleIndex = 0;
 	private stopped = false;
+	private pauseEnd?: () => void;
 
 	readonly client: KapTransport;
 	private readonly cwd: string;
@@ -437,13 +447,11 @@ export class KimiKapAgent {
 	private wake() {
 		if (this.running) {
 			this.refreshRequested = true;
+			this.pauseEnd?.();
 			return;
 		}
 		this.running = this.observe()
-			.catch((error) => {
-				for (const receipt of this.receipts.values()) receipt.fail(error);
-				this.receipts.clear();
-			})
+			.catch((error) => this.failReceipts(error))
 			.finally(() => {
 				this.running = undefined;
 				if (this.refreshRequested && !this.stopped) {
@@ -452,12 +460,39 @@ export class KimiKapAgent {
 				}
 			});
 	}
+	private failReceipts(error: unknown) {
+		for (const receipt of this.receipts.values()) receipt.fail(error);
+		this.receipts.clear();
+	}
+	/** Waits, but a new prompt ends the wait. */
+	private async pause(ms: number) {
+		const early = new AbortController();
+		this.pauseEnd = () => early.abort();
+		await delay(ms, undefined, {
+			signal: AbortSignal.any([this.abort.signal, early.signal]),
+		}).catch(() => {});
+		this.pauseEnd = undefined;
+		this.abort.signal.throwIfAborted();
+	}
 	private async observe() {
+		let failures = 0;
 		do {
 			this.refreshRequested = false;
-			await this.refresh(false);
-			if (this.receipts.size || [...this.states.values()].some((s) => !s.idle))
-				await delay(180, undefined, { signal: this.abort.signal });
+			try {
+				await this.refresh(false);
+				failures = 0;
+			} catch (error) {
+				this.abort.signal.throwIfAborted();
+				// The turn can still run in Kimi, so do not stop here.
+				if (++failures >= MAX_POLL_FAILURES) this.failReceipts(error);
+				await this.pause(Math.min(POLL_MS * 2 ** failures, 10_000));
+				continue;
+			}
+			const states = [...this.states.values()];
+			if (this.receipts.size || states.some((s) => !s.idle))
+				await delay(POLL_MS, undefined, { signal: this.abort.signal });
+			else if (states.some((s) => s.background))
+				await this.pause(BACKGROUND_POLL_MS);
 			else break;
 		} while (!this.stopped);
 	}
@@ -478,6 +513,7 @@ export class KimiKapAgent {
 				!baseline &&
 				agent !== "main" &&
 				this.states.get(agent)?.idle &&
+				!this.states.get(agent)?.background &&
 				!verify.has(agent)
 			)
 				continue;
@@ -504,6 +540,7 @@ export class KimiKapAgent {
 			const current = turns.at(-1);
 			state.idle =
 				current?.status !== "running" && current?.continuation !== "turn";
+			state.background = current?.continuation === "background";
 			this.pushChildAgents(session, agent, agents);
 			if (agent !== "main") {
 				const parent = session.parent(agent)!;
