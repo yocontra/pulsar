@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pluginsConfigPath } from "../src/paths.ts";
 import { parsePluginId } from "../src/plugin-sdk.ts";
 import {
 	parsePluginsFile,
@@ -9,7 +10,10 @@ import {
 	resolvePluginPlan,
 	writePluginsFileAsync,
 } from "../src/plugins/config.ts";
+import { configurePlugin, setPluginEnabled } from "../src/plugins/manager.ts";
 import { createPluginStorage } from "../src/plugins/storage.ts";
+
+import { withEnv } from "./helpers.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -144,5 +148,29 @@ describe("plugin storage", () => {
 		await expect(store.writeText("../escape.txt", "nope")).rejects.toThrow();
 		await expect(store.readText("sub/file.txt")).rejects.toThrow();
 		await expect(store.writeText("/abs.txt", "nope")).rejects.toThrow();
+	});
+});
+
+test("a plugins.json that does not parse is never overwritten", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pulsar-pcfg-"));
+	dirs.push(dir);
+	await withEnv({ PULSAR_HOME: dir }, async () => {
+		const file = pluginsConfigPath();
+		const broken = '{"plugins":{"mesh":{"config":{"active":true}},}}';
+		writeFileSync(file, broken);
+		const names = /plugins\.json/;
+		await expect(setPluginEnabled("ports", false)).rejects.toThrow(names);
+		await expect(configurePlugin("mesh", "active", "false")).rejects.toThrow(
+			names,
+		);
+		// The daemon and `pulsar mesh` write through this function.
+		await expect(
+			writePluginsFileAsync({ version: 1, plugins: {} }),
+		).rejects.toThrow(names);
+		expect(readFileSync(file, "utf8")).toBe(broken);
+
+		rmSync(file);
+		await setPluginEnabled("ports", false);
+		expect((await readPluginsFileAsync()).plugins.ports?.enabled).toBe(false);
 	});
 });
