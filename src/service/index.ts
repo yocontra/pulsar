@@ -2600,7 +2600,10 @@ export class PulsarService {
 	}
 
 	async flushConversation(agent: Agent, beforeMs?: number) {
-		if (agent.inbound !== "accept" || !this.sessions.extensionFor(agent.id))
+		if (
+			(agent.inbound !== "accept" && agent.inbound !== "replies") ||
+			!this.sessions.extensionFor(agent.id)
+		)
 			return;
 		await this.router.releaseHeld(agent, this.deliveries.config.maxAttempts);
 		await this.router.flushQueued(

@@ -470,6 +470,26 @@ describe("ack, lease, done, nack & dead letters", () => {
 		});
 	});
 
+	test("a session that accepts only replies gets the replies that waited", async () => {
+		const a = await session("s-a");
+		const b = await pi(911_201, "pi:replies-1");
+		const policy = (inbound: string) => b.call("set_identity", { inbound });
+		const first = await send(b, a, "first?", true);
+		const second = await send(b, a, "second?", true);
+		await policy("hold");
+		const held = await reply(a, first.message.id, "one");
+		expect(held.receipts).toMatchObject([{ state: "held" }]);
+		await policy("replies");
+		await gotPush(b, held.message.id);
+
+		await b.kill();
+		const late = await reply(a, second.message.id, "two");
+		expect(late.receipts).toMatchObject([{ state: "queued" }]);
+		const back = await pi(911_201, "pi:replies-1");
+		expect(svc().registry.get(back.agent.id)?.inbound).toBe("replies");
+		await gotPush(back, late.message.id);
+	});
+
 	test("an expired image ends the request", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { meta: { acpImage: "1" } });
