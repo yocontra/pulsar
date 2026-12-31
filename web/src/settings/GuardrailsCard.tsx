@@ -5,7 +5,6 @@ import type {
 	CommandRuleMatch,
 } from "../api/types.ts";
 import {
-	confirmAction,
 	ErrorState,
 	Select,
 	SkeletonGroup,
@@ -15,6 +14,7 @@ import {
 import {
 	ACTION_OPTIONS,
 	changedRules,
+	confirmDeleteRule,
 	MATCH_OPTIONS,
 	newRule,
 	type RuleChange,
@@ -57,12 +57,7 @@ export function GuardrailsCard({
 		return next ? onSave(next, done) : Promise.resolve(false);
 	};
 	const remove = async (r: CommandRule) => {
-		const ok = await confirmAction({
-			title: `Delete the guardrail for “${r.pattern}”?`,
-			body: "Agents can then run this command with no check from this rule.",
-			confirmLabel: "Delete guardrail",
-			destructive: true,
-		});
+		const ok = await confirmDeleteRule(r);
 		if (ok) void change({ type: "delete", id: r.id }, `Deleted ${r.pattern}`);
 	};
 

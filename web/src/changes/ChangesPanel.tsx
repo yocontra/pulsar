@@ -9,7 +9,7 @@ import {
 	UnfoldVerticalIcon,
 	XIcon,
 } from "lucide-react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { request } from "../api/client.ts";
 import type {
 	ChangedFile,
@@ -18,13 +18,7 @@ import type {
 	TurnCheckpoint,
 } from "../api/types.ts";
 import { observer } from "../base/signals.ts";
-import {
-	EmptyState,
-	ErrorState,
-	num,
-	plural,
-	SegmentedControl,
-} from "../ds/index.ts";
+import { EmptyState, num, plural, SegmentedControl } from "../ds/index.ts";
 import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
 import { Btn, Ico } from "../ds/ui/kit.tsx";
 import { SkeletonText } from "../ds/ui/skeleton.tsx";
@@ -34,7 +28,14 @@ import { ChangesCursor, useChanges } from "./data.ts";
 import { FileDiff } from "./FileDiff.tsx";
 import { Counts, Dir, FileList, StatusMark } from "./FileList.tsx";
 import { HistoryNav } from "./HistoryNav.tsx";
-import { MODE_LABEL, splitPath, unavailableText } from "./model.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
+import {
+	branchText,
+	COMPARE,
+	emptyText,
+	splitPath,
+	unavailableText,
+} from "./model.ts";
 import {
 	changesMode,
 	SHORTCUT_LABEL,
@@ -43,11 +44,6 @@ import {
 } from "./panel-state.ts";
 
 const SPLIT_FROM = 860;
-const COMPARE = (["worktree", "base"] as const).map((value) => ({
-	value,
-	label: MODE_LABEL[value],
-}));
-
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
 	const [w, setW] = useState(0);
 	useEffect(() => {
@@ -72,8 +68,7 @@ function BranchLine({ s }: { s: ChangesSummary }) {
 			</span>
 			<span aria-hidden="true">/</span>
 			<span className="font-mono ds-ellipsis min-w-0 flex-[0_1_auto]">
-				{s.branch ??
-					(s.head ? `Detached at ${s.head.slice(0, 7)}` : "No commits yet")}
+				{branchText(s)}
 			</span>
 			{s.upstream && (s.upstream.ahead > 0 || s.upstream.behind > 0) && (
 				<span
@@ -292,19 +287,6 @@ function ChangesPanelImpl({
 			?.scrollIntoView({ block: "nearest" });
 	};
 
-	const title = useMemo(() => {
-		if (!s?.available) return "";
-		if (s.total === 0 && child)
-			return cursor || s.nextCursor
-				? "No recorded edits in this part of the history."
-				: "No recorded edits.";
-		if (s.total === 0)
-			return mode === "base" && s.base
-				? `No changes on ${s.branch ?? "this branch"} since ${s.base.ref}`
-				: `No changes in ${s.branch ?? "this worktree"}`;
-		return "";
-	}, [s, mode, child, cursor]);
-
 	return (
 		<aside
 			ref={panel}
@@ -478,23 +460,13 @@ function ChangesPanelImpl({
 					</div>
 				</details>
 			)}
-			{!s &&
-				q.isError &&
-				(q.expired ? (
-					<EmptyState
-						text="This edit history link has expired."
-						action={{
-							label: "Show the latest edits",
-							onClick: () => navigate({ view: "changes", id }),
-						}}
-					/>
-				) : (
-					<ErrorState
-						what={child ? "load the recorded edits" : "load the changes"}
-						error={q.error}
-						onRetry={() => q.refetch()}
-					/>
-				))}
+			{!s && q.isError && (
+				<LoadFailed
+					id={id}
+					q={q}
+					what={child ? "load the recorded edits" : "load the changes"}
+				/>
+			)}
 			{!s && !q.isError && (
 				<ContentSkeleton
 					layout="rows"
@@ -504,7 +476,9 @@ function ChangesPanelImpl({
 				/>
 			)}
 			{s && !s.available && <EmptyState text={unavailableText(s)} />}
-			{s?.available && s.total === 0 && <EmptyState text={title} />}
+			{s?.available && s.total === 0 && (
+				<EmptyState text={emptyText(s, mode, child, cursor)} />
+			)}
 			{s?.available && files.length > 0 && (
 				<>
 					<div className="flex-none max-h-[34%] overflow-y-auto border-b border-[var(--ds-border)] py-1">

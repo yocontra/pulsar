@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { cx } from "../../lib/cx.ts";
 import { timeText } from "../../lib/format.ts";
+import { useRetry } from "./use-retry.ts";
 
 // In its own file: the app shell shows it offline, so it is part of the first
 // download, and the other states (states.tsx) are not.
@@ -25,18 +25,8 @@ export function ConnectionNotice({
 	now?: number;
 	className?: string;
 }) {
-	const [busy, setBusy] = useState(false);
+	const [busy, retry] = useRetry(onRetry);
 	const at = updatedAt ? timeText(updatedAt, "relative", now) : "";
-	const retry = async () => {
-		setBusy(true);
-		try {
-			await onRetry?.();
-		} catch {
-			// Still offline: the strip stays.
-		} finally {
-			setBusy(false);
-		}
-	};
 	return (
 		<div
 			className={cx("ds-conn-notice", className)}

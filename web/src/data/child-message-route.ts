@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { ApiError } from "../api/client.ts";
 import type { SubagentRow } from "../api/types.ts";
+import { readStorage, sessionStore, writeStorage } from "../base/storage.ts";
 import { messagesViaParent } from "../lib/subagents.ts";
 import { useAgent } from "./hooks.ts";
 
@@ -13,23 +14,17 @@ const subscribe = (fn: () => void) => {
 	};
 };
 
+const routeKey = (id: string) => `pulsar.childRoute.${id}`;
+
 function prefersParent(id: string) {
 	const current = choices.get(id);
 	if (current !== undefined) return current;
-	try {
-		return sessionStorage.getItem(`pulsar.childRoute.${id}`) === "parent";
-	} catch {
-		return false;
-	}
+	return readStorage(routeKey(id), sessionStore()) === "parent";
 }
 
 export function setChildMessageRoute(id: string, parent: boolean) {
 	choices.set(id, parent);
-	try {
-		const key = `pulsar.childRoute.${id}`;
-		if (parent) sessionStorage.setItem(key, "parent");
-		else sessionStorage.removeItem(key);
-	} catch {}
+	writeStorage(routeKey(id), parent ? "parent" : null, sessionStore());
 	for (const notify of listeners) notify();
 }
 

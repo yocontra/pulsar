@@ -4,8 +4,8 @@ import { apiErrorText } from "../lib/api-error.ts";
 import { stopResultText } from "../lib/format.ts";
 import { showToast } from "../lib/store.ts";
 
-export async function stopAgent(a: AgentRow | SubagentRow) {
-	showToast(`Stopping ${a.name}'s turn…`, "ok", 0);
+/** Stops the turn and shows the result. Never throws. */
+export async function runStop(a: AgentRow | SubagentRow) {
 	try {
 		const { stopAgentTurn } = await import("../data/index.ts");
 		const r = await stopAgentTurn(a);
@@ -16,6 +16,11 @@ export async function stopAgent(a: AgentRow | SubagentRow) {
 	} catch (e) {
 		showToast(apiErrorText(e, `stop ${a.name}`), "warn");
 	}
+}
+
+export function stopAgent(a: AgentRow | SubagentRow) {
+	showToast(`Stopping ${a.name}'s turn…`, "ok", 0);
+	return runStop(a);
 }
 
 export async function confirmStop(

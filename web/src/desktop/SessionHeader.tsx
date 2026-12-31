@@ -48,7 +48,7 @@ import {
 import { can, offlineView } from "../lib/store.ts";
 import { AgentEmblem } from "../mobile/AgentEmblem.tsx";
 import { moodOf } from "../mobile/emblem.ts";
-import { openHandoff } from "../session/handoff.ts";
+import { lineageText, openHandoff } from "../session/handoff.ts";
 import { SessionHeaderSkeleton } from "./skeletons.tsx";
 
 function LiveStatusImpl({ agent }: { agent: AgentRow }) {
@@ -188,12 +188,6 @@ function useDetailsPanel(agentId: string | undefined) {
 
 const menuItem =
 	"flex items-center gap-2.5 cursor-pointer rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-[var(--d-active)] [&>svg]:size-4";
-const LINEAGE_VERB = {
-	fork: "Forked from",
-	spawn: "Spawned by",
-	handoff: "Handed off from",
-} as const;
-
 function DesktopSessionHeaderImpl({
 	agent,
 	extra,
@@ -274,15 +268,13 @@ function DesktopSessionHeaderImpl({
 							<button
 								type="button"
 								className="d-sh-lineage inline-flex max-w-[220px] min-w-0 shrink items-center gap-1 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2 py-0.5 text-xs font-medium text-[var(--ds-text-2)] hover:bg-[var(--ds-control-hover)] hover:text-[var(--ds-text)]"
-								title={`${LINEAGE_VERB[agent.lineage.kind]} ${agent.lineage.parentName ?? agent.lineage.parentId}`}
+								title={lineageText(agent.lineage)}
 								onClick={() =>
 									navigate({ view: "agent", id: agent.lineage!.parentId })
 								}
 							>
 								<GitForkIcon className="size-3 shrink-0" aria-hidden="true" />
-								<span className="truncate">
-									{`${LINEAGE_VERB[agent.lineage.kind]} ${agent.lineage.parentName ?? agent.lineage.parentId}`}
-								</span>
+								<span className="truncate">{lineageText(agent.lineage)}</span>
 							</button>
 						)}
 					</div>

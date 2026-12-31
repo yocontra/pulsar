@@ -15,6 +15,7 @@ import {
 	attentionType,
 	groupAttention,
 } from "../approval/attention.ts";
+import { requestDetail } from "../approval/requestText.ts";
 import { terminalTitle, terminalWhy } from "../approval/terminal.ts";
 import { useRequestFilter } from "../approval/useRequestFilter.ts";
 import { observer } from "../base/signals.ts";
@@ -41,28 +42,18 @@ import { InboxSections } from "../shell/InboxSections.tsx";
 import { AgentEmblem } from "./AgentEmblem.tsx";
 import { useLongPress } from "./longpress.ts";
 import { openNeeds } from "./nav-actions.ts";
-import {
-	canQuickDecide,
-	quickDecide,
-	requestMenu,
-	requestText,
-} from "./needs-quick.ts";
+import { canQuickDecide, quickDecide, requestMenu } from "./needs-quick.ts";
 import { Refresher, Swipe } from "./Swipe.tsx";
 
 export function requestLine(item: AttentionItem): ReactNode {
-	const pick = item.approval ? requestText(item) : null;
-	if (!pick) return item.title;
-	const pieces = visible(pick.length > 160 ? pick.slice(0, 160) : pick);
+	const detail = requestDetail(item);
+	if (!detail) return item.title;
 	return (
 		<code>
-			{pieces.map((p, i) =>
-				p.mark === "ctl" ? (
-					<span key={i} className="p-mark">
-						{p.text}
-					</span>
-				) : p.mark === "space" ? (
+			{visible(detail).map((p, i) =>
+				p.mark === "space" ? (
 					" "
-				) : p.mark === "tab" || p.mark === "nl" ? (
+				) : p.mark ? (
 					<span key={i} className="p-mark">
 						{p.text}
 					</span>

@@ -1,11 +1,9 @@
 import type {
 	AgentRow,
 	AgentsPage,
-	AttentionList,
 	ListUpdate,
 	Page,
 	TranscriptEvent,
-	TreeNode,
 } from "../api/types.ts";
 import { mergeHistory, mergeLive } from "./items.ts";
 import { LOCAL_PREFIX, localBaseline, localHeld } from "./pending.ts";
@@ -82,21 +80,15 @@ export function patchRows<T>(
 	return hit ? next : list;
 }
 
-export const patchTreeRows = (d: ListData<TreeNode>, row: AgentRow) => {
-	const items = patchRows(
-		d.items,
-		(n) => n.agent,
-		(n, a) => ({ ...n, agent: a }),
-		row,
-	);
-	return items === d.items ? d : { ...d, items };
-};
-
-export const patchAttentionRows = (d: AttentionList, row: AgentRow) => {
+/** Puts the row in each item that carries that agent. */
+export const patchItemAgents = <T extends { agent?: AgentRow | null }, D>(
+	d: D & { items: T[] },
+	row: AgentRow,
+): D => {
 	const items = patchRows(
 		d.items,
 		(i) => i.agent,
-		(i, a) => ({ ...i, agent: a }),
+		(i, agent) => ({ ...i, agent }),
 		row,
 	);
 	return items === d.items ? d : { ...d, items };

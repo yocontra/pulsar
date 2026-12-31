@@ -79,6 +79,31 @@ export const saveIntegrations = (
 		integrations.value = saved;
 	});
 
+export const saveLinear = (key: string) =>
+	saveIntegrations({ forges: { linearApiKey: key.trim() } }, "Saved Linear");
+
+export const clearLinear = () =>
+	saveIntegrations({ forges: { linearApiKey: null } }, "Cleared Linear");
+
+/** With no new token, the saved one stays. */
+export const saveJira = (url: string, email: string, token: string) =>
+	saveIntegrations(
+		{
+			forges: {
+				jiraBaseUrl: url.trim(),
+				jiraEmail: email.trim(),
+				...(token.trim() ? { jiraApiToken: token.trim() } : {}),
+			},
+		},
+		"Saved Jira",
+	);
+
+export const clearJira = () =>
+	saveIntegrations(
+		{ forges: { jiraBaseUrl: null, jiraEmail: null, jiraApiToken: null } },
+		"Cleared Jira",
+	);
+
 /** Saves the whole list. Never saves over rules that did not load. */
 export async function saveGuardrails(next: CommandRule[], done: string) {
 	if (guardrails.peek() === null) return false;

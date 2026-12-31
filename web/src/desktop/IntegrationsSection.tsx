@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { observer } from "../base/signals.ts";
 import { ErrorState, Select } from "../ds/index.ts";
 import {
+	clearJira,
+	clearLinear,
 	draftHelp,
 	forgeState,
 	hostState,
@@ -10,6 +12,8 @@ import {
 	integrationsFailed,
 	loadIntegrations,
 	saveIntegrations,
+	saveJira,
+	saveLinear,
 	saving,
 } from "../settings/data.ts";
 
@@ -78,11 +82,10 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 
 	// A save clears its own secret; the other form can hold unsaved text.
 	const save = async (
-		payload: Record<string, unknown>,
-		done: string,
-		clear?: (value: string) => void,
+		saved: Promise<boolean>,
+		clear: (value: string) => void,
 	) => {
-		if (await saveIntegrations(payload, done)) clear?.("");
+		if (await saved) clear("");
 	};
 
 	const inputCls = "ds-input";
@@ -143,7 +146,7 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 						value={selected ?? ""}
 						onChange={(e) => {
 							const harness = e.currentTarget.value;
-							void save(
+							void saveIntegrations(
 								{ llm: harness ? { harness } : { clear: true } },
 								harness ? "Drafting tool saved" : "Using built-in drafts",
 							);
@@ -226,20 +229,10 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 					{saveRow({
 						canClear: status?.forges.linear.source === "file",
 						clearLabel: "Clear Linear",
-						onClear: () =>
-							void save(
-								{ forges: { linearApiKey: null } },
-								"Cleared Linear",
-								setLinearKey,
-							),
+						onClear: () => void save(clearLinear(), setLinearKey),
 						saveLabel: "Save Linear",
 						saveDisabled: !linearKey.trim(),
-						onSave: () =>
-							void save(
-								{ forges: { linearApiKey: linearKey.trim() } },
-								"Saved Linear",
-								setLinearKey,
-							),
+						onSave: () => void save(saveLinear(linearKey), setLinearKey),
 					})}
 				</Provider>
 				<Provider
@@ -281,32 +274,12 @@ export const IntegrationsSection = observer(function IntegrationsSection() {
 					{saveRow({
 						canClear: status?.forges.jira.source === "file",
 						clearLabel: "Clear Jira",
-						onClear: () =>
-							void save(
-								{
-									forges: {
-										jiraBaseUrl: null,
-										jiraEmail: null,
-										jiraApiToken: null,
-									},
-								},
-								"Cleared Jira",
-								setJiraToken,
-							),
+						onClear: () => void save(clearJira(), setJiraToken),
 						saveLabel: "Save Jira",
 						saveDisabled: !jiraBaseUrl.trim() || !jiraEmail.trim(),
 						onSave: () =>
 							void save(
-								{
-									forges: {
-										jiraBaseUrl: jiraBaseUrl.trim(),
-										jiraEmail: jiraEmail.trim(),
-										...(jiraToken.trim()
-											? { jiraApiToken: jiraToken.trim() }
-											: {}),
-									},
-								},
-								"Saved Jira",
+								saveJira(jiraBaseUrl, jiraEmail, jiraToken),
 								setJiraToken,
 							),
 					})}

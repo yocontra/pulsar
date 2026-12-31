@@ -1,7 +1,8 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { apiErrorText } from "../../lib/api-error.ts";
 import { cx } from "../../lib/cx.ts";
 import { Skeleton, SkeletonGroup, SkeletonText } from "./skeleton.tsx";
+import { useRetry } from "./use-retry.ts";
 
 export { ConnectionNotice } from "./connection-notice.tsx";
 export { EmptyState } from "./empty-state.tsx";
@@ -63,17 +64,7 @@ export function ErrorState({
 	inline?: boolean;
 	className?: string;
 }) {
-	const [busy, setBusy] = useState(false);
-	const retry = async () => {
-		setBusy(true);
-		try {
-			await onRetry?.();
-		} catch {
-			// The caller's state shows the new failure.
-		} finally {
-			setBusy(false);
-		}
-	};
+	const [busy, retry] = useRetry(onRetry);
 	return (
 		<div
 			className={cx("ds-state", inline && "is-inline", className)}

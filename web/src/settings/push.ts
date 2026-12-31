@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { isQuiet, nextAllowed } from "../../../src/push/policy.ts";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, installedApp } from "../api/client.ts";
 import type { PushSettings } from "../api/types.ts";
 import { queryClient } from "../data/runtime.ts";
 
@@ -16,9 +16,6 @@ export type PushState =
 export const isIos = () =>
 	/iPhone|iPad/.test(navigator.userAgent) ||
 	(/\bMacintosh\b/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const standalone = () =>
-	matchMedia("(display-mode: standalone)").matches ||
-	(navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 async function registration(): Promise<ServiceWorkerRegistration | null> {
 	if (!("serviceWorker" in navigator)) return null;
@@ -34,7 +31,7 @@ export interface DevicePush {
 }
 
 async function devicePush(): Promise<DevicePush> {
-	if (isIos() && !standalone()) return { state: "needs-install" };
+	if (isIos() && !installedApp()) return { state: "needs-install" };
 	if (!("PushManager" in window) || !("Notification" in window))
 		return { state: "unsupported" };
 	if (Notification.permission === "denied") return { state: "denied" };

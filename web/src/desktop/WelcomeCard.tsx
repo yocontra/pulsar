@@ -26,9 +26,6 @@ function dismissWelcome(): void {
 export function restoreWelcome(): void {
 	welcomeDismissed.value = false;
 	removeStorage(WELCOME_DISMISSED_KEY);
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(new Event("pulsar:welcome-restore"));
-	}
 }
 
 function WelcomeCardImpl() {

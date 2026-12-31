@@ -402,11 +402,6 @@
 	.ds-page {
 		@apply flex flex-col flex-1 min-w-0 min-h-0 h-full overflow-y-auto bg-[var(--ds-bg)] text-[var(--ds-text)];
 	}
-	.ds-page-head {
-		@apply flex items-center gap-[var(--ds-space-3)] min-h-[48px] py-[var(--ds-space-2)] px-[var(--ds-space-4)];
-		border-bottom: 1px solid var(--ds-border);
-		background: var(--ds-surface);
-	}
 	.ds-card {
 		@apply border rounded-[16px];
 		border-color: var(--cw-border, var(--ds-border));

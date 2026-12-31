@@ -23,13 +23,8 @@ import { AgentAvatar } from "../../ds/ui/agent-avatar.tsx";
 import { sentence } from "../../lib/format.ts";
 import { hrefFor } from "../../lib/hash.ts";
 import { MessageResponse } from "../../render/message.tsx";
-import { Args, type BodyProps, Result, StateNote } from "./bodies.tsx";
+import { Args, type BodyProps, Result, rec, StateNote } from "./bodies.tsx";
 import { useKnownMessage } from "./pulsar-messages.ts";
-
-const rec = (v: unknown): Record<string, unknown> =>
-	v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: {};
 
 const META = "text-muted-foreground text-[length:var(--ds-text-footnote)]";
 const LIST =
@@ -426,24 +421,20 @@ export default function PulsarBody(p: BodyProps) {
 	const [open, setOpen] = useState(false);
 	if (!tool) return null;
 	const failed = p.isError && p.done;
+	const View = VIEWS[tool];
 	return (
 		<div className="ds-pulsar">
 			{p.detail?.denied || p.detail?.interrupted ? (
 				<StateNote {...p} />
 			) : (
-				(() => {
-					const View = VIEWS[tool];
-					return (
-						<>
-							{View && <View {...p} tool={tool} />}
-							{failed && p.output.trim() && (
-								<p className="ds-pulsar-error" role="alert">
-									{errorMessage(p.output)}
-								</p>
-							)}
-						</>
-					);
-				})()
+				<>
+					{View && <View {...p} tool={tool} />}
+					{failed && p.output.trim() && (
+						<p className="ds-pulsar-error" role="alert">
+							{errorMessage(p.output)}
+						</p>
+					)}
+				</>
 			)}
 			<button
 				type="button"

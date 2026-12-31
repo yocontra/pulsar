@@ -55,6 +55,14 @@ export const tokenSourcesLabel = (sources: readonly UsageTokenSource[]) =>
 export const costSourcesLabel = (sources: readonly UsageCostSource[]) =>
 	sources.map((s) => COST_SOURCE_LABELS[s]).join(" · ");
 
+const costSourceOf = (r: UsageRow): UsageCostSource =>
+	r.costSource ??
+	(isLocalModel(r.model)
+		? "local"
+		: r.cost === null
+			? "unavailable"
+			: "estimated");
+
 export function usageSourceLabel(metric: Metric, rows: UsageRow[]) {
 	if (metric === "tokens")
 		return tokenSourcesLabel([
@@ -65,28 +73,8 @@ export function usageSourceLabel(metric: Metric, rows: UsageRow[]) {
 				),
 			),
 		]);
-	return costSourcesLabel([
-		...new Set(
-			rows.map(
-				(r) =>
-					r.costSource ??
-					(isLocalModel(r.model)
-						? "local"
-						: r.cost === null
-							? "unavailable"
-							: "estimated"),
-			),
-		),
-	]);
+	return costSourcesLabel([...new Set(rows.map(costSourceOf))]);
 }
-
-const costSourceOf = (r: UsageRow): UsageCostSource =>
-	r.costSource ??
-	(isLocalModel(r.model)
-		? "local"
-		: r.cost === null
-			? "unavailable"
-			: "estimated");
 
 function nameList(names: string[], max = 3) {
 	const shown = names.slice(0, max);

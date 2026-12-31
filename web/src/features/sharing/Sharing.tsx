@@ -1,6 +1,13 @@
 import { CopyIcon, Link2Icon, Trash2Icon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { del, ensureSession, post, put, request } from "../../api/client.ts";
+import {
+	del,
+	ensureSession,
+	ProveCancelled,
+	post,
+	put,
+	request,
+} from "../../api/client.ts";
 import type {
 	AgentRow,
 	SessionElevationInfo,
@@ -221,7 +228,7 @@ export function useSharing(agent: AgentRow | null) {
 				}),
 			});
 		} catch (error) {
-			if (!(error instanceof Error && error.name === "ProveCancelled"))
+			if (!(error instanceof ProveCancelled))
 				void toast(
 					apiErrorText(error, shared ? "stop sharing" : "share the session"),
 					{ tone: "error" },
@@ -242,7 +249,7 @@ export function useSharing(agent: AgentRow | null) {
 			});
 			void toast(`Default role set to ${defaultRole}`, { tone: "success" });
 		} catch (error) {
-			if (!(error instanceof Error && error.name === "ProveCancelled")) {
+			if (!(error instanceof ProveCancelled)) {
 				void toast(apiErrorText(error, "update default role"), {
 					tone: "error",
 				});
@@ -338,12 +345,29 @@ function ShareDialog({
 		void loadAll();
 	}, [loadAll]);
 
-	const addGrant = async () => {
-		const principal = newPrincipal.trim();
-		if (!principal || dialogBusy) return;
+	const run = async (
+		reason: "share" | "act",
+		what: string,
+		action: () => Promise<void>,
+	) => {
+		if (dialogBusy) return;
 		setDialogBusy(true);
 		try {
-			await ensureSession("share");
+			await ensureSession(reason);
+			await action();
+			await loadAll();
+		} catch (error) {
+			if (!(error instanceof ProveCancelled))
+				void toast(apiErrorText(error, what), { tone: "error" });
+		} finally {
+			setDialogBusy(false);
+		}
+	};
+
+	const addGrant = async () => {
+		const principal = newPrincipal.trim();
+		if (!principal) return;
+		await run("share", "add grant", async () => {
 			await put(`${base}/grants/${encodeURIComponent(principal)}`, {
 				role: newGrantRole,
 			});
@@ -351,32 +375,14 @@ function ShareDialog({
 			void toast(`Granted ${newGrantRole} to ${principal}`, {
 				tone: "success",
 			});
-			await loadAll();
-		} catch (error) {
-			if (!(error instanceof Error && error.name === "ProveCancelled")) {
-				void toast(apiErrorText(error, "add grant"), { tone: "error" });
-			}
-		} finally {
-			setDialogBusy(false);
-		}
+		});
 	};
 
-	const removeGrant = async (principal: string) => {
-		if (dialogBusy) return;
-		setDialogBusy(true);
-		try {
-			await ensureSession("share");
+	const removeGrant = (principal: string) =>
+		run("share", "remove grant", async () => {
 			await del(`${base}/grants/${encodeURIComponent(principal)}`);
 			void toast(`Removed grant for ${principal}`, { tone: "success" });
-			await loadAll();
-		} catch (error) {
-			if (!(error instanceof Error && error.name === "ProveCancelled")) {
-				void toast(apiErrorText(error, "remove grant"), { tone: "error" });
-			}
-		} finally {
-			setDialogBusy(false);
-		}
-	};
+		});
 
 	const createLink = async () => {
 		if (dialogBusy) return;
@@ -384,10 +390,8 @@ function ShareDialog({
 		const bad = usesInput.current?.validity.valid === false;
 		setBadUses(bad);
 		if (bad) return;
-		setDialogBusy(true);
 		setCreatedToken(null);
-		try {
-			await ensureSession("share");
+		await run("share", "create share link", async () => {
 			const res = await post<{ link: ShareLinkInfo; token: string }>(
 				`${base}/links`,
 				{
@@ -398,52 +402,23 @@ function ShareDialog({
 			setCreatedToken(res.token ?? null);
 			setNewLinkMaxUses("");
 			void toast("Share link created", { tone: "success" });
-			await loadAll();
-		} catch (error) {
-			if (!(error instanceof Error && error.name === "ProveCancelled")) {
-				void toast(apiErrorText(error, "create share link"), { tone: "error" });
-			}
-		} finally {
-			setDialogBusy(false);
-		}
+		});
 	};
 
-	const revokeLink = async (linkId: string) => {
-		if (dialogBusy) return;
-		setDialogBusy(true);
-		try {
-			await ensureSession("share");
+	const revokeLink = (linkId: string) =>
+		run("share", "revoke share link", async () => {
 			await del(`${base}/links/${encodeURIComponent(linkId)}`);
 			void toast("Share link revoked", { tone: "success" });
-			await loadAll();
-		} catch (error) {
-			if (!(error instanceof Error && error.name === "ProveCancelled")) {
-				void toast(apiErrorText(error, "revoke share link"), { tone: "error" });
-			}
-		} finally {
-			setDialogBusy(false);
-		}
-	};
+		});
 
-	const revokeElevation = async (elevationId: string) => {
-		if (dialogBusy) return;
-		setDialogBusy(true);
-		try {
-			await ensureSession("act");
+	const revokeElevation = (elevationId: string) =>
+		run("act", "revoke elevation", async () => {
 			await post(
 				`/sharing/elevations/${encodeURIComponent(elevationId)}/revoke`,
 				{},
 			);
 			void toast("Elevation revoked", { tone: "success" });
-			await loadAll();
-		} catch (error) {
-			if (!(error instanceof Error && error.name === "ProveCancelled")) {
-				void toast(apiErrorText(error, "revoke elevation"), { tone: "error" });
-			}
-		} finally {
-			setDialogBusy(false);
-		}
-	};
+		});
 
 	return (
 		<Layer

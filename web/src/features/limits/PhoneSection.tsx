@@ -2,18 +2,13 @@ import { ListItem } from "konsta/react";
 import { BellRingIcon, GaugeIcon } from "lucide-react";
 import { useId } from "react";
 import { NoteRow, RowIcon, ToggleRow } from "../../mobile-ui/rows.tsx";
-import { HELP, useSettings } from "./Section.tsx";
-import { ThresholdFields, useThresholdEdit } from "./ThresholdFields.tsx";
-import { OFF_HELP, THRESHOLD_HELP } from "./thresholds.ts";
+import { HELP, useLimitSettings } from "./Section.tsx";
+import { ThresholdFields } from "./ThresholdFields.tsx";
 
 export function PhoneSection() {
-	const { settings, loaded, error, save } = useSettings();
-	const edit = useThresholdEdit(
-		settings.thresholds,
-		(thresholds) => void save({ thresholds }),
-	);
+	const { settings, loaded, error, save, edit, disabled, hint } =
+		useLimitSettings();
 	const helpId = useId();
-	const off = loaded && !settings.enabled;
 	return (
 		<>
 			<ToggleRow
@@ -42,7 +37,7 @@ export function PhoneSection() {
 						<ThresholdFields
 							values={settings.thresholds}
 							edit={edit}
-							disabled={!loaded || !settings.enabled}
+							disabled={disabled}
 							helpId={helpId}
 						/>
 						<span
@@ -50,7 +45,7 @@ export function PhoneSection() {
 							className={edit.why ? "p-li-note is-alert" : "p-li-note"}
 							role={edit.why ? "alert" : undefined}
 						>
-							{edit.why ?? (off ? OFF_HELP : THRESHOLD_HELP)}
+							{hint}
 						</span>
 					</div>
 				}

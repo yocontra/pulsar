@@ -19,7 +19,6 @@ import {
 	LoadingRows,
 	SegmentedControl,
 } from "../../ds/index.ts";
-import { showToast } from "../../lib/store.ts";
 import {
 	certLabel,
 	type Diagnostics,
@@ -39,6 +38,7 @@ import {
 	uptime,
 } from "./model.ts";
 import "./diagnostics.css";
+import { copyText } from "../../lib/clipboard.ts";
 import { plural } from "../../lib/format.ts";
 
 const LEVEL_LABEL: Record<DiagLevel, string> = {
@@ -114,15 +114,11 @@ function CopyButton({ text }: { text: string }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 	const copy = async () => {
-		try {
-			await navigator.clipboard.writeText(text);
-			showToast("Copied command");
-			setDone(true);
-			clearTimeout(timer.current);
-			timer.current = setTimeout(() => setDone(false), 1500);
-		} catch {
-			showToast("Couldn't copy the command", "warn");
-		}
+		if (!(await copyText(text, "Copied command", "Couldn't copy the command")))
+			return;
+		setDone(true);
+		clearTimeout(timer.current);
+		timer.current = setTimeout(() => setDone(false), 1500);
 	};
 	return (
 		<button

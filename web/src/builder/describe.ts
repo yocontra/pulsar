@@ -24,6 +24,13 @@ function either(values: string[]): string {
 
 const ORDER = ["harness", "project", "machine", "model", "status", "role"];
 
+const LEAD = new Map([
+	["project", "in"],
+	["machine", "on"],
+	["model", "running"],
+	["role", "with role"],
+]);
+
 export function describe(
 	q: Query,
 	label: (key: string, value: string) => string,
@@ -36,6 +43,11 @@ export function describe(
 	const tokens: Token[] = [];
 	for (const c of chips) {
 		const names = c.values.map((v) => label(c.key, v));
+		const lead = LEAD.get(c.key);
+		if (lead) {
+			tokens.push({ kind: "chip", key: c.key, lead, value: either(names) });
+			continue;
+		}
 		switch (c.key) {
 			case "harness":
 				subject = {
@@ -45,44 +57,12 @@ export function describe(
 					value: `${either(names)} agents`,
 				};
 				break;
-			case "project":
-				tokens.push({
-					kind: "chip",
-					key: c.key,
-					lead: "in",
-					value: either(names),
-				});
-				break;
-			case "machine":
-				tokens.push({
-					kind: "chip",
-					key: c.key,
-					lead: "on",
-					value: either(names),
-				});
-				break;
-			case "model":
-				tokens.push({
-					kind: "chip",
-					key: c.key,
-					lead: "running",
-					value: either(names),
-				});
-				break;
 			case "status":
 				tokens.push({
 					kind: "chip",
 					key: c.key,
 					lead: "that are",
 					value: either(c.values.map((v) => STATUS[v] ?? v)),
-				});
-				break;
-			case "role":
-				tokens.push({
-					kind: "chip",
-					key: c.key,
-					lead: "with role",
-					value: either(names),
 				});
 				break;
 			default:

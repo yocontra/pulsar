@@ -1,26 +1,21 @@
-import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import {
 	arg,
 	DAEMON_PORT,
 	failWithPerfDebug,
 	groupBy,
-	median,
+	medianMark,
+	ONLY,
 	openPerfContext,
-	PROXY_PORT,
 	printWaterfall,
-	startDaemon,
-	startProxy,
+	RTT,
+	RUNS,
 	waitForSwActive,
+	withDaemon,
+	writeRuns,
 } from "./perf-harness.ts";
 
-const RTT = Number(arg("rtt", "150"));
-const RUNS = Number(arg("runs", "3"));
-const OUT = arg("out", "");
 const LOG = arg("log", "");
-const ONLY = arg("only", "");
-const TLS = process.argv.includes("--tls");
-const TLS_PORT = DAEMON_PORT + 2;
 if (!LOG) throw new Error("--log <claude transcript.jsonl> is required");
 
 const MARKS = `
@@ -100,13 +95,7 @@ async function measure(
 	profile: "desktop" | "phone",
 	id: string,
 ): Promise<Run[]> {
-	const { browser, context } = await openPerfContext(profile, {
-		baseURL: TLS
-			? `https://localhost:${PROXY_PORT}`
-			: `http://127.0.0.1:${PROXY_PORT}`,
-		ignoreHTTPSErrors: TLS,
-		marksScript: MARKS,
-	});
+	const { browser, context } = await openPerfContext(profile, MARKS);
 	const out: Run[] = [];
 	for (const visit of ["cold", "warm"]) {
 		const page = await context.newPage();
@@ -139,29 +128,20 @@ async function measure(
 	return out;
 }
 
-const daemon = await startDaemon({
-	PULSAR_REAL_BIG_TRANSCRIPT: LOG,
-	...(TLS && {
-		PULSAR_REAL_TLS_PORT: String(TLS_PORT),
-		PULSAR_REAL_TLS_HOSTS: `localhost:${PROXY_PORT}`,
-		PULSAR_REAL_TLS_H1: "0",
-	}),
-});
-const proxy = await startProxy(RTT / 2, TLS ? TLS_PORT : DAEMON_PORT);
 const all: Run[] = [];
-try {
-	const ids = (await (
-		await fetch(`http://127.0.0.1:${DAEMON_PORT + 1}/agents`)
-	).json()) as { bigchat: string };
-	for (const profile of ["desktop", "phone"] as const) {
-		if (ONLY && profile !== ONLY) continue;
-		for (let i = 0; i < RUNS; i++)
-			all.push(...(await measure(profile, ids.bigchat)));
-	}
-} finally {
-	proxy.close();
-	daemon.kill("SIGTERM");
-}
+await withDaemon(
+	async () => {
+		const ids = (await (
+			await fetch(`http://127.0.0.1:${DAEMON_PORT + 1}/agents`)
+		).json()) as { bigchat: string };
+		for (const profile of ["desktop", "phone"] as const) {
+			if (ONLY && profile !== ONLY) continue;
+			for (let i = 0; i < RUNS; i++)
+				all.push(...(await measure(profile, ids.bigchat)));
+		}
+	},
+	{ env: { PULSAR_REAL_BIG_TRANSCRIPT: LOG } },
+);
 console.log(
 	`RTT ${RTT} ms, ${RUNS} runs, medians (ms; link: from navigation, tap: from the tap)`,
 );
@@ -169,8 +149,7 @@ console.log("profile  visit        first  header  composer");
 const groups = groupBy(all, (r) => `${r.profile}|${r.visit}`);
 for (const [k, rs] of groups) {
 	const [p, v] = k.split("|");
-	const m = (n: string) =>
-		String(median(rs.map((r) => r.marks[n] ?? Number.NaN)));
+	const m = (n: string) => medianMark(rs, n);
 	console.log(
 		`${p!.padEnd(8)} ${v!.padEnd(11)} ${m("first").padStart(6)} ${m("header").padStart(7)} ${m("composer").padStart(9)}`,
 	);
@@ -184,5 +163,5 @@ for (const [k, rs] of groups) {
 		45,
 	);
 }
-if (OUT) writeFileSync(OUT, JSON.stringify({ rtt: RTT, runs: all }, null, 1));
+writeRuns(all);
 process.exit(0);

@@ -28,6 +28,16 @@ export interface AgentControlPanelsProps {
 	onClose: () => void;
 }
 
+const MODES = {
+	scripts: { name: "Scripts", heading: "Scripts", Icon: TerminalIcon },
+	checkpoints: {
+		name: "Checkpoints",
+		heading: "Checkpoints",
+		Icon: BookmarkIcon,
+	},
+	fork: { name: "Fork", heading: "Fork Agent", Icon: GitForkIcon },
+};
+
 export default function AgentControlPanels({
 	agent,
 	mode,
@@ -46,12 +56,7 @@ export default function AgentControlPanels({
 		setForkRef(initialForkRef);
 	}, [initialForkRef]);
 
-	const title =
-		activeMode === "scripts"
-			? `Scripts · ${agent.name}`
-			: activeMode === "checkpoints"
-				? `Checkpoints · ${agent.name}`
-				: `Fork · ${agent.name}`;
+	const { name, heading, Icon } = MODES[activeMode];
 	const body =
 		activeMode === "scripts" ? (
 			<ScriptsBody agent={agent} mobile={mobile} />
@@ -80,18 +85,8 @@ export default function AgentControlPanels({
 				onClose={onClose}
 				title={
 					<span className="inline-flex items-center gap-1.5">
-						{activeMode === "scripts" ? (
-							<TerminalIcon className="size-4" aria-hidden="true" />
-						) : activeMode === "checkpoints" ? (
-							<BookmarkIcon className="size-4" aria-hidden="true" />
-						) : (
-							<GitForkIcon className="size-4" aria-hidden="true" />
-						)}
-						{activeMode === "scripts"
-							? "Scripts"
-							: activeMode === "checkpoints"
-								? "Checkpoints"
-								: "Fork Agent"}
+						<Icon className="size-4" aria-hidden="true" />
+						{heading}
 					</span>
 				}
 				detents={[0, 0.78, 1]}
@@ -106,7 +101,7 @@ export default function AgentControlPanels({
 
 	return (
 		<Layer
-			title={title}
+			title={`${name} · ${agent.name}`}
 			onClose={onClose}
 			className="w-[min(560px,calc(100vw-32px))] max-h-[min(82vh,720px)] flex flex-col"
 			initialFocus={() => {}}

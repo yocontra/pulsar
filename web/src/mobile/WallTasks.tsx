@@ -10,6 +10,7 @@ import { navigate } from "../lib/router.ts";
 import { can } from "../lib/store.ts";
 import { AgentEmblem } from "./AgentEmblem.tsx";
 import { emblemCss, moodOf } from "./emblem.ts";
+import { taskPct } from "./wall.tsx";
 
 function TaskCard({
 	task,
@@ -21,10 +22,7 @@ function TaskCard({
 	onToggle: () => void;
 }) {
 	const hue = emblemCss(task.agentId);
-	const pct =
-		task.total > 0
-			? Math.min(100, Math.round((task.done / task.total) * 100))
-			: 0;
+	const pct = taskPct(task) ?? 0;
 	const hk = harnessKey(task.harness);
 	const mood = moodOf({ state: task.state });
 	return (

@@ -1,8 +1,7 @@
 import { ArrowUpRightIcon } from "lucide-react";
+import { fileRoute } from "../lib/file-links.ts";
 import { pageFor } from "../lib/registry.tsx";
-import { navigate, type Route } from "../lib/router.ts";
-
-const FILE_PAGE = "file";
+import { navigate } from "../lib/router.ts";
 
 export function TurnFileLink({
 	agentId,
@@ -11,12 +10,7 @@ export function TurnFileLink({
 	agentId: string;
 	path: string;
 }) {
-	const r: Route = {
-		view: "page",
-		name: FILE_PAGE,
-		arg: agentId,
-		params: { path },
-	};
+	const r = fileRoute(agentId, path);
 	if (path.startsWith("/") || path.startsWith("~/") || !pageFor(r)) return null;
 	return (
 		<button

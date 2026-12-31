@@ -3,6 +3,7 @@ import type {
 	CommandRuleAction,
 	CommandRuleMatch,
 } from "../api/types.ts";
+import { confirmAction } from "../lib/confirm.ts";
 
 // The save sends the whole list. `null` means "not loaded": a change made
 // then would replace the saved rules with only the new one, so there is none.
@@ -59,6 +60,14 @@ const ACTION_WORD: Record<CommandRuleAction, string> = {
 /** One or two words for a list row: "Blocks", "Asks first", "Paused". */
 export const ruleWord = (r: Pick<CommandRule, "action" | "enabled">) =>
 	r.enabled ? (ACTION_WORD[r.action] ?? "On") : "Paused";
+
+export const confirmDeleteRule = (rule: CommandRule) =>
+	confirmAction({
+		title: `Delete the guardrail for “${rule.pattern}”?`,
+		body: "Agents can then run this command with no check from this rule.",
+		confirmLabel: "Delete guardrail",
+		destructive: true,
+	});
 
 export function newRule(
 	fields: {

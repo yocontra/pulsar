@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { saveInChunks } from "../src/features/catch-up/bulk.ts";
+import { runInChunks } from "../src/features/catch-up/bulk.ts";
 import { paneTitle } from "../src/features/splits/pane-title.ts";
 
 describe("catch-up bulk mark read", () => {
@@ -8,7 +8,7 @@ describe("catch-up bulk mark read", () => {
 		let peak = 0;
 		const progress: number[] = [];
 		const items = Array.from({ length: 45 }, (_, i) => i);
-		const failed = await saveInChunks(
+		const { failed } = await runInChunks(
 			items,
 			async (n) => {
 				peak = Math.max(peak, ++live);

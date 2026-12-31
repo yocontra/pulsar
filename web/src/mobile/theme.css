@@ -782,34 +782,15 @@ html.ios
 .p-nav-sub .p-state {
 	font-size: inherit;
 }
-/* The agent header's subtitle: the status, then " · model". Too narrow, the
-   model drops out whole (it wraps to a clipped second line, never "· g"),
-   then the status ends in an ellipsis (an inline-flex badge never takes the
-   parent's ellipsis). */
-.p-nav-title .p-nav-sub:has(.p-nav-sub-more) {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	min-width: 0;
-	/* Its min-content (the whole status) would push it past the title. */
-	max-width: 100%;
-	height: 1lh;
-	overflow: hidden;
-}
 .p-nav-sub .ds-status {
 	min-width: 0;
 	flex: 0 1 auto;
 }
-.p-nav-sub .ds-status-text,
-.p-nav-sub-more {
+.p-nav-sub .ds-status-text {
 	min-width: 0;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-.p-nav-sub-more {
-	flex: 0 0 auto;
-	white-space: pre;
 }
 .p-nav-sub .p-state.is-needs {
 	color: var(--p-needs-text);
@@ -1014,9 +995,6 @@ ion-button.p-back span {
 .p-agent-header .p-nav-title {
 	align-items: flex-start;
 	text-align: left;
-}
-.p-agent-header .p-nav-title .p-nav-sub:has(.p-nav-sub-more) {
-	justify-content: flex-start;
 }
 /* A subagent's top bar keeps the back title ("‹ Back", "‹ lead"): the
    button has no empty end, so its title starts right after it. */

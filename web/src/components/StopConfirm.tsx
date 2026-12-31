@@ -1,9 +1,7 @@
 import type { AgentRow, SubagentRow } from "../api/types.ts";
-import { stopAgentTurn, useStopping } from "../data/index.ts";
+import { useStopping } from "../data/index.ts";
 import { Layer } from "../ds/Layer.tsx";
-import { apiErrorText } from "../lib/api-error.ts";
-import { stopResultText } from "../lib/format.ts";
-import { showToast } from "../lib/store.ts";
+import { runStop } from "./confirm-stop.ts";
 
 export function StopConfirm({
 	agent,
@@ -14,15 +12,7 @@ export function StopConfirm({
 }) {
 	const stopping = useStopping(agent.id);
 	const stop = async () => {
-		try {
-			const r = await stopAgentTurn(agent);
-			showToast(
-				stopResultText(agent.name, r),
-				r.result === "unsupported" ? "warn" : "ok",
-			);
-		} catch (e) {
-			showToast(apiErrorText(e, `stop ${agent.name}`), "warn");
-		}
+		await runStop(agent);
 		onClose();
 	};
 	return (

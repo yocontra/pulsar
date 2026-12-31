@@ -147,16 +147,6 @@ export const useAgent = (id: string | null) =>
 		enabled: id !== null,
 	});
 
-const useAttention = () => useLive(defs.attention());
-
-function useNeedsYou(): { items: AttentionItem[]; count: number } {
-	const { data } = useAttention();
-	return useMemo(
-		() => ({ items: data?.items ?? [], count: data?.items.length ?? 0 }),
-		[data],
-	);
-}
-
 export const useSearch = (q: string) =>
 	useLive(defs.search(q), { enabled: q.trim() !== "", keepPrevious: true });
 
@@ -181,26 +171,16 @@ export function useApprovalItem(
 	agentId: string,
 	knownAgent?: (id: string) => AgentRow | null,
 ): AttentionItem | undefined {
-	const { items } = useNeedsYou();
+	const items = useLive(defs.attention()).data?.items ?? [];
 	const seen = useApprovals();
 	const now = useNow();
-	return approvalItemFrom(agentId, items, seen, now, knownAgent);
-}
-
-function approvalItemFrom(
-	agentId: string,
-	attention: AttentionItem[],
-	seen: ApprovalSeen[],
-	now: number,
-	findAgent: (id: string) => AgentRow | null = () => null,
-): AttentionItem | undefined {
 	return selectApprovalItem(
 		agentId,
-		attention,
+		items,
 		seen,
 		now,
 		(id) =>
-			findAgent(id) ??
+			knownAgent?.(id) ??
 			queryClient.getQueryData<AgentRow>(keys.agent(id)) ??
 			null,
 	);

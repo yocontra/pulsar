@@ -662,7 +662,7 @@ function ComposerImpl({
 	);
 }
 
-const PhoneDelivery = lazy<Parameters<typeof PriorityChip>[0]>(
+export const PhoneDelivery = lazy<Parameters<typeof PriorityChip>[0]>(
 	() =>
 		import("./composer/ComposerPlus.tsx").then((m) => ({
 			default: m.PhoneDelivery,

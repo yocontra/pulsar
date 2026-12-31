@@ -1,4 +1,8 @@
-import type { ChangeStatus, ChangesSummary } from "../api/types.ts";
+import type {
+	ChangeStatus,
+	ChangesMode,
+	ChangesSummary,
+} from "../api/types.ts";
 
 export const STATUS_LETTER: Record<ChangeStatus, string> = {
 	modified: "M",
@@ -50,3 +54,27 @@ export const MODE_LABEL = {
 	worktree: "Working tree",
 	base: "Branch vs base",
 } as const;
+
+export const COMPARE = (["worktree", "base"] as const).map((value) => ({
+	value,
+	label: MODE_LABEL[value],
+}));
+
+export const branchText = (s: ChangesSummary): string =>
+	s.branch ?? (s.head ? `Detached at ${s.head.slice(0, 7)}` : "No commits yet");
+
+/** The text of a list with no files. */
+export function emptyText(
+	s: ChangesSummary,
+	mode: ChangesMode,
+	child: boolean,
+	cursor?: string,
+): string {
+	if (child)
+		return cursor || s.nextCursor
+			? "No recorded edits in this part of the history."
+			: "No recorded edits.";
+	return mode === "base" && s.base
+		? `No changes on ${s.branch ?? "this branch"} since ${s.base.ref}`
+		: `No changes in ${s.branch ?? "this worktree"}`;
+}

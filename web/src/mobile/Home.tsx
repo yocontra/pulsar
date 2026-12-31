@@ -7,6 +7,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import { lazy, memo, Suspense, useEffect, useState } from "react";
+import { installedApp } from "../api/client.ts";
 import type { AgentRow, TreeNode } from "../api/types.ts";
 import { observer, signal } from "../base/signals.ts";
 import { readStorage, writeStorage } from "../base/storage.ts";
@@ -425,49 +426,37 @@ function HomeListImpl({ selectedAgent }: { selectedAgent?: string }) {
 }
 export const HomeList = observer(HomeListImpl);
 
-type Hint = "install" | null;
+const INSTALL_HINT_KEY = "pulsar.installHint";
 
-function standalone() {
-	return (
-		matchMedia("(display-mode: standalone)").matches ||
-		(navigator as Navigator & { standalone?: boolean }).standalone === true
-	);
-}
-
-function pickHint(): Hint {
+function showInstallHint(): boolean {
 	try {
-		if (!/iPhone|iPad/.test(navigator.userAgent) || standalone()) return null;
-		return readStorage("pulsar.installHint") ? null : "install";
+		if (!/iPhone|iPad/.test(navigator.userAgent) || installedApp())
+			return false;
+		return !readStorage(INSTALL_HINT_KEY);
 	} catch {
-		return null;
+		return false;
 	}
 }
 
-const TIPS = {
-	install: {
-		key: "pulsar.installHint",
-		title: "Add Pulsar to your Home Screen",
-		text: "Tap Share → Add to Home Screen for full-screen access and approval alerts.",
-	},
-} as const;
-
 function InstallHint() {
-	const [hint, setHint] = useState(pickHint);
-	if (!hint) return null;
-	const tip = TIPS[hint];
+	const [shown, setShown] = useState(showInstallHint);
+	if (!shown) return null;
 	return (
 		<aside className="p-tip is-card" aria-label="Tip">
 			<img src="/icon.svg" alt="" />
 			<div>
-				<strong>{tip.title}</strong>
-				<span>{tip.text}</span>
+				<strong>Add Pulsar to your Home Screen</strong>
+				<span>
+					Tap Share → Add to Home Screen for full-screen access and approval
+					alerts.
+				</span>
 			</div>
 			<Btn
 				cls=""
 				aria-label="Dismiss tip"
 				onClick={() => {
-					writeStorage(tip.key, "1");
-					setHint(null);
+					writeStorage(INSTALL_HINT_KEY, "1");
+					setShown(false);
 				}}
 			>
 				<XIcon size={18} />

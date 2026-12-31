@@ -655,24 +655,6 @@
 		display: none;
 	}
 
-	.m-deny {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.m-deny textarea {
-		width: 100%;
-		min-height: 44px;
-		padding: 10px 12px;
-		border: 0;
-		border-radius: 10px;
-		background: var(--m-cell);
-		color: var(--m-label);
-		font-size: 1rem;
-		resize: none;
-	}
-
 	.m-outcome {
 		display: flex;
 		flex-direction: column;
@@ -741,14 +723,6 @@
 	}
 
 	/* Scrolling body: everything between the header and the compose dock. */
-
-	.m-builder .facet-name {
-		font-size: 0.765rem;
-		font-weight: 400;
-		letter-spacing: 0.02em;
-		text-transform: uppercase;
-		color: var(--m-label-2);
-	}
 
 	/* Facet values: chips that wrap. A sheet never scrolls sideways. */
 	.m-builder .facet-values {

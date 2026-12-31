@@ -299,19 +299,22 @@ self.addEventListener("push", (event) => {
 });
 
 /**
- * An agent finished its turn or stopped with an error. A focused Pulsar
- * tab shows its own toast instead, where the browser allows a push without
- * a notification (Chromium; Safari and Firefox require one every time).
+ * True when a focused Pulsar tab shows its own toast instead, where the
+ * browser allows a push without a notification (Chromium; Safari and Firefox
+ * require one every time).
  */
+async function tabShowsToast() {
+	const tabs = await self.clients.matchAll({ type: "window" });
+	return (
+		/Chrome\//.test(self.navigator.userAgent) &&
+		tabs.some((c) => c.focused && c.visibilityState === "visible")
+	);
+}
+
+/** An agent finished its turn or stopped with an error. */
 async function turnNotice(data) {
 	const failed = data.kind === "failed";
-	const tabs = await self.clients.matchAll({ type: "window" });
-	const chromium = /Chrome\//.test(self.navigator.userAgent);
-	if (
-		chromium &&
-		tabs.some((c) => c.focused && c.visibilityState === "visible")
-	)
-		return;
+	if (await tabShowsToast()) return;
 	return notice(
 		data,
 		failed ? "An agent stopped with an error" : "An agent finished",
@@ -323,17 +326,10 @@ async function turnNotice(data) {
 
 /**
  * A plan usage limit passed a threshold or was reached. One notice per
- * limit (tag). A focused Pulsar tab shows its own toast instead where the
- * browser allows (as `turnNotice`).
+ * limit (tag).
  */
 async function limitNotice(data) {
-	const tabs = await self.clients.matchAll({ type: "window" });
-	const chromium = /Chrome\//.test(self.navigator.userAgent);
-	if (
-		chromium &&
-		tabs.some((c) => c.focused && c.visibilityState === "visible")
-	)
-		return;
+	if (await tabShowsToast()) return;
 	const reached = data.reached === true;
 	const level = Math.max(0, Math.min(100, Math.round(data.level)));
 	return notice(

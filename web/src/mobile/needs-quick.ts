@@ -1,5 +1,6 @@
 import type { AttentionItem } from "../api/types.ts";
 import { attentionAction, attentionType } from "../approval/attention.ts";
+import { requestText } from "../approval/requestText.ts";
 import { confirmAction } from "../ds/index.ts";
 import { showActions } from "../lib/actions.ts";
 import { showToast } from "../lib/store.ts";
@@ -8,25 +9,6 @@ import { openNeeds } from "./nav-actions.ts";
 
 /** The longest request text that the Allow confirm shows in full. */
 const CONFIRM_MAX = 400;
-
-/** The command, path or URL that a permission request is about. */
-export function requestText(item: AttentionItem): string | null {
-	const input = (item.approval?.input ?? {}) as Record<string, unknown>;
-	for (const key of [
-		"command",
-		"CommandLine",
-		"file_path",
-		"Path",
-		"TargetFile",
-		"AbsolutePath",
-		"path",
-		"url",
-	]) {
-		const v = input[key];
-		if (typeof v === "string" && v) return v;
-	}
-	return null;
-}
 
 /**
  * What the Allow confirm shows: the request text, then each other input field.

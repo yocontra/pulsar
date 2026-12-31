@@ -3,6 +3,7 @@ import type { AgentRow } from "../api/types.ts";
 import {
 	readJsonStorage,
 	readStorage,
+	sessionStore,
 	writeJsonStorage,
 	writeStorage,
 } from "../base/storage.ts";
@@ -18,16 +19,16 @@ export function conversation(id: string, event?: string) {
 
 const quoteKey = (id: string) => `pulsar:handoff-quote:${id}`;
 
-const sess = () => {
-	try {
-		return globalThis.sessionStorage ?? null;
-	} catch {
-		return null;
-	}
-};
+const LINEAGE_VERB = {
+	fork: "Forked from",
+	spawn: "Spawned by",
+	handoff: "Handed off from",
+} as const;
+export const lineageText = (l: NonNullable<AgentRow["lineage"]>) =>
+	`${LINEAGE_VERB[l.kind]} ${l.parentName ?? l.parentId}`;
 
 export function handoffQuote(id?: string): string {
-	return id ? (readStorage(quoteKey(id), sess()) ?? "") : "";
+	return id ? (readStorage(quoteKey(id), sessionStore()) ?? "") : "";
 }
 
 export function openHandoff(
@@ -37,7 +38,11 @@ export function openHandoff(
 ) {
 	const quote = evidence && crypto.randomUUID();
 	if (quote && evidence)
-		writeStorage(quoteKey(quote), redactSecrets(evidence.quote), sess());
+		writeStorage(
+			quoteKey(quote),
+			redactSecrets(evidence.quote),
+			sessionStore(),
+		);
 	navigate({
 		view: "page",
 		name: "handoff",
@@ -86,18 +91,18 @@ export interface HandoffLink {
 const key = (id: string) => `pulsar:handoff:${id}`;
 const linksKey = "pulsar:handoff:links";
 export function saveHandoff(id: string, draft: HandoffDraft) {
-	writeJsonStorage(key(id), draft, sess());
+	writeJsonStorage(key(id), draft, sessionStore());
 }
 
 export function loadHandoff(id: string | undefined): HandoffDraft | null {
 	return id
-		? readJsonStorage<HandoffDraft | null>(key(id), null, sess())
+		? readJsonStorage<HandoffDraft | null>(key(id), null, sessionStore())
 		: null;
 }
 
 export function handoffLinks(): HandoffLink[] {
 	const local = readJsonStorage<HandoffLink[] | null>(linksKey, null);
-	return local ?? readJsonStorage<HandoffLink[]>(linksKey, [], sess());
+	return local ?? readJsonStorage<HandoffLink[]>(linksKey, [], sessionStore());
 }
 
 export function recordHandoff(link: HandoffLink) {

@@ -619,18 +619,6 @@
 	.d-deck-hero-id {
 		@apply min-w-0;
 	}
-	.d-head-dot {
-		@apply w-[7px] h-[7px] rounded-full flex-none;
-		&.is-needs {
-			background: var(--d-needs);
-		}
-		&.is-clear {
-			background: var(--d-success);
-		}
-		&.is-busy {
-			background: var(--d-busy);
-		}
-	}
 	.d-kicker {
 		@apply mt-0 mx-0 mb-1.5 text-[11px] leading-4 font-semibold uppercase;
 		color: var(--d-fg-3);
@@ -656,15 +644,6 @@
 			@apply inline-flex items-center gap-[7px] m-0 text-[11.5px] leading-4 font-semibold uppercase text-[var(--d-fg-3)];
 			letter-spacing: var(--ds-tracking-kicker, 0.06em);
 		}
-	}
-	.d-needs-group {
-		+ .d-needs-group {
-			@apply mt-3;
-		}
-	}
-	.d-needs-group h3,
-	.d-needs-label {
-		@apply mt-0 mx-0 mb-1.5 text-[13px] leading-[1.2] font-semibold text-[var(--d-fg-2)];
 	}
 	.d-link {
 		@apply border-0 bg-transparent p-0 text-[13px] font-medium text-[var(--d-fg-2)];
@@ -1286,7 +1265,6 @@
 		}
 	}
 	@container sh (max-width: 960px) {
-		.d-session-head .d-sh-top .g-head-stat,
 		.d-session-head .d-sh-lineage {
 			@apply hidden;
 		}

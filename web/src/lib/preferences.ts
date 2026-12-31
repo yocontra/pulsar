@@ -74,34 +74,6 @@ function defaultFetcher(): typeof fetch | null {
 		: null;
 }
 
-export async function loadPreference<T>(
-	key: string,
-	fallback: T,
-	opts?: { fetcher?: typeof fetch },
-): Promise<T> {
-	const fetcher = opts?.fetcher ?? defaultFetcher();
-	if (fetcher) {
-		try {
-			const res = await fetcher(
-				`/api/v1/preferences/${encodeURIComponent(key)}`,
-				{
-					headers: { "X-Pulsar": "1" },
-				},
-			);
-			if (res.ok) {
-				const body = (await res.json()) as { value?: unknown };
-				if (body && "value" in body && body.value !== undefined) {
-					writeLocalPreference(key, body.value);
-					return body.value as T;
-				}
-			}
-		} catch {
-			// Fall back to localStorage when offline or unavailable.
-		}
-	}
-	return readLocalPreference(key, fallback);
-}
-
 // Keys changed here that the server has not accepted yet. A read must not put
 // the old value back, so it sends these again.
 const UNSENT_KEY = "pulsar.prefs.unsent";

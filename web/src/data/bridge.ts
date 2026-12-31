@@ -31,15 +31,21 @@ const mounts = new Map<string, Observed>();
 const paginating = new Set<string>();
 let checkUpdate = () => {};
 
-function mount<T>(def: LiveDef<T>): () => void {
-	const hash = hashKey(def.queryKey);
+function mountObserved(
+	queryKey: readonly unknown[],
+	start: () => Observed,
+): () => void {
+	const hash = hashKey(queryKey);
 	if (mounts.has(hash)) return () => {};
-	mounts.set(hash, observeLive(queryClient, live, def));
+	mounts.set(hash, start());
 	return () => {
 		mounts.get(hash)?.stop();
 		mounts.delete(hash);
 	};
 }
+
+const mount = <T>(def: LiveDef<T>) =>
+	mountObserved(def.queryKey, () => observeLive(queryClient, live, def));
 
 function keyedMounts() {
 	let current = new Map<string, () => void>();
@@ -365,16 +371,9 @@ export function startBridge(firstHello?: Promise<Hello>) {
 
 function mountAgents(selector: string, sort: AgentSort, limit: number) {
 	const queryKey = keys.agents(selector, sort, limit);
-	const hash = hashKey(queryKey);
-	if (mounts.has(hash)) return () => {};
-	mounts.set(
-		hash,
+	return mountObserved(queryKey, () =>
 		observeAgents(queryClient, live, queryKey, { selector, sort, limit }),
 	);
-	return () => {
-		mounts.get(hash)?.stop();
-		mounts.delete(hash);
-	};
 }
 
 export function refetchTop() {

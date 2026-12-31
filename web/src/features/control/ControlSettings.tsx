@@ -108,6 +108,11 @@ export const draftPayload = (d: ProfileDraft) => ({
 	setupCmd: d.setupCmd.trim() || null,
 });
 
+export const upsertProfile = (list: AgentProfile[], profile: AgentProfile) =>
+	list.some((p) => p.id === profile.id)
+		? list.map((p) => (p.id === profile.id ? profile : p))
+		: [...list, profile];
+
 function TextField({
 	label,
 	value,
@@ -263,16 +268,7 @@ export const ControlSettings = observer(function ControlSettings() {
 		setFormError(null);
 		try {
 			const res = await controlApi.saveProfile(draftPayload(editing));
-			setProfiles((prev) => {
-				const list = prev ?? [];
-				const idx = list.findIndex((p) => p.id === res.profile.id);
-				if (idx >= 0) {
-					const next = [...list];
-					next[idx] = res.profile;
-					return next;
-				}
-				return [...list, res.profile];
-			});
+			setProfiles((prev) => upsertProfile(prev ?? [], res.profile));
 			setEditing(null);
 			showToast(`Saved profile "${res.profile.name}"`);
 		} catch (err) {

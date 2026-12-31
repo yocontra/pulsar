@@ -204,6 +204,16 @@ function PluginMountInner<TProps>({
 	useEffect(() => {
 		const el = hostRef.current;
 		if (!el) return;
+		const report = (err: unknown, source: "update" | "mount") => {
+			const message = err instanceof Error ? err.message : String(err);
+			reportPluginError({
+				pluginId: inferPluginId(label, pluginId),
+				message,
+				stack: err instanceof Error ? err.stack : undefined,
+				source,
+			});
+			return message;
+		};
 		const props = stableProps(given, fns.current);
 		const before = shown.current;
 		shown.current = props;
@@ -214,12 +224,7 @@ function PluginMountInner<TProps>({
 				try {
 					h.update(props);
 				} catch (err) {
-					reportPluginError({
-						pluginId: inferPluginId(label, pluginId),
-						message: err instanceof Error ? err.message : String(err),
-						stack: err instanceof Error ? err.stack : undefined,
-						source: "update",
-					});
+					report(err, "update");
 				}
 				return;
 			}
@@ -232,14 +237,7 @@ function PluginMountInner<TProps>({
 		try {
 			handleRef.current = mount(el, props);
 		} catch (err) {
-			const message = err instanceof Error ? err.message : String(err);
-			el.textContent = message;
-			reportPluginError({
-				pluginId: inferPluginId(label, pluginId),
-				message,
-				stack: err instanceof Error ? err.stack : undefined,
-				source: "mount",
-			});
+			el.textContent = report(err, "mount");
 		}
 	}, [label, pluginId, mount, given]);
 

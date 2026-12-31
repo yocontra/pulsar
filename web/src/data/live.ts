@@ -17,9 +17,8 @@ import {
 	applyResults,
 	applyTranscriptLive,
 	type ListData,
-	patchAttentionRows,
+	patchItemAgents,
 	patchPlainRows,
-	patchTreeRows,
 	type TranscriptData,
 } from "./patch.ts";
 import { deriveSubscription, type Mounted, subscriptionKey } from "./topics.ts";
@@ -711,9 +710,9 @@ export function patchAgentRows(c: QueryClient, row: AgentRow, skip?: string) {
 		if (d === undefined || d === null || name === skip) continue;
 		let next: unknown = d;
 		if (name === "tree" || name === "children")
-			next = patchTreeRows(d as ListData<TreeNode>, row);
+			next = patchItemAgents(d as ListData<TreeNode>, row);
 		else if (name === "attention")
-			next = patchAttentionRows(d as AttentionList, row);
+			next = patchItemAgents(d as AttentionList, row);
 		else if (name === "recent")
 			next = patchPlainRows(d as { items: AgentRow[] }, row);
 		else if (name === "agents") {

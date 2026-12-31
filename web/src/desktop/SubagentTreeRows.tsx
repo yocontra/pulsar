@@ -11,7 +11,7 @@ import {
 } from "../lib/subagents.ts";
 import type { Row } from "../shell/treeRows.ts";
 
-const indent = (depth: number) => 4 + depth * 18;
+export const indent = (depth: number) => 4 + depth * 18;
 
 export function SubagentsToggle({
 	row,

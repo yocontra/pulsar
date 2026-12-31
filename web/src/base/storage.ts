@@ -1,3 +1,12 @@
+/** The storage of this tab. `null`, never `undefined`, when it is blocked. */
+export function sessionStore(): Storage | null {
+	try {
+		return globalThis.sessionStorage ?? null;
+	} catch {
+		return null;
+	}
+}
+
 function store(s?: Storage | null): Storage | null {
 	if (s !== undefined) return s;
 	try {

@@ -41,16 +41,6 @@ export async function runInChunks<T, R>(
 	return { done, failed };
 }
 
-/** As `runInChunks`; returns only the items that failed. */
-export async function saveInChunks<T>(
-	items: readonly T[],
-	save: (item: T) => Promise<unknown>,
-	onProgress?: (done: number, total: number) => void,
-	size = CHUNK,
-): Promise<T[]> {
-	return (await runInChunks(items, save, onProgress, size)).failed;
-}
-
 /**
  * After a "mark read": shows a toast with Undo. Undo puts all the marks back
  * in one request and loads the list again. Does nothing for an empty list.

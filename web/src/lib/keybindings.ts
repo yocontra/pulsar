@@ -147,11 +147,11 @@ export function serializeCombo(keys: string[]): string {
 	return normalizeCombo(keys).join("+");
 }
 
-function loadCustom(): KeybindingMap {
-	const parsed = readJsonStorage<unknown>(KEYBINDINGS_KEY, null);
-	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+/** The valid overrides. `null` when `raw` is not a map. */
+function parseOverrides(raw: unknown): KeybindingMap | null {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
 	const out: KeybindingMap = {};
-	for (const [k, v] of Object.entries(parsed)) {
+	for (const [k, v] of Object.entries(raw)) {
 		if (!BY_ID.has(k as ShortcutActionId)) continue;
 		if (Array.isArray(v) && v.every((x) => typeof x === "string")) {
 			out[k as ShortcutActionId] = v.length === 0 ? [] : normalizeCombo(v);
@@ -159,6 +159,9 @@ function loadCustom(): KeybindingMap {
 	}
 	return out;
 }
+
+const loadCustom = () =>
+	parseOverrides(readJsonStorage<unknown>(KEYBINDINGS_KEY, null)) ?? {};
 
 function persistCustom(next: KeybindingMap) {
 	if (Object.keys(next).length === 0) {
@@ -171,14 +174,8 @@ function persistCustom(next: KeybindingMap) {
 }
 
 export function applyKeybindingOverrides(raw: unknown): void {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
-	const next: KeybindingMap = {};
-	for (const [k, v] of Object.entries(raw)) {
-		if (!BY_ID.has(k as ShortcutActionId)) continue;
-		if (Array.isArray(v) && v.every((x) => typeof x === "string")) {
-			next[k as ShortcutActionId] = v.length === 0 ? [] : normalizeCombo(v);
-		}
-	}
+	const next = parseOverrides(raw);
+	if (!next) return;
 	customKeybindings.value = next;
 	if (Object.keys(next).length === 0) removeStorage(KEYBINDINGS_KEY);
 	else writeJsonStorage(KEYBINDINGS_KEY, next);

@@ -3,7 +3,7 @@ import type { ChangedFile, ChangesMode } from "../api/types.ts";
 import { observer } from "../base/signals.ts";
 import { readStorage, writeStorage } from "../base/storage.ts";
 import { useSubagent } from "../data/index.ts";
-import { EmptyState, ErrorState, num, plural } from "../ds/index.ts";
+import { EmptyState, num, plural } from "../ds/index.ts";
 import { ContentSkeleton } from "../ds/ui/ContentSkeleton.tsx";
 import { Btn } from "../ds/ui/kit.tsx";
 import { SkeletonText } from "../ds/ui/skeleton.tsx";
@@ -13,35 +13,18 @@ import { PageShell } from "../mobile-ui/PageShell.tsx";
 import { PhoneSegmented } from "../mobile-ui/SegmentedControl.tsx";
 import { ChangesCursor, useChanges } from "./data.ts";
 
-type ChangesQuery = ReturnType<typeof useChanges>;
-
-/** A failed load: an expired history link cannot be retried. */
-function LoadFailed({
-	id,
-	q,
-	what,
-}: {
-	id: string;
-	q: ChangesQuery;
-	what: string;
-}) {
-	return q.expired ? (
-		<EmptyState
-			text="This edit history link has expired."
-			action={{
-				label: "Show the latest edits",
-				onClick: () => navigate({ view: "changes", id }, { replace: true }),
-			}}
-		/>
-	) : (
-		<ErrorState what={what} error={q.error} onRetry={() => q.refetch()} />
-	);
-}
-
 import { FileDiff } from "./FileDiff.tsx";
 import { Counts, Dir, FileList, StatusMark } from "./FileList.tsx";
 import { HistoryNav } from "./HistoryNav.tsx";
-import { MODE_LABEL, splitPath, unavailableText } from "./model.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
+import {
+	branchText,
+	COMPARE,
+	emptyText,
+	MODE_LABEL,
+	splitPath,
+	unavailableText,
+} from "./model.ts";
 import { changesMode, setChangesMode } from "./panel-state.ts";
 import "./changes.css";
 
@@ -58,6 +41,7 @@ function useFileReview(id: string, mode: ChangesMode, cursor?: string) {
 }
 
 function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
+	const child = id.includes("/sub:");
 	const cursor = useContext(ChangesCursor);
 	const review = useFileReview(id, mode, cursor);
 	const q = useChanges(id, mode);
@@ -65,15 +49,12 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 	return (
 		<div className="cv-phone">
 			<div className="cv-head flex-none flex flex-col gap-1.5">
-				{!id.includes("/sub:") && (
+				{!child && (
 					<PhoneSegmented
 						label="Compare"
 						className="w-full"
 						value={mode}
-						options={(["worktree", "base"] as const).map((m) => ({
-							value: m,
-							label: MODE_LABEL[m],
-						}))}
+						options={COMPARE}
 						onChange={(m) => {
 							setChangesMode(m);
 							navigate(
@@ -83,7 +64,7 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 						}}
 					/>
 				)}
-				{!id.includes("/sub:") && !s && !q.isError && (
+				{!child && !s && !q.isError && (
 					<div
 						className="text-[length:var(--ds-text-footnote)]"
 						aria-hidden="true"
@@ -91,17 +72,14 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 						<SkeletonText w={6} />
 					</div>
 				)}
-				{!id.includes("/sub:") && s?.repo && (
+				{!child && s?.repo && (
 					<p className="cv-branch flex items-center gap-[5px] m-0 min-w-0 text-[length:var(--ds-text-footnote)] text-(--ds-text-2)">
 						<span className="font-medium text-foreground ds-ellipsis min-w-0 max-w-[45%]">
 							{s.repo}
 						</span>
 						<span aria-hidden="true">/</span>
 						<span className="font-mono ds-ellipsis min-w-0 flex-[0_1_auto]">
-							{s.branch ??
-								(s.head
-									? `Detached at ${s.head.slice(0, 7)}`
-									: "No commits yet")}
+							{branchText(s)}
 						</span>
 						{s.available && s.total > 0 && (
 							<span className="cv-total flex-none inline-flex gap-1.5 font-medium text-(--ds-text-2) ds-num">
@@ -112,18 +90,15 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 					</p>
 				)}
 			</div>
-			{id.includes("/sub:") && (
+			{child && (
 				<HistoryNav id={id} next={s?.available ? s.nextCursor : undefined} />
 			)}
 			{!s && q.isError && (
 				<LoadFailed
+					replace
 					id={id}
 					q={q}
-					what={
-						id.includes("/sub:")
-							? "load the recorded edits"
-							: "load the changes"
-					}
+					what={child ? "load the recorded edits" : "load the changes"}
 				/>
 			)}
 			{!s && !q.isError && (
@@ -137,17 +112,7 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 			)}
 			{s && !s.available && <EmptyState text={unavailableText(s)} />}
 			{s?.available && s.total === 0 && (
-				<EmptyState
-					text={
-						id.includes("/sub:")
-							? cursor || s.nextCursor
-								? "No recorded edits in this part of the history."
-								: "No recorded edits."
-							: mode === "base" && s.base
-								? `No changes on ${s.branch ?? "this branch"} since ${s.base.ref}`
-								: `No changes in ${s.branch ?? "this worktree"}`
-					}
-				/>
+				<EmptyState text={emptyText(s, mode, child, cursor)} />
 			)}
 			{s?.available && s.files.length > 0 && (
 				<>
@@ -161,7 +126,7 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 									view: "changes",
 									id,
 									file: f.path,
-									...(id.includes("/sub:") ? {} : { mode }),
+									...(child ? {} : { mode }),
 									cursor,
 								})
 							}
@@ -193,7 +158,7 @@ function FilePage({
 	const cursor = useContext(ChangesCursor);
 	const review = useFileReview(id, mode, cursor);
 	if (!s && q.isError)
-		return <LoadFailed id={id} q={q} what="load this diff" />;
+		return <LoadFailed replace id={id} q={q} what="load this diff" />;
 	if (!s) return <ContentSkeleton layout="code" label="Loading diff" />;
 	if (!file)
 		return (

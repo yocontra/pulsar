@@ -3,6 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { receiptLabel } from "../../../../src/receipt-label.ts";
 import { ApiError, api } from "../../api/client.ts";
 import type { ReceiptRow, ReceiptState } from "../../api/types.ts";
+import {
+	readJsonStorage,
+	removeStorage,
+	sessionStore,
+	writeJsonStorage,
+} from "../../base/storage.ts";
 import { queryClient, useReceipts } from "../../data/hooks.ts";
 import { RECEIPT_WORDS } from "../../lib/format.ts";
 import {
@@ -36,12 +42,10 @@ export function rowStatus(row: ReceiptRow) {
 }
 
 function readSelection(key: string): string[] {
-	try {
-		const saved: unknown = JSON.parse(sessionStorage.getItem(key) ?? "[]");
-		if (Array.isArray(saved))
-			return saved.filter((id): id is string => typeof id === "string");
-	} catch {}
-	return [];
+	const saved = readJsonStorage<unknown>(key, [], sessionStore());
+	return Array.isArray(saved)
+		? saved.filter((id): id is string => typeof id === "string")
+		: [];
 }
 
 /** Data, status filter and selection of one sent message, for both shells. */
@@ -76,11 +80,8 @@ export function useAudience(id: string) {
 	const [selected, setSelected] = useState(() => readSelection(selectionKey));
 	const saveSelection = (next: string[]) => {
 		setSelected(next);
-		try {
-			if (next.length)
-				sessionStorage.setItem(selectionKey, JSON.stringify(next));
-			else sessionStorage.removeItem(selectionKey);
-		} catch {}
+		if (next.length) writeJsonStorage(selectionKey, next, sessionStore());
+		else removeStorage(selectionKey, sessionStore());
 	};
 	const base = { live, older, selected, saveSelection, setFilter };
 	if (!live.data) {

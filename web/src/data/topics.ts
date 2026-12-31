@@ -64,15 +64,20 @@ export function deriveSubscription(mounted: Mounted[]): {
 	if (page)
 		for (const m of of("agents")) if (sameKey(m.key, page.key)) cover(m);
 
-	const receipts: string[] = [];
-	for (const m of of("receipts")) {
-		const id = m.key[1] as string;
-		if (!receipts.includes(id)) {
-			if (receipts.length >= 50) continue;
-			receipts.push(id);
+	// The ids of the mounted queries of one kind, newest first, up to `max`.
+	const ids = (name: string, max = Number.POSITIVE_INFINITY) => {
+		const out: string[] = [];
+		for (const m of of(name)) {
+			const id = m.key[1] as string;
+			if (!out.includes(id)) {
+				if (out.length >= max) continue;
+				out.push(id);
+			}
+			cover(m);
 		}
-		cover(m);
-	}
+		return out;
+	};
+	const receipts = ids("receipts", 50);
 
 	const viewer = of("changes")[0];
 	const changes = viewer
@@ -84,19 +89,8 @@ export function deriveSubscription(mounted: Mounted[]): {
 	if (viewer)
 		for (const m of of("changes")) if (sameKey(m.key, viewer.key)) cover(m);
 
-	const subagents: string[] = [];
-	for (const m of of("subagents")) {
-		const id = m.key[1] as string;
-		if (!subagents.includes(id)) subagents.push(id);
-		cover(m);
-	}
-
-	const queue: string[] = [];
-	for (const m of of("queue")) {
-		const id = m.key[1] as string;
-		if (!queue.includes(id)) queue.push(id);
-		cover(m);
-	}
+	const subagents = ids("subagents");
+	const queue = ids("queue");
 
 	const git: string[] = [];
 	for (const m of of("git")) {

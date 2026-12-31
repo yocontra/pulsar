@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { signal } from "../base/signals.ts";
 
 export interface ChatExtContext {
@@ -31,6 +32,12 @@ export type ChatTextTransform = (
 ) => string;
 
 export const chatExtensionsVersion = signal(0);
+const subscribe = (fn: () => void) => chatExtensionsVersion.subscribe(fn);
+const version = () => chatExtensionsVersion.peek();
+/** Draws the component again when a plugin adds or removes an extension. */
+export const useChatExtVersion = () =>
+	useSyncExternalStore(subscribe, version, version);
+
 const renderers: ChatRendererEntry[] = [];
 const transforms: ChatTextTransform[] = [];
 

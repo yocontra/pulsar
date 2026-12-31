@@ -1,3 +1,5 @@
+import { isPhoneShell } from "./platform.ts";
+
 export interface AgentAlert {
 	key: string;
 	agentId: string;
@@ -12,13 +14,6 @@ type DismissHandler = (agentId?: string) => void;
 let showHandler: ShowHandler | null = null;
 let dismissHandler: DismissHandler | null = null;
 let pendingAlert: AgentAlert | null = null;
-
-function isPhonePlatform(): boolean {
-	return (
-		typeof document !== "undefined" &&
-		document.documentElement.dataset.platform === "phone"
-	);
-}
 
 export function setAgentAlertHandlers(
 	show: ShowHandler | null,
@@ -38,7 +33,7 @@ export function showAgentAlert(alert: AgentAlert): boolean {
 		showHandler(alert);
 		return true;
 	}
-	if (isPhonePlatform()) {
+	if (isPhoneShell()) {
 		pendingAlert = alert;
 		return true;
 	}

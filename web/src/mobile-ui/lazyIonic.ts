@@ -23,8 +23,6 @@ export function loadIonicLazy(): Promise<LazyIonic> {
 	return loading;
 }
 
-export const ionicLazy = () => mod;
-
 export function prefetchIonicLazy() {
 	prefetch([loadIonicLazy]);
 }

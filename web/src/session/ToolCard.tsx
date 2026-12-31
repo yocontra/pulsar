@@ -204,7 +204,7 @@ function summaryFacts(summary: string, name: string): string[] {
 	return parts.filter((p) => p !== "exit 0" && p !== "error");
 }
 
-function textOf(ev: TranscriptEvent | undefined): string {
+export function textOf(ev: TranscriptEvent | undefined): string {
 	if (!ev) return "";
 	return ev.images?.length || ev.documents?.length
 		? ev.text.replace(/\[(image|document)\]/g, "").trim()
@@ -384,12 +384,14 @@ export function ToolCard({
 				callFacts.some((c) => c.startsWith("lines ")) && /^\d+ lines?$/.test(f)
 			),
 	);
-	const meta =
-		state === "denied" || state === "stopped" || state === "error"
-			? facts.length
-				? facts
-				: [state === "error" ? "failed" : state]
-			: [...callFacts, ...resultOnly];
+	const refused = state === "denied" || state === "stopped";
+	const ended = refused || state === "error";
+	const endWord = state === "error" ? "failed" : state;
+	const meta = ended
+		? facts.length
+			? facts
+			: [endWord]
+		: [...callFacts, ...resultOnly];
 	const fileAgent = useContext(FileRefAgent);
 	const targetPath =
 		line.target?.as === "path" ? line.target.text.split("\n")[0]! : null;
@@ -434,7 +436,7 @@ export function ToolCard({
 				onFocus={loadBody}
 			>
 				<span className="ds-tool-icon" aria-hidden="true">
-					{state === "denied" || state === "stopped" ? (
+					{refused ? (
 						<CircleSlashIcon />
 					) : (
 						(custom?.icon ?? ICON[mcp?.icon ?? kind])
@@ -445,14 +447,7 @@ export function ToolCard({
 						<span className="ds-tool-verb">{mcp.title}</span>
 						<span className="ds-tool-main">{mcp.preview}</span>
 						<span className="ds-tool-meta tool-summary">
-							{state === "denied" ||
-							state === "stopped" ||
-							state === "error" ? (
-								<Facts
-									parts={[state === "error" ? "failed" : state]}
-									error={state === "error"}
-								/>
-							) : null}
+							{ended && <Facts parts={[endWord]} error={state === "error"} />}
 							<span className="mcp-provider">{mcp.provider}</span>
 						</span>
 					</>
@@ -466,9 +461,7 @@ export function ToolCard({
 						{...(res && call.ts && res.ts >= call.ts
 							? { ms: res.ts - call.ts }
 							: {})}
-						{...(state === "denied" || state === "stopped"
-							? { stateFacts: meta.map((f) => sentence(f)) }
-							: {})}
+						{...(refused ? { stateFacts: meta.map((f) => sentence(f)) } : {})}
 					/>
 				) : (
 					<>

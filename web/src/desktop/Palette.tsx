@@ -36,6 +36,10 @@ import { needsLine } from "./TreeDesktop.tsx";
 
 const PAL_NOTE = "px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]";
 
+const emblem = (id: string, mood: ReturnType<typeof moodOf>) => (
+	<AgentEmblem id={id} mood={mood} size="sm" className="cw-emblem--xs" />
+);
+
 const agentTrail = (a: {
 	state: Parameters<typeof AgentStatus>[0]["state"];
 	stateSince?: number;
@@ -166,14 +170,7 @@ const Palette = observer(function Palette({
 				group: "Inbox",
 				label: i.agent.name,
 				sub: [needsLine(i), requestDetail(i)].filter(Boolean).join(" · "),
-				icon: (
-					<AgentEmblem
-						id={i.agent.id}
-						mood="waiting"
-						size="sm"
-						className="cw-emblem--xs"
-					/>
-				),
+				icon: emblem(i.agent.id, "waiting"),
 				trail: agentTrail(i.agent),
 				go: done(() => void openAttention(i)),
 			});
@@ -183,14 +180,7 @@ const Palette = observer(function Palette({
 				group: "Recent",
 				label: a.name,
 				sub: [a.machine, a.activity].filter(Boolean).join(" · "),
-				icon: (
-					<AgentEmblem
-						id={a.id}
-						mood={moodOf(a)}
-						size="sm"
-						className="cw-emblem--xs"
-					/>
-				),
+				icon: emblem(a.id, moodOf(a)),
 				trail: agentTrail(a),
 				go: done(() => navigate({ view: "agent", id: a.id })),
 			});
@@ -254,14 +244,7 @@ const Palette = observer(function Palette({
 				]
 					.filter(Boolean)
 					.join(" · "),
-				icon: (
-					<AgentEmblem
-						id={a.id}
-						mood={moodOf(a)}
-						size="sm"
-						className="cw-emblem--xs"
-					/>
-				),
+				icon: emblem(a.id, moodOf(a)),
 				trail: agentTrail(a),
 				go: done(() => navigate({ view: "agent", id: a.id })),
 			});

@@ -17,6 +17,7 @@ import { Skeleton } from "../ds/ui/skeleton.tsx";
 import { baseRoute, openSettings } from "../lib/layer-route.ts";
 import { lazy } from "../lib/lazy.tsx";
 import {
+	openPluginView,
 	pageFor,
 	pageProps,
 	pluginViews,
@@ -352,13 +353,7 @@ function DesktopImpl() {
 										? "page"
 										: undefined
 								}
-								onClick={() =>
-									navigate({
-										view: "plugin",
-										pluginId: v.pluginId,
-										viewId: v.viewId,
-									})
-								}
+								onClick={() => openPluginView(v)}
 							>
 								<PuzzleIcon /> {v.title}
 							</Btn>

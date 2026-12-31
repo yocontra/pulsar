@@ -1,25 +1,18 @@
-import { writeFileSync } from "node:fs";
 import {
-	arg,
-	DAEMON_PORT,
 	failWithPerfDebug,
 	groupBy,
-	median,
+	medianMark,
+	ONLY,
 	openPerfContext,
-	PROXY_PORT,
 	printWaterfall,
-	startDaemon,
-	startProxy,
+	RTT,
+	RUNS,
 	waitForSwActive,
+	withDaemon,
+	writeRuns,
 } from "./perf-harness.ts";
 
-const RTT = Number(arg("rtt", "150"));
-const RUNS = Number(arg("runs", "3"));
-const OUT = arg("out", "");
-const ONLY = arg("only", "");
-const TLS = process.argv.includes("--tls");
 const H1 = process.argv.includes("--h1");
-const TLS_PORT = DAEMON_PORT + 2;
 const MARKS = `
 (() => {
 	performance.setResourceTimingBufferSize(5000);
@@ -62,13 +55,10 @@ async function measure(
 	profile: "desktop" | "phone",
 	cpu: number,
 ): Promise<Run[]> {
-	const { browser, context } = await openPerfContext(profile, {
-		baseURL: TLS
-			? `https://localhost:${PROXY_PORT}`
-			: `http://127.0.0.1:${PROXY_PORT}`,
-		ignoreHTTPSErrors: TLS,
-		marksScript: MARKS,
-	});
+	const { browser, context } = await openPerfContext(profile, MARKS);
+	// Home on the phone is the agent wall: it has no machine rows, so no `tree`
+	// and `children` marks.
+	const hasTree = profile === "desktop";
 	const out: Run[] = [];
 	for (const visit of ["cold", "warm"] as const) {
 		const page = await context.newPage();
@@ -79,24 +69,25 @@ async function measure(
 		await page.goto("/");
 		await page
 			.waitForFunction(
-				() => {
+				(tree) => {
 					const m = (window as unknown as { __marks: Record<string, number> })
 						.__marks;
-					return m?.tree && m.agent;
+					return m?.agent && (m.tree || !tree);
 				},
-				undefined,
+				hasTree,
 				{ timeout: 60_000 },
 			)
 			.catch((e) => failWithPerfDebug(page, "listperf", profile, e));
-		await page
-			.waitForFunction(
-				() =>
-					(window as unknown as { __marks: Record<string, number> }).__marks
-						.children,
-				undefined,
-				{ timeout: 5000 },
-			)
-			.catch(() => {});
+		if (hasTree)
+			await page
+				.waitForFunction(
+					() =>
+						(window as unknown as { __marks: Record<string, number> }).__marks
+							.children,
+					undefined,
+					{ timeout: 5000 },
+				)
+				.catch(() => {});
 		await page.waitForTimeout(300);
 		if (visit === "cold") {
 			await page
@@ -145,39 +136,28 @@ async function measure(
 	return out;
 }
 
-const daemon = await startDaemon(
-	TLS
-		? {
-				PULSAR_REAL_TLS_PORT: String(TLS_PORT),
-				PULSAR_REAL_TLS_HOSTS: `localhost:${PROXY_PORT}`,
-				PULSAR_REAL_TLS_H1: H1 ? "1" : "0",
-			}
-		: {},
-);
-const proxy = await startProxy(RTT / 2, TLS ? TLS_PORT : DAEMON_PORT);
 const all: Run[] = [];
-try {
-	const configs: Array<["desktop" | "phone", number]> = [
-		["desktop", 1],
-		["desktop", 4],
-		["phone", 1],
-	];
-	for (const [profile, cpu] of configs) {
-		if (ONLY && !`${profile}x${cpu}`.includes(ONLY)) continue;
-		for (let i = 0; i < RUNS; i++) all.push(...(await measure(profile, cpu)));
-	}
-} finally {
-	proxy.close();
-	daemon.kill("SIGTERM");
-}
+await withDaemon(
+	async () => {
+		const configs: Array<["desktop" | "phone", number]> = [
+			["desktop", 1],
+			["desktop", 4],
+			["phone", 1],
+		];
+		for (const [profile, cpu] of configs) {
+			if (ONLY && !`${profile}x${cpu}`.includes(ONLY)) continue;
+			for (let i = 0; i < RUNS; i++) all.push(...(await measure(profile, cpu)));
+		}
+	},
+	{ h1: H1 },
+);
 
 console.log(`RTT ${RTT} ms, ${RUNS} runs each, medians (ms from navigation):`);
 console.log("profile          visit  shell   tree  children  agent");
 const groups = groupBy(all, (r) => `${r.profile} cpu${r.cpu}x|${r.visit}`);
 for (const [k, rs] of groups) {
 	const [p, v] = k.split("|");
-	const m = (n: string) =>
-		String(median(rs.map((r) => r.marks[n] ?? Number.NaN)));
+	const m = (n: string) => medianMark(rs, n);
 	console.log(
 		`${p!.padEnd(16)} ${v!.padEnd(5)} ${m("shell").padStart(6)} ${m("tree").padStart(6)} ${m("children").padStart(9)} ${m("agent").padStart(6)}`,
 	);
@@ -191,5 +171,5 @@ for (const [k, rs] of groups) {
 		40,
 	);
 }
-if (OUT) writeFileSync(OUT, JSON.stringify({ rtt: RTT, runs: all }, null, 1));
+writeRuns(all);
 process.exit(0);

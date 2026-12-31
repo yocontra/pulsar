@@ -405,9 +405,6 @@
 	.m-scope .scope-toggle {
 		align-self: flex-start;
 	}
-	.selector-line {
-		color: var(--fg-2);
-	}
 	.reason {
 		color: var(--danger);
 	}
