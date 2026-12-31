@@ -6,6 +6,7 @@ import {
 	commitReason,
 	draftMessage,
 	fixRequest,
+	gitRemoteText,
 	prReason,
 	pushReason,
 	quickAction,
@@ -55,6 +56,15 @@ const file = (path: string, status: ChangedFile["status"], oldPath?: string) =>
 	}) satisfies ChangedFile;
 
 describe("git model", () => {
+	test("a detached HEAD shows the remote, not a missing push target", () => {
+		expect(
+			gitRemoteText(st({ branch: null, upstream: null, pushTo: null })),
+		).toBe("origin");
+		expect(gitRemoteText(st({ upstream: null }))).toBe(
+			"Not pushed to origin/feat yet",
+		);
+	});
+
 	test("quickAction covers dirty, clean, PR, and disabled states", () => {
 		const q = (over: Partial<GitStatus>) => quickAction(st(over), "studio");
 		expect(q({ dirty: 2 })).toEqual({
