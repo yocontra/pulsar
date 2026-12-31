@@ -65,6 +65,8 @@ export class HttpHost {
 
 	private activeTransport: {
 		key: string;
+		/** A plugin reload gives a new provider with the same key. */
+		provider?: TransportProviderContribution;
 		mode: "local" | "dev" | "remote";
 		started: StartedTransport;
 		activeStreams: () => number;
@@ -203,7 +205,12 @@ export class HttpHost {
 					? `legacy:${target.cfg.mode}:${target.cfg.port}`
 					: target.key;
 
-		if (this.activeTransport?.key === desiredKey) return;
+		const provider = target.kind === "provider" ? target.provider : undefined;
+		if (
+			this.activeTransport?.key === desiredKey &&
+			this.activeTransport.provider === provider
+		)
+			return;
 		if (this.retryTimer && this.retryingKey === desiredKey) return;
 
 		this.clearRetry();
@@ -406,6 +413,7 @@ export class HttpHost {
 			this.attempt = 0;
 			this.activeTransport = {
 				key,
+				provider,
 				mode: provider.mode,
 				started,
 				activeStreams: () => lastStreams(),
