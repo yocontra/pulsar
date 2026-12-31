@@ -7,9 +7,8 @@ const g = globalThis as { innerWidth?: number };
 g.innerWidth ??= 1100;
 
 const { StatusMark, Counts } = await import("../src/changes/FileList.tsx");
-const { CONVERSATION_MIN, PANEL_DEFAULT, PANEL_MIN, panelFit } = await import(
-	"../src/changes/panel-state.ts"
-);
+const { CONVERSATION_MIN, PANEL_DEFAULT, PANEL_MIN, panelFit, stepKey } =
+	await import("../src/changes/panel-state.ts");
 const { maySecret } = await import("../src/features/files/FilesPage.tsx");
 const { noPrText } = await import("../src/features/prreview/Review.tsx");
 
@@ -80,4 +79,21 @@ describe("files and PR review copy", () => {
 			noPrText({ ...(base as object), reason: "no_github" } as never),
 		).toBe("This branch has no GitHub remote.");
 	});
+});
+
+test("bracket keys move between files, but not with Cmd or Ctrl", () => {
+	const step = (key: string, mods: Partial<KeyboardEvent> = {}) =>
+		stepKey({
+			key,
+			metaKey: false,
+			ctrlKey: false,
+			altKey: false,
+			...mods,
+		} as KeyboardEvent);
+	expect([step("]"), step("["), step("a")]).toEqual([1, -1, 0]);
+	expect(step("[", { metaKey: true })).toBe(0);
+	expect(step("]", { ctrlKey: true })).toBe(0);
+	// Many keyboards type these characters with Option or AltGr.
+	expect(step("[", { altKey: true })).toBe(-1);
+	expect(step("]", { altKey: true, ctrlKey: true })).toBe(1);
 });

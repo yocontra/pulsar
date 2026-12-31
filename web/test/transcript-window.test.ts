@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildItems } from "../src/data/items.ts";
 import { toMessages } from "../src/session/messages.ts";
+import { holdPlace, markPlace } from "../src/session/place.ts";
 import { latestStart, SPAN, startLost } from "../src/session/window.ts";
 import { makeTranscriptEvent as ev } from "./helpers.tsx";
 
@@ -34,4 +35,40 @@ test("a start past a shrunken transcript is lost, a normal one is not", () => {
 		expect(startLost(start, n - 1)).toBe(false);
 		expect(startLost(Math.max(0, n - SPAN), n)).toBe(false);
 	}
+});
+
+test("earlier messages do not move the reader, also after a scroll", () => {
+	const sc = { scrollTop: 50 } as HTMLElement;
+	const row = (at: number) => {
+		const el = {
+			at,
+			isConnected: true,
+			getBoundingClientRect: () => ({ top: el.at - sc.scrollTop }),
+		};
+		return el;
+	};
+	const rows = [row(100), row(300)];
+	const place = {
+		sc,
+		marks: rows.map((r) => markPlace(r as unknown as Element, sc)),
+	};
+	const add = (px: number) => {
+		for (const r of rows) r.at += px;
+	};
+
+	sc.scrollTop = 80;
+	holdPlace(place);
+	expect(sc.scrollTop).toBe(80);
+	add(500);
+	holdPlace(place);
+	expect(sc.scrollTop).toBe(580);
+	sc.scrollTop = 200;
+	holdPlace(place);
+	holdPlace(place);
+	expect(sc.scrollTop).toBe(200);
+	// The first row can be built again. The next one then holds the place.
+	rows[0]!.isConnected = false;
+	add(40);
+	holdPlace(place);
+	expect(sc.scrollTop).toBe(240);
 });

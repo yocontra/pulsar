@@ -11,10 +11,10 @@ export interface AnsiSpan {
 const E = "\u001b";
 const BEL = "\u0007";
 const ANY_ESCAPE = new RegExp(
-	`${E}(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^${BEL}${E}]*(?:${BEL}|${E}\\\\)|[@-Z\\\\-_])`,
+	`${E}(?:\\[[0-?]*[ -/]*[@-~]|\\][^${BEL}${E}]*(?:${BEL}|${E}\\\\)|[ -/]+[0-~]|[78=>@-Z\\\\-_])`,
 	"g",
 );
-const SGR = new RegExp(`${E}\\[([0-9;]*)m`, "g");
+const SGR = new RegExp(`${E}\\[([0-9;:]*)m`, "g");
 
 export function hasAnsi(text: string): boolean {
 	return text.includes(E);
@@ -24,8 +24,10 @@ function settle(text: string): string {
 	return text
 		.split("\n")
 		.map((line) => {
-			const i = line.replace(/\r$/, "").lastIndexOf("\r");
-			return i >= 0 ? line.slice(i + 1) : line.replace(/\r$/, "");
+			const l = line.replace(/\r+$/, "");
+			const i = l.lastIndexOf("\r") + 1;
+			// A terminal keeps the style when it goes back to the line start.
+			return (l.slice(0, i).match(SGR) ?? []).join("") + l.slice(i);
 		})
 		.join("\n");
 }
@@ -46,8 +48,16 @@ export function parseAnsi(input: string): AnsiSpan[] {
 	for (const m of text.matchAll(SGR)) {
 		push(text.slice(last, m.index));
 		last = (m.index ?? 0) + m[0].length;
-		const codes = (m[1] || "0").split(";").map(Number);
+		const tokens = (m[1] || "0").split(";");
+		const codes = tokens.map(Number);
 		for (let i = 0; i < codes.length; i++) {
+			if (tokens[i]!.includes(":")) {
+				const [head, mode, n] = tokens[i]!.split(":").map(Number);
+				if (head === 4) style = { ...style, underline: mode !== 0 };
+				else if ((head === 38 || head === 48) && mode === 5 && n! < 16)
+					style = { ...style, [head === 38 ? "fg" : "bg"]: n };
+				continue;
+			}
 			const c = codes[i]!;
 			if (c === 0) style = {};
 			else if (c === 1) style = { ...style, bold: true };

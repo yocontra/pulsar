@@ -139,3 +139,22 @@ describe("Pulsar cards", () => {
 		expect(body(err)).toContain("ds-pulsar-error");
 	});
 });
+
+test("a failed wait, inbox or history call shows its error once", () => {
+	for (const tool of ["wait", "inbox", "history"]) {
+		const h = html(
+			<PulsarBody
+				name={`mcp__pulsar__${tool}`}
+				input={{}}
+				output="pulsar: the daemon is not running"
+				isError
+				layout="unified"
+				done
+				kind="pulsar"
+				hasCall
+			/>,
+		);
+		expect(text(h).match(/daemon is not running/g), tool).toHaveLength(1);
+		expect(h).toContain('role="alert"');
+	}
+});

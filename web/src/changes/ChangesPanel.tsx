@@ -35,7 +35,12 @@ import { FileDiff } from "./FileDiff.tsx";
 import { Counts, Dir, FileList, StatusMark } from "./FileList.tsx";
 import { HistoryNav } from "./HistoryNav.tsx";
 import { MODE_LABEL, splitPath, unavailableText } from "./model.ts";
-import { changesMode, SHORTCUT_LABEL, setChangesMode } from "./panel-state.ts";
+import {
+	changesMode,
+	SHORTCUT_LABEL,
+	setChangesMode,
+	stepKey,
+} from "./panel-state.ts";
 
 const SPLIT_FROM = 860;
 const COMPARE = (["worktree", "base"] as const).map((value) => ({
@@ -308,13 +313,10 @@ function ChangesPanelImpl({
 			onKeyDown={(e) => {
 				const t = e.target as HTMLElement;
 				if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
-				if (e.key === "]") {
-					e.preventDefault();
-					step(1);
-				} else if (e.key === "[") {
-					e.preventDefault();
-					step(-1);
-				}
+				const by = stepKey(e);
+				if (!by) return;
+				e.preventDefault();
+				step(by);
 			}}
 		>
 			<header className="cv-head flex-none flex flex-col gap-1.5 py-2.5 pr-3 pl-4 border-b border-border">

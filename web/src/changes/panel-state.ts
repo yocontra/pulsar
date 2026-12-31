@@ -84,3 +84,11 @@ export const SHORTCUT_LABEL = /Mac|iPhone|iPad/.test(
 export function isToggleKey(e: KeyboardEvent): boolean {
 	return (e.metaKey || e.ctrlKey) && !e.altKey && e.code === "Backslash";
 }
+
+type Press = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">;
+/** The files to move for a key. Cmd+[ and Ctrl+[ belong to the browser. */
+export function stepKey(e: Press): 1 | -1 | 0 {
+	// AltGr reports Ctrl and Alt, and types a bracket on many keyboards.
+	if (e.metaKey || (e.ctrlKey && !e.altKey)) return 0;
+	return e.key === "]" ? 1 : e.key === "[" ? -1 : 0;
+}

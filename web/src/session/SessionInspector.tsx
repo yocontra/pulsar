@@ -31,35 +31,6 @@ interface SessionInspectorProps {
 	onClose: () => void;
 }
 
-function contextUsage(
-	reported: { used: number; window: number | null } | null | undefined,
-	events: readonly TranscriptEvent[],
-): { used: number; limit: number; pct: number; exact?: true } {
-	if (reported?.window)
-		return {
-			used: reported.used,
-			limit: reported.window,
-			pct: Math.min(100, Math.round((reported.used / reported.window) * 100)),
-			exact: true,
-		};
-	let chars = 0;
-	for (const ev of events) {
-		if (ev.text) chars += ev.text.length;
-		if (ev.tool?.input) {
-			try {
-				chars += JSON.stringify(ev.tool.input).length;
-			} catch {}
-		}
-	}
-	const used = Math.round(chars / 4);
-	const limit = 200_000;
-	return {
-		used,
-		limit,
-		pct: Math.min(100, Math.round((used / limit) * 100)),
-	};
-}
-
 function formatNum(n: number): string {
 	if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
 	if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
@@ -129,8 +100,10 @@ export function SessionInspector({
 			.reverse();
 	}, [events]);
 
-	const reported = useAgentUsage(agent.id, open).data?.context;
-	const ctx = useMemo(() => contextUsage(reported, events), [reported, events]);
+	const ctx = useAgentUsage(agent.id, open).data?.context;
+	const pct = ctx?.window
+		? Math.min(100, Math.round((ctx.used / ctx.window) * 100))
+		: null;
 
 	if (!open) return null;
 
@@ -152,24 +125,29 @@ export function SessionInspector({
 
 			<div className="flex flex-col gap-4 p-4">
 				{/* Context Meter */}
-				<section aria-label="Context meter">
-					<div className="flex items-center justify-between text-[12px] font-medium text-[var(--ds-text-2)]">
-						<span className="flex items-center gap-1.5">
-							<GaugeIcon className="size-3.5" aria-hidden="true" />
-							Context
-						</span>
-						<span>
-							{ctx.exact ? "" : "~"}
-							{formatNum(ctx.used)} / {formatNum(ctx.limit)} ({ctx.pct}%)
-						</span>
-					</div>
-					<div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted">
-						<div
-							className="h-full rounded-full bg-primary"
-							style={{ width: `${ctx.pct}%` }}
-						/>
-					</div>
-				</section>
+				{ctx && (
+					<section aria-label="Context meter">
+						<div className="flex items-center justify-between text-[12px] font-medium text-[var(--ds-text-2)]">
+							<span className="flex items-center gap-1.5">
+								<GaugeIcon className="size-3.5" aria-hidden="true" />
+								Context
+							</span>
+							<span>
+								{pct === null || !ctx.window
+									? `${formatNum(ctx.used)} tokens`
+									: `${formatNum(ctx.used)} / ${formatNum(ctx.window)} (${pct}%)`}
+							</span>
+						</div>
+						{pct !== null && (
+							<div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted">
+								<div
+									className="h-full rounded-full bg-primary"
+									style={{ width: `${pct}%` }}
+								/>
+							</div>
+						)}
+					</section>
+				)}
 
 				{/* Active MCP Tools & Plugins */}
 				<section aria-label="Active MCP tools">

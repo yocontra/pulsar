@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense } from "react";
+import { Fragment, lazy, type ReactNode, Suspense } from "react";
 import { MarkHidden, marked } from "../render/highlight.tsx";
 import { Exact, Marked } from "./exact.tsx";
 
@@ -8,6 +8,11 @@ const Diff = lazy(() =>
 
 type Input = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : null);
+/** The names that hold the shown text. A name with other text stays visible. */
+const holding = (input: Input, keys: string[], shown: string) =>
+	keys.filter((k) => input[k] === shown);
+const BEFORE = ["Target", "TargetContent"];
+const AFTER = ["Replacement", "ReplacementContent"];
 
 interface View {
 	lead?: string | null;
@@ -35,6 +40,24 @@ function PathLine({ label, value }: { label: string; value: string }) {
 				<Marked text={value} />
 			</code>
 		</p>
+	);
+}
+
+function Fields({ fields }: { fields: [string, unknown][] }) {
+	if (!fields.length) return null;
+	return (
+		<dl className="flex flex-col gap-2 m-0">
+			{fields.map(([k, v]) => (
+				<div key={k}>
+					<dt className="m-0 mb-1 font-mono font-medium text-[length:var(--ds-text-footnote)] leading-[1.3] text-[var(--ds-text-2)]">
+						<Marked text={k} />
+					</dt>
+					<dd className="m-0">
+						<Exact value={v} />
+					</dd>
+				</div>
+			))}
+		</dl>
 	);
 }
 
@@ -103,48 +126,52 @@ function viewFor(tool: string, input: Input): View | null {
 		case "replace_file_content":
 		case "multi_replace_file_content": {
 			if (!path) return null;
-			const singleBefore = str(input.Target) ?? str(input.TargetContent);
-			const singleAfter =
-				str(input.Replacement) ?? str(input.ReplacementContent);
+			const readChunk = (item: unknown) => {
+				const obj = item && typeof item === "object" ? (item as Input) : {};
+				const before = str(obj.Target) ?? str(obj.TargetContent);
+				const after = str(obj.Replacement) ?? str(obj.ReplacementContent);
+				if (before === null || after === null) return null;
+				const used = [
+					...holding(obj, BEFORE, before),
+					...holding(obj, AFTER, after),
+				];
+				return {
+					before,
+					after,
+					used,
+					rest: Object.entries(obj).filter(([k]) => !used.includes(k)),
+				};
+			};
+			const single = readChunk(input);
 			const rawList = Array.isArray(input.Edits)
 				? input.Edits
 				: Array.isArray(input.ReplacementChunks)
 					? input.ReplacementChunks
 					: null;
-			const chunks = rawList
-				?.map((item) => {
-					const obj =
-						item && typeof item === "object"
-							? (item as Record<string, unknown>)
-							: null;
-					const before = str(obj?.Target) ?? str(obj?.TargetContent);
-					const after = str(obj?.Replacement) ?? str(obj?.ReplacementContent);
-					return before !== null && after !== null ? { before, after } : null;
-				})
-				.filter((c): c is { before: string; after: string } => c !== null);
-			const diffs =
-				singleBefore !== null && singleAfter !== null
-					? [{ before: singleBefore, after: singleAfter }]
-					: chunks?.length && chunks.length === rawList?.length
-						? chunks
-						: null;
+			const chunks = rawList?.map(readChunk).filter((c) => c !== null);
+			const diffs = single
+				? [{ ...single, rest: [] }]
+				: chunks?.length && chunks.length === rawList?.length
+					? chunks
+					: null;
 			if (!diffs) return null;
 			return {
 				body: (
 					<>
 						<PathLine label="File" value={path} />
 						{diffs.map((d, i) => (
-							<DiffView key={i} before={d.before} after={d.after} />
+							<Fragment key={i}>
+								<DiffView before={d.before} after={d.after} />
+								<Fields fields={d.rest} />
+							</Fragment>
 						))}
 					</>
 				),
 				used: [
-					"Path",
-					"TargetFile",
-					"path",
-					...(singleBefore !== null
-						? ["Target", "Replacement", "TargetContent", "ReplacementContent"]
-						: [Array.isArray(input.Edits) ? "Edits" : "ReplacementChunks"]),
+					...holding(input, ["Path", "TargetFile", "path"], path),
+					...(single?.used ?? [
+						Array.isArray(input.Edits) ? "Edits" : "ReplacementChunks",
+					]),
 				],
 			};
 		}
@@ -166,7 +193,10 @@ function viewFor(tool: string, input: Input): View | null {
 				used:
 					tool === "Write"
 						? ["file_path", "content"]
-						: ["Path", "TargetFile", "path", "Content", "CodeContent"],
+						: [
+								...holding(input, ["Path", "TargetFile", "path"], path),
+								...holding(input, ["Content", "CodeContent"], content),
+							],
 			};
 		}
 		case "MultiEdit": {
@@ -211,7 +241,7 @@ function viewFor(tool: string, input: Input): View | null {
 						used:
 							tool === "Read" || tool === "NotebookRead"
 								? ["file_path", "notebook_path"]
-								: ["Path", "AbsolutePath", "path"],
+								: holding(input, ["Path", "AbsolutePath", "path"], path),
 					}
 				: null;
 		case "WebFetch": {
@@ -339,20 +369,7 @@ export function ToolInput({ tool, input }: { tool: string; input: Input }) {
 				</p>
 			)}
 			{view?.body}
-			{rest.length > 0 && (
-				<dl className="flex flex-col gap-2 m-0">
-					{rest.map(([k, v]) => (
-						<div key={k}>
-							<dt className="m-0 mb-1 font-mono font-medium text-[length:var(--ds-text-footnote)] leading-[1.3] text-[var(--ds-text-2)]">
-								<Marked text={k} />
-							</dt>
-							<dd className="m-0">
-								<Exact value={v} />
-							</dd>
-						</div>
-					))}
-				</dl>
-			)}
+			<Fields fields={rest} />
 		</MarkHidden.Provider>
 	);
 }

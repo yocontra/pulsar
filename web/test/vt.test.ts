@@ -190,3 +190,145 @@ describe("VtScreen", () => {
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 });
+
+test("ignores the kitty keyboard pop sequence", () => {
+	const vt = new VtScreen(20, 5);
+	vt.write("one\r\ntwo\r\nthree\x1b[<uX\x1b[<1uY");
+	expect(vt.plainText()).toBe("one\ntwo\nthreeXY");
+});
+
+test("repeats the last character for REP and only for a character", () => {
+	const vt = new VtScreen(20, 5);
+	vt.write("-\x1b[9b|\r\nx\x1b[1m\x1b[4by");
+	expect(vt.plainText()).toBe("----------|\nxy");
+	vt.write("\x1b[2J\x1b[Hz\x1b[99999999b");
+	expect(vt.plainText().replaceAll("\n", "")).toMatch(/^z+$/);
+});
+
+test("extended underline codes keep the other attributes", () => {
+	const style = (sgr: string) => {
+		const vt = new VtScreen(20, 5);
+		vt.write(`\x1b[1;31m\x1b[${sgr}mx`);
+		return vt.renderLines(false)[0]!.spans[0]!;
+	};
+	const red = { text: "x", fg: 1, bold: true };
+	expect(style("4:3")).toEqual({ ...red, underline: true });
+	expect(style("4;4:0")).toEqual(red);
+	for (const sgr of ["58:2::255:0:0", "58:5:4", "58;2;0;5;7", "58;5;7"])
+		expect(style(sgr)).toEqual(red);
+});
+
+describe("long control strings that arrive in parts", () => {
+	const long = "A".repeat(600);
+	for (const [name, chunks] of [
+		["OSC with BEL", [`\x1b]52;c;${long}`, "BBB\x07"]],
+		["OSC with ST", [`\x1b]52;c;${long}`, "BBB\x1b", "\\"]],
+		["OSC in small parts", [...`\x1b]52;c;${long}\x07`]],
+		["DCS", [`\x1bPq${long}`, "B\x07B", "BB\x1b\\"]],
+		["APC", [`\x1b_G${long}\x1b`, "\\"]],
+		["a cancelled OSC", [`\x1b]52;c;${long}`, "BB\x18"]],
+		["an OSC that another sequence ends", [`\x1b]52;c;${long}`, "B\x1b[1m"]],
+	] as const)
+		test(name, () => {
+			const vt = new VtScreen(20, 5);
+			vt.write("before ");
+			for (const c of chunks) vt.write(c);
+			vt.write("after");
+			expect(vt.plainText()).toBe("before after");
+		});
+});
+
+test("erased cells keep the background color", () => {
+	const bar = (seq: string) => {
+		const vt = new VtScreen(20, 5);
+		vt.write(`\x1b[1;44mhi${seq}`);
+		return { vt, lines: vt.renderLines(false).map((l) => l.spans) };
+	};
+	const width = (spans: { text: string; bg?: number }[]) =>
+		spans.filter((s) => s.bg === 4).reduce((n, s) => n + s.text.length, 0);
+	for (const seq of [
+		"\x1b[K",
+		"\x1b[2K",
+		"\x1b[J",
+		"\x1b[18X",
+		"\x1b[1G\x1b[18@",
+	])
+		expect(width(bar(seq).lines[0]!), seq).toBe(20);
+	expect(width(bar("\x1b[2D\x1b[P").lines[0]!)).toBe(2);
+	expect(bar("\x1b[2J").lines.map(width)).toEqual([20, 20, 20, 20, 20]);
+	expect(width(bar("\x1b[5;1H\n").lines.at(-1)!)).toBe(20);
+	expect(width(bar("\x1b[H\x1b[L").lines[0]!)).toBe(20);
+	// The color is not text: a copy has no spaces for it.
+	expect(bar("\x1b[K").vt.plainText()).toBe("hi");
+	// Bold is not kept, and a reset gives the normal background again.
+	expect(bar("\x1b[K").lines[0]!.at(-1)).toEqual({
+		text: " ".repeat(18),
+		bg: 4,
+	});
+	expect(width(bar("\x1b[0m\x1b[K").lines[0]!)).toBe(2);
+});
+
+describe("wide and combining characters", () => {
+	const screen = (s: string, rows = 5) => {
+		const vt = new VtScreen(20, rows);
+		vt.write(s);
+		return vt;
+	};
+	test("a wide character takes two columns", () => {
+		expect(screen("你好\x1b[5GX").plainText()).toBe("你好X");
+		expect(screen("👍\x1b[3GX한\x1b[6GY").plainText()).toBe("👍X한Y");
+		expect(screen("你好").cursorCol).toBe(4);
+		// A symbol with text style stays narrow.
+		expect(screen("✓→é│").cursorCol).toBe(4);
+	});
+	test("a wide character does not split at the last column", () => {
+		expect(screen(`${"a".repeat(19)}你b`).plainText()).toBe(
+			`${"a".repeat(19)}\n你b`,
+		);
+		expect(screen(`${"a".repeat(18)}你b`).plainText()).toBe(
+			`${"a".repeat(18)}你\nb`,
+		);
+	});
+	test("a combining mark joins the character before it", () => {
+		expect(screen("e\u0301X\x1b[2G|").plainText()).toBe("e\u0301|");
+		expect(screen("好\u0301x").plainText()).toBe("好\u0301x");
+		expect(screen(`${"a".repeat(20)}\u0301b`).plainText()).toBe(
+			`${"a".repeat(20)}\u0301\nb`,
+		);
+		expect(screen("\u0301a").plainText()).toBe("a");
+	});
+	test("half of a wide character never stays", () => {
+		expect(screen("你好\b\b \b\b").plainText()).toBe("你");
+		expect(screen("你好\x1b[2GX").plainText()).toBe(" X好");
+		expect(screen("你好\x1b[1GX").plainText()).toBe("X 好");
+		expect(screen("a你\x1b[1G好").plainText()).toBe("好");
+		expect(screen("你好c\x1b[2G\x1b[P").plainText()).toBe(" 好c");
+		expect(screen("你好c\x1b[2G\x1b[X").plainText()).toBe("  好c");
+		expect(screen("你好c\x1b[4G\x1b[K").plainText()).toBe("你");
+		const vt = new VtScreen(22, 5);
+		vt.write(`${"a".repeat(19)}你`);
+		vt.resize(20, 5);
+		expect(vt.plainText()).toBe("a".repeat(19));
+	});
+	test("the renderer gets each wide character apart, with its cursor", () => {
+		const spans = (s: string) => screen(s).renderLines(true)[0]!.spans;
+		expect(spans("a你好b")).toEqual([
+			{ text: "a" },
+			{ text: "你", wide: true },
+			{ text: "好", wide: true },
+			{ text: "b" },
+			{ text: " ", cursor: true },
+		]);
+		expect(spans("你好\b")).toEqual([
+			{ text: "你", wide: true },
+			{ text: "好", wide: true, cursor: true },
+		]);
+	});
+});
+
+test("answers a device attributes query", () => {
+	const replies: string[] = [];
+	const vt = new VtScreen(20, 5, { onReply: (s) => replies.push(s) });
+	vt.write("\x1b[c\x1b[0c\x1b[>c\x1b[1c\x1b[6n");
+	expect(replies).toEqual(["\x1b[?1;2c", "\x1b[?1;2c", "\x1b[1;1R"]);
+});

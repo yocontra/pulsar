@@ -32,17 +32,22 @@ export function marked(text: string): ReactNode {
 
 type HL = HighlighterGeneric<string, string>;
 let hl: Promise<HL> | null = null;
-const langLoads = new Map<string, Promise<boolean>>();
+const langLoads = new Map<string, Promise<void>>();
 
 function highlighter(): Promise<HL> {
-	hl ??= Promise.all([import("shiki"), import("shiki/engine/javascript")]).then(
-		([s, e]) =>
-			s.createHighlighter({
-				themes: ["pulsar"],
-				langs: [],
-				engine: e.createJavaScriptRegexEngine({ forgiving: true }),
-			}) as unknown as Promise<HL>,
-	);
+	hl ??= Promise.all([import("shiki"), import("shiki/engine/javascript")])
+		.then(
+			([s, e]) =>
+				s.createHighlighter({
+					themes: ["pulsar"],
+					langs: [],
+					engine: e.createJavaScriptRegexEngine({ forgiving: true }),
+				}) as unknown as Promise<HL>,
+		)
+		.catch((err) => {
+			hl = null;
+			throw err;
+		});
 	return hl;
 }
 
@@ -52,13 +57,14 @@ async function ensureLang(h: HL, lang: string): Promise<string | null> {
 	if (!(id in s.bundledLanguages)) return null;
 	let p = langLoads.get(id);
 	if (!p) {
-		p = h
-			.loadLanguage(id as never)
-			.then(() => true)
-			.catch(() => false);
+		p = h.loadLanguage(id as never).catch((err) => {
+			langLoads.delete(id);
+			throw err;
+		});
 		langLoads.set(id, p);
 	}
-	return (await p) ? id : null;
+	await p;
+	return id;
 }
 
 export type Lines = ThemedToken[][];

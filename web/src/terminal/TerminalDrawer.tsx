@@ -43,11 +43,15 @@ import {
 import { findAgent } from "../lib/store.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { ansiClass } from "../render/ansi.ts";
+import { altBytes, inputChunks, pasteBytes, resizeSender } from "./input.ts";
 import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 
 const RECONNECT =
 	"The connection to the terminal ended. Reconnect to open it again.";
 const SLOW_MS = 5000;
+const isApple = /Mac|iPhone|iPad/.test(
+	navigator.platform || navigator.userAgent,
+);
 
 // The home folder as "~": the end of the path is the part that matters.
 const shortPath = (path: string) =>
@@ -147,7 +151,7 @@ function keyToBytes(
 	}
 
 	if (e.altKey && !e.ctrlKey && key.length === 1) {
-		return `\x1b${key}`;
+		return altBytes(key, isApple);
 	}
 
 	if (!e.ctrlKey && !e.altKey && key.length === 1) {
@@ -171,7 +175,15 @@ function vtSpanClass(s: VtSpan): string | undefined {
 	return parts.length ? parts.join(" ") : undefined;
 }
 
+// The font for a wide character is often not two columns wide.
+const WIDE: CSSProperties = { display: "inline-block", width: "2ch" };
+
 function vtSpanStyle(s: VtSpan): CSSProperties | undefined {
+	const color = vtSpanColor(s);
+	return s.wide ? { ...WIDE, ...color } : color;
+}
+
+function vtSpanColor(s: VtSpan): CSSProperties | undefined {
 	if (s.cursor) return undefined;
 	const { fg, bg } = onBackground(s);
 	if (!fg && !bg) return undefined;
@@ -254,7 +266,12 @@ function TerminalDrawerImpl({
 	const inputTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
 		undefined,
 	);
-	const lastSentDimsRef = useRef<{ cols: number; rows: number } | null>(null);
+	const [resizer] = useState(() =>
+		resizeSender(({ cols, rows }) => {
+			const id = termIdRef.current;
+			if (id) void api.terminalResize(id, cols, rows).catch(() => {});
+		}),
+	);
 	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
 		undefined,
 	);
@@ -297,7 +314,10 @@ function TerminalDrawerImpl({
 		pendingInputRef.current = "";
 		writes.current = writes.current
 			.then(async () => {
-				if (termIdRef.current === id) await api.terminalInput(id, data);
+				for (const part of inputChunks(data)) {
+					if (termIdRef.current !== id) return;
+					await api.terminalInput(id, part);
+				}
 			})
 			.catch(() => {
 				if (termIdRef.current === id) {
@@ -322,7 +342,11 @@ function TerminalDrawerImpl({
 
 	const sendInputRef = useRef(sendInput);
 	sendInputRef.current = sendInput;
-	vtRef.current.setReplyHandler((seq) => sendInputRef.current(seq));
+	// In attach mode the agent's own terminal answers. A second answer would be
+	// typed into the agent's session.
+	vtRef.current.setReplyHandler(
+		mode === "shell" ? (seq) => sendInputRef.current(seq) : undefined,
+	);
 
 	const measureGrid = () => {
 		const screenEl = screenRef.current;
@@ -356,7 +380,6 @@ function TerminalDrawerImpl({
 	useEffect(() => {
 		const screenEl = screenRef.current;
 		if (!screenEl) return;
-		let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 		const syncSize = () => {
 			const { cols, rows } = measureGrid();
 			const resized = vtRef.current.resize(cols, rows);
@@ -364,27 +387,12 @@ function TerminalDrawerImpl({
 				setDims({ cols, rows });
 			}
 			if (resized) scheduleRender();
-			const id = termIdRef.current;
-			const last = lastSentDimsRef.current;
-			if (
-				!expectedPid &&
-				id &&
-				(!last || last.cols !== cols || last.rows !== rows)
-			) {
-				clearTimeout(resizeTimer);
-				resizeTimer = setTimeout(() => {
-					lastSentDimsRef.current = { cols, rows };
-					void api.terminalResize(id, cols, rows).catch(() => {});
-				}, 100);
-			}
+			if (!expectedPid) resizer.sync({ cols, rows });
 		};
 		syncSize();
 		const ro = new ResizeObserver(syncSize);
 		ro.observe(screenEl);
-		return () => {
-			clearTimeout(resizeTimer);
-			ro.disconnect();
-		};
+		return () => ro.disconnect();
 	}, [expectedPid, mobile]);
 
 	useLayoutEffect(() => {
@@ -399,7 +407,6 @@ function TerminalDrawerImpl({
 		const abort = new AbortController();
 		let openedId: string | null = null;
 		termIdRef.current = null;
-		lastSentDimsRef.current = null;
 		pendingInputRef.current = "";
 		setCtrlArmed(false);
 		setSession(null);
@@ -424,7 +431,7 @@ function TerminalDrawerImpl({
 					return void api.closeTerminal(terminal.id).catch(() => {});
 				openedId = terminal.id;
 				termIdRef.current = terminal.id;
-				lastSentDimsRef.current = { cols, rows };
+				if (!expectedPid) resizer.opened({ cols, rows }, vtRef.current);
 				setSession(terminal);
 				if (!expectedPid && !mobile) {
 					setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0);
@@ -486,6 +493,7 @@ function TerminalDrawerImpl({
 
 		return () => {
 			cancelled = true;
+			resizer.stop();
 			clearTimeout(inputTimerRef.current);
 			inputTimerRef.current = undefined;
 			if (rafRef.current !== null) {
@@ -801,11 +809,7 @@ function TerminalDrawerImpl({
 						const text = e.clipboardData.getData("text");
 						if (text) {
 							e.preventDefault();
-							sendInput(
-								vtRef.current.bracketedPaste
-									? `\x1b[200~${text}\x1b[201~`
-									: text,
-							);
+							sendInput(pasteBytes(text, vtRef.current.bracketedPaste));
 						}
 					}}
 				/>

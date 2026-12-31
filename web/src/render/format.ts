@@ -121,6 +121,9 @@ export function splitChain(cmd: string): string | null {
 			let j = i + 1;
 			while (j < cmd.length && cmd[j] !== c) j += cmd[j] === "\\" ? 2 : 1;
 			if (j >= cmd.length) return null;
+			// Quotes can be nested in $(...) or `...`: then this is not the end.
+			const inner = cmd.slice(i + 1, j).replace(/\$\([^()'`]*\)/g, "");
+			if (c === '"' && /\$\(|`/.test(inner)) return null;
 			i = j + 1;
 			continue;
 		}

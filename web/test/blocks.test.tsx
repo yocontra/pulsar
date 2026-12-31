@@ -19,6 +19,8 @@ const { ToolCard } = await import("../src/session/ToolCard.tsx"),
 	{ parseAnsi, stripAnsi } = await import("../src/render/ansi.ts"),
 	{
 		default: ToolBody,
+		QuestionBody,
+		SearchBody,
 		editPairs,
 		fileText,
 		grepGroups,
@@ -292,4 +294,73 @@ test("Context Mode recognizes bare and namespaced calls without claiming other s
 	expect(
 		mcpView("ctx_search", { queries: ["alpha", "beta"] })?.queries,
 	).toEqual(["alpha", "beta"]);
+});
+
+const tool = {
+	name: "tool",
+	isError: false,
+	layout: "unified",
+	done: true,
+	hasCall: true,
+} as const;
+
+test("search results say how many files are not shown", () => {
+	const search = (n: number) =>
+		text(
+			html(
+				<SearchBody
+					{...tool}
+					kind="search"
+					input={{}}
+					output={Array.from({ length: n }, (_, i) => `f${i}.ts:1:x`).join(
+						"\n",
+					)}
+				/>,
+			),
+		);
+	expect(search(42)).toContain("and 2 more files");
+	expect(search(41)).toContain("and 1 more file ");
+	expect(search(40)).not.toContain("more file");
+});
+
+test("an answered question marks each choice and keeps other text", () => {
+	const answered = (answer: string, labels: string[]) => {
+		const h = html(
+			<QuestionBody
+				{...tool}
+				kind="question"
+				input={{
+					questions: [
+						{
+							question: "What next?",
+							multiSelect: true,
+							options: labels.map((label) => ({ label })),
+						},
+					],
+				}}
+				output=""
+				detail={{ answers: [{ question: "What next?", answer }] }}
+			/>,
+		);
+		return {
+			chosen: [...h.matchAll(/<li class="[^"]*is-chosen[\s\S]*?<\/li>/g)].map(
+				(m) => text(m[0]).replace("(your answer)", "").trim(),
+			),
+			other: /You answered\s*([\s\S]*)/.exec(text(h))?.[1]?.trim(),
+		};
+	};
+	const labels = ["Docs", "Tests", "Docs, changelog"];
+	expect(answered("Tests, Docs, changelog", labels)).toEqual({
+		chosen: ["Tests", "Docs, changelog"],
+		other: undefined,
+	});
+	expect(answered("Tests, then stop", labels)).toEqual({
+		chosen: ["Tests"],
+		other: "then stop",
+	});
+	expect(answered("None of them", labels)).toEqual({
+		chosen: [],
+		other: "None of them",
+	});
+	expect(answered("Tests later", labels).chosen).toEqual([]);
 });

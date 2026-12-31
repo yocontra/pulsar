@@ -1022,6 +1022,8 @@ export function ReasoningRow({
 	}
 	return (
 		<Collapsible.Root
+			// Radix reads defaultOpen only at mount, and the detail level changes it.
+			key={String(!!defaultOpen)}
 			className="ev thinking ds-reason"
 			defaultOpen={defaultOpen}
 		>

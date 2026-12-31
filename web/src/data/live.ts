@@ -87,6 +87,16 @@ export class LiveSync {
 	private followed: Subscription["session"] = null;
 	/** Sessions that read a page and then lost the stream, or never had it. */
 	private missed = new Set<string>();
+	/** Live Git statuses of this stream. */
+	private liveGit = new Set<string>();
+	/**
+	 * What arrived during a read. The page of that read can be older, so the
+	 * patches apply to it again, or `again` starts one more read.
+	 */
+	private during = new Map<
+		string,
+		{ patches: ((d: never) => unknown)[]; again: boolean }
+	>();
 	private subscriptionEpoch = 0;
 	private subTimer: unknown;
 	private inflight: {
@@ -142,7 +152,15 @@ export class LiveSync {
 				e.type === "observerOptionsUpdated"
 			)
 				this.track(e.query);
-			else if (e.type === "removed") this.untrack(e.query.queryHash);
+			else if (e.type === "removed") {
+				this.during.delete(e.query.queryHash);
+				this.untrack(e.query.queryHash);
+			} else if (e.type === "updated") {
+				const { type } = e.action;
+				if (type === "success" && !e.action.manual) this.readDone(e.query);
+				else if (type === "fetch" || type === "error" || type === "setState")
+					this.during.delete(e.query.queryHash);
+			}
 		});
 	}
 
@@ -264,6 +282,64 @@ export class LiveSync {
 		return this.streamId;
 	}
 
+	private arrivals(q: Query | undefined) {
+		if (q?.state.fetchStatus !== "fetching") return null;
+		let held = this.during.get(q.queryHash);
+		if (!held) {
+			held = { patches: [], again: false };
+			this.during.set(q.queryHash, held);
+		}
+		return held;
+	}
+
+	/** False when no read of this query is in progress. */
+	private readAgain(queryKey: readonly unknown[]): boolean {
+		const held = this.arrivals(this.client.getQueryCache().find({ queryKey }));
+		if (held) held.again = true;
+		return !!held;
+	}
+
+	private readDone(q: Query) {
+		const held = this.during.get(q.queryHash);
+		if (!held) return;
+		this.during.delete(q.queryHash);
+		if (held.patches.length)
+			this.client.setQueryData(q.queryKey, (d: unknown) =>
+				held.patches.reduce((data, patch) => patch(data as never), d),
+			);
+		if (held.again)
+			queueMicrotask(
+				() =>
+					void this.client.invalidateQueries({
+						queryKey: q.queryKey,
+						exact: true,
+					}),
+			);
+	}
+
+	/** Puts whole data from the stream. A read in progress is older: drop it. */
+	private put(queryKey: readonly unknown[], data: unknown) {
+		void this.client.cancelQueries({ queryKey, exact: true });
+		this.client.setQueryData(queryKey, data);
+	}
+
+	/**
+	 * The daemon sends the current data with each new topic, but not for Git:
+	 * a change between the read and the subscription needs one more read.
+	 */
+	private rereadGit(covered: Set<string>) {
+		const before = this.liveGit;
+		this.liveGit = new Set();
+		for (const [hash, m] of this.mounted) {
+			if (m.key[0] !== "git" || !covered.has(hash)) continue;
+			this.liveGit.add(hash);
+			if (before.has(hash)) continue;
+			if (this.readAgain(m.key)) continue;
+			if (this.client.getQueryData(m.key) !== undefined)
+				void this.client.invalidateQueries({ queryKey: m.key, exact: true });
+		}
+	}
+
 	private follow(session: Subscription["session"]) {
 		if (this.followed && this.followed !== session)
 			this.missed.add(this.followed);
@@ -346,6 +422,7 @@ export class LiveSync {
 				this.ackedKey = key;
 				this.ackedSession = sub.session;
 				this.caughtUp(sub.session);
+				this.rereadGit(covered);
 				const desired = this.current();
 				this.setAcked(
 					subscriptionKey(desired.sub) === key ? desired.covered : covered,
@@ -373,6 +450,7 @@ export class LiveSync {
 		switch (e.type) {
 			case "ready":
 				this.streamId = e.data.streamId;
+				this.liveGit.clear();
 				this.clearAck();
 				this.emit("ready", e.data);
 				void this.flush();
@@ -423,8 +501,14 @@ export class LiveSync {
 				break;
 			}
 			case "agent":
-				if (e.data.agent) this.patchAgent(e.data.agent);
-				else void c.invalidateQueries({ queryKey: keys.agent(e.data.id) });
+				if (e.data.agent) {
+					if (c.getQueryState(keys.agent(e.data.id)))
+						this.put(keys.agent(e.data.id), e.data.agent);
+					this.patchAgent(e.data.agent);
+				} else {
+					this.readAgain(keys.agent(e.data.id));
+					void c.invalidateQueries({ queryKey: keys.agent(e.data.id) });
+				}
 				break;
 			case "results":
 				this.eachData<AgentPages>(
@@ -439,7 +523,7 @@ export class LiveSync {
 				for (const a of e.data.items) this.patchAgent(a);
 				break;
 			case "query":
-				c.setQueryData(keys.count(e.data.selector), {
+				this.put(keys.count(e.data.selector), {
 					total: e.data.total,
 					machines: e.data.machines,
 					totals: e.data.totals,
@@ -447,22 +531,17 @@ export class LiveSync {
 				this.emit("query", e.data);
 				break;
 			case "attention": {
-				void c.cancelQueries({ queryKey: keys.attention(), exact: true });
 				const list: AttentionList = {
 					items: e.data.items,
 					total: e.data.total,
 				};
-				c.setQueryData(keys.attention(), list);
+				this.put(keys.attention(), list);
 				for (const i of list.items) this.patchAgent(i.agent, "attention");
 				break;
 			}
 			case "approval": {
 				const a = e.data.approval;
-				void c.cancelQueries({
-					queryKey: keys.approval(a.requestId),
-					exact: true,
-				});
-				c.setQueryData(keys.approval(a.requestId), a);
+				this.put(keys.approval(a.requestId), a);
 				const now = this.opts.now();
 				c.setQueryData<ApprovalSeen[]>(keys.approvals(), (prev = []) => [
 					...prev.filter(
@@ -477,26 +556,18 @@ export class LiveSync {
 			}
 			case "receipts":
 				if ("missing" in e.data) break;
-				void c.cancelQueries({
-					queryKey: keys.receipts(e.data.messageId),
-					exact: true,
-				});
-				c.setQueryData(keys.receipts(e.data.messageId), e.data);
+				this.put(keys.receipts(e.data.messageId), e.data);
 				break;
 			case "transcript":
 				this.queueTranscript(e.data.agent, e.data.events);
 				break;
 			case "queue":
-				void c.cancelQueries({
-					queryKey: keys.queue(e.data.agentId),
-					exact: true,
-				});
-				c.setQueryData(keys.queue(e.data.agentId), e.data);
+				this.put(keys.queue(e.data.agentId), e.data);
 				break;
 			case "changes":
-				c.setQueryData(keys.changes(e.data.agent, e.data.mode), e.data);
+				this.put(keys.changes(e.data.agent, e.data.mode), e.data);
 				if (e.data.mode === "worktree")
-					c.setQueryData(keys.changesPeek(e.data.agent), e.data);
+					this.put(keys.changesPeek(e.data.agent), e.data);
 				break;
 			case "sessionRekey":
 				this.emit("sessionRekey", e.data);
@@ -521,6 +592,7 @@ export class LiveSync {
 				void c.invalidateQueries({ queryKey: ["usageLimits"] });
 				break;
 			case "git":
+				this.readAgain(["git", "status", e.data.agentId]);
 				invalidateGit(c, e.data.agentId);
 				this.emit("git", e.data);
 				break;
@@ -563,7 +635,9 @@ export class LiveSync {
 		fn: (d: T, key: readonly unknown[]) => T,
 	) {
 		for (const q of this.client.getQueryCache().getAll()) {
-			if (!match(q.queryKey) || q.state.data === undefined) continue;
+			if (!match(q.queryKey)) continue;
+			this.arrivals(q)?.patches.push((d: T) => fn(d, q.queryKey));
+			if (q.state.data === undefined) continue;
 			const prev = q.state.data as T;
 			const next = fn(prev, q.queryKey);
 			if (next !== prev) this.client.setQueryData(q.queryKey, next);

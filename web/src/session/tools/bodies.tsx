@@ -503,6 +503,11 @@ export function SearchBody(p: BodyProps) {
 					</ol>
 				</section>
 			))}
+			{groups.length > MAX_ROWS && (
+				<p className="ds-tool-note">
+					and {plural(groups.length - MAX_ROWS, "more file", "more files")}
+				</p>
+			)}
 		</div>
 	);
 }
@@ -657,6 +662,24 @@ function answerFor(q: Question, i: number, p: BodyProps): string | undefined {
 	return typeof v === "string" ? v : undefined;
 }
 
+/** Finds the options in an answer such as "Tests, Docs". A label can contain ", ". */
+function readAnswer(answer: string, labels: string[]) {
+	const chosen = new Set<string>();
+	let rest = [answer];
+	for (const label of labels.toSorted((a, b) => b.length - a.length)) {
+		rest = rest.flatMap((part) => {
+			const at = `, ${part}, `.indexOf(`, ${label}, `);
+			if (!label || at < 0) return [part];
+			chosen.add(label);
+			return [
+				part.slice(0, Math.max(0, at - 2)),
+				part.slice(at + label.length + 2),
+			].filter(Boolean);
+		});
+	}
+	return { chosen, other: rest.join(", ") };
+}
+
 export function QuestionBody(p: BodyProps) {
 	const a = rec(p.input);
 	const list = questions(p.input);
@@ -669,7 +692,10 @@ export function QuestionBody(p: BodyProps) {
 		<>
 			{asked.map((q, i) => {
 				const answer = answerFor(q, i, p);
-				const picked = answer ? answer.split(", ") : [];
+				const { chosen: picked, other } = readAnswer(
+					answer ?? "",
+					q.options.map((o) => o.label),
+				);
 				return (
 					<section key={i} className="flex flex-col gap-1.5 px-0.5 pt-0.5">
 						{q.header && (
@@ -683,7 +709,7 @@ export function QuestionBody(p: BodyProps) {
 						{q.options.length > 0 && (
 							<ul className="ds-options flex flex-col gap-1.5">
 								{q.options.map((o) => {
-									const chosen = picked.includes(o.label);
+									const chosen = picked.has(o.label);
 									return (
 										<li
 											key={o.label}
@@ -709,10 +735,10 @@ export function QuestionBody(p: BodyProps) {
 								})}
 							</ul>
 						)}
-						{answer && !q.options.some((o) => picked.includes(o.label)) && (
+						{other && (
 							<p className="!m-0 text-[var(--ds-text)]">
 								<span className="text-[var(--ds-text-3)]">You answered</span>{" "}
-								{answer}
+								{other}
 							</p>
 						)}
 					</section>
