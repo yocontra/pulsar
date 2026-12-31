@@ -299,9 +299,10 @@ for (const offline of [false, true])
 			page.evaluate(() => (window as { __same?: boolean }).__same === true);
 		expect(await same()).toBe(true);
 		await expect(editor).toHaveValue("my unsaved text");
+		// The browser asks before it closes a page with unsaved text.
+		await page.getByRole("button", { name: "Cancel", exact: true }).click();
 		if (offline) {
 			// Without the text, the reload it was waiting for goes ahead.
-			await page.getByRole("button", { name: "Cancel", exact: true }).click();
 			const reloaded = page.waitForEvent("load");
 			await page.evaluate(() => dispatchEvent(new Event("online")));
 			await reloaded;

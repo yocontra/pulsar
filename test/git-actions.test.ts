@@ -3,6 +3,7 @@ import {
 	appendFileSync,
 	chmodSync,
 	cpSync,
+	existsSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -470,7 +471,7 @@ describe("merge", () => {
 		]).toEqual(["", head, "b\n"]);
 	});
 
-	test("a retry after a failed cleanup does not merge a merged PR again", async () => {
+	test("a failed cleanup is part of the result, and a retry does not merge the PR again", async () => {
 		const d = project().d,
 			wt = join(tmpFolder(), "wt"),
 			fake = tmpFolder(),
@@ -496,7 +497,17 @@ else console.log(JSON.stringify({ number: 5, url: "https://github.com/${SLUG}/pu
 			mergeBranchOrPr(wt, { deleteBranch: true, removeWorktree: true });
 		try {
 			g(d, "worktree", "lock", wt);
-			expect(await errMsg(merge())).toContain("locked");
+			const partial = await merge();
+			expect(partial).toMatchObject({
+				via: "gh",
+				worktreeRemoved: false,
+				branchDeleted: false,
+				message: "Merged PR #5 (squash) · could not remove the worktree",
+			});
+			expect(partial.problem).toBe(
+				"The worktree is still there, and so is feat: cannot remove a locked working tree",
+			);
+			expect(existsSync(wt)).toBe(true);
 			g(d, "worktree", "unlock", wt);
 
 			expect(await merge()).toMatchObject({

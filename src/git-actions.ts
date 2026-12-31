@@ -1118,17 +1118,20 @@ export async function mergeBranchOrPr(
 	if (state.step !== "merged") throw new Error("The branch is not merged.");
 	const localSwitched = state.via === "local" && state.switched;
 
+	// The merge is done: a problem from here on is part of the result, no error.
 	let worktreeRemoved = false;
+	let problem: string | null = null;
 	if (removeWorktree && linked && mainRoot) {
 		const rm = await runGit(mainRoot, ["worktree", "remove", resolvedRoot], {
 			root: mainRoot,
 		});
-		if (!rm.ok) fail(rm, "removing worktree");
-		worktreeRemoved = true;
+		if (rm.ok) worktreeRemoved = true;
+		else
+			problem = `The worktree is still there${deleteBranch ? `, and so is ${branch}` : ""}: ${rm.message.replace(/^fatal: |[;\s]+$/g, "") || "git could not remove it"}`;
 	}
 
 	let branchDeleted = false;
-	if (deleteBranch) {
+	if (deleteBranch && !problem) {
 		const branchHost = linked && mainRoot ? mainRoot : root;
 		if (
 			branchHost === resolvedRoot &&
@@ -1160,6 +1163,7 @@ export async function mergeBranchOrPr(
 				: `Merged ${branch} into ${target} (${method})`,
 	];
 	if (worktreeRemoved) parts.push("removed worktree");
+	if (problem) parts.push("could not remove the worktree");
 	if (branchDeleted) parts.push(`deleted ${branch}`);
 	return {
 		ok: true,
@@ -1172,6 +1176,7 @@ export async function mergeBranchOrPr(
 			: {}),
 		branchDeleted,
 		worktreeRemoved,
+		...(problem ? { problem } : {}),
 		message: parts.join(" · "),
 	};
 }

@@ -21,7 +21,7 @@ items.set(
 	}),
 );
 const page = { hash: "#/a/c", href: "http://x/#/a/c" };
-const go = (_state: unknown, _title: string, url: string) => {
+const go = (_state: unknown, _title: string, url = page.hash) => {
 	page.hash = url.slice(url.indexOf("#"));
 };
 for (const [name, value] of Object.entries({

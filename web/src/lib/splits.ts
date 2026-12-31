@@ -7,6 +7,7 @@ import {
 	writeJsonStorage,
 	writeStorage,
 } from "../base/storage.ts";
+import { leaving } from "./leave.ts";
 import { hrefFor, navigate, type Route, route } from "./router.ts";
 import {
 	defaultSizes,
@@ -141,10 +142,22 @@ const current = (): SplitState => ({
 	maximizedId: maximizedPaneId.peek(),
 });
 
-/** Applies one event to the workspace. False when it is not allowed. */
-function change(event: SplitEvent, save = true): boolean {
-	const next = splitTransition(current(), event);
+/** Applies one event to the workspace, then runs `after`. False when it is not allowed. */
+function change(event: SplitEvent, save = true, after?: () => void): boolean {
+	const now = current();
+	const next = splitTransition(now, event);
 	if (!next) return false;
+	leaving(
+		(t) => t.staysInPanes(now, next),
+		() => {
+			apply(next, save);
+			after?.();
+		},
+	);
+	return true;
+}
+
+function apply(next: SplitState, save: boolean) {
 	batch(() => {
 		splitPanes.value = next.panes;
 		activePaneId.value = next.activeId;
@@ -156,7 +169,6 @@ function change(event: SplitEvent, save = true): boolean {
 		if (next.panes.length <= 1) removeStorage(SPLITS_KEY);
 		else writeJsonStorage(SPLITS_KEY, next);
 	}
-	return true;
 }
 
 /** Puts the page of the active pane in the address. */
@@ -172,8 +184,7 @@ export function openInSplit(nextRoute: Route, title?: string) {
 		addSplitPane(nextRoute, title);
 		return;
 	}
-	setPaneRoute(activePaneId.peek(), nextRoute, title);
-	followActive();
+	setPaneRoute(activePaneId.peek(), nextRoute, title, followActive);
 }
 
 export function addSplitPane(
@@ -185,15 +196,15 @@ export function addSplitPane(
 		route: nextRoute,
 		...(title ? { title } : {}),
 	};
-	if (change({ type: "add", pane, here: route.peek() })) followActive();
+	change({ type: "add", pane, here: route.peek() }, true, followActive);
 }
 
 export function closeSplitPane(id: string) {
-	if (change({ type: "close", id })) followActive();
+	change({ type: "close", id }, true, followActive);
 }
 
 export function exitSplit() {
-	if (change({ type: "exit" })) followActive();
+	change({ type: "exit" }, true, followActive);
 }
 
 export function setActivePane(id: string) {
@@ -201,22 +212,33 @@ export function setActivePane(id: string) {
 	if (splitPanes.peek().length > 1) followActive();
 }
 
-export function setPaneRoute(id: string, nextRoute: Route, title?: string) {
+export function setPaneRoute(
+	id: string,
+	nextRoute: Route,
+	title?: string,
+	after?: () => void,
+) {
 	const cur = splitPanes.peek().find((p) => p.id === id);
 	if (
 		!cur ||
 		(hrefFor(cur.route) === hrefFor(nextRoute) &&
 			(title === undefined || cur.title === title))
-	)
+	) {
+		after?.();
 		return;
-	change({
-		type: "show",
-		pane: {
-			id,
-			route: nextRoute,
-			...(title !== undefined ? { title } : {}),
+	}
+	change(
+		{
+			type: "show",
+			pane: {
+				id,
+				route: nextRoute,
+				...(title !== undefined ? { title } : {}),
+			},
 		},
-	});
+		true,
+		after,
+	);
 }
 
 export function setSplitLayout(layout: SplitLayout) {
@@ -232,7 +254,7 @@ export function resetSplitSizes() {
 }
 
 export function toggleMaximizePane(id: string) {
-	if (change({ type: "toggle-maximize", id })) followActive();
+	change({ type: "toggle-maximize", id }, true, followActive);
 }
 
 export function clampTermHeight(h: number): number {

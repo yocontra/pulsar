@@ -42,7 +42,6 @@ import {
 	SkeletonText,
 } from "../../ds/ui/skeleton.tsx";
 import { humanSize as formatBytes } from "../../lib/attachments.ts";
-import { confirmAction } from "../../lib/confirm.ts";
 import { fileRoute } from "../../lib/file-links.ts";
 import { plural } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
@@ -60,6 +59,7 @@ import {
 	truncatedNote,
 	typeLabel,
 } from "./folder-rows.ts";
+import { confirmDiscard } from "./unsaved.ts";
 import "./files.css";
 
 const CsvTablePreview = lazy(() =>
@@ -854,13 +854,7 @@ function RichTextBody({
 									if (m === "preview") {
 										if (
 											unsaved.current &&
-											!(await confirmAction({
-												title: "Discard your changes?",
-												body: `Your edits to ${nameOf(path)} are not saved.`,
-												confirmLabel: "Discard changes",
-												cancelLabel: "Keep editing",
-												destructive: true,
-											}))
+											!(await confirmDiscard([nameOf(path)]))
 										)
 											return;
 										setStartEditing(false);

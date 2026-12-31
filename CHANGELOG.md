@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The file editor asks before it drops text that is not saved: when you open another file, go to another page, go back, change the split panes, or close the tab.
+- A merge that worked is no longer shown as failed when its worktree cannot be removed. Pulsar shows the merge as done, with a warning that says what is still there and why.
+
 ## 2.12.0 - 2026-12-31
 
 This release fixes more than 200 bugs that an audit of the whole project found.

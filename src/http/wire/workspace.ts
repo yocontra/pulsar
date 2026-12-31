@@ -216,6 +216,8 @@ export interface GitMergeResult {
 	prNumber?: number | null;
 	branchDeleted: boolean;
 	worktreeRemoved: boolean;
+	/** What the cleanup after the merge could not do. */
+	problem?: string;
 	message: string;
 }
 

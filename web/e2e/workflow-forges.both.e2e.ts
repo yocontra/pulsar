@@ -103,6 +103,18 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			const mergeRegion = prHost.getByRole("region", { name: "Merge options" });
 			await mergeRegion.getByLabel("Method").selectOption("squash");
 			await mergeRegion.getByLabel("Remove linked worktree").check();
+			await page.route("**/git/merge", async (r) => {
+				const response = await r.fetch();
+				if (!response.ok()) return r.fulfill({ response });
+				await r.fulfill({
+					response,
+					json: {
+						...(await response.json()),
+						worktreeRemoved: false,
+						problem: "The worktree is still there: it is locked",
+					},
+				});
+			});
 		}
 		await prHost
 			.getByRole("region", { name: "Merge options" })
@@ -110,6 +122,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			.click();
 		await proveInSheet(page);
 		await expectToast(page, /Merged PR #1402/);
+		if (!phone) await expectToast(page, /still there: it is locked/);
 
 		if (phone) {
 			await page.setViewportSize(VIEWPORTS.ipad);
