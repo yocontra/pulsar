@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
+import { driverFor } from "../src/harnesses/index.ts";
 import { socketPathFor } from "../src/paths.ts";
 import type { PublicAgent } from "../src/types.ts";
 import {
@@ -35,12 +36,15 @@ const prev = {
 	CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
 	PULSAR_HOME: process.env.PULSAR_HOME,
 };
+const scan = driverFor("claude")!.scan!;
+const scanEvery = scan.intervalMs;
 const closers: Array<{ close: () => void }> = [];
 
 beforeAll(async () => {
 	process.env.CLAUDE_CONFIG_DIR = claudeDir;
 	process.env.PULSAR_HOME = home;
 	record("busy");
+	scan.intervalMs = 100;
 	daemon = new Daemon({
 		socket: socketPathFor(home),
 		db: join(home, "pulsar.db"),
@@ -51,6 +55,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	for (const c of closers) c.close();
 	await daemon.stop();
+	scan.intervalMs = scanEvery;
 	for (const [k, v] of Object.entries(prev)) restoreEnv(k, v);
 	rmSync(claudeDir, { recursive: true, force: true });
 	rmSync(home, { recursive: true, force: true });
