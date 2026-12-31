@@ -84,6 +84,7 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 	const [repeat, setRepeat] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<unknown>(null);
+	const [loaded, setLoaded] = useState(false);
 	const [groups, setGroups] = useState<RoomSummary[]>([]);
 	const generation = useRef(0);
 
@@ -121,6 +122,7 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 				setSchedules(sRes.items);
 				setWorkflows(wRes.items);
 				setWfRuns(wrRes.items);
+				setLoaded(true);
 				return;
 			}
 			const { items } = await request<{ items: LaneSummary[] }>("/lanes");
@@ -147,6 +149,7 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 			} else {
 				setDetail(null);
 			}
+			setLoaded(true);
 		} catch (e) {
 			if (requestId === generation.current) {
 				setFailed(e ?? true);
@@ -231,15 +234,18 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 				</div>
 			</div>
 
-			{loading ? (
-				<ContentSkeleton label={`Loading ${title}`} rowClass="fd-card" />
-			) : failed ? (
+			{!!failed && !loading && (
 				<ErrorState
+					inline={loaded}
 					what={`load ${title.toLowerCase()}`}
 					error={failed}
 					onRetry={loadAll}
 				/>
-			) : tab === "lanes" ? (
+			)}
+			{/* A failed refresh keeps the page and any open form. */}
+			{loading ? (
+				<ContentSkeleton label={`Loading ${title}`} rowClass="fd-card" />
+			) : !loaded ? null : tab === "lanes" ? (
 				<LanesTab
 					group={group}
 					groups={groups}
