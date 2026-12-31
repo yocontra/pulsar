@@ -160,20 +160,19 @@ export function roomsText(rooms: RoomSummary[], s: Style = plainStyle): string {
 		.join("\n")}`;
 }
 
+function laneCounts(c: LaneSummary["counts"]): string {
+	const failed = c.failed ? `, ${c.failed} failed` : "";
+	const cancelled = c.cancelled ? `, ${c.cancelled} cancelled` : "";
+	return `(${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${failed}${cancelled})`;
+}
+
 export function lanesText(lanes: LaneSummary[], s: Style = plainStyle): string {
 	if (lanes.length === 0) return s.dim("No task lanes.");
 	return `${s.heading(`${lanes.length} lane${lanes.length === 1 ? "" : "s"}`)}\n${lanes
 		.map((l) => {
-			const c = l.counts;
 			const room = l.roomSlug ? ` · ${roomAddr(l.roomSlug)}` : "";
 			const goal = l.goal ? ` — ${clean(l.goal).slice(0, 80)}` : "";
-			const extraCounts = [
-				c.failed ? `${c.failed} failed` : "",
-				c.cancelled ? `${c.cancelled} cancelled` : "",
-			]
-				.filter(Boolean)
-				.join(", ");
-			return `- ${s.bold(laneAddr(l.slug))} ${clean(l.title)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})${room}${goal}`;
+			return `- ${s.bold(laneAddr(l.slug))} ${clean(l.title)} ${laneCounts(l.counts)}${room}${goal}`;
 		})
 		.join("\n")}`;
 }
@@ -183,15 +182,8 @@ export function laneDetailText(
 	s: Style = plainStyle,
 ): string {
 	const { lane, tasks } = detail;
-	const c = lane.counts;
-	const extraCounts = [
-		c.failed ? `${c.failed} failed` : "",
-		c.cancelled ? `${c.cancelled} cancelled` : "",
-	]
-		.filter(Boolean)
-		.join(", ");
 	const lines = [
-		`${s.heading(`${laneAddr(lane.slug)} — ${clean(lane.title)}`)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})`,
+		`${s.heading(`${laneAddr(lane.slug)} — ${clean(lane.title)}`)} ${laneCounts(lane.counts)}`,
 	];
 	if (lane.goal) lines.push(`Goal: ${clean(lane.goal)}`);
 	if (lane.roomSlug) lines.push(`Room: ${roomAddr(lane.roomSlug)}`);

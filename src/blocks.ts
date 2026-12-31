@@ -350,28 +350,22 @@ export function parseMessageBlocks(text: string): ParsedMessageBlock[] {
 				if (infoMatch) {
 					const schema = infoMatch[1]!.toLowerCase();
 					const version = Number.parseInt(infoMatch[2]!, 10);
-					const id = `${schema}@${version}`;
 					const raw = open.lines.join("\n").trim();
+					const base = { schema, version, id: `${schema}@${version}`, raw };
 					try {
 						const parsed: unknown = JSON.parse(raw);
 						if (isPlainObject(parsed)) {
-							out.push({ schema, version, id, raw, data: parsed });
+							out.push({ ...base, data: parsed });
 						} else {
 							out.push({
-								schema,
-								version,
-								id,
-								raw,
+								...base,
 								data: null,
 								parseError: "Block JSON must be an object.",
 							});
 						}
 					} catch (err) {
 						out.push({
-							schema,
-							version,
-							id,
-							raw,
+							...base,
 							data: null,
 							parseError:
 								err instanceof Error ? err.message : "Invalid JSON in block.",
@@ -410,41 +404,25 @@ export function validateMessageBlocks(
 	const errors: BlockValidationError[] = [];
 
 	for (const block of parsed) {
+		const bad = (path: string, message: string) => {
+			const { schema, version, id } = block;
+			errors.push({ schema, version, id, path, message });
+		};
 		if (block.parseError || block.data === null) {
-			errors.push({
-				schema: block.schema,
-				version: block.version,
-				id: block.id,
-				path: "$",
-				message: block.parseError ?? "Invalid block JSON.",
-			});
+			bad("$", block.parseError ?? "Invalid block JSON.");
 			continue;
 		}
 
 		const schema =
 			lookupSchema?.(block.id) ?? BUILTIN_MESSAGE_SCHEMAS[block.id];
 		if (!schema) {
-			errors.push({
-				schema: block.schema,
-				version: block.version,
-				id: block.id,
-				path: "$",
-				message: `Unknown block schema "${block.id}".`,
-			});
+			bad("$", `Unknown block schema "${block.id}".`);
 			continue;
 		}
 
 		const issues = validateJsonSchema(block.data, schema, "$");
 		if (issues.length > 0) {
-			for (const issue of issues) {
-				errors.push({
-					schema: block.schema,
-					version: block.version,
-					id: block.id,
-					path: issue.path,
-					message: issue.message,
-				});
-			}
+			for (const issue of issues) bad(issue.path, issue.message);
 			continue;
 		}
 
