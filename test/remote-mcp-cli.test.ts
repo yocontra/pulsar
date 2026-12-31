@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
+import { utimesSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bridgeTarget } from "../src/cli/remote-mcp.ts";
 import { DaemonLock } from "../src/daemon-lock.ts";
-import { socketPathFor } from "../src/paths.ts";
+import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { childEnv, until, withTempDir } from "./helpers.ts";
 
 test("enable without flags keeps the saved port and public URL", () => {
@@ -101,6 +102,8 @@ test(
 				expect(kept).toContain("until the daemon restarts");
 				expect(await health()).toBe(true);
 
+				// `enable` above covers a restart in the gap between two starts.
+				utimesSync(`${socketFileBase(socketPathFor(state))}.spawn`, 0, 0);
 				const off = await run("remote-mcp", "disable", "--no-funnel");
 				expect(off).toContain("Restarted the daemon");
 				expect(await health()).toBe(false);
