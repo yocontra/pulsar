@@ -16,6 +16,13 @@ export type PurgeEvent =
 	| { type: "purged"; processAlive: boolean };
 
 /** The next phase, or null when the event is not allowed. */
+//@ verify
+//@ ensures phase === "done" ==> \result === null
+//@ ensures \result === "done" ==> phase === "closed" && event.type === "purged"
+//@ ensures \result !== "waiting"
+//@ ensures phase === "lingering" && event.type === "purged" && event.processAlive ==> \result === "lingering"
+//@ ensures phase === "closed" && \result !== null ==> \result === "closed" || \result === "done"
+//@ ensures event.type === "daemon-start" && phase !== "done" ==> \result === "lingering" || \result === "closed"
 export function purgeTransition(
 	phase: PurgePhase,
 	event: PurgeEvent,

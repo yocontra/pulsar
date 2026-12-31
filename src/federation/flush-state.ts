@@ -8,6 +8,12 @@ export type FlushState =
 export type FlushEvent = "request" | "end";
 
 /** The next state, or null when the event is not allowed. */
+//@ verify
+//@ ensures event === "request" ==> \result !== null && \result !== "idle"
+//@ ensures event === "request" && state !== "idle" ==> \result === "again"
+//@ ensures \result === "running" ==> state === "idle"
+//@ ensures event === "end" ==> \result === null || \result === "idle"
+//@ ensures event === "end" && state !== "idle" ==> \result === "idle"
 export function flushTransition(
 	state: FlushState,
 	event: FlushEvent,

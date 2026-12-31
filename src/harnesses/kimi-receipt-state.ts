@@ -17,20 +17,23 @@ export type PromptReceiptEvent =
 	/** The owner closed, or Kimi cannot be read. */
 	| { type: "failed" };
 
+//@ verify
 function afterSubmit(
 	steer: boolean,
 	event: PromptReceiptEvent,
 ): PromptReceipt | null {
 	switch (event.type) {
 		case "seen":
-			if (steer) return { at: event.sameTurn ? "completed" : "misplaced" };
-			return { at: event.ended ? "completed" : "placed" };
+			if (steer)
+				return event.sameTurn ? { at: "completed" } : { at: "misplaced" };
+			return event.ended ? { at: "completed" } : { at: "placed" };
 		case "expired":
 		case "failed":
 			return { at: "failed" };
 	}
 }
 
+//@ verify
 function afterPlacement(event: PromptReceiptEvent): PromptReceipt | null {
 	switch (event.type) {
 		case "seen":
@@ -43,6 +46,13 @@ function afterPlacement(event: PromptReceiptEvent): PromptReceipt | null {
 }
 
 /** The next state, or null when the event changes nothing. */
+//@ verify
+//@ ensures receipt.at === "completed" || receipt.at === "misplaced" || receipt.at === "failed" ==> \result === null
+//@ ensures \result !== null ==> \result.at !== "submitted"
+//@ ensures \result !== null && \result.at === "completed" ==> event.type === "seen"
+//@ ensures receipt.at === "submitted" && receipt.steer && event.type === "seen" && !event.sameTurn ==> \result !== null && \result.at === "misplaced"
+//@ ensures \result !== null && \result.at === "misplaced" ==> receipt.at === "submitted" && receipt.steer
+//@ ensures receipt.at === "placed" && event.type === "expired" ==> \result === null
 export function nextPromptReceipt(
 	receipt: PromptReceipt,
 	event: PromptReceiptEvent,

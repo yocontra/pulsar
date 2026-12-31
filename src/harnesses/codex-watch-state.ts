@@ -16,6 +16,13 @@ export type WatchLinkEvent =
 export const RECONNECT_MS = 10_000;
 
 /** The next state, or null when the event is not allowed in this state. */
+//@ verify
+//@ ensures \result !== null && \result.at === "dialing" ==> link.at === "down" && event.type === "dial" && event.now - link.failedAt >= RECONNECT_MS
+//@ ensures \result !== null && \result.at === "ready" ==> link.at === "handshaking" && event.type === "initialized"
+//@ ensures \result !== null && \result.at === "handshaking" ==> link.at === "dialing"
+//@ ensures event.type === "lost" && link.at !== "down" ==> \result !== null && \result.at === "down"
+//@ ensures link.at === "down" && event.type === "lost" ==> \result === null
+//@ ensures (link.at === "dialing" || link.at === "handshaking") && event.type === "lost" ==> \result !== null && \result.at === "down" && \result.failedAt === event.now
 export function nextWatchLink(
 	link: WatchLink,
 	event: WatchLinkEvent,

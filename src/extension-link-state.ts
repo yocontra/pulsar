@@ -24,6 +24,15 @@ export type LinkEvent =
 const MAX_STEP = 10;
 
 /** The next state, or null when the event is not allowed. */
+//@ verify
+//@ ensures link.state === "stopped" ==> \result === null
+//@ ensures link.state === "unsupported" && event.type !== "stop" ==> \result === null
+//@ ensures \result !== null && \result.state === "bound" ==> link.state === "connecting"
+//@ ensures link.state === "bound" && event.type !== "lost" && event.type !== "stop" ==> \result === null
+//@ ensures event.type === "stop" && link.state !== "stopped" ==> \result !== null && \result.state === "stopped"
+//@ ensures event.type === "lost" && link.state === "bound" ==> \result !== null && \result.state === "waiting" && \result.step === 0
+//@ ensures link.state === "waiting" && 0 <= link.step && link.step <= MAX_STEP && \result !== null && \result.state === "connecting" ==> link.step <= \result.step && \result.step <= MAX_STEP
+//@ ensures link.state === "connecting" && 0 <= link.step && link.step <= MAX_STEP && \result !== null && \result.state === "waiting" ==> link.step <= \result.step && \result.step <= MAX_STEP
 export function linkTransition(
 	link: LinkState,
 	event: LinkEvent,

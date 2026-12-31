@@ -15,6 +15,13 @@ export type LaneTaskEvent =
 	| { type: "reclaim"; attemptsLeft: boolean };
 
 /** The next status of a lane task, or null when the event is not allowed. */
+//@ verify
+//@ ensures status === "done" && event.type !== "requeue" ==> \result === null
+//@ ensures status === "cancelled" && event.type !== "requeue" && event.type !== "cancel" ==> \result === null
+//@ ensures \result === "claimed" ==> status === "claimed" || (status === "pending" && event.type === "claim")
+//@ ensures status === "claimed" && event.type === "claim" ==> \result === null
+//@ ensures status === "failed" && \result === "pending" ==> event.type === "reopen" || event.type === "requeue"
+//@ ensures (event.type === "fail" || event.type === "reclaim") && !event.attemptsLeft ==> \result !== "pending"
 export function laneTransition(
 	status: LaneTaskStatus,
 	event: LaneTaskEvent,
@@ -49,6 +56,7 @@ export function laneTransition(
 }
 
 /** The task waits for a worker or has one. */
+//@ verify
 function isOpen(status: LaneTaskStatus): boolean {
 	return status === "pending" || status === "claimed";
 }

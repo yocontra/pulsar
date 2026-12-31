@@ -15,6 +15,13 @@ export type ProviderApprovalEvent =
 export type ApprovalEvent = PendingApprovalEvent | ProviderApprovalEvent;
 
 /** The next state of an approval, or null when the event is not allowed. */
+//@ verify
+//@ ensures state !== "pending" && state !== "awaiting-provider" ==> \result === null
+//@ ensures \result !== "pending"
+//@ ensures \result === "allowed" ==> (event.type === "answer" && event.allowed && !event.viaProvider) || (event.type === "provider-confirmed" && event.allowed)
+//@ ensures state === "pending" && event.type === "answer" && event.viaProvider ==> \result === "awaiting-provider"
+//@ ensures state === "awaiting-provider" && (event.type === "answer" || event.type === "answered-locally" || event.type === "expire") ==> \result === null
+//@ ensures state === "awaiting-provider" && \result === "allowed" ==> event.type === "provider-confirmed"
 export function approvalTransition(
 	state: ApprovalState,
 	event: ApprovalEvent,

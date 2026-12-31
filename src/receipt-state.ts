@@ -19,6 +19,15 @@ export type ReceiptEvent =
 	| { type: "daemon_restarted" };
 
 /** The next state of a receipt, or null when the event must not change it. */
+//@ verify
+//@ ensures isClosed(from) && event.type !== "report" ==> \result === null
+//@ ensures isClosed(from) && event.type === "report" && event.attempt !== "later" ==> \result === null
+//@ ensures event.type === "report" && event.attempt === "earlier" ==> \result === null
+//@ ensures event.type === "report" && \result !== null ==> \result === event.to
+//@ ensures (from === "read" || from === "acked" || from === "replied") && event.type === "report" && event.attempt === "same" && \result !== null ==> !isInTransit(\result) && \result !== "unknown"
+//@ ensures from === "unknown" && \result !== null ==> event.type === "reply" || isProof(\result)
+//@ ensures \result === "withdrawn" && event.type === "withdraw" ==> from === "queued" || from === "held"
+//@ ensures event.type === "provider_released" && \result !== null ==> from === "sent"
 export function receiptTransition(
 	from: ReceiptState,
 	event: ReceiptEvent,
@@ -47,11 +56,10 @@ export function receiptTransition(
 			return from === "sent" || from === "unknown" ? "delivered" : null;
 		case "daemon_restarted":
 			return from === "sent" ? "unknown" : null;
-		default:
-			return event satisfies never;
 	}
 }
 
+//@ verify
 function sameAttempt(
 	from: ReceiptState,
 	to: ReceiptState,
@@ -85,12 +93,11 @@ function sameAttempt(
 		case "withdrawn":
 		case "refused":
 			return false;
-		default:
-			return from satisfies never;
 	}
 }
 
 /** States that say how far a push got, not what the agent did. */
+//@ verify
 function isInTransit(state: ReceiptState): boolean {
 	return (
 		state === "queued" ||
@@ -101,6 +108,7 @@ function isInTransit(state: ReceiptState): boolean {
 }
 
 /** States that prove that the session got the message. */
+//@ verify
 function isProof(state: ReceiptState): boolean {
 	return (
 		state === "delivered" ||
@@ -111,6 +119,7 @@ function isProof(state: ReceiptState): boolean {
 	);
 }
 
+//@ verify
 function isClosed(state: ReceiptState): boolean {
 	return (
 		state === "done" ||

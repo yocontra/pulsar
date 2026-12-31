@@ -19,6 +19,12 @@ export type PluginEvent =
 	| { type: "stopped" };
 
 /** The next state, or null when the event is not allowed. */
+//@ verify
+//@ ensures \result !== null && \result.state === "active" ==> state.state === "loading" && event.type === "started"
+//@ ensures state.state === "active" && event.type === "load" ==> \result === null
+//@ ensures state.state === "loading" && (event.type === "load" || event.type === "stopped") ==> \result === null
+//@ ensures \result !== null && \result.state === "failed" ==> state.state === "loading"
+//@ ensures event.type === "requirement-missing" && \result !== null ==> \result.state === "waiting" && \result.requires === event.requires
 export function pluginTransition(
 	state: PluginState,
 	event: PluginEvent,

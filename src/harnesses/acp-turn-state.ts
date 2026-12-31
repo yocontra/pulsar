@@ -15,6 +15,7 @@ export type TurnPhase =
 	/** A detached turn that ended, but a permission request is still open. */
 	| "detached-ended";
 
+//@ declare-type TurnPhase = "idle" | "preparing" | "running" | "settling" | "steered" | "detached" | "detached-ended"
 export type TurnEvent =
 	| "start"
 	| "sent"
@@ -29,6 +30,14 @@ export type TurnEvent =
 	| "finished";
 
 /** The next phase, or null when the event is not allowed in this phase. */
+//@ verify
+//@ type phase TurnPhase
+//@ type \result TurnPhase|null
+//@ ensures \result === "running" ==> phase === "preparing" && event === "sent"
+//@ ensures \result === "idle" ==> event === "finished" && phase !== "running" && phase !== "preparing" && phase !== "steered"
+//@ ensures event === "start" && phase !== "idle" ==> \result === null
+//@ ensures phase !== "idle" && !isDetached(phase) ==> \result !== "detached" && \result !== "detached-ended"
+//@ ensures isDetached(phase) && \result !== null ==> \result === "idle" || isDetached(\result)
 export function nextTurn(
 	phase: TurnPhase | "idle",
 	event: TurnEvent,
@@ -54,16 +63,25 @@ export function nextTurn(
 	}
 }
 
+//@ verify
+//@ type phase TurnPhase|undefined
 export function isDetached(phase: TurnPhase | "idle" | undefined): boolean {
 	return phase === "detached" || phase === "detached-ended";
 }
 
 /** Whether a Stop has something to stop at the provider. */
+//@ verify
+//@ type phase TurnPhase|undefined
+//@ ensures phase === "preparing" || phase === "settling" ==> !\result
+//@ ensures phase === "running" || phase === "steered" || phase === "detached" ==> \result
 export function canStopTurn(phase: TurnPhase | undefined): boolean {
 	return phase === "running" || phase === "steered" || isDetached(phase);
 }
 
 /** Whether a message can still join the running prompt. */
+//@ verify
+//@ type phase TurnPhase|undefined
+//@ ensures \result ==> phase === "running" && !cancelled
 export function canSteerTurn(
 	phase: TurnPhase | "idle" | undefined,
 	cancelled: boolean,
@@ -76,11 +94,16 @@ export interface QueueGate {
 	stopping: boolean;
 	switchingConfig: boolean;
 	steering: boolean;
-	phase: TurnPhase | "idle";
+	phase: TurnPhase | "idle"; //@ type TurnPhase
 	cancelled: boolean;
 }
 
 /** What the bridge can do with the next queued prompt. */
+//@ verify
+//@ ensures \result === "start" ==> gate.phase === "idle"
+//@ ensures \result === "steer" ==> gate.phase === "running" && !gate.cancelled
+//@ ensures !gate.ready || gate.stopping || gate.switchingConfig || gate.steering ==> \result === "wait"
+//@ ensures gate.ready && !gate.stopping && !gate.switchingConfig && !gate.steering && gate.phase === "idle" ==> \result === "start"
 export function queueAction(gate: QueueGate): "wait" | "steer" | "start" {
 	if (!gate.ready || gate.stopping || gate.switchingConfig || gate.steering)
 		return "wait";
