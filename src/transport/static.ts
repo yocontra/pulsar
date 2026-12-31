@@ -145,8 +145,8 @@ function parseRange(
 	if (!rawStart && !rawEnd) return "invalid";
 	if (!rawStart) {
 		const suffix = Number(rawEnd);
-		if (!Number.isFinite(suffix) || suffix <= 0) return "invalid";
-		return { start: Math.max(0, size - suffix), end: Math.max(0, size - 1) };
+		if (!Number.isFinite(suffix) || suffix <= 0 || size <= 0) return "invalid";
+		return { start: Math.max(0, size - suffix), end: size - 1 };
 	}
 	const start = Number(rawStart);
 	const end = rawEnd ? Number(rawEnd) : size - 1;
