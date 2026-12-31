@@ -71,7 +71,7 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 		head && upstream
 			? out(await runGit(root, ["merge-base", "HEAD", "@{upstream}"], read))
 			: null;
-	let defaultBranch: string | null = def?.ref ?? null;
+	const defaultBranch = def?.ref ?? null;
 	let commitsAheadOfDefault = 0;
 	let defaultCommitSubjects: string[] = [];
 	if (head && def && def.sha !== head) {
@@ -95,8 +95,6 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 				if (log) defaultCommitSubjects = log.split("\n").filter(Boolean);
 			}
 		}
-	} else {
-		defaultBranch = def?.ref ?? null;
 	}
 	let commits = 0;
 	let committed = "";
