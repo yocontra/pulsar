@@ -246,26 +246,22 @@ export class WatchersService {
 	}
 
 	pause(id: string): WatcherInfo {
-		this.requireWatcher(id);
-		const updated = this.store.updateWatcher(
-			id,
-			{ status: "paused" },
-			this.now(),
-		);
-		if (!updated) fail("not_found", `No watcher ${id}.`);
-		this.onEvent?.({ id: updated.id, action: "paused" });
-		return updated;
+		return this.setStatus(id, "paused", "paused");
 	}
 
 	resume(id: string): WatcherInfo {
+		return this.setStatus(id, "active", "resumed");
+	}
+
+	private setStatus(
+		id: string,
+		status: "active" | "paused",
+		action: "paused" | "resumed",
+	): WatcherInfo {
 		this.requireWatcher(id);
-		const updated = this.store.updateWatcher(
-			id,
-			{ status: "active" },
-			this.now(),
-		);
+		const updated = this.store.updateWatcher(id, { status }, this.now());
 		if (!updated) fail("not_found", `No watcher ${id}.`);
-		this.onEvent?.({ id: updated.id, action: "resumed" });
+		this.onEvent?.({ id: updated.id, action });
 		return updated;
 	}
 
