@@ -9,21 +9,23 @@ export const DEFAULT_SETTINGS: LimitSettings = {
 	thresholds: [80, 95],
 };
 
-export function resetText(at: number | null, now = Date.now()): string | null {
-	if (at === null) return null;
+/** The time alone today, else with the day. `dated` adds the date. */
+function when(at: number, now: number, dated = false): string {
 	const d = new Date(at);
-	const time = d.toLocaleTimeString([], {
-		hour: "numeric",
-		minute: "2-digit",
-	});
-	if (new Date(now).toDateString() === d.toDateString())
-		return `Resets ${time}`;
+	const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+	if (new Date(now).toDateString() === d.toDateString()) return time;
 	const day = d.toLocaleDateString([], {
 		weekday: "short",
-		...(at - now > 6 * 86_400_000 ? { month: "short", day: "numeric" } : {}),
+		...(dated ? { month: "short", day: "numeric" } : {}),
 	});
-	return `Resets ${day} ${time}`;
+	return `${day} ${time}`;
 }
+
+export const resetText = (
+	at: number | null,
+	now = Date.now(),
+): string | null =>
+	at === null ? null : `Resets ${when(at, now, at - now > 6 * 86_400_000)}`;
 
 export type Level = "ok" | "near" | "high" | "reached";
 
@@ -56,32 +58,14 @@ export function worst(
 	return top;
 }
 
-export function parseThresholds(text: string): number[] | null {
-	const parts = text
-		.split(/[\s,%]+/)
-		.filter(Boolean)
-		.map(Number);
-	if (parts.length < 1 || parts.length > 3) return null;
-	if (parts.some((n) => !Number.isInteger(n) || n < 1 || n > 99)) return null;
-	return [...new Set(parts)].sort((a, b) => a - b);
-}
-
-export function reachedText(at: number, now = Date.now()): string {
-	const d = new Date(at);
-	const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-	if (new Date(now).toDateString() === d.toDateString())
-		return `Reached ${time}`;
-	return `Reached ${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-}
+export const reachedText = (at: number, now = Date.now()): string =>
+	`Reached ${when(at, now)}`;
 
 const STALE_MS = 3_600_000;
 
 export function asOfText(l: LimitState, now = Date.now()): string | null {
 	if ((l.reached && !l.cached) || now - l.at <= STALE_MS) return null;
-	const d = new Date(l.at);
-	const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-	if (new Date(now).toDateString() === d.toDateString()) return `As of ${time}`;
-	return `As of ${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+	return `As of ${when(l.at, now)}`;
 }
 
 export function planText(plan: string | null): string | null {

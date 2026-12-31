@@ -4,7 +4,6 @@ import {
 	asOfText,
 	blockingLimit,
 	levelOf,
-	parseThresholds,
 	planText,
 	reachedText,
 	resetText,
@@ -89,14 +88,6 @@ test("limits formatting, blocking, thresholds, and worst selection", () => {
 	expect(resetText(ref + 2 * 86_400_000, ref)).toMatch(/^Resets Mon /);
 	expect(reachedText(ref - 3_600_000, ref)).toMatch(/^Reached 8:00/);
 	expect(reachedText(ref - 86_400_000, ref)).toMatch(/^Reached Fri /);
-	expect([
-		parseThresholds("80, 95"),
-		parseThresholds("95% 80%"),
-		parseThresholds("90,90"),
-	]).toEqual([[80, 95], [80, 95], [90]]);
-	for (const bad of ["", "0", "100", "50.5", "1 2 3 4", "abc"])
-		expect(parseThresholds(bad)).toBeNull();
-
 	const asRef = new Date(2026, 0, 7, 15, 0).getTime();
 	expect(asOfText(l(40, { at: asRef - 30 * 60_000 }), asRef)).toBeNull();
 	expect(asOfText(l(40, { at: asRef - 2 * 3_600_000 }), asRef)).toMatch(
