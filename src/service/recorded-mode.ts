@@ -203,11 +203,3 @@ export async function readRecordedSettings(
 		await file.close();
 	}
 }
-
-export async function readRecordedMode(
-	harness: string,
-	path: string,
-	sessionId: string,
-) {
-	return (await readRecordedSettings(harness, path, sessionId))?.mode ?? null;
-}

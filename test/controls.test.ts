@@ -8,10 +8,7 @@ import type { ControlOutcome } from "../src/http/wire.ts";
 import type { Caller } from "../src/service/caller.ts";
 import { frontmatter } from "../src/service/catalog.ts";
 import * as ctrl from "../src/service/controls.ts";
-import {
-	readRecordedMode,
-	readRecordedSettings,
-} from "../src/service/recorded-mode.ts";
+import { readRecordedSettings } from "../src/service/recorded-mode.ts";
 import type { Agent } from "../src/types.ts";
 
 const dir = fs.mkdtempSync(join(tmpdir(), "pulsar-controls-"));
@@ -202,7 +199,7 @@ async function act(
 }
 
 describe("controls", () => {
-	test("parseCommand, claudePath, frontmatter, ownsPane & readRecordedMode", async () => {
+	test("parseCommand, claudePath, frontmatter, ownsPane & recorded mode", async () => {
 		expect([
 			ctrl.parseCommand("/gh:review 123 --fast"),
 			ctrl.parseCommand("/compact\nrm"),
@@ -241,9 +238,9 @@ describe("controls", () => {
 			`${JSON.stringify({ type: "permission-mode", sessionId: "own", permissionMode: "acceptEdits" })}\n${JSON.stringify({ type: "user", sessionId: "own", permissionMode: "plan", isSidechain: true })}\n`,
 		);
 		expect([
-			await readRecordedMode("codex", cFile, "c"),
-			await readRecordedMode("claude", clFile, "own"),
-			await readRecordedMode("pi", clFile, "own"),
+			(await readRecordedSettings("codex", cFile, "c"))?.mode,
+			(await readRecordedSettings("claude", clFile, "own"))?.mode,
+			(await readRecordedSettings("pi", clFile, "own"))?.mode ?? null,
 		]).toEqual(["plan", "acceptEdits", null]);
 	});
 

@@ -2505,25 +2505,6 @@ export class Store {
 		);
 	}
 
-	setRoomMessageLabels(
-		id: string,
-		labels: Record<string, string>,
-	): RoomMessageInfo | null {
-		if (
-			!this.u(
-				"room_messages",
-				"labels_json=?",
-				"id=?",
-				JSON.stringify(labels),
-				id,
-			)
-		)
-			return null;
-		const msg = this.getRoomMessage(id);
-		if (msg) this.touchRoom(msg.roomSlug);
-		return msg;
-	}
-
 	listRoomMessages(
 		roomSlug: string,
 		opts?: {

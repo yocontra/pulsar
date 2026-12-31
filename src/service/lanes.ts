@@ -829,38 +829,6 @@ export class LanesService {
 		return updated;
 	}
 
-	autoBlockIfEdited(
-		taskId: string,
-		editorId: string,
-		reason?: string,
-	): LaneTaskInfo {
-		const task = this.store.getLaneTask(taskId);
-		if (!task) fail("not_found", `No task ${taskId}.`);
-		if (!laneTransition(task.status, { type: "block" })) return task;
-		const owner = task.status === "claimed" ? task.ownerId : task.createdBy;
-		if (!owner || owner === editorId) return task;
-		const why =
-			reason?.trim().slice(0, 2000) ||
-			`Task spec modified by non-owner ${editorId}.`;
-		const hitlId = this.createTaskHitl(task, "edited", why);
-		const updated = this.store.blockLaneTask(taskId, {
-			kind: "edited",
-			reason: why,
-			hitlId,
-			now: this.now(),
-		});
-		if (!updated) return task;
-		this.emitTask(updated);
-		const lane = this.store.getLane(updated.laneSlug);
-		this.notifyRoom(
-			lane?.roomSlug,
-			lane
-				? `[lane:${lane.slug}] Task ${updated.id} auto-blocked (edited): ${why}`
-				: "",
-		);
-		return updated;
-	}
-
 	requeue(taskId: string): LaneTaskInfo {
 		const updated = this.store.requeueLaneTask(taskId, this.now());
 		if (!updated) fail("not_found", `No task ${taskId}.`);

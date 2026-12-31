@@ -159,13 +159,6 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(reopened.status).toBe("pending");
 		expect(reopened.attempts).toBe(0);
 		expect(reopened.error).toBeNull();
-
-		// autoBlockIfEdited: owner edit does not block, non-owner edit blocks
-		expect(lanes.autoBlockIfEdited("t2", "user:alice").status).toBe("pending");
-		const autoBlocked = lanes.autoBlockIfEdited("t2", "user:mallory");
-		expect(autoBlocked.status).toBe("blocked");
-		expect(autoBlocked.blockedKind).toBe("edited");
-		expect(autoBlocked.hitlId).toBeTruthy();
 	});
 
 	function blockedCard() {

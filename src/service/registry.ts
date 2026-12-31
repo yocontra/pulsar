@@ -2150,10 +2150,6 @@ export class Registry {
 		);
 	}
 
-	isUserSender(agent: Agent): boolean {
-		return this.userFraming(agent) === "verified";
-	}
-
 	userFraming(agent: Agent): "verified" | "unverified" | null {
 		if (!this.userAgents.has(agent)) return null;
 		return agent.meta.verified === "1" ? "verified" : "unverified";

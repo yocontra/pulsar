@@ -78,8 +78,6 @@ export interface RoomPostInput {
 	labels?: Record<string, string>;
 }
 
-const AUTHOR_LABEL_PREFIX = "pulsar.author.";
-
 function sanitizeRoomLabels(
 	raw?: Record<string, string>,
 ): Record<string, string> {
@@ -395,36 +393,6 @@ export class RoomService {
 		if (!msg || msg.roomSlug !== slug)
 			fail("not_found", `No message ${msgId} in ${roomAddr(slug)}.`);
 		const updated = this.d.store.setRoomMessagePinned(msgId, pinned)!;
-		this.d.events.emit("room", {
-			slug,
-			action: "updated",
-			message: updated,
-			seq: updated.seq,
-		});
-		return updated;
-	}
-
-	updateMessageLabels(
-		rawSlug: string,
-		msgId: string,
-		actorId: string,
-		patch: Record<string, string>,
-	): RoomMessageInfo {
-		const slug = normalizeRoomSlug(rawSlug);
-		const msg = this.d.store.getRoomMessage(msgId);
-		if (!msg || msg.roomSlug !== slug)
-			fail("not_found", `No message ${msgId} in ${roomAddr(slug)}.`);
-		const clean = sanitizeRoomLabels(patch);
-		for (const key of Object.keys(clean)) {
-			if (key.startsWith(AUTHOR_LABEL_PREFIX) && msg.fromId !== actorId) {
-				fail(
-					"forbidden",
-					`Label "${key}" is author-only and can only be set by ${msg.fromName}.`,
-				);
-			}
-		}
-		const merged = { ...(msg.labels ?? {}), ...clean };
-		const updated = this.d.store.setRoomMessageLabels(msgId, merged)!;
 		this.d.events.emit("room", {
 			slug,
 			action: "updated",
