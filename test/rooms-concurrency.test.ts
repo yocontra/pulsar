@@ -181,4 +181,19 @@ describe("Room optimistic concurrency, idempotency, blocks, provenance, and inbo
 		expect(state(cold)).toBe("held");
 		expect(bob.pushes.map((p) => p.message.body)).toEqual(["answer!"]);
 	});
+
+	test("an old name still reaches an agent that renamed itself", async () => {
+		const { service, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
+		const { caller, agent } = attachExtension({ sessionId: "s_ren" }),
+			old = service.registry.get(agent.id)!.name;
+		await service.handle(caller, "set_identity", { name: "reviewer" });
+		expect(service.registry.get(agent.id)?.name).toBe("reviewer");
+		const peer = attachExtension({ sessionId: "s_ren_peer", name: "peer" });
+		const sent = (await service.handle(peer.caller, "send", {
+			to: `agent:${old}`,
+			body: "still there?",
+		})) as { receipts: Array<{ agentId: string }> };
+		expect(sent.receipts.map((r) => r.agentId)).toEqual([agent.id]);
+	});
 });

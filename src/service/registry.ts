@@ -2244,8 +2244,12 @@ export class Registry {
 
 	setIdentity(me: Agent, p: SetIdentityInput) {
 		if (typeof p.name === "string" && p.name.trim()) me.meta.nameFrom = "self";
-		if (typeof p.name === "string" && p.name.trim())
-			me.name = this.uniqueName(slug(p.name.trim()) || me.name, me.id);
+		if (typeof p.name === "string" && p.name.trim()) {
+			const name = this.uniqueName(slug(p.name.trim()) || me.name, me.id);
+			if (name !== me.name && me.status !== "gone")
+				this.rememberName(me.name, me.id);
+			me.name = name;
+		}
 		const add = (Array.isArray(p.tagsAdd) ? p.tagsAdd : [])
 			.map(String)
 			.map((t) => t.trim())
