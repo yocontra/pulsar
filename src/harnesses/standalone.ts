@@ -47,7 +47,8 @@ export async function standaloneSessions(
 			skip.has(pid) ||
 			basename(exe ?? "") !== harness ||
 			ompWorkerKind(args) ||
-			command === "app-server" ||
+			// Global options can come before the command.
+			(harness === "codex" && /\sapp-server(\s|$)/.test(args)) ||
 			command === "acp"
 		)
 			continue;
