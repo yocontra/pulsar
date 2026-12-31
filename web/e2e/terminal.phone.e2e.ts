@@ -166,8 +166,8 @@ test("a wide character takes two columns on the screen", async ({
 	await expect(log).toContainText("pulsar terminal ready");
 	await term.locator(".d-term-screen").tap();
 	await page.keyboard.insertText("日本|");
-	await page.keyboard.insertText("aaaa|");
-	await expect(log).toContainText("日本|aaaa|");
+	await page.keyboard.insertText(`${"a".repeat(20)}|`);
+	await expect(log).toContainText(`日本|${"a".repeat(20)}|`);
 	const [wide, narrow] = await log.evaluate((el) => {
 		const width = (text: string) => {
 			const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -183,9 +183,10 @@ test("a wide character takes two columns on the screen", async ({
 			}
 			return 0;
 		};
-		return [width("日"), width("aaaa") / 2];
+		// WebKit rounds the box of a text range, so measure many letters.
+		return [width("日"), width("a".repeat(20)) / 10];
 	});
 	expect(narrow).toBeGreaterThan(0);
-	expect(Math.abs(wide! - narrow!)).toBeLessThan(0.5);
+	expect(Math.abs(wide! - narrow!)).toBeLessThan(0.2);
 	allow409(errors);
 });
