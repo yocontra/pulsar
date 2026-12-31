@@ -157,7 +157,7 @@ export function mountLaunchRoutes(
 	stepMs = Number(process.env.PULSAR_MOCK_LAUNCH_MS ?? 600),
 ) {
 	const machineOf = (m: string) => {
-		const name = m === "local" || m === "auto" ? local : m;
+		const name = m === "local" ? local : m;
 		if (!machineByName.get(name)) throw notFound(`no machine ${m}`);
 		return name;
 	};

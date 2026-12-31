@@ -47,6 +47,22 @@ export function launchOptions(machine: string): Promise<LaunchOptions> {
 	return p;
 }
 
+/** The machine "auto" stands for. The server has no folders for "auto", and
+ * a folder is valid on one machine only, so the choice comes first. */
+export async function leastBusyMachine(): Promise<string> {
+	const h = hello.peek();
+	const names = h?.workers ?? [];
+	if (names.length < 2) return names[0] ?? h?.machine ?? "";
+	const count = async (selector: string) => {
+		const f = await api.facets({ selector, facet: "machine", top: 100 });
+		return new Map<string, number>(f.values.map((v) => [v.value, v.count]));
+	};
+	const [busy, all] = await Promise.all([count("status=busy"), count("*")]);
+	const by = (m: Map<string, number>, a: string, b: string) =>
+		(m.get(a) ?? 0) - (m.get(b) ?? 0);
+	return [...names].sort((a, b) => by(busy, a, b) || by(all, a, b))[0]!;
+}
+
 export function launchRefs(machine: string, cwd: string): Promise<LaunchRefs> {
 	return request<LaunchRefs>(
 		`/machines/${enc(machineKey(machine))}/refs?cwd=${enc(cwd)}`,

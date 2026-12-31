@@ -63,6 +63,7 @@ import {
 	launchError,
 	launchOptions,
 	launchRefs,
+	leastBusyMachine,
 	newNonce,
 	stepText,
 	useLaunchAttempt,
@@ -463,6 +464,13 @@ function DraftImpl({
 		(live) => {
 			setOpts(null);
 			setOptsError(null);
+			if (machine === "auto") {
+				leastBusyMachine().then(
+					(m) => live() && dispatch({ type: "machine", machine: m }),
+					(e: unknown) => live() && setOptsError(launchError(e, machine)),
+				);
+				return;
+			}
 			launchOptions(machine).then(
 				(o) => {
 					if (!live()) return;

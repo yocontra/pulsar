@@ -56,7 +56,10 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		if (!phone) {
 			await page.getByTestId("launch-machine").click();
 			await page.getByRole("option", { name: /Auto \(least loaded\)/ }).click();
-			await expect(page.getByTestId("launch-machine")).toContainText("Auto");
+			// Auto picks a real machine at once, so its folders can load.
+			await expect(page.getByTestId("launch-machine")).not.toContainText(
+				"Auto",
+			);
 		}
 		await profiles.getByRole("button", { name: "Implementer" }).click();
 		await expect(
