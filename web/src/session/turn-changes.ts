@@ -170,35 +170,17 @@ function build(
 							...(r.sign !== "-" && { newLine: newLine++ }),
 						}
 					: {};
-				if (r.sign === "+") {
-					file.items.push({
-						...numbers,
-						sign: "+",
-						b: after.length,
-						text: r.text,
-					});
-					after.push(r.text);
-					file.added++;
-				} else if (r.sign === "-") {
-					file.items.push({
-						...numbers,
-						sign: "-",
-						a: before.length,
-						text: r.text,
-					});
-					before.push(r.text);
-					file.removed++;
-				} else {
-					file.items.push({
-						...numbers,
-						sign: " ",
-						a: before.length,
-						b: after.length,
-						text: r.text,
-					});
-					before.push(r.text);
-					after.push(r.text);
-				}
+				file.items.push({
+					...numbers,
+					sign: r.sign,
+					...(r.sign !== "+" && { a: before.length }),
+					...(r.sign !== "-" && { b: after.length }),
+					text: r.text,
+				});
+				if (r.sign !== "+") before.push(r.text);
+				if (r.sign !== "-") after.push(r.text);
+				if (r.sign === "+") file.added++;
+				else if (r.sign === "-") file.removed++;
 			}
 		});
 		file.before = before.join("\n");
