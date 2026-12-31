@@ -156,7 +156,8 @@ async function interruptClaude(agent: Agent): Promise<InterruptOutcome> {
 		tmuxPane(current) !== pane
 	)
 		return fail("The native terminal's session changed.");
-	if (current.status !== "busy") return { result: "not-running", via };
+	if (claudeStatus(current.status, current.waitingFor) !== "busy")
+		return { result: "not-running", via };
 	const sent = await sendKeys(pane, { keys: ["Escape"] }, { rootPid: pid });
 	if (!sent.ok) return fail(sent.error ?? "sendKeys failed");
 	if (!(await claudeReturnedIdle(pid, sessionId)))
