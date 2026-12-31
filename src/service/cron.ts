@@ -189,6 +189,6 @@ export function nextCronRun(expr: string, afterMs: number): number {
 	}
 	fail(
 		"bad_request",
-		`Cron expression "${expr}" has no upcoming occurrence within 366 days.`,
+		`Cron expression "${expr}" has no upcoming occurrence within 4 years.`,
 	);
 }

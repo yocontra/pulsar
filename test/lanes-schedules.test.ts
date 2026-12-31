@@ -246,6 +246,12 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 		}
 	});
 
+	test("the cron error names the period that was searched", () => {
+		const after = new Date(2028, 2, 1).getTime();
+		expect(new Date(nextCronRun("0 0 29 2 *", after)).getFullYear()).toBe(2032);
+		expect(() => nextCronRun("0 0 30 2 *", after)).toThrow(/within 4 years/);
+	});
+
 	function slowSchedules() {
 		let now = 1_700_000_000_000;
 		const store = new Store(":memory:");
