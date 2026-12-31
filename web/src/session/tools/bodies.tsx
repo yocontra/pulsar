@@ -503,6 +503,11 @@ export function SearchBody(p: BodyProps) {
 					</ol>
 				</section>
 			))}
+			{groups.length > MAX_ROWS && (
+				<p className="ds-tool-note">
+					and {plural(groups.length - MAX_ROWS, "more file", "more files")}
+				</p>
+			)}
 		</div>
 	);
 }

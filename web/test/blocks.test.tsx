@@ -19,6 +19,8 @@ const { ToolCard } = await import("../src/session/ToolCard.tsx"),
 	{ parseAnsi, stripAnsi } = await import("../src/render/ansi.ts"),
 	{
 		default: ToolBody,
+		QuestionBody,
+		SearchBody,
 		editPairs,
 		fileText,
 		grepGroups,
@@ -292,4 +294,31 @@ test("Context Mode recognizes bare and namespaced calls without claiming other s
 	expect(
 		mcpView("ctx_search", { queries: ["alpha", "beta"] })?.queries,
 	).toEqual(["alpha", "beta"]);
+});
+
+const tool = {
+	name: "tool",
+	isError: false,
+	layout: "unified",
+	done: true,
+	hasCall: true,
+} as const;
+
+test("search results say how many files are not shown", () => {
+	const search = (n: number) =>
+		text(
+			html(
+				<SearchBody
+					{...tool}
+					kind="search"
+					input={{}}
+					output={Array.from({ length: n }, (_, i) => `f${i}.ts:1:x`).join(
+						"\n",
+					)}
+				/>,
+			),
+		);
+	expect(search(42)).toContain("and 2 more files");
+	expect(search(41)).toContain("and 1 more file ");
+	expect(search(40)).not.toContain("more file");
 });
