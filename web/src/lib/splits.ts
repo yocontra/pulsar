@@ -49,21 +49,29 @@ export function equalSizes(n: number): number[] {
 const defaultSizes = (layout: SplitLayout, n: number) =>
 	layout === "grid" && n === 3 ? [25, 25, 50] : equalSizes(n);
 
+const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+// The 0.01 is for sizes that were rounded.
+const fit = (v: number[]) =>
+	v.every((x) => x > 0 && x / sum(v) >= MIN_PANE_PCT / 100 - 0.01);
+
 function normalizeSizes(
 	sizes: unknown,
 	count: number,
 	layout: SplitLayout,
 ): number[] {
-	// A grid pane is a share of a row, so it can be under the minimum of a row.
-	const min = layout === "grid" ? 0.1 : MIN_PANE_PCT;
+	const nums: number[] = Array.isArray(sizes) ? sizes : [];
+	const top = nums.slice(0, 2);
+	const rest = nums.slice(2);
 	if (
-		!Array.isArray(sizes) ||
-		sizes.length !== count ||
-		!sizes.every((v) => Number.isFinite(v) && v >= min)
+		nums.length !== count ||
+		!nums.every(Number.isFinite) ||
+		// In a grid the limit is for each row, and for each pane in its row.
+		!(layout === "grid" && count > 2
+			? fit(top) && fit(rest) && fit([sum(top), sum(rest)])
+			: fit(nums))
 	)
 		return defaultSizes(layout, count);
-	const nums: number[] = sizes;
-	const total = nums.reduce((a, b) => a + b, 0);
+	const total = sum(nums);
 	return nums.map((v) => Math.round((v / total) * 1000) / 10);
 }
 
@@ -215,7 +223,7 @@ export function addSplitPane(nextRoute?: Route, title?: string) {
 	batch(() => {
 		splitPanes.value = next;
 		activePaneId.value = added.id;
-		splitSizes.value = equalSizes(next.length);
+		splitSizes.value = defaultSizes(splitLayout.peek(), next.length);
 		maximizedPaneId.value = null;
 	});
 	persistSplits();
@@ -236,7 +244,7 @@ export function closeSplitPane(id: string) {
 	batch(() => {
 		splitPanes.value = next;
 		activePaneId.value = nextActive;
-		splitSizes.value = equalSizes(next.length);
+		splitSizes.value = defaultSizes(splitLayout.peek(), next.length);
 		if (maximizedPaneId.peek() === id || next.length <= 1)
 			maximizedPaneId.value = null;
 	});
@@ -315,10 +323,7 @@ export function setSplitSizes(sizes: number[], save = true) {
 }
 
 export function resetSplitSizes() {
-	setSplitSizes(
-		defaultSizes(splitLayout.peek(), splitPanes.peek().length),
-		true,
-	);
+	setSplitSizes(defaultSizes(splitLayout.peek(), splitPanes.peek().length));
 }
 
 export function toggleMaximizePane(id: string) {
