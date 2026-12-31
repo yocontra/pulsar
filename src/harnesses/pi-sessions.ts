@@ -201,16 +201,11 @@ export async function piSessionFileById(
 	return found;
 }
 
-export async function piSessionFile(
+async function newestSessionFile(
 	dir: ".omp" | ".pi",
 	cwd: string | null,
-	sessionId: string | null = null,
-	home = homedir(),
+	home: string,
 ): Promise<string | null> {
-	if (sessionId) {
-		const file = await piSessionFileById(dir, cwd, sessionId, home);
-		if (file) return file;
-	}
 	if (!cwd) return null;
 	const root = sessionsRoot(dir, home);
 	let newest: { file: string; t: number } | null = null;
@@ -376,7 +371,7 @@ export async function locatePiStyle(
 			if (file) return source(h, file);
 		}
 	}
-	const file = await piSessionFile(PI_STYLE[harness], agent.cwd, null, home);
+	const file = await newestSessionFile(PI_STYLE[harness], agent.cwd, home);
 	return file ? source(harness, file, true) : null;
 }
 
