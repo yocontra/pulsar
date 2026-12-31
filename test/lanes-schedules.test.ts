@@ -332,6 +332,42 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 		await until(() => store.getLaneTask("t1")?.status === "pending");
 	});
 
+	test("a lane schedule or an empty claim that reclaims a lease wakes the lane's waiters", async () => {
+		const rig = createServiceRig();
+		cleanups.push(rig.close);
+		const { service, store } = rig;
+		const events: string[] = [];
+		service.events.on("lane", (ev) => events.push(`${ev.slug}:${ev.action}`));
+		service.lanes.create({
+			slug: "lease",
+			title: "Lease",
+			tasks: [{ id: "t1", title: "T1", maxAttempts: 1 }],
+		});
+		const expire = () => {
+			service.lanes.claim("lease", { id: "operator", name: "op" });
+			store.run("UPDATE lane_tasks SET lease_until=1 WHERE id='t1'");
+			events.length = 0;
+		};
+		expire();
+		const s = service.schedules.create({
+			name: "sweep",
+			kind: "heartbeat",
+			intervalSec: 60,
+			target: "lane:lease",
+			prompt: "",
+		});
+		await service.schedules.trigger(s.id);
+		expect(store.getLaneTask("t1")?.status).toBe("failed");
+		expect(events).toEqual(["lease:updated"]);
+
+		service.lanes.reopen("t1");
+		expire();
+		expect(
+			service.lanes.claim("lease", { id: "operator", name: "op" }),
+		).toBeNull();
+		expect(events).toEqual(["lease:updated"]);
+	});
+
 	test.skipIf(process.platform === "win32")(
 		"a workflow timeout settles the run and ends a subprocess that holds the pipes",
 		async () => {

@@ -1148,7 +1148,7 @@ export class PulsarService {
 				}
 				if (s.target.startsWith("lane:")) {
 					const slug = s.target.slice(5);
-					const { requeued, failed } = this.store.reclaimExpiredLaneTasks(
+					const { requeued, failed } = this.lanes.reclaimExpired(
 						Date.now(),
 						slug,
 					);

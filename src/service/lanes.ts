@@ -458,7 +458,7 @@ export class LanesService {
 		} = {},
 	): LaneClaimedTask | null {
 		const clean = this.requireLane(slug);
-		this.reclaimDeadOwners(clean);
+		this.reclaimExpired(this.now(), clean);
 		const rawToken = randomBytes(32).toString("hex");
 		const task = this.store.claimNextLaneTask({
 			laneSlug: clean,
@@ -879,9 +879,12 @@ export class LanesService {
 		return updated;
 	}
 
-	reclaimExpired(now = this.now()): { requeued: string[]; failed: string[] } {
-		this.reclaimDeadOwners(undefined, now);
-		const res = this.store.reclaimExpiredLaneTasks(now);
+	reclaimExpired(
+		now = this.now(),
+		laneSlug?: string,
+	): { requeued: string[]; failed: string[] } {
+		this.reclaimDeadOwners(laneSlug, now);
+		const res = this.store.reclaimExpiredLaneTasks(now, laneSlug);
 		const touched = new Set<string>();
 		for (const id of [...res.requeued, ...res.failed]) {
 			const t = this.store.getLaneTask(id);
