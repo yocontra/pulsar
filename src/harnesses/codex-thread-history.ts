@@ -33,10 +33,11 @@ function patchInput(changes: unknown): string | null {
 			lines.push(`*** ${add ? "Add" : "Delete"} File: ${path}`);
 			if (diff)
 				lines.push(
-					...diff
+					diff
 						.replace(/\r?\n$/, "")
 						.split(/\r?\n/)
-						.map((line) => (add ? "+" : "-") + line),
+						.map((line) => (add ? "+" : "-") + line)
+						.join("\n"),
 				);
 		}
 	}

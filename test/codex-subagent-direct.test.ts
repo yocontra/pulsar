@@ -497,3 +497,19 @@ test("a deleted Codex file with Windows line endings keeps clean diff lines", as
 		{ path: "new.txt", lines: ["+c", "+", "+d"], added: 3 },
 	]);
 });
+
+test("a very large deleted Codex file does not break the history page", async () => {
+	const events = await historyOf({
+		id: "big",
+		type: "fileChange",
+		status: "completed",
+		changes: [
+			{
+				kind: { type: "delete" },
+				path: "big.txt",
+				diff: "x\n".repeat(700_000),
+			},
+		],
+	});
+	expect(events.some((e) => e.id === "big")).toBe(true);
+});
