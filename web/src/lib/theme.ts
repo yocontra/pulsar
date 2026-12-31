@@ -21,10 +21,8 @@ function read(): Appearance {
 
 export const appearance = signal<Appearance>(read());
 
-function apply(a: Appearance) {
-	const root = document.documentElement;
-	if (a === "system") root.removeAttribute("data-theme");
-	else root.setAttribute("data-theme", a);
+/** The browser and status bar color of Pulsar's own theme. */
+export function applyBarColor(a: Appearance = appearance.peek()) {
 	for (const m of document.querySelectorAll<HTMLMetaElement>(
 		'meta[name="theme-color"]',
 	)) {
@@ -33,6 +31,13 @@ function apply(a: Appearance) {
 		const scheme = a === "system" ? (/dark/.test(media) ? "dark" : "light") : a;
 		m.content = COLORS[scheme][layout];
 	}
+}
+
+function apply(a: Appearance) {
+	const root = document.documentElement;
+	if (a === "system") root.removeAttribute("data-theme");
+	else root.setAttribute("data-theme", a);
+	applyBarColor(a);
 	document
 		.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
 		?.setAttribute("content", a === "system" ? "light dark" : a);

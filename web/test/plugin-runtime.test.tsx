@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { PulsarWebApi } from "../../src/web-plugin-sdk.ts";
 import {
 	applyChatTextTransforms,
 	matchChatRenderer,
@@ -174,28 +175,81 @@ describe("web plugin runtime and routing", () => {
 		}
 	});
 
-	test("the default theme gets its browser bar color back", () => {
+	test("plugins get named server events, and the stream opens again after it ends", async () => {
+		const got: Array<[string, unknown]> = [];
+		let opened = 0;
+		let signal: AbortSignal | null | undefined;
+		let stop = () => {};
+		await loadWebPluginExtensions({
+			fetcher: (async (url: string, init?: RequestInit) => {
+				if (url.endsWith("/extensions"))
+					return Response.json({
+						scripts: [
+							{ pluginId: "live", entryUrl: "/live.js", styleUrls: [] },
+						],
+					});
+				expect(url).toBe("/api/plugins/live/events");
+				signal = init?.signal;
+				opened++;
+				return new Response(
+					opened === 1
+						? ': hi\n\nevent: widget:state\ndata: {"id":1}\n\ndata: plain\n\n'
+						: 'event: again\ndata: {"id":2}\n\n',
+				);
+			}) as unknown as typeof fetch,
+			importer: async () => ({
+				setup(web: PulsarWebApi) {
+					stop = web.events.subscribePlugin("live", (event, data) => {
+						got.push([event, data]);
+						if (event === "widget:state") throw new Error("plugin bug");
+					});
+				},
+			}),
+		});
+		const until = Date.now() + 5000;
+		while (got.length < 3 && Date.now() < until) await Bun.sleep(20);
+		stop();
+		expect(got.slice(0, 3)).toEqual([
+			["widget:state", { id: 1 }],
+			["message", "plain"],
+			["again", { id: 2 }],
+		]);
+		expect(signal?.aborted).toBe(true);
+	});
+
+	test("the default theme brings back the browser bar color", () => {
 		const origDoc = globalThis.document;
-		const meta = { content: "#f4f5f8", dataset: {} };
+		const metas = [
+			"(prefers-color-scheme: light)",
+			"(prefers-color-scheme: dark)",
+		].map((media) => ({
+			media,
+			content: "",
+			setAttribute(_: string, v: string) {
+				this.content = v;
+			},
+		}));
 		globalThis.document = {
 			documentElement: { setAttribute() {}, removeAttribute() {} },
-			querySelectorAll: () => [meta],
+			querySelectorAll: () => metas,
 		} as unknown as Document;
-		pluginThemes.value = [
-			{ key: "skin:red", themeColor: "#ff0000" },
-		] as typeof pluginThemes.value;
 		try {
+			pluginThemes.value = [
+				{
+					key: "skin:red",
+					id: "red",
+					pluginId: "skin",
+					label: "Red",
+					themeColor: "#ff0000",
+					mode: "selectable",
+					cssUrl: "/red.css",
+				},
+			];
 			applyPluginTheme("skin:red");
-			expect(meta.content).toBe("#ff0000");
+			expect(metas.map((m) => m.content)).toEqual(["#ff0000", "#ff0000"]);
 			applyPluginTheme(null);
-			expect(meta.content).toBe("#f4f5f8");
-			// An appearance change under the plugin theme sets its own color.
-			applyPluginTheme("skin:red");
-			meta.content = "#0e0f14";
-			applyPluginTheme(null);
-			expect(meta.content).toBe("#0e0f14");
+			expect(metas.map((m) => m.content)).toEqual(["#f4f5f8", "#0e0f14"]);
 		} finally {
-			pluginThemes.value = [];
 			globalThis.document = origDoc;
 		}
 	});
