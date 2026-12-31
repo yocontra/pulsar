@@ -259,8 +259,13 @@ export function applyTranscriptPage(
 		!older &&
 		hasReal &&
 		page.events.length &&
-		!held.some((e) => ids.has(e.id)) &&
-		held.every((e) => isLocal(e) || e.ts < pageStart)
+		// A live event during the read does not connect the window to the page.
+		held.every(
+			(e) =>
+				isLocal(e) ||
+				touched?.has(e.id) ||
+				(e.ts < pageStart && !ids.has(e.id)),
+		)
 	)
 		return {
 			events: reconcileLocal(mergeHistory(held.filter(isLocal), page.events)),
