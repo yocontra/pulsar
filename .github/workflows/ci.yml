@@ -1,7 +1,6 @@
 # The check for each push. It must finish in less than 60 seconds, so it runs
 # on Linux only and splits the tests by time. full.yml has the other platforms.
-# GitHub runs 20 jobs at once for this account and this workflow has 21, so the
-# last one, proofs, starts when a slot opens.
+# GitHub runs 20 jobs at once for this account, and this workflow uses all 20.
 name: CI
 
 on:
@@ -110,6 +109,12 @@ jobs:
         run: bun run lint:type-aware
       - run: bun run build
       - run: scripts/smoke.sh
+      # Proves the //@ contracts of the files in LemmaScript-files.txt.
+      # mise.toml pins the version and the checksums.
+      - run: mise install github:ontospace/bayleaf
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: PATH="$(dirname "$(mise which dafny)"):$PATH" bun run verify
 
   unit:
     name: unit (${{ matrix.shard }})
@@ -129,18 +134,3 @@ jobs:
         env:
           PULSAR_TEST_JOBS: "3"
           PULSAR_TEST_SHARD: ${{ matrix.shard }}
-
-  # Proves the //@ contracts of the files in LemmaScript-files.txt.
-  proofs:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      # mise.toml pins the version and the checksums.
-      - run: mise install github:ontospace/bayleaf
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - run: PATH="$(dirname "$(mise which dafny)"):$PATH" bun run verify
