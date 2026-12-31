@@ -86,6 +86,37 @@ test.describe("queue strip", () => {
 		await expect(strip(page).locator(".q-title")).toHaveText("Queued (1)");
 	});
 
+	test("a message that is being sent now cannot be sent again", async ({
+		page,
+		request,
+	}) => {
+		await mockPost(request, "queue", {
+			reset: true,
+			agent: "codex@apparish",
+			items: [{ body: "Stop and read this", state: "next-turn", steers: true }],
+		});
+		let posts = 0;
+		page.on("request", (r) => {
+			if (r.method() === "POST" && r.url().endsWith("/promote")) posts++;
+		});
+		await openAgent(page, request, "name=codex@apparish branch=feat/billing", {
+			localhost: true,
+		});
+		const head = strip(page).locator(".q-head");
+		if ((await head.getAttribute("aria-expanded")) !== "true")
+			await head.click();
+		const mine = row(page, "Stop and read this");
+		const send = mine.getByRole("button", { name: /^Send now/ });
+		await send.dblclick();
+		await expect(mine.getByRole("status")).toHaveText("Sending now");
+		await expect(mine.locator(".q-chip")).toHaveText(
+			"Waiting for the next model call",
+		);
+		await expect(send).toHaveCount(0);
+		await expect(mine.getByRole("button", { name: /^Remove:/ })).toBeEnabled();
+		expect(posts).toBe(1);
+	});
+
 	test("Undo puts a removed message back, or keeps its text", async ({
 		page,
 		request,

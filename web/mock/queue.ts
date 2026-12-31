@@ -33,7 +33,10 @@ export interface SeedItem {
 	state: W.QueueState;
 	priority?: W.Priority;
 	createdAt?: number;
+	/** Send now waits for the next model call. */
+	steers?: boolean;
 }
+const steers = new Set<string>();
 let n = 0;
 
 export function enqueue(agentId: string, seed: SeedItem): W.QueueItem {
@@ -84,6 +87,11 @@ export function enqueue(agentId: string, seed: SeedItem): W.QueueItem {
 					: {}),
 		},
 	};
+	if (seed.steers) {
+		steers.add(item.messageId);
+		item.canPromote = true;
+		delete item.why.promote;
+	}
 	const list = queues.get(agentId) ?? [];
 	list.push(item);
 	queues.set(agentId, list);
@@ -144,6 +152,16 @@ export async function queueAct(
 	if (action === "edit") {
 		item.body = (body as string).trim();
 		return { ok: true, receipt: receipt("queued") };
+	}
+	if (action === "promote" && steers.has(messageId)) {
+		item.state = "steering";
+		item.priority = "urgent";
+		item.canPromote = false;
+		item.why.promote = "Pulsar already sends this message now.";
+		return {
+			ok: true,
+			receipt: { ...receipt("queued"), via: "pulsar-native-steer" },
+		};
 	}
 	queues.set(
 		agentId,

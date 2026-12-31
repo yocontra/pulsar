@@ -47,6 +47,7 @@ const WHY = {
 		"This agent cannot take it now. It reads the message at its next turn.",
 	noWake:
 		"No turn is active and Pulsar cannot wake this session. Send any prompt in its terminal, or run `pulsar wake` there.",
+	sendingNow: "Pulsar already sends this message now.",
 	gone: "The agent is offline.",
 	offline: "Its machine is offline. The message goes when the machine is back.",
 	elsewhere: "It already reached another recipient.",
@@ -286,7 +287,11 @@ export class Queue {
 					state,
 					where: "home",
 					dueAt: state === "retrying" ? dueAt : null,
-					...(pushable ? {} : { promote: this.whyNoPromote(agent) }),
+					...(this.sendingNow(agent, receipt)
+						? { promote: WHY.sendingNow }
+						: pushable
+							? {}
+							: { promote: this.whyNoPromote(agent) }),
 					...(editable ? {} : { edit: mine ? WHY.elsewhere : WHY.notMine }),
 				}),
 			);
@@ -374,6 +379,8 @@ export class Queue {
 				return r;
 			}
 			case "promote": {
+				// A repeat must not restart the wait for the hook.
+				if (this.sendingNow(agent, current)) return current;
 				if (!this.canPromote(agent))
 					refuse("unsupported", this.whyNoPromote(agent));
 				const sender = this.registry.senderOf(message);
@@ -493,6 +500,16 @@ export class Queue {
 		const m = this.store.getMessage(messageId);
 		if (!m) fail("not_found", `no message ${messageId}`);
 		return m;
+	}
+
+	/** The active turn takes it at its next hook, or the relay sends it. */
+	private sendingNow(agent: Agent, receipt: Receipt): boolean {
+		return (
+			receipt.state === "queued" &&
+			receipt.via === NATIVE_STEER &&
+			agent.status === "busy" &&
+			!this.registry.betweenTurns(agent)
+		);
 	}
 
 	private canPromote(agent: Agent): boolean {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DRIVERS, type HarnessDriver } from "../src/harnesses/index.ts";
 import type { Principal } from "../src/service/caller.ts";
 import type { Message, Registration } from "../src/types.ts";
+import { until } from "./helpers.ts";
 import { createServiceRig } from "./http-harness.ts";
 
 const USER: Principal = {
@@ -262,7 +263,18 @@ describe("outbound queue", () => {
 			await promote(active);
 			expect(receipt(active)?.via).toBe("pulsar-native-steer");
 			expect(relayed).toEqual([]);
-			await Bun.sleep(120);
+			expect((await t.list(agent.id))[0]).toMatchObject({
+				state: "steering",
+				canPromote: false,
+				canWithdraw: true,
+			});
+			// Repeated clicks must not restart the wait for the hook.
+			for (let i = 0; i < 4; i++) {
+				await Bun.sleep(15);
+				if (receipt(active)?.state === "queued") await promote(active);
+			}
+			expect(relayed).toHaveLength(1);
+			await until(() => receipt(active)?.state === "delivered");
 			expect(receipt(active)).toMatchObject({
 				state: "delivered",
 				via: "native-wake",

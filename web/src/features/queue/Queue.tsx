@@ -206,17 +206,21 @@ function Row({ item }: { item: QueueItem }) {
 					{ tone: "error" },
 				);
 		} finally {
+			// Keep the progress until the list shows the new state, or the button
+			// comes back for a moment and takes a second click.
+			await queryClient
+				.invalidateQueries({ queryKey: keys.queue(item.agentId) })
+				.catch(() => {});
 			setBusy(null);
-			void queryClient.invalidateQueries({
-				queryKey: keys.queue(item.agentId),
-			});
 		}
 	};
+
+	const sendingNow = item.state === "steering" && !item.canPromote;
 
 	// Why a control is off, as text the server wrote: a phone has no hover.
 	// One line for each different reason; each button points at its own.
 	const reasons = [
-		!item.canPromote && item.why.promote,
+		!item.canPromote && !sendingNow && item.why.promote,
 		item.mine && !item.canEdit && item.why.edit,
 		!item.canWithdraw && item.why.withdraw,
 	].filter((w, i, all): w is string => !!w && all.indexOf(w) === i);
@@ -228,7 +232,7 @@ function Row({ item }: { item: QueueItem }) {
 		why: string | undefined,
 		onClick: () => void,
 	) =>
-		busy === action ? (
+		busy === action || (action === "promote" && sendingNow) ? (
 			<span className={PROGRESS} role="status">
 				<LoaderCircleIcon
 					className="ds-spin-anim size-3.5"
@@ -237,7 +241,7 @@ function Row({ item }: { item: QueueItem }) {
 				{action === "withdraw"
 					? "Removing"
 					: action === "promote"
-						? "Sending"
+						? "Sending now"
 						: "Saving"}
 			</span>
 		) : (
