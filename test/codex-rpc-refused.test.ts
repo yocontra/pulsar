@@ -4,6 +4,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codexRpc } from "../src/harnesses/codex-rpc.ts";
+import { until } from "./helpers.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -126,6 +127,5 @@ test("a connection that timed out closes when its last call ends", async () => {
 	});
 	const slow = codexRpc([["slow", {}]], { socket, timeoutMs: 100 });
 	expect(await settled(slow)).toBe("codex app-server timed out");
-	await new Promise((r) => setTimeout(r, 100));
-	expect(closed).toBe(true);
+	await until(() => closed);
 });
