@@ -497,9 +497,14 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		await readSseUntil(t.rig.service.streamTerminal(user, kept.id), (b) =>
 			b.includes("event: ready"),
 		);
-		terminals.pollLocal(kept.id, 0, user.login);
-		await new Promise((r) => setTimeout(r, 300));
+		for (let i = 0; i < 12; i++) {
+			terminals.pollLocal(kept.id, 0, user.login);
+			await new Promise((r) => setTimeout(r, 25));
+		}
 		expect(await count()).toBe(1);
+
+		// A viewer on another machine only polls. When it stops, the session ends.
+		await until(async () => (await count()) === 0, 2000);
 	});
 
 	test("tmux-free shell uses a real POSIX PTY with TTY detection and SIGWINCH resize", async () => {
