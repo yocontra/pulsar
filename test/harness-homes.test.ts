@@ -14,10 +14,12 @@ const READ = `
 const { configDir } = await import(${module("claude-ident")});
 const { searchCodexNames } = await import(${module("codex-names")});
 const { opencodeDbPath } = await import(${module("opencode-transcript")});
+const { usageSources } = await import(${module("../usage/sources")});
 console.log(JSON.stringify({
 	names: (await searchCodexNames(["build"])).map((row) => row.name),
 	claude: configDir(),
 	opencode: opencodeDbPath(),
+	codexUsage: usageSources.codex.root(),
 }));
 `;
 
@@ -47,6 +49,7 @@ test.skipIf(process.platform === "win32")(
 				names: ["Fix the build"],
 				claude: join(home, ".claude"),
 				opencode: join(home, ".local/share/opencode/opencode.db"),
+				codexUsage: join(home, ".codex/sessions"),
 			});
 		}),
 );
