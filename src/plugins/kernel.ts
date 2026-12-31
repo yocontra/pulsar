@@ -487,7 +487,10 @@ export class PluginKernel {
 		for (const planned of this.plan.plugins) {
 			const rec = this.ensureManagedRecord(planned);
 			rec.planned = planned;
-			if (!planned.enabled) rec.status = { state: "disabled" };
+			if (!planned.enabled) {
+				await this.deactivatePlugin(planned.id);
+				rec.status = { state: "disabled" };
+			}
 		}
 	}
 
