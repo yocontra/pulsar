@@ -25,6 +25,7 @@ import type {
 	ServerEvent,
 } from "./http/wire.ts";
 import { RpcError } from "./rpc.ts";
+import { jsonOr, replyError } from "./sdk-reply.ts";
 import type { Message, Priority, PublicAgent, Receipt } from "./types.ts";
 
 export type {
@@ -289,30 +290,10 @@ export class PulsarClient {
 			},
 		});
 		const text = await res.text();
-		let parsed: unknown = null;
-		if (text) {
-			try {
-				parsed = JSON.parse(text);
-			} catch {
-				parsed = text;
-			}
-		}
+		const parsed = text ? jsonOr(text) : null;
 		if (!res.ok) {
-			const errObj =
-				parsed &&
-				typeof parsed === "object" &&
-				"error" in parsed &&
-				parsed.error &&
-				typeof parsed.error === "object"
-					? (parsed.error as { code?: unknown; message?: unknown })
-					: null;
-			throw new PulsarSdkHttpError(
-				res.status,
-				typeof errObj?.code === "string" ? errObj.code : `http_${res.status}`,
-				typeof errObj?.message === "string"
-					? errObj.message
-					: `HTTP ${res.status} calling ${path}`,
-			);
+			const { code, message } = replyError(parsed, res.status, path);
+			throw new PulsarSdkHttpError(res.status, code, message);
 		}
 		return parsed as T;
 	}
@@ -678,11 +659,7 @@ export class PulsarClient {
 									dataLines.push(line.slice(5).trimStart());
 							}
 							if (dataLines.length === 0) continue;
-							const rawData = dataLines.join("\n");
-							let data: unknown = rawData;
-							try {
-								data = JSON.parse(rawData);
-							} catch {}
+							const data = jsonOr(dataLines.join("\n"));
 							onEvent({ event: ev, data, ...(id ? { id } : {}) });
 						}
 					}
