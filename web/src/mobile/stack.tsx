@@ -65,17 +65,20 @@ export function PhoneNav() {
 				await Promise.race([ready, new Promise((r) => setTimeout(r, 100))]);
 			if (snapshot !== stack.peek()) return;
 			const animated = motionOn && !!nav.animation;
+			const setAll = () =>
+				nav.setPages(
+					want.map((r) => ({ component: component(r) })),
+					{ animated: false },
+				);
 			busy = true;
 			try {
 				if (p === actual.length && keys.length === p + 1 && p > 0)
 					await nav.push(component(want[p]!), undefined, { animated });
 				else if (p === keys.length && actual.length > p && p > 0)
 					await nav.popTo(p - 1, { animated });
-				else if (p !== actual.length || p !== keys.length)
-					await nav.setPages(
-						want.map((r) => ({ component: component(r) })),
-						{ animated: false },
-					);
+				else if (p !== actual.length || p !== keys.length) await setAll();
+				// A swipe back that was under way took one more page away.
+				if ((await nav.getLength()) !== keys.length) await setAll();
 				actual = keys;
 			} finally {
 				busy = false;

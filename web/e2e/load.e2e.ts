@@ -309,3 +309,55 @@ for (const offline of [false, true])
 		}
 		allow(errors, DOWNLOAD_ERRORS);
 	});
+
+test("a failed chunk does not reload over a draft that cannot be saved", async ({
+	page,
+	request,
+	errors,
+}) => {
+	await openAgent(page, request, "fixture=blocks", { session: true });
+	await page.evaluate(() => {
+		(window as { __same?: boolean }).__same = true;
+		const set = Storage.prototype.setItem;
+		Storage.prototype.setItem = function (key, value) {
+			// Full: the short stamp of the reload still fits, the draft does not.
+			if (value.length > 40) throw new DOMException("QuotaExceededError");
+			set.call(this, key, value);
+		};
+	});
+	const box = page.locator(".composer textarea").last();
+	await box.fill("my unsaved draft");
+	const probed = page.waitForResponse("**/api/v1/hello");
+	await page.evaluate(() => void import(`${location.origin}/_app/missing.js`));
+	await probed;
+	await page.waitForTimeout(2500);
+	expect(
+		await page.evaluate(() => (window as { __same?: boolean }).__same),
+	).toBe(true);
+	await expect(box).toHaveValue("my unsaved draft");
+	allow(errors, DOWNLOAD_ERRORS);
+});
+
+test("a navigation that keeps the page does not stop the chunk recovery", async ({
+	page,
+	errors,
+}) => {
+	await page.goto("/");
+	await expect(app(page)).toBeVisible();
+	await page.route("**/no-content", (r) => r.fulfill({ status: 204 }));
+	await page.evaluate(() => {
+		addEventListener("beforeunload", () => {
+			(window as { __left?: boolean }).__left = true;
+		});
+		location.href = "/no-content";
+	});
+	await expect
+		.poll(() => page.evaluate(() => (window as { __left?: boolean }).__left))
+		.toBe(true);
+	await page.waitForTimeout(3500);
+	const reloaded = page.waitForEvent("load", { timeout: 10_000 });
+	await page.evaluate(() => void import(`${location.origin}/_app/missing.js`));
+	await reloaded;
+	await expect(app(page)).toBeVisible();
+	allow(errors, DOWNLOAD_ERRORS);
+});

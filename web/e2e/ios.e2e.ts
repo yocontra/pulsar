@@ -291,6 +291,67 @@ test.describe("ios gestures", () => {
 		await expect(title(page)).toHaveText("codex@apparish");
 	});
 
+	test("a page that opens during a swipe back: Back leaves it", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await openSession(page);
+		const y = 420;
+		await touch(page, "touchstart", { x: 4, y });
+		for (let x = 30; x <= 320; x += 29) {
+			await touch(page, "touchmove", { x, y });
+			await page.waitForTimeout(20);
+		}
+		await tile(page, "apparish-auth")
+			.first()
+			.evaluate((el) => (el as HTMLElement).click());
+		await page.waitForTimeout(300);
+		await touch(page, "touchend", { x: 320, y });
+		const pages = () =>
+			page.evaluate(() =>
+				(
+					document.querySelector("ion-nav") as unknown as {
+						getLength(): Promise<number>;
+					}
+				).getLength(),
+			);
+		await expect.poll(pages).toBe(3);
+		await expect(title(page).last()).toHaveText("apparish-auth");
+		await page.goBack();
+		await expect.poll(pages).toBe(2);
+		await expect(title(page)).toHaveText("codex@apparish");
+	});
+
+	test("a slow navigation is not taken over by a reload for a cancelled chunk", async ({
+		page,
+		errors,
+	}) => {
+		await home(page);
+		let asked = false;
+		await page.route(/\/_app\/UsageView\.[^/]+\.js$/, () => {
+			asked = true;
+		});
+		await page.evaluate(() => (location.hash = "#/usage"));
+		await expect.poll(() => asked).toBe(true);
+		let loads = 0;
+		await page.route(/\/\?next$/, async (r) => {
+			loads++;
+			await new Promise((ok) => setTimeout(ok, 4000));
+			await r.continue();
+		});
+		await page.goto("/?next");
+		await expect(tile(page).first()).toBeVisible();
+		expect(loads).toBe(1);
+		expect(page.url()).toContain("/?next");
+		errors.splice(
+			0,
+			errors.length,
+			...errors.filter(
+				(e) => !/module script failed|dynamically imported/i.test(e),
+			),
+		);
+	});
+
 	test("long-press message, group composer sheet drag, and WebKit Prove Human approval", async ({
 		page,
 	}) => {

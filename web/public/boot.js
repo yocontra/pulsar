@@ -22,8 +22,11 @@
 	const quiet = () => booted() && (window.__pulsarPrefetching ?? 0) > 0;
 
 	// Text outside the composers (a file, a room message), which a reload
-	// loses: asked of the app (src/data/update.ts), if it ever loaded.
-	const unsaved = () => store(() => window.__pulsarUnsaved?.()) === true;
+	// loses: asked of the app (src/data/update.ts), if it ever loaded. The
+	// same for a draft that a composer cannot save.
+	const unsaved = () =>
+		store(() => window.__pulsarUnsaved?.()) === true ||
+		store(() => window.__pulsarKeepDrafts?.()) === false;
 
 	// Reload with navigations going to the network (not the cached shell),
 	// keeping composer text (src/lib/composer-draft.ts).
@@ -70,6 +73,10 @@
 	let leaving = false;
 	addEventListener("beforeunload", () => {
 		leaving = true;
+		// Still here: the page stayed (a download, a mailto: link).
+		setTimeout(() => {
+			if (!reloading) leaving = false;
+		}, 3000);
 	});
 	// Back from the back/forward cache: here again.
 	addEventListener("pageshow", () => {
@@ -303,9 +310,9 @@
 	let reloading = false;
 	function retry() {
 		if (reloading) return true;
-		if (leaving || unsaved()) return false;
+		if (leaving) return false;
 		const last = store(() => Number(sessionStorage.getItem(KEY)) || 0) ?? 0;
-		if (Date.now() - last <= WINDOW_MS) return false;
+		if (Date.now() - last <= WINDOW_MS || unsaved()) return false;
 		if (
 			store(() => (sessionStorage.setItem(KEY, String(Date.now())), true)) !==
 			true
