@@ -321,8 +321,14 @@ export default function pulsarExtension(
 				reconnectTimer = null;
 				connect()
 					.then(() => {
-						failures = 0;
 						reconnecting = false;
+						if (client.connected || stopped) {
+							failures = 0;
+							return;
+						}
+						// It closed again before connect() ended, so onClose set no timer.
+						failures = Math.min(failures + 1, 10);
+						reconnectLater();
 					})
 					.catch((e) => {
 						failures +=

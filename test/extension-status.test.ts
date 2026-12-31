@@ -1,10 +1,14 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import pulsarExtension, { backgroundWork, endKind } from "../src/extension.ts";
 import { pulsarRuntime } from "../src/lazy.ts";
 import { socketPathFor } from "../src/paths.ts";
-import { operator, startDaemon, until } from "./helpers.ts";
+import { readFrames, writeFrame } from "../src/rpc.ts";
+import { operator, restoreEnv, startDaemon, until } from "./helpers.ts";
 
 setDefaultTimeout(20_000);
 type Job = { type: string };
@@ -489,3 +493,40 @@ for (const omp of [false, true]) {
 		);
 	});
 }
+
+test("reconnects again when the daemon goes away while a reconnect finishes", async () => {
+	const home = mkdtempSync(join(tmpdir(), "pulsar-test-"));
+	const previous = process.env.PULSAR_HOME;
+	process.env.PULSAR_HOME = home;
+	const sockets: Socket[] = [];
+	const bound: number[] = [];
+	const server = createServer((socket) => {
+		const n = sockets.push(socket);
+		socket.on("error", () => {});
+		readFrames(socket, (frame) => {
+			if (!("method" in frame)) return;
+			// The second connection closes after hello, before set_status is answered.
+			if (frame.method === "set_status" && n === 2) return socket.destroy();
+			writeFrame(socket, {
+				id: frame.id,
+				result: frame.method === "hello" ? { agent: { id: "a1" } } : {},
+			});
+			if (frame.method === "set_status") bound.push(n);
+		});
+	});
+	await new Promise<void>((r) => server.listen(socketPathFor(home), r));
+	const host = fakeHost();
+	try {
+		await host.fire("session_start");
+		await until(() => bound.includes(1));
+		sockets[0]!.destroy();
+		await until(() => sockets.length >= 2, 5000);
+		await until(() => bound.includes(3), 5000);
+	} finally {
+		await host.quit();
+		for (const s of sockets) s.destroy();
+		server.close();
+		restoreEnv("PULSAR_HOME", previous);
+		rmSync(home, { recursive: true, force: true });
+	}
+});
