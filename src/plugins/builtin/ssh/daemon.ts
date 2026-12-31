@@ -16,7 +16,6 @@ import {
 	ensureControlDir,
 	formatSshTarget,
 	parseStoredHosts,
-	probeSshHost,
 	resolveControlDir,
 	type SshHostConfig,
 	type SshHostProbeResult,
@@ -25,7 +24,7 @@ import {
 	validateHostId,
 	validateSshHostInput,
 } from "./control-master.ts";
-import { SshPoolProvider } from "./pool.ts";
+import { SshPoolProvider, sameHost } from "./pool.ts";
 
 const HOSTS_STORAGE_KEY = "hosts.json";
 
@@ -152,24 +151,39 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 					};
 				});
 
+			// Each change starts from the hosts that the one before it saved.
+			let lastChange: Promise<unknown> = Promise.resolve();
+			const inOrder = <T>(change: () => Promise<T>): Promise<T> => {
+				const run = lastChange.then(change);
+				lastChange = run.catch(() => {});
+				return run;
+			};
+
 			const addHost = async (input: unknown): Promise<SshHostConfig> => {
 				assertNoSecretFields(input, "host");
 				const validated = validateSshHostInput(input, now());
-				const existingIdx = hosts.findIndex((h) => h.id === validated.id);
-				const next = [...hosts];
-				if (existingIdx >= 0) next[existingIdx] = validated;
-				else next.push(validated);
-				await saveHosts(next);
-				return validated;
+				return inOrder(async () => {
+					const existingIdx = hosts.findIndex((h) => h.id === validated.id);
+					const existing = hosts[existingIdx];
+					const next = [...hosts];
+					if (existing) next[existingIdx] = validated;
+					else next.push(validated);
+					await saveHosts(next);
+					if (existing && !sameHost(existing, validated))
+						lastProbes.delete(validated.id);
+					return validated;
+				});
 			};
 
 			const removeHost = async (rawId: unknown): Promise<boolean> => {
 				const id = validateHostId(rawId);
-				const next = hosts.filter((h) => h.id !== id);
-				if (next.length === hosts.length) return false;
-				lastProbes.delete(id);
-				await saveHosts(next);
-				return true;
+				return inOrder(async () => {
+					const next = hosts.filter((h) => h.id !== id);
+					if (next.length === hosts.length) return false;
+					lastProbes.delete(id);
+					await saveHosts(next);
+					return true;
+				});
 			};
 
 			const testHost = async (
@@ -178,10 +192,11 @@ export function createSshPlugin(deps: SshPluginDeps = {}): PulsarPlugin {
 				const id = validateHostId(rawId);
 				const host = hosts.find((h) => h.id === id);
 				if (!host) return null;
-				const controlDir = await getControlDir();
-				const probe = await probeSshHost(runner, host, { controlDir });
-				lastProbes.set(id, probe);
-				pool?.applyProbeResult(id, probe);
+				// The pool also reads the tmux sessions of a host that answers.
+				const probe = await pool?.refreshHost(id);
+				if (!probe) return null;
+				const current = hosts.find((h) => h.id === id);
+				if (current && sameHost(current, host)) lastProbes.set(id, probe);
 				return probe;
 			};
 

@@ -7,6 +7,8 @@ function el(tag, attrs, children) {
 			if (v === undefined || v === null || v === false) continue;
 			if (k === "textContent") node.textContent = String(v);
 			else if (k === "className") node.className = String(v);
+			// The app's CSP refuses a style attribute, but not this.
+			else if (k === "style") node.style.cssText = String(v);
 			else if (k.startsWith("on") && typeof v === "function") {
 				node.addEventListener(k.slice(2).toLowerCase(), v);
 			} else {
@@ -68,6 +70,7 @@ export async function setup(web) {
 						body: JSON.stringify(payload),
 					});
 					form.reset();
+					testResults.delete(payload.id);
 					setStatus(`Added host "${payload.id}".`, "ok");
 					await loadHosts();
 				} catch (err) {
@@ -127,14 +130,8 @@ export async function setup(web) {
 
 			const render = () => {
 				if (disposed) return;
-				root.textContent = "";
-
-				const intro = el("p", {
-					style: "margin:0;opacity:0.8;",
-					textContent:
-						"Connect remote SSH hosts using ~/.ssh/config, ssh-agent, or an explicit identity file path (-i). Passwords and private keys are never stored.",
-				});
-				root.appendChild(intro);
+				statusWrap.textContent = "";
+				listWrap.textContent = "";
 
 				if (statusText) {
 					const color =
@@ -143,7 +140,7 @@ export async function setup(web) {
 							: statusKind === "ok"
 								? "#30a46c"
 								: "inherit";
-					root.appendChild(
+					statusWrap.appendChild(
 						el("div", {
 							role: "status",
 							style: `padding:6px 10px;border-radius:6px;border:1px solid ${color};color:${color};`,
@@ -152,9 +149,6 @@ export async function setup(web) {
 					);
 				}
 
-				const listWrap = el("div", {
-					style: "display:flex;flex-direction:column;gap:8px;",
-				});
 				if (hosts.length === 0) {
 					listWrap.appendChild(
 						el("div", {
@@ -222,88 +216,97 @@ export async function setup(web) {
 						listWrap.appendChild(row);
 					}
 				}
-				root.appendChild(listWrap);
-
-				const inputStyle =
-					"padding:6px 8px;border:1px solid rgba(128,128,128,0.35);border-radius:6px;background:transparent;color:inherit;";
-				const idInput = el("input", {
-					type: "text",
-					name: "id",
-					placeholder: "Name (e.g. devbox)",
-					required: true,
-					style: inputStyle,
-				});
-				const targetInput = el("input", {
-					type: "text",
-					name: "target",
-					placeholder: "Target (user@host or ~/.ssh/config alias)",
-					required: true,
-					style: inputStyle,
-				});
-				const keyInput = el("input", {
-					type: "text",
-					name: "identityFile",
-					placeholder: "Identity file path (-i, optional)",
-					style: inputStyle,
-				});
-				const portInput = el("input", {
-					type: "number",
-					name: "port",
-					placeholder: "Port (optional)",
-					min: "1",
-					max: "65535",
-					style: inputStyle,
-				});
-				const cwdInput = el("input", {
-					type: "text",
-					name: "defaultCwd",
-					placeholder: "Default remote cwd (optional)",
-					style: inputStyle,
-				});
-
-				const form = el(
-					"form",
-					{
-						style:
-							"display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid rgba(128,128,128,0.2);",
-						onSubmit: (ev) => {
-							ev.preventDefault();
-							const payload = {
-								id: idInput.value.trim(),
-								target: targetInput.value.trim(),
-							};
-							if (keyInput.value.trim()) {
-								payload.identityFile = keyInput.value.trim();
-							}
-							if (portInput.value.trim()) {
-								payload.port = Number(portInput.value.trim());
-							}
-							if (cwdInput.value.trim()) {
-								payload.defaultCwd = cwdInput.value.trim();
-							}
-							addHost(payload, form);
-						},
-					},
-					[
-						el("strong", { textContent: "Add SSH Host" }),
-						idInput,
-						targetInput,
-						el("div", { style: "display:flex;gap:8px;" }, [
-							keyInput,
-							portInput,
-						]),
-						cwdInput,
-						el("div", {}, [
-							el("button", {
-								type: "submit",
-								textContent: "Add Host",
-								style: "padding:6px 12px;cursor:pointer;",
-							}),
-						]),
-					],
-				);
-				root.appendChild(form);
 			};
+
+			const intro = el("p", {
+				style: "margin:0;opacity:0.8;",
+				textContent:
+					"Connect remote SSH hosts using ~/.ssh/config, ssh-agent, or an explicit identity file path (-i). Passwords and private keys are never stored.",
+			});
+
+			const statusWrap = el("div");
+			const listWrap = el("div", {
+				style: "display:flex;flex-direction:column;gap:8px;",
+			});
+
+			const inputStyle =
+				"padding:6px 8px;border:1px solid rgba(128,128,128,0.35);border-radius:6px;background:transparent;color:inherit;";
+			const idInput = el("input", {
+				type: "text",
+				name: "id",
+				placeholder: "Name (e.g. devbox)",
+				required: true,
+				style: inputStyle,
+			});
+			const targetInput = el("input", {
+				type: "text",
+				name: "target",
+				placeholder: "Target (user@host or ~/.ssh/config alias)",
+				required: true,
+				style: inputStyle,
+			});
+			const keyInput = el("input", {
+				type: "text",
+				name: "identityFile",
+				placeholder: "Identity file path (-i, optional)",
+				style: inputStyle,
+			});
+			const portInput = el("input", {
+				type: "number",
+				name: "port",
+				placeholder: "Port (optional)",
+				min: "1",
+				max: "65535",
+				style: inputStyle,
+			});
+			const cwdInput = el("input", {
+				type: "text",
+				name: "defaultCwd",
+				placeholder: "Default remote cwd (optional)",
+				style: inputStyle,
+			});
+
+			const form = el(
+				"form",
+				{
+					style:
+						"display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid rgba(128,128,128,0.2);",
+					onSubmit: (ev) => {
+						ev.preventDefault();
+						const payload = {
+							id: idInput.value.trim(),
+							target: targetInput.value.trim(),
+						};
+						if (keyInput.value.trim()) {
+							payload.identityFile = keyInput.value.trim();
+						}
+						if (portInput.value.trim()) {
+							payload.port = Number(portInput.value.trim());
+						}
+						if (cwdInput.value.trim()) {
+							payload.defaultCwd = cwdInput.value.trim();
+						}
+						addHost(payload, form);
+					},
+				},
+				[
+					el("strong", { textContent: "Add SSH Host" }),
+					idInput,
+					targetInput,
+					el("div", { style: "display:flex;gap:8px;" }, [keyInput, portInput]),
+					cwdInput,
+					el("div", {}, [
+						el("button", {
+							type: "submit",
+							textContent: "Add Host",
+							style: "padding:6px 12px;cursor:pointer;",
+						}),
+					]),
+				],
+			);
+			for (const part of [intro, statusWrap, listWrap, form]) {
+				root.appendChild(part);
+			}
 
 			render();
 			void loadHosts();

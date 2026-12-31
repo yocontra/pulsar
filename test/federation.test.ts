@@ -381,6 +381,53 @@ describe("pool-wide views & messaging", () => {
 		await until(() => a.store.repliesTo(message.id).length === 2, 3000);
 	});
 
+	test("a teammate's agent can message a shared session only when their role allows it", async () => {
+		for (const n of ["teams-reader", "teams-home"])
+			tailnet.add(n, { login: n });
+		const [src, dst] = await Promise.all([
+			startNode("teams-reader", { owner: "teams-reader" }),
+			startNode("teams-home", { owner: "teams-home" }),
+		]);
+		try {
+			const personal = agent(src, "reader-agent", "demo", "private-r");
+			const shared = agent(dst, "team-delta", "demo", "public-d");
+			const sharing = dst.service.sharing;
+			const home = sharing.homeOperator!;
+			const synced = () =>
+				until(
+					() =>
+						src.service.registry.find(addr(dst, shared))?.sharedRevision ===
+						dst.service.registry.localShared(shared.agent),
+					5000,
+				);
+			const sent = (body: string) => send(personal, "agent:team-delta", body);
+			const pushed = (id: string) =>
+				shared.pushes.some((p) => p.message.id === id);
+
+			sharing.change(shared.agent, home, true, 0, "teams-home", "viewer");
+			await synced();
+			const refused = await sent("as a viewer");
+			await until(
+				() => src.store.outboxFor(dst.service.machineId).length === 0,
+				5000,
+			);
+			expect(pushed(refused.message.id)).toBe(false);
+			expect(dst.store.getMessage(refused.message.id)).toBeNull();
+
+			const reader = `test/${tailnet.nodes.get("teams-reader")!.userId}`;
+			const { session } = dst.store.one(
+				"SELECT session FROM session_sharing WHERE shared=1",
+			) as { session: string };
+			sharing.setGrant(session, reader, "participant", null, "teams-home");
+			const allowed = await sent("as a participant");
+			await waitPush(shared, allowed.message.id);
+		} finally {
+			await Promise.all([stopNode(src), stopNode(dst)]);
+			tailnet.nodes.delete("teams-reader");
+			tailnet.nodes.delete("teams-home");
+		}
+	});
+
 	test("separate operators exchange shared messages; outbox exactly-once & forged", async () => {
 		for (const n of ["teams-first", "teams-second"])
 			tailnet.add(n, { login: n });

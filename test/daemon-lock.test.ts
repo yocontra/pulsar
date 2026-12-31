@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -115,6 +116,51 @@ describe("one daemon per state folder", () => {
 		left[0]!.child.kill("SIGTERM");
 		expect(await left[0]!.exited).toBe(process.platform === "win32" ? null : 0);
 	}, 90_000);
+
+	test.skipIf(process.platform === "win32")(
+		"SIGTERM while plugins start still stops cleanly",
+		async () => {
+			const { state, env } = sandbox();
+			const plugin = join(state, "slow-plugin");
+			const marker = join(state, "plugin-starting");
+			mkdirSync(plugin);
+			writeFileSync(
+				join(plugin, "package.json"),
+				JSON.stringify({
+					name: "slow",
+					version: "1.0.0",
+					type: "module",
+					main: "index.js",
+				}),
+			);
+			writeFileSync(
+				join(plugin, "index.js"),
+				`import { writeFileSync } from "node:fs";
+export default {
+	id: "slow",
+	async daemon() {
+		writeFileSync(${JSON.stringify(marker)}, "");
+		await new Promise((r) => setTimeout(r, 1500));
+	},
+};
+`,
+			);
+			writeFileSync(
+				join(state, "plugins.json"),
+				JSON.stringify({
+					version: 1,
+					plugins: { slow: { source: "local", path: plugin, enabled: true } },
+				}),
+			);
+			const run = startDaemon(env);
+			expect(await until(() => existsSync(marker), 30_000)).toBe(true);
+			run.child.kill("SIGTERM");
+			expect(await run.exited).toBe(0);
+			expect(existsSync(socketPathFor(state))).toBe(false);
+			expect(await new DaemonLock(socketPathFor(state)).holder()).toBeNull();
+		},
+		60_000,
+	);
 
 	test.skipIf(process.platform === "win32")(
 		"SIGTERM keeps replacement socket",

@@ -28,6 +28,7 @@ import {
 	portsPlugin,
 	stripUpstreamRequestHeaders,
 } from "../src/plugins/builtin/ports/daemon.ts";
+import { until } from "./helpers.ts";
 
 function makePluginCtx(
 	id: string,
@@ -587,6 +588,7 @@ describe("ports plugin reverse proxy, RBAC, MCP, and CLI", () => {
 			expect(listed.forwards.map((f) => f.id)).toEqual([opened.forward.id]);
 
 			await closeTool.handler({ id: opened.forward.id }, agentCtx);
+			expect(mounted.events.map((e) => e.event)).toEqual(["opened", "closed"]);
 			expect(
 				((await listTool.handler({}, terminalCtx)) as { forwards: unknown[] })
 					.forwards,
@@ -631,6 +633,42 @@ describe("ports plugin reverse proxy, RBAC, MCP, and CLI", () => {
 		} finally {
 			await mounted.cleanup();
 		}
+	});
+
+	test("a forward to port 80 is allowed when privileged ports are", () => {
+		expect(
+			assertLoopbackTargetUrl("http://127.0.0.1:80/a", "127.0.0.1", 80)
+				.pathname,
+		).toBe("/a");
+		expect(() =>
+			assertLoopbackTargetUrl("http://127.0.0.1/", "127.0.0.1", 3000),
+		).toThrow("does not match");
+	});
+
+	test("turning the plugin off ends a response that still streams", async () => {
+		let closed = false;
+		const server = await startLocalServer((_req, res) => {
+			res.writeHead(200, { "Content-Type": "text/event-stream" });
+			res.write("data: 1\n\n");
+			res.on("close", () => {
+				closed = true;
+			});
+		});
+		const reg = new PortForwardRegistry();
+		const terminal = { kind: "terminal" as const };
+		const fwd = reg.open({ port: server.port }, terminal);
+		const res = await reg.proxy(
+			new Request("http://localhost/"),
+			fwd.id,
+			"/",
+			"",
+			terminal,
+		);
+		const reader = res.body!.getReader();
+		expect((await reader.read()).done).toBe(false);
+		reg.clear();
+		await reader.read().catch(() => {});
+		await until(() => closed);
 	});
 
 	test("PortForwardRegistry enforces explicit IPv6 loopback handling", () => {

@@ -20,6 +20,8 @@ import {
 	MAX_WIDGET_STATE_BYTES,
 	WIDGET_FRAME_CSP,
 } from "../src/plugins/builtin/artifacts/daemon.ts";
+import { DocStore } from "../src/plugins/builtin/artifacts/docs.ts";
+import { WidgetStore } from "../src/plugins/builtin/artifacts/widgets.ts";
 
 function makePluginCtx(
 	id: string,
@@ -479,5 +481,127 @@ describe("artifacts plugin commentable markdown docs", () => {
 		} finally {
 			await mounted.cleanup();
 		}
+	});
+});
+
+describe("artifact stores just after a daemon start", () => {
+	const slowStorage = () => {
+		const files = new Map<string, unknown>();
+		let reads = 0;
+		let failNext = false;
+		const storage = {
+			readJson: async (key: string, fallback: unknown) => {
+				reads++;
+				await Bun.sleep(5);
+				if (failNext) {
+					failNext = false;
+					throw new Error("disk busy");
+				}
+				return structuredClone(files.get(key) ?? fallback);
+			},
+			writeJson: async (key: string, value: unknown) => {
+				files.set(key, structuredClone(value));
+			},
+		} as unknown as PluginContext["storage"];
+		return {
+			storage,
+			reads: () => reads,
+			failNextRead: () => {
+				failNext = true;
+			},
+		};
+	};
+
+	test("a write during the first load keeps the saved widgets", async () => {
+		const { storage, reads } = slowStorage();
+		const old = await new WidgetStore(storage).publish({
+			title: "old",
+			html: "<p>old</p>",
+		});
+
+		const store = new WidgetStore(storage);
+		const before = reads();
+		const [, found] = await Promise.all([
+			store.list(),
+			store.get(old.widget.id),
+			store.publish({ title: "new", html: "<p>new</p>" }),
+		]);
+		expect(found?.id).toBe(old.widget.id);
+		expect(reads() - before).toBe(1);
+		const titles = (await new WidgetStore(storage).list()).map((w) => w.title);
+		expect(titles.sort()).toEqual(["new", "old"]);
+	});
+
+	test("a write during the first load keeps the saved docs, and a failed load is tried again", async () => {
+		const { storage, failNextRead } = slowStorage();
+		await new DocStore(storage).create({ title: "old", markdown: "old" });
+
+		const store = new DocStore(storage);
+		failNextRead();
+		await expect(store.list()).rejects.toThrow("disk busy");
+		await Promise.all([
+			store.list(),
+			store.create({ title: "new", markdown: "new" }),
+		]);
+		const titles = (await new DocStore(storage).list()).map((d) => d.title);
+		expect(titles.sort()).toEqual(["new", "old"]);
+	});
+
+	test("a widget version that is too large to save does not block other widgets", async () => {
+		const files = new Map<string, unknown>();
+		const store = new WidgetStore({
+			readJson: async (key: string, fallback: unknown) =>
+				files.get(key) ?? fallback,
+			writeJson: async (key: string, value: unknown) => {
+				if (JSON.stringify(value).length > 2000) throw new Error("too large");
+				files.set(key, structuredClone(value));
+			},
+		} as unknown as PluginContext["storage"]);
+		const html = "<p>1</p>";
+		const big = (await store.publish({ title: "Big", html })).widget.id;
+		const small = (await store.publish({ title: "Small", html })).widget.id;
+		const huge = "x".repeat(3000);
+		await expect(
+			store.publish({ title: "New name", html: huge, widgetId: big }),
+		).rejects.toThrow("too large");
+		await expect(store.publish({ title: "Third", html: huge })).rejects.toThrow(
+			"too large",
+		);
+		await expect(store.updateState(big, { huge })).rejects.toThrow("too large");
+		expect(await store.get(big)).toMatchObject({
+			title: "Big",
+			latestVersion: 1,
+			state: {},
+		});
+		expect(await store.list()).toHaveLength(2);
+		await store.updateState(small, { count: 1 });
+		expect((await store.get(small))?.state).toEqual({ count: 1 });
+	});
+
+	test("a doc edit or a new doc that fails changes nothing", async () => {
+		let saved: unknown;
+		const store = new DocStore({
+			readJson: async (_key: string, fallback: unknown) => fallback,
+			writeJson: async (_key: string, value: unknown) => {
+				if (JSON.stringify(value).length > 2000) throw new Error("too large");
+				saved = structuredClone(value);
+			},
+		} as unknown as PluginContext["storage"]);
+		const doc = await store.create({ title: "A", markdown: "text" });
+		await expect(
+			store.edit(doc.id, { title: "B", old: "absent", new: "x" }),
+		).rejects.toThrow("not found in document");
+		const huge = "x".repeat(3000);
+		await expect(
+			store.edit(doc.id, { title: "B", markdown: huge }),
+		).rejects.toThrow("too large");
+		await expect(store.create({ title: "C", markdown: huge })).rejects.toThrow(
+			"too large",
+		);
+		await store.edit(doc.id, { markdown: "next" });
+		expect(saved).toMatchObject({
+			docs: [{ title: "A", markdown: "next", version: 2 }],
+		});
+		expect(await store.list()).toHaveLength(1);
 	});
 });

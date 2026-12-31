@@ -1,3 +1,4 @@
+import type { Identity } from "../net/identity.ts";
 import { defineService } from "../plugin-sdk.ts";
 import type { PulsarService } from "../service/index.ts";
 
@@ -8,3 +9,9 @@ import type { PulsarService } from "../service/index.ts";
 export const INTERNAL_SERVICE = defineService<PulsarService>(
 	"pulsar.internal.service",
 );
+
+/**
+ * The verified connection identity behind a `/fed` request. The public
+ * `PluginPrincipal` leaves out fields that the pool needs to admit a node.
+ */
+export const fedIdentities = new WeakMap<object, Identity>();

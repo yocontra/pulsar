@@ -196,15 +196,22 @@ export class WidgetStore {
 	private readonly storage: PluginStorageApi;
 	private readonly widgets = new Map<string, WidgetRecord>();
 	private readonly presence = new Map<string, Map<string, WidgetViewer>>();
-	private loaded = false;
+	private loading: Promise<void> | null = null;
 
 	constructor(storage: PluginStorageApi) {
 		this.storage = storage;
 	}
 
-	async ensureLoaded(): Promise<void> {
-		if (this.loaded) return;
-		this.loaded = true;
+	/** Every caller waits for the same read, so none writes before it ends. */
+	ensureLoaded(): Promise<void> {
+		this.loading ??= this.load().catch((err) => {
+			this.loading = null;
+			throw err;
+		});
+		return this.loading;
+	}
+
+	private async load(): Promise<void> {
 		const saved = await this.storage.readJson<{ widgets?: WidgetRecord[] }>(
 			WIDGETS_STORAGE_KEY,
 			{ widgets: [] },
@@ -215,6 +222,21 @@ export class WidgetStore {
 					this.widgets.set(w.id, w);
 				}
 			}
+		}
+	}
+
+	/** Saves one new or changed widget; a failed write leaves the old one. */
+	private async save(next: WidgetRecord): Promise<void> {
+		const before = this.widgets.get(next.id);
+		this.widgets.set(next.id, next);
+		try {
+			await this.persist();
+		} catch (err) {
+			if (this.widgets.get(next.id) === next) {
+				if (before) this.widgets.set(next.id, before);
+				else this.widgets.delete(next.id);
+			}
+			throw err;
 		}
 	}
 
@@ -277,26 +299,28 @@ export class WidgetStore {
 					404,
 				);
 			}
+			const nextVersion = existing.latestVersion + 1;
+			const next: WidgetRecord = {
+				...existing,
+				latestVersion: nextVersion,
+				updatedAt: now,
+				versions: [
+					...existing.versions,
+					{ version: nextVersion, html: input.html, createdAt: now },
+				],
+			};
 			if (input.initialState !== undefined) {
 				assertWidgetStateSize(input.initialState);
-				existing.state = JSON.parse(JSON.stringify(input.initialState));
+				next.state = JSON.parse(JSON.stringify(input.initialState));
 			}
 			if (typeof input.title === "string" && input.title.trim()) {
-				existing.title = title;
+				next.title = title;
 			}
 			if (input.sessionId !== undefined) {
-				existing.sessionId = sessionId;
+				next.sessionId = sessionId;
 			}
-			const nextVersion = existing.latestVersion + 1;
-			existing.versions.push({
-				version: nextVersion,
-				html: input.html,
-				createdAt: now,
-			});
-			existing.latestVersion = nextVersion;
-			existing.updatedAt = now;
-			await this.persist();
-			return { widget: this.summarize(existing), version: nextVersion };
+			await this.save(next);
+			return { widget: this.summarize(next), version: nextVersion };
 		}
 
 		let state: Record<string, unknown> = {};
@@ -315,8 +339,7 @@ export class WidgetStore {
 			createdAt: now,
 			updatedAt: now,
 		};
-		this.widgets.set(id, record);
-		await this.persist();
+		await this.save(record);
 		return { widget: this.summarize(record), version: 1 };
 	}
 
@@ -365,9 +388,7 @@ export class WidgetStore {
 			throw new ArtifactError(`widget "${id}" not found`, "not_found", 404);
 		}
 		const next = mergeState(w.state, patch);
-		w.state = next;
-		w.updatedAt = Date.now();
-		await this.persist();
+		await this.save({ ...w, state: next, updatedAt: Date.now() });
 		const stateBytes = Buffer.byteLength(JSON.stringify(next), "utf8");
 		return { widgetId: id, state: next, stateBytes };
 	}

@@ -1,4 +1,4 @@
-import { access, realpath } from "node:fs/promises";
+import { access, lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { readChanges } from "./changes/read.ts";
 import {
@@ -343,6 +343,15 @@ export async function locatePr(cwd: string | null): Promise<PrLocated | null> {
 	return repos ? { cwd, root: head.root, repos } : null;
 }
 
+/** Why `locatePr` found nothing. A detached HEAD has no reason of its own. */
+export async function noPrReason(
+	cwd: string | null,
+): Promise<"no_github" | undefined> {
+	if (!cwd) return "no_github";
+	const head = await reader(cwd)(["symbolic-ref", "-q", "--short", "HEAD"]);
+	return head.ok ? "no_github" : undefined;
+}
+
 export const prKey = (root: string, repos: PrRepos) =>
 	`${root}\0${repos.base}\0${repos.headRef}`;
 
@@ -535,7 +544,7 @@ export async function prDetails(
 		comments: [],
 	});
 	const at = await locatePr(cwd);
-	if (!at) return empty(cwd ? undefined : "no_github");
+	if (!at) return empty(await noPrReason(cwd));
 	const key = prKey(at.root, at.repos);
 	const hit = detailsCache.get(key);
 	if (hit && Date.now() - hit.at < DETAILS_TTL_MS)
@@ -577,10 +586,14 @@ export async function prDetails(
 			`repos/${at.repos.base}/pulls/${pr.number}/comments`,
 			"-f",
 			"per_page=100",
+			"-f",
+			"sort=created",
+			"-f",
+			"direction=desc",
 		],
 		at.root,
 	);
-	const list =
+	const newestFirst =
 		ghJson<
 			{
 				user?: { login?: string };
@@ -592,7 +605,7 @@ export async function prDetails(
 				created_at?: string;
 			}[]
 		>(inline);
-	for (const c of (list ?? []).slice(-MAX_COMMENTS))
+	for (const c of (newestFirst ?? []).slice(0, MAX_COMMENTS).reverse())
 		comments.push({
 			author: String(c.user?.login ?? "someone"),
 			body: clip(c.body),
@@ -690,10 +703,23 @@ export async function commit(
 		if (back.ok)
 			await runGit(dir, ["branch", "-q", "-D", p.newBranch], { root });
 	};
-	const add = await runGit(dir, ["add", "-A", "--", ...p.files], { root });
-	if (!add.ok) {
-		await undoBranch();
-		fail(add, "staging");
+	// git add refuses a path that is in neither the index nor the worktree,
+	// such as a deletion that is already staged.
+	const indexed = await runGit(dir, ["ls-files", "-z", "--", ...p.files], {
+		mode: "read",
+		root,
+	});
+	const inIndex = new Set(indexed.ok ? indexed.stdout.split("\0") : p.files);
+	const toAdd: string[] = [];
+	for (const f of p.files)
+		if (inIndex.has(f) || (await lstat(join(root, f)).catch(() => null)))
+			toAdd.push(f);
+	if (toAdd.length) {
+		const add = await runGit(dir, ["add", "-A", "--", ...toAdd], { root });
+		if (!add.ok) {
+			await undoBranch();
+			fail(add, "staging");
+		}
 	}
 	const c = await runGit(
 		dir,
@@ -896,6 +922,22 @@ function isGitLabRemoteUrl(url: string | null): boolean {
 	return /(?:^|[@/])([^/:]*gitlab[^/:]*|gitlab\.com)[:/]/i.test(url.trim());
 }
 
+/** True when a merged PR contains every commit of the local branch. */
+async function prHasHead(
+	dir: string,
+	root: string,
+	repos: PrRepos,
+	pr: GitPr,
+): Promise<boolean> {
+	const args = ["pr", "view", String(pr.number), "--repo", repos.base];
+	const r = await runGhRead(dir, [...args, "--json", "headRefOid"], root);
+	if (!r.ok) refuse("Could not check the merged PR (gh failed). Try again.");
+	const head = ghJson<{ headRefOid?: string }>(r)?.headRefOid;
+	if (!head) return false;
+	const has = ["merge-base", "--is-ancestor", "HEAD", head];
+	return (await runGit(dir, has, { mode: "read", root })).ok;
+}
+
 export async function mergeBranchOrPr(
 	cwd: string | null,
 	p: GitMergeParams,
@@ -945,6 +987,16 @@ export async function mergeBranchOrPr(
 			root,
 		});
 		if (!res.ok) fail(res, "gh pr merge");
+		via = "gh";
+		prNumber = pr.number;
+		mergedRemote = true;
+		forgetPr(root);
+	} else if (
+		repos &&
+		pr?.state === "merged" &&
+		(await prHasHead(dir, root, repos, pr))
+	) {
+		// An earlier try merged the PR and then failed to clean up.
 		via = "gh";
 		prNumber = pr.number;
 		mergedRemote = true;
@@ -1011,6 +1063,13 @@ export async function mergeBranchOrPr(
 		}
 		const targetGit = (args: string[], timeoutMs = COMMIT_TIMEOUT_MS) =>
 			runGit(targetTree, args, { timeoutMs, root: targetTree });
+		const on = await targetGit(["symbolic-ref", "-q", "--short", "HEAD"]);
+		const at = on.ok ? on : await targetGit(["rev-parse", "HEAD"]);
+		const before = at.ok ? at.stdout.trim() : "";
+		const goBack = async () => {
+			if (before && before !== target)
+				await targetGit(["checkout", before], undefined);
+		};
 		const sw = await targetGit(["checkout", target], undefined);
 		if (!sw.ok) fail(sw, `checkout ${target}`);
 		if (targetTree === resolvedRoot) localSwitched = true;
@@ -1020,7 +1079,7 @@ export async function mergeBranchOrPr(
 			what: string,
 		): Promise<never> => {
 			await targetGit(abortArgs, undefined);
-			if (localSwitched) await targetGit(["checkout", branch], undefined);
+			await goBack();
 			fail(res, what);
 		};
 		if (method === "squash") {
@@ -1042,6 +1101,8 @@ export async function mergeBranchOrPr(
 			const mg = await targetGit(["merge", "--no-ff", "--no-edit", branch]);
 			if (!mg.ok) await abortMerge(mg, ["merge", "--abort"], "merge");
 		}
+		// The main checkout belongs to someone else: leave it as it was.
+		if (!localSwitched) await goBack();
 	}
 
 	let worktreeRemoved = false;

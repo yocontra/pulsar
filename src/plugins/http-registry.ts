@@ -8,6 +8,7 @@ import type {
 import { HTTP_ROUTE, HTTP_UI } from "../plugin-sdk.ts";
 import type { EventBus } from "../service/events.ts";
 import type { FedHandler } from "../transport/http-schemas.ts";
+import { fedIdentities } from "./internal.ts";
 import type { PluginKernel } from "./kernel.ts";
 
 const SAFE_TOKEN_RE = /^[a-zA-Z0-9'":/._*?+-]+$/;
@@ -109,6 +110,8 @@ interface SseClient {
 
 const SSE_KEEPALIVE_MS = 25_000;
 const MAX_SSE_PER_PLUGIN = 32;
+/** Bytes that may wait for a client that does not read. */
+const MAX_SSE_QUEUE = 8 * 1024 * 1024;
 
 export class PluginHttpRegistry {
 	private readonly apis = new Map<string, PluginApiEntry>();
@@ -191,8 +194,8 @@ export class PluginHttpRegistry {
 		const top = this.topPrefixes.get("/fed");
 		if (top) {
 			return {
-				handle: async (req, who) =>
-					await top.contribution.fetch(req, {
+				handle: async (req, who) => {
+					const ctx = {
 						pluginId: top.pluginId,
 						principal: (who
 							? {
@@ -205,7 +208,10 @@ export class PluginHttpRegistry {
 						session: null,
 						path: new URL(req.url).pathname,
 						params: {},
-					}),
+					};
+					if (who) fedIdentities.set(ctx, who);
+					return await top.contribution.fetch(req, ctx);
+				},
 			};
 		}
 		return this.legacyFed;
@@ -385,34 +391,45 @@ export class PluginHttpRegistry {
 			this.stopKeepaliveIfIdle();
 		};
 
-		return new ReadableStream<Uint8Array>({
-			start: (controller) => {
-				client = {
-					send: (chunk) => {
-						if (!closed) controller.enqueue(encoder.encode(chunk));
-					},
-					close: () => {
-						cleanup();
-						try {
-							controller.close();
-						} catch {}
-					},
-				};
-				set.add(client);
-				this.ensureKeepalive();
-				client.send(`event: ready\ndata: ${JSON.stringify({ pluginId })}\n\n`);
-				signal?.addEventListener(
-					"abort",
-					() => {
-						client?.close();
-					},
-					{ once: true },
-				);
+		return new ReadableStream<Uint8Array>(
+			{
+				start: (controller) => {
+					client = {
+						send: (chunk) => {
+							if (closed) return;
+							if ((controller.desiredSize ?? 0) <= 0) {
+								cleanup();
+								controller.error(new Error("the client is too slow"));
+								return;
+							}
+							controller.enqueue(encoder.encode(chunk));
+						},
+						close: () => {
+							cleanup();
+							try {
+								controller.close();
+							} catch {}
+						},
+					};
+					set.add(client);
+					this.ensureKeepalive();
+					client.send(
+						`event: ready\ndata: ${JSON.stringify({ pluginId })}\n\n`,
+					);
+					signal?.addEventListener(
+						"abort",
+						() => {
+							client?.close();
+						},
+						{ once: true },
+					);
+				},
+				cancel: () => {
+					cleanup();
+				},
 			},
-			cancel: () => {
-				cleanup();
-			},
-		});
+			{ highWaterMark: MAX_SSE_QUEUE, size: (chunk) => chunk?.byteLength ?? 0 },
+		);
 	}
 
 	closeAllStreams() {

@@ -61,15 +61,22 @@ export function formatAnchoredDocComment(
 export class DocStore {
 	private readonly storage: PluginStorageApi;
 	private readonly docs = new Map<string, DocRecord>();
-	private loaded = false;
+	private loading: Promise<void> | null = null;
 
 	constructor(storage: PluginStorageApi) {
 		this.storage = storage;
 	}
 
-	async ensureLoaded(): Promise<void> {
-		if (this.loaded) return;
-		this.loaded = true;
+	/** Every caller waits for the same read, so none writes before it ends. */
+	ensureLoaded(): Promise<void> {
+		this.loading ??= this.load().catch((err) => {
+			this.loading = null;
+			throw err;
+		});
+		return this.loading;
+	}
+
+	private async load(): Promise<void> {
 		const saved = await this.storage.readJson<{ docs?: DocRecord[] }>(
 			DOCS_STORAGE_KEY,
 			{ docs: [] },
@@ -81,6 +88,21 @@ export class DocStore {
 					this.docs.set(d.id, d);
 				}
 			}
+		}
+	}
+
+	/** Saves one new or changed doc; a failed write leaves the old one. */
+	private async save(next: DocRecord): Promise<void> {
+		const before = this.docs.get(next.id);
+		this.docs.set(next.id, next);
+		try {
+			await this.persist();
+		} catch (err) {
+			if (this.docs.get(next.id) === next) {
+				if (before) this.docs.set(next.id, before);
+				else this.docs.delete(next.id);
+			}
+			throw err;
 		}
 	}
 
@@ -138,8 +160,7 @@ export class DocStore {
 			createdAt: now,
 			updatedAt: now,
 		};
-		this.docs.set(id, doc);
-		await this.persist();
+		await this.save(doc);
 		return doc;
 	}
 
@@ -172,10 +193,11 @@ export class DocStore {
 		},
 	): Promise<DocRecord> {
 		await this.ensureLoaded();
-		const doc = this.docs.get(docId);
-		if (!doc) {
+		const current = this.docs.get(docId);
+		if (!current) {
 			throw new ArtifactError(`doc "${docId}" not found`, "not_found", 404);
 		}
+		const doc = { ...current };
 		let changed = false;
 		if (typeof input.title === "string" && input.title.trim()) {
 			doc.title = input.title.trim().slice(0, 140);
@@ -205,7 +227,7 @@ export class DocStore {
 		}
 		doc.version++;
 		doc.updatedAt = Date.now();
-		await this.persist();
+		await this.save(doc);
 		return doc;
 	}
 

@@ -1,5 +1,7 @@
 /** @typedef {import("../../../../web-plugin-sdk.ts").WebPluginModule} WebPluginModule */
 
+const API_BASE = "/api/plugins/ports";
+
 /**
  * Zero-dependency Web UI extension for the built-in `ports` plugin.
  * Registers a "Port Forwards" settings section with 1-click links and close buttons.
@@ -108,9 +110,12 @@ export function setup(web) {
 					closeBtn.textContent = "Close";
 					closeBtn.addEventListener("click", async () => {
 						try {
-							await web.api.fetch(`/forwards/${encodeURIComponent(fwd.id)}`, {
-								method: "DELETE",
-							});
+							await web.api.fetch(
+								`${API_BASE}/forwards/${encodeURIComponent(fwd.id)}`,
+								{
+									method: "DELETE",
+								},
+							);
 							await refresh();
 						} catch (err) {
 							statusEl.textContent = String(err);
@@ -125,7 +130,7 @@ export function setup(web) {
 			const refresh = async () => {
 				if (disposed) return;
 				try {
-					const data = await web.api.json("/forwards");
+					const data = await web.api.json(`${API_BASE}/forwards`);
 					if (disposed) return;
 					statusEl.textContent = "";
 					renderForwards(data.forwards);
@@ -139,7 +144,7 @@ export function setup(web) {
 				const port = Number(portInput.value);
 				if (!Number.isInteger(port)) return;
 				try {
-					await web.api.fetch("/forwards", {
+					await web.api.fetch(`${API_BASE}/forwards`, {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify({

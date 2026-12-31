@@ -570,14 +570,8 @@ export const artifactsPlugin = definePlugin({
 		disposers.push(
 			ctx.contribute(WEB_EXTENSION, {
 				assetsDir: fileURLToPath(new URL("./web", import.meta.url)),
-				views: [
-					{
-						id: "artifacts",
-						title: "Artifacts",
-						order: 50,
-						module: "extension.js",
-					},
-				],
+				// The script registers the Artifacts view itself.
+				scripts: [{ entry: "extension.js" }],
 			}),
 		);
 

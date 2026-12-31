@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { runPluginConformance } from "../src/conformance.ts";
 import {
@@ -32,6 +41,7 @@ import {
 	type SshHostConfig,
 	type SshRunner,
 	shellQuotePosix,
+	spawnSshRunner,
 	validateSshHostInput,
 } from "../src/plugins/builtin/ssh/control-master.ts";
 import {
@@ -68,6 +78,12 @@ afterEach(() => {
 
 const SAMPLE_ED25519_PUB_LINE =
 	"example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
+/** What the remote status script prints. */
+const statusOutput = (header: string, ...entries: string[]) =>
+	["/srv/app", "", "", "", "", `## ${header}`, ...entries, ""]
+		.map((x) => `${x}\0`)
+		.join("");
 
 function makeMockRunner(
 	handler: (req: SshExecRequest) => SshExecResult | Promise<SshExecResult>,
@@ -408,7 +424,8 @@ describe("ssh validation & security", () => {
 	test("builds hardened ControlMaster argv and private 0700 control dir", async () => {
 		const tmp = makeTmpDir();
 		const cmDir = await ensureControlDir(join(tmp, "cm"));
-		expect(statSync(cmDir).mode & 0o777).toBe(0o700);
+		if (process.platform !== "win32")
+			expect(statSync(cmDir).mode & 0o777).toBe(0o700);
 
 		const host = validateSshHostInput({
 			id: "prod",
@@ -481,7 +498,7 @@ describe("remote-ops & CompositePool routing", () => {
 					stderr: "",
 				};
 			}
-			if (cmd.includes("tmux list-sessions")) {
+			if (cmd.includes("list-sessions")) {
 				return {
 					code: 0,
 					stdout: "$1\twork\t2\t1\t1700000000\t/srv/app\n",
@@ -503,8 +520,11 @@ describe("remote-ops & CompositePool routing", () => {
 			if (cmd.includes("status --porcelain=v1 -b")) {
 				return {
 					code: 0,
-					stdout:
-						"## main...origin/main [ahead 1]\n M src/app.ts\n?? notes.md\n",
+					stdout: statusOutput(
+						"main...origin/main [ahead 1]",
+						" M src/app.ts",
+						"?? notes.md",
+					),
 					stderr: "",
 				};
 			}
@@ -577,13 +597,224 @@ describe("remote-ops & CompositePool routing", () => {
 		expect(await term.exited).toBe(0);
 	});
 
+	const lister = () =>
+		makeMockRunner(() => ({ code: 0, stdout: "f\ta.ts\n", stderr: "" }));
+
+	test("files below the login folder keep the full folder name", async () => {
+		const tree = await listRemoteFiles(lister(), host, ".", "src");
+		expect(tree.entries.map((e) => e.path)).toEqual(["src/a.ts"]);
+	});
+
+	test("a root with a slash at the end opens its subfolders and still blocks escapes", async () => {
+		const root = "/home/u/";
+		expect(resolveRemoteUnderRoot(root, "src")).toBe("/home/u/src");
+		expect(resolveRemoteUnderRoot(root, "/home/u/src")).toBe("/home/u/src");
+		expect(resolveRemoteUnderRoot("/", "/etc")).toBe("/etc");
+		for (const bad of ["../other", "/home/user2", "/etc"])
+			expect(() => resolveRemoteUnderRoot(root, bad)).toThrow("escapes root");
+		const tree = await listRemoteFiles(lister(), host, root, "src");
+		expect(tree.entries.map((e) => e.path)).toEqual(["src/a.ts"]);
+	});
+
+	test("git status names the branch of a repo with no commits", async () => {
+		for (const [header, branch, upstream] of [
+			["No commits yet on main", "main", null],
+			["No commits yet on dev...origin/dev", "dev", { ref: "origin/dev" }],
+			["Initial commit on main", "main", null],
+			["No", "No", null],
+		] as const) {
+			const runner = makeMockRunner(() => ({
+				code: 0,
+				stdout: statusOutput(header),
+				stderr: "",
+			}));
+			expect(await gitStatus(runner, host, "/srv/app")).toMatchObject({
+				branch,
+				upstream,
+			});
+		}
+	});
+
+	/** Runs the remote command on this machine, as sshd would. */
+	const localShell = () =>
+		makeMockRunner((req) => {
+			const r = spawnSync("sh", ["-c", req.args.at(-1)!], {
+				encoding: "utf8",
+			});
+			return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+		});
+
+	const remoteRepo = () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "pulsar-ssh-git-")));
+		tempDirs.push(root);
+		const git = (...args: string[]) => {
+			const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+			if (r.status) throw new Error(r.stderr);
+			return r.stdout.trim();
+		};
+		git("init", "-q", "-b", "main");
+		git("config", "user.email", "t@example.com");
+		git("config", "user.name", "t");
+		git("config", "commit.gpgsign", "false");
+		mkdirSync(join(root, "sub"));
+		const write = (name: string, text: string) =>
+			writeFileSync(join(root, name), text);
+		return { root, git, write };
+	};
+
+	// The remote machine has a POSIX shell and POSIX paths.
+	const posixTest = test.skipIf(process.platform === "win32");
+
+	posixTest(
+		"changes in a subfolder, with special names, or already staged have a diff",
+		async () => {
+			const { root, git, write } = remoteRepo();
+			const runner = localShell();
+			const cwd = join(root, "sub");
+			const patch = async (file: string) =>
+				(await gitDiff(runner, host, cwd, "worktree", file)).patch;
+
+			write("sub/first.txt", "first\n");
+			git("add", ".");
+			expect(await patch("sub/first.txt")).toContain("+first");
+
+			write("sub/a b.txt", "1\n");
+			write("sub/é.txt", "1\n");
+			const old = "old -> name.txt";
+			write(old, "a long line so that git sees the rename\n");
+			git("add", ".");
+			git("commit", "-qm", "one");
+			write("sub/a b.txt", "two\n");
+			write("sub/é.txt", "three\n");
+			git("add", "sub/é.txt");
+			git("mv", old, "sub/new.txt");
+			write("sub/untracked.txt", "four\n");
+
+			const status = await gitStatus(runner, host, cwd);
+			expect(status).toMatchObject({
+				available: true,
+				root,
+				repo: basename(root),
+				branch: "main",
+				head: git("rev-parse", "HEAD"),
+			});
+			expect(
+				status.files
+					.map((f) => [f.path, f.oldPath, f.status, f.staged, f.unstaged])
+					.sort(),
+			).toEqual(
+				[
+					["sub/a b.txt", undefined, "modified", false, true],
+					["sub/new.txt", old, "renamed", true, false],
+					["sub/untracked.txt", undefined, "untracked", false, true],
+					["sub/é.txt", undefined, "modified", true, false],
+				].sort(),
+			);
+			expect(await patch("sub/a b.txt")).toContain("+two");
+			expect(await patch("sub/é.txt")).toContain("+three");
+			expect(await patch("sub/untracked.txt")).toContain("+four");
+			expect((await patch("/etc/hosts")) || "").toBe("");
+
+			git("checkout", "-q", "--detach");
+			expect(await gitStatus(runner, host, cwd)).toMatchObject({
+				branch: null,
+				head: git("rev-parse", "HEAD"),
+			});
+		},
+	);
+
+	test("branch changes compare with the base branch", async () => {
+		const { root, git, write } = remoteRepo();
+		const runner = localShell();
+		write("a.txt", "a\n");
+		git("add", ".");
+		git("commit", "-qm", "one");
+		const fork = git("rev-parse", "HEAD");
+		git("switch", "-q", "-c", "feat");
+		write("a.txt", "branch\n");
+		write("b.txt", "b\n");
+		git("add", ".");
+		git("commit", "-qm", "two");
+		write("c.txt", "c\n");
+
+		const status = await gitStatus(runner, host, root, { mode: "base" });
+		expect(status).toMatchObject({
+			available: true,
+			branch: "feat",
+			base: { ref: "main", ahead: 1, behind: 0, mergeBase: fork },
+			total: 3,
+		});
+		expect(status.files.map((f) => [f.path, f.status])).toEqual([
+			["a.txt", "modified"],
+			["b.txt", "added"],
+			["c.txt", "untracked"],
+		]);
+		expect(
+			(await gitDiff(runner, host, root, "base", "a.txt")).patch,
+		).toContain("+branch");
+
+		git("branch", "-m", "main", "trunk");
+		expect(await gitStatus(runner, host, root, { mode: "base" })).toMatchObject(
+			{
+				available: false,
+				reason: "no_base",
+				branch: "feat",
+				files: [],
+			},
+		);
+	});
+
+	test("file search outside a repo lists only files", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "pulsar-ssh-find-")));
+		tempDirs.push(root);
+		mkdirSync(join(root, "sub"));
+		writeFileSync(join(root, "sub", "sub.txt"), "x");
+		for (const query of ["", "sub"])
+			expect(
+				(await searchRemoteFiles(localShell(), host, root, query)).items,
+			).toEqual([{ path: "sub/sub.txt", kind: "file" }]);
+	});
+
+	test("tmux sessions are read without a UTF-8 locale, also with two clients", async () => {
+		const two = makeMockRunner(() => ({
+			code: 0,
+			stdout: "$0\tdev\t1\t2\t1700000000\t/srv\n",
+			stderr: "",
+		}));
+		expect((await listRemoteSessions(two, host))[0]).toMatchObject({
+			name: "dev",
+			attached: true,
+		});
+		expect(two.calls[0]!.args.at(-1)).toContain("tmux -u list-sessions");
+	});
+
+	test("a probe of the old address does not change a host that was edited", async () => {
+		const gate = Promise.withResolvers<void>();
+		const runner = makeMockRunner(async (req) => {
+			await gate.promise;
+			return req.bin === "ssh-keyscan"
+				? { code: 0, stdout: `${SAMPLE_ED25519_PUB_LINE}\n`, stderr: "" }
+				: { code: 0, stdout: "__PULSAR_SSH_OK__\nLinux\n", stderr: "" };
+		});
+		const pool = new SshPoolProvider([host], { runner });
+		const refresh = pool.refreshHost(host.id);
+		pool.setHosts([{ ...host, host: "new.example.com" }]);
+		gate.resolve();
+		await refresh;
+		expect(pool.getHostState(host.id)).toEqual({
+			host: { ...host, host: "new.example.com" },
+			status: "unknown",
+			sessions: [],
+		});
+	});
+
 	test("SshPoolProvider integrates with CompositePool for ssh:<hostId> routing", async () => {
 		const runner = makeMockRunner((req) => {
 			const cmd = req.args.at(-1) ?? "";
 			if (cmd.includes("__PULSAR_SSH_OK__")) {
 				return { code: 0, stdout: "__PULSAR_SSH_OK__\nLinux\n", stderr: "" };
 			}
-			if (cmd.includes("tmux list-sessions")) {
+			if (cmd.includes("list-sessions")) {
 				return {
 					code: 0,
 					stdout: "$0\tdev\t1\t0\t1700000000\t/srv/app\n",
@@ -602,7 +833,7 @@ describe("remote-ops & CompositePool routing", () => {
 			if (cmd.includes("status --porcelain=v1 -b")) {
 				return {
 					code: 0,
-					stdout: "## feat\n M src/ssh.ts\n",
+					stdout: statusOutput("feat", " M src/ssh.ts"),
 					stderr: "",
 				};
 			}
@@ -839,5 +1070,86 @@ describe("HTTP routes, RPC handlers, and CLI commands", () => {
 		expect(await runSshCli(["rm", "box1"], mockCtx, io)).toBe(0);
 		expect(await runSshCli(["rm", "box1"], mockCtx, io)).toBe(1);
 		expect(err.some((l) => l.includes("not found"))).toBe(true);
+	});
+
+	test("host edits are not lost or mixed, and a test finds the tmux sessions", async () => {
+		const runner = makeMockRunner((req) => {
+			const cmd = req.args.at(-1) ?? "";
+			const stdout = cmd.includes("__PULSAR_SSH_OK__")
+				? "__PULSAR_SSH_OK__\nLinux\n"
+				: cmd.includes("list-sessions")
+					? "$0\tdev\t1\t0\t1700000000\t/srv/app\n"
+					: "";
+			return { code: 0, stdout, stderr: "" };
+		});
+		const harness = makeHarnessContext();
+		const stop = await createSshPlugin({ runner, controlDir: makeTmpDir() })
+			.daemon!(harness.ctx);
+		const call = (method: string, params: Record<string, unknown> = {}) =>
+			harness
+				.getAll<RpcContribution>(RPC)
+				.find((r) => r.method === method)!
+				.handler(params, {} as never) as Promise<Record<string, unknown>>;
+		const hosts = async () =>
+			(await call("hosts.list")).hosts as Record<string, unknown>[];
+
+		await Promise.all([
+			call("hosts.add", { id: "one", target: "one.example.com" }),
+			call("hosts.add", { id: "two", target: "two.example.com" }),
+		]);
+		expect((await hosts()).map((h) => h.id)).toEqual(["one", "two"]);
+
+		await call("hosts.test", { id: "one" });
+		const pool = harness.getAll<SshPoolProvider>(POOL)[0]!;
+		expect(pool.agents().map((a) => a.id)).toEqual(["ssh:one/dev"]);
+		expect((await hosts())[0]).toMatchObject({ remoteUname: "Linux" });
+
+		await call("hosts.add", { id: "one", target: "new.example.com" });
+		const edited = (await hosts())[0]!;
+		expect(edited).toMatchObject({ host: "new.example.com" });
+		expect(edited).not.toHaveProperty("remoteUname");
+		expect(edited).not.toHaveProperty("latencyMs");
+		if (typeof stop === "function") await stop();
+	});
+});
+
+describe("ssh runner", () => {
+	test("a timeout ends the call when a child of ssh keeps the output open", async () => {
+		const start = Date.now();
+		const res = await spawnSshRunner.exec({
+			bin: "sh" as "ssh",
+			args: ["-c", "echo out; sleep 6 & exec sleep 6"],
+			timeoutMs: 200,
+		});
+		expect(res).toMatchObject({ timedOut: true, stdout: "out\n" });
+		expect(Date.now() - start).toBeLessThan(4000);
+	});
+
+	test("ssh accepts a control folder with a space", () => {
+		const args = buildSshArgs(
+			validateSshHostInput({ id: "box", target: "example.com" }),
+			undefined,
+			{ controlDir: "/tmp/a b", disablePty: true },
+		);
+		const r = spawnSync("ssh", ["-G", "-F", "/dev/null", ...args], {
+			encoding: "utf8",
+		});
+		expect(r.stderr).toBe("");
+		expect(r.stdout).toMatch(/^controlpath [\\/]tmp[\\/]a b[\\/][0-9a-f]+$/m);
+	});
+
+	test("ssh.exe is found on Windows", async () => {
+		const dir = makeTmpDir();
+		writeFileSync(join(dir, "ssh.exe"), "");
+		const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+		const path = process.env.PATH;
+		Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+		process.env.PATH = dir;
+		try {
+			expect(await spawnSshRunner.which!("ssh")).toBe(join(dir, "ssh.exe"));
+		} finally {
+			process.env.PATH = path;
+			Object.defineProperty(process, "platform", platform);
+		}
 	});
 });
