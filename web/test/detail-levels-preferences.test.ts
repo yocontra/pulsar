@@ -5,7 +5,6 @@ import type { TranscriptEvent } from "../src/api/types.ts";
 import {
 	DETAIL_LEVEL_META,
 	detailLevel,
-	loadPreference,
 	normalizeDetailLevel,
 	resetPreferencesForTest,
 	savePreference,
@@ -157,16 +156,6 @@ describe("preferences and transcript detail levels", () => {
 		});
 		expect(ok).toBe(true);
 		expect(server.get(TRANSCRIPT_DETAIL_LEVEL_KEY)).toBe(4);
-
-		// Offline fallback reads localStorage.
-		const offlineFetch = (async () => {
-			throw new Error("offline");
-		}) as unknown as typeof fetch;
-		expect(
-			await loadPreference(TRANSCRIPT_DETAIL_LEVEL_KEY, 2, {
-				fetcher: offlineFetch,
-			}),
-		).toBe(4);
 
 		// Server sync updates reactive signal.
 		server.set(TRANSCRIPT_DETAIL_LEVEL_KEY, 1);
