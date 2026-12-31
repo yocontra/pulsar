@@ -27,6 +27,11 @@ import {
 import { clean as cleanText, clip, SUMMARY_MAX } from "../service/push-copy.ts";
 import type { Agent, AgentStatus, InboundPolicy } from "../types.ts";
 import {
+	type FlushEvent,
+	type FlushState,
+	flushTransition,
+} from "./flush-state.ts";
+import {
 	clean,
 	type Digest,
 	type FedAgent,
@@ -54,8 +59,6 @@ export interface Peer {
 	lastDelta: number;
 	nextHeartbeat: number;
 	beating: boolean;
-	flushing: boolean;
-	flushAgain: boolean;
 }
 
 const STATUSES = new Set<AgentStatus>(["busy", "idle", "unknown", "gone"]);
@@ -418,6 +421,17 @@ export class PoolState {
 	onTurn: (address: string, turn: NonNullable<FedAgent["turn"]>) => void =
 		() => {};
 	private approvalAgent = new Map<string, string>();
+	/** By machine id, because a peer can be removed and added during a flush. */
+	private flushes = new Map<string, FlushState>();
+
+	/** Returns the state before the event. */
+	flush(machineId: string, event: FlushEvent): FlushState {
+		const before = this.flushes.get(machineId) ?? "idle";
+		const next = flushTransition(before, event);
+		if (next === "idle") this.flushes.delete(machineId);
+		else if (next) this.flushes.set(machineId, next);
+		return before;
+	}
 
 	version() {
 		return this.v;
@@ -453,8 +467,6 @@ export class PoolState {
 				lastDelta: 0,
 				nextHeartbeat: 0,
 				beating: false,
-				flushing: false,
-				flushAgain: false,
 			};
 			this.peers.set(peer.machineId, peer);
 		}

@@ -799,6 +799,60 @@ describe("federation units", () => {
 			await flush(ctx, peer.machineId);
 			expect(failed).toBe(1);
 		}));
+
+	test("a peer that is added again during a flush does not get the message twice", () =>
+		withSvc(async (s, st) => {
+			const { state, peer } = makePoolPeer();
+			const { machineId, node, hello, version } = peer;
+			peer.link = "tailnet";
+			const now = Date.now() - 1000;
+			st.addMessage({
+				id: "m_once",
+				threadId: "m_once",
+				fromId: "user:me",
+				fromName: "me",
+				to: "mb/x",
+				body: "once",
+				priority: "normal",
+				replyTo: null,
+				expectReply: false,
+				createdAt: now,
+			});
+			st.outboxAdd(machineId, "m_once", ["x"], now, now + 86_400_000);
+			const answers: (() => void)[] = [];
+			const ctx = {
+				service: s,
+				state,
+				stopped: false,
+				stateRef: { sendingReceipts: false },
+				log: () => {},
+				post: (_peer: unknown, frames: UpFrame[]) =>
+					new Promise<FrameResult[]>((done) =>
+						answers.push(() =>
+							done(frames.map(() => ({ ok: true, receipts: [] }))),
+						),
+					),
+				heard: () => {},
+				failed: () => {},
+				sender: () => null,
+				waiting: () => "waiting",
+				personalPeer: () => true,
+				teamPeer: () => false,
+				teamOperator: () => null,
+				peerHas: () => false,
+				readyReceipt: () => true,
+			} as unknown as FedOutboxCtx;
+
+			const first = flush(ctx, machineId);
+			state.remove(machineId);
+			state.upsert(node, hello!, version).link = "tailnet";
+			const second = flush(ctx, machineId);
+			expect(answers).toHaveLength(1);
+			expect(st.outboxIsSending(machineId, "m_once")).toBe(true);
+			answers[0]!();
+			await Promise.all([first, second]);
+			expect(st.outboxFor(machineId)).toHaveLength(0);
+		}));
 });
 
 test("a PDF from a linked machine has the PDF size limit, an image the image limit", async () => {

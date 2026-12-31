@@ -345,4 +345,62 @@ describe("PluginKernel microkernel", () => {
 		expect(states()).toEqual({ first: "active", second: "disabled" });
 		expect(running()).toEqual(["first"]);
 	});
+
+	test("a plugin turned on in plugins.json starts when another plugin changes", async () => {
+		const plugin = (id: string, requires?: string[]) =>
+			definePlugin({
+				id,
+				...(requires ? { requires } : {}),
+				daemon(ctx) {
+					ctx.contribute(ITEM_POINT, id);
+				},
+			});
+		const d = await startDaemon({
+			http: false,
+			plugins: {
+				disableBuiltins: ["web", "mesh"],
+				inlinePlugins: [
+					plugin("top", ["base"]),
+					plugin("base"),
+					plugin("other"),
+				],
+			},
+		});
+		cleanups.push(async () => {
+			await d.daemon.stop();
+			d.cleanup();
+		});
+		const { plugins } = d.daemon;
+		const running = () =>
+			plugins
+				.getContributions(ITEM_POINT)
+				.map((c) => c.value)
+				.sort();
+		const setOnDisk = async (enabled: boolean) => {
+			const file = await readPluginsFileAsync();
+			file.plugins.top = { enabled };
+			file.plugins.base = { enabled };
+			await writePluginsFileAsync(file);
+		};
+		for (const change of ["reload", "enable", "disable"] as const) {
+			await setOnDisk(false);
+			await plugins.reload("other");
+			expect(running()).toEqual(["other"]);
+			await setOnDisk(true);
+			await plugins[change]("other");
+			expect(running()).toEqual(
+				change === "disable" ? ["base", "top"] : ["base", "other", "top"],
+			);
+		}
+
+		await setOnDisk(false);
+		await plugins.enable("other");
+		await setOnDisk(true);
+		await plugins.enable("base");
+		expect(running()).toEqual(["base", "other", "top"]);
+
+		await plugins.stop();
+		expect(running()).toEqual([]);
+		expect(plugins.list().map((p) => p.status.state)).not.toContain("active");
+	});
 });
