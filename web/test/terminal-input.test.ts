@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { altBytes, inputChunks, pasteBytes } from "../src/terminal/input.ts";
+import {
+	altBytes,
+	inputChunks,
+	pasteBytes,
+	resizeSender,
+} from "../src/terminal/input.ts";
 
 test("a bracketed paste cannot end itself", () => {
 	expect(pasteBytes("a\x1b[201~\nrm x\n", true)).toBe(
@@ -33,4 +38,32 @@ test("Option types its character on a Mac, and Alt is Meta elsewhere", () => {
 	for (const key of ["@", "|", "[", "{", "~", "∫"])
 		expect(altBytes(key, true)).toBe(key);
 	expect(altBytes("b", false)).toBe("\x1bb");
+});
+
+test("the shell gets the size that the screen has", async () => {
+	const A = { cols: 80, rows: 16 };
+	const B = { cols: 80, rows: 17 };
+	const sent: unknown[] = [];
+	const settle = () => Bun.sleep(20);
+	const sender = resizeSender((size) => sent.push(size), 5);
+
+	// Before the terminal opens there is nobody to tell.
+	sender.sync(B);
+	await settle();
+	expect(sent).toEqual([]);
+	// The screen changed to B while the terminal opened with A.
+	sender.opened(A, B);
+	await settle();
+	expect(sent).toEqual([B]);
+
+	// Back to the sent size before the timer ends: nothing to send.
+	sender.sync(A);
+	sender.sync(B);
+	await settle();
+	expect(sent).toEqual([B]);
+
+	sender.sync(A);
+	sender.stop();
+	await settle();
+	expect(sent).toEqual([B]);
 });

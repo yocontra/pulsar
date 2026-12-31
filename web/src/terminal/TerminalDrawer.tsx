@@ -43,7 +43,7 @@ import {
 import { findAgent } from "../lib/store.ts";
 import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { ansiClass } from "../render/ansi.ts";
-import { altBytes, inputChunks, pasteBytes } from "./input.ts";
+import { altBytes, inputChunks, pasteBytes, resizeSender } from "./input.ts";
 import { onBackground, VtScreen, type VtSpan } from "./vt.ts";
 
 const RECONNECT =
@@ -266,7 +266,12 @@ function TerminalDrawerImpl({
 	const inputTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
 		undefined,
 	);
-	const lastSentDimsRef = useRef<{ cols: number; rows: number } | null>(null);
+	const [resizer] = useState(() =>
+		resizeSender(({ cols, rows }) => {
+			const id = termIdRef.current;
+			if (id) void api.terminalResize(id, cols, rows).catch(() => {});
+		}),
+	);
 	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
 		undefined,
 	);
@@ -375,7 +380,6 @@ function TerminalDrawerImpl({
 	useEffect(() => {
 		const screenEl = screenRef.current;
 		if (!screenEl) return;
-		let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 		const syncSize = () => {
 			const { cols, rows } = measureGrid();
 			const resized = vtRef.current.resize(cols, rows);
@@ -383,27 +387,12 @@ function TerminalDrawerImpl({
 				setDims({ cols, rows });
 			}
 			if (resized) scheduleRender();
-			const id = termIdRef.current;
-			const last = lastSentDimsRef.current;
-			if (
-				!expectedPid &&
-				id &&
-				(!last || last.cols !== cols || last.rows !== rows)
-			) {
-				clearTimeout(resizeTimer);
-				resizeTimer = setTimeout(() => {
-					lastSentDimsRef.current = { cols, rows };
-					void api.terminalResize(id, cols, rows).catch(() => {});
-				}, 100);
-			}
+			if (!expectedPid) resizer.sync({ cols, rows });
 		};
 		syncSize();
 		const ro = new ResizeObserver(syncSize);
 		ro.observe(screenEl);
-		return () => {
-			clearTimeout(resizeTimer);
-			ro.disconnect();
-		};
+		return () => ro.disconnect();
 	}, [expectedPid, mobile]);
 
 	useLayoutEffect(() => {
@@ -418,7 +407,6 @@ function TerminalDrawerImpl({
 		const abort = new AbortController();
 		let openedId: string | null = null;
 		termIdRef.current = null;
-		lastSentDimsRef.current = null;
 		pendingInputRef.current = "";
 		setCtrlArmed(false);
 		setSession(null);
@@ -443,7 +431,7 @@ function TerminalDrawerImpl({
 					return void api.closeTerminal(terminal.id).catch(() => {});
 				openedId = terminal.id;
 				termIdRef.current = terminal.id;
-				lastSentDimsRef.current = { cols, rows };
+				if (!expectedPid) resizer.opened({ cols, rows }, vtRef.current);
 				setSession(terminal);
 				if (!expectedPid && !mobile) {
 					setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0);
@@ -505,6 +493,7 @@ function TerminalDrawerImpl({
 
 		return () => {
 			cancelled = true;
+			resizer.stop();
 			clearTimeout(inputTimerRef.current);
 			inputTimerRef.current = undefined;
 			if (rafRef.current !== null) {
