@@ -1,3 +1,4 @@
+import { unavailable } from "../../../changes/read.ts";
 import type {
 	AskRequest,
 	AskResponse,
@@ -481,21 +482,7 @@ export class SshPoolProvider implements PoolView {
 			if (!resolved) {
 				return {
 					agent: address,
-					mode,
-					available: false,
-					reason: "unsupported",
-					repo: null,
-					root: null,
-					branch: null,
-					head: null,
-					upstream: null,
-					base: null,
-					files: [],
-					total: 0,
-					truncated: false,
-					added: 0,
-					removed: 0,
-					stamp: "ssh:missing",
+					...unavailable(mode, "unsupported", { stamp: "ssh:missing" }),
 				};
 			}
 			const controlDir = await this.getControlDir?.();

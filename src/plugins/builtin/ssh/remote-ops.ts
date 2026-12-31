@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { unavailable } from "../../../changes/read.ts";
 import type {
 	ChangedFile,
 	ChangeStatus,
@@ -365,21 +366,9 @@ export async function gitStatus(
 		const isNotRepo = /not a git repository/i.test(res.stderr);
 		return {
 			agent,
-			mode,
-			available: false,
-			reason: isNotRepo ? "not_a_repo" : "git_failed",
-			repo: null,
-			root: null,
-			branch: null,
-			head: null,
-			upstream: null,
-			base: null,
-			files: [],
-			total: 0,
-			truncated: false,
-			added: 0,
-			removed: 0,
-			stamp: `ssh:${host.id}:err`,
+			...unavailable(mode, isNotRepo ? "not_a_repo" : "git_failed", {
+				stamp: `ssh:${host.id}:err`,
+			}),
 		};
 	}
 

@@ -1,3 +1,4 @@
+import { unavailable } from "../changes/read.ts";
 import type { ChangesMode, ChangesSummary, FileDiff } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 import type { Principal } from "../service/caller.ts";
@@ -7,24 +8,7 @@ import type { Federation } from "./index.ts";
 import { parseAddress, RemoteSseWatch } from "./shared.ts";
 
 function unsupported(address: string, mode: ChangesMode): ChangesSummary {
-	return {
-		agent: address,
-		mode,
-		available: false,
-		reason: "unsupported",
-		repo: null,
-		root: null,
-		branch: null,
-		head: null,
-		upstream: null,
-		base: null,
-		files: [],
-		total: 0,
-		truncated: false,
-		added: 0,
-		removed: 0,
-		stamp: "unsupported",
-	};
+	return { agent: address, ...unavailable(mode, "unsupported") };
 }
 
 export class RemoteChangesReader implements RemoteChanges {
