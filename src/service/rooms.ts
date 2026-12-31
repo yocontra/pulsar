@@ -274,7 +274,8 @@ export class RoomService {
 		slug: string,
 		specs: string[],
 		sender: Agent,
-		defaultRole: RoomRole = "member",
+		defaultRole: RoomRole,
+		replaceRole = false,
 	) {
 		for (const raw of specs) {
 			const trimmed = raw.trim();
@@ -284,7 +285,14 @@ export class RoomService {
 				continue;
 			}
 			for (const a of await this.resolveMemberTargets(trimmed, sender))
-				this.upsertMember(slug, a, this.isHuman(a) ? "operator" : defaultRole);
+				this.upsertMember(
+					slug,
+					a,
+					this.isHuman(a)
+						? "operator"
+						: (!replaceRole && this.d.store.getRoomMember(slug, a.id)?.role) ||
+								defaultRole,
+				);
 		}
 	}
 
@@ -352,10 +360,16 @@ export class RoomService {
 		sender: Agent,
 		rawSlug: string,
 		memberSpec: string,
-		role: RoomRole = "member",
+		role?: RoomRole,
 	): Promise<RoomSummary> {
 		const { slug } = this.requireRoom(rawSlug);
-		await this.addSpecsToRoom(slug, [memberSpec], sender, role);
+		await this.addSpecsToRoom(
+			slug,
+			[memberSpec],
+			sender,
+			role ?? "member",
+			role !== undefined,
+		);
 		this.d.events.emit("room", { slug, action: "member" });
 		return this.summarize(this.d.store.getRoom(slug)!);
 	}

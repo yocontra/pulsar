@@ -242,7 +242,7 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 			s.roomSender(c.principal),
 			String(p.slug ?? ""),
 			String(p.member ?? ""),
-			(p.role as RoomRole) ?? "member",
+			(p.role as RoomRole | null | undefined) ?? undefined,
 		),
 	}),
 	"rooms.leave": (s, _c, p) => ({

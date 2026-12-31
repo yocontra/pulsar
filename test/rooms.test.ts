@@ -188,6 +188,24 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(JSON.stringify(roomMessage)).not.toContain("hunter2");
 	});
 
+	test("a member that is listed again keeps its role, and join can change it", async () => {
+		const { service, store, lead, peer } = twoAgents();
+		const member = `agent:${peer.id}`;
+		const role = () => store.getRoomMember("roles", peer.id)?.role;
+		await service.rooms.createOrUpdate(lead, { slug: "roles", kind: "swarm" });
+		await service.rooms.join(lead, "roles", member, "verifier");
+		await service.rooms.post(lead, "roles", { body: "Hi", members: [member] });
+		expect(role()).toBe("verifier");
+		await service.rooms.createOrUpdate(lead, {
+			slug: "roles",
+			members: [member],
+		});
+		await service.rooms.join(lead, "roles", member);
+		expect(role()).toBe("verifier");
+		await service.rooms.join(lead, "roles", member, "worker");
+		expect(role()).toBe("worker");
+	});
+
 	test("room wait and read return the oldest unread messages of a long backlog", async () => {
 		const { service, store, attachExtension, close } = createServiceRig();
 		cleanups.push(close);
