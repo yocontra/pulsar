@@ -176,13 +176,23 @@ export function tryCli(cmd: string, args: string[], env = process.env) {
 	}
 }
 
+// TOML permits spaces in a table header and a comment after it.
+function tomlHeader(lines: string[], section: string): number {
+	const name = section
+		.split(".")
+		.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+		.join("\\s*\\.\\s*");
+	const header = new RegExp(`^\\s*\\[\\s*${name}\\s*\\]\\s*(#.*)?$`);
+	return lines.findIndex((l) => header.test(l));
+}
+
 export function tomlSection(
 	file: string,
 	section: string,
 ): Record<string, string> | null {
 	if (!existsSync(file)) return null;
 	const lines = readFileSync(file, "utf8").split("\n");
-	const header = lines.findIndex((l) => l.trim() === `[${section}]`);
+	const header = tomlHeader(lines, section);
 	if (header === -1) return null;
 	const out: Record<string, string> = {};
 	for (const line of lines.slice(header + 1)) {
@@ -201,7 +211,7 @@ export function setTomlKey(
 ) {
 	if (!existsSync(file)) return;
 	const lines = readFileSync(file, "utf8").split("\n");
-	const header = lines.findIndex((l) => l.trim() === `[${section}]`);
+	const header = tomlHeader(lines, section);
 	if (header === -1) return;
 	let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
 	if (end === -1) end = lines.length;
@@ -229,21 +239,15 @@ export function writeTomlSection(
 	const lines = had ? readFileSync(file, "utf8").split("\n") : [];
 	const headerText = `[${section}]`;
 	const bodyLines = Object.entries(entries).map(([k, v]) => `${k} = ${v}`);
-	const header = lines.findIndex((l) => l.trim() === headerText);
+	const header = tomlHeader(lines, section);
 	let next: string;
 	if (header !== -1) {
 		let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
 		if (end === -1) end = lines.length;
-		const trailingBlanks: string[] = [];
-		while (end > header + 1 && lines[end - 1]?.trim() === "") {
-			trailingBlanks.unshift(lines[end - 1]!);
-			end--;
-		}
+		while (end > header + 1 && lines[end - 1]?.trim() === "") end--;
 		const updated = [
-			...lines.slice(0, header),
-			headerText,
+			...lines.slice(0, header + 1),
 			...bodyLines,
-			...trailingBlanks,
 			...lines.slice(end),
 		];
 		next = updated.join("\n");
@@ -264,7 +268,7 @@ export function removeTomlSection(file: string, section: string) {
 	if (!existsSync(file)) return;
 	const text = readFileSync(file, "utf8");
 	const lines = text.split("\n");
-	const header = lines.findIndex((l) => l.trim() === `[${section}]`);
+	const header = tomlHeader(lines, section);
 	if (header === -1) return;
 	let end = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
 	if (end === -1) end = lines.length;

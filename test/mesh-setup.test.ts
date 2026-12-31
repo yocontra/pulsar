@@ -25,6 +25,7 @@ import {
 	serviceNeedsRepair,
 	serviceVariables,
 } from "../src/setup/service.ts";
+import { withEnv } from "./helpers.ts";
 
 const OK: CommandResult = { ok: true, stdout: "", stderr: "" };
 const FAIL: CommandResult = { ok: false, stdout: "", stderr: "not found" };
@@ -324,5 +325,40 @@ describe("service files, mesh on, doctor & Headscale", () => {
 				})
 			).ok,
 		).toBe(false);
+	});
+});
+
+test("mesh setup lists an allowed tagged device with its Pulsar version", async () => {
+	const home = mkdtempSync(join(tmpdir(), "pulsar-mesh-allow-"));
+	await withEnv({ PULSAR_HOME: home }, async () => {
+		try {
+			const status = () =>
+				tsStatus({
+					Peer: {
+						a: {
+							DNSName: "laptop.tail1234.ts.net.",
+							Online: true,
+							UserID: 9,
+							Tags: ["tag:ci"],
+						},
+					},
+				});
+			const before = meshDeps(fakeTs([status()]).run);
+			await runMeshSetup(before.deps);
+			expect(before.lines.join("\n")).toContain("pulsar mesh allow laptop");
+
+			writeFileSync(
+				join(home, "pool.json"),
+				JSON.stringify({ allow: ["laptop"] }),
+			);
+			const after = meshDeps(fakeTs([status()]).run);
+			await runMeshSetup(after.deps);
+			const text = after.lines.join("\n");
+			expect(text).not.toContain("pulsar mesh allow");
+			expect(text).toContain("laptop");
+			expect(text).toContain("2.0.0");
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
 	});
 });

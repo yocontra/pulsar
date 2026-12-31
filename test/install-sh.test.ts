@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -97,5 +98,16 @@ test.skipIf(process.platform === "win32")(
 			expect(install(failed).log).toBe(
 				"private --yes pulsar@latest setup --yes\n",
 			);
+
+			// A recent system Node without npx cannot run the setup.
+			sh(join(bin, "node"), "echo 99.0.0");
+			expect(install(failed).log).toBe(
+				"system --yes pulsar@latest setup --yes\n",
+			);
+			rmSync(join(bin, "npx"));
+			expect(install(failed)).toEqual({
+				code: 0,
+				log: "private --yes pulsar@latest setup --yes\n",
+			});
 		}),
 );

@@ -1,4 +1,5 @@
 import type { RoomDetail, RoomMessageInfo, RoomSummary } from "../http/wire.ts";
+import { neutralizeHumanTag } from "../human-tag.ts";
 import type { Receipt } from "../types.ts";
 import {
 	BOOL,
@@ -76,17 +77,18 @@ export async function runRoomCommand(rest: string[]) {
 		});
 		const fmt = await loadFormat();
 		const roster =
-			d.room.members.map((m) => `${m.memberName} (${m.role})`).join(", ") ||
-			"none";
+			d.room.members
+				.map((m) => `${neutralizeHumanTag(m.memberName)} (${m.role})`)
+				.join(", ") || "none";
 		const msgs = d.messages.length
 			? d.messages
 					.map(
 						(m) =>
-							`- #${m.seq} ${style.bold(m.fromName)} ${style.dim(fmt.ago(m.createdAt))}${m.pinned ? " [pinned]" : ""}: ${m.body}`,
+							`- #${m.seq} ${style.bold(neutralizeHumanTag(m.fromName))} ${style.dim(fmt.ago(m.createdAt))}${m.pinned ? " [pinned]" : ""}: ${neutralizeHumanTag(m.body)}`,
 					)
 					.join("\n")
 			: style.dim("No messages yet.");
-		const txt = `${style.bold(`room:${d.room.slug}`)} · ${d.room.title} [${d.room.kind}]${d.room.goal ? `\nGoal: ${d.room.goal}` : ""}\nRoster: ${roster}\n${msgs}`;
+		const txt = `${style.bold(`room:${d.room.slug}`)} · ${neutralizeHumanTag(d.room.title)} [${d.room.kind}]${d.room.goal ? `\nGoal: ${neutralizeHumanTag(d.room.goal)}` : ""}\nRoster: ${roster}\n${msgs}`;
 		outJson(d, values.json, txt);
 	});
 }

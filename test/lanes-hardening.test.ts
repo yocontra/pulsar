@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { runLaneRun } from "../src/cli/lane.ts";
+import { renewMs, runLaneRun } from "../src/cli/lane.ts";
 import { RpcError } from "../src/rpc.ts";
 import { HitlService } from "../src/service/hitl.ts";
 import { LanesService } from "../src/service/lanes.ts";
@@ -441,5 +441,112 @@ describe("Hardened LanesService & pulsar lane run", () => {
 		expect(codeTerm).toBe(143);
 		expect(cTerm.kills).toContain("SIGTERM");
 		expect(calls.some((c) => c.method === "lanes.release")).toBe(true);
+	});
+
+	test("runLaneRun renews before the server's longest lease ends", () => {
+		const now = 1_700_000_000_000;
+		for (const sec of [10, 300, 86_400, 300_000]) {
+			const store = new Store(":memory:");
+			cleanups.push(() => store.close());
+			const lanes = new LanesService({ store, now: () => now });
+			lanes.create(
+				{ slug: "long", title: "Long", tasks: [{ title: "Long" }] },
+				{ id: "user:alice", name: "alice" },
+			);
+			const task = lanes.claim(
+				"long",
+				{ id: "agent:w1", name: "w1" },
+				{ leaseSec: sec },
+			);
+			expect(renewMs(sec)).toBeLessThan(task!.leaseUntil! - now);
+		}
+	});
+
+	test("runLaneRun reconnects and records the result after a daemon restart", async () => {
+		const done: string[] = [];
+		const child = new EventEmitter();
+		let down = false;
+		let tries = 0;
+		const code = await runLaneRun(["build", "--", "true"], {
+			client: {
+				call: async (method) => {
+					if (down) throw new Error("not connected to the Pulsar daemon");
+					expect(method).toBe("lanes.claim");
+					return {
+						task: { id: "t_1", laneSlug: "build", claimEpoch: 2 },
+						claimToken: "tok",
+					} as never;
+				},
+			},
+			reconnect: async () => {
+				if (++tries === 1) throw new Error("daemon is starting");
+				return {
+					call: async (method, params = {}) => {
+						done.push(`${method} ${params.epoch} ${params.token}`);
+						return {} as never;
+					},
+				};
+			},
+			spawn: () => {
+				down = true;
+				queueMicrotask(() => child.emit("exit", 0, null));
+				return Object.assign(child, { kill: () => true }) as never;
+			},
+		});
+		expect(code).toBe(0);
+		expect(done).toEqual(["lanes.complete 2 tok"]);
+	});
+
+	test("runLaneRun does not retry a refusal from the daemon", async () => {
+		const child = new EventEmitter();
+		let reconnects = 0;
+		await expect(
+			runLaneRun(["build", "--", "true"], {
+				client: {
+					call: async (method) => {
+						if (method !== "lanes.claim") throw new Error("claim_lost");
+						return { task: { id: "t_1", laneSlug: "build" } } as never;
+					},
+				},
+				reconnect: async () => {
+					reconnects++;
+					throw new Error("unexpected");
+				},
+				spawn: () => {
+					queueMicrotask(() => child.emit("exit", 0, null));
+					return Object.assign(child, { kill: () => true }) as never;
+				},
+			}),
+		).rejects.toThrow("claim_lost");
+		expect(reconnects).toBe(0);
+	});
+
+	test("runLaneRun says why the command did not start", async () => {
+		const fails: unknown[] = [];
+		const lines: string[] = [];
+		const code = await runLaneRun(["build", "--", "pulsar-no-such-command"], {
+			client: {
+				call: async (method, params = {}) => {
+					if (method === "lanes.fail") fails.push(params.error);
+					return {
+						task: { id: "t_1", laneSlug: "build" },
+					} as never;
+				},
+			},
+			stderr: (line) => lines.push(line),
+		});
+		expect(code).toBe(1);
+		expect(fails).toHaveLength(1);
+		// On Windows cmd.exe starts, and prints itself that it found no command.
+		if (process.platform === "win32") {
+			expect(fails).toEqual(["exit 1"]);
+			return;
+		}
+		expect(String(fails[0])).toContain(
+			"could not start pulsar-no-such-command",
+		);
+		expect(lines.join("\n")).toContain(
+			"could not start pulsar-no-such-command",
+		);
 	});
 });

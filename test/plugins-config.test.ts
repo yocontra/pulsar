@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pluginsConfigPath, pluginsDir } from "../src/paths.ts";
 import { parsePluginId } from "../src/plugin-sdk.ts";
 import {
 	parsePluginsFile,
@@ -9,7 +16,14 @@ import {
 	resolvePluginPlan,
 	writePluginsFileAsync,
 } from "../src/plugins/config.ts";
+import {
+	configurePlugin,
+	setPluginEnabled,
+	uninstallPlugin,
+} from "../src/plugins/manager.ts";
 import { createPluginStorage } from "../src/plugins/storage.ts";
+
+import { withEnv, writeFakeBin } from "./helpers.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -146,3 +160,49 @@ describe("plugin storage", () => {
 		await expect(store.writeText("/abs.txt", "nope")).rejects.toThrow();
 	});
 });
+
+test("a plugins.json that does not parse is never overwritten", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pulsar-pcfg-"));
+	dirs.push(dir);
+	await withEnv({ PULSAR_HOME: dir }, async () => {
+		const file = pluginsConfigPath();
+		const broken = '{"plugins":{"mesh":{"config":{"active":true}},}}';
+		writeFileSync(file, broken);
+		const names = /plugins\.json/;
+		await expect(setPluginEnabled("ports", false)).rejects.toThrow(names);
+		await expect(configurePlugin("mesh", "active", "false")).rejects.toThrow(
+			names,
+		);
+		// The daemon and `pulsar mesh` write through this function.
+		await expect(
+			writePluginsFileAsync({ version: 1, plugins: {} }),
+		).rejects.toThrow(names);
+		expect(readFileSync(file, "utf8")).toBe(broken);
+
+		rmSync(file);
+		await setPluginEnabled("ports", false);
+		expect((await readPluginsFileAsync()).plugins.ports?.enabled).toBe(false);
+	});
+});
+
+test.skipIf(process.platform === "win32")(
+	"a failed npm uninstall is reported and keeps the plugin entry",
+	async () => {
+		const dir = mkdtempSync(join(tmpdir(), "pulsar-pcfg-"));
+		dirs.push(dir);
+		await withEnv({ PULSAR_HOME: dir, PATH: `${dir}:/bin` }, async () => {
+			writeFakeBin(dir, "npm", "#!/bin/sh\necho no access >&2\nexit 1\n");
+			mkdirSync(pluginsDir(), { recursive: true });
+			writeFileSync(join(pluginsDir(), "package.json"), "{}");
+			await writePluginsFileAsync({
+				version: 1,
+				plugins: { greeter: { source: "npm", package: "greeter" } },
+			});
+			await expect(uninstallPlugin("greeter")).rejects.toThrow("no access");
+			expect((await readPluginsFileAsync()).plugins.greeter).toBeDefined();
+			writeFakeBin(dir, "npm", "#!/bin/sh\nexit 0\n");
+			expect((await uninstallPlugin("greeter")).removed).toBe(true);
+			expect((await readPluginsFileAsync()).plugins.greeter).toBeUndefined();
+		});
+	},
+);

@@ -19,10 +19,12 @@ import { fileURLToPath } from "node:url";
 import { runningClient, sayHello } from "../cli/shared.ts";
 import { pluginManifestCachePath, pluginsDir } from "../paths.ts";
 import { type PluginCommand, parsePluginId } from "../plugin-sdk.ts";
+import { platformCommandAsync } from "../win-command.ts";
 import {
 	isBuiltinPluginId,
 	type PluginsFile,
 	readPluginsFileAsync,
+	readPluginsFileForEdit,
 	writePluginsFileAsync,
 } from "./config.ts";
 import { loadPluginModule, resolvePluginEntry } from "./loader.ts";
@@ -107,13 +109,17 @@ function ensurePulsarSymlink() {
 	} catch {}
 }
 
-function runProcess(
+async function runProcess(
 	cmd: string,
 	args: string[],
 	cwd: string,
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+	// npm is npm.cmd on Windows, which spawn cannot start by itself.
+	const run = await platformCommandAsync(cmd, args, { cwd });
 	return new Promise((done) => {
-		const child = spawn(cmd, args, {
+		const child = spawn(run.cmd, run.args, {
+			windowsHide: true,
+			...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
 			cwd,
 			stdio: ["ignore", "pipe", "pipe"],
 			env: process.env,
@@ -222,6 +228,7 @@ export async function installPlugin(spec: string): Promise<{
 	source: "local" | "npm";
 	reloaded: boolean;
 }> {
+	await readPluginsFileForEdit();
 	const dir = pluginsDir();
 	// sync-ok: CLI only
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -299,7 +306,7 @@ export async function installPlugin(spec: string): Promise<{
 		throw new Error(`cannot install plugin with reserved built-in id "${id}"`);
 	}
 
-	const file = await readPluginsFileAsync();
+	const file = await readPluginsFileForEdit();
 	file.plugins[id] = {
 		enabled: true,
 		source: source.kind,
@@ -328,14 +335,14 @@ export async function uninstallPlugin(
 			`Built-in plugin "${id}" cannot be uninstalled. Use \`pulsar plugin disable ${id}\` instead.`,
 		);
 	}
-	const file = await readPluginsFileAsync();
+	const file = await readPluginsFileForEdit();
 	const entry = file.plugins[id];
 	if (!entry) return { removed: false, reloaded: false };
 	if (entry.source === "npm" && entry.package) {
 		const dir = pluginsDir();
 		// sync-ok: CLI only
 		if (existsSync(join(dir, "package.json"))) {
-			await runProcess(
+			const res = await runProcess(
 				"npm",
 				[
 					"uninstall",
@@ -348,6 +355,10 @@ export async function uninstallPlugin(
 				],
 				dir,
 			);
+			if (!res.ok)
+				throw new Error(
+					`npm uninstall failed: ${res.stderr.trim() || res.stdout.trim()}`,
+				);
 		}
 	}
 	delete file.plugins[id];
@@ -363,7 +374,7 @@ export async function uninstallPlugin(
 export async function setPluginEnabled(id: string, enabled: boolean) {
 	const pid = parsePluginId(id);
 	if (!pid) throw new Error(`invalid plugin id "${id}"`);
-	const file = await readPluginsFileAsync();
+	const file = await readPluginsFileForEdit();
 	const existing = file.plugins[pid];
 	if (!isBuiltinPluginId(pid) && !existing) {
 		throw new Error(`plugin "${pid}" is not installed`);
@@ -384,7 +395,7 @@ export async function setRootUiPlugin(target: string | null) {
 	if (target !== null && !parsePluginId(target)) {
 		throw new Error(`invalid plugin id "${target}"`);
 	}
-	const file = await readPluginsFileAsync();
+	const file = await readPluginsFileForEdit();
 	file.ui = { ...(file.ui ?? {}), root: target };
 	await writePluginsFileAsync(file);
 	await notifyDaemon("plugins.ui", { id: target });
@@ -397,7 +408,7 @@ export async function configurePlugin(
 ): Promise<Record<string, unknown>> {
 	const pid = parsePluginId(id);
 	if (!pid) throw new Error(`invalid plugin id "${id}"`);
-	const file = await readPluginsFileAsync();
+	const file = await readPluginsFileForEdit();
 	const existing =
 		file.plugins[pid] ??
 		(isBuiltinPluginId(pid) ? { source: "builtin" as const } : undefined);

@@ -104,12 +104,26 @@ test("FTS5, query/snippet/score, redaction, engines & version bump", async () =>
 		["sk-ant-api03-abcdefghijklmnopqrstuvwx"],
 		["PASSWORD=hunter2hunter2", "hunter2hunter2"],
 		["postgres://admin:supersecret@db.local/app", "supersecret"],
+		["redis://:correcthorse9@h:6379", "correcthorse9"],
+		["PGPASSWORD=correcthorse9 psql", "correcthorse9"],
+		["dbPassword: 'correcthorse9'", "correcthorse9"],
+		["accessToken=abcdefgh12345678", "abcdefgh12345678"],
+		['authToken: "abcdefgh12345678"', "abcdefgh12345678"],
+		["openaiApiKey: abcdefgh12345678", "abcdefgh12345678"],
 	] as [string, string?][]) {
 		const out = redactSecrets(text);
 		expect(out).toContain(REDACTED);
 		if (secret) expect(out).not.toContain(secret);
 	}
-	expect(redactSecrets("sk-learn is a library")).toBe("sk-learn is a library");
+	for (const text of [
+		"sk-learn is a library",
+		"maxTokens: 12345678",
+		"MAXTOKENS=12345678",
+		"maxTokenCount: 12345678",
+		"OLDPWD=/Users/ada/project",
+		"http://localhost:8080/a@b",
+	])
+		expect(redactSecrets(text)).toBe(text);
 
 	for (const engine of ["fts5", "memory"] as const) {
 		await withStore(async (store) => {

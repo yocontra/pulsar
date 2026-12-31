@@ -90,10 +90,36 @@ export async function readPluginsFileAsync(
 	}
 }
 
+/** Read for a change: a damaged file throws, because a write would lose it. */
+export async function readPluginsFileForEdit(
+	file = pluginsConfigPath(),
+): Promise<PluginsFile> {
+	let text: string;
+	try {
+		text = await readFile(file, "utf8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT")
+			return { version: 1, plugins: {} };
+		throw err;
+	}
+	if (text.trim()) {
+		let raw: unknown;
+		try {
+			raw = JSON.parse(text);
+		} catch {}
+		if (!isPlainObject(raw))
+			throw new Error(
+				`${file} is not a valid JSON object; fix the file, then try again`,
+			);
+	}
+	return parsePluginsFile(text);
+}
+
 export async function writePluginsFileAsync(
 	data: PluginsFile,
 	file = pluginsConfigPath(),
 ): Promise<void> {
+	await readPluginsFileForEdit(file);
 	const dir = dirname(file);
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 	const tmp = join(

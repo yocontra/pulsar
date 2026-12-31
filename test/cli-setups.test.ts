@@ -4,11 +4,19 @@ import { join } from "node:path";
 import * as jsonc from "jsonc-parser/lib/esm/main.js";
 import { gemini, grok, museCode } from "../src/harnesses/cli-setups.ts";
 import {
+	addHook,
+	hookIsCurrent,
 	isCurrent,
+	removeHook,
 	type SetupContext,
 	undoAction,
 } from "../src/setup-kit/actions.ts";
-import { tomlSection, useJsonc } from "../src/setup-kit/files.ts";
+import {
+	removeTomlSection,
+	tomlSection,
+	useJsonc,
+	writeTomlSection,
+} from "../src/setup-kit/files.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
 
 useJsonc(jsonc);
@@ -88,3 +96,55 @@ test("grok, muse-code & gemini setup detect, apply, check & undo safely", async 
 		);
 	});
 });
+
+test("a user hook in Pulsar's group survives repair and uninstall", async () => {
+	await withTempDir("pulsar-shared-hook-", (home) => {
+		const file = join(home, "settings.json");
+		const ours = { type: "command", command: "node cli.js hook stop" };
+		const mine = { type: "command", command: "say done" };
+		const group = { matcher: "*", hooks: [ours] };
+		const other = { hooks: [{ type: "command", command: "echo hi" }] };
+		const stop = () => JSON.parse(readFileSync(file, "utf8")).hooks?.Stop;
+		const current = () => hookIsCurrent(file, "Stop", "hook stop", group);
+		const write = (groups: unknown[]) =>
+			writeFileSync(file, JSON.stringify({ hooks: { Stop: groups } }));
+
+		write([other, { matcher: "*", hooks: [ours, mine] }]);
+		expect(current()).toBe(true);
+		removeHook(file, "Stop", "hook stop");
+		expect(stop()).toEqual([other, { matcher: "*", hooks: [mine] }]);
+
+		const old = { ...ours, command: "/old/node cli.js hook stop" };
+		write([{ matcher: "*", hooks: [mine, old] }]);
+		expect(current()).toBe(false);
+		addHook(file, "Stop", "hook stop", group);
+		expect(stop()).toEqual([{ matcher: "*", hooks: [mine] }, group]);
+		expect(current()).toBe(true);
+		removeHook(file, "Stop", "hook stop");
+		expect(stop()).toEqual([{ matcher: "*", hooks: [mine] }]);
+
+		write([group]);
+		removeHook(file, "Stop", "hook stop");
+		expect(stop()).toBeUndefined();
+	});
+});
+
+test("a TOML header with a comment or inner spaces is found, not added twice", () =>
+	withTempDir("pulsar-toml-", (home) => {
+		const file = join(home, "config.toml");
+		const section = "mcp_servers.pulsar";
+		for (const header of [
+			"[mcp_servers.pulsar] # my note",
+			"[ mcp_servers.pulsar ]",
+			"[mcp_servers . pulsar]\t#x",
+		]) {
+			writeFileSync(file, `${header}\ncommand = "old"\n\n[other]\na = 1\n`);
+			writeTomlSection(file, section, { command: '"new"' });
+			expect(readFileSync(file, "utf8")).toBe(
+				`${header}\ncommand = "new"\n\n[other]\na = 1\n`,
+			);
+			expect(tomlSection(file, section)).toEqual({ command: '"new"' });
+			removeTomlSection(file, section);
+			expect(readFileSync(file, "utf8")).toBe("[other]\na = 1\n");
+		}
+	}));

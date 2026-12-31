@@ -276,6 +276,22 @@ describe("tailscale identity, cache, certs & LocalAPI", () => {
 		).toEqual({ ok: true, stdout: statusBody, stderr: "" });
 		expect(statusCli.calls).toEqual([["status", "--json"]]);
 
+		// A LocalAPI that is away for a moment is used again when it comes back.
+		const found = [null, { kind: "tcp", port: 41112, token: "t" }] as const;
+		let looks = 0;
+		let clock = 1;
+		const later = localApiRunner({
+			now: () => clock,
+			fallback: async () => ({ ok: true, stdout: "cli", stderr: "" }),
+			discover: () => found[Math.min(looks++, 1)]!,
+			get: async () => ({ status: 200, body: "api" }),
+		});
+		expect((await later(["status", "--json"])).stdout).toBe("cli");
+		expect((await later(["status", "--json"])).stdout).toBe("cli");
+		expect(looks).toBe(1);
+		clock += 30_000;
+		expect((await later(["status", "--json"])).stdout).toBe("api");
+
 		// ensureTailscaleCert reuses a valid cert with enough days left, and falls
 		// back to an existing valid cert if renewal fails.
 		await withTempDir("pulsar-ensure-cert-", async (dir) => {

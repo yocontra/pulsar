@@ -38,7 +38,7 @@ export interface PollProgress {
 		cyclePower: number;
 	} | null;
 }
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 const DELETE_CHUNK = 100;
 export const CANDIDATES = 300;
 export const RECENT = 10_000;

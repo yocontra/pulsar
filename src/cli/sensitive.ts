@@ -42,8 +42,9 @@ export async function sensitiveCli(
 			const state = session.view();
 			const card = state.permissions[0];
 			if (line === "/quit") break;
-			if (card) session.decide(card.id, card.options[Number(line) - 1]?.id);
-			else if (line === "/stop") session.cancel();
+			if (line === "/stop") session.cancel();
+			else if (card)
+				session.decide(card.id, card.options[Number(line) - 1]?.id);
 			else if (!state.active && line.trim())
 				void session.prompt(line).catch(stop);
 		}

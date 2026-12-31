@@ -304,10 +304,16 @@ const hookGroups = (file: string, event: string, loose = false) => {
 	return Array.isArray(list) ? (list as HookGroup[]) : null;
 };
 
+const hasHook = (g: HookGroup, marker: string) =>
+	!!g?.hooks?.some((h) => matchCommand(h, marker));
+
+// A user can add a handler to Pulsar's group: take out only Pulsar's handler.
 const otherHooks = (file: string, event: string, marker: string) =>
-	(hookGroups(file, event) ?? []).filter(
-		(g) => !g?.hooks?.some((h) => matchCommand(h, marker)),
-	);
+	(hookGroups(file, event) ?? []).flatMap((g) => {
+		if (!hasHook(g, marker)) return [g];
+		const hooks = g.hooks!.filter((h) => !matchCommand(h, marker));
+		return hooks.length ? [{ ...g, hooks }] : [];
+	});
 
 export function addHook(
 	file: string,
@@ -325,16 +331,18 @@ export function hookIsCurrent(
 	group: HookGroup & Record<string, unknown>,
 ) {
 	const list = hookGroups(file, event, true);
-	const ours = list?.filter((g) =>
-		g?.hooks?.some((h) => matchCommand(h, marker)),
-	);
+	const ours = list
+		?.filter((g) => hasHook(g, marker))
+		.map((g) => ({
+			...g,
+			hooks: g.hooks!.filter((h) => matchCommand(h, marker)),
+		}));
 	return ours?.length === 1 && isDeepStrictEqual(ours[0], group);
 }
 
 export function removeHook(file: string, event: string, marker: string) {
-	const list = hookGroups(file, event);
+	if (!hookGroups(file, event)?.some((g) => hasHook(g, marker))) return;
 	const rest = otherHooks(file, event, marker);
-	if (!list || list.length === rest.length) return;
 	editJson(file, ["hooks", event], rest.length ? rest : undefined);
 }
 

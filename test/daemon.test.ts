@@ -20,6 +20,7 @@ import {
 	roundTrip,
 	startDaemon,
 	until,
+	withDaemon,
 } from "./helpers.ts";
 
 type SendResult = { message: Message; receipts: Receipt[] };
@@ -378,4 +379,14 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 			).messages.length,
 		).toBe(LIMITS.inboxCap);
 	}, 20_000);
+});
+
+test("a daemon that serves the Remote MCP bridge does not idle out", async () => {
+	const later = () => Date.now() + 24 * 3600_000;
+	await withDaemon({ remoteMcp: { enabled: true, port: 0 } }, ({ daemon }) =>
+		expect(daemon.idleTooLong(later())).toBe(false),
+	);
+	await withDaemon({ remoteMcp: { enabled: false, port: 0 } }, ({ daemon }) =>
+		expect(daemon.idleTooLong(later())).toBe(true),
+	);
 });

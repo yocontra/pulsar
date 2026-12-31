@@ -321,6 +321,17 @@ const serviceContent = (env: ServiceEnv, kind: ServiceKind) =>
 			? systemdUnit(env)
 			: windowsLauncher(env);
 
+// Windows Script Host reads a script as ANSI unless it is UTF-16 with a BOM.
+const serviceBytes = (env: ServiceEnv, kind: ServiceKind): Buffer =>
+	kind === "schtasks"
+		? Buffer.from(`\ufeff${serviceContent(env, kind)}`, "utf16le")
+		: Buffer.from(serviceContent(env, kind));
+
+const decodeService = (bytes: Buffer): string =>
+	bytes[0] === 0xff && bytes[1] === 0xfe
+		? bytes.toString("utf16le", 2)
+		: bytes.toString("utf8");
+
 interface ServiceRecord {
 	kind: ServiceKind;
 	file: string;
@@ -395,9 +406,9 @@ export async function installService(env: ServiceEnv): Promise<InstallResult> {
 	if (!kind)
 		throw new Error(`no background service support on ${env.platform}`);
 	const file = serviceFile(env, kind);
-	const content = serviceContent(env, kind);
+	const content = serviceBytes(env, kind);
 	const existed = existsSync(file);
-	const changed = !existed || readFileSync(file, "utf8") !== content;
+	const changed = !existed || !readFileSync(file).equals(content);
 	if (changed) {
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, content, { mode: 0o644 });
@@ -559,8 +570,7 @@ export async function serviceNeedsRepair(
 	const file = serviceFile(env, kind);
 	if (!existsSync(file)) return "missing";
 	if (rec.kind !== kind || rec.file !== file) return "outdated";
-	if (readFileSync(file, "utf8") !== serviceContent(env, kind))
-		return "outdated";
+	if (!readFileSync(file).equals(serviceBytes(env, kind))) return "outdated";
 	const status = await serviceStatus(env);
 	return status?.loaded === false || status?.running === false
 		? "stopped"
@@ -578,13 +588,21 @@ export interface ServiceStatus {
 	args: string[];
 }
 
+// schtasks translates its labels and states, so other text means unknown.
+const taskRunning = (status: string | undefined): boolean | null =>
+	status === "Running"
+		? true
+		: /^(Ready|Disabled|Queued|Could not start)$/.test(status ?? "")
+			? false
+			: null;
+
 export async function serviceStatus(
 	env: ServiceEnv,
 ): Promise<ServiceStatus | null> {
 	const rec = readServiceRecord(env.stateDir);
 	if (!rec) return null;
 	const fileExists = existsSync(rec.file);
-	const text = fileExists ? readFileSync(rec.file, "utf8") : "";
+	const text = fileExists ? decodeService(readFileSync(rec.file)) : "";
 	let loaded: boolean | null = null;
 	let running: boolean | null = null;
 	let pid: number | null = null;
@@ -604,8 +622,10 @@ export async function serviceStatus(
 			: /cannot find|does not exist/i.test(r.stderr)
 				? false
 				: null;
-		running = loaded === null ? null : loaded && status === "Running";
-		err = firstLine(r.stderr || r.stdout) || "schtasks /Query failed";
+		running = loaded ? taskRunning(status) : loaded;
+		err = loaded
+			? "schtasks did not report a known task state"
+			: firstLine(r.stderr || r.stdout) || "schtasks /Query failed";
 		args = launcherArgs(text);
 	} else if (rec.kind === "launchd") {
 		const r = await env.run("launchctl", ["print", launchdTarget(env)]);
@@ -652,7 +672,7 @@ export async function serviceStatus(
 		kind: rec.kind,
 		file: rec.file,
 		fileExists,
-		...(loaded === null && { inspectionError: err }),
+		...(running === null && { inspectionError: err }),
 		loaded,
 		running,
 		pid,
