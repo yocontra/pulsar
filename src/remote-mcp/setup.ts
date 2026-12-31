@@ -361,6 +361,14 @@ export interface EnableFunnelResult {
 	detail?: string;
 }
 
+const NOT_ACTIVE: EnableFunnelResult = {
+	ok: false,
+	alreadyActive: false,
+	timedOut: false,
+	publicUrl: null,
+	approvalUrl: null,
+};
+
 export async function enableFunnel(
 	port: number,
 	opts: {
@@ -374,19 +382,16 @@ export async function enableFunnel(
 	const existing = await readFunnelStatus(port, runTs);
 	if (existing.active) {
 		return {
+			...NOT_ACTIVE,
 			ok: true,
 			alreadyActive: true,
-			timedOut: false,
 			publicUrl: existing.publicUrl,
-			approvalUrl: null,
 		};
 	}
 
 	const timeoutMs = opts.timeoutMs ?? (opts.wait === false ? 12_000 : 180_000);
-	const bins = [...TAILSCALE_BINS];
-	const lastError = "tailscale not found";
 
-	for (const bin of bins) {
+	for (const bin of TAILSCALE_BINS) {
 		const result = await new Promise<EnableFunnelResult | "enoent">(
 			(resolve) => {
 				let output = "";
@@ -404,14 +409,7 @@ export async function enableFunnel(
 						resolve("enoent");
 						return;
 					}
-					resolve({
-						ok: false,
-						alreadyActive: false,
-						timedOut: false,
-						publicUrl: null,
-						approvalUrl: null,
-						detail: (err as Error).message,
-					});
+					resolve({ ...NOT_ACTIVE, detail: (err as Error).message });
 					return;
 				}
 
@@ -421,6 +419,13 @@ export async function enableFunnel(
 						child.kill("SIGTERM");
 					} catch {}
 				}, timeoutMs);
+
+				const finish = (result: EnableFunnelResult | "enoent") => {
+					if (settled) return;
+					settled = true;
+					clearTimeout(timer);
+					resolve(result);
+				};
 
 				const onChunk = (chunk: Buffer | string) => {
 					const text = String(chunk);
@@ -436,37 +441,16 @@ export async function enableFunnel(
 
 				child.stdout?.on("data", onChunk);
 				child.stderr?.on("data", onChunk);
-				child.on("error", (err) => {
-					if (settled) return;
-					settled = true;
-					clearTimeout(timer);
-					if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-						resolve("enoent");
-						return;
-					}
-					resolve({
-						ok: false,
-						alreadyActive: false,
-						timedOut,
-						publicUrl: null,
-						approvalUrl,
-						detail: err.message,
-					});
-				});
+				child.on("error", (err) =>
+					finish(
+						(err as NodeJS.ErrnoException).code === "ENOENT"
+							? "enoent"
+							: { ...NOT_ACTIVE, timedOut, approvalUrl, detail: err.message },
+					),
+				);
 				child.on("close", (code) => {
-					if (settled) return;
-					settled = true;
-					clearTimeout(timer);
-					if (code === 0 && !timedOut) {
-						resolve({
-							ok: true,
-							alreadyActive: false,
-							timedOut: false,
-							publicUrl: null,
-							approvalUrl,
-						});
-						return;
-					}
+					if (code === 0 && !timedOut)
+						return finish({ ...NOT_ACTIVE, ok: true, approvalUrl });
 					const detail = output
 						.trim()
 						.split(/\r?\n/)
@@ -474,11 +458,9 @@ export async function enableFunnel(
 						.slice(-3)
 						.join(" ")
 						.slice(0, 300);
-					resolve({
-						ok: false,
-						alreadyActive: false,
+					finish({
+						...NOT_ACTIVE,
 						timedOut,
-						publicUrl: null,
 						approvalUrl,
 						...(detail ? { detail } : {}),
 					});
@@ -494,14 +476,7 @@ export async function enableFunnel(
 		return result;
 	}
 
-	return {
-		ok: false,
-		alreadyActive: false,
-		timedOut: false,
-		publicUrl: null,
-		approvalUrl: null,
-		detail: lastError,
-	};
+	return { ...NOT_ACTIVE, detail: "tailscale not found" };
 }
 
 export async function disableFunnelIfOwned(
