@@ -398,5 +398,9 @@ describe("PluginKernel microkernel", () => {
 		await setOnDisk(true);
 		await plugins.enable("base");
 		expect(running()).toEqual(["base", "other", "top"]);
+
+		await plugins.stop();
+		expect(running()).toEqual([]);
+		expect(plugins.list().map((p) => p.status.state)).not.toContain("active");
 	});
 });
