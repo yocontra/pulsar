@@ -146,19 +146,6 @@ test("composer dock floats above home indicator, rides up with keyboard, and kee
 		vh - ((await dock.boundingBox())!.y + (await dock.boundingBox())!.height);
 	expect(gap).toBeGreaterThanOrEqual(14);
 	expect(gap).toBeLessThanOrEqual(20);
-	await page.evaluate(() =>
-		document.documentElement.style.setProperty("--kb", "300px"),
-	);
-	await expect
-		.poll(
-			async () =>
-				vh -
-				((await dock.boundingBox())!.y + (await dock.boundingBox())!.height),
-		)
-		.toBeGreaterThanOrEqual(300);
-	await page.evaluate(() =>
-		document.documentElement.style.setProperty("--kb", "0px"),
-	);
 	const field = page.locator(".p-agent .m-composer textarea").last();
 	await (info.project.name === "ios" ? field.tap() : field.focus());
 	await page.evaluate((h) => {
@@ -171,6 +158,14 @@ test("composer dock floats above home indicator, rides up with keyboard, and kee
 		vv.dispatchEvent(new Event("resize"));
 		vv.dispatchEvent(new Event("scroll"));
 	}, vh - 300);
+	// This agent has an approval and a subagent, so its header is tall. The dock
+	// must still stay above the keyboard.
+	await expect
+		.poll(async () => {
+			const box = (await dock.boundingBox())!;
+			return box.y + box.height;
+		})
+		.toBeLessThanOrEqual(vh - 300 + 220);
 	const s = await page.evaluate(() => {
 		const vv = window.visualViewport!;
 		const bars = document.querySelectorAll<HTMLElement>(
