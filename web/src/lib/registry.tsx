@@ -273,7 +273,6 @@ export function pageProps(r: Extract<Route, { view: "page" }>): PageProps {
 // --- Web UI Plugin Extension Registries ---
 
 export const pluginsReady = signal<"pending" | "ready">("pending");
-export const themeVersion = signal(0);
 
 export interface PluginViewEntry extends Entry {
 	pluginId: string;

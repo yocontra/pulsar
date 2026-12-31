@@ -2,6 +2,7 @@ import type {
 	PulsarWebApi,
 	WebPluginModule,
 } from "../../../src/web-plugin-sdk.ts";
+import { readStorage, writeStorage } from "../base/storage.ts";
 import { PluginMount, reportPluginError } from "../components/PluginMount.tsx";
 import { registerChatRenderer, registerChatTextTransform } from "./chat-ext.ts";
 import {
@@ -19,7 +20,6 @@ import {
 	type SlotName,
 	safePluginFullscreenUrl,
 	selectedPluginTheme,
-	themeVersion,
 } from "./registry.tsx";
 import { navigate, parseHash } from "./router.ts";
 import { appearance, setAppearance } from "./theme.ts";
@@ -59,24 +59,9 @@ let barColored = false;
 const activeCleanups: Array<() => void> = [];
 const themeLinks = new Map<string, HTMLLinkElement>();
 
-function readSavedTheme(): string | null {
-	try {
-		return localStorage.getItem(THEME_STORAGE_KEY);
-	} catch {
-		return null;
-	}
-}
-
-function saveTheme(key: string | null) {
-	try {
-		if (key) localStorage.setItem(THEME_STORAGE_KEY, key);
-		else localStorage.removeItem(THEME_STORAGE_KEY);
-	} catch {}
-}
-
 export function applyPluginTheme(key: string | null) {
 	selectedPluginTheme.value = key;
-	saveTheme(key);
+	writeStorage(THEME_STORAGE_KEY, key || null);
 	const root = document.documentElement;
 	if (!key) {
 		root.removeAttribute("data-plugin-theme");
@@ -100,7 +85,6 @@ export function applyPluginTheme(key: string | null) {
 		barColored = false;
 		setAppearance(appearance.peek()); // writes the default bar color
 	}
-	themeVersion.value++;
 }
 
 function attachStylesheet(key: string, href: string, enabled: boolean) {
@@ -360,7 +344,7 @@ export async function loadWebPluginExtensions(
 			}),
 		);
 		pluginThemes.value = themeEntries;
-		const saved = readSavedTheme();
+		const saved = readStorage(THEME_STORAGE_KEY);
 		const activeKey =
 			saved && themeEntries.some((t) => t.key === saved) ? saved : null;
 		for (const t of themeEntries) {
