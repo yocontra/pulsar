@@ -661,6 +661,16 @@ export class Launches {
 				? `${profile.promptPrefix.trim()}\n\n${p.prompt}`
 				: (p.prompt ?? profile.promptPrefix ?? undefined);
 		const canSettings = Boolean(preferredAcpBinary(p.harness));
+		const settings = canSettings && (profile.model || profile.effort);
+		if (
+			(p.native && settings) ||
+			(p.resumeSessionId &&
+				(settings || mergedPrompt || workspace === "worktree"))
+		)
+			fail(
+				"bad_request",
+				`Launch profile "${profile.name}" has settings that a resumed or native session cannot use`,
+			);
 		return {
 			params: {
 				...p,
