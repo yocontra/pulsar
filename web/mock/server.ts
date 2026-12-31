@@ -290,6 +290,7 @@ function row(a: MockAgent): W.AgentRow {
 		canStop: canStop(a),
 		...(a.lineage ? { lineage: a.lineage } : {}),
 		...(a.softArchived ? { softArchived: true } : {}),
+		...(a.sharedRevision ? { sharedRevision: a.sharedRevision } : {}),
 		...(subs ? { subagents: subs } : {}),
 		...(mockTaskProgress(a) ? { taskProgress: mockTaskProgress(a) } : {}),
 	};

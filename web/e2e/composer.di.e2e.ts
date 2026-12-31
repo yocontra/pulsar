@@ -2,9 +2,11 @@ import { agentId, expect, test } from "./fixtures.ts";
 import {
 	apiGet,
 	isPhone,
+	mockRealtime,
 	openComposer,
 	PNG,
 	plusMenu,
+	restoreMock,
 	withMockSession,
 } from "./helpers.ts";
 
@@ -341,24 +343,7 @@ test("chat mode sends to people only, and keeps files and newer text", async ({
 }) => {
 	test.skip(!isPhone(), "Only the phone composer has the chat switch.");
 	const id = await agentId(request, "name=apparish-auth");
-	await page.route("**/api/v1/**", async (route) => {
-		if (route.request().method() !== "GET") return route.fallback();
-		const url = route.request().url();
-		if (
-			!/\/api\/v1\/(agents|live|bootstrap|home)/.test(url) ||
-			/stream/.test(url)
-		)
-			return route.fallback();
-		const res = await route.fetch();
-		const text = await res.text();
-		return route.fulfill({
-			response: res,
-			body: text.replaceAll(
-				`"id":"${id}",`,
-				`"id":"${id}","sharedRevision":1,`,
-			),
-		});
-	});
+	await mockRealtime(request, { action: "share", id });
 	const chats: string[] = [];
 	const sends: string[] = [];
 	const held = Promise.withResolvers<void>();
@@ -404,5 +389,6 @@ test("chat mode sends to people only, and keeps files and newer text", async ({
 	expect(chats).toEqual(["lunch at noon?", "newer text"]);
 	// The mock server has no sharing routes for the shared agent.
 	errors.length = 0;
+	await restoreMock(request);
 	expect(sends).toEqual([]);
 });
