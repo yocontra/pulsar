@@ -219,3 +219,38 @@ test("phone + menu OR desktop paste, drag-drop, preview, and unproven upload pro
 	await page.keyboard.press("Escape");
 	await expect(c2.getByTestId("attachment")).toHaveCount(0);
 });
+
+test("a message comes back when you cancel the passkey prompt after typing more", async ({
+	page,
+	request,
+	errors,
+}) => {
+	const composer = await openComposer(
+		page,
+		request,
+		"name=codex@apparish branch=feat/billing",
+	);
+	let answer = () => {};
+	const held = new Promise<void>((ok) => {
+		answer = ok;
+	});
+	await page.route("**/api/v1/send", async (route) => {
+		await held;
+		await route.fulfill({
+			status: 401,
+			json: { error: { code: "session_required", message: "Confirm first" } },
+		});
+	});
+	const field = composer.locator(".composer-input");
+	await field.fill("the first message");
+	await composer.getByRole("button", { name: "Send", exact: true }).click();
+	await expect(field).toHaveValue("");
+	await field.fill("x");
+	answer();
+	await page
+		.getByRole("dialog", { name: "Confirm it's you" })
+		.getByRole("button", { name: "Close" })
+		.click();
+	await expect(field).toHaveValue("the first message\n\nx");
+	errors.splice(0, errors.length, ...errors.filter((e) => !/ 401 /.test(e)));
+});

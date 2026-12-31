@@ -302,8 +302,10 @@ for (const offline of [false, true])
 		if (offline) {
 			// Without the text, the reload it was waiting for goes ahead.
 			await page.getByRole("button", { name: "Cancel", exact: true }).click();
+			const reloaded = page.waitForEvent("load");
 			await page.evaluate(() => dispatchEvent(new Event("online")));
-			await expect.poll(same).toBe(false);
+			await reloaded;
+			expect(await same()).toBe(false);
 		}
 		allow(errors, DOWNLOAD_ERRORS);
 	});
