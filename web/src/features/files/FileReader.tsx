@@ -66,6 +66,8 @@ export function FileReader({
 }: ReaderP) {
 	const [editing, setEditing] = useState(Boolean(initialEditing));
 	const [draft, setDraft] = useState(text);
+	const latest = useRef(draft);
+	latest.current = draft;
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const [conflict, setConflict] = useState(false);
@@ -210,7 +212,8 @@ export function FileReader({
 			adopted.current = { text, hash };
 			setDisplayText(content);
 			setCurrentHash(res.hash);
-			setEditing(false);
+			// Text typed during the save is not in the file: keep the editor open.
+			if (latest.current === draft) setEditing(false);
 			for (const queryKey of [
 				["files", "content", agentId, path],
 				keys.changesPeek(agentId),
