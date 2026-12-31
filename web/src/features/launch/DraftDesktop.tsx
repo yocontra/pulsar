@@ -11,6 +11,7 @@ export default function DraftDesktop({ params }: PageProps) {
 			</header>
 			<Draft
 				key={JSON.stringify([
+					params.sensitive,
 					params.machine,
 					params.project,
 					params.cwd,
