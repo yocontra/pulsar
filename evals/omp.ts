@@ -8,13 +8,6 @@ export const DEEPSEEK_MODEL = "opencode-go/deepseek-v4.1-flash";
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const EXTENSION_PATH = join(REPO_ROOT, "dist", "extension.js");
 
-export interface ToolCallTrace {
-	name: string;
-	isError: boolean;
-	argsPreview: string;
-	resultPreview: string;
-}
-
 export interface OmpRunOptions {
 	cwd: string;
 	prompt: string;
@@ -22,7 +15,6 @@ export interface OmpRunOptions {
 	maxTimeSec?: number;
 	model?: string;
 	agentName?: string;
-	env?: Record<string, string>;
 }
 
 export interface OmpRunResult {
@@ -32,14 +24,11 @@ export interface OmpRunResult {
 	inputTokens: number;
 	outputTokens: number;
 	cacheReadTokens: number;
-	cacheWriteTokens: number;
 	totalTokens: number;
 	costUsd: number;
 	toolCalls: number;
 	pulsarToolCalls: number;
-	finalText: string;
 	stderr: string;
-	trace: ToolCallTrace[];
 }
 
 export interface IsolatedPulsar {
@@ -118,7 +107,6 @@ export async function runOmp(opts: OmpRunOptions): Promise<OmpRunResult> {
 
 	const env: Record<string, string | undefined> = {
 		...process.env,
-		...opts.env,
 	};
 	if (opts.pulsarHome) {
 		env.PULSAR_HOME = opts.pulsarHome;
@@ -153,12 +141,10 @@ export async function runOmp(opts: OmpRunOptions): Promise<OmpRunResult> {
 	let inputTokens = 0;
 	let outputTokens = 0;
 	let cacheReadTokens = 0;
-	let cacheWriteTokens = 0;
 	let totalTokens = 0;
 	let costUsd = 0;
-	let finalText = "";
-	const pendingArgs = new Map<string, string>();
-	const trace: ToolCallTrace[] = [];
+	let toolCalls = 0;
+	let pulsarToolCalls = 0;
 
 	for (const line of stdout.split("\n")) {
 		const trimmed = line.trim();
@@ -177,43 +163,17 @@ export async function runOmp(opts: OmpRunOptions): Promise<OmpRunResult> {
 				inputTokens += num(usage.input);
 				outputTokens += num(usage.output);
 				cacheReadTokens += num(usage.cacheRead);
-				cacheWriteTokens += num(usage.cacheWrite);
 				const tot = num(usage.totalTokens);
 				totalTokens += tot || num(usage.input) + num(usage.output);
 				const cost = usage.cost as Record<string, unknown> | undefined;
 				costUsd += num(cost?.total);
 			}
-			const content = msg?.content as
-				| Array<Record<string, unknown>>
-				| undefined;
-			if (Array.isArray(content)) {
-				const texts = content
-					.filter((c) => c.type === "text" && typeof c.text === "string")
-					.map((c) => c.text as string);
-				if (texts.length) finalText = texts.join("\n");
-			}
-		} else if (ev.type === "tool_execution_start") {
-			const id = String(ev.toolCallId ?? "");
-			pendingArgs.set(id, JSON.stringify(ev.args ?? {}).slice(0, 160));
 		} else if (ev.type === "tool_execution_end") {
-			const id = String(ev.toolCallId ?? "");
-			const name = String(ev.toolName ?? "unknown");
-			const result = ev.result as
-				| { content?: Array<{ text?: string }> }
-				| undefined;
-			const text = result?.content?.map((c) => c.text ?? "").join(" ") ?? "";
-			trace.push({
-				name,
-				isError: Boolean(ev.isError),
-				argsPreview: pendingArgs.get(id) ?? "",
-				resultPreview: text.slice(0, 200),
-			});
+			toolCalls++;
+			if (String(ev.toolName ?? "unknown").startsWith("pulsar_"))
+				pulsarToolCalls++;
 		}
 	}
-
-	const pulsarToolCalls = trace.filter((t) =>
-		t.name.startsWith("pulsar_"),
-	).length;
 
 	return {
 		exitCode,
@@ -222,13 +182,10 @@ export async function runOmp(opts: OmpRunOptions): Promise<OmpRunResult> {
 		inputTokens,
 		outputTokens,
 		cacheReadTokens,
-		cacheWriteTokens,
 		totalTokens,
 		costUsd,
-		toolCalls: trace.length,
+		toolCalls,
 		pulsarToolCalls,
-		finalText,
 		stderr: stderr.slice(0, 1500),
-		trace,
 	};
 }

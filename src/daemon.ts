@@ -143,29 +143,22 @@ export class Daemon {
 		this.pluginHttp.attachKernel(this.plugins, this.service.events);
 
 		// Bridge `plugins.*` management RPCs on PulsarService.
+		const reconciled = async <T>(change: Promise<T>): Promise<T> => {
+			const result = await change;
+			await this.httpHost?.reconcile();
+			return result;
+		};
 		this.service.pluginApi = {
 			list: () => this.plugins.list(),
-			enable: async (id) => {
-				const list = await this.plugins.enable(id);
-				await this.httpHost?.reconcile();
-				return list;
-			},
-			disable: async (id) => {
-				const list = await this.plugins.disable(id);
-				await this.httpHost?.reconcile();
-				return list;
-			},
+			enable: (id) => reconciled(this.plugins.enable(id)),
+			disable: (id) => reconciled(this.plugins.disable(id)),
 			setRootUi: async (id) => {
 				const res = await this.plugins.setRootUi(id);
 				this.pluginHttp.setRootUiPreference(res.rootUi);
 				await this.httpHost?.reconcile();
 				return res;
 			},
-			reload: async (id) => {
-				const list = await this.plugins.reload(id);
-				await this.httpHost?.reconcile();
-				return list;
-			},
+			reload: (id) => reconciled(this.plugins.reload(id)),
 			summary: () => ({
 				rootUi: this.pluginHttp.resolveRootUi()?.pluginId ?? null,
 				items: this.plugins.list().map((p) => ({

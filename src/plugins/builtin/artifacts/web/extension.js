@@ -69,18 +69,37 @@ export function setup(web) {
 			root.append(tabs, body);
 			container.append(root);
 
+			const presence = (widgetId, action) =>
+				web.api.fetch(
+					`${API_BASE}/widgets/${encodeURIComponent(widgetId)}/presence`,
+					{
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ action, viewerId }),
+					},
+				);
+
+			const postState = (iframe, widgetId, state) =>
+				iframe.contentWindow.postMessage(
+					{ type: "pulsar:widget:state", widgetId, state },
+					"*",
+				);
+
+			const addItem = (label, onClick) => {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.textContent = label;
+				btn.style.textAlign = "left";
+				btn.addEventListener("click", onClick);
+				sidebar.append(btn);
+			};
+
 			const leaveActiveWidget = () => {
 				if (!activeWidget) return;
 				const prevId = activeWidget.id;
 				activeWidget = null;
 				activeIframe = null;
-				web.api
-					.fetch(`${API_BASE}/widgets/${encodeURIComponent(prevId)}/presence`, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ action: "leave", viewerId }),
-					})
-					.catch(() => {});
+				presence(prevId, "leave").catch(() => {});
 			};
 
 			const onMessage = async (event) => {
@@ -104,14 +123,7 @@ export function setup(web) {
 						);
 						// The user can open another widget while this request runs.
 						if (activeIframe === iframe && iframe.contentWindow) {
-							iframe.contentWindow.postMessage(
-								{
-									type: "pulsar:widget:state",
-									widgetId,
-									state: res.state,
-								},
-								"*",
-							);
+							postState(iframe, widgetId, res.state);
 						}
 					} catch (err) {
 						statusEl.textContent = String(err);
@@ -158,14 +170,7 @@ export function setup(web) {
 				main.append(header, iframe);
 
 				try {
-					await web.api.fetch(
-						`${API_BASE}/widgets/${encodeURIComponent(w.id)}/presence`,
-						{
-							method: "POST",
-							headers: { "Content-Type": "application/json" },
-							body: JSON.stringify({ action: "join", viewerId }),
-						},
-					);
+					await presence(w.id, "join");
 				} catch {}
 			};
 
@@ -301,23 +306,19 @@ export function setup(web) {
 						const res = await web.api.json(`${API_BASE}/widgets`);
 						if (stale()) return;
 						for (const w of res.widgets || []) {
-							const btn = document.createElement("button");
-							btn.type = "button";
-							btn.textContent = `${w.title} (v${w.latestVersion})`;
-							btn.style.textAlign = "left";
-							btn.addEventListener("click", () => void openWidget(w));
-							sidebar.append(btn);
+							addItem(
+								`${w.title} (v${w.latestVersion})`,
+								() => void openWidget(w),
+							);
 						}
 					} else {
 						const res = await web.api.json(`${API_BASE}/docs`);
 						if (stale()) return;
 						for (const d of res.docs || []) {
-							const btn = document.createElement("button");
-							btn.type = "button";
-							btn.textContent = `${d.title} (${d.commentCount})`;
-							btn.style.textAlign = "left";
-							btn.addEventListener("click", () => void openDoc(d.id));
-							sidebar.append(btn);
+							addItem(
+								`${d.title} (${d.commentCount})`,
+								() => void openDoc(d.id),
+							);
 						}
 					}
 					statusEl.textContent = "";
@@ -348,14 +349,7 @@ export function setup(web) {
 					activeIframe?.contentWindow
 				) {
 					if (data && data.widgetId === activeWidget.id) {
-						activeIframe.contentWindow.postMessage(
-							{
-								type: "pulsar:widget:state",
-								widgetId: activeWidget.id,
-								state: data.state,
-							},
-							"*",
-						);
+						postState(activeIframe, activeWidget.id, data.state);
 					}
 					return;
 				}

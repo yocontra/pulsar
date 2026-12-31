@@ -163,12 +163,7 @@ export class BoundedMap<K, V> extends Map<K, V> {
 }
 
 export function safeJsonParse<T = unknown>(raw: unknown): T | null {
-	if (typeof raw !== "string" || !raw) return null;
-	try {
-		return JSON.parse(raw) as T;
-	} catch {
-		return null;
-	}
+	return typeof raw === "string" && raw ? parseJsonSafe<T>(raw) : null;
 }
 
 export type Json = Record<string, unknown>;

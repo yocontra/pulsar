@@ -1,4 +1,5 @@
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { pluginsDir } from "../paths.ts";
@@ -103,6 +104,26 @@ export async function resolvePluginEntry(
 	return resolveEntryFromDir(pkgDir);
 }
 
+const BUILTIN_PLUGINS: Record<string, () => Promise<PulsarPlugin>> = {
+	web: async () => (await import("./builtin/web/daemon.ts")).webPlugin,
+	mesh: async () => (await import("./builtin/mesh/daemon.ts")).meshPlugin,
+	ssh: async () => (await import("./builtin/ssh/daemon.ts")).sshPlugin,
+	ports: async () => (await import("./builtin/ports/daemon.ts")).portsPlugin,
+	artifacts: async () =>
+		(await import("./builtin/artifacts/daemon.ts")).artifactsPlugin,
+};
+
+/** Import a plugin file as it is on disk now, not as it was loaded before. */
+export async function importFresh(entry: string): Promise<unknown> {
+	// Bun ignores the query of a file URL that it already loaded.
+	if (process.versions.bun) {
+		const { cache } = createRequire(import.meta.url);
+		delete cache[entry];
+		delete cache[await realpath(entry).catch(() => entry)];
+	}
+	return import(`${pathToFileURL(entry).href}?t=${Date.now()}`);
+}
+
 export async function loadPluginModule(
 	planned: PlannedPlugin,
 	opts: {
@@ -117,38 +138,20 @@ export async function loadPluginModule(
 				entryPath: null,
 			};
 		}
-		if (planned.id === "web") {
-			const mod = await import("./builtin/web/daemon.ts");
-			return { plugin: mod.webPlugin, entryPath: null };
-		}
-		if (planned.id === "mesh") {
-			const mod = await import("./builtin/mesh/daemon.ts");
-			return { plugin: mod.meshPlugin, entryPath: null };
-		}
-		if (planned.id === "ssh") {
-			const mod = await import("./builtin/ssh/daemon.ts");
-			return { plugin: mod.sshPlugin, entryPath: null };
-		}
-		if (planned.id === "ports") {
-			const mod = await import("./builtin/ports/daemon.ts");
-			return { plugin: mod.portsPlugin, entryPath: null };
-		}
-		if (planned.id === "artifacts") {
-			const mod = await import("./builtin/artifacts/daemon.ts");
-			return { plugin: mod.artifactsPlugin, entryPath: null };
-		}
+		if (Object.hasOwn(BUILTIN_PLUGINS, planned.id))
+			return {
+				plugin: await BUILTIN_PLUGINS[planned.id]!(),
+				entryPath: null,
+			};
 		throw new Error(`unknown built-in plugin "${planned.id}"`);
 	}
 
 	ensurePulsarPluginResolver();
 	const entry = await resolvePluginEntry(planned.source);
 	if (!entry) throw new Error(`could not resolve plugin "${planned.id}"`);
-	const st = await stat(entry).catch(() => null);
-	const url = pathToFileURL(entry).href;
-	const importUrl = opts.bustCache
-		? `${url}?t=${st ? Math.trunc(st.mtimeMs) : Date.now()}-${Date.now()}`
-		: url;
-	const mod = await import(importUrl);
+	const mod = opts.bustCache
+		? await importFresh(entry)
+		: await import(pathToFileURL(entry).href);
 	return {
 		plugin: validateLoadedPlugin(mod, planned.id),
 		entryPath: entry,

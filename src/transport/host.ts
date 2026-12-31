@@ -307,12 +307,13 @@ export class HttpHost {
 					port: remote.transport.port ?? cfg.port,
 					close: () => remote.close(),
 				};
-			} else if (cfg.mode === "dev") {
+			} else {
+				const dev = this.devRemote!;
 				const transport = new HttpTransport(this.service, {
-					identity: new StaticIdentity(cfg.login, "localhost"),
-					owner: cfg.login,
+					identity: new StaticIdentity(dev.login, "localhost"),
+					owner: dev.login,
 					hosts: ["127.0.0.1"],
-					port: cfg.port,
+					port: dev.port,
 					plugins: this.plugins,
 				});
 				await transport.listen();
@@ -320,7 +321,7 @@ export class HttpHost {
 					await transport.close();
 					return;
 				}
-				daemonLog(`app (dev, ${cfg.login}) at ${transport.url}`);
+				daemonLog(`app (dev, ${dev.login}) at ${transport.url}`);
 				hosts = ["127.0.0.1"];
 				activeStreams = () => transport.hub.activeStreamCount;
 				started = {
@@ -328,24 +329,6 @@ export class HttpHost {
 					hosts,
 					port: transport.port,
 					close: () => transport.close(),
-				};
-			} else {
-				const { startRemote } = await import("./start.ts");
-				const remote = await startRemote(this.service, cfg, {
-					onAddressesChanged: () => void this.restartActive(),
-					plugins: this.plugins,
-				});
-				if (this.stopped) {
-					await remote.close();
-					return;
-				}
-				hosts = remote.hosts;
-				activeStreams = () => remote.transport.hub.activeStreamCount;
-				started = {
-					url: remote.transport.url,
-					hosts,
-					port: remote.transport.port,
-					close: () => remote.close(),
 				};
 			}
 			if (this.failures > 0) {

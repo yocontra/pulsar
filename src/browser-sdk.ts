@@ -5,6 +5,8 @@
  * can import it directly in browser bundles.
  */
 
+import { jsonOr, replyError } from "./sdk-reply.ts";
+
 export interface PulsarBrowserClientOptions {
 	baseUrl?: string;
 	token?: string | null;
@@ -130,30 +132,10 @@ export class PulsarBrowserClient {
 	async json<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
 		const res = await this.request(path, init);
 		const text = await res.text();
-		let parsed: unknown = null;
-		if (text) {
-			try {
-				parsed = JSON.parse(text);
-			} catch {
-				parsed = text;
-			}
-		}
+		const parsed = text ? jsonOr(text) : null;
 		if (!res.ok) {
-			const errObj =
-				parsed &&
-				typeof parsed === "object" &&
-				"error" in parsed &&
-				parsed.error &&
-				typeof parsed.error === "object"
-					? (parsed.error as { code?: unknown; message?: unknown })
-					: null;
-			throw new PulsarBrowserError(
-				res.status,
-				typeof errObj?.code === "string" ? errObj.code : `http_${res.status}`,
-				typeof errObj?.message === "string"
-					? errObj.message
-					: `HTTP ${res.status} calling ${path}`,
-			);
+			const { code, message } = replyError(parsed, res.status, path);
+			throw new PulsarBrowserError(res.status, code, message);
 		}
 		return parsed as T;
 	}
@@ -312,11 +294,7 @@ export class PulsarBrowserClient {
 				name = "message";
 				dataLines = [];
 				if (empty) return;
-				let parsed: unknown = raw;
-				try {
-					parsed = JSON.parse(raw);
-				} catch {}
-				onEvent(event, parsed);
+				onEvent(event, jsonOr(raw));
 			};
 			while (!ac.signal.aborted) {
 				const { done, value } = await reader.read();

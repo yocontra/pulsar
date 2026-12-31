@@ -67,111 +67,94 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 	return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
+function error(check: string, message: string): ConformanceIssue {
+	return { check, severity: "error", message };
+}
+
 /** Validate plugin metadata and id rules. */
 export function validatePluginMetadata(
 	plugin: PulsarPlugin,
 ): ConformanceIssue[] {
 	const issues: ConformanceIssue[] = [];
 	if (!plugin || typeof plugin !== "object") {
-		issues.push({
-			check: "metadata",
-			severity: "error",
-			message: "plugin must be a non-null object",
-		});
+		issues.push(error("metadata", "plugin must be a non-null object"));
 		return issues;
 	}
 	if (!parsePluginId(plugin.id)) {
-		issues.push({
-			check: "id",
-			severity: "error",
-			message: `invalid or reserved plugin id "${String(plugin.id)}"`,
-		});
+		issues.push(
+			error("id", `invalid or reserved plugin id "${String(plugin.id)}"`),
+		);
 	}
 	if (plugin.name !== undefined && typeof plugin.name !== "string") {
-		issues.push({
-			check: "metadata",
-			severity: "error",
-			message: "plugin.name must be a string when provided",
-		});
+		issues.push(
+			error("metadata", "plugin.name must be a string when provided"),
+		);
 	}
 	if (plugin.version !== undefined && typeof plugin.version !== "string") {
-		issues.push({
-			check: "metadata",
-			severity: "error",
-			message: "plugin.version must be a string when provided",
-		});
+		issues.push(
+			error("metadata", "plugin.version must be a string when provided"),
+		);
 	}
 	if (
 		plugin.description !== undefined &&
 		typeof plugin.description !== "string"
 	) {
-		issues.push({
-			check: "metadata",
-			severity: "error",
-			message: "plugin.description must be a string when provided",
-		});
+		issues.push(
+			error("metadata", "plugin.description must be a string when provided"),
+		);
 	}
 	if (plugin.requires !== undefined) {
 		if (!Array.isArray(plugin.requires)) {
-			issues.push({
-				check: "metadata",
-				severity: "error",
-				message: "plugin.requires must be an array of plugin ids",
-			});
+			issues.push(
+				error("metadata", "plugin.requires must be an array of plugin ids"),
+			);
 		} else {
 			for (const dep of plugin.requires) {
 				if (typeof dep !== "string" || !parsePluginId(dep)) {
-					issues.push({
-						check: "metadata",
-						severity: "error",
-						message: `invalid dependency id "${String(dep)}" in plugin.requires`,
-					});
+					issues.push(
+						error(
+							"metadata",
+							`invalid dependency id "${String(dep)}" in plugin.requires`,
+						),
+					);
 				}
 			}
 		}
 	}
 	if (plugin.commands !== undefined) {
 		if (!Array.isArray(plugin.commands)) {
-			issues.push({
-				check: "commands",
-				severity: "error",
-				message: "plugin.commands must be an array",
-			});
+			issues.push(error("commands", "plugin.commands must be an array"));
 		} else {
 			for (const cmd of plugin.commands) {
 				if (!cmd || typeof cmd !== "object") {
-					issues.push({
-						check: "commands",
-						severity: "error",
-						message: "command entry must be an object",
-					});
+					issues.push(error("commands", "command entry must be an object"));
 					continue;
 				}
 				for (const field of ["name", "synopsis", "summary", "usage"] as const) {
 					if (typeof cmd[field] !== "string" || !cmd[field].trim()) {
-						issues.push({
-							check: "commands",
-							severity: "error",
-							message: `command "${String(cmd.name)}" is missing string field "${field}"`,
-						});
+						issues.push(
+							error(
+								"commands",
+								`command "${String(cmd.name)}" is missing string field "${field}"`,
+							),
+						);
 					}
 				}
 				if (typeof cmd.run !== "function") {
-					issues.push({
-						check: "commands",
-						severity: "error",
-						message: `command "${String(cmd.name)}" must define a run() function`,
-					});
+					issues.push(
+						error(
+							"commands",
+							`command "${String(cmd.name)}" must define a run() function`,
+						),
+					);
 				}
 			}
 		}
 	}
 	if (plugin.daemon !== undefined && typeof plugin.daemon !== "function") {
-		issues.push({
-			check: "daemon",
-			severity: "error",
-			message: "plugin.daemon must be a function when provided",
-		});
+		issues.push(
+			error("daemon", "plugin.daemon must be a function when provided"),
+		);
 	}
 	return issues;
 }
@@ -182,84 +165,84 @@ export function validateMcpToolContribution(
 ): ConformanceIssue[] {
 	const issues: ConformanceIssue[] = [];
 	if (!isPlainObject(value)) {
-		issues.push({
-			check: "mcp_tool",
-			severity: "error",
-			message: "MCP_TOOL contribution must be an object",
-		});
+		issues.push(error("mcp_tool", "MCP_TOOL contribution must be an object"));
 		return issues;
 	}
 	const tool = value as Partial<McpToolContribution>;
 	if (typeof tool.name !== "string" || !tool.name.trim()) {
-		issues.push({
-			check: "mcp_tool",
-			severity: "error",
-			message: "MCP_TOOL.name must be a non-empty string",
-		});
+		issues.push(error("mcp_tool", "MCP_TOOL.name must be a non-empty string"));
 	}
 	if (typeof tool.title !== "string" || !tool.title.trim()) {
-		issues.push({
-			check: "mcp_tool",
-			severity: "error",
-			message: `MCP_TOOL "${String(tool.name)}" must have a non-empty title`,
-		});
+		issues.push(
+			error(
+				"mcp_tool",
+				`MCP_TOOL "${String(tool.name)}" must have a non-empty title`,
+			),
+		);
 	}
 	if (typeof tool.description !== "string" || !tool.description.trim()) {
-		issues.push({
-			check: "mcp_tool",
-			severity: "error",
-			message: `MCP_TOOL "${String(tool.name)}" must have a non-empty description`,
-		});
+		issues.push(
+			error(
+				"mcp_tool",
+				`MCP_TOOL "${String(tool.name)}" must have a non-empty description`,
+			),
+		);
 	}
 	if (!isPlainObject(tool.inputSchema)) {
-		issues.push({
-			check: "mcp_tool",
-			severity: "error",
-			message: `MCP_TOOL "${String(tool.name)}" inputSchema must be a plain object`,
-		});
+		issues.push(
+			error(
+				"mcp_tool",
+				`MCP_TOOL "${String(tool.name)}" inputSchema must be a plain object`,
+			),
+		);
 	} else {
 		if (tool.inputSchema.type !== "object") {
-			issues.push({
-				check: "mcp_tool",
-				severity: "error",
-				message: `MCP_TOOL "${String(tool.name)}" inputSchema.type must be "object"`,
-			});
+			issues.push(
+				error(
+					"mcp_tool",
+					`MCP_TOOL "${String(tool.name)}" inputSchema.type must be "object"`,
+				),
+			);
 		}
 		if (
 			tool.inputSchema.properties !== undefined &&
 			!isPlainObject(tool.inputSchema.properties)
 		) {
-			issues.push({
-				check: "mcp_tool",
-				severity: "error",
-				message: `MCP_TOOL "${String(tool.name)}" inputSchema.properties must be a plain object`,
-			});
+			issues.push(
+				error(
+					"mcp_tool",
+					`MCP_TOOL "${String(tool.name)}" inputSchema.properties must be a plain object`,
+				),
+			);
 		}
 		if (
 			tool.inputSchema.required !== undefined &&
 			(!Array.isArray(tool.inputSchema.required) ||
 				tool.inputSchema.required.some((r) => typeof r !== "string"))
 		) {
-			issues.push({
-				check: "mcp_tool",
-				severity: "error",
-				message: `MCP_TOOL "${String(tool.name)}" inputSchema.required must be a string array`,
-			});
+			issues.push(
+				error(
+					"mcp_tool",
+					`MCP_TOOL "${String(tool.name)}" inputSchema.required must be a string array`,
+				),
+			);
 		}
 	}
 	if (tool.access !== undefined && !VALID_MCP_ACCESS.has(tool.access)) {
-		issues.push({
-			check: "mcp_tool",
-			severity: "error",
-			message: `MCP_TOOL "${String(tool.name)}" access must be "agent", "operator", or "any"`,
-		});
+		issues.push(
+			error(
+				"mcp_tool",
+				`MCP_TOOL "${String(tool.name)}" access must be "agent", "operator", or "any"`,
+			),
+		);
 	}
 	if (typeof tool.handler !== "function") {
-		issues.push({
-			check: "mcp_tool",
-			severity: "error",
-			message: `MCP_TOOL "${String(tool.name)}" must provide a handler function`,
-		});
+		issues.push(
+			error(
+				"mcp_tool",
+				`MCP_TOOL "${String(tool.name)}" must provide a handler function`,
+			),
+		);
 	}
 	return issues;
 }
@@ -270,30 +253,27 @@ export function validateHttpRouteContribution(
 ): ConformanceIssue[] {
 	const issues: ConformanceIssue[] = [];
 	if (!isPlainObject(value)) {
-		issues.push({
-			check: "http_route",
-			severity: "error",
-			message: "HTTP_ROUTE contribution must be an object",
-		});
+		issues.push(
+			error("http_route", "HTTP_ROUTE contribution must be an object"),
+		);
 		return issues;
 	}
 	const route = value as Partial<HttpRouteContribution>;
 	if (typeof route.fetch !== "function") {
-		issues.push({
-			check: "http_route",
-			severity: "error",
-			message: "HTTP_ROUTE must provide a fetch(req, ctx) function",
-		});
+		issues.push(
+			error("http_route", "HTTP_ROUTE must provide a fetch(req, ctx) function"),
+		);
 	}
 	if (
 		route.prefix !== undefined &&
 		(typeof route.prefix !== "string" || !route.prefix.startsWith("/"))
 	) {
-		issues.push({
-			check: "http_route",
-			severity: "error",
-			message: `HTTP_ROUTE prefix "${String(route.prefix)}" must start with "/"`,
-		});
+		issues.push(
+			error(
+				"http_route",
+				`HTTP_ROUTE prefix "${String(route.prefix)}" must start with "/"`,
+			),
+		);
 	}
 	if (
 		route.maxBodyBytes !== undefined &&
@@ -301,11 +281,12 @@ export function validateHttpRouteContribution(
 			!Number.isFinite(route.maxBodyBytes) ||
 			route.maxBodyBytes <= 0)
 	) {
-		issues.push({
-			check: "http_route",
-			severity: "error",
-			message: "HTTP_ROUTE maxBodyBytes must be a positive finite number",
-		});
+		issues.push(
+			error(
+				"http_route",
+				"HTTP_ROUTE maxBodyBytes must be a positive finite number",
+			),
+		);
 	}
 	return issues;
 }
@@ -315,19 +296,11 @@ export function validatePoolContribution(value: unknown): ConformanceIssue[] {
 	const issues: ConformanceIssue[] = [];
 	if (value === null) return issues;
 	if (!isPlainObject(value)) {
-		issues.push({
-			check: "pool",
-			severity: "error",
-			message: "POOL contribution must be an object or null",
-		});
+		issues.push(error("pool", "POOL contribution must be an object or null"));
 		return issues;
 	}
 	if (typeof value.machineId !== "string") {
-		issues.push({
-			check: "pool",
-			severity: "error",
-			message: "POOL.machineId must be a string",
-		});
+		issues.push(error("pool", "POOL.machineId must be a string"));
 	}
 	for (const fn of [
 		"agents",
@@ -340,44 +313,24 @@ export function validatePoolContribution(value: unknown): ConformanceIssue[] {
 		"sender",
 	]) {
 		if (typeof value[fn] !== "function") {
-			issues.push({
-				check: "pool",
-				severity: "error",
-				message: `POOL must implement ${fn}()`,
-			});
+			issues.push(error("pool", `POOL must implement ${fn}()`));
 		}
 	}
 	if (!isPlainObject(value.transcripts)) {
-		issues.push({
-			check: "pool",
-			severity: "error",
-			message: "POOL.transcripts must be an object",
-		});
+		issues.push(error("pool", "POOL.transcripts must be an object"));
 	} else {
 		for (const fn of ["page", "image", "subscribe"]) {
 			if (typeof value.transcripts[fn] !== "function") {
-				issues.push({
-					check: "pool",
-					severity: "error",
-					message: `POOL.transcripts must implement ${fn}()`,
-				});
+				issues.push(error("pool", `POOL.transcripts must implement ${fn}()`));
 			}
 		}
 	}
 	if (!isPlainObject(value.approvals)) {
-		issues.push({
-			check: "pool",
-			severity: "error",
-			message: "POOL.approvals must be an object",
-		});
+		issues.push(error("pool", "POOL.approvals must be an object"));
 	} else {
 		for (const fn of ["approval", "pendingFor", "options", "decide"]) {
 			if (typeof value.approvals[fn] !== "function") {
-				issues.push({
-					check: "pool",
-					severity: "error",
-					message: `POOL.approvals must implement ${fn}()`,
-				});
+				issues.push(error("pool", `POOL.approvals must implement ${fn}()`));
 			}
 		}
 	}
@@ -392,90 +345,91 @@ export async function validateBeforeSendHook(
 ): Promise<ConformanceIssue[]> {
 	const issues: ConformanceIssue[] = [];
 	if (typeof value !== "function") {
-		issues.push({
-			check: "message_hook",
-			severity: "error",
-			message: "MESSAGE_HOOK contribution must be a function",
-		});
+		issues.push(
+			error("message_hook", "MESSAGE_HOOK contribution must be a function"),
+		);
 		return issues;
 	}
 	if (!invoke) return issues;
 	try {
 		const decision = await (value as BeforeSendHook)(sample);
 		if (!isPlainObject(decision) || typeof decision.action !== "string") {
-			issues.push({
-				check: "message_hook",
-				severity: "error",
-				message:
+			issues.push(
+				error(
+					"message_hook",
 					'MESSAGE_HOOK must return an object with action: "allow" | "modify" | "reject"',
-			});
+				),
+			);
 			return issues;
 		}
 		if (decision.action === "allow") return issues;
 		if (decision.action === "modify") {
 			if (decision.body !== undefined && typeof decision.body !== "string") {
-				issues.push({
-					check: "message_hook",
-					severity: "error",
-					message: 'MESSAGE_HOOK "modify" body must be a string',
-				});
+				issues.push(
+					error("message_hook", 'MESSAGE_HOOK "modify" body must be a string'),
+				);
 			}
 			if (
 				decision.priority !== undefined &&
 				!VALID_PRIORITIES.has(String(decision.priority))
 			) {
-				issues.push({
-					check: "message_hook",
-					severity: "error",
-					message: `MESSAGE_HOOK "modify" invalid priority "${String(decision.priority)}"`,
-				});
+				issues.push(
+					error(
+						"message_hook",
+						`MESSAGE_HOOK "modify" invalid priority "${String(decision.priority)}"`,
+					),
+				);
 			}
 			if (decision.labels !== undefined) {
 				if (
 					!isPlainObject(decision.labels) ||
 					Object.values(decision.labels).some((v) => typeof v !== "string")
 				) {
-					issues.push({
-						check: "message_hook",
-						severity: "error",
-						message:
+					issues.push(
+						error(
+							"message_hook",
 							'MESSAGE_HOOK "modify" labels must be a plain object mapping strings to strings',
-					});
+						),
+					);
 				}
 			}
 			return issues;
 		}
 		if (decision.action === "reject") {
 			if (typeof decision.reason !== "string") {
-				issues.push({
-					check: "message_hook",
-					severity: "error",
-					message: 'MESSAGE_HOOK "reject" must include a string reason',
-				});
+				issues.push(
+					error(
+						"message_hook",
+						'MESSAGE_HOOK "reject" must include a string reason',
+					),
+				);
 			}
 			if (
 				decision.respond !== undefined &&
 				typeof decision.respond !== "string"
 			) {
-				issues.push({
-					check: "message_hook",
-					severity: "error",
-					message: 'MESSAGE_HOOK "reject" respond must be a string when set',
-				});
+				issues.push(
+					error(
+						"message_hook",
+						'MESSAGE_HOOK "reject" respond must be a string when set',
+					),
+				);
 			}
 			return issues;
 		}
-		issues.push({
-			check: "message_hook",
-			severity: "error",
-			message: `MESSAGE_HOOK returned unknown action "${String((decision as { action: unknown }).action)}"`,
-		});
+		issues.push(
+			error(
+				"message_hook",
+				`MESSAGE_HOOK returned unknown action "${String((decision as { action: unknown }).action)}"`,
+			),
+		);
 	} catch (err) {
-		issues.push({
-			check: "message_hook",
-			severity: "error",
-			message: `MESSAGE_HOOK threw on sample message: ${err instanceof Error ? err.message : String(err)}`,
-		});
+		issues.push(
+			error(
+				"message_hook",
+				`MESSAGE_HOOK threw on sample message: ${err instanceof Error ? err.message : String(err)}`,
+			),
+		);
 	}
 	return issues;
 }
@@ -483,34 +437,28 @@ export async function validateBeforeSendHook(
 function validateRpcContribution(value: unknown): ConformanceIssue[] {
 	const issues: ConformanceIssue[] = [];
 	if (!isPlainObject(value)) {
-		issues.push({
-			check: "rpc",
-			severity: "error",
-			message: "RPC contribution must be an object",
-		});
+		issues.push(error("rpc", "RPC contribution must be an object"));
 		return issues;
 	}
 	const rpc = value as Partial<RpcContribution>;
 	if (typeof rpc.method !== "string" || !rpc.method.trim()) {
-		issues.push({
-			check: "rpc",
-			severity: "error",
-			message: "RPC.method must be a non-empty string",
-		});
+		issues.push(error("rpc", "RPC.method must be a non-empty string"));
 	}
 	if (rpc.access !== undefined && !VALID_RPC_ACCESS.has(rpc.access)) {
-		issues.push({
-			check: "rpc",
-			severity: "error",
-			message: `RPC "${String(rpc.method)}" has invalid access "${String(rpc.access)}"`,
-		});
+		issues.push(
+			error(
+				"rpc",
+				`RPC "${String(rpc.method)}" has invalid access "${String(rpc.access)}"`,
+			),
+		);
 	}
 	if (typeof rpc.handler !== "function") {
-		issues.push({
-			check: "rpc",
-			severity: "error",
-			message: `RPC "${String(rpc.method)}" must provide a handler function`,
-		});
+		issues.push(
+			error(
+				"rpc",
+				`RPC "${String(rpc.method)}" must provide a handler function`,
+			),
+		);
 	}
 	return issues;
 }
@@ -657,49 +605,41 @@ export async function runPluginConformance(
 		daemonStarted = true;
 		checksPassed++;
 	} catch (err) {
-		issues.push({
-			check: "daemon",
-			severity: "error",
-			message: `plugin.daemon() threw: ${err instanceof Error ? err.message : String(err)}`,
-		});
+		issues.push(
+			error(
+				"daemon",
+				`plugin.daemon() threw: ${err instanceof Error ? err.message : String(err)}`,
+			),
+		);
 	}
 
 	if (daemonStarted) {
 		if (daemonCleanup !== undefined && typeof daemonCleanup !== "function") {
-			issues.push({
-				check: "cleanup",
-				severity: "error",
-				message: "plugin.daemon() must return void or a cleanup function",
-			});
+			issues.push(
+				error(
+					"cleanup",
+					"plugin.daemon() must return void or a cleanup function",
+				),
+			);
 		}
 
 		// Validate all collected contributions.
 		for (const c of contributions) {
-			if (c.pointId === MCP_TOOL.id) {
-				const sub = validateMcpToolContribution(c.value);
-				issues.push(...sub);
-				if (!sub.some((i) => i.severity === "error")) checksPassed++;
-			} else if (c.pointId === HTTP_ROUTE.id) {
-				const sub = validateHttpRouteContribution(c.value);
-				issues.push(...sub);
-				if (!sub.some((i) => i.severity === "error")) checksPassed++;
-			} else if (c.pointId === POOL.id) {
-				const sub = validatePoolContribution(c.value);
-				issues.push(...sub);
-				if (!sub.some((i) => i.severity === "error")) checksPassed++;
-			} else if (c.pointId === MESSAGE_HOOK.id) {
-				const sub = await validateBeforeSendHook(
+			let sub: ConformanceIssue[];
+			if (c.pointId === MCP_TOOL.id) sub = validateMcpToolContribution(c.value);
+			else if (c.pointId === HTTP_ROUTE.id)
+				sub = validateHttpRouteContribution(c.value);
+			else if (c.pointId === POOL.id) sub = validatePoolContribution(c.value);
+			else if (c.pointId === MESSAGE_HOOK.id)
+				sub = await validateBeforeSendHook(
 					c.value,
 					opts.sampleBeforeSend,
 					opts.invokeHooks !== false,
 				);
-				issues.push(...sub);
-				if (!sub.some((i) => i.severity === "error")) checksPassed++;
-			} else if (c.pointId === RPC.id) {
-				const sub = validateRpcContribution(c.value);
-				issues.push(...sub);
-				if (!sub.some((i) => i.severity === "error")) checksPassed++;
-			}
+			else if (c.pointId === RPC.id) sub = validateRpcContribution(c.value);
+			else continue;
+			issues.push(...sub);
+			if (!sub.some((i) => i.severity === "error")) checksPassed++;
 		}
 
 		// Verify cleanup symmetry.
@@ -709,11 +649,12 @@ export async function runPluginConformance(
 				await daemonCleanup();
 			} catch (err) {
 				cleanupOk = false;
-				issues.push({
-					check: "cleanup",
-					severity: "error",
-					message: `plugin cleanup threw: ${err instanceof Error ? err.message : String(err)}`,
-				});
+				issues.push(
+					error(
+						"cleanup",
+						`plugin cleanup threw: ${err instanceof Error ? err.message : String(err)}`,
+					),
+				);
 			}
 		}
 		for (const d of trackedDisposers.splice(0).reverse()) {
@@ -721,20 +662,22 @@ export async function runPluginConformance(
 				d();
 			} catch (err) {
 				cleanupOk = false;
-				issues.push({
-					check: "cleanup",
-					severity: "error",
-					message: `tracked disposer threw: ${err instanceof Error ? err.message : String(err)}`,
-				});
+				issues.push(
+					error(
+						"cleanup",
+						`tracked disposer threw: ${err instanceof Error ? err.message : String(err)}`,
+					),
+				);
 			}
 		}
 		if (activeHandles.size > 0) {
 			cleanupOk = false;
-			issues.push({
-				check: "cleanup",
-				severity: "error",
-				message: `unreleased plugin handles after cleanup: ${[...activeHandles].join(", ")}`,
-			});
+			issues.push(
+				error(
+					"cleanup",
+					`unreleased plugin handles after cleanup: ${[...activeHandles].join(", ")}`,
+				),
+			);
 		}
 		if (cleanupOk) checksPassed++;
 	}

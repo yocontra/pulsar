@@ -6,6 +6,34 @@ import {
 } from "../../../cli/shared.ts";
 import type { PluginCommand } from "../../../plugin-sdk.ts";
 
+/** Saves the plugin state, then tells a daemon that runs. */
+async function setMeshPlugin(
+	active: boolean,
+	method: "plugins.reload" | "plugins.disable",
+): Promise<void> {
+	const { readPluginsFileAsync, writePluginsFileAsync } = await import(
+		"../../config.ts"
+	);
+	const file = await readPluginsFileAsync();
+	const prev = file.plugins.mesh ?? {};
+	file.plugins.mesh = {
+		...prev,
+		source: "builtin",
+		enabled: active,
+		config: { ...(prev.config ?? {}), active },
+	};
+	await writePluginsFileAsync(file);
+	const client = await runningClient();
+	try {
+		if (client) {
+			await sayHello(client);
+			await client.call(method, { id: "mesh" }).catch(() => {});
+		}
+	} finally {
+		client?.close();
+	}
+}
+
 export const meshCommands: readonly PluginCommand[] = [
 	{
 		name: "mesh",
@@ -37,58 +65,13 @@ Run pulsar mesh --help for the options.`,
 				}
 				case "on": {
 					const code = await mesh.meshOnCommand(args);
-					if (code === 0) {
-						const { readPluginsFileAsync, writePluginsFileAsync } =
-							await import("../../config.ts");
-						const file = await readPluginsFileAsync();
-						const prev = file.plugins.mesh ?? {};
-						file.plugins.mesh = {
-							...prev,
-							source: "builtin",
-							enabled: true,
-							config: { ...(prev.config ?? {}), active: true },
-						};
-						await writePluginsFileAsync(file);
-						const client = await runningClient();
-						try {
-							if (client) {
-								await sayHello(client);
-								await client
-									.call("plugins.reload", { id: "mesh" })
-									.catch(() => {});
-							}
-						} finally {
-							client?.close();
-						}
-					}
+					if (code === 0) await setMeshPlugin(true, "plugins.reload");
 					return code;
 				}
 				case "off": {
 					const code = await mesh.meshOffCommand(args);
-					if (code === 0 && !args.includes("--dry-run")) {
-						const { readPluginsFileAsync, writePluginsFileAsync } =
-							await import("../../config.ts");
-						const file = await readPluginsFileAsync();
-						const prev = file.plugins.mesh ?? {};
-						file.plugins.mesh = {
-							...prev,
-							source: "builtin",
-							enabled: false,
-							config: { ...(prev.config ?? {}), active: false },
-						};
-						await writePluginsFileAsync(file);
-						const client = await runningClient();
-						try {
-							if (client) {
-								await sayHello(client);
-								await client
-									.call("plugins.disable", { id: "mesh" })
-									.catch(() => {});
-							}
-						} finally {
-							client?.close();
-						}
-					}
+					if (code === 0 && !args.includes("--dry-run"))
+						await setMeshPlugin(false, "plugins.disable");
 					return code;
 				}
 				case "list":

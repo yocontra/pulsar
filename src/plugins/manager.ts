@@ -27,7 +27,13 @@ import {
 	readPluginsFileForEdit,
 	writePluginsFileAsync,
 } from "./config.ts";
-import { loadPluginModule, resolvePluginEntry } from "./loader.ts";
+import {
+	importFresh,
+	loadPluginModule,
+	resolvePluginEntry,
+	validateLoadedPlugin,
+} from "./loader.ts";
+import { ensurePulsarPluginResolver } from "./module-hook.ts";
 
 export interface CachedCommandMeta {
 	pluginId: string;
@@ -280,25 +286,8 @@ export async function installPlugin(spec: string): Promise<{
 	const entryPath = await resolvePluginEntry(source);
 	if (!entryPath) throw new Error(`could not locate entrypoint for "${spec}"`);
 
-	const { plugin } = await loadPluginModule(
-		{
-			id: "temp" as never,
-			source,
-			enabled: true,
-			config: {},
-		},
-		{ bustCache: true },
-	).catch(async () => {
-		// Re-load without expectedId mismatch check to discover exported id.
-		const { pathToFileURL } = await import("node:url");
-		const { ensurePulsarPluginResolver } = await import("./module-hook.ts");
-		const { validateLoadedPlugin } = await import("./loader.ts");
-		ensurePulsarPluginResolver();
-		const mod = await import(
-			`${pathToFileURL(entryPath).href}?t=${Date.now()}`
-		);
-		return { plugin: validateLoadedPlugin(mod), entryPath };
-	});
+	ensurePulsarPluginResolver();
+	const plugin = validateLoadedPlugin(await importFresh(entryPath));
 
 	const id = parsePluginId(plugin.id);
 	if (!id) throw new Error(`plugin exports invalid id "${plugin.id}"`);

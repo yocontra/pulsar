@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { neutralizeHumanTag, operatorName } from "../../../human-tag.ts";
 import type { PluginStorageApi } from "../../../plugin-sdk.ts";
-import { ArtifactError } from "./widgets.ts";
+import { ArtifactError, trimmed } from "./widgets.ts";
 
 export const DOCS_STORAGE_KEY = "docs.json";
 
@@ -112,6 +112,12 @@ export class DocStore {
 		});
 	}
 
+	private must(id: string): DocRecord {
+		const d = this.docs.get(id);
+		if (!d) throw new ArtifactError(`doc "${id}" not found`, "not_found", 404);
+		return d;
+	}
+
 	private summarize(d: DocRecord): DocSummary {
 		return {
 			id: d.id,
@@ -135,18 +141,9 @@ export class DocStore {
 		if (typeof input.markdown !== "string") {
 			throw new ArtifactError("markdown must be a string");
 		}
-		const title =
-			typeof input.title === "string" && input.title.trim()
-				? input.title.trim().slice(0, 140)
-				: "Untitled Doc";
-		const sessionId =
-			typeof input.sessionId === "string" && input.sessionId.trim()
-				? input.sessionId.trim()
-				: null;
-		const room =
-			typeof input.room === "string" && input.room.trim()
-				? input.room.trim()
-				: null;
+		const title = trimmed(input.title, 140) ?? "Untitled Doc";
+		const sessionId = trimmed(input.sessionId);
+		const room = trimmed(input.room);
 		const now = Date.now();
 		const id = `d_${randomBytes(6).toString("hex")}`;
 		const doc: DocRecord = {
@@ -193,14 +190,11 @@ export class DocStore {
 		},
 	): Promise<DocRecord> {
 		await this.ensureLoaded();
-		const current = this.docs.get(docId);
-		if (!current) {
-			throw new ArtifactError(`doc "${docId}" not found`, "not_found", 404);
-		}
-		const doc = { ...current };
+		const doc = { ...this.must(docId) };
 		let changed = false;
-		if (typeof input.title === "string" && input.title.trim()) {
-			doc.title = input.title.trim().slice(0, 140);
+		const title = trimmed(input.title, 140);
+		if (title) {
+			doc.title = title;
 			changed = true;
 		}
 		if (typeof input.markdown === "string") {
@@ -245,24 +239,19 @@ export class DocStore {
 		},
 	): Promise<{ doc: DocRecord; comment: DocComment; formatted: string }> {
 		await this.ensureLoaded();
-		const doc = this.docs.get(docId);
-		if (!doc) {
-			throw new ArtifactError(`doc "${docId}" not found`, "not_found", 404);
-		}
-		if (typeof input.quote !== "string" || !input.quote.trim()) {
-			throw new ArtifactError("quote must be a non-empty string");
-		}
-		if (typeof input.comment !== "string" || !input.comment.trim()) {
-			throw new ArtifactError("comment must be a non-empty string");
-		}
-		const author =
-			typeof input.author === "string" && input.author.trim()
-				? neutralizeHumanTag(operatorName(input.author.trim(), "reviewer"))
-				: "reviewer";
+		const doc = this.must(docId);
+		const quote = trimmed(input.quote);
+		if (!quote) throw new ArtifactError("quote must be a non-empty string");
+		const text = trimmed(input.comment);
+		if (!text) throw new ArtifactError("comment must be a non-empty string");
+		const name = trimmed(input.author);
+		const author = name
+			? neutralizeHumanTag(operatorName(name, "reviewer"))
+			: "reviewer";
 		const shouldSend = input.sendToAgent !== false;
 
-		const safeQuote = neutralizeHumanTag(input.quote.trim());
-		const safeComment = neutralizeHumanTag(input.comment.trim());
+		const safeQuote = neutralizeHumanTag(quote);
+		const safeComment = neutralizeHumanTag(text);
 		const formatted = formatAnchoredDocComment(doc, {
 			quote: safeQuote,
 			comment: safeComment,

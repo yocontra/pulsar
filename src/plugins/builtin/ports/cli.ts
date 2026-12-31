@@ -38,6 +38,9 @@ function parseOpenArgs(args: string[]): {
 	};
 }
 
+const forwardLine = (fwd: PortForward) =>
+	`${fwd.id}  ${fwd.host}:${fwd.port}  ${fwd.visibility}  ${fwd.label}  ${fwd.proxyPath}`;
+
 export const portsCommands: readonly PluginCommand[] = [
 	{
 		name: "port",
@@ -63,10 +66,7 @@ export const portsCommands: readonly PluginCommand[] = [
 					"ports.open",
 					parsed,
 				);
-				const fwd = res.forward;
-				console.log(
-					`${fwd.id}  ${fwd.host}:${fwd.port}  ${fwd.visibility}  ${fwd.label}  ${fwd.proxyPath}`,
-				);
+				console.log(forwardLine(res.forward));
 				return 0;
 			}
 			if (verb === "ls" || verb === "list") {
@@ -75,11 +75,7 @@ export const portsCommands: readonly PluginCommand[] = [
 					console.log("no active port forwards");
 					return 0;
 				}
-				for (const fwd of res.forwards) {
-					console.log(
-						`${fwd.id}  ${fwd.host}:${fwd.port}  ${fwd.visibility}  ${fwd.label}  ${fwd.proxyPath}`,
-					);
-				}
+				for (const fwd of res.forwards) console.log(forwardLine(fwd));
 				return 0;
 			}
 			if (verb === "close") {

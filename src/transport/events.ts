@@ -70,6 +70,22 @@ const NO_REFRESH = new Set<TopicKind>([
 	"git",
 ]);
 
+/** Bus events that go to the `notify` topic. */
+const NOTIFY_EVENTS = [
+	"notify",
+	"limit",
+	"usage",
+	"git",
+	"room",
+	"lane",
+	"schedule",
+	"hitl",
+	"guardrails",
+	"presence",
+	"sessionChat",
+	"elevation",
+] as const;
+
 interface TopicEvent {
 	seq: number;
 	at: number;
@@ -203,24 +219,13 @@ export class EventHub {
 		const gc = setInterval(() => this.gc(), Math.min(this.retainMs, 30_000));
 		for (const t of [tick, keepalive, gc]) t.unref();
 		this.timers = [tick, keepalive, gc];
-		const notifyEvents = new Set([
-			"usage",
-			"git",
-			"notify",
-			"limit",
+		const notifyEvents = new Set<string>([
+			...NOTIFY_EVENTS,
 			"security",
 			"launch",
 			"sessionNotice",
 			"sessionRekey",
 			"agent:turn",
-			"room",
-			"lane",
-			"schedule",
-			"hitl",
-			"guardrails",
-			"presence",
-			"sessionChat",
-			"elevation",
 		]);
 		this.offBus = this.service.events.onAny((event) => {
 			if (!notifyEvents.has(event)) this.dirty = true;
@@ -257,22 +262,7 @@ export class EventHub {
 						false,
 					);
 			}),
-			...(
-				[
-					"notify",
-					"limit",
-					"usage",
-					"git",
-					"room",
-					"lane",
-					"schedule",
-					"hitl",
-					"guardrails",
-					"presence",
-					"sessionChat",
-					"elevation",
-				] as const
-			).map((ev) =>
+			...NOTIFY_EVENTS.map((ev) =>
 				this.service.events.on(ev, (d) =>
 					this.publish(topicKey("notify"), ev, d),
 				),
@@ -893,15 +883,8 @@ export class EventHub {
 					: (topic.remote ?? []);
 				return items("subagents", { agentId: a }, list);
 			}
-			case "transcript":
-				return whole("transcript", { agent: a, events: [] });
-			case "changes":
-			case "approvals":
-			case "security":
-			case "notify":
-			case "launches":
-			case "git":
-				return whole(topic.kind, {});
+			default:
+				throw new Error(`topic "${topic.kind}" has no state`);
 		}
 	}
 

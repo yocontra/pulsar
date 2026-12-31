@@ -395,17 +395,13 @@ async function readUntracked(
 	const { abs, st } = entry;
 	const res = (
 		mode: string,
-		opts: {
-			symlink?: boolean;
-			binary?: boolean;
-			tooLarge?: boolean;
-			text?: string | null;
-		} = {},
+		opts: Partial<Omit<Untracked, "mode">> = {},
 	): Untracked => ({
-		symlink: opts.symlink ?? false,
-		binary: opts.binary ?? false,
-		tooLarge: opts.tooLarge ?? false,
-		text: opts.text ?? null,
+		symlink: false,
+		binary: false,
+		tooLarge: false,
+		text: null,
+		...opts,
 		mode,
 	});
 	try {

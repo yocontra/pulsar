@@ -122,7 +122,6 @@ export class PluginHttpRegistry {
 	private rootUiPref: string | null | undefined = undefined;
 	private kernel: PluginKernel | null = null;
 	private events: EventBus | null = null;
-	private legacyFed: FedHandler | null = null;
 	private onChanged: () => void = () => {};
 	private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
 	private unsubRoutes: (() => void) | null = null;
@@ -186,10 +185,6 @@ export class PluginHttpRegistry {
 		this.onChanged();
 	}
 
-	setLegacyFed(fed: FedHandler | null) {
-		this.legacyFed = fed;
-	}
-
 	getFed(): FedHandler | null {
 		const top = this.topPrefixes.get("/fed");
 		if (top) {
@@ -214,7 +209,7 @@ export class PluginHttpRegistry {
 				},
 			};
 		}
-		return this.legacyFed;
+		return null;
 	}
 
 	getApi(pluginId: string): PluginApiEntry | undefined {
@@ -223,48 +218,6 @@ export class PluginHttpRegistry {
 
 	getUi(pluginId: string): PluginUiEntry | undefined {
 		return this.uis.get(pluginId);
-	}
-
-	/** Direct registration helper for tests without a full PluginKernel. */
-	registerApi(
-		pluginId: PluginId,
-		contribution: HttpRouteContribution,
-	): () => void {
-		const entry = { pluginId, contribution };
-		if (contribution.prefix && ALLOWED_TOP_PREFIXES.has(contribution.prefix)) {
-			this.topPrefixes.set(contribution.prefix, entry);
-			this.onChanged();
-			return () => {
-				if (this.topPrefixes.get(contribution.prefix!) === entry) {
-					this.topPrefixes.delete(contribution.prefix!);
-					this.onChanged();
-				}
-			};
-		}
-		this.apis.set(pluginId, entry);
-		this.onChanged();
-		return () => {
-			if (this.apis.get(pluginId) === entry) {
-				this.apis.delete(pluginId);
-				this.onChanged();
-			}
-		};
-	}
-
-	registerUi(pluginId: PluginId, contribution: HttpUiContribution): () => void {
-		const entry: PluginUiEntry = {
-			pluginId,
-			contribution,
-			csp: buildPluginCsp(contribution.csp),
-		};
-		this.uis.set(pluginId, entry);
-		this.onChanged();
-		return () => {
-			if (this.uis.get(pluginId) === entry) {
-				this.uis.delete(pluginId);
-				this.onChanged();
-			}
-		};
 	}
 
 	resolveRootUi(): PluginUiEntry | null {

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	createPluginMcpToolSyncer,
-	formatPluginMcpToolName,
 	pluginMcpToolsEnabled,
 } from "../src/mcp/plugins.ts";
 import { McpCore } from "../src/mcp-server.ts";
 import { registerPulsarTools } from "../src/mcp-tools.ts";
 import { definePlugin, MCP_TOOL, MESSAGE_HOOK } from "../src/plugin-sdk.ts";
+import { formatPluginMcpToolName } from "../src/plugins/config.ts";
 import { RpcError } from "../src/rpc.ts";
 import {
 	agentClient,

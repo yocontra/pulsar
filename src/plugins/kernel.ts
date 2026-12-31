@@ -26,9 +26,11 @@ import {
 } from "../plugin-sdk.ts";
 import { VERSION } from "../version.ts";
 import {
+	formatPluginMcpToolName,
 	isBuiltinPluginId,
 	type PlannedPlugin,
 	type PluginPlan,
+	type PluginsFile,
 	readPluginsFileAsync,
 	resolvePluginPlan,
 	writePluginsFileAsync,
@@ -66,20 +68,11 @@ interface ContributionEntry {
 	dispose: () => void;
 }
 
-interface ObserverEntry {
-	pluginId: PluginId;
-	fn: (
-		entries: ReadonlyArray<{ pluginId: PluginId; value: unknown }>,
-		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
-	) => void | (() => void);
-	cleanup?: () => void;
-	active: boolean;
-}
-
-interface ServiceConsumerEntry {
+/** An observer of an extension point, or a consumer of a service. */
+interface CallbackEntry {
 	pluginId: PluginId;
 	// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
-	fn: (impl: unknown) => void | (() => void);
+	fn: (arg: unknown) => void | (() => void);
 	cleanup?: () => void;
 	active: boolean;
 }
@@ -94,7 +87,6 @@ interface ManagedPlugin {
 	};
 	state: PluginState;
 	disposers: Array<() => void | Promise<void>>;
-	entryPath: string | null;
 }
 
 export interface PluginKernelHost {
@@ -231,15 +223,12 @@ export class PluginKernel {
 	private readonly stopTimeoutMs: number;
 
 	private readonly contributions = new Map<string, ContributionEntry[]>();
-	private readonly observers = new Map<string, Set<ObserverEntry>>();
+	private readonly observers = new Map<string, Set<CallbackEntry>>();
 	private readonly services = new Map<
 		string,
 		{ pluginId: PluginId; impl: unknown }
 	>();
-	private readonly serviceConsumers = new Map<
-		string,
-		Set<ServiceConsumerEntry>
-	>();
+	private readonly serviceConsumers = new Map<string, Set<CallbackEntry>>();
 	private readonly keepAlives = new Map<string, Set<string>>();
 	private readonly managed = new Map<PluginId, ManagedPlugin>();
 	private readonly inlineById = new Map<string, PulsarPlugin>();
@@ -287,22 +276,9 @@ export class PluginKernel {
 		return this.addObserver("core" as PluginId, point, fn);
 	}
 
-	getService<T>(token: ServiceToken<T>): T | undefined {
-		return this.services.get(token.id)?.impl as T | undefined;
-	}
-
 	/** Core/host registration of an internal singleton service. */
 	registerHostService<T>(token: ServiceToken<T>, impl: T): () => void {
 		return this.addService("core" as PluginId, token, impl);
-	}
-
-	/** Core/host observation of a singleton service. */
-	useService<T>(
-		token: ServiceToken<T>,
-		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
-		fn: (impl: T) => void | (() => void),
-	): () => void {
-		return this.addServiceConsumer("core" as PluginId, token, fn);
 	}
 
 	getPluginMeta(
@@ -399,13 +375,7 @@ export class PluginKernel {
 			) {
 				throw new Error(`plugin "${pid}" is not installed`);
 			}
-			file.plugins[pid] = {
-				...existing,
-				...(isBuiltinPluginId(pid) ? { source: "builtin" } : {}),
-				enabled: true,
-			};
-			await writePluginsFileAsync(file, this.opts.pluginsFile);
-			await this.loadPlanFromDisk();
+			await this.saveEnabled(pid, file, true);
 			const planned = this.plan.plugins.find((p) => p.id === pid);
 			if (planned?.enabled && !this.stopped) {
 				await this.deactivatePlugin(pid);
@@ -423,14 +393,7 @@ export class PluginKernel {
 			const pid = parsePluginId(id);
 			if (!pid) throw new Error(`invalid plugin id "${id}"`);
 			const file = await readPluginsFileAsync(this.opts.pluginsFile);
-			const existing = file.plugins[pid] ?? {};
-			file.plugins[pid] = {
-				...existing,
-				...(isBuiltinPluginId(pid) ? { source: "builtin" } : {}),
-				enabled: false,
-			};
-			await writePluginsFileAsync(file, this.opts.pluginsFile);
-			await this.loadPlanFromDisk();
+			await this.saveEnabled(pid, file, false);
 			await this.deactivatePlugin(pid);
 			const rec = this.managed.get(pid);
 			if (rec) rec.planned.enabled = false;
@@ -450,25 +413,40 @@ export class PluginKernel {
 			const file = await readPluginsFileAsync(this.opts.pluginsFile);
 			file.ui = { ...(file.ui ?? {}), root: target };
 			await writePluginsFileAsync(file, this.opts.pluginsFile);
-			const settings = (await this.opts.readSettings?.()) ?? {};
-			this.plan = resolvePluginPlan(file, settings, this.opts.env, {
-				disableBuiltins: this.opts.disableBuiltins,
-				legacyRemoteMode: this.opts.legacyRemoteMode,
-			});
+			this.plan = await this.resolvePlan(file);
 			this.opts.onChanged?.();
 			return { rootUi: this.plan.rootUi };
 		});
 	}
 
-	private async loadPlanFromDisk(): Promise<void> {
-		const file = await readPluginsFileAsync(this.opts.pluginsFile);
+	private async resolvePlan(file: PluginsFile): Promise<PluginPlan> {
 		const settings = (await this.opts.readSettings?.()) ?? {};
-		this.plan = resolvePluginPlan(file, settings, this.opts.env, {
+		return resolvePluginPlan(file, settings, this.opts.env, {
 			disableBuiltins: this.opts.disableBuiltins,
 			legacyRemoteMode: this.opts.legacyRemoteMode,
 		});
+	}
+
+	/** Saves whether a plugin is on, then reads the plan again. */
+	private async saveEnabled(
+		pid: PluginId,
+		file: PluginsFile,
+		enabled: boolean,
+	): Promise<void> {
+		file.plugins[pid] = {
+			...file.plugins[pid],
+			...(isBuiltinPluginId(pid) ? { source: "builtin" } : {}),
+			enabled,
+		};
+		await writePluginsFileAsync(file, this.opts.pluginsFile);
+		await this.loadPlanFromDisk();
+	}
+
+	private async loadPlanFromDisk(): Promise<void> {
+		const file = await readPluginsFileAsync(this.opts.pluginsFile);
+		this.plan = await this.resolvePlan(file);
 		// Include inline plugins passed directly to KernelOptions.
-		for (const [rawId, p] of this.inlineById) {
+		for (const rawId of this.inlineById.keys()) {
 			const pid = parsePluginId(rawId);
 			if (!pid) continue;
 			if (!this.plan.plugins.some((x) => x.id === pid)) {
@@ -480,7 +458,6 @@ export class PluginKernel {
 					config: { ...(entry?.config ?? {}) },
 				});
 			}
-			void p;
 		}
 		// Keep records for known plugins; drop uninstalled entries cleanly.
 		const plannedIds = new Set(this.plan.plugins.map((p) => p.id));
@@ -505,7 +482,6 @@ export class PluginKernel {
 				meta: { name: planned.id },
 				state: { state: "disabled" },
 				disposers: [],
-				entryPath: null,
 			};
 			this.managed.set(planned.id, rec);
 		}
@@ -532,35 +508,28 @@ export class PluginKernel {
 		// Pre-load modules so we can respect `requires` ordering.
 		const loaded = new Map<
 			PluginId,
-			{ planned: PlannedPlugin; plugin: PulsarPlugin; entryPath: string | null }
+			{ planned: PlannedPlugin; plugin: PulsarPlugin }
 		>();
 		for (const planned of enabled) {
 			const rec = this.ensureManagedRecord(planned);
 			if (!this.move(rec, { type: "load" })) continue;
 			try {
 				const inline = this.inlineById.get(planned.id);
-				const res = inline
-					? { plugin: inline, entryPath: null }
-					: await loadPluginModule(planned, {
+				const plugin =
+					inline ??
+					(
+						await loadPluginModule(planned, {
 							bustCache,
 							builtinLoader: this.opts.builtinLoader,
-						});
+						})
+					).plugin;
 				rec.meta = {
-					name: res.plugin.name ?? res.plugin.id,
-					...(res.plugin.version ? { version: res.plugin.version } : {}),
-					...(res.plugin.description
-						? { description: res.plugin.description }
-						: {}),
-					...(res.plugin.requires?.length
-						? { requires: res.plugin.requires }
-						: {}),
+					name: plugin.name ?? plugin.id,
+					...(plugin.version ? { version: plugin.version } : {}),
+					...(plugin.description ? { description: plugin.description } : {}),
+					...(plugin.requires?.length ? { requires: plugin.requires } : {}),
 				};
-				rec.entryPath = res.entryPath;
-				loaded.set(planned.id, {
-					planned,
-					plugin: res.plugin,
-					entryPath: res.entryPath,
-				});
+				loaded.set(planned.id, { planned, plugin });
 			} catch (err) {
 				const msg = err instanceof Error ? err.message : String(err);
 				this.move(rec, { type: "failed", error: msg, at: Date.now() });
@@ -688,24 +657,49 @@ export class PluginKernel {
 		}
 	}
 
+	/** Runs the cleanup of the last call, then calls again with the new argument, if any. */
+	private runCallback(
+		entry: CallbackEntry,
+		label: string,
+		next: { arg: unknown } | null,
+	): void {
+		safeCall(this.log, label, () => {
+			const prev = entry.cleanup;
+			entry.cleanup = undefined;
+			prev?.();
+			if (!next) return;
+			const res = entry.fn(next.arg);
+			if (typeof res === "function") entry.cleanup = res;
+		});
+	}
+
+	private subscribe(
+		map: Map<string, Set<CallbackEntry>>,
+		key: string,
+		entry: CallbackEntry,
+		cleanupLabel: string,
+	): () => void {
+		let set = map.get(key);
+		if (!set) {
+			set = new Set();
+			map.set(key, set);
+		}
+		set.add(entry);
+		return () => {
+			if (!entry.active) return;
+			entry.active = false;
+			set.delete(entry);
+			this.runCallback(entry, cleanupLabel, null);
+		};
+	}
+
 	private notifyObservers(pointId: string): void {
 		const set = this.observers.get(pointId);
 		if (!set || set.size === 0) return;
-		const snapshot = (this.contributions.get(pointId) ?? []).map((e) => ({
-			pluginId: e.pluginId,
-			value: e.value,
-		}));
+		const arg = this.getContributions({ id: pointId });
 		for (const obs of [...set]) {
 			if (!obs.active) continue;
-			safeCall(this.log, `${obs.pluginId}:observe:${pointId}`, () => {
-				if (obs.cleanup) {
-					const prev = obs.cleanup;
-					obs.cleanup = undefined;
-					prev();
-				}
-				const res = obs.fn(snapshot);
-				if (typeof res === "function") obs.cleanup = res;
-			});
+			this.runCallback(obs, `${obs.pluginId}:observe:${pointId}`, { arg });
 		}
 	}
 
@@ -750,10 +744,11 @@ export class PluginKernel {
 					`plugin "${pluginId}" cannot register unprefixed MCP tool "${mcpTool.name}"`,
 				);
 			}
-			const name =
-				mcpTool.rawName && isBuiltinPluginId(pluginId)
-					? mcpTool.name
-					: `plugin_${pluginId.replace(/-/g, "_")}_${mcpTool.name.replace(/-/g, "_")}`;
+			const name = formatPluginMcpToolName(
+				pluginId,
+				mcpTool.name,
+				mcpTool.rawName,
+			);
 			extraCleanup = this.host.registerMcpTool(pluginId, name, mcpTool);
 		} else if (point.id === POOL.id && this.host.registerPool) {
 			extraCleanup = this.host.registerPool(
@@ -787,36 +782,22 @@ export class PluginKernel {
 			// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		) => void | (() => void),
 	): () => void {
-		let set = this.observers.get(point.id);
-		if (!set) {
-			set = new Set();
-			this.observers.set(point.id, set);
-		}
-		const obs: ObserverEntry = {
+		const obs: CallbackEntry = {
 			pluginId,
-			fn: fn as ObserverEntry["fn"],
+			fn: fn as CallbackEntry["fn"],
 			active: true,
 		};
-		set.add(obs);
+		const unsubscribe = this.subscribe(
+			this.observers,
+			point.id,
+			obs,
+			`${pluginId}:observe-cleanup:${point.id}`,
+		);
 		// Initial delivery with current contributions.
-		const snapshot = (this.contributions.get(point.id) ?? []).map((e) => ({
-			pluginId: e.pluginId,
-			value: e.value,
-		}));
-		safeCall(this.log, `${pluginId}:observe:${point.id}`, () => {
-			const res = obs.fn(snapshot);
-			if (typeof res === "function") obs.cleanup = res;
+		this.runCallback(obs, `${pluginId}:observe:${point.id}`, {
+			arg: this.getContributions(point),
 		});
-		return () => {
-			if (!obs.active) return;
-			obs.active = false;
-			set.delete(obs);
-			if (obs.cleanup) {
-				const prev = obs.cleanup;
-				obs.cleanup = undefined;
-				safeCall(this.log, `${pluginId}:observe-cleanup:${point.id}`, prev);
-			}
-		};
+		return unsubscribe;
 	}
 
 	private notifyServiceConsumers(tokenId: string): void {
@@ -825,17 +806,11 @@ export class PluginKernel {
 		const svc = this.services.get(tokenId);
 		for (const c of [...set]) {
 			if (!c.active) continue;
-			safeCall(this.log, `${c.pluginId}:use:${tokenId}`, () => {
-				if (c.cleanup) {
-					const prev = c.cleanup;
-					c.cleanup = undefined;
-					prev();
-				}
-				if (svc) {
-					const res = c.fn(svc.impl);
-					if (typeof res === "function") c.cleanup = res;
-				}
-			});
+			this.runCallback(
+				c,
+				`${c.pluginId}:use:${tokenId}`,
+				svc ? { arg: svc.impl } : null,
+			);
 		}
 	}
 
@@ -870,34 +845,23 @@ export class PluginKernel {
 		// biome-ignore lint/suspicious/noConfusingVoidType: callback union allows void returns
 		fn: (impl: T) => void | (() => void),
 	): () => void {
-		let set = this.serviceConsumers.get(token.id);
-		if (!set) {
-			set = new Set();
-			this.serviceConsumers.set(token.id, set);
-		}
-		const consumer: ServiceConsumerEntry = {
+		const consumer: CallbackEntry = {
 			pluginId,
-			fn: fn as ServiceConsumerEntry["fn"],
+			fn: fn as CallbackEntry["fn"],
 			active: true,
 		};
-		set.add(consumer);
+		const unsubscribe = this.subscribe(
+			this.serviceConsumers,
+			token.id,
+			consumer,
+			`${pluginId}:use-cleanup:${token.id}`,
+		);
 		const svc = this.services.get(token.id);
-		if (svc) {
-			safeCall(this.log, `${pluginId}:use:${token.id}`, () => {
-				const res = consumer.fn(svc.impl);
-				if (typeof res === "function") consumer.cleanup = res;
+		if (svc)
+			this.runCallback(consumer, `${pluginId}:use:${token.id}`, {
+				arg: svc.impl,
 			});
-		}
-		return () => {
-			if (!consumer.active) return;
-			consumer.active = false;
-			set.delete(consumer);
-			if (consumer.cleanup) {
-				const prev = consumer.cleanup;
-				consumer.cleanup = undefined;
-				safeCall(this.log, `${pluginId}:use-cleanup:${token.id}`, prev);
-			}
-		};
+		return unsubscribe;
 	}
 
 	private createContext(
@@ -1072,11 +1036,6 @@ export class PluginKernel {
 					),
 			},
 		};
-	}
-
-	/** Exposed for CLI manifest discovery tests. */
-	getEntryPath(id: string): string | null {
-		return this.managed.get(id as PluginId)?.entryPath ?? null;
 	}
 }
 
