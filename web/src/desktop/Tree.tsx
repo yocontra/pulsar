@@ -11,7 +11,7 @@ import {
 	noteInteraction,
 	treeVersion,
 } from "../lib/store.ts";
-import { useVirtualizer } from "../lib/virtual.ts";
+import { useVirtualList } from "../lib/virtual.ts";
 import {
 	desktopRows,
 	focusKey,
@@ -62,17 +62,16 @@ function desktopHeight(r: Row, i: number) {
 function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 	const rows = desktopRows.value;
 	const scrollRef = useRef<HTMLDivElement>(null);
-	const v = useVirtualizer({
+	const { items, total, scrollTo } = useVirtualList({
+		scrollRef,
 		count: rows.length,
-		getScrollElement: () => scrollRef.current,
-		estimateSize: (i) => {
+		sizeOf: (i) => {
 			const r = rows[i];
 			return r ? desktopHeight(r, i) : D_H.row;
 		},
+		keyOf: (i) => rows[i]?.key ?? i,
 		overscan: 12,
-		getItemKey: (i) => rows[i]?.key ?? i,
 	});
-	const items = v.getVirtualItems();
 
 	const lastIdx = items[items.length - 1]?.index ?? -1;
 	useEffect(() => {
@@ -86,7 +85,7 @@ function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 	useEffect(() => {
 		if (!fk) return;
 		const i = rows.findIndex((r) => r.key === fk);
-		if (i >= 0) v.scrollToIndex(i, { align: "auto" });
+		if (i >= 0) scrollTo(i);
 	}, [fk]);
 
 	// Show the open agent's row once per request. Keyboard focus stays put.
@@ -100,13 +99,13 @@ function TreeImpl({ onContext, rowView: RowView }: TreeProps) {
 		if (step !== "stop") {
 			const i = rows.findIndex((r) => r.key === step);
 			if (i < 0) return;
-			v.scrollToIndex(i, { align: "auto" });
+			scrollTo(i);
 		}
 		revealWant.value = null;
 	}, [want, version, open, rows]);
 
 	const tree = (
-		<div className="tree-inner" style={{ height: `${v.getTotalSize()}px` }}>
+		<div className="tree-inner" style={{ height: `${total}px` }}>
 			{items.map((it) => {
 				const row = rows[it.index];
 				if (!row) return null;

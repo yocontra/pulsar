@@ -98,6 +98,46 @@ test.describe("desktop", () => {
 		).toHaveAttribute("src", /^blob:/);
 	});
 
+	test("the tree fills a taller window and scrolls to the focused row", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 400 });
+		await ready(page);
+		const tree = page.locator(".tree-desktop");
+		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
+		const gap = () =>
+			tree.evaluate((el) => {
+				const last = [...el.querySelectorAll(".vrow")].at(-1)!;
+				const end = Math.min(
+					el.getBoundingClientRect().bottom,
+					el.querySelector(".tree-inner")!.getBoundingClientRect().bottom,
+				);
+				return end - last.getBoundingClientRect().bottom;
+			});
+		// Taller than the rows that are kept ready outside the view.
+		await page.setViewportSize({ width: 1280, height: 2000 });
+		await expect.poll(gap).toBeLessThanOrEqual(1);
+		await page.setViewportSize({ width: 1280, height: 400 });
+
+		const inView = () =>
+			tree.evaluate((el) => {
+				const row = el.querySelector(".focused")?.closest(".vrow");
+				if (!row) return false;
+				const [r, t] = [
+					row.getBoundingClientRect(),
+					el.getBoundingClientRect(),
+				];
+				return r.top >= t.top - 1 && r.bottom <= t.bottom + 1;
+			});
+		for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowDown");
+		await expect.poll(inView).toBe(true);
+		expect(await tree.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowUp");
+		await expect.poll(inView).toBe(true);
+		// The first section title is above the first row that takes focus.
+		await expect.poll(() => tree.evaluate((el) => el.scrollTop)).toBe(26);
+	});
+
 	test("scoped composer, approval link, header links, and QR modal", async ({
 		page,
 		request,
