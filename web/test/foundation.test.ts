@@ -4,7 +4,7 @@ import { ApiError } from "../src/api/client.ts";
 import { apiErrorText } from "../src/lib/api-error.ts";
 import { confirmAction, confirmRequest } from "../src/lib/confirm.ts";
 import { ago, clock, stamp, timeText } from "../src/lib/format.ts";
-import { hrefFor, parseHash, registerPageName } from "../src/lib/hash.ts";
+import { hrefFor, parseHash } from "../src/lib/hash.ts";
 
 describe("apiErrorText", () => {
 	const SECRET = "ECONNREFUSED 127.0.0.1:7337 at daemon.ts:42";
@@ -182,15 +182,6 @@ describe("routes", () => {
 		expect(hrefFor(deep)).toBe("#/old/page?x=1");
 		for (const home of ["", "#", "#/", "#/?x=1"])
 			expect(parseHash(home)).toEqual({ view: "home" });
-	});
-
-	test("a page that registers later stops being not found", () => {
-		expect(parseHash("#/late-page").view).toBe("notfound");
-		registerPageName("late-page");
-		expect(parseHash("#/late-page")).toEqual({
-			view: "page",
-			name: "late-page",
-		});
 	});
 });
 

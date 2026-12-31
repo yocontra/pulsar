@@ -4,7 +4,7 @@ import {
 	applyChatTextTransforms,
 	matchChatRenderer,
 } from "../src/lib/chat-ext.ts";
-import { parseHash } from "../src/lib/hash.ts";
+import { onPageName, parseHash } from "../src/lib/hash.ts";
 import {
 	applyPluginTheme,
 	loadWebPluginExtensions,
@@ -12,6 +12,7 @@ import {
 } from "../src/lib/plugin-runtime.tsx";
 import {
 	findPluginView,
+	pageFor,
 	pluginsReady,
 	pluginThemes,
 	pluginViews,
@@ -49,10 +50,14 @@ describe("web plugin runtime and routing", () => {
 	});
 
 	test("registerPage sets map entry before invoking page listeners and cleans up", () => {
-		const dispose = registerPage({
-			name: "plugin-test-page",
-			desktop: () => null,
-		});
+		const page = { name: "plugin-test-page", desktop: () => null };
+		const seen: unknown[] = [];
+		const off = onPageName(() =>
+			seen.push(pageFor(parseHash("#/plugin-test-page"))),
+		);
+		const dispose = registerPage(page);
+		off();
+		expect(seen).toEqual([page]);
 		expect(parseHash("#/plugin-test-page")).toEqual({
 			view: "page",
 			name: "plugin-test-page",

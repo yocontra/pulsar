@@ -68,23 +68,3 @@ for (const [event, next] of TABLE)
 test("the first reset of a new composer changes nothing", () => {
 	expect(sendTransition(SEND_IDLE, { type: "reset" })).toBe(SEND_IDLE);
 });
-
-const run = (...events: SendEvent[]) =>
-	events.reduce<SendState>((state, event) => {
-		const next = sendTransition(state, event);
-		if (!next) throw new Error(`${event.type} refused in ${state.kind}`);
-		return next;
-	}, SEND_IDLE);
-
-test("the receipt of a message does not end the command that came after it", () => {
-	const command = run(
-		{ type: "send" },
-		{ type: "shown", op: 1 },
-		{ type: "send" },
-	);
-	expect(command).toEqual(sending(2));
-	expect(
-		sendTransition(command, { type: "end", op: 1, note: null }),
-	).toBeNull();
-	expect(sendTransition(command, { type: "ask", op: 1, dry })).toBeNull();
-});

@@ -9,17 +9,16 @@ import {
 } from "../src/mobile/emblem.ts";
 
 describe("Pulsar agent emblem engine", () => {
-	test("fnv1a64 and emblemTraits are deterministic per agent id", () => {
-		expect(fnv1a64("claude:abc")).toBe(fnv1a64("claude:abc"));
-		expect(fnv1a64("claude:one")).not.toBe(fnv1a64("claude:two"));
-
-		const a = emblemTraits("agent-alpha");
-		const b = emblemTraits("agent-alpha");
-		expect(a).toEqual(b);
-		expect(a.hueIndex).toBeGreaterThanOrEqual(0);
-		expect(a.hueIndex).toBeLessThan(EMBLEM_HUES.length);
-		expect(emblemHue("agent-alpha")).toEqual(EMBLEM_HUES[a.hueIndex]!);
-		expect(emblemCss("agent-alpha")).toMatch(/^rgba\(\d+,\d+,\d+,1\)$/);
+	test("an agent id always gives the same emblem, and ids get different ones", () => {
+		// A published FNV-1a test vector.
+		expect(fnv1a64("a")).toBe(0xaf63dc4c8601ec8cn);
+		expect(
+			["agent-alpha", "claude:one", "claude:two"].map(
+				(id) => emblemTraits(id).hueIndex,
+			),
+		).toEqual([9, 1, 4]);
+		expect(emblemHue("agent-alpha")).toEqual(EMBLEM_HUES[9]!);
+		expect(emblemCss("agent-alpha")).toBe("rgba(176,138,252,1)");
 	});
 
 	test("moodOf maps AgentState and archived flags cleanly", () => {
