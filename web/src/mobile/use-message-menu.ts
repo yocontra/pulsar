@@ -1,15 +1,12 @@
-import { useEffect, useRef } from "react";
 import { showActions } from "../lib/actions.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { turnLink } from "../lib/hash.ts";
 import { can } from "../lib/store.ts";
 import { openHandoff } from "../session/handoff.ts";
 import { messageAt } from "../session/message-action.ts";
+import { useLongPress } from "./longpress.ts";
 
 export function useMessageMenu(id: string, onCheckpoints?: () => void) {
-	const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-	useEffect(() => () => clearTimeout(t.current), []);
-	const at = useRef<{ x: number; y: number } | null>(null);
 	const open = async (target: EventTarget | null) => {
 		const match = messageAt(target);
 		if (!match?.turn.isConnected) return;
@@ -59,39 +56,16 @@ export function useMessageMenu(id: string, onCheckpoints?: () => void) {
 		});
 		el.classList.remove("p-pressed");
 	};
-	const cancel = () => {
-		clearTimeout(t.current);
-		at.current = null;
-	};
-	const handlers = {
-		onTouchStart(e: React.TouchEvent) {
-			const p = e.touches[0];
-			if (!p || e.touches.length > 1) return;
-			const target = e.target;
-			at.current = { x: p.clientX, y: p.clientY };
-			clearTimeout(t.current);
-			t.current = setTimeout(() => void open(target), 500);
-		},
-		onTouchMove(e: React.TouchEvent) {
-			const p = e.touches[0];
-			const a = at.current;
-			if (
-				p &&
-				a &&
-				(Math.abs(p.clientX - a.x) > 8 || Math.abs(p.clientY - a.y) > 8)
-			)
-				cancel();
-		},
-		onTouchEnd: cancel,
-		onTouchCancel: cancel,
+	// The click that follows stays: a message has links and buttons.
+	const { onClickCapture, onContextMenu, ...press } = useLongPress(
+		(target) => void open(target),
+		{ ms: 500, slop: 8 },
+	);
+	return {
+		...press,
 		onContextMenu(e: React.MouseEvent) {
-			const target = e.target;
-			if (target instanceof Element && target.closest("[data-msg-id]")) {
-				e.preventDefault();
-				cancel();
-				void open(target);
-			}
+			if (e.target instanceof Element && e.target.closest("[data-msg-id]"))
+				onContextMenu(e);
 		},
 	};
-	return handlers;
 }

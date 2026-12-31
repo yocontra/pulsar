@@ -13,6 +13,11 @@ import {
 import { harnessName } from "../../ds/ui/agent-avatar.tsx";
 import { roleName, splitCard } from "./card.ts";
 import { ModeSwitch } from "./ModeSwitch.tsx";
+import {
+	nextSensitive,
+	type SensitiveEvent,
+	type SensitiveState,
+} from "./sensitive-state.ts";
 
 type Summary = { id: string; harness: string };
 type View = Summary & {
@@ -56,8 +61,22 @@ export default function Sensitive({
 }) {
 	const [live, setLive] = useState<Summary[]>([]);
 	const [listed, setListed] = useState<"loading" | "ok" | "failed">("loading");
-	const [current, setCurrent] = useState<View>();
-	const [busy, setBusy] = useState(false);
+	const [session, setSession] = useState<SensitiveState<View>>({
+		kind: "list",
+		seq: 0,
+		busy: false,
+	});
+	const latest = useRef(session);
+	/** False when a newer action made the event useless. */
+	const dispatch = (event: SensitiveEvent<View>): boolean => {
+		const next = nextSensitive(latest.current, event);
+		if (!next) return false;
+		latest.current = next;
+		setSession(next);
+		return true;
+	};
+	const { busy } = session;
+	const current = session.kind === "session" ? session.view : undefined;
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
 	const [text, setText] = useState(draft);
@@ -65,10 +84,10 @@ export default function Sensitive({
 	const [resume, setResume] = useState("");
 	const [saved, setSaved] = useState<string[] | null>(null);
 	const [lock, setLock] = useState(false);
-	const sequence = useRef(0);
 	async function run(action: string, data: Record<string, unknown> = {}) {
-		const n = ++sequence.current;
-		setBusy(true);
+		dispatch({ type: "action" });
+		const { seq } = latest.current;
+		let view: View | "closed" | undefined;
 		// The list loads after a session ends: keep the reason on the screen.
 		if (action !== "list") setError("");
 		setNotice("");
@@ -87,18 +106,19 @@ export default function Sensitive({
 				setLive(await post<Summary[]>("/sensitive", body));
 				setListed("ok");
 			} else {
-				const view = await post<View>("/sensitive", body);
-				if (n === sequence.current) {
-					setCurrent(action === "close" ? undefined : view);
-					if (action === "send" || action === "close") setText("");
-				}
+				const next = await post<View>("/sensitive", body);
+				view = action === "close" ? "closed" : next;
 			}
 		} catch (e) {
 			if (action === "list") setListed("failed");
 			else setError(apiErrorText(e, WHAT[action] ?? "do that"));
-		} finally {
-			setBusy(false);
 		}
+		if (
+			dispatch({ type: "action-done", seq, view }) &&
+			view &&
+			(action === "send" || action === "close")
+		)
+			setText("");
 	}
 	const id = current?.id;
 	useEffect(() => {
@@ -107,27 +127,24 @@ export default function Sensitive({
 			return;
 		}
 		let stopped = false;
-		let version = current?.version;
 		let timer: ReturnType<typeof setTimeout>;
 		let wait = 800;
 		async function read() {
-			const n = sequence.current;
+			const now = latest.current;
+			if (now.kind !== "session") return;
+			const { seq } = now;
 			try {
 				const next = await post<View | null>("/sensitive", {
 					action: "read",
 					id,
-					version,
+					version: now.view.version,
 				});
-				if (next && !stopped && n === sequence.current) {
-					version = next.version;
-					setCurrent(next);
-				}
+				if (next && !stopped) dispatch({ type: "read", seq, view: next });
 				wait = 800;
 			} catch (e) {
 				const ended =
 					e instanceof ApiError && [401, 403, 404].includes(e.status);
-				if (ended && !stopped && n === sequence.current) {
-					setCurrent(undefined);
+				if (ended && !stopped && dispatch({ type: "ended", seq })) {
 					setText("");
 					setError(apiErrorText(e, "keep the session open"));
 					return;

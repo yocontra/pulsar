@@ -26,6 +26,14 @@ import { CloseX } from "../lib/CloseX.tsx";
 import { useInFlight } from "../lib/inflight.ts";
 import { back } from "../lib/router.ts";
 import { approvals } from "../lib/store.ts";
+import {
+	type AnswerEvent,
+	type AnswerState,
+	type AnswerStep,
+	answerStep,
+	isExpired,
+	nextAnswer,
+} from "./answer-state.ts";
 import { answered } from "./attention.ts";
 import { confirmWithLabel, verifyName } from "./faceid.ts";
 import { machineUrl } from "./machine.ts";
@@ -43,17 +51,22 @@ function useSecondsLeft(until: number) {
 
 export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 	const [sup, setSup] = useState<Support | null>(null);
-	const [phase, setPhase] = useState<"idle" | "prove" | "sign" | "send">(
-		"idle",
+	const [answer, setAnswer] = useState<AnswerState>(() =>
+		ap.outcome
+			? { kind: "answered", text: ap.outcome, state: ap.state }
+			: { kind: "idle" },
 	);
+	const latest = useRef(answer);
+	/** False when the event is not allowed now, for example a second answer. */
+	const dispatch = (event: AnswerEvent): boolean => {
+		const next = nextAnswer(latest.current, event);
+		if (!next) return false;
+		latest.current = next;
+		setAnswer(next);
+		return true;
+	};
+	const phase = answerStep(answer);
 	useInFlight(phase === "sign" || phase === "send");
-	const [result, setResult] = useState({
-		text: ap.outcome ?? null,
-		state: ap.state,
-	});
-	const [deciding, setDeciding] = useState<ApprovalDecision | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	const [elsewhere, setElsewhere] = useState(false);
 	const s = useSecondsLeft(ap.expiresAt);
 	const ref = useRef<HTMLElement>(null);
 
@@ -64,13 +77,14 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 		const sync = () => {
 			const live = approvals.peek().get(ap.requestId)?.approval;
 			if (live?.outcome && live.state !== "pending")
-				setResult({ text: live.outcome, state: live.state });
+				dispatch({ type: "outcome", text: live.outcome, state: live.state });
 		};
 		sync();
 		return approvals.subscribe(sync);
 	}, [ap.requestId]);
 	useEffect(() => {
-		if (ap.outcome) setResult({ text: ap.outcome, state: ap.state });
+		if (ap.outcome)
+			dispatch({ type: "outcome", text: ap.outcome, state: ap.state });
 	}, [ap.outcome, ap.state]);
 	useEffect(() => {
 		if (autofocus) ref.current?.scrollIntoView({ block: "center" });
@@ -82,10 +96,9 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 		done: string,
 		proved = false,
 	): Promise<void> => {
-		setError(null);
-		setElsewhere(false);
-		setDeciding(decision);
-		setPhase("send");
+		if (!dispatch(proved ? { type: "proved" } : { type: "answer", decision }))
+			return;
+		const fail = (error: string) => void dispatch({ type: "failed", error });
 		try {
 			const { decide } = await import("../data/index.ts");
 			const res = await decide(
@@ -94,11 +107,12 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 					decision,
 					...extra,
 					card: ap,
-					onStep: setPhase,
+					onStep: (step) => void dispatch({ type: "step", step }),
 				},
 				signAndDecide,
 			);
-			setResult({
+			dispatch({
+				type: "outcome",
 				state: res.approval.state,
 				text:
 					res.won ||
@@ -109,29 +123,24 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 			});
 		} catch (err) {
 			if (err instanceof RemoteNeedsProof) {
-				setElsewhere(true);
-				setPhase("idle");
+				dispatch({ type: "elsewhere" });
 				return;
 			}
 			if (err instanceof NeedsProof && !proved) {
-				setPhase("prove");
+				if (!dispatch({ type: "step", step: "prove" })) return;
 				const r = await proveHuman("approve");
-				setPhase("idle");
 				if (r === "proven") return sign(decision, extra, done, true);
-				setError("Not confirmed, so nothing was sent.");
-				return;
+				return fail("Not confirmed, so nothing was sent.");
 			}
-			if (err instanceof ProveCancelled) {
-				setError("Not confirmed, so nothing was sent.");
-				setPhase("idle");
-				return;
-			}
+			if (err instanceof ProveCancelled)
+				return fail("Not confirmed, so nothing was sent.");
 			if (err instanceof ApiError) {
 				const resolved = (
 					err.body as { approval?: Pick<Approval, "outcome" | "state"> } | null
 				)?.approval;
 				if (resolved?.outcome)
-					setResult({
+					dispatch({
+						type: "outcome",
 						text:
 							resolved.state === "awaiting-provider" ||
 							resolved.state === "provider-unconfirmed"
@@ -139,38 +148,37 @@ export function usePromptCard(ap: Approval, autofocus: boolean | undefined) {
 								: `Already answered: ${resolved.outcome}`,
 						state: resolved.state,
 					});
-				else setError(apiErrorText(err, "send your answer"));
-			} else if (proved) setError("Tap your answer again to sign it.");
+				else fail(apiErrorText(err, "send your answer"));
+			} else if (proved) fail("Tap your answer again to sign it.");
 			else if (err instanceof Error && err.name !== "NotAllowedError")
-				setError(apiErrorText(err, "send your answer"));
+				fail(apiErrorText(err, "send your answer"));
 			else
-				setError(
+				fail(
 					`${verifyName() === "passkey" ? "The passkey step" : verifyName()} was cancelled.`,
 				);
 		}
-		setPhase("idle");
 	};
 
-	const pending =
-		deciding === "deny"
-			? "Denying…"
-			: deciding === "answer"
-				? "Answering…"
-				: deciding
-					? "Allowing…"
-					: "Sending…";
+	const deciding = "decision" in answer ? answer.decision : null;
+	const state = answer.kind === "answered" ? answer.state : ap.state;
 	return {
 		sup,
 		phase,
-		outcome: result.text,
-		state: result.state,
-		error,
-		elsewhere,
+		outcome: answer.kind === "answered" ? answer.text : null,
+		state,
+		error: answer.kind === "failed" ? answer.error : null,
+		elsewhere: answer.kind === "elsewhere",
 		s,
+		expired: isExpired(answer, s),
 		ref,
 		sign,
-		pending,
-		next: answered(result.state) ? ap.requestId : undefined,
+		pending:
+			deciding === "deny"
+				? "Denying…"
+				: deciding === "answer"
+					? "Answering…"
+					: "Allowing…",
+		next: answered(state) ? ap.requestId : undefined,
 	};
 }
 
@@ -258,7 +266,7 @@ export function PromptFeedback({
 	sup: Support | null;
 	canSign: boolean;
 	busy: boolean;
-	phase: "idle" | "prove" | "sign" | "send";
+	phase: AnswerStep | "idle";
 	pending: string;
 	elsewhere: boolean;
 	machine: string;
