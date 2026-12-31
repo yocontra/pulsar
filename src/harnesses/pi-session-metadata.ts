@@ -65,16 +65,12 @@ async function readSessionMetadata(
 	)
 		return previous;
 	const tail = await tailAsync(source.path, TAIL_BYTES);
-	const label =
-		lastAction(tail) ??
-		(previous?.path === source.path && info.size >= previous.size
-			? previous.label
-			: null);
-	const model =
-		lastPiModel(tail) ??
-		(previous?.path === source.path && info.size >= previous.size
-			? previous.model
-			: null);
+	const kept =
+		previous?.path === source.path && info.size >= previous.size
+			? previous
+			: undefined;
+	const label = lastAction(tail) ?? kept?.label ?? null;
+	const model = lastPiModel(tail) ?? kept?.model ?? null;
 	return { path: source.path, ...info, label, model };
 }
 
