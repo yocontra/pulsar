@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { PluginPrincipal } from "../../../plugin-sdk.ts";
+import { jsonError } from "../json-http.ts";
 
 export type PortVisibility = "owner" | "team";
 export type LoopbackHost = "127.0.0.1" | "::1";
@@ -31,6 +32,9 @@ export class PortValidationError extends Error {
 		this.status = status;
 	}
 }
+
+const ssrfBlocked = (message: string) =>
+	new PortValidationError(message, "ssrf_blocked", 403);
 
 const HOP_BY_HOP_HEADERS = new Set([
 	"connection",
@@ -88,10 +92,8 @@ export function parseLoopbackHost(raw: unknown): LoopbackHost {
 	}
 	if (trimmed === "127.0.0.1") return "127.0.0.1";
 	if (trimmed === "::1" || trimmed === "[::1]") return "::1";
-	throw new PortValidationError(
+	throw ssrfBlocked(
 		`non-loopback host "${trimmed}" is forbidden; only 127.0.0.1 and ::1 are allowed`,
-		"ssrf_blocked",
-		403,
 	);
 }
 
@@ -162,21 +164,10 @@ export function canAccessForward(
 	principal: PluginPrincipal,
 	ownerLogin?: string | null,
 ): boolean {
-	if (forward.visibility === "team") return true;
-	if (principal.kind === "terminal") return true;
-	if (principal.kind === "agent") {
-		return forward.owner === `agent:${principal.agentId}`;
-	}
-	if (principal.kind === "human") {
-		if (forward.owner !== null) {
-			return (
-				principal.login === forward.owner ||
-				(ownerLogin ? principal.login === ownerLogin : false)
-			);
-		}
-		return isOwnerPrincipal(principal, ownerLogin);
-	}
-	return false;
+	return (
+		forward.visibility === "team" ||
+		canManageForward(forward, principal, ownerLogin)
+	);
 }
 
 /** True when `principal` can close or mutate `forward`. */
@@ -218,11 +209,7 @@ export function assertLoopbackTargetUrl(
 		rawUrl.includes("\n") ||
 		rawUrl.includes("\\")
 	) {
-		throw new PortValidationError(
-			"target URL contains forbidden characters",
-			"ssrf_blocked",
-			403,
-		);
+		throw ssrfBlocked("target URL contains forbidden characters");
 	}
 	// Reject userinfo or zone identifiers in the authority component before parsing.
 	const schemeEnd = rawUrl.indexOf("://");
@@ -231,18 +218,10 @@ export function assertLoopbackTargetUrl(
 		const pathStart = rest.search(/[/?#]/);
 		const authority = pathStart >= 0 ? rest.slice(0, pathStart) : rest;
 		if (authority.includes("@")) {
-			throw new PortValidationError(
-				"URL userinfo is forbidden",
-				"ssrf_blocked",
-				403,
-			);
+			throw ssrfBlocked("URL userinfo is forbidden");
 		}
 		if (authority.includes("%")) {
-			throw new PortValidationError(
-				"IPv6 zone identifiers are forbidden",
-				"ssrf_blocked",
-				403,
-			);
+			throw ssrfBlocked("IPv6 zone identifiers are forbidden");
 		}
 	}
 
@@ -255,40 +234,24 @@ export function assertLoopbackTargetUrl(
 
 	const expectedHostname = expectedHost === "::1" ? "[::1]" : "127.0.0.1";
 	if (parsed.protocol !== "http:") {
-		throw new PortValidationError(
-			`non-http protocol "${parsed.protocol}" is forbidden`,
-			"ssrf_blocked",
-			403,
-		);
+		throw ssrfBlocked(`non-http protocol "${parsed.protocol}" is forbidden`);
 	}
 	if (parsed.username !== "" || parsed.password !== "") {
-		throw new PortValidationError(
-			"URL userinfo is forbidden",
-			"ssrf_blocked",
-			403,
-		);
+		throw ssrfBlocked("URL userinfo is forbidden");
 	}
 	if (parsed.hostname !== expectedHostname) {
-		throw new PortValidationError(
+		throw ssrfBlocked(
 			`target host "${parsed.hostname}" does not match allowed loopback host "${expectedHostname}"`,
-			"ssrf_blocked",
-			403,
 		);
 	}
 	// The URL parser removes the default port of http.
 	if ((parsed.port || "80") !== String(expectedPort)) {
-		throw new PortValidationError(
+		throw ssrfBlocked(
 			`target port "${parsed.port}" does not match allowed forward port "${expectedPort}"`,
-			"ssrf_blocked",
-			403,
 		);
 	}
 	if (parsed.hostname.includes("%")) {
-		throw new PortValidationError(
-			"IPv6 zone identifiers are forbidden",
-			"ssrf_blocked",
-			403,
-		);
+		throw ssrfBlocked("IPv6 zone identifiers are forbidden");
 	}
 	return parsed;
 }
@@ -306,11 +269,7 @@ export function buildUpstreamUrl(
 		subPath.includes("\r") ||
 		subPath.includes("\n")
 	) {
-		throw new PortValidationError(
-			"invalid proxy request path",
-			"ssrf_blocked",
-			403,
-		);
+		throw ssrfBlocked("invalid proxy request path");
 	}
 	const path = subPath.startsWith("/") ? subPath : `/${subPath}`;
 	const origin = loopbackOrigin(forward.host, forward.port);
@@ -321,21 +280,24 @@ export function buildUpstreamUrl(
 	);
 }
 
+/** The headers that `Connection` names; they are hop-by-hop too. */
+function connectionTokens(src: Headers): Set<string> {
+	return new Set(
+		(src.get("connection") ?? "")
+			.split(",")
+			.map((tok) => tok.trim().toLowerCase())
+			.filter(Boolean),
+	);
+}
+
 /** Strip hop-by-hop and Pulsar auth/session headers before forwarding upstream. */
 export function stripUpstreamRequestHeaders(src: Headers): Headers {
 	const out = new Headers();
-	const connectionTokens = new Set<string>();
-	const conn = src.get("connection");
-	if (conn) {
-		for (const tok of conn.split(",")) {
-			const clean = tok.trim().toLowerCase();
-			if (clean) connectionTokens.add(clean);
-		}
-	}
+	const connection = connectionTokens(src);
 	for (const [key, value] of src.entries()) {
 		const lower = key.toLowerCase();
 		if (STRIPPED_REQUEST_HEADERS.has(lower)) continue;
-		if (connectionTokens.has(lower)) continue;
+		if (connection.has(lower)) continue;
 		if (lower.startsWith("x-pulsar-")) continue;
 		out.append(key, value);
 	}
@@ -344,20 +306,13 @@ export function stripUpstreamRequestHeaders(src: Headers): Headers {
 
 /** Strip hop-by-hop headers from an upstream response before returning to caller. */
 export function stripUpstreamResponseHeaders(src: Headers): Headers {
-	const connectionTokens = new Set<string>();
-	const conn = src.get("connection");
-	if (conn) {
-		for (const tok of conn.split(",")) {
-			const clean = tok.trim().toLowerCase();
-			if (clean) connectionTokens.add(clean);
-		}
-	}
+	const connection = connectionTokens(src);
 	const res = new Headers();
 	const hadEncoding = src.has("content-encoding");
 	for (const [key, value] of src.entries()) {
 		const lower = key.toLowerCase();
 		if (STRIPPED_RESPONSE_HEADERS.has(lower)) continue;
-		if (connectionTokens.has(lower)) continue;
+		if (connection.has(lower)) continue;
 		// fetch() decompresses encoded bodies transparently.
 		if (
 			hadEncoding &&
@@ -372,13 +327,9 @@ export function stripUpstreamResponseHeaders(src: Headers): Headers {
 export class PortForwardRegistry {
 	private readonly forwards = new Map<string, PortForward>();
 	private readonly inFlight = new Set<AbortController>();
-	private config: PortsConfig;
+	private readonly config: PortsConfig;
 
 	constructor(config: PortsConfig = {}) {
-		this.config = { ...config };
-	}
-
-	setConfig(config: PortsConfig) {
 		this.config = { ...config };
 	}
 
@@ -458,9 +409,9 @@ export class PortForwardRegistry {
 		return out.sort((a, b) => a.createdAt - b.createdAt);
 	}
 
-	update(
+	private requireManaged(
 		id: string,
-		patch: { visibility?: unknown; label?: unknown },
+		verb: "modify" | "close",
 		principal: PluginPrincipal,
 		ownerLogin?: string | null,
 	): PortForward {
@@ -474,11 +425,21 @@ export class PortForwardRegistry {
 		}
 		if (!canManageForward(fwd, principal, ownerLogin)) {
 			throw new PortValidationError(
-				"only the forward owner may modify it",
+				`only the forward owner may ${verb} it`,
 				"forbidden",
 				403,
 			);
 		}
+		return fwd;
+	}
+
+	update(
+		id: string,
+		patch: { visibility?: unknown; label?: unknown },
+		principal: PluginPrincipal,
+		ownerLogin?: string | null,
+	): PortForward {
+		const fwd = this.requireManaged(id, "modify", principal, ownerLogin);
 		if (patch.label !== undefined && typeof patch.label === "string") {
 			const trimmed = patch.label.trim();
 			if (trimmed) fwd.label = trimmed.slice(0, 80);
@@ -502,21 +463,7 @@ export class PortForwardRegistry {
 		principal: PluginPrincipal,
 		ownerLogin?: string | null,
 	): PortForward {
-		const fwd = this.forwards.get(id);
-		if (!fwd) {
-			throw new PortValidationError(
-				`port forward "${id}" not found`,
-				"not_found",
-				404,
-			);
-		}
-		if (!canManageForward(fwd, principal, ownerLogin)) {
-			throw new PortValidationError(
-				"only the forward owner may close it",
-				"forbidden",
-				403,
-			);
-		}
+		const fwd = this.requireManaged(id, "close", principal, ownerLogin);
 		this.forwards.delete(id);
 		return { ...fwd };
 	}
@@ -531,25 +478,13 @@ export class PortForwardRegistry {
 	): Promise<Response> {
 		const fwd = this.forwards.get(id);
 		if (!fwd) {
-			return Response.json(
-				{
-					error: {
-						code: "not_found",
-						message: `port forward "${id}" not found`,
-					},
-				},
-				{ status: 404 },
-			);
+			return jsonError(404, "not_found", `port forward "${id}" not found`);
 		}
 		if (!canAccessForward(fwd, principal, ownerLogin)) {
-			return Response.json(
-				{
-					error: {
-						code: "forbidden",
-						message: "this port forward is private to the owner",
-					},
-				},
-				{ status: 403 },
+			return jsonError(
+				403,
+				"forbidden",
+				"this port forward is private to the owner",
 			);
 		}
 
@@ -560,14 +495,10 @@ export class PortForwardRegistry {
 			const status = err instanceof PortValidationError ? err.status : 400;
 			const code =
 				err instanceof PortValidationError ? err.code : "ssrf_blocked";
-			return Response.json(
-				{
-					error: {
-						code,
-						message: err instanceof Error ? err.message : String(err),
-					},
-				},
-				{ status },
+			return jsonError(
+				status,
+				code,
+				err instanceof Error ? err.message : String(err),
 			);
 		}
 
@@ -603,14 +534,10 @@ export class PortForwardRegistry {
 					const abs = new URL(location, target).toString();
 					resolved = assertLoopbackTargetUrl(abs, fwd.host, fwd.port);
 				} catch (err) {
-					return Response.json(
-						{
-							error: {
-								code: "redirect_blocked",
-								message: `upstream redirect blocked: ${err instanceof Error ? err.message : String(err)}`,
-							},
-						},
-						{ status: 502 },
+					return jsonError(
+						502,
+						"redirect_blocked",
+						`upstream redirect blocked: ${err instanceof Error ? err.message : String(err)}`,
 					);
 				}
 				resHeaders.set(
@@ -649,14 +576,10 @@ export class PortForwardRegistry {
 				headers: resHeaders,
 			});
 		} catch (err) {
-			return Response.json(
-				{
-					error: {
-						code: "bad_gateway",
-						message: `upstream loopback error: ${err instanceof Error ? err.message : String(err)}`,
-					},
-				},
-				{ status: 502 },
+			return jsonError(
+				502,
+				"bad_gateway",
+				`upstream loopback error: ${err instanceof Error ? err.message : String(err)}`,
 			);
 		} finally {
 			if (!streams) done();
