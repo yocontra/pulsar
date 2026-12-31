@@ -10,6 +10,11 @@ import {
 	takeFrames,
 } from "./codex-rpc.ts";
 import { loadedThreads } from "./codex-threads.ts";
+import {
+	nextWatchLink,
+	type WatchLink,
+	type WatchLinkEvent,
+} from "./codex-watch-state.ts";
 import type { ServerPrompt, ServerReply } from "./types.ts";
 
 type Id = number | string;
@@ -112,7 +117,6 @@ function offered(params: Params, choice: string) {
 
 const MAX_MISSES = 2;
 const RESOLVED_MS = 5000;
-const RECONNECT_MS = 10_000;
 const RESUMES_PER_SYNC = 8;
 
 const NETWORK_SCHEMES = new Map([
@@ -425,9 +429,10 @@ export function codexResult(
 }
 
 export class CodexWatch {
+	private link: WatchLink = { at: "down", failedAt: 0 };
+	/** The socket of the current link, or null while the link is down. */
 	private sock: Socket | null = null;
-	private connecting: Promise<boolean> | null = null;
-	private failedAt = 0;
+	private attempt: Promise<boolean> | null = null;
 	private gen = 0;
 	private nextId = 1;
 	private calls = new Map<Id, (msg: Record<string, unknown>) => void>();
@@ -453,7 +458,7 @@ export class CodexWatch {
 	}
 
 	get connected(): boolean {
-		return this.sock !== null;
+		return this.link.at === "ready";
 	}
 
 	sessionSettings(threadId: string) {
@@ -553,7 +558,7 @@ export class CodexWatch {
 			req.gen !== data.generation ||
 			req.id !== data.requestId ||
 			this.resolved.has(req.key) ||
-			!this.sock ||
+			!this.connected ||
 			itemOf(req.params) !== data.itemId
 		)
 			return false;
@@ -591,8 +596,15 @@ export class CodexWatch {
 	}
 
 	close() {
+		if (this.link.at === "dialing") return;
 		this.sock?.destroy();
 		this.lost();
+	}
+
+	private step(event: WatchLinkEvent) {
+		const next = nextWatchLink(this.link, event);
+		if (next) this.link = next;
+		return next !== null;
 	}
 
 	private age() {
@@ -608,36 +620,40 @@ export class CodexWatch {
 	}
 
 	private connect(): Promise<boolean> {
-		if (this.sock) return Promise.resolve(true);
-		if (this.connecting) return this.connecting;
-		if (this.now() - this.failedAt < RECONNECT_MS)
+		if (this.connected) return Promise.resolve(true);
+		if (this.attempt) return this.attempt;
+		if (!this.step({ type: "dial", now: this.now() }))
 			return Promise.resolve(false);
-		const done = (ok: boolean) => {
-			this.connecting = null;
-			if (!ok) this.failedAt = this.now();
-			return ok;
-		};
-		this.connecting = this.open().then(done, () => done(false));
-		return this.connecting;
+		this.attempt = this.open()
+			.catch(() => {
+				this.lost();
+				return false;
+			})
+			.finally(() => {
+				this.attempt = null;
+			});
+		return this.attempt;
 	}
 
 	private open(): Promise<boolean> {
 		return new Promise<boolean>((resolve) => {
 			const sock = connect(this.socketPath());
+			this.sock = sock;
 			sock.unref();
 			let buf: Buffer = Buffer.alloc(0);
 			let upgraded = false;
+			const drop = () => {
+				clearTimeout(timer);
+				if (this.sock === sock) this.lost();
+				resolve(false);
+			};
 			const timer = setTimeout(() => {
 				sock.destroy();
-				resolve(false);
+				drop();
 			}, this.timeoutMs);
 			timer.unref();
 			sock.on("error", () => {});
-			sock.on("close", () => {
-				clearTimeout(timer);
-				resolve(false);
-				if (this.sock === sock) this.lost();
-			});
+			sock.on("close", drop);
 			sock.on("data", (chunk) => {
 				buf = Buffer.concat([buf, chunk]);
 				if (!upgraded) {
@@ -647,15 +663,17 @@ export class CodexWatch {
 						sock.destroy();
 						return;
 					}
+					if (this.sock !== sock || !this.step({ type: "upgraded" })) return;
 					upgraded = true;
 					buf = buf.subarray(end + 4);
-					this.sock = sock;
 					this.gen++;
 					void this.call("initialize", {
 						clientInfo: { name: "pulsar", version: VERSION },
 						capabilities: { experimentalApi: true },
 					}).then(
 						() => {
+							if (this.sock !== sock || !this.step({ type: "initialized" }))
+								return;
 							clearTimeout(timer);
 							this.send({ jsonrpc: "2.0", method: "initialized" });
 							resolve(true);
@@ -676,6 +694,7 @@ export class CodexWatch {
 	}
 
 	private lost() {
+		this.step({ type: "lost", now: this.now() });
 		this.sock = null;
 		this.subscribed.clear();
 		this.settings.clear();
@@ -750,7 +769,8 @@ export class CodexWatch {
 	}
 
 	private call(method: string, params: unknown): Promise<unknown> {
-		if (!this.sock) return Promise.reject(new Error("not connected"));
+		if (!this.connected && this.link.at !== "handshaking")
+			return Promise.reject(new Error("not connected"));
 		const id = `pulsar-${this.nextId++}`;
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
