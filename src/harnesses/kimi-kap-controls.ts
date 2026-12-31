@@ -5,8 +5,8 @@ import type {
 } from "@agentclientprotocol/sdk";
 import { validAcpModeId } from "./acp-controls.ts";
 import type { KimiKapClient } from "./kimi-kap-client.ts";
-import { kimiKapTasks, kimiKapUsage } from "./kimi-kap-reports.ts";
-import { KIMI_SESSION } from "./kimi-state.ts";
+import { kimiText } from "./kimi-kap-questions.ts";
+import { kimiKapTasks, kimiKapUsage, sessionPath } from "./kimi-kap-reports.ts";
 
 const MODES = [
 	{ value: "default", name: "Default", description: "Manual approvals." },
@@ -71,11 +71,6 @@ function requireIdle(profile: Profile) {
 		throw new Error("Wait until the Kimi session is idle");
 }
 
-function rootPath(rootId: string) {
-	if (!KIMI_SESSION.test(rootId)) throw new Error("Invalid Kimi session ID");
-	return `/api/v1/sessions/${rootId}`;
-}
-
 function mode(agent: Profile) {
 	if (agent.plan_mode === true) return "plan";
 	if (agent.plan_mode !== false) return undefined;
@@ -90,15 +85,6 @@ function title(id: string) {
 
 function validChoice(id: unknown): id is string {
 	return validAcpModeId(id) && id.trim() === id && !/\s/.test(id);
-}
-
-function clean(value: unknown, max: number): string {
-	return typeof value === "string"
-		? value
-				.replace(/[\p{Cc}\p{Cf}]/gu, " ")
-				.trim()
-				.slice(0, max)
-		: "";
 }
 
 function asConfig(
@@ -189,7 +175,7 @@ export class KimiKapControls {
 				ambiguous.add(id);
 				continue;
 			}
-			const display = clean(model.display_name, 100);
+			const display = kimiText(model.display_name, 100);
 			result.set(id, {
 				id,
 				label: display && display !== id ? `${id} (${display})` : id,
@@ -218,7 +204,7 @@ export class KimiKapControls {
 				continue;
 			const command = {
 				name: `skill:${name}`,
-				description: clean(row.description, 300) || `Run ${name}.`,
+				description: kimiText(row.description, 300) || `Run ${name}.`,
 				input: { hint: "[arguments]" },
 			};
 			if (!named.has(name)) named.set(name, { name, command });
@@ -227,7 +213,7 @@ export class KimiKapControls {
 	}
 
 	async catalog(rootId: string, agentId: string) {
-		const path = rootPath(rootId);
+		const path = sessionPath(rootId);
 		if (agentId !== "main")
 			return { configOptions: [], availableCommands: REPORTS };
 		const [profile, models, skills] = await Promise.all([
@@ -242,7 +228,7 @@ export class KimiKapControls {
 	}
 
 	async set(rootId: string, agentId: string, configId: string, value: string) {
-		const path = rootPath(rootId);
+		const path = sessionPath(rootId);
 		if (agentId !== "main")
 			throw new Error("Kimi child settings are unavailable");
 		if (configId === "permission_mode")
@@ -297,7 +283,7 @@ export class KimiKapControls {
 		);
 		if (!m?.[1]) return null;
 		const [, name, args] = m;
-		const path = rootPath(rootId);
+		const path = sessionPath(rootId);
 		if (name === "usage" || name === "tasks") {
 			if (args) throw new Error(`Use /${name} without arguments`);
 			const report = name === "usage" ? kimiKapUsage : kimiKapTasks;
@@ -335,10 +321,10 @@ export class KimiKapControls {
 				const profile = await this.profile(path);
 				return output(
 					[
-						`Status: ${clean(profile.status, 60) || "Unavailable"}`,
-						`Model: ${clean(profile.model, 128) || "Unavailable"}`,
+						`Status: ${kimiText(profile.status, 60) || "Unavailable"}`,
+						`Model: ${kimiText(profile.model, 128) || "Unavailable"}`,
 						`Mode: ${mode(profile) ?? "Unavailable"}`,
-						`Reasoning effort: ${clean(profile.thinking, 128) || "Unavailable"}`,
+						`Reasoning effort: ${kimiText(profile.thinking, 128) || "Unavailable"}`,
 					].join("\n"),
 				);
 			}
@@ -370,7 +356,7 @@ export class KimiKapControls {
 					.flatMap((value) => {
 						if (!value || typeof value !== "object") return [];
 						const server = value as Record<string, unknown>;
-						return clean(server.name ?? server.id, 128) || [];
+						return kimiText(server.name ?? server.id, 128) || [];
 					});
 				return output(names.length ? names.join("\n") : "No MCP servers.");
 			}
