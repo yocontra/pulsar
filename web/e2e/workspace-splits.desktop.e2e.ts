@@ -69,6 +69,11 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 			"pulsar terminal ready (shell) — apparish-auth",
 		);
 		await drawer.locator(".d-term-screen").click();
+		// Ctrl+U clears the shell line. It must not open the Usage page.
+		const url = page.url();
+		await page.keyboard.press("Control+u");
+		await page.waitForTimeout(200);
+		expect(page.url()).toBe(url);
 		await page.keyboard.type("echo pulsar-splits-pty", { delay: 15 });
 		await page.keyboard.press("Enter");
 		await expect(drawer.locator(".d-term-lines")).toContainText(

@@ -76,6 +76,8 @@ registerCommand({
 
 if (typeof window !== "undefined")
 	window.addEventListener("keydown", (e) => {
+		// The terminal takes Ctrl+U for the shell.
+		if (e.defaultPrevented) return;
 		if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
 		if (e.key !== "u" && e.key !== "U") return;
 		if (!offered()) return;
