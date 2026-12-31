@@ -34,6 +34,20 @@ function summarize(a: ReturnType<typeof toPublic>) {
 }
 
 export function createKernelHost(service: PulsarService): PluginKernelHost {
+	const audit = (
+		pluginId: string,
+		op: string,
+		target: string,
+		detail: string,
+		ok = true,
+	) =>
+		service.store.audit({
+			principal: `plugin:${pluginId}`,
+			op,
+			target,
+			detail,
+			ok,
+		});
 	return {
 		get machine() {
 			return service.machine;
@@ -61,13 +75,7 @@ export function createKernelHost(service: PulsarService): PluginKernelHost {
 				replyTo: null,
 				expectReply: input.expectReply ?? false,
 			});
-			service.store.audit({
-				principal: `plugin:${pluginId}`,
-				op: "send",
-				target: input.to,
-				detail: `message ${res.message.id}`,
-				ok: true,
-			});
+			audit(pluginId, "send", input.to, `message ${res.message.id}`);
 			return res;
 		},
 		reply: async (
@@ -83,13 +91,7 @@ export function createKernelHost(service: PulsarService): PluginKernelHost {
 				body,
 				priority ?? "normal",
 			);
-			service.store.audit({
-				principal: `plugin:${pluginId}`,
-				op: "reply",
-				target: messageId,
-				detail: `message ${res.message.id}`,
-				ok: true,
-			});
+			audit(pluginId, "reply", messageId, `message ${res.message.id}`);
 			return res;
 		},
 		postRoom: async (pluginId, slug, body, opts) => {
@@ -100,13 +102,7 @@ export function createKernelHost(service: PulsarService): PluginKernelHost {
 				...(opts?.title ? { title: opts.title } : {}),
 				...(opts?.pinned !== undefined ? { pinned: opts.pinned } : {}),
 			});
-			service.store.audit({
-				principal: `plugin:${pluginId}`,
-				op: "rooms.post",
-				target: slug,
-				detail: `room message ${res.roomMessage.id}`,
-				ok: true,
-			});
+			audit(pluginId, "rooms.post", slug, `room message ${res.roomMessage.id}`);
 			return res;
 		},
 		listAgents: (selector = "*", includeGone = false) =>
@@ -119,13 +115,13 @@ export function createKernelHost(service: PulsarService): PluginKernelHost {
 		},
 		stopAgent: async (pluginId, idOrName) => {
 			const res = await service.stopAgent(pluginPrincipal(pluginId), idOrName);
-			service.store.audit({
-				principal: `plugin:${pluginId}`,
-				op: "agent.stop",
-				target: idOrName,
-				detail: res.result,
-				ok: res.result !== "unsupported",
-			});
+			audit(
+				pluginId,
+				"agent.stop",
+				idOrName,
+				res.result,
+				res.result !== "unsupported",
+			);
 			return res;
 		},
 		spawnAgent: async (pluginId, input: PluginSpawnInput) => {
@@ -138,13 +134,7 @@ export function createKernelHost(service: PulsarService): PluginKernelHost {
 				action: "spawn",
 				...input,
 			});
-			service.store.audit({
-				principal: `plugin:${pluginId}`,
-				op: "agent.spawn",
-				target: input.cwd,
-				detail: input.harness ?? "default",
-				ok: true,
-			});
+			audit(pluginId, "agent.spawn", input.cwd, input.harness ?? "default");
 			return res;
 		},
 		registerRpc: (method, access, handler) =>
