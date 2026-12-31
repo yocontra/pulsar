@@ -22,3 +22,13 @@ test("charset and colon escapes do not stay in the text", () => {
 	]);
 	expect(parseAnsi("\x1b[38:5:2mhi")).toEqual([{ text: "hi", fg: 2 }]);
 });
+
+test("a color stays after a carriage return", () => {
+	expect(parseAnsi("\x1b[31m10%\r100% fail\x1b[0m")).toEqual([
+		{ text: "100% fail", fg: 1 },
+	]);
+	expect(parseAnsi("\x1b[31mred\na\x1b[0m\rb\nc")).toEqual([
+		{ text: "red\n", fg: 1 },
+		{ text: "b\nc" },
+	]);
+});

@@ -25,7 +25,9 @@ function settle(text: string): string {
 		.split("\n")
 		.map((line) => {
 			const l = line.replace(/\r+$/, "");
-			return l.slice(l.lastIndexOf("\r") + 1);
+			const i = l.lastIndexOf("\r") + 1;
+			// A terminal keeps the style when it goes back to the line start.
+			return (l.slice(0, i).match(SGR) ?? []).join("") + l.slice(i);
 		})
 		.join("\n");
 }
