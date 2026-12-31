@@ -8,6 +8,7 @@ import {
 	WEB_EXTENSION,
 } from "../../../plugin-sdk.ts";
 import { INTERNAL_SERVICE } from "../../internal.ts";
+import { jsonHttp } from "../json-http.ts";
 import { portsCommands } from "./cli.ts";
 import {
 	PortForwardRegistry,
@@ -36,43 +37,7 @@ export {
 	stripUpstreamResponseHeaders,
 } from "./proxy.ts";
 
-async function readJsonBody(req: Request): Promise<Record<string, unknown>> {
-	const text = await req.text();
-	if (!text.trim()) return {};
-	const parsed = JSON.parse(text) as unknown;
-	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-		throw new PortValidationError(
-			"request body must be a JSON object",
-			"invalid_body",
-			400,
-		);
-	}
-	return parsed as Record<string, unknown>;
-}
-
-function errorResponse(err: unknown): Response {
-	if (err instanceof PortValidationError) {
-		return Response.json(
-			{ error: { code: err.code, message: err.message } },
-			{ status: err.status },
-		);
-	}
-	if (err instanceof SyntaxError) {
-		return Response.json(
-			{ error: { code: "invalid_json", message: err.message } },
-			{ status: 400 },
-		);
-	}
-	return Response.json(
-		{
-			error: {
-				code: "internal_error",
-				message: err instanceof Error ? err.message : String(err),
-			},
-		},
-		{ status: 500 },
-	);
-}
+const { readJsonBody, errorResponse } = jsonHttp(PortValidationError);
 
 export const portsPlugin = definePlugin<PortsConfig>({
 	id: "ports",

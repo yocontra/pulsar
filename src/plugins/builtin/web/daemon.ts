@@ -16,6 +16,7 @@ import {
 	webBuildReader,
 } from "../../../transport/web-builds.ts";
 import { INTERNAL_SERVICE } from "../../internal.ts";
+import { jsonError } from "../json-http.ts";
 
 const MAX_TOTAL_ERRORS = 200;
 const MAX_PER_PLUGIN_ERRORS = 50;
@@ -61,10 +62,6 @@ async function readJsonObject(
 	} catch {
 		return null;
 	}
-}
-
-function jsonError(status: number, code: string, message: string): Response {
-	return Response.json({ error: { code, message } }, { status });
 }
 
 const methodNotAllowed = (method: string) =>
