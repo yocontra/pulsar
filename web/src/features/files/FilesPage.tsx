@@ -822,24 +822,16 @@ function RichTextBody({
 		rich === "csv" ||
 		rich === "tsv" ||
 		(rich === "json" && isValidJson(text));
-	const [mode, setMode] = useState<"preview" | "source">(() =>
-		line
-			? "source"
-			: rich === "md" || rich === "csv" || rich === "tsv"
-				? "preview"
-				: "source",
-	);
+	const startMode =
+		!line && (rich === "md" || rich === "csv" || rich === "tsv")
+			? "preview"
+			: "source";
+	const [mode, setMode] = useState<"preview" | "source">(startMode);
 	const [startEditing, setStartEditing] = useState(false);
 	const unsaved = useRef(false);
 	useEffect(() => {
 		setStartEditing(false);
-		setMode(
-			line
-				? "source"
-				: rich === "md" || rich === "csv" || rich === "tsv"
-					? "preview"
-					: "source",
-		);
+		setMode(startMode);
 	}, [path, line, rich]);
 	const showPreview = canPreview && mode === "preview";
 	return (
