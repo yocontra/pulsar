@@ -1,0 +1,185 @@
+import { afterEach, describe, test } from "bun:test";
+import { userInfo } from "node:os";
+import { setup as setupArtifacts } from "../src/plugins/builtin/artifacts/web/extension.js";
+import { setup as setupPorts } from "../src/plugins/builtin/ports/web/extension.js";
+import { startDaemon, until } from "./helpers.ts";
+
+/** The few DOM parts that the built-in plugin pages use. */
+class FakeElement {
+	style: Record<string, string> = {};
+	children: FakeElement[] = [];
+	parent: FakeElement | null = null;
+	value = "";
+	checked = false;
+	posted: Array<{ widgetId: string; state: unknown }> = [];
+	contentWindow = {
+		postMessage: (m: { widgetId: string; state: unknown }) =>
+			this.posted.push(m),
+	};
+	private own = "";
+	private readonly listeners = new Map<string, Array<(e: unknown) => void>>();
+	constructor(readonly tag: string) {}
+	set textContent(v: string) {
+		this.own = v;
+		this.children = [];
+	}
+	get textContent(): string {
+		return this.own + this.children.map((c) => c.textContent).join("");
+	}
+	append(...els: FakeElement[]) {
+		for (const el of els) el.parent = this;
+		this.children.push(...els);
+	}
+	remove() {
+		if (this.parent)
+			this.parent.children = this.parent.children.filter((c) => c !== this);
+	}
+	setAttribute() {}
+	addEventListener(type: string, fn: (e: unknown) => void) {
+		this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+	}
+	fire(type: string, event: unknown = { preventDefault() {} }) {
+		for (const fn of this.listeners.get(type) ?? []) fn(event);
+	}
+	all(tag: string): FakeElement[] {
+		return this.children.flatMap((c) => [
+			...(c.tag === tag ? [c] : []),
+			...c.all(tag),
+		]);
+	}
+	button(text: string): FakeElement {
+		const found = this.all("button").find((b) =>
+			b.textContent.startsWith(text),
+		);
+		if (!found) throw new Error(`no button ${text} in: ${this.textContent}`);
+		return found;
+	}
+}
+
+const cleanups: Array<() => unknown> = [];
+afterEach(async () => {
+	for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+type Listener = (event: string, data: unknown) => void;
+
+/** Mounts a plugin page the way the app does: paths go to the app origin as they are. */
+async function mountPage(setup: (web: never) => unknown) {
+	const d = await startDaemon({ http: { port: 0 } });
+	cleanups.push(async () => {
+		await d.daemon.stop();
+		d.cleanup();
+	});
+	d.daemon.service.poolMembers.setOwner(userInfo().username);
+	await until(() => d.daemon.appStatus().state === "serving");
+	const status = d.daemon.appStatus();
+	if (status.state !== "serving") throw new Error("not serving");
+	const origin = new URL(status.url).origin;
+	const requests: string[] = [];
+	let gate: Promise<void> | null = null;
+	const request = async (path: string, init: RequestInit = {}) => {
+		requests.push(`${init.method ?? "GET"} ${path} ${init.body ?? ""}`);
+		const headers = new Headers(init.headers);
+		headers.set("X-Pulsar", "1");
+		if (init.body) headers.set("Content-Type", "application/json");
+		const res = await fetch(`${origin}${path}`, { ...init, headers });
+		if (gate) await gate;
+		return res;
+	};
+	const json = async (path: string, init?: RequestInit) => {
+		const res = await request(path, init);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		return res.json();
+	};
+
+	const windowEvents = new FakeElement("window");
+	const globals = globalThis as Record<string, unknown>;
+	const before = { document: globals.document, window: globals.window };
+	globals.document = {
+		createElement: (tag: string) => new FakeElement(tag),
+		createTextNode: (text: string) => {
+			const el = new FakeElement("#text");
+			el.textContent = text;
+			return el;
+		},
+	};
+	globals.window = {
+		addEventListener: windowEvents.addEventListener.bind(windowEvents),
+		removeEventListener: () => {},
+	};
+	const listeners: Listener[] = [];
+	let page: { mount(el: FakeElement): () => void } | undefined;
+	const register = (p: typeof page) => {
+		page = p;
+		return () => {};
+	};
+	setup({
+		api: { fetch: request, json },
+		events: {
+			subscribePlugin: (_id: string, fn: Listener) => {
+				listeners.push(fn);
+				return () => {};
+			},
+		},
+		views: { register },
+		settings: { register },
+	} as never);
+	const root = new FakeElement("root");
+	const unmount = page!.mount(root);
+	cleanups.push(() => {
+		unmount();
+		Object.assign(globals, before);
+	});
+	return {
+		root,
+		json,
+		requests,
+		emit: (event: string, data: unknown) => {
+			for (const fn of listeners) fn(event, data);
+		},
+		message: (iframe: FakeElement, data: unknown) =>
+			windowEvents.fire("message", { source: iframe.contentWindow, data }),
+		holdResponses: () => {
+			const hold = Promise.withResolvers<void>();
+			gate = hold.promise;
+			return () => {
+				gate = null;
+				hold.resolve();
+			};
+		},
+	};
+}
+
+const post = (body: unknown) => ({
+	method: "POST",
+	body: JSON.stringify(body),
+});
+
+describe("built-in plugin pages", () => {
+	test("the Port Forwards page lists, adds and closes forwards", async () => {
+		const page = await mountPage(setupPorts as never);
+		await until(() => page.requests.length > 0);
+		const [port] = page.root.all("input");
+		port!.value = "4321";
+		page.root.all("form")[0]!.fire("submit");
+		await until(() => page.root.textContent.includes("127.0.0.1:4321"));
+		page.root.button("Close").fire("click");
+		await until(() => !page.root.textContent.includes("127.0.0.1:4321"));
+	});
+
+	test("the Artifacts page lists and opens widgets and docs", async () => {
+		const page = await mountPage(setupArtifacts as never);
+		const api = "/api/plugins/artifacts";
+		await page.json(
+			`${api}/widgets`,
+			post({ title: "Chart", html: "<p>1</p>" }),
+		);
+		await page.json(`${api}/docs`, post({ title: "Plan", markdown: "Step" }));
+		page.root.button("Widgets").fire("click");
+		await until(() => page.root.textContent.includes("Chart (v1)"));
+		page.root.button("Docs").fire("click");
+		await until(() => page.root.textContent.includes("Plan (0)"));
+		page.root.button("Plan").fire("click");
+		await until(() => page.root.textContent.includes("Step"));
+	});
+});

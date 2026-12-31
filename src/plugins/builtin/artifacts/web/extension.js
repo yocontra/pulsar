@@ -1,5 +1,7 @@
 /** @typedef {import("../../../../web-plugin-sdk.ts").WebPluginModule} WebPluginModule */
 
+const API_BASE = "/api/plugins/artifacts";
+
 /**
  * Zero-dependency Web UI extension for the built-in `artifacts` plugin.
  * Registers an "Artifacts" view showing sandboxed HTML widgets and
@@ -73,7 +75,7 @@ export function setup(web) {
 				activeWidget = null;
 				activeIframe = null;
 				web.api
-					.fetch(`/widgets/${encodeURIComponent(prevId)}/presence`, {
+					.fetch(`${API_BASE}/widgets/${encodeURIComponent(prevId)}/presence`, {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify({ action: "leave", viewerId }),
@@ -91,7 +93,7 @@ export function setup(web) {
 				if (data.type === "pulsar:widget:setState") {
 					try {
 						const res = await web.api.json(
-							`/widgets/${encodeURIComponent(activeWidget.id)}/state`,
+							`${API_BASE}/widgets/${encodeURIComponent(activeWidget.id)}/state`,
 							{
 								method: "PATCH",
 								headers: { "Content-Type": "application/json" },
@@ -114,7 +116,7 @@ export function setup(web) {
 				} else if (data.type === "pulsar:widget:send") {
 					try {
 						await web.api.fetch(
-							`/widgets/${encodeURIComponent(activeWidget.id)}/send`,
+							`${API_BASE}/widgets/${encodeURIComponent(activeWidget.id)}/send`,
 							{
 								method: "POST",
 								headers: { "Content-Type": "application/json" },
@@ -152,11 +154,14 @@ export function setup(web) {
 				main.append(header, iframe);
 
 				try {
-					await web.api.fetch(`/widgets/${encodeURIComponent(w.id)}/presence`, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ action: "join", viewerId }),
-					});
+					await web.api.fetch(
+						`${API_BASE}/widgets/${encodeURIComponent(w.id)}/presence`,
+						{
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({ action: "join", viewerId }),
+						},
+					);
 				} catch {}
 			};
 
@@ -246,7 +251,7 @@ export function setup(web) {
 					e.preventDefault();
 					try {
 						const res = await web.api.json(
-							`/docs/${encodeURIComponent(doc.id)}/comments`,
+							`${API_BASE}/docs/${encodeURIComponent(doc.id)}/comments`,
 							{
 								method: "POST",
 								headers: { "Content-Type": "application/json" },
@@ -272,7 +277,9 @@ export function setup(web) {
 			const openDoc = async (docId) => {
 				leaveActiveWidget();
 				try {
-					const res = await web.api.json(`/docs/${encodeURIComponent(docId)}`);
+					const res = await web.api.json(
+						`${API_BASE}/docs/${encodeURIComponent(docId)}`,
+					);
 					if (!disposed) renderDocView(res.doc);
 				} catch (err) {
 					if (!disposed) statusEl.textContent = String(err);
@@ -284,7 +291,7 @@ export function setup(web) {
 				sidebar.textContent = "";
 				try {
 					if (activeTab === "widgets") {
-						const res = await web.api.json("/widgets");
+						const res = await web.api.json(`${API_BASE}/widgets`);
 						if (disposed) return;
 						for (const w of res.widgets || []) {
 							const btn = document.createElement("button");
@@ -295,7 +302,7 @@ export function setup(web) {
 							sidebar.append(btn);
 						}
 					} else {
-						const res = await web.api.json("/docs");
+						const res = await web.api.json(`${API_BASE}/docs`);
 						if (disposed) return;
 						for (const d of res.docs || []) {
 							const btn = document.createElement("button");
