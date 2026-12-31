@@ -30,7 +30,6 @@ import { claudeTurnFailed } from "../transcripts/turn-outcome.ts";
 import { type Agent, type AgentStatus, deliverNow } from "../types.ts";
 import {
 	BoundedMap,
-	claudeProjectSlug,
 	headAsync,
 	lastModel,
 	statAsync,
@@ -178,13 +177,8 @@ function claudeTranscriptPath(
 	cwd: string | null,
 	sessionId: string,
 ): string | null {
-	if (!cwd || !isClaudeSessionId(sessionId)) return null;
-	return join(
-		configDir(),
-		"projects",
-		claudeProjectSlug(cwd),
-		`${sessionId}.jsonl`,
-	);
+	const dir = claudeSessionDir(cwd, sessionId);
+	return dir && `${dir}.jsonl`;
 }
 
 const movedTranscripts = new BoundedMap<string, string>(1000);
