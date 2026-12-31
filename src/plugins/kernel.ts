@@ -29,6 +29,7 @@ import {
 	isBuiltinPluginId,
 	type PlannedPlugin,
 	type PluginPlan,
+	type PluginsFile,
 	readPluginsFileAsync,
 	resolvePluginPlan,
 	writePluginsFileAsync,
@@ -385,13 +386,7 @@ export class PluginKernel {
 			) {
 				throw new Error(`plugin "${pid}" is not installed`);
 			}
-			file.plugins[pid] = {
-				...existing,
-				...(isBuiltinPluginId(pid) ? { source: "builtin" } : {}),
-				enabled: true,
-			};
-			await writePluginsFileAsync(file, this.opts.pluginsFile);
-			await this.loadPlanFromDisk();
+			await this.saveEnabled(pid, file, true);
 			const planned = this.plan.plugins.find((p) => p.id === pid);
 			if (planned?.enabled && !this.stopped) {
 				await this.deactivatePlugin(pid);
@@ -409,14 +404,7 @@ export class PluginKernel {
 			const pid = parsePluginId(id);
 			if (!pid) throw new Error(`invalid plugin id "${id}"`);
 			const file = await readPluginsFileAsync(this.opts.pluginsFile);
-			const existing = file.plugins[pid] ?? {};
-			file.plugins[pid] = {
-				...existing,
-				...(isBuiltinPluginId(pid) ? { source: "builtin" } : {}),
-				enabled: false,
-			};
-			await writePluginsFileAsync(file, this.opts.pluginsFile);
-			await this.loadPlanFromDisk();
+			await this.saveEnabled(pid, file, false);
 			await this.deactivatePlugin(pid);
 			const rec = this.managed.get(pid);
 			if (rec) rec.planned.enabled = false;
@@ -436,23 +424,38 @@ export class PluginKernel {
 			const file = await readPluginsFileAsync(this.opts.pluginsFile);
 			file.ui = { ...(file.ui ?? {}), root: target };
 			await writePluginsFileAsync(file, this.opts.pluginsFile);
-			const settings = (await this.opts.readSettings?.()) ?? {};
-			this.plan = resolvePluginPlan(file, settings, this.opts.env, {
-				disableBuiltins: this.opts.disableBuiltins,
-				legacyRemoteMode: this.opts.legacyRemoteMode,
-			});
+			this.plan = await this.resolvePlan(file);
 			this.opts.onChanged?.();
 			return { rootUi: this.plan.rootUi };
 		});
 	}
 
-	private async loadPlanFromDisk(): Promise<void> {
-		const file = await readPluginsFileAsync(this.opts.pluginsFile);
+	private async resolvePlan(file: PluginsFile): Promise<PluginPlan> {
 		const settings = (await this.opts.readSettings?.()) ?? {};
-		this.plan = resolvePluginPlan(file, settings, this.opts.env, {
+		return resolvePluginPlan(file, settings, this.opts.env, {
 			disableBuiltins: this.opts.disableBuiltins,
 			legacyRemoteMode: this.opts.legacyRemoteMode,
 		});
+	}
+
+	/** Saves whether a plugin is on, then reads the plan again. */
+	private async saveEnabled(
+		pid: PluginId,
+		file: PluginsFile,
+		enabled: boolean,
+	): Promise<void> {
+		file.plugins[pid] = {
+			...file.plugins[pid],
+			...(isBuiltinPluginId(pid) ? { source: "builtin" } : {}),
+			enabled,
+		};
+		await writePluginsFileAsync(file, this.opts.pluginsFile);
+		await this.loadPlanFromDisk();
+	}
+
+	private async loadPlanFromDisk(): Promise<void> {
+		const file = await readPluginsFileAsync(this.opts.pluginsFile);
+		this.plan = await this.resolvePlan(file);
 		// Include inline plugins passed directly to KernelOptions.
 		for (const rawId of this.inlineById.keys()) {
 			const pid = parsePluginId(rawId);

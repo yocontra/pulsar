@@ -204,17 +204,15 @@ export const LimitSettingsBody = strictObj({
 
 export const USAGE_REFRESH_WAIT_MS = 8000;
 
+const UploadIds = z
+	.array(z.string().regex(UPLOAD_IMAGE_ID))
+	.min(1)
+	.max(MAX_UPLOAD_IMAGES)
+	.optional();
+
 export const SendBody = strictObj({
-	forwardRefs: z
-		.array(z.string().regex(UPLOAD_IMAGE_ID))
-		.min(1)
-		.max(MAX_UPLOAD_IMAGES)
-		.optional(),
-	imageRefs: z
-		.array(z.string().regex(UPLOAD_IMAGE_ID))
-		.min(1)
-		.max(MAX_UPLOAD_IMAGES)
-		.optional(),
+	forwardRefs: UploadIds,
+	imageRefs: UploadIds,
 	to: optionalText(4000),
 	ids: z.array(s(300, 1)).max(LIMITS.maxSendIds).optional(),
 	body: optionalText(LIMITS.maxBody * 2),
