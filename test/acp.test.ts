@@ -896,6 +896,52 @@ test(
 );
 
 test(
+	"Stop reaches an urgent Antigravity prompt that outlives the first prompt",
+	() =>
+		withDaemon(async ({ daemon, home }) => {
+			const op = await operator();
+			installBin(home, "agy");
+			const gate = Bun.serve({
+				hostname: "127.0.0.1",
+				port: 0,
+				fetch: () => new Promise<Response>(() => {}),
+			});
+			const b = spawnAcp(home, "antigravity", {
+				mode: "antigravity-overlap",
+				env: { ACP_FIXTURE_STEER_GATE: gate.url.href },
+			});
+			const id = "antigravity:fixture%2Facp";
+			const cur = () => daemon.service.registry.get(id);
+			const shows = (text: string) =>
+				until(async () =>
+					(await daemon.service.transcripts.page(id)).events.some((e) =>
+						e.text.includes(text),
+					),
+				);
+			const send = (body: string, priority = "normal") =>
+				op.call("send", { to: `agent:${id}`, body, priority });
+			try {
+				await until(() => cur()?.status === "idle");
+				await send("fixture-initial");
+				await shows("Original model request active");
+				await send("fixture-urgent", "urgent");
+				await shows("Original response settled");
+				expect(cur()?.status).toBe("busy");
+				expect(await op.call("stop", { agent: `agent:${id}` })).toMatchObject({
+					result: "interrupted",
+				});
+				await until(() => cur()?.status === "idle");
+			} finally {
+				gate.stop(true);
+				b.child.kill("SIGTERM");
+				await b.exit;
+				op.close();
+			}
+		}),
+	15_000,
+);
+
+test(
 	"managed OpenCode opens steering only on a compatible advertised release",
 	() =>
 		withDaemon(async ({ daemon, home }) => {

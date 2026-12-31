@@ -679,11 +679,14 @@ for await (const line of createInterface({ input: process.stdin })) {
 					promptId = id;
 					update("Original model request active");
 				} else if (text?.includes("fixture-urgent")) {
+					const first = promptId!;
+					promptId = id;
 					void fetch(process.env.ACP_FIXTURE_STEER_GATE!).then(() => {
+						if (promptId !== id) return;
 						promptId = undefined;
 						say(id, "Urgent reply complete");
 					});
-					endTurn(promptId!);
+					endTurn(first);
 					update("Original response settled");
 				} else say(id, "Next turn complete");
 				break;
@@ -734,7 +737,10 @@ for await (const line of createInterface({ input: process.stdin })) {
 					sessionId: childSid,
 					state: { state: "idle", stopReason: "cancelled" },
 				});
-			else if (promptId !== undefined) endTurn(promptId, "cancelled");
+			else if (promptId !== undefined) {
+				endTurn(promptId, "cancelled");
+				if (mode === "antigravity-overlap") promptId = undefined;
+			}
 			break;
 		case "session/close":
 			if (mode === "collision-watch" || providerArchive)

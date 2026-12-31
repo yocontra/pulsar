@@ -1236,7 +1236,12 @@ class Bridge implements AcpSteerHost, BridgeHost {
 		if (this.qwenInput) await this.qwenInput.item.finish();
 		this.piSteering?.turnSettled();
 		if (this.antigravityPromptSteering && this.steering) {
+			// The steered prompt still runs. A new Stop must reach it.
+			turn.stop = new AcpTurnStop();
+			turn.steeredPromptInFlight = true;
 			await this.steering;
+			turn.steeredPromptInFlight = false;
+			turn.stop.ended();
 			this.writeBlock(turn);
 		}
 		for (const c of turn.permissions.values()) c();
@@ -1280,7 +1285,13 @@ class Bridge implements AcpSteerHost, BridgeHost {
 			);
 		}
 		const { turn, sessionId: sid } = this;
-		if (!turn || !sid || (turn.prompt && !turn.providerPromptInFlight))
+		if (
+			!turn ||
+			!sid ||
+			(turn.prompt &&
+				!turn.providerPromptInFlight &&
+				!turn.steeredPromptInFlight)
+		)
 			return "not-running";
 		turn.stop ??= new AcpTurnStop();
 		return turn.stop.send(async () => {
