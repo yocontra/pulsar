@@ -92,6 +92,26 @@ function sanitizeRoomLabels(
 	return out;
 }
 
+/** The answer for a post that repeats a stored message. */
+const duplicate = (m: RoomMessageInfo, priority: Priority) => ({
+	message: {
+		id: m.id,
+		threadId: roomAddr(m.roomSlug),
+		fromId: m.fromId,
+		fromName: m.fromName,
+		to: roomAddr(m.roomSlug),
+		body: m.body,
+		priority,
+		replyTo: m.replyTo,
+		expectReply: false,
+		createdAt: m.createdAt,
+	},
+	roomMessage: m,
+	receipts: [],
+	wokenWaiters: 0,
+	deduplicated: true,
+});
+
 export class RoomService {
 	private readonly d: BusDeps;
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
@@ -495,24 +515,7 @@ export class RoomService {
 				idempotencyKey,
 			);
 			if (existing) {
-				return {
-					message: {
-						id: existing.id,
-						threadId: roomAddr(slug),
-						fromId: existing.fromId,
-						fromName: existing.fromName,
-						to: roomAddr(slug),
-						body: existing.body,
-						priority: normalPriority(input.priority ?? "normal"),
-						replyTo: existing.replyTo,
-						expectReply: false,
-						createdAt: existing.createdAt,
-					},
-					roomMessage: existing,
-					receipts: [],
-					wokenWaiters: 0,
-					deduplicated: true,
-				};
+				return duplicate(existing, normalPriority(input.priority ?? "normal"));
 			}
 		}
 		const validatedBlocks = validateMessageBlocks(
@@ -655,47 +658,13 @@ export class RoomService {
 					idempotencyKey,
 				);
 				if (dup) {
-					return {
-						message: {
-							id: dup.id,
-							threadId: roomAddr(slug),
-							fromId: dup.fromId,
-							fromName: dup.fromName,
-							to: roomAddr(slug),
-							body: dup.body,
-							priority,
-							replyTo: dup.replyTo,
-							expectReply: false,
-							createdAt: dup.createdAt,
-						},
-						roomMessage: dup,
-						receipts: [],
-						wokenWaiters: 0,
-						deduplicated: true,
-					};
+					return duplicate(dup, priority);
 				}
 			}
 			throw err;
 		}
 		if (deduplicated) {
-			return {
-				message: {
-					id: roomMessage.id,
-					threadId: roomAddr(slug),
-					fromId: roomMessage.fromId,
-					fromName: roomMessage.fromName,
-					to: roomAddr(slug),
-					body: roomMessage.body,
-					priority,
-					replyTo: roomMessage.replyTo,
-					expectReply: false,
-					createdAt: roomMessage.createdAt,
-				},
-				roomMessage,
-				receipts: [],
-				wokenWaiters: 0,
-				deduplicated: true,
-			};
+			return duplicate(roomMessage, priority);
 		}
 		this.d.store.updateRoomMemberReadSeq(slug, sender.id, roomMessage.seq);
 		if (created) this.d.events.emit("room", { slug, action: "created" });
