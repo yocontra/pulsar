@@ -42,6 +42,7 @@ import { useReceipts } from "../data/hooks.ts";
 import { newClientId, sendMessage } from "../data/mutations.ts";
 import { AgentAvatar, apiErrorText, harnessName } from "../ds/index.ts";
 import { Layer } from "../ds/Layer.tsx";
+import { keyCombo } from "../ds/ui/kbd.tsx";
 import { Switch } from "../ds/ui/switch.tsx";
 import { CloseX } from "../lib/CloseX.tsx";
 import { subscribeDeepLink } from "../lib/deeplink.ts";
@@ -808,7 +809,7 @@ function BuilderImpl({
 									className="px-[5px] py-px rounded bg-[color-mix(in_oklch,var(--ds-surface)_18%,transparent)] font-sans text-(length:--ds-text-caption) leading-[1.4]"
 									aria-hidden="true"
 								>
-									⌘↩
+									{keyCombo(["mod", "enter"])}
 								</span>
 							)}
 						</button>

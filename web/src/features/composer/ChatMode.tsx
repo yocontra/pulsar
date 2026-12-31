@@ -3,9 +3,12 @@ import { useEffect, useState } from "react";
 import { post } from "../../api/client.ts";
 import type { SessionChatMessage } from "../../api/types.ts";
 import { observer, signal } from "../../base/signals.ts";
+import { keyCombo } from "../../ds/ui/kbd.tsx";
 import { apiErrorText } from "../../lib/api-error.ts";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
 import { toast } from "../../lib/toast.ts";
+
+const TOGGLE_KEYS = keyCombo(["mod", "shift", "enter"]);
 
 export type ComposerMode = "agent" | "chat";
 
@@ -127,8 +130,8 @@ function ChatModeToggleImpl({ target, textarea, draft }: ComposerSlotProps) {
 			aria-pressed={mode === "chat"}
 			title={
 				mode === "chat"
-					? "Human-only Chat Mode (⌘⇧Enter to switch to Agent, ⌘Enter to send chat)"
-					: "Switch to human-only Chat Mode (⌘⇧Enter)"
+					? `Human-only Chat Mode (${TOGGLE_KEYS} to switch to Agent)`
+					: `Switch to human-only Chat Mode (${TOGGLE_KEYS})`
 			}
 			className={`ds-btn is-sm h-7 gap-1 px-2 text-[11px]${mode === "chat" ? " is-active" : " is-ghost"}`}
 			onClick={() => {

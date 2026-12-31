@@ -25,6 +25,7 @@ import {
 } from "react";
 import { api } from "../../api/client.ts";
 import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
+import { keyCombo } from "../../ds/ui/kbd.tsx";
 import "../control/control.css";
 import "./rooms.css";
 import type {
@@ -1131,7 +1132,7 @@ export function RoomWorkspace({
 					</label>
 					{!mobile && (
 						<span className="ml-auto text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
-							⌘↵ to send
+							{keyCombo(["mod", "enter"])} to send
 						</span>
 					)}
 					<button
