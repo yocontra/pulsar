@@ -32,7 +32,12 @@ function patchInput(changes: unknown): string | null {
 			const add = kind.type === "add";
 			lines.push(`*** ${add ? "Add" : "Delete"} File: ${path}`);
 			if (diff)
-				lines.push(diff.replace(/\n$/, "").replace(/^/gm, add ? "+" : "-"));
+				lines.push(
+					...diff
+						.replace(/\r?\n$/, "")
+						.split(/\r?\n/)
+						.map((line) => (add ? "+" : "-") + line),
+				);
 		}
 	}
 	return lines.length

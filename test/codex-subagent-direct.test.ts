@@ -480,3 +480,20 @@ test("a Codex command that was denied or never started is shown as failed", asyn
 		[undefined, "Ran `rm x`"],
 	]);
 });
+
+test("a deleted Codex file with Windows line endings keeps clean diff lines", async () => {
+	const events = await historyOf({
+			id: "f",
+			type: "fileChange",
+			status: "completed",
+			changes: [
+				{ kind: { type: "delete" }, path: "old.txt", diff: "a\r\n\r\nb\r\n" },
+				{ kind: { type: "add" }, path: "new.txt", diff: "c\n\nd\n" },
+			],
+		}),
+		call = events.find((e) => e.id === "f")!;
+	expect(patchFiles(patchText(call.tool?.input))).toMatchObject([
+		{ path: "old.txt", lines: ["-a", "-", "-b"], removed: 3 },
+		{ path: "new.txt", lines: ["+c", "+", "+d"], added: 3 },
+	]);
+});
