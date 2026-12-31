@@ -198,6 +198,124 @@ test.describe("file viewer", () => {
 		await expect(editor).toHaveCount(0);
 	});
 
+	test("leaving a file asks before it drops an unsaved edit", async ({
+		page,
+		request,
+	}) => {
+		const id = await agentId(request, "fixture=blocks");
+		const file = `#/file/${encodeURIComponent(id)}?path=README.md`;
+		await page.goto("/#/needs");
+		await page.evaluate((hash) => {
+			location.hash = hash;
+		}, file);
+		const view = fileView(page);
+		await view.getByRole("button", { name: "Edit", exact: true }).click();
+		const editor = view.getByRole("textbox", { name: /^Edit/ });
+		const keep = page.getByRole("button", { name: "Keep editing" });
+		const discard = page.getByRole("button", { name: "Discard changes" });
+		const canClose = () =>
+			page.evaluate(() =>
+				dispatchEvent(new Event("beforeunload", { cancelable: true })),
+			);
+		const stay = async () => {
+			await keep.click();
+			await expect(keep).toHaveCount(0);
+			await expect(editor).toHaveValue("my unsaved text");
+			await expect(page).toHaveURL(/#\/file\//);
+		};
+		expect(await canClose()).toBe(true);
+		await editor.fill("my unsaved text");
+		expect(await canClose()).toBe(false);
+
+		await page.evaluate(() => history.back());
+		await stay();
+		if (isPhone()) {
+			// A swipe would take the page away before the question.
+			await editor.tap();
+			expect(
+				await page
+					.locator("ion-nav")
+					.first()
+					.evaluate((nav) => (nav as HTMLIonNavElement).swipeGesture),
+			).toBe(false);
+			await topPage(page)
+				.getByRole("button", { name: /^Back/ })
+				.first()
+				.click();
+			await stay();
+		} else {
+			await view.getByRole("button", { name: "package.json" }).first().click();
+			await stay();
+			await page.getByRole("button", { name: "Agents", exact: true }).click();
+			await stay();
+		}
+
+		await page.evaluate(() => history.back());
+		await discard.click();
+		await expect(page).toHaveURL(/#\/needs/);
+		await expect(editor).toHaveCount(0);
+		await expect(discard).toHaveCount(0);
+		expect(await canClose()).toBe(true);
+	});
+
+	test("a split pane asks before it drops an unsaved edit", async ({
+		page,
+		request,
+	}) => {
+		test.skip(isPhone(), "split panes are on the desktop only");
+		const id = await agentId(request, "fixture=blocks");
+		const file = `#/file/${encodeURIComponent(id)}?path=README.md`;
+		await page.addInitScript((arg) => {
+			localStorage.setItem(
+				"pulsar.splits.v1",
+				JSON.stringify({
+					panes: [
+						{
+							id: "p1",
+							route: {
+								view: "page",
+								name: "file",
+								arg,
+								params: { path: "README.md" },
+							},
+						},
+						{ id: "p2", route: { view: "needs" } },
+					],
+					activeId: "p1",
+					layout: "horizontal",
+					sizes: [50, 50],
+					maximizedId: null,
+				}),
+			);
+		}, id);
+		await page.goto(`/${file}`);
+		const panes = page.locator("[data-pane-id]");
+		await expect(panes).toHaveCount(2);
+		const view = panes.first();
+		await view.getByRole("button", { name: "Edit", exact: true }).click();
+		const editor = view.getByRole("textbox", { name: /^Edit/ });
+		await editor.fill("my unsaved text");
+		const keep = page.getByRole("button", { name: "Keep editing" });
+
+		// The other pane and the layout can be used with no question.
+		await panes.nth(1).locator(".d-pane-bar").click();
+		await expect(page).toHaveURL(/#\/needs/);
+		await page.getByRole("button", { name: "Stacked" }).click();
+		await expect(editor).toHaveValue("my unsaved text");
+		await expect(keep).toHaveCount(0);
+
+		for (const name of ["Maximize pane", "Close pane"]) {
+			await view.getByRole("button", { name, exact: true }).click();
+			await keep.click();
+			await expect(keep).toHaveCount(0);
+			await expect(editor).toHaveValue("my unsaved text");
+		}
+		await view.getByRole("button", { name: "Close pane", exact: true }).click();
+		await page.getByRole("button", { name: "Discard changes" }).click();
+		await expect(panes).toHaveCount(0);
+		await expect(page).toHaveURL(/#\/needs/);
+	});
+
 	test("text typed while a save is on its way stays in the editor", async ({
 		page,
 		request,

@@ -1,5 +1,6 @@
 import { signal } from "../base/signals.ts";
 import { hrefFor, onPageName, parseHash, type Route } from "./hash.ts";
+import { leaving, losesText } from "./leave.ts";
 
 export { hrefFor, parseHash, type Route };
 
@@ -11,7 +12,9 @@ const depthOf = (state: unknown) => {
 };
 const bootDepth = depthOf(globalThis.history?.state);
 let depth = bootDepth ?? 0;
-const firstHref = bootDepth === null ? (globalThis.location?.href ?? "") : null;
+// Every entry has a depth: one without it was just added by a link or the address bar.
+if (bootDepth === null && globalThis.location)
+	globalThis.history?.replaceState?.({ ...history.state, depth }, "");
 
 export const route = signal<Route>(first);
 export const stack = signal<Route[]>(
@@ -38,6 +41,7 @@ let overlayBack: (() => void) | null = null;
 // The event comes later: an overlay that opened in between (a confirm after a
 // menu) must not be closed by it.
 let ownPops = 0;
+let afterOwnPop: (() => void) | null = null;
 const pushOverlay = () =>
 	history.pushState({ ...history.state, depth, pulsarOverlay: true }, "");
 
@@ -55,7 +59,8 @@ export function holdOverlayBack(onBack: () => void): () => void {
 }
 
 addEventListener("popstate", (e) => {
-	if (ownPops > 0) {
+	const own = ownPops > 0;
+	if (own) {
 		ownPops--;
 		// The entry of the closed overlay is gone: the open one gets its own.
 		if (overlayBack)
@@ -70,14 +75,13 @@ addEventListener("popstate", (e) => {
 	const next = parseHash(location.hash);
 	const state = (e as Event & { state?: unknown }).state;
 	let d = depthOf(state);
-	if (d === null) {
-		d = location.href === firstHref ? 0 : depth;
-		history.replaceState({ ...(state ?? {}), depth: d }, "");
-	}
+	const added = d === null && hrefFor(next) !== hrefFor(route.peek());
+	d ??= added ? depth + 1 : depth;
 	const s = stack.value;
 	const top = s.length - 1;
 	const base = top - depth;
-	const at = Math.max(0, base + d);
+	// A page from a link takes the place of the top page.
+	const at = added ? top : Math.max(0, base + d);
 	let ns =
 		at < top
 			? [...s.slice(0, at), next]
@@ -86,6 +90,29 @@ addEventListener("popstate", (e) => {
 				: [...s.slice(0, top), next];
 	if (next.view === "home") ns = [next];
 	else if (ns[0]?.view !== "home") ns = [HOME, ...ns];
+	const by = d - depth;
+	if (!own && by !== 0 && losesText((t) => t.staysIn(ns))) {
+		// The browser is already on the other entry: go back to this page, then ask.
+		pendingPop = null;
+		ownPops++;
+		afterOwnPop = () =>
+			leaving(
+				(t) => t.staysIn(ns),
+				() => {
+					if (added) location.hash = hrefFor(next);
+					else if (by < 0) goBack(-by);
+					else history.go(by);
+				},
+			);
+		history.go(-by);
+		return;
+	}
+	if (own && ownPops === 0 && afterOwnPop) {
+		queueMicrotask(afterOwnPop);
+		afterOwnPop = null;
+	}
+	if (depthOf(state) === null)
+		history.replaceState({ ...(state ?? {}), depth: d }, "");
 	stack.value = ns;
 	motion.value = at < top ? (pendingPop ?? "none") : "none";
 	pendingPop = null;
@@ -115,6 +142,18 @@ export function navigate(
 		route.value = r;
 		return;
 	}
+	const s = stack.peek();
+	leaving(
+		(t) => t.staysIn([...(opts.replace ? s.slice(0, -1) : s), r]),
+		() => show(r, href, opts),
+	);
+}
+
+function show(
+	r: Route,
+	href: string,
+	opts: { replace?: boolean; animated?: boolean },
+) {
 	const current = route.peek();
 	const workspaceOf = (r: Route) =>
 		r.view === "changes"
@@ -166,8 +205,23 @@ function goBack(n: number) {
 	close?.();
 }
 
+/** True when the page under this one can come back with no question. */
+export const canLeave = () => !losesText((t) => t.staysIn(under(1)));
+
+function under(n: number): Route[] {
+	const s = stack.peek().slice(0, -n);
+	return s.length ? s : [HOME];
+}
+
 export function backBy(n: number) {
 	if (n <= 0) return;
+	leaving(
+		(t) => t.staysIn(under(n)),
+		() => popBy(n),
+	);
+}
+
+function popBy(n: number) {
 	const k = Math.min(n, depth);
 	if (k > 0) {
 		if (k < n) pendingHome = true;
@@ -181,6 +235,13 @@ export function backBy(n: number) {
 }
 
 export function back(opts: { animated?: boolean } | object = {}) {
+	leaving(
+		(t) => t.staysIn(under(1)),
+		() => pop(opts),
+	);
+}
+
+function pop(opts: { animated?: boolean } | object) {
 	const how = "animated" in opts && opts.animated === false ? "none" : "pop";
 	if (
 		depth === 0 &&

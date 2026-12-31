@@ -175,7 +175,12 @@ export function PrCard({
 			const res = await api.gitAct<GitMergeResult>(agent.id, "merge", params);
 			setMergeOpen(false);
 			refreshGit(agent.id);
-			void toast(res.message, { tone: "success" });
+			void toast(
+				res.message,
+				res.problem
+					? { tone: "warning", description: res.problem }
+					: { tone: "success" },
+			);
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
 				void toast("Merge failed", {

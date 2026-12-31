@@ -1,6 +1,13 @@
 import { useEffect, useRef } from "react";
 import { effect } from "../base/signals.ts";
-import { back, hrefFor, motion, type Route, stack } from "../lib/router.ts";
+import {
+	back,
+	canLeave,
+	hrefFor,
+	motion,
+	type Route,
+	stack,
+} from "../lib/router.ts";
 import { sessionless } from "../lib/sessionless.ts";
 import { IonNav } from "../mobile-ui/ionic.ts";
 import { loadIonicLazy } from "../mobile-ui/lazyIonic.ts";
@@ -33,7 +40,9 @@ export function PhoneNav() {
 			const x = e.touches[0]?.clientX;
 			if (x === undefined) return;
 			const fromEdge = document.dir === "rtl" ? window.innerWidth - x : x;
-			nav.swipeGesture = !conversation || fromEdge <= CONVERSATION_EDGE;
+			// Ionic takes the page away before the app can ask about unsaved text.
+			nav.swipeGesture =
+				(!conversation || fromEdge <= CONVERSATION_EDGE) && canLeave();
 		};
 		document.addEventListener("touchstart", onTouch, {
 			capture: true,

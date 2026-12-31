@@ -33,6 +33,7 @@ import {
 	type SaveProblem,
 	startFile,
 } from "./edit-state.ts";
+import { holdEdits } from "./unsaved.ts";
 
 const HIGHLIGHT_MAX = 256 * 1024;
 const ALERT_CLS =
@@ -108,6 +109,9 @@ export function FileReader({
 			unsaved.current = false;
 		};
 	}, [dirty, unsaved]);
+	useEffect(() => {
+		if (dirty) return holdEdits(title, editorRef.current);
+	}, [dirty, title]);
 
 	useEffect(() => {
 		if (editing) return;
