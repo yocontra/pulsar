@@ -15,6 +15,7 @@ import type {
 	CommandEntry,
 } from "../../api/types.ts";
 import { observer } from "../../base/signals.ts";
+import { harnessName } from "../../ds/index.ts";
 import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
 import { Select } from "../../ds/ui/select.tsx";
 import { ErrorState } from "../../ds/ui/states.tsx";
@@ -310,7 +311,7 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 }
 export const SlashMenu = observer(SlashMenuImpl);
 
-function SlashButtonImpl(p: ComposerSlotProps) {
+function SlashButtonPhone(p: ComposerSlotProps) {
 	const agent = composerCommandAgent(p.target, p.viaParent);
 	const [open, setOpen] = useState(false);
 	const [mounted, setMounted] = useState(false);
@@ -334,6 +335,8 @@ function SlashButtonImpl(p: ComposerSlotProps) {
 			{mounted && (
 				<CommandSheet
 					agent={agent}
+					agentName={agent.name}
+					busy={p.busy}
 					open={open}
 					onClose={() => setOpen(false)}
 					onClosed={() => setMounted(false)}
@@ -359,12 +362,88 @@ function SlashButtonImpl(p: ComposerSlotProps) {
 		</>
 	);
 }
+
+function CommandsChipDesktop(p: ComposerSlotProps) {
+	const agent = composerCommandAgent(p.target, p.viaParent);
+	const [open, setOpen] = useState(false);
+	const [Palette, setPalette] = useState<typeof import("./palette.tsx") | null>(
+		null,
+	);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const { cat, error, retry } = useCatalog(agent, open);
+	useEffect(() => {
+		if (!agent) return;
+		setOpen(false);
+	}, [agent?.id]);
+	useEffect(() => {
+		if (!open || Palette) return;
+		void import("./palette.tsx").then(setPalette);
+	}, [open, Palette]);
+	if (!agent) return null;
+	const rootEl = p.textarea.current?.closest<HTMLElement>(".composer") ?? null;
+	const recent = cat ? recentFor(cat.harness) : [];
+	return (
+		<>
+			<button
+				ref={triggerRef}
+				type="button"
+				className="composer-chip commands-chip"
+				data-testid="commands-chip"
+				aria-haspopup="dialog"
+				aria-expanded={open}
+				title={`${harnessName(agent.harness)} commands (or type /)`}
+				onClick={() => setOpen((v) => !v)}
+			>
+				<SquareSlashIcon aria-hidden="true" />
+				<span>Commands</span>
+			</button>
+			{Palette && (
+				<Palette.CommandPalette
+					open={open}
+					busy={p.busy}
+					agentName={agent.name}
+					harness={agent.harness}
+					triggerRef={triggerRef}
+					rootEl={rootEl}
+					cat={cat}
+					error={error}
+					recent={recent}
+					onRetry={retry}
+					onClose={() => setOpen(false)}
+					onRun={(c, line) => {
+						setOpen(false);
+						noteRecent(cat?.harness ?? agent.harness, c.name);
+						p.runCommand(line);
+					}}
+					onInsert={(c) => {
+						const ta = p.textarea.current;
+						setOpen(false);
+						if (!ta) return;
+						noteRecent(cat?.harness ?? agent.harness, c.name);
+						p.draft.asText.value = false;
+						const end = slashToken(ta.value, 1)?.end ?? 0;
+						setInputValue(
+							ta,
+							insertText(c),
+							0,
+							end && ta.value[end] === " " ? end + 1 : end,
+							{ focus: true },
+						);
+					}}
+				/>
+			)}
+		</>
+	);
+}
+
 export const SlashButton = observer((p: ComposerSlotProps) =>
-	p.compact ? <SlashButtonImpl {...p} /> : null,
+	p.compact ? <SlashButtonPhone {...p} /> : <CommandsChipDesktop {...p} />,
 );
 
 function CommandSheet({
 	agent,
+	agentName,
+	busy,
 	open,
 	onClose,
 	onClosed,
@@ -372,6 +451,8 @@ function CommandSheet({
 	onInsert,
 }: {
 	agent: CommandAgent;
+	agentName: string;
+	busy: boolean;
 	open: boolean;
 	onClose: () => void;
 	onClosed: () => void;
@@ -392,6 +473,8 @@ function CommandSheet({
 			open={open}
 			onClose={onClose}
 			onClosed={onClosed}
+			agentName={agentName}
+			busy={busy}
 			q={q}
 			onQuery={setQ}
 			cat={cat}
@@ -400,10 +483,10 @@ function CommandSheet({
 			items={items}
 			recent={q ? [] : items.filter((c) => recent.includes(c.name))}
 			onInsert={onInsert}
-			onRun={(c) => {
+			onRun={(c, line) => {
 				onClose();
 				noteRecent(cat?.harness ?? agent.harness, c.name);
-				onRun(`/${c.name}`);
+				onRun(line);
 			}}
 		/>
 	);

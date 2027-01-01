@@ -13,13 +13,17 @@ export type InvokeSkill = (
 	user: VerifiedUser,
 ) => Promise<Omit<ControlResult, "agentId">>;
 
+function hasExactSession(agent: Agent): boolean {
+	return Boolean(
+		agent.sessionId &&
+			ANTIGRAVITY_SESSION_ID.test(agent.sessionId) &&
+			agent.id === `antigravity:${agent.sessionId}` &&
+			agent.status !== "gone",
+	);
+}
+
 function skillUnavailable(agent: Agent, hasHook: boolean): string | null {
-	if (
-		!agent.sessionId ||
-		!ANTIGRAVITY_SESSION_ID.test(agent.sessionId) ||
-		agent.id !== `antigravity:${agent.sessionId}` ||
-		agent.status === "gone"
-	) {
+	if (!hasExactSession(agent)) {
 		return "Antigravity has not confirmed the active conversation ID.";
 	}
 	return !hasHook && !agent.registered && agent.reach !== "push"
@@ -49,6 +53,14 @@ export async function antigravityControlEntries(
 	return commands.map((entry) => {
 		if (entry.skill && unavailable) return { ...entry, terminalOnly: true };
 		if (pane) {
+			const { terminalOnly: _, ...runnable } = entry;
+			return runnable;
+		}
+		if (
+			entry.name === "compact" &&
+			entry.source === "builtin" &&
+			hasExactSession(agent)
+		) {
 			const { terminalOnly: _, ...runnable } = entry;
 			return runnable;
 		}
@@ -93,6 +105,41 @@ export async function runAntigravityCommand(
 			result: "unsupported",
 			via,
 			detail: `Antigravity has not reported the selected ${cmd.name} for this conversation.`,
+		});
+	}
+	if (
+		entry?.source === "builtin" &&
+		cmd.name === "compact" &&
+		hasExactSession(agent)
+	) {
+		if (agent.status === "busy")
+			return done({
+				result: "busy",
+				via,
+				detail: "Compact the conversation when Antigravity is idle.",
+			});
+		const r = await exec(
+			"agy",
+			["conversations", "compact", "--yes", agent.sessionId!],
+			{ lane: "user", timeoutMs: 30_000 },
+		);
+		if (r.ok)
+			return done({
+				result: "ok",
+				via,
+				detail: r.stdout.trim().slice(0, 3000) || "Compacted conversation.",
+			});
+		return done({
+			result: "failed",
+			via,
+			detail: (
+				r.stderr ||
+				r.stdout ||
+				r.error ||
+				"Could not compact this Antigravity conversation."
+			)
+				.trim()
+				.slice(0, 500),
 		});
 	}
 	if (!entry || entry.terminalOnly)

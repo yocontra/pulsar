@@ -59,6 +59,7 @@ import {
 import type { Principal } from "./caller.ts";
 import { type CatalogPorts, Catalogs, type Listed } from "./catalog.ts";
 import { claudeModels, setClaudeModel } from "./claude-models.ts";
+import { codexNativeCommandNames, runCodexCommand } from "./codex-commands.ts";
 import { codexModels, setCodexModel } from "./codex-models.ts";
 import { guardrailDenial } from "./guardrails.ts";
 import { opencodeModels, setOpencodeModel } from "./opencode-models.ts";
@@ -677,12 +678,20 @@ export class Controls {
 			(agent.harness === "claude" || agent.harness === "codex") &&
 			!(await this.ports.pane(agent))
 		) {
-			const skills = await nativeSkillNames(agent, cat, this.ports.codex);
-			const entries = cat.commands.map((e) =>
-				e.skill && !e.terminalOnly && skills.has(e.name)
-					? e
-					: { ...e, terminalOnly: true },
-			);
+			const [skills, nativeCmds] = await Promise.all([
+				nativeSkillNames(agent, cat, this.ports.codex),
+				agent.harness === "codex"
+					? codexNativeCommandNames(agent, this.ports)
+					: Promise.resolve(new Set<string>()),
+			]);
+			const entries = cat.commands.map((e) => {
+				if (e.skill && !e.terminalOnly && skills.has(e.name)) return e;
+				if (e.source === "builtin" && nativeCmds.has(e.name)) {
+					const { terminalOnly: _, dialog: __, ...runnable } = e;
+					return runnable;
+				}
+				return { ...e, terminalOnly: true };
+			});
 			return this.catalog(
 				agent,
 				entries,
@@ -715,6 +724,14 @@ export class Controls {
 					(agent.harness === "pi" || e.skill || e.argumentChoices?.length)
 				)
 					return e;
+				if (
+					ext &&
+					e.source === "builtin" &&
+					cat.extensionBuiltins?.has(e.name)
+				) {
+					const { terminalOnly: _, dialog: __, ...runnable } = e;
+					return runnable;
+				}
 				return { ...e, terminalOnly: true };
 			});
 			const why =
@@ -1401,16 +1418,38 @@ export class Controls {
 			);
 		}
 		if (agent.harness === "pi" || agent.harness === "omp") {
+			const pane = !agent.meta.subagentOf && (await this.ports.pane(agent));
+			const hasExt = Boolean(this.d.sessions.extensionFor(agent.id));
+			const cat = hasExt ? await this.catalogs.list(agent) : null;
+			const entry = cat?.commands.find((c) => c.name === cmd.name);
+			if (
+				!pane &&
+				hasExt &&
+				entry?.source === "builtin" &&
+				cat?.extensionBuiltins?.has(cmd.name)
+			) {
+				if (
+					!agent.meta.subagentOf &&
+					agent.status === "busy" &&
+					!isReadOnlyExtensionBuiltin(cmd.name, cmd.args)
+				)
+					return ctrl(
+						"busy",
+						"pulsar",
+						"Send the command when the session is idle.",
+					);
+				return extensionOutcome(
+					await this.askExtension(agent, { kind: "builtin", line }),
+					"command",
+				);
+			}
 			if (!agent.meta.subagentOf && agent.status === "busy")
 				return ctrl(
 					"busy",
 					"pulsar",
 					"Send the command when the session is idle.",
 				);
-			const pane = !agent.meta.subagentOf && (await this.ports.pane(agent));
-			if (this.d.sessions.extensionFor(agent.id)) {
-				const { commands } = await this.catalogs.list(agent);
-				const entry = commands.find((c) => c.name === cmd.name);
+			if (hasExt) {
 				if (entry?.source === "agent" && entry.argumentChoices?.length) {
 					if (pane && !cmd.args) return this.type(agent, pane, line);
 					return extensionOutcome(
@@ -1459,6 +1498,12 @@ export class Controls {
 		)
 			return this.opencodeStatus(agent);
 		if (!pane && (agent.harness === "claude" || agent.harness === "codex")) {
+			if (agent.harness === "codex") {
+				const native = await runCodexCommand(agent, cmd, this.ports, () =>
+					this.codexSet(agent, "plan"),
+				);
+				if (native) return native;
+			}
 			const listed = await this.catalogs.list(agent, true);
 			const entry = listed.commands.find((c) => c.name === cmd.name);
 			if (entry?.skill && !entry.terminalOnly)
@@ -1699,6 +1744,14 @@ export class Controls {
 		waiting.resolve(p);
 		return { ok: true };
 	}
+}
+
+function isReadOnlyExtensionBuiltin(name: string, args: string): boolean {
+	const a = args.trim().toLowerCase();
+	if (name === "context" || name === "session" || name === "tools") return true;
+	if (name === "jobs") return !a.startsWith("kill");
+	if (name === "goal" || name === "loop") return !a || a === "status";
+	return false;
 }
 
 function opencodeObject(body: unknown): Record<string, unknown> | null {

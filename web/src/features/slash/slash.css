@@ -60,16 +60,215 @@
 	}
 }
 .composer {
-	&:has(> .mode-menu) {
+	&:has(> .mode-menu),
+	&:has(> .cmd-palette) {
 		@apply relative;
 	}
-	> .mode-menu {
+	> .mode-menu,
+	> .cmd-palette {
 		bottom: calc(100% + 4px);
 		@apply left-4 z-30;
 	}
 }
-.d-main .composer > .mode-menu {
+.d-main .composer > .mode-menu,
+.d-main .composer > .cmd-palette {
 	@apply left-8;
+}
+
+.cmd-palette {
+	@apply absolute left-0 z-40 flex flex-col w-[min(32rem,calc(100vw-24px))] max-h-[min(28rem,60dvh)] rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] overflow-hidden;
+	bottom: calc(100% + 6px);
+	box-shadow: var(--ds-shadow-md);
+}
+.cmd-palette-head {
+	@apply flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--ds-hairline)];
+}
+.cmd-palette-title {
+	@apply text-xs font-semibold text-[var(--ds-text)];
+}
+.cmd-palette-badge {
+	@apply px-1.5 py-0.5 rounded-full text-[length:var(--ds-text-caption)] font-medium bg-[var(--ds-surface-hover)] text-[var(--ds-text-2)];
+	&.is-warn {
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-caution-text)];
+	}
+}
+.cmd-palette-search {
+	@apply flex items-center gap-2 px-3 py-2 border-b border-[var(--ds-hairline)];
+	svg {
+		@apply size-3.5 shrink-0 text-[var(--ds-text-3)];
+	}
+	input {
+		@apply flex-1 min-w-0 border-0 bg-transparent text-sm text-[var(--ds-text)] outline-none;
+		&::placeholder {
+			color: var(--ds-text-3);
+		}
+	}
+}
+.cmd-palette-tabs {
+	@apply flex items-center gap-1 px-2.5 py-1.5 border-b border-[var(--ds-hairline)] overflow-x-auto;
+}
+.cmd-tab {
+	@apply px-2 py-0.5 rounded-full border-0 bg-transparent text-xs font-medium text-[var(--ds-text-2)] cursor-pointer whitespace-nowrap;
+	&:hover {
+		background: var(--ds-surface-hover);
+		color: var(--ds-text);
+	}
+	&.is-active {
+		background: var(--ds-primary-soft);
+		color: var(--ds-link);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 1px;
+	}
+}
+.cmd-palette-body {
+	@apply flex-1 min-h-0 overflow-y-auto overscroll-contain p-1;
+}
+.cmd-palette-note {
+	@apply flex items-start gap-1.5 m-1 px-2.5 py-2 rounded-md bg-[var(--ds-surface-hover)] text-[var(--ds-caution-text)] text-[length:var(--ds-text-caption)];
+	svg {
+		@apply size-3.5 shrink-0 mt-0.5;
+	}
+}
+.cmd-palette-hint {
+	@apply m-0 px-2.5 py-1 text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)];
+}
+.cmd-group {
+	@apply mb-1;
+}
+.cmd-group-title {
+	@apply px-2.5 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--ds-text-3)];
+}
+.cmd-terminal-group {
+	@apply mt-1 border-t border-[var(--ds-hairline)];
+	summary {
+		@apply px-2.5 py-2 text-xs font-medium text-[var(--ds-text-3)] cursor-pointer select-none;
+		&:hover {
+			color: var(--ds-text-2);
+		}
+	}
+}
+.cmd-row {
+	@apply flex items-center gap-1.5 rounded-md;
+	&.is-active:not(.is-off) {
+		background: var(--ds-surface-hover);
+	}
+	&.is-off {
+		@apply opacity-60;
+	}
+}
+.cmd-row-main {
+	@apply flex-1 min-w-0 flex flex-col gap-0.5 px-2.5 py-1.5 border-0 bg-transparent text-left cursor-pointer text-[var(--ds-text)];
+	&:disabled {
+		@apply cursor-default;
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: -2px;
+		@apply rounded-md;
+	}
+}
+.cmd-row-head {
+	@apply flex items-center gap-1.5 min-w-0 text-xs;
+}
+.cmd-row-args {
+	@apply text-[11px] text-[var(--ds-text-3)] truncate;
+}
+.cmd-row-desc {
+	@apply text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)] truncate;
+}
+.cmd-row-actions {
+	@apply flex items-center gap-1 pr-2 shrink-0;
+}
+.cmd-row-insert {
+	@apply inline-flex items-center justify-center w-6 h-6 border-0 rounded-md bg-transparent text-[var(--ds-text-3)] cursor-pointer;
+	svg {
+		@apply size-3.5;
+	}
+	&:hover {
+		background: var(--ds-surface-hover);
+		color: var(--ds-text);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 1px;
+	}
+}
+.cmd-row-pill {
+	@apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--ds-primary-soft)] text-[var(--ds-link)] pointer-events-none;
+	svg {
+		@apply size-2.5;
+	}
+	&.is-danger {
+		background: var(--ds-danger-soft);
+		color: var(--ds-danger-text);
+	}
+}
+.cmd-runner {
+	@apply flex flex-col gap-2.5 p-3;
+}
+.cmd-runner-top {
+	@apply flex items-center gap-2 min-w-0;
+}
+.cmd-runner-back {
+	@apply inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border-0 bg-transparent text-xs text-[var(--ds-text-2)] cursor-pointer;
+	svg {
+		@apply size-3.5;
+	}
+	&:hover {
+		background: var(--ds-surface-hover);
+		color: var(--ds-text);
+	}
+}
+.cmd-runner-desc {
+	@apply m-0 text-xs text-[var(--ds-text-2)];
+}
+.cmd-runner-warn {
+	@apply flex items-start gap-1.5 m-0 px-2.5 py-2 rounded-md bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-xs;
+	svg {
+		@apply size-3.5 shrink-0 mt-0.5;
+	}
+}
+.cmd-runner-input {
+	@apply w-full px-2.5 py-1.5 rounded-md border border-[var(--ds-border)] bg-[var(--ds-surface)] text-sm text-[var(--ds-text)];
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 1px;
+	}
+}
+.cmd-runner-actions {
+	@apply flex items-center gap-2;
+}
+.cmd-runner-submit {
+	@apply px-3 py-1.5 rounded-full border-0 text-xs font-semibold cursor-pointer bg-[var(--ds-primary-soft)] text-[var(--ds-link)];
+	&.is-danger {
+		background: var(--ds-danger-soft);
+		color: var(--ds-danger-text);
+	}
+	&:disabled {
+		@apply opacity-50 cursor-default;
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 1px;
+	}
+}
+.cmd-runner-secondary {
+	@apply px-2.5 py-1.5 rounded-full border border-[var(--ds-border)] bg-transparent text-xs font-medium text-[var(--ds-text-2)] cursor-pointer;
+	&:hover {
+		background: var(--ds-surface-hover);
+		color: var(--ds-text);
+	}
+}
+.slash-harness-banner {
+	@apply flex items-center justify-between gap-2 px-4 pt-2 pb-1 text-xs font-medium text-[var(--ds-text-2)];
+}
+.slash-runner {
+	@apply flex flex-col gap-2.5 mx-4 my-2 p-3 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)];
+}
+.slash-runner-cancel {
+	@apply min-h-[40px] px-4 rounded-full border border-[var(--ds-border)] bg-transparent text-sm font-medium text-[var(--ds-text-2)];
 }
 
 .slash-search {

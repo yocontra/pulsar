@@ -144,7 +144,7 @@ test("Codex outside tmux sends typed skill to exact loaded thread", () =>
 		});
 		expect(
 			(await controls.commands(agent.id)).commands
-				.filter((c) => !c.terminalOnly)
+				.filter((c) => c.skill && !c.terminalOnly)
 				.map((c) => c.name),
 		).toEqual(["working"]);
 		expect(

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.13.0 - 2026-12-31
+
+### Added
+
+- Harness-specific commands in the Web UI: desktop **Commands** palette popover with harness header, filter tabs, keyboard navigation, inline argument runner, and confirmation for drastic actions; updated mobile command sheet with harness banner and terminal-only section.
+- Native non-tmux command execution for Codex (`rename`, `compact`, `goal`, `plan`, `review`, `fork`, `archive`, `ps`, `stop`, `status`, `usage`, `mcp`), OMP and Pi (`rename`/`name`, `compact`, `plan`, `vibe`, `goal`, `loop`, `context`, `session`, `jobs`, `tools`), and Antigravity (`/compact`).
+
 ## 2.12.1 - 2026-12-31
 
 ### Fixed

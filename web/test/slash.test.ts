@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { CommandEntry } from "../src/api/types.ts";
 import {
 	commandLine,
+	isDrastic,
 	needsTerminal,
+	partitionCommands,
 	rankCommands,
+	requiresArgs,
 	runsInOneTap,
 	slashToken,
 } from "../src/lib/slash.ts";
@@ -61,5 +64,35 @@ describe("slash commands", () => {
 		expect(runsInOneTap(c("rename", { args: "<name>" }))).toBe(false);
 		expect(runsInOneTap(c("config", { dialog: true }))).toBe(false);
 		expect(runsInOneTap(c("tidy", { skill: true }))).toBe(false);
+
+		expect(isDrastic(c("clear"))).toBe(true);
+		expect(isDrastic(c("archive"))).toBe(true);
+		expect(isDrastic(c("delete"))).toBe(true);
+		expect(isDrastic(c("compact"))).toBe(false);
+
+		expect(requiresArgs(c("rename", { args: "<name>" }))).toBe(true);
+		expect(requiresArgs(c("compact", { args: "[focus]" }))).toBe(false);
+		expect(requiresArgs(c("color", { dialog: true, args: "<color>" }))).toBe(
+			true,
+		);
+		expect(
+			requiresArgs(
+				c("model", { argumentChoices: [{ value: "a", label: "A" }] }),
+			),
+		).toBe(true);
+
+		const parts = partitionCommands(
+			[
+				c("recap"),
+				c("compact"),
+				c("review", { skill: true }),
+				c("vim", { terminalOnly: true }),
+			],
+			["compact", "vim"],
+		);
+		expect(parts.recent.map((x) => x.name)).toEqual(["compact"]);
+		expect(parts.commands.map((x) => x.name)).toEqual(["recap"]);
+		expect(parts.skills.map((x) => x.name)).toEqual(["review"]);
+		expect(parts.terminalOnly.map((x) => x.name)).toEqual(["vim"]);
 	});
 });

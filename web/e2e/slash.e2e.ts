@@ -257,3 +257,85 @@ test("a receipt that arrives late does not free a command that still runs", asyn
 		cmdHold.resolve();
 	}
 });
+
+test("commands button runs one-tap, arg-input, and drastic commands", async ({
+	browser,
+	screen,
+	request,
+}) => {
+	const id = await agentId(request, "name=apparish-auth");
+	const composer = await openComposer(browser, request, "name=apparish-auth");
+	const phone = await isPhone(browser);
+	if (phone) {
+		const sheet = await openSheet(screen, composer);
+		await sheet.getByPlaceholder("Search commands and skills").fill("rename");
+		await sheet
+			.getByRole("button", { name: "Configure and run /rename" })
+			.click();
+		const runner = sheet.getByTestId("sheet-command-runner");
+		await expect(runner).toBeVisible();
+		await runner.getByLabel("Arguments for /rename").fill("Mobile Title");
+		await runner.getByRole("button", { name: "Run /rename" }).click();
+		expect(await ran(request)).toEqual(
+			expect.arrayContaining([{ agent: id, line: "/rename Mobile Title" }]),
+		);
+
+		const sheet2 = await openSheet(screen, composer);
+		await sheet2.getByPlaceholder("Search commands and skills").fill("clear");
+		await sheet2
+			.getByRole("button", { name: "Configure and run /clear" })
+			.click();
+		await sheet2
+			.getByTestId("sheet-command-runner")
+			.getByRole("button", { name: "Confirm /clear" })
+			.click();
+		expect(await ran(request)).toEqual(
+			expect.arrayContaining([{ agent: id, line: "/clear" }]),
+		);
+		return;
+	}
+
+	const chip = composer.getByTestId("commands-chip");
+	await expect(chip).toBeVisible();
+	await chip.click();
+	const palette = screen.getByTestId("commands-palette");
+	await expect(palette).toBeVisible();
+	await expect(palette).toContainText("commands");
+
+	const search = palette.getByLabel("Filter commands and skills");
+	await search.fill("recap");
+	await palette.getByRole("button", { name: /^\/recap\b/ }).click();
+	await expect(
+		composer.getByRole("status").filter({ hasText: "Ran /recap" }),
+	).toBeVisible();
+	expect(await ran(request)).toEqual(
+		expect.arrayContaining([{ agent: id, line: "/recap" }]),
+	);
+
+	await chip.click();
+	await palette.getByLabel("Filter commands and skills").fill("rename");
+	await palette.getByRole("button", { name: /^\/rename\b/ }).click();
+	const runner = palette.getByTestId("command-runner");
+	await expect(runner).toBeVisible();
+	await runner.getByLabel("Arguments for /rename").fill("Auth Cleanup");
+	await runner.getByRole("button", { name: "Run /rename" }).click();
+	await expect(
+		composer.getByRole("status").filter({ hasText: "Ran /rename" }),
+	).toBeVisible();
+	expect(await ran(request)).toEqual(
+		expect.arrayContaining([{ agent: id, line: "/rename Auth Cleanup" }]),
+	);
+
+	await chip.click();
+	await palette.getByLabel("Filter commands and skills").fill("clear");
+	await palette.getByRole("button", { name: /^\/clear\b/ }).click();
+	const confirm = palette.getByTestId("command-runner");
+	await expect(confirm).toContainText("Run /clear in apparish-auth?");
+	await confirm.getByRole("button", { name: "Confirm /clear" }).click();
+	await expect(
+		composer.getByRole("status").filter({ hasText: "Ran /clear" }),
+	).toBeVisible();
+	expect(await ran(request)).toEqual(
+		expect.arrayContaining([{ agent: id, line: "/clear" }]),
+	);
+});

@@ -200,4 +200,24 @@ test("native slash invocation targets exact skill, verified user, inbox & /usage
 	});
 	await rm(file);
 	expect((await run("/my-skill")).result).toBe("unsupported");
+
+	await writeFile(
+		join(home, "bin", "agy"),
+		`#!/bin/sh\nif [ "$1" = "plugin" ]; then echo '[]'; exit 0; fi\nif [ "$1" = "conversations" ] && [ "$2" = "compact" ]; then echo "Compacted $3 $4"; exit 0; fi\nexit 1\n`,
+		{ mode: 0o755 },
+	);
+	const idleTarget = { ...target, status: "idle" as const };
+	const compactEntry = (await controls.commands(target.id)).commands.find(
+		(e) => e.name === "compact",
+	);
+	expect(compactEntry?.terminalOnly).toBeUndefined();
+	expect(await run("/compact", idleTarget)).toMatchObject({
+		result: "ok",
+		via: "antigravity",
+		detail: `Compacted --yes ${sessionId}`,
+	});
+	expect(await run("/compact", { ...target, status: "busy" })).toMatchObject({
+		result: "busy",
+		via: "antigravity",
+	});
 }, 15_000);

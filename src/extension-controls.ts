@@ -10,15 +10,39 @@ interface SessionModel {
 	thinkingLevelMap?: Record<string, unknown>;
 }
 
+export interface SessionModeRequest {
+	mode: "plan" | "vibe" | "precise" | "goal" | "loop";
+	action: "enter" | "exit" | "pause" | "resume" | "drop";
+	objective?: string;
+	tokenBudget?: number;
+	prompt?: string;
+}
+
 export interface ControlContext {
 	model?: SessionModel;
 	modelRegistry?: { getAvailable(): SessionModel[] };
 
 	isIdle?(): boolean;
 	abort?(): void;
+	compact?(options?: string | Record<string, unknown>): Promise<void> | void;
+	getContextUsage?(): unknown;
+	getAsyncJobSnapshot?(): {
+		running?: Array<{
+			id?: string;
+			type?: string;
+			label?: string;
+			command?: string;
+		}>;
+	} | null;
+	cancelAsyncJob?(id: string): boolean;
+	sessionManager?: {
+		getSessionId?(): string | undefined;
+		getSessionFile?(): string | undefined;
+		getSessionName?(): string | undefined;
+	};
 	sessionModes?: {
 		getState?(): Record<string, unknown> | null | undefined;
-		set?(req: { mode: "plan" | "vibe"; action: "enter" | "exit" }):
+		set?(req: SessionModeRequest):
 			| Promise<{
 					ok?: boolean;
 					code?: unknown;
@@ -33,6 +57,10 @@ export interface ControlApi {
 	setModel?(model: SessionModel): Promise<boolean>;
 	getThinkingLevel?(): string | undefined;
 	setThinkingLevel?(level: string): void;
+	setSessionName?(name: string): Promise<void> | void;
+	getSessionName?(): string | undefined;
+	getActiveTools?(): string[];
+	getAllTools?(): Array<{ name?: string }>;
 
 	sendUserMessage?(text: string, options?: Record<string, unknown>): unknown;
 	getCommands?(): Array<{
@@ -119,6 +147,109 @@ export function extensionCommands(
 	];
 }
 
+export function extensionNativeBuiltins(
+	pi: ControlApi,
+	ctx: ControlContext | undefined,
+	harness: string,
+): string[] {
+	const out: string[] = [];
+	if (pi.setSessionName) out.push(harness === "omp" ? "rename" : "name");
+	if (ctx?.compact) out.push("compact");
+	if (
+		harness === "omp" &&
+		ctx?.sessionModes?.getState &&
+		ctx?.sessionModes?.set
+	) {
+		out.push("plan", "vibe", "goal", "loop");
+	}
+	if (ctx?.getContextUsage) out.push("context");
+	if (ctx?.sessionManager || ctx?.model) out.push("session");
+	if (harness === "omp" && ctx?.getAsyncJobSnapshot) out.push("jobs");
+	if (harness === "omp" && (pi.getActiveTools || pi.getAllTools))
+		out.push("tools");
+	return out;
+}
+
+function formatContextUsage(raw: unknown): string {
+	if (!raw || typeof raw !== "object") return "No context usage reported.";
+	const u = raw as Record<string, unknown>;
+	const tokens = u.tokens ?? u.usedTokens ?? u.used;
+	const limit = u.contextWindow ?? u.maxTokens ?? u.limit;
+	const pct = u.percent ?? u.percentage;
+	const parts: string[] = [];
+	if (typeof tokens === "number") {
+		parts.push(
+			`Tokens: ${tokens.toLocaleString()}${typeof limit === "number" ? ` / ${limit.toLocaleString()}` : ""}`,
+		);
+	}
+	if (typeof pct === "number") parts.push(`${Math.round(pct)}% used`);
+	if (parts.length) return parts.join(" · ");
+	try {
+		return JSON.stringify(raw).slice(0, 3000);
+	} catch {
+		return "Context usage available.";
+	}
+}
+
+function modeSetReply(
+	r:
+		| {
+				ok?: boolean;
+				code?: unknown;
+				error?: unknown;
+				message?: unknown;
+		  }
+		| undefined,
+	okDetail: string,
+	fallback: string,
+): Record<string, unknown> {
+	if (r?.ok) return { result: "ok", detail: okDetail };
+	const code = String(r?.code ?? r?.error ?? "failed");
+	return {
+		result:
+			code === "busy" ? "busy" : code === "disabled" ? "unsupported" : "failed",
+		detail: typeof r?.message === "string" ? r.message : fallback,
+	};
+}
+
+function modeStatusOf(
+	state: Record<string, unknown> | null | undefined,
+	mode: string,
+): unknown {
+	const value = state?.[mode];
+	return typeof value === "object" && value
+		? (value as { status?: unknown }).status
+		: value;
+}
+
+function formatModeEntry(
+	label: string,
+	state: Record<string, unknown> | null | undefined,
+	mode: "goal" | "loop",
+): string {
+	const entry = state?.[mode];
+	if (!entry || typeof entry !== "object") {
+		const s = entry;
+		if (!s || s === "off" || s === "inactive" || s === "disabled")
+			return `No active ${label}.`;
+		return `${label}: ${String(s)}`;
+	}
+	const obj = entry as Record<string, unknown>;
+	const status = String(obj.status ?? "unknown");
+	if (status === "off" || status === "inactive" || status === "disabled")
+		return `No active ${label}.`;
+	const details = [
+		`${label}: ${status}`,
+		typeof obj.objective === "string" && obj.objective
+			? `Objective: ${obj.objective}`
+			: null,
+		typeof obj.prompt === "string" && obj.prompt
+			? `Prompt: ${obj.prompt}`
+			: null,
+	].filter(Boolean);
+	return details.join("\n").slice(0, 3000);
+}
+
 export async function answerControl(
 	req: { kind?: string; mode?: string; line?: string },
 	host: {
@@ -126,11 +257,16 @@ export async function answerControl(
 		ctx: ControlContext | undefined;
 		harness: string;
 		settingsDuringTurn?: boolean;
+		onNameChanged?: () => void;
 	},
 ): Promise<Record<string, unknown>> {
 	const { pi, ctx, harness } = host;
 	if (req.kind === "commands") {
-		return { result: "ok", commands: extensionCommands(pi, ctx, harness) };
+		return {
+			result: "ok",
+			commands: extensionCommands(pi, ctx, harness),
+			nativeBuiltins: extensionNativeBuiltins(pi, ctx, harness),
+		};
 	}
 	if (
 		req.kind === "mode.get" ||
@@ -283,6 +419,241 @@ export async function answerControl(
 			detail: "Choose a setting offered by the current session",
 		};
 	}
+	if (req.kind === "builtin" && typeof req.line === "string") {
+		const [, name = "", rawArgs = ""] =
+			/^\/(\S+)(?:\s+([\s\S]+))?$/.exec(req.line) ?? [];
+		const args = rawArgs.trim();
+		const lower = args.toLowerCase();
+		const busy = () => ({
+			result: "busy",
+			detail: `Run /${name} when the session is idle.`,
+		});
+		const unsup = (detail = `Run /${name} in the ${harness} terminal.`) => ({
+			result: "unsupported",
+			detail,
+		});
+		switch (name) {
+			case "rename":
+			case "name": {
+				if (
+					(harness === "omp" && name !== "rename") ||
+					(harness === "pi" && name !== "name") ||
+					!pi.setSessionName
+				)
+					return unsup();
+				if (!args)
+					return { result: "failed", detail: `Usage: /${name} <name>` };
+				await pi.setSessionName(args);
+				host.onNameChanged?.();
+				return { result: "ok", detail: `Session renamed to ${args}` };
+			}
+			case "compact": {
+				if (!ctx?.compact) return unsup();
+				if (ctx.isIdle?.() === false) return busy();
+				await ctx.compact(args || undefined);
+				return { result: "ok", detail: "Compacted conversation context." };
+			}
+			case "plan": {
+				if (harness !== "omp" || !ctx?.sessionModes?.set) return unsup();
+				if (ctx.isIdle?.() === false) return busy();
+				const exiting = /^(?:exit|off|stop)$/i.test(args);
+				const r = await ctx.sessionModes.set({
+					mode: "plan",
+					action: exiting ? "exit" : "enter",
+				});
+				if (!r?.ok) return modeSetReply(r, "", "OMP did not change plan mode.");
+				if (
+					!exiting &&
+					args &&
+					!/^(?:enter|on)$/i.test(args) &&
+					pi.sendUserMessage
+				) {
+					await pi.sendUserMessage(args);
+					return { result: "ok", detail: "Entered plan mode and sent prompt." };
+				}
+				return {
+					result: "ok",
+					detail: exiting ? "Exited plan mode." : "Entered plan mode.",
+				};
+			}
+			case "vibe": {
+				if (
+					harness !== "omp" ||
+					!ctx?.sessionModes?.getState ||
+					!ctx?.sessionModes?.set
+				)
+					return unsup();
+				if (ctx.isIdle?.() === false) return busy();
+				const cur = modeStatusOf(ctx.sessionModes.getState(), "vibe");
+				const active = cur === "active" || cur === "on" || cur === true;
+				const action =
+					/^(?:exit|off|stop)$/i.test(args) || (!args && active)
+						? "exit"
+						: "enter";
+				const r = await ctx.sessionModes.set({ mode: "vibe", action });
+				return modeSetReply(
+					r,
+					action === "exit" ? "Exited vibe mode." : "Entered vibe mode.",
+					"OMP did not change vibe mode.",
+				);
+			}
+			case "goal": {
+				if (
+					harness !== "omp" ||
+					!ctx?.sessionModes?.getState ||
+					!ctx?.sessionModes?.set
+				)
+					return unsup();
+				if (!args || lower === "status")
+					return {
+						result: "ok",
+						detail: formatModeEntry(
+							"Goal",
+							ctx.sessionModes.getState(),
+							"goal",
+						),
+					};
+				if (ctx.isIdle?.() === false) return busy();
+				if (lower === "pause")
+					return modeSetReply(
+						await ctx.sessionModes.set({ mode: "goal", action: "pause" }),
+						"Paused goal.",
+						"OMP did not pause the goal.",
+					);
+				if (lower === "resume")
+					return modeSetReply(
+						await ctx.sessionModes.set({ mode: "goal", action: "resume" }),
+						"Resumed goal.",
+						"OMP did not resume the goal.",
+					);
+				if (/^(?:drop|clear|stop|off)$/i.test(args))
+					return modeSetReply(
+						await ctx.sessionModes.set({ mode: "goal", action: "drop" }),
+						"Dropped goal.",
+						"OMP did not drop the goal.",
+					);
+				const objective = args.replace(/^set\s+/i, "").trim();
+				if (!objective)
+					return { result: "failed", detail: "Usage: /goal <objective>" };
+				return modeSetReply(
+					await ctx.sessionModes.set({
+						mode: "goal",
+						action: "enter",
+						objective,
+					}),
+					`Goal set: ${objective}`,
+					"OMP did not set the goal.",
+				);
+			}
+			case "loop": {
+				if (
+					harness !== "omp" ||
+					!ctx?.sessionModes?.getState ||
+					!ctx?.sessionModes?.set
+				)
+					return unsup();
+				if (!args || lower === "status")
+					return {
+						result: "ok",
+						detail: formatModeEntry(
+							"Loop",
+							ctx.sessionModes.getState(),
+							"loop",
+						),
+					};
+				if (ctx.isIdle?.() === false) return busy();
+				if (/^(?:exit|stop|off|clear|drop)$/i.test(args))
+					return modeSetReply(
+						await ctx.sessionModes.set({ mode: "loop", action: "exit" }),
+						"Stopped loop mode.",
+						"OMP did not stop loop mode.",
+					);
+				return modeSetReply(
+					await ctx.sessionModes.set({
+						mode: "loop",
+						action: "enter",
+						prompt: args,
+					}),
+					`Loop started: ${args}`,
+					"OMP did not start loop mode.",
+				);
+			}
+			case "context": {
+				if (!ctx?.getContextUsage) return unsup();
+				return {
+					result: "ok",
+					detail: formatContextUsage(ctx.getContextUsage()),
+				};
+			}
+			case "session": {
+				if (!ctx?.sessionManager && !ctx?.model) return unsup();
+				const lines = [
+					ctx.sessionManager?.getSessionId?.()
+						? `Session: ${ctx.sessionManager.getSessionId!()}`
+						: null,
+					(ctx.sessionManager?.getSessionName?.() ?? pi.getSessionName?.())
+						? `Name: ${ctx.sessionManager?.getSessionName?.() ?? pi.getSessionName?.()}`
+						: null,
+					ctx.model ? `Model: ${modelKey(ctx.model)}` : null,
+					pi.getThinkingLevel?.() ? `Effort: ${pi.getThinkingLevel()}` : null,
+					ctx.getContextUsage
+						? formatContextUsage(ctx.getContextUsage())
+						: null,
+				].filter((l): l is string => l !== null);
+				return {
+					result: "ok",
+					detail: lines.join("\n").slice(0, 3000) || "Session active.",
+				};
+			}
+			case "jobs": {
+				if (harness !== "omp" || !ctx?.getAsyncJobSnapshot) return unsup();
+				const running = ctx.getAsyncJobSnapshot()?.running ?? [];
+				if (lower === "kill all" && ctx.cancelAsyncJob) {
+					let killed = 0;
+					for (const job of running)
+						if (job.id && ctx.cancelAsyncJob(job.id)) killed++;
+					return {
+						result: "ok",
+						detail: killed
+							? `Cancelled ${killed} background job${killed === 1 ? "" : "s"}.`
+							: "No running background jobs to cancel.",
+					};
+				}
+				if (lower.startsWith("kill ") && ctx.cancelAsyncJob) {
+					const id = args.slice(5).trim();
+					if (!id)
+						return { result: "failed", detail: "Usage: /jobs kill <id>" };
+					return ctx.cancelAsyncJob(id)
+						? { result: "ok", detail: `Cancelled job ${id}.` }
+						: { result: "failed", detail: `Could not cancel job ${id}.` };
+				}
+				if (!running.length)
+					return { result: "ok", detail: "No running background jobs." };
+				const rows = running.slice(0, 30).map((j) => {
+					const label = j.label ?? j.command ?? j.type ?? "job";
+					return `${j.id ?? "job"}: ${label}`;
+				});
+				return { result: "ok", detail: rows.join("\n").slice(0, 3000) };
+			}
+			case "tools": {
+				if (harness !== "omp" || (!pi.getActiveTools && !pi.getAllTools))
+					return unsup();
+				const names = pi.getActiveTools
+					? pi.getActiveTools()
+					: (pi.getAllTools?.() ?? [])
+							.map((t) => t.name)
+							.filter((n): n is string => typeof n === "string");
+				return {
+					result: "ok",
+					detail: names.length
+						? names.join(", ").slice(0, 3000)
+						: "No active tools.",
+				};
+			}
+			default:
+				return unsup();
+		}
+	}
 	if (req.kind === "command" && typeof req.line === "string") {
 		if (!pi.sendUserMessage || (harness !== "pi" && harness !== "omp"))
 			return { result: "unsupported", detail: "This host cannot submit input" };
@@ -356,6 +727,7 @@ export function registerExtensionControls(
 	pi: ControlApi,
 	context: () => ControlContext | undefined,
 	approvalMode?: () => Promise<string | undefined> | undefined,
+	onNameChanged?: () => void,
 ) {
 	client.on("interrupt", (data) => {
 		const { requestId } = data as { requestId: string };
@@ -393,7 +765,12 @@ export function registerExtensionControls(
 				const ctx = context();
 				if (!ctx)
 					return { result: "unsupported", detail: "No active session context" };
-				const reply = await answerControl(req, { pi, ctx, harness });
+				const reply = await answerControl(req, {
+					pi,
+					ctx,
+					harness,
+					onNameChanged,
+				});
 				if (req.kind === "mode.get" && harness === "omp") {
 					const policy = await approvalMode?.();
 					if (policy) reply.permissionPolicy = policy;

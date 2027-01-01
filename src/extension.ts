@@ -479,6 +479,7 @@ export default function pulsarExtension(
 		pi,
 		() => ctx,
 		() => (harness === "omp" && !isSub(ctx) ? ompApprovalMode() : undefined),
+		() => noteName(ctx),
 	);
 
 	let status: "busy" | "idle" | null = null;

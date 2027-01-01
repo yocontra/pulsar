@@ -1,9 +1,19 @@
 import { ListItem, Searchbar } from "konsta/react";
-import { useRef, useState } from "react";
+import { AlertTriangleIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { CommandCatalog, CommandEntry } from "../../api/types.ts";
+import { harnessName } from "../../ds/index.ts";
 import { ContentSkeleton } from "../../ds/ui/ContentSkeleton.tsx";
+import { Select } from "../../ds/ui/select.tsx";
 import { ErrorState } from "../../ds/ui/states.tsx";
-import { needsTerminal, runsInOneTap } from "../../lib/slash.ts";
+import {
+	commandLine,
+	isDrastic,
+	needsTerminal,
+	partitionCommands,
+	requiresArgs,
+	runsInOneTap,
+} from "../../lib/slash.ts";
 import { GroupedList } from "../../mobile-ui/GroupedList.tsx";
 import { SheetShell } from "../../mobile-ui/SheetShell.tsx";
 
@@ -20,14 +30,17 @@ function Row({
 	runnable,
 	onInsert,
 	onRun,
+	onConfigure,
 }: {
 	c: CommandEntry;
 	runnable: boolean;
 	onInsert: (c: CommandEntry) => void;
-	onRun: (c: CommandEntry) => void;
+	onRun: (c: CommandEntry, line: string) => void;
+	onConfigure: (c: CommandEntry) => void;
 }) {
 	const terminal = needsTerminal(c);
 	const direct = runnable && runsInOneTap(c);
+	const configurable = runnable && !terminal && !direct;
 	return (
 		<ListItem
 			className={terminal ? "slash-row is-off" : "slash-row"}
@@ -47,9 +60,18 @@ function Row({
 						type="button"
 						className="slash-run"
 						aria-label={`Run /${c.name}`}
-						onClick={() => onRun(c)}
+						onClick={() => onRun(c, `/${c.name}`)}
 					>
 						Run
+					</button>
+				) : configurable ? (
+					<button
+						type="button"
+						className={`slash-run${isDrastic(c) ? " is-danger" : ""}`}
+						aria-label={`Configure and run /${c.name}`}
+						onClick={() => onConfigure(c)}
+					>
+						Run…
 					</button>
 				) : undefined
 			}
@@ -82,6 +104,8 @@ export function CommandSheetView(p: {
 	open: boolean;
 	onClose: () => void;
 	onClosed: () => void;
+	agentName?: string;
+	busy?: boolean;
 	q: string;
 	onQuery: (q: string) => void;
 	cat: CommandCatalog | null;
@@ -90,21 +114,61 @@ export function CommandSheetView(p: {
 	items: CommandEntry[];
 	recent: CommandEntry[];
 	onInsert: (c: CommandEntry) => void;
-	onRun: (c: CommandEntry) => void;
+	onRun: (c: CommandEntry, line: string) => void;
 }) {
 	const modal = useRef<HTMLIonModalElement>(null);
+	const argRef = useRef<HTMLInputElement>(null);
 	const runnable = p.cat?.runnable ?? false;
 	const batch = 100;
 	const [limit, setLimit] = useState(batch);
+	const [selected, setSelected] = useState<CommandEntry | null>(null);
+	const [argValue, setArgValue] = useState("");
+
+	useEffect(() => {
+		if (!p.open) {
+			setSelected(null);
+			setArgValue("");
+		}
+	}, [p.open]);
+
+	useEffect(() => {
+		if (!selected) return;
+		setArgValue(selected.currentArgument ?? "");
+		if (!selected.argumentChoices?.length && (selected.args || selected.skill))
+			queueMicrotask(() => argRef.current?.focus());
+	}, [selected]);
+
 	const visible = p.items.slice(0, limit);
-	const rest = visible.filter((c) => !p.recent.includes(c));
+	const parts = partitionCommands(
+		visible,
+		p.q ? [] : p.recent.map((c) => c.name),
+	);
 	const groups: Array<[string, CommandEntry[]]> = p.q
 		? [["Best matches", visible]]
 		: [
-				["Recent", p.recent],
-				["Commands", rest.filter((c) => !c.skill)],
-				["Skills", rest.filter((c) => c.skill)],
+				["Recent", parts.recent],
+				["Commands", parts.commands],
+				["Skills", parts.skills],
+				["Terminal only", parts.terminalOnly],
 			];
+	const runnableCount = p.cat?.runnable
+		? p.cat.commands.filter((c) => !needsTerminal(c)).length
+		: 0;
+	const needsConfirmOnly =
+		selected &&
+		isDrastic(selected) &&
+		!selected.args &&
+		!selected.argumentChoices?.length;
+	const missingRequiredArg = selected
+		? requiresArgs(selected) && !argValue.trim()
+		: false;
+	const candidateLine = selected
+		? argValue.trim()
+			? `/${selected.name} ${argValue.trim()}`
+			: `/${selected.name}`
+		: "";
+	const invalidLine = Boolean(selected && !commandLine(candidateLine));
+
 	const rows = (list: CommandEntry[]) =>
 		list.map((c) => (
 			<Row
@@ -113,6 +177,7 @@ export function CommandSheetView(p: {
 				runnable={runnable}
 				onInsert={p.onInsert}
 				onRun={p.onRun}
+				onConfigure={(entry) => setSelected(entry)}
 			/>
 		));
 	return (
@@ -149,6 +214,96 @@ export function CommandSheetView(p: {
 			}
 		>
 			<div className="slash-sheet">
+				{p.cat && (
+					<div className="slash-harness-banner">
+						<span>{harnessName(p.cat.harness)}</span>
+						<span className="text-[var(--ds-text-3)]">
+							{p.cat.runnable
+								? `${runnableCount} runnable`
+								: "Terminal required"}
+						</span>
+					</div>
+				)}
+				{selected && (
+					<form
+						className="slash-runner"
+						data-testid="sheet-command-runner"
+						onSubmit={(e) => {
+							e.preventDefault();
+							if (p.busy || missingRequiredArg || invalidLine) return;
+							p.onRun(selected, candidateLine);
+						}}
+					>
+						<div className="flex items-center gap-2 min-w-0">
+							<strong className="font-mono text-base">/{selected.name}</strong>
+							{selected.args && (
+								<span className="text-xs font-mono text-[var(--ds-text-3)] truncate">
+									{selected.args}
+								</span>
+							)}
+						</div>
+						{selected.description && (
+							<p className="m-0 text-sm text-[var(--ds-text-2)]">
+								{selected.description}
+							</p>
+						)}
+						{isDrastic(selected) && (
+							<p className="cmd-runner-warn" role="status">
+								<AlertTriangleIcon aria-hidden="true" />
+								<span>
+									{needsConfirmOnly
+										? `Run /${selected.name} in ${p.agentName ?? "this agent"}?`
+										: "This command changes or ends the session."}
+								</span>
+							</p>
+						)}
+						{selected.argumentChoices?.length ? (
+							<Select
+								aria-label={`Argument for /${selected.name}`}
+								value={argValue}
+								onChange={(e) => setArgValue(e.currentTarget.value)}
+							>
+								<option value="">Choose an option</option>
+								{selected.argumentChoices.map((choice) => (
+									<option key={choice.value} value={choice.value}>
+										{choice.label}
+										{selected.currentArgument === choice.value && " (current)"}
+									</option>
+								))}
+							</Select>
+						) : (
+							!needsConfirmOnly && (
+								<input
+									ref={argRef}
+									type="text"
+									className="cmd-runner-input min-h-[44px] text-base"
+									aria-label={`Arguments for /${selected.name}`}
+									placeholder={selected.args || "Optional arguments…"}
+									value={argValue}
+									onChange={(e) => setArgValue(e.currentTarget.value)}
+								/>
+							)
+						)}
+						<div className="flex items-center gap-2">
+							<button
+								type="submit"
+								className={`slash-run min-h-[40px] flex-1${isDrastic(selected) ? " is-danger" : ""}`}
+								disabled={p.busy || missingRequiredArg || invalidLine}
+							>
+								{isDrastic(selected)
+									? `Confirm /${selected.name}`
+									: `Run /${selected.name}`}
+							</button>
+							<button
+								type="button"
+								className="slash-runner-cancel"
+								onClick={() => setSelected(null)}
+							>
+								Cancel
+							</button>
+						</div>
+					</form>
+				)}
 				{p.cat && !p.cat.runnable && (
 					<p
 						className="m-0 px-4 py-2 text-[var(--ds-caution-text)] text-[length:var(--ds-text-secondary)] [overflow-wrap:anywhere]"

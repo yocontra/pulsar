@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { answerControl } from "../src/extension.ts";
+import type { SessionModeRequest } from "../src/extension-controls.ts";
 
 describe("extension control requests", () => {
 	test("commands, pi model/effort selection & command execution rules", async () => {
@@ -201,5 +202,197 @@ describe("extension control requests", () => {
 			{ result: "unsupported", mode: "goal" },
 			{ result: "unsupported" },
 		]);
+	});
+
+	test("nativeBuiltins feature detection and builtin execution for OMP and Pi", async () => {
+		let name = "";
+		let nameChanged = 0;
+		let idle = true;
+		let compacted = "";
+		const cancelled: string[] = [];
+		const sent: string[] = [];
+		const modeCalls: unknown[] = [];
+		const state: Record<
+			string,
+			{ status: string; objective?: string; prompt?: string }
+		> = {
+			plan: { status: "inactive" },
+			vibe: { status: "inactive" },
+			goal: { status: "inactive" },
+			loop: { status: "inactive" },
+		};
+		const ompHost = {
+			harness: "omp",
+			onNameChanged: () => {
+				nameChanged++;
+			},
+			pi: {
+				getSessionName: () => name,
+				setSessionName: async (next: string) => {
+					name = next;
+				},
+				getActiveTools: () => ["read", "edit", "bash"],
+				getThinkingLevel: () => "high",
+				sendUserMessage: (text: string) => {
+					sent.push(text);
+				},
+			},
+			ctx: {
+				isIdle: () => idle,
+				model: { id: "claude-sonnet", provider: "anthropic" },
+				compact: async (instr?: string | Record<string, unknown>) => {
+					compacted = String(instr ?? "default");
+				},
+				getContextUsage: () => ({
+					tokens: 4000,
+					contextWindow: 200000,
+					percent: 2,
+				}),
+				sessionManager: {
+					getSessionId: () => "ses-1",
+					getSessionName: () => name,
+				},
+				getAsyncJobSnapshot: () => ({
+					running: [{ id: "j1", type: "task", label: "build" }],
+				}),
+				cancelAsyncJob: (id: string) => {
+					cancelled.push(id);
+					return id === "j1";
+				},
+				sessionModes: {
+					getState: () => state,
+					set: async (req: SessionModeRequest) => {
+						modeCalls.push(req);
+						const m = req.mode;
+						const action = req.action;
+						if (action === "enter") {
+							state[m] = {
+								status: "active",
+								...(req.objective ? { objective: req.objective } : {}),
+								...(req.prompt ? { prompt: req.prompt } : {}),
+							};
+						} else if (action === "pause") {
+							state[m] = { ...state[m]!, status: "paused" };
+						} else if (action === "resume") {
+							state[m] = { ...state[m]!, status: "active" };
+						} else {
+							state[m] = { status: "inactive" };
+						}
+						return { ok: true };
+					},
+				},
+			},
+		};
+
+		const catalog = await answerControl({ kind: "commands" }, ompHost);
+		expect(catalog.nativeBuiltins).toEqual([
+			"rename",
+			"compact",
+			"plan",
+			"vibe",
+			"goal",
+			"loop",
+			"context",
+			"session",
+			"jobs",
+			"tools",
+		]);
+
+		const run = (line: string) =>
+			answerControl({ kind: "builtin", line }, ompHost);
+
+		expect(await run("/rename Release Prep")).toMatchObject({ result: "ok" });
+		expect(name).toBe("Release Prep");
+		expect(nameChanged).toBe(1);
+		expect(await run("/name Nope")).toMatchObject({ result: "unsupported" });
+
+		expect(await run("/compact keep API")).toMatchObject({ result: "ok" });
+		expect(compacted).toBe("keep API");
+
+		expect(await run("/plan draft design")).toMatchObject({ result: "ok" });
+		expect(sent).toEqual(["draft design"]);
+		expect(await run("/plan exit")).toMatchObject({ result: "ok" });
+
+		expect(await run("/vibe")).toMatchObject({
+			result: "ok",
+			detail: "Entered vibe mode.",
+		});
+		expect(await run("/vibe")).toMatchObject({
+			result: "ok",
+			detail: "Exited vibe mode.",
+		});
+
+		expect(await run("/goal")).toMatchObject({
+			result: "ok",
+			detail: "No active Goal.",
+		});
+		expect(await run("/goal set Ship v3")).toMatchObject({ result: "ok" });
+		expect(await run("/goal status")).toMatchObject({
+			result: "ok",
+			detail: expect.stringContaining("Ship v3"),
+		});
+		expect(await run("/goal pause")).toMatchObject({ result: "ok" });
+		expect(await run("/goal resume")).toMatchObject({ result: "ok" });
+		expect(await run("/goal drop")).toMatchObject({ result: "ok" });
+
+		expect(await run("/loop")).toMatchObject({
+			result: "ok",
+			detail: "No active Loop.",
+		});
+		expect(await run("/loop watch CI")).toMatchObject({ result: "ok" });
+		expect(await run("/loop status")).toMatchObject({
+			result: "ok",
+			detail: expect.stringContaining("watch CI"),
+		});
+		expect(await run("/loop exit")).toMatchObject({ result: "ok" });
+
+		expect(await run("/context")).toMatchObject({
+			result: "ok",
+			detail: expect.stringContaining("2% used"),
+		});
+		expect(await run("/session")).toMatchObject({
+			result: "ok",
+			detail: expect.stringContaining("anthropic/claude-sonnet"),
+		});
+		expect(await run("/jobs")).toMatchObject({
+			result: "ok",
+			detail: expect.stringContaining("j1: build"),
+		});
+		expect(await run("/jobs kill j1")).toMatchObject({ result: "ok" });
+		expect(cancelled).toEqual(["j1"]);
+		expect(await run("/tools")).toMatchObject({
+			result: "ok",
+			detail: "read, edit, bash",
+		});
+
+		idle = false;
+		expect(await run("/compact")).toMatchObject({ result: "busy" });
+		expect(await run("/goal ship")).toMatchObject({ result: "busy" });
+		expect(await run("/context")).toMatchObject({ result: "ok" });
+
+		const piHost = {
+			harness: "pi",
+			pi: {
+				setSessionName: async (next: string) => {
+					name = next;
+				},
+			},
+			ctx: {
+				isIdle: () => true,
+				compact: async () => {},
+				sessionManager: { getSessionId: () => "pi-1" },
+			},
+		};
+		const piCat = await answerControl({ kind: "commands" }, piHost);
+		expect(piCat.nativeBuiltins).toEqual(["name", "compact", "session"]);
+		expect(
+			await answerControl({ kind: "builtin", line: "/name Pi Note" }, piHost),
+		).toMatchObject({ result: "ok", detail: "Session renamed to Pi Note" });
+		expect(
+			await answerControl({ kind: "builtin", line: "/rename Pi Note" }, piHost),
+		).toMatchObject({ result: "unsupported" });
+		expect(
+			await answerControl({ kind: "builtin", line: "/jobs" }, piHost),
+		).toMatchObject({ result: "unsupported" });
 	});
 });

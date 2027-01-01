@@ -85,10 +85,55 @@ const DRASTIC = new Set([
 	"logout",
 	"resume",
 	"handoff",
+	"archive",
+	"delete",
 ]);
+
+export function isDrastic(c: CommandEntry): boolean {
+	return DRASTIC.has(c.name);
+}
+
+export function requiresArgs(c: CommandEntry): boolean {
+	if (c.argumentChoices?.length) return true;
+	if (!c.args) return false;
+	return /<[^>]+>/.test(c.args) || c.dialog === true;
+}
+
+export function partitionCommands(
+	items: CommandEntry[],
+	recent: string[] = [],
+): {
+	recent: CommandEntry[];
+	commands: CommandEntry[];
+	skills: CommandEntry[];
+	terminalOnly: CommandEntry[];
+} {
+	const runnable: CommandEntry[] = [];
+	const terminalOnly: CommandEntry[] = [];
+	for (const c of items) {
+		if (needsTerminal(c)) terminalOnly.push(c);
+		else runnable.push(c);
+	}
+	const recentSet = new Set(recent);
+	const recentItems = runnable
+		.filter((c) => recentSet.has(c.name))
+		.sort((a, b) => recent.indexOf(a.name) - recent.indexOf(b.name));
+	const rest = runnable.filter((c) => !recentSet.has(c.name));
+	return {
+		recent: recentItems,
+		commands: rest.filter((c) => !c.skill),
+		skills: rest.filter((c) => c.skill),
+		terminalOnly,
+	};
+}
 
 export function runsInOneTap(c: CommandEntry): boolean {
 	return (
-		!c.args && !c.dialog && !c.terminalOnly && !c.skill && !DRASTIC.has(c.name)
+		!c.args &&
+		!c.argumentChoices?.length &&
+		!c.dialog &&
+		!c.terminalOnly &&
+		!c.skill &&
+		!DRASTIC.has(c.name)
 	);
 }

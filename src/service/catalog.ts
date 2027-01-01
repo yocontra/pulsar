@@ -66,6 +66,7 @@ type OpenCodeAction = { kind: "command" } | { kind: "skill"; id: string };
 
 export interface Listed {
 	extensionCatalogAvailable?: boolean;
+	extensionBuiltins?: Set<string>;
 	claudeUserOnly?: Set<string>;
 	openCodeActions?: Map<string, OpenCodeAction>;
 	commands: CommandEntry[];
@@ -200,10 +201,11 @@ export class Catalogs {
 		}
 		if (!nativeExtension) return this.cached(agent, fresh);
 		if (agent.meta.subagentOf) {
-			const commands = await this.fromExtension(agent).catch(() => null);
+			const live = await this.fromExtension(agent).catch(() => null);
+			const commands = live?.entries ?? [];
 			return {
 				commands: unique(
-					(commands ?? []).filter(
+					commands.filter(
 						(c) =>
 							agent.harness === "pi" ||
 							(c.skill && !c.terminalOnly) ||
@@ -211,18 +213,21 @@ export class Catalogs {
 					),
 				),
 				stale: false,
-				extensionCatalogAvailable: commands !== null,
+				extensionCatalogAvailable: live !== null,
+				extensionBuiltins: live?.nativeBuiltins,
 			};
 		}
 		const base = await this.cached(agent, fresh);
 		const live = await this.fromExtension(agent).catch(() => null);
+		const liveEntries = live?.entries ?? [];
 		return {
 			...base,
 			extensionCatalogAvailable: live !== null,
+			extensionBuiltins: live?.nativeBuiltins,
 			commands: unique([
-				...(live ?? []).filter((c) => c.source === "agent" || c.skill),
+				...liveEntries.filter((c) => c.source === "agent" || c.skill),
 				...base.commands,
-				...(live ?? []),
+				...liveEntries,
 			]),
 		};
 	}
@@ -402,9 +407,21 @@ export class Catalogs {
 		return { entries, actions };
 	}
 
-	private async fromExtension(agent: Agent): Promise<CommandEntry[] | null> {
+	private async fromExtension(
+		agent: Agent,
+	): Promise<{ entries: CommandEntry[]; nativeBuiltins: Set<string> } | null> {
 		const r = await this.ports.extension(agent);
 		if (!Array.isArray(r?.commands)) return null;
+		const nativeBuiltins = new Set<string>();
+		if (Array.isArray(r.nativeBuiltins)) {
+			for (const name of r.nativeBuiltins) {
+				if (
+					typeof name === "string" &&
+					/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/.test(name)
+				)
+					nativeBuiltins.add(name);
+			}
+		}
 		const list = r.commands as unknown[];
 		const out: CommandEntry[] = [];
 		for (const raw of list) {
@@ -465,7 +482,7 @@ export class Catalogs {
 				}),
 			});
 		}
-		return out;
+		return { entries: out, nativeBuiltins };
 	}
 }
 
