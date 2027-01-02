@@ -6,6 +6,7 @@ import {
 	PlusIcon,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { canConvert } from "../../../../src/convert/harnesses.ts";
 import { api, SendCancelled } from "../../api/client.ts";
 import type { ReceiptState } from "../../api/types.ts";
 import { observer } from "../../base/signals.ts";
@@ -216,7 +217,9 @@ function HandoffReview({
 			saveHandoff(handoff, {
 				source: source.id,
 				event,
-				body,
+				technical,
+				note,
+				sourceHarness: source.harness,
 				sourceMachine: source.machineId,
 				sourceCwd: source.cwd,
 			});
@@ -234,6 +237,8 @@ function HandoffReview({
 		}
 	}
 
+	const convertible =
+		canConvert(source.harness) && !source.id.includes("/sub:");
 	const locked = !!attempt;
 	const why =
 		!result && !target && !locked ? "Choose a destination to send." : "";
@@ -281,8 +286,9 @@ function HandoffReview({
 				)}
 				<label htmlFor="handoff-text">Review and edit the handoff</label>
 				<p className="handoff-hint" id="handoff-hint">
-					The next agent gets a link to this conversation, its changes and this
-					note.
+					{convertible
+						? "A new agent continues the full conversation. An agent that already runs gets a link to it, its changes and this note."
+						: "The next agent gets a link to this conversation, its changes and this note."}
 				</p>
 				<textarea
 					id="handoff-text"
@@ -376,7 +382,11 @@ function HandoffReview({
 									/>
 									<span className="handoff-option-text">
 										<strong>New agent…</strong>
-										<span>Start an agent and give it this handoff</span>
+										<span>
+											{convertible
+												? "Continues the full conversation in Claude Code, Codex, pi or OMP"
+												: "Start an agent and give it this handoff"}
+										</span>
 									</span>
 								</button>
 							)}

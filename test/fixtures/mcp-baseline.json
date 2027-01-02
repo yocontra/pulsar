@@ -637,7 +637,7 @@
 								},
 								"prompt": {
 									"type": "string",
-									"description": "Initial prompt for spawn, fork, or handoff."
+									"description": "Initial prompt for spawn, fork, or handoff. fork and handoff between claude, codex, pi and omp on one machine carry the full conversation; others start with a brief."
 								},
 								"name": {
 									"type": "string",
@@ -1475,7 +1475,7 @@
 								},
 								"prompt": {
 									"type": "string",
-									"description": "Initial prompt for spawn, fork, or handoff."
+									"description": "Initial prompt for spawn, fork, or handoff. fork and handoff between claude, codex, pi and omp on one machine carry the full conversation; others start with a brief."
 								},
 								"name": {
 									"type": "string",

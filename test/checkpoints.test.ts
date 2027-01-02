@@ -205,6 +205,7 @@ describe("Lock-free checkpoints & commit attribution", () => {
 				sessionHistory: () =>
 					(service as unknown as { history: never }).history,
 				checkpoints: service.checkpoints,
+				conversation: () => Promise.reject(new Error("none")),
 				machineName: () => "studio",
 				launchStart: async (_u, _m, params) => {
 					launched.push({

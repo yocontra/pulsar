@@ -73,7 +73,8 @@ export function registerControlTools(ctx: McpToolCtx) {
 					effort: $.str({ description: "Explicit reasoning effort." }),
 					mode: $.str({ description: "Target mode id (for action=mode)." }),
 					prompt: $.str({
-						description: "Initial prompt for spawn, fork, or handoff.",
+						description:
+							"Initial prompt for spawn, fork, or handoff. fork and handoff between claude, codex, pi and omp on one machine carry the full conversation; others start with a brief.",
 					}),
 					name: $.str({ description: "Optional Pulsar agent display name." }),
 					tags: $.strings("Optional tags for the new agent."),

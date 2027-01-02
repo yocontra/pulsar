@@ -267,6 +267,8 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 		process.exitCode = await withOperatorClient((c) => passkeysCommand(c, r));
 	},
 	worker: async (r) => {
+		if (r.length === 1 && r[0] === "convert")
+			return (await import("./convert/worker.ts")).runConvertWorker();
 		if (r.length !== 1 || r[0] !== "native-wake" || !process.send)
 			throw new Error("This worker requires a Pulsar session connection.");
 		await (await import("./harnesses/native-wake.ts")).runNativeWakeWorker();
@@ -582,19 +584,20 @@ async function main(argv: string[]) {
 					source = agentAddr(picked.id);
 					sourceCwd = picked.cwd;
 				}
-				const r = await client.call<{ text: string; cwd?: string | null }>(
-					"agents.inspect",
-					{
-						agent: source,
-						view: "instructions",
-						...defined({ note: values.note }),
-					},
-				);
+				const r = await client.call<{
+					agent: string;
+					text: string;
+					cwd?: string | null;
+				}>("agents.inspect", {
+					agent: source,
+					view: "instructions",
+					...defined({ note: values.note }),
+				});
 				sourceCwd ??= r.cwd ?? null;
 				const to = values.to;
 				if (!to) return console.log(r.text);
 				const { handoffArgv } = await import("./handoff-argv.ts");
-				const argv = handoffArgv(to, r.text);
+				let argv = handoffArgv(to, r.text);
 				if (!argv) {
 					const sent = await client.call<Sent>("send", {
 						to,
@@ -612,7 +615,18 @@ async function main(argv: string[]) {
 				const { existsSync } = await import("node:fs");
 				const cwd =
 					sourceCwd && existsSync(sourceCwd) ? sourceCwd : process.cwd();
-				console.error(`Starting ${argv[0]} in ${cwd} with the handoff…`);
+				const { convertForCli } = await import("./convert/cli.ts");
+				const converted = await convertForCli(
+					r.agent,
+					r.cwd ?? null,
+					to,
+					cwd,
+					values.note,
+				);
+				if (converted) argv = converted;
+				console.error(
+					`Starting ${argv[0]} in ${cwd} with ${converted ? "the full conversation" : "the handoff"}…`,
+				);
 				const { platformCommand } = await import("./win-command-sync.ts");
 				const cmd = platformCommand(argv[0]!, argv.slice(1), { cwd });
 				const run = spawnSync(cmd.cmd, cmd.args, {

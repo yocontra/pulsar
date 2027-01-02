@@ -288,8 +288,9 @@ The default [agent] is the session in this directory.
 
 Options:
   --note <text>  a note to add to the instructions
-  --to <target>  send them to agent:<name>, or start a harness (claude,
-                 codex, ...) with them`,
+  --to <target>  send them to agent:<name>, or start a harness with them.
+                 claude, codex, pi and omp continue the full conversation
+                 when the session is on this machine`,
 	},
 	{
 		name: "fork",

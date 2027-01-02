@@ -48,9 +48,11 @@ test("handoffMessage matches backend instructions and appends redacted question 
 test("the note and the technical part make the same text as before", () => {
 	const extra = { outstanding: "Which branch?", quote: "+return proof;\n" };
 	const { technical, note } = handoffParts(source, extra);
-	expect(technical).toBe(handoffMessage(source));
-	expect(note).not.toMatch(/inspect_agent|codex:source/);
-	expect(note).toContain("It is waiting for an answer: Which branch?");
+	// The app wrote this line, not the user: it is not part of the note.
+	expect(technical).toBe(
+		`${handoffMessage(source)}\n\nIt is waiting for an answer: Which branch?`,
+	);
+	expect(note).toBe("Selected historical diff quote:\n\n+return proof;\n");
 	expect(handoffBody(technical, note)).toBe(handoffMessage(source, extra));
 	// An empty note sends the instructions alone, so Send needs no typing.
 	expect(handoffParts(source).note).toBe("");

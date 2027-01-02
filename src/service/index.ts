@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { access, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { parseAddress, parseWaitTarget, stripAgentPrefix } from "../address.ts";
+import { canConvert } from "../convert/harnesses.ts";
+import { nativeSessionFile } from "../convert/locate.ts";
 import { ClientErrors } from "../diagnostics/client-errors.ts";
 import {
 	type LocalDiagnosticsDeps,
@@ -120,7 +122,11 @@ import { Interest } from "./interest.ts";
 import { IssueOps } from "./issues.ts";
 import { Jobs, LagMonitor } from "./jobs.ts";
 import { LanesService } from "./lanes.ts";
-import { type LaunchDeps, Launches } from "./launch.ts";
+import {
+	type LaunchDeps,
+	Launches,
+	type NativeConversation,
+} from "./launch.ts";
 import { INTERVALS, LIMITS } from "./limits.ts";
 import { getLlmStatus, saveLlmConfig, suggestGitText } from "./llm.ts";
 import { Lookup } from "./lookup.ts";
@@ -948,6 +954,8 @@ export class PulsarService {
 			controls: this.controls,
 			events: this.events,
 			sessionHistory: () => history,
+			conversation: (as, id) =>
+				this.nativeConversation(as, id, (x) => history.get(x)),
 			checkpoints: this.checkpoints,
 			machineName: () => this.machine,
 			launchStart: (actor, machine, launchParams) =>
@@ -1203,12 +1211,33 @@ export class PulsarService {
 		});
 	}
 
+	/** The native session of an agent that `as` may read, for a conversion. */
+	private async nativeConversation(
+		as: Principal,
+		id: string,
+		saved: (id: string) => Agent | undefined,
+	): Promise<NativeConversation> {
+		const address = splitAddress(id);
+		if (address && address.machineId !== this.machineId)
+			fail("unsupported", "The conversation is on another machine");
+		const localId = address?.localId ?? id;
+		await this.app.agent(as, localId);
+		const agent = this.registry.get(localId) ?? saved(localId);
+		if (!agent || id.includes("/sub:") || !canConvert(agent.harness))
+			fail("unsupported", "Pulsar cannot convert this conversation");
+		const file = await nativeSessionFile(agent);
+		if (!file) fail("not_found", "The native session file is not available");
+		return { harness: agent.harness, file, name: agent.name };
+	}
+
 	private createLaunches(
 		history: SessionHistory,
 		launchOpts: ServiceOptions["launch"],
 	) {
 		return new Launches({
 			savedSession: (id) => history.get(id),
+			conversation: (user, id) =>
+				this.nativeConversation(user, id, (x) => history.get(x)),
 			registry: this.registry,
 			events: this.events,
 			store: this.store,

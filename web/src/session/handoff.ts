@@ -77,7 +77,10 @@ export function sameWorkspace(
 export interface HandoffDraft {
 	source: string;
 	event?: string;
-	body: string;
+	/** What a harness needs that cannot continue the conversation itself. */
+	technical: string;
+	note: string;
+	sourceHarness: string;
 	sourceMachine: string;
 	sourceCwd: string | null;
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseAddress } from "../address.ts";
+import { canConvert } from "../convert/harnesses.ts";
 import type {
 	LaunchHarness,
 	LaunchParams,
@@ -19,6 +20,7 @@ import type { CheckpointService } from "./checkpoints.ts";
 import type { Controls } from "./controls.ts";
 import type { EventBus } from "./events.ts";
 import type { Inspector } from "./inspector.ts";
+import type { NativeConversation } from "./launch.ts";
 import { LAUNCH_HARNESSES } from "./launch.ts";
 import type { Registry } from "./registry.ts";
 import type { SessionHistory } from "./session-history.ts";
@@ -68,6 +70,7 @@ export interface AgentControlDeps {
 	controls: Controls;
 	events: EventBus;
 	sessionHistory: () => SessionHistory;
+	conversation: (as: Principal, id: string) => Promise<NativeConversation>;
 	checkpoints: CheckpointService;
 	machineName: () => string;
 	launchStart: (
@@ -377,12 +380,24 @@ export class AgentControl {
 				`Cannot ${action === "fork" ? "fork" : "hand off"} agent:${target.name}: workspace folder is unknown.`,
 			);
 		const harness = harnessFor(p.harness, target.harness);
+		// The whole conversation when both harnesses allow it, else a brief. The
+		// conversation is newer than the files of a checkpoint.
+		const convert =
+			!(action === "fork" && p.ref?.trim()) &&
+			canConvert(harness) &&
+			(!p.machine ||
+				p.machine.toLowerCase() === this.d.machineName().toLowerCase()) &&
+			(await this.d.conversation(actor, target.id).then(
+				() => true,
+				() => false,
+			));
 		let brief = "";
-		try {
-			brief = (
-				await this.d.inspector.inspect(actor, target.id, { view: "brief" })
-			).text;
-		} catch {}
+		if (!convert)
+			try {
+				brief = (
+					await this.d.inspector.inspect(actor, target.id, { view: "brief" })
+				).text;
+			} catch {}
 		let checkpointRef: string | undefined;
 		if (action === "fork" && p.ref?.trim()) {
 			const forkRef = p.ref.trim();
@@ -434,12 +449,20 @@ export class AgentControl {
 					name: p.name || undefined,
 					checkpointRef,
 				}),
-				prompt: [header, brief, p.prompt?.trim()].filter(Boolean).join("\n\n"),
+				prompt: [
+					header,
+					brief,
+					p.prompt?.trim() ||
+						(convert && action === "handoff" && "Continue its work."),
+				]
+					.filter(Boolean)
+					.join("\n\n"),
 				parentAgentId: target.id,
 				lineageKind: action,
+				...(convert ? { convert: true as const } : {}),
 			},
 			(st) =>
-				`${action === "fork" ? "Forking" : "Handing off"} agent:${target.name} -> ${st.id}`,
+				`${action === "fork" ? "Forking" : "Handing off"} agent:${target.name} -> ${st.id} (${convert ? "full conversation" : "brief only: Pulsar cannot convert this conversation for the new agent"})`,
 			approvedBy,
 		);
 	}

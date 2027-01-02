@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -54,6 +54,9 @@ const results = await Promise.all([
 			"dist",
 		],
 		() => {
+			cpSync(join(ROOT, "vendor/txcript"), join(DIST, "txcript"), {
+				recursive: true,
+			});
 			if (process.platform !== "win32") chmodSync(join(DIST, "cli.js"), 0o755);
 		},
 	),

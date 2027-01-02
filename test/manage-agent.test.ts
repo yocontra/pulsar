@@ -22,6 +22,7 @@ function setupService() {
 	});
 	const { store, service, attachExtension } = rig;
 	const launched: Array<{ machine: string | null; params: LaunchParams }> = [];
+	const convertible = new Set<string>();
 	const control = new AgentControl({
 		store,
 		registry: service.registry,
@@ -31,6 +32,10 @@ function setupService() {
 		events: service.events,
 		sessionHistory: () => (service as unknown as { history: never }).history,
 		checkpoints: service.checkpoints,
+		conversation: async (_as, id) => {
+			if (!convertible.has(id)) throw new Error("none");
+			return { harness: "claude", file: "/s.jsonl", name: "source" };
+		},
 		machineName: () => "studio",
 		launchStart: async (_user, machine, params) => {
 			launched.push({ machine, params });
@@ -81,6 +86,7 @@ function setupService() {
 		store,
 		control,
 		launched,
+		convertible,
 		decide,
 		done: rig.close,
 		connect: (name: string, cwd = "/tmp") =>
@@ -164,6 +170,39 @@ describe("AgentControl & manage_agent", () => {
 			await expect(
 				t.control.execute(parent.caller, { action: "spawn", cwd: "/tmp" }),
 			).rejects.toMatchObject({ code: "forbidden" });
+		} finally {
+			t.done();
+		}
+	});
+
+	test("a handoff carries the conversation when it can, else a brief", async () => {
+		const t = setupService();
+		try {
+			t.store.setAgentControlPolicy("auto-owned");
+			const [lead, child] = [t.connect("lead"), t.connect("child")];
+			t.store.setLineage(child.agent.id, lead.agent.id, "spawn");
+			const handoff = async (harness: string, prompt?: string) => {
+				await t.control.execute(lead.caller, {
+					action: "handoff",
+					target: `agent:${child.agent.name}`,
+					harness: harness as "codex",
+					...(prompt && { prompt }),
+				});
+				return t.launched.at(-1)!.params;
+			};
+			const brief = await handoff("codex");
+			expect(brief.convert).toBeUndefined();
+			t.convertible.add(child.agent.id);
+			const full = await handoff("codex");
+			expect(full).toMatchObject({
+				convert: true,
+				parentAgentId: child.agent.id,
+				lineageKind: "handoff",
+			});
+			expect(full.prompt).toContain("Continue its work.");
+			expect(full.prompt!.length).toBeLessThan(brief.prompt!.length);
+			expect((await handoff("codex", "Fix it")).prompt).toContain("Fix it");
+			expect((await handoff("opencode")).convert).toBeUndefined();
 		} finally {
 			t.done();
 		}

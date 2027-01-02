@@ -10,7 +10,7 @@ export function handoffParts(
 	source: HandoffSource,
 	extra: { quote?: string; outstanding?: string } = {},
 ) {
-	const technical = handoffInstructions({
+	let technical = handoffInstructions({
 		id: source.address || source.id,
 		name: source.name,
 		harness: source.harness,
@@ -18,14 +18,15 @@ export function handoffParts(
 		cwd: source.cwd,
 		state: source.state ?? "unknown",
 	});
-	const note: string[] = [];
+	// An agent that continues the conversation itself does not need this.
 	if (extra.outstanding)
-		note.push(
-			`It is waiting for an answer: ${redactSecrets(extra.outstanding).slice(0, 600)}`,
-		);
-	if (extra.quote)
-		note.push(`Selected historical diff quote:\n\n${extra.quote}`);
-	return { technical, note: note.join("\n\n") };
+		technical += `\n\nIt is waiting for an answer: ${redactSecrets(extra.outstanding).slice(0, 600)}`;
+	return {
+		technical,
+		note: extra.quote
+			? `Selected historical diff quote:\n\n${extra.quote}`
+			: "",
+	};
 }
 
 /** The text that is sent: the instructions, then the note when there is one. */

@@ -2,7 +2,7 @@
 # carry third-party text; the words below are deliberate (test data, regex
 # fragments, short variable names and protocol terms).
 [files]
-extend-exclude = ["patches/", "test/fixtures/", "*.svg", "bun.lock"]
+extend-exclude = ["patches/", "vendor/", "test/fixtures/", "*.svg", "bun.lock"]
 
 [default.extend-words]
 anc = "anc"

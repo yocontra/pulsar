@@ -14,6 +14,12 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { canonicalJson, sha256hex } from "../canonical.ts";
 import { bundledCliEntry } from "../client.ts";
+import { canConvert } from "../convert/harnesses.ts";
+import {
+	type Conversion,
+	type ConvertOptions,
+	convertInWorker,
+} from "../convert/worker.ts";
 import { exec } from "../exec.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
 import { ACP_PROVIDERS } from "../harness-catalog/acp-catalog.ts";
@@ -171,7 +177,7 @@ export async function piExtensionConfigured(dirs: string[], extension: string) {
 
 const DIALOGS: { re: RegExp; what: string }[] = [
 	{
-		re: /trust (the files in |the contents of )?this (folder|directory)/i,
+		re: /trust (the files in |the contents of )?this (folder|directory|repository)/i,
 		what: "folder trust",
 	},
 	{ re: /Do you trust/i, what: "folder trust" },
@@ -268,6 +274,7 @@ const LaunchSchema = z.strictObject({
 	lineageKind: z
 		.enum(["spawn", "fork", "handoff"], { error: "launch: bad lineageKind" })
 		.optional(),
+	convert: z.literal(true, { error: "launch: bad convert" }).optional(),
 	checkpointRef: optStr("checkpointRef", 256),
 });
 
@@ -341,6 +348,17 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 			"bad_request",
 			"Cannot resume this session with the requested launch options",
 		);
+	if (
+		d.convert &&
+		(!d.parentAgentId?.trim() ||
+			d.resumeSessionId !== undefined ||
+			d.native ||
+			!canConvert(d.harness))
+	)
+		fail(
+			"bad_request",
+			"Cannot convert a conversation with the requested launch options",
+		);
 	return {
 		nonce: d.nonce,
 		cwd: d.cwd,
@@ -361,6 +379,7 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 			copyEnv: d.copyEnv,
 			parentAgentId: d.parentAgentId?.trim() || undefined,
 			lineageKind: d.lineageKind,
+			convert: d.convert,
 			checkpointRef: d.checkpointRef?.trim() || undefined,
 		}),
 	};
@@ -418,11 +437,25 @@ export interface LaunchDeps {
 	shell?: string;
 	command?: (h: LaunchHarness, resumeArgs?: string[]) => string;
 	savedSession?: (id: string) => Agent | undefined;
+	conversation?: (
+		user: VerifiedUser,
+		agentId: string,
+	) => Promise<NativeConversation>;
+	convert?: (opts: ConvertOptions) => Promise<Conversion>;
 	timing?: Partial<LaunchTiming>;
+}
+
+/** A conversation that has a native session file on this machine. */
+export interface NativeConversation {
+	harness: string;
+	file: string;
+	name: string;
 }
 
 interface Resume {
 	args: string[];
+	/** The id of a converted session: the launch parameters do not have it. */
+	sessionId?: string;
 	sessionFile?: string;
 	lastProbe?: number;
 	acp: boolean;
@@ -430,6 +463,7 @@ interface Resume {
 
 interface Running {
 	resume?: Resume;
+	conversation?: NativeConversation;
 	state: LaunchState;
 	params: LaunchParams;
 	digest?: string;
@@ -455,6 +489,15 @@ const HANDED: ReadonlySet<ReceiptState> = new Set([
 	"replied",
 	"done",
 ]);
+
+const EFFORT_ARGS: Partial<
+	Record<LaunchHarness, (effort: string) => string[]>
+> = {
+	claude: (e) => ["--effort", e],
+	codex: (e) => ["-c", `model_reasoning_effort=${e}`],
+	pi: (e) => ["--thinking", e],
+	omp: (e) => ["--thinking", e],
+};
 
 export class Launches {
 	private d: LaunchDeps;
@@ -808,6 +851,11 @@ export class Launches {
 		const resume = p.resumeSessionId
 			? await this.prepareResume(p.harness, p.resumeSessionId, cwd)
 			: undefined;
+		// Before the worktree, so that a refusal leaves nothing behind.
+		const conversation = p.convert
+			? await (this.d.conversation?.(user, p.parentAgentId!) ??
+					fail("unsupported", "This service cannot convert conversations"))
+			: undefined;
 		const worktree =
 			p.workspace === "worktree" ? await this.planWorktree(cwd, id, p) : null;
 		const dir = worktree
@@ -836,9 +884,9 @@ export class Launches {
 			startedAt: now,
 			updatedAt: now,
 		};
-		const run: Running = { state, params: p, digest, resume };
+		const run: Running = { state, params: p, digest, resume, conversation };
 		const authDir =
-			!p.native && !resume && preferredAcpBinary(p.harness)
+			!p.native && !resume && !p.convert && preferredAcpBinary(p.harness)
 				? await mkdtemp(join(tmpdir(), "pulsar-launch-auth-")).catch(() => null)
 				: null;
 		const authMarker = authDir ? join(authDir, "required") : null;
@@ -986,8 +1034,24 @@ export class Launches {
 				user,
 				`The folder ${relative(worktree.path, s.cwd)} is not in ${worktree.base}, so the worktree does not have it.`,
 			);
+		if (run.conversation) {
+			this.set(run, {
+				step: "starting",
+				detail: `Converting the conversation of ${run.conversation.name}`,
+			});
+			try {
+				run.resume = await this.convert(run, run.conversation);
+			} catch (e) {
+				return this.fail(
+					run,
+					user,
+					`Couldn't convert the conversation: ${(e as Error).message}`,
+				);
+			}
+		}
 		const { model, effort } = run.params;
-		const configured = !!(model || effort);
+		// A converted session gets its settings as options of the native CLI.
+		const configured = !run.conversation && !!(model || effort);
 		const args = configured
 			? [
 					"pulsar",
@@ -1065,7 +1129,7 @@ export class Launches {
 				s,
 				shellPid,
 				t0,
-				run.params.resumeSessionId,
+				run.resume?.sessionId ?? run.params.resumeSessionId,
 				configured ? true : run.params.native ? false : run.resume?.acp,
 				run.resume,
 				run.params.shared,
@@ -1097,7 +1161,10 @@ export class Launches {
 				if (!lineageRecorded && run.params.parentAgentId) {
 					this.d.store.setLineage(
 						agent.id,
-						run.params.parentAgentId,
+						// A hub names this machine's agents with the machine id.
+						run.params.parentAgentId.startsWith(`${this.d.machineId()}/`)
+							? run.params.parentAgentId.slice(this.d.machineId().length + 1)
+							: run.params.parentAgentId,
 						run.params.lineageKind ?? "spawn",
 					);
 					lineageRecorded = true;
@@ -1133,8 +1200,9 @@ export class Launches {
 			}
 			const confirmed =
 				!!agent &&
-				(!model || agent.model === model) &&
-				(!effort || agent.meta.acpEffort === effort);
+				(!configured ||
+					((!model || agent.model === model) &&
+						(!effort || agent.meta.acpEffort === effort)));
 			this.set(run, {
 				step: "waiting",
 				detail:
@@ -1191,6 +1259,38 @@ export class Launches {
 		}
 		this.set(run, { step: "done", detail: null });
 		this.audit(user, run, true, null);
+	}
+
+	private async convert(
+		run: Running,
+		source: NativeConversation,
+	): Promise<Resume> {
+		const { harness, cwd, branch } = run.state;
+		const made = await (this.d.convert ?? convertInWorker)({
+			from: source.harness,
+			to: harness,
+			file: source.file,
+			cwd,
+			branch,
+			title: run.params.name ?? source.name,
+		});
+		const args = driverFor(harness)?.nativeResume?.args(made.sessionId, {
+			cwd,
+			lastSeen: Date.now(),
+			sessionFile: made.file,
+		});
+		if (!args) throw new Error(`${harness} cannot resume a session`);
+		const { model, effort } = run.params;
+		return {
+			args: [
+				...args,
+				...(model ? ["--model", model] : []),
+				...(effort ? EFFORT_ARGS[harness]!(effort) : []),
+			],
+			acp: false,
+			sessionId: made.sessionId,
+			sessionFile: made.file,
+		};
 	}
 
 	private async match(
@@ -1579,6 +1679,7 @@ export class Launches {
 						...defined({
 							mode,
 							settings: acp ? await this.settingHints(id) : undefined,
+							converts: canConvert(id) || undefined,
 						}),
 					};
 				}),

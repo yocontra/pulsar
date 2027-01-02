@@ -47,6 +47,7 @@ function options(machine: string): W.LaunchOptions {
 			id,
 			label,
 			installed: id !== "omp",
+			converts: ["claude", "codex", "pi", "omp"].includes(id),
 			...(id === "codex"
 				? {
 						mode: "acp" as const,

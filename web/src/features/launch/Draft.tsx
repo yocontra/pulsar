@@ -17,6 +17,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { canConvert } from "../../../../src/convert/harnesses.ts";
 import { api, request } from "../../api/client.ts";
 import type {
 	AgentProfile,
@@ -55,6 +56,7 @@ import {
 	loadHandoff,
 	saveHandoff,
 } from "../../session/handoff.ts";
+import { handoffBody, noteOf } from "../handoff/message.ts";
 import { ModeSwitch } from "./ModeSwitch.tsx";
 import { Picker, type PickerOption } from "./Picker.tsx";
 import {
@@ -319,6 +321,7 @@ function DraftImpl({
 	const h = hello.value;
 	const [sensitive, setSensitive] = useState(params.sensitive === "1");
 	const [handoff] = useState(() => loadHandoff(params.handoff));
+	const [brief, setBrief] = useState(false);
 	const [seed] = useState(() => consumeDraftSeed(params.seed));
 	const draftKey = JSON.stringify([
 		"new",
@@ -387,10 +390,12 @@ function DraftImpl({
 	const [refsLoading, setRefsLoading] = useState(false);
 	const [refsError, setRefsError] = useState<string | null>(null);
 	const initialPrompt =
-		initial?.params.prompt ??
+		(handoff && initial?.params.prompt
+			? noteOf(initial.params.prompt, handoff.technical)
+			: initial?.params.prompt) ??
 		seed?.prompt ??
 		savedDraft?.prompt ??
-		handoff?.body ??
+		handoff?.note ??
 		"";
 	const promptRef = useRef(initialPrompt);
 	// Text that came back from the Sensitive screen stays out of storage
@@ -408,7 +413,7 @@ function DraftImpl({
 		persistDraft();
 		if (handoff && params.handoff) {
 			try {
-				saveHandoff(params.handoff, { ...handoff, body });
+				saveHandoff(params.handoff, { ...handoff, note: body });
 			} catch {}
 		}
 	};
@@ -607,12 +612,24 @@ function DraftImpl({
 	)?.settings;
 	const busy = run.busy || (!!launch && launch.step !== "failed");
 	const awaitingReceipt = !!run.attempt && (!launch || !!launch.uncertain);
+	// The source's own session file is on its machine.
+	const sameMachine =
+		!!handoff &&
+		!handoff.source.includes("/sub:") &&
+		opts?.machineId === handoff.sourceMachine;
+	const converts =
+		!brief &&
+		sameMachine &&
+		canConvert(handoff.sourceHarness) &&
+		!!opts?.harnesses.find((entry) => entry.id === harness)?.converts;
+	const lineage = sameMachine
+		? { parentAgentId: handoff.source, lineageKind: "handoff" as const }
+		: {};
 	const draftWhy =
 		params.handoff && !handoff
 			? "This handoff draft is no longer available in this tab."
-			: handoff && !hasText
-				? "Review the handoff before starting."
-				: (why ?? (hasText ? null : "Write a first message to start."));
+			: (why ??
+				(hasText || handoff ? null : "Write a first message to start."));
 	const changedWorkspace =
 		handoff &&
 		(opts?.machineId !== handoff.sourceMachine ||
@@ -643,15 +660,9 @@ function DraftImpl({
 				)
 			: [];
 	async function submit(text: string) {
-		if (
-			draftWhy ||
-			busy ||
-			awaitingReceipt ||
-			!cwd ||
-			!harness ||
-			(handoff && !text.trim())
-		)
-			return;
+		if (draftWhy || busy || awaitingReceipt || !cwd || !harness) return;
+		const prompt =
+			handoff && !converts ? handoffBody(handoff.technical, text) : text;
 		const p: LaunchParams = {
 			nonce: newNonce(),
 			...(shared && { shared: true }),
@@ -664,7 +675,9 @@ function DraftImpl({
 			...(workspace === "worktree" && base ? { base } : {}),
 			...(workspace === "worktree" ? { copyEnv } : {}),
 			...(profileId ? { profile: profileId } : {}),
-			...(text.trim() ? { prompt: text } : {}),
+			...(prompt.trim() ? { prompt } : {}),
+			...lineage,
+			...(converts ? { convert: true as const } : {}),
 			...(settingsOptions && settings.model?.trim()
 				? { model: settings.model.trim() }
 				: {}),
@@ -678,7 +691,7 @@ function DraftImpl({
 
 	async function useNative() {
 		if (!launch?.nativeFallback || !run.attempt || busy) return;
-		const prompt = ta.current?.value ?? run.attempt.params.prompt ?? "";
+		const prompt = ta.current?.value ?? promptRef.current;
 		await run.run(run.attempt.machine, {
 			nonce: newNonce(),
 			cwd: launch.cwd,
@@ -686,7 +699,9 @@ function DraftImpl({
 			workspace: "current",
 			native: true,
 			...(shared && { shared: true }),
-			...(prompt.trim() && { prompt }),
+			...(handoff
+				? { prompt: handoffBody(handoff.technical, prompt), ...lineage }
+				: prompt.trim() && { prompt }),
 		});
 	}
 
@@ -1052,6 +1067,20 @@ function DraftImpl({
 				{error && (
 					<p className="ld-error" role="alert">
 						{error}{" "}
+						{converts && !run.attempt && !launch?.uncertain && (
+							<>
+								<button
+									type="button"
+									className="link"
+									onClick={() => {
+										setBrief(true);
+										setError("");
+									}}
+								>
+									Give instructions instead
+								</button>{" "}
+							</>
+						)}
 						{launch?.nativeFallback && run.attempt ? (
 							<button
 								type="button"
@@ -1120,7 +1149,11 @@ function DraftImpl({
 						<PromptInputTextarea
 							ref={ta}
 							className="composer-input"
-							placeholder="First message for the agent"
+							placeholder={
+								handoff
+									? "Add a message (optional)"
+									: "First message for the agent"
+							}
 							defaultValue={promptRef.current}
 							aria-label="First message"
 							disabled={busy}
@@ -1132,13 +1165,21 @@ function DraftImpl({
 					</PromptInputBody>
 					{handoff && (
 						<div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 m-0 px-5 pt-1.5 text-xs text-muted-foreground">
+							{harness && opts && (
+								<span data-testid="handoff-mode">
+									{converts
+										? `${HARNESS_LABEL[harness]} continues the full conversation.`
+										: `${HARNESS_LABEL[harness]} gets instructions to read the conversation. Pulsar cannot convert it here.`}
+								</span>
+							)}
 							<a href={hrefFor(conversation(handoff.source, handoff.event))}>
 								Open source conversation
 							</a>
 							{changedWorkspace && (
 								<span>
-									The new agent works in another folder: it gets the source's
-									changes as a patch.
+									{converts
+										? "The new agent works in another folder. Changes that are not committed stay in the source folder."
+										: "The new agent works in another folder: it gets the source's changes as a patch."}
 								</span>
 							)}
 						</div>

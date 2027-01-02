@@ -10,12 +10,14 @@ import { execFileSync } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { convertSession } from "../src/convert/index.ts";
 import type { LaunchHarness, LaunchState } from "../src/http/wire.ts";
 import { StaticIdentity } from "../src/net/identity.ts";
 import {
@@ -34,6 +36,7 @@ import {
 	errorCodeOf as code,
 	restoreEnv,
 	until,
+	withEnv,
 	withTempDir,
 	writeFakeBin,
 } from "./helpers.ts";
@@ -250,9 +253,17 @@ test.skipIf(process.platform === "win32")(
 				harnessCommand("omp"),
 				harnessCommand("antigravity", undefined, true),
 				terminalDialog("Do you trust the files in this folder?"),
+				terminalDialog("Trust this repository?\n/w\n❯ No, exit"),
 				terminalDialog("> ready"),
 				...parseProbe("\x1b[1mPULSAR_BIN:pi:/u/bin/pi\x1b[0m\n/u/bin/codex\n"),
-			]).toEqual(["exec omp", "exec agy", "folder trust", null, "pi"]);
+			]).toEqual([
+				"exec omp",
+				"exec agy",
+				"folder trust",
+				"folder trust",
+				null,
+				"pi",
+			]);
 
 			const ok = {
 				nonce: "abcdefgh12",
@@ -478,6 +489,72 @@ describe.skipIf(!HAS_TMUX)(
 				kill(lost.session);
 			}
 		});
+
+		test("a handoff starts a converted session, and a failed conversion starts nothing", () =>
+			withEnv({ CLAUDE_CONFIG_DIR: join(root, "claude") }, async () => {
+				const sid = "11550000-0000-4000-8000-000000000986";
+				const folder = join(root, "claude/projects/-project");
+				mkdirSync(folder, { recursive: true });
+				writeFileSync(
+					join(folder, `${sid}.jsonl`),
+					`${JSON.stringify({
+						type: "user",
+						uuid: "u1",
+						parentUuid: null,
+						sessionId: sid,
+						cwd: project,
+						timestamp: "2027-01-01T00:00:00.000Z",
+						message: { role: "user", content: "remember heron-42" },
+					})}\n`,
+				);
+				const source = fed.agent(home, {
+					harness: "claude",
+					sessionId: sid,
+					cwd: project,
+				});
+				const deps = (
+					home.service.launches as unknown as { d: { convert?: unknown } }
+				).d;
+				const params = {
+					harness: "pi",
+					parentAgentId: source.agent.id,
+					lineageKind: "handoff",
+					convert: true,
+					prompt: "go on",
+				};
+				expect(() => sh(lp({ ...params, parentAgentId: undefined }))).toThrow(
+					"Cannot convert",
+				);
+				expect(() => sh(lp({ ...params, harness: "opencode" }))).toThrow(
+					"Cannot convert",
+				);
+				const before = resumedArgs.length;
+				deps.convert = () => Promise.reject(new Error("bad file"));
+				const failed = await sh(lp(params));
+				expect((await wait(failed, "failed")).error).toContain("bad file");
+				expect(resumedArgs).toHaveLength(before);
+
+				deps.convert = convertSession;
+				const s = await sh(lp(params));
+				await wait(s, "waiting");
+				const [bin, flag, file] = resumedArgs.at(-1)!;
+				expect([bin, flag]).toEqual(["pi", "--session"]);
+				const written = readFileSync(file!, "utf8");
+				expect(written).toContain("heron-42");
+				const made = JSON.parse(written.split("\n")[0]!).id;
+				using next = reg(s, "pi", made);
+				st(next.agent, "idle");
+				expect(await wait(s, "done")).toMatchObject({
+					agentId: next.agent.id,
+					sent: true,
+				});
+				expect(sends.at(-1)!.body).toContain("go on");
+				expect(home.service.store.getLineage(next.agent.id)).toMatchObject({
+					parentId: source.agent.id,
+					kind: "handoff",
+				});
+				source.close();
+			}));
 
 		test("relay ACLs, partition follow, settings verification & HTTP launch SSE", async () => {
 			const sign = async (params: unknown) =>

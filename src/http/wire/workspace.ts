@@ -519,6 +519,11 @@ export interface LaunchParams extends LaunchSettings {
 	copyEnv?: boolean;
 	parentAgentId?: string;
 	lineageKind?: "spawn" | "fork" | "handoff";
+	/**
+	 * Start with the whole conversation of `parentAgentId`, as a native session
+	 * of this harness.
+	 */
+	convert?: true;
 	checkpointRef?: string;
 }
 
@@ -569,6 +574,8 @@ export interface LaunchOptions {
 		label: string;
 		installed: boolean;
 		mode?: "acp" | "native";
+		/** This service can start the harness with a converted conversation. */
+		converts?: boolean;
 		settings?: Partial<
 			Record<keyof LaunchSettings, { value: string; label: string }[]>
 		>;

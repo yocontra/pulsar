@@ -233,7 +233,7 @@ function startDays(id: string): string[] {
 
 // A continuation inherits only the prefix before the fork point, never
 // subsequent writes from the original writer or another thread.
-async function historyBase(path: string, id: string) {
+export async function historyBase(path: string, id: string) {
 	try {
 		const header = JSON.parse(
 			(await headAsync(path, 1024 * 1024)).split("\n", 1)[0]!,
