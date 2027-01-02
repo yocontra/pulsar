@@ -1,16 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { proveHuman, proven } from "../api/prove-state.ts";
 import type { AgentRow } from "../api/types.ts";
 import { PromptInline, promptCallId } from "../approval/PromptInline.tsx";
 import { observer } from "../base/signals.ts";
 import { Composer } from "../components/Composer.tsx";
 import { useAgent, useLiveEvent, useTranscript } from "../data/index.ts";
-import {
-	DETAIL_LEVEL_META,
-	type DetailLevel,
-	detailLevel,
-	setDetailLevel,
-} from "../lib/preferences.ts";
+import { detailLevel } from "../lib/preferences.ts";
 import { Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, route } from "../lib/router.ts";
 import {
@@ -25,7 +20,6 @@ import {
 import { CodexPlan, useCodexPlan } from "./CodexPlan.tsx";
 import { CommandDraft } from "./CommandDraft.ts";
 import { ConversationView, TranscriptSkeleton } from "./ConversationView.tsx";
-import { conversation, handoffLinks, openHandoff } from "./handoff.ts";
 import { Transcript, type TranscriptProps } from "./Transcript.tsx";
 import {
 	ConversationLoadError,
@@ -35,17 +29,6 @@ import { useSessionNotice } from "./use-session-notice.ts";
 import { useTranscriptWindow } from "./use-transcript-window.tsx";
 
 const TerminalCard = lazy(() => import("../approval/TerminalCard.tsx"));
-const SessionInspector = lazy(() => import("./SessionInspector.tsx"));
-const PresenceChip = lazy(() =>
-	import("../features/sharing/Sharing.tsx").then((m) => ({
-		default: m.PresenceChip,
-	})),
-);
-const ChatBadge = lazy(() =>
-	import("../features/composer/ChatMode.tsx").then((m) => ({
-		default: m.ChatBadge,
-	})),
-);
 
 function SessionViewImpl({
 	id,
@@ -58,7 +41,6 @@ function SessionViewImpl({
 	inline?: React.ReactNode;
 	messageActions?: TranscriptProps["messageActions"];
 }) {
-	const [inspectorOpen, setInspectorOpen] = useState(false);
 	const activeDetail = detailLevel.value;
 	const hasSpeech =
 		typeof window !== "undefined" && "speechSynthesis" in window;
@@ -119,112 +101,18 @@ function SessionViewImpl({
 				showProposal={!proposalEvent}
 			/>
 		) : null;
-	const links = agent && can("send") ? handoffLinks() : [];
-	const sourceLink = links.find((link) => link.destination === id);
 	const showTitle = Boolean(
 		agent?.conversationTitle && agent.conversationTitle !== agent.name,
 	);
-	const showHandoff = Boolean(
-		can("send") &&
-			agent?.hasTranscript &&
-			agent.sessionFrom !== "folder" &&
-			(!mobile ||
-				agent.archived ||
-				sourceLink ||
-				links.some((link) => link.source === id)),
-	);
-
-	const section = (
+	return (
 		<section
 			ref={sectionRef}
-			className={`session${mobile ? " mobile" : " flex-1 min-w-0"}`}
+			className={`session${mobile ? " mobile" : ""}`}
 			aria-label={`Session ${agent?.name ?? ""}`}
 		>
-			<div className="session-top">
-				{showTitle && (
-					<p className="session-conversation-title">
-						{agent!.conversationTitle}
-					</p>
-				)}
-				<div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 m-0 px-5 pt-1.5 text-xs text-muted-foreground">
-					{agent?.sharedRevision ? (
-						<>
-							<Suspense fallback={null}>
-								<PresenceChip agentId={agent.id} />
-							</Suspense>
-							<Suspense fallback={null}>
-								<ChatBadge />
-							</Suspense>
-						</>
-					) : null}
-					<div
-						role="group"
-						aria-label="Transcript detail level"
-						className="inline-flex items-center rounded-full border border-border bg-card p-0.5"
-					>
-						{DETAIL_LEVEL_META.map((m) => (
-							<button
-								key={m.level}
-								type="button"
-								aria-pressed={activeDetail === m.level}
-								title={`Detail ${m.level}: ${m.label} — ${m.description}`}
-								className={`h-5 min-w-5 rounded-full px-1.5 text-[11px] font-medium transition-colors${
-									activeDetail === m.level
-										? " bg-accent text-foreground"
-										: " text-(--ds-text-3) hover:text-foreground"
-								}`}
-								onClick={() => setDetailLevel(m.level as DetailLevel)}
-							>
-								{m.short}
-							</button>
-						))}
-					</div>
-					{agent && (
-						<button
-							type="button"
-							aria-expanded={inspectorOpen}
-							className={`ds-btn is-ghost is-sm h-6 min-h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent${
-								inspectorOpen ? " is-active" : ""
-							}`}
-							onClick={() => setInspectorOpen((v) => !v)}
-						>
-							Inspector
-						</button>
-					)}
-					{showHandoff && (
-						<>
-							{(!mobile || agent?.archived) && (
-								<button
-									type="button"
-									className="ds-btn is-ghost is-sm h-6 min-h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent"
-									onClick={() => openHandoff(id)}
-								>
-									Hand off
-								</button>
-							)}
-							{sourceLink && (
-								<a
-									href={hrefFor(
-										conversation(sourceLink.source, sourceLink.event),
-									)}
-								>
-									Open handoff source
-								</a>
-							)}
-							{links
-								.filter((link) => link.source === id)
-								.map((link) => (
-									<a
-										key={link.destination}
-										href={hrefFor(conversation(link.destination))}
-									>
-										Open handoff destination
-									</a>
-								))}
-						</>
-					)}
-				</div>
-			</div>
+			{showTitle && (
+				<p className="session-conversation-title">{agent!.conversationTitle}</p>
+			)}
 			{anchorNotice}
 			<ConversationView
 				variant={mobile ? "phone" : "desktop"}
@@ -331,35 +219,6 @@ function SessionViewImpl({
 				/>
 			)}
 		</section>
-	);
-
-	const inspector = agent && inspectorOpen && (
-		<SessionInspector
-			agent={agent}
-			events={events}
-			open={inspectorOpen}
-			onClose={() => setInspectorOpen(false)}
-		/>
-	);
-
-	if (mobile) {
-		return (
-			<>
-				{section}
-				{inspector && (
-					<Suspense fallback={null}>
-						<div className="fixed inset-y-0 right-0 z-40 flex">{inspector}</div>
-					</Suspense>
-				)}
-			</>
-		);
-	}
-
-	return (
-		<div className="flex flex-1 min-h-0 min-w-0">
-			{section}
-			{inspector && <Suspense fallback={null}>{inspector}</Suspense>}
-		</div>
 	);
 }
 

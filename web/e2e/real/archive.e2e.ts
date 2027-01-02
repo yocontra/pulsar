@@ -46,6 +46,18 @@ describe("saved conversations @real", { tags: ["phone"] }, () => {
 		await expect(browser.locator(".composer-input")).toHaveCount(0);
 		await expect(screen.getByRole("button", { name: "Send" })).toHaveCount(0);
 
+		const more = screen.getByRole("button", { name: "More actions" });
+		if (await more.isVisible()) {
+			await more.click();
+			await expect(
+				screen.getByRole("menuitem", { name: "Hand off" }),
+			).toBeVisible();
+			await expect(
+				screen.getByRole("menuitem", { name: "Archive" }),
+			).toHaveCount(0);
+			await browser.keyboard.press("Escape");
+		}
+
 		const find = screen.getByRole("button", { name: "Find in messages" });
 		const files = screen.getByRole("button", { name: "Files" });
 		await expect(files).toBeVisible();

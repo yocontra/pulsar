@@ -15,6 +15,7 @@ import {
 	apiGet,
 	H,
 	mockRealtime,
+	restoreMock,
 	setupPlatformPasskey,
 } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
@@ -387,4 +388,27 @@ describe("interactions", { tags: ["phone", "ios"] }, () => {
 			eventsHold.resolve();
 		}
 	});
+});
+
+test("a long conversation does not squash its title", {
+	tags: ["phone"],
+}, async ({ browser, request }) => {
+	const id = await agentId(request, "name=chat-blocks");
+	await mockRealtime(request, {
+		action: "session-title",
+		id,
+		title: "Nightly release investigation",
+	});
+	await browser.goto(`/#/a/${encodeURIComponent(id)}`);
+	const title = browser.locator(".session-conversation-title").last();
+	await expect(title).toBeVisible();
+	expect(
+		await browser.evaluate<boolean>(() => {
+			const el = [
+				...document.querySelectorAll(".session-conversation-title"),
+			].at(-1)!;
+			return el.clientHeight >= el.scrollHeight && el.clientHeight > 20;
+		}),
+	).toBe(true);
+	await restoreMock(request);
 });

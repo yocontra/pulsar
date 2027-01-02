@@ -53,7 +53,6 @@ import { can, hello, recent } from "../../lib/store.ts";
 import {
 	conversation,
 	loadHandoff,
-	recordHandoff,
 	saveHandoff,
 } from "../../session/handoff.ts";
 import { ModeSwitch } from "./ModeSwitch.tsx";
@@ -517,12 +516,6 @@ function DraftImpl({
 	useEffect(() => {
 		if (!launch) return;
 		if (launch.step === "done" && launch.agentId) {
-			if (handoff && launch.sent)
-				recordHandoff({
-					source: handoff.source,
-					event: handoff.event,
-					destination: launch.agentId,
-				});
 			run.clear();
 			removeStorage(draftStorageKey, session());
 			navigate({ view: "agent", id: launch.agentId }, { replace: true });

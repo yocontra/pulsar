@@ -529,7 +529,7 @@
 	}
 
 	.session-conversation-title {
-		@apply self-center m-0 truncate text-sm text-[var(--ds-text-2)];
+		@apply flex-none self-center m-0 truncate text-sm text-[var(--ds-text-2)];
 		max-width: min(100%, 80ch);
 		padding: 0.35rem 1rem;
 	}

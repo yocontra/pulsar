@@ -82,14 +82,7 @@ export interface HandoffDraft {
 	sourceCwd: string | null;
 }
 
-export interface HandoffLink {
-	source: string;
-	event?: string;
-	destination: string;
-}
-
 const key = (id: string) => `pulsar:handoff:${id}`;
-const linksKey = "pulsar:handoff:links";
 export function saveHandoff(id: string, draft: HandoffDraft) {
 	writeJsonStorage(key(id), draft, sessionStore());
 }
@@ -98,23 +91,4 @@ export function loadHandoff(id: string | undefined): HandoffDraft | null {
 	return id
 		? readJsonStorage<HandoffDraft | null>(key(id), null, sessionStore())
 		: null;
-}
-
-export function handoffLinks(): HandoffLink[] {
-	const local = readJsonStorage<HandoffLink[] | null>(linksKey, null);
-	return local ?? readJsonStorage<HandoffLink[]>(linksKey, [], sessionStore());
-}
-
-export function recordHandoff(link: HandoffLink) {
-	const previous = handoffLinks();
-	writeJsonStorage(
-		linksKey,
-		[
-			link,
-			...previous.filter(
-				(item) =>
-					item.source !== link.source || item.destination !== link.destination,
-			),
-		].slice(0, 100),
-	);
 }

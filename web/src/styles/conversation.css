@@ -1113,22 +1113,15 @@
 		color: #cfccc8;
 	}
 
-	.session-top {
-		@apply flex-none flex flex-col bg-[var(--ds-bg)];
-	}
 	.session-archive-bar {
 		@apply flex-none relative z-3;
 	}
 	.session.mobile {
-		> .session-top {
-			padding-top: var(--ds-conv-inset-top, 0px);
-			padding-inline: var(--sal, 0px) var(--sar, 0px);
-		}
 		> .session-conversation-title {
 			padding-top: calc(var(--ds-conv-inset-top, 0px) + 0.35rem);
 			padding-inline: calc(1rem + var(--sal, 0px)) calc(1rem + var(--sar, 0px));
 		}
-		&:has(> .session-top, > .session-conversation-title) > .ds-scroller {
+		&:has(> .session-conversation-title) > .ds-scroller {
 			--ds-conv-inset-top: 0px;
 		}
 		> .session-archive-bar {

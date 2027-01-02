@@ -244,6 +244,9 @@ function DesktopSessionHeaderImpl({
 			setArchiving(false);
 		}
 	};
+	const canArchive = !agent.archived || agent.softArchived;
+	const canHandoff =
+		can("send") && agent.hasTranscript && agent.sessionFrom !== "folder";
 	const showPaneTools = !agent.archived && !isSub;
 	const split = () => openInSplit({ view: "agent", id: agent.id }, agent.name);
 	const toggleTerminal = (from: Element | null) =>
@@ -316,7 +319,7 @@ function DesktopSessionHeaderImpl({
 							</>
 						)}
 					</div>
-					{(!agent.archived || agent.softArchived) && !isSub && (
+					{(canArchive || canHandoff) && !isSub && (
 						<DropdownMenu.Root modal={false}>
 							<DropdownMenu.Trigger
 								className="ds-btn is-sm"
@@ -404,27 +407,27 @@ function DesktopSessionHeaderImpl({
 												<GitForkIcon />
 												Fork
 											</DropdownMenu.Item>
-											{can("send") &&
-												agent.hasTranscript &&
-												agent.sessionFrom !== "folder" && (
-													<DropdownMenu.Item
-														className={menuItem}
-														onSelect={() => openHandoff(agent.id)}
-													>
-														<ArrowUpRightIcon />
-														Hand off
-													</DropdownMenu.Item>
-												)}
 										</>
 									)}
-									<DropdownMenu.Item
-										className={menuItem}
-										disabled={archiving}
-										onSelect={() => void toggleArchive()}
-									>
-										<FolderIcon />
-										{agent.softArchived ? "Unarchive" : "Archive"}
-									</DropdownMenu.Item>
+									{canHandoff && (
+										<DropdownMenu.Item
+											className={menuItem}
+											onSelect={() => openHandoff(agent.id)}
+										>
+											<ArrowUpRightIcon />
+											Hand off
+										</DropdownMenu.Item>
+									)}
+									{canArchive && (
+										<DropdownMenu.Item
+											className={menuItem}
+											disabled={archiving}
+											onSelect={() => void toggleArchive()}
+										>
+											<FolderIcon />
+											{agent.softArchived ? "Unarchive" : "Archive"}
+										</DropdownMenu.Item>
+									)}
 								</DropdownMenu.Content>
 							</DropdownMenu.Portal>
 						</DropdownMenu.Root>

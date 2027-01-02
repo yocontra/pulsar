@@ -49,18 +49,6 @@ export async function sendSessionChat(
 	);
 }
 
-export function ChatBadge() {
-	return (
-		<span
-			data-testid="chat-mode-badge"
-			className="inline-flex items-center gap-1 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold uppercase text-foreground"
-		>
-			<MessageSquareIcon aria-hidden="true" className="size-2.5" />
-			Chat
-		</span>
-	);
-}
-
 function ChatModeToggleImpl({
 	target,
 	textarea,

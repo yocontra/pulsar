@@ -36,7 +36,6 @@ import {
 	conversation,
 	type HandoffSource,
 	handoffQuote,
-	recordHandoff,
 	sameWorkspace,
 	saveHandoff,
 } from "../../session/handoff.ts";
@@ -151,19 +150,6 @@ function HandoffReview({
 	const technicalId = useId();
 	const sourceBusy =
 		source.state === "busy" && !!target && sameWorkspace(source, target);
-	useEffect(() => {
-		if (
-			result &&
-			receiptState &&
-			!["failed", "refused", "nacked", "unknown"].includes(receiptState)
-		)
-			recordHandoff({
-				source: source.id,
-				event,
-				destination: result.target,
-			});
-	}, [result, receiptState, source.id, event]);
-
 	function clearAttempt(id: string) {
 		if (readAttempt(attemptKey)?.id === id)
 			sessionStorage.removeItem(attemptKey);

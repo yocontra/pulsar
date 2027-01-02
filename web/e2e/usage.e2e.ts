@@ -186,27 +186,3 @@ test("a price typed for one model does not move to another model", async ({
 	await expect(sheet.getByRole("form", { name: /beta-1/ })).toBeVisible();
 	await expect(input).toHaveValue("");
 });
-
-test("the inspector shows the context the harness reports", async ({
-	browser,
-	screen,
-	request,
-}) => {
-	const id = await agentId(request, "name=codex@apparish");
-	await browser.route(/\/api\/v1\/agents\/[^/]+\/usage$/, async (r) => {
-		const res = await r.fetch();
-		await r.fulfill({
-			status: res.status,
-			headers: res.headers,
-			json: {
-				...((await res.json()) as Record<string, unknown>),
-				context: { used: 50_000, window: 400_000 },
-			} as never,
-		});
-	});
-	await browser.goto(`/#/a/${encodeURIComponent(id)}`);
-	await screen.getByRole("button", { name: "Inspector" }).click();
-	await expect(
-		screen.getByRole("region", { name: "Context meter" }),
-	).toContainText(/Context\s*50\.0k \/ 400\.0k \(13%\)/);
-});
