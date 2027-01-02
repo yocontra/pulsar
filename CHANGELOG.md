@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.1 - 2027-01-02
+
+### Fixed
+
+- Fixed native discovery, wake, hooks, and MCP tool routing for Antigravity CLI 1.6.7's shared `agy server run` daemon. Interactive client windows now stay bound to their root conversation even when spawning subagents or opening newer non-stdio logs, `pulsar wake` binds to the active client window, and shared server MCP processes route each conversation without colliding on `session_claimed`.
+
 ## 2.14.0 - 2027-01-01
 
 ### Added
