@@ -8,16 +8,17 @@ export const SPAN = WINDOW + STEP;
  * first message a new key, and React then mounts the whole message again.
  */
 //@ verify
-//@ requires count >= 0
+//@ requires Number.isSafeInteger(count) && 0 <= count && count <= 4294967345
 //@ ensures 0 <= \result && \result <= count
-//@ ensures count < \result + SPAN
-//@ ensures \result % STEP === 0
+//@ ensures count - SPAN < \result
+//@ ensures count <= WINDOW ==> \result === 0
+//@ ensures count > WINDOW ==> \result === count - WINDOW - ((count - WINDOW) % STEP)
 export const latestStart = (count: number) =>
-	Math.floor(Math.max(0, count - WINDOW) / STEP) * STEP;
+	count <= WINDOW ? 0 : count - WINDOW - ((count - WINDOW) % STEP);
 
 /** True when the transcript shrank and `start` now hides almost everything. */
 //@ verify
-//@ requires count >= 0
+//@ requires Number.isSafeInteger(start) && Number.isSafeInteger(count) && 0 <= count && count <= 4294967295
 //@ ensures start <= latestStart(count) ==> !\result
 //@ ensures start > count ==> \result
 export const startLost = (start: number, count: number) =>

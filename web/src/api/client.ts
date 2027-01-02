@@ -216,7 +216,6 @@ export function setSessionPersist(v: boolean) {
 	else if (sessionToken) writeStorage(TOKEN_KEY, sessionToken);
 }
 
-//@ skip
 const helloToken = new WeakMap<Hello, string | null>();
 export function dropStaleSession(h: Hello) {
 	if (!h.session && sessionToken && helloToken.get(h) === sessionToken)

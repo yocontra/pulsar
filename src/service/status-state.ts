@@ -27,8 +27,8 @@ export type StatusEvent =
 //@ ensures state.kind === "gone" ==> \result === null
 //@ ensures event.type === "busy" && state.kind !== "gone" ==> \result !== null && \result.kind === "busy"
 //@ ensures event.type === "gone" && state.kind !== "gone" ==> \result !== null && \result.kind === "gone"
-//@ ensures state.kind === "settling" && \result !== null && \result.kind === "settling" ==> \result.at === state.at
-//@ ensures state.kind === "busy" && event.type === "quiet" && event.settle ==> \result !== null && \result.kind === "settling" && \result.at === event.at
+//@ ensures state.kind === "settling" && \result !== null && \result.kind === "settling" ==> Object.is(\result.at, state.at)
+//@ ensures state.kind === "busy" && event.type === "quiet" && event.settle ==> \result !== null && \result.kind === "settling" && Object.is(\result.at, event.at)
 //@ ensures event.type === "settled" && state.kind !== "settling" ==> \result === null
 export function statusTransition(
 	state: StatusState,
@@ -54,6 +54,7 @@ export function statusTransition(
 }
 
 //@ verify
+//@ ensures \result.kind === status
 function quiet(status: QuietStatus): StatusState {
 	return status === "idle" ? { kind: "idle" } : { kind: "unknown" };
 }

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	clamp,
 	type Gesture,
 	type GestureEffect,
 	type GestureEvent,
@@ -177,3 +178,7 @@ for (const [name, from, event, result] of cases)
 			result && [result[0], result[1]],
 		);
 	});
+
+test("an indeterminate zoom value returns to the lower limit", () => {
+	expect(clamp(NaN, 1, 6)).toBe(1);
+});

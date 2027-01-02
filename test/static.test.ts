@@ -155,11 +155,17 @@ test("a range request on an empty file is not satisfiable", async () => {
 				"bytes */0",
 			]);
 		}
-		const tail = await serveStatic(dir, "/five.txt", { range: "bytes=-9" });
-		expect([tail.status, tail.headers["Content-Range"]]).toEqual([
-			206,
-			"bytes 0-4/5",
-		]);
+		for (const range of [
+			"bytes=-9",
+			"bytes=-9007199254740999",
+			"bytes=0-9007199254740999",
+		]) {
+			const tail = await serveStatic(dir, "/five.txt", { range });
+			expect([tail.status, tail.headers["Content-Range"]]).toEqual([
+				206,
+				"bytes 0-4/5",
+			]);
+		}
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

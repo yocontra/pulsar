@@ -33,11 +33,13 @@ export function receiptTransition(
 	event: ReceiptEvent,
 ): ReceiptState | null {
 	switch (event.type) {
-		case "report":
+		case "report": {
 			if (event.attempt === "earlier") return null;
 			if (event.attempt === "later")
 				return from === "unknown" ? null : event.to;
-			return sameAttempt(from, event.to, event.newer) ? event.to : null;
+			const accepted = sameAttempt(from, event.to, event.newer);
+			return accepted ? event.to : null;
+		}
 		case "inbox_read":
 			return from === "queued" || from === "delivered" || from === "held"
 				? "read"
@@ -60,6 +62,9 @@ export function receiptTransition(
 }
 
 //@ verify
+//@ ensures isClosed(from) ==> !\result
+//@ ensures from === "unknown" ==> (\result <==> newer && isProof(to))
+//@ ensures (from === "read" || from === "acked" || from === "replied") && \result ==> !isInTransit(to) && to !== "unknown"
 function sameAttempt(
 	from: ReceiptState,
 	to: ReceiptState,
@@ -98,6 +103,7 @@ function sameAttempt(
 
 /** States that say how far a push got, not what the agent did. */
 //@ verify
+//@ ensures \result <==> (state === "queued" || state === "held" || state === "sent" || state === "delivered")
 function isInTransit(state: ReceiptState): boolean {
 	return (
 		state === "queued" ||
@@ -109,6 +115,7 @@ function isInTransit(state: ReceiptState): boolean {
 
 /** States that prove that the session got the message. */
 //@ verify
+//@ ensures \result <==> (state === "delivered" || state === "read" || state === "acked" || state === "replied" || state === "done")
 function isProof(state: ReceiptState): boolean {
 	return (
 		state === "delivered" ||
@@ -120,6 +127,7 @@ function isProof(state: ReceiptState): boolean {
 }
 
 //@ verify
+//@ ensures \result <==> (state === "done" || state === "nacked" || state === "expired" || state === "dead" || state === "withdrawn" || state === "refused")
 function isClosed(state: ReceiptState): boolean {
 	return (
 		state === "done" ||

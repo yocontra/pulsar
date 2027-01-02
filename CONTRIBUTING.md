@@ -10,7 +10,7 @@ bun install --frozen-lockfile
 bun run build    # build the CLI, extensions, and web app
 bun run check    # typecheck (tsrs), lint (Biome), and run the tests
 bun run lint:type-aware   # type-aware oxlint, report-only for now
-bun run verify   # prove the LemmaScript contracts
+bun run verify   # prove the Screenproof contracts
 ```
 
 The hk hooks only check. Before a commit they run typos and Biome on the staged files; before a push they run the typecheck and lint.
@@ -21,7 +21,7 @@ The hk hooks only check. Before a commit they run typos and Biome on the staged 
 
 ### CI
 
-`ci.yml` runs on each push and pull request and must finish in less than 60 seconds. It runs on Linux only: typecheck, lint, build, a CLI smoke test, all unit tests, and the browser tests in Chromium. Tests are split over jobs by the times in `.github/test-times.json`. When the jobs get uneven, run `bun scripts/ci-times.ts <run-id>` with the ID of a green run and commit the file. New tests need no entry.
+`ci.yml` runs on each push and pull request and must finish in less than 60 seconds. It runs on Linux only. It runs typecheck, lint, build, a CLI smoke test, Screenproof contracts, all unit tests, and the browser tests in Chromium. Tests are split over jobs by the times in `.github/test-times.json`. When the jobs get uneven, run `bun scripts/ci-times.ts <run-id>` with the ID of a green run and commit the file. New tests need no entry.
 
 `full.yml` runs each night on `main`: Windows, macOS, Node 22, the iOS and other WebKit browser tests, and the layout checks for sideways scrolling. Start it by hand before a release or after a change that is specific to one of those platforms: `gh workflow run full.yml --ref <branch>`.
 
@@ -78,6 +78,6 @@ After a build, run `bun run mem` to see process and heap sizes. Run `bun run tes
 - Apply bug fixes and improvements across all harnesses. Put shared behavior in the service or UI, and keep native protocol differences in the adapters. Test each affected route, including what the operator sees when a harness lacks a capability.
 
 - Tests for every behavior change (`test/`). Delivery and setup changes need an end-to-end check against the real harness. Say in the PR which version you tested.
-- Prove pure decision logic with `//@` contracts ([LemmaScript](https://lemmascript.org)) and list the file in `LemmaScript-files.txt`. After a change to a proved file, run `bunx lsc regen <file>`, then `bun run verify`. Never use `//@ assume`.
+- Prove pure decision logic with `//@` contracts and list the file in `screenproof-files.txt`. Run `bun run verify` to check the full manifest and find uncovered annotations in `src` and `web/src`. Each listed file needs a proof receipt for CI to pass. See the [Screenproof contracts guide](https://github.com/ontospace/screenproof/blob/main/docs/contracts.md).
 - Never touch a user's real agent configs in tests. `test/setup.test.ts` shows how to use a fake `HOME`.
 - Do not make Pulsar claim things on a harness's behalf, such as a permission mode, that it cannot verify.

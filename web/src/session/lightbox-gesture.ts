@@ -10,7 +10,7 @@ export const MAX = 6;
 //@ ensures lo <= hi ==> lo <= \result && \result <= hi
 //@ ensures lo <= v && v <= hi ==> \result === v
 export const clamp = (v: number, lo: number, hi: number) =>
-	Math.min(hi, Math.max(lo, v));
+	Number.isNaN(v) ? lo : Math.min(hi, Math.max(lo, v));
 
 type Finger = { id: number; x: number; y: number };
 

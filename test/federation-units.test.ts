@@ -355,9 +355,10 @@ describe("federation units", () => {
 		expect([
 			negotiate([1, 1], [1, 3]),
 			negotiate([1, 1], [2, 3]),
+			negotiate([1, 1], [NaN, 2]),
 			protocolRange([2, 1]),
 			protocolRange([1, 2]),
-		]).toEqual([1, null, null, [1, 2]]);
+		]).toEqual([1, null, null, null, [1, 2]]);
 		const got: [string, unknown][] = [];
 		const ac = new AbortController();
 		await readSse(

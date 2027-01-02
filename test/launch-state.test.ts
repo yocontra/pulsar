@@ -29,9 +29,11 @@ test("an open remote launch takes a new report and refuses an old one", () => {
 					expect(
 						followTransition(held, { type: "report", step: to, updatedAt }),
 					).toEqual({ step: to, updatedAt, reconnecting: false });
-				expect(
-					followTransition(held, { type: "report", step: to, updatedAt: 9 }),
-				).toBeNull();
+				for (const updatedAt of [9, NaN, Infinity]) {
+					expect(
+						followTransition(held, { type: "report", step: to, updatedAt }),
+					).toBeNull();
+				}
 			}
 });
 

@@ -58,7 +58,25 @@ export function fileEditTransition(
 		case "edit":
 			return state.kind === "reading" ? startFile(state.file, true) : null;
 		case "type":
-			return state.kind === "reading" ? null : { ...state, draft: event.draft };
+			switch (state.kind) {
+				case "reading":
+					return null;
+				case "editing":
+					return {
+						kind: "editing",
+						file: state.file,
+						draft: event.draft,
+						problem: state.problem,
+					};
+				case "saving":
+					return {
+						kind: "saving",
+						file: state.file,
+						draft: event.draft,
+						sent: state.sent,
+					};
+			}
+			return null;
 		case "cancel":
 			return state.kind === "editing" ? startFile(state.file, false) : null;
 		case "save":
@@ -91,7 +109,14 @@ export function fileEditTransition(
 					}
 				: null;
 		case "reload":
-			return state.kind === "editing" ? { ...state, problem: null } : null;
+			return state.kind === "editing"
+				? {
+						kind: "editing",
+						file: state.file,
+						draft: state.draft,
+						problem: null,
+					}
+				: null;
 		case "file-changed":
 			return state.kind === "reading"
 				? { kind: "reading", file: event.file }

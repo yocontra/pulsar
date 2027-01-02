@@ -5,51 +5,55 @@ import type { Principal } from "./caller.ts";
 
 export type { SharingRole };
 
-const SHARED_VIEWER_OPS: ReadonlySet<string> = new Set([
-	"tree",
-	"agents",
-	"facets",
-	"search",
-	"attention",
-	"recent",
-	"receipts",
-	"subscribe",
-	"transcript.read",
-	"agents.inspect",
-	"changes",
-	"files",
-	"terminal.read",
-	"queue.list",
-	"modes",
-	"commands",
-	"approvals.read",
-	"approvals.list",
-	"presence.read",
-	"chat.read",
-	"sharing.read",
-	"elevation.read",
-	"git.why",
-]);
+function isSharedViewerOp(op: string): boolean {
+	return (
+		op === "tree" ||
+		op === "agents" ||
+		op === "facets" ||
+		op === "search" ||
+		op === "attention" ||
+		op === "recent" ||
+		op === "receipts" ||
+		op === "subscribe" ||
+		op === "transcript.read" ||
+		op === "agents.inspect" ||
+		op === "changes" ||
+		op === "files" ||
+		op === "terminal.read" ||
+		op === "queue.list" ||
+		op === "modes" ||
+		op === "commands" ||
+		op === "approvals.read" ||
+		op === "approvals.list" ||
+		op === "presence.read" ||
+		op === "chat.read" ||
+		op === "sharing.read" ||
+		op === "elevation.read" ||
+		op === "git.why"
+	);
+}
 
-const SHARED_PARTICIPANT_OPS: ReadonlySet<string> = new Set([
-	"send",
-	"reply",
-	"chat",
-	"chat.post",
-	"doc.comment",
-]);
+function isSharedParticipantOp(op: string): boolean {
+	return (
+		op === "send" ||
+		op === "reply" ||
+		op === "chat" ||
+		op === "chat.post" ||
+		op === "doc.comment"
+	);
+}
 
 //@ verify
-//@ ensures SHARED_VIEWER_OPS.has(op) ==> \result
+//@ ensures isSharedViewerOp(op) ==> \result
 //@ ensures role === "editor" ==> \result
-//@ ensures role === "viewer" ==> (\result <==> SHARED_VIEWER_OPS.has(op))
+//@ ensures role === "viewer" ==> (\result <==> isSharedViewerOp(op))
 //@ ensures role === "viewer" && (op === "send" || op === "reply" || op === "chat.post" || op === "doc.comment") ==> !\result
 //@ ensures role !== "editor" && (op === "terminal.open" || op === "queue.withdraw" || op === "queue.promote" || op === "files.write" || op === "hitl.respond" || op === "stop") ==> !\result
 export function sharedRoleAllows(role: SharingRole, op: string): boolean {
 	if (role === "editor") return true;
 	if (role === "participant")
-		return SHARED_VIEWER_OPS.has(op) || SHARED_PARTICIPANT_OPS.has(op);
-	if (role === "viewer") return SHARED_VIEWER_OPS.has(op);
+		return isSharedViewerOp(op) || isSharedParticipantOp(op);
+	if (role === "viewer") return isSharedViewerOp(op);
 	return false;
 }
 

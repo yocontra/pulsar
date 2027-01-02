@@ -244,11 +244,42 @@ export class SchedulesService {
 }
 
 //@ verify
-//@ ensures s.kind !== "cron" ==> \result >= afterMs + 10000
+//@ ensures kind !== "cron" ==> \result === null
+//@ ensures kind === "cron" && expr !== null && expr !== "" ==> \result === expr
+function scheduleCron(
+	kind: ScheduleInfo["kind"],
+	expr: string | null,
+): string | null {
+	return kind === "cron" && expr !== null && expr !== "" ? expr : null;
+}
+
+//@ verify
+//@ requires Number.isSafeInteger(afterMs) && -8640000000000000 <= afterMs && afterMs <= 8640000000000000
+//@ requires Number.isSafeInteger(seconds) && 10 <= seconds && seconds <= 86400
+//@ ensures \result >= afterMs + 10000
+function intervalDue(afterMs: number, seconds: number): number {
+	return afterMs + seconds * 1000;
+}
+
 function computeNext(s: ScheduleInfo, afterMs: number): number {
-	if (s.kind === "cron" && s.expr) return nextCronRun(s.expr, afterMs);
-	const sec = Math.max(s.intervalSec ?? 60, 10);
-	return afterMs + sec * 1000;
+	const expr = scheduleCron(s.kind, s.expr);
+	if (expr !== null) return nextCronRun(expr, afterMs);
+	const seconds = s.intervalSec ?? 60;
+	if (
+		!Number.isSafeInteger(afterMs) ||
+		Math.abs(afterMs) > 8_640_000_000_000_000
+	) {
+		fail(
+			"bad_request",
+			"The schedule clock is outside the supported date range.",
+		);
+	}
+	if (!Number.isSafeInteger(seconds) || seconds < 10 || seconds > 86_400)
+		fail(
+			"bad_request",
+			"Schedule interval must be between 10 and 86400 seconds.",
+		);
+	return intervalDue(afterMs, seconds);
 }
 
 function parseHeartbeatSec(raw: unknown): number {

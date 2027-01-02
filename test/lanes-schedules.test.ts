@@ -47,7 +47,8 @@ describe("lanes, workflows, schedules, HTTP auth & MCP tools", () => {
 			await c.connect(
 				new StdioClientTransport({
 					command: "node",
-					args: [CLI, "mcp"],
+					// The test runs unbundled TypeScript on supported Node releases.
+					args: ["--experimental-strip-types", CLI, "mcp"],
 					cwd: tmpdir(),
 					env: {
 						...(process.env as Record<string, string>),

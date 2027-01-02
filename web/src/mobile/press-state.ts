@@ -28,42 +28,67 @@ const FIRED: PressState = { kind: "fired" };
 const RELEASED: PressState = { kind: "released" };
 
 //@ verify
+//@ requires idle.kind === "idle" && fired.kind === "fired" && released.kind === "released"
 //@ ensures \result.effect === "swallow-click" ==> event.type === "click" && (state.kind === "fired" || state.kind === "released")
 //@ ensures event.type === "timer" && state.kind !== "pressing" ==> \result.effect === undefined
 //@ ensures state.kind === "fired" ==> \result.effect !== "open"
 //@ ensures event.type === "end" && state.kind === "fired" ==> \result.state.kind === "released"
 //@ ensures event.type === "click" ==> \result.state.kind !== "fired" && \result.state.kind !== "released"
 //@ ensures \result.state.kind === "fired" && state.kind !== "fired" ==> \result.effect === "open"
-export function nextPress(state: PressState, event: PressEvent): PressStep {
-	const stopped = state.kind === "pressing" ? IDLE : state;
+function pressStep(
+	state: PressState,
+	event: PressEvent,
+	movedOutside: boolean,
+	multipleFingers: boolean,
+	idle: PressState,
+	fired: PressState,
+	released: PressState,
+): PressStep {
+	const stopped = state.kind === "pressing" ? idle : state;
 	switch (event.type) {
 		case "start":
 			// Two fingers scroll or zoom.
-			return event.fingers > 1
+			return multipleFingers
 				? { state: stopped }
 				: { state: { kind: "pressing", x: event.x, y: event.y } };
 		case "move":
-			return state.kind === "pressing" &&
-				(Math.abs(event.x - state.x) > event.slop ||
-					Math.abs(event.y - state.y) > event.slop)
-				? { state: IDLE }
+			return state.kind === "pressing" && movedOutside
+				? { state: idle }
 				: { state };
 		case "end":
-			return { state: state.kind === "fired" ? RELEASED : stopped };
+			return { state: state.kind === "fired" ? released : stopped };
 		case "timer":
 			return state.kind === "pressing"
-				? { state: FIRED, effect: "open" }
+				? { state: fired, effect: "open" }
 				: { state };
 		case "contextmenu":
 			// Android sends this too for the long press that opened the menu.
 			if (state.kind === "fired") return { state };
 			return {
-				state: state.kind === "pressing" ? FIRED : state,
+				state: state.kind === "pressing" ? fired : state,
 				effect: "open",
 			};
 		case "click":
 			return state.kind === "fired" || state.kind === "released"
-				? { state: IDLE, effect: "swallow-click" }
+				? { state: idle, effect: "swallow-click" }
 				: { state };
 	}
+}
+
+export function nextPress(state: PressState, event: PressEvent): PressStep {
+	const movedOutside =
+		event.type === "move" &&
+		state.kind === "pressing" &&
+		(Math.abs(event.x - state.x) > event.slop ||
+			Math.abs(event.y - state.y) > event.slop);
+	const multipleFingers = event.type === "start" && event.fingers > 1;
+	return pressStep(
+		state,
+		event,
+		movedOutside,
+		multipleFingers,
+		IDLE,
+		FIRED,
+		RELEASED,
+	);
 }

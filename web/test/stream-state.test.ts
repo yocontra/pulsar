@@ -58,9 +58,25 @@ test("the waits double up to 15 s", () => {
 	let link = firstLink;
 	for (let i = 0; i < 6; i++) {
 		if (link.kind === "closed") throw new Error("closed");
-		link = linkNext(link, { type: "failed", gen: link.gen })!;
+		link = linkNext(link, {
+			type: "failed",
+			gen: link.gen,
+		})!;
 		if (link.kind === "waiting") waits.push(link.waitMs);
 		link = linkNext(link, { type: "timer" })!;
 	}
 	expect(waits).toEqual([1000, 2000, 4000, 8000, 15_000, 15_000]);
+});
+
+test("an invalid numeric delay uses the default retry interval", () => {
+	expect(
+		linkNext(connecting, { type: "failed", gen: 3, retryAfterMs: NaN }),
+	).toEqual(wait(1000, 2000));
+	expect(
+		linkNext({ ...connecting, retryMs: NaN }, { type: "failed", gen: 3 }),
+	).toEqual(wait(1000, 2000));
+});
+
+test("a link with no comparable generation cannot start another attempt", () => {
+	expect(linkNext({ ...connecting, gen: NaN }, { type: "nudge" })).toBeNull();
 });

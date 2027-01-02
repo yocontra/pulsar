@@ -138,17 +138,22 @@ function parseOptionalExpiresAt(
 }
 
 //@ verify
-//@ ensures link.revokedAt !== null ==> \result !== null
-//@ ensures link.expiresAt !== null && link.expiresAt <= now ==> \result !== null
-//@ ensures \result === null && link.maxUses !== null ==> link.uses + 1 <= link.maxUses
-//@ ensures link.revokedAt === null && link.expiresAt === null && link.maxUses === null ==> \result === null
+//@ requires Number.isSafeInteger(uses) && uses >= 0 && uses < 9007199254740991
+//@ requires maxUses === null || Number.isSafeInteger(maxUses)
+//@ ensures revokedAt !== null ==> \result !== null
+//@ ensures expiresAt !== null && expiresAt <= now ==> \result !== null
+//@ ensures \result === null && maxUses !== null ==> uses + 1 <= maxUses
+//@ ensures revokedAt === null && expiresAt === null && maxUses === null ==> \result === null
 function linkRefusal(
-	link: ShareLinkInfo,
+	revokedAt: number | null,
+	expiresAt: number | null,
+	maxUses: number | null,
+	uses: number,
 	now: number,
 ): "revoked" | "expired" | "used up" | null {
-	if (link.revokedAt !== null) return "revoked";
-	if (link.expiresAt !== null && link.expiresAt <= now) return "expired";
-	if (link.maxUses !== null && link.uses >= link.maxUses) return "used up";
+	if (revokedAt !== null) return "revoked";
+	if (expiresAt !== null && expiresAt <= now) return "expired";
+	if (maxUses !== null && uses >= maxUses) return "used up";
 	return null;
 }
 
@@ -476,7 +481,7 @@ export class SessionSharing {
 		const maxUses =
 			opts.maxUses === null || opts.maxUses === undefined
 				? null
-				: Number.isInteger(opts.maxUses) && opts.maxUses >= 1
+				: Number.isSafeInteger(opts.maxUses) && opts.maxUses >= 1
 					? opts.maxUses
 					: fail("bad_request", "maxUses must be a positive integer or null");
 		const actor = requireNonEmpty(opts.createdBy, "createdBy");
@@ -534,7 +539,21 @@ export class SessionSharing {
 			);
 			if (!row) fail("not_found", "Share link not found");
 			const link = mapShareLink(row);
-			const refusal = linkRefusal(link, now);
+			if (
+				!Number.isSafeInteger(link.uses) ||
+				link.uses < 0 ||
+				link.uses >= Number.MAX_SAFE_INTEGER ||
+				(link.maxUses !== null && !Number.isSafeInteger(link.maxUses))
+			) {
+				fail("conflict", "Share link use count is outside the supported range");
+			}
+			const refusal = linkRefusal(
+				link.revokedAt,
+				link.expiresAt,
+				link.maxUses,
+				link.uses,
+				now,
+			);
 			if (refusal === "revoked") fail("gone", "Share link has been revoked");
 			if (refusal === "expired") fail("gone", "Share link has expired");
 			if (refusal === "used up")

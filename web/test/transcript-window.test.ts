@@ -20,6 +20,11 @@ test("replay: the first message keeps its key while a long turn grows", () => {
 });
 
 test("a start past a shrunken transcript is lost, a normal one is not", () => {
+	const maxArrayLength = 0xffffffff;
+	const lastWindow = latestStart(maxArrayLength);
+	expect(lastWindow % 50).toBe(0);
+	expect(lastWindow + SPAN).toBeGreaterThan(maxArrayLength);
+	expect(startLost(lastWindow, maxArrayLength)).toBe(false);
 	expect(startLost(100, 60)).toBe(true);
 	expect(startLost(50, 60)).toBe(true);
 	expect(startLost(60, 60)).toBe(true);

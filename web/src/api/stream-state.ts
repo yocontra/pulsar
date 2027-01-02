@@ -27,7 +27,7 @@ export const firstLink: StreamLink = {
 
 /** The next connection state, or null when the event is not allowed. */
 //@ verify
-//@ ensures link.kind === "closed" ==> \result === null
+//@ ensures (link.kind === "closed" || Number.isNaN(link.gen)) ==> \result === null
 //@ ensures link.kind !== "closed" && (e.type === "answered" || e.type === "failed") && e.gen !== link.gen ==> \result === null
 //@ ensures link.kind !== "closed" && \result !== null && \result.kind === "connecting" ==> \result.gen === link.gen + 1
 //@ ensures link.kind !== "closed" && \result !== null && (\result.kind === "open" || \result.kind === "waiting") ==> \result.gen === link.gen
@@ -39,7 +39,7 @@ export function linkNext(
 	link: StreamLink,
 	e: StreamLinkEvent,
 ): StreamLink | null {
-	if (link.kind === "closed") return null;
+	if (link.kind === "closed" || Number.isNaN(link.gen)) return null;
 	const { kind, gen } = link;
 	switch (e.type) {
 		case "answered":
@@ -48,7 +48,8 @@ export function linkNext(
 				: null;
 		case "failed": {
 			if (kind === "waiting" || e.gen !== gen) return null;
-			const waitMs = e.retryAfterMs ?? link.retryMs;
+			const requested = e.retryAfterMs ?? link.retryMs;
+			const waitMs = Number.isNaN(requested) ? RETRY_MS : requested;
 			const retryMs = Math.min(waitMs * 2, MAX_RETRY_MS);
 			return { kind: "waiting", gen, retryMs, waitMs };
 		}

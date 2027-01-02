@@ -22,7 +22,7 @@ export const RECONNECT_MS = 10_000;
 //@ ensures \result !== null && \result.at === "handshaking" ==> link.at === "dialing"
 //@ ensures event.type === "lost" && link.at !== "down" ==> \result !== null && \result.at === "down"
 //@ ensures link.at === "down" && event.type === "lost" ==> \result === null
-//@ ensures (link.at === "dialing" || link.at === "handshaking") && event.type === "lost" ==> \result !== null && \result.at === "down" && \result.failedAt === event.now
+//@ ensures (link.at === "dialing" || link.at === "handshaking") && event.type === "lost" ==> \result !== null && \result.at === "down" && (\result.failedAt === event.now || (Number.isNaN(\result.failedAt) && Number.isNaN(event.now)))
 export function nextWatchLink(
 	link: WatchLink,
 	event: WatchLinkEvent,

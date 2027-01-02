@@ -27,7 +27,7 @@ const file = (over: Partial<ChangedFile>): ChangedFile => ({
 describe("changes panel fit (DF-01)", () => {
 	test("the conversation keeps its minimum width beside the panel", () => {
 		for (const host of [760, 800, 900, 1200, 2000]) {
-			const fit = panelFit(host, PANEL_DEFAULT);
+			const fit = panelFit(host, PANEL_DEFAULT, 1200);
 			expect(fit.overlay).toBe(false);
 			expect(host - fit.width).toBeGreaterThanOrEqual(CONVERSATION_MIN);
 			expect(fit.width).toBeGreaterThanOrEqual(PANEL_MIN);
@@ -37,14 +37,17 @@ describe("changes panel fit (DF-01)", () => {
 
 	test("a split too narrow for both shows the panel as a drawer", () => {
 		for (const host of [320, 500, 739]) {
-			const fit = panelFit(host, PANEL_DEFAULT);
+			const fit = panelFit(host, PANEL_DEFAULT, 1200);
 			expect(fit.overlay).toBe(true);
 			expect(fit.width).toBeLessThanOrEqual(host);
 		}
 	});
 
 	test("an unmeasured split keeps the saved width", () => {
-		expect(panelFit(0, 480)).toMatchObject({ overlay: false, width: 480 });
+		expect(panelFit(0, 480, 1200)).toMatchObject({
+			overlay: false,
+			width: 480,
+		});
 	});
 });
 

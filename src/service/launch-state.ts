@@ -4,17 +4,7 @@ import type { LaunchState, LaunchStep } from "../http/wire.ts";
 //@ verify
 //@ ensures \result <==> step === "done" || step === "failed"
 export function isFinalStep(step: LaunchStep): boolean {
-	switch (step) {
-		case "done":
-		case "failed":
-			return true;
-		case "worktree":
-		case "starting":
-		case "waiting":
-		case "terminal":
-		case "sending":
-			return false;
-	}
+	return step === "done" || step === "failed";
 }
 
 /** What this machine knows about a launch on another machine. */
@@ -41,18 +31,19 @@ export function followTransition(
 	held: FollowedLaunch,
 	event: FollowEvent,
 ): FollowedLaunch | null {
-	if (isFinalStep(held.step)) return null;
+	if (isFinalStep(held.step) || !Number.isFinite(held.updatedAt)) return null;
 	switch (event.type) {
 		case "report":
 			// A restart gives a final step without a new time, so accept equal times.
-			if (event.updatedAt < held.updatedAt) return null;
+			if (!Number.isFinite(event.updatedAt) || event.updatedAt < held.updatedAt)
+				return null;
 			return {
 				step: event.step,
 				updatedAt: event.updatedAt,
 				reconnecting: false,
 			};
 		case "lost":
-			return { ...held, reconnecting: true };
+			return { step: held.step, updatedAt: held.updatedAt, reconnecting: true };
 	}
 }
 

@@ -30,68 +30,6 @@ const MAX_RETRY_MS = 10_000;
 const FIRST_REFUSAL_MS = 1000;
 const MAX_REFUSAL_MS = 60_000;
 
-//@ verify
-const attempt = (retry: number, refusal: number): SessionLink => ({
-	at: "connecting",
-	retry,
-	refusal,
-	dropped: false,
-});
-
-//@ verify
-function onConnect(link: SessionLink, now: number): SessionLink | null {
-	switch (link.at) {
-		case "offline":
-		// The socket can be dead before its close event arrives.
-		case "online":
-			return attempt(0, 0);
-		case "waiting":
-			return attempt(link.delay, 0);
-		case "refused":
-			return now >= link.until ? attempt(0, link.delay) : null;
-		case "connecting":
-		case "closed":
-			return null;
-	}
-}
-
-//@ verify
-function onRefused(link: SessionLink, now: number): SessionLink | null {
-	if (link.at !== "connecting") return null;
-	const delay = link.refusal
-		? Math.min(link.refusal * 2, MAX_REFUSAL_MS)
-		: FIRST_REFUSAL_MS;
-	return { at: "refused", until: now + delay, delay };
-}
-
-//@ verify
-function onFailed(link: SessionLink): SessionLink | null {
-	if (link.at !== "connecting") return null;
-	// A refused session reconnects only for a call, and may do so at once.
-	if (link.refusal) return { at: "refused", until: 0, delay: link.refusal };
-	if (link.retry)
-		return { at: "waiting", delay: Math.min(link.retry * 2, MAX_RETRY_MS) };
-	return link.dropped
-		? { at: "waiting", delay: FIRST_RETRY_MS }
-		: { at: "offline" };
-}
-
-//@ verify
-function onDropped(link: SessionLink): SessionLink | null {
-	switch (link.at) {
-		case "offline":
-		case "online":
-			return { at: "waiting", delay: FIRST_RETRY_MS };
-		case "connecting":
-			// The attempt fails next, and then it decides about the retry.
-			return { ...link, dropped: true };
-		case "waiting":
-		case "refused":
-		case "closed":
-			return null;
-	}
-}
-
 /** The next state, or null when the event changes nothing. */
 //@ verify
 //@ ensures link.at === "closed" ==> \result === null
@@ -105,18 +43,53 @@ export function nextSessionLink(
 	link: SessionLink,
 	event: SessionLinkEvent,
 ): SessionLink | null {
+	if (link.at === "closed") return null;
 	switch (event.type) {
-		case "connect":
-			return onConnect(link, event.now);
+		case "connect": {
+			if (link.at === "connecting") return null;
+			if (link.at === "refused" && !(event.now >= link.until)) return null;
+			return {
+				at: "connecting",
+				retry: link.at === "waiting" ? link.delay : 0,
+				refusal: link.at === "refused" ? link.delay : 0,
+				dropped: false,
+			};
+		}
 		case "greeted":
-			return link.at === "closed" ? null : { at: "online" };
-		case "refused":
-			return onRefused(link, event.now);
+			return { at: "online" };
+		case "refused": {
+			if (link.at !== "connecting" || !Number.isFinite(event.now)) return null;
+			const delay = link.refusal
+				? Math.min(link.refusal * 2, MAX_REFUSAL_MS)
+				: FIRST_REFUSAL_MS;
+			return { at: "refused", until: event.now + delay, delay };
+		}
 		case "failed":
-			return onFailed(link);
+			if (link.at !== "connecting") return null;
+			// A refused session reconnects only for a call, and may do so at once.
+			if (link.refusal) return { at: "refused", until: 0, delay: link.refusal };
+			if (link.retry)
+				return { at: "waiting", delay: Math.min(link.retry * 2, MAX_RETRY_MS) };
+			return link.dropped
+				? { at: "waiting", delay: FIRST_RETRY_MS }
+				: { at: "offline" };
 		case "dropped":
-			return onDropped(link);
+			switch (link.at) {
+				case "offline":
+				case "online":
+					return { at: "waiting", delay: FIRST_RETRY_MS };
+				case "connecting":
+					// The attempt fails next, and then it decides about the retry.
+					return {
+						at: "connecting",
+						retry: link.retry,
+						refusal: link.refusal,
+						dropped: true,
+					};
+				default:
+					return null;
+			}
 		case "close":
-			return link.at === "closed" ? null : { at: "closed" };
+			return { at: "closed" };
 	}
 }

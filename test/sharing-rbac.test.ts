@@ -145,6 +145,12 @@ describe("sharing RBAC unit tests", () => {
 		expect(token.length).toBeGreaterThanOrEqual(20);
 		expect(link.uses).toBe(0);
 		expect(link.maxUses).toBe(2);
+		expect(() =>
+			sharing.createShareLink(key, "participant", {
+				maxUses: Number.MAX_SAFE_INTEGER + 1,
+				createdBy: owner,
+			}),
+		).toThrow(RpcError);
 
 		// DB stores SHA-256 hash, never raw token
 		const rawRow = store.one(

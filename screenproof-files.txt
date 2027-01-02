@@ -1,4 +1,4 @@
-src/extension-link-state.ts
+src/extension-link-state.ts --isolate-assertions
 src/federation/flush-state.ts
 src/federation/protocol.ts
 src/federation/state.ts
@@ -7,7 +7,7 @@ src/harnesses/acp-turn-state.ts
 src/harnesses/codex-watch-state.ts
 src/harnesses/kimi-receipt-state.ts
 src/hook.ts
-src/mcp-session-state.ts
+src/mcp-session-state.ts --isolate-assertions
 src/plugins/kernel-state.ts
 src/presence/native.ts
 src/receipt-state.ts
@@ -18,15 +18,15 @@ src/service/lane-state.ts
 src/service/launch-state.ts
 src/service/protect-state.ts
 src/service/schedules.ts
-src/service/sharing.ts
+src/service/sharing.ts --isolate-assertions
 src/service/status-state.ts
 src/transport/static.ts
 src/usage/limits.ts
 web/src/api/client.ts
-web/src/api/stream-state.ts
+web/src/api/stream-state.ts --isolate-assertions
 web/src/approval/answer-state.ts
 web/src/approval/attention.ts
-web/src/changes/panel-state.ts
+web/src/changes/panel-state.ts --isolate-assertions
 web/src/data/update-offer.ts
 web/src/features/files/edit-state.ts
 web/src/mobile/press-state.ts

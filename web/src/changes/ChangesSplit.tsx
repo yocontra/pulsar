@@ -19,6 +19,7 @@ import {
 	PANEL_MIN,
 	PANEL_STEP,
 	panelFit,
+	panelMax,
 	panelWidth,
 	SHORTCUT_LABEL,
 	setChangesOpen,
@@ -115,7 +116,7 @@ function ChangesSplitImpl({
 	const host = useRef<HTMLDivElement>(null);
 	// The split, not the window, sets the room: the sidebar and split panes
 	// take width too.
-	const fit = panelFit(useHostWidth(host), panelWidth.value);
+	const fit = panelFit(useHostWidth(host), panelWidth.value, panelMax());
 	return (
 		<div
 			ref={host}

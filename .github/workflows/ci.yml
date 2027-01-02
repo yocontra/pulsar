@@ -94,12 +94,7 @@ jobs:
         run: bun run lint:type-aware
       - run: bun run build
       - run: scripts/smoke.sh
-      # Proves the //@ contracts of the files in LemmaScript-files.txt.
-      # mise.toml pins the version and the checksums.
-      - run: mise install github:ontospace/bayleaf
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - run: PATH="$(dirname "$(mise which dafny)"):$PATH" bun run verify
+      - run: bun run verify
 
   unit:
     name: unit (${{ matrix.shard }})

@@ -57,6 +57,7 @@ export function laneTransition(
 
 /** The task waits for a worker or has one. */
 //@ verify
+//@ ensures \result <==> (status === "pending" || status === "claimed")
 function isOpen(status: LaneTaskStatus): boolean {
 	return status === "pending" || status === "claimed";
 }

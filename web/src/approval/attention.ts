@@ -44,23 +44,43 @@ export function groupAttention(items: readonly AttentionItem[]) {
 export const answered = (state: Approval["state"]) =>
 	state === "allowed" || state === "denied" || state === "answered-locally";
 
-//@ verify
-//@ declare-type Asked { requestId: string; state: string; expiresAt: number; readOnly: boolean|undefined }
-//@ declare-type Candidate { kind: string; approval: Asked|undefined }
-//@ type items Candidate[]
-//@ type \result Candidate|undefined
-//@ ensures \result !== undefined && \result.approval !== undefined ==> \result.approval.requestId !== excluding && \result.approval.state === "pending" && \result.approval.expiresAt > now && \result.approval.readOnly !== true
+type AttentionCandidate = {
+	kind: string;
+	approval?: {
+		requestId: string;
+		state: string;
+		expiresAt: number;
+		readOnly?: true;
+	};
+};
+
 export function nextAttention(
 	items: AttentionItem[],
 	excluding: string,
 	now: number,
-) {
-	return items.find(({ approval, kind }) =>
-		approval
-			? approval.requestId !== excluding &&
-				approval.state === "pending" &&
-				!approval.readOnly &&
-				approval.expiresAt > now
-			: kind === "asked",
-	);
+): AttentionItem | undefined;
+
+// The selector reads only these fields and returns the original item.
+//@ verify
+//@ ensures \result !== undefined && \result.approval !== undefined ==> \result.approval.requestId !== excluding && \result.approval.state === "pending" && \result.approval.expiresAt > now && \result.approval.readOnly !== true
+export function nextAttention(
+	items: AttentionCandidate[],
+	excluding: string,
+	now: number,
+): AttentionCandidate | undefined {
+	for (const item of items) {
+		const approval = item.approval;
+		const kind = item.kind;
+		if (approval === undefined) {
+			if (kind === "asked") return item;
+		} else if (
+			approval.requestId !== excluding &&
+			approval.state === "pending" &&
+			approval.readOnly !== true &&
+			approval.expiresAt > now
+		) {
+			return item;
+		}
+	}
+	return undefined;
 }

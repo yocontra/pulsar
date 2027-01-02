@@ -64,6 +64,7 @@ function ask(service: PulsarService, agentId: string, req: ApprovalRequest) {
 
 describe("approval deadline follows hook timeout and tracks terminal fallback", () => {
 	test("hookTimeoutArg, approvalDeadlineMs & giveUpMs bounds", () => {
+		expect(giveUpMs(NaN)).toBe(giveUpMs(null));
 		expect([
 			approvalDeadlineMs(3600, APPROVAL_TIMEOUT_MS),
 			approvalDeadlineMs(30 * 86_400, APPROVAL_TIMEOUT_MS),

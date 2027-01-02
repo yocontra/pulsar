@@ -14,20 +14,34 @@ import { newId } from "./util.ts";
 import type { Waiters } from "./waiters.ts";
 
 //@ verify
-//@ ensures \result ==> r.state === "done"
+//@ ensures \result ==> state === "done"
+function waitsForPeerReply(
+	state: ReceiptState,
+	addressedToPeer: boolean,
+	orderedDone: boolean,
+): boolean {
+	return state === "done" && addressedToPeer && !orderedDone;
+}
+
 export function mayHavePendingPeerReply(r: Receipt) {
-	return r.state === "done" && isAddress(r.agentId) && !r.orderedDone;
+	return waitsForPeerReply(
+		r.state,
+		r.state === "done" && isAddress(r.agentId),
+		r.orderedDone === true,
+	);
 }
 
 //@ verify
-//@ type \result ReceiptState|null
-//@ ensures receipt.state === "dead" || receipt.state === "expired" ==> \result === "dead"
-//@ ensures receipt.state === "nacked" || receipt.state === "refused" || receipt.state === "withdrawn" || receipt.state === "unknown" ==> \result !== null
-//@ ensures receipt.state === "done" && receipt.orderedDone === true ==> \result === "done"
-//@ ensures receipt.state === "queued" || receipt.state === "sent" || receipt.state === "delivered" || receipt.state === "read" || receipt.state === "acked" || receipt.state === "held" ==> \result === null
-export function terminalReplyEvent(receipt: Receipt) {
-	if (mayHavePendingPeerReply(receipt)) return null;
-	const { state } = receipt;
+//@ ensures state === "dead" || state === "expired" ==> \result === "dead"
+//@ ensures state === "nacked" || state === "refused" || state === "withdrawn" || state === "unknown" ==> \result !== null
+//@ ensures state === "done" && orderedDone ==> \result === "done"
+//@ ensures state === "queued" || state === "sent" || state === "delivered" || state === "read" || state === "acked" || state === "held" ==> \result === null
+function replyState(
+	state: ReceiptState,
+	addressedToPeer: boolean,
+	orderedDone: boolean,
+): ReceiptState | null {
+	if (waitsForPeerReply(state, addressedToPeer, orderedDone)) return null;
 	if (
 		state === "nacked" ||
 		state === "unknown" ||
@@ -39,6 +53,14 @@ export function terminalReplyEvent(receipt: Receipt) {
 	if (state === "dead" || state === "expired" || state === "failed")
 		return "dead";
 	return null;
+}
+
+export function terminalReplyEvent(receipt: Receipt) {
+	return replyState(
+		receipt.state,
+		receipt.state === "done" && isAddress(receipt.agentId),
+		receipt.orderedDone === true,
+	);
 }
 
 export interface DeliveryConfig {
@@ -97,7 +119,7 @@ type RetryStep =
 
 /** What happens after delivery attempt number `attempt` did not work. */
 //@ verify
-//@ ensures \result.step === "retry" <==> attempt < max
+//@ ensures \result.step === "retry" <==> Number.isSafeInteger(attempt) && Number.isSafeInteger(max) && 0 <= attempt && attempt < max
 //@ ensures \result.step === "retry" ==> \result.attempt === attempt + 1 && \result.attempt <= max
 //@ ensures \result.step === "give-up" ==> tracked === 2
 //@ ensures \result.step === "stop" ==> tracked !== 2
@@ -106,7 +128,13 @@ function nextAttempt(
 	max: number,
 	tracked: 0 | 1 | 2,
 ): RetryStep {
-	if (attempt + 1 <= max) return { step: "retry", attempt: attempt + 1 };
+	if (
+		Number.isSafeInteger(attempt) &&
+		Number.isSafeInteger(max) &&
+		0 <= attempt &&
+		attempt < max
+	)
+		return { step: "retry", attempt: attempt + 1 };
 	return tracked === 2 ? { step: "give-up" } : { step: "stop" };
 }
 

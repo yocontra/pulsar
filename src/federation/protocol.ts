@@ -349,7 +349,7 @@ export type FrameResult =
 
 //@ verify
 //@ requires ours.length === 2 && theirs.length === 2
-//@ ensures \result === null <==> (ours[1] < theirs[0] || theirs[1] < ours[0] || ours[1] < ours[0] || theirs[1] < theirs[0])
+//@ ensures \result === null <==> !(ours[0] <= ours[1] && theirs[0] <= theirs[1] && ours[0] <= theirs[1] && theirs[0] <= ours[1])
 //@ ensures \result !== null ==> ours[0] <= \result && \result <= ours[1] && theirs[0] <= \result && \result <= theirs[1]
 //@ ensures \result !== null ==> (\result === ours[1] || \result === theirs[1])
 export function negotiate(

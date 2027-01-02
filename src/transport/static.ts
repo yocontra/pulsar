@@ -141,6 +141,7 @@ interface ByteRange {
 
 /** Bytes `first` to `last`, or null when they are not in the file. */
 //@ verify
+//@ requires Number.isSafeInteger(first) && Number.isSafeInteger(last) && Number.isSafeInteger(size) && size >= 0
 //@ ensures \result !== null ==> 0 <= \result.start && \result.start <= \result.end && \result.end < size
 //@ ensures \result !== null ==> \result.start === first && \result.end <= last
 //@ ensures \result === null ==> first < 0 || first >= size || last < first
@@ -155,12 +156,15 @@ function rangeFrom(
 
 /** The last `count` bytes, or null when there are none. */
 //@ verify
+//@ requires Number.isSafeInteger(count) && Number.isSafeInteger(size) && count >= 0 && size >= 0
 //@ ensures \result !== null ==> 0 <= \result.start && \result.start <= \result.end && \result.end === size - 1
-//@ ensures \result !== null && count <= size ==> \result.end - \result.start + 1 === count
+//@ ensures \result !== null && count <= size ==> \result.start === size - count
 //@ ensures \result === null ==> count <= 0 || size <= 0
 function rangeOfLast(count: number, size: number): ByteRange | null {
 	if (count <= 0 || size <= 0) return null;
-	return { start: Math.max(0, size - count), end: size - 1 };
+	const end = size - 1;
+	if (count >= size) return { start: 0, end };
+	return { start: size - count, end };
 }
 
 function parseRange(
@@ -171,16 +175,17 @@ function parseRange(
 	const m = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
 	if (!m) return null;
 	const [, rawStart, rawEnd] = m;
-	if (!rawStart && !rawEnd) return "invalid";
+	if ((!rawStart && !rawEnd) || !Number.isSafeInteger(size) || size < 0)
+		return "invalid";
 	if (!rawStart) {
 		const suffix = Number(rawEnd);
 		if (!Number.isFinite(suffix)) return "invalid";
-		return rangeOfLast(suffix, size) ?? "invalid";
+		return rangeOfLast(Math.min(suffix, size), size) ?? "invalid";
 	}
 	const start = Number(rawStart);
 	const end = rawEnd ? Number(rawEnd) : size - 1;
-	if (!Number.isFinite(start) || !Number.isFinite(end)) return "invalid";
-	return rangeFrom(start, end, size) ?? "invalid";
+	if (!Number.isSafeInteger(start) || !Number.isFinite(end)) return "invalid";
+	return rangeFrom(start, Math.min(end, size - 1), size) ?? "invalid";
 }
 
 type CachedVariant = {

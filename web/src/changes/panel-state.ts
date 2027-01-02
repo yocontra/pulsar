@@ -12,8 +12,6 @@ export const PANEL_STEP = 16;
 const read = readStorage;
 const write = (key: string, value: string) => writeStorage(key, value);
 
-// Reads the window width, so the proof knows nothing about the result.
-//@ extern panelMax
 export function panelMax(): number {
 	return Math.max(PANEL_MIN, Math.round(innerWidth * 0.6));
 }
@@ -31,6 +29,8 @@ const OVERLAY_GAP = 48;
  * widest the resize handle may go. `host` 0 means "not measured yet".
  */
 //@ verify
+//@ requires Number.isSafeInteger(host) && host >= 0 && host <= 2147483647
+//@ requires Number.isSafeInteger(wanted) && Number.isSafeInteger(limit) && limit >= PANEL_MIN
 //@ ensures host > 0 && !\result.overlay ==> \result.width + CONVERSATION_MIN <= host
 //@ ensures host > 0 && \result.overlay ==> \result.width <= host && \result.width > 0
 //@ ensures host > 0 ==> \result.width <= \result.max
@@ -38,8 +38,9 @@ const OVERLAY_GAP = 48;
 export function panelFit(
 	host: number,
 	wanted: number,
+	limit: number,
 ): { overlay: boolean; width: number; max: number } {
-	if (host <= 0) return { overlay: false, width: wanted, max: panelMax() };
+	if (host <= 0) return { overlay: false, width: wanted, max: limit };
 	const room = Math.floor(host - CONVERSATION_MIN);
 	if (room < PANEL_MIN) {
 		const width = Math.max(
@@ -48,7 +49,7 @@ export function panelFit(
 		);
 		return { overlay: true, width, max: width };
 	}
-	const max = Math.min(panelMax(), room);
+	const max = Math.min(limit, room);
 	return {
 		overlay: false,
 		width: Math.min(max, Math.max(PANEL_MIN, wanted)),
@@ -83,7 +84,6 @@ export function setChangesMode(mode: "worktree" | "base") {
 	write(MODE_KEY, mode);
 }
 
-//@ skip
 export const SHORTCUT_LABEL = /Mac|iPhone|iPad/.test(
 	navigator.platform || navigator.userAgent,
 )
