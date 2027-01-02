@@ -10,6 +10,7 @@ import {
 	antigravityConversations,
 	antigravityPresenceOwners,
 	antigravityProcess,
+	findAntigravityClient,
 	nativeAntigravityPid,
 	nativeAntigravityProcess,
 } from "./antigravity-ident.ts";
@@ -102,9 +103,23 @@ export async function antigravityBinding(
 		if (process.env.ANTIGRAVITY_CONVERSATION_ID !== sessionId) return null;
 		const owners = await antigravityPresenceOwners(exec, [], "user");
 		const matches = [...owners].filter(([, o]) => owns(o.sessionId));
-		if (matches.length !== 1 || !(await nativeAntigravityPid(matches[0]![0])))
-			return null;
-		pid = matches[0]![0];
+		if (matches.length === 1 && (await nativeAntigravityPid(matches[0]![0]))) {
+			pid = matches[0]![0];
+		} else {
+			const client = await findAntigravityClient(sessionId, owns);
+			if (!client) return null;
+			const birth = await processStart(client.pid);
+			if (!birth) return null;
+			return {
+				pid: client.pid,
+				birth,
+				sessionId,
+				cwd: client.cwd,
+				...(client.sessionId !== sessionId && owns(client.sessionId)
+					? { rootSessionId: client.sessionId }
+					: {}),
+			};
+		}
 	}
 	const [presence, birth] = await Promise.all([
 		antigravityProcess(pid, true, "user"),
@@ -320,11 +335,10 @@ export async function serveAntigravityWake(
 		const birth = await processStart(b.pid);
 		if (!birth) return fail("unavailable");
 		if (!sameProcessBirth(birth, b.birth)) return fail("gone");
-		const primary = await antigravityProcess(b.pid, !!b.rootSessionId);
-		const { sessionId } =
-			primary.sessionId || b.rootSessionId
-				? primary
-				: await antigravityProcess(b.pid, false);
+		const primary = await antigravityProcess(b.pid, true);
+		const { sessionId } = primary.sessionId
+			? primary
+			: await antigravityProcess(b.pid, false);
 		if (!sessionId) return fail("unavailable");
 		if (
 			sessionId !== root &&

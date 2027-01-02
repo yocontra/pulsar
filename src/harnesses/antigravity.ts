@@ -33,8 +33,10 @@ import {
 	antigravityConversations,
 	antigravityIdent,
 	antigravityProcess,
+	antigravityServerPid,
 	nativeAntigravityPid,
 	nativeAntigravityProcesses,
+	verifyAntigravityRoot,
 } from "./antigravity-ident.ts";
 import {
 	hasAntigravityPane,
@@ -685,7 +687,18 @@ export const antigravity: HarnessDriver = {
 			nativeAntigravityPid(pid),
 			antigravityProcess(pid, true, "user"),
 		]);
-		if (!native) return null;
+		if (!native) {
+			if (
+				(await antigravityServerPid(pid)) &&
+				(await verifyAntigravityRoot(pid, sessionId))
+			)
+				return {
+					cwd:
+						savedAntigravitySummary(antigravityConversations(), sessionId)
+							?.cwd ?? null,
+				};
+			return null;
+		}
 		const actual = presence.sessionId
 			? presence
 			: await antigravityProcess(pid, false, "user");

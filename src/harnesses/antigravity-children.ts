@@ -130,6 +130,38 @@ export function antigravityChildParents(directory: string, root: string) {
 	);
 }
 
+export function antigravityRootOf(directory: string, child: string) {
+	if (!ANTIGRAVITY_SESSION_ID.test(child)) return null;
+	try {
+		return withReadOnlyDb(
+			join(dirname(directory), "conversation_summaries.db"),
+			(db) => {
+				const find = db.prepare(
+					"SELECT parent_conversation_id FROM conversation_summaries WHERE conversation_id = ?",
+				);
+				let id = child;
+				const seen = new Set<string>([child]);
+				for (let depth = 0; depth < MAX_DEPTH; depth++) {
+					const row = find.get(id);
+					const parent = row?.parent_conversation_id;
+					if (
+						!row ||
+						typeof parent !== "string" ||
+						!ANTIGRAVITY_SESSION_ID.test(parent) ||
+						seen.has(parent)
+					)
+						break;
+					seen.add(parent);
+					id = parent;
+				}
+				return id !== child ? id : null;
+			},
+		);
+	} catch {
+		return null;
+	}
+}
+
 export function antigravityChildOf(
 	directory: string,
 	root: string,

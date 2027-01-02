@@ -13,6 +13,8 @@ import {
 } from "./harnesses/acp-tool-scope.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
+	antigravityConversations,
+	findAntigravityClient,
 	verifyAntigravityRoot,
 } from "./harnesses/antigravity-ident.ts";
 import { codexToolThreadId } from "./harnesses/codex-ident.ts";
@@ -348,6 +350,9 @@ export async function runMcp() {
 				if (
 					!mcpClosing &&
 					reg.harness !== "codex" &&
+					!(
+						reg.harness === "antigravity" && reg.meta?.antigravityServer === "1"
+					) &&
 					!identFor(reg.harness)?.toolSessions
 				) {
 					const session = baseSession;
@@ -591,6 +596,65 @@ export async function runMcp() {
 						? "Antigravity did not identify the invoking conversation."
 						: "Codex did not supply a valid invoking thread ID.",
 				);
+			if (agy && base.meta?.antigravityServer === "1") {
+				if (!(await verifyAntigravityRoot(base.pid, root as string)))
+					throw new Error("Antigravity did not verify the root conversation.");
+				if (id !== root) {
+					const { antigravityChildOf } = await import(
+						"./harnesses/antigravity-children.ts"
+					);
+					if (
+						!antigravityChildOf(antigravityConversations(), root as string, id)
+					)
+						throw new Error(
+							"Antigravity did not verify this child conversation.",
+						);
+				}
+				const key = `${base.harness}:${id}`;
+				const known = perSession.get(key);
+				if (known) return known;
+				let pending = creating.get(key);
+				if (!pending) {
+					pending = (async () => {
+						const { savedAntigravitySummary } = await import(
+							"./harnesses/antigravity-status.ts"
+						);
+						const sessionCwd =
+							savedAntigravitySummary(
+								antigravityConversations(),
+								root as string,
+							)?.cwd ?? base.cwd;
+						const git = await gitInfoAsync(sessionCwd, { lane: "user" });
+						const client =
+							id !== root
+								? await findAntigravityClient(root as string, (r) => r === root)
+								: null;
+						const s = new Session(
+							{
+								harness: "antigravity",
+								sessionId: id,
+								pid: id === root ? null : (client?.pid ?? base.pid),
+								cwd: sessionCwd,
+								project: git.project,
+								branch: git.branch,
+								tags: [...autoTags("antigravity", git), ...envTags()],
+								role: "cli",
+								meta: {
+									nativeToolContext: "1",
+									...(id === root
+										? { antigravityServer: "1" }
+										: { nativeRootSessionId: root as string }),
+								},
+							},
+							onMessage,
+						);
+						perSession.set(key, s);
+						return s;
+					})().finally(() => creating.delete(key));
+					creating.set(key, pending);
+				}
+				return pending;
+			}
 			if (agy) {
 				await baseSession?.ensure();
 				if (baseSession && baseSession.registration.sessionId !== root) {

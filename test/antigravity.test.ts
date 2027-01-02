@@ -13,12 +13,14 @@ import {
 	antigravityActiveConversation,
 	antigravityFiles,
 	antigravityIdent,
+	antigravityServerProcess,
 	antigravitySession,
 	legacyMcpGeneration,
 	legacyMcpMatchesBirth,
 	nativeAntigravityPid,
 	nativeAntigravityProcess,
 	nativeAntigravityProcesses,
+	verifyAntigravityRoot,
 } from "../src/harnesses/antigravity-ident.ts";
 import { processStart } from "../src/processes.ts";
 import { TranscriptTailer } from "../src/transcripts/tailer.ts";
@@ -109,13 +111,33 @@ test("Antigravity process matching, files, foreign store, PID & log priority", a
 		antigravityIdent.matchProcess("node --label agy"),
 		nativeAntigravityProcess("agy acp"),
 		nativeAntigravityProcess("agy --remote-control"),
-	]).toEqual([true, false, false, true]);
+		nativeAntigravityProcess("agy --log-file=/tmp/cli-server.log server run"),
+		nativeAntigravityProcess("agy server run"),
+		nativeAntigravityProcess("agy --log-file /tmp/cli-server.log server run"),
+		nativeAntigravityProcess("agy --dangerously-skip-permissions"),
+		nativeAntigravityProcess('agy -i "server status"'),
+		antigravityServerProcess("agy --log-file=/tmp/cli-server.log server run"),
+		antigravityServerProcess("agy --dangerously-skip-permissions"),
+	]).toEqual([
+		true,
+		false,
+		false,
+		true,
+		false,
+		false,
+		false,
+		true,
+		true,
+		true,
+		false,
+	]);
 	const convs = `${root}/conversations`;
 	const log = `${root}/log/cli-20261124_220102.log`;
 	const newer = `${root}/log/cli-20261124_235500.log`;
+	const sideLog = `${root}/log/cli-20261124_235900.log`;
 	expect(
 		antigravityFiles(
-			`fcwd\nn/project\nf1\nn${log}\nf2\nn${newer}\nf3\nn${convs}/${first}.db`,
+			`fcwd\nn/project\nf1\nn${log}\nf2\nn${newer}\nf29\nn${sideLog}\nf3\nn${convs}/${first}.db`,
 			convs,
 		),
 	).toEqual({ cwd: "/project", sessions: [first], presence: [], log: newer });
@@ -124,6 +146,16 @@ test("Antigravity process matching, files, foreign store, PID & log priority", a
 			`${logLine(first)}\n${logLine(second)}\n${logLine(first)} trailing`,
 		),
 	).toBe(second);
+	expect(
+		antigravityActiveConversation(
+			`I0102 03:29:41.500637 11700 server.go:2361] Sending user message to conversation ${second} (items=1)\n`,
+		),
+	).toBe(second);
+	expect(
+		antigravityActiveConversation(
+			`${logLine(first)}\nI0102 03:29:41.500637 11700 server.go:2361] Sending user message to conversation ${second} (items=1)\n`,
+		),
+	).toBe(first);
 
 	const run = async (_cmd: string, args: string[]) => ({
 		stdout:
@@ -218,6 +250,74 @@ test("idle Antigravity closes DB keeping log; subagent log hint resolves root DB
 				)
 			).sessionId,
 		).toBe(first);
+
+		// Antigravity 1.6.7 client holds no conversation DB and opens a newer
+		// non-stdio log; a killed child hint on stdio must still resolve to root.
+		const emptySideLog = join(logDir, "cli-20261210_120000.log");
+		writeFileSync(emptySideLog, "server.go:100] Starting language server\n");
+		const sumDb2 = new DatabaseSync(join(dir, "conversation_summaries.db"));
+		sumDb2
+			.prepare(
+				"UPDATE conversation_summaries SET killed = 1 WHERE conversation_id = ?",
+			)
+			.run(second);
+		sumDb2.close();
+		expect(
+			(
+				await antigravitySession(
+					`fcwd\nn/work\nf1\nn${newLog}\nf29\nn${emptySideLog}`,
+					convs,
+				)
+			).sessionId,
+		).toBe(first);
+
+		if (process.platform !== "win32") {
+			// verifyAntigravityRoot resolves root from killed child log hint with no open DB.
+			const realHome = process.env.HOME;
+			const agyRoot = join(dir, ".gemini", "antigravity-cli");
+			mkdirSync(join(agyRoot, "conversations"), { recursive: true });
+			mkdirSync(join(agyRoot, "log"), { recursive: true });
+			writeFileSync(join(agyRoot, "conversations", `${first}.db`), "");
+			writeFileSync(join(agyRoot, "conversations", `${second}.db`), "");
+			const rootSum = new DatabaseSync(
+				join(agyRoot, "conversation_summaries.db"),
+			);
+			rootSum.exec(
+				"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, title TEXT, last_modified_time INTEGER, status TEXT, killed INTEGER)",
+			);
+			rootSum
+				.prepare(
+					"INSERT INTO conversation_summaries VALUES (?, ?, 'Sub', 0, 'CASCADE_RUN_STATUS_IDLE', 1)",
+				)
+				.run(second, first);
+			rootSum.close();
+			const stdio = join(agyRoot, "log", "cli-20261210_110000.log");
+			writeFileSync(stdio, logLine(second));
+			const side = join(agyRoot, "log", "cli-20261210_120000.log");
+			writeFileSync(side, "server.go:100] Starting language server\n");
+			const unrelated = "33333333-3333-4333-8333-333333333333";
+			writeFileSync(join(agyRoot, "conversations", `${unrelated}.db`), "");
+			process.env.HOME = dir;
+			try {
+				const holder = Bun.spawn(
+					["sh", "-c", 'exec 1>>"$1" 9<"$2"; exec sleep 5', "_", stdio, side],
+					{ stderr: "ignore" },
+				);
+				try {
+					await Bun.sleep(100);
+					expect(await verifyAntigravityRoot(holder.pid, first)).toBe(true);
+					expect(await verifyAntigravityRoot(holder.pid, unrelated)).toBe(
+						false,
+					);
+				} finally {
+					holder.kill();
+					await holder.exited;
+				}
+			} finally {
+				if (realHome === undefined) delete process.env.HOME;
+				else process.env.HOME = realHome;
+			}
+		}
 	}));
 
 test.skipIf(process.platform === "win32")(

@@ -77,12 +77,7 @@ export function antigravityFiles(output: string, directory: string) {
 		cwd,
 		sessions: [...sessions],
 		presence: [...presence],
-		log:
-			logs.size <= 1
-				? ([...logs][0] ?? null)
-				: [...logs]
-						.sort((a, b) => posix.basename(a).localeCompare(posix.basename(b)))
-						.at(-1)!,
+		log: antigravityLogCandidates(output, directory)[0] ?? null,
 		...(stores.size === 1 &&
 			!stores.has(root) &&
 			logs.size === 0 && { foreignStore: true }),
@@ -196,12 +191,25 @@ export async function antigravityProcess(
 	);
 }
 
+async function antigravityLogHint(
+	descriptors: string,
+	directory: string,
+): Promise<string | null> {
+	for (const candidate of antigravityLogCandidates(descriptors, directory)) {
+		const hint = antigravityActiveConversation(
+			await tailAsync(candidate, 512 * 1024).catch(() => ""),
+		);
+		if (hint) return hint;
+	}
+	return null;
+}
+
 export async function antigravitySession(
 	descriptors: string,
 	directory: string,
 	requirePresence = false,
 ) {
-	const { cwd, sessions, log, presence, foreignStore } = antigravityFiles(
+	const { cwd, sessions, presence, foreignStore } = antigravityFiles(
 		descriptors,
 		directory,
 	);
@@ -210,11 +218,7 @@ export async function antigravitySession(
 	if (presence.length)
 		return { cwd, sessionId: presence.length === 1 ? presence[0]! : null };
 	if (requirePresence) return { cwd, sessionId: null };
-	const hint =
-		log &&
-		antigravityActiveConversation(
-			await tailAsync(log, 512 * 1024).catch(() => ""),
-		);
+	const hint = await antigravityLogHint(descriptors, directory);
 	if (hint) {
 		if (sessions.length) {
 			const { antigravityChildOf, antigravityChildParents } =
@@ -229,32 +233,79 @@ export async function antigravitySession(
 			if (parents.length > 1) return { cwd, sessionId: null };
 			return { cwd, sessionId: sessions.includes(hint) ? hint : null };
 		}
-		return { cwd, sessionId: (await isDbFile(directory, hint)) ? hint : null };
+		const { antigravityRootOf } = await childrenMod();
+		const resolved = antigravityRootOf(directory, hint) ?? hint;
+		return {
+			cwd,
+			sessionId: (await isDbFile(directory, resolved)) ? resolved : null,
+		};
 	}
 	return { cwd, sessionId: sessions.length === 1 ? sessions[0]! : null };
 }
 
 export function antigravityActiveConversation(log: string) {
 	let id: string | null = null;
-	const re =
+	let fallback: string | null = null;
+	const streamRe =
 		/^I\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+server\.go:\d+\] Starting conversation update stream for ([0-9a-f-]+)\s*$/i;
+	const activityRe =
+		/^I\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+(?:server|conversation_manager)\.go:\d+\] (?:Forwarding user message to|Sending user message to|Tool confirmation for) conversation ([0-9a-f-]+)\b/i;
 	for (const line of log.split("\n")) {
-		const m = re.exec(line);
-		if (m?.[1] && ANTIGRAVITY_SESSION_ID.test(m[1])) id = m[1];
+		const m = streamRe.exec(line);
+		if (m?.[1] && ANTIGRAVITY_SESSION_ID.test(m[1])) {
+			id = m[1];
+			continue;
+		}
+		if (!id) {
+			const f = activityRe.exec(line);
+			if (f?.[1] && ANTIGRAVITY_SESSION_ID.test(f[1])) fallback = f[1];
+		}
 	}
-	return id;
+	return id ?? fallback;
 }
 
 const NON_INTERACTIVE =
-	/^(?:acp|agentapi|agents?|changelog|help|install|mcp|mic-serve|models|plugins?|remote-control|update|--help|-h|--version)$/;
+	/^(?:acp|agentapi|agents?|changelog|help|install|mcp|mic-serve|models|plugins?|remote-control|server|update|--help|-h|--version)$/;
+
+const VALUE_GLOBAL_FLAGS = new Set([
+	"--log-file",
+	"--config-dir",
+	"--app-data-dir",
+]);
+
+function antigravitySubcommand(args: string): string | null {
+	const tokens = args.trim().split(/\s+/);
+	for (let i = 1; i < tokens.length; i++) {
+		const tok = tokens[i]!;
+		if (tok === "--help" || tok === "-h" || tok === "--version") return tok;
+		if (tok === "--" || tok === "-i" || tok === "--prompt") return null;
+		if (tok.startsWith("-")) {
+			if (VALUE_GLOBAL_FLAGS.has(tok)) i++;
+			continue;
+		}
+		return tok;
+	}
+	return null;
+}
 
 export function nativeAntigravityProcess(args: string) {
 	if (!antigravityIdent.matchProcess(args)) return false;
-	const first = args.trim().split(/\s+/, 2)[1];
-	return !first || !NON_INTERACTIVE.test(first);
+	const sub = antigravitySubcommand(args);
+	return !sub || !NON_INTERACTIVE.test(sub);
 }
 
-export async function nativeAntigravityPid(pid: number, run = exec) {
+export function antigravityServerProcess(args: string) {
+	return (
+		antigravityIdent.matchProcess(args) &&
+		antigravitySubcommand(args) === "server"
+	);
+}
+
+async function matchAntigravityPid(
+	pid: number,
+	predicate: (args: string) => boolean,
+	run = exec,
+) {
 	if (
 		!Number.isSafeInteger(pid) ||
 		pid <= 1 ||
@@ -266,7 +317,55 @@ export async function nativeAntigravityPid(pid: number, run = exec) {
 		maxBuffer: 128 * 1024,
 		lane: "user",
 	});
-	return r.ok && nativeAntigravityProcess(r.stdout.trim());
+	return r.ok && predicate(r.stdout.trim());
+}
+
+export function nativeAntigravityPid(pid: number, run = exec) {
+	return matchAntigravityPid(pid, nativeAntigravityProcess, run);
+}
+
+export function antigravityServerPid(pid: number, run = exec) {
+	return matchAntigravityPid(pid, antigravityServerProcess, run);
+}
+
+export async function findAntigravityClient(
+	sessionId: string,
+	owns: (root: string) => boolean,
+	directory = antigravityConversations(),
+): Promise<{ pid: number; cwd: string; sessionId: string } | null> {
+	if (process.platform === "win32") return null;
+	const { processes } = await nativeAntigravityProcesses();
+	if (!processes.length) return null;
+	const pids = processes.map((p) => p.pid);
+	let sections: Map<number, string>;
+	const all = await runLsof(pids, 7_500, "user");
+	if (all.timedOut || all.overflow || (!all.ok && all.code !== 1)) {
+		sections = new Map();
+		await Promise.all(
+			pids.map(async (pid) => {
+				const one = await runLsof([pid], 7_500, "user");
+				if (one.ok || one.code === 1) sections.set(pid, one.stdout);
+			}),
+		);
+	} else {
+		sections = lsofSections(all.stdout);
+	}
+	const canon = await canonicalDirectory();
+	const { antigravityChildOf } = await childrenMod();
+	const matches: Array<{ pid: number; cwd: string; sessionId: string }> = [];
+	for (const { pid } of processes) {
+		const stdout = sections.get(pid);
+		if (!stdout) continue;
+		const actual = await antigravitySession(stdout, canon, false);
+		if (
+			actual.sessionId &&
+			actual.cwd &&
+			(owns(actual.sessionId) ||
+				antigravityChildOf(directory, sessionId, actual.sessionId))
+		)
+			matches.push({ pid, cwd: actual.cwd, sessionId: actual.sessionId });
+	}
+	return matches.length === 1 ? matches[0]! : null;
 }
 
 type PresenceOwner = { sessionId: string; observedAt: number };
@@ -462,19 +561,24 @@ export async function verifyAntigravityRoot(
 	const res = await runLsof([pid], 7_500, "user");
 	const canon = await canonicalDirectory();
 	if (res.ok || res.code === 1) {
-		const { sessions, log, presence } = antigravityFiles(res.stdout, canon);
+		const { sessions, presence } = antigravityFiles(res.stdout, canon);
 		if (presence.includes(root)) return true;
 		if (!presence.length && sessions.includes(root)) return true;
-		const { antigravityChildOf, antigravityChildParents } = await childrenMod();
+		const { antigravityChildOf, antigravityChildParents, antigravityRootOf } =
+			await childrenMod();
 		const related = (id: string) =>
 			antigravityChildOf(canon, root, id) ||
 			antigravityChildParents(canon, root).has(id);
 		if (presence.length === 1 && related(presence[0]!)) return true;
-		if (!presence.length && !sessions.length && log) {
-			const hint = antigravityActiveConversation(
-				await tailAsync(log, 512 * 1024).catch(() => ""),
-			);
-			if (hint && (hint === root || related(hint))) return isDbFile(dir, root);
+		if (!presence.length && !sessions.length) {
+			const hint = await antigravityLogHint(res.stdout, canon);
+			if (
+				hint &&
+				(hint === root ||
+					related(hint) ||
+					antigravityRootOf(canon, hint) === root)
+			)
+				return isDbFile(dir, root);
 		}
 	}
 	return hasEnvRoot(root) ? isDbFile(dir, root) : false;
@@ -494,8 +598,24 @@ export const antigravityIdent: HarnessIdent = {
 		await startNativeWake("antigravity", sessionId, undefined, true);
 	},
 	async identify({ pid, sessionId, cwd, env }) {
-		const found = await antigravityProcess(pid);
 		const invoked = env.ANTIGRAVITY_CONVERSATION_ID;
+		if (pid && (await antigravityServerPid(pid))) {
+			const meta: Record<string, string> = { antigravityServer: "1" };
+			if (
+				!sessionId &&
+				invoked &&
+				ANTIGRAVITY_SESSION_ID.test(invoked) &&
+				env.ANTIGRAVITY_LS_ADDRESS &&
+				(await isDbFile(antigravityConversations(), invoked))
+			) {
+				const { antigravityRootOf } = await childrenMod();
+				const root = antigravityRootOf(antigravityConversations(), invoked);
+				if (root) meta.nativeRootSessionId = root;
+				return { sessionId: invoked, cwd, meta };
+			}
+			return { sessionId: sessionId ?? null, cwd, meta };
+		}
+		const found = await antigravityProcess(pid);
 		if (!sessionId && invoked && ANTIGRAVITY_SESSION_ID.test(invoked)) {
 			if (found.sessionId && invoked !== found.sessionId) {
 				const { antigravityChildOf } = await childrenMod();
