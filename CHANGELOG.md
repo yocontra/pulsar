@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.14.0 - 2027-01-01
+
+### Added
+
+- A handoff to a new agent carries the full conversation. Pulsar converts the session file between Claude Code, Codex, pi and OMP, so the new agent opens the same messages, tool calls and tool results in its own format, with no summary. This works in the app, in `manage_agent` (`handoff` and `fork`), and in `pulsar handoff --to <harness>`. The source session does not change, and thinking is not copied. Other harnesses, and sources on another machine, still get instructions to read the conversation.
+
+### Fixed
+
+- A new agent waits for you when Claude Code asks "Trust this repository?". Before, the launch failed after 45 seconds.
+
+### Changed
+
+- The bar below the conversation title, with its Inspector, is gone from the web app. **Hand off** is in the session menu, also for closed sessions.
+
 ## 2.13.0 - 2026-12-31
 
 ### Added
